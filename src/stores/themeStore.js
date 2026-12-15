@@ -7,7 +7,7 @@ import { applyCustomPalette, normalizeCustomPalette } from '../utils/customPalet
 // social export shooting the app in the other theme) or the real theme.
 export const selectTheme = (s) => s.captureTheme ?? s.theme;
 
-// Every desk palette, in the order the pickers show them. Graphite stays the
+// Every desk palette, in the order the pickers show them. Blue is the
 // default; Teal and the muted greys (Mono, Slate, Stone, Sage, Clay) are extra
 // sets, not replacements. Custom is the person's own colours (utils/customPalette.js).
 export const PALETTES = ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'blue', 'custom'];
@@ -15,8 +15,8 @@ export const PALETTES = ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone',
 export const useThemeStore = create(
   persist(
     (set, get) => ({
-      theme: 'dark', // 'light' | 'dark'
-      palette: 'graphite', // one of PALETTES; independent of light/dark
+      theme: 'light', // 'light' | 'dark'
+      palette: 'blue', // one of PALETTES; independent of light/dark
       // The Custom palette's colours, per theme: { dark: { seed, over }, light: { seed, over } }.
       // Kept while another palette is picked, so switching back finds them.
       customPalette: normalizeCustomPalette(null),
@@ -77,7 +77,7 @@ export const useThemeStore = create(
         const theme = get().captureTheme ?? get().theme;
         document.documentElement.setAttribute('data-theme', theme);
         applyCustomPalette(get().customPalette);
-        document.documentElement.setAttribute('data-palette', get().palette || 'graphite');
+        document.documentElement.setAttribute('data-palette', get().palette || 'blue');
       }
     }),
     {

@@ -108,12 +108,13 @@ fn raw(dir: &Path, key: &str) -> Option<String> {
 }
 
 #[test]
-fn prefs_default_to_the_phone_as_it_was() {
+fn prefs_default_to_light_blue() {
     let tmp = tempfile::tempdir().unwrap();
     let e = open(tmp.path());
     let p = e.rpc("mobile.prefs.get", json!({})).unwrap();
-    assert_eq!(p["theme"], "system");
-    assert_eq!(p["palette"], "indigo");
+    assert_eq!(p["theme"], "light");
+    assert_eq!(p["appIcon"], "blue");
+    assert_eq!(p["palette"], "blue");
     assert_eq!(p["markAsReadMode"], "auto");
     assert_eq!(p["confirmBeforeDelete"], false);
     assert_eq!(p["afterDeleteSelect"], "next");
@@ -129,7 +130,7 @@ fn prefs_default_to_the_phone_as_it_was() {
 fn every_desk_palette_is_a_palette_the_phone_takes() {
     let tmp = tempfile::tempdir().unwrap();
     let e = open(tmp.path());
-    for palette in ["indigo", "graphite", "teal", "mono", "slate", "stone", "sage", "clay"] {
+    for palette in ["indigo", "graphite", "teal", "mono", "slate", "stone", "sage", "clay", "blue"] {
         let p = e.rpc("mobile.prefs.set", json!({ "palette": palette })).unwrap();
         assert_eq!(p["palette"], palette);
     }
@@ -285,7 +286,7 @@ fn values_the_phone_does_not_take_are_left_out_not_the_import() {
     let r = import(&e, &code(vec![a], Some(s)));
     assert_eq!(r["imported"], json!(["ann@example.test"]));
     let p = e.rpc("mobile.prefs.get", json!({})).unwrap();
-    assert_eq!((p["palette"].clone(), p["sendDelay"].clone(), p["dateFormat"].clone()), (json!("indigo"), json!(0), json!("auto")));
+    assert_eq!((p["palette"].clone(), p["sendDelay"].clone(), p["dateFormat"].clone()), (json!("blue"), json!(0), json!("auto")));
     assert_eq!(p["theme"], "light", "the rest still applies");
     assert_eq!(e.rpc("mobile.settings.get", json!({})).unwrap()["language"], Value::Null);
     let id = id_of(&e, "ann@example.test");

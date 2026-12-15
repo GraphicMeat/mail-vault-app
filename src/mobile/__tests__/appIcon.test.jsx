@@ -60,7 +60,7 @@ describe('app icon', () => {
     // Desktop's App icon row, in Appearance > Colors.
     const icon = (name) => within(screen.getByRole('group', { name: t('settings.icons.title') })).getByRole('button', { name: t(`settings.icons.${name}`) });
     render(<Appearance />);
-    expect(icon('purple').getAttribute('aria-pressed')).toBe('true');
+    expect(icon('blue').getAttribute('aria-pressed')).toBe('true');
     await act(async () => { fireEvent.click(icon('teal')); });
     await waitFor(() => expect(shell.prefs.appIcon).toBe('teal'));
     expect(shell.icons[0]).toBe('teal');
@@ -86,9 +86,9 @@ it('ticks the tapped icon while iOS is still switching, and untick it on a failu
   render(<Appearance />);
   await act(async () => { fireEvent.click(icon('red')); });
   expect(icon('red').getAttribute('aria-pressed')).toBe('true');
-  expect(icon('purple').getAttribute('aria-pressed')).toBe('false');
+  expect(icon('blue').getAttribute('aria-pressed')).toBe('false');
   await act(async () => { finish.reject(Object.assign(new Error('no'), { code: 'INTERNAL' })); });
-  await waitFor(() => expect(icon('purple').getAttribute('aria-pressed')).toBe('true'));
+  await waitFor(() => expect(icon('blue').getAttribute('aria-pressed')).toBe('true'));
   expect(icon('red').getAttribute('aria-pressed')).toBe('false');
 });
 

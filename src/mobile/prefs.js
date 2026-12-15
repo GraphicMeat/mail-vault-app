@@ -6,8 +6,8 @@
 import { applyCustomPalette } from '../utils/customPalette.js';
 
 export const PREF_DEFAULTS = Object.freeze({
-  theme: 'system',
-  palette: 'indigo',
+  theme: 'light',
+  palette: 'blue',
   // The Custom palette's colours (src/utils/customPalette.js); `{}` is its default colours.
   customPalette: Object.freeze({}),
   markAsReadMode: 'auto',
@@ -33,7 +33,7 @@ export const PREF_DEFAULTS = Object.freeze({
   // Mail view: the message list, or chat (people, then their conversations: ChatView.jsx).
   viewStyle: 'list',
   // The home screen icon (appIcon.js; the shell switches the OS icon).
-  appIcon: 'purple',
+  appIcon: 'blue',
   // Compose asks before sending a message that mentions an attachment and carries none.
   attachmentReminder: true,
   // Settings > Search index (SearchIndexSettings.jsx): body words, and attachment text (Premium).
@@ -130,7 +130,7 @@ export const rowUids = (row) => (Array.isArray(row?.threadUids) && row.threadUid
 /** What a swipe may do on the phone (the engine's SWIPES). */
 export const SWIPE_ACTIONS = ['toggleRead', 'delete', 'flag', 'move', 'none'];
 export const THEMES = ['system', 'light', 'dark'];
-export const PALETTES = ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'custom'];
+export const PALETTES = ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'blue', 'custom'];
 /** Desktop's `TEXT_SCALES` (src/utils/appFont.js; a test keeps them equal). */
 export const TEXT_SCALES = [0.9, 1, 1.1, 1.25, 1.5];
 /** The phone's text at size 1 next to desktop's: a 20px root, so body text is 17.5px and a row's
@@ -358,7 +358,7 @@ export function applyLook(prefs, root = typeof document !== 'undefined' ? docume
   root.setAttribute('data-theme', resolvedTheme(p.theme));
   // Custom's stylesheet is scoped to it, so it can stay written while another palette is picked.
   applyCustomPalette(p.customPalette, root.ownerDocument);
-  root.setAttribute('data-palette', PALETTES.includes(p.palette) ? p.palette : 'indigo');
+  root.setAttribute('data-palette', PALETTES.includes(p.palette) ? p.palette : PREF_DEFAULTS.palette);
   // Text size: the CSS sizes text in rem, so the root's font size scales it all (rows grow with
   // it, rowHeight). Font: the stack mobile.css's --mv-font reads.
   if (root.style) {

@@ -25,10 +25,10 @@ it('keeps the previous selection when native application fails', async () => {
   await screen.findByRole('alert');
   expect(useSettingsStore.getState().appIcon).toBe('purple');
 });
-it('restores teal from saved settings and defaults old settings to purple', () => {
+it('restores teal from saved settings and defaults old settings to blue', () => {
   const current = useSettingsStore.getState();
   expect(_mergePersistedSettings({ appIcon: 'teal' }, current).appIcon).toBe('teal');
-  expect(_mergePersistedSettings({}, current).appIcon).toBe('purple');
+  expect(_mergePersistedSettings({}, current).appIcon).toBe('blue');
   current.setAppIcon('unknown');
   expect(useSettingsStore.getState().appIcon).toBe('purple');
 });

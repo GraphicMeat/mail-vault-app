@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light" data-palette="blue">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <link rel="icon" type="image/png" href="/src/assets/mailvault-icon-blue.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MailVault - Reactive Email Client</title>
     <style>
@@ -20,19 +20,16 @@
       }
       #splash.fade-out { opacity: 0; pointer-events: none; }
       #splash h1 { font-size: 2.25rem; font-weight: 700; color: #e4e4e7; }
-      #splash h1 span { color: #6366f1; }
+      #splash h1 span { color: #0956a9; }
       #splash .splash-error { display: none; color: #71717a; font-size: 0.8rem; margin-top: 1.5rem; }
       #splash .splash-error button {
-        margin-top: 0.75rem; padding: 0.4rem 1.2rem; background: #6366f1;
+        margin-top: 0.75rem; padding: 0.4rem 1.2rem; background: #0956a9;
         color: white; border: none; border-radius: 0.4rem; cursor: pointer; font-size: 0.8rem;
       }
       #splash.splash-stuck .splash-error { display: block; }
-      @media (prefers-color-scheme: light) {
-        body { background: #f8fafc; }
-        #splash { background: #f8fafc; }
-        #splash h1 { color: #18181b; }
-        #splash .splash-error { color: #64748b; }
-      }
+      html[data-theme="light"] body, html[data-theme="light"] #splash { background: #f1f7fe; }
+      html[data-theme="light"] #splash h1 { color: #112b50; }
+      html[data-theme="light"] #splash .splash-error { color: #435974; }
     </style>
   </head>
   <body>

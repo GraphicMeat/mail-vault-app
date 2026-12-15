@@ -64,7 +64,7 @@ function ColorScheme({ save }) {
   const prefs = useMobileStore((s) => s.prefs);
   const light = useSystemLight();
   const effectiveTheme = viewerTheme(light, prefs);
-  const palette = PALETTES.includes(prefs.palette) ? prefs.palette : 'indigo';
+  const palette = PALETTES.includes(prefs.palette) ? prefs.palette : 'blue';
   // The editor draws from this at once; the engine gets it once the changes pause.
   const [custom, setCustom] = useState(() => normalizeCustomPalette(prefs.customPalette));
   // The colours not written yet, and the latest writer: leaving the page writes them (as DateTime does).

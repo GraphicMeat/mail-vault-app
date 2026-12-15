@@ -151,7 +151,7 @@ describe('custom date pattern', () => {
 
 describe('custom palette colours', () => {
   it('a colour changed just before leaving the page is written', async () => {
-    useMobileStore.setState({ prefs: { ...PREF_DEFAULTS, palette: 'custom' } });
+    useMobileStore.setState({ prefs: { ...PREF_DEFAULTS, theme: 'dark', palette: 'custom' } });
     const { unmount } = render(<Appearance section="colors" />);
     const hex = screen.getByRole('textbox', { name: t('settings.colors.hexOf', { name: t('settings.colors.seedBg') }) });
     fireEvent.change(hex, { target: { value: '#202830' } });

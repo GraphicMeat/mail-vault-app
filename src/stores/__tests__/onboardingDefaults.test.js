@@ -21,8 +21,9 @@ const { useSettingsStore } = await import('../settingsStore');
 const { DEFAULT_QUICK_ACTIONS, normalizeQuickActions } = await import('../../utils/quickActions');
 
 describe('onboarding defaults a brand-new user sees', () => {
-  it('themeStore defaults to the graphite palette', () => {
-    expect(useThemeStore.getState().palette).toBe('graphite');
+  it('new installs default to the light blue theme and blue icon', () => {
+    expect(useThemeStore.getState()).toMatchObject({ theme: 'light', palette: 'blue' });
+    expect(useSettingsStore.getState().appIcon).toBe('blue');
   });
 
   it('settingsStore defaults to expandable thread mode', () => {

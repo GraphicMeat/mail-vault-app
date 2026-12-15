@@ -10,7 +10,7 @@ describe('bundled icon colors', () => {
     expect(read('src-tauri-mobile/native/android/src/main/java/MvNativePlugin.kt')).toContain(`"${name}" to`);
     expect(existsSync(`src-tauri/icons/alternates/${name}.png`)).toBe(true);
     expect(existsSync(`src-tauri/icons/alternates/${name}-tray.png`)).toBe(true);
-    if (name === 'purple') return;
+    if (name === 'blue') return;
     const title = name[0].toUpperCase() + name.slice(1);
     expect(read('src-tauri-mobile/gen/android/app/src/main/AndroidManifest.xml')).toContain(`.Icon${title}`);
     const apple = `src-tauri-mobile/gen/apple/Assets.xcassets/AppIcon-${title}.appiconset`;

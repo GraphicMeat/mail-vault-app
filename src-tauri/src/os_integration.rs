@@ -43,7 +43,7 @@ pub(crate) fn send_notification(
         // non-default choice rides along as the attached thumbnail.
         let thumbnail = cache
             .as_deref()
-            .filter(|_| icon != "purple")
+            .filter(|_| icon != "blue")
             .and_then(|dir| app_icon::icon_file(dir, icon, true).ok());
         return notification_open::mac::show(&title, &body, sound, target.as_ref(), actions.as_ref(), thumbnail);
     }

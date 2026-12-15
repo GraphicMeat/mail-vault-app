@@ -144,7 +144,7 @@ struct IconArgs<'a> {
     icon: &'a str,
 }
 
-/// Bundled home screen icon colors; purple is the primary.
+/// Bundled home screen icon colors; blue is the primary.
 pub const APP_ICONS: &[&str] = &["purple", "teal", "red", "blue", "green", "sand", "clay", "sage", "stone"];
 
 #[derive(Serialize)]

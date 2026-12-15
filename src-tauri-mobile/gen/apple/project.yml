@@ -69,7 +69,7 @@ targets:
         ENABLE_BITCODE: false
         # Settings > Appearance > App icon: actool lists this set under CFBundleAlternateIcons
         # (MvNativePlugin.swift `setAppIcon`).
-        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: AppIcon-Teal AppIcon-Red AppIcon-Blue AppIcon-Green AppIcon-Sand AppIcon-Clay AppIcon-Sage AppIcon-Stone
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: AppIcon-Teal AppIcon-Red AppIcon-Purple AppIcon-Green AppIcon-Sand AppIcon-Clay AppIcon-Sage AppIcon-Stone
         TARGETED_DEVICE_FAMILY: 1
         ARCHS: [arm64]
         VALID_ARCHS: arm64 

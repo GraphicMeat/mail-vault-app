@@ -676,7 +676,7 @@ export const useSettingsStore = create(
       localeEpoch: 0,
       signatureDisplay: 'smart', // 'smart' | 'always-show' | 'always-hide' | 'collapsed'
       actionButtonDisplay: 'icon-label', // 'icon-only' | 'icon-label' | 'text-only'
-      appIcon: 'purple', // 'purple' | 'teal'
+      appIcon: 'blue', // See APP_ICON_NAMES
       emailRenderer: 'web', // 'web' | 'blitz', which engine draws the email body
       blitzGpu: false, // Blitz paints on the graphics card (daemon workers spawn with --gpu)
       emailViewerTheme: 'system', // 'light' | 'dark' | 'system' — default theme for email content rendering
@@ -1940,7 +1940,7 @@ export const useSettingsStore = create(
           timeFormat: 'auto',
           signatureDisplay: 'smart',
           actionButtonDisplay: 'icon-label',
-          appIcon: 'purple', // See APP_ICON_NAMES
+          appIcon: 'blue', // See APP_ICON_NAMES
           emailViewerTheme: 'system',
           emailRenderer: 'web',
           blitzGpu: false,

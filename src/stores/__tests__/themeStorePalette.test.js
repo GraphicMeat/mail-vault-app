@@ -39,7 +39,8 @@ describe('themeStore palettes', () => {
 });
 
 describe('themeStore custom palette', () => {
-  it('starts from the default custom colours, keeps graphite the default, and persists both', () => {
+  it('starts from the default custom colours, and persists both choices', () => {
+    expect(useThemeStore.getInitialState()).toMatchObject({ theme: 'light', palette: 'blue' });
     expect(useThemeStore.getState().customPalette).toEqual(DEFAULT_CUSTOM_PALETTE);
     const saved = useThemeStore.persist.getOptions().partialize(useThemeStore.getState());
     expect(saved).toHaveProperty('customPalette');

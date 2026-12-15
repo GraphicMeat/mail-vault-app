@@ -39,6 +39,8 @@
 :root[data-palette="slate"] { --mv-swipe-read: #4a5668; }
 :root[data-palette="stone"] { --mv-swipe-read: #635848; }
 :root[data-palette="sage"] { --mv-swipe-read: #555e48; }
+:root[data-palette="blue"] { --mv-swipe-read: #0956a9; }
+:root[data-theme="light"][data-palette="blue"] { --mv-toast-action: #acdaff; }
 :root[data-palette="clay"] { --mv-swipe-read: #734f42; }
 :root[data-theme="light"][data-palette="graphite"] { --mv-toast-action: #cebefa; }
 :root[data-theme="light"][data-palette="teal"] { --mv-toast-action: #86dfe9; }

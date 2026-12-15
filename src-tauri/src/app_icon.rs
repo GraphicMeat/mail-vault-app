@@ -20,13 +20,13 @@ fn icon_name(icon: &str) -> &'static str {
     match icon {
         "teal" => "teal",
         "red" => "red",
-        "blue" => "blue",
+        "purple" => "purple",
         "green" => "green",
         "sand" => "sand",
         "clay" => "clay",
         "sage" => "sage",
         "stone" => "stone",
-        _ => "purple",
+        _ => "blue",
     }
 }
 
@@ -48,7 +48,7 @@ impl SelectedAppIcon {
             .lock()
             .ok()
             .and_then(|slot| *slot)
-            .unwrap_or("purple")
+            .unwrap_or("blue")
     }
 }
 
@@ -94,13 +94,13 @@ pub async fn set_app_icon(
         let bytes: &[u8] = match icon.as_str() {
             "teal" => include_bytes!("../icons/alternates/teal-tray.png"),
             "red" => include_bytes!("../icons/alternates/red-tray.png"),
-            "blue" => include_bytes!("../icons/alternates/blue-tray.png"),
+            "purple" => include_bytes!("../icons/alternates/purple-tray.png"),
             "green" => include_bytes!("../icons/alternates/green-tray.png"),
             "sand" => include_bytes!("../icons/alternates/sand-tray.png"),
             "clay" => include_bytes!("../icons/alternates/clay-tray.png"),
             "sage" => include_bytes!("../icons/alternates/sage-tray.png"),
             "stone" => include_bytes!("../icons/alternates/stone-tray.png"),
-            _ => include_bytes!("../icons/alternates/purple-tray.png"),
+            _ => include_bytes!("../icons/alternates/blue-tray.png"),
         };
         tray.set_icon(Some(
             tauri::image::Image::from_bytes(bytes).map_err(|e| e.to_string())?,
@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn notifications_start_on_the_default_icon() {
-        assert_eq!(SelectedAppIcon::default().get(), "purple");
+        assert_eq!(SelectedAppIcon::default().get(), "blue");
     }
 
     #[test]
@@ -169,10 +169,10 @@ mod tests {
     fn an_unknown_choice_leaves_notifications_on_the_default() {
         let selected = SelectedAppIcon::default();
         selected.set("../../file");
-        assert_eq!(selected.get(), "purple");
+        assert_eq!(selected.get(), "blue");
         selected.set("teal");
         selected.set("../../file");
-        assert_eq!(selected.get(), "purple");
+        assert_eq!(selected.get(), "blue");
     }
 
     #[test]

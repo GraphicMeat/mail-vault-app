@@ -153,7 +153,7 @@ class MvNativePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     // `setAppIcon {icon}`: the launcher entry is a color-specific activity-alias of MainActivity
-    // (gen/android AndroidManifest.xml: IconPurple is enabled by default). Enables the
+    // (gen/android AndroidManifest.xml: IconBlue is enabled by default). Enables the
     // chosen one, then disables the other, without killing the app; a no-op (no write) when
     // already set.
     @Command
@@ -168,13 +168,13 @@ class MvNativePlugin(private val activity: Activity) : Plugin(activity) {
             val on = icons.first { it.first == wanted }.second
             val enabled = PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             val disabled = PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            // DEFAULT is the manifest's value: IconPurple on, IconTeal off. Every launch calls
+            // DEFAULT is the manifest's value: IconBlue on, IconTeal off. Every launch calls
             // this, and a component write is a real package change (the launcher reshuffles,
             // some builds restart the app), so nothing is written when the icon is already set.
             fun isOn(key: String, name: String): Boolean =
                 when (pm.getComponentEnabledSetting(ComponentName(activity.packageName, name))) {
                     enabled -> true
-                    PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> key == "purple"
+                    PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> key == "blue"
                     else -> false
                 }
             if (icons.all { (key, name) -> isOn(key, name) == (key == wanted) }) {

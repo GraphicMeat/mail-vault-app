@@ -121,7 +121,7 @@ describe('prefs.js', () => {
     // `system` is resolved to what the system shows (the shared tokens need an explicit theme):
     // dark where the system says nothing.
     applyLook({ theme: 'system', palette: 'nope' }, root);
-    expect([root.getAttribute('data-theme'), root.getAttribute('data-palette')]).toEqual([window.matchMedia?.('(prefers-color-scheme: light)')?.matches ? 'light' : 'dark', 'indigo']);
+    expect([root.getAttribute('data-theme'), root.getAttribute('data-palette')]).toEqual([window.matchMedia?.('(prefers-color-scheme: light)')?.matches ? 'light' : 'dark', 'blue']);
   });
 
   it('draws a custom palette from its own colours, and has none until one is set', () => {

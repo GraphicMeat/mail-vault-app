@@ -113,8 +113,8 @@ pub(crate) const APP_FONTS: &[&str] =
 /// `attachmentReminder` (compose asks before such a send) and `templates` (`[{name, body}]`,
 /// compose inserts them), `quickActionsReader` (the viewer's bar). Stored for later waves: the rest.
 pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
-    ("theme", Kind::OneOf(&["system", "light", "dark"]), "\"system\""),
-    ("palette", Kind::OneOf(&["indigo", "graphite", "teal", "mono", "slate", "stone", "sage", "clay", "custom"]), "\"indigo\""),
+    ("theme", Kind::OneOf(&["system", "light", "dark"]), "\"light\""),
+    ("palette", Kind::OneOf(&["indigo", "graphite", "teal", "mono", "slate", "stone", "sage", "clay", "blue", "custom"]), "\"blue\""),
     // The Custom palette's own colours; `{}` draws the page's default custom colours.
     ("customPalette", Kind::CustomPalette, "{}"),
     // Opening a message marks it read, as before.
@@ -144,7 +144,7 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     // Mail view: the list, or chat (the folder by person, `chat.rs`; ChatView.jsx).
     ("viewStyle", Kind::OneOf(&["list", "chat"]), "\"list\""),
     // The home screen icon (the shell sets the OS alternate icon: `mobile_app_icon`).
-    ("appIcon", Kind::OneOf(&["purple", "teal", "red", "blue", "green", "sand", "clay", "sage", "stone"]), "\"purple\""),
+    ("appIcon", Kind::OneOf(&["purple", "teal", "red", "blue", "green", "sand", "clay", "sage", "stone"]), "\"blue\""),
     ("autoSaveDrafts", Kind::Bool, "true"),
     ("attachmentReminder", Kind::Bool, "true"),
     // The body reply carries core's link scan (body.rs); the viewer marks flagged links and, with

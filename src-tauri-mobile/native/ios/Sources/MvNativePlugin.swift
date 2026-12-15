@@ -489,12 +489,12 @@ extension MvNativePlugin {
     }
   }
 
-  /// `setAppIcon {icon}`: a registered alternate color, or purple for the primary
+  /// `setAppIcon {icon}`: a registered alternate color, or blue for the primary
   /// icon. Answers when iOS has switched (it shows its own notice); a no-op when already set.
   @objc public func setAppIcon(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(IconArgs.self)
-    let names = ["teal": "AppIcon-Teal", "red": "AppIcon-Red", "blue": "AppIcon-Blue", "green": "AppIcon-Green", "sand": "AppIcon-Sand", "clay": "AppIcon-Clay", "sage": "AppIcon-Sage", "stone": "AppIcon-Stone"]
-    guard args.icon == "purple" || names[args.icon] != nil else {
+    let names = ["teal": "AppIcon-Teal", "red": "AppIcon-Red", "purple": "AppIcon-Purple", "green": "AppIcon-Green", "sand": "AppIcon-Sand", "clay": "AppIcon-Clay", "sage": "AppIcon-Sage", "stone": "AppIcon-Stone"]
+    guard args.icon == "blue" || names[args.icon] != nil else {
       invoke.reject("unknown app icon", code: "INVALID")
       return
     }

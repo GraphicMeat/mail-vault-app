@@ -11,8 +11,8 @@ describe('app icon selection', () => {
     expect(invoke).toHaveBeenCalledWith('set_app_icon', { icon });
     expect(document.querySelector('link').getAttribute('href')).toBe(APP_ICONS[icon]);
   });
-  it('falls back to purple for unknown saved choices', () => {
-    expect(normalizeAppIcon('old')).toBe('purple');
+  it('falls back to blue for unknown saved choices', () => {
+    expect(normalizeAppIcon('old')).toBe('blue');
     expect(normalizeAppIcon('teal')).toBe('teal');
   });
   it('updates the browser icon and native icon without accepting paths', async () => {
