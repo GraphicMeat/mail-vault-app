@@ -180,7 +180,7 @@ function seedFrontendSettings(accounts) {
     // zustand defaults an absent `version` to 0, so 0 is what it must be here.
     'mailvault-theme': {
       version: 0,
-      state: { theme: THEME, palette: 'graphite' },
+      state: { theme: THEME, palette: process.env.SHOTS_PALETTE || 'blue' }, // blue: the default since 2988481a5
     },
   }, null, 2));
   console.log(`[shots] seeded ${path}`);
