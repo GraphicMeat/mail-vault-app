@@ -21,7 +21,7 @@
     }
     if (!coast && pageLanguage !== 'en') localStorage.setItem('mv-language', pageLanguage);
   } catch { /* language navigation also works without browser storage */ }
-  languageLinks.forEach(link => link.addEventListener('click', () => {
+  if (!coast) languageLinks.forEach(link => link.addEventListener('click', () => {
     try { localStorage.setItem('mv-language', link.hreflang); } catch { /* optional preference */ }
   }));
   const query = new URLSearchParams(location.search);

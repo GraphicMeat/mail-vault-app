@@ -64,7 +64,7 @@ export function prepare(html, page, test) {
   return html.replace(charset, match => match + '<script>(' + enroll + ')(' + JSON.stringify(page) + ',' + experiment.start + ',' + experiment.end + ')</script>')
     .replace(tracker, '$&<script>if(window.mvHomeTest)document.currentScript.previousElementSibling.dataset.tag=window.mvHomeTest</script>')
     .replace(/web-checkout\.js(?:\?v=[^"]*)?"/g, 'web-checkout.js?v=coast-v1"')
-    .replace(/english-site\.js\?v=[^"]+/, 'english-site.js?v=coast-v1');
+    .replace(/english-site\.js\?v=[^"]+/, 'english-site.js?v=coast-v1-lang1');
 }
 
 export const pages = ['index.html', 'b/index.html', 'b/install.html', 'demo/index.html',

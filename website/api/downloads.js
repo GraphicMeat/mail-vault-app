@@ -20,15 +20,21 @@ function platformOf(name) {
   return null;
 }
 
-function countInstallers(releases) {
+function countInstallers(releases, breakdown) {
   const counts = { mac: 0, windows: 0, linux: 0 };
   for (const release of releases) {
     // Drafts are invisible without a token anyway; this keeps the rule explicit.
     if (!release || release.draft) continue;
+    const row = { tag: release.tag_name, date: release.published_at, prerelease: release.prerelease,
+      macos: 0, windows: 0, linux: 0, other: 0 };
     for (const asset of release.assets || []) {
       const platform = platformOf(String(asset.name || ''));
-      if (platform && Number.isInteger(asset.download_count) && asset.download_count > 0) counts[platform] += asset.download_count;
+      if (!Number.isInteger(asset.download_count) || asset.download_count <= 0) continue;
+      if (platform) counts[platform] += asset.download_count;
+      row[platform === 'mac' ? 'macos' : platform || 'other'] += asset.download_count;
     }
+    row.downloads = row.macos + row.windows + row.linux;
+    breakdown?.push(row);
   }
   return { installers: counts.mac + counts.windows + counts.linux, platforms: counts };
 }
@@ -56,11 +62,12 @@ function createDownloadCounter({ fetch = globalThis.fetch, now = Date.now, ttl =
       releases.push(...body);
       url = nextLink(response.headers.get('link'));
     }
-    const counted = countInstallers(releases);
+    const breakdown = [];
+    const counted = countInstallers(releases, breakdown);
     // A total that went down means GitHub answered with a partial list; keep the
     // richer number rather than showing visitors a count that shrank.
     if (cache && counted.installers < cache.installers) throw new Error('total went down');
-    cache = { ...counted, ts: now() };
+    cache = { ...counted, breakdown, ts: now() };
     return cache;
   }
 

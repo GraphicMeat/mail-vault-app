@@ -792,9 +792,9 @@ const downloadCount = createDownloadCounter();
 
 app.get('/api/downloads', statusLimiter, async (req, res) => {
   try {
-    const { installers, platforms, stale } = await downloadCount();
+    const { installers, platforms, stale, breakdown, ts } = await downloadCount();
     res.set('Cache-Control', stale ? 'public, max-age=60' : 'public, max-age=600');
-    res.json({ installers, platforms, ...(stale ? { stale: true } : {}) });
+    res.json({ installers, platforms, ...(req.query.releases === '1' ? { releases: breakdown, updatedAt: ts } : {}), ...(stale ? { stale: true } : {}) });
   } catch (err) {
     // No count yet: the page keeps the line hidden.
     console.error('downloads:', err.message);

@@ -66,3 +66,17 @@ describe('installer download count', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
+
+it('uses the homepage totals for Windows, Linux packages and each release on the statistics page', async () => {
+  const get = createDownloadCounter({fetch: async () => reply([
+    { ...release(asset('a-setup.exe', 4), asset('a-setup.exe.sig', 90), asset('a.snap', 3), asset('a.deb', 1)), tag_name: 'v2' },
+    { ...release(asset('a.dmg', 5), asset('a.AppImage', 2), asset('a.rpm', 1)), tag_name: 'v1' },
+    { draft: true, assets: [asset('b.dmg', 8)] },
+  ])});
+  const { breakdown, installers } = await get();
+  expect(breakdown).toMatchObject([
+    { tag: 'v2', windows: 4, linux: 4, other: 90, downloads: 8 },
+    { tag: 'v1', macos: 5, linux: 3, other: 0, downloads: 8 },
+  ]);
+  expect(breakdown.reduce((sum, row) => sum + row.downloads, 0)).toBe(installers);
+});

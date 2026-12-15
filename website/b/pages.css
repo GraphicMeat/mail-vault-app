@@ -7,7 +7,7 @@ html[data-variant=b] .mv-site{
   font:16px/1.65 Inter,system-ui,sans-serif;
 }
 .mv-site .coast-foot h3{margin:0 0 10px;letter-spacing:normal;font:650 16px/1.5 Inter,sans-serif}
-.mv-site .coast-head [aria-current]{color:var(--blue);text-decoration:underline;text-underline-offset:7px}
+.mv-site .coast-head #links [aria-current]{color:var(--blue);text-decoration:underline;text-underline-offset:7px}
 .mv-site :is(.coast-head,.coast-foot) a{overflow-wrap:normal}
 .mv-site .coast-foot{margin-top:auto}
 .mv-site :is(.mv-section-seam,.mv-header-seam){display:none}

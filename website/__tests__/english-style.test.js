@@ -18,7 +18,7 @@ describe('English visual rollout',()=>{
    const d=new JSDOM(readFileSync(p,'utf8')).window.document;
    const variant = d.documentElement.dataset.variant === 'b';
    if (variant) {
-    expect(d.querySelectorAll('.locale select option'),p).toHaveLength(9);
+    expect(d.querySelectorAll('.mv-language a[hreflang]'),p).toHaveLength(9);
     expect(d.querySelector('footer img[alt="by Graphic Meat"]'),p).toBeTruthy();
    }
    expect(d.querySelectorAll(variant ? '.coast-head' : '.mv-header').length,p).toBe(1);

@@ -1,27 +1,13 @@
-// Explicit B URLs never change the control site's language preference.
-(() => {
-  const picker = document.querySelector('.coast-head select');
-  const current = picker.value;
-  picker.addEventListener('change', () => {
-    const dir = picker.value;
-    if (dir === current) return;
-    let page = document.documentElement.dataset.coastPage ||
-      (document.querySelector('[data-auto-download]') ? 'thank-you.html' : 'index.html');
-    if (dir !== 'en') {
-      if (page === 'start.html') page = 'pricing.html';
-      if (['privacy.html','terms.html','download-stats.html','changelog.html'].includes(page)) page = 'index.html';
-    }
-    const target = new URL('/b/' + (dir === 'en' ? '' : dir + '/') +
-      (page === 'index.html' ? '' : page), location.origin);
-    const query = new URLSearchParams(location.search);
-    for (const key of ['platform','plan','q']) {
-      if (query.has(key)) target.searchParams.set(key, query.get(key));
-    }
-    if (page !== 'index.html') target.hash = location.hash;
-    location.assign(target);
-  });
-  window.addEventListener('pageshow', () => { picker.value = current; });
-})();
+// Keep the current search or plan, without forwarding checkout or auto-download tokens.
+document.querySelectorAll('.coast-head .mv-language a').forEach(link => {
+  const target = new URL(link.href);
+  const query = new URLSearchParams(location.search);
+  for (const key of ['platform','plan','q']) {
+    if (query.has(key)) target.searchParams.set(key, query.get(key));
+  }
+  if (!target.pathname.endsWith('/')) target.hash = location.hash;
+  link.href = target.href;
+});
 
 if (document.querySelector(".coast-head #menu")) {
   const menu = document.querySelector('#menu');

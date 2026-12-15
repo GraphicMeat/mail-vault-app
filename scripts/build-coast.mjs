@@ -11,7 +11,7 @@ import { buildIndex } from './build-search-index.mjs';
 const root = resolve('website');
 const read = file => readFileSync(join(root, file), 'utf8');
 const template = load(read('b/index.html'));
-const languages = template('.locale option').map((_, el) => el.attribs.value).get();
+const languages = template('.mv-language a').map((_, el) => el.attribs.href.split('/')[2] || 'en').get();
 const folders = ['', 'blog', 'guides', 'faq', 'features', 'compare'];
 const prefix = lang => lang === 'en' ? '' : lang + '/';
 const base = 'https://mailvaultapp.com';
@@ -60,14 +60,12 @@ function shell(lang) {
     const label = page === 'guides' ? (dir ? guide : 'Guides') : labels.get('/'+page+'.html');
     nav.append($('<a>').attr('href',local+page+'.html').text(label));
   }
+  $('.mv-language').replaceWith(source.html('.mv-language'));
   $('.brand').attr('href',local);
   $('img').each((_, el) => { el.attribs.src = '/b/' + el.attribs.src; });
   $('.bar .small').removeAttr('data-get data-place').attr('href',dir ? local+'get-started.html?plan=free' : '/b/#download');
   if (dir) {
     $('.bar .small').text(download);
-    $('.locale span').text(lang.slice(0,2).toUpperCase());
-    $('.locale option[value="'+lang+'"]').attr('selected','');
-    $('.locale select').attr('aria-label', source('.mv-language summary').attr('aria-label'));
     $('#menu').attr('aria-label',source('.mv-mobile-menu summary').attr('aria-label') || 'Menu');
     $('.site-map h3').eq(1).text(labels.get('/docs.html'));
     $('.site-map h3').eq(2).text(labels.get('https://github.com/GraphicMeat/mail-vault-app/discussions')?.replace(' ↗','') || 'Community');
@@ -126,12 +124,18 @@ export function render(file, lang, layout = shell(lang)) {
   $('html').attr({'data-variant':'b','data-coast-page':name});
   $('meta[name="robots"],link[rel="alternate"][hreflang],link[rel="icon"]').remove();
   $('meta[name="theme-color"]').attr('content','#0956a9');
-  $('head').append('<meta name="robots" content="noindex,follow"><link rel="icon" href="/b/mailvault-icon-blue.png"><link rel="stylesheet" href="/b/shell.css"><link rel="stylesheet" href="/b/pages.css"><script defer src="/b/locale.js"></script>');
+  $('head').append('<meta name="robots" content="noindex,follow"><link rel="icon" href="/b/mailvault-icon-blue.png"><link rel="stylesheet" href="/b/shell.css?v=lang1"><link rel="stylesheet" href="/b/pages.css"><script defer src="/b/locale.js?v=lang1"></script>');
   $('script[src^="/gm.js"]').attr('data-tag','coast-b');
-  $('script[src^="/assets/english-site.js"]').attr('src','/assets/english-site.js?v=coast3');
+  $('script[src^="/assets/english-site.js"]').attr('src','/assets/english-site.js?v=coast4');
   $('.mv-studio').remove();
   $('.mv-header').replaceWith(layout.header);
   $('.mv-footer').replaceWith(layout.footer);
+  $('.coast-head .mv-language a').each((_, link) => {
+    const target = link.attribs.hreflang.toLowerCase().replace('zh-hans','zh');
+    const folder = prefix(target);
+    const page = name === 'start.html' && folder ? 'pricing.html' : name;
+    link.attribs.href = '/b/' + folder + (page !== 'index.html' && destinations.has(folder + page) ? page : '');
+  });
   if (name === 'index.html') localizedHome($);
   if (name === 'features.html') features($,lang);
   if (lang === 'en') $('#help-q').attr('placeholder','Search MailVault');

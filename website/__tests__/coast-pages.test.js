@@ -11,7 +11,7 @@ it.each(['blog.html','features.html','de/features.html','guides.html','faq.html'
     const html = render(file,language);
     const $ = load(html);
     expect($('meta[name=robots]').attr('content')).toContain('noindex');
-    expect($('.coast-head .locale option')).toHaveLength(9);
+    expect($('.coast-head .mv-language a[hreflang]')).toHaveLength(9);
     expect($('.coast-foot .brand')).toHaveLength(1);
     expect($('.coast-head .brand').attr('href')).toBe(language === 'en' ? '/b/' : '/b/'+language+'/');
     expect($('script[src^="/gm.js"]').attr('data-tag')).toBe('coast-b');
@@ -84,4 +84,13 @@ it('explains optional Premium alongside the download and distinguishes backup ty
   expect($('.hero .fine strong').text()).toBe('Free to use. Premium is optional.');
   expect($('details').text()).toContain('back up your mail manually');
   expect($('details').text()).toContain('Premium adds scheduled backups');
+});
+
+it('keeps the active language, article and editorial variant when switching languages', () => {
+  const $ = load(render('de/guides/backup-email-linux.html','de'));
+  const picker = $('.coast-head details.mv-language');
+  expect(picker.find('summary .mv-language-name').text()).toBe('Deutsch');
+  expect(picker.find('a[aria-current=page]').attr('hreflang')).toBe('de');
+  expect(picker.find('a[hreflang="zh-Hans"]').attr('href')).toBe('/b/zh/guides/backup-email-linux.html');
+  expect(picker.find('a[hreflang=en]').attr('href')).toBe('/b/guides/backup-email-linux.html');
 });
