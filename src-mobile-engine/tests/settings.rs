@@ -172,6 +172,10 @@ fn account_row_marks_tint_a_new_store_and_leave_an_existing_one_unmarked() {
     assert_eq!(e.rpc("mobile.prefs.set", json!({ "accountRowMarks": "rainbow" })).unwrap_err().code(), "INVALID");
     drop(e);
     assert_eq!(engine(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["accountRowMarks"], bar, "the choice survives a reopen");
+    // The whole store gone bad, its log too: a log left beside the garbage would hand the old
+    // pages to the rebuilt file.
     std::fs::write(tmp.path().join("mobile.db"), b"this is not a sqlite database, just garbage bytes").unwrap();
+    let _ = std::fs::remove_file(tmp.path().join("mobile.db-wal"));
+    let _ = std::fs::remove_file(tmp.path().join("mobile.db-shm"));
     assert_eq!(engine(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["accountRowMarks"], json!({}), "a store rebuilt over a corrupt one");
 }
