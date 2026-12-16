@@ -193,6 +193,23 @@
         "pt-br": "Se você precisa de recursos de conformidade para uma empresa, leia <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">alternativas ao MailStore Server</a>. Se o seu e-mail antigo está em arquivos PST, o MailVault Premium importa os e-mails deles, e o MailStore Home no Windows os lê de graça. Para arquivar e-mails pessoais em um Mac, o MailVault resolve, e o app básico é gratuito.",
         "zh": "如果你需要面向企业的合规功能，请阅读<a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Server 替代方案</a>。如果你的旧邮件在 PST 文件里，MailVault Premium 可以导入其中的邮件，Windows 上的 MailStore Home 则可免费读取。在 Mac 上做个人邮件归档，MailVault 就能胜任，而且核心应用是免费的。"
       }
+    },
+    {
+      "after": "2.27.0",
+      "file": "blog/inbox-zero-three-inboxes.html",
+      "find": "<h2 id=\"limits\">What groups do not do</h2>",
+      "replace": "<p>If you use MailVault on your phone, set it up by scanning the code on your computer. Your groups come along: order, members, color, emoji and which ones are folded.</p>\n<h2 id=\"limits\">What groups do not do</h2>",
+      "block": "If you use MailVault on your phone, set it up by scanning the code on your computer. Your groups come along: order, members, color, emoji and which ones are folded.",
+      "translations": {
+        "de": "Wenn du MailVault auf dem Telefon nutzt, richte es ein, indem du den Code auf deinem Computer scannst. Deine Gruppen kommen mit: Reihenfolge, Mitglieder, Farbe, Emoji und welche zugeklappt sind.",
+        "fr": "Si vous utilisez MailVault sur votre téléphone, configurez-le en scannant le code affiché sur votre ordinateur. Vos groupes suivent : l'ordre, les membres, la couleur, l'emoji et lesquels sont repliés.",
+        "es": "Si usas MailVault en el móvil, configúralo escaneando el código que aparece en tu ordenador. Tus grupos vienen contigo: el orden, las cuentas, el color, el emoji y cuáles están plegados.",
+        "it": "Se usi MailVault sul telefono, configuralo inquadrando il codice sul tuo computer. I tuoi gruppi ti seguono: ordine, account, colore, emoji e quali sono chiusi.",
+        "ja": "スマートフォンでも MailVault を使っているなら、パソコンに表示されるコードを読み取って設定してください。グループもそのまま引き継がれます。順番、メンバー、色、絵文字、どれを折りたたんでいるかまで。",
+        "ko": "휴대폰에서도 MailVault를 쓴다면, 컴퓨터에 나오는 코드를 스캔해서 설정하세요. 그룹도 함께 넘어옵니다. 순서, 소속 계정, 색상, 이모지, 어떤 그룹을 접어 두었는지까지요.",
+        "zh": "如果你在手机上使用 MailVault，扫描电脑上的二维码就能设置好。你的分组也会一起过去：顺序、成员、颜色、emoji，以及哪些是折叠的。",
+        "pt-br": "Se você usa o MailVault no celular, configure-o escaneando o código no seu computador. Seus grupos vão junto: ordem, membros, cor, emoji e quais estão recolhidos."
+      }
     }
   ]
 }

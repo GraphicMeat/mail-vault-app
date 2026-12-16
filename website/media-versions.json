@@ -137,6 +137,17 @@
       ]
     },
     {
+      "version": "2.27.0",
+      "evidence": "Captured on the Mac mini from this branch's scripts/screenshots (account groups scene: groups Private, Work and Testing over seven demo accounts), English mock demo mailbox, light and dark; package.json is 2.27.0 and the sidebar in the captures reads MailVault v2.27.0.",
+      "assets": [
+        "/screenshots/groups-sidebar-folded-detail",
+        "/screenshots/groups-sidebar-open-detail",
+        "/screenshots/groups-inbox",
+        "/screenshots/groups-settings",
+        "/screenshots/groups-account-picker-detail"
+      ]
+    },
+    {
       "version": "2.16.0",
       "captureCommit": "0ddfa4a24e3e54470c4f79261ea2ae8cfb1a7a7c",
       "evidence": "Corrected undo toast capture in the same 2.16.0 screenshot session.",

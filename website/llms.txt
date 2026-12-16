@@ -93,6 +93,7 @@
 - [Email Is Stuck in 1982](https://mailvaultapp.com/blog/email-stuck-in-the-past.html): link and sender warnings for scams, inbox zero with saved views, and emptying a full mailbox by archiving, backing up and deleting from the server; free and Premium parts marked
 - [Best MailStore Alternative for 2027](https://mailvaultapp.com/blog/best-mailstore-alternative-2027.html): MailStore's history since 2006, why a Windows-only archive that cannot send mail needs replacing, and replying to a 2012 email in MailVault on macOS, Windows or Linux
 - [Inbox Zero for One Sender](https://mailvaultapp.com/blog/inbox-zero-keep-one-senders-emails-in-a-view.html): make a view from one email address, read every email from that sender across accounts in one list, and keep them out of the inbox with Hide view mail (free; three views of your own on the free plan)
+- [Inbox Zero Is Easier With Three Inboxes Instead of One](https://mailvaultapp.com/blog/inbox-zero-three-inboxes.html): splitting email accounts into account groups (Private, Work, Testing), one combined inbox per group, setting groups up in Settings > Accounts > Groups, and what groups do not do
 - [Searching 50,000 emails in milliseconds](https://mailvaultapp.com/blog/search-50000-emails-in-milliseconds.html): measured search performance, SQLite FTS5, trigram indexing, and local search diagrams
 
 ## Optional
