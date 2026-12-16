@@ -2,8 +2,6 @@
   "74b986ea8cc6": "核对日期为 <time datetime=\"2026-11-22\" data-article-reviewed=\"\">2026 年 11 月 22 日</time>。",
   "7069013cd9c2": "EML 会保留发件人、收件人、日期和主题等邮件头。MIME 可以把 HTML、纯文本和附件放进同一文件。邮箱文件夹、已读状态和帐户设置在邮件之外单独管理。<a href=\"https://www.rfc-editor.org/rfc/rfc5322.html\">互联网邮件格式</a> · <a href=\"https://www.rfc-editor.org/rfc/rfc2045.html\">MIME 规范</a>",
   "6c6b4de6408f": "单独保存记录时可选 EML，例如一封附有原始附件的收据邮件。要一起导入某个文件夹中的邮件，可以在目标应用支持的情况下选用 <a href=\"/blog/what-is-an-mbox-file.html\">MBOX</a>。<a href=\"/guides/backup-gmail-to-eml.html\">将仍在 Gmail 中的邮件备份为 EML</a>。",
-  "3fdf3856d021": "什么是 EML 文件？ - MailVault 博客",
-  "38f8b3fcae26": "什么是 EML 文件？",
   "ad38559c2090": "一个 EML 文件包含一封邮件，包括邮件头、正文和随邮件保存的附件。它适合保存或转移单封邮件。",
   "5053b695e336": "EML 保留哪些内容",
   "33270d2f5af5": "如何打开 EML 文件",

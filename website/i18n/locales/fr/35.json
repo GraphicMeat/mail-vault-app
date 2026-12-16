@@ -136,5 +136,19 @@
   "b1dacd1f15b9": "Oui. MailVault est freemium : lire, écrire, répondre, rechercher et archiver manuellement sont gratuits, sans limite de durée et sans compte. Premium est optionnel et ajoute l'automatisation et des outils avancés. Si vous résiliez Premium, votre courrier enregistré reste à vous et les fonctions gratuites restent disponibles.",
   "80a45f64216e": "C'est toute la mise en place. Pas de dossier à créer, pas de règle à écrire, rien à configurer chez votre fournisseur de messagerie. Une vue est un ensemble de filtres enregistrés sur votre courrier : elle ne déplace rien, et elle regarde dans tous les comptes que vous avez ajoutés. L'aperçu dans le formulaire montre ce que la vue trouve avant que vous l'enregistriez.",
   "ced18a4abdf2": "Le champ Expéditeur de la nouvelle vue contient son adresse, le seul filtre dont elle a besoin.",
-  "ce21f7d8992b": "Ouvrez la vue depuis Vues dans la barre latérale. Ses e-mails de tous les comptes sont dans une seule liste : le moodboard et le devis reçus sur votre adresse professionnelle, la question sur les étagères sur la personnelle, la facture d'acompte sur la boîte des comptes. La vue indique aussi combien de ses e-mails ne sont pas lus, si bien que vous voyez d'un coup d'œil si elle a écrit."
+  "ce21f7d8992b": "Ouvrez la vue depuis Vues dans la barre latérale. Ses e-mails de tous les comptes sont dans une seule liste : le moodboard et le devis reçus sur votre adresse professionnelle, la question sur les étagères sur la personnelle, la facture d'acompte sur la boîte des comptes. La vue indique aussi combien de ses e-mails ne sont pas lus, si bien que vous voyez d'un coup d'œil si elle a écrit.",
+  "87114fc691c9": "Qu’est-ce qu’un fichier EML et comment l’ouvrir ? Exemples",
+  "e4bff3461e7c": "Que fait « Enregistrer au format EML » ? Cette commande crée un fichier distinct pour le message sélectionné. Le message reste dans votre boîte mail. Si vous le déplacez ou le supprimez, le fichier reste intact.",
+  "6cee95f150b6": "À quoi ressemble le contenu d’un fichier EML ?",
+  "8e6aa9ad1a54": "Dans cet extrait, les deux premières lignes sont des en-têtes. Le corps du message commence après la ligne vide. Un message en plusieurs parties peut contenir le texte et un reçu PDF dans des parties MIME distinctes.",
+  "ca07cea01fbc": "Pourquoi ai-je reçu un fichier .eml en pièce jointe ?",
+  "c6f455942add": "On vous a peut-être transféré un e-mail entier sous forme de fichier. Ouvrez le fichier .eml dans votre application de messagerie pour voir l’expéditeur et l’objet d’origine. Si vous attendez un PDF, vérifiez les pièces jointes de ce message.",
+  "581b6f2ad963": "Mon identifiant de messagerie est-il mon adresse e-mail ?",
+  "8a56824b36c8": "Pour vous connecter, vous pouvez avoir besoin de votre adresse e-mail. Si le support vous demande le Message-ID d’un e-mail précis, copiez l’identifiant dans les en-têtes de ce message.",
+  "0149c314a9e0": "Retrouver un message dans Gmail grâce à son identifiant",
+  "b0e01bbc8077": "Pour retrouver la réponse de l’exemple ci-dessous, collez cette requête dans Gmail. Pour votre propre message, remplacez la valeur après les deux-points par son Message-ID sans les chevrons.",
+  "61a5fa514a6a": "Dans Apple Mail, sélectionnez une boîte puis choisissez Boîte aux lettres → Exporter la boîte aux lettres. Pour tester la copie, choisissez Fichier → Importer des boîtes aux lettres, sélectionnez Apple Mail et importez le paquet .mbox enregistré. Ouvrez un ancien message et sa pièce jointe dans la boîte importée.",
+  "5327652e1d46": "L’iPhone stocke-t-il les e-mails localement ?",
+  "7ee1e560a6c6": "Oui. Apple Mail télécharge des messages sur votre iPhone. Si vous retirez le compte de l’appareil, ces copies risquent de disparaître. Sauvegardez d’abord les messages importants séparément et vérifiez que vous pouvez les ouvrir sans vous connecter.",
+  "2f046c73f97c": "Qu’est-ce qu’un fichier EML et comment l’ouvrir ? Exemples - Blog MailVault"
 }

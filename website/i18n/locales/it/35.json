@@ -136,5 +136,19 @@
   "b1dacd1f15b9": "Sì. MailVault è freemium: leggere, scrivere, rispondere, cercare e archiviare manualmente sono gratis, senza limite di tempo e senza account. Premium è opzionale e aggiunge automazione e strumenti avanzati. Se annulli Premium, la posta salvata resta tua e le funzioni gratuite restano disponibili.",
   "80a45f64216e": "Tutto qui. Non c'è nessuna cartella da creare, nessuna regola da scrivere e nulla da impostare presso il tuo provider di posta. Una vista è un insieme di filtri salvato sulla tua posta: non sposta nulla e guarda in tutti gli account che hai aggiunto. L'anteprima nel modulo mostra cosa trova la vista prima che tu la salvi.",
   "ced18a4abdf2": "Il campo Mittente della nuova vista contiene il suo indirizzo, l'unico filtro di cui ha bisogno.",
-  "ce21f7d8992b": "Apri la vista da Viste nella barra laterale. Le sue email di tutti gli account sono in un unico elenco: il moodboard e il preventivo dall'indirizzo di lavoro, la domanda sugli scaffali da quello personale, la fattura dell'acconto dalla casella dei conti. La vista mostra anche quante sue email non hai letto, così capisci a colpo d'occhio se ha scritto."
+  "ce21f7d8992b": "Apri la vista da Viste nella barra laterale. Le sue email di tutti gli account sono in un unico elenco: il moodboard e il preventivo dall'indirizzo di lavoro, la domanda sugli scaffali da quello personale, la fattura dell'acconto dalla casella dei conti. La vista mostra anche quante sue email non hai letto, così capisci a colpo d'occhio se ha scritto.",
+  "87114fc691c9": "Cos’è un file EML e come si apre? Esempi pratici",
+  "e4bff3461e7c": "Cosa significa «Salva come EML»? Il comando crea un file separato per il messaggio selezionato. L’email rimane nella casella. Se la sposti o la elimini dalla casella, il file resta invariato.",
+  "6cee95f150b6": "Com’è fatto un file EML?",
+  "8e6aa9ad1a54": "In questo estratto le prime due righe sono intestazioni. Il corpo del messaggio inizia dopo la riga vuota. Un’email composta da più parti può contenere il testo e una ricevuta PDF in parti MIME distinte.",
+  "ca07cea01fbc": "Perché ho ricevuto un allegato .eml?",
+  "c6f455942add": "Qualcuno potrebbe averti inoltrato un’intera email come file. Apri il file .eml nell’app di posta per vedere il mittente e l’oggetto originali. Se aspettavi un PDF, controlla gli allegati di quel messaggio.",
+  "581b6f2ad963": "L’ID email è il mio indirizzo email?",
+  "8a56824b36c8": "Per accedere a un servizio può servirti il tuo indirizzo email. Se l’assistenza ti chiede il Message-ID di una specifica email, copia l’identificativo dalle intestazioni di quel messaggio.",
+  "0149c314a9e0": "Come trovare un messaggio tramite ID in Gmail",
+  "b0e01bbc8077": "Per trovare la risposta dell’esempio seguente, incolla questa ricerca in Gmail. Per cercare una tua email, sostituisci il valore dopo i due punti con il suo Message-ID senza parentesi angolari.",
+  "61a5fa514a6a": "In Apple Mail seleziona una casella e scegli Casella → Esporta casella di posta. Per verificare la copia, scegli File → Importa caselle, seleziona Apple Mail e importa il pacchetto .mbox salvato. Apri un vecchio messaggio e il relativo allegato nella casella importata.",
+  "5327652e1d46": "L’iPhone salva le email in locale?",
+  "7ee1e560a6c6": "Sì. Apple Mail scarica i messaggi sull’iPhone. Se rimuovi l’account dal telefono, potresti perdere anche queste copie. Prima salva separatamente i messaggi importanti e verifica di poterli aprire senza accedere all’account.",
+  "2f046c73f97c": "Cos’è un file EML e come si apre? Esempi pratici - Blog MailVault"
 }

@@ -136,5 +136,19 @@
   "b1dacd1f15b9": "Sim. O MailVault é freemium: ler, escrever, responder, buscar e arquivar manualmente são gratuitos, sem limite de tempo e sem conta. O Premium é opcional e acrescenta automação e ferramentas avançadas. Se você cancelar o Premium, seus e-mails salvos continuam sendo seus e os recursos gratuitos continuam disponíveis.",
   "80a45f64216e": "Pronto, essa é toda a configuração. Não há pasta para criar, regra para escrever nem nada para configurar no seu provedor de e-mail. Uma visão é um conjunto salvo de filtros sobre os seus e-mails: ela não move nada e olha todas as contas que você adicionou. A prévia no formulário mostra o que a visão encontra antes de você salvar.",
   "ced18a4abdf2": "O campo Remetente da nova visão contém o endereço dela, o único filtro de que ela precisa.",
-  "ce21f7d8992b": "Abra a visão em Visões, na barra lateral. Os e-mails dela, de todas as contas, estão em uma única lista: o moodboard e o orçamento do endereço de trabalho, a pergunta sobre as prateleiras do pessoal, a fatura do sinal da caixa das contas. A visão também mostra quantos e-mails dela não foram lidos, e assim você vê num relance se ela escreveu."
+  "ce21f7d8992b": "Abra a visão em Visões, na barra lateral. Os e-mails dela, de todas as contas, estão em uma única lista: o moodboard e o orçamento do endereço de trabalho, a pergunta sobre as prateleiras do pessoal, a fatura do sinal da caixa das contas. A visão também mostra quantos e-mails dela não foram lidos, e assim você vê num relance se ela escreveu.",
+  "87114fc691c9": "O que é um arquivo EML? Como abrir e exemplos",
+  "e4bff3461e7c": "O que significa “Salvar como EML”? Essa opção cria um arquivo separado com a mensagem selecionada. O e-mail continua na caixa de correio. Se você mover ou excluir a mensagem da caixa, o arquivo permanece intacto.",
+  "6cee95f150b6": "Como é um arquivo EML por dentro?",
+  "8e6aa9ad1a54": "Neste trecho, as duas primeiras linhas são cabeçalhos. O corpo da mensagem começa depois da linha em branco. Um e-mail com várias partes pode guardar o texto e um recibo em PDF em partes MIME separadas.",
+  "ca07cea01fbc": "Por que recebi um arquivo .eml em anexo?",
+  "c6f455942add": "Alguém pode ter encaminhado um e-mail inteiro como arquivo. Abra o .eml no aplicativo de e-mail para ver o remetente e o assunto originais. Se você esperava um PDF, confira os anexos dessa mensagem.",
+  "581b6f2ad963": "O ID do e-mail é o meu endereço?",
+  "8a56824b36c8": "Na tela de login, o serviço pode pedir o endereço da sua conta. Se o suporte pedir o Message-ID de um e-mail específico, copie o identificador nos cabeçalhos dessa mensagem.",
+  "0149c314a9e0": "Como encontrar uma mensagem pelo ID no Gmail",
+  "b0e01bbc8077": "Para encontrar a resposta do exemplo abaixo, cole esta pesquisa no Gmail. Para buscar seu próprio e-mail, substitua o valor depois dos dois-pontos pelo Message-ID da mensagem, sem os sinais de menor e maior.",
+  "61a5fa514a6a": "No Mail da Apple, selecione uma caixa e escolha Caixa de Correio → Exportar Caixa de Correio. Para testar a cópia, abra a opção Importar Caixas de Correio, selecione Mail da Apple e importe o pacote .mbox salvo. Abra uma mensagem antiga e o anexo dela na caixa importada.",
+  "5327652e1d46": "O iPhone salva os e-mails localmente?",
+  "7ee1e560a6c6": "Sim. O Mail da Apple baixa mensagens no iPhone. Ao remover a conta do aparelho, você pode perder essas cópias. Antes disso, salve as mensagens importantes separadamente e confira se consegue abri-las sem entrar na conta.",
+  "2f046c73f97c": "O que é um arquivo EML? Como abrir e exemplos - Blog do MailVault"
 }

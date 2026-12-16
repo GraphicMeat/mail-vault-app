@@ -2,8 +2,6 @@
   "74b986ea8cc6": "Vérifié le <time datetime=\"2026-11-22\" data-article-reviewed=\"\">22 novembre 2026</time>.",
   "7069013cd9c2": "Un EML conserve des en-têtes tels que l’expéditeur, le destinataire, la date et l’objet. MIME permet de regrouper HTML, texte brut et pièces jointes dans un fichier. Les dossiers, l’état de lecture et les réglages du compte sont gérés séparément. <a href=\"https://www.rfc-editor.org/rfc/rfc5322.html\">Format des messages Internet</a> · <a href=\"https://www.rfc-editor.org/rfc/rfc2045.html\">Spécification MIME</a>",
   "6c6b4de6408f": "Choisissez EML pour des documents individuels, par exemple un reçu avec sa pièce jointe d’origine. Pour importer en bloc les messages d’un dossier, utilisez <a href=\"/blog/what-is-an-mbox-file.html\">MBOX</a> si l’application de destination le prend en charge. <a href=\"/guides/backup-gmail-to-eml.html\">Sauvegarder en EML les messages encore dans Gmail</a>.",
-  "3fdf3856d021": "Qu’est-ce qu’un fichier EML ? - Blog MailVault",
-  "38f8b3fcae26": "Qu’est-ce qu’un fichier EML ?",
   "ad38559c2090": "Un fichier EML contient un e-mail avec ses en-têtes, son corps et les pièces jointes enregistrées. Utilisez-le pour conserver ou déplacer des messages individuels.",
   "5053b695e336": "Ce que conserve EML",
   "33270d2f5af5": "Ouvrir un fichier EML",

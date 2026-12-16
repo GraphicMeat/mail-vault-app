@@ -2,8 +2,6 @@
   "74b986ea8cc6": "Verificato il <time datetime=\"2026-11-22\" data-article-reviewed=\"\">22 novembre 2026</time>.",
   "7069013cd9c2": "Un EML conserva intestazioni come mittente, destinatario, data e oggetto. MIME permette di includere HTML, testo semplice e allegati nello stesso file. Cartelle, stato di lettura e impostazioni dell’account sono separati dal messaggio. <a href=\"https://www.rfc-editor.org/rfc/rfc5322.html\">Formato dei messaggi Internet</a> · <a href=\"https://www.rfc-editor.org/rfc/rfc2045.html\">Specifiche MIME</a>",
   "6c6b4de6408f": "Scegli EML per singoli documenti, come una ricevuta con il suo allegato originale. Per importare insieme i messaggi di una cartella, usa <a href=\"/blog/what-is-an-mbox-file.html\">MBOX</a> se l’app di destinazione lo supporta. <a href=\"/guides/backup-gmail-to-eml.html\">Salvare in EML i messaggi ancora in Gmail</a>.",
-  "3fdf3856d021": "Che cos’è un file EML? - Blog MailVault",
-  "38f8b3fcae26": "Che cos’è un file EML?",
   "ad38559c2090": "Un file EML contiene una singola email con intestazioni, corpo e gli eventuali allegati salvati. Usalo per conservare o spostare singoli messaggi.",
   "5053b695e336": "Cosa conserva EML",
   "33270d2f5af5": "Come aprire un file EML",

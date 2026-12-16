@@ -2,8 +2,6 @@
   "74b986ea8cc6": "確認日：<time datetime=\"2026-11-22\" data-article-reviewed=\"\">2026年11月22日</time>。",
   "7069013cd9c2": "EMLには差出人、宛先、日付、件名などのヘッダが残ります。MIMEにより、HTML、プレーンテキスト、添付ファイルを同じファイルに含められます。フォルダ、既読状態、アカウント設定はメッセージとは別に管理されます。<a href=\"https://www.rfc-editor.org/rfc/rfc5322.html\">インターネットメッセージ形式</a> · <a href=\"https://www.rfc-editor.org/rfc/rfc2045.html\">MIME仕様</a>",
   "6c6b4de6408f": "元の添付ファイルが付いた領収書など、個別の記録にはEMLを選びます。フォルダ内のメールをまとめて読み込む場合は、移行先のアプリが対応していれば<a href=\"/blog/what-is-an-mbox-file.html\">MBOX</a>を使います。<a href=\"/guides/backup-gmail-to-eml.html\">Gmailに残っているメールをEML形式でバックアップする</a>。",
-  "3fdf3856d021": "EMLファイルとは？ - MailVaultブログ",
-  "38f8b3fcae26": "EMLファイルとは？",
   "ad38559c2090": "EMLファイルにはメール1通が入り、ヘッダ、本文、一緒に保存された添付ファイルが含まれます。個別のメールを保管したり移したりするときに使います。",
   "5053b695e336": "EMLに残る内容",
   "33270d2f5af5": "EMLファイルを開く方法",

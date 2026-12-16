@@ -136,5 +136,19 @@
   "b1dacd1f15b9": "Ja. MailVault ist Freemium: Lesen, Schreiben, Antworten, Suchen und manuelles Archivieren sind kostenlos, ohne Zeitlimit und ohne Konto. Premium ist optional und ergänzt Automatisierung und erweiterte Werkzeuge. Wenn du Premium kündigst, bleibt deine gespeicherte Post bei dir und die kostenlosen Funktionen bleiben verfügbar.",
   "80a45f64216e": "Mehr ist nicht nötig. Du legst keinen Ordner an, schreibst keine Regel und stellst bei deinem E-Mail-Anbieter nichts ein. Eine Ansicht ist eine gespeicherte Reihe von Filtern über deine E-Mails: Sie verschiebt nichts und schaut über alle Konten, die du hinzugefügt hast. Die Vorschau im Formular zeigt, was die Ansicht findet, bevor du speicherst.",
   "ced18a4abdf2": "Das Feld Absender der neuen Ansicht enthält ihre Adresse, den einzigen Filter, den sie braucht.",
-  "ce21f7d8992b": "Öffne die Ansicht über Ansichten in der Seitenleiste. Ihre E-Mails aus allen Konten stehen in einer Liste: das Moodboard und das Angebot von deiner Arbeitsadresse, die Frage zu den Regalen von deiner privaten, die Rechnung für die Anzahlung aus dem Buchhaltungspostfach. Die Ansicht zeigt auch, wie viele ihrer E-Mails ungelesen sind, sodass du auf einen Blick siehst, ob sie geschrieben hat."
+  "ce21f7d8992b": "Öffne die Ansicht über Ansichten in der Seitenleiste. Ihre E-Mails aus allen Konten stehen in einer Liste: das Moodboard und das Angebot von deiner Arbeitsadresse, die Frage zu den Regalen von deiner privaten, die Rechnung für die Anzahlung aus dem Buchhaltungspostfach. Die Ansicht zeigt auch, wie viele ihrer E-Mails ungelesen sind, sodass du auf einen Blick siehst, ob sie geschrieben hat.",
+  "87114fc691c9": "Was ist eine EML-Datei? Öffnen und verstehen mit Beispielen",
+  "e4bff3461e7c": "Was bedeutet „Als EML speichern“? Du speicherst die ausgewählte Nachricht als eigene Datei. Die E-Mail bleibt im Postfach. Wenn du sie dort verschiebst oder löschst, bleibt die Datei unverändert.",
+  "6cee95f150b6": "Wie sieht eine EML-Datei von innen aus?",
+  "8e6aa9ad1a54": "Die ersten beiden Zeilen in diesem Ausschnitt sind Kopfzeilen. Nach der Leerzeile beginnt der Nachrichtentext. Eine mehrteilige E-Mail kann den Text und einen PDF-Beleg in getrennten MIME-Teilen enthalten.",
+  "ca07cea01fbc": "Warum habe ich eine .eml-Datei als Anhang erhalten?",
+  "c6f455942add": "Vielleicht hat dir jemand eine ganze E-Mail als Datei weitergeleitet. Öffne die .eml-Datei in deinem Mailprogramm, um den ursprünglichen Absender und den Betreff zu sehen. Wenn du eine PDF-Datei erwartest, prüfe die Anhänge dieser Nachricht.",
+  "581b6f2ad963": "Ist meine E-Mail-ID dasselbe wie meine E-Mail-Adresse?",
+  "8a56824b36c8": "Bei der Anmeldung kann deine E-Mail-Adresse gemeint sein. Fragt der Support nach der Message-ID einer bestimmten E-Mail, kopiere die Kennung aus den Kopfzeilen dieser Nachricht.",
+  "0149c314a9e0": "Eine Nachricht in Gmail anhand der ID finden",
+  "b0e01bbc8077": "Kopiere diese Suchanfrage in Gmail, um die Antwort aus dem folgenden Beispiel zu finden. Für deine eigene E-Mail ersetzt du den Wert nach dem Doppelpunkt durch die Message-ID ohne spitze Klammern.",
+  "61a5fa514a6a": "Wähle in Apple Mail ein Postfach und dann „Postfach“ → „Postfach exportieren“. Um die Kopie zu testen, wähle „Ablage“ → „Postfächer importieren“ und dann „Apple Mail“. Importiere das gespeicherte .mbox-Paket und öffne im importierten Postfach eine ältere Nachricht und ihren Anhang.",
+  "5327652e1d46": "Speichert das iPhone E-Mails lokal?",
+  "7ee1e560a6c6": "Ja. Apple Mail lädt Nachrichten auf dein iPhone. Wenn du das Konto vom Gerät entfernst, können auch diese Kopien verschwinden. Sichere wichtige Nachrichten vorher separat und prüfe, ob du sie ohne Anmeldung öffnen kannst.",
+  "2f046c73f97c": "Was ist eine EML-Datei? Öffnen und verstehen mit Beispielen - MailVault-Blog"
 }

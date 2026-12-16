@@ -61,7 +61,7 @@
 
 ## Email guides and research
 
-- [What is an EML file?](https://mailvaultapp.com/blog/what-is-an-eml-file.html): what an exported message contains, how to open it, and how to verify its attachments offline
+- [What Is an EML File? How to Open One, With Examples](https://mailvaultapp.com/blog/what-is-an-eml-file.html): what an exported message contains, how to open it, and how to verify its attachments offline
 - [How Does IMAP Work?](https://mailvaultapp.com/blog/how-does-imap-work.html): Learn how IMAP syncs email folders and read status across devices, what works offline, and when you need a separate backup.
 - [How Does SMTP Work?](https://mailvaultapp.com/blog/how-does-smtp-work.html): Follow an email from your app to the recipient’s mail server, and learn when SMTP uses ports 587, 465, and 25.
 - [How Does POP3 Work?](https://mailvaultapp.com/blog/how-does-pop3-work.html): Learn how POP3 downloads email, when copies stay on the server, and what to check before you switch email apps.

@@ -2,8 +2,6 @@
   "74b986ea8cc6": "검토일 <time datetime=\"2026-11-22\" data-article-reviewed=\"\">2026년 11월 22일</time>.",
   "7069013cd9c2": "EML은 보낸 사람, 받는 사람, 날짜, 제목 등의 헤더를 보존합니다. MIME을 사용하면 HTML, 일반 텍스트, 첨부 파일을 한 파일에 담을 수 있습니다. 메일 폴더, 읽음 상태, 계정 설정은 메시지와 별도로 관리됩니다. <a href=\"https://www.rfc-editor.org/rfc/rfc5322.html\">인터넷 메시지 형식</a> · <a href=\"https://www.rfc-editor.org/rfc/rfc2045.html\">MIME 규격</a>",
   "6c6b4de6408f": "원본 첨부 파일이 있는 영수증처럼 개별 기록은 EML로 보관하세요. 폴더 안의 메시지를 한꺼번에 가져오려면 대상 앱이 지원할 때 <a href=\"/blog/what-is-an-mbox-file.html\">MBOX</a>를 사용하세요. <a href=\"/guides/backup-gmail-to-eml.html\">Gmail에 남아 있는 메시지를 EML로 백업하기</a>.",
-  "3fdf3856d021": "EML 파일이란? - MailVault 블로그",
-  "38f8b3fcae26": "EML 파일이란?",
   "ad38559c2090": "EML 파일에는 이메일 한 통의 헤더, 본문, 함께 저장된 첨부 파일이 담깁니다. 개별 이메일을 보관하거나 옮길 때 사용합니다.",
   "5053b695e336": "EML에 보존되는 내용",
   "33270d2f5af5": "EML 파일 열기",
