@@ -16,7 +16,7 @@ const settingsState = {
 };
 
 // Isolate variant preferences so a visit never replaces the control's saved workspace.
-export const coastDemo = new URLSearchParams(globalThis.location?.search).get('variant') === 'b';
+export const coastDemo = (globalThis.mvDesign || new URLSearchParams(globalThis.location?.search).get('variant')) === 'b';
 
 const settingsVersion = coastDemo ? 22 : 5;
 

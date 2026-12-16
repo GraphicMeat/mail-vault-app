@@ -149,9 +149,9 @@
     if (e.key === 'Escape') menus.forEach(menu => { if (menu.open) { menu.open = false; menu.querySelector('summary').focus(); } });
   });
 
-  const sitePath = coast ? location.pathname.slice(2) : location.pathname;
+  const sitePath = location.pathname.replace(/^\/b\//, '/');
   const locale = sitePath.match(/^\/(?:de|fr|es|it|ja|ko|zh|pt-br)(?=\/|$)/)?.[0] || '';
-  const siteRoot = (coast ? '/b' : '') + locale;
+  const siteRoot = (coast && !window.mvDesign ? '/b' : '') + locale;
   function setBilling(period) {
     document.querySelectorAll('[data-billing-panel]').forEach(el => { el.hidden = el.dataset.billingPanel !== period; });
     document.querySelectorAll('[data-premium-cta]').forEach(el => { el.href = siteRoot + '/get-started.html?plan=' + period; });
@@ -206,7 +206,7 @@
     const own = mac ? 'mac' : windows ? 'windows' : linux ? (arm ? 'arm64' : 'amd64') : '';
     if (own) document.querySelectorAll('.mv-nav-download:not(.mv-secondary), .mv-mobile-menu nav a[href*="/get-started.html"]').forEach(link => { link.dataset.download = own; });
     document.querySelectorAll(installers.map(p => '[data-download="' + p + '"]').join()).forEach(link => {
-      link.href = (coast && !locale ? '/b/install.html' : siteRoot + '/thank-you.html') + '?platform=' + link.dataset.download + '&start=1';
+      link.href = (coast && !window.mvDesign && !locale ? '/b/install.html' : siteRoot + '/thank-you.html') + '?platform=' + link.dataset.download + '&start=1';
       link.setAttribute('data-download-page', '');
     });
   }
@@ -222,9 +222,11 @@
         queue.q = [];
         window.gm = queue;
       }
-      window.gm(name, { page_version: pageVersion, ...properties });
+      const send = window.mvExperimentEvent || window.gm;
+      if (name === 'web_checkout_start') send(name, { page_version: pageVersion, ...properties });
+      else window.gm(name, { page_version: pageVersion, ...properties });
       if (window.mvHomeTest && name === 'download_action' && properties.destination === 'file') {
-        window.gm('installer_request', { platform: properties.platform });
+        send('installer_request', { platform: properties.platform });
       }
     } catch { /* navigation must not depend on analytics */ }
   }

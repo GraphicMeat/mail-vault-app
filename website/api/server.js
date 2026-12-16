@@ -65,6 +65,13 @@ const tracker = analytics({
   // clicks the tracker records here (dmg / setup.exe / deb links).
   github: 'GraphicMeat/mail-vault-app',
 });
+const serveExperiment = require('./site-delivery').delivery(tracker);
+app.use((req, res, next) => {
+  if (req.headers['x-mailvault-page'] === '1' && !/^\/(api|gm|_analytics)(\/|$)/.test(req.path)) {
+    return serveExperiment(req, res);
+  }
+  next();
+});
 app.use(tracker);
 app.get('/_analytics/home-test', async (req, res) => {
   res.set('Cache-Control', 'private, no-store');

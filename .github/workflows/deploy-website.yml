@@ -42,6 +42,7 @@ on:
       - 'scripts/build-help-center.mjs'
       - 'scripts/website-release.mjs'
       - 'scripts/prepare-home-test.mjs'
+      - 'scripts/install-site-delivery.sh'
       - 'scripts/build-coast.mjs'
       - 'scripts/coast-topics.mjs'
       - 'scripts/coast-features.mjs'
@@ -415,6 +416,11 @@ jobs:
              systemctl is-active mailvault-api
              # Smoke test
              curl -sS -f --max-time 10 http://127.0.0.1:3001/api/health | head -1'
+
+      - name: Route eligible MailVault pages to the server experiment
+        run: |
+          ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
+            ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} bash -s < scripts/install-site-delivery.sh
 
       - name: Verify via Cloudflare (public)
         run: |

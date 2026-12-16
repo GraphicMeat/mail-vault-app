@@ -1,89 +1,86 @@
 import { expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { pages, prepare } from '../../scripts/prepare-home-test.mjs';
-
-const read = page => readFileSync((page === 'demo/index.html' ? 'src/' : 'website/') + page, 'utf8');
+import { prepare } from '../../scripts/prepare-home-test.mjs';
+import delivery from '../api/site-delivery.js';
 import experiment from '../api/home-test.js';
-function visit(page, storage = new Map(), random = 0, path = '/' + page, now = experiment.start + 3600000) {
-  const location = Object.assign(new URL(path, 'https://mailvaultapp.com'), { replace: vi.fn() });
-  const dataset = {};
-  const window = {};
-  const context = {
-    window, history: { replaceState: (_,__,href) => location.href = new URL(href,location).href }, Date: { now: () => now }, navigator: {}, location, Math: { random: () => random },
-    localStorage: Object.assign(storage, {getItem: storage.get, setItem: storage.set}),
-    document: { currentScript: { previousElementSibling: { dataset } } }, URLSearchParams
-  };
-  const html = prepare(read(page), page, 'coast-v1');
-  for (const [, code] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
-    if (code.includes('window.mvHomeTest')) runInNewContext(code, context);
-  }
-  return {url: location.href, tag: dataset.tag, redirect: location.replace.mock.calls[0]?.[0], events: window.gm?.q.map(args => args[0]) || []};
-}
+
+const read = page => readFileSync('website/'+page,'utf8');
+const store = () => {
+  const values = new Map();
+  return {metaGet:k=>values.get(k),metaSet:(k,v)=>values.set(k,v)};
+};
 
 it('leaves default builds unchanged and rejects unknown tests', () => {
-  for (const page of pages) expect(prepare(read(page), page, '')).toEqual(read(page));
-  expect(() => prepare(read('index.html'), 'index.html', 'typo')).toThrow();
+  expect(prepare(read('index.html'),'index.html','')).toBe(read('index.html'));
+  expect(()=>prepare(read('index.html'),'index.html','typo')).toThrow();
 });
-it.each(['a','b'])('keeps cohort %s across languages, demo, installations and billing', arm => {
-  const storage = new Map();
-  const tag = 'site-coast-v2-' + arm;
-  const entry = visit('de/faq/explorer-and-insights.html', storage, arm === 'a' ? 0 : 0.9,
-    '/de/faq/explorer-and-insights.html?utm_source=news#inbox');
-  if (arm === 'b') {
-    expect(entry.redirect).toBe('/b/de/faq/explorer-and-insights.html?utm_source=news#inbox');
-    expect(entry.events).toEqual([]);
-  } else expect(entry.tag).toBe(tag);
-  const demo = visit('demo/index.html',storage,0,'/demo/?lang=de#search');
-  expect(demo.url).toBe('https://mailvaultapp.com/demo/?lang=de'+(arm==='b'?'&variant=b':'')+'#search');
-  expect(demo.tag).toBe(tag);
-  for (const page of ['index.html','fr/blog.html','ja/docs.html','ko/pricing.html','thank-you.html','billing-cancel.html','billing-success.html']) {
-    const view = visit(page, storage, arm === 'a' ? 0.9 : 0);
-    if (arm === 'b') {
-      expect(view.redirect).toBe('/b/' + (page==='index.html'?'':page));
-      expect(view.events).toEqual([]);
-    } else {
-      expect(view.tag).toBe(tag);
-      expect(view.events).toEqual(page==='billing-success.html'?['checkout_return']:page==='billing-cancel.html'?[]:['experiment_view']);
+
+it('shuffles balanced blocks and retains the remaining choices across restarts', () => {
+  const db = store();
+  const sequence = Array.from({length:40},()=>delivery.allocate(db));
+  for (let i=0;i<40;i+=4) expect(sequence.slice(i,i+4).sort().join('')).toBe('aabb');
+  expect(JSON.parse(db.metaGet(experiment.counterKey))).toEqual({a:20,b:20,pool:[]});
+});
+
+it('uses only paired public files, including localized and B-only routes', () => {
+  const pages=delivery.routes(['b/de/guides.html','b/de/blog-topics.html','b/de/faq.html','b/404.html','b/updates-confirm.html']);
+  expect(pages.get('/de/guides.html').a).toBe('de/docs.html');
+  expect(pages.get('/b/de/blog-topics.html').a).toBe('de/blog.html');
+  expect(pages.get('/de/faq.html')).toEqual({a:'de/faq.html',b:'b/de/faq.html'});
+  expect(pages.get('/demo/index.html').b).toBe('demo/index.html');
+  expect(pages.has('/404.html')).toBe(false);
+  expect(pages.has('/updates-confirm.html')).toBe(false);
+  expect(()=>delivery.routes(['b/../api/server.html'])).toThrow();
+});
+
+it('serves sticky private HTML with no redirect and bypasses ineligible requests', async () => {
+  const clock=vi.spyOn(Date,'now').mockReturnValue(experiment.start);
+  const root=mkdtempSync(join(tmpdir(),'mv-delivery-'));
+  try {
+    mkdirSync(join(root,'b'));
+    writeFileSync(join(root,'b/site-test.json'),JSON.stringify(['b/index.html','b/billing-success.html']));
+    for(const f of ['index.html','b/index.html']) writeFileSync(join(root,f),read(f));
+    const serve=delivery.delivery({store:store(),auth:{isOwner:()=>false}},root);
+    const get=(url='/',headers={})=>new Promise(resolve=>{
+      const result={status:200};
+      serve({path:url.split('?')[0],originalUrl:url,method:'GET',headers:{'user-agent':'Mozilla/5.0',...headers}},
+        {set(k,v){result[k]=v},status(n){result.status=n;return this},end(body){resolve({...result,body})}});
+    });
+    const first=await get();
+    expect(first.status).toBe(200);
+    expect(first['Cache-Control']).toBe('private, no-store');
+    expect(first['Set-Cookie']).toMatch(/^__Host-mv-site-v3=[ab]; Path=\/; Secure; HttpOnly; SameSite=Lax;/);
+    expect((await get('/',{cookie:first['Set-Cookie'].split(';')[0]})).body).toBe(first.body);
+    for(const arm of ['a','b']){
+      const response=await get('/',{cookie:'__Host-mv-site-v3='+arm});
+      expect(response.body).toContain('site-coast-v3-'+arm);
+      expect(response.body).not.toContain('location.replace(');
+      expect(response['Set-Cookie']).toBeUndefined();
+      if(arm==='b')expect(response.body).toContain('src="/b/inbox.webp"');
     }
+    for(const url of ['/billing-success.html','/?gm-ignore=1','/?token=private','/no-such.html'])expect((await get(url)).status).toBe(204);
+    for(const headers of [{'sec-gpc':'1'},{dnt:'1'},{purpose:'prefetch'},{'user-agent':'Googlebot'}])expect((await get('/',headers)).status).toBe(204);
+    const preview=await get('/?mv-preview=b');
+    expect(preview['Set-Cookie']).toBeUndefined();
+    expect(preview.body).toContain('data-variant="b"');
+    expect(preview.body).not.toContain('site-coast-v3-b');
+    clock.mockReturnValue(experiment.end);
+    expect((await get()).status).toBe(204);
+  } finally {clock.mockRestore();rmSync(root,{recursive:true,force:true});}
+});
+
+it('sends exposure immediately with just the pathname and honors browser opt-outs', async () => {
+  const html=delivery.prepare(read('b/index.html'),'b/index.html','b');
+  const code=html.match(/<script>(\(function boot[\s\S]*?)<\/script>/)[1];
+  const sendBeacon=vi.fn(()=>true);
+  for(const localStorage of [{},{gm_ignore:'true'},{'mv-ad-source':'off'}]){
+    runInNewContext(code,{window:{},navigator:{sendBeacon},Blob,location:new URL('https://mailvaultapp.com/?secret=hidden'),localStorage});
   }
-  const install = visit('b/install.html',storage);
-  if (arm === 'a') expect(install.redirect).toBe('/thank-you.html');
-  else expect(install.tag).toBe(tag);
-});
-
-it.each(['de','fr','it','ja','ko','es','pt-br','zh'])('enrolls a fresh %s guide visit', language => {
-  const page = language+'/guides/backup-email-linux.html';
-  expect(visit(page).events).toEqual(['experiment_view']);
-  expect(visit(page,new Map(),0.9).redirect).toBe('/b/'+page);
-});
-
-it('carries forward an existing arm and respects a saved language', () => {
-  const saved = new Map([['home-coast-v1', JSON.stringify({arm:'b',last:1,until:experiment.end})]]);
-  expect(visit('pricing.html', Object.assign(saved,{'mv-language':'de'})).redirect).toBe('/b/de/pricing.html');
-  expect(visit('b/index.html',saved).tag).toBe('site-coast-v2-b');
-  expect(visit('b/index.html',new Map(),0,'/b/?mv-preview=1').tag).toBeUndefined();
-});
-
-it('excludes opt-outs, transactional entries and stale returns', () => {
-  const saved = new Map([['site-coast-v2', JSON.stringify({arm:'a',last:1,until:experiment.end})]]);
-  expect(visit('billing-success.html',saved).tag).toBeUndefined();
-  expect(visit('de/billing-success.html').tag).toBeUndefined();
-  expect(visit('updates-confirm.html').tag).toBeUndefined();
-  for (const path of ['/?gm-ignore=1','/?session_id=private','/?token=private']) {
-    expect(visit('index.html',new Map(),0,path).tag).toBeUndefined();
-  }
-  for (const props of [{gm_ignore:'true'}, {'mv-ad-source':'off'}]) {
-    expect(visit('index.html', Object.assign(new Map(), props)).tag).toBeUndefined();
-  }
-});
-
-it('stops routing and tagging both arms at the fixed UTC cutoff', () => {
-  const storage = new Map();
-  expect(visit('index.html',storage,0.8,'/',experiment.start - 1).redirect).toBeUndefined();
-  expect(visit('index.html',storage,0.8,'/',experiment.start).redirect).toBe('/b/');
-  expect(visit('index.html',storage,0.8,'/',experiment.end).redirect).toBeUndefined();
-  expect(visit('b/index.html',storage,0.8,'/b/',experiment.end).tag).toBeUndefined();
+  expect(sendBeacon).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(await sendBeacon.mock.calls[0][1].text())).toEqual({v:1,s:'mailvault',g:experiment.tags[1],e:[{t:'custom',n:'experiment_view',p:'/'}]});
 });
 
 it('carries only valid cohorts through Stripe without changing the trial', async () => {
@@ -122,7 +119,7 @@ it('separates the original test and deduplicates repeated views per sitewide ses
   }))};
   const html = await experiment.report(events, {execute:async()=>[[{tag:'home-coast-v1-a',payments:1}]]});
   expect(html).toContain('2 of 4 recorded sessions');
-  const [sitewide, previous] = html.split('<details>');
+  const [sitewide, , previous] = html.split('<details>');
   expect(sitewide).toContain('Exposed sessions</th><td>2</td>');
   expect(sitewide).toContain('Paid subscriptions</th><td>0 · 0.00%');
   expect(previous).toContain('Exposed sessions</th><td>6</td>');

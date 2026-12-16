@@ -153,7 +153,8 @@ export function DemoShell({ children }) {
   const locale = normalizeDemoLocale(appLanguage) || 'en';
   const copy = (key) => ({ title: demoTranslate(locale, `copy.${key}.title`), body: demoTranslate(locale, `copy.${key}.body`) });
   const guided = coastDemo && locale === 'en';
-  const downloadPath = guided ? '/b/#download' : (coastDemo ? '/b' : '') + demoSitePath('/get-started.html?plan=free', locale);
+  const sitePrefix = coastDemo && !globalThis.mvDesign ? '/b' : '';
+  const downloadPath = sitePrefix + (guided ? '/#download' : demoSitePath('/get-started.html?plan=free', locale));
   const [archived, setArchived] = useState(false);
   useEffect(() => {
     if (!guided) return;
@@ -353,7 +354,7 @@ export function DemoShell({ children }) {
               {LOCALES.map(l => <option key={l.code} value={l.code}>{l.native}</option>)}
             </select>
           </label>
-          <a href={(coastDemo ? '/b' : '') + demoSitePath('/', locale)} className="demo-link"><ExternalLink size={14} /> {demoTranslate(locale, 'actions.site')}</a>
+          <a href={sitePrefix + demoSitePath('/', locale)} className="demo-link"><ExternalLink size={14} /> {demoTranslate(locale, 'actions.site')}</a>
           <a href={downloadPath} className="demo-link demo-download" onClick={() => trackDemoAcquisition('demo_download')}><ExternalLink size={14} /> {demoTranslate(locale, 'actions.download')}</a>
           <button type="button" data-testid="demo-tour" className="demo-button demo-tour-button" onClick={() => { trackDemoAcquisition('demo_tour_start'); tourNavigatingRef.current = false; setTourStep(0); setTourOpen(true); }}><Play size={14} /> {demoTranslate(locale, 'actions.tour')}</button>
           <button type="button" data-testid="demo-reset" className="demo-button" onClick={reset}><RotateCcw size={14} /> {demoTranslate(locale, 'actions.reset')}</button>
