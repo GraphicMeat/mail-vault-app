@@ -26,7 +26,7 @@ import {
   appDataDir,
   MOCK_PASSWORD,
 } from './tests/e2e/mockImap.js';
-import { demoScenarios } from './scripts/screenshots/demoData.js';
+import { demoScenarios, groupScenarios } from './scripts/screenshots/demoData.js';
 import { appCode } from './scripts/screenshots/locales.js';
 import { NEW_INSTALL_SIDEBAR_HIDDEN } from './src/utils/sidebarCustomize.js';
 import { PREMIUM_BILLING_PROFILE } from './scripts/screenshots/premiumSeed.js';
@@ -59,7 +59,13 @@ const SEARCH50K = process.env.SHOTS_SEARCH50K === '1';
 // message has recipients to show (scripts/screenshots/contactsSeed.js).
 const CONTACTS = process.env.SHOTS_SPEC === 'contacts';
 
-const { DEMO_ACCOUNTS } = demoScenarios(APP_LOCALE);
+// SHOTS_GROUPS=1 swaps the mailbox for the account-groups demo: seven accounts
+// in three sidebar groups (Private, Work, Testing), the groups seeded with their
+// colours and emoji. shots.js then runs its groups set instead of the main one.
+const GROUPS = process.env.SHOTS_GROUPS === '1';
+const GROUP_DEMO = GROUPS ? groupScenarios(APP_LOCALE) : null;
+
+const { DEMO_ACCOUNTS } = GROUPS ? { DEMO_ACCOUNTS: GROUP_DEMO.GROUP_ACCOUNTS } : demoScenarios(APP_LOCALE);
 
 const appBinary = process.env.TAURI_APP_BINARY
   || resolve(import.meta.dirname, 'target/debug/mailvault');
@@ -89,7 +95,11 @@ function seedFrontendSettings(accounts) {
   const path = join(appDataDir(dataDir), 'frontend-settings.json');
   writeFileSync(path, JSON.stringify({
     'mailvault-settings': {
-      version: 5,
+      // The groups set is shot on a NEW install's sidebar (tabs, compact, no
+      // bottom bar, extra shortcuts hidden). Seeding the store's own version
+      // skips the v19 -> v20 migration, which would hand a pre-v20 blob the old
+      // sidebar; the sidebar keys below are then simply left out of the seed.
+      version: GROUPS ? 22 : 5,
       state: {
         listPaneSize: 470,
         onboardingComplete: !ONBOARDING,
@@ -112,16 +122,25 @@ function seedFrontendSettings(accounts) {
         // store default and only the rendered PNG shows it.
         viewStyle: 'list',            // Mail view: Email (not Chat)
         layoutMode: 'three-column',   // Reading pane: Beside the list
-        sidebarAccounts: 'list', sidebarFolders: 'shared', // Sidebar: account list, folders below
-        sidebarDensity: 'compact',    // Sidebar density: Compact
-        // SHOTS_SIDEBAR=quiet: the sidebar a NEW install starts with (folders as tabs, no bottom
-        // bar, extra shortcuts hidden), with Views kept on because the views articles open one.
-        ...(process.env.SHOTS_SIDEBAR === 'quiet' ? {
-          sidebarFolders: 'tabs',
-          sidebarFooter: false,
-          sidebarHidden: { ...NEW_INSTALL_SIDEBAR_HIDDEN, views: false },
-        } : {}),
-        sidebarBackupStatusLocation: 'avatar', // Backup status: On avatar
+        ...(GROUPS ? {
+          // New-install defaults for everything else the version skip leaves
+          // unmigrated: daily tips off (no lesson rows). Settings stays in
+          // Advanced, as the v19 migration leaves every older seed: the Groups
+          // tab of Settings > Accounts is Advanced only.
+          tipMessages: false,
+          settingsAdvanced: true,
+        } : {
+          sidebarAccounts: 'list', sidebarFolders: 'shared', // Sidebar: account list, folders below
+          sidebarDensity: 'compact',    // Sidebar density: Compact
+          // SHOTS_SIDEBAR=quiet: the sidebar a NEW install starts with (folders as tabs, no bottom
+          // bar, extra shortcuts hidden), with Views kept on because the views articles open one.
+          ...(process.env.SHOTS_SIDEBAR === 'quiet' ? {
+            sidebarFolders: 'tabs',
+            sidebarFooter: false,
+            sidebarHidden: { ...NEW_INSTALL_SIDEBAR_HIDDEN, views: false },
+          } : {}),
+          sidebarBackupStatusLocation: 'avatar', // Backup status: On avatar
+        }),
         emailListStyle: 'compact',    // Message rows: Two lines
         threadMode: 'expandable',     // Conversations: Expandable
         // Without this the run photographs the upsell card instead of the
@@ -152,12 +171,14 @@ function seedFrontendSettings(accounts) {
         ],
         // Automatic Backup Schedule (Backup tab): turns on the frequency
         // picker BackupSchedule.jsx only renders once this is true.
-        backupGlobalEnabled: true,
+        // Not in the groups set: its first run puts a "Backing up" chip in the
+        // sidebar the group shots are about.
+        backupGlobalEnabled: !GROUPS,
         // Migration (Migration tab): a job already in flight, so the shot
         // shows real progress and a folder checklist instead of step 1 of an
         // empty wizard. Source/dest are two of this run's own mock accounts —
         // MigrationSettings.jsx resolves them by email to draw the avatars.
-        ...(ONBOARDING ? {} : { activeMigration: {
+        ...(ONBOARDING || GROUPS ? {} : { activeMigration: {
           status: 'running',
           source_email: accounts[0].email,
           dest_email: accounts[1].email,
@@ -172,6 +193,7 @@ function seedFrontendSettings(accounts) {
             { source_path: 'Archive', status: 'in_progress', total: 160, done: 48 },
           ],
         } }),
+        ...(GROUPS ? GROUP_DEMO.GROUP_SETTINGS : {}),
       },
     },
     // Theme lives in its OWN persisted store, not in `mailvault-settings` —

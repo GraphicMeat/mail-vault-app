@@ -920,6 +920,215 @@ export function billingScenario() {
   };
 }
 
+// ── Account groups (opt-in: SHOTS_GROUPS=1) ─────────────────────────────────
+// Rowan's whole mail life in one app: private mail, the studio's work mail and
+// the throwaway inboxes the studio tests its app with, split into three
+// sidebar groups. A separate cast of seven small mailboxes, so the three-account
+// demo above and every shot taken from it stay exactly as they are.
+//
+// The unread counts differ per group on purpose (Private 4, Work 5, Testing
+// 11): folded groups show their sum, and three equal badges read as a mock-up.
+// The messages the shots open (Ida's lunch, Ana's artwork) are already read,
+// so opening one does not change the badges being photographed.
+
+const SANDBOX = 'sandbox.primecut.studio';
+const FAMILY = 'marshmallow.family';
+
+const GCAST = {
+  ida: `Ida Marsh <ida@${FAMILY}>`,
+  jonah: 'Jonah Pike <jonah.pike@ploughmail.net>',
+  dental: 'Larkspur Dental <reminders@larkspurdental.care>',
+  library: 'Oakfield Library <loans@oakfieldlibrary.example>',
+  pigeon: 'Parcel Pigeon <track@parcelpigeon.co>',
+  hearth: 'Hearth & Hob <hello@hearthandhob.shop>',
+  tally: 'Tally & Twine <payroll@tallyandtwine.co>',
+  gristle: 'Gristle <hello@gristle.app>',
+  larder: 'Larder Labs <noreply@larderlabs.io>',
+  butterfly: 'Butterfly Cut <team@butterflycut.dev>',
+  smokestack: 'Smokestack CI <ci@smokestack.build>',
+  hock: 'Hock Notes <beta@hocknotes.app>',
+  staging: 'MeatPad Staging <staging@meatpad.app>',
+};
+
+/**
+ * One small mailbox: INBOX from `inbox` (each `[daysAgo, hour, from, subject,
+ * body, unread]`), plus the empty system folders every real account has.
+ * `uidBase` keeps Message-IDs unique across accounts: All Inboxes would
+ * otherwise see seven copies of `demo-1@…` and fold them into one.
+ */
+function smallBox(uidBase, owner, inbox) {
+  const messages = inbox.map(([daysAgo, hour, from, subject, body, unread], i) => textMessage({
+    uid: uidBase + i, daysAgo, hour, minute: (i * 13 + 7) % 60,
+    from, to: owner, subject, body, seen: !unread,
+    messageId: `groups-${uidBase + i}@${SANDBOX}`,
+  }));
+  return {
+    state: {
+      mailboxes: [
+        box('INBOX', messages),
+        box('Sent', [], ['\\HasNoChildren', '\\Sent']),
+        box('Archive', [], ['\\HasNoChildren', '\\Archive']),
+        box('Drafts', [], ['\\HasNoChildren', '\\Drafts']),
+        box('Trash', [], ['\\HasNoChildren', '\\Trash']),
+      ],
+    },
+    faults: [],
+  };
+}
+
+const U = true; // unread
+
+function homeScenario() {
+  return smallBox(1000, `Rowan Marsh <rowan@${FAMILY}>`, [
+    [0, 12, GCAST.ida, "Sunday lunch at Mum's — bring the good mustard", 'Mum says one o\'clock, which means half past. The good mustard, not the yellow one.\n\nIda'],
+    [1, 17, CAST.brine, 'Saturday, 20:00 — the usual table', 'Held for four. The kitchen is doing the short rib again, which we know is why you are coming.', U],
+    [2, 19, GCAST.jonah, 'Five-a-side moved to Thursday', 'Pitch two, 19:30. Bring the orange bibs, it is your turn to wash them.\n\nJonah'],
+    [3, 20, GCAST.ida, 'Photos from the weekend', 'Sending the good ones only. The rest are of my thumb.\n\nIda'],
+    [5, 8, CAST.grill, 'Your workshop place is confirmed', 'Saturday the 12th, 10:00. Bring an apron and low expectations.'],
+    [6, 9, GCAST.dental, 'Reminder: check-up on Tuesday at 08:40', 'See you on Tuesday at 08:40. Reply to this email if you need to move it.'],
+    [8, 12, GCAST.library, 'Two loans due back on Friday', 'Two of your books are due back on Friday. You can renew them once from your library account.'],
+  ]);
+}
+
+function shoppingScenario() {
+  return smallBox(1100, `Rowan Marsh <rowan.shops@${FAMILY}>`, [
+    [0, 7, CAST.marinade, 'This week: smoke, salt and patience', 'Three slow recipes for a cold weekend, and the one rule for resting meat that nobody follows.', U],
+    [1, 10, CAST.marbled, 'Your beans have shipped', 'Your order of Marbled House Blend left the roastery this morning. Expect it in two working days.', U],
+    [2, 6, CAST.charcuterie, 'Ten cures worth the wait', 'This issue: ten cures from small producers, and how long each one really needs.', U],
+    [3, 14, GCAST.pigeon, 'Delivered: your parcel is in the porch box', 'Delivered at 14:12 and left in the porch box, as you asked.'],
+    [4, 11, GCAST.hearth, 'Your basket is waiting — 10% off this weekend', 'The cast-iron pan is still in your basket. This weekend it is 10% off.'],
+    [6, 7, CAST.offal, "New episode: the butcher's apprentice", 'This week we talk to an apprentice in her first year behind the counter.'],
+  ]);
+}
+
+function studioWorkScenario() {
+  return smallBox(1200, OWNER, [
+    [0, 9, CAST.ana, 'Rack & Rind — final artwork for sign-off', 'Final artwork is in the shared folder. If you sign it off today, Theo can keep the Friday press slot.\n\nAna'],
+    [0, 7, CAST.theo, 'Press slot Friday 06:00', 'The press is booked for Friday at 06:00. Files by Thursday noon, please.\n\nTheo', U],
+    [1, 13, CAST.priya, 'Brisket Sans — licence renews 4 September', 'Your five-seat licence renews on 4 September. Reply to renew, or tell me if the seat count changes.\n\nPriya', U],
+    [1, 10, CAST.nell, 'Studio swap: can you take the Tuesday slot?', 'Our shoot moved, so the Tuesday studio slot is free if you want it.\n\nNell'],
+    [2, 15, CAST.mediumrare, 'Shoot schedule for the Marbled spot', 'Call sheet attached below. Two days, one kitchen, a lot of coffee.', U],
+    [3, 11, CAST.flank, 'Two freelance retouchers available from Monday', 'Both have food work in their portfolios. Happy to set up a call.'],
+    [4, 16, CAST.dario, 'Rack & Rind — feedback on round two', 'We love the warmer hero. Can the smoke come down a little?\n\nDario'],
+    [5, 12, CAST.welldone, 'Contract draft for the Rack & Rind renewal', 'The draft renewal is ready for your review. The changes are marked in the margin.'],
+    [7, 9, CAST.ana, 'Moodboard v3', 'Warmer, less shiny, more butcher paper. Tell me what you think.\n\nAna'],
+  ]);
+}
+
+function accountsWorkScenario() {
+  return smallBox(1300, 'Prime Cut Studio <accounts@primecut.studio>', [
+    [1, 10, CAST.ledger, 'August statement — Prime Cut Studio', 'Your August statement is ready. Closing balance and the two standing orders are unchanged.'],
+    [2, 11, CAST.dario, 'Invoice 0119 — scheduled for the 30th', 'Approved and scheduled for the 30th. Accounts have it, nobody has to chase anybody.\n\nDario', U],
+    [3, 9, CAST.cleaver, 'Invoice CC-2026-0413 — paid, no strings', 'Thanks, your payment has been received. Nothing else to do.'],
+    [4, 8, CAST.drygoods, 'Invoice DG-5521 for the October order', 'Invoice DG-5521 for the October order is attached, payable within 30 days.', U],
+    [5, 15, GCAST.tally, 'Payroll for November is ready to approve', 'November payroll is ready. Approve it by Wednesday to pay on Friday.'],
+    [8, 10, CAST.welldone, 'Our invoice for the contract review', 'Our invoice for the contract review is attached. Thank you for your business.'],
+  ]);
+}
+
+function betaScenario() {
+  return smallBox(1400, `Beta signups <beta@${SANDBOX}>`, [
+    [0, 9, GCAST.gristle, 'Confirm your email to join the Gristle beta', 'Click the button in this email to confirm your address and join the beta.', U],
+    [0, 8, GCAST.larder, "You're on the waitlist — position 214", 'Thanks for signing up. You are number 214 on the waitlist.', U],
+    [1, 15, GCAST.butterfly, 'Welcome to Butterfly Cut (beta 0.4)', 'Your beta account is ready. Tell us what breaks.', U],
+    [1, 12, GCAST.gristle, 'Your magic sign-in link', 'Use this link to sign in. It expires in 15 minutes.', U],
+    [2, 10, GCAST.smokestack, 'Trial ends in 3 days', 'Your free trial ends in 3 days. Add a card to keep your builds running.', U],
+    [3, 17, GCAST.larder, 'Your invite is ready', 'Good news: your invite to Larder Labs is ready.'],
+    [4, 11, GCAST.hock, 'Beta feedback survey (2 minutes)', 'Two minutes, five questions. It really helps.', U],
+    [6, 14, GCAST.butterfly, 'Release notes: beta 0.3', 'Faster export, fewer crashes, one new bug we already know about.'],
+  ]);
+}
+
+function appReviewScenario() {
+  return smallBox(1500, `App review <review@${SANDBOX}>`, [
+    [0, 10, CAST.meatpad, 'Test account: password reset requested', 'A password reset was requested for this test account. The link expires in one hour.', U],
+    [1, 9, CAST.meatpad, 'Welcome to MeatPad — your 14-day trial starts now', 'Your trial is active. Everything is unlocked for 14 days.', U],
+    [2, 13, CAST.meatpad, 'Receipt for test purchase #T-0042 (no charge)', 'Test purchase #T-0042 went through. No money was charged.'],
+    [3, 16, CAST.meatpad, 'Verify your new device', 'A new device signed in to this test account. Enter the code to verify it.', U],
+    [5, 11, CAST.meatpad, 'Your export is ready to download', 'The export you asked for is ready. The link works for seven days.'],
+  ]);
+}
+
+function qaScenario() {
+  return smallBox(1600, `QA throwaway <qa@${SANDBOX}>`, [
+    [0, 11, GCAST.staging, '[staging] Order confirmation #QA-118', 'Test order #QA-118 confirmed. This email comes from the staging server.', U],
+    [0, 9, GCAST.staging, '[staging] Order confirmation #QA-117', 'Test order #QA-117 confirmed. This email comes from the staging server.'],
+    [1, 14, GCAST.staging, '[staging] Shipping label failed to print', 'The label for #QA-116 could not be printed. Printer: test-label-02.', U],
+    [2, 8, GCAST.staging, '[staging] Weekly digest (test render)', 'A test render of the weekly digest. Check the images and the footer.'],
+    [4, 15, GCAST.staging, `[staging] Account deleted: qa+17@${SANDBOX}`, 'The test account was deleted with all its data.'],
+  ]);
+}
+
+/**
+ * The group scenario's accounts and groups, in one locale. Group and account
+ * names are things a reader sees, so they go through `S` like any subject.
+ * `group` is the key into `groups`; the sidebar lists the groups in the order
+ * their first account appears, which is this array's order.
+ */
+function buildGroupAccounts(scoped) {
+  const groups = {
+    private: { name: S('Private'), color: '#14b8a6', icon: '🏡' },
+    work: { name: S('Work'), color: '#8b5cf6', icon: '💼' },
+    testing: { name: S('Testing'), color: '#f43f5e', icon: '🧪' },
+  };
+  const accounts = [
+    { id: 'dddddddd-1111-4111-8111-dddddddddd01', email: `rowan@${FAMILY}`, name: S('Home'), group: 'private', scenario: scoped(homeScenario) },
+    { id: 'dddddddd-2222-4222-8222-dddddddddd02', email: `rowan.shops@${FAMILY}`, name: S('Shopping & news'), group: 'private', scenario: scoped(shoppingScenario) },
+    { id: 'dddddddd-3333-4333-8333-dddddddddd03', email: 'rowan@primecut.studio', name: S('Prime Cut Studio'), group: 'work', scenario: scoped(studioWorkScenario) },
+    { id: 'dddddddd-4444-4444-8444-dddddddddd04', email: 'accounts@primecut.studio', name: S('Studio Accounts'), group: 'work', scenario: scoped(accountsWorkScenario) },
+    { id: 'dddddddd-5555-4555-8555-dddddddddd05', email: `beta@${SANDBOX}`, name: S('Beta signups'), group: 'testing', scenario: scoped(betaScenario) },
+    { id: 'dddddddd-6666-4666-8666-dddddddddd06', email: `review@${SANDBOX}`, name: S('App review'), group: 'testing', scenario: scoped(appReviewScenario) },
+    { id: 'dddddddd-7777-4777-8777-dddddddddd07', email: `qa@${SANDBOX}`, name: S('QA throwaway'), group: 'testing', scenario: scoped(qaScenario) },
+  ];
+  return { groups, accounts };
+}
+
+/**
+ * Settings the group shots need, in the persisted `mailvault-settings` shape:
+ * who is in which group, the registered group list, colours, emoji, and which
+ * groups start folded (all three: the folded sidebar is the first shot).
+ * `bubble` puts the emoji on a badge in the group's colour, the one row style
+ * that shows both.
+ */
+function groupSettings(groups, accounts) {
+  const name = (key) => groups[key].name;
+  const lower = (key) => name(key).toLocaleLowerCase();
+  const keys = Object.keys(groups);
+  return {
+    accountGroups: Object.fromEntries(accounts.map((a) => [a.id, name(a.group)])),
+    accountGroupList: keys.map(name),
+    accountGroupColors: Object.fromEntries(keys.map((k) => [lower(k), groups[k].color])),
+    accountGroupIcons: Object.fromEntries(keys.map((k) => [lower(k), groups[k].icon])),
+    collapsedAccountGroups: Object.fromEntries(keys.map((k) => [name(k), true])),
+    sidebarGroupStyle: 'bubble',
+    // Groups take their sidebar place from their first account, so the order
+    // is pinned rather than left to however the accounts happen to load.
+    accountOrder: accounts.map((a) => a.id),
+  };
+}
+
+/**
+ * The account-groups demo in one locale: seven accounts in three groups.
+ * Same contract as `demoScenarios` (`code` is an app locale code).
+ */
+export function groupScenarios(code = 'en') {
+  DICT = loadDict(code);
+  const scoped = (build) => () => { DICT = loadDict(code); return build(); };
+  const { groups, accounts } = buildGroupAccounts(scoped);
+  return {
+    GROUP_ACCOUNTS: accounts,
+    GROUPS: groups,
+    GROUP_SETTINGS: groupSettings(groups, accounts),
+    /** Subjects the group shots look for. */
+    GROUP_MARKERS: {
+      private: S("Sunday lunch at Mum's — bring the good mustard"),
+      work: S('Rack & Rind — final artwork for sign-off'),
+      workBilling: S('Invoice 0119 — scheduled for the 30th'),
+      testing: S('Confirm your email to join the Gristle beta'),
+    },
+  };
+}
+
 /**
  * Build the demo mailbox in one locale.
  *
@@ -995,6 +1204,8 @@ export function collectStrings() {
     const { DEMO_ACCOUNTS } = demoScenarios('en');
     for (const account of DEMO_ACCOUNTS) account.scenario();
     demoScenarios('en');
+    const { GROUP_ACCOUNTS } = groupScenarios('en');
+    for (const account of GROUP_ACCOUNTS) account.scenario();
     return [...RECORD].sort();
   } finally {
     RECORD = null;

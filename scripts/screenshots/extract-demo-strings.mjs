@@ -3,7 +3,7 @@
  *
  *   node scripts/screenshots/extract-demo-strings.mjs > scripts/screenshots/demo/en.json
  *
- * The list comes from what `S()` is actually asked for while the three
+ * The list comes from what `S()` is actually asked for while the demo and group
  * scenarios build, not from parsing the source: a string assembled at runtime
  * cannot hide from it, and a string nobody renders cannot pad the catalog.
  */

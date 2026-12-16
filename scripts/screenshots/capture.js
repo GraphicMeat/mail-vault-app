@@ -262,9 +262,16 @@ export function cropDetail(srcPng, outPng, box) {
     execFileSync('convert', [srcPng, '-crop', `${box.width}x${box.height}+${box.x}+${box.y}`, '+repage', outPng]);
     return;
   }
+  // `--cropOffset 0 0` reads as "no offset" and sips falls back to its centred
+  // crop: an element at the window's top-left corner (the sidebar) came out as
+  // a strip from the middle of the window. One pixel in from the left edge
+  // keeps the offset non-zero and costs only the window's outer border column.
+  const corner = box.x === 0 && box.y === 0;
+  const x = corner ? 1 : box.x;
+  const width = corner ? box.width - 1 : box.width;
   execFileSync('sips', [
-    '--cropToHeightWidth', String(box.height), String(box.width),
-    '--cropOffset', String(box.y), String(box.x),
+    '--cropToHeightWidth', String(box.height), String(width),
+    '--cropOffset', String(box.y), String(x),
     srcPng, '--out', outPng,
   ], { stdio: 'ignore' });
 }

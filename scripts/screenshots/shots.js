@@ -19,7 +19,7 @@ import { waitForApp, waitForEmails, openSettings, closeSettings, pressKey } from
 import { setField, typeInBody, pressInBody, clickButtonText } from '../../tests/e2e/composeHelpers.js';
 import { capture, pngSize, detailCropBox, cropDetail, OUT_DIR, THEME_SUFFIX, activateAppWindow } from './capture.js';
 import { raiseWindow } from './window.js';
-import { demoScenarios } from './demoData.js';
+import { demoScenarios, groupScenarios } from './demoData.js';
 import { makeLabels } from './labels.js';
 import { appCode } from './locales.js';
 
@@ -35,6 +35,12 @@ const APP_LOCALE = appCode(LOCALE_DIR);
  */
 const L = makeLabels(APP_LOCALE);
 const { MARKERS, SCHEDULED_REPLY } = demoScenarios(APP_LOCALE);
+
+// SHOTS_GROUPS=1 runs the account-groups set instead of the main one, against
+// its own seven-account mailbox (demoData.js `groupScenarios`, seeded by
+// wdio.screenshots.conf.js). The two sets share this file's plumbing, not data.
+const GROUPS = process.env.SHOTS_GROUPS === '1';
+const { GROUPS: GROUP_DEFS, GROUP_MARKERS, GROUP_ACCOUNTS } = groupScenarios(APP_LOCALE);
 
 // The chat view groups by topic, and the topic row shows the thread subject.
 // `Rack & Rind` is a brand and identical in every locale, so it is the one
@@ -80,6 +86,12 @@ const SETTLE = 900;
  * hook to src/. A selector that matches nothing, or an element with no
  * on-screen rect, SKIPS that one crop and logs why; it never fakes one.
  */
+const GROUPS_SIDEBAR_DETAIL = {
+  selector: 'groups sidebar',
+  union: ['.mail-sidebar .sidebar-compose', '.mail-sidebar .sidebar-account-row', '[data-testid="folder-tabs"]'],
+  pad: 12,
+};
+
 const DETAILS = {
   'link-safety-modal': { selector: '.mail-dialog', pad: 16 },
   'safety-reply-to-modal': { selector: '.mail-dialog', pad: 16 },
@@ -136,6 +148,20 @@ const DETAILS = {
   'old-mail-reply': { selector: '[data-testid="compose-modal"]', pad: 16 },
   'designer-view-editor': { selector: '[data-testid="designer-sender-field"]', pad: 16 },
   'designer-hide-picker': { selector: '[data-testid="hide-view-mail-modal"]', pad: 16 },
+  // Account groups (SHOTS_GROUPS=1): the sidebar is the subject of most of
+  // them, and at article width a full-window shot shrinks it past reading.
+  // The new-install sidebar is short (no shortcuts, folders as tabs over the
+  // list), so the close-up is the box around Compose, every visible account
+  // and group row, and the folder tabs: not the whole, mostly empty, column.
+  'groups-sidebar-folded': GROUPS_SIDEBAR_DETAIL,
+  'groups-sidebar-open': GROUPS_SIDEBAR_DETAIL,
+  'groups-inbox': GROUPS_SIDEBAR_DETAIL,
+  'groups-all-inboxes': GROUPS_SIDEBAR_DETAIL,
+  'groups-settings': { selector: '.groups-settings', pad: 16, clip: '[data-testid="settings-content"]' },
+  'groups-account-picker': [
+    { selector: '[data-testid="compose-modal"]', pad: 16 },
+    { selector: '.email-selector-panel', pad: 12, suffix: 'list' },
+  ],
 };
 
 // SHOTS_ONLY=email-list-view,thread-view narrows a run while iterating.
@@ -383,24 +409,51 @@ async function shot(name, settle = SETTLE) {
  * stale. Never throws: a missing selector or an off-screen element is a
  * logged skip, same policy as `step()` for the shot itself.
  */
-async function captureDetail(name, fullPath, { selector, pad = 0, suffix }) {
+async function captureDetail(name, fullPath, { selector, pad = 0, suffix, clip, union }) {
   const label = `${name}${suffix ? `/${suffix}` : ''}`;
-  const found = await browser.execute((sel) => {
-    const el = document.querySelector(sel);
-    if (!el) return null;
-    const r = el.getBoundingClientRect();
+  // `union` (an array of selectors) crops to the box around every visible
+  // match of all of them, e.g. the sidebar's Compose and group rows plus the
+  // folder tabs over the list: one picture of what a short sidebar holds,
+  // without the empty column below it. `selector` is then only a label.
+  // `clip` names a scroll container: the padded rect is cut to its visible
+  // box, so an element taller than its scroller does not drag whatever sits
+  // below the scroller (a status bar, the window edge) into the crop.
+  const found = await browser.execute((sel, clipSel, padding, unionSels) => {
+    let r;
+    if (unionSels) {
+      const rects = unionSels.flatMap((u) => [...document.querySelectorAll(u)])
+        .filter((e) => e.offsetHeight > 0).map((e) => e.getBoundingClientRect());
+      if (!rects.length) return null;
+      const left = Math.min(...rects.map((q) => q.left)); const top = Math.min(...rects.map((q) => q.top));
+      const right = Math.max(...rects.map((q) => q.right)); let bottom = Math.max(...rects.map((q) => q.bottom));
+      // The box reaches into the message list: end it on a row boundary, not
+      // through the middle of whichever row it happens to cross.
+      const cut = [...document.querySelectorAll('[data-testid="email-row"]')].map((e) => e.getBoundingClientRect())
+        .find((q) => q.top < bottom && q.bottom > bottom && q.left < right && q.right > left);
+      if (cut) bottom = cut.bottom - padding; // the padding below is then the row's own edge
+      r = { x: left, y: top, width: right - left, height: bottom - top, right, bottom };
+    } else {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      r = el.getBoundingClientRect();
+    }
     if (r.width <= 0 || r.height <= 0) return null;
+    let x0 = r.x - padding; let y0 = r.y - padding;
+    let x1 = r.right + padding; let y1 = r.bottom + padding;
+    const c = clipSel ? document.querySelector(clipSel)?.getBoundingClientRect() : null;
+    if (c) { x0 = Math.max(x0, c.x); y0 = Math.max(y0, c.y); x1 = Math.min(x1, c.right); y1 = Math.min(y1, c.bottom); }
     return {
-      rect: { x: r.x, y: r.y, width: r.width, height: r.height },
+      rect: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 },
       viewport: { innerWidth: window.innerWidth, innerHeight: window.innerHeight, devicePixelRatio: window.devicePixelRatio },
     };
-  }, selector);
+  }, selector, clip || null, pad, union || null);
   if (!found) {
     console.error(`[detail] SKIPPED ${label}: selector "${selector}" matched nothing on-screen`);
     return;
   }
   const image = pngSize(fullPath);
-  const box = detailCropBox(found.rect, found.viewport, image, pad);
+  // The page side has already applied `pad` (and `clip`).
+  const box = detailCropBox(found.rect, found.viewport, image, 0);
   if (!box) {
     console.error(`[detail] SKIPPED ${label}: "${selector}" rect has no overlap with the capture`);
     return;
@@ -607,7 +660,7 @@ describe('MailVault marketing screenshots', function () {
         .map((r) => (r.innerText || '').replace(/\s*\n\s*/g, ' | ')))));
   });
 
-  it('captures the set', async function () {
+  (GROUPS ? it.skip : it)('captures the set', async function () {
     // SHOTS_PARK_MIGRATION=1: no seeded "Migrating INBOX" toast in any frame
     // (article shots, where it reads as a second operation in flight).
     if (process.env.SHOTS_PARK_MIGRATION === '1') {
@@ -2030,6 +2083,260 @@ describe('MailVault marketing screenshots', function () {
       // whatever unified view the run happened to end in.
       await openWorkInbox();
       await expectState((s) => s.rows > 0 && !s.settings, 'did not land back on the inbox');
+    });
+  });
+
+  // ── Account groups (SHOTS_GROUPS=1) ─────────────────────────────────────
+  // Seven accounts in three sidebar groups (Private, Work, Testing). The
+  // groups, their colours, emoji and folded state are seeded settings; every
+  // step below sets the fold state it photographs itself, so any one of them
+  // runs alone under SHOTS_ONLY.
+  (GROUPS ? it : it.skip)('captures the account groups set', async function () {
+    const PRIVATE = GROUP_DEFS.private.name;
+    const WORK = GROUP_DEFS.work.name;
+    const TESTING = GROUP_DEFS.testing.name;
+    const ALL = [PRIVATE, WORK, TESTING];
+    const emailsOf = (key) => GROUP_ACCOUNTS.filter((a) => a.group === key).map((a) => a.email);
+
+    /** Each visible sidebar group row: its name, whether it is unfolded, its unread badge. */
+    const groupRows = () => browser.execute(() => [...document.querySelectorAll('.sidebar-group-row')]
+      .filter((row) => row.offsetHeight > 0)
+      .map((row) => ({
+        name: (row.querySelector('.sidebar-group-label')?.textContent || '').trim(),
+        expanded: row.querySelector('[data-testid="group-toggle"]')?.getAttribute('aria-expanded') === 'true',
+        selected: row.classList.contains('sidebar-account-selected'),
+        unread: Number((row.querySelector('.sidebar-unread-count')?.textContent || '0').replace(/\D/g, '')),
+      })));
+
+    /** Which of `emails` have a visible account row in the sidebar. */
+    const visibleAccounts = (emails) => browser.execute((list) => list.filter((mail) =>
+      [...document.querySelectorAll(`.sidebar-account-open[aria-label*="${mail}"]`)].some((el) => el.offsetHeight > 0)), emails);
+
+    /** Fold or unfold each named group through its own chevron, then wait for the sidebar to agree. */
+    async function setFolds(wanted) {
+      await browser.execute((want) => {
+        for (const row of document.querySelectorAll('.sidebar-group-row')) {
+          if (row.offsetHeight === 0) continue;
+          const name = (row.querySelector('.sidebar-group-label')?.textContent || '').trim();
+          const toggle = row.querySelector('[data-testid="group-toggle"]');
+          if (!(name in want) || !toggle) continue;
+          if ((toggle.getAttribute('aria-expanded') === 'true') !== want[name]) toggle.click();
+        }
+      }, wanted);
+      let last = [];
+      await browser.waitUntil(async () => {
+        last = await groupRows();
+        return Object.entries(wanted).every(([name, open]) => last.some((r) => r.name === name && r.expanded === open));
+      }, { timeout: 8000, interval: 300 }).catch(() => {
+        throw new Error(`group folds never became ${JSON.stringify(wanted)}; saw ${JSON.stringify(last)}`);
+      });
+      await browser.pause(400);
+    }
+
+    /** Every folded group shows an unread badge once its accounts have synced. */
+    async function waitFoldedUnread(names) {
+      let last = [];
+      await browser.waitUntil(async () => {
+        last = await groupRows();
+        return names.every((n) => last.some((r) => r.name === n && !r.expanded && r.unread === EXPECTED[n]));
+      }, { timeout: 60000, interval: 500 }).catch(() => {
+        throw new Error(`folded groups never showed ${JSON.stringify(EXPECTED)}; saw ${JSON.stringify(last)}`);
+      });
+      console.log('[groups] rows', JSON.stringify(last));
+      return last;
+    }
+
+    async function openGroupInbox(name) {
+      const ok = await browser.execute((n) => {
+        for (const row of document.querySelectorAll('.sidebar-group-row')) {
+          if (row.offsetHeight === 0) continue;
+          if ((row.querySelector('.sidebar-group-label')?.textContent || '').trim() !== n) continue;
+          row.querySelector('.sidebar-group-open')?.click();
+          return true;
+        }
+        return false;
+      }, name);
+      if (!ok) throw new Error(`group row "${name}" not found`);
+    }
+
+    /** Open a message that is already read, so the badges being photographed stay as asserted. */
+    async function openRead(needle) {
+      await clickRow(needle);
+      await expectState((s) => !s.viewerEmpty, `message "${needle}" did not open`);
+      // The reader's action bar can still say "Mark read" for a beat after the
+      // message opens, until its flags arrive. Wait for "Mark unread".
+      await browser.waitUntil(() => browser.execute((label) => (document.body.innerText || '').includes(label),
+        L('emailActionBar.markUnread')), { timeout: 10000, interval: 300 })
+        .catch(() => console.log(`[groups] reader never showed "${L('emailActionBar.markUnread')}" for "${needle}"`));
+    }
+
+    /** A clean main window: no Settings, no compose, no popover. */
+    async function home() {
+      await resetToInbox();
+      await closeSettings();
+      await browser.pause(400);
+    }
+
+    async function openAllInboxes() {
+      if (!(await clickTestId('all-inboxes-btn'))) throw new Error('All Inboxes button not found');
+      await expectState((s) => s.rows > 0 && s.listTitle === L('sidebar.allInboxes'), 'All Inboxes did not load', 60000);
+      await browser.pause(800);
+    }
+
+    // What each account's INBOX holds unread, straight from the demo data, and
+    // so what each folded group's badge must say.
+    const unreadOf = (account) => account.scenario().state.mailboxes
+      .find((m) => m.name === 'INBOX').messages.filter((m) => !m.flags.includes('\\Seen')).length;
+    const EXPECTED = Object.fromEntries(Object.keys(GROUP_DEFS).map((key) => [GROUP_DEFS[key].name,
+      GROUP_ACCOUNTS.filter((a) => a.group === key).reduce((sum, a) => sum + unreadOf(a), 0)]));
+    const expectedOf = Object.fromEntries(GROUP_ACCOUNTS.map((a) => [a.id, unreadOf(a)]));
+    const missingCounts = () => browser.execute((want) => {
+      const unread = window.__SETTINGS_STORE__?.getState().unreadPerAccount || {};
+      return Object.keys(want).filter((id) => unread[id] !== want[id]);
+    }, expectedOf);
+
+    // Seven accounts sync in the background, and on some passes an account's
+    // mail was listed while its unread count never arrived: a folded group then
+    // showed 1 where its accounts hold 4. Opening an account's inbox counts it,
+    // so any account still missing after a while is opened once.
+    let missing = [];
+    await browser.waitUntil(async () => (missing = await missingCounts()).length === 0,
+      { timeout: 45000, interval: 1000 }).catch(() => {});
+    if (missing.length) {
+      console.log(`[groups] opening ${missing.length} account(s) whose unread count is missing`);
+      await setFolds(Object.fromEntries(ALL.map((n) => [n, true])));
+      for (const id of missing) {
+        const email = GROUP_ACCOUNTS.find((a) => a.id === id).email;
+        await browser.execute((mail) => {
+          document.querySelector(`.sidebar-account-open[aria-label*="${mail}"]`)?.click();
+        }, email);
+        await browser.pause(1500);
+      }
+      await browser.waitUntil(async () => (missing = await missingCounts()).length === 0,
+        { timeout: 60000, interval: 1000 }).catch(() => {});
+    }
+    console.log(missing.length ? `[groups] unread still off for ${missing}` : '[groups] every account reports its unread count');
+
+    await step('groups-sidebar-folded', async () => {
+      await home();
+      await setFolds({ [PRIVATE]: false, [WORK]: false, [TESTING]: false });
+      await openAllInboxes();
+      await setFolds({ [PRIVATE]: false, [WORK]: false, [TESTING]: false });
+      const rows = await waitFoldedUnread(ALL);
+      const counts = ALL.map((n) => rows.find((r) => r.name === n).unread);
+      if (new Set(counts).size !== counts.length) throw new Error(`group unread counts are not distinct: ${counts}`);
+      const leaked = await visibleAccounts(GROUP_ACCOUNTS.map((a) => a.email));
+      if (leaked.length) throw new Error(`folded groups still list accounts: ${leaked}`);
+      await openRead(GROUP_MARKERS.private);
+    });
+
+    await step('groups-sidebar-open', async () => {
+      await home();
+      await setFolds({ [PRIVATE]: false, [WORK]: true, [TESTING]: false });
+      const work = emailsOf('work');
+      await browser.execute((mail) => {
+        document.querySelector(`.sidebar-account-open[aria-label*="${mail}"]`)?.click();
+      }, work[0]);
+      await browser.pause(900);
+      // Folder rows (old sidebar) or the Inbox chip of the folder tabs over the
+      // list (the new-install sidebar): whichever this layout draws.
+      await browser.execute((inbox) => {
+        const row = document.querySelector('[data-testid="folder-row"][data-path="INBOX"]');
+        if (row) { row.click(); return; }
+        const chip = [...document.querySelectorAll('[data-testid="folder-tabs"] .folder-tab')]
+          .find((b) => (b.textContent || '').trim().startsWith(inbox));
+        if (chip && chip.getAttribute('aria-current') !== 'true') chip.click();
+      }, L('sidebar.inbox'));
+      await browser.pause(900);
+      await setFolds({ [PRIVATE]: false, [WORK]: true, [TESTING]: false });
+      await waitFoldedUnread([PRIVATE, TESTING]);
+      const shown = await visibleAccounts(GROUP_ACCOUNTS.map((a) => a.email));
+      if (shown.sort().join() !== [...work].sort().join()) throw new Error(`sidebar lists ${shown}, expected only ${work}`);
+      await expectState((s) => s.rows > 0 && s.text.includes(GROUP_MARKERS.work), 'work account inbox did not open', 30000);
+      await openRead(GROUP_MARKERS.work);
+    });
+
+    await step('groups-inbox', async () => {
+      await home();
+      await setFolds({ [PRIVATE]: false, [WORK]: true, [TESTING]: false });
+      await openGroupInbox(WORK);
+      await expectState((s) => s.listTitle === WORK && s.rows > 0 && s.text.includes(GROUP_MARKERS.work),
+        'Work group inbox did not load', 30000);
+      // Both work accounts' mail is in the list, and nothing from the other groups.
+      await browser.waitUntil(() => browser.execute((studio, billing) => {
+        const text = [...document.querySelectorAll('[data-testid="email-row"]')].map((r) => r.innerText).join('\n');
+        return text.includes(studio) && text.includes(billing);
+      }, GROUP_MARKERS.work, GROUP_MARKERS.workBilling), { timeout: 20000, interval: 400,
+        timeoutMsg: 'Work group inbox does not list both work accounts' });
+      if (await browser.execute((t) => [...document.querySelectorAll('[data-testid="email-row"]')]
+        .some((r) => (r.innerText || '').includes(t)), GROUP_MARKERS.testing)) {
+        throw new Error('Work group inbox lists a Testing message');
+      }
+      const rows = await groupRows();
+      if (!rows.find((r) => r.name === WORK)?.selected) throw new Error(`Work group row is not selected: ${JSON.stringify(rows)}`);
+      await openRead(GROUP_MARKERS.work);
+    });
+
+    await step('groups-settings', async () => {
+      await home();
+      await openSettings();
+      await browser.pause(500);
+      if (!(await clickByText(L('settings.tab.accounts'), '[data-testid="settings-page"] button'))) throw new Error('Accounts tab not found');
+      await expectState((s) => s.settings && s.settingsPage === 'accounts', 'Accounts settings did not open');
+      if (!(await clickByText(L('settings.groups.tabGroups'), '[role="tab"]'))) throw new Error('Groups tab not found');
+      await browser.waitUntil(() => browser.execute((names) => {
+        const page = document.querySelector('.account-settings-page[data-view="groups"]');
+        if (!page) return false;
+        const rows = [...page.querySelectorAll('.groups-row:not(.groups-row-draft)')].map((r) => r.getAttribute('aria-label'));
+        return names.every((n) => rows.includes(n))
+          && page.querySelectorAll('.groups-member[aria-pressed="true"]').length >= 7;
+      }, ALL), { timeout: 10000, interval: 300, timeoutMsg: 'Groups page does not show all three groups with their members' });
+      await browser.execute(() => { const c = document.querySelector('[data-testid="settings-content"]'); if (c) c.scrollTop = 0; });
+      // Settings focuses its search field on open; the ring would ride into the shot.
+      await browser.execute(() => document.activeElement?.blur?.());
+    });
+
+    await step('groups-account-picker', async () => {
+      await home();
+      await openGroupInbox(WORK);
+      await expectState((s) => s.listTitle === WORK, 'Work group inbox did not open');
+      if (!(await clickByText(L('sidebar.compose')))) await pressKey('c');
+      await expectState((s) => s.compose && !s.mailDialog, 'compose did not open');
+      await browser.pause(600);
+      if (!(await clickTestId('compose-from'))) throw new Error('From picker not found');
+      await browser.waitUntil(() => browser.execute((names) => {
+        const list = document.querySelector('[data-email-selector-list="compose-from"]');
+        if (!list || list.offsetHeight === 0) return false;
+        const groups = [...list.querySelectorAll('[data-email-group]')].map((g) => (g.textContent || '').trim());
+        return names.every((n) => groups.some((g) => g.includes(n))) && list.querySelectorAll('[role="option"]').length >= 7;
+      }, ALL), { timeout: 8000, interval: 300, timeoutMsg: 'From picker did not list the three groups' });
+      // The list caps itself at 360px and the seventh account (QA throwaway)
+      // sits below that fold. Lift the cap for the shot so every account in
+      // all three groups is in frame.
+      await browser.execute(() => {
+        const list = document.querySelector('[data-email-selector-list="compose-from"]');
+        if (list) { list.style.maxHeight = 'none'; list.scrollTop = 0; }
+      });
+      await browser.waitUntil(() => browser.execute(() => {
+        const list = document.querySelector('[data-email-selector-list="compose-from"]');
+        const opts = list ? [...list.querySelectorAll('[role="option"]')] : [];
+        const box = list?.getBoundingClientRect();
+        return opts.length >= 7 && opts.every((o) => {
+          const r = o.getBoundingClientRect();
+          return r.top >= box.top - 1 && r.bottom <= box.bottom + 1 && r.bottom <= window.innerHeight;
+        });
+      }), { timeout: 5000, interval: 200, timeoutMsg: 'From picker still hides an account below its fold' });
+      await browser.pause(300);
+    });
+
+    await step('groups-all-inboxes', async () => {
+      await home();
+      await setFolds({ [PRIVATE]: true, [WORK]: true, [TESTING]: true });
+      await openAllInboxes();
+      await setFolds({ [PRIVATE]: true, [WORK]: true, [TESTING]: true });
+      const shown = await visibleAccounts(GROUP_ACCOUNTS.map((a) => a.email));
+      if (shown.length !== GROUP_ACCOUNTS.length) throw new Error(`sidebar lists ${shown.length} of ${GROUP_ACCOUNTS.length} accounts`);
+      await openRead(GROUP_MARKERS.private);
     });
   });
 });
