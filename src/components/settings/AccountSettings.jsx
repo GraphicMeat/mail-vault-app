@@ -35,6 +35,7 @@ import { OutlookImapHelp } from '../OutlookImapHelp';
 // The daemon's answer when Outlook.com will not serve the mailbox over IMAP.
 const IMAP_REFUSED = 'errors.transportSwitchImapRefused';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
+import { useAccountImages } from '../../hooks/useAccountImages';
 
 const ACCOUNT_VIEWS = ['groups', 'devices'];
 
@@ -61,6 +62,11 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
     accountGroups,
     setAccountColor,
     clearAccountColor,
+    accountImages: ownImages,
+    setAccountImage,
+    clearAccountImage,
+    gravatarEnabled,
+    setGravatarEnabled,
     hiddenAccounts,
     setAccountHidden,
     isAccountHidden,
@@ -108,6 +114,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
 
   const orderedAccounts = getOrderedAccounts(accounts);
   const selectedAccount = accounts.find(a => a.id === selectedAccountId);
+  const accountImages = useAccountImages(accounts);
   // A JMAP account shows its session, sign-in kind and login, never IMAP/SMTP
   // hosts: those fields would turn it into an IMAP account.
   const selectedIsJmap = isJmapAccount(selectedAccount);
@@ -691,6 +698,14 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
       colors={AVATAR_COLORS} color={getAccountColor(accountColors, selectedAccount)}
       onColor={color => setAccountColor(selectedAccountId, color)}
       onResetColor={accountColors[selectedAccountId] ? () => clearAccountColor(selectedAccountId) : undefined}
+      picture={{
+        color: getAccountColor(accountColors, selectedAccount),
+        initial: getAccountInitial(selectedAccount, getDisplayName(selectedAccountId)),
+        image: accountImages[selectedAccountId] || null,
+        own: !!ownImages?.[selectedAccountId],
+        onChange: image => (image ? setAccountImage(selectedAccountId, image) : clearAccountImage(selectedAccountId)),
+        gravatar: { on: gravatarEnabled !== false, onChange: setGravatarEnabled },
+      }}
       downloadMode={<DownloadModeControl accountId={selectedAccountId} onUpgrade={onUpgrade} />}
       hidden={isAccountHidden(selectedAccountId)} onHidden={handleHidden} onEyeClick={handleEyeClick}
       remove={{
@@ -714,7 +729,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
         accounts={orderedAccounts.map(account => ({
           id: account.id, email: account.email, initial: getAccountInitial(account, getDisplayName(account.id)),
           name: getDisplayName(account.id) || account.name || account.email?.split('@')[0] || 'Unknown',
-          color: getAccountColor(accountColors, account), hidden: !!hiddenAccounts[account.id],
+          color: getAccountColor(accountColors, account), image: accountImages[account.id] || null, hidden: !!hiddenAccounts[account.id],
           oauth: account.authType === 'oauth2', group: accountGroups[account.id] || null,
         }))}
         selectedId={selectedAccountId} onSelect={setSelectedAccountId} onReorder={setAccountOrder} onAdd={onAddAccount}
@@ -727,6 +742,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
           name: getDisplayName(selectedAccountId) || selectedAccount.name || selectedAccount.email,
           email: selectedAccount.email, color: getAccountColor(accountColors, selectedAccount),
           initial: getAccountInitial(selectedAccount, getDisplayName(selectedAccountId)),
+          image: accountImages[selectedAccountId] || null,
         } : null}
         saved={autoSaved || saved}
         status={{

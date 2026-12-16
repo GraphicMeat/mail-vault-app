@@ -14,8 +14,10 @@ import { DesktopViewEnv } from './DesktopViewEnv';
 import { GroupsView } from './views/GroupsView';
 import { deleteGroup, renameGroup } from '../../services/workflows/accountGroupEdits';
 import '../../styles/groups-settings.css';
+import { useAccountImages } from '../../hooks/useAccountImages';
 
 function GroupsPage({ accounts }) {
+  const accountImages = useAccountImages(accounts);
   const t = useT();
   const pa = usePrivateAttr();
   const maskIcons = usePrivacyActive();
@@ -40,7 +42,7 @@ function GroupsPage({ accounts }) {
 
   const people = accounts.map(account => {
     const name = store.displayNames?.[account.id] || account.name || account.email?.split('@')[0] || '';
-    return { id: account.id, name, initial: getAccountInitial(account, store.displayNames?.[account.id]), color: getAccountColor(store.accountColors, account) };
+    return { id: account.id, name, initial: getAccountInitial(account, store.displayNames?.[account.id]), color: getAccountColor(store.accountColors, account), image: accountImages[account.id] || null };
   });
 
   return <>

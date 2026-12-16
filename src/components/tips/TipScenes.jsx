@@ -29,6 +29,7 @@ import { quickActionColorFor } from '../../utils/quickActionColors';
 import { idleSwipe, swipeStep, SWIPE_RELEASE_MS, SWIPE_QUIET_MS } from '../../utils/swipeGesture';
 import { FocusRing, MINI_HEADER_PX, MiniWindow, RealRow, Reader, openOf, rowLook, sampleRowProps } from './MiniWorkspace';
 import { TIP_SETTINGS, buttonColours, withButtonColours } from './tipSettings';
+import { AccountAvatar } from '../ui/AccountAvatar';
 
 const ROWS = 3;
 const SEEN = '\\Seen';
@@ -641,8 +642,8 @@ export function BackupSample({ data, value }) {
   return (
     <div inert="" className="rounded-[10px] border border-mail-border bg-mail-surface p-2 text-left">
       <div data-testid="backup-account-row" className="flex items-center gap-2 px-2 py-1.5 rounded-md bg-mail-accent-tint text-mail-accent-text text-[13px] min-w-0">
-        <span aria-hidden="true" className="flex-none w-5 h-5 rounded-full grid place-items-center text-white text-[10px] font-bold"
-          style={{ background: account?.color }}>{account?.initial}</span>
+        <AccountAvatar aria-hidden="true" className="flex-none w-5 h-5 rounded-full grid place-items-center text-white text-[10px] font-bold"
+          color={account?.color} initial={account?.initial} image={account?.image} />
         <span className="truncate min-w-0 flex-1">{account?.name}</span>
         {on && <BackupStatusBadge health="success" title={t('sidebar.backupUpDate')} location={location === 'hidden' ? 'row' : location} onClick={noop} />}
       </div>

@@ -1,5 +1,5 @@
 //! One-click unsubscribe (RFC 8058), the Settings > Unsubscribe page's data,
-//! and BIMI sender logos.
+//! BIMI sender logos and Gravatar account pictures.
 //!
 //! `unsubscribe` POSTs `List-Unsubscribe=One-Click` itself when the message
 //! allows it, and otherwise answers which fallback the app should open (the
@@ -248,6 +248,33 @@ async fn bimi_logo(state: &Arc<DaemonState>, params: &Value) -> Result<Value, St
     Ok(as_logo(svg))
 }
 
+/// `gravatar {email}` -> `{image: "data:image/...;base64,..." | null}`: the account's Gravatar
+/// (core `gravatar`: only the address's SHA-256 leaves, `d=404`). Answers, picture or none, are
+/// kept a week in app.db's `bimi_cache` under a hashed key; a failed lookup is not kept.
+async fn gravatar(state: &Arc<DaemonState>, params: &Value) -> Result<Value, String> {
+    use mailvault_core::gravatar;
+    let email = opt_str_arg(params, "email").unwrap_or_default();
+    let Some(key) = gravatar::cache_key(&email) else {
+        return Ok(json!({"image": null}));
+    };
+    let app_dir = state.app_dir.clone();
+    let read_key = key.clone();
+    if let Some(hit) = blocking(move || app_db::with(&app_dir, |c| gravatar::cache_get(c, &read_key, now_ms()))).await?? {
+        return Ok(json!({"image": hit}));
+    }
+    let image = match gravatar::fetch(&email).await {
+        Ok(image) => image,
+        Err(e) => {
+            warn!("[gravatar] lookup failed: {e}");
+            return Ok(json!({"image": null}));
+        }
+    };
+    let app_dir = state.app_dir.clone();
+    let kept = image.clone();
+    blocking(move || app_db::with(&app_dir, |c| gravatar::cache_put(c, &key, kept.as_deref(), now_ms()))).await??;
+    Ok(json!({"image": image}))
+}
+
 pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {
     Some(match method {
         "unsubscribe" => {
@@ -275,6 +302,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             done(id, blocking(move || senders(&state, account_id)).await.and_then(|r| r))
         }
         "bimi_logo" => done(id, bimi_logo(state, params).await),
+        "gravatar" => done(id, gravatar(state, params).await),
         _ => return None,
     })
 }

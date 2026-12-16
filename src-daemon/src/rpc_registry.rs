@@ -472,6 +472,7 @@ pub(crate) const METHODS: &[Method] = &[
     row("graph_rename_folder", Domain::Graph, LEGACY),
     row("graph_set_flagged", Domain::Graph, LEGACY).foreground(),
     row("graph_set_read", Domain::Graph, LEGACY).foreground(),
+    row("gravatar", Domain::Unsubscribe, LEGACY),
     row("header_cache_month_histogram", Domain::Cache, ONE_ROW),
     row("imap_check_mailbox_status", Domain::Imap, LEGACY),
     row("imap_create_mailbox", Domain::Imap, LEGACY),

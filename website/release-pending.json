@@ -210,6 +210,24 @@
         "zh": "如果你在手机上使用 MailVault，扫描电脑上的二维码就能设置好。你的分组也会一起过去：顺序、成员、颜色、emoji，以及哪些是折叠的。",
         "pt-br": "Se você usa o MailVault no celular, configure-o escaneando o código no seu computador. Seus grupos vão junto: ordem, membros, cor, emoji e quais estão recolhidos."
       }
+    },
+    {
+      "after": "2.27.0",
+      "file": "privacy.html",
+      "find": "<li><strong>Images in messages.</strong> Showing images hosted elsewhere contacts the server that hosts them, as in any email client.</li>",
+      "replace": "<li><strong>Images in messages.</strong> Showing images hosted elsewhere contacts the server that hosts them, as in any email client.</li>\n            <li><strong>Account pictures from Gravatar.</strong> To show a picture for an account that has none of its own, the app asks Gravatar (gravatar.com, run by Automattic) for one. Only a SHA-256 hash of the account's email address is sent, never the address itself, and Gravatar sees your IP address as with any request. Answers are kept on your computer for a week. Accounts signed in with Google are never looked up. Turn this off in Settings &gt; Accounts &gt; Advanced (&ldquo;Load account pictures from Gravatar&rdquo;). A picture you choose yourself stays on your computer.</li>"
+    },
+    {
+      "after": "2.27.0",
+      "file": "privacy.html",
+      "find": "No email content, mail account address, or contact list is part of any of these requests. Signing in to a mail account with Google or Microsoft goes directly from the phone to that provider, and we receive none of it.\n          </p>",
+      "replace": "No email content, mail account address, or contact list is part of any of these requests. Signing in to a mail account with Google or Microsoft goes directly from the phone to that provider, and we receive none of it.\n          </p>\n          <p class=\"text-slate-600 dark:text-slate-400 leading-relaxed mt-3\">\n            Like the desktop app, the phone app asks Gravatar for a picture for each account that has none of its own, sending only a SHA-256 hash of the account's address (never for accounts signed in with Google). This request goes from the phone to Gravatar, not to us, and you can turn it off in Settings &gt; Accounts &gt; Advanced.\n          </p>"
+    },
+    {
+      "after": "2.27.0",
+      "file": "privacy.html",
+      "find": "Last updated: December 11, 2026",
+      "replace": "Last updated: December 17, 2026"
     }
   ]
 }

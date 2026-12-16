@@ -15,6 +15,8 @@ import { useSyncStore } from '../stores/syncStore';
 import { useUiStore } from '../stores/uiStore';
 import { useThemeStore, selectTheme } from '../stores/themeStore';
 import { useSettingsStore, getAccountInitial, getAccountColor } from '../stores/settingsStore';
+import { useAccountImages } from '../hooks/useAccountImages';
+import { AccountAvatar } from './ui/AccountAvatar';
 import { useBackupStore } from '../stores/backupStore';
 import * as api from '../services/api';
 import { formatBytes } from '../utils/formatBytes';
@@ -603,6 +605,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
     [accounts, hiddenAccounts, getOrderedAccounts, accountOrder]
   );
   const sections = useMemo(() => groupAccounts(orderedAccounts, accountGroups), [orderedAccounts, accountGroups]);
+  const accountImages = useAccountImages(accounts);
   useEffect(() => {
     if (sidebarFolders !== 'tree') return;
     const previous = previousActiveRef.current;
@@ -866,6 +869,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
                 isActive={account.id === selection.accountId}
                 color={getAccountColor(accountColors, account)}
                 initial={getAccountInitial(account, displayNames[account.id])}
+                image={accountImages[account.id]}
                 unifiedInbox={unifiedInbox}
                 connectionStatus={connectionStatus}
                 unreadCount={unreadPerAccount[account.id] || 0}
@@ -1074,7 +1078,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
       onMouseLeave={chooser ? undefined : scheduleHoverClose}>
       <ExpandedAccountRow account={account} label={displayNames[account.id] || account.name || account.email}
         isActive={account.id === selection.accountId} color={getAccountColor(accountColors, account)}
-        initial={getAccountInitial(account, displayNames[account.id])} unifiedInbox={unifiedInbox}
+        initial={getAccountInitial(account, displayNames[account.id])} image={accountImages[account.id]} unifiedInbox={unifiedInbox}
         connectionStatus={connectionStatus} unreadCount={unreadPerAccount[account.id] || 0}
         insightsOpen={mailHidden}
         onActivateInbox={() => { if (chooser) closeChooser(); activateInbox(account.id); }}
@@ -1227,6 +1231,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
         <SidebarEditPanel sections={sections.map(section => ({ name: section.name, accounts: section.accounts.map(account => ({
           id: account.id, email: account.email, label: displayNames[account.id] || account.name || account.email,
           color: getAccountColor(accountColors, account), initial: getAccountInitial(account, displayNames[account.id]),
+          image: accountImages[account.id],
         })) }))} onMove={moveAccount} onReorder={reorderAccounts} allInboxes={orderedAccounts.length >= 2}
           hidden={hidden} onToggleHidden={useSettingsStore.getState().setSidebarHidden}
           shortcutsAt={shortcutsAt} onShortcutsAt={useSettingsStore.getState().setSidebarShortcutsAt}
@@ -1244,9 +1249,9 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
                 onClick={chooserPosition ? closeChooser : openChooser}
                 onDoubleClick={() => { if (activeAccount && !unifiedInbox) activateInbox(activeAccount.id); }}>
                 {unifiedInbox ? <span className="sidebar-unified-icon"><Inbox size={17} /></span>
-                  : activeAccount ? <span className="sidebar-account-avatar" style={{ backgroundColor: getAccountColor(accountColors, activeAccount) }} aria-hidden="true">
-                    {getAccountInitial(activeAccount, displayNames[activeAccount.id])}
-                  </span> : <Plus size={17} />}
+                  : activeAccount ? <AccountAvatar className="sidebar-account-avatar" color={getAccountColor(accountColors, activeAccount)}
+                    initial={getAccountInitial(activeAccount, displayNames[activeAccount.id])} image={accountImages[activeAccount.id]} aria-hidden="true" />
+                  : <Plus size={17} />}
                 <span className="sidebar-account-label"><span className="sidebar-account-name">{shownAccountLabel}</span>
                   {!unifiedInbox && activeAccount && selectedAccountLabel !== activeAccount.email && <span className="sidebar-account-address">{shownAccountEmail}</span>}
                 </span>

@@ -17,6 +17,7 @@ import { ColorSwatches } from './ColorSwatches';
 import { ColorField } from './ColorField';
 import { EmojiPicker } from './EmojiPicker';
 import { useT, useViewEnv } from './viewContext';
+import { AccountAvatar } from '../../ui/AccountAvatar';
 
 const MAX_NAME = 40;
 
@@ -85,7 +86,7 @@ function GroupRow({ group, accounts, colors, maskIcons, onRename, onDelete, onIc
           const member = group.members.includes(account.id);
           return <button key={account.id} type="button" className="groups-member" aria-pressed={member}
             onClick={() => onToggleMember(group.name, account.id, !member)}>
-            <span className="groups-member-avatar" aria-hidden="true" style={{ backgroundColor: account.color }}>{account.initial}</span>
+            <AccountAvatar className="groups-member-avatar" aria-hidden="true" color={account.color} initial={account.initial} image={account.image} />
             <Private kind="name">{account.name}</Private>
             {member && <Check size={12} aria-hidden="true" />}
           </button>;

@@ -37,6 +37,8 @@ import TagChips from './TagChips.jsx';
 import { useLongPress } from './gestures/useLongPress.js';
 import { selectionKey, useSelection } from './selection/selectionStore.js';
 import { useMask } from './privacy.jsx';
+import { AccountAvatar } from '../components/ui/AccountAvatar.jsx';
+import { useAccountImage } from './accountImages.js';
 
 /** Row height in px at the default preferences: three lines of text plus padding; well over the
  *  44px tap minimum. The row's own height is `rowHeight(prefs)`. */
@@ -56,6 +58,7 @@ export const RowFace = forwardRef(function RowFace({ row, shown = row, prefs, ac
   const t = useT();
   // Privacy mode (privacy.jsx): the sender masked whole, the subject and preview where they name someone.
   const mask = useMask();
+  const accountImage = useAccountImage(account);
   // Desktop's one-line message rows (`emailListStyle` `default`): the subject sits beside the
   // sender, and no text of the message follows.
   const single = prefs.emailListStyle === 'default';
@@ -80,7 +83,8 @@ export const RowFace = forwardRef(function RowFace({ row, shown = row, prefs, ac
       {marks?.bar && <span className="mv-row__bar" style={{ backgroundColor: color }} aria-hidden="true" />}
       <span className="mv-row__top">
         {account && (
-          <span className="mv-row__acct" role="img" aria-label={mask(account.email, 'email')} style={{ backgroundColor: color }}>{initialOf(account)}</span>
+          <AccountAvatar className="mv-row__acct" role="img" aria-label={mask(account.email, 'email')} color={color}
+            initial={initialOf(account)} image={accountImage} />
         )}
         <span className="mv-row__sender" dir="auto">{row.fromName || row.fromAddress ? mask(senderOf(row, t), 'name') : senderOf(row, t)}</span>
         {/* Desktop's sender alert (the engine's `senderAlert`, alerts.rs), while link safety is on. */}

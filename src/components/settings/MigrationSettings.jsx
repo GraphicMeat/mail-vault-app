@@ -20,6 +20,8 @@ import { t, useT  } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
 import { SettingsPageLayout } from '../ui/SettingsForm';
 import { formatCount } from '../../utils/formatCount';
+import { useAccountImage } from '../../hooks/useAccountImages';
+import { AccountAvatar } from '../ui/AccountAvatar';
 
 function formatDuration(secs) {
   if (!secs || secs < 1) return '< 1s';
@@ -76,10 +78,14 @@ function StepIndicator({ step }) {
   );
 }
 
+/** An account's avatar here: its picture, else its initial on its colour. */
+function MigrationAvatar({ account, accountColors, className }) {
+  const image = useAccountImage(account);
+  return <AccountAvatar className={className} color={getAccountColor(accountColors, account)} initial={getAccountInitial(account)} image={image} />;
+}
+
 function AccountRow({ account, selected, disabled, disabledLabel, accountColors, onClick }) {
   const t = useT();
-  const avatarColor = getAccountColor(accountColors, account);
-  const avatarInitial = getAccountInitial(account);
   const transport = getTransport(account);
 
   return (
@@ -95,12 +101,8 @@ function AccountRow({ account, selected, disabled, disabledLabel, accountColors,
             : 'border-mail-border bg-mail-surface cursor-pointer hover:border-mail-accent/50 hover:bg-mail-surface-hover'
       }`}
     >
-      <div
-        className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold flex-shrink-0"
-        style={{ backgroundColor: avatarColor }}
-      >
-        {avatarInitial}
-      </div>
+      <MigrationAvatar account={account} accountColors={accountColors}
+        className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold flex-shrink-0" />
       <span className="text-sm text-mail-text flex-1 min-w-0 break-words text-left"><Private kind="email">{account.email}</Private></span>
       {disabledLabel && (
         <span className="text-xs text-mail-text-muted">{disabledLabel}</span>
@@ -650,18 +652,12 @@ export default function MigrationSettings({ onUpgrade }) {
 
 function SummaryRow({ label, account, accountColors }) {
   if (!account) return null;
-  const avatarColor = getAccountColor(accountColors, account);
-  const avatarInitial = getAccountInitial(account);
   return (
     <div className="flex items-center justify-between">
       <span className="text-sm text-mail-text-muted">{label}</span>
       <div className="flex items-center gap-2">
-        <div
-          className="w-6 h-6 rounded-full flex items-center justify-center text-white text-xs font-bold"
-          style={{ backgroundColor: avatarColor }}
-        >
-          {avatarInitial}
-        </div>
+        <MigrationAvatar account={account} accountColors={accountColors}
+          className="w-6 h-6 rounded-full flex items-center justify-center text-white text-xs font-bold" />
         <span className="text-sm text-mail-text"><Private kind="email">{account.email}</Private></span>
       </div>
     </div>
@@ -776,24 +772,16 @@ function ProgressView({ migration, accounts, accountColors, onPause, onResume, o
       <div className="flex items-center gap-3">
         {srcAccount && (
           <div className="flex items-center gap-2">
-            <div
-              className="w-6 h-6 rounded-full flex items-center justify-center text-white text-xs font-bold"
-              style={{ backgroundColor: getAccountColor(accountColors, srcAccount) }}
-            >
-              {getAccountInitial(srcAccount)}
-            </div>
+            <MigrationAvatar account={srcAccount} accountColors={accountColors}
+              className="w-6 h-6 rounded-full flex items-center justify-center text-white text-xs font-bold" />
             <span className="text-sm text-mail-text"><Private kind="email">{srcAccount.email}</Private></span>
           </div>
         )}
         <ArrowRight size={16} className="text-mail-text-muted flex-shrink-0" />
         {dstAccount && (
           <div className="flex items-center gap-2">
-            <div
-              className="w-6 h-6 rounded-full flex items-center justify-center text-white text-xs font-bold"
-              style={{ backgroundColor: getAccountColor(accountColors, dstAccount) }}
-            >
-              {getAccountInitial(dstAccount)}
-            </div>
+            <MigrationAvatar account={dstAccount} accountColors={accountColors}
+              className="w-6 h-6 rounded-full flex items-center justify-center text-white text-xs font-bold" />
             <span className="text-sm text-mail-text"><Private kind="email">{dstAccount.email}</Private></span>
           </div>
         )}

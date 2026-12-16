@@ -29,6 +29,7 @@ import { ExpandedAccountRow } from '../sidebar/AccountRows';
 import { FocusRing } from './MiniWorkspace';
 import { GroupsView } from '../settings/views/GroupsView';
 import { Button } from '../ui/Button';
+import { useAccountImages } from '../../hooks/useAccountImages';
 
 const MAX_GROUPS = 100;
 // The option cards' group rows: this many groups, each with this many of its accounts.
@@ -140,6 +141,7 @@ export function GroupsSample({ readOnly = false }) {
   const displayNames = useSettingsStore((s) => s.displayNames);
   const accountColors = useSettingsStore((s) => s.accountColors);
   const unreadPerAccount = useSettingsStore((s) => s.unreadPerAccount);
+  const accountImages = useAccountImages(accounts);
   const ordered = useMemo(() => {
     const all = useSettingsStore.getState().getOrderedAccounts?.(accounts || []) || accounts || [];
     return all.filter((account) => !hiddenAccounts?.[account.id]);
@@ -227,6 +229,7 @@ export function GroupsSample({ readOnly = false }) {
   const people = ordered.map((account) => ({
     id: account.id, name: labelOf(account),
     initial: getAccountInitial(account, displayNames?.[account.id]), color: getAccountColor(accountColors || {}, account),
+    image: accountImages[account.id] || null,
   }));
   const sections = useMemo(() => groupAccounts(ordered, sample.groups), [ordered, sample.groups]);
   const unreadOf = (name) => liveIds.filter((id) => sameName(sample.groups[id] || '', name))
@@ -256,7 +259,7 @@ export function GroupsSample({ readOnly = false }) {
               <div key={account.id}>
                 <ExpandedAccountRow account={account} label={labelOf(account)} isActive={false}
                   color={getAccountColor(accountColors || {}, account)} initial={getAccountInitial(account, displayNames?.[account.id])}
-                  unifiedInbox={false} connectionStatus="connected" unreadCount={unreadPerAccount?.[account.id] || 0}
+                  image={accountImages[account.id]} unifiedInbox={false} connectionStatus="connected" unreadCount={unreadPerAccount?.[account.id] || 0}
                   onActivate={noop} onActivateInbox={noop} onOpenBackup={noop} />
               </div>
             )} />
@@ -315,6 +318,7 @@ export function GroupRowsPreview({ value }) {
   const displayNames = useSettingsStore((s) => s.displayNames);
   const accountColors = useSettingsStore((s) => s.accountColors);
   const unreadPerAccount = useSettingsStore((s) => s.unreadPerAccount);
+  const accountImages = useAccountImages(ordered);
   const groups = copy?.groups || savedGroups || {};
   const named = groupAccounts(ordered, groups).filter((section) => section.name !== null && section.accounts.length);
   const example = { name: t('workspace.groupRowsSample'), accounts: ordered };
@@ -334,7 +338,7 @@ export function GroupRowsPreview({ value }) {
           {section.accounts.map((account) => (
             <ExpandedAccountRow key={account.id} account={account} label={displayNames?.[account.id] || account.name || account.email || ''}
               isActive={false} color={getAccountColor(accountColors || {}, account)} initial={getAccountInitial(account, displayNames?.[account.id])}
-              unifiedInbox={false} connectionStatus="connected" unreadCount={unreadPerAccount?.[account.id] || 0}
+              image={accountImages[account.id]} unifiedInbox={false} connectionStatus="connected" unreadCount={unreadPerAccount?.[account.id] || 0}
               onActivate={noop} onActivateInbox={noop} onOpenBackup={noop} />
           ))}
         </div>

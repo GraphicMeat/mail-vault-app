@@ -46,3 +46,17 @@ export function getGroupColor(groupColors, name) {
   const key = groupColorKey(name);
   return (groupColors && Object.hasOwn(groupColors, key) && groupColors[key]) || hashColor(key);
 }
+
+// An account's own picture: a small png, jpeg or webp data URL (never a file path), drawn instead
+// of the initial. ~160px square pictures are a few KB; the cap leaves room and refuses a raw photo.
+export const ACCOUNT_IMAGE_MAX_CHARS = 200 * 1024;
+const ACCOUNT_IMAGE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
+export function isAccountImage(value) {
+  return typeof value === 'string' && value.length <= ACCOUNT_IMAGE_MAX_CHARS && ACCOUNT_IMAGE.test(value);
+}
+
+/** `{ [accountId]: data URL }` with every entry that is not an account picture left out. */
+export function normalizeAccountImages(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter(([id, image]) => id && isAccountImage(image)));
+}

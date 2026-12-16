@@ -18,6 +18,9 @@ import { ReorderListView } from './ReorderListView';
 import { ColorSwatches } from './ColorSwatches';
 import { useT, useViewEnv } from './viewContext';
 import '../../../styles/account-settings-navigation.css';
+import { AccountAvatar } from '../../ui/AccountAvatar';
+import { ToggleSwitch } from '../../ui/ToggleSwitch';
+import { pictureFromFile } from '../../../utils/pictureFile';
 
 /** The sub-sections of an account's settings, in tab order. */
 export const ACCOUNT_SECTIONS = ['profile', 'aliases', 'connection', 'advanced'];
@@ -106,7 +109,7 @@ function useGroupDrag(onDrop) {
 }
 
 /**
- * The left column: every account (`{ id, email, name, initial, color, hidden, oauth, group }`),
+ * The left column: every account (`{ id, email, name, initial, color, image, hidden, oauth, group }`),
  * the selected one pressed, in the sidebar's groups (ungrouped first, each group under its name).
  * `onReorder(ids)` makes the list orderable (desktop): accounts move within their group and a
  * group moves by dragging its header grip (or its arrow keys). `onAdd` shows "Add account"; `footer` sits under it
@@ -131,12 +134,10 @@ export function AccountListView({ accounts, selectedId, onSelect, onReorder, onA
   const row = account => (
     <button type="button" className="account-settings-account-button"
       aria-pressed={account.id === selectedId} onClick={() => onSelect(account.id)}>
-      <div
+      <AccountAvatar
         className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-white text-sm font-bold select-none${account.hidden ? ' opacity-40' : ''}`}
-        style={{ backgroundColor: account.color }}
-      >
-        {account.initial}
-      </div>
+        color={account.color} initial={account.initial} image={account.image}
+      />
       <div className="flex-1 min-w-0">
         <div className="text-sm font-medium text-mail-text truncate flex items-center gap-1.5">
           <Private kind="name">{account.name}</Private>
@@ -223,7 +224,7 @@ export function AccountListView({ accounts, selectedId, onSelect, onReorder, onA
 }
 
 /**
- * The right column: the selected account's name, address and colour (`identity`: `{ name, email,
+ * The right column: the selected account's name, address and colour (`identity`: `{ name, email, image,
  * color, initial }`, null when none is selected), `saved` (the badge after a save), its `status`
  * line (`{ label, tone: 'error' | 'connected' | 'hidden' | 'idle', action: { label, disabled,
  * onClick } }`), and the four sections as tabs (`section`, `onSection`) holding `children`.
@@ -238,10 +239,8 @@ export function AccountDetailView({ panelRef, identity, saved, status, section, 
         <>
           <header className="account-settings-identity">
             <div className="account-settings-identity-line">
-              <span className="account-settings-avatar" aria-hidden="true"
-                style={{ backgroundColor: identity.color }}>
-                {identity.initial}
-              </span>
+              <AccountAvatar className="account-settings-avatar" aria-hidden="true"
+                color={identity.color} initial={identity.initial} image={identity.image} />
               <div className="account-settings-identity-copy">
                 <h3><Private kind="name">{identity.name}</Private></h3>
                 <p><Private kind="email">{identity.email}</Private></p>
@@ -691,10 +690,69 @@ export function AccountServerFormView({ values, onChange, onSave, onCancel, busy
  * an account whose Google grant removal ends at Google (a grant of MailVault's own client, which
  * the daemon or phone engine always revokes), and the confirmation then says so).
  */
-export function AccountAdvancedView({ colors, color, onColor, onResetColor, downloadMode = null, hidden, onHidden, onEyeClick, remove, copy = {} }) {
+/**
+ * The account's picture (`picture`, both apps): `{ color, initial, image }` the avatar as it shows
+ * now, `own` whether a picture of the user's is set, `onChange(dataUrl | null)` keeps or removes
+ * it (the file is cut to a small square here: utils/pictureFile.js, never its path), and
+ * `gravatar: { on, onChange(on) }` the "Load account pictures from Gravatar" switch.
+ */
+function AccountPictureControl({ picture }) {
+  const t = useT();
+  const input = useRef(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const choose = async event => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setError(null);
+    setBusy(true);
+    try {
+      picture.onChange(await pictureFromFile(file));
+    } catch {
+      setError(t('settings.accounts.pictureFailed'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="settings-section" data-testid="account-picture">
+      <label className="block text-sm font-medium text-mail-text mb-2">{t('settings.accounts.picture')}</label>
+      <p className="text-sm text-mail-text-muted mb-3">{t('settings.accounts.pictureHint')}</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <AccountAvatar className="account-settings-avatar" aria-hidden="true"
+          color={picture.color} initial={picture.initial} image={picture.image} />
+        <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden
+          data-testid="account-picture-input" onChange={choose} />
+        <Button variant="secondary" size="sm" disabled={busy} onClick={() => input.current?.click()}>
+          {t(picture.own ? 'settings.accounts.pictureChange' : 'settings.accounts.pictureChoose')}
+        </Button>
+        {picture.own && (
+          <Button variant="secondary" size="sm" disabled={busy} onClick={() => { setError(null); picture.onChange(null); }}>
+            {t('settings.accounts.pictureRemove')}
+          </Button>
+        )}
+      </div>
+      {error && <p className="text-xs text-mail-danger mt-2" role="alert">{error}</p>}
+      {picture.gravatar && (
+        <div className="account-settings-choice-row mt-4">
+          <div>
+            <div className="font-medium text-mail-text">{t('settings.accounts.gravatar')}</div>
+            <div className="text-sm text-mail-text-muted">{t('settings.accounts.gravatarHint')}</div>
+          </div>
+          <ToggleSwitch testId="account-gravatar" active={!!picture.gravatar.on}
+            onClick={() => picture.gravatar.onChange(!picture.gravatar.on)} label={t('settings.accounts.gravatar')} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AccountAdvancedView({ colors, color, onColor, onResetColor, picture = null, downloadMode = null, hidden, onHidden, onEyeClick, remove, copy = {} }) {
   const t = useT();
   return (
     <>
+      {picture && <AccountPictureControl picture={picture} />}
       <div className="settings-section">
         {/* Avatar Color */}
         <div>

@@ -57,6 +57,7 @@ fn desk_settings() -> PhoneSettings {
         swipe_right_action: Some("star".into()),
         send_delay: Some(10),
         hold_external_content: Some(false),
+        gravatar_enabled: Some(false),
         date_format: Some("yyyy-MM-dd".into()),
         time_format: Some("24h".into()),
         thread_mode: Some("flat".into()),
@@ -121,6 +122,7 @@ fn prefs_default_to_light_blue() {
     assert_eq!((p["swipeLeftAction"].clone(), p["swipeRightAction"].clone()), (json!("delete"), json!("toggleRead")));
     assert_eq!(p["sendDelay"], 0);
     assert_eq!(p["holdExternalContent"], true);
+    assert_eq!(p["gravatarEnabled"], true);
     assert_eq!((p["dateFormat"].clone(), p["timeFormat"].clone()), (json!("auto"), json!("auto")));
     assert_eq!(p["templates"], json!([]));
     assert_eq!(p["desktopSettingsAppliedAt"], Value::Null);
@@ -207,6 +209,8 @@ fn every_import_applies_the_desktop_settings_as_they_are_now() {
     assert_eq!(p["afterDeleteSelect"], "previous");
     assert_eq!((p["swipeLeftAction"].clone(), p["swipeRightAction"].clone()), (json!("move"), json!("flag")));
     assert_eq!((p["sendDelay"].clone(), p["holdExternalContent"].clone()), (json!(10), json!(false)));
+    // Gravatar off on desktop is off on the phone: no lookup after setup.
+    assert_eq!(p["gravatarEnabled"], false);
     assert_eq!((p["dateFormat"].clone(), p["timeFormat"].clone(), p["threadMode"].clone()), (json!("yyyy-MM-dd"), json!("24h"), json!("flat")));
     assert_eq!(p["templates"], json!([{ "name": "Thanks", "body": "Thank you!" }]));
     assert_eq!((p["viewStyle"].clone(), p["appIcon"].clone()), (json!("chat"), json!("teal")));

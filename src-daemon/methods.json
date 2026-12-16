@@ -164,6 +164,7 @@
   {"name": "graph_rename_folder", "replySecs": null},
   {"name": "graph_set_flagged", "replySecs": null},
   {"name": "graph_set_read", "replySecs": null},
+  {"name": "gravatar", "replySecs": null},
   {"name": "header_cache_month_histogram", "replySecs": 30},
   {"name": "imap_check_mailbox_status", "replySecs": null},
   {"name": "imap_create_mailbox", "replySecs": null},

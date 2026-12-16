@@ -107,6 +107,9 @@ pub struct PhoneSettings {
     pub link_safety_click_confirm: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
     pub tracker_blocking_enabled: Option<bool>,
+    /// Account pictures from Gravatar (desktop's `gravatarEnabled`): off on desktop, off on the phone.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub gravatar_enabled: Option<bool>,
     /// Search index: body words.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
     pub search_index_bodies: Option<bool>,

@@ -5,7 +5,7 @@ import { useThemeStore } from '../../stores/themeStore';
 import { flushSafeStorage } from '../../stores/safeStorage';
 import { quickActionOverridesAsDiffs } from '../../utils/quickActions';
 import { normalizeGroupColors, normalizeGroupIcons, normalizeGroupList, resolveGroupName } from '../accountGroups';
-import { groupColorKey } from '../../utils/accountAvatar';
+import { groupColorKey, normalizeAccountImages } from '../../utils/accountAvatar';
 import { legacySidebarLayout, normalizeSidebarParts } from '../../utils/sidebarLayouts';
 
 // Deliberately NOT transferred:
@@ -28,13 +28,13 @@ export const GLOBAL_SETTINGS_ALLOWLIST = [
   'signatureDisplay', 'actionButtonDisplay', 'emailViewerTheme', 'appFont', 'textScale', 'showMenuBar', 'sidebarStyle',
   'sidebarAccounts', 'sidebarFolders', 'accountGroupList', 'sidebarDensity', 'viewCountMode', 'viewFolderMode', 'sidebarBackupStatusLocation', 'sidebarGroupStyle', 'sidebarHidden', 'sidebarShortcutsAt', 'sidebarFooter', 'sidebarProgressAt', 'sidebarFolderHeight', 'searchHistoryLimit',
   'emailTemplates', 'quickActions', 'keyboardShortcuts', 'keyboardShortcutsEnabled',
-  'linkSafetyEnabled', 'linkSafetyClickConfirm', 'trackerBlockingEnabled',
+  'linkSafetyEnabled', 'linkSafetyClickConfirm', 'trackerBlockingEnabled', 'gravatarEnabled',
   'searchIndexEnabled', 'searchIndexBodies', 'searchIndexAttachments', 'searchIndexImageText',
   'cacheLimitMB', 'localCacheDurationMonths', 'fetchMode', 'customCategories',
   'backupNotifyOnSuccess', 'backupNotifyOnFailure',
 ];
 // notificationSettings is handled specially: globals copied, .accounts filtered per account.
-export const PER_ACCOUNT_MAPS = ['signatures', 'displayNames', 'sendAsAddresses', 'aliases', 'dismissedAliases', 'accountColors', 'accountGroups', 'hiddenAccounts', 'fetchModes', 'hideViewMailByMailbox', 'hideViewMailByAccount'];
+export const PER_ACCOUNT_MAPS = ['signatures', 'displayNames', 'sendAsAddresses', 'aliases', 'dismissedAliases', 'accountColors', 'accountImages', 'accountGroups', 'hiddenAccounts', 'fetchModes', 'hideViewMailByMailbox', 'hideViewMailByAccount'];
 
 const pickIds = (map, ids) =>
   Object.fromEntries(ids.filter(id => map && Object.hasOwn(map, id)).map(id => [id, map[id]]));
@@ -98,6 +98,8 @@ export async function applySettings(snapshot, idMap, { applyGlobal, existingIds 
   for (const key of PER_ACCOUNT_MAPS) {
     if (key !== 'accountGroups') patch[key] = { ...s[key], ...remap(acct[key]) };
   }
+  // A transfer file is outside input: only a picture (a small image data URL) is kept, never a path.
+  patch.accountImages = normalizeAccountImages(patch.accountImages);
   // Same rule as the store's setAccountGroup: when the caller names the accounts that exist, a group
   // entry left by a removed account is dropped and never lends its casing to an imported name.
   const live = existingIds && new Set([...existingIds, ...Object.values(idMap)]);

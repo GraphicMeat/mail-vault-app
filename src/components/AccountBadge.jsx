@@ -4,6 +4,8 @@ import { useMailStore } from '../stores/mailStore';
 import { setHoveredAccount, clearHoveredAccount } from '../stores/accountHoverStore';
 import { usePrivateAttr } from '../hooks/usePrivacy';
 import { normalizeAccountRowMarks } from '../utils/accountRowMarks';
+import { useAccountImage } from '../hooks/useAccountImages';
+import { AccountAvatar } from './ui/AccountAvatar';
 
 /**
  * The account a row's message lives in, drawn as the sidebar draws it: initial
@@ -13,17 +15,18 @@ export function AccountBadge({ email, accountColors }) {
   const pa = usePrivateAttr();
   const displayName = useSettingsStore(s => s.displayNames?.[email._accountId]);
   const account = useMailStore(s => s.accounts?.find(a => a.id === email._accountId)) || { id: email._accountId, email: email._accountEmail };
+  const image = useAccountImage(account);
   return (
-    <span
+    <AccountAvatar
       data-testid="account-dot"
       data-account-id={email._accountId}
       className="w-4 h-4 rounded-full flex-shrink-0 flex items-center justify-center text-white text-[9px] font-bold leading-none select-none"
-      style={{ backgroundColor: getAccountColor(accountColors, { id: email._accountId, email: email._accountEmail }) }}
+      color={getAccountColor(accountColors, { id: email._accountId, email: email._accountEmail })}
+      initial={getAccountInitial(account, displayName)}
+      image={image}
       title={pa(email._accountEmail, 'email')}
       aria-hidden="true"
-    >
-      {getAccountInitial(account, displayName)}
-    </span>
+    />
   );
 }
 

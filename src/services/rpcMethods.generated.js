@@ -165,6 +165,7 @@ export const RPC_METHODS = Object.freeze([
   "graph_rename_folder",
   "graph_set_flagged",
   "graph_set_read",
+  "gravatar",
   "header_cache_month_histogram",
   "imap_check_mailbox_status",
   "imap_create_mailbox",

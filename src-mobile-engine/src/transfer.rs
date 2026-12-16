@@ -690,6 +690,7 @@ fn apply_global(c: &Connection, s: &PhoneSettings) -> rusqlite::Result<()> {
         ("linkSafetyEnabled", s.link_safety_enabled),
         ("linkSafetyClickConfirm", s.link_safety_click_confirm),
         ("trackerBlockingEnabled", s.tracker_blocking_enabled),
+        ("gravatarEnabled", s.gravatar_enabled),
         ("trackpadSwipeEnabled", s.trackpad_swipe_enabled),
         ("refreshOnLaunch", s.refresh_on_launch),
         ("autoDownloadAttachments", s.auto_download_attachments),

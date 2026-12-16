@@ -41,6 +41,7 @@ mod search_attach;
 mod sender;
 mod contacts;
 mod bimi;
+mod gravatar;
 mod folder_ops;
 mod snooze;
 pub mod secrets;

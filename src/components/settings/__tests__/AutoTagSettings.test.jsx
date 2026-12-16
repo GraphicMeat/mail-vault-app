@@ -35,6 +35,8 @@ beforeEach(() => {
   useAutoTagStore.setState({ rules: [], backfills: {} });
   useTagStore.setState({ tags: [RECEIPTS_TAG], byRow: {} });
   useMailStore.setState({ accounts: [{ id: 'a1', email: 'me@example.test' }], activeAccountId: 'a1' });
+  // No Gravatar lookups for the account picker: the daemon calls counted here are the page's own.
+  useSettingsStore.setState({ gravatarEnabled: false });
 });
 
 afterEach(cleanup);

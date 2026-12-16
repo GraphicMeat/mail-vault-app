@@ -7,6 +7,7 @@ import { ToggleSwitch } from '../../ui/ToggleSwitch';
 import { Button } from '../../ui/Button';
 import { SettingsPageLayout } from '../../ui/SettingsForm';
 import { useT, useViewEnv } from './viewContext';
+import { AccountAvatar } from '../../ui/AccountAvatar';
 
 const PERIODS = [
   { id: 'day', labelKey: 'settings.dataUsage.period.day' },
@@ -56,7 +57,7 @@ export function DataUsageView({ error = null, onRetry, retrying = false, hover =
 }
 
 /**
- * One account: `account` (`{ name, email }`), `avatarColor`, `avatarInitial`; `stats`
+ * One account: `account` (`{ name, email }`), `avatarColor`, `avatarInitial`, `avatarImage` (the account's picture, or none); `stats`
  * (`{ today, week, month, year }`, each `{ down, up }`), `loading`, `unavailable` (nothing is
  * counted for it), `highlighted`; `downLimit`/`upLimit` as enforced (`{ limitBytes,
  * isProviderDefault }`) and `defaultSuffix` naming a provider default; `warnEnabled`,
@@ -65,7 +66,7 @@ export function DataUsageView({ error = null, onRetry, retrying = false, hover =
  * the totals.
  */
 export const DataUsageAccountCardView = forwardRef(function DataUsageAccountCardView({
-  account, avatarColor, avatarInitial, stats, loading = false, unavailable = false, highlighted = false,
+  account, avatarColor, avatarInitial, avatarImage = null, stats, loading = false, unavailable = false, highlighted = false,
   downLimit = NO_LIMIT, upLimit = NO_LIMIT, defaultSuffix = '', warnEnabled, capEnabled, onWarn, onCap, pauseHint, limits, notice = null,
 }, ref) {
   const t = useT();
@@ -86,12 +87,10 @@ export const DataUsageAccountCardView = forwardRef(function DataUsageAccountCard
       {/* Header */}
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div
+          <AccountAvatar
             className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold flex-shrink-0"
-            style={{ backgroundColor: avatarColor }}
-          >
-            {avatarInitial}
-          </div>
+            color={avatarColor} initial={avatarInitial} image={avatarImage}
+          />
           <div className="min-w-0">
             {account.name && <div className="text-sm font-medium text-mail-text truncate"><Private kind="name">{account.name}</Private></div>}
             <div className={`truncate ${account.name ? 'text-xs text-mail-text-muted' : 'text-sm font-medium text-mail-text'}`}>

@@ -15,6 +15,7 @@ import { GroupMark } from './GroupMark';
 import '../../../styles/sidebar-layout-previews.css';
 import '../../../styles/sidebar-navigation.css';
 import '../../../styles/quick-actions.css';
+import { AccountAvatar } from '../../ui/AccountAvatar';
 
 export const SAMPLE_DATE = new Date(2026, 1, 25, 14, 30);
 export const FIRST_REPLY = new Date(2026, 1, 25, 9, 15);
@@ -303,7 +304,7 @@ export function SidebarLayoutPreview({ accounts = 'list', folders = 'shared', da
     if (!account) return null;
     const Chevron = chevron === 'open' ? ChevronDown : ChevronRight;
     return <span key={account.id} className={`sidebar-layout-sample-row sidebar-layout-sample-account ${active ? 'sidebar-layout-sample-active' : ''}`}>
-      <span className="sidebar-layout-sample-avatar" style={{ backgroundColor: account.color, color: '#fff' }}>{initial(account)}</span>
+      <AccountAvatar className="sidebar-layout-sample-avatar" color={account.color} style={{ color: '#fff' }} initial={initial(account)} />
       <span className="sidebar-layout-sample-name">{account.name}</span>
       {count(account.unread)}
       {chevron && <Chevron size={12} className="sidebar-layout-sample-chevron" data-open={chevron === 'open' ? 'true' : undefined} />}

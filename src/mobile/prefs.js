@@ -26,6 +26,8 @@ export const PREF_DEFAULTS = Object.freeze({
   // Link safety (Viewer.jsx): the engine scans links; a flagged one asks before it opens.
   linkSafetyEnabled: true,
   linkSafetyClickConfirm: true,
+  // Account pictures from Gravatar (accountImages.js, engine `mobile.gravatar.get`); off: no lookup.
+  gravatarEnabled: true,
   // Conversations (desktop's default): the list shows one row per conversation; flat lists every
   // message. The phone opens a conversation on a screen of its own in either threaded mode.
   threadMode: 'expandable',

@@ -275,6 +275,8 @@ export const settingSearchGroups = [
     ['settings.accounts.sentFolder', 'sent folder mailbox sent messages'],
   ] },
   { id: 'accounts', section: 'advanced', sectionKey: 'settings.accounts.sectionAdvanced', settings: [
+    ['settings.accounts.picture', 'account picture photo image avatar profile'],
+    ['settings.accounts.gravatar', 'gravatar account picture photo avatar load privacy'],
     ['settings.accounts.avatarColor', 'account avatar color colour'],
     ['settings.accounts.accountVisible', 'account visible visibility hidden hide'],
     ['settings.accounts.removeAccount', 'account remove delete disconnect'],
@@ -551,6 +553,7 @@ const ON_PHONE = [
   'settings.accounts.displayName', 'settings.accounts.emailSignature', 'settings.accounts.enableSignature',
   'settings.accounts.aliases.listTitle', 'settings.accounts.aliases.addAddress', 'settings.accounts.aliases.defaultAddress', 'settings.accounts.aliases.nameLabel',
   'settings.accounts.password', 'settings.accounts.mailServer', 'settings.accounts.sentFolder',
+  'settings.accounts.picture', 'settings.accounts.gravatar',
   'settings.accounts.avatarColor', 'settings.accounts.accountVisible', 'settings.accounts.removeAccount',
   'settings.transfer.title',
   'settings.pendingActions.title',

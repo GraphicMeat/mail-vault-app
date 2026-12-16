@@ -28,6 +28,7 @@ import { MiniWorkspace } from './MiniWorkspace';
 import { ActionsPlayground, BackupSample, ButtonColoursSample, MarkReadSample, NotificationSample, SoundPlay, SwipeSample, UndoSendSample } from './TipScenes';
 import { CustomPaletteEditor } from '../settings/views/CustomPaletteEditor';
 import { GroupRowsPreview } from './GroupsSample';
+import { useAccountImages } from '../../hooks/useAccountImages';
 
 // System folders by their special use, as the samples name and draw them.
 const ROLES = { '\\Sent': ['sent', 'list.sent'], '\\Drafts': ['drafts', 'sidebar.drafts'], '\\Archive': ['archive', 'common.archive'] };
@@ -82,6 +83,7 @@ export function useOwnPreviewData() {
   const accountColors = useSettingsStore((s) => s.accountColors);
   const displayNames = useSettingsStore((s) => s.displayNames);
   const hiddenAccounts = useSettingsStore((s) => s.hiddenAccounts);
+  const accountImages = useAccountImages(accounts);
   return useMemo(() => {
     const ordered = useSettingsStore.getState().getOrderedAccounts?.(accounts || []) || accounts || [];
     const own = ordered.filter((account) => !hiddenAccounts?.[account.id]).slice(0, 4).map((account) => {
@@ -91,6 +93,7 @@ export function useOwnPreviewData() {
         name: <Private kind="name">{name}</Private>,
         initial: getAccountInitial(account, displayNames?.[account.id]).slice(0, 1),
         color: getAccountColor(accountColors || {}, account),
+        image: accountImages[account.id] || null,
       };
     });
     const boxes = (mailboxes || []).filter((box) => box && !(box.flags || []).includes('\\Noselect'));
@@ -125,7 +128,7 @@ export function useOwnPreviewData() {
       messages: messages.length ? messages : SAMPLE_SIDEBAR_DATA.messages,
       emails: sample,
     };
-  }, [accounts, mailboxes, sortedEmails, accountColors, displayNames, hiddenAccounts]);
+  }, [accounts, mailboxes, sortedEmails, accountColors, displayNames, hiddenAccounts, accountImages]);
 }
 
 // A colour set's swatches, by the names Settings gives them where it has one (the Custom editor's).

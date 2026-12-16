@@ -70,6 +70,8 @@ const mail = {
   activeMailbox: 'INBOX',
 };
 const settings = {
+  // No Gravatar lookups: an answer arriving re-renders the From picker and delays Send turning enabled.
+  gravatarEnabled: false,
   getSignature: () => '',
   getDisplayName: () => 'Me',
   getOrderedAccounts: (accounts) => accounts,

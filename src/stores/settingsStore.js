@@ -22,7 +22,7 @@ import { clampComposeSize } from '../utils/composeSize';
 import { ownAddresses } from '../utils/ownAddresses';
 import { resolveGroupName, normalizeGroupName, normalizeGroupColors, normalizeGroupStyle, normalizeGroupIcon, normalizeGroupIcons, normalizeGroupList, allGroups, isGroupColor } from '../services/accountGroups';
 import { normalizeFoldedAccounts, normalizePinnedFolders, isFoldedAccount, withFolded, foldModeOf as foldMode } from '../utils/folderModes';
-import { groupColorKey } from '../utils/accountAvatar';
+import { groupColorKey, normalizeAccountImages, isAccountImage } from '../utils/accountAvatar';
 import { DEFAULT_ACCOUNT_ROW_MARKS, LEGACY_ACCOUNT_ROW_MARKS, normalizeAccountRowMarks } from '../utils/accountRowMarks';
 import { folderColorKey, normalizeFolderIconStyle, normalizeFolderIconColors } from '../utils/folderIconColor';
 import { MACOS_WINDOW_RADIUS, EMAIL_WIDTH, normalizeEmailWidth } from '../services/export/social/socialLayout';
@@ -41,7 +41,7 @@ import { MACOS_WINDOW_RADIUS, EMAIL_WIDTH, normalizeEmailWidth } from '../servic
 //
 // Changing this list re-hashes accounts that never set an explicit colour;
 // an explicit `accountColors[account.id]` override still wins.
-export { AVATAR_COLORS, hashColor, getAccountInitial, getAccountColor } from '../utils/accountAvatar';
+export { AVATAR_COLORS, hashColor, getAccountInitial, getAccountColor, isAccountImage } from '../utils/accountAvatar';
 
 // Default keyboard shortcuts — extracted so resetKeyboardShortcuts can reference it
 export { DEFAULT_SHORTCUTS } from '../utils/defaultShortcuts.js';
@@ -182,6 +182,7 @@ export const _mergePersistedSettings = (persisted, current) => withoutLegacySide
   foldedAccounts: normalizeFoldedAccounts(persisted?.foldedAccounts),
   pinnedFolders: normalizePinnedFolders(persisted?.pinnedFolders),
   sidebarGroupStyle: normalizeGroupStyle(persisted?.sidebarGroupStyle ?? current.sidebarGroupStyle),
+  accountImages: normalizeAccountImages(persisted?.accountImages),
   appIcon: normalizeAppIcon(persisted?.appIcon),
   notificationSettings: {
     ...current.notificationSettings,
@@ -533,6 +534,8 @@ export const useSettingsStore = create(
       pinnedFolders: {}, // { [accountId]: string[] } — server paths kept visible when folded or filtered
       sidebarGroupStyle: 'tinted', // 'tinted' | 'bubble' | 'trailing' — sidebar group row look
       accountColors: {}, // { [accountId]: string (hex color) } — user overrides for avatar color
+      accountImages: {}, // { [accountId]: image data URL } — the user's own picture, drawn instead of the initial
+      gravatarEnabled: true, // look up account pictures on Gravatar (daemon `gravatar`); off: no lookup
       
       // Default settings
       defaultSignatureEnabled: true,
@@ -1372,6 +1375,18 @@ export const useSettingsStore = create(
           accountColors: { ...state.accountColors, [accountId]: color }
         }));
       },
+      // Only a picture (a small image data URL) is kept, never a path: anything else changes nothing.
+      setAccountImage: (accountId, image) => {
+        if (!accountId || !isAccountImage(image)) return;
+        set(state => ({ accountImages: { ...state.accountImages, [accountId]: image } }));
+      },
+      clearAccountImage: (accountId) => {
+        set(state => {
+          const { [accountId]: _, ...rest } = state.accountImages || {};
+          return { accountImages: rest };
+        });
+      },
+      setGravatarEnabled: (on) => set({ gravatarEnabled: !!on }),
       clearAccountColor: (accountId) => {
         set(state => {
           const { [accountId]: _, ...rest } = state.accountColors;
@@ -1891,6 +1906,8 @@ export const useSettingsStore = create(
           pinnedFolders: {},
           sidebarGroupStyle: 'tinted',
           accountColors: {},
+          accountImages: {},
+          gravatarEnabled: true,
           defaultSignatureEnabled: true,
           undoSendEnabled: false,
           undoSendDelay: 5,

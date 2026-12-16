@@ -37,9 +37,10 @@ import { htmlToText } from '../prefs.js';
 import { ACCOUNT_COLORS, accountColor } from '../accountColor.js';
 import { initialOf } from '../AccountSwitcher.jsx';
 import { folderLabel } from '../folders.js';
-import { MobileViewEnv } from './MobileViewEnv.jsx';
+import { MobileViewEnv, useSavePrefs } from './MobileViewEnv.jsx';
 import SignaturePictures from '../SignaturePictures.jsx';
 import { picturesOf, signatureHtml } from '../signatureHtml.js';
+import { useAccountImages, useAccountImage } from '../accountImages.js';
 
 const SAVE_DELAY_MS = 400;
 const looksLikeEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
@@ -296,6 +297,9 @@ function Connection({ account, settings, write, editingPassword, setEditingPassw
 
 function Advanced({ account, settings, write, onRemoved }) {
   const t = useT();
+  const shownImage = useAccountImage(account);
+  const gravatarOn = useMobileStore((s) => s.prefs?.gravatarEnabled !== false);
+  const [savePref] = useSavePrefs();
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState(null);
@@ -328,6 +332,12 @@ function Advanced({ account, settings, write, onRemoved }) {
   return (
     <AccountAdvancedView colors={ACCOUNT_COLORS} color={accountColor({ ...account, color: own })}
       onColor={(color) => write({ color })} onResetColor={own ? () => write({ color: null }) : undefined}
+      picture={{
+        color: accountColor({ ...account, color: own }), initial: initialOf(account), image: shownImage,
+        own: typeof settings.image === 'string' && settings.image !== '',
+        onChange: (image) => write({ image: image || null }),
+        gravatar: { on: gravatarOn, onChange: (on) => savePref({ gravatarEnabled: on }) },
+      }}
       hidden={Boolean(settings.hidden)} onHidden={(hidden) => write({ hidden })}
       copy={{ colorHint: t('mobile.accounts.colorHint'), hiddenHint: t('mobile.accounts.hiddenHint') }}
       remove={{
@@ -352,6 +362,7 @@ function Advanced({ account, settings, write, onRemoved }) {
 export default function Accounts({ account: startAccount = null, section: sectionProp, onSectionChange, onAddAccount, onExport, sections = ACCOUNT_SECTIONS, footer = null }) {
   const t = useT();
   const accounts = useMobileStore((s) => s.accounts);
+  const accountImages = useAccountImages(accounts);
   const reauthState = useMobileStore((s) => s.reauthState);
   const syncState = useMobileStore((s) => s.syncState);
   const [selectedId, setSelectedId] = useState(accounts.find((a) => a.id === startAccount)?.id || accounts[0]?.id || null);
@@ -381,7 +392,7 @@ export default function Accounts({ account: startAccount = null, section: sectio
 
   const onSaved = useCallback((patch) => {
     setSavedAt(Date.now());
-    if ('displayName' in patch || 'color' in patch || 'hidden' in patch) useMobileStore.getState().reloadAccounts();
+    if ('displayName' in patch || 'color' in patch || 'hidden' in patch || 'image' in patch) useMobileStore.getState().reloadAccounts();
   }, []);
   const { values: settings, write, loadFailed, saveFailed, retry } = useAccountSettings(account?.id, onSaved);
 
@@ -407,7 +418,7 @@ export default function Accounts({ account: startAccount = null, section: sectio
       <div ref={layout} className="account-settings-layout">
         <AccountListView
           accounts={accounts.map((a) => ({
-            id: a.id, email: a.email, initial: initialOf(a), color: accountColor(a), hidden: Boolean(a.hidden), oauth: a.oauth !== false,
+            id: a.id, email: a.email, initial: initialOf(a), color: accountColor(a), image: accountImages[a.id] || null, hidden: Boolean(a.hidden), oauth: a.oauth !== false,
             name: a.displayName && a.displayName !== a.email ? a.displayName : a.email.split('@')[0],
           }))}
           selectedId={selectedId} onSelect={pick} onAdd={onAddAccount}
@@ -415,6 +426,7 @@ export default function Accounts({ account: startAccount = null, section: sectio
         <AccountDetailView
           identity={account ? {
             name: account.displayName || account.email, email: account.email, color: accountColor(account), initial: initialOf(account),
+            image: accountImages[account.id] || null,
           } : null}
           saved={Boolean(savedAt)} status={status || { label: '', tone: 'idle' }} section={section} onSection={onSectionChange} sections={sections}>
           {saveFailed && <p className="text-xs text-mail-danger" role="alert">{t('mobile.settings.saveFailed')}</p>}

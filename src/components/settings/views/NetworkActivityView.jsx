@@ -35,6 +35,7 @@ const PURPOSE_KEYS = {
   'alias lookup': 'netActivity.purposes.aliasLookup',
   fonts: 'netActivity.purposes.fonts',
   'email images': 'netActivity.purposes.emailImages',
+  'account picture': 'netActivity.purposes.accountPicture',
   export: 'common.export',
   billing: 'mobile.netActivity.purposeBilling',
 };

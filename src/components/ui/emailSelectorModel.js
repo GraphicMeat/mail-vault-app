@@ -14,6 +14,7 @@ export function accountSections(accounts, {
   accountGroups = {},
   displayNames = {},
   accountColors = {},
+  accountImages = {},
   valueFor = a => a.id,
   addressOf = a => a.email,
   nameOf = () => '',
@@ -34,6 +35,7 @@ export function accountSections(accounts, {
         name,
         color: getAccountColor(accountColors || {}, account),
         initial: getAccountInitial(account, displayNames?.[account.id]),
+        image: accountImages?.[account.id] || null,
         locked: !!lockedOf(account),
         aliases: (aliasesOf(account) || []).map(alias => ({ ...alias, name: realName(alias.name, alias.address) })),
       };

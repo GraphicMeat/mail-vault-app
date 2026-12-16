@@ -36,7 +36,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 /// The page may read and write these (besides `displayName`).
-pub(crate) const NAMES: &[&str] = &["hidden", "signature", "sendAs", "aliases", "sentFolder", "notify", "notifyFolders", "quietHours"];
+pub(crate) const NAMES: &[&str] = &["hidden", "signature", "sendAs", "aliases", "sentFolder", "notify", "notifyFolders", "quietHours", "image"];
 /// Longest signature (html and text each), in characters.
 const MAX_SIGNATURE: usize = 64 * 1024;
 /// Longest display name, in characters.
@@ -45,6 +45,9 @@ const MAX_NAME: usize = 200;
 pub(crate) fn key(account_id: &str, name: &str) -> String {
     format!("acct.{account_id}.{name}")
 }
+
+/// SQL for the own picture of an account `{account}` (its `acct.<id>.image` row), NULL when none.
+pub(crate) const IMAGE_SQL: &str = "(SELECT s.value FROM settings s WHERE s.key = 'acct.' || {account} || '.image')";
 
 /// SQL true for an account `{account}` hidden by its `acct.<id>.hidden` row.
 pub(crate) const HIDDEN_SQL: &str = "EXISTS (SELECT 1 FROM settings s WHERE s.key = 'acct.' || {account} || '.hidden' AND s.value = 'true')";
@@ -103,6 +106,9 @@ pub(crate) fn encode(name: &str, value: &Value) -> Option<String> {
             Some(Value::Array(out).to_string())
         }
         "sentFolder" => value.as_str().filter(|s| !s.is_empty() && one_line(s, 1000)).map(str::to_string),
+        // The account's own picture (Settings > the account > Advanced): a small png, jpeg or webp
+        // data URL, never a path. Shown instead of the initial (`accounts.list` `image`).
+        "image" => value.as_str().filter(|s| mailvault_core::gravatar::own_picture_ok(s)).map(str::to_string),
         "notifyFolders" => {
             let list = value.as_array()?;
             if list.len() > 200 || !list.iter().all(|f| f.as_str().is_some_and(|s| !s.is_empty() && one_line(s, 1000))) {
@@ -137,7 +143,7 @@ fn decode(name: &str, stored: Option<String>) -> Value {
             "false" => json!(false),
             _ => return default(),
         },
-        "sendAs" | "sentFolder" => json!(s),
+        "sendAs" | "sentFolder" | "image" => json!(s),
         _ => match serde_json::from_str::<Value>(&s) {
             Ok(v) => v,
             Err(_) => return default(),
@@ -424,5 +430,21 @@ impl Engine {
     /// only while `notifications` is on. A read failure counts as on: the global switch decides.
     pub fn account_notifications_on(&self, account_id: &str) -> bool {
         self.setting(&key(account_id, "notify")).ok().flatten().as_deref() != Some("false")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_own_picture_is_a_small_image_data_url_and_never_a_path() {
+        let png = "data:image/png;base64,iVBORw0KGgo=";
+        assert_eq!(encode("image", &json!(png)).as_deref(), Some(png));
+        assert_eq!(decode("image", Some(png.to_string())), json!(png));
+        assert_eq!(decode("image", None), Value::Null);
+        for bad in [json!("/var/mobile/me.png"), json!("data:image/svg+xml;base64,PHN2Zy8+"), json!(7), json!(format!("data:image/png;base64,{}", "A".repeat(300 * 1024)))] {
+            assert_eq!(encode("image", &bad), None, "{bad}");
+        }
     }
 }

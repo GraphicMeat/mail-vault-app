@@ -29,8 +29,9 @@ const emails = () => [...document.querySelectorAll('.mv-acct__email, [data-mv-ac
 
 beforeEach(() => {
   engine.calls = [];
-  engine.prefs = { ...PREF_DEFAULTS, accountGroups: groups };
-  useMobileStore.setState({ prefs: { ...PREF_DEFAULTS, accountGroups: groups }, accounts });
+  // No Gravatar lookups: the engine calls under test are the groups' own.
+  engine.prefs = { ...PREF_DEFAULTS, accountGroups: groups, gravatarEnabled: false };
+  useMobileStore.setState({ prefs: { ...PREF_DEFAULTS, accountGroups: groups, gravatarEnabled: false }, accounts });
 });
 afterEach(cleanup);
 

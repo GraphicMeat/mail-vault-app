@@ -4,6 +4,7 @@ import { useAccountPolicy } from '../../services/accountPolicy';
 import { t, useT  } from '../../i18n/index.js';
 import { DesktopViewEnv } from './DesktopViewEnv';
 import { DataUsageAccountCardView } from './views/DataUsageView';
+import { useAccountImage } from '../../hooks/useAccountImages';
 
 // How a limit that is the provider's default is marked (English, as it always was here).
 const PROVIDER_DEFAULT = ' (provider default)';
@@ -25,6 +26,7 @@ const DataUsageAccountCard = forwardRef(function DataUsageAccountCard({ account,
 
   const avatarColor = getAccountColor(accountColors, account);
   const avatarInitial = getAccountInitial(account);
+  const avatarImage = useAccountImage(account);
   const config = transferLimits[account.id] || {};
   // The limits as the daemon reads and enforces them (`policy.accounts`);
   // nothing is shown for a limit until it answers.
@@ -52,7 +54,7 @@ const DataUsageAccountCard = forwardRef(function DataUsageAccountCard({ account,
 
   return (
     <DesktopViewEnv>
-    <DataUsageAccountCardView ref={ref} account={account} avatarColor={avatarColor} avatarInitial={avatarInitial}
+    <DataUsageAccountCardView ref={ref} account={account} avatarColor={avatarColor} avatarInitial={avatarInitial} avatarImage={avatarImage}
       stats={stats} loading={loading} unavailable={unavailable} highlighted={highlighted}
       downLimit={downLimit} upLimit={upLimit} defaultSuffix={PROVIDER_DEFAULT}
       warnEnabled={warnEnabled} capEnabled={capEnabled}

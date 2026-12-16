@@ -6,6 +6,7 @@ import { NOTIFICATION_SOUNDS, normalizeNotificationSound } from '../../utils/not
 import { previewNotificationSound } from '../../services/api';
 import { DesktopViewEnv } from './DesktopViewEnv';
 import { NotificationsView } from './views/NotificationsView';
+import { useAccountImages } from '../../hooks/useAccountImages';
 
 // The folders an account can notify for (desktop's fixed names).
 const COMMON_FOLDERS = ['INBOX', 'Sent', 'Drafts', 'Trash', 'Junk', 'Archive'];
@@ -64,6 +65,7 @@ export function NotificationSettings({ accounts }) {
     }
   };
 
+  const accountImages = useAccountImages(accounts);
   const shownAccounts = getOrderedAccounts(accounts).filter(a => !isAccountHidden(a.id)).map(account => {
     const name = getDisplayName(account.id) || account.email;
     return {
@@ -71,6 +73,7 @@ export function NotificationSettings({ accounts }) {
       name,
       color: getAccountColor(accountColors, account),
       initial: getAccountInitial(account, name),
+      image: accountImages[account.id] || null,
       config: notificationSettings.accounts[account.id] || { enabled: true, folders: ['INBOX'] },
       folderOptions: COMMON_FOLDERS.map(path => ({ path, label: decodeImapUtf7(path) })),
     };

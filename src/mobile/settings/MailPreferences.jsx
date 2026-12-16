@@ -34,6 +34,7 @@ import { accountColor } from '../accountColor.js';
 import { initialOf } from '../AccountSwitcher.jsx';
 import { folderLabel } from '../folders.js';
 import { MobileViewEnv, SaveFailed, useSavePrefs } from './MobileViewEnv.jsx';
+import { useAccountImages } from '../accountImages.js';
 
 const SWIPE_LABELS = {
   toggleRead: 'settings.behavior.swipe.toggleRead',
@@ -233,6 +234,7 @@ export function Notifications() {
   const { values, on, busy, onNotifications, save, notice } = useNotificationSwitch();
 
   const perAccount = useAccountNotifications(accounts);
+  const accountImages = useAccountImages(accounts);
   const senders = usePrioritySenders();
   const shownAccounts = accounts.map((account) => {
     const v = perAccount.values[account.id] || {};
@@ -245,6 +247,7 @@ export function Notifications() {
       name: account.displayName || account.email,
       color: accountColor(account),
       initial: initialOf(account),
+      image: accountImages[account.id] || null,
       config: { enabled: v.notify !== false, folders: watched, quietHours: v.quietHours && typeof v.quietHours === 'object' ? v.quietHours : null },
       folderOptions: listed ? [...listed.map((f) => ({ path: f.path, label: folderLabel(f) })), ...extra] : null,
     };

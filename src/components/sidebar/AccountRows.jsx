@@ -5,6 +5,7 @@ import { useAccountHoverStore } from '../../stores/accountHoverStore';
 import { useT } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
+import { AccountAvatar } from '../ui/AccountAvatar';
 
 export function BackupStatusIcon({ accountId, onClick }) {
   const t = useT();
@@ -70,7 +71,7 @@ export function BackupStatusBadge({ health, title, location, onClick }) {
 
 /** Collapsed sidebar: one button per account — memoized so backup badge changes only rerender this row */
 export const CollapsedAccountButton = memo(function CollapsedAccountButton({
-  account, label, isActive, color, initial, unifiedInbox, connectionStatus,
+  account, label, isActive, color, initial, image = null, unifiedInbox, connectionStatus,
   unreadCount, onActivate, onActivateInbox, onOpenBackup, insightsOpen = false
 }) {
   const t = useT();
@@ -87,9 +88,8 @@ export const CollapsedAccountButton = memo(function CollapsedAccountButton({
         aria-label={label === account.email ? pa(label, 'email') : `${pa(label, 'name')}, ${pa(account.email, 'email')}`}
         aria-current={isActive && !unifiedInbox && !insightsOpen ? 'true' : undefined}
         title={label === account.email ? pa(label, 'email') : `${pa(label, 'name')} - ${pa(account.email, 'email')}`}>
-        <span className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold select-none" style={{ backgroundColor: color }}>
-          {initial}
-        </span>
+        <AccountAvatar className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold select-none"
+          color={color} initial={initial} image={image} />
         {unreadCount > 0 && (
           <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-0.5 rounded-full bg-mail-danger-fill flex items-center justify-center">
             <span className="text-[11px] font-bold text-white leading-none">{unreadCount > 99 ? '99+' : unreadCount}</span>
@@ -124,7 +124,7 @@ export function FoldChevron({ name, folded, onToggle, side = 'left', label: give
 
 /** Account identity is the same in both navigation styles. Folder style is independent. */
 export const ExpandedAccountRow = memo(function ExpandedAccountRow({
-  account, label, isActive, color, initial, unifiedInbox, connectionStatus,
+  account, label, isActive, color, initial, image = null, unifiedInbox, connectionStatus,
   unreadCount, onActivate, onActivateInbox, onOpenBackup, insightsOpen = false, trailing = null,
   foldable = false, folded = false, onToggleFold, foldSide = 'left', quiet = false,
 }) {
@@ -145,7 +145,7 @@ export const ExpandedAccountRow = memo(function ExpandedAccountRow({
         aria-current={marked ? 'true' : undefined}
         title={showAddress ? `${pa(label, 'name')} - ${pa(account.email, 'email')}` : pa(account.email, 'email')}
         onClick={onActivate} onDoubleClick={onActivateInbox}>
-        <span className="sidebar-account-avatar" style={{ backgroundColor: color }} aria-hidden="true">{initial}</span>
+        <AccountAvatar className="sidebar-account-avatar" color={color} initial={initial} image={image} aria-hidden="true" />
         <span className="sidebar-account-label">
           <span className="sidebar-account-name"><Private kind="name">{label}</Private></span>
           {showAddress && <span className="sidebar-account-address"><Private kind="email">{account.email}</Private></span>}

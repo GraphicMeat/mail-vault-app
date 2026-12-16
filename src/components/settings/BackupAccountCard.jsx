@@ -26,6 +26,8 @@ import { decodeImapUtf7 } from '../../utils/imapUtf7';
 import { t as tr, t, tErr, useT   } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
+import { useAccountImage } from '../../hooks/useAccountImages';
+import { AccountAvatar } from '../ui/AccountAvatar';
 
 function formatRelativeTime(timestamp) {
   if (!timestamp) return '--';
@@ -77,6 +79,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   const backupState = useSettingsStore(s => s.backupState);
   const backupHistory = useSettingsStore(s => s.backupHistory);
   const accountColors = useSettingsStore(s => s.accountColors);
+  const avatarImage = useAccountImage(account);
   const upsellBackupShown = useSettingsStore(s => s.upsellBackupShown);
   const setBackupSchedule = useSettingsStore(s => s.setBackupSchedule);
   const globalScope = useSettingsStore(s => s.backupScope);
@@ -486,12 +489,10 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
       {/* Account Header */}
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-3">
-          <div
+          <AccountAvatar
             className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold"
-            style={{ backgroundColor: avatarColor }}
-          >
-            {avatarInitial}
-          </div>
+            color={avatarColor} initial={avatarInitial} image={avatarImage}
+          />
           <div className="flex-1 min-w-0">
             <span className="text-sm font-medium text-mail-text"><Private kind="email">{account.email}</Private></span>
             {globalEnabled && (

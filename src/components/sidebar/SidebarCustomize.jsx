@@ -16,6 +16,7 @@ import { registerPopoverLayer } from '../../hooks/useDialogA11y';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { Private } from '../privacy/Private';
 import { useT } from '../../i18n/index.js';
+import { AccountAvatar } from '../ui/AccountAvatar';
 import { SHORTCUT_LABELS, SIDEBAR_SHORTCUTS } from '../../utils/sidebarCustomize';
 
 
@@ -104,7 +105,7 @@ function EditAccountGroup({ name, accounts, onMove, onReorder }) {
           const ids = accounts.map(a => a.id);
           return (
             <div className="sidebar-edit-account">
-              <span className="sidebar-account-avatar" style={{ backgroundColor: account.color }} aria-hidden="true">{account.initial}</span>
+              <AccountAvatar className="sidebar-account-avatar" color={account.color} initial={account.initial} image={account.image} aria-hidden="true" />
               <span className="sidebar-edit-name">{label}</span>
               <span className="sidebar-edit-arrows">
                 <button type="button" aria-label={t('sidebar.customize.moveUp', { name: label })} disabled={index === 0}

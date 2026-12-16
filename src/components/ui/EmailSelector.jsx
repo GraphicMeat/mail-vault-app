@@ -6,6 +6,8 @@ import { useSettingsStore } from '../../stores/settingsStore';
 import { Popover } from './Popover';
 import { anchorTo } from './field';
 import { accountSections, filterSections, findRow, selectableRows } from './emailSelectorModel';
+import { AccountAvatar } from './AccountAvatar';
+import { useAccountImages } from '../../hooks/useAccountImages';
 
 /**
  * The one picker for an account or an address. Closed it reads like the
@@ -239,8 +241,8 @@ function RowLead({ row }) {
   if (row.kind === 'alias') return <span className="email-selector-alias-mark" aria-hidden="true"><AtSign size={14} /></span>;
   if (row.kind === 'leading') return <span className="email-selector-alias-mark" aria-hidden="true">{row.icon || <Inbox size={14} />}</span>;
   return (
-    <span className="email-selector-avatar" data-email-avatar="" aria-hidden="true"
-      style={{ backgroundColor: row.item.color }}>{row.item.initial}</span>
+    <AccountAvatar className="email-selector-avatar" data-email-avatar="" aria-hidden="true"
+      color={row.item.color} initial={row.item.initial} image={row.item.image} />
   );
 }
 
@@ -265,11 +267,12 @@ export function useAccountSections(accounts, { valueFor, addressOf, nameOf, alia
   const displayNames = useSettingsStore(s => s.displayNames);
   const accountColors = useSettingsStore(s => s.accountColors);
   const hiddenAccounts = useSettingsStore(s => s.hiddenAccounts);
+  const accountImages = useAccountImages(accounts);
   return useMemo(() => {
     const ordered = getOrderedAccounts ? getOrderedAccounts(accounts || []) : (accounts || []);
     const shown = hideHidden ? ordered.filter(a => !hiddenAccounts?.[a.id]) : ordered;
-    return accountSections(shown, { accountGroups, displayNames, accountColors, valueFor, addressOf, nameOf, aliasesOf, lockedOf });
+    return accountSections(shown, { accountGroups, displayNames, accountColors, accountImages, valueFor, addressOf, nameOf, aliasesOf, lockedOf });
     // valueFor/aliasesOf/lockedOf are read fresh each render by callers that pass inline functions;
     // the caller memoises `accounts` and anything they close over changes it.
-  }, [accounts, accountOrder, getOrderedAccounts, accountGroups, displayNames, accountColors, hiddenAccounts, hideHidden, valueFor, addressOf, nameOf, aliasesOf, lockedOf]);
+  }, [accounts, accountOrder, getOrderedAccounts, accountGroups, displayNames, accountColors, accountImages, hiddenAccounts, hideHidden, valueFor, addressOf, nameOf, aliasesOf, lockedOf]);
 }

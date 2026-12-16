@@ -66,6 +66,8 @@ const mail = {
   queueSend: (...a) => queueSend(...a),
 };
 const settings = {
+  // No Gravatar lookups: an answer arriving re-renders the From picker and delays Send turning enabled.
+  gravatarEnabled: false,
   getSignature: () => '', getDisplayName: () => 'Me', getOrderedAccounts: (accounts) => accounts,
   sendAsAddresses: {}, sendDelay: 0, emailTemplates: [], spellcheckEnabled: true,
   addEmailTemplate: vi.fn(), lastComposeIdentity: null, setLastComposeIdentity: vi.fn(),

@@ -153,6 +153,8 @@ export function installMockEngine(SHOT = { theme: 'light', palette: 'indigo' }) 
         { id: 'b1', accountId: 'a1', mailbox: 'INBOX', uid: 7, deletedAt: now - 3600000, hasEml: true, row: { subject: 'Quarterly report', from: { name: 'Ann Lee', address: 'ann@example.com' }, date: now - 7 * DAY } },
         { id: 'b2', accountId: 'a3', mailbox: 'Projects/Alpha', uid: 9, deletedAt: now - 7200000, hasEml: false, row: { subject: 'A very long subject line of a deleted message that will need to wrap or truncate', from: { name: 'Marta Kowalska-Wiśniewska', address: 'marta.kowalska@very-long-company-name.example' }, date: now - 9 * DAY } },
       ], next: null };
+      // No account has a Gravatar here: the avatars keep their initials.
+      case 'mobile.gravatar.get': return { image: null };
       case 'mobile.dataUsage.get': return { accounts: [usageEntry('a1'), usageEntry('g1'), usageEntry('a3', { measured: false })] };
       case 'mobile.dataUsage.set': return usageEntry(p.accountId);
       case 'mobile.logs.get': { const text = Array.from({ length: 40 }, (_, i) => `2026-11-19T10:00:${String(i).padStart(2, '0')}.000Z [sync] a1 INBOX fetched ${i} new, idle; next pass in 300s (host imap.example.test)`).join('\n'); return { text, bytes: text.length }; }

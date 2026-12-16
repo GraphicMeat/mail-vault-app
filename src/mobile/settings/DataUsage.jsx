@@ -13,6 +13,7 @@ import { useMobileStore } from '../store.js';
 import { useT } from '../i18n.js';
 import { accountColor } from '../accountColor.js';
 import { MobileViewEnv } from './MobileViewEnv.jsx';
+import { useAccountImages } from '../accountImages.js';
 
 const REFRESH_MS = 30_000;
 const MB = 1024 * 1024;
@@ -35,6 +36,7 @@ const commitLimit = (typed, onCommit) => (e) => {
 export default function DataUsage() {
   const t = useT();
   const accounts = useMobileStore((s) => s.accounts);
+  const images = useAccountImages(accounts);
   const [state, setState] = useState(null);
   const [failed, setFailed] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -98,6 +100,7 @@ export default function DataUsage() {
                 account={{ name: account?.displayName || '', email: account?.email || entry.accountId }}
                 avatarColor={account ? accountColor(account) : undefined}
                 avatarInitial={(account?.displayName || account?.email || '?').charAt(0).toUpperCase()}
+                avatarImage={images[entry.accountId] || null}
                 stats={entry} unavailable={!entry.measured}
                 downLimit={down} upLimit={up} defaultSuffix={` (${t('mobile.dataUsage.providerDefault')})`}
                 warnEnabled={limits.warnEnabled !== false} capEnabled={capOn}

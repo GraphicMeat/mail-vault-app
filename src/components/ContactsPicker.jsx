@@ -10,6 +10,8 @@ import { formatContact } from '../utils/formatContact';
 import { useT } from '../i18n/index.js';
 import { Private } from './privacy/Private';
 import { usePrivateAttr } from '../hooks/usePrivacy';
+import { AccountAvatar } from './ui/AccountAvatar';
+import { useAccountImages } from '../hooks/useAccountImages';
 
 const NO_LISTS = { latest: [], popular: [] };
 const NO_MATCHES = [];
@@ -75,6 +77,7 @@ export function ContactsPickerButton({ value, onChange, fieldName, boostAccountI
   const scope = useContactScope();
   const accounts = useAccountStore(s => s.accounts) || [];
   const accountColors = useSettingsStore(s => s.accountColors);
+  const accountImages = useAccountImages(accounts);
   const getDisplayName = useSettingsStore(s => s.getDisplayName);
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('latest');
@@ -160,12 +163,10 @@ export function ContactsPickerButton({ value, onChange, fieldName, boostAccountI
                                  : 'hover:bg-mail-surface-hover'}`}
                     title={pa(a.email, 'email')}
                   >
-                    <span
+                    <AccountAvatar
                       className="w-5 h-5 rounded-full flex items-center justify-center text-white text-[9px] font-bold flex-shrink-0"
-                      style={{ backgroundColor: color }}
-                    >
-                      {initial}
-                    </span>
+                      color={color} initial={initial} image={accountImages[a.id]}
+                    />
                   </button>
                 );
               })}

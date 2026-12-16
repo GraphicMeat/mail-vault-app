@@ -13,6 +13,8 @@ import { accountColor } from './accountColor.js';
 import { Button } from '../components/ui/Button.jsx';
 import { AllInboxesIcon, CheckIcon, PlusIcon } from './icons.jsx';
 import { GroupedAccounts } from './drawer/AccountGroups.jsx';
+import { AccountAvatar } from '../components/ui/AccountAvatar.jsx';
+import { useAccountImage } from './accountImages.js';
 
 export { AllInboxesIcon };
 
@@ -23,16 +25,18 @@ export function initialOf(account) {
 }
 
 /**
- * The avatar wears the account's colour (accountColor.js): the desktop's for an import, else the
+ * The avatar shows the account's picture (accountImages.js: its own, else its Gravatar), else wears
+ * the account's colour (accountColor.js): the desktop's for an import, else the
  * one hashed from its address, so it matches the account's row dot in All Inboxes. `issue` adds
  * the warning dot of an account that needs the user (issues/accountIssues.js).
  */
 export function Avatar({ account, small = false, issue = false }) {
+  const image = useAccountImage(account);
   return (
-    <span className={small ? 'mv-avatar mv-avatar--small' : 'mv-avatar'} style={{ backgroundColor: accountColor(account) }} aria-hidden="true">
-      {initialOf(account)}
+    <AccountAvatar className={small ? 'mv-avatar mv-avatar--small' : 'mv-avatar'} color={accountColor(account)} initial={initialOf(account)}
+      image={image} aria-hidden="true">
       {issue && <span className="mv-avatar__dot" />}
-    </span>
+    </AccountAvatar>
   );
 }
 

@@ -146,7 +146,7 @@ const PHONE_GLOBAL_KEYS = [
   'language', 'emailViewerTheme', 'dateFormat', 'customDateFormat', 'timeFormat', 'threadMode', 'threadSortOrder', 'viewStyle', 'appIcon',
   'markAsReadMode', 'markAsReadDelay', 'confirmBeforeDelete', 'afterDeleteSelect', 'swipeLeftAction', 'swipeRightAction',
   'sendDelay', 'autoSaveDrafts', 'attachmentReminder', 'defaultSignatureEnabled', 'holdExternalContent',
-  'linkSafetyEnabled', 'linkSafetyClickConfirm', 'trackerBlockingEnabled',
+  'linkSafetyEnabled', 'linkSafetyClickConfirm', 'trackerBlockingEnabled', 'gravatarEnabled',
   'textScale', 'appFont', 'listDensity', 'listPreviewLines', 'folderIconStyle', 'signatureDisplay', 'actionButtonDisplay',
   'trackpadSwipeEnabled', 'refreshOnLaunch', 'autoDownloadAttachments', 'afterDeleteSameAccount',
   'badgeEnabled', 'badgeMode',

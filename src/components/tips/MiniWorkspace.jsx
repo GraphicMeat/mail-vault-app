@@ -35,6 +35,7 @@ import { Private } from '../privacy/Private';
 import { FolderPanelBody } from '../FolderTabs';
 import { withLocalFolders } from '../../services/workflows/mailboxTree';
 import { SAMPLE_FICTION, fold, senderOf, subjectOf } from './ArchiveVaultTip';
+import { AccountAvatar } from '../ui/AccountAvatar';
 
 const ROWS = 3;
 
@@ -340,8 +341,8 @@ function MiniAccount({ account, on, chevron = null }) {
       className={`flex-none flex items-center gap-1.5 px-1.5 rounded-md min-w-0 ${on ? 'bg-mail-accent-tint text-mail-accent-text' : 'text-mail-text'}`}
       style={{ height: SIDE.account }}>
       {chevron && <Chevron size={11} aria-hidden="true" className="flex-none -mr-0.5 text-mail-text-muted" />}
-      <span aria-hidden="true" className="flex-none w-4 h-4 rounded-full grid place-items-center text-white text-[9px] font-bold"
-        style={{ background: account.color }}>{account.initial}</span>
+      <AccountAvatar aria-hidden="true" className="flex-none w-4 h-4 rounded-full grid place-items-center text-white text-[9px] font-bold"
+        color={account.color} initial={account.initial} image={account.image} />
       <span className="truncate min-w-0">{account.name}</span>
     </div>
   );
@@ -381,8 +382,8 @@ function FolderSidebar({ data, mode, switcher, selectedAccount, focus = false })
       <>
         <div data-testid="mini-switcher" className="flex-none flex items-center gap-1.5 px-1.5 rounded-md border border-mail-border min-w-0"
           style={{ height: SIDE.switcher }}>
-          <span aria-hidden="true" className="flex-none w-4 h-4 rounded-full grid place-items-center text-white text-[9px] font-bold"
-            style={{ background: open?.color }}>{open?.initial}</span>
+          <AccountAvatar aria-hidden="true" className="flex-none w-4 h-4 rounded-full grid place-items-center text-white text-[9px] font-bold"
+            color={open?.color} initial={open?.initial} image={open?.image} />
           <span className="truncate min-w-0 flex-1">{open?.name}</span>
           <ChevronsUpDown size={11} aria-hidden="true" className="flex-none text-mail-text-muted" />
         </div>
@@ -594,8 +595,8 @@ export function MiniWindow({ data, layout, look, rowsPx, count, children, reader
               <React.Fragment key={account.id}>
                 <div data-testid="mini-account" data-selected={String(on)}
                   className={`flex items-center gap-1.5 px-1.5 py-1 rounded-md min-w-0 ${on ? 'bg-mail-accent-tint text-mail-accent-text' : 'text-mail-text'}`}>
-                  <span aria-hidden="true" className="flex-none w-4 h-4 rounded-full grid place-items-center text-white text-[9px] font-bold"
-                    style={{ background: account.color }}>{account.initial}</span>
+                  <AccountAvatar aria-hidden="true" className="flex-none w-4 h-4 rounded-full grid place-items-center text-white text-[9px] font-bold"
+                    color={account.color} initial={account.initial} image={account.image} />
                   <span className="truncate min-w-0">{account.name}</span>
                 </div>
                 {on && folders.map((folder) => (

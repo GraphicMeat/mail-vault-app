@@ -151,6 +151,8 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     // click confirmation, asks before opening one.
     ("linkSafetyEnabled", Kind::Bool, "true"),
     ("linkSafetyClickConfirm", Kind::Bool, "true"),
+    // Account pictures from Gravatar (`gravatar.rs`, desktop's `gravatarEnabled`): off, no lookup.
+    ("gravatarEnabled", Kind::Bool, "true"),
     // Settings > Search index (search.rs, search_attach.rs): body words in the index, and the
     // text of downloaded attachments (Premium).
     ("searchIndexBodies", Kind::Bool, "true"),

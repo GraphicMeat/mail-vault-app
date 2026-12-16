@@ -20,6 +20,7 @@ import React, { useState } from 'react';
 import { Bell, ChevronUp, ChevronDown, HardDrive, Mail, Volume2, Star, History, Trash2 } from 'lucide-react';
 import { ToggleSwitch } from '../../ui/ToggleSwitch';
 import { useT, useViewEnv } from './viewContext';
+import { AccountAvatar } from '../../ui/AccountAvatar';
 
 // The decision log's label for each reason the daemon's policy answers
 // (src-core/src/notify_policy.rs REASONS), plus notify()'s own fallback.
@@ -166,12 +167,10 @@ export function NotificationsView({ enabled, onEnabled, enabledBusy = false, sho
                       <div key={account.id} className="rounded-lg border border-mail-border overflow-hidden">
                         <div className="flex items-center gap-3 px-3 py-2.5">
                           {/* Account avatar */}
-                          <div
+                          <AccountAvatar
                             className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-semibold flex-shrink-0"
-                            style={{ backgroundColor: account.color }}
-                          >
-                            {account.initial}
-                          </div>
+                            color={account.color} initial={account.initial} image={account.image}
+                          />
 
                           {/* Account name + expand toggle */}
                           <button

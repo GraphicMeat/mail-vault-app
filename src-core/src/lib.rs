@@ -80,6 +80,7 @@ pub mod snap_keyring;
 pub mod oauth2;
 pub mod dns;
 pub mod bimi;
+pub mod gravatar;
 pub mod compose_markup;
 pub mod dkim;
 pub mod sender_check;

@@ -10,6 +10,7 @@
 - Fixed: on the phone, All Inboxes sat right against the line under Views; it now has the same gap as on desktop.
 - Added: on the phone, the Views heading in the drawer folds the section away, as on desktop, and stays folded until you open it again.
 - Changed: on the phone, a folded account group hides all its accounts, the one you are reading too, as on desktop, and the drawer leaves out All Inboxes when Customize Sidebar hides it.
+- Added: accounts can show a picture instead of their initial, on desktop and on the phone. Choose your own in Settings > Accounts > Advanced, or let MailVault load the account's Gravatar (only a hash of the address is sent; never for accounts signed in with Google; turn it off in the same place). Privacy mode shows the initial.
 - Fixed: on the phone, a sender warning (Reply-To domain mismatch, a suspicious sender name) filled the top of an email and left no room for the message. Each warning is now one line you tap to unfold its explanation and fold it again.
 - Fixed: on an iPhone Duo, the Back button of Settings pages and a new message hid behind the clock and battery on the right edge (most of all with Now Playing showing), so there was no way back. Back and an open email's close now sit below the status icons.
 - Fixed: on the phone, the search filters' From and To date fields overlapped.
