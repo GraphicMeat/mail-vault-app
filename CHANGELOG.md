@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: on the phone, a sender warning (Reply-To domain mismatch, a suspicious sender name) filled the top of an email and left no room for the message. Each warning is now one line you tap to unfold its explanation and fold it again.
 - Fixed: on an iPhone Duo, the Back button of Settings pages and a new message hid behind the clock and battery on the right edge (most of all with Now Playing showing), so there was no way back. Back and an open email's close now sit below the status icons.
 - Fixed: on the phone, the search filters' From and To date fields overlapped.
 - Added: search on the phone has desktop's Search Filters: From, a date range (with Week, Month, 3 Months and Year), Has attachments and Starred, in a sheet from the funnel beside the scope chips. Filters work with or without words.

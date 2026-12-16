@@ -6,7 +6,7 @@
 // as on desktop.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import React from 'react';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
 import { t } from '../i18n.js';
 
 const engine = vi.hoisted(() => ({ reply: null }));
@@ -74,6 +74,8 @@ describe('sender alerts in the viewer', () => {
     });
     expect(box.getAttribute('role')).toBe('alert');
     expect(box.textContent).toContain(t('alert.sender.senderImpersonationDetected'));
+    // Folded to its title until tapped (senderAlerts.test.jsx).
+    fireEvent.click(box.querySelector('.mv-alert__title'));
     expect(box.textContent).toContain(t('alert.sender.senderSDisplayNameShows'));
     expect(box.textContent).toContain(t('alert.sender.displayNameShows'));
     expect(box.textContent).toContain('support@paypal.com');
@@ -86,6 +88,7 @@ describe('sender alerts in the viewer', () => {
     renderViewer();
     await waitFor(() => expect(document.querySelector('[data-mv-sender-alert="yellow"]')).toBeTruthy());
     expect(document.querySelector('[data-mv-sender-alert]').textContent).toContain(t('alert.sender.suspiciousSenderName'));
+    fireEvent.click(document.querySelector('[data-mv-sender-alert] .mv-alert__title'));
     expect(document.querySelector('[data-mv-sender-alert]').textContent).toContain(t('alert.sender.senderSDisplayNameLooks'));
   });
 
@@ -98,6 +101,7 @@ describe('sender alerts in the viewer', () => {
       return el;
     });
     expect(box.textContent).toContain(t('alert.replyTo.domainMismatch'));
+    fireEvent.click(box.querySelector('.mv-alert__title'));
     expect(box.textContent).toContain(t('alert.replyTo.repliesMessageWouldGoDifferent'));
     expect(box.textContent).toContain('bank.test');
     expect(box.textContent).toContain('refunds@other.example');
