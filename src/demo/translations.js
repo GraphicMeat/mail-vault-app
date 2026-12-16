@@ -17,6 +17,12 @@ const EN = {
   'actions.reset': 'Reset',
   'actions.hideExplanation': 'Hide demo explanation',
   'actions.showExplanation': 'Show demo explanation',
+  'actions.language': 'Language',
+  // The guided English demo's panel (DemoShell `guided`: the editorial site's demo, English only).
+  'guided.readyTitle': 'Ready to back up your own inbox?',
+  'guided.download': 'Download MailVault free',
+  'guided.tryTitle': 'Try it with sample mail',
+  'guided.tryBody': 'Open a message and choose Archive. Then select Vault to find the local copy. You can also search for “invoice” or select All Inboxes to explore three accounts.',
   'mobileNotice.kicker': 'MOBILE VIEW',
   'mobileNotice.title': 'Best viewed on desktop',
   'mobileNotice.body': 'This demo isn’t optimized for mobile yet. Like the MailVault app, it’s best viewed on desktop.',
@@ -189,6 +195,9 @@ const MOBILE_NOTICE_COPY = {
   'zh-Hans': { 'mobileNotice.kicker': '移动视图', 'mobileNotice.title': '建议在桌面设备上查看', 'mobileNotice.body': '此演示尚未针对移动设备优化。与 MailVault 应用一样，建议在桌面设备上查看。', 'mobileNotice.dismiss': '确定' },
 };
 for (const [language, copy] of Object.entries(MOBILE_NOTICE_COPY)) Object.assign(CATALOGS[language], copy);
+// The language picker's name, as the app's Settings > Language tab says it.
+const LANGUAGE_LABEL = { de: 'Sprache', fr: 'Langue', es: 'Idioma', it: 'Lingua', 'pt-BR': 'Idioma', ja: '言語', ko: '언어', 'zh-Hans': '语言' };
+for (const [language, label] of Object.entries(LANGUAGE_LABEL)) CATALOGS[language]['actions.language'] = label;
 
 // French/Spanish/Italian contain a few deliberately concise fallbacks above;
 // these two full catalogs complete the supported set while retaining the same

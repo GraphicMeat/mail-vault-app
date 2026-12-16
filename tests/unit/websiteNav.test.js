@@ -26,7 +26,9 @@ const englishPages = (dir = 'website') => readdirSync(dir, { withFileTypes: true
   const file = `${dir}/${entry.name}`;
   // `/demo/` is a Vite application entry; its real React shell is tested by
   // the demo workflow suite rather than the generated marketing nav audit.
-  if (entry.isDirectory()) return ['node_modules', 'api', 'i18n', 'oauth', 'demo'].includes(entry.name) ? [] : englishPages(file);
+  // `/b/` is the homepage experiment's editorial variant, with its own shell
+  // (website/__tests__/coast-pages.test.js, home-experiment.test.js).
+  if (entry.isDirectory()) return ['node_modules', 'api', 'i18n', 'oauth', 'demo', 'b'].includes(entry.name) ? [] : englishPages(file);
   return entry.name.endsWith('.html') && /<html[^>]*lang="en"/.test(readFileSync(file, 'utf8')) ? [file] : [];
 });
 const read = (rel) => readFileSync(`website/${rel}`, 'utf8');

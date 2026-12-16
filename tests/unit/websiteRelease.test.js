@@ -13,7 +13,7 @@ const read = (path) => readFileSync(resolve(root, path), 'utf8');
 function englishPages(dir = root) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const file = resolve(dir, entry.name);
-    if (entry.isDirectory() && !['api', 'assets', 'demo', 'i18n', 'node_modules', 'screenshots'].includes(entry.name)) {
+    if (entry.isDirectory() && !['api', 'assets', 'demo', 'i18n', 'node_modules', 'screenshots', 'b'].includes(entry.name)) {
       return englishPages(file);
     }
     if (entry.isFile() && entry.name.endsWith('.html') && /<html[^>]*lang="en"/.test(readFileSync(file, 'utf8'))) {

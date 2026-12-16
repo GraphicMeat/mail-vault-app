@@ -630,7 +630,7 @@ describe('each sample shows its option', () => {
       expect(img.getAttribute('src'), name).toBe(APP_ICONS[name]);
     }
     expect(screen.getByRole('tab', { name: t('settings.icons.title') }).getAttribute('aria-selected')).toBe('true');
-    expect(option('appIcon', 'purple').getAttribute('aria-pressed')).toBe('true');
+    expect(option('appIcon', 'blue').getAttribute('aria-pressed')).toBe('true');
   });
 
   it('tip 5: a click on an icon switches it as Settings does, and a failed switch keeps the old one and says so', async () => {
@@ -648,8 +648,8 @@ describe('each sample shows its option', () => {
     // Reset switches the icon back too.
     press('tip-reset');
     await settle();
-    expect(appIconApply).toHaveBeenLastCalledWith('purple');
-    expect(S().appIcon).toBe('purple');
+    expect(appIconApply).toHaveBeenLastCalledWith('blue');
+    expect(S().appIcon).toBe('blue');
   });
 
   it('tip 11: rows in one line or two, their density and preview lines', () => {

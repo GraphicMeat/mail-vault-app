@@ -60,6 +60,8 @@ beforeEach(() => {
     setSocialExport, billingProfile: { hasSubscription: true }, localeEpoch: 0,
   };
   [buildSocialContent, buildSocialExport, composeSocialImage, saveOneFile, setSocialExport, loadBrand, brandImageFromFile].forEach(m => m.mockClear());
+  // The app's default theme is light now: these cases start from dark, as afterEach leaves it.
+  useThemeStore.setState({ theme: 'dark' });
   isSpam.mockReset();
   isSpam.mockReturnValue(false);
   getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ clearRect() {}, drawImage() {} });

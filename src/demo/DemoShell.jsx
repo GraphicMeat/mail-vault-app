@@ -3,7 +3,7 @@ import { Info, RotateCcw, X, ChevronLeft, ChevronRight, Play, ExternalLink } fro
 import { coastDemo, demoBackend, resetDemoSession } from './runtime.js';
 import { demoSitePath, normalizeDemoLocale } from './locale.js';
 import { LOCALES } from '../i18n/languages.js';
-import { setLocale, t } from '../i18n/index.js';
+import { setLocale } from '../i18n/index.js';
 import { demoTranslate } from './translations.js';
 import { useSettingsStore } from '../stores/settingsStore.js';
 
@@ -342,7 +342,7 @@ export function DemoShell({ children }) {
         <nav className="demo-actions" aria-label={demoTranslate(locale, 'actions.aria')}>
           <label className="demo-language">
             {locale.slice(0, 2).toUpperCase()}
-            <select aria-label={t('settings.language.tab')} value={locale} onChange={async event => {
+            <select aria-label={demoTranslate(locale, 'actions.language')} value={locale} onChange={async event => {
               const code = event.target.value;
               await setLocale(code);
               const url = new URL(window.location.href);
@@ -366,11 +366,11 @@ export function DemoShell({ children }) {
           <aside className="demo-explanation" aria-label={demoTranslate(locale, 'explanation.aria')} data-testid="demo-explanation">
             <div className="demo-explanation-heading"><Info size={16} /><span>{demoTranslate(locale, 'explanation.heading')}</span><button type="button" className="demo-close" aria-label={demoTranslate(locale, 'explanation.hide')} onClick={() => setPanelOpen(false)}><X size={15} /></button></div>
             {guided && (archived ? <>
-              <h2>Ready to back up your own inbox?</h2>
-              <a className="demo-link demo-download" href={downloadPath} onClick={() => trackDemoAcquisition('demo_download')}>Download MailVault free</a>
+              <h2>{demoTranslate(locale, 'guided.readyTitle')}</h2>
+              <a className="demo-link demo-download" href={downloadPath} onClick={() => trackDemoAcquisition('demo_download')}>{demoTranslate(locale, 'guided.download')}</a>
             </> : <>
-              <h2>Try it with sample mail</h2>
-              <p>Open a message and choose Archive. Then select Vault to find the local copy. You can also search for “invoice” or select All Inboxes to explore three accounts.</p>
+              <h2>{demoTranslate(locale, 'guided.tryTitle')}</h2>
+              <p>{demoTranslate(locale, 'guided.tryBody')}</p>
             </>)}
             <h2>{explanation.title}</h2>
             <p>{explanation.body}</p>
