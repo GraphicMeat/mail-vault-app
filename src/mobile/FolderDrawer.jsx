@@ -1,33 +1,36 @@
-// The folder drawer. Its head is the account in front, drawn as the list header's account button
-// (avatar, name or address, chevron; All Inboxes' glyph and name while All Inboxes is open), and
-// opens the account switcher (`onSwitchAccount`); an account with an issue wears the warning dot.
-// Then the active account's folders, depth first as the engine lists them, with unread counts
-// (All Inboxes is picked in the accounts sheet, above the accounts). Special-use folders get their
-// translated name; a folder that cannot be opened (`noselect`) is shown as a heading for its
-// children. Names come from `folders.js`, glyphs and their colours from drawer/ (desktop's mailbox
-// icon in desktop's folder colour, over the phone's `folderIconStyle` and `folderIconColors`);
-// holding a folder offers Pin / Unpin, desktop's folder actions (New subfolder, Rename, Move folder,
-// Delete: drawer/FolderOpSheet.jsx) and the colour palette (drawer/FolderColorSheet.jsx). A chevron
-// beside the account folds its folders to the pinned ones and the open one; a closed All Inboxes
-// section does the same (drawer/folderState.js keeps both on the device).
-// While All Inboxes is open (`activeFolder` is ALL_INBOXES) the drawer lists All Inboxes, then one
-// collapsible section per shown account (`accounts`, drawer/AccountSection.jsx): avatar, address,
-// unread count and the account's own folder tree, read when the section opens, the open ones
-// remembered. A tap on one of those folders opens that account's folder (`onSelectIn`). (Desktop's
-// UnifiedFolderList reads desktop's account store, so it is not reused.) There is one Drafts: when
-// the account has a Drafts folder (`draftsFolder`, folders.js) that folder's row counts the phone's
-// local drafts (the folder lists them on top, App.jsx) and carries `data-mv-drafts`; otherwise, and
-// in All Inboxes, a Drafts row below the folders (the local drafts, with their count) opens the
-// drafts list. Follow up
-// (shown while there are follow-up reminders, with the count that found no reply) opens the
-// reminders list; in All Inboxes both are every shown account's. The footer's Settings opens the
-// settings screen.
+// The folder drawer: desktop's sidebar on the phone, acting as desktop's does. Its head is the
+// account in front, drawn as the list header's account button (avatar, name or address, chevron;
+// All Inboxes' glyph and name, or the group's, while one is open), and opens the account switcher
+// (`onSwitchAccount`); an account with an issue wears the warning dot.
+// What is marked is utils/sidebarSelection.js, the rule desktop's sidebar uses: an open view marks
+// the view only, All Inboxes its row, a group's inbox the group's row, else the account in front and
+// its open folder. Every row stays drawn whatever is open, so a tap moves the mark and nothing else:
+// the shortcuts, then the account list (All Inboxes from two accounts unless Customize Sidebar hides
+// it, then the accounts laid out by desktop's groups, drawer/AccountGroups.jsx, each account a row,
+// drawer/AccountSection.jsx, that opens it as desktop's single click does, `onSelectAccount`), then
+// the folders of the account in front (not while a unified inbox is open: the phone has no unified
+// Sent, Drafts or Trash). In desktop's account tree (`sidebarFolders` `tree`) each account row
+// carries its own fold arrow and its folders under it instead, the open ones remembered; a tap on
+// one of those folders opens that account's folder (`onSelectIn`).
+// Folder rows: names from `folders.js`, glyphs and their colours from drawer/ (desktop's mailbox
+// icon in desktop's folder colour, over the phone's `folderIconStyle` and `folderIconColors`); a
+// folder that cannot be opened (`noselect`) is a heading for its children. Holding a folder offers
+// Pin / Unpin, desktop's folder actions (New subfolder, Rename, Move folder, Delete:
+// drawer/FolderOpSheet.jsx) and the colour palette (drawer/FolderColorSheet.jsx). A chevron beside
+// the account folds its folders to the pinned ones and the open one (drawer/folderState.js keeps it
+// on the device). There is one Drafts: when the account has a Drafts folder (`draftsFolder`,
+// folders.js) that folder's row counts the phone's local drafts (the folder lists them on top,
+// App.jsx) and carries `data-mv-drafts`; otherwise, and in All Inboxes, a Drafts row below the
+// folders (the local drafts, with their count) opens the drafts list. Follow up (shown while there
+// are follow-up reminders, with the count that found no reply) opens the reminders list; in All
+// Inboxes both are every shown account's. The footer's Settings opens the settings screen.
 // Desktop's shortcuts, as on desktop's sidebar: Insights, the saved views (`views`, with their
-// counts, under desktop's Views heading and each with desktop's icon; a tap opens the view's mail,
-// ViewResults.jsx; the heading carries desktop's Edit and New, `onEditViews`, `onNewView`), Notes to
-// Self and Contacts. They sit above the folders, or below them (`sidebarShortcutsAt`), each hidden
-// by desktop's `sidebarHidden` map. The footer is Settings, then desktop's bottom bar (Focus and the
-// privacy switch, `sidebarFooter`), then Customize Sidebar (drawer/DrawerCustomize.jsx).
+// counts, under desktop's Views heading, which folds the section as desktop's does, kept on the
+// device; each with desktop's icon; a tap opens the view's mail, ViewResults.jsx; the heading
+// carries desktop's Edit and New, `onEditViews`, `onNewView`), Notes to Self and Contacts. They sit
+// above the account list, or below the folders (`sidebarShortcutsAt`), each hidden by desktop's
+// `sidebarHidden` map. The footer is Settings, then desktop's bottom bar (Focus and the privacy
+// switch, `sidebarFooter`), then Customize Sidebar (drawer/DrawerCustomize.jsx).
 // The drawer covers the screen: its head ends with a close button, in reach of the right thumb.
 // Drafts, Follow up and Settings wear the glyphs desktop's sidebar gives them.
 import React, { useCallback, useState } from 'react';
@@ -38,7 +41,7 @@ import { BarChart3, SlidersHorizontal, StickyNote, Timer, Users } from 'lucide-r
 import { Bell, ChevronDown, ChevronRight, EyeOff, File, Pencil, Plus, Settings, X } from 'lucide-react';
 import Sheet from './Sheet.jsx';
 import { useT } from './i18n.js';
-import { useMobileStore } from './store.js';
+import { useMobileStore, INBOX } from './store.js';
 import { viewBadge } from './prefs.js';
 import { draftsFolder, ALL_INBOXES } from './folders.js';
 import { Avatar, hasIssue } from './AccountSwitcher.jsx';
@@ -53,7 +56,9 @@ import FolderColorSheet from './drawer/FolderColorSheet.jsx';
 import FolderOpSheet from './drawer/FolderOpSheet.jsx';
 import FolderList from './drawer/FolderList.jsx';
 import { readExpanded, writeExpanded } from './drawer/expanded.js';
-import { readFolded, writeFolded, readPinned, writePinned, toggledFolded, toggledPin } from './drawer/folderState.js';
+import { readFolded, writeFolded, readPinned, writePinned, toggledFolded, toggledPin, readViewsFolded, writeViewsFolded } from './drawer/folderState.js';
+import { sidebarSelection, showAllInboxesRow } from '../utils/sidebarSelection.js';
+import { SectionFold } from '../components/sidebar/SectionFold.jsx';
 
 function DrawerHead({ account, allInboxes, group = null, onSwitchAccount }) {
   const t = useT();
@@ -86,13 +91,23 @@ function ViewCount({ badge }) {
   return <span className={`mv-folder__count${badge.unread ? '' : ' mv-folder__count--total'}`}>{badge.text}</span>;
 }
 
-export default function FolderDrawer({ account, accounts = [], unread = {}, inboxGroup = null, onOpenGroup = null, onAllInboxes = null, folders, activeFolder, onSelect, onSelectIn, onClose, onSwitchAccount, drafts = 0, onDrafts, followUps = 0, followUpsDue = 0, onFollowUps, onSettings, views = [], viewCounts = {}, viewUnread = {}, onView, activeView = null, onEditViews, onNewView, onHideViews, hidingViews = false, onFocus = null, onNotes = null, onInsights = null, onContacts = null, still = false }) {
+export default function FolderDrawer({ account, accounts = [], unread = {}, inboxGroup = null, onOpenGroup = null, onAllInboxes = null, folders, activeFolder, onSelect, onSelectIn, onSelectAccount = null, onClose, onSwitchAccount, drafts = 0, onDrafts, followUps = 0, followUpsDue = 0, onFollowUps, onSettings, views = [], viewCounts = {}, viewUnread = {}, onView, activeView = null, onEditViews, onNewView, onHideViews, hidingViews = false, onFocus = null, onNotes = null, onInsights = null, onContacts = null, still = false }) {
   const t = useT();
   const countMode = useMobileStore((s) => s.prefs.viewCountMode);
   const density = useMobileStore((s) => s.prefs.sidebarDensity) === 'compact' ? 'compact' : 'comfortable';
   const allInboxes = activeFolder === ALL_INBOXES;
-  // An open saved view is the drawer's selection (as desktop's sidebar marks it): no folder beside it.
-  const markedFolder = activeView ? null : activeFolder;
+  // What is marked: desktop's rule (utils/sidebarSelection.js). An open view marks the view only.
+  const selection = sidebarSelection({ unified: allInboxes, group: inboxGroup, accountId: account?.id ?? null, mailbox: allInboxes ? null : activeFolder, viewId: activeView });
+  const markedFolder = selection.accountId != null ? selection.folder : null;
+  // Desktop's account tree: each account's folders under its own row.
+  const folderMode = useMobileStore((s) => s.prefs.sidebarFolders);
+  const tree = folderMode === 'tree';
+  // Desktop's Views heading folds the section (`viewsSectionCollapsed`), kept on the device.
+  const [viewsFolded, setViewsFolded] = useState(readViewsFolded);
+  const toggleViews = useCallback(() => setViewsFolded((now) => {
+    writeViewsFolded(!now);
+    return !now;
+  }), []);
   // The account's Drafts folder is the one Drafts: the local drafts are counted on it.
   const draftsPath = allInboxes ? null : draftsFolder(folders)?.path ?? null;
   // The account sections that are open (kept between launches), and the folder being coloured.
@@ -132,7 +147,7 @@ export default function FolderDrawer({ account, accounts = [], unread = {}, inbo
   const isFolded = !allInboxes && account?.id != null && folded[account.id] === true;
   const pins = (account && pinned[account.id]) || [];
   // Desktop's Pinned only folder mode: Inbox, the pins and the open folder, the rest behind More folders.
-  const pinnedOnly = useMobileStore((s) => s.prefs.sidebarFolders) === 'pinned';
+  const pinnedOnly = folderMode === 'pinned';
   const [showAll, setShowAll] = useState(false);
   const plan = pinnedOnly && !isFolded ? visibleFolderPaths({ mode: 'pinned', mailboxes: folders, pinned: pins, activePath: activeFolder }) : null;
   const keep = isFolded ? foldedFolderPaths({ mailboxes: folders, pinned: pins, activePath: activeFolder }) : plan && !showAll ? plan.shown : null;
@@ -161,7 +176,7 @@ export default function FolderDrawer({ account, accounts = [], unread = {}, inbo
       {onView && shown('views') && (views.length > 0 || onEditViews || onNewView) && (
         <div className={`mv-drawer__local mv-drawer__views${hidingViews ? ' mv-drawer__views--hiding' : ''}`} data-mv-views>
           <div className="mv-drawer__heading-row">
-            <h3 className="mv-drawer__heading">{t('views.section')}</h3>
+            <SectionFold className="mv-drawer__heading mv-drawer__fold" data-mv-views-fold label={t('views.section')} as="h3" size={14} folded={viewsFolded} onToggle={toggleViews} />
             {onHideViews && views.length > 0 && (
               <Button variant="ghost" size="touch" icon data-mv-views-hide aria-pressed={hidingViews} aria-label={t('list.hideViewMail')} title={t(hidingViews ? 'list.hideViewMailOn' : 'list.hideViewMailOff')} onClick={onHideViews}>
                 <EyeOff size={16} aria-hidden="true" />
@@ -178,8 +193,8 @@ export default function FolderDrawer({ account, accounts = [], unread = {}, inbo
               </Button>
             )}
           </div>
-          {views.map((v) => (
-            <button key={v.id} type="button" className={v.id === activeView ? 'mv-folder mv-folder--active' : 'mv-folder'} aria-current={v.id === activeView ? 'true' : undefined} data-mv-view-open={v.id} onClick={() => onView(v)}>
+          {!viewsFolded && views.map((v) => (
+            <button key={v.id} type="button" className={v.id === selection.view ? 'mv-folder mv-folder--active' : 'mv-folder'} aria-current={v.id === selection.view ? 'true' : undefined} data-mv-view-open={v.id} onClick={() => onView(v)}>
               <span className="mv-folder__icon"><ViewIcon icon={v.icon} size={16} /></span>
               <span className="mv-folder__name" dir="auto">{viewLabel(v, t)}</span>
               <ViewCount badge={viewBadge(countMode, viewCounts[v.id], viewUnread[v.id])} />
@@ -191,12 +206,49 @@ export default function FolderDrawer({ account, accounts = [], unread = {}, inbo
       {contactsRow}
     </div>
   ) : null;
+  // The account list, drawn whatever is open (desktop's account section): All Inboxes, then the
+  // accounts by group. Only the mark moves.
+  const allUnread = accounts.reduce((n, a) => n + (unread?.[a.id] || 0), 0);
+  // Desktop's `foldOnSelect`: outside the account tree and Tabs, a picked account's folders start
+  // folded (its pinned ones and the open one), and its chevron opens them.
+  const openAccount = (id) => {
+    if (!tree && folderMode !== 'tabs' && folded[id] !== true) {
+      const next = { ...folded, [id]: true };
+      writeFolded(next);
+      setFolded(next);
+    }
+    return onSelectAccount ? onSelectAccount(id) : onSelectIn?.(id, INBOX);
+  };
+  const accountList = accounts.length > 0 ? (
+    <div className="mv-drawer__accounts" data-mv-drawer-accounts>
+      {showAllInboxesRow(accounts.length, hidden) && (
+        <ul className="mv-folders">
+          <li>
+            <button type="button" className={selection.allInboxes ? 'mv-folder mv-folder--active' : 'mv-folder'} aria-current={selection.allInboxes ? 'true' : undefined} data-mv-drawer-all-inboxes onClick={!selection.allInboxes && onAllInboxes ? onAllInboxes : onClose}>
+              <span className="mv-folder__icon"><AllInboxesIcon size={16} /></span>
+              <span className="mv-folder__name">{t('sidebar.allInboxes')}</span>
+              {allUnread > 0 && <span className="mv-folder__count" aria-hidden="true">{allUnread}</span>}
+            </button>
+          </li>
+        </ul>
+      )}
+      <GroupedAccounts accounts={accounts} unread={unread} rowAs="div" onOpenGroup={onOpenGroup} activeGroup={selection.group} renderAccount={(a) => {
+        const front = a.id === account?.id;
+        return (
+          <AccountSection key={a.id} account={a} tree={tree} active={selection.accountId === a.id}
+            activeFolder={front ? markedFolder : null} liveFolders={front && !allInboxes ? folders : null}
+            draftsPath={front ? draftsPath : null} drafts={front ? drafts : 0}
+            expanded={open.includes(a.id)} onToggle={toggle} onSelect={openAccount} onSelectIn={onSelectIn} onHold={colour} pinned={pinned[a.id]} />
+        );
+      }} />
+    </div>
+  ) : null;
   return (
     <>
       <Sheet kind="drawer" label={t('mobile.drawer.title')} onClose={onClose} still={still} className={`mv-drawer-density-${density}`}>
         <div className="mv-drawer__head">
           <DrawerHead account={account} allInboxes={allInboxes} group={inboxGroup} onSwitchAccount={onSwitchAccount} />
-          {!allInboxes && account && folders.length > 0 && (
+          {!tree && !allInboxes && account && folders.length > 0 && (
             <Button
               variant="ghost"
               size="touch"
@@ -214,32 +266,23 @@ export default function FolderDrawer({ account, accounts = [], unread = {}, inbo
           </Button>
         </div>
         {shortcutsAt === 'top' && shortcutsBlock}
-        {allInboxes ? (
-          <>
-            <ul className="mv-folders">
-              <li>
-                <button type="button" className={inboxGroup || activeView ? 'mv-folder' : 'mv-folder mv-folder--active'} aria-current={inboxGroup || activeView ? undefined : 'true'} data-mv-drawer-all-inboxes onClick={(inboxGroup || activeView) && onAllInboxes ? onAllInboxes : onClose}>
-                  <span className="mv-folder__icon"><AllInboxesIcon size={16} /></span>
-                  <span className="mv-folder__name">{t('sidebar.allInboxes')}</span>
-                </button>
-              </li>
-            </ul>
-            <GroupedAccounts accounts={accounts} unread={unread} rowAs="div" onOpenGroup={onOpenGroup} activeGroup={activeView ? null : inboxGroup} renderAccount={(a) => (
-              <AccountSection key={a.id} account={a} expanded={open.includes(a.id)} onToggle={toggle} onSelectIn={onSelectIn} onHold={colour} pinned={pinned[a.id]} />
-            )} />
-          </>
-        ) : folders.length === 0 ? (
-          <p className="mv-drawer__empty">{t('mobile.drawer.empty')}</p>
-        ) : (
-          <>
-            <FolderList folders={shownFolders} accountId={account?.id} pinned={pins} activeFolder={markedFolder} draftsPath={draftsPath} drafts={drafts} onSelect={onSelect} onHold={(folder) => colour(folder, account?.id)} />
-            {plan && plan.hiddenCount > 0 && (
-              <button type="button" className="mv-folder mv-drawer__more" aria-expanded={showAll} data-mv-more-folders onClick={() => setShowAll((v) => !v)}>
-                <span className="mv-folder__icon">{showAll ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}</span>
-                <span className="mv-folder__name">{showAll ? t('sidebar.fewerFolders') : t('sidebar.moreFolders', { count: plan.hiddenCount })}</span>
-              </button>
+        {accountList}
+        {!tree && !allInboxes && (
+          <div className="mv-drawer__folders" data-mv-drawer-folders>
+            {folders.length === 0 ? (
+              <p className="mv-drawer__empty">{t('mobile.drawer.empty')}</p>
+            ) : (
+              <>
+                <FolderList folders={shownFolders} accountId={account?.id} pinned={pins} activeFolder={markedFolder} draftsPath={draftsPath} drafts={drafts} onSelect={onSelect} onHold={(folder) => colour(folder, account?.id)} />
+                {plan && plan.hiddenCount > 0 && (
+                  <button type="button" className="mv-folder mv-drawer__more" aria-expanded={showAll} data-mv-more-folders onClick={() => setShowAll((v) => !v)}>
+                    <span className="mv-folder__icon">{showAll ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}</span>
+                    <span className="mv-folder__name">{showAll ? t('sidebar.fewerFolders') : t('sidebar.moreFolders', { count: plan.hiddenCount })}</span>
+                  </button>
+                )}
+              </>
             )}
-          </>
+          </div>
         )}
         {onDrafts && !draftsPath && (
           <div className="mv-drawer__local">

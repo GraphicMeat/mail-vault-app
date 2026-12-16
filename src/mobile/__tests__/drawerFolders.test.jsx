@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-// The folder drawer on the phone: with All Inboxes open, one collapsible section per shown
-// account with its own folder tree (read when the section opens, the open ones remembered), and
+// The folder drawer on the phone: in desktop's account tree (`sidebarFolders` `tree`), one
+// collapsible section per shown account with its own folder tree (read when the section opens, the
+// open ones remembered), whatever is open; and
 // folder glyphs in desktop's colours everywhere the phone draws a folder: the drawer, the move
 // picker. A held folder offers desktop's palette.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
@@ -54,6 +55,7 @@ const colorOf = (el) => el.querySelector('.mv-folder__icon svg').style.color;
 const rowOf = (name) => screen.getByRole('button', { name: new RegExp(`^${name}`) });
 
 function unified(props = {}) {
+  useMobileStore.setState({ prefs: { ...useMobileStore.getState().prefs, sidebarFolders: 'tree' } });
   return render(
     <FolderDrawer
       account={a1}
@@ -69,7 +71,7 @@ function unified(props = {}) {
   );
 }
 
-describe('All Inboxes in the drawer', () => {
+describe('All Inboxes in the drawer, account tree', () => {
   it('lists All Inboxes, then one collapsed section per account, and reads no folders yet', () => {
     unified();
     const drawer = screen.getByRole('dialog', { name: t('mobile.drawer.title') });
@@ -144,11 +146,13 @@ describe('All Inboxes in the drawer', () => {
 });
 
 describe('a single account in the drawer', () => {
-  it('keeps its structure: its folders at once, no account sections, same colours', () => {
+  it('keeps every account row, then its folders at once (no fold arrows outside the tree), same colours', () => {
     render(
       <FolderDrawer account={a1} accounts={[a1, a2]} folders={engine.folders.a1} activeFolder="INBOX" onSelect={() => {}} onSelectIn={() => {}} onClose={() => {}} onSwitchAccount={() => {}} />,
     );
-    expect(document.querySelectorAll('[data-mv-drawer-account]').length).toBe(0);
+    expect([...document.querySelectorAll('[data-mv-drawer-account]')].map((h) => h.dataset.mvDrawerAccount)).toEqual(['a1', 'a2']);
+    expect(document.querySelector('[data-mv-drawer-account="a1"]').getAttribute('aria-current')).toBe('true');
+    expect(document.querySelectorAll('[data-mv-drawer-account-fold]').length).toBe(0);
     expect(colorOf(rowOf(t('sidebar.inbox')))).toBe('rgb(59, 130, 246)');
     expect(colorOf(rowOf('Projects'))).toBe('rgb(20, 184, 166)');
   });

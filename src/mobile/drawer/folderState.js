@@ -46,3 +46,19 @@ export function toggledPin(pinned, accountId, path) {
   else delete next[accountId];
   return next;
 }
+
+// Desktop's folded Views section (settingsStore `viewsSectionCollapsed`), kept on this device.
+const VIEWS_FOLDED_KEY = 'mv.mobile.viewsFolded';
+
+/** Whether the drawer's Views section is folded away. */
+export function readViewsFolded() {
+  try {
+    return readStorage(VIEWS_FOLDED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeViewsFolded(folded) {
+  writeStorage(VIEWS_FOLDED_KEY, folded ? '1' : null);
+}

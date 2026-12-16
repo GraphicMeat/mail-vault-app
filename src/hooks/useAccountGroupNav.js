@@ -3,6 +3,7 @@ import { useAccountStore } from '../stores/accountStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useViewStore } from '../stores/viewStore';
 import { groupUnread } from '../services/accountGroups';
+import { sidebarSelection } from '../utils/sidebarSelection';
 
 export function useAccountGroupNav(sections, accounts, mailHidden, onOpenMail) {
   const collapsed = useSettingsStore(state => state.collapsedAccountGroups);
@@ -30,7 +31,7 @@ export function useAccountGroupNav(sections, accounts, mailHidden, onOpenMail) {
 
   return {
     collapsed,
-    selectedGroup: unifiedInbox && !mailHidden && !activeViewId ? unifiedGroup : null,
+    selectedGroup: sidebarSelection({ unified: unifiedInbox, group: unifiedGroup, viewId: activeViewId, mailHidden }).group,
     unreadOf: name => groupUnread(accounts, name, { hiddenAccounts, accountGroups, unreadPerAccount }),
     openGroup: name => {
       if (useViewStore.getState().activeViewId) useViewStore.getState().closeView();

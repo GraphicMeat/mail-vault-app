@@ -80,6 +80,7 @@ import { useShortcuts, READER_SHORTCUTS } from './shortcuts.js';
 import { popTopLayer } from './backStack.js';
 import StatusLine from './issues/StatusLine.jsx';
 import FolderDrawer from './FolderDrawer.jsx';
+import { sidebarSelection } from '../utils/sidebarSelection.js';
 import { folderLabel, draftsFolder } from './folders.js';
 import { runPerfGate } from './perf.js';
 import { useT } from './i18n.js';
@@ -970,6 +971,9 @@ function App() {
   }, []);
   // All Inboxes marks each row with its account (desktop's account dot).
   const allInboxes = activeFolder === ALL_INBOXES;
+  // What the switcher checks: desktop's rule (utils/sidebarSelection.js), as the drawer marks it and
+  // desktop's account chooser does (an open view checks no account).
+  const switcherMark = sidebarSelection({ unified: allInboxes, group: inboxGroup, accountId: activeAccountId, viewId: openView?.id ?? null });
   // Desktop's keyboard shortcuts (an iPad keyboard, shortcuts.js): the app's own here, the
   // reader's handed to the open Viewer.
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -1255,6 +1259,7 @@ function App() {
           activeFolder={activeFolder}
           onSelect={onSelectFolder}
           onSelectIn={onSelectFolderIn}
+          onSelectAccount={onSelectAccount}
           onClose={closePanel}
           still={drawerStill}
           onSwitchAccount={() => setPanel('switcher')}
@@ -1282,15 +1287,15 @@ function App() {
       {panel === 'switcher' && (
         <AccountSwitcher
           accounts={shownAccounts}
-          activeAccountId={activeAccountId}
+          activeAccountId={switcherMark.accountId}
           unread={shownUnread}
           onSelect={onSelectAccount}
           onAdd={() => setPanel('add')}
           allInboxes={shownAccounts.length >= 2 && !allInboxesHidden ? { unread: shownAccounts.reduce((n, a) => n + (shownUnread[a.id] || 0), 0) } : null}
-          allInboxesActive={allInboxes && !inboxGroup}
+          allInboxesActive={switcherMark.allInboxes}
           onAllInboxes={onAllInboxes}
           onOpenGroup={onOpenGroup}
-          activeGroup={allInboxes ? inboxGroup : null}
+          activeGroup={switcherMark.group}
           onReauth={onSwitcherReauth}
           reauthBusy={Boolean(reauthState?.busy)}
           onClose={closePanel}

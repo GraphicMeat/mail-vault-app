@@ -626,20 +626,31 @@ describe('All Inboxes in the app', () => {
     expect(document.querySelector('.mv-header__count').textContent).toBe(t('common.messageCount', { count: 2 }));
   });
 
-  it('the folder drawer shows All Inboxes, then each account collapsed; its folders open that account\'s folder', async () => {
+  it('the folder drawer keeps All Inboxes and every account whatever is open; only the mark moves', async () => {
     await mountUnified();
     fireEvent.click(screen.getByRole('button', { name: t('mobile.drawer.open') }));
-    const drawer = screen.getByRole('dialog', { name: t('mobile.drawer.title') });
-    // The head names All Inboxes, never one account; folders wait until their account is opened.
+    let drawer = screen.getByRole('dialog', { name: t('mobile.drawer.title') });
+    // The head names All Inboxes, never one account; no account's folders while All Inboxes is open.
     expect(drawer.querySelector('.mv-drawer__head').textContent).not.toContain('a1@example.test');
     expect(within(drawer).queryByText('Sent')).toBeNull();
     expect(within(drawer).queryByText(t('mobile.drawer.empty'))).toBeNull();
-    const entry = within(drawer).getByRole('button', { name: t('sidebar.allInboxes') });
-    expect(entry.getAttribute('aria-current')).toBe('true');
+    expect(within(drawer).getByRole('button', { name: t('sidebar.allInboxes') }).getAttribute('aria-current')).toBe('true');
     expect(within(drawer).getByRole('button', { name: t('mobile.settings.title') })).toBeTruthy();
     expect([...drawer.querySelectorAll('[data-mv-drawer-account]')].map((h) => h.dataset.mvDrawerAccount)).toEqual(['a1', 'a2']);
-    // Opening a1 lists its folders; a tap leaves All Inboxes for a1's Sent.
-    await act(async () => { fireEvent.click(drawer.querySelector('[data-mv-drawer-account-fold="a1"]')); });
+    // A tap on a1 opens it; the drawer opened again still lists All Inboxes and both accounts, marks
+    // a1 and lists its folders under the accounts. A tap there opens a1's Sent.
+    await act(async () => { fireEvent.click(drawer.querySelector('[data-mv-drawer-account="a1"]')); });
+    await waitFor(() => expect(store().activeFolder).not.toBe(storeModule.ALL_INBOXES));
+    expect(store().activeAccountId).toBe('a1');
+    fireEvent.click(screen.getByRole('button', { name: t('mobile.drawer.open') }));
+    drawer = screen.getByRole('dialog', { name: t('mobile.drawer.title') });
+    expect(drawer.querySelector('[data-mv-drawer-all-inboxes]').getAttribute('aria-current')).toBeNull();
+    expect([...drawer.querySelectorAll('[data-mv-drawer-account]')].map((h) => h.dataset.mvDrawerAccount)).toEqual(['a1', 'a2']);
+    expect(drawer.querySelector('[data-mv-drawer-account="a1"]').getAttribute('aria-current')).toBe('true');
+    // As desktop's foldOnSelect: the picked account's folders start folded; its chevron opens them.
+    await waitFor(() => expect(drawer.querySelector('[data-mv-drawer-fold]')?.getAttribute('aria-expanded')).toBe('false'));
+    expect(within(drawer).queryByRole('button', { name: new RegExp(`^${t('mobile.folder.sent')}`) })).toBeNull();
+    fireEvent.click(drawer.querySelector('[data-mv-drawer-fold]'));
     const sent = await within(drawer).findByRole('button', { name: new RegExp(`^${t('mobile.folder.sent')}`) });
     await act(async () => { fireEvent.click(sent); });
     expect(screen.queryByRole('dialog', { name: t('mobile.drawer.title') })).toBeNull();

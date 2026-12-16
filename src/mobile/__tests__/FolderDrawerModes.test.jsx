@@ -119,8 +119,11 @@ describe('folding the account in front', () => {
   });
 });
 
-describe('All Inboxes sections', () => {
-  const unified = () => draw({ activeFolder: ALL_INBOXES, accounts: [a1, a2] });
+describe('All Inboxes sections (account tree)', () => {
+  const unified = () => {
+    useMobileStore.setState({ prefs: { ...useMobileStore.getState().prefs, sidebarFolders: 'tree' } });
+    return draw({ activeFolder: ALL_INBOXES, accounts: [a1, a2] });
+  };
 
   it('a closed section still draws its pinned folders', async () => {
     window.localStorage.setItem('mv.mobile.pinnedFolders', JSON.stringify({ a2: ['Clients'] }));

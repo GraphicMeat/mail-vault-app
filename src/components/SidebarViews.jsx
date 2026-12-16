@@ -1,11 +1,13 @@
 import React from 'react';
-import { Plus, Pencil, ChevronRight, ChevronDown, StickyNote, Users } from 'lucide-react';
+import { Plus, Pencil, StickyNote, Users } from 'lucide-react';
 import { FolderIcon } from './FolderTree';
 import { useViewStore, viewLabel, viewFolderLabel } from '../stores/viewStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useT } from '../i18n/index.js';
 import { ViewIcon } from './ViewIcon';
 import { FoldChevron } from './sidebar/AccountRows';
+import { SectionFold } from './sidebar/SectionFold';
+import { sidebarSelection } from '../utils/sidebarSelection';
 
 /// A view's or a view folder's badge, per `viewCountMode`: unread in the
 /// accounts' own badge (none at zero), the total in muted digits, or
@@ -53,6 +55,8 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
   const counts = useViewStore(state => state.counts);
   const unreadCounts = useViewStore(state => state.unreadCounts);
   const activeViewId = useViewStore(state => state.activeViewId);
+  // The view marked, by the rule the whole sidebar and the phone's drawer share.
+  const markedView = sidebarSelection({ viewId: activeViewId, mailHidden }).view;
   const unavailableReason = useViewStore(state => state.unavailableReason);
   const openView = useViewStore(state => state.openView);
   const closeView = useViewStore(state => state.closeView);
@@ -107,7 +111,7 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
   const row = (view) => {
     const label = viewLabel(view, t);
     const count = counts?.[view.id];
-    const open = activeViewId === view.id && !mailHidden;
+    const open = markedView === view.id;
     // A folder of the view is the selection then, not the view itself; the
     // rail and a folded view show no folders, so there the view stays marked.
     const whole = open && (collapsed || !activeFolderKey);
@@ -177,11 +181,8 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
     <div className="sidebar-section-heading">
       {/* The heading itself folds the section: a separate chevron beside a
           heading that does nothing is two targets for one act. */}
-      <button type="button" className="sidebar-views-fold" data-testid="views-fold"
-        aria-expanded={!folded} onClick={toggleFold}>
-        {folded ? <ChevronRight size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
-        <h2>{t('views.section')}</h2>
-      </button>
+      <SectionFold className="sidebar-views-fold" data-testid="views-fold" label={t('views.section')}
+        folded={folded} onToggle={toggleFold} />
       <button type="button" className="sidebar-view-edit" data-testid="view-edit"
         aria-label={t('views.edit')} title={t('views.edit')} onClick={openSettingsPage}>
         <Pencil size={14} />
@@ -197,7 +198,7 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
       <div className="sidebar-view-list">
         {views.map(row)}
       </div>
-      {activeViewId && !mailHidden && unavailableReason && <p className="sidebar-views-unavailable" role="status" data-testid="views-unavailable">
+      {markedView && unavailableReason && <p className="sidebar-views-unavailable" role="status" data-testid="views-unavailable">
         {t(`views.unavailable.${unavailableReason}`)}
       </p>}
     </>}

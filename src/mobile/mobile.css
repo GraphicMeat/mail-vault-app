@@ -1769,9 +1769,11 @@ body {
 .mv-drawer__section { margin-top: 4px; }
 .mv-drawer__acct { font-weight: 600; gap: 8px; }
 /* The account's row opens its inbox; its own 44pt arrow at the end folds its folders (as a group's). */
-.mv-drawer__acct-row { display: flex; align-items: center; }
-.mv-drawer__acct-row > .mv-drawer__acct { flex: 1; min-width: 0; }
-.mv-drawer__acct-row > .mv-group__fold { margin-inline: 0 8px; }
+.mv-drawer__acct-row { display: flex; align-items: center; margin-inline: 8px; border-radius: 8px; }
+.mv-drawer__acct-row > .mv-drawer__acct { flex: 1; min-width: 0; padding-inline: 8px; }
+/* Desktop's selected account row: one rounded tint, as a group's. */
+.mv-drawer__acct-row--active { border-radius: 8px; background: color-mix(in srgb, var(--mail-accent) 10%, transparent); color: var(--mail-accent-text); }
+.mv-drawer__acct-row--active .mv-folder__count, .mv-drawer__acct-row--active .mv-group__fold { color: inherit; }
 .mv-drawer__chevron { flex: none; color: var(--mail-text-muted); }
 [dir="rtl"] .mv-drawer__chevron { transform: scaleX(-1); }
 .mv-drawer__section .mv-folders .mv-folder { padding-inline-start: 40px; }
@@ -1787,8 +1789,8 @@ body {
    the press are an 8pt-rounded tint inset from the edges, drawn behind the row's content, so the
    rows keep their geometry. */
 .mv-drawer :is(.mv-folder, .mv-group) { position: relative; isolation: isolate; }
-.mv-drawer :is(.mv-folder--active, .mv-folder:active, .mv-group-item--active .mv-group, .mv-group:active) { background: none; }
-.mv-drawer :is(.mv-folder--active, .mv-group-item--active .mv-group)::before {
+.mv-drawer :is(.mv-folder--active, .mv-folder:active, .mv-group:active) { background: none; }
+.mv-drawer .mv-folder--active::before {
   content: '';
   position: absolute;
   inset: 0 8px;
@@ -1804,8 +1806,16 @@ body {
   border-radius: 8px;
   background: var(--mail-surface-hover);
 }
-/* A group's split row starts 4pt in: its tint does too. */
-.mv-drawer .mv-group-item--split .mv-group::before { inset-inline-start: 0; }
+/* A group's split row and an account's row are already inset (below): their press fills them. */
+.mv-drawer :is(.mv-group-item--split .mv-group, .mv-drawer__acct-row .mv-drawer__acct)::before { inset-inline: 0; }
+/* Desktop's account section (Sidebar.jsx): the account list sits clear of the shortcuts' rule above
+   it, as desktop's sections keep their gap; the folders of the account in front follow it, set off
+   by a rule. */
+.mv-drawer__shortcuts--top + .mv-drawer__accounts { padding-top: 8px; }
+.mv-drawer__accounts + .mv-drawer__folders { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--mail-border); }
+/* Desktop's Views heading folds the section: the chevron and the title are one button. */
+.mv-drawer__fold { display: flex; align-items: center; gap: 6px; min-height: 44px; border: 0; background: none; text-align: start; cursor: pointer; }
+.mv-drawer__fold > h3 { margin: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; }
 .mv-view__note { margin: 8px 16px 0; font-size: 0.75rem; }
 /* Under the viewer (z 10), as search is, so a row opens over it. */
 .mv-drafts.mv-view { z-index: 8; }
@@ -1981,11 +1991,14 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 /* Desktop's group count: its accounts' unread, at the row's end. */
 .mv-group__count { flex: none; }
 /* Desktop's row: the group opens its inbox, its own 44pt arrow folds it. */
-.mv-group-item--split { display: flex; align-items: center; }
-.mv-group-item--split .mv-group { flex: 1; min-width: 0; min-height: 44px; padding-inline-start: 4px; }
-.mv-group-item--split .mv-group--trailing { padding-inline-start: 16px; }
-.mv-group__fold { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-inline-start: 4px; padding: 0; border: 0; background: none; color: var(--mail-text-muted); }
-.mv-group-item--active .mv-group { background: color-mix(in srgb, var(--mail-accent) 10%, transparent); color: var(--mail-accent-text); }
+.mv-group-item--split { display: flex; align-items: center; margin-inline: 8px; border-radius: 8px; }
+.mv-group-item--split .mv-group { flex: 1; min-width: 0; min-height: 44px; padding-inline: 4px 8px; }
+.mv-group-item--split .mv-group--trailing { padding-inline-start: 8px; }
+.mv-group__fold { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--mail-text-muted); }
+/* Desktop's selected group (sidebar-account-selected): the whole row, fold arrow included, one
+   rounded tint inset from the edges, as a selected folder's; in the drawer and the switcher alike. */
+.mv-group-item--active { border-radius: 8px; background: color-mix(in srgb, var(--mail-accent) 10%, transparent); }
+.mv-group-item--active :is(.mv-group, .mv-group__fold) { color: var(--mail-accent-text); }
 
 /* Sender details (SenderDetails.jsx): the viewer's sender is a button that opens it. */
 .mv-viewer__sender { display: inline; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }

@@ -131,7 +131,7 @@ export const FEATURES = Object.freeze({
   },
   views: {
     status: 'on', title: 'Saved views',
-    desktop: C('SidebarViews.jsx', 'ViewIcon.jsx', 'ViewEditor.jsx', 'ViewPreview.jsx', 'ViewUnavailableState.jsx'),
+    desktop: C('SidebarViews.jsx', 'sidebar/SectionFold.jsx', 'ViewIcon.jsx', 'ViewEditor.jsx', 'ViewPreview.jsx', 'ViewUnavailableState.jsx'),
     phone: ['src/mobile/ViewResults.jsx', 'src/mobile/settings/Views.jsx'],
   },
   quickActions: {
@@ -169,7 +169,8 @@ export const FEATURES = Object.freeze({
     desktop: C('Sidebar.jsx', 'AccountBadge.jsx', 'FolderTree.jsx', 'FolderColorPalette.jsx', 'sidebar/AccountChooser.jsx',
       'sidebar/AccountFolders.jsx', 'sidebar/AccountGroupHeader.jsx', 'sidebar/AccountRows.jsx', 'sidebar/AccountSections.jsx',
       'sidebar/FolderSelector.jsx', 'sidebar/UnifiedFolderList.jsx'),
-    phone: ['src/mobile/FolderDrawer.jsx', 'src/mobile/AccountSwitcher.jsx', 'src/mobile/drawer/AccountGroups.jsx'],
+    phone: ['src/mobile/FolderDrawer.jsx', 'src/mobile/AccountSwitcher.jsx', 'src/mobile/drawer/AccountGroups.jsx', 'src/mobile/drawer/AccountSection.jsx'],
+    why: 'One selection rule with desktop (utils/sidebarSelection.js): every row stays drawn, only the mark moves. No unified Sent/Drafts/Trash under All Inboxes: the engine has a unified Inbox only.',
   },
   addAccount: {
     status: 'on', title: 'Add account (IMAP, JMAP, OAuth)',

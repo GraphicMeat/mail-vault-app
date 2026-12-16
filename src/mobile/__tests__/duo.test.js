@@ -220,13 +220,17 @@ describe('Duo styles', () => {
 
 describe('drawer rows', () => {
   it("the selection and the press are rounded and inset, as desktop's sidebar rows", () => {
-    const tint = rule('.mv-drawer :is(.mv-folder--active, .mv-group-item--active .mv-group)::before');
+    const tint = rule('.mv-drawer .mv-folder--active::before');
     expect(tint).toMatch(/border-radius: 8px/);
     expect(tint).toMatch(/inset: 0 8px/);
     expect(tint).toMatch(/color-mix\(in srgb, var\(--mail-accent\) 10%, transparent\)/);
     expect(rule('.mv-drawer :is(.mv-folder, .mv-group):active::before')).toMatch(/border-radius: 8px/);
+    // A selected group or account is one rounded row, inset as a folder's tint.
+    expect(rule('.mv-group-item--active')).toMatch(/border-radius: 8px/);
+    expect(rule('.mv-group-item--split')).toMatch(/margin-inline: 8px/);
+    expect(rule('.mv-drawer__acct-row--active')).toMatch(/border-radius: 8px/);
     // The square fills give way to the rounded one.
-    expect(rule('.mv-drawer :is(.mv-folder--active, .mv-folder:active, .mv-group-item--active .mv-group, .mv-group:active)')).toMatch(/background: none/);
+    expect(rule('.mv-drawer :is(.mv-folder--active, .mv-folder:active, .mv-group:active)')).toMatch(/background: none/);
   });
 });
 

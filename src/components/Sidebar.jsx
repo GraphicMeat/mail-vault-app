@@ -53,6 +53,7 @@ import { usePrivacyStore } from '../stores/privacyStore';
 import { useFocusStore } from '../stores/focusStore';
 import { SidebarMoreMenu, SidebarEditBar, SidebarEditPanel, SidebarStatusChips } from './sidebar/SidebarCustomize';
 import { normalizeSidebarParts } from '../utils/sidebarLayouts';
+import { sidebarSelection, showAllInboxesRow } from '../utils/sidebarSelection';
 
 import { isFoldedAccount, visibleFolderPaths } from '../utils/folderModes';
 import { OverlayScrollArea } from './ui/OverlayScrollArea';
@@ -592,6 +593,8 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const unifiedInbox = useAccountStore(s => s.unifiedInbox);
   const unifiedGroup = useAccountStore(s => s.unifiedGroup);
   const setUnifiedInbox = useAccountStore(s => s.setUnifiedInbox);
+  // What is marked: one rule for this sidebar and the phone's drawer (utils/sidebarSelection.js).
+  const selection = sidebarSelection({ unified: unifiedInbox, group: unifiedGroup, accountId: activeAccountId, mailbox: activeMailbox, viewId: activeViewId, mailHidden });
 
   useEffect(() => { setChooserPosition(null); }, [sidebarAccounts, sidebarFolders, sidebarCollapsed, activeAccountId, unifiedInbox]);
 
@@ -616,7 +619,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   }, [sidebarFolders, orderedAccounts, activeAccountId, foldedAccounts, accountMailboxes]);
   const groupNav = useAccountGroupNav(sections, accounts, mailHidden, onOpenMail);
   const collapsed = sidebarCollapsed;
-  const showUnifiedInbox = orderedAccounts.length >= 2 && !hidden.allInboxes;
+  const showUnifiedInbox = showAllInboxesRow(orderedAccounts.length, hidden);
   // All Inboxes counts every shown account; a group inbox only its own.
   const unifiedUnread = groupUnread(orderedAccounts, unifiedInbox ? unifiedGroup || null : null, { accountGroups, unreadPerAccount });
   const allUnread = groupUnread(orderedAccounts, null, { unreadPerAccount });
@@ -808,10 +811,10 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
           <div className="w-full py-2 border-b border-mail-border flex justify-center shrink-0">
             <button
               data-testid="all-inboxes-btn"
-              aria-current={unifiedInbox && !unifiedGroup && !mailHidden && !activeViewId ? 'true' : undefined}
+              aria-current={selection.allInboxes ? 'true' : undefined}
               onClick={() => { onOpenMail?.(); setUnifiedInbox(true); }}
               className={`relative p-2 rounded-lg transition-all
-                         ${unifiedInbox && !unifiedGroup && !mailHidden && !activeViewId
+                         ${selection.allInboxes
                            ? 'bg-mail-accent/10 text-mail-accent-text'
                            : 'text-mail-text-muted hover:text-mail-text hover:bg-mail-surface-hover'}`}
               title={t('sidebar.allInboxes')}
@@ -860,7 +863,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
               <CollapsedAccountButton
                 account={account}
                 label={displayNames[account.id] || account.name || account.email}
-                isActive={account.id === activeAccountId && !activeViewId}
+                isActive={account.id === selection.accountId}
                 color={getAccountColor(accountColors, account)}
                 initial={getAccountInitial(account, displayNames[account.id])}
                 unifiedInbox={unifiedInbox}
@@ -897,7 +900,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
             visiblePaths={railVisible}
             accountId={activeAccountId}
             mailboxes={shownMailboxes}
-            activeMailbox={activeViewId || mailHidden ? null : activeMailbox}
+            activeMailbox={selection.folder}
             expanded={expandedFolders}
             onToggle={toggleFolder}
             onSelect={selectFolder}
@@ -1034,7 +1037,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
       fold={<FoldChevron name={shownAccountLabel} folded={folded} onToggle={() => toggleAccountFolded(foldKey)} />}
       style={folderSectionStyle}
       onNewFolder={openNewFolder} accountId={activeAccountId} mailboxes={shownMailboxes}
-      activeMailbox={activeViewId || mailHidden ? null : activeMailbox} expanded={expandedFolders}
+      activeMailbox={selection.folder} expanded={expandedFolders}
       onToggle={toggleFolder} onSelect={selectFolder} counts={folderStatus?.[activeAccountId]}
       onContextMenu={onFolderContextMenu} flash={unreadFlash} onFlashEnd={clearUnreadFlash} />
   );
@@ -1044,7 +1047,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
   const tree = sidebarFolders === 'tree';
   // In the account tree an unfolded row shows its folders, and the open folder is what is marked there;
   // the row itself is marked only while folded.
-  const unifiedOpen = unifiedInbox && !unifiedGroup && !mailHidden && !activeViewId;
+  const unifiedOpen = selection.allInboxes;
   const renderUnifiedRow = (chooser = false) => showUnifiedInbox && (
     <div className={chooser || !tree ? undefined : 'sidebar-unified-wrap sidebar-unified-fold-right'}>
     <button type="button" data-account-choice data-testid="all-inboxes-btn" aria-current={unifiedOpen && (chooser || !tree || unifiedFolded) ? 'true' : undefined}
@@ -1070,7 +1073,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
       onMouseEnter={chooser ? undefined : () => handleAccountHoverStart(account.id)}
       onMouseLeave={chooser ? undefined : scheduleHoverClose}>
       <ExpandedAccountRow account={account} label={displayNames[account.id] || account.name || account.email}
-        isActive={account.id === activeAccountId && !activeViewId} color={getAccountColor(accountColors, account)}
+        isActive={account.id === selection.accountId} color={getAccountColor(accountColors, account)}
         initial={getAccountInitial(account, displayNames[account.id])} unifiedInbox={unifiedInbox}
         connectionStatus={connectionStatus} unreadCount={unreadPerAccount[account.id] || 0}
         insightsOpen={mailHidden}
@@ -1100,7 +1103,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
     const live = id === activeAccountId;
     const saved = accountMailboxes?.[id];
     const list = live ? shownMailboxes : saved ? withLocalFolders(saved, localFoldersByAccount?.[id]) : null;
-    const here = live && !unifiedInbox && !activeViewId && !mailHidden;
+    const here = selection.accountId === id;
     return <div key={`tree-${id}`} className="sidebar-account-tree" data-testid="account-tree-folders" data-account={id}>
       <AccountFolders accountId={id} mailboxes={list} loading={!list} tagCloud={tagCloud}
         onOpenInbox={!live && saved === null ? () => openMailFolder(id, 'INBOX') : null}

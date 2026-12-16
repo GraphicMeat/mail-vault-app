@@ -9,6 +9,7 @@ import React from 'react';
 import { ChevronDown, ChevronRight, Layers } from 'lucide-react';
 import { useMobileStore } from '../store.js';
 import { groupedAccounts } from '../accountGroups.js';
+import { sectionAccounts } from '../../utils/sidebarSelection.js';
 import { useT } from '../i18n.js';
 
 const STYLES = ['tinted', 'bubble', 'trailing'];
@@ -73,15 +74,15 @@ export function GroupRow({ group, as: Item = 'li', onOpen = null, active = false
 /**
  * `accounts` laid out by group: `renderAccount(account)` for each account shown, a `GroupRow`
  * (as `rowAs`) before each group's, with its accounts' `unread` (desktop's group count). A folded
- * group hides its accounts, but never `keepId`'s.
+ * group hides all its accounts, as desktop's (utils/sidebarSelection.js `sectionAccounts`).
  */
-export function GroupedAccounts({ accounts, renderAccount, keepId = null, rowAs = 'li', onOpenGroup = null, activeGroup = null, unread = {} }) {
+export function GroupedAccounts({ accounts, renderAccount, rowAs = 'li', onOpenGroup = null, activeGroup = null, unread = {} }) {
   const prefs = useMobileStore((s) => s.prefs);
   return groupedAccounts(accounts, prefs).map((group) => (
     <React.Fragment key={group.name ?? ''}>
       {group.name !== null && <GroupRow group={group} as={rowAs} onOpen={onOpenGroup} active={activeGroup === group.name}
         unread={group.accounts.reduce((n, a) => n + (unread?.[a.id] || 0), 0)} />}
-      {group.accounts.filter((a) => group.name === null || !group.collapsed || a.id === keepId).map(renderAccount)}
+      {sectionAccounts(group, group.collapsed).map(renderAccount)}
     </React.Fragment>
   ));
 }
