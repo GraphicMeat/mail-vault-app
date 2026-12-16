@@ -68,12 +68,14 @@ describe('website nav', () => {
         expect([...doc.querySelectorAll('.mv-navtools > a.mv-button')].map(a => a.getAttribute('href')), file).toEqual(['/demo/?lang=en', '/get-started.html?plan=free']);
         expect(doc.querySelector('.mv-mobile-menu summary'), file).not.toBeNull();
         if (file === 'website/start.html') {
-          // The noindex ad landing is intentionally English-only; there are no
-          // localized start pages for a language picker to link to.
+          // The noindex ad landing is English-only: there are no localized start
+          // pages. Its language picker leads to each locale's pricing page instead.
           expect(sourcePages()).not.toContain('start.html');
           expect(doc.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('noindex, nofollow');
           expect(LOCALES.every(locale => !existsSync(`website/${locale.dir}/start.html`))).toBe(true);
-          expect(doc.querySelector('.mv-language')).toBeNull();
+          const picks = [...doc.querySelectorAll('.mv-language a[hreflang]')].map(a => a.getAttribute('href'));
+          expect(picks).toContain('/de/pricing.html');
+          expect(picks.filter(href => /\/[a-z-]+\/start\.html$/.test(href))).toEqual([]);
         } else {
           expect(doc.querySelector('.mv-language a[hreflang="de"]'), file).not.toBeNull();
         }
