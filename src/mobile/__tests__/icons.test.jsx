@@ -107,9 +107,11 @@ describe('one icon family', () => {
   it('every full-screen layer starts with BackButton, not a text Back', () => {
     const texts = sources.filter(([, src]) => /mv-(compose|viewer)__back"[^>]*>\s*\{t\('common\.back'\)\}/.test(src)).map(([f]) => f);
     expect(texts).toEqual([]);
-    for (const file of ['Viewer.jsx', 'ThreadView.jsx', 'Compose.jsx', 'ChatView.jsx', 'DraftsList.jsx', 'FollowUpList.jsx', 'ViewResults.jsx', 'Premium.jsx', 'Settings.jsx']) {
+    for (const file of ['Viewer.jsx', 'ThreadView.jsx', 'Compose.jsx', 'ChatView.jsx', 'DraftsList.jsx', 'FollowUpList.jsx', 'Premium.jsx', 'Settings.jsx']) {
       const src = sources.find(([f]) => f === file)[1];
       expect(src, file).toMatch(/<BackButton\b/);
     }
+    // A saved view is a list like the inbox: it wears the inbox's header (menu, Select, Search).
+    expect(sources.find(([f]) => f === 'ViewResults.jsx')[1]).toMatch(/<ListHeader\b/);
   });
 });

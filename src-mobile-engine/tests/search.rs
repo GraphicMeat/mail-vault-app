@@ -261,6 +261,36 @@ fn local_search_matches_like_desktop() {
 }
 
 #[test]
+fn local_search_takes_desktops_filters_with_or_without_words() {
+    let server = MockImap::start(Scenario::new().mailbox(mailbox(
+        "INBOX",
+        vec![
+            mail(1, "Invoice one", "Pay.", 9),
+            mail(2, "Invoice two", "Pay.", 5),
+            mail(3, "Invoice three", "Pay.", 2),
+            mail(4, "Lunch", "Soup.", 1),
+        ],
+    )));
+    let f = setup(&server);
+    f.sync(None);
+    let ids = |p: Value| uids(&search(&f.engine, p));
+    // From: the sender's address or name, with words or alone.
+    assert_eq!(ids(json!({ "accountId": f.account, "query": "invoice", "sender": "sender2@example.com" })), vec![2]);
+    assert_eq!(ids(json!({ "accountId": f.account, "query": "", "sender": "sender4" })), vec![4]);
+    // A date range (unix seconds, inclusive), newest first.
+    let from = (now_ms() - 6 * DAY) / 1000;
+    assert_eq!(ids(json!({ "accountId": f.account, "query": "invoice", "dateFrom": from })), vec![3, 2]);
+    assert_eq!(ids(json!({ "accountId": f.account, "query": "", "dateFrom": from, "dateTo": (now_ms() - 3 * DAY) / 1000 })), vec![2]);
+    // Starred.
+    f.act("flag", &[1], None);
+    assert_eq!(ids(json!({ "accountId": f.account, "query": "", "starred": true })), vec![1]);
+    // No attachments in this box.
+    assert!(ids(json!({ "accountId": f.account, "query": "invoice", "hasAttachments": true })).is_empty());
+    // No words and no filter still lists nothing.
+    assert_eq!(search(&f.engine, json!({ "query": "", "hasAttachments": false })), json!({ "rows": [], "cursor": null }));
+}
+
+#[test]
 fn deleted_and_moved_rows_leave_the_index() {
     let server = MockImap::start(
         Scenario::new()

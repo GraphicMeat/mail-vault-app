@@ -29,6 +29,7 @@ const { default: FolderDrawer } = await import('../FolderDrawer.jsx');
 const { default: ViewResults } = await import('../ViewResults.jsx');
 const { useMobileStore } = await import('../store.js');
 const { PREF_DEFAULTS } = await import('../prefs.js');
+const { useSelection } = await import('../selection/selectionStore.js');
 
 const flush = () => act(async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setTimeout(r, 0)); });
 const calls = (m) => engine.calls.filter(([n]) => n === m).map(([, p]) => p);
@@ -79,6 +80,60 @@ describe('saved views on the phone', () => {
     expect(subjects).toEqual(['one', 'two', 'three']);
     fireEvent.click(screen.getByText('two'));
     expect(onOpen.mock.calls[0][0]).toMatchObject({ uid: 2, accountId: 'a1', folder: 'INBOX' });
+  });
+
+  it("a view keeps the inbox's header: menu, its name, Select and Search, no Back", async () => {
+    engine.pages = [{ available: true, rows: [row(1, 'one'), row(2, 'two')], total: 2, cursor: null }];
+    const onMenu = vi.fn();
+    const onSearch = vi.fn();
+    render(<ViewResults view={BILLS} onOpen={() => {}} onClose={() => {}} onMenu={onMenu} onSearch={onSearch} />);
+    await flush();
+    const header = document.querySelector('[data-mv-view] header');
+    expect(header.classList.contains('mv-header')).toBe(true);
+    expect(header.querySelector('h1').textContent).toBe('Bills');
+    expect(screen.queryByRole('button', { name: t('common.back') })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: t('mobile.drawer.open') }));
+    expect(onMenu).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: t('mobile.search.open') }));
+    expect(onSearch).toHaveBeenCalledTimes(1);
+    // Select: the view's rows tick, Select all ticks every loaded one, Cancel leaves.
+    fireEvent.click(screen.getByRole('button', { name: t('mobile.quickActions.select') }));
+    expect(useSelection.getState().active).toBe(true);
+    expect(document.querySelector('[data-mv-view] [data-mv-selecting]')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: t('mobile.select.all') }));
+    expect(useSelection.getState().items.size).toBe(2);
+    fireEvent.click(screen.getByRole('button', { name: t('common.cancel') }));
+    expect(useSelection.getState().active).toBe(false);
+  });
+
+  it('a held delete from a view takes the ticked rows out at once; Undo reads them back', async () => {
+    engine.pages = [{ available: true, rows: [row(1, 'one'), row(2, 'two')], total: 2, cursor: null }];
+    render(<ViewResults view={BILLS} onOpen={() => {}} onMenu={() => {}} onSearch={() => {}} />);
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: t('mobile.quickActions.select') }));
+    fireEvent.click(screen.getByText('one'));
+    const reads = calls('mobile.views.evaluate').length;
+    // The selection bar's delete: held for its undo toast, then selecting ends.
+    act(() => { useMobileStore.setState({ undo: { id: 41, kind: 'delete', count: 1, target: null } }); });
+    act(() => { useSelection.getState().end(); });
+    await flush();
+    expect(screen.queryByText('one')).toBeNull();
+    expect(screen.getByText('two')).toBeTruthy();
+    expect(calls('mobile.views.evaluate').length).toBe(reads);
+    // Undo: the view reads its mail again.
+    act(() => { useMobileStore.setState({ undo: null, undone: 41 }); });
+    await flush();
+    expect(calls('mobile.views.evaluate').length).toBe(reads + 1);
+    expect(screen.getByText('one')).toBeTruthy();
+  });
+
+  it('the drawer marks the open view as the selected row', () => {
+    render(<FolderDrawer account={{ email: 'u@example.test' }} folders={[]} onSelect={() => {}} onClose={() => {}}
+      views={[STARRED, BILLS]} onView={() => {}} activeView="v1" />);
+    const bills = document.querySelector('[data-mv-view-open="v1"]');
+    expect(bills.classList.contains('mv-folder--active')).toBe(true);
+    expect(bills.getAttribute('aria-current')).toBe('true');
+    expect(document.querySelector('[data-mv-view-open="builtin-starred"]').classList.contains('mv-folder--active')).toBe(false);
   });
 
   it('an empty view says so; without an index it says why', async () => {

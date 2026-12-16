@@ -18,6 +18,7 @@ vi.mock('../transport.js', () => ({
   listen: vi.fn(() => () => {}),
 }));
 
+import { t } from '../i18n.js';
 import Search, { SEARCH_DEBOUNCE_MS, SERVER_AUTO_DELAY_MS, AUTO_ROWS } from '../Search.jsx';
 import { useMobileStore, STORAGE_RECENT_SEARCHES } from '../store.js';
 
@@ -44,6 +45,37 @@ afterEach(() => {
 });
 
 describe('search screen', () => {
+  it("Filters: desktop's From, dates, attachments and starred narrow the search, with or without words", async () => {
+    render(<Search onOpen={() => {}} onClose={() => {}} />);
+    const filter = screen.getByRole('button', { name: t('search.searchFilters') });
+    expect(filter.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(filter);
+    const sheet = screen.getByRole('dialog', { name: t('search.searchFilters') });
+    fireEvent.change(sheet.querySelector('input[type="text"]'), { target: { value: 'ada' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: t('search.starred') }));
+    fireEvent.change(sheet.querySelectorAll('input[type="date"]')[0], { target: { value: '2026-11-01' } });
+    await advance(SEARCH_DEBOUNCE_MS);
+    // Filters alone search: the field may stay empty.
+    expect(calls('mobile.search.local').at(-1)).toEqual({
+      query: '', accountId: 'a1', folder: 'INBOX', sender: 'ada', starred: true, dateFrom: Math.floor(Date.parse('2026-11-01T00:00:00') / 1000),
+    });
+    expect(screen.getByText('Subject 1')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: t('common.done') }));
+    expect(screen.queryByRole('dialog', { name: t('search.searchFilters') })).toBeNull();
+    // The button says filters are on; words join them.
+    expect(screen.getByRole('button', { name: t('search.searchFilters') }).getAttribute('aria-pressed')).toBe('true');
+    type('invoice');
+    await advance(SEARCH_DEBOUNCE_MS);
+    expect(calls('mobile.search.local').at(-1)).toMatchObject({ query: 'invoice', sender: 'ada', starred: true });
+    // The server search cannot take them: not offered while any is on.
+    expect(screen.queryByRole('button', { name: t('mobile.search.server') })).toBeNull();
+    // Clear all filters: back to words only.
+    fireEvent.click(screen.getByRole('button', { name: t('search.searchFilters') }));
+    fireEvent.click(screen.getByRole('button', { name: t('search.clearAllFilters') }));
+    await advance(SEARCH_DEBOUNCE_MS);
+    expect(calls('mobile.search.local').at(-1)).toEqual({ query: 'invoice', accountId: 'a1', folder: 'INBOX' });
+  });
+
   it('waits for typing to stop before it asks the engine', async () => {
     render(<Search onOpen={() => {}} onClose={() => {}} />);
     type('inv');

@@ -86,11 +86,13 @@ function ViewCount({ badge }) {
   return <span className={`mv-folder__count${badge.unread ? '' : ' mv-folder__count--total'}`}>{badge.text}</span>;
 }
 
-export default function FolderDrawer({ account, accounts = [], unread = {}, inboxGroup = null, onOpenGroup = null, onAllInboxes = null, folders, activeFolder, onSelect, onSelectIn, onClose, onSwitchAccount, drafts = 0, onDrafts, followUps = 0, followUpsDue = 0, onFollowUps, onSettings, views = [], viewCounts = {}, viewUnread = {}, onView, onEditViews, onNewView, onHideViews, hidingViews = false, onFocus = null, onNotes = null, onInsights = null, onContacts = null, still = false }) {
+export default function FolderDrawer({ account, accounts = [], unread = {}, inboxGroup = null, onOpenGroup = null, onAllInboxes = null, folders, activeFolder, onSelect, onSelectIn, onClose, onSwitchAccount, drafts = 0, onDrafts, followUps = 0, followUpsDue = 0, onFollowUps, onSettings, views = [], viewCounts = {}, viewUnread = {}, onView, activeView = null, onEditViews, onNewView, onHideViews, hidingViews = false, onFocus = null, onNotes = null, onInsights = null, onContacts = null, still = false }) {
   const t = useT();
   const countMode = useMobileStore((s) => s.prefs.viewCountMode);
   const density = useMobileStore((s) => s.prefs.sidebarDensity) === 'compact' ? 'compact' : 'comfortable';
   const allInboxes = activeFolder === ALL_INBOXES;
+  // An open saved view is the drawer's selection (as desktop's sidebar marks it): no folder beside it.
+  const markedFolder = activeView ? null : activeFolder;
   // The account's Drafts folder is the one Drafts: the local drafts are counted on it.
   const draftsPath = allInboxes ? null : draftsFolder(folders)?.path ?? null;
   // The account sections that are open (kept between launches), and the folder being coloured.
@@ -177,7 +179,7 @@ export default function FolderDrawer({ account, accounts = [], unread = {}, inbo
             )}
           </div>
           {views.map((v) => (
-            <button key={v.id} type="button" className="mv-folder" data-mv-view-open={v.id} onClick={() => onView(v)}>
+            <button key={v.id} type="button" className={v.id === activeView ? 'mv-folder mv-folder--active' : 'mv-folder'} aria-current={v.id === activeView ? 'true' : undefined} data-mv-view-open={v.id} onClick={() => onView(v)}>
               <span className="mv-folder__icon"><ViewIcon icon={v.icon} size={16} /></span>
               <span className="mv-folder__name" dir="auto">{viewLabel(v, t)}</span>
               <ViewCount badge={viewBadge(countMode, viewCounts[v.id], viewUnread[v.id])} />
@@ -216,13 +218,13 @@ export default function FolderDrawer({ account, accounts = [], unread = {}, inbo
           <>
             <ul className="mv-folders">
               <li>
-                <button type="button" className={inboxGroup ? 'mv-folder' : 'mv-folder mv-folder--active'} aria-current={inboxGroup ? undefined : 'true'} data-mv-drawer-all-inboxes onClick={inboxGroup && onAllInboxes ? onAllInboxes : onClose}>
+                <button type="button" className={inboxGroup || activeView ? 'mv-folder' : 'mv-folder mv-folder--active'} aria-current={inboxGroup || activeView ? undefined : 'true'} data-mv-drawer-all-inboxes onClick={(inboxGroup || activeView) && onAllInboxes ? onAllInboxes : onClose}>
                   <span className="mv-folder__icon"><AllInboxesIcon size={16} /></span>
                   <span className="mv-folder__name">{t('sidebar.allInboxes')}</span>
                 </button>
               </li>
             </ul>
-            <GroupedAccounts accounts={accounts} unread={unread} rowAs="div" onOpenGroup={onOpenGroup} activeGroup={inboxGroup} renderAccount={(a) => (
+            <GroupedAccounts accounts={accounts} unread={unread} rowAs="div" onOpenGroup={onOpenGroup} activeGroup={activeView ? null : inboxGroup} renderAccount={(a) => (
               <AccountSection key={a.id} account={a} expanded={open.includes(a.id)} onToggle={toggle} onSelectIn={onSelectIn} onHold={colour} pinned={pinned[a.id]} />
             )} />
           </>
@@ -230,7 +232,7 @@ export default function FolderDrawer({ account, accounts = [], unread = {}, inbo
           <p className="mv-drawer__empty">{t('mobile.drawer.empty')}</p>
         ) : (
           <>
-            <FolderList folders={shownFolders} accountId={account?.id} pinned={pins} activeFolder={activeFolder} draftsPath={draftsPath} drafts={drafts} onSelect={onSelect} onHold={(folder) => colour(folder, account?.id)} />
+            <FolderList folders={shownFolders} accountId={account?.id} pinned={pins} activeFolder={markedFolder} draftsPath={draftsPath} drafts={drafts} onSelect={onSelect} onHold={(folder) => colour(folder, account?.id)} />
             {plan && plan.hiddenCount > 0 && (
               <button type="button" className="mv-folder mv-drawer__more" aria-expanded={showAll} data-mv-more-folders onClick={() => setShowAll((v) => !v)}>
                 <span className="mv-folder__icon">{showAll ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}</span>

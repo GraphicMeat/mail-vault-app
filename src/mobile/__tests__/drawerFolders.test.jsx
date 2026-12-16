@@ -76,14 +76,14 @@ describe('All Inboxes in the drawer', () => {
     expect(within(drawer).getByRole('button', { name: t('sidebar.allInboxes') }).getAttribute('aria-current')).toBe('true');
     const heads = drawer.querySelectorAll('[data-mv-drawer-account]');
     expect([...heads].map((h) => h.dataset.mvDrawerAccount)).toEqual(['a1', 'a2']);
-    for (const h of heads) expect(h.getAttribute('aria-expanded')).toBe('false');
+    for (const f of drawer.querySelectorAll('[data-mv-drawer-account-fold]')) expect(f.getAttribute('aria-expanded')).toBe('false');
     expect(within(drawer).queryByText('Projects')).toBeNull();
     expect(engine.calls.filter(([m]) => m === 'mobile.folders.list')).toEqual([]);
   });
 
-  it('an account opens on tap, reading its folders once, in desktop\'s colours', async () => {
+  it('an account\'s arrow opens its folders, reading them once, in desktop\'s colours', async () => {
     unified();
-    const head = document.querySelector('[data-mv-drawer-account="a1"]');
+    const head = document.querySelector('[data-mv-drawer-account-fold="a1"]');
     await act(async () => { fireEvent.click(head); });
     expect(head.getAttribute('aria-expanded')).toBe('true');
     await waitFor(() => expect(screen.getByText('Projects')).toBeTruthy());
@@ -101,19 +101,29 @@ describe('All Inboxes in the drawer', () => {
   it('a folder of an account opens that account\'s folder', async () => {
     const onSelectIn = vi.fn();
     unified({ onSelectIn });
-    await act(async () => { fireEvent.click(document.querySelector('[data-mv-drawer-account="a2"]')); });
+    await act(async () => { fireEvent.click(document.querySelector('[data-mv-drawer-account-fold="a2"]')); });
     await waitFor(() => expect(screen.getByText(t('mobile.folder.trash'))).toBeTruthy());
     fireEvent.click(rowOf(t('mobile.folder.trash')));
     expect(onSelectIn).toHaveBeenCalledWith('a2', 'Bin');
   });
 
+  it('a tap on an account opens its inbox, as a group\'s row opens the group\'s', async () => {
+    const onSelectIn = vi.fn();
+    unified({ onSelectIn });
+    const head = document.querySelector('[data-mv-drawer-account="a2"]');
+    await act(async () => { fireEvent.click(head); });
+    expect(onSelectIn).toHaveBeenCalledWith('a2', 'INBOX');
+    // The tap opens the inbox; it does not fold the section open.
+    expect(document.querySelector('[data-mv-drawer-account-fold="a2"]').getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('remembers which accounts were open', async () => {
     const first = unified();
-    await act(async () => { fireEvent.click(document.querySelector('[data-mv-drawer-account="a2"]')); });
+    await act(async () => { fireEvent.click(document.querySelector('[data-mv-drawer-account-fold="a2"]')); });
     first.unmount();
     unified();
-    expect(document.querySelector('[data-mv-drawer-account="a2"]').getAttribute('aria-expanded')).toBe('true');
-    expect(document.querySelector('[data-mv-drawer-account="a1"]').getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelector('[data-mv-drawer-account-fold="a2"]').getAttribute('aria-expanded')).toBe('true');
+    expect(document.querySelector('[data-mv-drawer-account-fold="a1"]').getAttribute('aria-expanded')).toBe('false');
     await waitFor(() => expect(screen.getByText(t('mobile.folder.trash'))).toBeTruthy());
   });
 
@@ -128,7 +138,7 @@ describe('All Inboxes in the drawer', () => {
     const { daemonCall } = await import('../transport.js');
     daemonCall.mockImplementationOnce(async () => { throw new Error('boom'); });
     unified({ accounts: [a1] });
-    await act(async () => { fireEvent.click(document.querySelector('[data-mv-drawer-account="a1"]')); });
+    await act(async () => { fireEvent.click(document.querySelector('[data-mv-drawer-account-fold="a1"]')); });
     await waitFor(() => expect(screen.getByText(t('mobile.drawer.empty'))).toBeTruthy());
   });
 });
@@ -181,7 +191,7 @@ describe('colouring one folder', () => {
 
   it('a held folder in an account section is that account\'s', async () => {
     unified();
-    await act(async () => { fireEvent.click(document.querySelector('[data-mv-drawer-account="a2"]')); });
+    await act(async () => { fireEvent.click(document.querySelector('[data-mv-drawer-account-fold="a2"]')); });
     await waitFor(() => expect(screen.getByText(t('mobile.folder.trash'))).toBeTruthy());
     hold(rowOf(t('mobile.folder.trash')));
     const sheet = screen.getByRole('dialog', { name: t('sidebar.folderIconColor') });

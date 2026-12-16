@@ -1,6 +1,7 @@
 // The header while the list is selecting: Cancel, how many are ticked, Select all. Replaces the
 // list's own header (App.jsx). Cancel and Escape leave selecting; Select all ticks every row the
-// list has loaded (a long folder loads in pages: what has not loaded cannot be ticked).
+// list has loaded (a long folder loads in pages: what has not loaded cannot be ticked). Over another
+// list (a saved view, ViewResults.jsx) `entries` gives that list's loaded rows and `loaded` their count.
 import React, { useEffect, useState } from 'react';
 import { Button } from '../../components/ui/Button.jsx';
 import { useMobileStore } from '../store.js';
@@ -38,7 +39,7 @@ function useLoadedCount(list) {
   return count;
 }
 
-export default function SelectionHeader() {
+export default function SelectionHeader({ entries = null, loaded: given = null }) {
   const t = useT();
   const list = useMobileStore((s) => s.list);
   const count = useSelection((s) => s.items.size);
@@ -47,7 +48,8 @@ export default function SelectionHeader() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  const loaded = useLoadedCount(list);
+  const counted = useLoadedCount(entries ? null : list);
+  const loaded = entries ? given ?? 0 : counted;
   return (
     <header className="mv-header mv-header--selecting" data-mv-selecting>
       <Button variant="ghost" size="touch" onClick={() => useSelection.getState().end()}>{t('common.cancel')}</Button>
@@ -58,7 +60,7 @@ export default function SelectionHeader() {
         variant="ghost"
         size="touch"
         disabled={!loaded || count >= loaded}
-        onClick={() => useSelection.getState().selectAll(loadedEntries(list))}
+        onClick={() => useSelection.getState().selectAll(entries ? entries() : loadedEntries(list))}
       >
         {t('mobile.select.all')}
       </Button>

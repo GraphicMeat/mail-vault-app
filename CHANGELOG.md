@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- Added: search on the phone has desktop's Search Filters: From, a date range (with Week, Month, 3 Months and Year), Has attachments and Starred, in a sheet from the funnel beside the scope chips. Filters work with or without words.
+- Fixed: on the phone, "Checking N accounts" under the list title was cut off at the title's width; the line now runs the full width of the header, under its buttons too.
+- Changed: on the phone, a saved view keeps the inbox's top bar (the menu, the view's name and count, Select and Search) instead of a bar with only Back. Select works across the view's mail, and the drawer marks the open view; picking a folder there leaves the view.
+- Changed: on the phone, tapping an account in the All Inboxes drawer opens that account's inbox, as tapping a group opens the group's; the arrow beside it shows its folders.
+- Changed: on the phone, an open email's actions (Reply, Forward, Flag, Mark as read and the rest) wear the same colours as on desktop, in the bar and in More.
+- Fixed: on the phone, the drawer's selected row had square corners; it is now rounded and inset, as on desktop, and so is a row while you press it.
+- Fixed: on an iPhone Duo, a screen's Back button showed on top of a sheet opened over it. In a new message, tapping it to close the From list closed the whole message; a sheet now hides the buttons of the screen under it.
+- Fixed: on an iPhone Duo opened up, an open email's close button could sit on another screen's Back button (a person in the chat view, a folder in Explorer). The close now moves below any other Back button.
 - Changed: sidebar folders below the accounts work like the account tree. Selecting All Inboxes, a group or an account folds its folders (no Inbox row left under it) and the arrow opens them; a group's folders now fold too. The separate "Folders" title is gone, and New folder sits on the fold row.
 - Changed: an open view with folders is one row in the sidebar: the whole row, arrow included, is marked and hovers like a group row, and the arrow lights on its own. The Views heading lights as a whole on hover.
 - Added: in the Tabs folder mode, an open view shows its folders as chips above the list, as an inbox does.

@@ -442,6 +442,7 @@ export function createMobileStore() {
       autoSync: true, // false under the perf probe: no sync pass during a measurement
       pending: 0, // the active account's actions still to reach the server (every account's in All Inboxes)
       undo: null, // the deferred move or delete's toast: { id, kind, count, target }
+      undone: null, // the id of the last deferred action Undo took back
       notice: null, // a one-line toast: { id, key }
       inboxGroup: null, // the desktop account group whose inbox All Inboxes shows, or null
       outbox: [], // unsent messages: [{ id, accountId, subject, state, lastError, scheduledMs, notBeforeMs }]
@@ -595,7 +596,8 @@ export function createMobileStore() {
         deferred = null;
         clearTimeout(d.timer);
         for (const g of d.groups) g.list?.unhide(keysIn(g.list, g.accountId, g.uids));
-        set({ undo: null });
+        // `undone`: which deferred action was taken back (a saved view puts its rows back, ViewResults.jsx).
+        set({ undo: null, undone: id });
         return true;
       },
 

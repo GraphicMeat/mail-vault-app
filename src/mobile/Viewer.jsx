@@ -48,6 +48,8 @@ import AttachmentChip from './AttachmentChip.jsx';
 import { useBackLayer } from './backStack.js';
 import { useStepSwipe } from './gestures/useStepSwipe.js';
 import { useStepSlide } from './gestures/useStepSlide.js';
+import { ACTION_COLORS } from '../utils/quickActionColors.js';
+import '../styles/quick-actions.css';
 import { AiIcon, BackButton, CloseIcon, EnvelopeIcon, ExportIcon, TagIcon, ViewIcon, FlagIcon, ForwardIcon, MoreIcon, MoveIcon, ReplyAllIcon, ReplyIcon, ShieldIcon, SpamIcon, TrashIcon, SnoozeIcon } from './icons.jsx';
 import { junkFolder, splitReader } from './quickActions.js';
 import { readerRoom, useWidth, widenBar } from './layout.js';
@@ -170,11 +172,12 @@ function Attachments({ accountId, folder, uid, items }) {
 
 /** One toolbar button, as `actionButtonDisplay` shows it: its icon, its icon over its label, or its
  *  label alone. The label is always its accessible name. */
-function Tool({ name, label, display, className = 'mv-tool', pressed, onClick, children }) {
+function Tool({ name, label, display, className = 'mv-tool', pressed, style, onClick, children }) {
   return (
     <button
       type="button"
       className={display === 'icon-only' ? className : `${className} mv-tool--labelled`}
+      style={style}
       data-mv-tool={name}
       aria-pressed={pressed}
       aria-label={label}
@@ -190,6 +193,12 @@ const COMPOSE_MODES = new Set(['reply', 'replyAll', 'forward']);
 /** The bar's `data-mv-tool` for an action (the read toggle has always been `seen`). */
 const TOOL_ID = { toggleRead: 'seen' };
 const DANGER = new Set(['delete', 'spam']);
+/** Desktop's reader colour for an action (its `semantic` palette, quickActionColors.js): the bar's
+ *  tool and More's glyph wear it. The phone's flag is desktop's star. */
+const tintOf = (action) => {
+  const color = ACTION_COLORS[action === 'flag' ? 'star' : action];
+  return color ? { '--quick-action-color': color } : undefined;
+};
 
 /** The catalog key of an action's label for this message (the toggles name what a tap does). */
 function actionLabelKey(action, seen, flagged) {
@@ -234,6 +243,7 @@ function Toolbar({ bar, seen, flagged, onRun, onMore }) {
           display={display}
           className={`mv-tool${DANGER.has(action) ? ' mv-tool--danger' : ''}`}
           pressed={action === 'flag' ? (flagged ? 'true' : 'false') : undefined}
+          style={tintOf(action)}
           label={t(actionLabelKey(action, seen, flagged))}
           onClick={() => onRun(action)}
         >
@@ -261,6 +271,7 @@ function MoreSheet({ actions, seen, flagged, onPick, onClose, onSummarize, onTag
             key={action}
             type="button"
             className={`mv-sheet__action${DANGER.has(action) ? ' mv-sheet__action--danger' : ''}`}
+            style={tintOf(action)}
             data-mv-compose-mode={COMPOSE_MODES.has(action) ? action : undefined}
             data-mv-more-action={action}
             onClick={() => onPick(action)}

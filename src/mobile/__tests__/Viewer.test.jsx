@@ -28,6 +28,7 @@ vi.mock('../transport.js', () => ({
 
 const { default: Viewer } = await import('../Viewer.jsx');
 const { useMobileStore } = await import('../store.js');
+const { PREF_DEFAULTS } = await import('../prefs.js');
 
 const SANDBOX = 'allow-popups allow-popups-to-escape-sandbox';
 
@@ -110,6 +111,31 @@ describe('Viewer', () => {
     fireEvent.click(document.querySelector('[data-mv-ai-use]'));
     expect(onCompose).toHaveBeenCalledWith('reply', 'Short summary.');
     useMobileStore.setState((s) => ({ prefs: { ...s.prefs, aiEnabled: false } }));
+  });
+
+  it("the bar's actions and More's wear desktop's reader colours", async () => {
+    useMobileStore.setState((s) => ({ prefs: { ...s.prefs, quickActionsReader: ['reply', 'flag', 'toggleRead', 'delete'] } }));
+    // A phone's width: the bar does not widen, so More holds the rest.
+    const wide = window.innerWidth;
+    window.innerWidth = 375;
+    renderViewer();
+    await waitFor(() => expect(frame()).toBeTruthy());
+    const tint = (el) => el.style.getPropertyValue('--quick-action-color');
+    expect(tint(document.querySelector('[data-mv-tool="reply"]'))).toBe('var(--quick-action-reply)');
+    expect(tint(document.querySelector('[data-mv-tool="flag"]'))).toBe('var(--quick-action-star)');
+    expect(tint(document.querySelector('[data-mv-tool="seen"]'))).toBe('var(--quick-action-toggle-read)');
+    expect(tint(document.querySelector('[data-mv-tool="delete"]'))).toBe('var(--quick-action-delete)');
+    fireEvent.click(document.querySelector('[data-mv-tool="more"]'));
+    // What More holds depends on the bar's room: each of its actions wears its own colour.
+    const inMore = [...document.querySelectorAll('[data-mv-more-action]')];
+    expect(inMore.length).toBeGreaterThan(0);
+    for (const el of inMore) {
+      const action = el.dataset.mvMoreAction;
+      const name = { flag: 'star', toggleRead: 'toggle-read', replyAll: 'reply-all' }[action] || action;
+      expect(tint(el), action).toBe(`var(--quick-action-${name})`);
+    }
+    useMobileStore.setState((s) => ({ prefs: { ...s.prefs, quickActionsReader: PREF_DEFAULTS.quickActionsReader } }));
+    window.innerWidth = wide;
   });
 
   it('with AI off, More has no AI action', async () => {

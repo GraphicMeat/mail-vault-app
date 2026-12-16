@@ -168,8 +168,10 @@ describe('Duo styles', () => {
     expect(rule('.mv-duo .mv-viewer__framebox')).toMatch(/margin-inline-end: var\(--mv-safe-right\)/);
   });
 
-  it("the docked email's close is the rail pill, under a list's Back, hidden under a layer above it", () => {
-    expect(rule(':root.mv-duo .mv-app:has(> .mv-view) .mv-viewer__close[data-mv-back]')).toMatch(/top: calc\(var\(--mv-safe-top\) \+ 172px\)/);
+  it("the docked email's close is the rail pill, under any other Back pill, hidden under a layer above it", () => {
+    // Any layer's Back (a conversation, the chat view's person, the explorer's folder) takes the
+    // close's spot, so the close drops under it: never two pills on one place.
+    expect(rule(':root.mv-duo .mv-app:has([data-mv-back]:not(.mv-viewer__close)) .mv-viewer__close[data-mv-back]')).toMatch(/top: calc\(var\(--mv-safe-top\) \+ 172px\)/);
     expect(rule(':root.mv-duo .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) .mv-viewer__close')).toMatch(/display: none/);
   });
 
@@ -196,12 +198,12 @@ describe('Duo styles', () => {
     expect(css).toMatch(/\[dir="rtl"\] \.mv-app--split > \.mv-thread \{[^}]*left: auto/);
     // On the Duo it lists above the docked email or the empty reader (10), so its Back pill shows.
     expect(rule(':root.mv-duo .mv-app--split > .mv-thread')).toMatch(/z-index: 11/);
-    expect(rule(':root.mv-duo .mv-app:has(> .mv-thread) .mv-viewer__close[data-mv-back]')).toMatch(/top: calc\(var\(--mv-safe-top\) \+ 172px\)/);
   });
 
-  it('the drawer\'s close is the only rail pill while the drawer is open', () => {
-    // A pill of the screen under it (a docked email's close, a list's Back) would sit on it.
-    expect(rule(':root.mv-duo:has(.mv-drawer) [data-mv-back]:not(.mv-drawer [data-mv-back])')).toMatch(/display: none/);
+  it('a sheet or the drawer hides the rail pills of the screens under it', () => {
+    // A pill of the screen under it (compose's Back under its From sheet, a docked email's close)
+    // floats over the sheet: a tap meant to close the sheet would leave the screen.
+    expect(rule(':root.mv-duo:has(.mv-overlay) [data-mv-back]:not(.mv-overlay [data-mv-back])')).toMatch(/display: none/);
   });
 
   it("a title that leads its bar starts where a row's sender does (16pt in), on the Duo", () => {
@@ -211,5 +213,33 @@ describe('Duo styles', () => {
 
   it('main.jsx watches for the Duo before the first paint', () => {
     expect(src('main.jsx')).toMatch(/watchDuo\(window, document\.documentElement\)/);
+  });
+});
+
+describe('drawer rows', () => {
+  it("the selection and the press are rounded and inset, as desktop's sidebar rows", () => {
+    const tint = rule('.mv-drawer :is(.mv-folder--active, .mv-group-item--active .mv-group)::before');
+    expect(tint).toMatch(/border-radius: 8px/);
+    expect(tint).toMatch(/inset: 0 8px/);
+    expect(tint).toMatch(/color-mix\(in srgb, var\(--mail-accent\) 10%, transparent\)/);
+    expect(rule('.mv-drawer :is(.mv-folder, .mv-group):active::before')).toMatch(/border-radius: 8px/);
+    // The square fills give way to the rounded one.
+    expect(rule('.mv-drawer :is(.mv-folder--active, .mv-folder:active, .mv-group-item--active .mv-group, .mv-group:active)')).toMatch(/background: none/);
+  });
+});
+
+describe('reader tools', () => {
+  it("a tool wears its action's colour, muted when it has none", () => {
+    expect(rule('.mv-tool')).toMatch(/color: var\(--quick-action-color, var\(--mail-text-muted\)\)/);
+  });
+});
+
+describe('list header', () => {
+  it('the line under the title (account, "Checking N accounts") runs the whole header width, under the tools too', () => {
+    expect(rule('.mv-header')).toMatch(/flex-wrap: wrap/);
+    const sub = rule('.mv-header > .mv-header__sub');
+    expect(sub).toMatch(/flex-basis: 100%/);
+    // It starts where the title does, past the menu button.
+    expect(sub).toMatch(/padding-inline-start: 48px/);
   });
 });

@@ -555,13 +555,17 @@ describe('All Inboxes in the app', () => {
     expect(screen.getByRole('dialog', { name: t('mobile.switcher.title') })).toBeTruthy();
   });
 
-  it('the header row holds the menu, the titles, Select and search, nothing else', async () => {
+  it('the header holds the menu, the titles, Select and search, then the sub-line row, nothing else', async () => {
     await mountUnified();
     await syncState('a1', 'syncing');
     const header = document.querySelector('.mv-header');
     expect(header.querySelector('.mv-chip')).toBeNull();
-    expect([...header.children].map((el) => el.matches('.mv-header__titles') ? 'titles' : el.getAttribute('aria-label'))).toEqual([
-      t('mobile.drawer.open'), 'titles', t('mobile.quickActions.select'), t('mobile.search.open'),
+    expect([...header.children].map((el) => {
+      if (el.matches('.mv-header__titles')) return 'titles';
+      if (el.matches('.mv-header__sub')) return 'sub';
+      return el.getAttribute('aria-label');
+    })).toEqual([
+      t('mobile.drawer.open'), 'titles', t('mobile.quickActions.select'), t('mobile.search.open'), 'sub',
     ]);
   });
 
@@ -635,12 +639,22 @@ describe('All Inboxes in the app', () => {
     expect(within(drawer).getByRole('button', { name: t('mobile.settings.title') })).toBeTruthy();
     expect([...drawer.querySelectorAll('[data-mv-drawer-account]')].map((h) => h.dataset.mvDrawerAccount)).toEqual(['a1', 'a2']);
     // Opening a1 lists its folders; a tap leaves All Inboxes for a1's Sent.
-    await act(async () => { fireEvent.click(drawer.querySelector('[data-mv-drawer-account="a1"]')); });
+    await act(async () => { fireEvent.click(drawer.querySelector('[data-mv-drawer-account-fold="a1"]')); });
     const sent = await within(drawer).findByRole('button', { name: new RegExp(`^${t('mobile.folder.sent')}`) });
     await act(async () => { fireEvent.click(sent); });
     expect(screen.queryByRole('dialog', { name: t('mobile.drawer.title') })).toBeNull();
     await waitFor(() => expect(store().activeFolder).toBe('Sent'));
     expect(store().activeAccountId).toBe('a1');
+  });
+
+  it('a tap on an account in the drawer opens that account\'s inbox', async () => {
+    await mountUnified();
+    fireEvent.click(screen.getByRole('button', { name: t('mobile.drawer.open') }));
+    const drawer = screen.getByRole('dialog', { name: t('mobile.drawer.title') });
+    await act(async () => { fireEvent.click(drawer.querySelector('[data-mv-drawer-account="a2"]')); });
+    expect(screen.queryByRole('dialog', { name: t('mobile.drawer.title') })).toBeNull();
+    await waitFor(() => expect(store().activeAccountId).toBe('a2'));
+    expect(store().activeFolder).toBe('INBOX');
   });
 
   it('All Inboxes in the drawer closes it and stays on All Inboxes', async () => {

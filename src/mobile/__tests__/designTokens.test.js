@@ -50,10 +50,10 @@ describe('the phone follows the design system', () => {
     expect(body('.mv-row:active')).toMatch(/background: var\(--mail-surface-hover\)/);
   });
 
-  it('viewer tools are muted at rest and full text while pressed; flag and danger keep their colours', () => {
-    expect(body('.mv-tool')).toMatch(/color: var\(--mail-text-muted\)/);
+  it("viewer tools wear their action's colour (muted without one) and keep it while pressed; flag and danger keep theirs", () => {
+    expect(body('.mv-tool')).toMatch(/color: var\(--quick-action-color, var\(--mail-text-muted\)\)/);
     expect(body('.mv-tool:active')).toMatch(/background: var\(--mail-surface-hover\)/);
-    expect(body('.mv-tool:active:not(.mv-tool--danger):not([aria-pressed="true"])')).toMatch(/color: var\(--mail-text\)/);
+    expect(body('.mv-tool:active:not(.mv-tool--danger):not([aria-pressed="true"])')).toMatch(/color: var\(--quick-action-color, var\(--mail-text\)\)/);
     expect(body('.mv-tool[aria-pressed="true"]')).toMatch(/color: var\(--mv-flag\)/);
     expect(body('.mv-tool--danger')).toMatch(/color: var\(--mv-danger\)/);
   });

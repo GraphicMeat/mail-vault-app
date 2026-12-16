@@ -106,13 +106,14 @@ import { startPremiumSync } from './premium.js';
 import MovePicker from './MovePicker.jsx';
 import Sheet from './Sheet.jsx';
 import { rowUids } from './prefs.js';
-import { CheckSquare, Network } from 'lucide-react';
+import { Network } from 'lucide-react';
+import ListHeader from './ListHeader.jsx';
 import SelectionHeader from './selection/SelectionHeader.jsx';
 import SelectionBar from './selection/SelectionBar.jsx';
 import { useSelection } from './selection/selectionStore.js';
 import { visibleAccounts, markReadPlan, afterDeletePick } from './prefs.js';
 import { Button } from '../components/ui/Button.jsx';
-import { ChevronDownIcon, ComposeIcon, MenuIcon, SearchIcon } from './icons.jsx';
+import { ChevronDownIcon, ComposeIcon } from './icons.jsx';
 import { splitMode, useSplit } from './layout.js';
 
 function logLine(payload) {
@@ -831,6 +832,8 @@ function App() {
     setOpenView(view);
   }, []);
   const closeView = useCallback(() => setOpenView(null), []);
+  // A view is a list of its own: a selection does not carry into it or out of it.
+  useEffect(() => { useSelection.getState().end(); }, [openView]);
   const savedViews = useViewStore((s) => s.views);
   // Hide view mail: the engine leaves the picked views' mail out of the folder lists. Told when the
   // pick changes, and again after each sync (new mail may sit in a view).
@@ -918,6 +921,7 @@ function App() {
     setPanel('add');
   }, []);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
+  const openSearch = useCallback(() => setSearchOpen(true), []);
   // A search result is opened from its own account and folder, which need not be the open list's.
   const onOpenResult = useCallback((row) => {
     const { accountId, folder } = row;
@@ -943,21 +947,25 @@ function App() {
   useBackLayer(Boolean(paywall), closePaywall, '.mv-premium');
   const onSelectFolder = useCallback((path) => {
     setPanel(null);
+    setOpenView(null);
     useMobileStore.getState().selectFolder(path);
   }, []);
   // A folder of an account's section in All Inboxes' drawer: that account's folder.
   const onSelectFolderIn = useCallback((accountId, path) => {
     setPanel(null);
+    setOpenView(null);
     useMobileStore.getState().openAt(accountId, path);
   }, []);
   const onAllInboxes = useCallback(() => {
     setPanel(null);
+    setOpenView(null);
     useMobileStore.getState().selectAllInboxes();
   }, []);
   // Desktop's group row: the group's inbox (All Inboxes of its accounts).
   const inboxGroup = useMobileStore((s) => s.inboxGroup);
   const onOpenGroup = useCallback((name) => {
     setPanel(null);
+    setOpenView(null);
     useMobileStore.getState().selectGroup(name);
   }, []);
   // All Inboxes marks each row with its account (desktop's account dot).
@@ -1008,6 +1016,7 @@ function App() {
   }, [allInboxes, accounts]);
   const onSelectAccount = useCallback((id) => {
     setPanel(null);
+    setOpenView(null);
     useMobileStore.getState().selectAccount(id);
   }, []);
   // Desktop's mail arrival: after the tour's Get started, and after an account added outside the
@@ -1155,39 +1164,27 @@ function App() {
   return (
     <div className={split ? `mv-kb-layer mv-app mv-app--split${pane === 'below' ? ' mv-app--below' : ''}` : 'mv-kb-layer mv-app'}>
       {selecting ? <SelectionHeader /> : (
-      <header className="mv-header">
-        <Button variant="ghost" size="touch" icon aria-label={t('mobile.drawer.open')} onClick={openDrawer}>
-          <MenuIcon />
-        </Button>
-        <div className="mv-header__titles">
-          <div className="mv-header__line">
-            <h1 className="mv-header__title" dir="auto">{allInboxes ? (inboxGroup || t('sidebar.allInboxes')) : folderLabel(folder)}</h1>
-            {listState === 'ready' && total != null && (
-              <span className="mv-header__count">{t('common.messageCount', { count: total })}</span>
-            )}
-          </div>
-          <div className="mv-header__sub">
-            {account && (
-              <AccountButton account={account} allInboxes={allInboxes} shownAccounts={shownAccounts} onOpen={() => setPanel('switcher')} />
-            )}
-            <StatusLine sync={sync} pending={pending} accountCount={allInboxes ? shownAccounts.length : 1} onRetry={onRefresh} />
-          </div>
-        </div>
-        {!chatView && !allInboxes && (
-          <Button variant="ghost" size="touch" icon data-mv-explorer-switch aria-pressed={explorer}
-            aria-label={t('explorer.name')} onClick={() => useMobileStore.getState().setPrefs({ emailListView: explorer ? 'list' : 'explorer' })}>
-            <Network size={22} aria-hidden="true" />
-          </Button>
-        )}
-        {listState === 'ready' && !chatView && !explorer && (
-          <Button variant="ghost" size="touch" icon data-mv-select-open aria-label={t('mobile.quickActions.select')} onClick={beginSelect}>
-            <CheckSquare size={22} aria-hidden="true" />
-          </Button>
-        )}
-        <Button variant="ghost" size="touch" icon data-mv-search-open aria-label={t('mobile.search.open')} onClick={() => setSearchOpen(true)}>
-          <SearchIcon />
-        </Button>
-      </header>
+        <ListHeader
+          title={allInboxes ? (inboxGroup || t('sidebar.allInboxes')) : folderLabel(folder)}
+          count={listState === 'ready' ? total : null}
+          sub={(
+            <>
+              {account && (
+                <AccountButton account={account} allInboxes={allInboxes} shownAccounts={shownAccounts} onOpen={() => setPanel('switcher')} />
+              )}
+              <StatusLine sync={sync} pending={pending} accountCount={allInboxes ? shownAccounts.length : 1} onRetry={onRefresh} />
+            </>
+          )}
+          tools={!chatView && !allInboxes && (
+            <Button variant="ghost" size="touch" icon data-mv-explorer-switch aria-pressed={explorer}
+              aria-label={t('explorer.name')} onClick={() => useMobileStore.getState().setPrefs({ emailListView: explorer ? 'list' : 'explorer' })}>
+              <Network size={22} aria-hidden="true" />
+            </Button>
+          )}
+          onMenu={openDrawer}
+          onSelect={listState === 'ready' && !chatView && !explorer ? beginSelect : null}
+          onSearch={openSearch}
+        />
       )}
       <IssuesHost accounts={shownAccounts} onUpdatePassword={onUpdatePassword} />
       <GraphImapBanner accounts={shownAccounts} onSwitch={onSwitchToImap} />
@@ -1271,6 +1268,7 @@ function App() {
           viewCounts={viewCounts}
           viewUnread={viewUnread}
           onView={onView}
+          activeView={openView?.id ?? null}
           onEditViews={onEditViews}
           onHideViews={onHideViews}
           hidingViews={Boolean(hiddenIds)}
@@ -1366,10 +1364,12 @@ function App() {
           </div>
         </Sheet>
       )}
+      {/* A view wears the list's header (ListHeader.jsx): its menu opens the drawer over it, its
+          Search opens over it (drawn after it, at the same height). */}
+      {openView && <ViewResults view={openView} onOpen={onOpenResult} onSwipe={onSwipe} onMenu={openDrawer} onSearch={openSearch} wheel={listWheel} />}
       {searchOpen && <Search onOpen={onOpenResult} onSwipe={onSwipe} onClose={closeSearch} initialQuery={DEMO_SEARCH_QUERY} wheel={listWheel} />}
       {draftsOpen && <DraftsList onOpen={onOpenDraft} onClose={closeDrafts} />}
       {followUpsOpen && <FollowUpList onOpen={onOpenFollowUp} onClose={closeFollowUps} />}
-      {openView && <ViewResults view={openView} onOpen={onOpenResult} onSwipe={onSwipe} onClose={closeView} wheel={listWheel} />}
       {settingsOpen && <Settings onClose={closeSettings} onReplayTour={onReplayTour} onAddAccount={onSettingsAddAccount} onBugEmail={onBugEmail} page={(DEMO_SETTINGS && QUERY.get('page')) || settingsAt.page} section={DEMO_SETTINGS ? QUERY.get('section') : (settingsAt.section || null)} account={settingsAt.account || null} newView={settingsAt.newView} />}
       {paywall && <Premium feature={paywall.feature} onClose={closePaywall} />}
       {compose && (

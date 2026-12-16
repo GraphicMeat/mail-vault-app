@@ -6,6 +6,11 @@
 // changes the row here once it really ran, as in Search.jsx. The view's Presentation is desktop's:
 // headings by sender or month (`def.group`) and the month timeline (`def.showTimeline`), a strip
 // of the loaded months that scrolls to each (viewSections.js).
+// Its header is the inbox's (ListHeader.jsx): the menu opens the drawer over it (a folder picked
+// there leaves the view, App.jsx), then its name and how many it found, Select and Search. Select
+// ticks the view's rows (each where it lives, so across accounts as in All Inboxes); the selection
+// bar acts on them and the view reads its mail again once selecting ends. Back (the system's, the
+// edge swipe) still closes it.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { daemonCall } from './transport.js';
 import { useMobileStore } from './store.js';
@@ -13,7 +18,9 @@ import MessageRow from './MessageRow.jsx';
 import { useRowHold } from './quickActions/useRowHold.jsx';
 import { rowHeight } from './prefs.js';
 import { useT } from './i18n.js';
-import { BackButton } from './icons.jsx';
+import ListHeader from './ListHeader.jsx';
+import SelectionHeader from './selection/SelectionHeader.jsx';
+import { useSelection } from './selection/selectionStore.js';
 import { viewLabel } from '../utils/viewLabel.js';
 import { viewMonths, viewSections } from './viewSections.js';
 import { Button } from '../components/ui/Button.jsx';
@@ -23,7 +30,7 @@ const NEAR_END = 600;
 
 const keyOf = (r) => `${r.accountId}|${r.folder}|${r.uid}`;
 
-export default function ViewResults({ view, onOpen, onSwipe: swipeAction, onClose, wheel = null }) {
+export default function ViewResults({ view, onOpen, onSwipe: swipeAction, onMenu, onSearch, wheel = null }) {
   const t = useT();
   const height = useMobileStore((s) => rowHeight(s.prefs));
   // `state`: loading | more | done | failed | unavailable.
@@ -58,6 +65,49 @@ export default function ViewResults({ view, onOpen, onSwipe: swipeAction, onClos
     setList({ state: 'loading', rows: [], cursor: null });
     fetchPage(null);
   }, [fetchPage]);
+
+  // Selecting: the bar's actions run through the store, not this list. A delete or a move is held
+  // for its undo toast (store `undo`): the ticked rows leave this list at once and come back only if
+  // Undo takes it back (store `undone`), when the view reads its mail again. A mark (read, star) is
+  // sent at once: the view reads its mail again a moment after selecting ends, once it has landed.
+  const selecting = useSelection((s) => s.active);
+  const ticked = useRef(new Set());
+  const items = useSelection((s) => s.items);
+  if (selecting) ticked.current = new Set([...items.values()].map(({ row }) => keyOf(row)));
+  const wasSelecting = useRef(false);
+  const held = useRef(null); // the id of the held delete or move that took rows out of this list
+  const reread = useCallback(() => {
+    gen.current += 1;
+    setList((l) => ({ ...l, state: l.rows.length ? 'more' : 'loading' }));
+    fetchPage(null); // the first page again: it replaces the rows
+  }, [fetchPage]);
+  useEffect(() => {
+    if (wasSelecting.current && !selecting) {
+      const undo = useMobileStore.getState().undo;
+      const gone = ticked.current;
+      if (undo && (undo.kind === 'delete' || undo.kind === 'move' || undo.kind === 'spam') && gone.size) {
+        held.current = undo.id;
+        setList((l) => ({ ...l, rows: l.rows.filter((r) => !gone.has(keyOf(r))) }));
+      } else {
+        const timer = setTimeout(reread, 800);
+        wasSelecting.current = selecting;
+        return () => clearTimeout(timer);
+      }
+    }
+    wasSelecting.current = selecting;
+    return undefined;
+  }, [selecting, reread]);
+  useEffect(() => useMobileStore.subscribe((s, prev) => {
+    if (held.current == null || prev.undo?.id !== held.current || s.undo) return;
+    const id = held.current;
+    held.current = null;
+    if (s.undone === id) reread();
+  }), [reread]);
+  const beginSelect = useCallback(() => useSelection.getState().begin([]), []);
+  const entries = useCallback(() => {
+    const store = useMobileStore.getState();
+    return list.rows.map((row) => ({ row, place: store.placeOf(row) }));
+  }, [list.rows]);
 
   const loadMore = useCallback(() => {
     if (busy.current || list.state !== 'done' || list.cursor == null) return;
@@ -134,10 +184,15 @@ export default function ViewResults({ view, onOpen, onSwipe: swipeAction, onClos
   const name = viewLabel(view, t);
   return (
     <section className="mv-drafts mv-view" role="dialog" aria-modal="true" aria-label={name} data-mv-view={view.id}>
-      <header className="mv-compose__bar">
-        <BackButton onClick={onClose} />
-        <h1 className="mv-compose__title" dir="auto">{name}</h1>
-      </header>
+      {selecting ? <SelectionHeader entries={entries} loaded={list.rows.length} /> : (
+        <ListHeader
+          title={name}
+          count={list.state === 'done' && list.cursor == null ? list.rows.length : null}
+          onMenu={onMenu}
+          onSelect={list.rows.length > 0 ? beginSelect : null}
+          onSearch={onSearch}
+        />
+      )}
       <p className="mv-search__note mv-view__note" data-mv-view-note>{t('mobile.views.offlineNote')}</p>
       {timeline && months.length > 0 && (
         <nav className="mv-view__timeline" aria-label={t('views.showTimeline')} data-mv-view-timeline>

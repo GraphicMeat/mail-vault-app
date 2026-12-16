@@ -805,13 +805,37 @@ struct LocalParams {
     /// Index hits already read (the previous page's `cursor`).
     #[serde(default)]
     cursor: Option<u64>,
+    /// Desktop's search filters (its Search Filters panel): the sender's name or address, a date
+    /// range in unix seconds (inclusive), messages with attachments, starred messages.
+    #[serde(default)]
+    sender: Option<String>,
+    #[serde(default)]
+    date_from: Option<i64>,
+    #[serde(default)]
+    date_to: Option<i64>,
+    #[serde(default)]
+    has_attachments: bool,
+    #[serde(default)]
+    starred: bool,
+}
+
+impl LocalParams {
+    /// Whether a filter is on: then a query without words still searches.
+    fn filtered(&self) -> bool {
+        self.sender.as_deref().is_some_and(|s| !s.trim().is_empty())
+            || self.date_from.is_some()
+            || self.date_to.is_some()
+            || self.has_attachments
+            || self.starred
+    }
 }
 
 fn internal(e: impl ToString) -> RpcError {
     RpcError::Internal(e.to_string())
 }
 
-/// `mobile.search.local {accountId?, folder?, query, cursor?}` -> `{rows, cursor}`: list rows (plus
+/// `mobile.search.local {accountId?, folder?, query, cursor?, sender?, dateFrom?, dateTo?,
+/// hasAttachments?, starred?}` -> `{rows, cursor}`: list rows (plus
 /// `accountId` and `folder`) whose message matches `query` as desktop matches it (core's query
 /// parser and index), newest first, across every account unless one is named. `cursor` is null
 /// at the end. A page reads [`PAGE`] index hits; a hit whose row is gone or deleted locally is
@@ -824,7 +848,8 @@ pub(crate) fn local(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let mut p: LocalParams = parse(params)?;
     let shared = engine.shared();
     let offset = p.cursor.unwrap_or(0) as usize;
-    if p.query.trim().is_empty() {
+    // A filter alone searches (desktop's panel with the box empty); no words and no filter, nothing.
+    if p.query.trim().is_empty() && !p.filtered() {
         return Ok(json!({ "rows": [], "cursor": null }));
     }
     let (rest, tag_ids) = crate::tags::narrow(shared, &p.query)?;
@@ -833,7 +858,7 @@ pub(crate) fn local(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     };
     if !tag_ids.is_empty() {
         p.query = rest;
-        if p.query.is_empty() {
+        if p.query.is_empty() && !p.filtered() {
             return tagged_page(engine, &p, &tag_ids, offset);
         }
     }
@@ -857,6 +882,11 @@ pub(crate) fn local(engine: &Engine, params: Value) -> Result<Value, RpcError> {
         mailboxes: p.folder.clone().map(|f| vec![f]),
         limit: Some(PAGE),
         offset,
+        sender: p.sender.clone().filter(|s| !s.trim().is_empty()),
+        date_from: p.date_from,
+        date_to: p.date_to,
+        has_attachments: p.has_attachments,
+        starred: p.starred.then_some(true),
         ..Default::default()
     };
     let page = {

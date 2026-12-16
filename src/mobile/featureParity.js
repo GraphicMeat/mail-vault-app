@@ -106,7 +106,7 @@ export const FEATURES = Object.freeze({
   },
   search: {
     status: 'on', title: 'Search with filter tags',
-    desktop: C('SearchBar.jsx', 'SearchTagInput.jsx', 'SearchFilterFields.jsx'),
+    desktop: C('SearchBar.jsx', 'SearchTagInput.jsx', 'SearchFilterFields.jsx', 'SearchFilterFieldsView.jsx'),
     phone: ['src/mobile/Search.jsx'],
   },
   saveSearchAsView: {

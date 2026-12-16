@@ -100,6 +100,7 @@ body {
 .mv-header {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   padding: calc(var(--mv-safe-top) + 4px) calc(var(--mv-safe-right) + 8px) 4px calc(var(--mv-safe-left) + 4px);
@@ -151,6 +152,11 @@ body {
 /* The sub-line under the list title: the account button and the status line side by side, the
    status wrapping under it when the address is long (issues/StatusLine.jsx). */
 .mv-header__sub { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; max-width: 100%; min-width: 0; }
+/* It is the header's own second row (ListHeader.jsx), from where the title starts (past the 44pt
+   menu button and the 4pt gap) to the header's end, under Select and Search too: "Checking 3
+   accounts" in a narrow list column runs on instead of stopping at the title's width. Pulled up
+   under the title, as when it sat in the title's column. */
+.mv-header > .mv-header__sub { flex-basis: 100%; box-sizing: border-box; padding-inline-start: 48px; margin-top: -10px; }
 .mv-status-line {
   display: inline-flex;
   align-items: center;
@@ -589,11 +595,11 @@ body {
   border: 0;
   border-radius: 8px;
   background: none;
-  color: var(--mail-text-muted);
+  color: var(--quick-action-color, var(--mail-text-muted));
 }
 /* Desktop's ghost tool: muted at rest, full text on the hover ground while pressed. */
 .mv-tool:active { background: var(--mail-surface-hover); }
-.mv-tool:active:not(.mv-tool--danger):not([aria-pressed="true"]) { color: var(--mail-text); }
+.mv-tool:active:not(.mv-tool--danger):not([aria-pressed="true"]) { color: var(--quick-action-color, var(--mail-text)); }
 .mv-tool[aria-pressed="true"] { color: var(--mv-flag); }
 .mv-tool--danger { color: var(--mv-danger); }
 /* actionButtonDisplay "icon-label" / "text-only": the label under the icon, or alone. Five share
@@ -1020,14 +1026,15 @@ body {
 .mv-duo .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control):not(:has(> :is(select, input, textarea))) { justify-self: end; }
 .mv-duo .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control) > .flex { justify-content: flex-end; }
 .mv-duo [data-mv-help] [data-testid] > :last-child { margin-inline-start: auto; }
-/* A docked email's close sits under a list's Back (a saved view beside it), and hides under a
+/* A docked email's close sits under any other layer's Back (a conversation beside it, the chat
+   view's person, the explorer's folder), and hides under a
    layer above the email, whose own Back takes the spot. Compose is a round pill low in the rail,
    over a docked email, hidden under such a layer too. The selection bar stops short of the rail. */
-:root.mv-duo .mv-app:has(> .mv-view) .mv-viewer__close[data-mv-back] { top: calc(var(--mv-safe-top) + 172px); }
-:root.mv-duo .mv-app:has(> .mv-thread) .mv-viewer__close[data-mv-back] { top: calc(var(--mv-safe-top) + 172px); }
-/* The drawer covers the screen: its close is the only rail pill while it is open (a docked email's
-   close or a list's Back under it would sit on it). */
-:root.mv-duo:has(.mv-drawer) [data-mv-back]:not(.mv-drawer [data-mv-back]) { display: none; }
+:root.mv-duo .mv-app:has([data-mv-back]:not(.mv-viewer__close)) .mv-viewer__close[data-mv-back] { top: calc(var(--mv-safe-top) + 172px); }
+/* A sheet or the drawer over a screen: its pills are the only ones (the screen's Back or a docked
+   email's close would float over the sheet, and a tap meant to close the sheet would leave the
+   screen under it, as compose's Back did under its From sheet). */
+:root.mv-duo:has(.mv-overlay) [data-mv-back]:not(.mv-overlay [data-mv-back]) { display: none; }
 :root.mv-duo .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) .mv-viewer__close { display: none; }
 :root.mv-duo .mv-app > .mv-fab {
   right: calc((var(--mv-duo-rail) - 56px) / 2);
@@ -1041,6 +1048,8 @@ body {
 .mv-duo .mv-viewer__framebox { margin-inline-end: var(--mv-safe-right); }
 /* A saved view lists beside a docked email: above it, so the view's Back pill shows in the rail. */
 :root.mv-duo .mv-app--split > .mv-drafts.mv-view { z-index: 11; }
+/* Search opened from a view's header lists over it (the view sits above the docked email there). */
+:root.mv-duo .mv-app--split:has(> .mv-search) > .mv-drafts.mv-view { z-index: 8; }
 /* A conversation too: above the empty reader or a docked email (10), so its Back pill shows. */
 :root.mv-duo .mv-app--split > .mv-thread { z-index: 11; }
 /* A title that leads its bar (the Back moved to the right) starts where a row's sender does. */
@@ -1169,7 +1178,7 @@ body {
   font-size: 1rem;
   text-align: start;
 }
-.mv-sheet__action > svg { flex: none; color: var(--mail-text-muted); }
+.mv-sheet__action > svg { flex: none; color: var(--quick-action-color, var(--mail-text-muted)); }
 .mv-sheet__action--danger > svg { color: inherit; }
 .mv-sheet__action:active { background: var(--mail-surface-hover); }
 .mv-sheet__action--danger { color: var(--mv-danger); }
@@ -1581,7 +1590,12 @@ body {
   font-size: 1rem;
 }
 .mv-search__input:focus { outline: 2px solid var(--mail-accent); outline-offset: -1px; }
-.mv-search__scopes { flex: none; display: flex; gap: 4px; padding: 0 calc(var(--mv-safe-right) + 12px) 4px calc(var(--mv-safe-left) + 12px); }
+.mv-search__scopes { flex: none; display: flex; align-items: center; gap: 4px; padding: 0 calc(var(--mv-safe-right) + 12px) 4px calc(var(--mv-safe-left) + 12px); }
+/* The Filters button ends the scope row; lit (accent) while any filter is on. */
+.mv-search__filters { margin-inline-start: auto; }
+.mv-search__filters[aria-pressed="true"] { color: var(--mail-accent-text); }
+.mv-search__filter-fields { padding: 0 16px 8px; }
+.mv-search__filters-done { display: flex; width: calc(100% - 32px); margin: 8px 16px 0; }
 /* A scope chip is desktop's folder chip (DESIGN.md Chips) drawn by its face, inside a button that
    keeps a finger's 44px hit area around it. */
 .mv-search__chip {
@@ -1737,6 +1751,10 @@ body {
 /* An account's section in All Inboxes' drawer: its header row, then its folders under it. */
 .mv-drawer__section { margin-top: 4px; }
 .mv-drawer__acct { font-weight: 600; gap: 8px; }
+/* The account's row opens its inbox; its own 44pt arrow at the end folds its folders (as a group's). */
+.mv-drawer__acct-row { display: flex; align-items: center; }
+.mv-drawer__acct-row > .mv-drawer__acct { flex: 1; min-width: 0; }
+.mv-drawer__acct-row > .mv-group__fold { margin-inline: 0 8px; }
 .mv-drawer__chevron { flex: none; color: var(--mail-text-muted); }
 [dir="rtl"] .mv-drawer__chevron { transform: scaleX(-1); }
 .mv-drawer__section .mv-folders .mv-folder { padding-inline-start: 40px; }
@@ -1748,6 +1766,29 @@ body {
 .mv-palette__reset { display: block; min-height: 44px; margin-top: 8px; color: var(--mail-accent-text); font-weight: 600; }
 /* A held folder row neither selects its name nor raises the system callout. */
 .mv-drawer .mv-folder, .mv-drawer .mv-folders > li { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+/* Desktop's sidebar rows are rounded (FolderTree.jsx `rounded-lg`): in the drawer the selection and
+   the press are an 8pt-rounded tint inset from the edges, drawn behind the row's content, so the
+   rows keep their geometry. */
+.mv-drawer :is(.mv-folder, .mv-group) { position: relative; isolation: isolate; }
+.mv-drawer :is(.mv-folder--active, .mv-folder:active, .mv-group-item--active .mv-group, .mv-group:active) { background: none; }
+.mv-drawer :is(.mv-folder--active, .mv-group-item--active .mv-group)::before {
+  content: '';
+  position: absolute;
+  inset: 0 8px;
+  z-index: -1;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--mail-accent) 10%, transparent);
+}
+.mv-drawer :is(.mv-folder, .mv-group):active::before {
+  content: '';
+  position: absolute;
+  inset: 0 8px;
+  z-index: -1;
+  border-radius: 8px;
+  background: var(--mail-surface-hover);
+}
+/* A group's split row starts 4pt in: its tint does too. */
+.mv-drawer .mv-group-item--split .mv-group::before { inset-inline-start: 0; }
 .mv-view__note { margin: 8px 16px 0; font-size: 0.75rem; }
 /* Under the viewer (z 10), as search is, so a row opens over it. */
 .mv-drafts.mv-view { z-index: 8; }

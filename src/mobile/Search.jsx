@@ -14,6 +14,10 @@
 // Recent searches (last 8) are page storage on this device (store.js), shown while the field is
 // empty. Desktop's `tag:Name` terms (local labels) narrow the device's results, and alone list
 // every message with those labels (engine `tags.rs`); the server is not offered for them.
+// Filters (the funnel beside the scope chips) are desktop's Search Filters panel, the same fields
+// (components/SearchFilterFieldsView.jsx) in a sheet: From, a date range, Has attachments and
+// Starred. They go to the engine with the words (`mobile.search.local`, core's search filters),
+// search on their own with the field empty, and keep the server search away (it cannot take them).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { daemonCall } from './transport.js';
 import { useMobileStore } from './store.js';
@@ -27,6 +31,11 @@ import { useKeyboardViewport } from './keyboardViewport.js';
 import { parseSearchQuery } from '../utils/searchQuery.js';
 import SaveSearchView from './SaveSearchView.jsx';
 import { Button } from '../components/ui/Button.jsx';
+import { SearchFilterFieldsView } from '../components/SearchFilterFieldsView.jsx';
+import { SettingsViewProvider } from '../components/settings/views/viewContext';
+import { SlidersHorizontal } from 'lucide-react';
+import Sheet from './Sheet.jsx';
+import { useBackLayer } from './backStack.js';
 import { SearchIcon } from './icons.jsx';
 
 /** Quiet time after the last keystroke before the search runs. */
@@ -38,6 +47,27 @@ const NEAR_END = 400;
 export const SERVER_AUTO_DELAY_MS = 1000;
 /** Rows loaded by scrolling; more only by a tap. */
 export const AUTO_ROWS = 300;
+
+/** Desktop's Search Filters, all off. */
+const NO_FILTERS = Object.freeze({ sender: '', dateFrom: null, dateTo: null, hasAttachments: false, starred: false });
+/** A `YYYY-MM-DD` day as unix seconds: its first second, or with `end` its last (desktop's toEpochSeconds). */
+const daySeconds = (day, end = false) => {
+  if (!day) return null;
+  const ms = Date.parse(`${day}T${end ? '23:59:59' : '00:00:00'}`);
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+};
+/** The filters that are on, as `mobile.search.local` takes them (none: an empty object). */
+function filterParams(f) {
+  const out = {};
+  if (f.sender.trim()) out.sender = f.sender.trim();
+  if (f.starred) out.starred = true;
+  if (f.hasAttachments) out.hasAttachments = true;
+  const from = daySeconds(f.dateFrom);
+  const to = daySeconds(f.dateTo, true);
+  if (from != null) out.dateFrom = from;
+  if (to != null) out.dateTo = to;
+  return out;
+}
 
 const keyOf = (r) => `${r.accountId}/${r.folder}/${r.uid}`;
 
@@ -55,6 +85,12 @@ export default function Search({ onOpen, onSwipe: swipeAction, onClose, initialQ
   const [local, setLocal] = useState({ state: 'idle', rows: [], cursor: null, code: null });
   // The server search: idle | loading | done | failed
   const [server, setServer] = useState({ state: 'idle', rows: [], code: null });
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const closeFilters = useCallback(() => setFiltersOpen(false), []);
+  useBackLayer(filtersOpen, closeFilters);
+  const fp = useMemo(() => filterParams(filters), [filters]);
+  const filtered = Object.keys(fp).length > 0;
   const layer = useRef(null);
   const scroller = useRef(null);
   // The results end above the keyboard, not under it (keyboardViewport.js).
@@ -69,7 +105,7 @@ export default function Search({ onOpen, onSwipe: swipeAction, onClose, initialQ
     const mine = ++gen.current;
     busyMore.current = false;
     setServer({ state: 'idle', rows: [], code: null });
-    if (!q) {
+    if (!q && !filtered) {
       setLocal({ state: 'idle', rows: [], cursor: null, code: null });
       return;
     }
@@ -77,6 +113,7 @@ export default function Search({ onOpen, onSwipe: swipeAction, onClose, initialQ
     daemonCall('mobile.search.local', {
       query: q,
       ...(sc === 'folder' ? { accountId, folder } : {}),
+      ...fp,
     }).then(
       (reply) => {
         if (gen.current !== mine) return;
@@ -87,12 +124,12 @@ export default function Search({ onOpen, onSwipe: swipeAction, onClose, initialQ
         setLocal({ state: 'failed', rows: [], cursor: null, code: err?.code ?? null });
       },
     );
-  }, [accountId, folder]);
+  }, [accountId, folder, fp, filtered]);
 
   // Typing and the scope chips restart the search after a quiet moment.
   useEffect(() => {
     clearTimeout(timer.current);
-    if (!text) {
+    if (!text && !filtered) {
       run('', scope);
       return undefined;
     }
@@ -110,6 +147,7 @@ export default function Search({ onOpen, onSwipe: swipeAction, onClose, initialQ
       query: text,
       cursor: local.cursor,
       ...(scope === 'folder' ? { accountId, folder } : {}),
+      ...fp,
     }).then(
       (reply) => {
         if (gen.current !== mine) return;
@@ -122,7 +160,7 @@ export default function Search({ onOpen, onSwipe: swipeAction, onClose, initialQ
         setLocal((l) => ({ ...l, state: 'failed', code: err?.code ?? null }));
       },
     );
-  }, [local.state, local.cursor, local.rows.length, text, scope, accountId, folder]);
+  }, [local.state, local.cursor, local.rows.length, text, scope, accountId, folder, fp]);
 
   // A page that left room (rows the join-back dropped, a tall screen) asks for the next one.
   useEffect(() => {
@@ -151,7 +189,7 @@ export default function Search({ onOpen, onSwipe: swipeAction, onClose, initialQ
 
   // A local label (`tag:Name`, desktop's term; the engine narrows by it) lives on this phone only:
   // no server can search by it.
-  const canServer = Boolean(accountId && folder) && scope === 'folder' && parseSearchQuery(text).tags.length === 0;
+  const canServer = Boolean(accountId && folder) && scope === 'folder' && !filtered && Boolean(text) && parseSearchQuery(text).tags.length === 0;
   // Nothing on the device (or no index to ask): the server is asked without a tap, once the query
   // has settled. A new keystroke or scope clears the wait (and the reply would be dropped anyway).
   const localEmpty = (local.state === 'done' && local.rows.length === 0 && local.cursor == null)
@@ -163,7 +201,7 @@ export default function Search({ onOpen, onSwipe: swipeAction, onClose, initialQ
   }, [canServer, localEmpty, server.state, searchServer]);
 
   const open = useCallback((row) => {
-    useMobileStore.getState().addRecentSearch(text);
+    if (text) useMobileStore.getState().addRecentSearch(text);
     onOpen(row);
   }, [text, onOpen]);
 
@@ -202,8 +240,8 @@ export default function Search({ onOpen, onSwipe: swipeAction, onClose, initialQ
 
   const onSubmit = (e) => {
     e.preventDefault();
-    if (!text) return;
-    useMobileStore.getState().addRecentSearch(text);
+    if (!text && !filtered) return;
+    if (text) useMobileStore.getState().addRecentSearch(text);
     clearTimeout(timer.current);
     run(text, scope);
     e.currentTarget.querySelector('input')?.blur();
@@ -213,6 +251,8 @@ export default function Search({ onOpen, onSwipe: swipeAction, onClose, initialQ
   const serverRows = server.rows.filter((r) => !seen.has(keyOf(r)));
   const shown = [...local.rows, ...serverRows];
   const busy = local.state === 'loading';
+  // Words, or a filter on its own: either one asks the device.
+  const asked = Boolean(text) || filtered;
 
   const rowsView = shown.map((row, i) => (
     <div key={keyOf(row)} className="mv-search__item" style={{ height: `${height}px` }}>
@@ -253,10 +293,14 @@ export default function Search({ onOpen, onSwipe: swipeAction, onClose, initialQ
         <button type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')} className="mv-search__chip">
           <span className="mv-search__chip-face">{t('mobile.search.allAccounts')}</span>
         </button>
+        <Button variant="ghost" size="touch" icon className="mv-search__filters" data-mv-search-filters aria-pressed={filtered}
+          aria-label={t('search.searchFilters')} onClick={() => setFiltersOpen(true)}>
+          <SlidersHorizontal size={20} aria-hidden="true" />
+        </Button>
       </div>
       {text && <SaveSearchView key={text} query={text} />}
       <div ref={scroller} className="mv-search__results" data-mv-search-results onScroll={onScroll}>
-        {!text && (
+        {!asked && (
           recent.length > 0 && (
             <div className="mv-search__recent">
               <div className="mv-search__recent-head">
@@ -275,11 +319,11 @@ export default function Search({ onOpen, onSwipe: swipeAction, onClose, initialQ
             </div>
           )
         )}
-        {text && busy && <p className="mv-search__note" role="status">{t('mobile.search.searching')}</p>}
-        {text && local.state === 'failed' && (
+        {asked && busy && <p className="mv-search__note" role="status">{t('mobile.search.searching')}</p>}
+        {asked && local.state === 'failed' && (
           <p className="mv-search__note" role="alert">{t(errorKey(local.code))}</p>
         )}
-        {text && shown.length > 0 && (
+        {asked && shown.length > 0 && (
           <div className="mv-search__list">
             {rowsView.slice(0, firstServer)}
             {local.state === 'more' && <p className="mv-search__note" role="status">{t('mobile.search.searching')}</p>}
@@ -296,10 +340,10 @@ export default function Search({ onOpen, onSwipe: swipeAction, onClose, initialQ
             )}
           </div>
         )}
-        {text && local.state === 'done' && shown.length === 0 && (server.state === 'done' || !canServer) && (
+        {asked && local.state === 'done' && local.cursor == null && shown.length === 0 && (server.state === 'done' || !canServer) && (
           <p className="mv-search__note">{t('mobile.search.none')}</p>
         )}
-        {text && canServer && local.state !== 'idle' && !busy && (
+        {asked && canServer && local.state !== 'idle' && !busy && (
           <div className="mv-search__server">
             {server.state === 'loading' ? (
               <p className="mv-search__note" role="status">{t('mobile.search.serverBusy')}</p>
@@ -319,6 +363,22 @@ export default function Search({ onOpen, onSwipe: swipeAction, onClose, initialQ
           </div>
         )}
       </div>
+      {filtersOpen && (
+        <Sheet kind="sheet" label={t('search.searchFilters')} onClose={closeFilters}>
+          <div className="mv-sheet__grip" aria-hidden="true" />
+          <h2 className="mv-sheet__title">{t('search.searchFilters')}</h2>
+          <div className="mv-search__filter-fields" data-mv-search-filter-fields>
+            <SettingsViewProvider t={t}>
+              <SearchFilterFieldsView
+                filters={filters}
+                onFilterChange={(key, value) => setFilters((f) => ({ ...f, [key]: value }))}
+                onSetFilters={(patch) => setFilters((f) => ({ ...f, ...Object.fromEntries(Object.entries(patch).filter(([k]) => k in NO_FILTERS)) }))}
+              />
+            </SettingsViewProvider>
+          </div>
+          <Button variant="primary" size="touch" className="mv-search__filters-done" onClick={closeFilters}>{t('common.done')}</Button>
+        </Sheet>
+      )}
       {wheelNode}
     </section>
   );
