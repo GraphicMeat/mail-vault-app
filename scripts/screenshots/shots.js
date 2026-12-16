@@ -305,8 +305,11 @@ const probe = () => browser.execute((selectEmailRead, chronological) => {
     snapshotRows: document.querySelectorAll('[data-testid="settings-content"][data-page="time-capsule"] div[role="button"]').length,
     // The failure message truncates `text`, and the sidebar eats the whole
     // budget before the settings panel starts. Carry the panel's own words.
-    settingsText: (document.querySelector('[data-testid="settings-content"]')?.innerText || '')
-      .replace(/\s+/g, ' ').slice(0, 260),
+    // Cut by code point, not UTF-16 unit: a cut through an emoji (a group's
+    // icon) leaves a lone surrogate, the webdriver plugin's IPC drops that
+    // result without a word, and the execute times out on every retry (ko Groups page).
+    settingsText: Array.from((document.querySelector('[data-testid="settings-content"]')?.innerText || '')
+      .replace(/\s+/g, ' ')).slice(0, 260).join(''),
     searchInput: !!document.querySelector('[data-testid="mail-search-input"]'),
     chat: vis('[data-testid="chat-view"]'),
     compose: vis('[data-testid="compose-modal"]'),
