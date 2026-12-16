@@ -115,11 +115,13 @@ describe('Duo styles', () => {
     expect(pill).toMatch(/width: auto/);
     expect(pill).toMatch(/min-width: 56px/);
     expect(pill).toMatch(/position: fixed/);
-    expect(pill).toMatch(/top: calc\(var\(--mv-safe-top\) \+ 120px\)/);
+    // Under the whole status cluster, a live activity (Now Playing) included: on the folded
+    // phone that cluster reaches about 227pt down (device screenshot, 12-16), so a pill at 150pt
+    // sat behind the clock and the battery. One place, folded and open.
+    expect(pill).toMatch(/top: calc\(var\(--mv-safe-top\) \+ 230px\)/);
     expect(pill).toMatch(/right: calc\(\(var\(--mv-duo-rail\) - 56px\) \/ 2\)/);
     expect(pill).toMatch(/border-radius: 999px/);
-    // Folded, the clock cluster reaches about 152pt down the rail: the pill sits under it.
-    expect(rule(':root.mv-duo:not(.mv-duo-open) [data-mv-back]')).toMatch(/top: calc\(var\(--mv-safe-top\) \+ 150px\)/);
+    expect(rule(':root.mv-duo:not(.mv-duo-open) [data-mv-back]')).toBe('');
   });
 
   it('clears the rounded corners at the top and right', () => {
@@ -171,7 +173,7 @@ describe('Duo styles', () => {
   it("the docked email's close is the rail pill, under any other Back pill, hidden under a layer above it", () => {
     // Any layer's Back (a conversation, the chat view's person, the explorer's folder) takes the
     // close's spot, so the close drops under it: never two pills on one place.
-    expect(rule(':root.mv-duo .mv-app:has([data-mv-back]:not(.mv-viewer__close)) .mv-viewer__close[data-mv-back]')).toMatch(/top: calc\(var\(--mv-safe-top\) \+ 172px\)/);
+    expect(rule(':root.mv-duo .mv-app:has([data-mv-back]:not(.mv-viewer__close)) .mv-viewer__close[data-mv-back]')).toMatch(/top: calc\(var\(--mv-safe-top\) \+ 282px\)/);
     expect(rule(':root.mv-duo .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) .mv-viewer__close')).toMatch(/display: none/);
   });
 
@@ -241,5 +243,14 @@ describe('list header', () => {
     expect(sub).toMatch(/flex-basis: 100%/);
     // It starts where the title does, past the menu button.
     expect(sub).toMatch(/padding-inline-start: 48px/);
+  });
+});
+
+describe('search filters sheet', () => {
+  it("the date fields fit their column: WebKit's date input keeps no intrinsic width", () => {
+    const date = rule('.mv-search__filter-fields input[type="date"]');
+    expect(date).toMatch(/min-width: 0/);
+    expect(date).toMatch(/-webkit-appearance: none/);
+    expect(date).toMatch(/box-sizing: border-box/);
   });
 });

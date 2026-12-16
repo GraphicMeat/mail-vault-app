@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: on an iPhone Duo, the Back button of Settings pages and a new message hid behind the clock and battery on the right edge (most of all with Now Playing showing), so there was no way back. Back and an open email's close now sit below the status icons.
+- Fixed: on the phone, the search filters' From and To date fields overlapped.
 - Added: search on the phone has desktop's Search Filters: From, a date range (with Week, Month, 3 Months and Year), Has attachments and Starred, in a sheet from the funnel beside the scope chips. Filters work with or without words.
 - Fixed: on the phone, "Checking N accounts" under the list title was cut off at the title's width; the line now runs the full width of the header, under its buttons too.
 - Changed: on the phone, a saved view keeps the inbox's top bar (the menu, the view's name and count, Select and Search) instead of a bar with only Back. Select works across the view's mail, and the drawer marks the open view; picking a folder there leaves the view.

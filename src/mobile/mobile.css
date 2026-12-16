@@ -1003,11 +1003,13 @@ body {
 .mv-duo .mv-viewer__bar > .mv-viewer__back { margin-inline-start: 0; }
 .mv-duo .mv-add__bar { justify-content: flex-end; }
 /* :root outranks the shared rule for icon buttons (settings.css, `.mv-shared-ui button:has(> svg:only-child)`),
-   so the chevron pill is 56pt like the text one. */
+   so the chevron pill is 56pt like the text one. It sits under the whole status cluster: with a
+   live activity (Now Playing) that reaches about 227pt down the rail on the folded phone (device,
+   12-16), so a pill higher up hid behind the clock and the battery. One place, folded and open. */
 :root.mv-duo [data-mv-back] {
   position: fixed;
   z-index: 60;
-  top: calc(var(--mv-safe-top) + 120px);
+  top: calc(var(--mv-safe-top) + 230px);
   right: calc((var(--mv-duo-rail) - 56px) / 2);
   box-sizing: border-box;
   width: auto;
@@ -1019,8 +1021,6 @@ body {
   border-radius: 999px;
   background: var(--mail-surface);
 }
-/* Folded, the status cluster runs about 152pt down the rail: the pill sits under it. */
-:root.mv-duo:not(.mv-duo-open) [data-mv-back] { top: calc(var(--mv-safe-top) + 150px); }
 /* Settings and Help: each row's button (or toggle, or group of them) sits at the right end of its
    row, as the Back pill does; a select or a text field keeps the row's width. */
 .mv-duo .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control):not(:has(> :is(select, input, textarea))) { justify-self: end; }
@@ -1030,7 +1030,7 @@ body {
    view's person, the explorer's folder), and hides under a
    layer above the email, whose own Back takes the spot. Compose is a round pill low in the rail,
    over a docked email, hidden under such a layer too. The selection bar stops short of the rail. */
-:root.mv-duo .mv-app:has([data-mv-back]:not(.mv-viewer__close)) .mv-viewer__close[data-mv-back] { top: calc(var(--mv-safe-top) + 172px); }
+:root.mv-duo .mv-app:has([data-mv-back]:not(.mv-viewer__close)) .mv-viewer__close[data-mv-back] { top: calc(var(--mv-safe-top) + 282px); }
 /* A sheet or the drawer over a screen: its pills are the only ones (the screen's Back or a docked
    email's close would float over the sheet, and a tap meant to close the sheet would leave the
    screen under it, as compose's Back did under its From sheet). */
@@ -1595,6 +1595,9 @@ body {
 .mv-search__filters { margin-inline-start: auto; }
 .mv-search__filters[aria-pressed="true"] { color: var(--mail-accent-text); }
 .mv-search__filter-fields { padding: 0 16px 8px; }
+/* WebKit's date input keeps an intrinsic width wider than half a phone, so the From field ran
+   under the To field: drop it, and let each fill its column. */
+.mv-search__filter-fields input[type="date"] { -webkit-appearance: none; appearance: none; min-width: 0; box-sizing: border-box; min-height: 40px; }
 .mv-search__filters-done { display: flex; width: calc(100% - 32px); margin: 8px 16px 0; }
 /* A scope chip is desktop's folder chip (DESIGN.md Chips) drawn by its face, inside a button that
    keeps a finger's 44px hit area around it. */
