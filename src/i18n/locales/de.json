@@ -5565,5 +5565,10 @@
   "errors.E_MAIL_IMPORT_NO_FOLDERS": "MailVault kennt die Ordnerliste dieses Kontos noch nicht. Öffne das Konto einmal, damit es synchronisiert, oder importiere als separate Ordner.",
   "errors.E_MAIL_IMPORT_FOLDER_FAILED": "MailVault konnte die Ordner für diesen Import nicht anlegen.",
   "mailImport.desktopOnly": "Der Import aus Outlook oder Thunderbird ist nur in der Desktop-App verfügbar.",
-  "mailImport.addAccountFirst": "Füge zuerst ein E-Mail-Konto hinzu: Importierte E-Mails brauchen ein Ziel."
+  "mailImport.addAccountFirst": "Füge zuerst ein E-Mail-Konto hinzu: Importierte E-Mails brauchen ein Ziel.",
+  "workspace.accountMarks": "Kontomarkierung",
+  "workspace.accountMarksHint": "Zeigt in „Alle Posteingänge“ und anderen kontoübergreifenden Listen, in welchem Konto jede Nachricht liegt. Die Farbe jedes Kontos legst du unter Einstellungen > Konten fest.",
+  "workspace.accountMarksTint": "Zeilen in der Kontofarbe tönen",
+  "workspace.accountMarksBar": "Farbbalken am linken Rand",
+  "workspace.accountMarksSidebar": "Konto in der Seitenleiste hervorheben"
 }

@@ -5565,5 +5565,10 @@
   "errors.E_MAIL_IMPORT_NO_FOLDERS": "MailVault가 아직 이 계정의 폴더 목록을 모릅니다. 계정을 한 번 열어 동기화하거나 별도 폴더로 가져오세요.",
   "errors.E_MAIL_IMPORT_FOLDER_FAILED": "MailVault가 이 가져오기용 폴더를 만들지 못했습니다.",
   "mailImport.desktopOnly": "Outlook 또는 Thunderbird에서 가져오기는 데스크톱 앱에서만 할 수 있습니다.",
-  "mailImport.addAccountFirst": "먼저 이메일 계정을 추가하세요. 가져온 메일을 넣을 계정이 필요합니다."
+  "mailImport.addAccountFirst": "먼저 이메일 계정을 추가하세요. 가져온 메일을 넣을 계정이 필요합니다.",
+  "workspace.accountMarks": "계정 표시",
+  "workspace.accountMarksHint": "모든 받은편지함 등 여러 계정에 걸친 목록에서 각 메시지가 어느 계정에 있는지 보여 줍니다. 계정별 색상은 설정 > 계정에서 정합니다.",
+  "workspace.accountMarksTint": "행을 계정 색으로 칠하기",
+  "workspace.accountMarksBar": "왼쪽 가장자리 색상 막대",
+  "workspace.accountMarksSidebar": "사이드바에서 계정 강조"
 }

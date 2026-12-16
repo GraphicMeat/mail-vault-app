@@ -304,6 +304,16 @@ body {
   .mv-row { transition: none; }
 }
 .mv-row:active { background: var(--mail-surface-hover); }
+/* All Inboxes: desktop's account marks (src/utils/accountRowMarks.js), the row washed in its
+   account's colour and/or a thin bar in it down the left edge, in the margin, so no text moves.
+   The row isolates so the tint sits over its ground and under its text. */
+.mv-row:has(> .mv-row__tint) { isolation: isolate; }
+.mv-row__tint {
+  position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: color-mix(in srgb, var(--row-account) 10%, transparent);
+}
+:root[data-theme="light"] .mv-row__tint { background: color-mix(in srgb, var(--row-account) 8%, transparent); }
+.mv-row__bar { position: absolute; top: 0; bottom: 0; left: var(--mv-safe-left); width: 3px; pointer-events: none; }
 /* All Inboxes: the row's account, in that account's colour (desktop's account dot). */
 .mv-row__acct {
   flex: none;

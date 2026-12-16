@@ -122,11 +122,12 @@ describe('persist migration v13 -> v14', () => {
 
   it('adds nothing when no default From was saved', () => {
     // v19 turns Advanced on for every install from before it, v20 keeps its old sidebar and
-    // v21 keeps the daily tips off; nothing else is added.
+    // v21 keeps the daily tips off, v23 the sidebar light as its account marks; nothing else is added.
     const later = {
       settingsAdvanced: true,
       sidebarFolders: 'shared', sidebarDensity: 'comfortable', sidebarFooter: true, sidebarHidden: normalizeSidebarHidden(null),
       tipMessages: false,
+      accountRowMarks: { tint: false, bar: false, sidebar: true },
     };
     expect(migrateSettings({ cacheLimitMB: 128 }, 13)).toEqual({ cacheLimitMB: 128, ...later });
     expect(migrateSettings({ sendAsAddresses: {} }, 13)).toEqual({ sendAsAddresses: {}, ...later });

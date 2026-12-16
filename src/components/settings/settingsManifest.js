@@ -174,6 +174,7 @@ export const settingSearchGroups = [
     ['workspace.messageRows', 'message rows density compact single two lines'],
     ['workspace.listDensity', 'message list rows density compact comfortable spacing dense tight'],
     ['listPreview.title', 'preview snippet excerpt body text lines message list rows'],
+    ['workspace.accountMarks', 'account color colour tint stripe bar left edge marker all inboxes unified which account mailbox sidebar highlight hover'],
   ] },
   { id: 'appearance', section: 'reading', sectionKey: 'settings.appearance.section.reading', settings: [
     ['settings.appearance.threadMode', 'conversation conversations thread threads grouping ungroup'],
@@ -531,7 +532,7 @@ const ON_PHONE = [
   'settings.appearance.theme', 'settings.colors.palette', 'settings.icons.title', 'settings.appearance.emailViewerTheme',
   'settings.text.size', 'settings.text.font',
   'workspace.mailExperience', 'workspace.listDensity', 'listPreview.title', 'workspace.folderIcons',
-  'workspace.messageRows', 'workspace.readingPane', 'workspace.groupRows',
+  'workspace.messageRows', 'workspace.readingPane', 'workspace.groupRows', 'workspace.accountMarks',
   'settings.appearance.threadMode', 'settings.appearance.threadSortOrder', 'settings.appearance.signatureDisplay', 'settings.appearance.actionButtonStyle',
   'settings.appearance.dateFormat', 'settings.appearance.timeFormat',
   'quickActions.presets', 'quickActions.surface.reader', 'quickActions.layout', 'quickActions.surface.row', 'quickActions.surface.selection',

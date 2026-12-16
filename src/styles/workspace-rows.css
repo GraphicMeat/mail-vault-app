@@ -50,6 +50,31 @@
   contain: content;
 }
 
+/* Account marks (Settings > Appearance > Message list; AccountRowMarks in
+   AccountBadge.jsx): a row of a list spanning accounts washed in its
+   account's colour, and/or a thin bar in it down the left edge, in the
+   gutter's empty margin so no text moves. The row's `contain: content` makes
+   it a stacking context: the tint's z-index -1 lands over the row's own
+   ground (hover, unread, selection) and under its text. */
+.row-account-tint {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--row-account) 10%, transparent);
+}
+[data-theme="light"] .row-account-tint {
+  background: color-mix(in srgb, var(--row-account) 8%, transparent);
+}
+.row-account-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  pointer-events: none;
+}
+
 /* A reply unfolded under its thread row (expandable thread mode) sits one
    step in. The row is absolutely anchored to its wrapper's edges, so padding
    on the wrapper is ignored — the offset has to move the anchor itself. */

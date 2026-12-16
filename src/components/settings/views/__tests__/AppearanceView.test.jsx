@@ -63,11 +63,44 @@ describe('Appearance sections', () => {
     expect(SIDEBAR_ROWS).toEqual(['sidebarAccounts', 'sidebarFolders', 'sidebarItems', 'viewFolderMode', 'sidebarDensity', 'viewCountMode', 'folderIconStyle', 'sidebarGroupStyle', 'sidebarBackupStatusLocation']);
   });
 
-  it('message list tab holds density, preview lines and message rows', () => {
+  it('message list tab holds density, preview lines, message rows and account marks', () => {
     render(<AppearanceSettings initialSection="message-list" />);
-    expect(rowLabels()).toEqual(['Message list density', 'Preview lines', 'Message rows']);
-    expect(LIST_ROWS).toEqual(['listDensity', 'listPreviewLines', 'emailListStyle']);
+    expect(rowLabels()).toEqual(['Message list density', 'Preview lines', 'Message rows', 'Account marks']);
+    expect(LIST_ROWS).toEqual(['listDensity', 'listPreviewLines', 'emailListStyle', 'accountRowMarks']);
     expect([...WORKSPACE_ROWS].sort()).toEqual([...new Set([...WINDOW_ROWS, ...SIDEBAR_ROWS, ...LIST_ROWS])].sort());
+  });
+});
+
+// Three switches: the row tinted in its account's colour, a thin bar in that colour down its left
+// edge, and the sidebar account lit while a row is pointed at. Any mix, or none.
+describe('Account marks', () => {
+  const sample = () => screen.getByRole('figure', { name: 'Example: Account marks', exact: true });
+  const toggle = name => screen.getByRole('switch', { name });
+
+  it('switches each mark on its own and saves it', () => {
+    useSettingsStore.setState({ accountRowMarks: { tint: true, bar: false, sidebar: false } });
+    render(<AppearanceSettings initialSection="message-list" />);
+    expect(toggle('Tint rows in the account color').getAttribute('aria-checked')).toBe('true');
+    expect(toggle('Color bar on the left edge').getAttribute('aria-checked')).toBe('false');
+    expect(toggle('Highlight the account in the sidebar').getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(toggle('Color bar on the left edge'));
+    expect(useSettingsStore.getState().accountRowMarks).toEqual({ tint: true, bar: true, sidebar: false });
+    fireEvent.click(toggle('Tint rows in the account color'));
+    expect(useSettingsStore.getState().accountRowMarks).toEqual({ tint: false, bar: true, sidebar: false });
+  });
+
+  it.each([
+    [{ tint: false, bar: false, sidebar: false }],
+    [{ tint: true, bar: false, sidebar: false }],
+    [{ tint: false, bar: true, sidebar: false }],
+    [{ tint: false, bar: false, sidebar: true }],
+    [{ tint: true, bar: true, sidebar: true }],
+  ])('the sample draws %o', (marks) => {
+    useSettingsStore.setState({ accountRowMarks: marks });
+    render(<AppearanceSettings initialSection="message-list" />);
+    expect(sample().querySelectorAll('[data-sample-account-tint]').length > 0).toBe(marks.tint);
+    expect(sample().querySelectorAll('[data-sample-account-bar]').length > 0).toBe(marks.bar);
+    expect(!!sample().querySelector('.sidebar-account-pointed')).toBe(marks.sidebar);
   });
 });
 

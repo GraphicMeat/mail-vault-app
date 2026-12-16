@@ -3,7 +3,7 @@ import { displayText } from '../utils/bidiText';
 import { cleanPreviewText } from '../utils/previewText';
 import { BimiLogo } from './email/BimiLogo';
 import { useSettingsStore, isTrackerBlockingActive, normalizeListPreviewLines } from '../stores/settingsStore';
-import { AccountBadge, useAccountHover } from './AccountBadge';
+import { AccountBadge, AccountRowMarks, useAccountHover } from './AccountBadge';
 import { getRowParties, partyDisplayName } from '../utils/emailParser';
 import { isOutgoingRow } from '../utils/sentFolder';
 import { listRowGround } from '../utils/listRowGround';
@@ -309,6 +309,7 @@ export const EmailRow = React.memo(function EmailRow({ rowId, email, isSelected,
       {...pointerMenuHandlers}
       {...accountHover}
     >
+      <AccountRowMarks email={email} accountColors={accountColors} enabled={!!unifiedInbox} />
       <RowGutter stacked={stacked} threadSlot={threadSlot} checked={isChecked}
         onToggle={(e) => onToggleSelection(email.uid, email._accountId, email._mailbox, e?.shiftKey)}
         state={<ConnectedStateIcon email={email} size={14} />} />
@@ -425,6 +426,7 @@ export const CompactEmailRow = React.memo(function CompactEmailRow({ rowId, emai
       {...pointerMenuHandlers}
       {...accountHover}
     >
+      <AccountRowMarks email={email} accountColors={accountColors} enabled={!!unifiedInbox} />
       {/* Two lines, always: the chip sits under the checkbox. */}
       <RowGutter stacked threadSlot={threadSlot} checked={isChecked}
         onToggle={(e) => onToggleSelection(email.uid, email._accountId, email._mailbox, e?.shiftKey)}

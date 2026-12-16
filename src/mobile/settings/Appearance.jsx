@@ -137,7 +137,9 @@ function Text({ save }) {
 /** The rows a phone has on each layout tab: desktop's lists less the ones for a window and its sidebar. */
 const WINDOW_PHONE_ROWS = ['viewStyle', 'layoutMode'];
 const SIDEBAR_PHONE_ROWS = ['sidebarFolders', 'sidebarDensity', 'viewCountMode', 'folderIconStyle', 'sidebarGroupStyle'];
-const LIST_PHONE_ROWS = ['listDensity', 'listPreviewLines', 'emailListStyle'];
+const LIST_PHONE_ROWS = ['listDensity', 'listPreviewLines', 'emailListStyle', 'accountRowMarks'];
+/** Desktop's account marks less the sidebar light, which follows a pointer the phone has not got. */
+const PHONE_ACCOUNT_MARKS = ['tint', 'bar'];
 
 /** A folder's own colour is picked by holding it in the drawer, not by a right click. */
 const LAYOUT_HINTS = { 'folderIconStyle.colorful': 'mobile.drawer.folderIconsColorfulHint' };
@@ -167,7 +169,7 @@ const PHONE_FOLDER_MODES = ['shared', 'pinned', 'tabs'];
 
 function Layout({ save, rows }) {
   const prefs = useMobileStore((s) => s.prefs);
-  return <WorkspaceView values={prefs} rows={rows} hintKeys={LAYOUT_HINTS} folderModes={PHONE_FOLDER_MODES} onChange={(key, value) => save({ [key]: value })}
+  return <WorkspaceView values={prefs} rows={rows} hintKeys={LAYOUT_HINTS} folderModes={PHONE_FOLDER_MODES} accountMarks={PHONE_ACCOUNT_MARKS} onChange={(key, value) => save({ [key]: value })}
     preview={{ chatSample: <SampleConversationView compact />, listSample: (sample) => <ListSample {...sample} /> }} />;
 }
 

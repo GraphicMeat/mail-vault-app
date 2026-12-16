@@ -4,6 +4,7 @@ import { Private } from '../privacy/Private';
 import { usePrivacyActive, usePrivateAttr } from '../../hooks/usePrivacy';
 import { useT } from '../../i18n/index.js';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { useAccountHoverStore } from '../../stores/accountHoverStore';
 import { getGroupColor, groupColorKey } from '../../utils/accountAvatar';
 import { normalizeGroupStyle } from '../../services/accountGroups';
 import { GroupMark } from '../settings/views/GroupMark';
@@ -19,9 +20,11 @@ function useGroupIcon(name) {
 // except in 'trailing', where the group badge takes that column and the arrow ends the row.
 // `colors` and `icons` (keyed as the settings keep them, by the lowercased name): a lesson's sample
 // draws groups that are not saved yet with its own; the sidebar reads the saved ones. `groupStyle`:
-// a lesson's option card draws the row in the look it offers, not the one saved.
-export function AccountGroupHeader({ name, collapsed, selected, unread, onOpen, onToggle, foldSide = 'left', colors = null, icons = null, groupStyle = null }) {
+// a lesson's option card draws the row in the look it offers, not the one saved. `accountIds`: the
+// group's accounts; collapsed, their rows are hidden, so a list row pointing at one lights this one.
+export function AccountGroupHeader({ name, collapsed, selected, unread, onOpen, onToggle, foldSide = 'left', colors = null, icons = null, groupStyle = null, accountIds = null }) {
   const t = useT();
+  const pointed = useAccountHoverStore(s => !!(collapsed && s.accountId && accountIds?.includes(s.accountId)));
   const pa = usePrivateAttr();
   const savedStyle = useSettingsStore(s => s.sidebarGroupStyle);
   const style = normalizeGroupStyle(groupStyle ?? savedStyle);
@@ -35,7 +38,7 @@ export function AccountGroupHeader({ name, collapsed, selected, unread, onOpen, 
   const right = style === 'trailing' || foldSide === 'right';
   const toggle = <FoldChevron name={name} folded={collapsed} side={right ? 'right' : 'left'} testId="group-toggle"
     label={pa(t(collapsed ? 'sidebar.groupExpand' : 'sidebar.groupCollapse', { name }), 'name')} onToggle={() => onToggle(name)} />;
-  return <div className={`sidebar-account-row sidebar-group-row${selected ? ' sidebar-account-selected' : ''}`} data-group-style={style} data-fold-side={right ? 'right' : 'left'}>
+  return <div className={`sidebar-account-row sidebar-group-row${selected ? ' sidebar-account-selected' : ''}${pointed ? ' sidebar-account-pointed' : ''}`} data-group-style={style} data-fold-side={right ? 'right' : 'left'}>
     {!right && toggle}
     <button type="button" data-account-choice className="sidebar-group-open" aria-current={selected ? 'true' : undefined}
       aria-label={pa(t('sidebar.groupInbox', { name }), 'name')} onClick={() => onOpen(name)}>

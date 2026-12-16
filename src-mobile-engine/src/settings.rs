@@ -184,6 +184,10 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     ("listDensity", Kind::OneOf(&["comfortable", "compact"]), "\"comfortable\""),
     // The phone's rows always had one line of the message's text.
     ("listPreviewLines", Kind::Int(0, 3), "1"),
+    // Desktop's account marks on an All Inboxes row (src/utils/accountRowMarks.js):
+    // `{ tint, bar, sidebar }`, a mark not `true` is off. A store from before the setting reads
+    // `{}` (its rows stay unmarked); a new store is seeded tinted (`seed_settings_advanced`).
+    (ACCOUNT_ROW_MARKS, Kind::Object(256), "{}"),
     // Folder glyph colours (desktop's `folderIconStyle` and `folderIconColors`, src/utils/folderIconColor.js):
     // one colour per kind of folder, or the theme's accent; picks are `{ "<account id>|<path>": "#rrggbb" }`.
     ("folderIconStyle", Kind::OneOf(&["colorful", "theme"]), "\"colorful\""),
@@ -249,14 +253,25 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
 /// Settings' Advanced tier (desktop's `settingsAdvanced`).
 pub(crate) const SETTINGS_ADVANCED: &str = "settingsAdvanced";
 
+/// Account marks (desktop's `accountRowMarks`).
+pub(crate) const ACCOUNT_ROW_MARKS: &str = "accountRowMarks";
+
 /// Writes `settingsAdvanced` once, when the store has none: off in a new store (`fresh`), on in
 /// one from before the setting or one rebuilt over a corrupt file, so an update keeps the full
-/// settings it had. Run on every open (db.rs `try_open`).
+/// settings it had. Run on every open (db.rs `try_open`). A new store also starts with its All
+/// Inboxes rows tinted in their account's colour; any other keeps them as they were (the `{}`
+/// default, unmarked), so nothing is written for it.
 pub(crate) fn seed_settings_advanced(c: &Connection, fresh: bool) -> rusqlite::Result<()> {
     c.execute(
         "INSERT OR IGNORE INTO settings (key, value) VALUES (?1, ?2)",
         (SETTINGS_ADVANCED, if fresh { "false" } else { "true" }),
     )?;
+    if fresh {
+        c.execute(
+            "INSERT OR IGNORE INTO settings (key, value) VALUES (?1, ?2)",
+            (ACCOUNT_ROW_MARKS, r#"{"tint":true,"bar":false,"sidebar":false}"#),
+        )?;
+    }
     Ok(())
 }
 

@@ -23,6 +23,7 @@ import { ownAddresses } from '../utils/ownAddresses';
 import { resolveGroupName, normalizeGroupName, normalizeGroupColors, normalizeGroupStyle, normalizeGroupIcon, normalizeGroupIcons, normalizeGroupList, allGroups, isGroupColor } from '../services/accountGroups';
 import { normalizeFoldedAccounts, normalizePinnedFolders, isFoldedAccount, withFolded, foldModeOf as foldMode } from '../utils/folderModes';
 import { groupColorKey } from '../utils/accountAvatar';
+import { DEFAULT_ACCOUNT_ROW_MARKS, LEGACY_ACCOUNT_ROW_MARKS, normalizeAccountRowMarks } from '../utils/accountRowMarks';
 import { folderColorKey, normalizeFolderIconStyle, normalizeFolderIconColors } from '../utils/folderIconColor';
 import { MACOS_WINDOW_RADIUS, EMAIL_WIDTH, normalizeEmailWidth } from '../services/export/social/socialLayout';
 
@@ -206,6 +207,7 @@ export const _mergePersistedSettings = (persisted, current) => withoutLegacySide
   sidebarProgressAt: normalizeProgressAt(persisted?.sidebarProgressAt ?? current.sidebarProgressAt),
   sidebarFolderHeight: normalizeFolderHeight(persisted?.sidebarFolderHeight ?? current.sidebarFolderHeight),
   listDensity: normalizeListDensity(persisted?.listDensity ?? current.listDensity),
+  accountRowMarks: normalizeAccountRowMarks(persisted?.accountRowMarks, normalizeAccountRowMarks(current.accountRowMarks)),
   sidebarBackupStatusLocation: normalizeSidebarBackupStatusLocation(persisted?.sidebarBackupStatusLocation ?? current.sidebarBackupStatusLocation),
   emailListView: normalizeEmailListView(persisted?.emailListView ?? current.emailListView),
   explorerGrouping: normalizeExplorerGrouping(persisted?.explorerGrouping ?? current.explorerGrouping),
@@ -409,6 +411,9 @@ export function migrateSettings(persisted, version) {
   if (version < 22 && next.quickActions) {
     next = { ...next, quickActions: mapQuickActionSurfaces(next.quickActions, appendOnce(['row'], 'putBack')) };
   }
+  // v22 -> v23: a new install tints a spanning list's rows in their account's colour. Settings
+  // saved before keep what they had, the sidebar light alone; a saved choice is never touched.
+  if (version < 23 && next.accountRowMarks === undefined) next = { ...next, accountRowMarks: LEGACY_ACCOUNT_ROW_MARKS };
   return next;
 }
 
@@ -666,6 +671,9 @@ export const useSettingsStore = create(
       threadSortOrder: 'oldest-first', // 'oldest-first' | 'newest-first'
       threadMode: 'expandable', // 'grouped' (one row per thread) | 'expandable' (thread row unfolds its replies) | 'flat' (no threading)
       emailRowHighlight: 'hover', // 'hover' (rows light under the pointer) | 'selection' (the open row and its thread stay lit)
+      // A spanning list's rows name their account: tint, left bar, sidebar light (utils/accountRowMarks.js).
+      // Tinted for a new install; settings saved before it keep the sidebar light alone (v23).
+      accountRowMarks: DEFAULT_ACCOUNT_ROW_MARKS,
       dateFormat: 'auto', // 'auto' | 'MM/dd/yyyy' | 'dd/MM/yyyy' | 'yyyy-MM-dd' | 'dd MMM yyyy' | 'custom'
       customDateFormat: '', // Only used when dateFormat === 'custom'
       timeFormat: 'auto', // 'auto' (system locale) | '12h' | '24h'
@@ -1616,6 +1624,7 @@ export const useSettingsStore = create(
       setThreadSortOrder: (order) => set({ threadSortOrder: order }),
       setThreadMode: (mode) => set({ threadMode: mode }),
       setEmailRowHighlight: (mode) => set({ emailRowHighlight: mode }),
+      setAccountRowMarks: (marks) => set({ accountRowMarks: normalizeAccountRowMarks(marks) }),
       setDateFormat: (value) => set({ dateFormat: value }),
       setCustomDateFormat: (value) => set({ customDateFormat: value }),
       setTimeFormat: (value) => set({ timeFormat: value }),
@@ -1935,6 +1944,7 @@ export const useSettingsStore = create(
           threadSortOrder: 'oldest-first',
           threadMode: 'expandable',
           emailRowHighlight: 'hover',
+          accountRowMarks: DEFAULT_ACCOUNT_ROW_MARKS,
           dateFormat: 'auto',
           customDateFormat: '',
           timeFormat: 'auto',
@@ -2013,7 +2023,7 @@ export const useSettingsStore = create(
     }),
     {
       name: 'mailvault-settings',
-      version: 22,
+      version: 23,
       storage: createJSONStorage(() => safeStorage),
       migrate: migrateSettings,
       // See _mergePersistedSettings above for why the shortcut map gets its

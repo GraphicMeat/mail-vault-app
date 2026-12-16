@@ -19,7 +19,7 @@ import { emailScopeKey } from '../stores/slices/unifiedHelpers';
 import { isRowArchived } from '../utils/quickActionFacts';
 import { useCustodyLanding } from '../hooks/useCustodyLanding';
 import { RowGutter, RowSnippet, WithSnippet, PartyNames, useRowDense, useRowPreviewLines } from './EmailRow';
-import { AccountBadge, useAccountHover } from './AccountBadge';
+import { AccountBadge, AccountRowMarks, useAccountHover } from './AccountBadge';
 import {
   Paperclip,
   ChevronRight,
@@ -129,6 +129,7 @@ export const ThreadRow = React.memo(function ThreadRow({ rowId, thread, isSelect
       {...pointerMenuHandlers}
       {...accountHover}
     >
+      <AccountRowMarks email={thread.lastEmail} accountColors={accountColors} enabled={!!unifiedInbox} />
       <RowGutter stacked={stacked} threadSlot={expandable} checked={anyChecked}
         onToggle={(e) => onSetSelection(members, !anyChecked, e?.shiftKey)}
         disclosure={<ThreadDisclosure expanded={expanded} threadId={thread.threadId} onToggleExpand={onToggleExpand} />}
@@ -259,6 +260,7 @@ export const CompactThreadRow = React.memo(function CompactThreadRow({ rowId, th
       {...pointerMenuHandlers}
       {...accountHover}
     >
+      <AccountRowMarks email={thread.lastEmail} accountColors={accountColors} enabled={!!unifiedInbox} />
       {/* Two lines, always: the chip sits under the checkbox. */}
       <RowGutter stacked threadSlot={expandable} checked={anyChecked}
         onToggle={(e) => onSetSelection(members, !anyChecked, e?.shiftKey)}

@@ -5565,5 +5565,10 @@
   "errors.E_MAIL_IMPORT_NO_FOLDERS": "MailVault はこのアカウントのフォルダ一覧をまだ把握していません。一度アカウントを開いて同期するか、別フォルダとして読み込んでください。",
   "errors.E_MAIL_IMPORT_FOLDER_FAILED": "MailVault はこの読み込み用のフォルダを作成できませんでした。",
   "mailImport.desktopOnly": "Outlook または Thunderbird からの読み込みはデスクトップアプリでのみ使えます。",
-  "mailImport.addAccountFirst": "先にメールアカウントを追加してください。読み込んだメールの保存先が必要です。"
+  "mailImport.addAccountFirst": "先にメールアカウントを追加してください。読み込んだメールの保存先が必要です。",
+  "workspace.accountMarks": "アカウントの目印",
+  "workspace.accountMarksHint": "すべての受信トレイなど複数アカウントにまたがるリストで、各メッセージがどのアカウントのものかを示します。各アカウントの色は 設定 > アカウント で選べます。",
+  "workspace.accountMarksTint": "行をアカウントの色で薄く塗る",
+  "workspace.accountMarksBar": "左端にカラーバー",
+  "workspace.accountMarksSidebar": "サイドバーでアカウントを強調"
 }

@@ -15,7 +15,7 @@ import { EmailListSkeleton } from './EmailListSkeleton';
 import { useViewStore, viewLabel, viewFolderLabel, effectiveViewConfig, viewDefaults, viewPresentationStamp } from '../stores/viewStore';
 import { ViewAttachmentsDownload, useTimelineDownload, PeriodDownloadButtons } from './ViewAttachmentsDownload';
 import { useSearchStore } from '../stores/searchStore';
-import { useSettingsStore, getAccountInitial, hashColor, normalizeListPreviewLines } from '../stores/settingsStore';
+import { useSettingsStore, getAccountInitial, getAccountColor, hashColor, normalizeListPreviewLines } from '../stores/settingsStore';
 import { rowStamp, groupBySender, getSenderName, filterUnread, threadRowMembers } from '../utils/emailParser';
 import { getLinkAlertLevel, getAlertsForEmails } from '../services/bodyScan';
 import { listRowGround } from '../utils/listRowGround';
@@ -1091,7 +1091,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                             {item.email._accountId && (
                               <div
                                 className="w-2 h-2 rounded-full flex-shrink-0"
-                                style={{ backgroundColor: hashColor(item.email._accountId) }}
+                                style={{ backgroundColor: getAccountColor(accountColors, { id: item.email._accountId, email: item.email._accountEmail || item.email._accountId }) }}
                                 title={item.email._accountId}
                               />
                             )}

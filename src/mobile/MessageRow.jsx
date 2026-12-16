@@ -27,6 +27,7 @@ import { formatEmailDate } from './format.js';
 import { t as translate, useT } from './i18n.js';
 import SwipeRow from './SwipeRow.jsx';
 import { accountColor } from './accountColor.js';
+import { normalizeAccountRowMarks } from '../utils/accountRowMarks.js';
 import { initialOf } from './AccountSwitcher.jsx';
 import { EnvelopeIcon, TrashIcon, FlagIcon, MoveIcon, PaperclipIcon, SenderAlertIcon } from './icons.jsx';
 import { useMobileStore } from './store.js';
@@ -65,6 +66,9 @@ export const RowFace = forwardRef(function RowFace({ row, shown = row, prefs, ac
       {tags}
     </span>
   );
+  // Desktop's account marks, in All Inboxes (`account` set). The sidebar light needs a pointer.
+  const marks = account ? normalizeAccountRowMarks(prefs.accountRowMarks, {}) : null;
+  const color = account ? accountColor(account) : null;
   return (
     <Face
       {...rest}
@@ -72,9 +76,11 @@ export const RowFace = forwardRef(function RowFace({ row, shown = row, prefs, ac
       type={Face === 'button' ? 'button' : undefined}
       className={`mv-row${!shown.seen ? ' mv-row--unread' : ''}${prefs.listDensity === 'compact' ? ' mv-row--compact' : ''}${single ? ' mv-row--single' : ''}`}
     >
+      {marks?.tint && <span className="mv-row__tint" style={{ '--row-account': color }} aria-hidden="true" />}
+      {marks?.bar && <span className="mv-row__bar" style={{ backgroundColor: color }} aria-hidden="true" />}
       <span className="mv-row__top">
         {account && (
-          <span className="mv-row__acct" role="img" aria-label={mask(account.email, 'email')} style={{ backgroundColor: accountColor(account) }}>{initialOf(account)}</span>
+          <span className="mv-row__acct" role="img" aria-label={mask(account.email, 'email')} style={{ backgroundColor: color }}>{initialOf(account)}</span>
         )}
         <span className="mv-row__sender" dir="auto">{row.fromName || row.fromAddress ? mask(senderOf(row, t), 'name') : senderOf(row, t)}</span>
         {/* Desktop's sender alert (the engine's `senderAlert`, alerts.rs), while link safety is on. */}

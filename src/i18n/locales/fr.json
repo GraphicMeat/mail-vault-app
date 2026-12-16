@@ -5565,5 +5565,10 @@
   "errors.E_MAIL_IMPORT_NO_FOLDERS": "MailVault ne connaît pas encore la liste des dossiers de ce compte. Ouvrez le compte une fois pour qu'il se synchronise, ou importez en dossiers séparés.",
   "errors.E_MAIL_IMPORT_FOLDER_FAILED": "MailVault n'a pas pu créer les dossiers de cet import.",
   "mailImport.desktopOnly": "L'import depuis Outlook ou Thunderbird n'est disponible que dans l'app de bureau.",
-  "mailImport.addAccountFirst": "Ajoutez d'abord un compte e-mail : le courrier importé doit arriver dans l'un d'eux."
+  "mailImport.addAccountFirst": "Ajoutez d'abord un compte e-mail : le courrier importé doit arriver dans l'un d'eux.",
+  "workspace.accountMarks": "Marques de compte",
+  "workspace.accountMarksHint": "Dans Toutes les boîtes et les autres listes qui couvrent plusieurs comptes, indique le compte de chaque message. La couleur de chaque compte se choisit dans Réglages > Comptes.",
+  "workspace.accountMarksTint": "Teinter les lignes de la couleur du compte",
+  "workspace.accountMarksBar": "Barre de couleur sur le bord gauche",
+  "workspace.accountMarksSidebar": "Mettre le compte en évidence dans la barre latérale"
 }

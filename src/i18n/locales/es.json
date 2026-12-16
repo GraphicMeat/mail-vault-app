@@ -5565,5 +5565,10 @@
   "errors.E_MAIL_IMPORT_NO_FOLDERS": "MailVault aún no conoce la lista de carpetas de esta cuenta. Abre la cuenta una vez para que se sincronice, o importa como carpetas separadas.",
   "errors.E_MAIL_IMPORT_FOLDER_FAILED": "MailVault no pudo crear las carpetas de esta importación.",
   "mailImport.desktopOnly": "Importar desde Outlook o Thunderbird solo está disponible en la app de escritorio.",
-  "mailImport.addAccountFirst": "Añade primero una cuenta de correo: el correo importado tiene que ir a alguna."
+  "mailImport.addAccountFirst": "Añade primero una cuenta de correo: el correo importado tiene que ir a alguna.",
+  "workspace.accountMarks": "Marcas de cuenta",
+  "workspace.accountMarksHint": "En Todas las bandejas y otras listas que abarcan cuentas, muestra en qué cuenta está cada mensaje. El color de cada cuenta se elige en Ajustes > Cuentas.",
+  "workspace.accountMarksTint": "Teñir las filas con el color de la cuenta",
+  "workspace.accountMarksBar": "Barra de color en el borde izquierdo",
+  "workspace.accountMarksSidebar": "Resaltar la cuenta en la barra lateral"
 }

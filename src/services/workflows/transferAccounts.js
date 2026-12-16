@@ -133,7 +133,7 @@ export function phoneGroups(s, orderedAccounts) {
 const PHONE_SHARED_PREF_KEYS = [
   'refreshInterval', 'emailListStyle', 'layoutMode', 'sidebarDensity', 'sidebarFolders', 'sidebarItems', 'sidebarGroupStyle', 'rowHighlight',
   'emailListView', 'viewCountMode', 'viewFolderMode', 'hideViewMail', 'hideViewMailViews', 'lifecycleMessages', 'sidebarHidden',
-  'explorerGrouping', 'explorerDateDepth', 'sidebarShortcutsAt', 'sidebarFooter',
+  'explorerGrouping', 'explorerDateDepth', 'sidebarShortcutsAt', 'sidebarFooter', 'accountRowMarks',
 ];
 // Sent even when null: desktop's null pick is "every view", which the phone keeps as null.
 const PHONE_NULLABLE_PREF_KEYS = new Set(['hideViewMailViews']);

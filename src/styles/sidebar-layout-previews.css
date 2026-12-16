@@ -177,3 +177,30 @@
 /* Appearance > Sidebar's Structure / Look subheads. */
 .settings-subhead { margin: 20px 0 4px; color: var(--mail-text-muted); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .settings-subhead:first-of-type { margin-top: 4px; }
+
+/* Account marks' sample (PreviewViews.jsx AccountMarksSample): two All Inboxes rows, tinted
+   and/or barred in their account's colour, beside the sidebar's two accounts on desktop. The
+   marks are drawn as the list draws them (workspace-rows.css .row-account-tint/-bar). */
+.account-marks-sample { display: flex; gap: 8px; align-items: flex-start; }
+.account-marks-sample-sidebar { flex: 0 0 40%; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.account-marks-sample-list { flex: 1; min-width: 0; display: flex; flex-direction: column; border-radius: 6px; overflow: hidden; }
+.account-marks-sample-row {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 8px 10px 8px 12px;
+  border-bottom: 1px solid var(--mail-border);
+  font-size: 12px;
+}
+.account-marks-sample-row > span:not([class]) { color: var(--mail-text-muted); }
+.account-marks-sample-row strong { color: var(--mail-text); font-weight: 600; }
+.account-marks-sample-row > svg { margin-left: auto; color: var(--mail-text-muted); }
+.account-marks-sample-tint {
+  position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: color-mix(in srgb, var(--row-account) 10%, transparent);
+}
+[data-theme="light"] .account-marks-sample-tint { background: color-mix(in srgb, var(--row-account) 8%, transparent); }
+.account-marks-sample-bar { position: absolute; top: 0; bottom: 0; left: 0; width: 3px; pointer-events: none; }

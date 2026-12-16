@@ -219,6 +219,8 @@ describe('persist migration v3 → v4', () => {
       sidebarHidden: normalizeSidebarHidden(null),
       // v21: and no daily tips.
       tipMessages: false,
+      // v23: and the sidebar light alone as its account marks.
+      accountRowMarks: { tint: false, bar: false, sidebar: true },
     });
   });
 });

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Added: Settings > Appearance > Message list > Account marks: in All Inboxes and other lists that span accounts, a message's row can be tinted in its account's color, carry a thin bar in that color down its left edge, and light its account in the sidebar while you point at it (or its group, when the group is collapsed). Turn on any mix, or none. New installs start with the tint; existing installs keep the sidebar highlight they had. Each account's color is set in Settings > Accounts. The phone has the tint and the bar.
+- Fixed: in the Explorer's sender view, a message's account dot now wears the account's own color instead of an unrelated one.
 - Fixed: on the phone, a sender warning (Reply-To domain mismatch, a suspicious sender name) filled the top of an email and left no room for the message. Each warning is now one line you tap to unfold its explanation and fold it again.
 - Fixed: on an iPhone Duo, the Back button of Settings pages and a new message hid behind the clock and battery on the right edge (most of all with Now Playing showing), so there was no way back. Back and an open email's close now sit below the status icons.
 - Fixed: on the phone, the search filters' From and To date fields overlapped.

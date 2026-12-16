@@ -12,6 +12,7 @@ import { ToggleSwitch } from '../../ui/ToggleSwitch';
 import { SidebarItemsPreview, SidebarLayoutPreview, WorkspacePreviewView } from './PreviewViews';
 import { SIDEBAR_ACCOUNTS, SIDEBAR_FOLDERS } from '../../../utils/sidebarLayouts';
 import { SHORTCUT_LABELS, SIDEBAR_SHORTCUTS, normalizeSidebarHidden } from '../../../utils/sidebarCustomize';
+import { ACCOUNT_ROW_MARKS, normalizeAccountRowMarks } from '../../../utils/accountRowMarks';
 import { useT } from './viewContext';
 
 const PREVIEW_LINE_CHOICES = [[0, 'listPreview.off'], [1, 'listPreview.one'], [2, 'listPreview.two'], [3, 'listPreview.three']];
@@ -48,6 +49,8 @@ const GROUPS = [
     options: [['list', 'navigationList', 'navigationListHint'], ['tagcloud', 'navigationBubbles', 'navigationBubblesHint']] },
   { key: 'emailListStyle', titleKey: 'workspace.messageRows', chatDisables: true,
     options: [['compact', 'twoLineRows', 'twoLineRowsHint'], ['default', 'singleLineRows', 'singleLineRowsHint']] },
+  // How a row of a list spanning accounts names its account: three switches (AccountMarksRow).
+  { key: 'accountRowMarks', titleKey: 'workspace.accountMarks', chatDisables: true },
 ];
 // Appearance's three layout tabs, each a list of these rows in the order it shows them. The
 // sidebar's Structure (what is in it, where folders sit) comes before its Look (how it is drawn).
@@ -55,7 +58,7 @@ export const WINDOW_ROWS = ['viewStyle', 'layoutMode', 'sidebarStyle', 'showMenu
 export const SIDEBAR_STRUCTURE_ROWS = ['sidebarAccounts', 'sidebarFolders', 'sidebarItems', 'viewFolderMode'];
 export const SIDEBAR_LOOK_ROWS = ['sidebarDensity', 'viewCountMode', 'folderIconStyle', 'sidebarGroupStyle', 'sidebarBackupStatusLocation'];
 export const SIDEBAR_ROWS = [...SIDEBAR_STRUCTURE_ROWS, ...SIDEBAR_LOOK_ROWS];
-export const LIST_ROWS = ['listDensity', 'listPreviewLines', 'emailListStyle'];
+export const LIST_ROWS = ['listDensity', 'listPreviewLines', 'emailListStyle', 'accountRowMarks'];
 export const WORKSPACE_ROWS = [...WINDOW_ROWS, ...SIDEBAR_ROWS, ...LIST_ROWS];
 
 /**
@@ -91,6 +94,28 @@ function SidebarItemsRow({ values, onChange }) {
           <button type="button" key={value} aria-pressed={progressAt === value} onClick={() => onChange('sidebarProgressAt', value)}>{t(label)}</button>
         ))}
       </div>}
+    </div>
+  </SettingRow>;
+}
+
+const MARK_LABELS = { tint: 'workspace.accountMarksTint', bar: 'workspace.accountMarksBar', sidebar: 'workspace.accountMarksSidebar' };
+
+/**
+ * Account marks (utils/accountRowMarks.js): a switch per mark `offered` (the phone has no pointer,
+ * so no sidebar light), any mix of them or none, over one sample that draws the mix.
+ */
+function AccountMarksRow({ values, onChange, offered, disabled }) {
+  const t = useT();
+  const marks = normalizeAccountRowMarks(values.accountRowMarks);
+  const label = t('workspace.accountMarks');
+  return <SettingRow label={label} description={disabled ? undefined : t('workspace.accountMarksHint')} className="sidebar-items-setting"
+    preview={<WorkspacePreviewView setting="accountRowMarks" value={marks} label={label} disabled={disabled} accountMarks={offered} />}>
+    <div className="sidebar-items-choices" data-testid="account-row-marks">
+      {offered.map(mark => <div key={mark} className="sidebar-items-choice">
+        <span>{t(MARK_LABELS[mark])}</span>
+        <ToggleSwitch active={marks[mark]} label={t(MARK_LABELS[mark])} testId={`account-row-mark-${mark}`} disabled={disabled}
+          onClick={() => onChange('accountRowMarks', { ...marks, [mark]: !marks[mark] })} />
+      </div>)}
     </div>
   </SettingRow>;
 }
@@ -140,7 +165,7 @@ function StableHint({ hints, current }) {
   </span>;
 }
 
-export function WorkspaceView({ values, onChange, rows = WORKSPACE_ROWS, windowIsNarrow = false, preview = {}, hintKeys = {}, folderModes = SIDEBAR_FOLDERS }) {
+export function WorkspaceView({ values, onChange, rows = WORKSPACE_ROWS, windowIsNarrow = false, preview = {}, hintKeys = {}, folderModes = SIDEBAR_FOLDERS, accountMarks = ACCOUNT_ROW_MARKS }) {
   const t = useT();
   const choiceId = useId();
   const chat = values.viewStyle === 'chat';
@@ -170,6 +195,7 @@ export function WorkspaceView({ values, onChange, rows = WORKSPACE_ROWS, windowI
       </div>
     </SettingRow>;
     if (key === 'sidebarItems') return <SidebarItemsRow key={key} values={values} onChange={onChange} />;
+    if (key === 'accountRowMarks') return <AccountMarksRow key={key} values={values} onChange={onChange} offered={accountMarks} disabled={disabled} />;
     return key === 'sidebarAccounts' || key === 'sidebarFolders' ? (
       <SidebarPartRow key={key} part={key} values={values} onChange={onChange} choiceId={choiceId} folderModes={folderModes} />
     ) : (

@@ -140,10 +140,12 @@ const FOLDER_SAMPLE = [
  * rows over sample messages (SampleRows without it).
  */
 export function WorkspacePreviewView({ setting, value, label, disabled, layoutMode, sidebarDensity, emailListStyle,
-  listDensity, listPreviewLines, accounts = [], accountColor, groupIcon = null, chatSample, listSample, messages = null }) {
+  listDensity, listPreviewLines, accounts = [], accountColor, groupIcon = null, chatSample, listSample, messages = null, accountMarks = ['tint', 'bar', 'sidebar'] }) {
   const t = useT();
   let content;
-  if (setting === 'viewStyle' || setting === 'layoutMode') {
+  if (setting === 'accountRowMarks') {
+    content = <AccountMarksSample marks={value} sidebar={accountMarks.includes('sidebar')} />;
+  } else if (setting === 'viewStyle' || setting === 'layoutMode') {
     content = <PanePreview chatSample={chatSample} chat={setting === 'viewStyle' && value === 'chat'} below={(setting === 'layoutMode' ? value : layoutMode) === 'two-column'} messages={messages} />;
   } else if (setting === 'sidebarDensity') {
     content = <div className="sidebar-density-preview" data-sidebar-density={value} aria-hidden="true">
@@ -233,6 +235,35 @@ export function WorkspacePreviewView({ setting, value, label, disabled, layoutMo
     content = <SampleRows singleLine={value === 'default'} messages={messages} />;
   }
   return <PreviewFrame label={label} note={disabled ? t('settings.preview.savedEmailLayout') : undefined}>{content}</PreviewFrame>;
+}
+
+/**
+ * Account marks' sample: two All Inboxes rows of two sample accounts, each tinted and/or barred in
+ * its account's colour as `marks` asks, and (`sidebar`: desktop) the two accounts beside them, the
+ * first lit for the row the pointer is on when the sidebar light is on.
+ */
+function AccountMarksSample({ marks, sidebar }) {
+  const t = useT();
+  const cast = SAMPLE_SIDEBAR_DATA.accounts.slice(0, 2);
+  const rows = [[cast[0], 'Nell Okafor', 'settings.preview.subject'], [cast[1], 'Priya Raines', 'preview.row4.subject']];
+  return <div className="account-marks-sample" aria-hidden="true">
+    {sidebar && <div className="account-marks-sample-sidebar">
+      {cast.map((account, index) => <div key={account.id} className={`sidebar-account-row${marks.sidebar && index === 0 ? ' sidebar-account-pointed' : ''}`}>
+        <span className="sidebar-account-open">
+          <span className="sidebar-account-avatar" style={{ backgroundColor: account.color }}>{account.name[0]}</span>
+          <span className="sidebar-account-label"><span className="sidebar-account-name">{account.name}</span></span>
+        </span>
+      </div>)}
+    </div>}
+    <div className="account-marks-sample-list">
+      {rows.map(([account, sender, subjectKey], index) => <div key={sender} className="account-marks-sample-row">
+        {marks.tint && <span data-sample-account-tint className="account-marks-sample-tint" style={{ '--row-account': account.color }} />}
+        {marks.bar && <span data-sample-account-bar className="account-marks-sample-bar" style={{ backgroundColor: account.color }} />}
+        <strong>{sender}</strong><span>{t(subjectKey)}</span>
+        {sidebar && marks.sidebar && index === 0 && <MousePointer2 aria-hidden="true" size={15} />}
+      </div>)}
+    </div>
+  </div>;
 }
 
 /** The icon each sample folder wears; a folder the person made gets the plain one. */

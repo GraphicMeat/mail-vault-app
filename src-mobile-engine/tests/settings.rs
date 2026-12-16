@@ -151,3 +151,27 @@ fn a_store_rebuilt_after_corruption_keeps_the_advanced_settings() {
     assert_eq!(engine(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["settingsAdvanced"], true, "a rebuilt store");
     assert_eq!(engine(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["settingsAdvanced"], true, "and on a reopen");
 }
+
+/// Account marks (desktop's `accountRowMarks`, `{ tint, bar, sidebar }`): a new install tints All
+/// Inboxes rows in their account's colour; a store from before the setting keeps its rows as they
+/// were, unmarked (`{}`: every mark off).
+#[test]
+fn account_row_marks_tint_a_new_store_and_leave_an_existing_one_unmarked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let tint = json!({ "tint": true, "bar": false, "sidebar": false });
+    assert_eq!(engine(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["accountRowMarks"], tint, "a new store");
+    assert_eq!(engine(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["accountRowMarks"], tint, "a new store stays new on a reopen");
+    rusqlite::Connection::open(tmp.path().join("mobile.db"))
+        .unwrap()
+        .execute("DELETE FROM settings WHERE key = 'accountRowMarks'", [])
+        .unwrap();
+    let e = engine(&tmp);
+    assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap()["accountRowMarks"], json!({}), "a store from before the setting");
+    let bar = json!({ "tint": false, "bar": true, "sidebar": false });
+    assert_eq!(e.rpc("mobile.prefs.set", json!({ "accountRowMarks": bar })).unwrap()["accountRowMarks"], bar);
+    assert_eq!(e.rpc("mobile.prefs.set", json!({ "accountRowMarks": "rainbow" })).unwrap_err().code(), "INVALID");
+    drop(e);
+    assert_eq!(engine(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["accountRowMarks"], bar, "the choice survives a reopen");
+    std::fs::write(tmp.path().join("mobile.db"), b"this is not a sqlite database, just garbage bytes").unwrap();
+    assert_eq!(engine(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["accountRowMarks"], json!({}), "a store rebuilt over a corrupt one");
+}

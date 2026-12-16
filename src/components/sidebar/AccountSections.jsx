@@ -15,7 +15,8 @@ export function AccountSections({ sections, renderAccount, renderAfterHeader, co
     : <div key={`group-${section.name}`} role="group" aria-label={pa(section.name, 'name')}>
       {onOpenGroup ? <AccountGroupHeader name={section.name} collapsed={!!(collapsed && Object.hasOwn(collapsed, section.name) && collapsed[section.name])}
         selected={selectedGroup === section.name} unread={unreadOf?.(section.name) || 0}
-        onOpen={onOpenGroup} onToggle={onToggleGroup} foldSide={groupFoldSide} colors={groupColors} icons={groupIcons} />
+        onOpen={onOpenGroup} onToggle={onToggleGroup} foldSide={groupFoldSide} colors={groupColors} icons={groupIcons}
+        accountIds={section.accounts.map(account => account.id)} />
         : <div className="sidebar-group-label"><Private kind="name">{section.name}</Private></div>}
       {renderAfterHeader?.(section.name)}
       {(!onOpenGroup || !collapsed || !Object.hasOwn(collapsed, section.name) || !collapsed[section.name]) && section.accounts.map(renderAccount)}

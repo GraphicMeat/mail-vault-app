@@ -5565,5 +5565,10 @@
   "errors.E_MAIL_IMPORT_NO_FOLDERS": "MailVault 还不知道此账户的文件夹列表。请先打开该账户一次以完成同步，或作为单独的文件夹导入。",
   "errors.E_MAIL_IMPORT_FOLDER_FAILED": "MailVault 无法为此次导入创建文件夹。",
   "mailImport.desktopOnly": "从 Outlook 或 Thunderbird 导入仅在桌面应用中可用。",
-  "mailImport.addAccountFirst": "请先添加一个邮箱账户：导入的邮件需要放入其中。"
+  "mailImport.addAccountFirst": "请先添加一个邮箱账户：导入的邮件需要放入其中。",
+  "workspace.accountMarks": "账户标记",
+  "workspace.accountMarksHint": "在“所有收件箱”等跨账户列表中，显示每封邮件所在的账户。每个账户的颜色可在 设置 > 账户 中设定。",
+  "workspace.accountMarksTint": "用账户颜色给行着色",
+  "workspace.accountMarksBar": "左侧边缘的色条",
+  "workspace.accountMarksSidebar": "在边栏中突出显示账户"
 }

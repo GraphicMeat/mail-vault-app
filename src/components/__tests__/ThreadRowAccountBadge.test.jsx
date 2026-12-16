@@ -48,7 +48,7 @@ const render1 = (Row, { unified = true } = {}) => {
 };
 
 beforeEach(() => {
-  useSettingsStore.setState({ displayNames: {}, accountColors: {} });
+  useSettingsStore.setState({ displayNames: {}, accountColors: {}, accountRowMarks: { tint: true, bar: true, sidebar: true } });
   useAccountHoverStore.setState({ accountId: null });
 });
 afterEach(cleanup);
@@ -72,5 +72,37 @@ describe.each([['ThreadRow', ThreadRow], ['CompactThreadRow', CompactThreadRow]]
     expect(useAccountHoverStore.getState().accountId).toBe('acct-2');
     fireEvent.mouseLeave(screen.getByTestId('email-row'));
     expect(useAccountHoverStore.getState().accountId).toBeNull();
+  });
+});
+
+// Settings > Appearance > Message list > Account marks: the row tinted in the
+// account's colour, a thin bar in it down the left edge, the sidebar light
+// while pointed at; any of them, together or none.
+describe.each([['ThreadRow', ThreadRow], ['CompactThreadRow', CompactThreadRow]])('%s account marks', (_name, Row) => {
+  it.each([
+    [{ tint: false, bar: false, sidebar: false }],
+    [{ tint: true, bar: false, sidebar: false }],
+    [{ tint: false, bar: true, sidebar: false }],
+    [{ tint: false, bar: false, sidebar: true }],
+    [{ tint: true, bar: true, sidebar: false }],
+    [{ tint: true, bar: true, sidebar: true }],
+  ])('%o', (marks) => {
+    useSettingsStore.setState({ accountRowMarks: marks, accountColors: { 'acct-2': '#123456' } });
+    render1(Row);
+    const tint = screen.queryByTestId('row-account-tint');
+    const bar = screen.queryByTestId('row-account-bar');
+    expect(!!tint).toBe(marks.tint);
+    expect(!!bar).toBe(marks.bar);
+    if (tint) expect(tint.style.getPropertyValue('--row-account')).toBe('#123456');
+    if (bar) expect(bar.style.backgroundColor).toBe('rgb(18, 52, 86)');
+    fireEvent.mouseEnter(screen.getByTestId('email-row'));
+    expect(useAccountHoverStore.getState().accountId).toBe(marks.sidebar ? 'acct-2' : null);
+  });
+
+  it('marks nothing in a single-account list', () => {
+    useSettingsStore.setState({ accountRowMarks: { tint: true, bar: true, sidebar: true } });
+    render1(Row, { unified: false });
+    expect(screen.queryByTestId('row-account-tint')).toBeNull();
+    expect(screen.queryByTestId('row-account-bar')).toBeNull();
   });
 });

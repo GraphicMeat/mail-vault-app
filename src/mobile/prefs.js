@@ -65,6 +65,9 @@ export const PREF_DEFAULTS = Object.freeze({
   appFont: 'instrument-sans',
   listDensity: 'comfortable',
   listPreviewLines: 1,
+  // Desktop's account marks on an All Inboxes row (src/utils/accountRowMarks.js): the engine
+  // tints a new install's rows and leaves an existing one's as they were (`{}`, none).
+  accountRowMarks: Object.freeze({ tint: true, bar: false, sidebar: false }),
   signatureDisplay: 'always-show',
   actionButtonDisplay: 'icon-only',
   // Mail: rows swipe (MessageRow.jsx); a sync on launch and on coming back to the front (store.js
