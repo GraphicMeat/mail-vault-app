@@ -10,7 +10,7 @@ function visit(page, storage = new Map(), random = 0, path = '/' + page, now = e
   const dataset = {};
   const window = {};
   const context = {
-    window, Date: { now: () => now }, navigator: {}, location, Math: { random: () => random },
+    window, history: { replaceState: (_,__,href) => location.href = new URL(href,location).href }, Date: { now: () => now }, navigator: {}, location, Math: { random: () => random },
     localStorage: Object.assign(storage, {getItem: storage.get, setItem: storage.set}),
     document: { currentScript: { previousElementSibling: { dataset } } }, URLSearchParams
   };
@@ -18,44 +18,62 @@ function visit(page, storage = new Map(), random = 0, path = '/' + page, now = e
   for (const [, code] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
     if (code.includes('window.mvHomeTest')) runInNewContext(code, context);
   }
-  return {tag: dataset.tag, redirect: location.replace.mock.calls[0]?.[0], events: window.gm?.q.map(args => args[0]) || []};
+  return {url: location.href, tag: dataset.tag, redirect: location.replace.mock.calls[0]?.[0], events: window.gm?.q.map(args => args[0]) || []};
 }
 
 it('leaves default builds unchanged and rejects unknown tests', () => {
   for (const page of pages) expect(prepare(read(page), page, '')).toEqual(read(page));
   expect(() => prepare(read('index.html'), 'index.html', 'typo')).toThrow();
 });
-it.each(['a','b'])('keeps cohort %s through demo, installer and checkout', arm => {
+it.each(['a','b'])('keeps cohort %s across languages, demo, installations and billing', arm => {
   const storage = new Map();
-  const tag = 'home-coast-v1-' + arm;
-  const entry = visit('index.html', storage, arm === 'a' ? 0 : 0.9, '/?utm_source=news#download');
+  const tag = 'site-coast-v2-' + arm;
+  const entry = visit('de/faq/explorer-and-insights.html', storage, arm === 'a' ? 0 : 0.9,
+    '/de/faq/explorer-and-insights.html?utm_source=news#inbox');
   if (arm === 'b') {
-    expect(entry.redirect).toBe('/b/?utm_source=news#download');
+    expect(entry.redirect).toBe('/b/de/faq/explorer-and-insights.html?utm_source=news#inbox');
     expect(entry.events).toEqual([]);
-    expect(visit('index.html', storage, 0).redirect).toBe('/b/');
-  }
-  const home = arm === 'a' ? entry : visit('b/index.html', storage);
-  expect(home.tag).toBe(tag);
-  expect(home.events).toEqual(['experiment_view']);
-  for (const page of pages.slice(2)) {
-    const view = visit(page, storage);
-    if (arm === 'b' && page.startsWith('billing-')) {
-      expect(view.redirect).toBe('/b/' + page);
+  } else expect(entry.tag).toBe(tag);
+  const demo = visit('demo/index.html',storage,0,'/demo/?lang=de#search');
+  expect(demo.url).toBe('https://mailvaultapp.com/demo/?lang=de'+(arm==='b'?'&variant=b':'')+'#search');
+  expect(demo.tag).toBe(tag);
+  for (const page of ['index.html','fr/blog.html','ja/docs.html','ko/pricing.html','thank-you.html','billing-cancel.html','billing-success.html']) {
+    const view = visit(page, storage, arm === 'a' ? 0.9 : 0);
+    if (arm === 'b') {
+      expect(view.redirect).toBe('/b/' + (page==='index.html'?'':page));
       expect(view.events).toEqual([]);
-      continue;
+    } else {
+      expect(view.tag).toBe(tag);
+      expect(view.events).toEqual(page==='billing-success.html'?['checkout_return']:page==='billing-cancel.html'?[]:['experiment_view']);
     }
-    expect(view.tag).toBe(arm === 'a' && page.startsWith('b/') ? undefined : tag);
-    expect(view.events).toEqual(page === 'billing-success.html' ? ['checkout_return'] : []);
   }
+  const install = visit('b/install.html',storage);
+  if (arm === 'a') expect(install.redirect).toBe('/thank-you.html');
+  else expect(install.tag).toBe(tag);
 });
-it('excludes direct previews, expired sessions, opt-outs, localized and special links', () => {
-  expect(visit('b/index.html').tag).toBeUndefined();
-  const saved = new Map([['home-coast-v1', JSON.stringify({arm:'a',last:1,until:experiment.end})]]);
-  expect(visit('pricing.html', saved).tag).toBeUndefined();
-  for (const path of ['/?gm-ignore=1','/?lang=de','/?session_id=private','/#existing-anchor']) {
+
+it.each(['de','fr','it','ja','ko','es','pt-br','zh'])('enrolls a fresh %s guide visit', language => {
+  const page = language+'/guides/backup-email-linux.html';
+  expect(visit(page).events).toEqual(['experiment_view']);
+  expect(visit(page,new Map(),0.9).redirect).toBe('/b/'+page);
+});
+
+it('carries forward an existing arm and respects a saved language', () => {
+  const saved = new Map([['home-coast-v1', JSON.stringify({arm:'b',last:1,until:experiment.end})]]);
+  expect(visit('pricing.html', Object.assign(saved,{'mv-language':'de'})).redirect).toBe('/b/de/pricing.html');
+  expect(visit('b/index.html',saved).tag).toBe('site-coast-v2-b');
+  expect(visit('b/index.html',new Map(),0,'/b/?mv-preview=1').tag).toBeUndefined();
+});
+
+it('excludes opt-outs, transactional entries and stale returns', () => {
+  const saved = new Map([['site-coast-v2', JSON.stringify({arm:'a',last:1,until:experiment.end})]]);
+  expect(visit('billing-success.html',saved).tag).toBeUndefined();
+  expect(visit('de/billing-success.html').tag).toBeUndefined();
+  expect(visit('updates-confirm.html').tag).toBeUndefined();
+  for (const path of ['/?gm-ignore=1','/?session_id=private','/?token=private']) {
     expect(visit('index.html',new Map(),0,path).tag).toBeUndefined();
   }
-  for (const props of [{'mv-language':'de'}, {gm_ignore:'true'}, {'mv-ad-source':'off'}]) {
+  for (const props of [{gm_ignore:'true'}, {'mv-ad-source':'off'}]) {
     expect(visit('index.html', Object.assign(new Map(), props)).tag).toBeUndefined();
   }
 });
@@ -92,4 +110,21 @@ it('separates free trial activation from a later positive invoice', async () => 
   await experiment.recordOutcome(db,{type:'checkout.session.completed',data:{object:{subscription:'sub_1',metadata}}});
   await experiment.recordOutcome(db,invoice(1200));
   expect(db.execute.mock.calls.map(c=>c[1])).toEqual([['sub_1',metadata.home_test,1,0],['sub_1',metadata.home_test,0,1]]);
+});
+
+it('separates the original test and deduplicates repeated views per sitewide session', async () => {
+  const events = {prepare: vi.fn(sql => ({
+    get: () => ({ sessions: 4, enrolled: 2 }),
+    all: (a,b) => {
+      expect(sql).toContain('GROUP BY tag, session_id');
+      return [{tag:a, exposed: a === experiment.tags[0] ? 2 : 6}];
+    }
+  }))};
+  const html = await experiment.report(events, {execute:async()=>[[{tag:'home-coast-v1-a',payments:1}]]});
+  expect(html).toContain('2 of 4 recorded sessions');
+  const [sitewide, previous] = html.split('<details>');
+  expect(sitewide).toContain('Exposed sessions</th><td>2</td>');
+  expect(sitewide).toContain('Paid subscriptions</th><td>0 · 0.00%');
+  expect(previous).toContain('Exposed sessions</th><td>6</td>');
+  expect(previous).toContain('Paid subscriptions</th><td>1 · 16.67%');
 });
