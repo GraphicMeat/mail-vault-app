@@ -127,7 +127,7 @@
     {
       "version": "2.27.0",
       "captureCommit": "b0093737a1decec5a4d83ce641ddb05622690777",
-      "evidence": "Captured on the Mac mini on 2026-12-15 from this commit plus the uncommitted scripts/screenshots shots.js, demoData.js and demo catalog additions and the wdio.screenshots.conf.js new-install sidebar switch (a fictional interior designer writing to all three demo accounts), mock demo mailbox in English and the 8 website languages, light and dark, at 1x; package.json is 2.27.0 and the sidebar in the captures reads MailVault v2.27.0.",
+      "evidence": "Captured on the Mac mini on 2026-12-15 from this commit plus the uncommitted scripts/screenshots shots.js, demoData.js and demo catalog additions and the wdio.screenshots.conf.js new-install sidebar switch (a fictional interior designer writing to all three demo accounts), mock demo mailbox in English and the 8 website languages, light and dark, blue palette (the default since 2988481a5), at 1x; package.json is 2.27.0 and the sidebar in the captures reads MailVault v2.27.0.",
       "assets": [
         "/screenshots/inbox-zero-designer-inbox-before",
         "/screenshots/inbox-zero-designer-view-editor-detail",
