@@ -288,3 +288,28 @@ describe('EmailSenderInfo recipient fold', () => {
     expect(screen.getByTestId('recipient-lines').className).toContain('truncate');
   });
 });
+
+// A phone shows who sent it by name, as Apple Mail does; the address waits behind a tap on the name.
+describe('EmailSenderInfo on a narrow screen', () => {
+  const NAMED = { ...EMAIL, from: { name: '„Swedbank“ Auksinė paslauga', address: 'auksinepaslauga@swedbank.lt' } };
+  const narrow = matches => vi.stubGlobal('matchMedia', query => ({
+    matches: matches && query.includes('max-width'), media: query,
+    addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
+  }));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows the name only until the name is tapped', () => {
+    narrow(true);
+    render(<EmailSenderInfo email={NAMED} variant="single" expanded={false} />);
+    expect(screen.getByText('„Swedbank“ Auksinė paslauga')).toBeTruthy();
+    expect(screen.queryByTestId('sender-address')).toBeNull();
+    fireEvent.click(screen.getByText('„Swedbank“ Auksinė paslauga'));
+    expect(screen.getByTestId('sender-address').textContent).toContain('auksinepaslauga@swedbank.lt');
+  });
+
+  it('keeps the address beside the name on a wide screen', () => {
+    narrow(false);
+    render(<EmailSenderInfo email={NAMED} variant="single" expanded={false} />);
+    expect(screen.getByTestId('sender-address').textContent).toContain('auksinepaslauga@swedbank.lt');
+  });
+});

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- Changed: a new install follows the system's light or dark appearance, and keeps following it as the system switches. Settings > Appearance offers System beside Light and Dark; an install that already picked Light or Dark keeps its pick.
+- Removed: the light/dark switch from the sidebar's bottom bar and its More menu. Appearance is in Settings.
+- Added: a right click on an account in the sidebar, or a long press on the phone, offers Copy address. A long press on the phone no longer selects the account's text.
+- Changed: on the phone, a message's header shows the sender's name; tap the name to show the address.
+- Changed: on a narrow screen, Settings > Accounts no longer repeats the selected account's name and address under the list; the connection status stays.
+- Changed: on the phone, the "Your mail has a place to land" screen has no close button; Continue to MailVault (or Back) leaves it.
+- Changed: on macOS, the window can be moved from the whole header of the sidebar, the message list and the message, not only from the gaps between controls.
+- Changed: the installer disk image shows the MailVault icon.
+
 ## [2.28.0] - 2026-12-17
 
 - Changed: the MailVault onboarding thread unfolds in the inbox list like any email thread: its arrow shows every lesson under it, oldest first, each with when it came, and a click opens that lesson. Opening a lesson unfolds the thread at it. The reader shows the lesson alone, without the list of lessons above it; Previous and Next still step through them.

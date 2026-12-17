@@ -13,7 +13,6 @@ import { useAccountStore } from '../stores/accountStore';
 import { useMessageListStore } from '../stores/messageListStore';
 import { useSyncStore } from '../stores/syncStore';
 import { useUiStore } from '../stores/uiStore';
-import { useThemeStore, selectTheme } from '../stores/themeStore';
 import { useSettingsStore, getAccountInitial, getAccountColor } from '../stores/settingsStore';
 import { useAccountImages } from '../hooks/useAccountImages';
 import { AccountAvatar } from './ui/AccountAvatar';
@@ -72,8 +71,6 @@ import {
   Bug,
   HardDrive,
   PenSquare,
-  Sun,
-  Moon,
   RefreshCw,
   PanelLeftClose,
   PanelLeftOpen,
@@ -370,8 +367,6 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
   // count fell back and climbed again and looked like a reload each time.
   const cacheFilling = totalEmails > 0 && cachedCount > 0 && cachedCount < totalEmails;
 
-  const theme = useThemeStore(selectTheme);
-  const toggleTheme = useThemeStore(s => s.toggleTheme);
   const getOrderedAccounts = useSettingsStore(s => s.getOrderedAccounts);
   const displayNames = useSettingsStore(s => s.displayNames);
   const accountColors = useSettingsStore(s => s.accountColors);
@@ -769,7 +764,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
   const moreMenuUi = <SidebarMoreMenu position={moreMenu} onClose={() => setMoreMenu(null)} footerShown={footerShown} linksShown={linksShown}
     onFoldAll={collapsed ? undefined : foldAll} onUnfoldAll={collapsed ? undefined : unfoldAll}
     onCustomize={startCustomizing} onStartFocus={() => setFocusSignal(n => n + 1)} privacyOn={privacyOn} onTogglePrivacy={togglePrivacy}
-    theme={theme} onToggleTheme={toggleTheme} onReportBug={onReportBug} onReferFriend={onReferFriend}
+    onReportBug={onReportBug} onReferFriend={onReferFriend}
     onDiscord={() => openInBrowser(DISCORD_INVITE).catch(() => {})} onX={() => openInBrowser(X_PROFILE).catch(() => {})} />;
   const moreButton = glyph => <Button variant="ghost" icon size="sm" onClick={openMoreMenu} title={t('sidebar.more')} aria-label={t('sidebar.more')}
     aria-haspopup="menu" aria-expanded={!!moreMenu} data-testid="sidebar-more" className={editing ? 'is-active' : undefined}>
@@ -915,16 +910,6 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
 
         {/* Footer icons */}
         <div className="w-full py-2 border-t border-mail-border flex flex-col items-center gap-0.5 shrink-0">
-          {footerShown && <Button variant="ghost" icon size="sm"
-            onClick={toggleTheme}
-            title={theme === 'dark' ? t('sidebar.switchLightMode') : t('sidebar.switchDarkMode')}
-          >
-            {theme === 'dark' ? (
-              <Sun size={15} className="text-mail-text-muted" />
-            ) : (
-              <Moon size={15} className="text-mail-text-muted" />
-            )}
-          </Button>}
           <Button variant="ghost" icon size="sm"
             onClick={refreshCurrentView}
             title={t('sidebar.refreshEmails')}
@@ -1180,7 +1165,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
 
   return (
     <div className="mail-sidebar w-64 h-full bg-mail-surface border-r border-mail-border flex flex-col relative" data-sidebar-density={sidebarDensity}>
-      <div data-tauri-drag-region data-testid="sidebar-header" className="sidebar-header">
+      <div data-tauri-drag-region="deep" data-testid="sidebar-header" className="sidebar-header">
         <h1 className="sidebar-brand font-display font-bold">
           <span className="text-mail-accent-text">{t('sidebar.mail')}</span><span>{t('sidebar.vault')}</span>
         </h1>
@@ -1305,11 +1290,6 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
         <div className="sidebar-footer-actions">
           <PrivacyModeButton onUpgrade={() => onOpenSettings('billing')} />
           {linksShown && linkButtons}
-          <Button variant="ghost" icon size="sm" onClick={toggleTheme}
-            title={theme === 'dark' ? t('sidebar.switchLightMode') : t('sidebar.switchDarkMode')}
-            aria-label={theme === 'dark' ? t('sidebar.switchLightMode') : t('sidebar.switchDarkMode')}>
-            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-          </Button>
         </div>
         <div className="sidebar-status">
           {progressInBar && <DownloadProgress totalEmails={totalEmails} cachedCount={cachedCount} filling={cacheFilling}

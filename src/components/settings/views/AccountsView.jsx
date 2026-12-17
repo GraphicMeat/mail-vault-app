@@ -231,7 +231,11 @@ export function AccountListView({ accounts, drilldown = false, selectedId, onSel
  * onClick } }`), and the four sections as tabs (`section`, `onSection`) holding `children`.
  */
 /** `sections`: the section tabs shown (Regular leaves Aliases out); every one by default. */
-export function AccountDetailView({ panelRef, identity, saved, status, section, onSection, sections = ACCOUNT_SECTIONS, children }) {
+/**
+ * `compact`: the account list sits right above and already names the account (a narrow screen),
+ * so only the connection status stays here, not a second name and address.
+ */
+export function AccountDetailView({ panelRef, identity, saved, status, section, onSection, sections = ACCOUNT_SECTIONS, compact = false, children }) {
   const t = useT();
   const { Private } = useViewEnv();
   return (
@@ -239,7 +243,7 @@ export function AccountDetailView({ panelRef, identity, saved, status, section, 
       {identity ? (
         <>
           <header className="account-settings-identity">
-            <div className="account-settings-identity-line">
+            {!compact && <div className="account-settings-identity-line">
               <AccountAvatar className="account-settings-avatar" aria-hidden="true"
                 color={identity.color} initial={identity.initial} image={identity.image} />
               <div className="account-settings-identity-copy">
@@ -247,7 +251,7 @@ export function AccountDetailView({ panelRef, identity, saved, status, section, 
                 <p><Private kind="email">{identity.email}</Private></p>
               </div>
               <SavedBadge visible={saved} />
-            </div>
+            </div>}
             <div role="status" className={`account-settings-status ${status.tone === 'error' ? 'account-settings-status-error' : ''}`}>
               {status.tone === 'error' ? <AlertCircle size={15} aria-hidden="true" />
                 : status.tone === 'connected' ? <Check size={15} aria-hidden="true" />

@@ -30,6 +30,7 @@ import { Toast } from '../Toast';
 import { Loader } from 'lucide-react';
 import { t, useT  } from '../../i18n/index.js';
 import { DesktopViewEnv } from './DesktopViewEnv';
+import { useNarrow } from '../../ui/workspace/useNarrow';
 import { AccountListView, AccountDetailView, AccountProfileView, AccountConnectionView, AccountAdvancedView, ACCOUNT_SECTIONS } from './views/AccountsView';
 import { OutlookImapHelp } from '../OutlookImapHelp';
 
@@ -78,6 +79,8 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
 
   const [selectedAccountId, setSelectedAccountId] = useState(initialAccountId || accounts[0]?.id || null);
   const navigation = React.useContext(SettingsDrilldown);
+  // A narrow screen stacks the list above the detail: the list names the account once.
+  const narrow = useNarrow();
   const shownSections = sections || ACCOUNT_SECTIONS;
   const [section, setSection] = useState(shownSections.includes(initialSection) ? initialSection : 'profile');
   // The page's own tabs: the accounts (a list and each one's settings), the groups, their order.
@@ -749,7 +752,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
       {!navigation && <AccountListResizer listRef={listRef} width={accountListWidth} onWidth={setAccountListWidth} />}
 
       {/* Account Settings - Right Column */}
-      <AccountDetailView panelRef={panelRef}
+      <AccountDetailView panelRef={panelRef} compact={!navigation && narrow}
         identity={selectedAccount ? {
           name: getDisplayName(selectedAccountId) || selectedAccount.name || selectedAccount.email,
           email: selectedAccount.email, color: getAccountColor(accountColors, selectedAccount),

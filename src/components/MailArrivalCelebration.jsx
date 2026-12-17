@@ -32,9 +32,12 @@ export function MailArrivalCelebration({ kind = 'onboarding', onClose }) {
       aria-describedby={descriptionId}
       data-testid="mail-arrival"
     >
-      <button type="button" className="mail-arrival-close" onClick={onClose} aria-label={t('common.close')}>
-        <X size={20} />
-      </button>
+      {/* The phone leaves by Continue or system Back: no X in the corner. */}
+      {!import.meta.env.ARIA_PHONE && (
+        <button type="button" className="mail-arrival-close" onClick={onClose} aria-label={t('common.close')}>
+          <X size={20} />
+        </button>
+      )}
 
       <div className="mail-arrival-content">
         <div className="mail-arrival-stage" aria-hidden="true">

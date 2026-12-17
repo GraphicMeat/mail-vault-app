@@ -23,6 +23,8 @@
 .sidebar-insights-row:not(.sidebar-account-selected) { color: var(--mail-text-muted); }
 .sidebar-insights-row:not(.sidebar-account-selected):hover { color: var(--mail-text); }
 .sidebar-insights-collapsed { width: auto; min-width: 36px; justify-content: center; }
+/* A long press opens the row's Copy address menu: no iOS text selection or callout under it. */
+.sidebar-account-open { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .sidebar-account-open { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 48px; padding: 7px 8px; border-radius: 8px; color: inherit; text-align: left; }
 .sidebar-backup-status { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 28px; flex-shrink: 0; border-radius: 6px; }
 .sidebar-account-row > .sidebar-backup-status { margin-right: 4px; }

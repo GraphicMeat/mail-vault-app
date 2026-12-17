@@ -75,7 +75,7 @@ const QUESTIONS = [
     preview: { kind: 'pane', setting: 'layoutMode' },
   },
   {
-    // Light and dark only: the desktop theme has no "follow the system".
+    // Light and Dark; leaving the quiz puts back the pick it found, System included.
     id: 'colors',
     options: [
       { value: 'light', labelKey: 'settings.colors.light' },
@@ -83,7 +83,7 @@ const QUESTIONS = [
     ],
     read: () => useThemeStore.getState().theme,
     apply: (value) => useThemeStore.getState().setTheme(value),
-    watch: ['theme'],
+    watch: ['theme', 'themeMode'],
     preview: { kind: 'theme', setting: 'theme' },
   },
   {
@@ -125,13 +125,14 @@ function snapshot() {
     ...Object.fromEntries(SETTING_KEYS.map((key) => [key, s[key]])),
     notifications: s.notificationSettings?.enabled !== false,
     theme: useThemeStore.getState().theme,
+    themeMode: useThemeStore.getState().themeMode,
   };
 }
 
 function restore(before) {
   useSettingsStore.setState(Object.fromEntries(SETTING_KEYS.map((key) => [key, before[key]])));
   settings().setNotificationEnabled(before.notifications);
-  useThemeStore.getState().setTheme(before.theme);
+  useThemeStore.getState().setTheme(before.themeMode);
 }
 
 /**

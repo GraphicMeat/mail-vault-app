@@ -13,6 +13,7 @@ import { SenderVerificationBadge } from './EmailHeaderComponent';
 import { SenderInfoPopover } from './SenderInfoPopover';
 import { getSenderName } from '../../utils/emailParser';
 import { t, useT  } from '../../i18n/index.js';
+import { useNarrow } from '../../ui/workspace/useNarrow';
 import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { BimiLogo } from './BimiLogo';
@@ -88,6 +89,16 @@ export const EmailSenderInfo = memo(function EmailSenderInfo({
 
   const senderName = getSenderName(email);
   const hasDistinctName = email?.from?.name && email.from.name !== email.from.address;
+  // A phone-width reader names the sender and keeps the address behind a tap on the name, as
+  // Apple Mail does: a long name and address side by side do not fit. Each message opens folded.
+  const narrow = useNarrow();
+  const [addressShown, setAddressShown] = useState(false);
+  const [addressKey, setAddressKey] = useState(recipientsKey);
+  if (addressKey !== recipientsKey) {
+    setAddressKey(recipientsKey);
+    setAddressShown(false);
+  }
+  const foldAddress = narrow && hasDistinctName;
 
   // Compose to the sender. Dragging over the address to copy it ends in a
   // click on it, same as on the row.
@@ -96,6 +107,10 @@ export const EmailSenderInfo = memo(function EmailSenderInfo({
     if (!window.getSelection?.()?.isCollapsed) return;
     onReply?.(e);
   };
+
+  const onName = foldAddress
+    ? (e) => { e.stopPropagation(); setAddressShown(shown => !shown); }
+    : hasDistinctName ? openDetails : composeToSender;
 
   // No custody glyph here. The band directly above this line already states
   // where the message lives, in words, from the ROW's derivation
@@ -148,8 +163,9 @@ export const EmailSenderInfo = memo(function EmailSenderInfo({
             <span
               data-testid={hasDistinctName ? undefined : 'sender-address'}
               className="text-sm font-semibold text-mail-text truncate cursor-pointer hover:underline"
-              onClick={hasDistinctName ? openDetails : composeToSender}
-              title={hasDistinctName ? t('email.sender.senderDetails') : onReply ? t('emailActionBar.reply') : undefined}
+              onClick={onName}
+              aria-expanded={foldAddress ? addressShown : undefined}
+              title={foldAddress ? undefined : hasDistinctName ? t('email.sender.senderDetails') : onReply ? t('emailActionBar.reply') : undefined}
             >
               <Private kind="name">{senderName}</Private>
             </span>
@@ -160,7 +176,7 @@ export const EmailSenderInfo = memo(function EmailSenderInfo({
 
             {/* Sender email (only when name differs from address) — the
                 compose target. */}
-            {hasDistinctName && (
+            {hasDistinctName && (!foldAddress || addressShown) && (
               <span
                 data-testid="sender-address"
                 className="text-xs text-mail-text-muted truncate cursor-pointer hover:underline"

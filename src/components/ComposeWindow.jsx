@@ -156,7 +156,7 @@ export function ComposeWindow() {
         if (context.settings) useSettingsStore.setState(context.settings);
         if (context.theme) useThemeStore.setState(context.theme);
         const theme = useThemeStore.getState();
-        theme.setTheme(context.theme?.theme || theme.theme);
+        theme.setTheme(context.theme?.themeMode || context.theme?.theme || theme.themeMode);
         theme.setPalette(context.theme?.palette || theme.palette);
         theme.initTheme();
         await setLocale(context.settings?.language || 'en');

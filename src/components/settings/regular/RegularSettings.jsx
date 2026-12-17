@@ -4,7 +4,7 @@
 import React from 'react';
 import { Clock, HardDrive, Loader } from 'lucide-react';
 import { useSettingsStore, hasPremiumAccess } from '../../../stores/settingsStore';
-import { useThemeStore, PALETTES } from '../../../stores/themeStore';
+import { useThemeStore, PALETTES, THEME_CHOICES } from '../../../stores/themeStore';
 import { useBackupStore } from '../../../stores/backupStore';
 import { useAccountStore } from '../../../stores/accountStore';
 import { backupScheduler } from '../../../services/backupScheduler';
@@ -22,13 +22,13 @@ import { IS_APPSTORE_BUILD } from '../../../utils/buildFlags';
 import { MoreInAdvanced, RegularAppearanceView, RegularMailView } from '../views/RegularViews';
 
 export function RegularAppearance({ onEnableAdvanced }) {
-  const { theme, setTheme, palette, setPalette } = useThemeStore();
+  const { theme, themeMode, setTheme, palette, setPalette } = useThemeStore();
   const textScale = useSettingsStore(s => s.textScale);
   const setTextScale = useSettingsStore(s => s.setTextScale);
   const language = useSettingsStore(s => s.language);
   return (
     <DesktopViewEnv>
-      <RegularAppearanceView themes={['light', 'dark']} theme={theme} onTheme={setTheme} palettes={PALETTES} palette={palette}
+      <RegularAppearanceView themes={THEME_CHOICES} theme={themeMode} drawn={theme} onTheme={setTheme} palettes={PALETTES} palette={palette}
         onPalette={setPalette} scales={TEXT_SCALES} textScale={textScale} onTextScale={setTextScale}
         language={language} onLanguage={code => { setLocale(code).catch(() => {}); }}>
         <MoreInAdvanced pageId="appearance" onEnable={onEnableAdvanced} />

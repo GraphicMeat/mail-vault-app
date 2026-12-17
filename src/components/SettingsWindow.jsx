@@ -145,8 +145,8 @@ export function SettingsWindow() {
         });
         unsubscribeTheme = useThemeStore.subscribe((state, previous) => {
           if (suppressRelay) return;
-          if (state.theme !== previous.theme || state.palette !== previous.palette || state.customPalette !== previous.customPalette) {
-            void emit('settings-window-change', { token, theme: { theme: state.theme, palette: state.palette, customPalette: state.customPalette } });
+          if (state.theme !== previous.theme || state.themeMode !== previous.themeMode || state.palette !== previous.palette || state.customPalette !== previous.customPalette) {
+            void emit('settings-window-change', { token, theme: { theme: state.theme, themeMode: state.themeMode, palette: state.palette, customPalette: state.customPalette } });
           }
         });
         unsubscribeMail = useMailStore.subscribe((state, previous) => {

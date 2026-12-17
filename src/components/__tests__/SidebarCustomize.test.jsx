@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { Sidebar } from '../Sidebar';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -137,6 +137,48 @@ describe('Sidebar customization', () => {
     render(<Sidebar />);
     const menu = openMenu();
     expect(within(menu).getAllByRole('menuitem').map(item => item.textContent)).toEqual([t('sidebar.customize.open'), t('sidebar.foldAll'), t('sidebar.unfoldAll')]);
+  });
+
+  // Appearance lives in Settings: the sidebar has no light/dark switch, in the bar, on the rail or in More.
+  it('has no appearance switch, with or without the bottom bar', () => {
+    const names = [t('sidebar.switchLightMode'), t('sidebar.switchDarkMode')];
+    const { unmount } = render(<Sidebar />);
+    for (const name of names) expect(screen.queryByRole('button', { name }), name).toBeNull();
+    unmount();
+    useSettingsStore.setState({ sidebarFooter: false });
+    const second = render(<Sidebar />);
+    const menu = openMenu();
+    for (const name of names) expect(within(menu).queryByRole('menuitem', { name }), name).toBeNull();
+    second.unmount();
+    useSettingsStore.setState({ sidebarFooter: true, sidebarCollapsed: true });
+    render(<Sidebar />);
+    for (const name of names) expect(screen.queryByTitle(name), name).toBeNull();
+  });
+
+  // An account row offers its address to copy: a right click, or a long press on a phone, opens
+  // the menu, and the row's text is never selected by the press.
+  it('offers Copy address on an account row', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    render(<Sidebar />);
+    const row = screen.getByRole('button', { name: /studio@example\.com/ });
+    fireEvent.contextMenu(row);
+    const menu = screen.getByRole('menu');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: t('contacts.action.copy') }));
+    expect(writeText).toHaveBeenCalledWith('studio@example.com');
+  });
+
+  it('opens the copy menu on a long press', () => {
+    vi.useFakeTimers();
+    try {
+      render(<Sidebar />);
+      const row = screen.getByRole('button', { name: /studio@example\.com/ });
+      fireEvent.pointerDown(row, { pointerId: 1, button: 0, isPrimary: true, clientX: 10, clientY: 10 });
+      act(() => { vi.advanceTimersByTime(600); });
+      expect(within(screen.getByRole('menu')).getByRole('menuitem', { name: t('contacts.action.copy') })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('still shows a running focus session and privacy mode with the bottom bar hidden', () => {

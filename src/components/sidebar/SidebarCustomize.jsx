@@ -4,7 +4,7 @@
 // `sidebarProgressAt`, `accountOrder`); see utils/sidebarCustomize.js. Nothing here changes a default.
 import React, { useEffect } from 'react';
 import {
-  ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronUp, Eye, EyeOff, Gift, Bug, HardDrive, Inbox, Link, Moon, Shield, SlidersHorizontal, Sun, Timer,
+  ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronUp, Eye, EyeOff, Gift, Bug, HardDrive, Inbox, Link, Shield, SlidersHorizontal, Timer,
 } from 'lucide-react';
 import '../../styles/account-settings-navigation.css';
 import { Popover, MenuItem } from '../ui/Popover';
@@ -26,7 +26,7 @@ import { SHORTCUT_LABELS, SIDEBAR_SHORTCUTS } from '../../utils/sidebarCustomize
  * nothing is lost by hiding the bar).
  */
 export function SidebarMoreMenu({ position, onClose, footerShown, linksShown = footerShown, onFoldAll, onUnfoldAll, onCustomize, onStartFocus, privacyOn, onTogglePrivacy,
-  theme, onToggleTheme, onReportBug, onReferFriend, onDiscord, onX }) {
+  onReportBug, onReferFriend, onDiscord, onX }) {
   const t = useT();
   const run = action => () => { onClose(); action?.(); };
   return (
@@ -41,10 +41,6 @@ export function SidebarMoreMenu({ position, onClose, footerShown, linksShown = f
         <MenuItem onClick={run(onStartFocus)}><Timer size={14} aria-hidden="true" />{t('sidebar.menu.startFocus')}</MenuItem>
         <MenuItem role="menuitemcheckbox" aria-checked={!!privacyOn} onClick={run(onTogglePrivacy)}>
           <Shield size={14} aria-hidden="true" />{t('privacy.title')}
-        </MenuItem>
-        <MenuItem onClick={run(onToggleTheme)}>
-          {theme === 'dark' ? <Sun size={14} aria-hidden="true" /> : <Moon size={14} aria-hidden="true" />}
-          {theme === 'dark' ? t('sidebar.switchLightMode') : t('sidebar.switchDarkMode')}
         </MenuItem>
       </>}
       {!linksShown && <>

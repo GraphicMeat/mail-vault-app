@@ -440,6 +440,7 @@ fi
 
 CREATE_DMG_ARGS=(
     --volname "$APP_NAME"
+    --volicon "$PROJECT_DIR/src-tauri/icons/icon.icns"
     --window-pos 100 100
     --window-size 660 600
     --background "$PROJECT_DIR/src-tauri/icons/dmg-background.png"

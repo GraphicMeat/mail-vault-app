@@ -18,14 +18,19 @@ export async function hydratePhone() {
   for(const key of Object.keys(PREF_DEFAULTS)){
     if(key in prefs)(themeFields.includes(key)?theme:settings)[key]=prefs[key];
   }
-  if(theme.theme==='system')theme.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+  // The engine's `theme` is the pick ('system' | 'light' | 'dark'): the theme store's `themeMode`.
+  theme.themeMode=['system','light','dark'].includes(theme.theme)?theme.theme:'system';
+  if(theme.themeMode==='system')theme.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
   stores.set(settingsKey,JSON.stringify({state:settings,version:23}));
   stores.set(themeKey,JSON.stringify({state:theme,version:0}));
   writable=true;
   return settings;
 }
 
-async function commit(name,before,after) {
+// The theme store draws `theme` and keeps the pick in `themeMode`; the engine stores the pick.
+const enginePrefs=(name,state)=>name===themeKey&&state.themeMode?{...state,theme:state.themeMode}:state;
+async function commit(name,rawBefore,rawAfter) {
+  const before=enginePrefs(name,rawBefore),after=enginePrefs(name,rawAfter);
   const delta={};
   for(const key of Object.keys(PREF_DEFAULTS)){
     if(themeFields.includes(key)!==(name===themeKey)||!(key in after))continue;

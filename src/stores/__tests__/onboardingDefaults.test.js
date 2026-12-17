@@ -21,8 +21,9 @@ const { useSettingsStore } = await import('../settingsStore');
 const { DEFAULT_QUICK_ACTIONS, normalizeQuickActions } = await import('../../utils/quickActions');
 
 describe('onboarding defaults a brand-new user sees', () => {
-  it('new installs default to the light blue theme and blue icon', () => {
-    expect(useThemeStore.getState()).toMatchObject({ theme: 'light', palette: 'blue' });
+  // The theme follows the system (jsdom has no matchMedia: drawn light).
+  it('new installs follow the system appearance, with the blue palette and blue icon', () => {
+    expect(useThemeStore.getState()).toMatchObject({ themeMode: 'system', theme: 'light', palette: 'blue' });
     expect(useSettingsStore.getState().appIcon).toBe('blue');
   });
 

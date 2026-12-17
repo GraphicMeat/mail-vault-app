@@ -13,11 +13,25 @@ export const selectTheme = (s) => s.captureTheme ?? s.theme;
 // sets, not replacements. Custom is the person's own colours (utils/customPalette.js).
 export const PALETTES = ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'blue', 'custom'];
 
+// The system's light or dark now (light when it cannot tell, as launch-theme.js decides).
+const DARK_QUERY = '(prefers-color-scheme: dark)';
+export function systemTheme() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'light';
+  return window.matchMedia(DARK_QUERY).matches ? 'dark' : 'light';
+}
+const THEME_MODES = ['system', 'light', 'dark'];
+// The theme picker's choices, in order.
+export const THEME_CHOICES = THEME_MODES;
+let watchingSystem = false;
+
 export const useThemeStore = create(
   persist(
     (set, get) => ({
+      // `themeMode`: what the person picked, 'system' (the default: follow the system's light or
+      // dark, live) or a fixed 'light' / 'dark'. `theme`: the one drawn now, always light or dark.
+      themeMode: 'system',
       theme: (typeof document !== 'undefined' && document.documentElement.dataset.shell && document.documentElement.dataset.theme)
-        || (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
+        || systemTheme(),
       palette: 'blue', // one of PALETTES; independent of light/dark
       // The Custom palette's colours, per theme: { dark: { seed, over }, light: { seed, over } }.
       // Kept while another palette is picked, so switching back finds them.
@@ -30,16 +44,14 @@ export const useThemeStore = create(
       // own choice; never persisted, like captureTheme.
       captureMailTheme: null,
 
-      toggleTheme: () => {
-        const newTheme = get().theme === 'dark' ? 'light' : 'dark';
-        set({ theme: newTheme });
-        document.documentElement.setAttribute('data-theme', newTheme);
-      },
-      
-      setTheme: (theme) => {
-        if (!['light', 'dark'].includes(theme)) return;
-        set({ theme });
-        document.documentElement.setAttribute('data-theme', theme);
+      toggleTheme: () => get().setTheme(get().theme === 'dark' ? 'light' : 'dark'),
+
+      /** 'system', 'light' or 'dark'. */
+      setTheme: (mode) => {
+        if (!THEME_MODES.includes(mode)) return;
+        const theme = mode === 'system' ? systemTheme() : mode;
+        set({ themeMode: mode, theme });
+        document.documentElement.setAttribute('data-theme', get().captureTheme ?? theme);
       },
 
       setCaptureTheme: (theme) => {
@@ -76,6 +88,19 @@ export const useThemeStore = create(
       },
       
       initTheme: () => {
+        if (get().themeMode === 'system' && get().theme !== systemTheme()) set({ theme: systemTheme() });
+        if (!watchingSystem && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+          watchingSystem = true;
+          const media = window.matchMedia(DARK_QUERY);
+          const follow = () => {
+            if (get().themeMode !== 'system') return;
+            const next = systemTheme();
+            set({ theme: next });
+            document.documentElement.setAttribute('data-theme', get().captureTheme ?? next);
+          };
+          if (media.addEventListener) media.addEventListener('change', follow);
+          else media.addListener?.(follow);
+        }
         const theme = get().captureTheme ?? get().theme;
         document.documentElement.setAttribute('data-theme', theme);
         applyCustomPalette(get().customPalette);
@@ -85,19 +110,30 @@ export const useThemeStore = create(
     {
       name: 'mailvault-theme',
       storage: createJSONStorage(() => safeStorage),
-      partialize: (s) => ({ theme: s.theme, palette: s.palette, customPalette: s.customPalette }),
+      // Following the system stores no fixed theme, so nothing (the shell's launch paint included)
+      // pins the one drawn at the moment.
+      partialize: (s) => (s.themeMode === 'system'
+        ? { themeMode: s.themeMode, palette: s.palette, customPalette: s.customPalette }
+        : { theme: s.theme, themeMode: s.themeMode, palette: s.palette, customPalette: s.customPalette }),
       // A palette this build does not know falls back to the current one; the custom colours
       // are normalized (an older document has none).
-      merge: (persisted, current) => ({
+      // A document from before system mode keeps the theme it saved.
+      merge: (persisted, current) => {
+        const saved = persisted?.theme === 'light' || persisted?.theme === 'dark' ? persisted.theme : null;
+        const themeMode = THEME_MODES.includes(persisted?.themeMode) ? persisted.themeMode : saved || 'system';
+        return {
         ...current,
         ...(persisted || {}),
+        themeMode,
+        theme: themeMode === 'system' ? current.theme : themeMode,
         palette: PALETTES.includes(persisted?.palette) ? persisted.palette : current.palette,
         customPalette: normalizeCustomPalette(persisted?.customPalette),
-      }),
+        };
+      },
       onRehydrateStorage: () => (state) => {
         if (!state) return;
         state.initTheme();
-        rememberTheme(state.theme);
+        rememberTheme(state.themeMode === 'system' ? null : state.theme);
       },
     }
   )
@@ -105,5 +141,7 @@ export const useThemeStore = create(
 
 // Temporary export themes never become the next launch theme.
 useThemeStore.subscribe((state, previous) => {
-  if (state.theme !== previous.theme && typeof document !== 'undefined') rememberTheme(state.theme);
+  if ((state.theme !== previous.theme || state.themeMode !== previous.themeMode) && typeof document !== 'undefined') {
+    rememberTheme(state.themeMode === 'system' ? null : state.theme);
+  }
 });

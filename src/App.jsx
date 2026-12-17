@@ -293,7 +293,7 @@ function App() {
         accountMailboxes: Object.fromEntries((state.accounts || []).map(account => [account.id,
           getAccountCacheMailboxes(account.id) || (account.id === state.activeAccountId ? state.mailboxes : [])])),
         settings: Object.fromEntries(Object.entries(useSettingsStore.getState()).filter(([, value]) => typeof value !== 'function')),
-        theme: { theme: useThemeStore.getState().theme, palette: useThemeStore.getState().palette, customPalette: useThemeStore.getState().customPalette },
+        theme: { theme: useThemeStore.getState().theme, themeMode: useThemeStore.getState().themeMode, palette: useThemeStore.getState().palette, customPalette: useThemeStore.getState().customPalette },
         quickActionScope: currentQuickActionScopeSnapshot(),
         // Mail renders here: Network Activity's remote-images line reads this window's count.
         remoteImages: useNetActivityStore.getState().remoteImages,
@@ -431,7 +431,8 @@ function App() {
           if (event.payload.accounts) useMailStore.setState({ accounts: event.payload.accounts });
           if (event.payload.theme) {
             const theme = useThemeStore.getState();
-            if (event.payload.theme.theme !== theme.theme) theme.setTheme(event.payload.theme.theme);
+            const mode = event.payload.theme.themeMode || event.payload.theme.theme;
+            if (mode !== theme.themeMode || event.payload.theme.theme !== theme.theme) theme.setTheme(mode);
             if (event.payload.theme.customPalette && event.payload.theme.customPalette !== theme.customPalette) theme.replaceCustomPalette(event.payload.theme.customPalette);
             if (event.payload.theme.palette !== theme.palette) theme.setPalette(event.payload.theme.palette);
           }
@@ -472,8 +473,8 @@ function App() {
       if (Object.keys(changed).length) forward({ settings: changed });
     });
     const stopTheme = useThemeStore.subscribe((state, previous) => {
-      if (state.theme !== previous.theme || state.palette !== previous.palette || state.customPalette !== previous.customPalette) {
-        forward({ theme: { theme: state.theme, palette: state.palette, customPalette: state.customPalette } });
+      if (state.theme !== previous.theme || state.themeMode !== previous.themeMode || state.palette !== previous.palette || state.customPalette !== previous.customPalette) {
+        forward({ theme: { theme: state.theme, themeMode: state.themeMode, palette: state.palette, customPalette: state.customPalette } });
       }
     });
     const stopMail = useMailStore.subscribe((state, previous) => {

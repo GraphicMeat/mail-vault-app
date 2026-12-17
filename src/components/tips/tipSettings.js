@@ -84,12 +84,12 @@ export const TIP_SETTINGS = {
   },
   layoutMode: { ...plain('layoutMode', 'setLayoutMode'), refusal: emailViewOnly },
   threadMode: plain('threadMode', 'setThreadMode'),
-  // Light and dark only: the desktop theme has no "follow the system" (setTheme refuses it).
+  // The tip offers Light and Dark; Reset goes back to the default, following the system.
   theme: {
     store: 'theme',
     read: (s) => s.theme,
     write: (value) => theme().setTheme(value),
-    reset: () => theme().setTheme(freshTheme().theme),
+    reset: () => theme().setTheme('system'),
   },
   palette: {
     store: 'theme',

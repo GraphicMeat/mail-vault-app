@@ -1,5 +1,7 @@
-import React, { memo } from 'react';
-import { AlertCircle, CheckCircle2, Loader } from 'lucide-react';
+import React, { memo, useRef, useState } from 'react';
+import { AlertCircle, CheckCircle2, Copy, Loader } from 'lucide-react';
+import { Popover, MenuItem } from '../ui/Popover';
+import { createLongPress } from '../../mobile/gestures/recognizers';
 import { FoldGlyph } from './FoldGlyph';
 import { useSettingsStore, hasPremiumAccess } from '../../stores/settingsStore';
 import { useAccountHoverStore } from '../../stores/accountHoverStore';
@@ -122,6 +124,43 @@ export function FoldChevron({ name, folded, onToggle, side = 'left', label: give
   );
 }
 
+/**
+ * The account row's own menu: Copy address. A right click opens it, and on a touch screen a long
+ * press does (iOS has no right click, and its own text selection is turned off on the row).
+ * Returns the row button's handlers and the menu to draw. A press that opened the menu swallows
+ * the click that ends it, so the account is not opened as well.
+ */
+function useAccountCopyMenu(email) {
+  const t = useT();
+  const [at, setAt] = useState(null);
+  const opened = useRef(false);
+  const press = useRef(null);
+  if (!press.current) press.current = createLongPress({ onFire: ({ x, y }) => { opened.current = true; setAt({ top: y, left: x }); } });
+  const close = () => setAt(null);
+  const copy = () => {
+    close();
+    navigator.clipboard?.writeText(email)?.catch?.(() => {});
+  };
+  const handlers = {
+    onContextMenu: event => { event.preventDefault(); setAt({ top: event.clientY, left: event.clientX }); },
+    onPointerDown: event => { if (event.button > 0 || event.isPrimary === false) return; opened.current = false; press.current.down(event.clientX, event.clientY); },
+    onPointerMove: event => press.current.move(event.clientX, event.clientY),
+    onPointerUp: () => press.current.up(),
+    onPointerCancel: () => press.current.cancel(),
+  };
+  const swallowClick = () => {
+    if (!opened.current) return false;
+    opened.current = false;
+    return true;
+  };
+  const menu = (
+    <Popover open={!!at} onClose={close} style={at || undefined} role="menu" data-testid="account-row-menu">
+      <MenuItem onClick={copy}><Copy size={14} aria-hidden="true" />{t('contacts.action.copy')}</MenuItem>
+    </Popover>
+  );
+  return { handlers, swallowClick, menu };
+}
+
 /** Account identity is the same in both navigation styles. Folder style is independent. */
 export const ExpandedAccountRow = memo(function ExpandedAccountRow({
   account, label, isActive, color, initial, image = null, unifiedInbox, connectionStatus,
@@ -137,6 +176,7 @@ export const ExpandedAccountRow = memo(function ExpandedAccountRow({
   const foldName = showAddress ? pa(label, 'name') : pa(account.email, 'email');
   // A list row in a spanning view is pointing at this account.
   const pointed = useAccountHoverStore(s => s.accountId === account.id);
+  const copyMenu = useAccountCopyMenu(account.email);
   return (
     <div className={`sidebar-account-row ${marked ? 'sidebar-account-selected' : ''}${pointed ? ' sidebar-account-pointed' : ''}${foldable ? ` sidebar-account-foldable sidebar-account-fold-${foldSide}` : ''}`}>
       {foldable && foldSide === 'left' && <FoldChevron name={foldName} folded={folded} onToggle={onToggleFold} side="left" />}
@@ -144,7 +184,8 @@ export const ExpandedAccountRow = memo(function ExpandedAccountRow({
         aria-label={showAddress ? `${pa(label, 'name')}, ${pa(account.email, 'email')}` : pa(account.email, 'email')}
         aria-current={marked ? 'true' : undefined}
         title={showAddress ? `${pa(label, 'name')} - ${pa(account.email, 'email')}` : pa(account.email, 'email')}
-        onClick={onActivate} onDoubleClick={onActivateInbox}>
+        {...copyMenu.handlers}
+        onClick={event => { if (!copyMenu.swallowClick()) onActivate?.(event); }} onDoubleClick={onActivateInbox}>
         <AccountAvatar className="sidebar-account-avatar" color={color} initial={initial} image={image} aria-hidden="true" />
         <span className="sidebar-account-label">
           <span className="sidebar-account-name"><Private kind="name">{label}</Private></span>
@@ -162,6 +203,7 @@ export const ExpandedAccountRow = memo(function ExpandedAccountRow({
       <BackupStatusIcon accountId={account.id} onClick={onOpenBackup} />
       {trailing}
       {foldable && foldSide === 'right' && <FoldChevron name={foldName} folded={folded} onToggle={onToggleFold} side="right" />}
+      {copyMenu.menu}
     </div>
   );
 });
