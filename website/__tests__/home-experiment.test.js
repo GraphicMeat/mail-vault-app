@@ -43,7 +43,8 @@ it('serves sticky private HTML with no redirect and bypasses ineligible requests
     mkdirSync(join(root,'b'));
     writeFileSync(join(root,'b/site-test.json'),JSON.stringify(['b/index.html','b/billing-success.html']));
     for(const f of ['index.html','b/index.html']) writeFileSync(join(root,f),read(f));
-    const serve=delivery.delivery({store:store(),auth:{isOwner:()=>false}},root);
+    const counters=store();
+    const serve=delivery.delivery({store:counters,auth:{isOwner:()=>false}},root);
     const get=(url='/',headers={})=>new Promise(resolve=>{
       const result={status:200};
       serve({path:url.split('?')[0],originalUrl:url,method:'GET',headers:{'user-agent':'Mozilla/5.0',...headers}},
@@ -53,7 +54,10 @@ it('serves sticky private HTML with no redirect and bypasses ineligible requests
     expect(first.status).toBe(200);
     expect(first['Cache-Control']).toBe('private, no-store');
     expect(first['Set-Cookie']).toMatch(/^__Host-mv-site-v3=[ab]; Path=\/; Secure; HttpOnly; SameSite=Lax;/);
-    expect((await get('/',{cookie:first['Set-Cookie'].split(';')[0]})).body).toBe(first.body);
+    expect((await get('/',{cookie:first['Set-Cookie'].split(';')[0]})).body).toBe(first.body.replace('"experiment_view","other"', '"experiment_view","returning"'));
+    expect((await get('/',{'sec-fetch-mode':'navigate','sec-fetch-dest':'document'})).body).toContain('"experiment_view","navigation"');
+    expect((await get('/',{accept:'text/html'})).body).toContain('"experiment_view","html"');
+    expect((await get('/install.html')).status).toBe(204);
     for(const arm of ['a','b']){
       const response=await get('/',{cookie:'__Host-mv-site-v3='+arm});
       expect(response.body).toContain('site-coast-v3-'+arm);
@@ -67,20 +71,24 @@ it('serves sticky private HTML with no redirect and bypasses ineligible requests
     expect(preview['Set-Cookie']).toBeUndefined();
     expect(preview.body).toContain('data-variant="b"');
     expect(preview.body).not.toContain('site-coast-v3-b');
+    const {a,b}=JSON.parse(counters.metaGet(experiment.counterKey)).diagnostics;
+    for(const [key,n] of Object.entries({navigation:1,html:1,other:2,fallback:1})){
+      expect((a[key]||0)+(b[key]||0)).toBe(n);
+    }
     clock.mockReturnValue(experiment.end);
     expect((await get()).status).toBe(204);
   } finally {clock.mockRestore();rmSync(root,{recursive:true,force:true});}
 });
 
 it('sends exposure immediately with just the pathname and honors browser opt-outs', async () => {
-  const html=delivery.prepare(read('b/index.html'),'b/index.html','b');
+  const html=delivery.prepare(read('b/index.html'),'b/index.html','b',true,'navigation');
   const code=html.match(/<script>(\(function boot[\s\S]*?)<\/script>/)[1];
   const sendBeacon=vi.fn(()=>true);
   for(const localStorage of [{},{gm_ignore:'true'},{'mv-ad-source':'off'}]){
     runInNewContext(code,{window:{},navigator:{sendBeacon},Blob,location:new URL('https://mailvaultapp.com/?secret=hidden'),localStorage});
   }
   expect(sendBeacon).toHaveBeenCalledTimes(1);
-  expect(JSON.parse(await sendBeacon.mock.calls[0][1].text())).toEqual({v:1,s:'mailvault',g:experiment.tags[1],e:[{t:'custom',n:'experiment_view',p:'/'}]});
+  expect(JSON.parse(await sendBeacon.mock.calls[0][1].text())).toEqual({v:1,s:'mailvault',g:experiment.tags[1],e:[{t:'custom',n:'experiment_view',p:'/',pr:{delivery:'navigation'}}]});
 });
 
 it('carries only valid cohorts through Stripe without changing the trial', async () => {
@@ -111,7 +119,7 @@ it('separates free trial activation from a later positive invoice', async () => 
 
 it('separates the original test and deduplicates repeated views per sitewide session', async () => {
   const events = {prepare: vi.fn(sql => ({
-    get: () => ({ sessions: 4, enrolled: 2 }),
+    get: () => ({ total: 5, sessions: 4, enrolled: 2 }),
     all: (a,b) => {
       expect(sql).toContain('GROUP BY tag, session_id');
       return [{tag:a, exposed: a === experiment.tags[0] ? 2 : 6}];
@@ -124,4 +132,32 @@ it('separates the original test and deduplicates repeated views per sitewide ses
   expect(sitewide).toContain('Paid subscriptions</th><td>0 · 0.00%');
   expect(previous).toContain('Exposed sessions</th><td>6</td>');
   expect(previous).toContain('Paid subscriptions</th><td>1 · 16.67%');
+});
+
+it('separates activity, qualifying sessions and new view beacons across rollout', async () => {
+  const {DatabaseSync} = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec(`CREATE TABLE meta(key,val);
+      CREATE TABLE events(site_id,ts,session_id,tag,path,type,name,props_json);`);
+    const t = experiment.start + 1000;
+    db.prepare('INSERT INTO meta VALUES (?,?)').run(experiment.counterKey,JSON.stringify({
+      started:experiment.start,a:100,b:100,diagnostics:{started:t,a:{navigation:2},b:{other:3}}
+    }));
+    const add = db.prepare("INSERT INTO events VALUES ('mailvault',?,?,?,'/',?,?,?)");
+    const [a,b] = experiment.tags;
+    add.run(t-1,1,a,'custom','experiment_view','{"delivery":"navigation"}');
+    add.run(t,1,a,'custom','experiment_view','{"delivery":"navigation"}');
+    add.run(t,1,a,'custom','experiment_view','{"delivery":"returning"}');
+    add.run(t,2,b,'duration',null,null);
+    add.run(t,3,'old','pageview',null,null);
+    add.run(t,4,b,'custom','experiment_view','invalid');
+    const html = await experiment.report(db,{execute:async()=>[[]]});
+    expect(html).toContain('2 of 3 recorded sessions');
+    expect(html).toContain('<b>4</b>Any activity');
+    expect(html).toContain('<b>1</b>Other events only');
+    expect(html).toContain('1 / 2 · 50.0%');
+    expect(html).toContain('0 / 3 · 0.0%');
+    expect(html).toContain('existing test cookie · A 1 · B 0');
+  } finally { db.close(); }
 });

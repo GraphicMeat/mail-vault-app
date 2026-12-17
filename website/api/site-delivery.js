@@ -28,18 +28,24 @@ function routes(generated) {
 
 // One process owns the SQLite store. Save the shuffled remainder with the
 // counters so a restart never restarts a block. No per-visitor records.
-function allocate(store, random = randomInt) {
+function allocate(store, random = randomInt, source) {
   const key = experiment.counterKey;
   const state = JSON.parse(store.metaGet(key) || '{"a":0,"b":0,"pool":[]}');
   if (!state.pool.length) state.pool = ['a','b','a','b'];
   const [arm] = state.pool.splice(random(state.pool.length), 1);
   state[arm]++;
+  if (source) {
+    // Persist aggregate counts alongside the existing shuffle in one write.
+    state.diagnostics ??= {started:Date.now(), a:{}, b:{}};
+    const counts = state.diagnostics[arm];
+    counts[source] = (counts[source] || 0) + 1;
+  }
   store.metaSet(key, JSON.stringify(state));
   return arm;
 }
 
 // Serialized inline, before the demo module, checkout forms and deferred tracker.
-function boot(arm, tag, event) {
+function boot(arm, tag, event, source) {
   window.mvDesign = arm;
   if (!tag) return;
   try {
@@ -54,13 +60,13 @@ function boot(arm, tag, event) {
       } catch { /* fall back to keepalive */ }
       fetch('/gm/e', {method:'POST', body, keepalive:true, headers:{'Content-Type':'application/json'}}).catch(()=>{});
     };
-    if (event) window.mvExperimentEvent(event);
+    if (event) window.mvExperimentEvent(event, source ? {delivery:source} : undefined);
   } catch { /* A storage or analytics restriction never blocks the page. */ }
 }
 
 const tracker = /<script defer(?:="")? src="\/gm\.js[^"]*"[^>]*>\s*<\/script>/;
 const charset = /<meta charset=[^>]+>/i;
-function prepare(html, file, arm, track = true) {
+function prepare(html, file, arm, track = true, source) {
   if (!tracker.test(html) || !charset.test(html) || html.includes('window.mvHomeTest')) {
     throw Error('Unexpected experiment markup in ' + file);
   }
@@ -75,7 +81,7 @@ function prepare(html, file, arm, track = true) {
     }
     html = html.replace(/(<a\b[^>]*?\shref=")\/b\//g, '$1/');
   }
-  const args = [arm,tag,event].map(x=>JSON.stringify(x)).join(',');
+  const args = [arm,tag,event,source || null].map(x=>JSON.stringify(x)).join(',');
   return html.replace(charset, m => m + '<script>(' + boot + ')(' + args + ')</script>')
     .replace(tracker, '$&<script>if(window.mvHomeTest)document.currentScript.previousElementSibling.dataset.tag=window.mvHomeTest</script>')
     .replace(/web-checkout\.js(?:\?v=[^"]*)?"/g, 'web-checkout.js?v=server3"')
@@ -111,14 +117,29 @@ function delivery(tracker, root = '/var/www/mailvaultapp') {
         (returning ? !saved : ['token','session_id','cs','code'].some(k=>query.has(k))))) return pass();
     const owner = tracker.auth.isOwner(req);
     const fresh = !preview && !saved && !owner;
+    // Fetch Metadata is a signal only. Never change eligibility based on it.
+    const source = !fresh ? 'returning' :
+      req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document'
+        ? 'navigation' : /text\/html/i.test(req.headers.accept || '') ? 'html' : 'other';
     const arm = preview ? (path.startsWith('/b/') || query.get('mv-preview')==='b' ? 'b':'a') :
-      saved || (owner ? (path.startsWith('/b/') ? 'b':'a') : allocate(tracker.store));
+      saved || (owner ? (path.startsWith('/b/') ? 'b':'a') : allocate(tracker.store, randomInt, source));
     const file = files[arm];
+    const fallback = () => {
+      if (fresh) {
+        try {
+          const state = JSON.parse(tracker.store.metaGet(experiment.counterKey));
+          const counts = state.diagnostics[arm];
+          counts.fallback = (counts.fallback || 0) + 1;
+          tracker.store.metaSet(experiment.counterKey, JSON.stringify(state));
+        } catch (error) { console.error('Delivery diagnostic failed', error.message); }
+      }
+      return pass();
+    };
     readFile(join(root,file),'utf8',(err,html)=>{
-      if (err) return pass();
+      if (err) return fallback();
       let body;
-      try { body = prepare(html,file,arm,!preview && !owner); }
-      catch (error) { console.error(error.message); return pass(); }
+      try { body = prepare(html,file,arm,!preview && !owner,source); }
+      catch (error) { console.error(error.message); return fallback(); }
       if (fresh) res.set('Set-Cookie', cookie+'='+arm+'; Path=/; Secure; HttpOnly; SameSite=Lax; Expires='+new Date(experiment.end).toUTCString());
       res.set('Content-Type','text/html; charset=utf-8');
       res.end(body);
