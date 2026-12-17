@@ -51,17 +51,18 @@ describe('text size and font', () => {
 
 describe('list rows', () => {
   it('the default row fits its lines at the phone base', () => {
-    // (sender 25 + subject 25 + one preview line 22.5) rounded up, plus 18 of padding.
-    expect(rowHeight(PREF_DEFAULTS)).toBe(91);
-    expect(ROW_HEIGHT).toBe(91);
+    // Sender and subject take 25px each, two previews take 45px, plus 18px padding.
+    expect(rowHeight(PREF_DEFAULTS)).toBe(113);
+    expect(rowHeight({ ...PREF_DEFAULTS, listPreviewLines: 1 })).toBe(91);
+    expect(ROW_HEIGHT).toBe(113);
   });
 
   it('density, preview lines and text size set the height, never under the tap minimum', () => {
     const h = (p) => rowHeight({ ...PREF_DEFAULTS, ...p });
-    expect(h({ listDensity: 'compact' })).toBeLessThan(91);
-    expect(h({ listPreviewLines: 0 })).toBeLessThan(91);
+    expect(h({ listDensity: 'compact' })).toBeLessThan(113);
+    expect(h({ listPreviewLines: 0 })).toBeLessThan(113);
     expect(h({ listPreviewLines: 3 })).toBeGreaterThan(h({ listPreviewLines: 2 }));
-    expect(h({ textScale: 1.5 })).toBeGreaterThan(91);
+    expect(h({ textScale: 1.5 })).toBeGreaterThan(113);
     expect(h({ textScale: 0.9, listDensity: 'compact', listPreviewLines: 0 })).toBeGreaterThanOrEqual(44);
   });
 
