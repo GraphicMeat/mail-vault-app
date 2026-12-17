@@ -116,7 +116,7 @@
   <main id="main" class="pt-24 pb-20">
     <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
       <h1 class="text-4xl font-bold mb-2">Privacy Policy</h1>
-      <p class="text-slate-500 dark:text-slate-400 mb-10">Last updated: December 11, 2026</p>
+      <p class="text-slate-500 dark:text-slate-400 mb-10">Last updated: December 17, 2026</p>
 
       <div class="prose prose-slate dark:prose-invert max-w-none space-y-8">
 
@@ -147,6 +147,7 @@
             <li><strong>Premium.</strong> If you subscribe to Premium, the email address you choose for the subscription, a random identifier for this device, its name, platform, operating system version, and app version are sent to our billing server to manage your subscription and devices. Payments are processed by Stripe. Billing never uses or receives Google user data or any email content.</li>
             <li><strong>AI features you turn on.</strong> AI features run on your computer by default, using your operating system's on-device model or an open-weight model you download once from Hugging Face and then run offline. If you connect your own AI provider instead, the text you ask it to work on is sent to that provider under your own account and its terms. Mail from Gmail and Google Workspace accounts is never sent to a connected AI provider; it is only processed on your computer (see Google User Data below).</li>
             <li><strong>Images in messages.</strong> Showing images hosted elsewhere contacts the server that hosts them, as in any email client.</li>
+            <li><strong>Account pictures from Gravatar.</strong> To show a picture for an account that has none of its own, the app asks Gravatar (gravatar.com, run by Automattic) for one. Only a SHA-256 hash of the account's email address is sent, never the address itself, and Gravatar sees your IP address as with any request. Answers are kept on your computer for a week. Accounts signed in with Google are never looked up. Turn this off in Settings &gt; Accounts &gt; Advanced (&ldquo;Load account pictures from Gravatar&rdquo;). A picture you choose yourself stays on your computer.</li>
           </ul>
         </section>
 
@@ -172,6 +173,9 @@
           </ul>
           <p class="text-slate-600 dark:text-slate-400 leading-relaxed mt-3">
             No email content, mail account address, or contact list is part of any of these requests. Signing in to a mail account with Google or Microsoft goes directly from the phone to that provider, and we receive none of it.
+          </p>
+          <p class="text-slate-600 dark:text-slate-400 leading-relaxed mt-3">
+            Like the desktop app, the phone app asks Gravatar for a picture for each account that has none of its own, sending only a SHA-256 hash of the account's address (never for accounts signed in with Google). This request goes from the phone to Gravatar, not to us, and you can turn it off in Settings &gt; Accounts &gt; Advanced.
           </p>
           <p class="text-slate-600 dark:text-slate-400 leading-relaxed mt-3">
             Removing an account in the app deletes its tokens and cached mail from the phone. To have your purchase record or website sign-in data deleted from our server, contact us using the details below.

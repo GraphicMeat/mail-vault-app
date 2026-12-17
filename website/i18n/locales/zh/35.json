@@ -150,5 +150,20 @@
   "61a5fa514a6a": "在 Mac 的“邮件”中选中邮箱，然后选取“邮箱”→“导出邮箱”。要验证副本，请选取“文件”→“导入邮箱”，选择“Apple Mail”，再导入保存的 .mbox 包。打开导入的邮箱，试着查看一封旧邮件及其附件。",
   "5327652e1d46": "iPhone 会在本地保存邮件吗？",
   "7ee1e560a6c6": "会。“邮件”应用会将邮件下载到 iPhone。从手机移除账户时，这些副本也可能随之消失。请先单独保存重要邮件，并确认无需登录即可打开。",
-  "2f046c73f97c": "什么是 EML 文件？打开方法与内容示例 - MailVault 博客"
+  "2f046c73f97c": "什么是 EML 文件？打开方法与内容示例 - MailVault 博客",
+  "8867888cd178": "✅ 需 Premium",
+  "872dd23253d8": "Thunderbird 配置文件，以及通过 PST 或 OLM 文件导入 Outlook（Premium）",
+  "9cb2ad4f89ae": "它只导入 PST 和 OLM 文件以及 Thunderbird 配置文件中的邮件，而且仅限 Premium。联系人、日历和任务不会导入。",
+  "8a73e013bcd0": "如果邮件仍在你的 Outlook 邮箱里，MailVault 可以在归档后把它们保存为单独的 .eml 文件，用于本地搜索和离线访问。使用 Premium 时，MailVault 还能导入 PST 文件中的邮件，不包括联系人和日历项目。如果该文件是你唯一的副本，请保留 PST 并用 Outlook 访问它。",
+  "451ac63fd1c8": "可以，需要 Premium。MailVault 会导入 PST 文件、Mac 版 Outlook 的 OLM 文件以及 Thunderbird 配置文件中的邮件；联系人、日历和任务不会导入。它还能导入 MBOX 文件，并连接 Gmail、Microsoft 365、Outlook.com 和 IMAP 账户。",
+  "3889e8d078ba": "Gmail、Microsoft 365、Outlook.com 和任何 IMAP 账户；MBOX 文件，例如 Google Takeout 导出；使用 Premium 时，还有 PST 和 OLM 文件以及 Thunderbird 配置文件",
+  "00e69216e1f0": "<strong>支持更多来源，尤其是在 Windows 上。</strong>它能读取 Outlook 配置文件、PST 文件、Exchange Server 邮箱、Windows Mail 和 Thunderbird 配置文件。MailVault 只有在 Premium 下才能导入 PST 和 OLM 文件以及 Thunderbird 配置文件，无法读取 Outlook 配置文件、Exchange Server 邮箱或 Windows Mail。",
+  "8cea74685aac": "<strong>选择 MailStore Home</strong>，如果你用的是 Windows，想免费导入 PST 文件或 Outlook 和 Thunderbird 配置文件，想要免费的附件搜索和删除规则，并且接受只做归档的工具。",
+  "4b1db073dc4a": "Premium 支持 PST、OLM 和 Thunderbird 导入；支持 MBOX 导入；不支持 Exchange",
+  "f92016dd6fc1": "<strong>PST 和 Exchange 导入</strong>：如果你有 Outlook 的 PST 文件，或需要直接从 Exchange 服务器归档，MailStore 可免费支持这些来源。MailVault 只有在 Premium 下才能导入 PST 文件，并通过 IMAP 或 Microsoft Graph 连接，而不是直接从 Exchange 服务器归档。",
+  "f26bbd24f584": "如果你需要面向企业的合规功能，请阅读<a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Server 替代方案</a>。如果你的旧邮件在 PST 文件里，MailVault Premium 可以导入其中的邮件，Windows 上的 MailStore Home 则可免费读取。在 Mac 上做个人邮件归档，MailVault 就能胜任，而且核心应用是免费的。",
+  "af5cd88ef23b": "如果你在手机上使用 MailVault，扫描电脑上的二维码就能设置好。你的分组也会一起过去：顺序、成员、颜色、emoji，以及哪些是折叠的。",
+  "a59b01f71503": "包含免费版的全部功能，另加这 22 项功能。选择一项，看看它如何运作。",
+  "ccb73661aa3d": "全部 22 项 Premium 功能 ↓",
+  "d7c6667a0f51": "与应用新手引导中相同的 22 项功能。打开一项功能来了解它。"
 }

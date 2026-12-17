@@ -150,5 +150,20 @@
   "61a5fa514a6a": "En Mail de Apple, selecciona un buzón y elige Buzón → Exportar buzón. Para probar la copia, elige Archivo → Importar buzones, selecciona Mail de Apple e importa el paquete .mbox guardado. Abre un mensaje antiguo y su adjunto en el buzón importado.",
   "5327652e1d46": "¿El iPhone guarda los correos localmente?",
   "7ee1e560a6c6": "Sí. Mail de Apple descarga mensajes en tu iPhone. Si quitas la cuenta del teléfono, esas copias pueden desaparecer. Antes de hacerlo, guarda los mensajes importantes por separado y comprueba que puedes abrirlos sin iniciar sesión.",
-  "2f046c73f97c": "¿Qué es un archivo EML y cómo se abre? Ejemplos - Blog de MailVault"
+  "2f046c73f97c": "¿Qué es un archivo EML y cómo se abre? Ejemplos - Blog de MailVault",
+  "8867888cd178": "✅ con Premium",
+  "872dd23253d8": "Perfiles de Thunderbird, y Outlook mediante archivos PST u OLM (Premium)",
+  "9cb2ad4f89ae": "Importa solo el correo de archivos PST y OLM y de perfiles de Thunderbird, y solo con Premium. Los contactos, calendarios y tareas se quedan fuera.",
+  "8a73e013bcd0": "Si los mensajes siguen en tu buzón de Outlook, MailVault puede guardarlos como archivos .eml individuales para la búsqueda local y el acceso sin conexión después de archivarlos. Con Premium, MailVault también importa el correo de un archivo PST, sin contactos ni elementos del calendario. Conserva el PST y usa Outlook para acceder a él si ese archivo es tu única copia.",
+  "451ac63fd1c8": "Sí, con Premium. MailVault importa el correo de archivos PST y OLM de Outlook para Mac y de perfiles de Thunderbird; los contactos, calendarios y tareas se dejan fuera. También importa archivos MBOX y se conecta a cuentas de Gmail, Microsoft 365, Outlook.com e IMAP.",
+  "3889e8d078ba": "Gmail, Microsoft 365, Outlook.com y cualquier cuenta IMAP; archivos MBOX como las exportaciones de Google Takeout; con Premium, archivos PST y OLM y perfiles de Thunderbird",
+  "00e69216e1f0": "<strong>Más orígenes, sobre todo en Windows.</strong> Lee perfiles de Outlook, archivos PST, buzones de Exchange Server, Windows Mail y perfiles de Thunderbird. MailVault importa archivos PST y OLM y perfiles de Thunderbird solo con Premium, y no puede leer perfiles de Outlook, buzones de Exchange Server ni Windows Mail.",
+  "8cea74685aac": "<strong>Elige MailStore Home</strong> si usas Windows, quieres importar gratis archivos PST o perfiles de Outlook y Thunderbird, quieres búsqueda de adjuntos y reglas de eliminación gratuitas, y te basta una herramienta solo de archivado.",
+  "4b1db073dc4a": "Importación de PST, OLM y Thunderbird con Premium; importación de MBOX; sin Exchange",
+  "f92016dd6fc1": "<strong>Importación de PST y Exchange</strong>: si tienes archivos PST de Outlook o necesitas archivar directamente desde un servidor Exchange, MailStore admite esos orígenes gratis. MailVault importa archivos PST solo con Premium, y se conecta por IMAP o Microsoft Graph en lugar de archivar directamente desde un servidor Exchange.",
+  "f26bbd24f584": "Si necesitas funciones de cumplimiento normativo para una empresa, lee <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">alternativas a MailStore Server</a>. Si tu correo antiguo está en archivos PST, MailVault Premium importa su correo, y MailStore Home en Windows los lee gratis. Para archivar correo personal en un Mac, MailVault cumple, y la app básica es gratuita.",
+  "af5cd88ef23b": "Si usas MailVault en el móvil, configúralo escaneando el código que aparece en tu ordenador. Tus grupos vienen contigo: el orden, las cuentas, el color, el emoji y cuáles están plegados.",
+  "a59b01f71503": "Todo lo de Gratis, más estas 22 funciones. Selecciona una para ver cómo funciona.",
+  "ccb73661aa3d": "Las 22 funciones Premium ↓",
+  "d7c6667a0f51": "Las mismas 22 funciones que verás en la bienvenida de la app. Abre una función para explorarla."
 }

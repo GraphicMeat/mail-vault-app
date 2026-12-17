@@ -150,5 +150,20 @@
   "61a5fa514a6a": "Wähle in Apple Mail ein Postfach und dann „Postfach“ → „Postfach exportieren“. Um die Kopie zu testen, wähle „Ablage“ → „Postfächer importieren“ und dann „Apple Mail“. Importiere das gespeicherte .mbox-Paket und öffne im importierten Postfach eine ältere Nachricht und ihren Anhang.",
   "5327652e1d46": "Speichert das iPhone E-Mails lokal?",
   "7ee1e560a6c6": "Ja. Apple Mail lädt Nachrichten auf dein iPhone. Wenn du das Konto vom Gerät entfernst, können auch diese Kopien verschwinden. Sichere wichtige Nachrichten vorher separat und prüfe, ob du sie ohne Anmeldung öffnen kannst.",
-  "2f046c73f97c": "Was ist eine EML-Datei? Öffnen und verstehen mit Beispielen - MailVault-Blog"
+  "2f046c73f97c": "Was ist eine EML-Datei? Öffnen und verstehen mit Beispielen - MailVault-Blog",
+  "8867888cd178": "✅ mit Premium",
+  "872dd23253d8": "Thunderbird-Profile und Outlook über PST- oder OLM-Dateien (Premium)",
+  "9cb2ad4f89ae": "Es importiert nur die E-Mails aus PST- und OLM-Dateien und Thunderbird-Profilen, und das nur mit Premium. Kontakte, Kalender und Aufgaben bleiben zurück.",
+  "8a73e013bcd0": "Liegen die Nachrichten noch in deinem Outlook-Postfach, kann MailVault sie nach dem Archivieren als einzelne .eml-Dateien für die lokale Suche und den Offline-Zugriff speichern. Mit Premium importiert MailVault außerdem die E-Mails aus einer PST-Datei, ohne Kontakte und Kalendereinträge. Behalte die PST-Datei und greife mit Outlook darauf zu, wenn sie deine einzige Kopie ist.",
+  "451ac63fd1c8": "Ja, mit Premium. MailVault importiert die E-Mails aus PST- und Mac-Outlook-OLM-Dateien sowie aus Thunderbird-Profilen; Kontakte, Kalender und Aufgaben bleiben außen vor. Außerdem importiert es MBOX-Dateien und verbindet sich mit Gmail-, Microsoft-365-, Outlook.com- und IMAP-Konten.",
+  "3889e8d078ba": "Gmail, Microsoft 365, Outlook.com und jedes IMAP-Konto; MBOX-Dateien wie Google-Takeout-Exporte; mit Premium PST- und OLM-Dateien und Thunderbird-Profile",
+  "00e69216e1f0": "<strong>Mehr Quellen, besonders unter Windows.</strong> Es liest Outlook-Profile, PST-Dateien, Exchange-Server-Postfächer, Windows Mail und Thunderbird-Profile. MailVault importiert PST- und OLM-Dateien und Thunderbird-Profile nur mit Premium und kann keine Outlook-Profile, Exchange-Server-Postfächer oder Windows Mail lesen.",
+  "8cea74685aac": "<strong>Wähle MailStore Home</strong>, wenn du Windows nutzt, PST-Dateien oder Outlook- und Thunderbird-Profile kostenlos importieren möchtest, kostenlose Anhangssuche und kostenlose Löschregeln willst und mit einem reinen Archivierungswerkzeug zufrieden bist.",
+  "4b1db073dc4a": "PST-, OLM- und Thunderbird-Import mit Premium; MBOX-Import; kein Exchange",
+  "f92016dd6fc1": "<strong>PST- und Exchange-Import</strong>: Wenn du Outlook-PST-Dateien hast oder direkt von einem Exchange-Server archivieren musst, unterstützt MailStore diese Quellen kostenlos. MailVault importiert PST-Dateien nur mit Premium und verbindet sich über IMAP oder Microsoft Graph, statt direkt von einem Exchange-Server zu archivieren.",
+  "f26bbd24f584": "Wenn du Compliance-Funktionen für ein Unternehmen brauchst, lies <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">Alternativen zu MailStore Server</a>. Liegt deine alte Post in PST-Dateien, importiert MailVault Premium deren E-Mails, und MailStore Home unter Windows liest sie kostenlos. Für die persönliche E-Mail-Archivierung auf einem Mac erledigt MailVault die Aufgabe, und die Kern-App ist kostenlos.",
+  "af5cd88ef23b": "Wenn du MailVault auf dem Telefon nutzt, richte es ein, indem du den Code auf deinem Computer scannst. Deine Gruppen kommen mit: Reihenfolge, Mitglieder, Farbe, Emoji und welche zugeklappt sind.",
+  "a59b01f71503": "Alles aus Free, dazu diese 22 Funktionen. Wähle eine aus, um zu sehen, wie sie funktioniert.",
+  "ccb73661aa3d": "Alle 22 Premium-Funktionen ↓",
+  "d7c6667a0f51": "Dieselben 22 Funktionen, die du in der Einführung der App findest. Öffne eine Funktion, um sie dir anzusehen."
 }
