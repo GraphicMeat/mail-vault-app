@@ -2,10 +2,11 @@ import React from 'react';
 import { Sparkles, X } from 'lucide-react';
 import { useT } from '../i18n/index.js';
 import { useSettingsStore } from '../stores/settingsStore';
-import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey, collapseTips } from '../stores/lifecycleStore';
+import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey, collapseTips, tipThreadMembers } from '../stores/lifecycleStore';
 import { formatEmailDate } from '../utils/dateFormat';
 import { listRowGround } from '../utils/listRowGround';
 import { openLifecycleRow, dismissLifecycleRow, useLifecycleView } from './LifecycleListRows';
+import { ThreadDisclosure } from './ThreadRow';
 
 // The two-line row's height, so a pin is as tall as the compact rows under it
 // (the same numbers FollowUpPinnedRows uses).
@@ -17,7 +18,8 @@ const PIN_HEIGHT = { comfortable: 52, compact: 44 };
  * is acted on by its (account, folder, uid), and a note has none. A note has two actions: open (the
  * reader shows it) and dismiss. The daily tips are drawn in the list among the mail instead
  * (LifecycleListRows); `tips` pins them here too, for a list that has no time order to place them in
- * (grouped by sender, the explorer, an empty inbox).
+ * (grouped by sender, the explorer, an empty inbox). Their thread unfolds here as in the list: its
+ * chevron draws every lesson under it, oldest first, each a row that opens its lesson.
  */
 export function LifecyclePinnedRows({ hidden = false, tips = false }) {
   const t = useT();
@@ -26,6 +28,7 @@ export function LifecyclePinnedRows({ hidden = false, tips = false }) {
   const view = useLifecycleView();
   const highlight = useSettingsStore((s) => s.emailRowHighlight);
   const dense = useSettingsStore((s) => s.listDensity) === 'compact';
+  const unfolded = useLifecycleStore((s) => s.tipsUnfolded);
   if (hidden) return null;
   // The lessons pin as one row, their thread (collapseTips), as in the list.
   const pinned = collapseTips(lifecycleInView(view, rows)
@@ -33,16 +36,22 @@ export function LifecyclePinnedRows({ hidden = false, tips = false }) {
   if (!pinned.length) return null;
 
   const open = openLifecycleRow;
+  // Every pin keeps the chevron's column while the lessons' thread has one, so their text lines up.
+  const disclosureSlot = pinned.some((r) => r.threadIds?.length > 1);
+  const drawn = pinned.flatMap((row) => [{ row }, ...tipThreadMembers(row, rows, unfolded).map((m) => ({ row: m, member: true }))]);
 
   return (
     <div data-testid="lifecycle-pinned" role="list" aria-label={t('lifecycle.listTitle')}
       className="flex-shrink-0 border-b border-mail-border">
-      {pinned.map((row) => {
+      {drawn.map(({ row, member }) => {
         const unread = !row.seen;
-        const selected = (row.threadIds || [row.id]).includes(openId);
+        const inThread = (row.threadIds || [row.id]).includes(openId);
+        const thread = row.threadIds?.length > 1;
+        const threadOpen = thread && unfolded;
+        const selected = inThread && !threadOpen;
         const weight = unread ? 'font-semibold text-mail-text' : 'text-mail-text';
         return (
-          <div key={row.id} role="listitem" data-testid="lifecycle-pinned-row" data-unread={String(unread)}
+          <div key={row.id} role="listitem" data-testid={member ? 'lesson-thread-item' : 'lifecycle-pinned-row'} data-unread={String(unread)}
             aria-current={selected ? 'true' : undefined}
             style={{ position: 'relative', height: dense ? PIN_HEIGHT.compact : PIN_HEIGHT.comfortable }}
             onClick={() => open(row)}
@@ -51,9 +60,14 @@ export function LifecyclePinnedRows({ hidden = false, tips = false }) {
               if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(row); }
             }}
             tabIndex={0}
-            className={`virtual-row row-compact row-top${dense ? ' row-dense' : ''} group relative flex gap-2 px-4 border-b border-mail-border last:border-b-0 cursor-pointer
-              ${listRowGround({ highlight, selected, related: false, unread })}`}>
+            className={`virtual-row row-compact row-top${dense ? ' row-dense' : ''} group relative flex gap-2 px-4 border-b border-mail-border last:border-b-0 cursor-pointer${member ? ' ml-6' : ''}
+              ${listRowGround({ highlight, selected, related: inThread && threadOpen, unread })}`}>
             <div className="row-gutter row-gutter-stacked">
+              {disclosureSlot && !member && (
+                <div className="row-gutter-slot">
+                  {thread && <ThreadDisclosure expanded={threadOpen} threadId={row.id} onToggleExpand={() => useLifecycleStore.getState().toggleTips()} />}
+                </div>
+              )}
               <div className="row-gutter-slot">
                 <Sparkles size={14} aria-hidden="true" className={unread ? 'text-mail-accent-text' : 'text-mail-text-muted'} />
               </div>

@@ -28,8 +28,9 @@ import { t as tr, useT  } from '../i18n/index.js';
 import { Private } from './privacy/Private';
 
 // The unfold control (expandable thread mode). It sits in the row gutter's
-// disclosure slot, which only an unfolding list reserves.
-function ThreadDisclosure({ expanded, threadId, onToggleExpand }) {
+// disclosure slot, which only an unfolding list reserves. The lessons' thread
+// (LifecycleListRow) unfolds with it too.
+export function ThreadDisclosure({ expanded, threadId, onToggleExpand }) {
   const t = useT();
   const label = expanded ? t('thread.hideReplies') : t('thread.showReplies');
   return (

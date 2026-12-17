@@ -54,7 +54,7 @@ describe('Lessons through Tomorrow: one thread of all 25, each live', function (
       // Dated at the click (the daemon's clock; a second either side for the two clocks).
       expect(row.atMs).toBeGreaterThanOrEqual(t0 - 1000);
       expect(row.atMs).toBeLessThanOrEqual(t1 + 1000);
-      // The thread lists it, last, with the time it came.
+      // The unfolded thread lists it, last, with the time it came.
       const items = await browser.execute(() => [...document.querySelectorAll('[data-testid="lesson-thread-item"]')].map((i) => i.innerText));
       expect(items).toHaveLength(n);
       expect(items[n - 1]).toContain(titles[n - 1]);

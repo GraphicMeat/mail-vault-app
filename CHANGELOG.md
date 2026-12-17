@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Changed: the MailVault onboarding thread unfolds in the inbox list like any email thread: its arrow shows every lesson under it, oldest first, each with when it came, and a click opens that lesson. Opening a lesson unfolds the thread at it. The reader shows the lesson alone, without the list of lessons above it; Previous and Next still step through them.
 - Fixed: on the phone, a message could not be scrolled past a small window under its header. The header, the notices and the message now scroll as one page: the header folds away as you read, and only the action buttons stay at the bottom. The "Images are hidden" notice has an icon and a proper button, which moves under the text on a narrow screen such as the folded iPhone.
 - Added: the attachment preview fills the window and zooms: the buttons in its header, Cmd/Ctrl and the scroll wheel, a trackpad pinch, or Cmd/Ctrl + = / - / 0 (0 fits the file to the window). The hand tool (or holding Space) drags the picture or page around. PDFs are now drawn by MailVault itself, page under page, and their text can be selected and copied, or all of it at once with Copy text. "Open in default app" sits beside Download in every preview, so Preview (or your PDF reader) is one click away.
 - Added: Settings > Mail preferences > Behavior > Attachments > "Recognize text in previews", off by default: with it on, text in images and scanned PDF pages is recognized on your computer (macOS and Windows) and can be selected and copied in the preview like any other text. Not available on Linux.

@@ -120,7 +120,7 @@ describe('Lessons picked in Settings, and every action in them', function () {
     await wait(async () => (await threadRow())?.count === '25', 'All inboxes does not show the lessons\' thread', 60_000);
   });
 
-  it('the reader lists every lesson with when it came; a click, Previous and Next move through them', async function () {
+  it('the thread unfolds in the list with every lesson and when it came; a click, Previous and Next move through them', async function () {
     expect(await threadRow()).toBeTruthy();
     await browser.execute((subject) => [...document.querySelectorAll('[data-testid="lifecycle-list-row"], [data-testid="lifecycle-pinned-row"]')]
       .find((r) => r.innerText.includes(subject))?.click(), THREAD);

@@ -145,19 +145,10 @@ describe('the lessons as one thread', () => {
     expect(screen.getByTestId('lesson-thread-previous').disabled).toBe(true);
   });
 
-  it('the reader lists every lesson of the thread with when it came, and opens one on a click', () => {
+  it('the reader dates the open lesson', () => {
     act(() => L().open('tip:2'));
     render(<LifecycleMessageView />);
     expect(screen.getByTestId('lifecycle-message-date').textContent).toBe(formatDateTime(tip(2).atMs));
-    const items = screen.getAllByTestId('lesson-thread-item');
-    expect(items).toHaveLength(3);
-    [1, 2, 3].forEach((n, i) => {
-      expect(items[i].textContent).toContain(t(`tips.t${n}.title`));
-      expect(items[i].textContent).toContain(formatDateTime(tip(n).atMs));
-    });
-    expect(items[1].getAttribute('aria-current')).toBe('true');
-    act(() => { fireEvent.click(items[2]); });
-    expect(L().openId).toBe('tip:3');
   });
 
   it('a delivered lesson is live: lesson 13\'s tabs switch and its options apply', () => {

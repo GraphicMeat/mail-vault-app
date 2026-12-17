@@ -3,11 +3,12 @@ import { Sparkles } from 'lucide-react';
 import { useT } from '../i18n/index.js';
 import { useMailStore } from '../stores/mailStore';
 import { useSettingsStore } from '../stores/settingsStore';
-import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey, leaveLesson, collapseTips, tipThreadTarget, topAccountId } from '../stores/lifecycleStore';
+import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey, leaveLesson, collapseTips, tipThreadTarget, tipThreadMembers, topAccountId } from '../stores/lifecycleStore';
 import { formatEmailDate } from '../utils/dateFormat';
 import { listRowGround } from '../utils/listRowGround';
 import { placeTips, listRowTime } from '../utils/tipPlacement';
 import { LifecycleRowActions } from './LifecycleRowActions';
+import { ThreadDisclosure } from './ThreadRow';
 
 const NONE = [];
 
@@ -89,10 +90,27 @@ export function LifecycleListTail({ rows, ...rowProps }) {
  * `compact`: its two-line layout; `dense`: compact density; `threadSlot`: the rows keep a column for
  * a conversation's chevron (expandable threads), so the tip's text lines up with theirs.
  * The tip's mark sits where a mail row has its checkbox: a tip has nothing to tick.
+ *
+ * The lessons' thread ("MailVault onboarding") unfolds as a mail thread does in that column: its
+ * chevron draws every lesson under it, oldest first, indented, each a row that opens its lesson.
  */
-export function LifecycleListRow({ row, height, compact = true, dense = false, threadSlot = false }) {
+export function LifecycleListRow(props) {
+  const rows = useLifecycleStore((s) => s.rows);
+  const unfolded = useLifecycleStore((s) => s.tipsUnfolded) && !!props.threadSlot;
+  const members = React.useMemo(() => tipThreadMembers(props.row, rows, unfolded), [props.row, rows, unfolded]);
+  return (
+    <>
+      <LessonListRow {...props} unfolded={members.length > 0} />
+      {members.map((member) => <LessonListRow key={member.id} {...props} row={member} member />)}
+    </>
+  );
+}
+
+function LessonListRow({ row, height, compact = true, dense = false, threadSlot = false, member = false, unfolded = false }) {
   const t = useT();
-  const selected = useLifecycleStore((s) => (row.threadIds || [row.id]).includes(s.openId));
+  const inThread = useLifecycleStore((s) => (row.threadIds || [row.id]).includes(s.openId));
+  // An unfolded thread marks the open lesson's own row; the thread row only relates to it.
+  const selected = inThread && !unfolded;
   const count = row.threadIds?.length || 1;
   const highlight = useSettingsStore((s) => s.emailRowHighlight);
   const unread = !row.seen;
@@ -117,7 +135,11 @@ export function LifecycleListRow({ row, height, compact = true, dense = false, t
   // The list row's gutter (EmailRow's RowGutter), the mark in the checkbox's place.
   const gutter = (
     <div className={`row-gutter${compact ? ' row-gutter-stacked' : ''}`}>
-      {threadSlot && <div className="row-gutter-slot" />}
+      {threadSlot && (
+        <div className="row-gutter-slot">
+          {!member && count > 1 && <ThreadDisclosure expanded={unfolded} threadId={row.id} onToggleExpand={() => useLifecycleStore.getState().toggleTips()} />}
+        </div>
+      )}
       <div className="row-gutter-cell">
         <div className="row-gutter-check"><span className="w-4 h-4 grid place-items-center">{icon}</span></div>
         <div className="row-gutter-slot" />
@@ -130,13 +152,13 @@ export function LifecycleListRow({ row, height, compact = true, dense = false, t
     <LifecycleRowActions identity={row.id} unread={unread} onRead={markRead} onDelete={remove} display={compact ? 'icon-only' : undefined} />
   );
   return (
-    <div data-testid="lifecycle-list-row" data-lifecycle-row="" data-unread={String(unread)} role="button" tabIndex={0}
+    <div data-testid={member ? 'lesson-thread-item' : 'lifecycle-list-row'} data-lifecycle-row="" data-unread={String(unread)} role="button" tabIndex={0}
       aria-label={`${from}: ${subject}`} aria-current={selected ? 'true' : undefined} draggable={false}
       onDragStart={(event) => event.preventDefault()} onClick={() => openLifecycleRow(row)} onKeyDown={onKeyDown}
       style={{ height, paddingTop: compact ? 'var(--row-top)' : undefined }}
       className={`group relative flex px-4 border-b border-mail-border cursor-pointer select-none
-        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-mail-accent
-        ${compact ? `row-compact${dense ? ' row-dense' : ''} items-start gap-2` : 'items-center gap-3'} ${listRowGround({ highlight, selected, related: false, unread })}`}>
+        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-mail-accent${member ? ' ml-6' : ''}
+        ${compact ? `row-compact${dense ? ' row-dense' : ''} items-start gap-2` : 'items-center gap-3'} ${listRowGround({ highlight, selected, related: inThread && unfolded, unread })}`}>
       {compact ? (
         <>
           {gutter}
@@ -189,6 +211,10 @@ export function useListTipBands({
 }) {
   const allListTips = useListTips();
   const openLifecycleId = useLifecycleStore(s => s.openId);
+  const lifecycleRows = useLifecycleStore(s => s.rows);
+  const threadSlot = threadMode === 'expandable' && !searchActive;
+  // The lessons' thread unfolds only where the rows keep a chevron's column (LifecycleListRow).
+  const unfolded = useLifecycleStore(s => s.tipsUnfolded) && threadSlot;
   const listTips = React.useMemo(() => (unreadOnly ? allListTips.filter(row => !row.seen || (row.threadIds || [row.id]).includes(openLifecycleId)) : allListTips),
     [allListTips, unreadOnly, openLifecycleId]);
   const tipsTimeOrdered = !isExplorer && emailListGrouping !== 'sender' && !activeViewId && !searchActive;
@@ -196,10 +222,13 @@ export function useListTipBands({
   const pinTips = !tipsTimeOrdered || (rowCount === 0 && !loading);
   const tipPlacement = React.useMemo(
     () => (tipsInList && listTips.length ? placeTips(threadedDisplay, listTips, { complete: !hasMoreEmails }) : NO_TIPS),
-    [tipsInList, listTips, threadedDisplay, hasMoreEmails],
+    // `unfolded` and the rows: a new placement re-measures the list for the lessons drawn or folded.
+    [tipsInList, listTips, threadedDisplay, hasMoreEmails, unfolded, lifecycleRows],
   );
-  const rowProps = { height: rowHeight, compact: isCompact, dense: listDensity === 'compact', threadSlot: threadMode === 'expandable' && !searchActive };
-  const tipBandPx = i => (tipPlacement.byIndex.get(i)?.length || 0) * rowHeight;
+  const rowProps = { height: rowHeight, compact: isCompact, dense: listDensity === 'compact', threadSlot };
+  // The rows a placed tip takes: its own, and an unfolded thread's lessons under it.
+  const rowsOf = tips => (tips || []).reduce((n, row) => n + 1 + tipThreadMembers(row, lifecycleRows, unfolded).length, 0);
+  const tipBandPx = i => rowsOf(tipPlacement.byIndex.get(i)) * rowHeight;
   // A slot's tips, split by the month header the row may carry: a tip of another month sits above
   // it, one of the row's own month under it. `offset`: where the row itself starts in the slot.
   const tipBandsAt = (index, item) => {
@@ -210,7 +239,7 @@ export function useListTipBands({
     const above = header ? tips.filter(row => monthOf(row.atMs) !== rowMonth) : tips;
     const below = header ? tips.filter(row => monthOf(row.atMs) === rowMonth) : [];
     const draw = rows => rows.map(row => <LifecycleListRow key={row.id} row={row} {...rowProps} />);
-    return { above: draw(above), below: draw(below), offset: header + tips.length * rowHeight };
+    return { above: draw(above), below: draw(below), offset: header + rowsOf(tips) * rowHeight };
   };
   const tail = tipsInList && tipPlacement.tail.length > 0 && !isExplorer && emailListGrouping !== 'sender' && (
     <LifecycleListTail rows={tipPlacement.tail} {...rowProps} />);

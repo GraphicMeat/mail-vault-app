@@ -128,10 +128,8 @@ describe('A: the footer names tomorrow\'s tip on every tip', () => {
     const other = layout === 'two-column' ? 'three-column' : 'two-column';
     fireEvent.click(present(option('layoutMode', other), 'option'));
     expect(S().layoutMode).toBe(other);
-    // The thread lists it with when it came.
-    const items = screen.getAllByTestId('lesson-thread-item').map((i) => i.textContent);
-    expect(items).toHaveLength(2);
-    expect(items[1]).toContain(formatDateTime(clickAt));
+    // The reader dates it at the click.
+    expect(screen.getByTestId('lifecycle-message-date').textContent).toBe(formatDateTime(clickAt));
   });
 
   it('a preview can be opened with no tip open, and closing the reader ends it', () => {

@@ -135,6 +135,9 @@ export const useLifecycleStore = create((set, get) => ({
   peek: null,
   // "Stop these tips" was asked (LessonStopDialog): stop, every lesson now, or keep one a day.
   stopAsk: false,
+  // The lessons' thread ("MailVault onboarding") unfolded in the inbox list, its lessons drawn
+  // under it as a mail thread's replies are (LifecycleListRow). Opening a lesson unfolds it.
+  tipsUnfolded: false,
 
   /**
    * Ask the daemon what is due and show what it answers. One request at a
@@ -206,9 +209,12 @@ export const useLifecycleStore = create((set, get) => ({
   open(id) {
     const row = get().rows.find((r) => r.id === id);
     if (!row) return;
-    set({ openId: id, quizOpen: false, peek: null, rows: row.seen ? get().rows : get().rows.map((r) => (r.id === id ? { ...r, seen: true } : r)) });
+    set({ openId: id, quizOpen: false, peek: null, ...(row.kind === 'tip' ? { tipsUnfolded: true } : null), rows: row.seen ? get().rows : get().rows.map((r) => (r.id === id ? { ...r, seen: true } : r)) });
     if (!row.seen) lifecycleMarkSeen(id).catch(() => {});
   },
+
+  /** The lessons' thread's chevron: fold or unfold its lessons in the list. */
+  toggleTips() { set({ tipsUnfolded: !get().tipsUnfolded }); },
 
   /** Mark as read on a row (the lessons' thread: every lesson in it), without opening it. */
   markSeen(ids) {
@@ -345,6 +351,15 @@ export function collapseTips(rows) {
     else if (r.id === newest.id) out.push(head);
   }
   return out;
+}
+
+/**
+ * The lessons of the thread row `head` (collapseTips) drawn under it, oldest first, while the
+ * thread is unfolded; none for a lone lesson or another row.
+ */
+export function tipThreadMembers(head, rows, unfolded) {
+  if (!unfolded || !(head?.threadIds?.length > 1)) return [];
+  return tipThread(rows).filter((r) => head.threadIds.includes(r.id));
 }
 
 /** The lesson a click on the lessons' thread opens: the oldest unread one, else the newest. */
