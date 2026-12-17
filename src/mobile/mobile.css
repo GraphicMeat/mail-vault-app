@@ -741,11 +741,8 @@ body {
   padding: calc(var(--mv-safe-top) + 8px) var(--mv-safe-right) calc(var(--mv-safe-bottom) + 12px) var(--mv-safe-left);
   animation: mv-slide 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.mv-drawer__head { display: flex; align-items: center; padding: 8px; border-bottom: 1px solid var(--mail-border); }
-.mv-drawer__head .mv-drawer__account { flex: 1; min-width: 0; }
+.mv-drawer__head { display: flex; align-items: center; justify-content: flex-end; padding: 8px; border-bottom: 1px solid var(--mail-border); }
 .mv-folder__pin { flex: none; color: var(--mail-text-muted); }
-/* The account in front, as the list header's account button (Button, ghost): it opens the switcher. */
-.mv-drawer__account { gap: 8px; max-width: 100%; min-width: 0; padding: 0 8px; font-size: 0.875rem; font-weight: 600; color: var(--mail-text); }
 .mv-drawer__empty { margin: 24px 16px; color: var(--mail-text-muted); }
 @keyframes mv-fade { from { opacity: 0; } }
 @keyframes mv-rise { from { transform: translateY(100%); } }
@@ -774,13 +771,15 @@ body {
   text-align: start;
 }
 .mv-acct__main:active, .mv-sheet__add:active, .mv-folder:active { background: var(--mail-surface-hover); }
-.mv-acct__main[aria-current="true"] { background: var(--mail-surface-hover); }
+/* The selection, as the sidebar marks it: the whole row (a trailing fold arrow too) one rounded
+   accent tint, the text in the readable accent; no check mark. */
+.mv-acct:has(> .mv-acct__main[aria-current="true"]) { background: color-mix(in srgb, var(--mail-accent) 10%, transparent); color: var(--mail-accent-text); }
+.mv-acct__main[aria-current="true"] .mv-acct__email--sub, .mv-acct:has(> .mv-acct__main[aria-current="true"]) .mv-group__fold { color: inherit; }
 .mv-acct__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .mv-acct__name, .mv-acct__email { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mv-acct__name { font-weight: 600; }
 .mv-acct__email { font-weight: 500; }
 .mv-acct__email--sub { font-weight: 400; font-size: 0.8125rem; color: var(--mail-text-muted); }
-.mv-acct__check { flex: none; display: inline-flex; justify-content: center; width: 20px; color: var(--mail-accent-text); }
 .mv-acct--confirm { flex-direction: column; align-items: stretch; padding: 8px; background: var(--mail-surface-hover); }
 .mv-acct__question { margin: 0 0 4px; overflow-wrap: anywhere; }
 .mv-acct__actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -1768,16 +1767,17 @@ body {
 .mv-folder__icon { display: inline-flex; color: var(--mail-text-muted); }
 /* The glyphs are drawn at 16px; they grow with the text, to the switcher's weight. */
 .mv-folder__icon svg { width: 1.15em; height: 1.15em; }
-/* An account's section in All Inboxes' drawer: its header row, then its folders under it. */
+/* An account's section in the drawer: its switcher row (AccountSwitcher.jsx), then in the account
+   tree its folders under it. The rows sit inset from the drawer's edges, as a group's split row. */
 .mv-drawer__section { margin-top: 4px; }
-.mv-drawer__acct { font-weight: 600; gap: 10px; }
-.mv-drawer__acct .mv-avatar--small { width: 28px; height: 28px; font-size: 0.8125rem; }
-/* The account's row opens its inbox; its own 44pt arrow at the end folds its folders (as a group's). */
-.mv-drawer__acct-row { display: flex; align-items: center; margin-inline: 8px; border-radius: 8px; }
-.mv-drawer__acct-row > .mv-drawer__acct { flex: 1; min-width: 0; padding-inline: 8px; }
-/* Desktop's selected account row: one rounded tint, as a group's. */
-.mv-drawer__acct-row--active { border-radius: 8px; background: color-mix(in srgb, var(--mail-accent) 10%, transparent); color: var(--mail-accent-text); }
-.mv-drawer__acct-row--active .mv-folder__count, .mv-drawer__acct-row--active .mv-group__fold { color: inherit; }
+.mv-drawer__accounts :is(.mv-acct, .mv-sheet__add) { margin-inline: 8px; }
+.mv-drawer__accounts .mv-sheet__add { width: auto; border-radius: 8px; border-top: 0; }
+/* Every badge ends the same distance from the row's edge: a row without a trailing fold arrow keeps
+   its column free while any row in the list has one (the account tree, the trailing group style). */
+.mv-drawer__accounts:has(.mv-group__fold:last-child) .mv-acct:not(:has(> .mv-group__fold)) > .mv-acct__main,
+.mv-drawer__accounts:has(.mv-group__fold:last-child) .mv-group-item--split:not(:has(> .mv-group__fold:last-child)) > .mv-group,
+.mv-acct-list:has(.mv-group__fold:last-child) .mv-acct:not(:has(> .mv-group__fold)) > .mv-acct__main,
+.mv-acct-list:has(.mv-group__fold:last-child) .mv-group-item--split:not(:has(> .mv-group__fold:last-child)) > .mv-group { padding-inline-end: 52px; }
 .mv-drawer__chevron { flex: none; color: var(--mail-text-muted); }
 [dir="rtl"] .mv-drawer__chevron { transform: scaleX(-1); }
 .mv-drawer__section .mv-folders .mv-folder { padding-inline-start: 40px; }
@@ -1810,8 +1810,8 @@ body {
   border-radius: 8px;
   background: var(--mail-surface-hover);
 }
-/* A group's split row and an account's row are already inset (below): their press fills them. */
-.mv-drawer :is(.mv-group-item--split .mv-group, .mv-drawer__acct-row .mv-drawer__acct)::before { inset-inline: 0; }
+/* A group's split row is already inset (below): its press fills it. */
+.mv-drawer .mv-group-item--split .mv-group::before { inset-inline: 0; }
 /* Desktop's account section (Sidebar.jsx): the account list sits clear of the shortcuts' rule above
    it, as desktop's sections keep their gap; the folders of the account in front follow it, set off
    by a rule. */
@@ -1996,6 +1996,8 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-group__count { flex: none; }
 /* Desktop's row: the group opens its inbox, its own 44pt arrow folds it. */
 .mv-group-item--split { display: flex; align-items: center; margin-inline: 8px; border-radius: 8px; }
+/* The switcher's rows run to the sheet's padding, so its group row does too: one badge column. */
+.mv-sheet .mv-group-item--split { margin-inline: 0; }
 .mv-group-item--split .mv-group { flex: 1; min-width: 0; min-height: 52px; padding-inline: 4px 8px; }
 .mv-group-item--split .mv-group--trailing { padding-inline-start: 8px; }
 .mv-group__fold { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--mail-text-muted); }

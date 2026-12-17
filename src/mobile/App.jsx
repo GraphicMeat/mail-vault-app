@@ -1262,7 +1262,9 @@ function App() {
           onSelectAccount={onSelectAccount}
           onClose={closePanel}
           still={drawerStill}
-          onSwitchAccount={() => setPanel('switcher')}
+          onAddAccount={() => setPanel('add')}
+          onReauth={onSwitcherReauth}
+          reauthBusy={Boolean(reauthState?.busy)}
           drafts={drafts.length}
           onDrafts={onDrafts}
           followUps={followUps.length}

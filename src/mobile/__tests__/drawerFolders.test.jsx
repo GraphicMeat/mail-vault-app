@@ -157,9 +157,9 @@ describe('a single account in the drawer', () => {
     expect(colorOf(rowOf('Projects'))).toBe('rgb(20, 184, 166)');
   });
 
-  it('the head wears the warning dot when the account has an issue', () => {
-    render(<FolderDrawer account={a2} accounts={[a1, a2]} folders={[]} activeFolder="INBOX" onSelect={() => {}} onClose={() => {}} onSwitchAccount={() => {}} />);
-    expect(document.querySelector('.mv-drawer__head .mv-avatar__dot')).toBeTruthy();
+  it('the account\'s row wears the warning dot when the account has an issue', () => {
+    render(<FolderDrawer account={a2} accounts={[a1, a2]} folders={[]} activeFolder="INBOX" onSelect={() => {}} onClose={() => {}} />);
+    expect(document.querySelector('[data-mv-drawer-account="a2"] .mv-avatar__dot')).toBeTruthy();
   });
 
   it('the theme style gives every glyph the one accent', () => {

@@ -630,8 +630,7 @@ describe('All Inboxes in the app', () => {
     await mountUnified();
     fireEvent.click(screen.getByRole('button', { name: t('mobile.drawer.open') }));
     let drawer = screen.getByRole('dialog', { name: t('mobile.drawer.title') });
-    // The head names All Inboxes, never one account; no account's folders while All Inboxes is open.
-    expect(drawer.querySelector('.mv-drawer__head').textContent).not.toContain('a1@example.test');
+    // No account's folders while All Inboxes is open.
     expect(within(drawer).queryByText('Sent')).toBeNull();
     expect(within(drawer).queryByText(t('mobile.drawer.empty'))).toBeNull();
     expect(within(drawer).getByRole('button', { name: t('sidebar.allInboxes') }).getAttribute('aria-current')).toBe('true');
@@ -677,13 +676,13 @@ describe('All Inboxes in the app', () => {
     expect(store().activeFolder).toBe(storeModule.ALL_INBOXES);
   });
 
-  it('the drawer\'s head closes the drawer and opens the accounts', async () => {
+  it('the drawer\'s Add Account closes the drawer and opens Add account', async () => {
     await mountUnified();
     fireEvent.click(screen.getByRole('button', { name: t('mobile.drawer.open') }));
     const drawer = screen.getByRole('dialog', { name: t('mobile.drawer.title') });
-    fireEvent.click(within(drawer).getByRole('button', { name: t('mobile.switcher.open', { email: t('sidebar.allInboxes') }) }));
+    fireEvent.click(drawer.querySelector('[data-mv-drawer-add-account]'));
     expect(screen.queryByRole('dialog', { name: t('mobile.drawer.title') })).toBeNull();
-    expect(screen.getByRole('dialog', { name: t('mobile.switcher.title') })).toBeTruthy();
+    expect(document.querySelector('.mv-add')).toBeTruthy();
   });
 
   it('the drawer counts every account\'s drafts and reminders, and a draft opens from its own account', async () => {

@@ -150,8 +150,10 @@ describe('the look, as desktop\'s', () => {
 
   it('a selected account row is rounded too', () => {
     render(drawer());
-    expect(document.querySelector('[data-mv-drawer-account="a2"]').closest('.mv-drawer__acct-row').classList.contains('mv-drawer__acct-row--active')).toBe(true);
-    expect(css.match(/\.mv-drawer__acct-row--active\s*\{([^}]*)\}/)?.[1]).toMatch(/border-radius:\s*8px/);
+    expect(document.querySelector('[data-mv-drawer-account="a2"]').getAttribute('aria-current')).toBe('true');
+    // The tint is the whole row's (.mv-acct, a trailing fold arrow too), and .mv-acct is rounded.
+    expect(css).toMatch(/\.mv-acct:has\(> \.mv-acct__main\[aria-current="true"\]\)\s*\{[^}]*background:/);
+    expect(css.match(/\.mv-acct\s*\{([^}]*)\}/)?.[1]).toMatch(/border-radius:\s*8px/);
   });
 
   it('the account list sits clear of the shortcuts\' rule, as desktop\'s gap', () => {

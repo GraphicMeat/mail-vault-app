@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-// The folder drawer's head is the account in front, drawn as the list header's account button,
-// and opens the account switcher; in All Inboxes it shows All Inboxes' glyph and name. Each folder
+// The folder drawer's head is its close button (the accounts are the list under it). Each folder
 // row wears desktop's mailbox glyph (src/utils/mailboxIcon.js, shared with desktop's FolderTree),
 // and Drafts, Follow up and Settings wear the glyphs desktop's sidebar gives them.
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -36,41 +35,21 @@ function draw(props = {}) {
       followUps={1}
       onFollowUps={() => {}}
       onSettings={() => {}}
-      onSwitchAccount={() => {}}
       {...props}
     />,
   );
 }
 
 describe('the drawer head', () => {
-  it('is the account in front, and opens the account switcher', () => {
-    const onSwitchAccount = vi.fn();
-    draw({ onSwitchAccount });
+  it('is the close button only: the accounts are the list below, not a switcher button', () => {
+    const onClose = vi.fn();
+    draw({ onClose });
     const drawer = screen.getByRole('dialog', { name: t('mobile.drawer.title') });
-    const head = within(drawer).getByRole('button', { name: t('mobile.switcher.open', { email: 'ada@example.test' }) });
-    expect(head.closest('.mv-drawer__head')).toBeTruthy();
-    expect(head.textContent).toContain('Ada Lovelace');
-    expect(head.querySelector('.mv-avatar')).toBeTruthy();
-    expect(head.querySelector('.mv-header__chevron')).toBeTruthy();
-    fireEvent.click(head);
-    expect(onSwitchAccount).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows the address when the account has no other name', () => {
-    draw({ account: { id: 'a1', email: 'ada@example.test', displayName: 'ada@example.test' } });
-    const head = screen.getByRole('button', { name: t('mobile.switcher.open', { email: 'ada@example.test' }) });
-    expect(head.textContent).toContain('ada@example.test');
-  });
-
-  it('in All Inboxes shows its glyph and name, and still opens the switcher', () => {
-    const onSwitchAccount = vi.fn();
-    draw({ activeFolder: ALL_INBOXES, onSwitchAccount });
-    const head = screen.getByRole('button', { name: t('mobile.switcher.open', { email: t('sidebar.allInboxes') }) });
-    expect(head.textContent).toContain(t('sidebar.allInboxes'));
-    expect(head.textContent).not.toContain('ada@example.test');
-    expect(head.querySelector('.mv-avatar--all svg')).toBeTruthy();
-    fireEvent.click(head);
-    expect(onSwitchAccount).toHaveBeenCalledTimes(1);
+    const head = drawer.querySelector('.mv-drawer__head');
+    expect([...head.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual([t('common.close')]);
+    expect(within(drawer).queryByRole('button', { name: t('mobile.switcher.open', { email: 'ada@example.test' }) })).toBeNull();
+    fireEvent.click(within(head).getByRole('button', { name: t('common.close') }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 

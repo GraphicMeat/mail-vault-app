@@ -69,9 +69,10 @@ describe('account groups', () => {
     expect(onOpenGroup).toHaveBeenCalledWith('Work');
   });
 
-  it('as on desktop, the drawer\'s head names the group whose inbox is open, not All Inboxes', () => {
-    render(<FolderDrawer account={null} accounts={accounts} folders={[]} activeFolder={ALL_INBOXES} inboxGroup="Work" onSelect={() => {}} onSelectIn={() => {}} onClose={() => {}} onSwitchAccount={() => {}} onOpenGroup={() => {}} />);
-    expect(document.querySelector('.mv-drawer__account').textContent).toBe('Work');
+  it('as on desktop, the drawer marks the group whose inbox is open, not All Inboxes', () => {
+    render(<FolderDrawer account={null} accounts={accounts} folders={[]} activeFolder={ALL_INBOXES} inboxGroup="Work" onSelect={() => {}} onSelectIn={() => {}} onClose={() => {}} onOpenGroup={() => {}} />);
+    expect(document.querySelector('[data-mv-group="Work"]').getAttribute('aria-current')).toBe('true');
+    expect(document.querySelector('[data-mv-drawer-all-inboxes]')?.getAttribute('aria-current')).not.toBe('true');
   });
 
   it('as on desktop, a group row carries its accounts\' unread count', () => {

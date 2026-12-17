@@ -1,5 +1,6 @@
 import React, { memo } from 'react';
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Loader } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader } from 'lucide-react';
+import { FoldGlyph } from './FoldGlyph';
 import { useSettingsStore, hasPremiumAccess } from '../../stores/settingsStore';
 import { useAccountHoverStore } from '../../stores/accountHoverStore';
 import { useT } from '../../i18n/index.js';
@@ -112,12 +113,11 @@ export const CollapsedAccountButton = memo(function CollapsedAccountButton({
 export function FoldChevron({ name, folded, onToggle, side = 'left', label: given, testId = 'fold-toggle' }) {
   const t = useT();
   const label = given || t(folded ? 'sidebar.showFoldersOf' : 'sidebar.hideFoldersOf', { name });
-  const Icon = folded ? ChevronRight : ChevronDown;
   return (
     <button type="button" className="sidebar-fold-toggle" data-side={side} data-testid={testId}
       aria-expanded={!folded} aria-label={label} title={label}
       onClick={event => { event.stopPropagation(); onToggle(); }} onDoubleClick={event => event.stopPropagation()}>
-      <Icon size={14} aria-hidden="true" />
+      <FoldGlyph folded={folded} />
     </button>
   );
 }

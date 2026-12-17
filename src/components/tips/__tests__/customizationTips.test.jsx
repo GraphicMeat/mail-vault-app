@@ -617,6 +617,17 @@ describe('each sample shows its option', () => {
     for (const theme of ['light', 'dark']) check('theme', theme, 'teal', theme);
   });
 
+  it('tip 5: Apply with nothing pasted picks the Custom colours, no warning', () => {
+    useThemeStore.setState({ theme: 'dark', palette: 'teal' });
+    openTip(5);
+    const editor = present(previewOf('palette', 'custom').querySelector('[data-testid="custom-palette-editor"]'), 'custom editor');
+    const before = structuredClone(useThemeStore.getState().customPalette);
+    fireEvent.click(within(editor).getByRole('button', { name: t('settings.colors.applyPaste') }));
+    expect(within(editor).queryByText(t('settings.colors.pasteNothing'))).toBeNull();
+    expect(useThemeStore.getState().palette).toBe('custom');
+    expect(useThemeStore.getState().customPalette).toEqual(before);
+  });
+
   it('tip 5: the app icons Settings offers, each a card with its picture and name', () => {
     openTip(5);
     expect(groupSettings()).toEqual(['theme']);

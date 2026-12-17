@@ -45,6 +45,9 @@ export function CustomPaletteEditor({ value, mode, onChange }) {
     onChange(mode, { seed: { bg: preset.bg, text: preset.text, accent: preset.accent }, over: { ...preset } });
   };
   const applyPasted = () => {
+    // Nothing pasted: Apply takes the colours as they stand (a host that is not on Custom yet,
+    // the colours tip, picks Custom on any change).
+    if (!paste.trim()) { setPasteNothing(false); onChange(mode, entry); return; }
     const next = applyPaste(entry, paste);
     setPasteNothing(!next);
     if (next) onChange(mode, next);

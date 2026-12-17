@@ -6,7 +6,8 @@
 // its inbox (store `selectGroup`) and its arrow folds it; without, a tap folds it. The fold is kept
 // in `accountGroups`.
 import React from 'react';
-import { ChevronDown, ChevronRight, Layers } from 'lucide-react';
+import { Layers } from 'lucide-react';
+import { FoldGlyph, PHONE_FOLD_SIZE } from '../../components/sidebar/FoldGlyph.jsx';
 import { useMobileStore } from '../store.js';
 import { groupedAccounts } from '../accountGroups.js';
 import { sectionAccounts } from '../../utils/sidebarSelection.js';
@@ -27,8 +28,7 @@ export function GroupRow({ group, as: Item = 'li', onOpen = null, active = false
   const look = useMobileStore((s) => s.prefs.sidebarGroupStyle);
   const style = STYLES.includes(look) ? look : 'tinted';
   const open = !group.collapsed;
-  const Chevron = open ? ChevronDown : ChevronRight;
-  const arrow = <Chevron size={16} className="mv-group__chevron" aria-hidden="true" />;
+  const arrow = <FoldGlyph folded={!open} size={PHONE_FOLD_SIZE} className="mv-group__chevron" />;
   const color = group.color || 'var(--mail-accent)';
   const glyph = group.icon
     ? <span className="mv-group__icon" aria-hidden="true">{group.icon}</span>

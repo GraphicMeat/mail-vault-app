@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { displayText } from '../utils/bidiText';
-import { getRowParties, threadRowMembers } from '../utils/emailParser';
+import { getRowParties, threadCustodyEmail, threadRowMembers } from '../utils/emailParser';
 import { isOutgoingRow } from '../utils/sentFolder';
 import { listRowGround } from '../utils/listRowGround';
 import { getLinkAlertLevel, getAlertsForEmails } from '../services/bodyScan';
@@ -64,7 +64,9 @@ export const ThreadRow = React.memo(function ThreadRow({ rowId, thread, isSelect
   // shift the hook order underneath it. A thread's custody is its newest
   // message's custody, so that is what hands over.
   const serverKnown = useMailStore(s => s.serverUids.complete);
-  const scopeKey = emailScopeKey(thread?.lastEmail, useMailStore.getState());
+  // Not a Sent copy merged in for context: the newest message the row stands for.
+  const custodyEmail = threadCustodyEmail(thread);
+  const scopeKey = emailScopeKey(custodyEmail, useMailStore.getState());
   const trackerBlocking = useSettingsStore(isTrackerBlockingActive);
   // Which mode marks the row is a live setting too — a toggle repaints the list.
   const highlight = useSettingsStore(s => s.emailRowHighlight);
@@ -75,9 +77,9 @@ export const ThreadRow = React.memo(function ThreadRow({ rowId, thread, isSelect
   const demoted = highlight === 'selection' && expandable && expanded;
   // Server view writes isArchived false on every row it lists, so the row's
   // own flag never moves there; the keyed archived set does (isRowArchived).
-  const vaultHeld = useMailStore(s => !!thread?.lastEmail && !thread.lastEmail.isArchived && isRowArchived(thread.lastEmail, s));
-  const custodyTone = thread?.lastEmail
-    ? describeMessageState(vaultHeld ? { ...thread.lastEmail, isArchived: true } : thread.lastEmail, { serverKnown }).tone
+  const vaultHeld = useMailStore(s => !!custodyEmail && !custodyEmail.isArchived && isRowArchived(custodyEmail, s));
+  const custodyTone = custodyEmail
+    ? describeMessageState(vaultHeld ? { ...custodyEmail, isArchived: true } : custodyEmail, { serverKnown }).tone
     : null;
   const landed = useCustodyLanding(scopeKey, custodyTone);
   // A thread in an outgoing folder names who it went TO, not you, on every row.
@@ -133,7 +135,7 @@ export const ThreadRow = React.memo(function ThreadRow({ rowId, thread, isSelect
       <RowGutter stacked={stacked} threadSlot={expandable} checked={anyChecked}
         onToggle={(e) => onSetSelection(members, !anyChecked, e?.shiftKey)}
         disclosure={<ThreadDisclosure expanded={expanded} threadId={thread.threadId} onToggleExpand={onToggleExpand} />}
-        state={<ConnectedStateIcon email={latestEmail} size={14} />} />
+        state={<ConnectedStateIcon email={custodyEmail} size={14} />} />
 
       <WithSnippet email={latestEmail}>
       {/*
@@ -199,7 +201,9 @@ export const CompactThreadRow = React.memo(function CompactThreadRow({ rowId, th
   // shift the hook order underneath it. A thread's custody is its newest
   // message's custody, so that is what hands over.
   const serverKnown = useMailStore(s => s.serverUids.complete);
-  const scopeKey = emailScopeKey(thread?.lastEmail, useMailStore.getState());
+  // Not a Sent copy merged in for context: the newest message the row stands for.
+  const custodyEmail = threadCustodyEmail(thread);
+  const scopeKey = emailScopeKey(custodyEmail, useMailStore.getState());
   const trackerBlocking = useSettingsStore(isTrackerBlockingActive);
   // Which mode marks the row is a live setting too — a toggle repaints the list.
   const highlight = useSettingsStore(s => s.emailRowHighlight);
@@ -210,9 +214,9 @@ export const CompactThreadRow = React.memo(function CompactThreadRow({ rowId, th
   const demoted = highlight === 'selection' && expandable && expanded;
   // Server view writes isArchived false on every row it lists, so the row's
   // own flag never moves there; the keyed archived set does (isRowArchived).
-  const vaultHeld = useMailStore(s => !!thread?.lastEmail && !thread.lastEmail.isArchived && isRowArchived(thread.lastEmail, s));
-  const custodyTone = thread?.lastEmail
-    ? describeMessageState(vaultHeld ? { ...thread.lastEmail, isArchived: true } : thread.lastEmail, { serverKnown }).tone
+  const vaultHeld = useMailStore(s => !!custodyEmail && !custodyEmail.isArchived && isRowArchived(custodyEmail, s));
+  const custodyTone = custodyEmail
+    ? describeMessageState(vaultHeld ? { ...custodyEmail, isArchived: true } : custodyEmail, { serverKnown }).tone
     : null;
   const landed = useCustodyLanding(scopeKey, custodyTone);
   // A thread in an outgoing folder names who it went TO, not you, on every row.
@@ -265,7 +269,7 @@ export const CompactThreadRow = React.memo(function CompactThreadRow({ rowId, th
       <RowGutter stacked threadSlot={expandable} checked={anyChecked}
         onToggle={(e) => onSetSelection(members, !anyChecked, e?.shiftKey)}
         disclosure={<ThreadDisclosure expanded={expanded} threadId={thread.threadId} onToggleExpand={onToggleExpand} />}
-        state={<ConnectedStateIcon email={latestEmail} size={13} />} />
+        state={<ConnectedStateIcon email={custodyEmail} size={13} />} />
 
       <div className={`flex-1 min-w-0 ${dense ? 'py-0.5' : 'py-1.5'}`}>
         {/* Line 1: participants, count, alerts ... date */}

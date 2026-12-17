@@ -845,6 +845,21 @@ export function threadRowMembers(emails) {
 }
 
 /**
+ * The message whose custody a thread row shows: its newest message, unless that
+ * is a Sent copy merged in for context (threadRowMembers), then the newest of
+ * the messages the row stands for. Sent is often not in the vault, so your own
+ * reply would read "On the server, not in your vault" on an Inbox thread the
+ * vault holds whole.
+ */
+export function threadCustodyEmail(thread) {
+  const last = thread?.lastEmail;
+  if (!last || !last._fromSentFolder) return last || null;
+  const members = threadRowMembers(thread.emails);
+  if (!members.length || members.includes(last)) return last;
+  return members.reduce((a, b) => (new Date(b.date) >= new Date(a.date) ? b : a));
+}
+
+/**
  * The messages a shift-click ticks: every row from the anchor's to the
  * clicked one's, both included, in the order the list draws them. A thread
  * row stands for its threadRowMembers. Null when either end is not in `rows`.

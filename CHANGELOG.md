@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Fixed: in All Inboxes with the Vault source on, a conversation whose newest message was your own reply showed "On the server, not in your vault" although its emails were in your vault. Your reply comes from Sent, which may not be in your vault; a conversation's status icon now speaks for the emails of the folder you are in.
+- Fixed: in the "Your own" colours tip, Apply with nothing pasted said "No hex codes found". It now switches to your Custom colours as they stand.
+- Changed: on the phone, the drawer's account list looks like the account list sheet: account pictures, name over address and the unread count as a badge. The drawer no longer has its own account button at the top; Add Account sits under the accounts, and the open account's folders fold from the Folders heading.
+- Fixed: on the phone, the unread counts of All Inboxes, groups and accounts now end the same distance from the edge, and the open account is highlighted instead of carrying a check mark.
+- Fixed: the fold arrow of the Views heading was smaller than an account group's, on desktop and the phone. Every fold arrow in the sidebar is now the same size.
 - Changed: on the phone, the drawer's rows are taller, with larger icons and account pictures, so they are as easy to tap as the account list's; the text is the same size in both. The account list no longer has an "Accounts" heading over it.
 - Changed: on the iPhone, the app icon shows the number of unread emails by default, as the desktop's Dock icon does. Turn it off, or have it count every email, in Settings → Mail preferences → Notifications.
 - Added: Settings > Appearance > Message list > Account marks: in All Inboxes and other lists that span accounts, a message's row can be tinted in its account's color, carry a thin bar in that color down its left edge, and light its account in the sidebar while you point at it (or its group, when the group is collapsed). Turn on any mix, or none. New installs start with the tint; existing installs keep the sidebar highlight they had. Each account's color is set in Settings > Accounts. The phone has the tint and the bar.

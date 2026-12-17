@@ -38,8 +38,11 @@ describe('drawer rows', () => {
     expect(px(rule('.mv-group-item--split .mv-group'), 'min-height')).toBeGreaterThanOrEqual(52);
   });
 
-  it("an account row's avatar is larger than the 20px small one", () => {
-    expect(px(rule('.mv-drawer__acct .mv-avatar--small'), 'width')).toBeGreaterThanOrEqual(28);
+  it("an account row's avatar is the switcher's, larger than the 20px small one", () => {
+    // The drawer draws the switcher's row (AccountSwitcher.jsx AccountRow): the full avatar, no small one.
+    const sizes = [...css.matchAll(/(?:^|\n)\.mv-avatar \{([^}]*)\}/g)].map((m) => px(m[1], 'width')).filter(Boolean);
+    expect(Math.max(...sizes)).toBeGreaterThanOrEqual(28);
+    expect(css).not.toMatch(/\.mv-acct[^{]*\.mv-avatar--small/);
   });
 
   it("a row's glyph grows with the text (em), past the 16px it was drawn at", () => {
