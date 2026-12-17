@@ -1,3 +1,4 @@
+import { ExplorerCollection, ExplorerRow, GroupCell } from './ui/primitives.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowLeft, ChevronRight, Folder, MessagesSquare, Search, X } from 'lucide-react';
@@ -32,13 +33,13 @@ function GroupCheckbox({ emails, selectedEmailIds, getSelectionKey, onSetSelecti
   const mixed = !checked && emails.some(email => selectedEmailIds.has(getSelectionKey(email)));
   useEffect(() => { if (ref.current) ref.current.indeterminate = mixed; }, [mixed]);
   return <input ref={ref} type="checkbox" className="custom-checkbox" aria-label={label}
-    checked={checked} disabled={!emails.length} onChange={event => onSetSelection(emails, event.target.checked)} />;
+    aria-checked={mixed ? 'mixed' : checked} checked={checked} disabled={!emails.length} onChange={event => onSetSelection(emails, event.target.checked)} />;
 }
 
 export function ExplorerView({
   emails, conversationEmails = emails, context = EMPTY_CONTEXT, rootLabel,
   unreadOnly = false, selectedEmailId = null, unreadKeep = null, selectedEmailIds, getSelectionKey, onSetSelection,
-  renderEmail, onSelectEmail, onOpenThread, onSearchMailbox, hasOpenThread = false, onThreadsChanged,
+  renderMailGrid, renderEmail, onSelectEmail, onOpenThread, onSearchMailbox, hasOpenThread = false, onThreadsChanged,
   partial = false, hasMore = false, loadingMore = false, loading = false, onLoadMore,
   rowHeight = 56, searchActive = false, groupingOverride = null, fieldGroup = null, onGroupingChange = null,
   dateDepthOverride = null, onDateDepthChange = null, pathOverride = null, onPathChange = null, sample = false,
@@ -98,12 +99,19 @@ export function ExplorerView({
   const focusAnchor = useRef(null);
   const focusAfterNavigation = useRef(false);
   const itemHeight = showGroups ? 64 : rowHeight;
-  const virtualized = entries.length > 60;
+  const virtualized = ExplorerCollection === 'div' && entries.length > 60;
   const getItemKey = useCallback(index => entries[index]?.group?.id || getSelectionKey(entries[index].email), [entries, getSelectionKey]);
   const virtualizer = useVirtualizer({ count: entries.length, getScrollElement: () => scrollRef.current,
     estimateSize: () => itemHeight, getItemKey, overscan: 5, enabled: virtualized });
   const items = virtualized ? virtualizer.getVirtualItems()
     : entries.map((_, index) => ({ index, key: getItemKey(index) }));
+
+  function focusProps(index) {
+    const key = getItemKey(index);
+    const remember = () => { focusAnchor.current = { key, index }; };
+    return { 'data-explorer-index': index, 'data-explorer-key': domKey(key),
+      onClickCapture: remember, onFocusCapture: remember };
+  }
 
   const navigate = (next, focus = false) => { focusAfterNavigation.current = focus; setPath(scope, next); };
   useEffect(() => {
@@ -239,25 +247,28 @@ export function ExplorerView({
     <div ref={scrollRef} data-testid="explorer-scroll" className="explorer-scroll">
       {entries.length === 0 ? <p data-testid="explorer-empty" className="explorer-empty">
         {t(loading ? 'explorer.loading' : normalizedQuery ? 'explorer.noMatches' : unreadOnly ? 'explorer.noUnread' : 'explorer.empty')}</p>
-        : <div style={virtualized ? { height: virtualizer.getTotalSize(), position: 'relative' } : undefined}>
+        : !showGroups && renderMailGrid ? renderMailGrid(entries, getItemKey, focusProps)
+        : <ExplorerCollection className={GroupCell ? 'ios-mail ios-explorer' : undefined} data-compact={GroupCell ? '' : undefined} aria-label={t('explorer.name')} style={virtualized ? { height: virtualizer.getTotalSize(), position: 'relative' } : undefined}>
           {items.map(item => {
             const entry = entries[item.index];
             const group = entry.group;
             const selected = group && entry.emails.every(email => selectedEmailIds.has(getSelectionKey(email)));
-            const rememberFocus = () => { focusAnchor.current = { key: item.key, index: item.index }; };
-            const props = { key: item.key, 'data-explorer-index': item.index, 'data-explorer-key': domKey(item.key),
-              onClickCapture: rememberFocus, onFocusCapture: rememberFocus,
+            const props = { ...focusProps(item.index),
               style: virtualized ? { position: 'absolute', top: 0, left: 0, width: '100%', height: item.size, transform: `translateY(${item.start}px)` }
                 : !group ? { position: 'relative', height: rowHeight } : undefined };
-            if (!group) return <div {...props} tabIndex={-1}>{renderEmail(entry.email)}</div>;
+            if (ExplorerRow !== 'div') Object.assign(props, { id: item.key, textValue: group ? groupLabel(group) : displayText(entry.email.subject || '—') });
+            if (!group) return <ExplorerRow key={item.key} {...props} tabIndex={-1}>{renderEmail(entry.email)}</ExplorerRow>;
             const GroupIcon = group.thread ? MessagesSquare : Folder;
-            return <div {...props} data-testid="explorer-group-row" data-label={groupLabel(group)} data-detail={groupDetail(group)}
+            return <ExplorerRow key={item.key} {...props} data-testid="explorer-group-row" data-label={groupLabel(group)} data-detail={groupDetail(group)}
               data-selected={selected || undefined} className="explorer-group-row">
               <GroupCheckbox emails={entry.emails} selectedEmailIds={selectedEmailIds} getSelectionKey={getSelectionKey}
                 onSetSelection={onSetSelection} label={t('explorer.selectGroup', { name: groupLabel(group) })} />
               <button type="button" data-testid="explorer-group-open" className="explorer-group-open"
                 aria-label={t('explorer.openGroup', { name: groupLabel(group) })}
                 onClick={event => navigate([...path, group.id], event.detail === 0)}>
+                {GroupCell ? <GroupCell title={displayText(groupLabel(group))} messages={entry.emails}
+                  detail={group.detail ? displayText(groupDetail(group)) : t('common.emailCount', { count: entry.emails.length })}
+                  date={group.lastDate} icon={<GroupIcon size={15} aria-hidden="true" />} /> : <>
                 <GroupIcon size={20} className="shrink-0 text-mail-text-muted" aria-hidden="true" />
                 <span className="explorer-group-copy"><span className="explorer-group-name" dir="auto" title={groupLabel(group)}>{displayText(groupLabel(group))}</span>
                   <span className="explorer-group-meta">{group.detail && <span className="explorer-sender-address" dir="auto" title={groupDetail(group)}>{displayText(groupDetail(group))} · </span>}
@@ -267,10 +278,11 @@ export function ExplorerView({
                 </span>
                 <span className="explorer-group-date">{group.lastDate ? formatEmailDate(group.lastDate) : ''}</span>
                 <ChevronRight size={14} className="shrink-0 text-mail-text-muted" aria-hidden="true" />
+                </>}
               </button>
-            </div>;
+            </ExplorerRow>;
           })}
-        </div>}
+        </ExplorerCollection>}
     </div>
     <footer className="explorer-footer">
       <span>{t('explorer.vaultCount', { count: vaultCount })}{selectedEmailIds.size > 0 && <> · {t('explorer.selected', { count: selectedEmailIds.size })}</>}</span>

@@ -7,8 +7,12 @@ vi.mock('../safeStorage', () => ({
 const { useSettingsStore, _mergePersistedSettings, normalizeListPreviewLines } = await import('../settingsStore');
 
 describe('list preview lines', () => {
-  it('are off by default, so the list looks as it always did', () => {
-    expect(useSettingsStore.getState().listPreviewLines).toBe(0);
+  it('starts with comfortable two-row messages and two preview lines', () => {
+    const defaults = useSettingsStore.getInitialState();
+    expect(defaults).toMatchObject({
+      listDensity: 'comfortable', emailListStyle: 'compact', listPreviewLines: 2,
+    });
+    expect(_mergePersistedSettings({ listPreviewLines: 0 }, defaults).listPreviewLines).toBe(0);
   });
 
   it('take 0 to 3 and read anything else as off', () => {

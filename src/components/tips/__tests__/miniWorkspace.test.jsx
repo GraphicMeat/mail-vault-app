@@ -105,7 +105,7 @@ describe('the mini workspace', () => {
     expect(shown.map((a) => a.dataset.selected)).toEqual(['true', 'false', 'false']);
     // The list's row is a virtual row: its anchor holds it in place at the list's own row height.
     expect(shown[0].style.position).toBe('relative');
-    expect(shown[0].style.height).toBe(`${listRowHeight(true, 0, 'comfortable')}px`);
+    expect(shown[0].style.height).toBe(`${listRowHeight(true, 2, 'comfortable')}px`);
     // The real gutter and custody chip.
     expect(shown[0].querySelector('[data-testid="row-gutter"] [data-testid="row-state-slot"]')).not.toBeNull();
     expect(sample.querySelector('[data-testid="mini-list-header"]').textContent).toContain(t('sidebar.inbox'));
@@ -276,7 +276,7 @@ describe('tip 11: the rows in each look', () => {
     expect(anchors(two)[0].style.height).toBe(`${listRowHeight(true, 2, 'comfortable')}px`);
     // A row with no text of its own shows none: nothing made up.
     expect(two.querySelectorAll('[data-testid="row-snippet"]')).toHaveLength(1);
-    expect(anchors(sampleOf('listDensity', 'compact'))[0].style.height).toBe(`${listRowHeight(true, 0, 'compact')}px`);
+    expect(anchors(sampleOf('listDensity', 'compact'))[0].style.height).toBe(`${listRowHeight(true, 2, 'compact')}px`);
   });
 
   it('draws every other setting as the person has it, and leaves the setting itself alone', () => {

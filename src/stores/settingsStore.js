@@ -647,7 +647,7 @@ export const useSettingsStore = create(
       layoutMode: 'three-column', // 'three-column' | 'two-column'
       viewStyle: 'list', // 'list' | 'chat'
       emailListStyle: 'compact', // 'default' | 'compact'
-      listPreviewLines: 0, // 0 (off) | 1 | 2 | 3 lines of body text under each row
+      listPreviewLines: 2, // 0 (off) | 1 | 2 | 3 lines of body text under each row
       socialExport: normalizeSocialExport(null),
       listDensity: 'comfortable', // 'comfortable' | 'compact': message rows, in one line or two alike
       emailListGrouping: 'chronological', // 'chronological' | 'sender'
@@ -1947,7 +1947,7 @@ export const useSettingsStore = create(
           layoutMode: 'three-column',
           viewStyle: 'list',
           emailListStyle: 'compact',
-          listPreviewLines: 0,
+          listPreviewLines: 2,
           socialExport: normalizeSocialExport(null),
           listDensity: 'comfortable',
           emailListGrouping: 'chronological',

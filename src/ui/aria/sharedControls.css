@@ -1,0 +1,162 @@
+/* React Aria renders a label. Outside flex rows, inline labels ignore the
+   switch dimensions and collapse around the visually hidden checkbox. */
+[data-controls='aria'] .toggle-switch {
+  display: inline-block;
+  vertical-align: middle;
+  flex: 0 0 auto;
+  min-width: 44px;
+  min-height: 24px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mail-text) 25%, transparent);
+}
+[data-controls='aria'] .toggle-switch[data-selected] {
+  background: var(--mail-accent-fill);
+}
+[data-controls='aria'] .toggle-switch[data-selected]::after {
+  transform: translateX(20px);
+}
+[data-controls='aria'] .toggle-switch[data-disabled] {
+  opacity: 0.4;
+  cursor: default;
+}
+/* One treatment for tabs, radio choices and toggles. React Aria puts
+   data-selected on the visible control, including labels wrapping a radio. */
+[data-controls='aria']
+  :is(
+    .review-picker,
+    .review-segments,
+    [data-review-segments],
+    .segmented-choice,
+    .tab-bar,
+    .mail-source-switch,
+    .mail-list-view-switch,
+    .settings-account-filter,
+    .view-account-choices,
+    .view-icon-choices,
+    .folder-tabs-scroll
+  ) {
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--mail-border);
+  border-radius: 8px;
+  background: var(--mail-bg);
+  max-width: 100%;
+
+  & > :is(button, label, .tab-bar-tab, .folder-tab) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 28px;
+    max-width: 100%;
+    padding: 4px 9px;
+    border: 0;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.35;
+    background: transparent;
+    color: var(--mail-text-muted);
+    box-shadow: none;
+  }
+
+  & > [data-hovered]:not([data-selected], [aria-current='true'], [aria-pressed='true']) {
+    background: var(--mail-surface-hover);
+    color: var(--mail-text);
+  }
+  &
+    > :is(button, label, .tab-bar-tab, .folder-tab):is(
+      [data-selected],
+      [aria-current='true'],
+      [aria-pressed='true']
+    ):not(:disabled) {
+    background: var(--mail-accent-fill);
+    color: white;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, white 30%, transparent);
+  }
+  & > :is([data-disabled], :disabled) {
+    opacity: 0.45;
+    cursor: default;
+  }
+  & > [data-focus-visible] {
+    outline-offset: -2px;
+  }
+  & > [data-selected][data-focus-visible] {
+    outline-color: white;
+  }
+}
+[data-controls='aria'] .folder-tabs-scroll {
+  flex: 0 1 auto;
+}
+[data-controls='aria'] .folder-tab[aria-current='true'] .folder-tab-pin,
+[data-controls='aria'] .mail-source-switch button[data-source][data-selected] svg {
+  color: inherit;
+}
+[data-controls='aria'] .mail-list-toolbar > .mail-toolbar-button[data-selected] {
+  background: var(--mail-accent-fill);
+  color: white;
+}
+[data-controls='aria'] .sidebar-edit-position > .review-choice {
+  flex: 1;
+  padding-inline: 5px;
+}
+/* Export format labels already contain the icon and text in a padded span. */
+[data-controls='aria']
+  [data-review-segments]
+  > label:has(input[name='mv-export-format'])
+  > span:last-child {
+  background: transparent;
+  color: inherit;
+  box-shadow: none;
+  padding: 0;
+}
+[data-controls='aria'] .choice-card-button {
+  cursor: pointer;
+}
+
+[data-controls='aria'] .toggle-switch[data-focus-visible] {
+  outline: 2px solid var(--mail-accent-text);
+  outline-offset: 3px;
+}
+.folder-strip {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.folder-strip:not(nav) {
+  flex: 1;
+}
+.folder-strip .folder-rail {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  gap: 6px;
+  scrollbar-width: none;
+}
+.folder-strip .folder-step {
+  flex: none;
+  width: 30px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--mail-text);
+}
+.folder-step[data-disabled] {
+  opacity: 0.4;
+}
+.folder-step[data-hovered] {
+  background: var(--mail-surface-hover);
+}
+.folder-step[data-focus-visible] {
+  outline: 2px solid var(--mail-accent-text);
+  outline-offset: -2px;
+}
+.folder-strip .mv-folder-tab[aria-current='true'] {
+  background: var(--mail-accent-fill, var(--mail-accent));
+  color: white;
+}
+.review-notice-body,
+.review-notices {
+  display: contents;
+}

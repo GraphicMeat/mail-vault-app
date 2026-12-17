@@ -1,0 +1,161 @@
+.ios-mail {
+  position: relative;
+  outline: none;
+  color: var(--mail-text);
+}
+.ios-row {
+  position: relative;
+  outline: none;
+}
+.ios-row {
+  overflow: clip;
+  border-bottom: 1px solid var(--mail-border);
+}
+.ios-face,
+.ios-content {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.ios-face {
+  /* Keep the negative-z tint above the face, behind its text, even at rest. */
+  isolation: isolate;
+  height: calc(var(--row-height) - 1px);
+  background: var(--mail-surface);
+  touch-action: pan-y;
+  cursor: pointer;
+  user-select: none;
+}
+.ios-content {
+  align-self: stretch;
+  flex: 1;
+  padding-inline: 1rem;
+  gap: 0.55rem;
+}
+.ios-row[data-member] .ios-face {
+  padding-left: 34px;
+}
+.ios-row[data-hovered] .ios-face {
+  background: var(--mail-surface-hover);
+}
+.ios-row:is([data-current], [data-selected]) .ios-face {
+  background: var(--mail-accent-tint);
+}
+.ios-row[data-focus-visible] {
+  outline-offset: -3px;
+  z-index: 1;
+}
+.ios-storage,
+.ios-expand {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 20px;
+  border-radius: 6px;
+}
+.ios-storage[data-tone='local'] {
+  color: var(--mail-local);
+}
+.ios-storage[data-tone='server'] {
+  color: var(--mail-server);
+}
+.ios-storage[data-tone='only-copy'] {
+  color: var(--mail-only-copy, #edb851);
+}
+.ios-expand[data-hovered] {
+  background: var(--mail-border);
+  color: var(--mail-text);
+}
+.ios-edit.mail-toolbar-button {
+  color: var(--mail-accent-text);
+  font-size: 0.8125rem;
+}
+.ios-delete {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  color: white;
+  background: var(--mail-danger-fill, #bd3539);
+}
+.ios-tooltip,
+.ios-modal {
+  background: var(--mail-surface);
+  color: var(--mail-text);
+  border: 1px solid var(--mail-border-strong);
+  border-radius: 12px;
+}
+.ios-tooltip {
+  font-size: 12px;
+  max-width: 280px;
+  padding: 8px 12px;
+  z-index: 9999;
+}
+.ios-overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #0008;
+  z-index: 9999;
+}
+.ios-modal {
+  padding: 22px;
+  width: min(390px, 90vw);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.ios-modal h2 {
+  font-weight: 600;
+  font-size: 18px;
+  margin-bottom: 10px;
+}
+.ios-modal [role='group'] {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+.ios-modal button {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--mail-surface-hover);
+}
+.ios-modal button.ios-confirm {
+  background: var(--mail-danger-fill, #bd3539);
+  color: white;
+}
+.review-popover [role='menuitem'] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px;
+  border-radius: 7px;
+  cursor: pointer;
+  outline: none;
+}
+.ios-mail[data-highlight='selection'] .ios-row[data-current] .ios-face {
+  background: var(--mail-row-selected, var(--mail-accent-tint));
+}
+.ios-mail[data-highlight='hover'] .ios-row[data-current] .ios-face {
+  box-shadow: inset 2px 0 var(--mail-accent);
+}
+.ios-sample .ios-face {
+  cursor: default;
+}
+.ios-sample[data-highlight='hover'] .ios-row:nth-child(2) .ios-face {
+  background: var(--mail-surface-hover);
+}
+.preview-mail-list .ios-content {
+  padding-inline: 8px;
+  gap: 5px;
+}
+.preview-mail-list .ios-date,
+.preview-mail-below .ios-row:nth-child(2) {
+  display: none;
+}
+.quick-actions-sample-row .ios-row {
+  overflow: visible;
+}

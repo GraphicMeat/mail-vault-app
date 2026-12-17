@@ -1,3 +1,4 @@
+import {Timeline} from '../components/ui/primitives.js';
 // Desktop's date scrubber (components/email/DateScrubber.jsx) on the phone: a rail on the list's
 // trailing edge, with a month pill while it is dragged. The months come from the engine
 // (`mobile.messages.months`: how many listed rows or conversations each month holds), so a month's
@@ -66,10 +67,19 @@ export default function DateScrubber({ accountId, folder, threads = false, total
     e.preventDefault();
     step(keys[e.key]);
   };
+  const scrub = (f) => {
+    if (f == null) {setDrag(null); return;}
+    const box = rail.current?.getBoundingClientRect();
+    if (!box || !box.height) return;
+    applyPosition(f,box);
+  };
   const pick = (clientY) => {
     const box = rail.current?.getBoundingClientRect();
     if (!box || !box.height) return;
     const f = Math.max(0, Math.min(1, (clientY - box.top) / box.height));
+    applyPosition(f,box);
+  };
+  const applyPosition = (f,box) => {
     const index = Math.min(total - 1, Math.floor(f * total));
     const m = monthAt(months, index);
     if (!m) return;
@@ -80,6 +90,20 @@ export default function DateScrubber({ accountId, folder, threads = false, total
     if (el) el.scrollTop = index * rowHeight;
   };
   const shown = drag?.month || starts[at];
+  const content = <>
+      <span className="mv-scrubber__track" aria-hidden="true" />
+      {drag && (
+        <span className="mv-scrubber__pill" style={{ top: `${drag.top}px` }} aria-hidden="true">{label(drag.month)}</span>
+      )}
+  </>;
+  if (Timeline) return (
+    <Timeline ref={rail} className={`mv-scrubber${drag ? ' mv-scrubber--active' : ''}`}
+      aria-label={t('list.timeline')} describe={label} currentIdx={at}
+      segments={starts.map(m => ({...m, start:m.index/total}))}
+      onScrub={scrub} onJump={m => step(starts.findIndex(s=>s.index===m.index))}>
+      {content}
+    </Timeline>
+  );
   return (
     <div
       ref={rail}
@@ -98,10 +122,7 @@ export default function DateScrubber({ accountId, folder, threads = false, total
       onTouchEnd={() => setDrag(null)}
       onTouchCancel={() => setDrag(null)}
     >
-      <span className="mv-scrubber__track" aria-hidden="true" />
-      {drag && (
-        <span className="mv-scrubber__pill" style={{ top: `${drag.top}px` }} aria-hidden="true">{label(drag.month)}</span>
-      )}
+      {content}
     </div>
   );
 }

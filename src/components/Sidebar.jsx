@@ -300,7 +300,7 @@ function TransferStatsHoverBubble({ pos, stats, onClick, onMouseEnter, onMouseLe
 /** A group's own folder fold, beside the accounts' and All Inboxes' (`__unified`) in `foldedAccounts`. */
 const groupFoldKey = name => `__group:${name}`;
 
-export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup, onOpenAccounts, onOpenDataUsage, onReportBug, onReferFriend, onOpenInsights, onOpenNotes, onOpenContacts, onOpenMail, insightsOpen = false, notesOpen = false, contactsOpen = false }) {
+export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettings, onOpenBackup, onOpenAccounts, onOpenDataUsage, onReportBug, onReferFriend, onOpenInsights, onOpenNotes, onOpenContacts, onOpenMail, insightsOpen = false, notesOpen = false, contactsOpen = false }) {
   const t = useT();
   const pa = usePrivateAttr();
   // Either full page hides the mail view, so neither leaves a folder or an
@@ -621,7 +621,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
     }
   }, [sidebarFolders, orderedAccounts, activeAccountId, foldedAccounts, accountMailboxes]);
   const groupNav = useAccountGroupNav(sections, accounts, mailHidden, onOpenMail);
-  const collapsed = sidebarCollapsed;
+  const collapsed = !onDismissDrawer && sidebarCollapsed;
   const showUnifiedInbox = showAllInboxesRow(orderedAccounts.length, hidden);
   // All Inboxes counts every shown account; a group inbox only its own.
   const unifiedUnread = groupUnread(orderedAccounts, unifiedInbox ? unifiedGroup || null : null, { accountGroups, unreadPerAccount });
@@ -1192,7 +1192,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
           <Button variant="ghost" icon size="sm" onClick={onOpenSettings} title={t('sidebar.settings')} aria-label={t('sidebar.settings')} data-testid="open-settings">
             <Settings size={16} />
           </Button>
-          <Button variant="ghost" icon size="sm" className="sidebar-collapse-toggle" onClick={toggleSidebarCollapsed} title={t('sidebar.collapseSidebar')}>
+          <Button variant="ghost" icon size="sm" className="sidebar-collapse-toggle" onClick={onDismissDrawer || toggleSidebarCollapsed} title={t('sidebar.collapseSidebar')}>
             <PanelLeftClose size={16} />
           </Button>
         </div>

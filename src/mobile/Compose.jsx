@@ -815,7 +815,7 @@ export default function Compose({ accountId, fromEmail, mode = 'new', original =
         <div className="mv-compose__line" data-mv-from>
           <span className="mv-compose__label">{t('common.from')}</span>
           {fromSwitchable ? (
-            <FromChip account={known || { email: login, id: acct }} address={from || login} disabled={loading || locked.current} onOpen={() => setFromOpen(true)} />
+            <FromChip accounts={accountsList} loadSettings={settingsFor} onPick={pickFrom} account={known || { email: login, id: acct }} address={from || login} disabled={loading || locked.current} onOpen={() => setFromOpen(true)} />
           ) : (
             <span className="mv-compose__from" dir="auto">{login}</span>
           )}

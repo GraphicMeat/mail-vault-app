@@ -257,7 +257,20 @@ export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountI
     setTimeout(() => setJustDownloaded(false), 3000);
   };
 
+  async function phoneFile(event, share) {
+    event?.stopPropagation();
+    if (downloading) return;
+    setDownloading(true);
+    setContextMenu(null);
+    setError(null);
+    try {
+      const { handOff } = await import('../../preview/compose');
+      await handOff(location, attachment, share);
+    } catch (error) { setError(error.message); }
+    finally { setDownloading(false); }
+  }
   const handleDownload = async (e) => {
+    if (import.meta.env.ARIA_PHONE) return phoneFile(e, true);
     if (e) {
       e.stopPropagation();
       e.preventDefault();
@@ -286,6 +299,7 @@ export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountI
   };
 
   const handleSaveAs = async () => {
+    if (import.meta.env.ARIA_PHONE) return phoneFile(null, true);
     setContextMenu(null);
     if (isDemo) {
       try {
@@ -359,6 +373,7 @@ export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountI
    * in Preview, there was no one-click way out of the app.
    */
   const openExternally = async (e) => {
+    if (import.meta.env.ARIA_PHONE) return phoneFile(e, false);
     if (e?.stopPropagation) e.stopPropagation();
     setContextMenu(null);
     if (!isTauri) return;
@@ -423,6 +438,7 @@ export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountI
   };
 
   const openPreview = (e) => {
+    if (import.meta.env.ARIA_PHONE) return phoneFile(e, false);
     if (e?.stopPropagation) e.stopPropagation();
     setContextMenu(null);
     setPreviewOpen(true);

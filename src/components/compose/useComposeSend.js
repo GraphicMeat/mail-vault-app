@@ -82,7 +82,13 @@ export function useComposeSend({ externalInvalidations, submission, detaching, t
       if (draft) handoff._scheduleDraft = draft;
       handoff._remindDays = snapshot._remindDays > 0 && !isGraphAccount(account) && hasPremiumAccess(useSettingsStore.getState().billingProfile) ? snapshot._remindDays : 0;
       confirmation.current = null;
-      if (draft) {
+      if (import.meta.env.ARIA_PHONE) {
+        const { submit } = await import('../../preview/compose');
+        if (!current()) return;
+        await submit(handoff, account);
+        onSend?.();
+        onClose();
+      } else if (draft) {
         if (onSchedule) await onSchedule(handoff);
         else {
           await scheduleCompose({ snapshot: handoff, account, settings: senderSettings, cleanupDraft: onDraftCleanup });

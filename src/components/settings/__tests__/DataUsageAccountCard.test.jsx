@@ -13,6 +13,7 @@
  * card the daemon's answers and check what it shows of them.
  */
 
+import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -88,7 +89,7 @@ describe('DataUsageAccountCard daily limit copy', () => {
   it('switches the cap on and off through the store', () => {
     renderCard(PLAIN);
     const toggle = screen.getByRole('switch', { name: 'Pause background downloads at daily limit' });
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(toggle).not.toBeChecked();
 
     fireEvent.click(toggle);
 

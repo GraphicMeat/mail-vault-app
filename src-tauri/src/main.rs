@@ -153,6 +153,11 @@ use objc::{class, msg_send, sel, sel_impl};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 fn main() {
+    #[cfg(feature = "aria-preview")]
+    if mailvault_core::paths::portable_root().is_none() {
+        eprintln!("Keep the Aria preview beside its MailVault Data folder.");
+        return;
+    }
     startup::set_portable_webview_data_dir();
 
     startup::hand_over_to_daemon_if_launcher();
@@ -188,6 +193,26 @@ fn main() {
                 show_main_window(&window);
             }
         }))
+    };
+    // Paint the window and its splash in the saved theme, even when WebKit
+    // storage is unavailable. Only pass a fixed, validated mode to the webview.
+    let mut context = tauri::generate_context!();
+    let launch_theme = settings::read_settings_json().ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|doc| match doc.pointer("/mailvault-theme/state/theme")?.as_str()? {
+            "dark" => Some(("dark", tauri::window::Color(10, 10, 15, 255))),
+            "light" => Some(("light", tauri::window::Color(241, 247, 254, 255))),
+            _ => None,
+        });
+    let builder = if let Some((theme, color)) = launch_theme {
+        if let Some(window) = context.config_mut().app.windows.first_mut() {
+            window.background_color = Some(color);
+        }
+        builder.plugin(tauri::plugin::Builder::<_>::new("launch-theme")
+            .js_init_script(format!("window.__MAILVAULT_LAUNCH_THEME__ = '{theme}';"))
+            .build())
+    } else {
+        builder
     };
     let builder = builder
         .plugin(tauri_plugin_deep_link::init())
@@ -363,7 +388,7 @@ fn main() {
             Ok(())
         })
         .on_window_event(app_windows::handle_window_event)
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application");
 
     // Linux: listen for SIGUSR1 from second instances to show+focus the window

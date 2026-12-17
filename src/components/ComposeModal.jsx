@@ -1,3 +1,4 @@
+import { AttachmentDrop, RecipientCopies } from './ui/primitives.js';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, lazy, Suspense, memo } from 'react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { useOriginalPictures } from '../hooks/useOriginalPictures';
@@ -71,6 +72,10 @@ function repliedToPerson(email) {
   if (!from) return null;
   if (typeof from === 'string') return firstRecipient(from);
   return from.address || from.name ? { name: from.name || '', address: from.address || '' } : null;
+}
+
+function Copies({ children, hasRecipients }) {
+  return RecipientCopies ? <RecipientCopies hasRecipients={hasRecipients}>{children}</RecipientCopies> : children;
 }
 
 export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initialData = null, templateBody = null, onClose, onMinimize, onSaveState, onDetach, onAttach, detached = false, onContextVisibleChange, onDiscard, snapshotRef, onAddTemplate, onQueueSend, onSchedule, onUpgrade, onOpenAliases, onSend, onDraftCleanup, acknowledgePreparation, prepareSendCheck, finalizeSendCheck, invalidateSendCheck, sendInvalidationRef, preparedQuote = null }) {
@@ -580,6 +585,13 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   const { setRecipients, routeRecipients, moveRecipient, handleChange } = useComposeRecipients({ detaching, formData, editRevision, setFormData, setError });
   
   const { attachments, setAttachments, dragging, setDragging, dragDepth, addFiles, handleFileSelect, handleDrop, removeAttachment } = useComposeAttachments({ invalidate, detaching, fileInputRef, editorRef, setError });
+  const pickComposeFiles = async () => {
+    if (!import.meta.env.ARIA_PHONE) return fileInputRef.current?.click();
+    try {
+      const files = await (await import('../preview/compose')).pickAttachments();
+      if (files.length) setAttachments(previous => [...previous, ...files]);
+    } catch (error) { setError(error.message); }
+  };
   
   useDismissPopovers({ showTemplates, templatesRef, setShowTemplates, setSavingTemplate, showSchedulePicker, scheduleRef, setShowSchedulePicker });
 
@@ -664,6 +676,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       text: quotedHtml ? htmlToText(formData.body) + '\n\n-------- Original Message --------\n' + htmlToText(quotedHtml) : htmlToText(formData.body),
       inReplyTo: formData.inReplyTo, references: formData.references,
       attachments: attachments.map(att => ({ filename: att.filename, contentType: att.contentType,
+        ...(import.meta.env.ARIA_PHONE && att.handle ? { handle: att.handle, size: att.size } : {}),
         ...(att.content != null ? { content: att.content } : {}), encoding: att.encoding || 'base64',
         ...(att.cid != null ? { cid: att.cid } : {}),
         ...((att.source || att._source) ? { source: { ...(att.source || att._source) } } : {}),
@@ -1179,6 +1192,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               autoFocus={mode === 'new' || mode === 'forward'}
             />
 
+            <Copies hasRecipients={!!(formData.cc || formData.bcc)}>
             {/* CC */}
             <RecipientField
               name="cc"
@@ -1204,7 +1218,8 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               testid="compose-bcc"
               boostAccountId={selectedAccountId}
             />
-            
+            </Copies>
+
             {/* Subject */}
             <div className="flex items-center gap-2">
               <label className="w-16 flex-shrink-0 text-sm text-mail-text-muted">{t('compose.subject2')}</label>
@@ -1322,8 +1337,9 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
           {/* Still mounted when its own onDrop is dispatched: the modal's
               onDropCapture resets `dragging` on the next task, never inside
               the drop's own dispatch. */}
-          {dragging && (
-            <div
+          {dragging && (AttachmentDrop ? <AttachmentDrop addFiles={addFiles}>
+            <Paperclip size={16} />{t('compose.dropHereAttachFile')}
+          </AttachmentDrop> : <div
               data-testid="compose-attach-dropzone"
               onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
               onDrop={(e) => { e.preventDefault(); e.stopPropagation(); addFiles(Array.from(e.dataTransfer?.files || [])); }}
@@ -1363,7 +1379,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               />
               <Button variant="ghost" icon size="md" className="hover:bg-mail-border"
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => pickComposeFiles()}
                 title={t('compose.attachFiles')}
               >
                 <Paperclip size={18} className="text-mail-text-muted" />
@@ -1640,7 +1656,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
                 </div>
               )}
               {!contextCollapsed && (
-                <div className="flex shrink-0 items-center gap-1 px-4 pb-2">
+                <div className="review-segments flex shrink-0 items-center gap-1 px-4 pb-2">
                   {[{ ratio: 0.5, label: '50/50', testid: 'compose-split-half', Icon: Columns }, { ratio: 0.25, label: '75/25', testid: 'compose-split-quarter', Icon: PanelRight }].map(({ ratio, label, testid, Icon }) => (
                     <button key={label} type="button" data-testid={testid}
                       aria-pressed={contextSplit === ratio}
@@ -1703,7 +1719,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               {t('compose.attachmentReminder.sendAnyway')}
             </Button>
             <Button variant="primary" data-autofocus data-testid="compose-attachment-reminder-attach"
-              onClick={() => { invalidate(); setShowAttachmentReminder(false); fileInputRef.current?.click(); }}>
+              onClick={() => { invalidate(); setShowAttachmentReminder(false); pickComposeFiles(); }}>
               {t('compose.attachmentReminder.attach')}
             </Button>
           </div>

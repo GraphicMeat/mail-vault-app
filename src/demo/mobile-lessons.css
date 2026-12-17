@@ -1,0 +1,141 @@
+/* Fit the lesson and quiz to the reader, including narrow tablet split views. */
+html[data-phone-preview][data-controls='aria'] [data-testid='lifecycle-message'] {
+  /* The lesson column itself is capped at 42rem, even on a wide iPad. */
+  container: lesson / inline-size;
+}
+@container lesson (min-width: 0px) {
+  [data-testid='lifecycle-message'] {
+    & > .max-w-2xl { padding: 16px 14px; }
+    & [data-testid='tip-group'][data-setting='sidebarGroupStyle'] [data-testid='tip-cards'] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & [data-testid='lesson-group-rows'] {
+      /* Compare just the changing group headers. The editable sample above shows members. */
+      & [role='group'] > :not(:first-child) { display: none; }
+      & .sidebar-section-heading { min-height: 28px; padding-inline-end: 96px; }
+    }
+    & [data-testid='tip-option'] > span { flex-wrap: wrap; }
+    & [data-testid='tip-option'] > span > .text-mail-text-muted { order: 2; flex-basis: 100%; }
+    & [data-testid='tip-group'][data-setting='appIcon'] [data-testid='tip-cards'] {
+      grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+    }
+    & [data-testid='lesson-groups'] .groups-row-head {
+      flex-wrap: wrap;
+      & .groups-title { flex-basis: 110px; }
+    }
+    & [data-testid='lesson-group-rows'] [role='group'] > .relative { margin-inline: 0; }
+    & [data-testid='lifecycle-message-from'] { flex: none; }
+    & div:has(> [data-testid='lifecycle-message-from']) {
+      flex-wrap: wrap;
+      gap: 4px 8px;
+      & > * { white-space: nowrap; }
+      & > [data-testid='lifecycle-message-date'] { margin-inline-start: 0; }
+    }
+    & :is([data-testid='tip-demo'] > :first-child, [data-testid='lifecycle-message-footer']) {
+      flex-wrap: wrap;
+    }
+    & [data-testid='quiz-preview'] { grid-template-columns: minmax(0, 1fr); }
+    & [data-testid='quiz-sample'] { min-width: 0; }
+    & div:has(> [data-testid='palette-swatches']) { flex-direction: column; align-items: stretch; }
+    & [data-testid='palette-swatches'] {
+      display: grid;
+      width: 100%;
+      grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
+    }
+    & [data-testid='mini-workspace'] {
+      height: auto !important;
+      flex-direction: column;
+      & > [data-testid='mini-sidebar'] { display: none; }
+      & > [data-testid='mini-sidebar']:has([data-part='sidebar']) {
+        display: flex; width: 100%; border-right: 0; border-bottom: 1px solid var(--mail-border);
+      }
+      & > div:has(> [data-testid='mini-list']) { flex: none; flex-direction: column; }
+      & [data-testid='mini-list'] { width: 100% !important; height: auto !important; border-right: 0; }
+      & [data-testid='mini-reader'] { height: auto !important; flex: none; }
+      & [data-testid='mini-list-header'] { padding-inline-end: 100px; }
+      & [data-testid='mini-reader'] > div:has([data-part='reader']) { padding-top: 28px; }
+    }
+    & :is([data-testid='mini-row'], [data-testid='tip-demo-row']) .virtual-row {
+      padding-inline: 8px;
+      gap: 6px;
+      & [class~='min-w-[120px]'] { min-width: 0; }
+    }
+    /* Keep the two reading-pane choices visually distinct on a phone. */
+    & [data-layout='beside']:has([data-part='reader']) {
+      & > div:has(> [data-testid='mini-list']) { flex-direction: row; }
+      & [data-testid='mini-reader'] { flex: 1; }
+      & [data-testid='mini-list'] { width: 46% !important; border-right: 1px solid var(--mail-border); }
+      & [data-testid='mini-list-header'] { padding-inline-end: 6px; }
+      & .virtual-row {
+        & .row-gutter, & .whitespace-nowrap, & svg, & button { display: none; }
+        & [data-testid='row-subject'] { font-size: 12px; }
+      }
+    }
+    & [data-testid='mini-folder-tabs'] .folder-tabs-scroll {
+      display: flex;
+      flex-wrap: wrap !important;
+      justify-content: flex-start;
+      padding: 0;
+      border: none;
+      min-height: 0;
+      & .folder-tab { flex: none; height: 28px; min-height: 28px; }
+    }
+    & [data-testid='undo-send-sample'] {
+      position: static;
+      width: auto;
+      margin: 6px;
+      transform: none;
+      translate: none;
+      flex-wrap: wrap;
+    }
+    & [data-testid='lesson-keep-reader'] {
+      height: auto !important;
+      flex: none;
+      & [data-testid='mini-reader'] { flex: 1; }
+    }
+    /* Actions in a live sample need their own line instead of the reader's scroll strip. */
+    & [data-testid='mini-workspace'] [data-testid='mini-reader'] :is(.email-action-bar, .email-action-group, .quick-actions) {
+      min-width: 0;
+      max-width: 100%;
+      flex-wrap: wrap;
+      flex-shrink: 1;
+    }
+    & [data-testid='mini-reader'] .email-action-bar .email-action-button:has(> svg) {
+      width: 36px;
+      height: 36px;
+      padding: 4px;
+      & > svg + span { display: none; }
+    }
+    & [data-testid='lesson-groups-sidebar'] :is(.sidebar-account-name, .sidebar-account-address) {
+      white-space: normal; overflow-wrap: anywhere;
+    }
+    & [data-testid='lesson-explorer'] .mail-list-toolbar {
+      flex-wrap: wrap; height: auto; gap: 4px; padding: 4px;
+      & .mail-toolbar-button {
+        width: max-content !important; min-width: 0; flex: none; padding-inline: 5px; gap: 4px;
+      }
+    }
+    & :is([data-testid='actions-playground'], [data-testid='button-colours-sample']) {
+      & [data-testid='mini-row']:not([data-leaving='true']):has(.quick-actions) {
+        height: auto !important;
+        & .virtual-row { position: relative; height: auto !important; min-height: 54px; flex-wrap: wrap; }
+        & .virtual-row > div:has(> .quick-actions) {
+          position: static;
+          transform: none;
+          translate: none;
+          flex-basis: 100%;
+          margin-bottom: 5px;
+          justify-content: flex-end;
+          & .quick-actions { flex-wrap: wrap; max-width: 100% !important; }
+        }
+        & .virtual-row > .invisible { display: none; }
+      }
+    }
+  }
+}
+
+@media (max-width: 600px) {
+  html[data-phone-preview][data-controls='aria'] .onboarding-splash-content .grid-cols-3 {
+    grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+  }
+}

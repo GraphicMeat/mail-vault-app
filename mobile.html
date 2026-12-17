@@ -1,11 +1,15 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light" data-palette="blue">
+<html lang="en" data-shell="mobile" data-palette="blue">
   <head>
     <meta charset="UTF-8" />
+    <meta name="color-scheme" content="light dark" />
+    <script src="/launch-theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>MailVault</title>
     <style>
-      body { margin: 0; background: #f1f7fe; color: #112b50; font-family: system-ui, sans-serif; }
+      body { margin: 0; background: inherit; color: CanvasText; font-family: system-ui, sans-serif; }
+      html[data-theme="dark"] { color-scheme: dark; background: #0a0a0f; }
+      html[data-theme="light"] { color-scheme: light; background: #f1f7fe; }
     </style>
   </head>
   <body>

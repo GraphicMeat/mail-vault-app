@@ -6,7 +6,7 @@
 import { applyCustomPalette } from '../utils/customPalette.js';
 
 export const PREF_DEFAULTS = Object.freeze({
-  theme: 'light',
+  theme: 'system',
   palette: 'blue',
   // The Custom palette's colours (src/utils/customPalette.js); `{}` is its default colours.
   customPalette: Object.freeze({}),

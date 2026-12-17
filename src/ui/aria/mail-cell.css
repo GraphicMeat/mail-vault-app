@@ -1,0 +1,91 @@
+.ios-dot {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  position: absolute;
+  inset-inline-start: -17px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.ios-dot[data-unread] {
+  background: var(--mail-server);
+}
+.ios-copy {
+  margin-inline-start: 17px;
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+.ios-line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--mail-text-muted);
+  height: 20px;
+}
+.ios-line svg {
+  flex: none;
+}
+.ios-sender,
+.ios-subject,
+.ios-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ios-sender {
+  font-size: 1rem;
+  font-weight: 650;
+  letter-spacing: -0.24px;
+  color: var(--mail-text);
+}
+.ios-subject {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--mail-text);
+}
+.ios-subject {
+  flex: 1;
+}
+.ios-mail[data-dense] .ios-line {
+  height: 18px;
+}
+.ios-mail[data-dense] .ios-sender {
+  font-size: 0.875rem;
+}
+.ios-mail:not([data-compact]) .ios-copy {
+  margin-inline-start: 17px;
+  display: grid;
+  grid-template-columns: minmax(0, 40%) minmax(0, 60%);
+  column-gap: 0.5rem;
+}
+.ios-mail:not([data-compact]) .ios-line {
+  min-width: 0;
+}
+.ios-preview {
+  grid-column: 1/-1;
+  display: -webkit-box;
+  -webkit-line-clamp: var(--lines);
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  line-height: 16px;
+  color: var(--mail-text-muted);
+  font-size: 0.8125rem;
+}
+.ios-date {
+  margin-left: auto;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+.ios-count {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 6px;
+  background: var(--mail-border);
+  border-radius: 10px;
+}
+.ios-star {
+  color: var(--mail-only-copy, #edb851);
+}

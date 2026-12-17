@@ -111,7 +111,7 @@ export function PhoneQrModal({ onClose }) {
     </div>;
 
   return (
-    <Dialog open onClose={onClose} dismissable={!busy} portal title={t('settings.phoneSetup.title')} footer={footer}>
+    <Dialog open panelClassName="account-transfer-window" onClose={onClose} dismissable={!busy} portal title={t('settings.phoneSetup.title')} footer={footer}>
       {code && total > 0 && <>
         <div className="flex flex-col items-center gap-2">
           {/* Always black on white: phone scanners fail on a dark-mode code. */}

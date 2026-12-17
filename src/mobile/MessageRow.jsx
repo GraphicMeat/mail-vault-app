@@ -21,6 +21,7 @@
 // Deliberately not built on src/components/EmailRow: that pulls in the desktop stores.
 // `RowFace` is what the row shows; Settings > Appearance > Layout draws its sample with it.
 import React, { forwardRef, memo, useRef } from 'react';
+import { ReviewCell, ReviewItem } from '../components/ui/primitives.js';
 import { displayText } from '../utils/bidiText.js';
 import { cleanPreviewText } from '../utils/previewText.js';
 import { formatEmailDate } from './format.js';
@@ -72,6 +73,21 @@ export const RowFace = forwardRef(function RowFace({ row, shown = row, prefs, ac
   // Desktop's account marks, in All Inboxes (`account` set). The sidebar light needs a pointer.
   const marks = account ? normalizeAccountRowMarks(prefs.accountRowMarks, {}) : null;
   const color = account ? accountColor(account) : null;
+  const sender = row.fromName || row.fromAddress ? mask(senderOf(row, t), 'name') : senderOf(row, t);
+  const avatar = account && (
+    <AccountAvatar className="mv-row__acct" role="img" aria-label={mask(account.email, 'email')} color={color}
+      initial={initialOf(account)} image={accountImage} />
+  );
+  const alert = prefs.linkSafetyEnabled !== false && (row.senderAlert === 'red' || row.senderAlert === 'yellow') && (
+    <span
+      className={`mv-row__alert mv-row__alert--${row.senderAlert}`}
+      data-mv-sender-alert={row.senderAlert}
+      role="img"
+      aria-label={row.senderAlert === 'red' ? t('alert.sender.senderImpersonationDetected') : t('alert.sender.suspiciousSenderName')}
+    >
+      <SenderAlertIcon size={14} />
+    </span>
+  );
   return (
     <Face
       {...rest}
@@ -81,48 +97,48 @@ export const RowFace = forwardRef(function RowFace({ row, shown = row, prefs, ac
     >
       {marks?.tint && <span className="mv-row__tint" style={{ '--row-account': color }} aria-hidden="true" />}
       {marks?.bar && <span className="mv-row__bar" style={{ backgroundColor: color }} aria-hidden="true" />}
-      <span className="mv-row__top">
-        {account && (
-          <AccountAvatar className="mv-row__acct" role="img" aria-label={mask(account.email, 'email')} color={color}
-            initial={initialOf(account)} image={accountImage} />
-        )}
-        <span className="mv-row__sender" dir="auto">{row.fromName || row.fromAddress ? mask(senderOf(row, t), 'name') : senderOf(row, t)}</span>
-        {/* Desktop's sender alert (the engine's `senderAlert`, alerts.rs), while link safety is on. */}
-        {prefs.linkSafetyEnabled !== false && (row.senderAlert === 'red' || row.senderAlert === 'yellow') && (
-          <span
-            className={`mv-row__alert mv-row__alert--${row.senderAlert}`}
-            data-mv-sender-alert={row.senderAlert}
-            role="img"
-            aria-label={row.senderAlert === 'red' ? t('alert.sender.senderImpersonationDetected') : t('alert.sender.suspiciousSenderName')}
-          >
-            <SenderAlertIcon size={14} />
-          </span>
-        )}
-        {single && line}
-        {row.threadCount > 1 && (
-          <span className="mv-row__count" data-mv-thread-count={row.threadCount} role="img" aria-label={t('email.thread.messagesInThread', { count: row.threadCount })}>
-            {row.threadCount}
-          </span>
-        )}
-        {shown.flagged && (
-          <span className="mv-row__flag" role="img" aria-label={t('mobile.actions.flagged')}><FlagIcon filled size={14} /></span>
-        )}
-        {row.hasAttachments && (
-          <span className="mv-row__attach" role="img" aria-label={t('chat.topics.hasAttachments')}><PaperclipIcon size={14} /></span>
-        )}
-        <span className="mv-row__date">{formatEmailDate(row.dateMs, undefined, prefs)}</span>
-      </span>
-      {!single && line}
-      {previewLines > 0 && (
-        <span
-          className={previewLines > 1 ? 'mv-row__snippet mv-row__snippet--lines' : 'mv-row__snippet'}
-          data-mv-preview-lines={previewLines}
-          style={previewLines > 1 ? { WebkitLineClamp: previewLines } : undefined}
-          dir="auto"
-        >
-          {mask(cleanPreviewText(row.snippet))}
+      {ReviewCell ? (
+        <span className="ios-mail" data-compact={!single || undefined} data-dense={prefs.listDensity === 'compact' || undefined}
+          style={{ '--lines': previewLines }}>
+          <ReviewCell unread={!shown.seen} unreadLabel={t('workspace.unread')} account={avatar}
+            sender={sender} alert={alert} count={row.threadCount}
+            attachment={row.hasAttachments && t('chat.topics.hasAttachments')}
+            date={formatEmailDate(row.dateMs, undefined, prefs)}
+            subject={mask(displayText(row.subject, t('common.noSubject')))}
+            starred={shown.flagged && t('mobile.actions.flagged')} actions={tags}
+            lines={previewLines} preview={mask(cleanPreviewText(row.snippet))} />
         </span>
-      )}
+      ) : <>
+        <span className="mv-row__top">
+          {avatar}
+          <span className="mv-row__sender" dir="auto">{sender}</span>
+          {alert}
+          {single && line}
+          {row.threadCount > 1 && (
+            <span className="mv-row__count" data-mv-thread-count={row.threadCount} role="img" aria-label={t('email.thread.messagesInThread', { count: row.threadCount })}>
+              {row.threadCount}
+            </span>
+          )}
+          {shown.flagged && (
+            <span className="mv-row__flag" role="img" aria-label={t('mobile.actions.flagged')}><FlagIcon filled size={14} /></span>
+          )}
+          {row.hasAttachments && (
+            <span className="mv-row__attach" role="img" aria-label={t('chat.topics.hasAttachments')}><PaperclipIcon size={14} /></span>
+          )}
+          <span className="mv-row__date">{formatEmailDate(row.dateMs, undefined, prefs)}</span>
+        </span>
+        {!single && line}
+        {previewLines > 0 && (
+          <span
+            className={previewLines > 1 ? 'mv-row__snippet mv-row__snippet--lines' : 'mv-row__snippet'}
+            data-mv-preview-lines={previewLines}
+            style={previewLines > 1 ? { WebkitLineClamp: previewLines } : undefined}
+            dir="auto"
+          >
+            {mask(cleanPreviewText(row.snippet))}
+          </span>
+        )}
+      </>}
     </Face>
   );
 });
@@ -146,6 +162,7 @@ function MessageRow({ row, index, start = 0, onOpen, onSwipe, onHold = null, ini
   const folder = useMobileStore((s) => s.activeFolder);
   const style = { height: `${rowHeight(prefs)}px`, transform: `translateY(${start}px)` };
   if (!row) {
+    if (ReviewItem) return <ReviewItem index={index} style={style} />;
     return <div className="mv-row-slot mv-row--placeholder" data-index={index} data-loaded="0" style={style} aria-hidden="true" />;
   }
   // A conversation reads as its messages do: unread while any is, flagged while any is.
@@ -176,6 +193,15 @@ function MessageRow({ row, index, start = 0, onOpen, onSwipe, onHold = null, ini
         return null;
     }
   };
+  const tags = <TagChips accountId={row.accountId || accountId} folder={row.folder || folder} uid={row.uid} />;
+  const activate = () => selecting ? useSelection.getState().toggle({ row, place }) : onOpen(row, index);
+  if (ReviewItem) return (
+    <ReviewItem index={index} style={style} active={active} slot={slot} checked={selecting ? ticked : undefined}
+      initialSwipe={initialSwipe} onAction={activate} onSwipe={onAction}
+      leading={!selecting && onSwipe && spec(leadingAction)} trailing={!selecting && onSwipe && spec(trailingAction)}>
+      <RowFace as="div" row={row} shown={shown} prefs={prefs} account={account} tags={tags} />
+    </ReviewItem>
+  );
   // `active`: the row of the message open beside the list (split layout, layout.js).
   return (
     <div
@@ -186,7 +212,7 @@ function MessageRow({ row, index, start = 0, onOpen, onSwipe, onHold = null, ini
       data-mv-active={active ? '' : undefined}
       aria-current={active ? 'true' : undefined}
       style={style}
-      onClick={() => (selecting ? useSelection.getState().toggle({ row, place }) : onOpen(row, index))}
+      onClick={activate}
     >
       {selecting && <span className="mv-row__check" data-checked={ticked || undefined} aria-hidden="true" />}
       <SwipeRow
@@ -198,7 +224,7 @@ function MessageRow({ row, index, start = 0, onOpen, onSwipe, onHold = null, ini
       >
         <RowFace row={row} shown={shown} prefs={prefs} account={account}
           {...(selecting ? { role: 'checkbox', 'aria-checked': ticked } : {})}
-          tags={<TagChips accountId={row.accountId || accountId} folder={row.folder || folder} uid={row.uid} />} />
+          tags={tags} />
       </SwipeRow>
     </div>
   );

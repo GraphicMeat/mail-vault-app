@@ -1,3 +1,4 @@
+import { WorkspaceNavigation } from './components/ui/primitives.js';
 import React, { useEffect, useState, useRef, useCallback, lazy, Suspense } from 'react';
 import { bootstrapTags } from './services/tagMigration';
 import { initTagEvents } from './stores/tagStore';
@@ -713,7 +714,7 @@ function App() {
           With no scrollbar the offset sticks and the sidebar and list end up
           off-screen for good. `clip` cannot scroll at all. */}
       <div className="flex-1 flex min-w-0 min-h-0 overflow-clip">
-      <div data-testid="sidebar" className="shrink-0 min-h-0">
+      <WorkspaceNavigation data-testid="sidebar" className="shrink-0 min-h-0">
         <Sidebar
           onAddAccount={() => setShowAccountModal(true)}
           onCompose={() => setComposeState({})}
@@ -731,7 +732,7 @@ function App() {
           notesOpen={notesOpen}
           contactsOpen={contactsOpen}
         />
-      </div>
+      </WorkspaceNavigation>
 
       {/* Main content area with layout support.
 
@@ -743,6 +744,7 @@ function App() {
           sidebar off-screen. */}
       <div
         ref={mainContainerRef}
+        data-mail-pane={hasOpenMessage ? 'reading' : 'browsing'}
         hidden={overlayOpen}
         inert={overlayOpen ? '' : undefined}
         style={overlayOpen ? {display:'none'} : undefined}
@@ -757,7 +759,7 @@ function App() {
           <>
             {/* Email List */}
             <div
-              style={listPaneStyle}
+              data-mail-list="" style={listPaneStyle}
               className={`flex-shrink-0 min-h-0 flex flex-col ${layoutMode === 'three-column' ? 'border-r border-mail-border' : 'border-b border-mail-border'}`}
             >
               <EmailList stacked={layoutMode === 'two-column'} onOpenMail={openMailFromSidebar} />
@@ -773,7 +775,7 @@ function App() {
                 />
 
                 <div
-                  className="flex-1 min-h-0 min-w-0 flex flex-col"
+                  data-mail-reader="" className="flex-1 min-h-0 min-w-0 flex flex-col"
                   style={layoutMode === 'three-column' ? { minWidth: 300 } : { minHeight: MIN_VIEWER_HEIGHT }}
                 >
                   {!overlayOpen && (lifecycleOpen

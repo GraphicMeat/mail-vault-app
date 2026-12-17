@@ -1,3 +1,4 @@
+import { ReviewRows } from '../components/ui/primitives.js';
 // The mobile message list: a virtualized scroller over the page cache. Rows have one fixed height,
 // so positions come from `estimateSize` alone and nothing is measured while scrolling.
 //
@@ -162,23 +163,25 @@ function MessageList({ cache, onOpen, onSwipe, onRefresh, refreshing = false, de
         ) : (
           <div className="mv-list__inner" style={{ height: `${virtualizer.getTotalSize()}px` }}>
             {selecting && <SweepColumn cache={cache} height={height} />}
-            {items.map((it) => {
-              const row = cache.rowAt(it.index);
-              return (
-                <MessageRow
-                  key={it.index}
-                  index={it.index}
-                  start={it.start}
-                  row={row}
-                  account={accountOf && row ? accountOf(row) : undefined}
-                  onOpen={onOpen}
-                  onSwipe={onSwipe}
-                  onHold={hold}
-                  active={Boolean(active && row && row.uid === active.uid && (!row.accountId || row.accountId === active.accountId))}
-                  initialSwipe={demoSwipe && demoSwipe.index === it.index ? demoSwipe.side : null}
-                />
-              );
-            })}
+            <ReviewRows>
+              {items.map((it) => {
+                const row = cache.rowAt(it.index);
+                return (
+                  <MessageRow
+                    key={it.index}
+                    index={it.index}
+                    start={it.start}
+                    row={row}
+                    account={accountOf && row ? accountOf(row) : undefined}
+                    onOpen={onOpen}
+                    onSwipe={onSwipe}
+                    onHold={hold}
+                    active={Boolean(active && row && row.uid === active.uid && (!row.accountId || row.accountId === active.accountId))}
+                    initialSwipe={demoSwipe && demoSwipe.index === it.index ? demoSwipe.side : null}
+                  />
+                );
+              })}
+            </ReviewRows>
           </div>
         )}
       </div>

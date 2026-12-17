@@ -70,7 +70,7 @@ export function SearchIndexView({
       <p className="text-sm text-mail-text-muted mb-4">{description ?? t('settings.searchIndex.description')}</p>
 
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-4 p-3 bg-mail-bg rounded-lg">
+        <div className="index-action-row flex items-center justify-between gap-4 p-3 bg-mail-bg rounded-lg">
           <div>
             <div className="text-sm text-mail-text">{t('settings.searchIndex.bodies')}</div>
             <div className="text-xs text-mail-text-muted">{hints.bodies ?? t('settings.searchIndex.bodiesHint')}</div>
@@ -79,7 +79,7 @@ export function SearchIndexView({
             testId="search-index-bodies" label={t('settings.searchIndex.bodies')} />
         </div>
 
-        <div className="flex items-center justify-between gap-4 p-3 bg-mail-bg rounded-lg">
+        <div className="index-action-row flex items-center justify-between gap-4 p-3 bg-mail-bg rounded-lg">
           <div>
             <div className="text-sm text-mail-text">{t('settings.searchIndex.attachments')}</div>
             <div className="text-xs text-mail-text-muted">{hints.attachments ?? renderPremiumHint('settings.searchIndex.attachmentsHint')}</div>
@@ -89,7 +89,7 @@ export function SearchIndexView({
         </div>
 
         {imageText && (
-          <div className="flex items-center justify-between gap-4 p-3 bg-mail-bg rounded-lg">
+          <div className="index-action-row flex items-center justify-between gap-4 p-3 bg-mail-bg rounded-lg">
             <div>
               <div className="text-sm text-mail-text">{t('settings.searchIndex.imageText')}</div>
               <div className="text-xs text-mail-text-muted">{renderPremiumHint('settings.searchIndex.imageTextHint')}</div>
@@ -100,7 +100,7 @@ export function SearchIndexView({
         )}
 
         {concurrency && (
-          <div className="flex items-center justify-between gap-4 p-3 bg-mail-bg rounded-lg">
+          <div className="index-action-row flex items-center justify-between gap-4 p-3 bg-mail-bg rounded-lg">
             <div className="min-w-0">
               <div className="text-sm text-mail-text">{t('settings.searchIndex.concurrency')}</div>
               <div className="text-xs text-mail-text-muted">
@@ -127,7 +127,7 @@ export function SearchIndexView({
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-4 p-3 bg-mail-bg rounded-lg">
+        <div className="index-action-row flex items-center justify-between gap-4 p-3 bg-mail-bg rounded-lg">
           <div className="flex-1 min-w-0">
             {!enabled && !hasStatusError ? (
               <div className="text-xs text-mail-text-muted" data-testid="search-index-off">

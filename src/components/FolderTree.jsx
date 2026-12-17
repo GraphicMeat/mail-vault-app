@@ -1,3 +1,4 @@
+import { FolderCollection } from './ui/primitives.js';
 import React, { useMemo, createContext, useContext } from 'react';
 import { ChevronDown, ChevronRight, Pin } from 'lucide-react';
 import { getMailboxIcon } from '../utils/mailboxIcon.js';
@@ -208,6 +209,8 @@ function FolderSearchResults({ tree, query, activeMailbox, onSelect, counts, onC
   }, [tree, query]);
 
   if (!matches.length) return <p role="status" className="px-2 py-3 text-xs text-mail-text-muted">{t('sidebar.noFoldersFound')}</p>;
+  if (FolderCollection) return <ReviewFolders tree={matches.map(m => m.node)} local={[]} expanded={new Set()}
+    results={new Map(matches.map(m => [m.node.path, m.fullPath]))} {...{activeMailbox, onSelect, counts, onContextMenu}} />;
 
   return matches.map(({ node, label, trail, fullPath }) => {
     const active = activeMailbox === node.path;
@@ -255,6 +258,19 @@ function useShownTree(mailboxes, visiblePaths, reveal, expanded) {
   return { all, allLocal, tree, local, open };
 }
 
+function ReviewFolders({ tree, local, counts, expanded, activeMailbox, onToggle, onSelect, onContextMenu, compact, bubbles, flash, onFlashEnd, results }) {
+  const t = useT();
+  const unseenOf = useUnseenOf(counts);
+  const props = { expanded, activeMailbox, onToggle, onSelect, compact, bubbles, flash, onFlashEnd, results, unseenOf,
+    Icon: FolderIcon, Pin: PinGlyph, contextMenu: node => contextMenuHandler(node, onContextMenu) };
+  return <>
+    <FolderCollection {...props} nodes={tree} label={t('sidebar.folders')} />
+    <LocalGroup nodes={local} compact={compact}>
+      <FolderCollection {...props} nodes={local} label={t('sidebar.onThisComputer')} />
+    </LocalGroup>
+  </>;
+}
+
 function FolderTreeBody({
   mailboxes, activeMailbox, expanded: storedExpanded, onToggle, onSelect, compact = false, counts, onContextMenu, searchQuery = '',
   flash, onFlashEnd, visiblePaths = null, reveal = null,
@@ -263,6 +279,8 @@ function FolderTreeBody({
 
   if (searchQuery.trim()) return <FolderSearchResults tree={[...all, ...allLocal]} query={searchQuery}
     activeMailbox={activeMailbox} onSelect={onSelect} counts={counts} onContextMenu={onContextMenu} />;
+
+  if (FolderCollection) return <ReviewFolders {...{tree, local, counts, expanded, activeMailbox, onToggle, onSelect, onContextMenu, compact, flash, onFlashEnd}} />;
 
   const row = node => (
     <FolderRow
@@ -374,6 +392,7 @@ function FolderBubblesBody({
   if (searchQuery.trim()) return <FolderSearchResults tree={[...all, ...allLocal]} query={searchQuery}
     activeMailbox={activeMailbox} onSelect={onSelect} counts={counts} onContextMenu={onContextMenu} />;
 
+  if (FolderCollection) return <ReviewFolders bubbles {...{tree, local, counts, expanded, activeMailbox, onToggle, onSelect, onContextMenu}} />;
   const rest = { activeMailbox, expanded, onToggle, onSelect, counts, onContextMenu };
   return (
     <div className="sidebar-folder-bubbles flex flex-col gap-1.5">

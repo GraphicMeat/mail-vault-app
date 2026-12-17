@@ -1,3 +1,4 @@
+import { NavigationList, NavigationItem } from '../components/ui/primitives.js';
 // The account switcher: a bottom sheet (no heading; the sheet keeps its name) listing, with two
 // or more accounts, All Inboxes first
 // (every inbox as one list, with their unread count), then every account with its inbox unread
@@ -87,16 +88,16 @@ export function AccountRow({ account, active, unread, onSelect, onReauth, reauth
 }
 
 /** All Inboxes, above the accounts, in the switcher and the drawer. `attrs`: the button's test hooks. */
-export function AllInboxesRow({ unread, active, onSelect, attrs = { 'data-mv-all-inboxes': '' } }) {
+export function AllInboxesRow({ as: Item = 'li', unread, active, onSelect, attrs = { 'data-mv-all-inboxes': '' } }) {
   const t = useT();
   return (
-    <li className="mv-acct mv-acct--all">
+    <Item className="mv-acct mv-acct--all">
       <button type="button" className="mv-acct__main" {...attrs} aria-current={active ? 'true' : undefined} onClick={onSelect}>
         <span className="mv-avatar mv-avatar--all" aria-hidden="true"><AllInboxesIcon /></span>
         <span className="mv-acct__text"><span className="mv-acct__email">{t('sidebar.allInboxes')}</span></span>
         <Badge unread={unread} />
       </button>
-    </li>
+    </Item>
   );
 }
 
@@ -116,12 +117,12 @@ export default function AccountSwitcher({ accounts, activeAccountId, unread, onS
   return (
     <Sheet kind="sheet" label={t('mobile.switcher.title')} onClose={onClose}>
       <div className="mv-sheet__grip" aria-hidden="true" />
-      <ul className="mv-acct-list">
+      <NavigationList className="mv-acct-list" aria-label={t('mobile.switcher.title')}>
         {allInboxes && onAllInboxes && (
-          <AllInboxesRow unread={allInboxes.unread} active={allInboxesActive} onSelect={onAllInboxes} />
+          <AllInboxesRow as={NavigationItem} unread={allInboxes.unread} active={allInboxesActive} onSelect={onAllInboxes} />
         )}
-        <GroupedAccounts accounts={accounts} unread={unread} onOpenGroup={onOpenGroup} activeGroup={activeGroup} renderAccount={(a) => (
-          <AccountRow
+        <GroupedAccounts rowAs={NavigationItem} accounts={accounts} unread={unread} onOpenGroup={onOpenGroup} activeGroup={activeGroup} renderAccount={(a) => (
+          <AccountRow as={NavigationItem}
             key={a.id}
             account={a}
             active={!(allInboxes && allInboxesActive) && a.id === activeAccountId}
@@ -131,7 +132,7 @@ export default function AccountSwitcher({ accounts, activeAccountId, unread, onS
             reauthBusy={reauthBusy}
           />
         )} />
-      </ul>
+      </NavigationList>
       <AddAccountRow onAdd={onAdd} />
     </Sheet>
   );

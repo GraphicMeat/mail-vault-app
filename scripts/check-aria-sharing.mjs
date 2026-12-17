@@ -1,0 +1,74 @@
+// Run from the repository root with node scripts/check-aria-sharing.mjs.
+// Include code-split chunks. This measures source coverage, not which branch
+// runs at a given viewport, and makes no claims about native engine builds.
+import assert from 'node:assert/strict';
+import { relative } from 'node:path';
+import { build } from 'vite';
+
+async function inventory(configFile, mode) {
+  const bundle = await build({
+    configFile, mode,
+    logLevel: 'error',
+    build: {
+      write: false,
+      minify: false,
+      reportCompressedSize: false,
+    },
+  });
+  const files = new Set();
+  for (const chunk of bundle.output) {
+    for (const [id, info] of Object.entries(chunk.modules || {})) {
+      if (!info.renderedLength || id.startsWith('\0')) continue;
+      const path = relative(process.cwd(), id.split('?')[0]);
+      if (/^src\/.*\.[jt]sx$/.test(path)) files.add(path);
+    }
+  }
+  if (mode) {
+    for(const chunk of bundle.output){
+      for(const path of Object.keys(chunk.modules||{})){
+        assert(!path.includes('/src/demo/')&&!path.includes('/fixtures/mockEngine'),path);
+      }
+    }
+  }
+  return files;
+}
+const desktop = await inventory('vite.aria.config.js');
+const phone = await inventory('vite.mobile.aria.config.js');
+for (const required of [
+  'src/App.jsx',
+  'src/components/SettingsPage.jsx',
+  'src/components/Onboarding.jsx',
+  'src/components/ComposeModal.jsx',
+  'src/ui/aria/IOSListItem.jsx',
+  'src/ui/workspace/MailGrid.jsx',
+  'src/ui/workspace/ResponsiveNavigation.jsx',
+]) {
+  assert(desktop.has(required), required);
+}
+const all = [...new Set([...desktop, ...phone])];
+for (const [name, pattern] of Object.entries({
+  total: /.*/,
+  settings: /\/(settings\/|SettingsPage\.jsx)/,
+  views: /\/views\//,
+  onboarding: /\/(onboarding\/|Onboarding\.jsx)/i,
+})) {
+  const group = all.filter((path) => pattern.test(path));
+  console.log(
+    name,
+    group.filter((path) => desktop.has(path) && phone.has(path)).length,
+    '/',
+    group.length,
+  );
+}
+assert.deepEqual(phone, desktop, 'The two demo builds contain different UI modules');
+
+const mac=await inventory('vite.native.aria.config.js','desktop');
+const ios=await inventory('vite.native.aria.config.js','mobile');
+const union=[...new Set([...mac,...ios])];
+console.log('Native JSX shared',union.filter(path=>mac.has(path)&&ios.has(path)).length,'/',union.length);
+for(const path of union) if(!mac.has(path)||!ios.has(path))console.log('Shell difference',path);
+// The keychain unlock animation belongs to the desktop keychain flow.
+const feature=path=>path==='src/components/StartupKeychainScreen.jsx'?false:path.startsWith('src/components/')||path.startsWith('src/features/')||path.startsWith('src/ui/')||path==='src/App.jsx';
+for(const path of desktop){
+  if(feature(path))assert(mac.has(path)&&ios.has(path),'Missing native UI '+path);
+}

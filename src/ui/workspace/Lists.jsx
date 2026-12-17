@@ -1,0 +1,229 @@
+import { ListItem } from '../aria/IOSListItem';
+import {Timeline as AriaTimeline} from '../../ui/aria/Timeline';
+import React from 'react';
+import {
+  Button,
+  GridList,
+  GridListItem,
+  Tree,
+  TreeItem,
+  TreeItemContent,
+  Text,
+  useDragAndDrop,
+  DropZone,
+} from 'react-aria-components';
+import { ChevronRight, GripVertical } from 'lucide-react';
+import { mailboxLabel } from '../../utils/imapUtf7';
+import { useT, useViewEnv } from '../../components/settings/views/viewContext';
+import { usePrivateAttr } from '../../hooks/usePrivacy';
+import { getSenderName } from '../../utils/emailParser';
+import { ReorderListView as OriginalReorder } from '../../components/settings/views/ReorderListView.jsx?baseline';
+import './lists.css';
+
+const original = new URLSearchParams(location.search).get('controls') === 'original';
+
+export const FolderCollection = original
+  ? null
+  : function FolderCollection({
+      nodes,
+      expanded,
+      onToggle,
+      onSelect,
+      activeMailbox,
+      contextMenu,
+      unseenOf,
+      compact,
+      bubbles,
+      Icon,
+      Pin,
+      label,
+      flash,
+      onFlashEnd,
+      results,
+    }) {
+      const row = (node) => {
+        const name = results?.get(node.path) || mailboxLabel(node.name);
+        const active = node.path === activeMailbox;
+        const count = active ? 0 : unseenOf(node.path);
+        const children = results ? [] : node.children;
+        return (
+          <TreeItem
+            key={node.path}
+            id={node.path}
+            textValue={name}
+            data-path={node.path}
+            data-testid={'folder-row'}
+            data-depth={node.depth}
+            aria-current={active || undefined}
+            onContextMenu={contextMenu(node)}
+            className={
+              'review-folder sidebar-folder-row ' +
+              (active ? 'bg-mail-accent/10 text-mail-accent-text' : 'text-mail-text')
+            }
+            onAction={() =>
+              node.noselect ? children.length && onToggle(node.path) : onSelect(node.path)
+            }
+          >
+            <TreeItemContent>
+              {({ isExpanded }) => (
+                <>
+                  {!!children.length && (
+                    <Button slot="chevron" data-testid="folder-toggle" aria-label={name}>
+                      <ChevronRight
+                        size={14}
+                        style={{ transform: isExpanded ? 'rotate(90deg)' : undefined }}
+                      />
+                    </Button>
+                  )}
+                  <Icon node={node} size={compact ? 14 : 16} />
+                  {!compact && (
+                    <>
+                      <Text className="truncate flex-1">{name}</Text>
+                      <Pin path={node.path} />
+                    </>
+                  )}
+                  {count > 0 && (
+                    <Text
+                      data-testid="folder-unseen"
+                      className={compact ? 'sidebar-rail-count' : 'text-xs text-mail-text-muted'}
+                    >
+                      {compact && count > 99 ? '99+' : count}
+                    </Text>
+                  )}
+                  {active && flash?.path === node.path && (
+                    <Text
+                      key={flash.n}
+                      data-testid="folder-flash"
+                      className="folder-flash"
+                      aria-hidden
+                      onAnimationEnd={onFlashEnd}
+                    />
+                  )}
+                </>
+              )}
+            </TreeItemContent>
+            {children.map(row)}
+          </TreeItem>
+        );
+      };
+      if (!nodes.length) return null;
+      return (
+        <Tree
+          aria-label={label}
+          className="review-tree"
+          data-compact={compact || undefined}
+          data-bubbles={bubbles || undefined}
+          expandedKeys={expanded}
+          onExpandedChange={(keys) => {
+            for (const id of new Set([...keys, ...expanded]))
+              if (keys.has(id) !== expanded.has(id)) onToggle(id);
+          }}
+        >
+          {nodes.map(row)}
+        </Tree>
+      );
+    };
+
+export const SenderCollection = original
+  ? null
+  : function SenderCollection({ items, label, virtualizer, children }) {
+      const pa = usePrivateAttr();
+      return (
+        <GridList aria-label={label} className="review-senders ios-mail" data-compact="">
+          {items.map((item, index) => {
+            const text =
+              item.type === 'sender'
+                ? pa(item.sender.senderName || item.sender.senderEmail, 'name')
+                : item.type === 'topic'
+                  ? pa(item.topic.originalSubject || '—')
+                  : pa(getSenderName(item.email), 'name');
+            const key = virtualizer.options.getItemKey(index);
+            return (
+              <ListItem
+                id={key}
+                key={key}
+                textValue={text}
+                data-index={index}
+                data-kind={item.type}
+                style={{ '--row-height': (item.type === 'email-body' ? virtualizer.options.estimateSize(index) : 64) + 'px' }}
+              >
+                {children(item)}
+              </ListItem>
+            );
+          })}
+        </GridList>
+      );
+    };
+
+export const ReorderListView = original
+  ? OriginalReorder
+  : function ReorderListView({ accounts, selectedAccountId, onReorder, children, labels, privateKind }) {
+      const t = useT(),
+        { privateAttr } = useViewEnv();
+      const shown = (a) => (privateKind ? privateAttr(a.email, privateKind) : a.email);
+      const { dragAndDropHooks } = useDragAndDrop({
+        getItems: (keys) =>
+          accounts.filter((a) => keys.has(a.id)).map((a) => ({ 'text/plain': shown(a) })),
+        onReorder({ keys, target }) {
+          if (keys.has(target.key)) return;
+          const ids = accounts.map((a) => a.id).filter((id) => !keys.has(id));
+          ids.splice(ids.indexOf(target.key) + (target.dropPosition === 'after' ? 1 : 0), 0, ...keys);
+          onReorder(ids);
+        },
+      });
+      return (
+        <GridList
+          aria-label={labels?.list || t('settings.accounts.accounts')}
+          dragAndDropHooks={accounts.length > 1 ? dragAndDropHooks : undefined}
+          className="account-settings-reorder-list review-reorder"
+        >
+          {accounts.map((account) => (
+            <GridListItem
+              id={account.id}
+              key={account.id}
+              textValue={shown(account)}
+              data-account-id={account.id}
+              className={
+                'account-settings-account ' +
+                (account.id === selectedAccountId ? 'account-settings-account-selected' : '')
+              }
+            >
+              {accounts.length > 1 && (
+                <Button
+                  slot="drag"
+                  className="account-settings-drag-handle"
+                  aria-label={
+                    labels?.reorder?.(shown(account)) ||
+                    t('settings.accounts.reorderAccount', { email: shown(account) })
+                  }
+                >
+                  <GripVertical size={16} />
+                </Button>
+              )}
+              {children(account)}
+            </GridListItem>
+          ))}
+        </GridList>
+      );
+    };
+
+export const AttachmentDrop = original
+  ? null
+  : function AttachmentDrop({ addFiles, children }) {
+      return (
+        <DropZone
+          data-testid="compose-attach-dropzone"
+          className="review-drop"
+          getDropOperation={(types) =>
+            types.has('application/x-mailvault-message') ? 'cancel' : 'copy'
+          }
+          onDrop={async (e) =>
+            addFiles(await Promise.all(e.items.filter((i) => i.kind === 'file').map((i) => i.getFile())))
+          }
+        >
+          {children}
+        </DropZone>
+      );
+    };
+
+export const Timeline = original ? null : AriaTimeline;

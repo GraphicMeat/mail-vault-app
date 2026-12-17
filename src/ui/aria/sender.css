@@ -1,0 +1,91 @@
+.sender-trigger,
+.sender-option,
+.sender-add,
+.sender-panel .react-aria-SearchField {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: start;
+  min-width: 0;
+  padding: 7px 10px;
+  color: var(--mail-text);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.sender-trigger {
+  width: 100%;
+  max-width: 24rem;
+  margin-block: 3px;
+  border: 1px solid var(--mail-border);
+  background: var(--mail-bg);
+}
+.sender-trigger svg,
+.sender-option svg {
+  flex: none;
+  color: var(--mail-text-muted);
+}
+.sender-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--mail-accent-fill);
+  color: white;
+  font-size: 14px;
+  font-weight: 650;
+}
+.sender-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  line-height: 1.35;
+  gap: 1px;
+}
+.sender-copy > * {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sender-copy strong {
+  font-weight: 600;
+  font-size: 14px;
+}
+.sender-copy > span {
+  font-size: 12px;
+  color: var(--mail-text-muted);
+}
+.sender-panel {
+  padding: 5px;
+  width: min(max(var(--trigger-width), 19rem), calc(100vw - 28px));
+  background: var(--mail-surface);
+  border: 1px solid var(--mail-border);
+  border-radius: 14px;
+  box-shadow: 0 10px 32px #0003;
+  z-index: 10000;
+  overflow: auto;
+  max-height: min(65dvh, 26rem);
+}
+.sender-panel [role='listbox'] {
+  max-height: 42dvh;
+  overflow: auto;
+}
+.sender-panel input {
+  min-width: 0;
+  background: transparent;
+}
+.sender-option[data-selected] {
+  background: var(--mail-accent-tint, var(--mail-surface-hover));
+}
+.sender-add,
+.sender-option[data-selected] svg {
+  color: var(--mail-accent-text);
+}
+:is(.sender-option, .sender-trigger)[data-hovered] {
+  background: var(--mail-surface-hover);
+}
+:is(.sender-option, .sender-trigger, .sender-add)[data-focus-visible] {
+  outline: 2px solid var(--mail-accent-text);
+  outline-offset: -2px;
+}

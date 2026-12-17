@@ -6,6 +6,7 @@
 // accounts or mail stores; the one real component they may show is an app's own list row, handed
 // in drawn over sample messages (`listSample`), so the list sample cannot drift from the list.
 import React from 'react';
+import { ReviewMailSample } from '../../ui/primitives.js';
 import { AlertCircle, Archive, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Clock, Cloud, FileText, Folder, Inbox, Layers, MousePointer2, Network, Pin, Reply, Send, StickyNote, Timer, Users } from 'lucide-react';
 import { listRowGround } from '../../../utils/listRowGround';
 import { folderIconColor } from '../../../utils/folderIconColor';
@@ -73,6 +74,13 @@ const subjectOf = (t, message) => (message.subjectKey ? t(message.subjectKey) : 
 export function SampleRows({ singleLine = false, previewLines = 0, density, messages = null }) {
   const t = useT();
   const { formatTime } = useViewEnv();
+  if (ReviewMailSample) {
+    const rows = (messages || SAMPLE_MESSAGES).slice(0, 2).map(message => ({
+      ...message, subject: subjectOf(t, message), snippet: message.snippet || t('listPreview.sample'),
+      time: message.date ? formatTime(message.date) : '',
+    }));
+    return <ReviewMailSample messages={rows} singleLine={singleLine} density={density} previewLines={previewLines} />;
+  }
   const stacked = !singleLine || previewLines > 0;
   return <div className={`preview-message-rows ${singleLine ? 'preview-single-line' : ''}`} data-list-density={density}>
     {(messages || SAMPLE_MESSAGES).slice(0, 2).map((message, index) => <div className="preview-message-row" key={message.id ?? index}
@@ -233,7 +241,8 @@ export function WorkspacePreviewView({ setting, value, label, disabled, layoutMo
     const density = (setting === 'listDensity' ? value : listDensity) === 'compact' ? 'compact' : 'comfortable';
     content = <ListSample singleLine={emailListStyle === 'default'} density={density} previewLines={lines} listSample={listSample} messages={messages} />;
   } else {
-    content = <SampleRows singleLine={value === 'default'} messages={messages} />;
+    content = <SampleRows singleLine={value === 'default'} messages={messages}
+      {...(ReviewMailSample ? { density: listDensity, previewLines: listPreviewLines } : {})} />;
   }
   return <PreviewFrame label={label} note={disabled ? t('settings.preview.savedEmailLayout') : undefined}>{content}</PreviewFrame>;
 }
@@ -456,7 +465,10 @@ export function ReadingPreview({ setting, value, label }) {
       </div>;
     })}</div>;
   } else if (setting === 'emailRowHighlight') {
-    content = <div className="preview-highlight">
+    content = ReviewMailSample ? <ReviewMailSample highlight={value} messages={[
+      { sender: 'Nell Okafor', subject: t('settings.preview.openMessage'), snippet: t('listPreview.sample') },
+      { sender: 'Priya Raines', subject: t('settings.preview.pointerHere'), snippet: t('listPreview.sample') },
+    ]} /> : <div className="preview-highlight">
       <div className={`preview-highlight-row ${listRowGround({ highlight: value, selected: true, markedPad: '', restPad: '' })}`}><strong>Nell Okafor</strong><span>{t('settings.preview.openMessage')}</span></div>
       <div className={`preview-highlight-row ${value === 'hover' ? 'bg-mail-surface-hover' : ''}`}><strong>Priya Raines</strong><span>{t('settings.preview.pointerHere')}<MousePointer2 aria-hidden="true" size={15} /></span></div>
     </div>;

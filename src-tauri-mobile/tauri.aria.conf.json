@@ -1,0 +1,12 @@
+{
+  "productName": "MailVault Aria Phone",
+  "identifier": "com.mailvault.aria.phone",
+  "build": {
+    "beforeBuildCommand": "npm run preview:phone:web",
+    "frontendDist": "../target/aria-preview/mobile"
+  },
+  "app": {
+    "windows": [{"label":"main","url":"app.html","title":"MailVault Aria Phone","width":402,"height":838}],
+    "security":{"csp":"default-src 'self'; frame-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: https: mvpart: http://mvpart.localhost; style-src 'self' 'unsafe-inline'; font-src 'self'"}
+  }
+}

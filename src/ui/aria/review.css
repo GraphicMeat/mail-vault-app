@@ -1,0 +1,426 @@
+.review-picker {
+  display: flex;
+  padding: 3px;
+  background: var(--mail-bg);
+  border: 1px solid var(--mail-border);
+  border-radius: 9px;
+  gap: 2px;
+}
+.review-picker button,
+.review-language {
+  padding: 6px 10px;
+  color: var(--mail-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  border-radius: 6px;
+}
+.review-picker [data-selected] {
+  background: var(--mail-accent-fill);
+  color: white;
+}
+.review-language {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--mail-accent-text);
+  border: 1px solid var(--mail-border);
+}
+.review-popover {
+  z-index: 9999;
+  width: 180px;
+  overflow: auto;
+  padding: 5px;
+  background: var(--mail-surface);
+  color: var(--mail-text);
+  border: 1px solid var(--mail-border-strong);
+  border-radius: 12px;
+  font-size: 13px;
+}
+.review-popover [role='listbox'] {
+  outline: none;
+}
+.review-popover [role='option'] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  outline: none;
+}
+.review-popover [data-selected] {
+  color: var(--mail-accent-text);
+}
+.review-popover [data-focused],
+.review-language[data-hovered],
+.review-picker button[data-hovered]:not([data-selected]) {
+  background: var(--mail-surface-hover);
+}
+[data-controls='aria'] .demo-button,
+[data-controls='aria'] .demo-link,
+[data-controls='aria'] .mail-toolbar-button {
+  border-radius: 8px;
+  font-weight: 600;
+}
+[data-controls='aria'] .sidebar-compose button {
+  background: var(--mail-accent-fill);
+  color: white;
+  border-radius: 10px;
+}
+[data-controls='aria'] .sidebar-compose button[data-hovered] {
+  background: var(--mail-accent-hover);
+}
+[data-controls='aria'] [data-pressed] {
+  filter: brightness(0.87);
+}
+[data-controls='aria'] [data-focus-visible],
+.review-picker [data-focus-visible] {
+  outline: 2px solid var(--mail-accent-text);
+  outline-offset: 2px;
+}
+@media (max-width: 1060px) {
+  .demo-brand .demo-title,
+  .demo-brand .demo-kicker {
+    display: none;
+  }
+}
+@media (max-width: 780px) {
+  .demo-actions .demo-link {
+    display: none;
+  }
+  .demo-header .demo-brand {
+    display: flex;
+  }
+  .demo-header .demo-actions {
+    width: auto;
+  }
+  .demo-header {
+    gap: 5px;
+  }
+  .review-picker button,
+  .review-language {
+    padding-inline: 5px;
+    font-size: 11px;
+  }
+}
+.review-threads.mail-thread-select {
+  padding: 0;
+}
+.review-threads button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid var(--mail-border);
+  background: var(--mail-bg);
+}
+.review-threads button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.review-threads button[data-pressed],
+.review-language[data-pressed] {
+  border-color: var(--mail-accent-text);
+}
+.review-check {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--mail-border-strong);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.review-check[data-hovered] {
+  border-color: var(--mail-accent-text);
+}
+.review-check[data-selected] {
+  background: var(--mail-accent-fill);
+  border-color: var(--mail-accent);
+  color: white;
+}
+.review-field {
+  min-width: 0;
+}
+.review-field > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+}
+.review-field-button {
+  background: var(--mail-bg);
+  border: 1px solid var(--mail-border);
+  border-radius: 8px;
+  color: var(--mail-text);
+  font-size: 13px;
+  padding: 7px 10px;
+}
+.review-field > button svg {
+  flex: none;
+}
+.review-field [data-placeholder],
+.review-field .react-aria-SelectValue {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-combo {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  background: var(--mail-bg);
+  padding: 4px 8px;
+  border: 1px solid var(--mail-border);
+  border-radius: 8px;
+}
+.review-combo input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+}
+.review-combo button {
+  padding: 4px;
+}
+
+/* These shortcuts are direct siblings of the independently scrolling
+   account/folder panes. Keep the pane gap out of the shortcut stack. */
+[data-controls='aria'] .sidebar-navigation-scroll {
+  --shortcut-height: 36px;
+  --shortcut-gap: 2px;
+}
+[data-controls='aria'] [data-sidebar-density='compact'] .sidebar-navigation-scroll {
+  --shortcut-height: 30px;
+}
+[data-controls='aria'] .sidebar-navigation-scroll[data-sidebar-folders='separate'] {
+  row-gap: var(--shortcut-gap);
+}
+[data-controls='aria']
+  .sidebar-navigation-scroll[data-sidebar-folders='separate']
+  :is(.sidebar-account-section, .sidebar-folder-section) {
+  margin-block-start: 8px;
+}
+[data-controls='aria'] .sidebar-views-section > .sidebar-section-heading {
+  padding: 0;
+  margin: 0;
+  gap: 2px;
+  min-height: var(--shortcut-height);
+}
+[data-controls='aria']
+  .sidebar-navigation-scroll
+  :is(
+    [data-testid='sidebar-scheduled-btn'],
+    .sidebar-insights-row,
+    .sidebar-views-fold,
+    .sidebar-notes-entry > button,
+    .sidebar-view-row
+  ) {
+  display: flex;
+  align-items: center;
+  height: var(--shortcut-height);
+  min-height: var(--shortcut-height);
+  padding: 0 10px;
+  margin: 0;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  border-radius: 8px;
+}
+[data-controls='aria']
+  .sidebar-navigation-scroll
+  :is(.sidebar-views-fold h2, .sidebar-insights-row .sidebar-account-name, .sidebar-view-name) {
+  font: inherit;
+}
+[data-controls='aria']
+  .sidebar-navigation-scroll
+  :is(
+    [data-testid='sidebar-scheduled-btn'],
+    .sidebar-views-fold,
+    .sidebar-notes-entry > button,
+    .sidebar-insights-row
+  )
+  :is(svg, .sidebar-unified-icon) {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+[data-controls='aria'] .sidebar-navigation-scroll :is(.sidebar-view-edit, .sidebar-view-new) {
+  height: var(--shortcut-height);
+  width: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+}
+[data-controls='aria'] .sidebar-notes-entry {
+  gap: var(--shortcut-gap);
+  margin-top: var(--shortcut-gap);
+}
+[data-controls='aria']
+  :is(
+    [data-testid='sidebar-scheduled-btn-collapsed'],
+    .sidebar-insights-collapsed,
+    .sidebar-collapsed-views .sidebar-view-row
+  ) {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  margin: 0;
+  justify-content: center;
+}
+[data-controls='aria'] .demo-app-wrap {
+  zoom: var(--review-zoom, 1);
+}
+
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) and (max-width: 1000px) {
+  html[data-controls='aria'] .settings-window .settings-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 5px;
+  }
+  html[data-controls='aria'] .settings-header .settings-header-context { display: contents; }
+  html[data-controls='aria'] .settings-window .settings-header-context > button {
+    grid-column: 1; grid-row: 1; width: 44px; height: 44px; margin-inline-start: -8px;
+    color: var(--mail-accent-text);
+    & svg { width: 22px; height: 22px; color: inherit; }
+  }
+  [data-controls='aria'] .settings-header > div:last-child { grid-column: 3; grid-row: 1; }
+  html[data-controls='aria'] .settings-window .settings-sidebar[data-home] {
+    display: flex;
+    width: 100%;
+    border: 0;
+    background: var(--mail-bg);
+    & .settings-sidebar-heading { justify-content: space-between; min-height: 58px; padding: 0 12px 0 18px; }
+    & h2 { font-size: 24px; }
+    & .settings-navigation { display: block; overflow-y: auto; padding: 5px 14px calc(18px + env(safe-area-inset-bottom)); }
+    & .settings-search { margin: 0 0 12px; min-height: 42px; padding-inline: 12px; }
+    & .settings-search input { font-size: 16px; }
+    & .settings-nav-pages { overflow: visible; padding: 0; }
+    & .settings-nav-heading { padding: 20px 10px 7px; font-size: 13px; }
+  }
+  html[data-controls='aria'] .settings-window {
+    & .settings-submenu { margin: 14px; flex-shrink: 0; }
+    & .quick-actions-settings-simple .settings-submenu { margin: 0; }
+    & .account-settings-page > .settings-tabbed-page > .settings-section-body {
+      flex: 1; min-height: 0; max-width: none; margin: 0; overflow-y: auto;
+    }
+    & .settings-content[data-page="logs"] > .settings-tabbed-page > .settings-section-body { flex: 1; min-height: 0; }
+    & :is(.settings-sidebar[data-home] .settings-mode-toggle, .settings-row-group, .settings-nav-footer) {
+      overflow: hidden;
+      background: var(--mail-surface); border: 1px solid var(--mail-border); border-radius: 14px;
+      padding: 0;
+    }
+    & .settings-sidebar[data-home] .settings-mode-toggle { padding: 10px 13px; min-height: 50px; }
+    & .settings-nav-footer { margin-top: 20px; }
+    & .settings-nav-item {
+      background: transparent;
+      transition: background-color 100ms ease-out;
+      &[data-hovered] { background: color-mix(in srgb, var(--mail-text) 5%, transparent); }
+      &:is([data-pressed], :active) { background: color-mix(in srgb, var(--mail-text) 10%, transparent); }
+      &:first-child { border-start-start-radius: 13px; border-start-end-radius: 13px; }
+      &:last-child { border-end-start-radius: 13px; border-end-end-radius: 13px; }
+    }
+    & .settings-nav-item[data-focus-visible] { outline: 2px solid var(--mail-accent); outline-offset: -3px; }
+    & .settings-nav-item { border-radius: 0; min-height: 50px; margin: 0; gap: 12px; color: var(--mail-text); position: relative; }
+    & .settings-nav-item + .settings-nav-item::before {
+      content: ''; position: absolute; inset: 0 0 auto; height: 1px; background: var(--mail-border); pointer-events: none;
+    }
+    & .settings-nav-item > svg { color: var(--mail-text-muted); }
+    & .settings-nav-tile { width: 28px; height: 28px; }
+    & :is(.settings-nav-label, .settings-mode-toggle-copy) { font-size: 15px; }
+  }
+}
+
+html[data-controls='aria'] .settings-window .settings-mobile-search {
+  padding: 12px;
+}
+
+[data-controls='aria'] .help-action-row {
+  gap: 12px;
+  & > :first-child { min-width: 0; flex: 1; }
+  & > button { flex: 0 0 auto; min-width: 6.5rem; min-height: 40px; white-space: nowrap; }
+}
+[data-controls='aria'] .settings-window :is(.tab-bar, .segmented-choice, .review-segments, [data-review-segments]) {
+  display: flex;
+  flex-wrap: nowrap;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+  & > :is(button, label, .tab-bar-tab) {
+    flex: 1 0 auto;
+    max-width: none;
+    white-space: nowrap;
+    text-align: center;
+  }
+}
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) and (max-width: 1000px) {
+  html[data-controls='aria'] {
+    & .settings-window .settings-header-title { display: block; grid-column: 2; grid-row: 1; }
+    & .settings-header-title .settings-page-description { display: none; }
+    & .settings-window .settings-content { scrollbar-gutter: auto; overflow-wrap: break-word; }
+    & .settings-content [class~='p-6']:has(> [data-testid='cleanup-summary']),
+    & .settings-content .settings-form:not(.settings-form .settings-form),
+    & .settings-content .settings-tabbed-page > .settings-form,
+    & .settings-content .tab-bar-row,
+    & .settings-content .account-settings-identity { padding-inline: 12px; }
+    & .settings-content .settings-form .settings-form { padding-inline: 0; }
+    & .settings-content .account-settings-detail > .settings-tabbed-page > .settings-form { padding-inline: 12px; }
+    & .settings-content .account-settings-page[data-view='accounts'] > .settings-tabbed-page > .settings-form { padding: 0; }
+    & .settings-content .tab-bar-tab { min-height: 36px; }
+    & .account-settings-layout { flex-direction: column; min-width: 0; overflow: hidden; }
+    & .account-settings-resizer { display: none; }
+    & .account-settings-detail { min-width: 0; min-height: 0; }
+    & .account-settings-page[data-view='accounts'] .account-settings-detail,
+    & .account-settings-detail > .settings-tabbed-page,
+    & .account-settings-detail > .settings-tabbed-page > [role='tabpanel'] {
+      display: block; overflow: visible; height: auto;
+    }
+    & .account-settings-page[data-view='accounts'] .account-settings-layout { overflow-y: auto; display: block; }
+    & .settings-picker {
+      display: flex; align-items: center; gap: 10px; min-height: 46px; flex-shrink: 0;
+      padding: 10px 14px; font-size: 15px; font-weight: 600;
+      color: var(--mail-accent-text); background: var(--mail-surface);
+      border-top: 1px solid var(--mail-border);
+      & span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: start; }
+    }
+    & .account-picker { width: 100%; border-top: 0; border-bottom: 1px solid var(--mail-border); }
+    & .settings-scrim { z-index: 10000; }
+    & .settings-sheet { color: var(--mail-text); max-height: 80dvh; }
+    & .settings-sheet .settings-nav-item { min-height: 44px; }
+    & .settings-sheet .account-settings-list {
+      width: 100%; max-width: none; min-width: 0; min-height: 0; flex: 1 1 auto;
+      padding-block: 12px; overflow-y: auto; overscroll-behavior: contain;
+    }
+    & .help-action-row:has([data-testid='settings-link-discord']),
+    & .index-action-row:has(> .flex) { flex-direction: column; align-items: stretch; }
+    & :is(.help-action-row, .index-action-row) > .flex {
+      flex-wrap: wrap;
+      & > :is(button, span) { flex: 1 0 max-content; max-width: 100%; }
+      & span > button { width: 100%; }
+      & button { min-height: 40px; justify-content: center; }
+    }
+  }
+}
+html[data-controls='aria'] .settings-sheet .settings-account-filter {
+  flex: 0 1 auto;
+  flex-direction: column;
+  align-items: stretch;
+  overflow: auto;
+  padding: 8px 0;
+  border: none;
+  & > button {
+    justify-content: flex-start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-height: 44px;
+  }
+}

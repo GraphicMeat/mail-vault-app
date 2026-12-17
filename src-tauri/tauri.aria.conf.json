@@ -1,0 +1,8 @@
+{
+  "productName": "MailVault Aria Preview",
+  "identifier": "com.mailvault.aria.desktop",
+  "build": {
+    "beforeBuildCommand": "npm run preview:desktop:web",
+    "frontendDist": "../target/aria-preview/desktop"
+  }
+}

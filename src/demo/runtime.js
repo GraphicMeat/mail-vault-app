@@ -1,13 +1,15 @@
+import { freshInstall } from './workspaceProfile.js';
 import { createDemoBackend, ACCOUNTS } from './backend.js';
 import { NEW_INSTALL_SIDEBAR_HIDDEN } from '../utils/sidebarCustomize.js';
 import { DemoWorkspaceStorage, DEMO_STORAGE_DB_NAME, DEMO_STORAGE_SCHEMA, DEMO_SEED_VERSION } from './storage.js';
 
 // Defaults are installed into the backend before any React/store module is
 // imported. A restored workspace replaces them during initialization.
+const previewOnboarding = import.meta.env.MAILVAULT_ARIA_DEMO &&
+  new URLSearchParams(globalThis.location?.search).get('onboarding') === '1';
 const settingsState = {
-  onboardingComplete: true, searchIndexReindexOffer: false, language: 'en',
-  sidebarAccounts: 'list', sidebarFolders: 'separate', sidebarDensity: 'comfortable', sidebarStyle: 'list',
-  emailListView: 'list', threadMode: 'grouped', cacheLimitMB: 128,
+  onboardingComplete: !previewOnboarding, searchIndexReindexOffer: false, language: 'en',
+  cacheLimitMB: 128,
   linkSafetyEnabled: true, linkSafetyClickConfirm: true, trackerBlockingEnabled: true,
   trackerAlerts: {}, cleanupRules: [], cleanupRulesDisarmed: false, backupGlobalEnabled: true,
   billingProfile: { customerId: 'demo-customer', hasSubscription: true, premiumAccess: true, status: 'active', interval: 'year', clientLimit: 3, activeClientCount: 3, demo: true },
@@ -18,9 +20,22 @@ const settingsState = {
 // Isolate variant preferences so a visit never replaces the control's saved workspace.
 export const coastDemo = (globalThis.mvDesign || new URLSearchParams(globalThis.location?.search).get('variant')) === 'b';
 
-const settingsVersion = coastDemo ? 22 : 5;
+// The fresh profile is a new installation, so it must skip legacy preference migrations.
+const settingsVersion = freshInstall ? 23 : coastDemo ? 22 : 5;
 
 export function demoSettings() {
+  if (freshInstall) {
+    // Omit appearance values so both Zustand stores supply their installation defaults.
+    const state = {
+      ...settingsState,
+      ...freshInstall,
+      billingProfile: { ...settingsState.billingProfile, clientLimit: ACCOUNTS.length, activeClientCount: ACCOUNTS.length },
+    };
+    return {
+      'mailvault-settings': { state, version: settingsVersion },
+      'mailvault-theme': { state: {}, version: 0 },
+    };
+  }
   const appearance = coastDemo ? {
     appIcon: 'blue',
     quickActions: { defaults: { reader: {
@@ -31,15 +46,22 @@ export function demoSettings() {
     sidebarHidden: { ...NEW_INSTALL_SIDEBAR_HIDDEN },
   } : { appIcon: 'purple' };
   return {
-    'mailvault-settings': { state: { ...settingsState, ...appearance }, version: settingsVersion },
+    'mailvault-settings': { state: {
+      ...settingsState,
+      sidebarAccounts: 'list', sidebarFolders: 'separate', sidebarDensity: 'comfortable', sidebarStyle: 'list',
+      emailListView: 'list', threadMode: 'grouped', ...appearance,
+    }, version: settingsVersion },
     'mailvault-theme': { state: coastDemo ? { theme: 'light', palette: 'blue' } : { theme: 'dark', palette: 'graphite' }, version: 0 },
   };
 }
 
-export const demoBackend = createDemoBackend({ initialSettings: demoSettings() });
+export const demoBackend = createDemoBackend({
+  initialSettings: demoSettings(),
+  interactiveLessons: new URLSearchParams(globalThis.location?.search).get('layout') === 'phone',
+});
 const files = new Map([['accounts.json', JSON.stringify(ACCOUNTS)]]);
 const storage = new DemoWorkspaceStorage({
-  databaseName: coastDemo ? DEMO_STORAGE_DB_NAME + '-coast' : DEMO_STORAGE_DB_NAME,
+  databaseName: DEMO_STORAGE_DB_NAME + (previewOnboarding ? '-aria-onboarding' : freshInstall ? '-fresh-five-groups' : coastDemo ? '-coast' : ''),
 });
 let initialized = false;
 let initializationPromise = null;

@@ -1,10 +1,12 @@
+import { SettingsDrilldown, destinationDepth } from './ui/SettingsDrilldown';
+import { FeaturePicker, usePhone } from './ui/SettingsPickers';
 import React, { useState, useEffect, useId, useRef } from 'react';
 import { useAccountStore } from '../stores/accountStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { SettingsNavIcon } from './ui/SettingsNavIcon';
-import { X, Minus, Settings, ChevronLeft, Search, Maximize2 } from 'lucide-react';
+import { X, Minus, Settings, ChevronLeft, ChevronRight, Search, Maximize2 } from 'lucide-react';
 import {
   allTabs, settingsHosts, settingSearchGroups, settingsSections, footerTabs, tabsById, hostOf,
   searchPages, searchSettings, settingText, landOnSetting,
@@ -100,6 +102,14 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
   const [peek, setPeek] = useState(() => !tierAdvanced && !languageWanted && (initialPeek || needsAdvanced(knownInitialTab, initialPageSection)));
   const advanced = tierAdvanced || peek;
   const [activeTab, setActiveTab] = useState(languageWanted ? (tierAdvanced ? 'mail-preferences' : 'appearance') : knownInitialTab);
+  const phone = usePhone();
+  const [showIndex, setShowIndex] = useState(() => !(initialTab || initialSection || initialAccountId || initialLabelKey));
+  const home = phone && showIndex;
+  const [depth, setDepth] = useState(() => destinationDepth(knownInitialTab,
+    languageWanted ? 'language' : initialPageSection || (initialAccountId && knownInitialTab === 'accounts' ? 'accounts' : null), advanced, hostOf[knownInitialTab]));
+  const [sectionTitle, setSectionTitle] = useState('');
+  const lastRow = useRef(null);
+  const backRef = useRef(null);
   const [query, setQuery] = useState('');
   const [appearanceSection, setAppearanceSection] = useState(resolvedInitialTab === 'appearance' && !languageWanted ? validAppearanceSection(initialSection) : 'colors');
   const [generalSubTab, setGeneralSubTab] = useState(languageWanted ? 'language' : resolvedInitialTab === 'mail-preferences' ? initialSection || 'behavior' : 'behavior');
@@ -135,7 +145,16 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
   }, [searchNavigation]);
 
   // Reset subView when switching tabs. `nextPeek`: the page opens as a peek (see `peek`).
+  useEffect(() => {
+    if (!phone) return;
+    if (!home) backRef.current?.focus({ preventScroll: true });
+    else if (lastRow.current?.isConnected) lastRow.current.focus({ preventScroll: true });
+    else navRef.current?.focus({ preventScroll: true });
+  }, [phone, home, depth]);
+
   const switchTab = (tabId, nextPeek = false) => {
+    setShowIndex(false);
+    setDepth(0);
     setPeek(nextPeek);
     setSubView(null);
     setFeatureDetailActive(false);
@@ -157,7 +176,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
   const changeAdvanced = on => (on ? enableAdvanced() : leave(() => {
     setSettingsAdvanced(false);
     setSessionAdvanced(false);
-    if (isAdvancedPage(activeTab)) switchTab('appearance');
+    if (!home && isAdvancedPage(activeTab)) switchTab('appearance');
     else setPeek(false);
   }));
   // The switch is a search result too: choosing it puts focus on the switch, briefly highlighted.
@@ -207,6 +226,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
       setToggleFound(value => value + 1);
       return;
     }
+    lastRow.current = null;
     openPage(page, !tierAdvanced && isAdvancedResult(page));
   };
   const openPage = (page, nextPeek) => leave(() => {
@@ -215,6 +235,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
     if (page.id === 'accounts' && page.section) setAccountSection(page.section);
     if (page.id === 'backup' && page.section) setBackupSubTab(page.section);
     switchTab(page.id, nextPeek);
+    setDepth(destinationDepth(page.id, page.section, tierAdvanced || nextPeek, hostOf[page.id]));
     // Cleanup and Time Capsule keep their settings behind the page's own
     // "Settings" sub-view (see subView above) — handleTabChange just reset it.
     if (accountPillTabIds.has(page.id) && page.section === 'config') setSubView('config');
@@ -253,19 +274,23 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
 
   // An Advanced page's tag describes its item rather than joining its name.
   const tagged = tab => tierAdvanced && isAdvancedPage(tab.id);
-  const renderNavItem = tab => (
-    <button
-      key={tab.id}
-      onClick={() => handleTabChange(tab.id)}
-      aria-current={(host?.id || activeTab) === tab.id ? 'page' : undefined}
-      aria-describedby={tagged(tab) ? `${titleId}-adv-${tab.id}` : undefined}
-      className="settings-nav-item"
-    >
-      <SettingsNavIcon id={tab.id} icon={tab.icon} />
-      <span className="settings-nav-label text-sm font-medium">{t(tab.labelKey)}</span>
-      {tagged(tab) && <AdvancedTag id={`${titleId}-adv-${tab.id}`} />}
-    </button>
-  );
+  const renderNavItem = tab => {
+    const tagId = titleId + '-adv-' + tab.id;
+    return (
+        <button
+          key={tab.id}
+          onClick={event => { lastRow.current = event.currentTarget; handleTabChange(tab.id); }}
+          aria-current={!phone && (host?.id || activeTab) === tab.id ? 'page' : undefined}
+          aria-describedby={tagged(tab) ? tagId : undefined}
+          className="settings-nav-item"
+        >
+          <SettingsNavIcon id={tab.id} icon={tab.icon} />
+          <span className="settings-nav-label text-sm font-medium">{t(tab.labelKey)}</span>
+          {tagged(tab) && <AdvancedTag id={tagId} />}
+          {phone && <ChevronRight size={17} aria-hidden="true" />}
+        </button>
+    );
+  };
   const renderOption = tab => <option key={tab.id} value={tab.id}>{t(tab.labelKey)}</option>;
   const navSections = tierAdvanced ? sections : regularSections;
   const navFooter = tierAdvanced ? footerTabs : regularFooterTabs;
@@ -382,11 +407,31 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
     : activeTab === 'appearance' ? <RegularAppearance onEnableAdvanced={enableAdvanced} />
     : activeTab === 'mail-preferences' ? <RegularMail onEnableAdvanced={enableAdvanced} />
     : activeTab === 'backup' ? <RegularBackup onEnableAdvanced={enableAdvanced} onUpgrade={() => handleTabChange('billing')} />
-    : activeTab === 'accounts' ? (
+    : activeTab === 'accounts' && !phone ? (
       <AccountSettings accounts={accounts} onUpgrade={() => handleTabChange('billing')} onAddAccount={onAddAccount} initialAccountId={initialAccountId}
         initialSection={accountSection} onSectionChange={setAccountSection} sections={REGULAR_SECTIONS.accounts}
         footer={<MoreInAdvanced pageId="accounts" onEnable={enableAdvanced} />} />
     ) : null;
+
+  const backButton = !home && (phone || (hasConfigSubView && subView === 'config')) && (
+    <Button ref={backRef} variant="ghost" icon size="sm"
+      onClick={() => {
+        if (phone && depth) leave(() => setDepth(depth - 1));
+        else if (hasConfigSubView && subView === 'config') setSubView(null);
+        else leave(() => { setShowIndex(true); setPeek(false); });
+      }}
+      aria-label={t('common.back')}
+    >
+      <ChevronLeft size={18} className="text-mail-text-muted" />
+    </Button>
+  );
+  const closeButton = (
+    <Button variant="ghost" icon size="md"
+      aria-label={t('common.close')} title={t('common.close')} onClick={requestClose}
+    >
+      <X size={20} className="text-mail-text-muted" />
+    </Button>
+  );
 
   return (
     <Dialog
@@ -397,50 +442,45 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
       data-testid="settings-page"
       aria-labelledby={titleId}
       className="p-4"
-      panelClassName="settings-window"
+      panelClassName={phone ? 'settings-window settings-phone' : 'settings-window'}
     >
       <DesktopViewEnv>
         {/* Sidebar */}
-        <div className="settings-sidebar">
+        <div className="settings-sidebar" data-home={home || undefined}>
           <div {...titlebar} data-window-titlebar={windowed || undefined} className="settings-sidebar-heading">
             <h2 id={titleId} className="text-lg font-semibold text-mail-text">{t('settingsPage.settings')}</h2>
+            {home && closeButton}
           </div>
-          <nav ref={navRef} className="settings-navigation" aria-label={t('settingsPage.settings')}>
+          <nav ref={navRef} tabIndex={phone ? -1 : undefined} className="settings-navigation" aria-label={t('settingsPage.settings')}>
             {renderSearchField()}
+            {phone && <AdvancedToggle on={tierAdvanced} onChange={changeAdvanced} hint={false} />}
             <div className="settings-nav-pages">
             {query.trim() ? renderResults('nav') : navSections.map((section) => (
               <React.Fragment key={section.labelKey}>
                 <p className="settings-nav-heading">{t(section.labelKey)}</p>
-                {section.tabs.map(renderNavItem)}
+                {phone ? <div className="settings-row-group">{section.tabs.map(renderNavItem)}</div> : section.tabs.map(renderNavItem)}
               </React.Fragment>
             ))}
             </div>
-            <div className="settings-nav-footer">{navFooter.map(renderNavItem)}</div>
-            <AdvancedToggle on={tierAdvanced} onChange={changeAdvanced} hint={!tierAdvanced} />
+            {(!phone || !query.trim()) && <div className="settings-nav-footer">{navFooter.map(renderNavItem)}</div>}
+            {!phone && <AdvancedToggle on={tierAdvanced} onChange={changeAdvanced} hint={!tierAdvanced} />}
           </nav>
         </div>
 
         {/* Content */}
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+        {!home && <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
           {/* Header */}
           <div {...titlebar} className="settings-header">
             <div className="settings-header-context flex items-center gap-3 min-w-0">
-              {hasConfigSubView && subView === 'config' && (
-                <Button variant="ghost" icon size="sm"
-                  onClick={() => setSubView(null)}
-                  aria-label={t('common.back')}
-                >
-                  <ChevronLeft size={18} className="text-mail-text-muted" />
-                </Button>
-              )}
+              {backButton}
               <div className="settings-header-title min-w-0"><h3 className="text-lg font-semibold text-mail-text truncate">
                 {hasConfigSubView && subView === 'config'
                   ? t('settingsPage.tabSettings', { tab: currentTab ? t(currentTab.labelKey) : '' })
-                  : (pageLabelKey ? t(pageLabelKey) : '')}
+                  : phone && depth && sectionTitle ? sectionTitle : (pageLabelKey ? t(pageLabelKey) : '')}
               </h3>
               {advanced && currentTab?.descriptionKey && <p className="settings-page-description">{t(currentTab.descriptionKey)}</p>}
               </div>
-              <div className="settings-mobile-navigation">
+              {!phone && <div className="settings-mobile-navigation">
                 <label className="sr-only" htmlFor={`${titleId}-page`}>{t('settingsPage.settings')}</label>
                 <select id={`${titleId}-page`} value={pickedPage} onChange={event => handleTabChange(event.target.value)}>
                   {!pickerLists && pageTab && <option value={pickedPage} disabled>{t(pageTab.labelKey)}</option>}
@@ -451,7 +491,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
                 </select>
                 {/* The sidebar's switch is hidden with the sidebar in a narrow window. */}
                 <AdvancedToggle on={tierAdvanced} onChange={changeAdvanced} hint={false} />
-              </div>
+              </div>}
             </div>
             <div className="flex items-center gap-2">
               {hasConfigSubView && subView !== 'config' && (
@@ -463,11 +503,11 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
                   <span>{t('settingsPage.settings')}</span>
                 </Button>
               )}
-              {onMinimize && <Button variant="ghost" icon size="md"
+              {!phone && onMinimize && <Button variant="ghost" icon size="md"
                 aria-label={t('settingsPage.minimize')} title={t('settingsPage.minimize')} onClick={onMinimize}>
                 <Minus size={20} aria-hidden="true" />
               </Button>}
-              {onDetach && <Button variant="ghost" icon size="md" data-testid="settings-detach"
+              {!phone && onDetach && <Button variant="ghost" icon size="md" data-testid="settings-detach"
                 aria-label={t('settingsPage.detach')} title={t('settingsPage.detach')}
                 // The detached window starts fresh: edits here would not follow.
                 onClick={() => leave(() => onDetach({ tab: activeTab, accountId: selectedFeatureAccountId,
@@ -475,37 +515,38 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
                   peek: peek && !tierAdvanced, ...(sessionAdvanced && !settingsAdvanced ? { sessionAdvanced: true } : {}) }))}>
                 <Maximize2 size={18} aria-hidden="true" />
               </Button>}
-              <Button variant="ghost" icon size="md"
-                aria-label={t('common.close')} title={t('common.close')} onClick={requestClose}
-              >
-                <X size={20} className="text-mail-text-muted" />
-              </Button>
+              {closeButton}
             </div>
           </div>
 
-          <div className="settings-mobile-search">
+          {!phone && <div className="settings-mobile-search">
             {renderSearchField()}
             {query.trim() && <div className="settings-mobile-search-results">{renderResults('narrow')}</div>}
-          </div>
+          </div>}
 
           {/* Account pills for feature tabs */}
           {hasAccountPills && subView !== 'config' && !featureDetailActive && accounts.length > 1 && (
-            <div role="group" aria-label={t('settings.accounts.accounts')} className="settings-account-filter">
-              {accounts.map(acc => (
-                <button
-                  key={acc.id}
-                  onClick={() => setSelectedFeatureAccountId(acc.id)}
-                  aria-pressed={selectedFeatureAccountId === acc.id}
-                  className={`px-3 py-1.5 text-xs rounded-full border transition-colors whitespace-nowrap shrink-0 ${
-                    selectedFeatureAccountId === acc.id
-                      ? 'bg-mail-accent-fill text-white border-mail-accent'
-                      : 'border-mail-border text-mail-text-muted hover:border-mail-accent hover:text-mail-text'
-                  }`}
-                >
-                  <Private kind="email">{acc.email}</Private>
-                </button>
-              ))}
-            </div>
+            <FeaturePicker onSelect={setSelectedFeatureAccountId}
+              label={<Private kind="email">{accounts.find(account => account.id === selectedFeatureAccountId)?.email || t('sidebar.switchAccount')}</Private>}>
+              {select => (
+                <div role="group" aria-label={t('settings.accounts.accounts')} className="settings-account-filter">
+                  {accounts.map(acc => (
+                    <button
+                      key={acc.id}
+                      onClick={() => select(acc.id)}
+                      aria-pressed={selectedFeatureAccountId === acc.id}
+                      className={`px-3 py-1.5 text-xs rounded-full border transition-colors whitespace-nowrap shrink-0 ${
+                        selectedFeatureAccountId === acc.id
+                          ? 'bg-mail-accent-fill text-white border-mail-accent'
+                          : 'border-mail-border text-mail-text-muted hover:border-mail-accent hover:text-mail-text'
+                      }`}
+                    >
+                      <Private kind="email">{acc.email}</Private>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </FeaturePicker>
           )}
 
           {/* Settings may open before the saved tier is read: once Advanced, never a banner. */}
@@ -515,12 +556,17 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
 
           {/* Content Area */}
           <div key={`${host?.id || activeTab}-${subView || 'main'}-${advanced ? 'full' : 'regular'}`} ref={contentRef} tabIndex={-1} data-testid="settings-content" data-page={activeTab} className={`settings-content flex-1 min-h-0 min-w-0 ${activeTab === 'accounts' || (hasAccountPills && subView !== 'config') ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+            <SettingsDrilldown.Provider value={phone ? { depth, level: 0, setSectionTitle, push: () => {
+              if (contentRef.current) contentRef.current.scrollTop = 0;
+              setDepth(d => d + 1);
+            } } : null}>
             {regularContent || (host ? (
               <SettingsTabs tabs={host.pages.map(id => ({ id, label: t(tabsById[id].labelKey) }))} value={activeTab}
-                onChange={id => leave(() => switchTab(id, peek))} label={t(host.labelKey)}>{pageContent}</SettingsTabs>
+                onChange={id => phone ? setActiveTab(id) : leave(() => switchTab(id, peek))} label={t(host.labelKey)}>{pageContent}</SettingsTabs>
             ) : pageContent)}
+            </SettingsDrilldown.Provider>
           </div>
-        </div>
+        </div>}
         <UnsavedChangesDialog />
       </DesktopViewEnv>
     </Dialog>

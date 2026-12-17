@@ -1,5 +1,7 @@
 import React, { useId, useState } from 'react';
 import { EmailRow, CompactEmailRow, listRowHeight } from '../EmailRow';
+import { ReviewMailSample } from '../ui/primitives.js';
+import { RowQuickActions } from '../RowQuickActions';
 import { SelectionActionBarView } from '../SelectionActionBar';
 import { QuickActionWheelInPlace } from '../QuickActions';
 import { EmailActionBar } from '../email/EmailActionBar';
@@ -44,10 +46,13 @@ function SurfaceSample({ surface, config, rows, onAction = NOOP, list = false })
   const Row = compact ? CompactEmailRow : EmailRow;
   const height = listRowHeight(compact, previewLines, density);
   const row = (email, props) => <div key={email.uid} className="quick-actions-sample-row" style={{ height }}>
-    <Row rowId={`sample:${email.uid}`} email={email} style={{ height }} isSelected={false} isChecked={false}
+    {ReviewMailSample ? <ReviewMailSample messages={[{ email }]} checked={props.isChecked}
+      renderActions={props.pinActions ? () => <RowQuickActions emails={[email]} actions={NOOP_ROW_ACTIONS}
+        identity={`sample:${email.uid}`} onRequestDelete={NOOP} onClose={NOOP} onArchive={NOOP}
+        preview configOverride={config} /> : undefined} /> : <Row rowId={`sample:${email.uid}`} email={email} style={{ height }} isSelected={false} isChecked={false}
       onSelect={NOOP} onToggleSelection={NOOP} actions={NOOP_ROW_ACTIONS} onRequestDelete={NOOP}
       onOpenMenu={NOOP} onCloseMenu={NOOP} onStartSaving={NOOP} onStopSaving={NOOP}
-      preview configOverride={config} {...props} />
+      preview configOverride={config} {...props} />}
   </div>;
   if (surface === 'selection') {
     const selected = rows.slice(0, 3);

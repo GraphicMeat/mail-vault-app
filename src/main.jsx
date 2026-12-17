@@ -1,3 +1,4 @@
+import { useThemeStore } from './stores/themeStore';
 import './e2eMotion';
 import { watchAppIcon } from './utils/appIcon';
 import React from 'react';
@@ -200,7 +201,14 @@ function dismissSplash() {
 function SplashDismisser({ children }) {
   useBackupScheduler({ main: !isAuxiliaryWindow });
   React.useEffect(() => {
-    dismissSplash();
+    const persist = useThemeStore.persist;
+    if (!persist || persist.hasHydrated()) {
+      dismissSplash();
+      return;
+    }
+    const off = persist.onFinishHydration(dismissSplash);
+    const fallback = setTimeout(dismissSplash, 2500);
+    return () => { off(); clearTimeout(fallback); };
   }, []);
   return children;
 }

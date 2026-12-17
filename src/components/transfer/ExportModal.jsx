@@ -55,7 +55,7 @@ export function ExportModal({ accounts, onClose }) {
   };
 
   return (
-    <Dialog open onClose={onClose} dismissable={!busy} portal title={t('settings.transfer.exportTitle')}
+    <Dialog open panelClassName="account-transfer-window" onClose={onClose} dismissable={!busy} portal title={t('settings.transfer.exportTitle')}
       footer={<div className="flex justify-end gap-2 w-full">
         <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>{exported !== null ? t('common.close') : t('common.cancel')}</Button>
         <Button variant="primary" size="sm" onClick={run} disabled={!ready || busy} loading={busy}>

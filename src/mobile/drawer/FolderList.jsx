@@ -1,3 +1,4 @@
+import { NavigationList, NavigationItem } from '../../components/ui/primitives.js';
 // One account's folders in the drawer, depth first as the engine lists them, each row a mailbox
 // glyph in desktop's colour, the translated name and the unread count. A folder that cannot be
 // opened (`noselect`) is a heading for its children. Holding a row (or the context menu where
@@ -13,7 +14,7 @@ import { useLongPress } from '../gestures/useLongPress.js';
 import { haptic } from '../haptics.js';
 import FolderGlyph from './FolderGlyph.jsx';
 
-function FolderRow({ folder, accountId, active, pinned = false, isDrafts = false, drafts = 0, onSelect, onHold }) {
+function FolderRow({ folder, accountId, active, pinned = false, isDrafts = false, drafts = 0, showCounts = true, onSelect, onHold }) {
   const t = useT();
   const ref = useRef(null);
   const held = useRef(false);
@@ -26,7 +27,7 @@ function FolderRow({ folder, accountId, active, pinned = false, isDrafts = false
   useLongPress(ref, { onFire: hold, enabled: Boolean(onHold) });
   const style = { paddingInlineStart: `calc(16px + ${Math.min(folder.depth || 0, 6) * 16}px)` };
   return (
-    <li
+    <NavigationItem
       ref={ref}
       onContextMenu={onHold ? (e) => { e.preventDefault(); onHold(folder); } : undefined}
       onClickCapture={(e) => {
@@ -50,26 +51,27 @@ function FolderRow({ folder, accountId, active, pinned = false, isDrafts = false
         {pinned && <Pin size={12} className="mv-folder__pin" aria-hidden="true" />}
         {isDrafts && drafts > 0 ? (
           <span className="mv-folder__count" aria-label={t('mobile.drafts.count', { count: drafts })}>{drafts}</span>
-        ) : folder.unseen > 0 && (
+        ) : showCounts && folder.unseen > 0 && (
           <span className="mv-folder__count" aria-label={t('mobile.unreadCount', { count: folder.unseen })}>{folder.unseen}</span>
         )}
       </button>
-    </li>
+    </NavigationItem>
   );
 }
 
-export default function FolderList({ folders, accountId, activeFolder = null, pinned = [], draftsPath = null, drafts = 0, onSelect, onHold }) {
+export default function FolderList({ folders, accountId, activeFolder = null, pinned = [], draftsPath = null, drafts = 0, showCounts = true, onSelect, onHold }) {
+  const t = useT();
   return (
-    <ul className="mv-folders">
+    <NavigationList className="mv-folders" aria-label={t('workspace.sidebarFolders')}>
       {folders.map((f) => {
         if (f.noselect) {
           const style = { paddingInlineStart: `calc(16px + ${Math.min(f.depth || 0, 6) * 16}px)` };
-          return <li key={f.path} className="mv-folder mv-folder--heading" style={style} dir="auto">{folderLabel(f)}</li>;
+          return <NavigationItem key={f.path} className="mv-folder mv-folder--heading" style={style} dir="auto">{folderLabel(f)}</NavigationItem>;
         }
         return (
-          <FolderRow key={f.path} folder={f} accountId={accountId} active={f.path === activeFolder} pinned={pinned.includes(f.path)} isDrafts={f.path === draftsPath} drafts={drafts} onSelect={onSelect} onHold={onHold} />
+          <FolderRow showCounts={showCounts} key={f.path} folder={f} accountId={accountId} active={f.path === activeFolder} pinned={pinned.includes(f.path)} isDrafts={f.path === draftsPath} drafts={drafts} onSelect={onSelect} onHold={onHold} />
         );
       })}
-    </ul>
+    </NavigationList>
   );
 }

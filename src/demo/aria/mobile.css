@@ -1,0 +1,75 @@
+[data-controls='aria']
+  .mv-shared-ui
+  :is(.tab-bar, .segmented-choice, [data-review-segments])
+  > :is(button, label, .tab-bar-tab) {
+  min-height: 44px;
+}
+[data-controls='aria'] .mv-shared-ui .toggle-switch {
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+.mv-row > .ios-mail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--mail-text);
+}
+.mv-row .ios-mail .ios-line {
+  height: 1.25rem;
+}
+.mv-row .ios-preview {
+  line-height: 1.125rem;
+}
+.mv-row .ios-line > .local-mail-labels {
+  max-width: 35%;
+  overflow: hidden;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  height: 22px;
+}
+.mv-overlay {
+  background: var(--mv-scrim);
+}
+.mobile-dialog {
+  outline: none;
+}
+.mv-drawer > .mobile-dialog {
+  min-height: 100%;
+}
+.mv-list__inner .ios-row,
+.mobile-grid .ios-row {
+  position: absolute;
+  inset-inline: 0;
+}
+.mobile-grid .ios-face {
+  height: 100%;
+}
+.mobile-grid .ios-content {
+  padding: 0;
+  position: relative;
+}
+.mobile-grid .ios-face > svg {
+  width: 24px;
+  height: 24px;
+  margin-inline: 12px;
+  flex: none;
+}
+.mobile-grid .ios-delete {
+  flex-direction: column;
+  justify-content: center !important;
+  gap: 4px;
+  font-size: 12px;
+  padding: 4px;
+}
+.mobile-grid .ios-row:is([data-current], [data-checked]) .mv-row {
+  background: var(--mail-row-selected);
+}
+.mobile-grid .mv-row {
+  pointer-events: none;
+}
+.review-search {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}

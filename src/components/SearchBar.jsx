@@ -1,3 +1,4 @@
+import { FilterSheet, OperatorSheet, useCompactReview } from './ui/primitives.js';
 import { Button } from './ui/Button';
 import { Popover } from './ui/Popover';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
@@ -82,6 +83,7 @@ const LANE_META = {
 
 export function SearchBar({ autoFocus = false }) {
   const t = useT();
+  const compact = useCompactReview();
   const pa = usePrivateAttr();
   const searchQuery = useSearchStore(s => s.searchQuery);
   const searchFilters = useSearchStore(s => s.searchFilters);
@@ -188,6 +190,7 @@ export function SearchBar({ autoFocus = false }) {
   // Close dropdowns when clicking outside
   useEffect(() => {
     const handleClickOutside = (e) => {
+      if (document.querySelector('[data-filter-sheet]')) return;
       if (filterRef.current && !filterRef.current.contains(e.target)) {
         setShowFilters(false);
       }
@@ -250,6 +253,18 @@ export function SearchBar({ autoFocus = false }) {
     setHelpAnchor(null);
     helpButtonRef.current?.focus();
   };
+
+  const locationPicker = (<select aria-label={t('sidebar.mailSource')}
+                value={searchFilters.location}
+                onChange={(e) => handleFilterChange('location', e.target.value)}
+                className="appearance-none bg-mail-surface border border-mail-border rounded
+                          px-2 py-0.5 text-xs text-mail-text cursor-pointer
+                          focus:outline-none focus:border-mail-accent"
+              >
+                {LOCATION_OPTIONS.map(opt => (
+                  <option key={opt.id} value={opt.id}>{t(opt.labelKey)}</option>
+                ))}
+              </select>);
 
   const insertExample = (example) => {
     setHelpAnchor(null);
@@ -390,7 +405,7 @@ export function SearchBar({ autoFocus = false }) {
   return (
     <div className="relative">
       {/* Top-aligned: tags that wrap grow the box downwards, not the buttons. */}
-      <form onSubmit={handleSearch} className="flex items-start gap-2">
+      <form data-compact-search={compact || undefined} onSubmit={handleSearch} className="flex items-start gap-2">
         <SearchTagInput
           tags={tags}
           onTagsChange={handleTagsChange}
@@ -449,17 +464,7 @@ export function SearchBar({ autoFocus = false }) {
                 <HelpCircle size={14} className="text-mail-text-muted" />
               </Button>
 
-              <select
-                value={searchFilters.location}
-                onChange={(e) => handleFilterChange('location', e.target.value)}
-                className="appearance-none bg-mail-surface border border-mail-border rounded
-                          px-2 py-0.5 text-xs text-mail-text cursor-pointer
-                          focus:outline-none focus:border-mail-accent"
-              >
-                {LOCATION_OPTIONS.map(opt => (
-                  <option key={opt.id} value={opt.id}>{t(opt.labelKey)}</option>
-                ))}
-              </select>
+              {!compact && locationPicker}
             </div>
           )}
         />
@@ -485,18 +490,10 @@ export function SearchBar({ autoFocus = false }) {
           {/* Filter dropdown */}
           <AnimatePresence>
             {showFilters && (
-              <motion.div
-                initial={{ opacity: 0, y: -10, scale: 0.95 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -10, scale: 0.95 }}
-                className="absolute right-0 top-full mt-2 w-72 bg-mail-surface border border-mail-border
-                          rounded-xl z-[100] p-4"
-              >
-                <h4 className="font-medium text-mail-text mb-3 flex items-center gap-2">
-                  <Filter size={14} />
-                  {t('search.searchFilters')}
-                </h4>
-
+              <FilterSurface onClose={() => setShowFilters(false)} onSearch={handleSearch}>
+                {compact && <div className="flex items-center justify-between mb-4 text-sm">
+                  {t('sidebar.mailSource')}{locationPicker}
+                </div>}
                 <SearchFilterFields filters={searchFilters} onFilterChange={handleFilterChange} onSetFilters={setSearchFilters}
                   folderField={(
                     <div>
@@ -542,7 +539,7 @@ export function SearchBar({ autoFocus = false }) {
                       )}
                     </div>
                   )} />
-              </motion.div>
+              </FilterSurface>
             )}
           </AnimatePresence>
         </div>
@@ -553,11 +550,11 @@ export function SearchBar({ autoFocus = false }) {
           className="px-4 py-2 bg-mail-accent-fill hover:bg-mail-accent-hover text-white
                     font-medium rounded-lg text-sm transition-colors"
         >
-          {t('search.search')}
+          {compact ? <><Search size={18} /><span className="sr-only">{t('search.search')}</span></> : t('search.search')}
         </button>
       </form>
 
-      <Popover
+      {compact ? (helpAnchor && <OperatorSheet operators={SEARCH_OPERATORS} onClose={closeHelp} onApply={insertExample} />) : <Popover
         open={!!helpAnchor}
         onClose={closeHelp}
         variant="panel"
@@ -592,7 +589,7 @@ export function SearchBar({ autoFocus = false }) {
             </li>
           ))}
         </ul>
-      </Popover>
+      </Popover>}
 
       {hintVisible && !operatorsHintSeen && (
         <div
@@ -724,4 +721,20 @@ export function SearchBar({ autoFocus = false }) {
       )}
     </div>
   );
+}
+
+
+function FilterSurface({children,onSearch,onClose}) {
+  const t = useT();
+  const dropdown = (
+    <motion.div initial={{opacity:0,y:-10,scale:0.95}} animate={{opacity:1,y:0,scale:1}}
+      exit={{opacity:0,y:-10,scale:0.95}}
+      className="absolute right-0 top-full mt-2 w-72 bg-mail-surface border border-mail-border rounded-xl z-[100] p-4">
+      <h4 className="font-medium text-mail-text mb-3 flex items-center gap-2">
+        <Filter size={14} />{t('search.searchFilters')}
+      </h4>
+      {children}
+    </motion.div>
+  );
+  return FilterSheet ? <FilterSheet onClose={onClose} onSearch={onSearch} dropdown={dropdown}>{children}</FilterSheet> : dropdown;
 }

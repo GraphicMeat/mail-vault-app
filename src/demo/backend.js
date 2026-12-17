@@ -7,11 +7,8 @@
  * network, billing or telemetry request can escape the page.
  */
 
-const ACCOUNT_IDS = [
-  '7f7d5d80-4bd3-4f67-9a1a-1d1c00100001',
-  '7f7d5d80-4bd3-4f67-9a1a-1d1c00100002',
-  '7f7d5d80-4bd3-4f67-9a1a-1d1c00100003',
-];
+import { accounts, extraMessages } from './workspaceProfile.js';
+const ACCOUNT_IDS = accounts.map(a => a.id);
 import { prepareDemoCompose, checkDemoCompose } from './composePrep.js';
 import { buildEnrichmentMessages } from './enrichmentFixtures.js';
 
@@ -51,11 +48,7 @@ const account = (id, name, email) => ({
   secure: true, sentFolder: 'Sent', demo: true,
 });
 
-const ACCOUNTS = Object.freeze([
-  account(ACCOUNT_IDS[0], 'Prime Cut Studio', 'rowan@primecut.studio'),
-  account(ACCOUNT_IDS[1], 'Rowan Marsh', 'rowan.marsh@gmail.com'),
-  account(ACCOUNT_IDS[2], 'Studio Accounts', 'accounts@primecut.studio'),
-]);
+const ACCOUNTS = Object.freeze(accounts.map(({ id, name, email }) => account(id, name, email)));
 
 const MAILBOXES = Object.freeze([
   { path: 'INBOX', name: 'Inbox', delimiter: '/', flags: ['\\HasNoChildren'], specialUse: '\\Inbox' },
@@ -298,7 +291,7 @@ function seedMessages(sessionNow) {
     message.rawSource = message.rawSource.replace(/^Date: .*$/m, `Date: ${message.date}`);
     message.rawSourceBase64 = btoa(unescape(encodeURIComponent(message.rawSource)));
   }
-  return [...hero, ...generated];
+  return [...hero, ...generated, ...extraMessages.map(message => makeMessage(message, sessionNow))];
 }
 
 /** A demo row as an Insights snapshot's HeaderCopy. */
@@ -336,8 +329,9 @@ const reviveMessage = stored => {
   return row;
 };
 
-export function createDemoBackend({ initialSettings = {}, initialPendingOperation = null, now = () => Date.now() } = {}) {
+export function createDemoBackend({ interactiveLessons = false, initialSettings = {}, initialPendingOperation = null, now = () => Date.now() } = {}) {
   const sessionNow = now();
+  const lessons = new Map();
   let messages = seedMessages(sessionNow);
   let mailboxList = clone(MAILBOXES);
   const accountMailboxAdds = new Map();
@@ -436,7 +430,7 @@ export function createDemoBackend({ initialSettings = {}, initialPendingOperatio
   let accountList = seedAccountList();
   let accountsVersion = 1;
 
-  const emit = (event, payload) => { for (const callback of listeners.get(event) || []) callback({ payload }); };
+  const emit = (event, payload) => { for (const callback of listeners.get(event) || []) callback({ event, payload }); };
 
   // The daemon job's progress payload (src-daemon/src/mbox_upload_job.rs
   // `progress`), over a three-step run of one sample message.
@@ -1203,10 +1197,22 @@ export function createDemoBackend({ initialSettings = {}, initialPendingOperatio
             : { deliver: true, reason: 'delivered-default' };
         }
         // Lifecycle messages (handlers/lifecycle.rs): the demo has no billing.
-        if (method === 'lifecycle.sync') return { rows: [] };
+        // Explicit lesson picks live only in this demo session. No scheduled delivery.
+        if (method === 'lifecycle.sync') return { rows: clone([...lessons.values()]) };
+        if (method === 'lifecycle.deliver_tip') {
+          const n = args.params?.n;
+          if (!interactiveLessons || !Number.isInteger(n) || n < 1) return { rows: [], id: null };
+          const id = 'tip:' + n;
+          lessons.set(id, { id, kind: 'tip', atMs: now(), picked: true, seen: true, dismissed: false });
+          return { id, rows: clone([...lessons.values()]) };
+        }
+        if (method === 'lifecycle.dismiss') lessons.delete(args.params?.id);
         if (method === 'lifecycle.mark_seen' || method === 'lifecycle.dismiss') return { ok: true };
-        if (method === 'lifecycle.reset_tips') return { ok: true, removed: 0 };
-        if (method === 'lifecycle.deliver_tip') return { rows: [], id: null };
+        if (method === 'lifecycle.reset_tips') {
+          const removed = lessons.size;
+          lessons.clear();
+          return { ok: true, removed };
+        }
         // The settings document (handlers/settings.rs) over the same
         // `settings` object read/write_settings_json use.
         if (method.startsWith('backup.')) {
@@ -2313,7 +2319,7 @@ export function createDemoBackend({ initialSettings = {}, initialPendingOperatio
     restoreState,
     invoke,
     on: (event, callback) => { if (!listeners.has(event)) listeners.set(event, new Set()); listeners.get(event).add(callback); return () => listeners.get(event)?.delete(callback); },
-    reset: () => { uploads.forEach(stopUpload); uploads.clear(); folderMoves.forEach(stopFolderMove); folderMoves.clear(); messages = seedMessages(sessionNow); mailboxList = clone(MAILBOXES); accountMailboxAdds.clear(); localFolders.clear(); settings = clone(initialSettings); journal.length = 0; pendingOperation = null; activeBulk = null; bulkAdmissions.clear(); migrationState = null; snapshots.clear(); draftRecords.clear(); insightsModels.clear(); timeCapsules.clear(); capsuleInitialized.clear(); builtMimes.clear(); learning.clear(); classificationOverrides.clear(); externalBackupPath = null; accountList = seedAccountList(); syncTickets.clear(); syncTicket = 0; emit('demo:state', { type: 'reset' }); },
+    reset: () => { lessons.clear(); uploads.forEach(stopUpload); uploads.clear(); folderMoves.forEach(stopFolderMove); folderMoves.clear(); messages = seedMessages(sessionNow); mailboxList = clone(MAILBOXES); accountMailboxAdds.clear(); localFolders.clear(); settings = clone(initialSettings); journal.length = 0; pendingOperation = null; activeBulk = null; bulkAdmissions.clear(); migrationState = null; snapshots.clear(); draftRecords.clear(); insightsModels.clear(); timeCapsules.clear(); capsuleInitialized.clear(); builtMimes.clear(); learning.clear(); classificationOverrides.clear(); externalBackupPath = null; accountList = seedAccountList(); syncTickets.clear(); syncTicket = 0; emit('demo:state', { type: 'reset' }); },
     DemoUnsupportedError,
   };
 }

@@ -11,5 +11,12 @@ fn main() {
     if let Err(e) = reply_budgets::parse_reply_budgets(&text) {
         panic!("{methods}: {e} (every row is {{\"name\", \"replySecs\": whole seconds or null}})");
     }
-    tauri_build::build()
+    // Review binaries do not include the production updater or its permissions.
+    if cfg!(feature = "aria-preview") {
+        println!("cargo:rerun-if-changed=capabilities");
+        tauri_build::try_build(tauri_build::Attributes::new()
+            .capabilities_path_pattern("capabilities/[cd]*.json")).expect("preview permissions");
+    } else {
+        tauri_build::build()
+    }
 }

@@ -1,0 +1,235 @@
+/* Only the Aria phone preview opts in. Tablet and full-width previews keep two panes. */
+@media (min-width: 601px) and (max-width: 700px) {
+  html[data-phone-preview][data-controls='aria'] .settings-window {
+    & .settings-sidebar { display: flex; width: 210px; }
+    & .settings-header-title { display: block; }
+    & :is(.settings-mobile-navigation, .settings-mobile-search) { display: none; }
+  }
+}
+
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) and (max-width: 1000px) {
+  html[data-phone-preview][data-controls='aria'] .fixed:has(> .settings-window.settings-phone) { padding: 0; }
+  html[data-phone-preview][data-controls='aria'] .settings-window.settings-phone {
+    height: 100% !important;
+    max-height: 100% !important;
+    min-height: 0 !important;
+    border-radius: 0;
+    --group-inset: 14px;
+    --group-border: 1px solid var(--mail-border);
+    & .settings-sidebar:not([data-home]) { display: none; }
+    & .settings-sidebar[data-home] { width: 100%; }
+    & :is(.settings-header, .settings-sidebar[data-home] .settings-sidebar-heading) {
+      min-height: 56px;
+      padding: 6px 12px;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    & :is(.settings-header, .settings-sidebar[data-home] .settings-sidebar-heading) {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr) 44px;
+      align-items: center;
+      & :is(.settings-header-title, h2) { grid-column: 2; grid-row: 1; text-align: center; }
+      & h2 { font-size: 18px; }
+      & > :last-child { grid-column: 3; grid-row: 1; }
+    }
+    & .settings-header:has(button[title]:not([aria-label])) {
+      grid-template-columns: 44px minmax(0, 1fr) auto;
+      & button[title]:not([aria-label]) span { display: none; }
+    }
+    & :is(.settings-header-context, .settings-header > div:last-child, .settings-sidebar-heading) > button[aria-label] {
+      box-sizing: border-box;
+      flex: 0 0 44px;
+      width: 44px;
+      height: 44px;
+      padding: 11px;
+      margin: 0;
+      border: 0;
+      border-radius: 12px;
+      color: var(--mail-accent-text);
+      & svg { width: 22px; height: 22px; color: inherit; }
+    }
+    & .settings-header-title h3 { font-size: 18px; }
+    & .settings-content { background: var(--mail-bg); }
+    & .settings-content .settings-form:not(.settings-form .settings-form),
+    & .settings-content .account-settings-detail > .settings-tabbed-page > .settings-form {
+      padding: 14px var(--group-inset) 24px;
+    }
+    & .settings-content .account-settings-page[data-view='accounts'] > .settings-tabbed-page > .settings-form { padding: 0; }
+    & :is(.settings-section, .settings-editor-section, .settings-preference-group, .settings-form > .bg-mail-surface.rounded-xl) {
+      padding: 14px;
+      border: var(--group-border);
+      border-radius: 14px;
+      background: var(--mail-surface);
+      min-width: 0;
+    }
+    & :is(.settings-section, .settings-preference-group, .settings-editor-section) :is(.settings-section, .settings-preference-group, .settings-editor-section) {
+      padding: 0; border: 0; background: transparent;
+    }
+    & :is(.settings-section, .settings-preference-group) > h4,
+    & .settings-editor-heading h3 {
+      font-size: 15px; font-weight: 600; line-height: 1.4;
+    }
+    & .settings-content :is(.settings-section, .settings-preference-group, .settings-editor-section):has(> :is(.setting-row, .settings-editor-field)) {
+      padding-block: 0;
+      & > :is(h4, .settings-editor-heading) { padding-block: 14px 10px; margin: 0; }
+    }
+    & :is(.appearance-preview-intro, .account-settings-section-intro) {
+      margin: 0 4px 14px; font-size: 13px; line-height: 1.45;
+    }
+    & :is(.setting-row, .settings-editor-field) {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px; padding: 14px 0; margin: 0; min-height: 50px;
+      align-items: center;
+    }
+    & :is(.setting-row, .settings-editor-field):has(> :is(.setting-row-control, .settings-editor-field-control) > .toggle-switch:only-child) {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    & :is(.setting-row-copy, .settings-editor-field-copy) { padding: 0; }
+    & :is(.setting-row-copy, .settings-editor-field-copy) > :first-child { font-size: 15px; font-weight: 500; }
+    & :is(.setting-row-copy p, .settings-editor-field-copy small) { font-size: 13px; line-height: 1.4; }
+    & :is(.setting-row, .settings-editor-field) + :is(.setting-row, .settings-editor-field),
+    & .settings-section :is(.space-y-3, .space-y-4, .space-y-6) > .flex.justify-between + .flex.justify-between,
+    & .account-settings-choice-row + .account-settings-choice-row {
+      margin-top: 0; border-top: var(--group-border); padding-top: 14px;
+    }
+    & .settings-section :is(.space-y-3, .space-y-4, .space-y-6) > .flex.justify-between {
+      min-height: 44px; padding-bottom: 12px;
+    }
+    & .settings-section > .space-y-4 > div:has(> label) + div:has(> label) {
+      border-top: var(--group-border);
+      padding-top: 14px;
+      margin-top: 14px;
+    }
+    & .groups-row { border-radius: 14px; }
+    & .settings-content[data-page="migration"] .space-y-2:has(> button[aria-pressed]) {
+      background: var(--mail-surface);
+      border: var(--group-border);
+      border-radius: 14px;
+      overflow: hidden;
+      & > button {
+        border: 0;
+        border-radius: 0;
+        margin: 0;
+        min-height: 50px;
+        outline-offset: -3px;
+      }
+      & > button + button { border-top: var(--group-border); }
+      & > button[aria-pressed="true"] { background: var(--mail-accent-tint); }
+    }
+    & .settings-content .settings-search-target { outline-offset: 2px; }
+  }
+  html[data-phone-preview][data-controls='aria'] .account-settings-page[data-view='directory'] {
+    overflow-y: auto;
+    & .account-settings-list {
+      width: 100%; max-width: none; min-width: 0; overflow: visible;
+      & > .p-4 { padding: 8px 14px 0; }
+      & > .p-4 > .text-sm:first-child { display: none; }
+    }
+    & .account-settings-reorder-list {
+      background: var(--mail-surface);
+      border: 1px solid var(--mail-border);
+      border-radius: 14px;
+      gap: 0;
+      & > .account-settings-account { padding-inline: 5px; border-radius: 0; }
+      & > .account-settings-account + .account-settings-account { border-top: 1px solid var(--mail-border); }
+    }
+    & .account-settings-account-button { min-height: 60px; }
+    & .account-settings-account-button:is([data-hovered], [data-pressed]) { background: var(--mail-surface-hover); }
+    & .account-settings-list > .p-4 > button {
+      min-height: 48px; border-radius: 14px; border-style: solid;
+      color: var(--mail-accent-text); background: var(--mail-surface);
+    }
+  }
+  html[data-phone-preview][data-controls='aria'] {
+    & .settings-window.settings-phone .account-settings-page {
+      & .review-field .react-aria-SelectValue { white-space: normal; text-align: start; overflow-wrap: anywhere; }
+      & [data-testid='editor-toolbar'] { flex-wrap: wrap; height: auto; overflow: visible; }
+      & :is(.account-settings-choice-group, .segmented-choice) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        width: 100%;
+        padding: 0;
+        gap: 0;
+        border-radius: 12px;
+        & > :is(button, label) {
+          min-height: 44px; padding: 10px 12px; white-space: normal;
+          border: 0; border-radius: 0; justify-content: start; text-align: start;
+          & + * { border-top: var(--group-border); }
+        }
+      }
+      & .groups-colors {
+        border-top: var(--group-border); padding-top: 8px;
+        & .review-swatches { width: 100%; }
+        & .review-custom-tone:has(~ .custom-palette-field) { display: none; }
+      }
+      & .groups-members {
+        display: grid; grid-template-columns: minmax(0, 1fr); gap: 0;
+        margin: 0 -14px -14px;
+      }
+      & .groups-member {
+        border: 0; border-top: var(--group-border); border-radius: 0;
+        background: transparent; padding: 8px 14px; min-height: 48px;
+        gap: 10px; font-size: 15px; color: var(--mail-text);
+        text-align: start; overflow-wrap: anywhere;
+        &:last-child { border-radius: 0 0 14px 14px; }
+        &:active { background: var(--mail-surface-hover); }
+        & svg { margin-inline-start: auto; width: 18px; height: 18px; flex: none; color: var(--mail-accent-text); }
+        & .groups-member-avatar { width: 28px; height: 28px; flex: none; }
+      }
+      & .groups-new button { width: 100%; min-height: 48px; border-radius: 14px; }
+      &[data-view='devices'] .settings-section {
+        padding-bottom: 0;
+        & > .flex.flex-wrap { display: contents; }
+        & button {
+          margin-inline: -14px; width: calc(100% + 28px); min-height: 48px;
+          border: 0; border-top: var(--group-border); border-radius: 0;
+          justify-content: start; color: var(--mail-accent-text); padding-inline: 14px;
+          &:last-child { border-radius: 0 0 14px 14px; }
+        }
+      }
+    }
+    & .fixed:has(> :is(.account-setup-window,.account-transfer-window)) { padding: 0; }
+    & :is(.account-setup-window,.account-transfer-window) {
+      width: 100%; height: 100%; max-height: 100%; max-width: none; border: 0;
+      border-radius: 0; background: var(--mail-bg); overflow-wrap: anywhere;
+      & :is(button,input:not([type=checkbox])) { min-height: 44px; }
+      & input:not([type=checkbox]) { min-width: 0; font-size: 16px; }
+      & :is(form, .space-y-4) { min-width: 0; }
+    }
+    & .account-transfer-window {
+      padding: 14px 14px max(16px, env(safe-area-inset-bottom));
+      & > .space-y-4 { padding: 14px; background: var(--mail-surface); border: 1px solid var(--mail-border); border-radius: 14px; }
+      & > .flex.mt-6 { margin-top: 14px; flex-wrap: wrap; & button { flex: 1 1 110px; } }
+      & img { max-width: 100%; height: auto; }
+    }
+    & .account-setup-window {
+      & > .border-b {
+        display: grid; grid-template-columns: 44px minmax(0,1fr) 44px;
+        padding: 6px 12px; flex: none;
+        & h2 { grid-column: 2; grid-row: 1; text-align: center; line-height: 1.25; }
+        & button { display: inline-flex; height: 44px; width: 44px; padding: 0; color: var(--mail-accent-text); }
+        & button:last-child { grid-column: 3; grid-row: 1; }
+      }
+      & > .overflow-y-auto {
+        padding: 14px 14px max(16px, env(safe-area-inset-bottom));
+        & > .grid, & > form {
+          background: var(--mail-surface); border: 1px solid var(--mail-border); border-radius: 14px;
+        }
+        & > .grid {
+          grid-template-columns: minmax(0,1fr); gap: 0; overflow: hidden;
+          & > button {
+            border: 0; border-radius: 0; outline-offset: -3px;
+            & + button { border-top: 1px solid var(--mail-border); }
+            &:active { background: var(--mail-surface-hover); }
+          }
+        }
+        & > form {
+          padding: 14px;
+          & > div:has(>label) + div:has(>label) { border-top: 1px solid var(--mail-border); padding-top: 14px; }
+          & > .pt-2 > button:first-child { display: none; }
+          & .grid-cols-2 { grid-template-columns: minmax(0,1fr); }
+        }
+      }
+    }
+  }
+}

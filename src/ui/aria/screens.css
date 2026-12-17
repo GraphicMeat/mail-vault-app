@@ -1,0 +1,208 @@
+.review-info {
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--mail-text-muted);
+  border-radius: 50%;
+}
+.review-info[data-hovered] {
+  background: var(--mail-surface-hover);
+  color: var(--mail-text);
+}
+.review-popover.review-info-panel {
+  width: min(330px, 90vw);
+  padding: 16px;
+  line-height: 1.55;
+}
+.review-info-panel h2 {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.review-combo {
+  font-size: 13px;
+  min-height: 32px;
+}
+.review-combo input {
+  width: 100%;
+  color: var(--mail-text);
+}
+.review-address {
+  flex: 1;
+}
+.review-options.review-popover {
+  width: clamp(240px, var(--trigger-width), min(500px, 90vw));
+  max-height: 320px;
+}
+.review-detail {
+  display: block;
+  font-size: 12px;
+  color: var(--mail-text-muted);
+}
+.review-options button {
+  padding: 8px;
+  color: var(--mail-accent-text);
+}
+.review-date-field,
+.review-calendar header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.review-date-field {
+  border: 1px solid var(--mail-border);
+  padding: 4px 8px;
+  border-radius: 7px;
+  min-height: 32px;
+  font-size: 13px;
+}
+.review-date-field .react-aria-DateInput {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.review-date-field [data-focused] {
+  background: var(--mail-accent-fill);
+  color: white;
+  outline: none;
+  border-radius: 3px;
+}
+.review-popover.review-calendar {
+  width: max-content;
+  padding: 12px;
+}
+.review-calendar header {
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+.review-calendar button,
+.review-calendar .react-aria-CalendarCell {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.review-calendar [data-disabled] {
+  opacity: 0.35;
+  cursor: default;
+}
+.review-calendar [data-hovered] {
+  background: var(--mail-surface-hover);
+}
+.review-calendar [data-selected] {
+  background: var(--mail-accent-fill);
+  color: white;
+}
+[data-controls='aria']
+  .sidebar-navigation-scroll[data-sidebar-folders='separate']
+  .sidebar-folder-section:has(.sidebar-find-folded) {
+  flex: 0 0 auto;
+  min-height: 36px;
+  height: auto;
+  max-height: none;
+}
+.review-date {
+  display: inline-flex;
+  max-width: 100%;
+  font-size: 13px;
+}
+.review-number {
+  display: contents;
+}
+.review-range {
+  min-width: 80px;
+  padding: 8px 0;
+}
+.review-range .react-aria-SliderTrack {
+  height: 5px;
+  border-radius: 4px;
+  background: var(--mail-border-strong);
+  cursor: pointer;
+}
+.review-range .react-aria-SliderFill {
+  background: var(--mail-accent);
+  height: 100%;
+  border-radius: 4px;
+}
+.review-range .react-aria-SliderThumb,
+.review-spectrum .react-aria-ColorThumb {
+  width: 16px;
+  height: 16px;
+  border: 2px solid white;
+  border-radius: 50%;
+  top: 50%;
+  background: var(--mail-accent-fill);
+}
+.review-color {
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--mail-border-strong);
+  display: inline-flex;
+}
+.review-color .react-aria-ColorSwatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+}
+.review-spectrum.review-popover {
+  width: 230px;
+  padding: 14px;
+}
+.review-spectrum .react-aria-ColorArea {
+  width: 100%;
+  height: 150px;
+  border-radius: 8px;
+}
+.review-spectrum .react-aria-SliderTrack {
+  height: 14px;
+  border-radius: 8px;
+  margin: 14px 0;
+}
+.review-spectrum input {
+  background: var(--mail-bg);
+  padding: 6px 9px;
+  width: 100%;
+  border-radius: 6px;
+}
+.review-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+}
+.review-panel {
+  position: fixed;
+  overflow: auto;
+  max-height: calc(100dvh - 16px);
+  color: var(--mail-text);
+}
+.review-panel-content {
+  outline: none;
+}
+.review-menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  padding: 8px 12px;
+  gap: 8px;
+  font-size: 14px;
+}
+.review-menu-item[data-hovered],
+.review-menu-item[data-focus-visible] {
+  background: var(--mail-surface-hover);
+}
+.review-menu-item[data-disabled] {
+  opacity: 0.5;
+}
+.review-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.review-summary[aria-expanded='true'] > svg:first-child {
+  transform: rotate(90deg);
+}

@@ -32,7 +32,7 @@ export function HelpView({ rows, children = null }) {
           {rows.map((row, index) => (
             <React.Fragment key={row.id}>
               {index > 0 && <div className="border-t border-mail-border" />}
-              <div className="flex items-center justify-between py-2" data-testid={row.testid}>
+              <div className="help-action-row flex items-center justify-between py-2" data-testid={row.testid}>
                 <div>
                   <div className="font-medium text-mail-text">{row.title}</div>
                   {row.subtitle && <div className="text-sm text-mail-text-muted">{row.subtitle}</div>}

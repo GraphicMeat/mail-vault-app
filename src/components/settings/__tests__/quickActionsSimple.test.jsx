@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -198,7 +199,7 @@ describe('Quick actions, simplified', () => {
     state.quickActions = row(['archive']);
     render(<QuickActionsSettings />);
     const toggle = screen.getByRole('switch', { name: 'Same look on rows, selection bar and reader' });
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(toggle).not.toBeChecked();
     fireEvent.click(toggle);
     expect(state.setQuickActionStyleLink).toHaveBeenCalledWith(null, true, 'row');
   });

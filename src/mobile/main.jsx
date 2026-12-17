@@ -17,7 +17,7 @@ import { watchDuo } from './duo.js';
 
 // The shared tokens need an explicit theme before the first paint (the defaults: the system's
 // light or dark); the stored preferences replace it once read. `system` then follows the system.
-applyLook(useMobileStore.getState().prefs);
+applyLook({ ...useMobileStore.getState().prefs, theme: document.documentElement.dataset.theme });
 watchSystemTheme(() => useMobileStore.getState().prefs);
 // The iPhone Duo's own layout (duo.js), before the first paint and through every fold.
 watchDuo(window, document.documentElement);

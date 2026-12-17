@@ -69,7 +69,7 @@ export function DelayPicker({ minutes, onChange, max, testIdPrefix = 'compose-la
           onType={(n) => set(h, Math.min(n, 59))} onStep={(d) => set(0, minutes + d)} />
         <span aria-hidden="true">{t('compose.later.min')}</span>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="review-segments flex flex-wrap items-center gap-2">
         {CHIPS.filter(c => c <= max).map(c => (
           <button key={c} type="button" data-testid={`${testIdPrefix}-chip-${c}`} aria-pressed={c === minutes}
             onClick={() => onChange(c)} className={chipClass(c === minutes)}>

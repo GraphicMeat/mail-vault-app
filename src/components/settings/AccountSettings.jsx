@@ -1,3 +1,4 @@
+import { SettingsDrilldown } from '../ui/SettingsDrilldown';
 import React, { useState, useEffect, useRef } from 'react';
 import { useMailStore } from '../../stores/mailStore';
 import { useAccountStore } from '../../stores/accountStore';
@@ -76,6 +77,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
   } = useSettingsStore();
 
   const [selectedAccountId, setSelectedAccountId] = useState(initialAccountId || accounts[0]?.id || null);
+  const navigation = React.useContext(SettingsDrilldown);
   const shownSections = sections || ACCOUNT_SECTIONS;
   const [section, setSection] = useState(shownSections.includes(initialSection) ? initialSection : 'profile');
   // The page's own tabs: the accounts (a list and each one's settings), the groups, their order.
@@ -722,19 +724,29 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
       }} />
   );
 
+  const directory = navigation?.depth === 0;
+  const accountList = (
+    <AccountListView
+      accounts={orderedAccounts.map(account => ({
+        id: account.id, email: account.email, initial: getAccountInitial(account, getDisplayName(account.id)),
+        name: getDisplayName(account.id) || account.name || account.email?.split('@')[0] || 'Unknown',
+        color: getAccountColor(accountColors, account), image: accountImages[account.id] || null, hidden: !!hiddenAccounts[account.id],
+        oauth: account.authType === 'oauth2', group: accountGroups[account.id] || null,
+      }))}
+      drilldown={!!navigation}
+      selectedId={navigation ? null : selectedAccountId} onSelect={id => {
+        setSelectedAccountId(id);
+        if (navigation) {
+          changeView('accounts');
+          navigation.push();
+        }
+      }} onReorder={setAccountOrder} onAdd={onAddAccount}
+      listRef={listRef} style={{ '--account-list-width': `${accountListWidth}px` }} />
+  );
   const accountsPage = (
     <div className="account-settings-layout">
-      {/* Account List - Left Column */}
-      <AccountListView
-        accounts={orderedAccounts.map(account => ({
-          id: account.id, email: account.email, initial: getAccountInitial(account, getDisplayName(account.id)),
-          name: getDisplayName(account.id) || account.name || account.email?.split('@')[0] || 'Unknown',
-          color: getAccountColor(accountColors, account), image: accountImages[account.id] || null, hidden: !!hiddenAccounts[account.id],
-          oauth: account.authType === 'oauth2', group: accountGroups[account.id] || null,
-        }))}
-        selectedId={selectedAccountId} onSelect={setSelectedAccountId} onReorder={setAccountOrder} onAdd={onAddAccount}
-        listRef={listRef} style={{ '--account-list-width': `${accountListWidth}px` }} />
-      <AccountListResizer listRef={listRef} width={accountListWidth} onWidth={setAccountListWidth} />
+      {!navigation && accountList}
+      {!navigation && <AccountListResizer listRef={listRef} width={accountListWidth} onWidth={setAccountListWidth} />}
 
       {/* Account Settings - Right Column */}
       <AccountDetailView panelRef={panelRef}
@@ -751,7 +763,11 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
           action: hasConnectionError && !isHidden ? {
             disabled: oauthReconnecting,
             onClick: () => {
-              if (needsPassword) { changeSection('connection'); setEditingPassword(true); }
+              if (needsPassword) {
+                if (navigation?.depth === (sections ? 0 : 1)) navigation.push();
+                changeSection('connection');
+                setEditingPassword(true);
+              }
               else if (needsSignIn) handleOAuth2Reconnect();
               else activateAccount(selectedAccountId, activeMailbox || 'INBOX');
             },
@@ -767,10 +783,15 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
 
   return (
     <DesktopViewEnv>
-      <div className="account-settings-page" data-view={sections ? 'accounts' : view}>
+      <div className="account-settings-page" data-view={directory ? 'directory' : sections ? 'accounts' : view}>
+        {directory && accountList}
         {sections ? <>{accountsPage}{footer && <div className="account-settings-footer">{footer}</div>}</> : (
         <SettingsTabs value={view} onChange={changeView} label={t('settings.tab.accounts')}
-          tabs={[{ id: 'accounts', label: t('settings.tab.accounts') }, { id: 'groups', label: t('settings.groups.tabGroups') }, { id: 'devices', label: t('settings.accounts.tabDevices') }]}>
+          tabs={[
+            ...directory ? [] : [{ id: 'accounts', label: t('settings.tab.accounts') }],
+            { id: 'groups', label: t('settings.groups.tabGroups') },
+            { id: 'devices', label: t('settings.accounts.tabDevices') },
+          ]}>
           {view === 'accounts' && accountsPage}
           {view === 'groups' && <GroupsSettings accounts={accounts} />}
           {view === 'devices' && <AccountTransfer page accounts={accounts} onSetupPhone={onSetupPhone} onExportAccounts={onExportAccounts} onImportAccounts={onImportAccounts} />}

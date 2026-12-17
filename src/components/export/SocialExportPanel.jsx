@@ -52,7 +52,7 @@ const CHECKERBOARD = 'repeating-conic-gradient(#d4d4d8 0% 25%, #ffffff 0% 50%) 5
 // A compact one-of-a-few row: the settings SegmentedChoice is a 48px tab row.
 function Chips({ label, options, value, onChange }) {
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+    <div role="group" aria-label={label} className="review-segments flex flex-wrap gap-1.5">
       {options.map(o => (
         <button key={o.value} type="button" aria-pressed={value === o.value} disabled={o.disabled}
           onClick={() => onChange(o.value)}

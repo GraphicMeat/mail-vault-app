@@ -76,8 +76,12 @@ export function useStartupLoad({ setPendingOperation, openMailTarget }) {
 
           // activateAccount handles all local cache + server loading in parallel
           if (!useMailStore.getState().unifiedInbox) {
-            useMailStore.getState().activateAccount(firstVisible.id, 'INBOX')
-              .catch(e => console.warn('[QuickLoad] activateAccount failed (non-fatal):', e));
+            // The multi-account review starts where the account marks are visible.
+            const mail = useMailStore.getState();
+            const opening = import.meta.env.MAILVAULT_ARIA_DEMO && accounts.length > 1
+              ? mail.setUnifiedInbox(true)
+              : mail.activateAccount(firstVisible.id, 'INBOX');
+            opening.catch(e => console.warn('[QuickLoad] Opening inbox failed (non-fatal):', e));
           }
 
           // Check for pending bulk operations

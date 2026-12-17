@@ -51,7 +51,9 @@ export async function prepareCompose(input, { acknowledge = () => flushSafeStora
   }
   throw unavailable();
 }
-export const prepareMessage = (input, options) => prepareCompose(messagePreparation(input), options);
+export const prepareMessage = (input, options) => import.meta.env.ARIA_PHONE
+  ? import('../preview/compose').then(phone => phone.prepareMessage(input, options))
+  : prepareCompose(messagePreparation(input), options);
 export const prepareMailto = (href, accountId, options) => prepareCompose({ kind: 'mailto', href, ...(accountId && { accountId }) }, options);
 
 export const preparationIdentity = ({ accountId, fromAddress, accounts, aliases, sendAsAddresses }) => JSON.stringify({ accountId, from: fromAddress, accounts: accounts.map(a => [a.id, a.email]), aliases, sendAs: sendAsAddresses });
@@ -59,6 +61,7 @@ export const preparationIdentity = ({ accountId, fromAddress, accounts, aliases,
 // A final owner check supplies settingsVersion explicitly: it must refuse a
 // conflict against that captured authority, never acknowledge a newer version.
 export async function checkCompose(input, options = {}) {
+  if (import.meta.env.ARIA_PHONE) return (await import('../preview/compose')).checkCompose(input, options);
   const frozen = copy(checkInput(input));
   const finalVersion = Object.prototype.hasOwnProperty.call(options, 'settingsVersion');
   const { acknowledge = () => flushSafeStorage({ acknowledge: true, purpose: 'send-check' }), isCurrent = () => true } = options;

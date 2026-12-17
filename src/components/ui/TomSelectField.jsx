@@ -1,9 +1,15 @@
+import { SearchableChoice } from './primitives.js';
 import React, { useEffect, useRef } from 'react';
 import TomSelect from 'tom-select';
 import 'tom-select/dist/css/tom-select.css';
 
 /** Tom Select's searchable single choice, with React retaining the value. */
-export function TomSelectField({ label, value, options, placeholder, onChange, create = false }) {
+export function TomSelectField(props) {
+  const Picker = SearchableChoice || NativePicker;
+  return <Picker {...props} />;
+}
+
+function NativePicker({ label, value, options, placeholder, onChange, create = false }) {
   const element = useRef(null);
   const instance = useRef(null);
   const onChangeRef = useRef(onChange);

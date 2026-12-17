@@ -1,0 +1,55 @@
+.review-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 6px 0;
+}
+.review-tones {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  max-width: 432px;
+}
+.review-swatches .react-aria-ColorSwatch {
+  border-radius: 50%;
+  width: 100%;
+  height: 100%;
+}
+.review-color-option,
+.review-folder-color {
+  border-radius: 50%;
+  width: 100%;
+  max-width: 28px;
+  aspect-ratio: 1;
+  cursor: pointer;
+}
+.review-folder-color {
+  max-width: 16px;
+}
+.review-swatches :is([data-selected], [data-focus-visible]) {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.review-color.review-custom-tone {
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--mail-text);
+  margin: 6px 12px 4px 0;
+  background: var(--mail-surface);
+}
+.review-spectrum .react-aria-ColorThumb {
+  box-shadow:
+    0 0 0 1px #0006,
+    0 1px 5px #0004;
+}
+.review-spectrum .react-aria-ColorThumb[data-focus-visible] {
+  outline: 2px solid var(--mail-text);
+  outline-offset: 2px;
+}
+@media (max-width: 560px) {
+  .review-tones {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}

@@ -1,3 +1,4 @@
+import { rememberTheme } from '../utils/launchTheme';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { safeStorage } from './safeStorage';
@@ -15,7 +16,8 @@ export const PALETTES = ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone',
 export const useThemeStore = create(
   persist(
     (set, get) => ({
-      theme: 'light', // 'light' | 'dark'
+      theme: (typeof document !== 'undefined' && document.documentElement.dataset.shell && document.documentElement.dataset.theme)
+        || (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
       palette: 'blue', // one of PALETTES; independent of light/dark
       // The Custom palette's colours, per theme: { dark: { seed, over }, light: { seed, over } }.
       // Kept while another palette is picked, so switching back finds them.
@@ -92,7 +94,16 @@ export const useThemeStore = create(
         palette: PALETTES.includes(persisted?.palette) ? persisted.palette : current.palette,
         customPalette: normalizeCustomPalette(persisted?.customPalette),
       }),
-      onRehydrateStorage: () => (state) => state?.initTheme(),
+      onRehydrateStorage: () => (state) => {
+        if (!state) return;
+        state.initTheme();
+        rememberTheme(state.theme);
+      },
     }
   )
 );
+
+// Temporary export themes never become the next launch theme.
+useThemeStore.subscribe((state, previous) => {
+  if (state.theme !== previous.theme && typeof document !== 'undefined') rememberTheme(state.theme);
+});

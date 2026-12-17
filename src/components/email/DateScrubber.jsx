@@ -1,3 +1,4 @@
+import { Timeline } from '../ui/primitives.js';
 // Date scrubber for the chronological email list: a subdued rail on
 // the left edge, a month pill beside it, and a pinned
 // current-month header. Design: docs/superpowers/specs/2026-09-22-list-date-scrubber-design.md
@@ -396,6 +397,7 @@ export const DateScrubber = memo(function DateScrubber({ scrollRef, virtualizer,
     onJump(segments[Math.max(0, Math.min(last, to))]);
   };
 
+  const Rail = Timeline || 'div';
   const railVisible = scrolling || near || hover !== null || dragging || !!loading;
   // Scrolling only shows the rail; it takes clicks once the pointer is at the
   // edge or on it, so a click on a row just after a scroll still hits the row.
@@ -432,7 +434,7 @@ export const DateScrubber = memo(function DateScrubber({ scrollRef, virtualizer,
         </span>
       </div>
 
-      <div ref={railRef} role="slider" tabIndex={0} data-testid="date-scrubber-rail"
+      <Rail ref={railRef} {...(Timeline ? { segments, currentIdx, onJump, describe: s => segLabel(s, older) } : {})} role="slider" tabIndex={0} data-testid="date-scrubber-rail"
         aria-label={t('list.timeline')} aria-orientation="vertical"
         aria-valuemin={0} aria-valuemax={Math.max(0, segments.length - 1)}
         aria-valuenow={Math.max(0, currentIdx)} aria-valuetext={segLabel(current, older)}
@@ -466,7 +468,7 @@ export const DateScrubber = memo(function DateScrubber({ scrollRef, virtualizer,
             {segLabel(segments[hover], older)}
           </div>
         )}
-      </div>
+      </Rail>
     </div>
   );
 });

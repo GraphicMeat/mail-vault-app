@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -16,10 +17,10 @@ describe('the external content switch', () => {
     useSettingsStore.setState({ holdExternalContent: false, billingProfile: { hasSubscription: false } });
     render(<SecuritySettings />);
     const toggle = screen.getByRole('switch', { name: t('settings.security.askBeforeExternalContent') });
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(toggle).not.toBeChecked();
     fireEvent.click(toggle);
     expect(useSettingsStore.getState().holdExternalContent).toBe(true);
-    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(toggle).toBeChecked();
     fireEvent.click(toggle);
     expect(useSettingsStore.getState().holdExternalContent).toBe(false);
   });

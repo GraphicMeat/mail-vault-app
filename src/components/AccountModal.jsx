@@ -8,7 +8,7 @@ import { withOAuth2Exchange } from '../services/authUtils';
 import { GOOGLE_CLIENT_THUNDERBIRD, googleClientErrorText, loadGoogleClients } from '../services/googleClient';
 import { isPersonalMicrosoftEmail } from '../services/graphConfig';
 import { motion } from 'framer-motion';
-import { X, Mail, Lock, Server, Eye, EyeOff, Check, AlertCircle, Loader, Wand2, Shield, ChevronRight } from 'lucide-react';
+import { X, Mail, Lock, Server, Eye, EyeOff, Check, AlertCircle, Loader, Wand2, Shield, ChevronLeft, ChevronRight } from 'lucide-react';
 import { describeConnectionError } from '../utils/connectionError';
 import { OutlookImapHelp, OutlookImapHint } from './OutlookImapHelp';
 import { formatCount } from '../utils/formatCount';
@@ -743,6 +743,17 @@ export function AccountModal({ onClose, onSuccess }) {
     </label>
   );
 
+  const backToProviders = () => {
+    setStep(1);
+    setShowManualConfig(false);
+    setDetectedProvider(null);
+    setAuthType('password');
+    setOauthConnected(false);
+    setOauthLoading(false);
+    setProtocol('imap');
+    setJmap(EMPTY_JMAP);
+  };
+
   return (
     <Dialog
       open
@@ -755,6 +766,11 @@ export function AccountModal({ onClose, onSuccess }) {
     >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-mail-border">
+          {step !== 1 && document.documentElement.hasAttribute('data-phone-preview') && (
+            <Button className="hidden account-provider-back" variant="ghost" icon onClick={backToProviders} aria-label={t('common.back')}>
+              <ChevronLeft size={20} />
+            </Button>
+          )}
           <h2 id={titleId} className="text-lg font-semibold text-mail-text">
             {step === 1 ? t('account.chooseEmailProvider') : t('settings.accounts.addAccount')}
           </h2>
@@ -1329,16 +1345,7 @@ export function AccountModal({ onClose, onSuccess }) {
               <div className="flex gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setStep(1);
-                    setShowManualConfig(false);
-                    setDetectedProvider(null);
-                    setAuthType('password');
-                    setOauthConnected(false);
-                    setOauthLoading(false);
-                    setProtocol('imap');
-                    setJmap(EMPTY_JMAP);
-                  }}
+                  onClick={backToProviders}
                   className="px-4 py-2.5 text-mail-text-muted hover:text-mail-text
                             transition-colors"
                 >

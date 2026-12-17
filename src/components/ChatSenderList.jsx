@@ -1,3 +1,4 @@
+import { ChatList, ChatItem } from './ui/primitives.js';
 import React, { memo, useMemo, useState, useCallback, useRef } from 'react';
 import { useAccountStore } from '../stores/accountStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -144,13 +145,14 @@ export function ChatSenderList({ onSelectSender, onOpenMail }) {
           </div>
         ) : (
           <>
+            <ChatList aria-label={t('chat.senders.searchConversations')}>
             {visibleCorrespondents.map(correspondent => (
               <SenderRow
                 key={correspondent.email}
                 correspondent={correspondent}
                 onClick={() => onSelectSender(correspondent)}
               />
-            ))}
+            ))}</ChatList>
             {hasMore && (
               <div className="py-3 text-center text-xs text-mail-text-muted">
                 {t('chat.senders.loadingMore')}
@@ -169,11 +171,9 @@ const SenderRow = memo(function SenderRow({ correspondent, onClick }) {
   const initials = getInitials(correspondent.name, correspondent.email);
 
   return (
-    <div
+    <ChatItem
       data-testid="sender-row"
-      role="button" tabIndex={0}
-      onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onClick(); } }}
-      onClick={onClick}
+      onAction={onClick} textValue={initials} id={correspondent.email}
       className="flex items-center gap-3 px-6 py-4 border-b border-mail-border
                 cursor-pointer hover:bg-mail-surface-hover transition-colors"
     >
@@ -218,6 +218,6 @@ const SenderRow = memo(function SenderRow({ correspondent, onClick }) {
         )}
       </div>
       <ChevronRight size={16} className="shrink-0 text-mail-text-muted" aria-hidden="true" />
-    </div>
+    </ChatItem>
   );
 });

@@ -1,3 +1,4 @@
+import { RowCheckbox } from './ui/primitives.js';
 import React from 'react';
 import { displayText } from '../utils/bidiText';
 import { cleanPreviewText } from '../utils/previewText';
@@ -196,10 +197,11 @@ export function RowGutter({ stacked, threadSlot, disclosure = null, checked, onT
       <div className="row-gutter-cell">
         {/* Shift held: the click ticks a range (onToggle reads e.shiftKey), and
             mousedown must not also drag a text selection across the rows. */}
+        {RowCheckbox ? <RowCheckbox checked={checked} onToggle={onToggle} label={t('workspace.selectMessage')} /> :
         <div className="row-gutter-check" onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}
           onClick={(e) => { e.stopPropagation(); onToggle(e); }}>
           <input type="checkbox" checked={checked} onChange={() => {}} aria-label={t('workspace.selectMessage')} className="custom-checkbox" />
-        </div>
+        </div>}
         <div data-testid="row-state-slot" className="row-gutter-slot">{state}</div>
       </div>
     </div>

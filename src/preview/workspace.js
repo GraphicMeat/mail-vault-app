@@ -1,0 +1,184 @@
+import {useMailStore as mail} from '../stores/mailStore';
+import {useSettingsStore as settings} from '../stores/settingsStore';
+import {useSearchStore as search} from '../stores/searchStore';
+import {selectionKey,_resolveMailboxPath} from '../stores/slices/unifiedHelpers';
+import {serverUids} from '../stores/slices/serverUids';
+import {accountsInScope} from '../services/accountGroups';
+import {useMobileStore as phone,MAX_APPLY} from '../mobile/store';
+import {daemonCall as rpc,listen,takeNotificationTap} from '../mobile/transport';
+import {body,connection,header,phoneAccount} from './transport';
+
+const current=mail.getState;
+const set=mail.setState;
+const fail=error=>set({error:error.message||String(error),loading:false,loadingMore:false});
+const keyOf=row=>selectionKey(row,current());
+const allRows=()=>[...current().emails,...search.getState().searchResults];
+const lookup=key=>allRows().find(row=>keyOf(row)===String(key));
+let navigation=0,selection=0,query=0,pages=[];
+let readTimer;
+function cancel(){selection++;clearTimeout(readTimer)}
+function publish(emails){
+  set({emails,loadedCount:emails.length,totalEmails:pages.reduce((n,p)=>n+p.total,0),
+    hasMoreEmails:pages.some(p=>p.cursor),serverUids:serverUids(new Set(emails.map(e=>e.uid)),{complete:false}),
+    _sortedEmailsFingerprint:'',loading:false,loadingMore:false});
+  current().updateSortedEmails();
+}
+async function loadMore(first=false){
+  if(!first && (current().loadingMore||current().loading))return;
+  const token=navigation;
+  set({loadingMore:!first});
+  try {
+    const next=await Promise.all(pages.map(async p=>{
+      if(!first&&!p.cursor)return p;
+      const result=await rpc('mobile.messages.page',{accountId:p.account.id,folder:p.folder,cursor:p.cursor,limit:100});
+      return {...p,total:result.total,cursor:result.nextCursor,rows:[...p.rows,...result.rows.map(row=>header(row,p.account,p.folder))]};
+    }));
+    if(token!==navigation)return;
+    pages=next;
+    publish(next.flatMap(p=>p.rows).sort((a,b)=>b.dateMs-a.dateMs));
+  }catch(error){if(token===navigation)fail(error)}
+}
+async function navigate(accountId,folder='INBOX',unified=false,group=null,refresh=false){
+  const token=++navigation;
+  const accounts=current().accounts;
+  const scope=unified?accountsInScope(accounts,{...settings.getState(),group}):accounts.filter(a=>a.id===accountId);
+  if(!refresh){
+    current().closeEmail();
+    current().clearSelection();
+    search.getState().clearSearch();
+    set({emails:[],sortedEmails:[],localEmails:[],loading:true,activeAccountId:accountId,
+      activeMailbox:folder,unifiedFolder:unified?folder:null,unifiedInbox:unified,unifiedGroup:group,mailboxes:current().accountMailboxes[accountId]||[]});
+  }
+  pages=scope.map(account=>({account,folder:unified?_resolveMailboxPath(current().accountMailboxes[account.id],folder):folder,
+    rows:[],cursor:null,total:0}));
+  if(token===navigation)await loadMore(true);
+}
+function refresh(){
+  const {activeAccountId,activeMailbox,unifiedInbox,unifiedGroup}=current();
+  return navigate(activeAccountId,activeMailbox,unifiedInbox,unifiedGroup,true);
+}
+async function reloadAccounts(preferred){
+  const {accounts:raw}=await rpc('mobile.accounts.list');
+  const accounts=raw.map(phoneAccount);
+  const accountMailboxes={},unreadPerAccount={},folderStatus={};
+  await Promise.all(accounts.map(async a=>{
+    const {folders}=await rpc('mobile.folders.list',{accountId:a.id});
+    accountMailboxes[a.id]=folders;
+    unreadPerAccount[a.id]=folders.find(f=>f.path.toUpperCase()==='INBOX')?.unseen||0;
+    folderStatus[a.id]=Object.fromEntries(folders.map(f=>[f.path,{...f,messages:f.total}]));
+  }));
+  const id=accounts.find(a=>a.id===preferred)?.id||accounts[0]?.id||null;
+  set({accounts,accountMailboxes,unreadPerAccount,folderStatus,activeAccountId:id,mailboxes:accountMailboxes[id]||[]});
+  return navigate(id,'INBOX',!preferred&&accounts.length>1);
+}
+async function act(rows,kind,target){
+  const groups=new Map();
+  for(const row of rows){
+    if(!row)throw new Error('Message is no longer in the list');
+    const { _accountId:accountId,_mailbox:folder,uid}=row;
+    const id=JSON.stringify([accountId,folder]);
+    if(!groups.has(id))groups.set(id,{accountId,folder,uids:[]});
+    groups.get(id).uids.push(uid);
+  }
+  try{
+    for(const {accountId,folder,uids} of groups.values()){
+      for(let i=0;i<uids.length;i+=MAX_APPLY){
+        const result=await rpc('mobile.actions.apply',{accountId,folder,uids:uids.slice(i,i+MAX_APPLY),kind,...(target?{target}:{})});
+        if(result.skipped?.length)throw new Error('Some messages could not be changed');
+      }
+    }
+    if(['delete','move'].includes(kind)&&rows.some(r=>keyOf(r)===current().selectedEmailId))current().closeEmail();
+    current().clearSelection();
+  }finally{await refresh()}
+}
+async function selectEmail(key,source,mailbox,location,clicked){
+  const row=clicked||lookup(key);
+  if(!row)return;
+  cancel();
+  const token=selection;
+  set({selectedEmailId:keyOf(row),selectedEmail:row,selectedThread:null,loadingEmail:true,
+    lastSelectedAccountId:row._accountId,selectedEmailSource:'server'});
+  try{
+    const message=await body(row._accountId,row._mailbox,row.uid);
+    if(token!==selection)return;
+    set({selectedEmail:{...row,...message},loadingEmail:false});
+    const {markAsReadMode,markAsReadDelay}=settings.getState();
+    if(!row.seen&&['auto','delay'].includes(markAsReadMode))
+      readTimer=setTimeout(()=>act([row],'seen').catch(fail),markAsReadMode==='delay'?1000*markAsReadDelay:0);
+  }catch(error){if(token===selection){set({loadingEmail:false});fail(error)}}
+}
+function bindSearch(){
+  const clear=search.getState().clearSearch;
+  search.setState({clearSearch(){query++;clear()},async performSearch(){
+    const token=++query;
+    const {searchFilters:f,searchQuery:text}=search.getState();
+    const {accounts,activeAccountId,activeMailbox,unifiedInbox}=current();
+    const params={query:text,sender:f.sender||undefined,hasAttachments:!!f.hasAttachments,starred:!!f.starred};
+    if(f.folder==='current'&&!unifiedInbox)Object.assign(params,{accountId:activeAccountId,folder:activeMailbox});
+    else if(f.folder && f.folder!=='current' && f.folder!=='all')Object.assign(params,{accountId:activeAccountId,folder:f.folder});
+    if(f.dateFrom)params.dateFrom=Math.floor(new Date(f.dateFrom+'T00:00:00').getTime()/1000);
+    if(f.dateTo)params.dateTo=Math.floor(new Date(f.dateTo+'T23:59:59').getTime()/1000);
+    search.setState({searchActive:true,isSearching:true,searchError:null,searchResults:[]});
+    try{
+      const result=await rpc('mobile.search.local',params);
+      if(token!==query)return;
+      const rows=result.rows.flatMap(row=>{
+        const account=accounts.find(a=>a.id===row.accountId);
+        return account?[header(row,account,row.folder)]:[];
+      });
+      search.getState().showRows(rows);
+    }catch(error){if(token===query){search.setState({isSearching:false,searchError:error.message});fail(error)}}
+  }});
+}
+export async function connectPhone(){
+  const selected=()=>Array.from(current().selectedEmailIds,lookup);
+  const active=()=>current().activeAccountId;
+  const folderOp=async (op,params)=>{
+    const id=active();
+    await rpc('mobile.folders.'+op,{accountId:id,...params});
+    await reloadAccounts(id);
+  };
+  async function sync(){
+    try{await Promise.all(current().accounts.filter(a=>current().unifiedInbox||a.id===active()).map(a=>
+      rpc('mobile.sync.refresh',{accountId:a.id,folder:current().activeMailbox})));await refresh()}catch(error){fail(error)}
+  }
+  set({init:async()=>{},activateAccount:(id,path)=>navigate(id,path||'INBOX'),setActiveAccount:id=>navigate(id),
+    setUnifiedInbox:(enabled,group)=>navigate(active(),'INBOX',enabled,group),
+    switchUnifiedFolder:path=>navigate(active(),path,true,current().unifiedGroup),
+    loadUnifiedInbox:refresh,loadEmails:refresh,loadMoreEmails:()=>loadMore(),refreshCurrentView:sync,refreshAllAccounts:sync,
+    selectEmail,_cancelSelection:cancel,markSelectedAsRead:()=>act(selected(),'seen'),markSelectedAsUnread:()=>act(selected(),'unseen'),
+    setSelectedFlagged:on=>act(selected(),on?'flag':'unflag'),toggleFlagged:key=>act([lookup(key)],lookup(key)?.flagged?'unflag':'flag'),
+    deleteSelectedFromServer:()=>act(selected(),'delete'),deleteMessages:targets=>act(targets.map(t=>lookup(t.key)),'delete'),
+    moveEmails:(keys,to)=>act(Array.from(keys,lookup),'move',to),
+    markEmailReadStatus:(key,read)=>act([lookup(key)],read?'seen':'unseen'),
+    deleteEmailFromServer:(uid,opts={})=>act([allRows().find(r=>r.uid===uid&&r._accountId===(opts.accountId||active())&&r._mailbox===(opts.mailboxOverride||current().activeMailbox))],'delete'),
+    createFolder:(parent,name)=>folderOp('create',{parent:parent||undefined,name}),
+    renameFolder:(path,name)=>folderOp('rename',{path,name}),deleteFolder:path=>folderOp('delete',{path}),
+    async addAccount(data){
+      const reply=await rpc('mobile.accounts.add',connection(data));
+      if(!reply.ok)throw new Error(reply.code);
+      await reloadAccounts(reply.account.id);
+      await sync();
+      return phoneAccount(reply.account);
+    },
+    async removeAccount(accountId){await rpc('mobile.accounts.remove',{accountId});await reloadAccounts()}
+  });
+  bindSearch();
+  window.addEventListener('aria-phone-error',e=>fail(new Error(e.detail)));
+  await phone.getState().init();
+  await reloadAccounts();
+  let timer;
+  listen('mobile.folder.changed',()=>{clearTimeout(timer);timer=setTimeout(refresh,150)});
+  async function resume(){
+    await phone.getState().appState(!document.hidden,true);
+    if(document.hidden)return;
+    const tap=await takeNotificationTap();
+    if(tap){
+      await navigate(tap.accountId,tap.folder);
+      const row=current().emails.find(r=>r.uid===tap.uid);
+      if(row)await selectEmail(keyOf(row));
+    }else await refresh();
+  }
+  document.addEventListener('visibilitychange',()=>resume().catch(fail));
+  await resume().catch(fail);
+}

@@ -1,3 +1,4 @@
+import { rememberTheme } from '../utils/launchTheme.js';
 // The mobile app's state: accounts, the active account's folders, the open folder's message list
 // and each account's sync state, over the `mobile.*` RPCs and engine events.
 //
@@ -495,6 +496,7 @@ export function createMobileStore() {
           const prefs = readPrefs(await daemonCall('mobile.prefs.get'));
           set({ prefs });
           applyLook(prefs);
+          if (typeof document !== 'undefined') rememberTheme(prefs.theme);
           followPrefs(prefs);
           followAppIcon(prefs);
           return prefs;
@@ -509,6 +511,7 @@ export function createMobileStore() {
           const prefs = readPrefs(await daemonCall('mobile.prefs.set', patch));
           set({ prefs });
           applyLook(prefs);
+          if (typeof document !== 'undefined') rememberTheme(prefs.theme);
           followPrefs(prefs);
           followAppIcon(prefs);
           return true;

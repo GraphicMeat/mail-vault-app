@@ -1,3 +1,4 @@
+import { ReviewNotice } from './primitives.js';
 import React from 'react';
 import { motion } from 'framer-motion';
 import { DockSlot } from './ToastDock';
@@ -39,14 +40,14 @@ export function ToastShell({
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, ...from }}
         transition={{ duration: 0.2 }}
-        role={role}
-        aria-live={role === 'status' ? 'polite' : undefined}
+        role={ReviewNotice ? undefined : role}
+        aria-live={!ReviewNotice && role === 'status' ? 'polite' : undefined}
         className={`pointer-events-auto ${bare ? '' : 'bg-mail-surface border border-mail-border rounded-xl p-2'} ${className}`}
         /* Kept out of a social export's app-window capture. */
         data-capture-exclude=""
         {...rest}
       >
-        {children}
+        {ReviewNotice ? <ReviewNotice>{children}</ReviewNotice> : children}
       </motion.div>
     </DockSlot>
   );

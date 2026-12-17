@@ -1,3 +1,4 @@
+import { ControlToolbar, ControlToggle, ThreadPicker, ReviewMailList, GroupCell, EditMessages, SenderCollection } from './ui/primitives.js';
 import React, { memo, useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import ReactDOM from 'react-dom';
 import { useMailStore } from '../stores/mailStore';
@@ -195,6 +196,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const viewMode = useUiStore(s => s.viewMode);
   const totalEmails = useMessageListStore(s => s.totalEmails);
   const selectedEmailId = useSelectionStore(s => s.selectedEmailId);
+  const [editingList, setEditingList] = useState(false);
   const selectedEmailIds = useSelectionStore(s => s.selectedEmailIds);
   const sortedEmails = useMessageListStore(s => s.sortedEmails);
   const sentEmails = useMessageListStore(s => s.sentEmails);
@@ -232,6 +234,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const hideToggleOffered = !activeViewId && viewCount > 0;
   const hideViewMail = useSettingsStore(s => s.hideViewMail);
   const searchResults = useSearchStore(s => s.searchResults);
+  const searchRun = useSearchStore(s => s.activeSearchId);
   const searchHasAttachments = useSearchStore(s => !!s.searchFilters?.hasAttachments);
   const flagSeq = useUiStore(s => s._flagSeq);
   const archivedSize = useMessageListStore(s => s.archivedEmailIds.size);
@@ -356,7 +359,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   // Every row the same height for a given N, whether or not its body has been
   // indexed yet: the virtualizer places rows by arithmetic, never by measuring.
   // Density is part of that arithmetic, so the rows and their slots agree.
-  const ROW_HEIGHT = listRowHeight(isCompact, previewLines, listDensity);
+  const ROW_HEIGHT = listRowHeight(ReviewMailList && !isExplorer ? emailListStyle === 'compact' : isCompact, previewLines, listDensity);
   const rowStyle = useMemo(() => ({ height: ROW_HEIGHT }), [ROW_HEIGHT]);
   const RowComponent = isCompact ? CompactEmailRow : EmailRow;
 
@@ -406,7 +409,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   // through its virtual wrapper, the one element that carries `data-index`.
   const trackpadSwipeEnabled = useSettingsStore(s => s.trackpadSwipeEnabled);
   const swipe = useRowSwipe(scrollContainerRef, {
-    enabled: trackpadSwipeEnabled && !isExplorer && emailListGrouping !== 'sender',
+    enabled: !ReviewMailList && trackpadSwipeEnabled && !isExplorer && emailListGrouping !== 'sender',
     resolveRow: (el) => {
       // A daily tip shares its slot with the row under it: a swipe on the tip is no swipe at all.
       if (el?.closest?.('[data-lifecycle-row]')) return null;
@@ -536,7 +539,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     }
 
     // Only merge INBOX + Sent when viewing an INBOX; other folders use their own emails
-    const usesMerged = userAddress?.length > 0 && mergesSent;
+    const usesMerged = !searchActive && userAddress?.length > 0 && mergesSent;
     const emails = usesMerged
       ? filterUnread(getChatEmails(), unreadOnly, selectedEmailId, e => selectionKey(e, useMailStore.getState()), unreadKeep)
       : displayEmails;
@@ -558,7 +561,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     }, 0);
 
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [isExplorer, displayEmails, sentEmails, emailListGrouping, archivedSize, userAddress, mergesSent, activeMailbox, alertCount, unreadOnly, unreadKeep, selectedEmailId]);
+  }, [isExplorer, searchActive, displayEmails, sentEmails, emailListGrouping, archivedSize, userAddress, mergesSent, activeMailbox, alertCount, unreadOnly, unreadKeep, selectedEmailId]);
 
   const { displayRowCache, emailKey, threadedDisplay } = useThreadedDisplay({ displayEmails, searchActive, deferredThreads, expandedThreads, threadMode, threadSortOrder });
 
@@ -651,6 +654,11 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     histogramEligible: windowIsPartial && !unifiedInbox && activeMailbox !== 'UNIFIED' && !searchActive && !unreadOnly,
   });
 
+  useEffect(() => {
+    if (ReviewMailList && (searchRun || activeViewId) && scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  }, [searchRun, activeViewId]);
   useListScrollEffects({ loading, rowCount, scrollContainerRef, activeMailbox, activeAccountId, viewMode, isExplorer, searchActive, loadingMore, hasMoreEmails, virtualizer, threadedDisplay, loadMoreEmails, ROW_HEIGHT_DEFAULT });
 
   const { pullDistance, isRefreshing, handleTouchStart, handleTouchMove, handleTouchEnd, PULL_THRESHOLD } = usePullToRefresh({ scrollContainerRef });
@@ -675,6 +683,22 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   });
 
   // Placeholders while a folder switch or a view is still loading.
+  const renderMailGrid = ReviewMailList && ((rows, rowKey, itemProps) => (
+    <ReviewMailList key={JSON.stringify([activeAccountId, activeMailbox, viewMode])}
+            unifiedInbox={unifiedInbox} accountColors={accountColors}
+            renderActions={(members, id, point) => <RowQuickActions openAt={point} emails={members} actions={rowActions}
+              identity={id} onRequestDelete={requestRowDelete} onActionStart={handleRowActionStart} onClose={closeRowMenu} />}
+            highlight={emailRowHighlight} lines={previewLines} compact={emailListStyle === 'compact'} dense={listDensity === 'compact'}
+            rowHeight={ROW_HEIGHT} trackpad={trackpadSwipeEnabled}
+            rows={rows} rowKey={rowKey} itemProps={itemProps} selKey={selKey}
+            selected={selectedEmailIds} current={selectedEmailId}
+            editing={editingList || selectedEmailIds.size > 0}
+            select={setEmailsSelected} openEmail={selectEmailRow} openThread={selectThread}
+            expandable={threadMode === 'expandable'} expanded={expandedThreads}
+            expand={toggleThreadExpanded} toggleStar={toggleFlagged}
+            monthHeaders={itemProps ? new Set() : monthHeaders} monthHeaderAt={monthHeaderAt} label={mailboxTitle} />
+  ));
+
   const skeletonRows = <EmailListSkeleton rowHeight={ROW_HEIGHT} />;
 
   return (
@@ -689,7 +713,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
           </div>
           {activeView?.def?.hasAttachments ? <ViewAttachmentsDownload view={activeView} />
             : searchActive && searchHasAttachments && <ViewAttachmentsDownload rows={searchResults} name={t('list.searchResults')} />}
-          <MailListHeaderTools onOpenMail={onOpenMail} explorer={isExplorer} searchActive={searchActive} showSearch={showSearch}
+          <MailListHeaderTools onOpenMail={onOpenMail} explorer={isExplorer} searchActive={searchActive && !activeViewId} showSearch={showSearch}
             onToggleSearch={() => { // closing a box no search ran in gives the Explorer back
               if (showSearch && !searchActive) useSearchStore.getState().setSearchInList?.(false);
               setShowSearch(!showSearch);
@@ -698,11 +722,16 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
         <MailboxCustodyStatus vaultShare={vaultShare} vaultShareLabel={vaultShareLabel} searchActive={searchActive || viewLoading} />
       </div>
       <FolderTabs />
-      <div className="mail-list-toolbar" role="toolbar" aria-label={t('workspace.listControls')}>
+      <ControlToolbar className="mail-list-toolbar" role="toolbar" aria-label={t('workspace.listControls')}>
         {/* Searching has already narrowed the list to the hits, so "select
             messages" means those hits — the bulk modal asks a different
             question (a date range over the whole mailbox) and cannot see the
             search at all. */}
+        {EditMessages && !isExplorer && emailListGrouping !== 'sender' ?
+          <EditMessages active={editingList || selectedEmailIds.size > 0} onChange={next => {
+            if (!next) clearSelection();
+            setEditingList(next);
+          }} /> :
         <Button variant="ghost" icon size="sm" className="shrink-0"
           title={allSelected ? t('workspace.clearSelection') : t('workspace.selectMessages')}
           aria-label={allSelected ? t('workspace.clearSelection') : t('workspace.selectMessages')}
@@ -710,19 +739,22 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
             : searchActive ? selectAllShown()
             : openBulkModal()}>
           {allSelected ? <CheckSquare size={18} className="text-mail-accent-text" /> : <Square size={18} />}
-        </Button>
-        <button type="button" data-testid="unread-filter-toggle" onClick={toggleUnreadOnly}
+        </Button>}
+        <ControlToggle type="button" data-testid="unread-filter-toggle" onClick={toggleUnreadOnly}
           className={`mail-toolbar-button ${unreadOnly ? 'is-active' : ''}`}
           title={unreadOnly ? t('list.showAllMessages') : t('list.showUnreadOnly')} aria-pressed={unreadOnly}>
           <Mail size={14} /><span className="mail-toolbar-label">{t('workspace.unread')}</span>
-        </button>
-        {!isExplorer && <button type="button" onClick={() => setEmailListGrouping(emailListGrouping === 'chronological' ? 'sender' : 'chronological')}
+        </ControlToggle>
+        {!isExplorer && <ControlToggle type="button" onClick={() => setEmailListGrouping(emailListGrouping === 'chronological' ? 'sender' : 'chronological')}
           className={`mail-toolbar-button ${emailListGrouping === 'sender' ? 'is-active' : ''}`}
           aria-pressed={emailListGrouping === 'sender'}
           title={emailListGrouping === 'sender' ? t('list.switchChronologicalView') : t('list.groupSender')}>
           <Users size={14} /><span className="mail-toolbar-label">{t('workspace.senders')}</span>
-        </button>}
+        </ControlToggle>}
         {!isExplorer && emailListGrouping !== 'sender' && (
+          ThreadPicker ? <ThreadPicker value={threadMode} onChange={setThreadMode}
+            label={t('settings.appearance.threadMode')}
+            options={Object.entries(THREAD_MODE_LABEL).map(([id, label]) => ({id, text: t(label)}))} /> :
           <select value={threadMode} onChange={e => setThreadMode(e.target.value)}
             aria-label={t('settings.appearance.threadMode')} title={t('settings.appearance.threadMode')}
             className="mail-thread-select" data-testid="thread-mode-toggle" data-thread-mode={threadMode}>
@@ -748,11 +780,11 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
             onClick={() => clearViewOverride(activeView.id)}>
             <RotateCcw size={14} /></button>}
         </ListViewSwitch>
-      </div>
+      </ControlToolbar>
 
       {/* Search Bar */}
       <AnimatePresence>
-        {!isExplorer && (showSearch || searchActive) && (
+        {!isExplorer && (showSearch || (searchActive && !activeViewId)) && (
           <motion.div
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
@@ -801,9 +833,9 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
         ) : viewLoading ? (
           skeletonRows
         ) : isExplorer ? (
-          <ExplorerView emails={searchActive ? searchResults : sortedEmails}
+          <ExplorerView renderMailGrid={renderMailGrid} emails={searchActive ? searchResults : sortedEmails}
             conversationEmails={mergedEmails || (searchActive ? searchResults : sortedEmails)}
-            context={explorerContext} rootLabel={searchActive ? t('list.searchResults') : activeMailbox === 'UNIFIED' ? (unifiedGroup ? pa(unifiedGroup, 'name') : t('sidebar.allInboxes')) : activeMailbox === 'INBOX' ? t('sidebar.inbox') : decodeImapUtf7(activeMailbox)}
+            context={explorerContext} rootLabel={activeViewId ? mailboxTitle : searchActive ? t('list.searchResults') : activeMailbox === 'UNIFIED' ? (unifiedGroup ? pa(unifiedGroup, 'name') : t('sidebar.allInboxes')) : activeMailbox === 'INBOX' ? t('sidebar.inbox') : decodeImapUtf7(activeMailbox)}
             unreadOnly={unreadOnly} selectedEmailId={selectedEmailId} unreadKeep={unreadKeep}
             selectedEmailIds={selectedEmailIds} getSelectionKey={selKey}
             onSetSelection={setEmailsSelected} onOpenThread={selectThread} rowHeight={ROW_HEIGHT}
@@ -913,25 +945,11 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
               {t('list.grouping')}
             </div>
           ) : senderGroups.length === 0 ? null : (
-            <div style={{ height: senderVirtualizer.getTotalSize() + 'px', position: 'relative' }}>
-              {senderVirtualizer.getVirtualItems().map((vr) => {
-                const item = senderFlatItems[vr.index];
-                if (!item) return null;
-
-                return (
-                  <div
-                    key={vr.key}
-                    data-index={vr.index}
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      width: '100%',
-                      height: vr.size + 'px',
-                      transform: `translateY(${vr.start}px)`,
-                    }}
-                  >
+            <SenderRows virtualizer={senderVirtualizer} items={senderFlatItems} label={mailboxTitle}>
+              {item => <>
                     {item.type === 'sender' && (
                       <button
+                        aria-expanded={expandedSender === item.sender.senderEmail}
                         data-testid="sender-group-row"
                         onClick={() => {
                           setExpandedSender(expandedSender === item.sender.senderEmail ? null : item.sender.senderEmail);
@@ -946,6 +964,10 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                           expandedSender === item.sender.senderEmail ? 'bg-mail-surface-hover' : ''
                         } ${focusedRow?.type === 'sender' && focusedRow?.senderEmail === item.sender.senderEmail ? 'ring-2 ring-mail-accent ring-inset' : ''}`}
                       >
+                        {GroupCell ? <GroupCell title={pa(item.sender.senderName || item.sender.senderEmail, 'name')}
+                          detail={pa(item.sender.senderEmail, 'email')} unread={item.sender.unreadCount}
+                          date={item.sender.lastDate} messages={item.sender.topics.flatMap(topic => topic.emails)}
+                          expanded={expandedSender === item.sender.senderEmail} /> : <>
                         <div
                           className="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-medium flex-shrink-0"
                           style={{ backgroundColor: hashColor(item.sender.senderEmail) }}
@@ -973,11 +995,13 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                         <span className="text-xs text-mail-text-muted flex-shrink-0">
                           {item.sender.lastDate ? formatEmailDate(item.sender.lastDate) : ''}
                         </span>
+                        </>}
                       </button>
                     )}
 
                     {item.type === 'topic' && (
                       <button
+                        aria-expanded={expandedTopics.has(item.topicKey)}
                         data-testid="sender-topic-row"
                         onClick={() => {
                           setExpandedTopics(prev => {
@@ -1004,6 +1028,10 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                             : ''
                         } ${focusedRow?.type === 'topic' && focusedRow?.topicKey === item.topicKey ? 'ring-2 ring-mail-accent ring-inset' : ''}`}
                       >
+                        {GroupCell ? <GroupCell title={pa(item.topic.originalSubject || '—')}
+                          detail={pa(cleanPreviewText(item.topic.emails[0]?.snippet || '') || t('common.emailCount', { count: item.topic.emails.length }))}
+                          date={item.topic.lastDate} messages={item.topic.emails} unread={item.topic.unreadCount}
+                          expanded={expandedTopics.has(item.topicKey)} /> : <>
                         <div className="flex-1 min-w-0">
                           <div className={`text-sm truncate flex items-center gap-1 ${item.topic.unreadCount > 0 ? 'font-semibold text-mail-text' : 'text-mail-text-muted'}`}>
                             {(() => { const sa = getSenderAlertLevel(item.topic.emails); return sa ? <SenderAlertIcon level={sa.level} email={sa.email} size={13} /> : null; })()}
@@ -1028,6 +1056,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                         <span className="text-xs text-mail-text-muted flex-shrink-0">
                           {item.topic.lastDate ? formatEmailDate(item.topic.lastDate) : ''}
                         </span>
+                        </>}
                       </button>
                     )}
 
@@ -1086,6 +1115,9 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                             : (expandedEmail === selKey(item.email) ? 'bg-mail-accent/10' : 'bg-mail-surface')
                         } ${focusedRow?.type === 'email' && focusedRow?.emailUid === item.email.uid ? 'ring-2 ring-mail-accent ring-inset' : ''}`}
                       >
+                        {GroupCell ? <GroupCell title={item.email._fromSentFolder ? t('list.you') : pa(getSenderName(item.email), 'name')}
+                          detail={pa(cleanPreviewText(item.email.previewText || item.email.snippet || item.email.subject || ''))}
+                          date={item.email.date} messages={[item.email]} actions={<ConnectedStateIcon email={item.email} size={14} />} /> : <>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2">
                             {item.email._accountId && (
@@ -1115,6 +1147,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                           {item.email.has_attachments && <Paperclip size={12} className="text-mail-text-muted" />}
                           <ConnectedStateIcon email={item.email} size={13} />
                         </div>
+                        </>}
                       </div>
                       </LiveRowShell>
                     )}
@@ -1129,11 +1162,11 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                         </div>
                       </div>
                     )}
-                  </div>
-                );
-              })}
-            </div>
+              </>}
+            </SenderRows>
           )
+        ) : ReviewMailList ? (
+          renderMailGrid(threadedDisplay, getChronoItemKey)
         ) : (
           /* Virtualized chronological scroll rendering */
           /*
@@ -1307,3 +1340,15 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
 }
 
 export const EmailList = memo(EmailListComponent);
+
+function SenderRows({ virtualizer, items, label, children }) {
+  if (SenderCollection) return <SenderCollection {...{virtualizer, items, label}}>{children}</SenderCollection>;
+  return <div style={{ height: virtualizer.getTotalSize() + 'px', position: 'relative' }}>
+    {virtualizer.getVirtualItems().map(vr => items[vr.index] && (
+      <div key={vr.key} data-index={vr.index}
+        style={{ position: 'absolute', top: 0, width: '100%', height: vr.size + 'px', transform: `translateY(${vr.start}px)` }}>
+        {children(items[vr.index])}
+      </div>
+    ))}
+  </div>;
+}

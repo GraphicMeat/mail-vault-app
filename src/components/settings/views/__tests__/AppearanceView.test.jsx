@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -80,9 +81,9 @@ describe('Account marks', () => {
   it('switches each mark on its own and saves it', () => {
     useSettingsStore.setState({ accountRowMarks: { tint: true, bar: false, sidebar: false } });
     render(<AppearanceSettings initialSection="message-list" />);
-    expect(toggle('Tint rows in the account color').getAttribute('aria-checked')).toBe('true');
-    expect(toggle('Color bar on the left edge').getAttribute('aria-checked')).toBe('false');
-    expect(toggle('Highlight the account in the sidebar').getAttribute('aria-checked')).toBe('false');
+    expect(toggle('Tint rows in the account color')).toBeChecked();
+    expect(toggle('Color bar on the left edge')).not.toBeChecked();
+    expect(toggle('Highlight the account in the sidebar')).not.toBeChecked();
     fireEvent.click(toggle('Color bar on the left edge'));
     expect(useSettingsStore.getState().accountRowMarks).toEqual({ tint: true, bar: true, sidebar: false });
     fireEvent.click(toggle('Tint rows in the account color'));

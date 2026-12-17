@@ -1,3 +1,4 @@
+import { FolderCollection } from '../ui/primitives.js';
 import React from 'react';
 import { Inbox, Send, File, Trash2, Archive, ShieldAlert } from 'lucide-react';
 import { useAccountStore } from '../../stores/accountStore';
@@ -67,6 +68,11 @@ export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMai
   const query = searchQuery.trim().toLocaleLowerCase();
   const folders = UNIFIED_FOLDERS().filter(folder => !query || folder.name.toLocaleLowerCase().includes(query));
   if (!folders.length) return <p role="status" className="px-2 py-3 text-xs text-mail-text-muted">{tr('sidebar.noFoldersFound')}</p>;
+
+  if (FolderCollection) return <FolderCollection nodes={folders.map(f => ({ ...f, path: f.id, depth: 0, children: [] }))}
+    label={tr('sidebar.folders')} compact={compact} bubbles={tagCloud} expanded={new Set()} activeMailbox={unifiedFolder}
+    onSelect={switchUnifiedFolder} contextMenu={() => undefined} unseenOf={path => path === 'INBOX' ? inboxUnread : 0}
+    Icon={({node, size}) => <UnifiedIcon folder={node} size={size} />} Pin={() => null} />;
 
   if (compact) {
     return (

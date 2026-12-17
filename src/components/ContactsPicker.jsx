@@ -173,9 +173,10 @@ export function ContactsPickerButton({ value, onChange, fieldName, boostAccountI
             </div>
           )}
           {/* Sort-mode tabs */}
-          <div className="flex border-b border-mail-border">
+          <div className="review-segments flex border-b border-mail-border">
             <button
               type="button"
+              aria-pressed={tab === 'latest'}
               onClick={() => setTab('latest')}
               className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium
                          transition-colors ${tab === 'latest' ? 'text-mail-accent-text border-b-2 border-mail-accent' : 'text-mail-text-muted hover:text-mail-text'}`}
@@ -185,6 +186,7 @@ export function ContactsPickerButton({ value, onChange, fieldName, boostAccountI
             </button>
             <button
               type="button"
+              aria-pressed={tab === 'popular'}
               onClick={() => setTab('popular')}
               className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium
                          transition-colors ${tab === 'popular' ? 'text-mail-accent-text border-b-2 border-mail-accent' : 'text-mail-text-muted hover:text-mail-text'}`}

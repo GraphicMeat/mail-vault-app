@@ -58,6 +58,10 @@ export async function saveLocalDraft({ draftId, revision, accountId, fromAddress
   if (!draftId || !Number.isSafeInteger(revision) || revision < 1 || !accountId || !Array.isArray(snapshot?.attachments)) {
     throw new Error(t('compose.draftContentNotAccepted'));
   }
+  if (import.meta.env.ARIA_PHONE) {
+    const { saveDraft } = await import('../preview/compose');
+    return saveDraft({ draftId, revision, accountId, fromAddress, snapshot });
+  }
   const request = { draftId, revision, accountId, fromAddress: wireText(fromAddress), displayName: wireText(displayName),
     snapshot: { ...Object.fromEntries(snapshotFields.map(field => [field, wireText(snapshot[field])])),
       attachments: snapshot.attachments.map(attachment => ({

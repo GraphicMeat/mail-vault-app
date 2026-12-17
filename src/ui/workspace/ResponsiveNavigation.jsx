@@ -1,0 +1,147 @@
+import { useNarrow } from './useNarrow';
+import React, { cloneElement, useEffect, useState } from 'react';
+import { Button, ToggleButton, Dialog, Modal, ModalOverlay, Toolbar } from 'react-aria-components';
+import { Check, ChevronLeft, Menu, RefreshCw, Settings, Edit } from 'lucide-react';
+import { useT } from '../../i18n';
+import { useMailStore } from '../../stores/mailStore';
+import { useLifecycleStore } from '../../stores/lifecycleStore';
+import './responsive.css';
+
+function MobileNavigation({ children, ...props }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const reading = useMailStore((s) => !!(s.selectedEmail || s.selectedThread));
+  const note = useLifecycleStore((s) => !!s.openId || s.peek != null || s.quizOpen);
+  const { onCompose, onOpenSettings, insightsOpen, notesOpen, contactsOpen } = children.props;
+  const showBack = (reading || note) && !insightsOpen && !notesOpen && !contactsOpen;
+  const back = () => {
+    useLifecycleStore.getState().close();
+    useMailStore.getState().closeEmail();
+    requestAnimationFrame(() =>
+      document.querySelector('.ios-row[tabindex="0"]')?.focus({ preventScroll: true }),
+    );
+  };
+  const dismiss = () => setOpen(false);
+  const actions = { onDismissDrawer: dismiss };
+  for (const [name, fn] of Object.entries(children.props)) {
+    if (name.startsWith('on') && typeof fn === 'function') {
+      actions[name] = (...args) => {
+        dismiss();
+        return fn(...args);
+      };
+    }
+  }
+  useEffect(() => {
+    if (!open) return;
+    return useMailStore.subscribe((next, prev) => {
+      if (
+        next.activeAccountId !== prev.activeAccountId ||
+        next.activeMailbox !== prev.activeMailbox ||
+        next.unifiedGroup !== prev.unifiedGroup
+      )
+        dismiss();
+    });
+  }, [open]);
+  return (
+    <div {...props} className="compact-navigation">
+      <Toolbar aria-label={t('workspace.messages')} className="compact-actions">
+        {showBack && (
+          <Button aria-label={t('common.back')} onPress={back}>
+            <ChevronLeft />
+          </Button>
+        )}
+        <Button
+          aria-label={t('sidebar.folderTabs')}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onPress={() => setOpen(true)}
+        >
+          <Menu />
+        </Button>
+        <span className="compact-brand">
+          <span>Mail</span>Vault
+        </span>
+        <Button
+          aria-label={t('sidebar.refreshEmails')}
+          onPress={() => useMailStore.getState().refreshCurrentView()}
+        >
+          <RefreshCw />
+        </Button>
+        <Button aria-label={t('sidebar.settings')} onPress={() => onOpenSettings()}>
+          <Settings />
+        </Button>
+        <Button
+          className="compact-compose"
+          aria-label={t('sidebar.compose')}
+          onPress={() => onCompose()}
+        >
+          <Edit />
+        </Button>
+      </Toolbar>
+      <ModalOverlay isOpen={open} onOpenChange={setOpen} isDismissable className="compact-scrim">
+        <Modal className="compact-drawer">
+          <Dialog aria-label={t('sidebar.folderTabs')} className="compact-drawer-body">
+            {cloneElement(children, actions)}
+          </Dialog>
+        </Modal>
+      </ModalOverlay>
+    </div>
+  );
+}
+export function CopyFields({ hasRecipients, children }) {
+  const t = useT();
+  const narrow = useNarrow();
+  const [expanded, setExpanded] = useState(false);
+  if (!narrow || hasRecipients || expanded) return children;
+  return (
+    <Button className="compact-copies" onPress={() => setExpanded(true)}>
+      + {t('compose.cc').replace(/[:：]$/, '')} / {t('compose.bcc').replace(/[:：]$/, '')}
+    </Button>
+  );
+}
+
+export function ResponsiveNavigation({ children, ...props }) {
+  const narrow = useNarrow();
+  return narrow ? (
+    <MobileNavigation {...props}>{children}</MobileNavigation>
+  ) : (
+    <div {...props}>{children}</div>
+  );
+}
+
+function SearchSheet({title, confirm, onClose, onConfirm, children}) {
+  const t = useT();
+  return <ModalOverlay isOpen isDismissable onOpenChange={open=>{if(!open)onClose()}} className="filter-scrim">
+    <Modal className="filter-sheet">
+      <Dialog data-filter-sheet="" aria-label={title} className="filter-dialog">
+        <header><h2>{title}</h2><Button onPress={onClose}>{t('common.close')}</Button></header>
+        <div className="filter-fields">{children}</div>
+        <Button className="filter-apply" onPress={onConfirm}>{confirm}</Button>
+      </Dialog>
+    </Modal>
+  </ModalOverlay>
+}
+
+export function FilterSheet({children,dropdown,onClose,onSearch}) {
+  const t=useT();
+  if(!useNarrow())return dropdown;
+  return <SearchSheet title={t('search.searchFilters')} confirm={t('search.search')}
+    onClose={onClose} onConfirm={()=>{onClose();onSearch()}}>{children}</SearchSheet>;
+}
+
+export function OperatorSheet({operators,onClose,onApply}) {
+  const t = useT();
+  const [picked,setPicked] = useState([]);
+  return <SearchSheet title={t('search.operators.title')} confirm={t('list.hideViewMailOk')}
+    onClose={onClose} onConfirm={()=>picked.length ? onApply(picked.join(' ')) : onClose()}>
+    <div data-testid="search-operators-panel">
+      <p className="text-sm text-mail-text-muted mb-3">{t('search.operators.intro')}</p>
+      {operators.map(({id,example}) => <ToggleButton key={id} className="operator-choice"
+        isSelected={picked.includes(example)}
+        onChange={on=>setPicked(prev=>on ? [...prev, example] : prev.filter(value=>value!==example))}>
+        <code>{example}</code><span>{t('search.operators.'+id)}</span>
+        {picked.includes(example) && <Check size={18} aria-hidden/>}
+      </ToggleButton>)}
+    </div>
+  </SearchSheet>;
+}

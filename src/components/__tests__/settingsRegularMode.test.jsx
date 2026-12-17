@@ -3,6 +3,7 @@
 // settings" switch under the menu, and search that still finds every setting. An Advanced result
 // (or a deep link Regular cannot show) opens as a peek: the full page under a banner, Advanced
 // still off, until the user picks another page or closes Settings.
+import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -43,7 +44,7 @@ describe('Regular settings', () => {
     render(<SettingsPage onClose={() => {}} />);
     expect(navNames()).toEqual(['Appearance', 'Mail', 'Accounts', t('settings.tab.backup'), 'Billing', t('settings.tab.help')]);
     expect(nav().queryByRole('button', { name: /Views/ })).toBeNull();
-    expect(advancedSwitch().getAttribute('aria-checked')).toBe('false');
+    expect(advancedSwitch()).not.toBeChecked();
   });
 
   it('shows the everyday Appearance controls and a way into Advanced', () => {
@@ -188,7 +189,7 @@ describe('Regular settings', () => {
     render(<SettingsPage initialTab="views" onClose={() => {}} />);
     const header = document.querySelector('.settings-mobile-navigation');
     const narrowSwitch = within(header).queryByRole('switch', { name: t('settings.mode.showAdvanced') });
-    expect(narrowSwitch?.getAttribute('aria-checked')).toBe('true');
+    expect(narrowSwitch).toBeChecked();
     fireEvent.click(narrowSwitch);
     expect(useSettingsStore.getState().settingsAdvanced).toBe(false);
     expect(pageShown()).toBe('appearance');

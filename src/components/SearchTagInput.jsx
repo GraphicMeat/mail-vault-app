@@ -1,3 +1,4 @@
+import { SearchControls } from './ui/primitives.js';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Clock, Search, User, X } from 'lucide-react';
 import { useT } from '../i18n/index.js';
@@ -112,6 +113,7 @@ export function SearchTagInput({
   // An open list is a layer of its own: Escape peels it and nothing else.
   useEffect(() => (listed ? registerPopoverLayer(close) : undefined), [listed, close]);
   useEffect(() => {
+    if (SearchControls) return;
     const onMouseDown = event => {
       if (rootRef.current && !rootRef.current.contains(event.target)) setOpen(false);
     };
@@ -266,6 +268,12 @@ export function SearchTagInput({
 
   const keys = tagKeys(tags);
   chipRefs.current.length = tags.length;
+  if (SearchControls) return <SearchControls {...{
+    label, leading, trailing, rowRef, keys, tags, privateTag, editing, editChip, startEditing, draft, inputRef,
+    inputTestId, placeholder, onDraftChange, onFocus, autoFocus, header, options, pick, menuOpen,
+    matchingRecent, recentFolded, onClearRecent, onToggleRecent, onRemoveRecent,
+  }} onSubmit={() => draft.trim() ? commitDraft() : onSubmit()}
+    remove={i => { onTagsChange(removeTag(tags, i)); focusInput(); }} />;
 
   return (
     <div ref={rootRef} className="relative flex-1 min-w-0">

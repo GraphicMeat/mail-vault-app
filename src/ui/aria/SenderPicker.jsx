@@ -1,0 +1,125 @@
+import React, { useState } from 'react';
+import {
+  Button,
+  Dialog,
+  DialogTrigger,
+  ListBox,
+  ListBoxItem,
+  SearchField,
+  Input,
+} from 'react-aria-components';
+import { Check, ChevronDown, Search } from 'lucide-react';
+import { AccountAvatar } from '../../components/ui/AccountAvatar';
+import { Popover } from './Popover';
+import './sender.css';
+
+function Identity({ sender }) {
+  const { name, address, image, color, initial } = sender;
+  const title = name || address.split('@')[0];
+  return (
+    <>
+      <AccountAvatar
+        aria-hidden
+        className="sender-icon"
+        image={image}
+        color={color}
+        initial={initial || title[0]?.toUpperCase()}
+      />
+      <span className="sender-copy">
+        <strong dir="auto">{title}</strong>
+        <span dir="auto">{address}</span>
+      </span>
+    </>
+  );
+}
+
+export function SenderPicker({
+  options,
+  value,
+  onChange,
+  ariaLabel,
+  testId,
+  footer,
+  disabled,
+  onOpen,
+}) {
+  const [query, setQuery] = useState('');
+  const current = options.find((o) => o.value === value) || {
+    address: value.slice(value.indexOf(' ') + 1),
+  };
+  const matches = options.filter((o) =>
+    (o.name + ' ' + o.address).toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  return (
+    <DialogTrigger
+      onOpenChange={(open) => {
+        setQuery('');
+        if (open) onOpen?.();
+      }}
+    >
+      <Button
+        className="sender-trigger"
+        data-testid={testId}
+        aria-label={[ariaLabel, current.name, current.address].filter(Boolean).join(', ')}
+        isDisabled={disabled}
+      >
+        <Identity sender={current} />
+        <ChevronDown size={16} />
+      </Button>
+      <Popover className="sender-panel" placement="bottom start">
+        <Dialog aria-label={ariaLabel}>
+          {({ close }) => (
+            <>
+              {options.length > 5 && (
+                <SearchField aria-label={ariaLabel} value={query} onChange={setQuery}>
+                  <Search size={16} />
+                  <Input placeholder={ariaLabel} />
+                </SearchField>
+              )}
+              <ListBox
+                aria-label={ariaLabel}
+                selectionMode="single"
+                selectedKeys={[value]}
+                disallowEmptySelection
+                onSelectionChange={(keys) => {
+                  const key = [...keys][0];
+                  if (key) {
+                    close();
+                    onChange(key);
+                  }
+                }}
+              >
+                {matches.map((o) => (
+                  <ListBoxItem
+                    key={o.value}
+                    id={o.value}
+                    textValue={[o.name, o.address].join(' ')}
+                    isDisabled={o.locked}
+                    className="sender-option"
+                    onAction={o.value === value ? close : undefined}
+                  >
+                    <Identity sender={o} />
+                    {o.value === value && <Check size={17} />}
+                  </ListBoxItem>
+                ))}
+              </ListBox>
+              {footer && (
+                <Button
+                  className="sender-add"
+                  data-testid={footer.testId}
+                  onPress={() => {
+                    close();
+                    footer.onClick();
+                  }}
+                >
+                  {footer.icon}
+                  {footer.label}
+                </Button>
+              )}
+            </>
+          )}
+        </Dialog>
+      </Popover>
+    </DialogTrigger>
+  );
+}

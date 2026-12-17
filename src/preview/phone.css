@@ -1,0 +1,3 @@
+html[data-shell=mobile] #root{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);height:100dvh;background:var(--mail-bg)}
+html[data-shell=mobile] #root > .h-screen{height:100%}
+html[data-shell=mobile] :is(.settings-window,.compose-window){padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom)}

@@ -8,6 +8,7 @@
  * matches. The dialog only collects choices; `import_mbox` does the work.
  */
 
+import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -170,7 +171,7 @@ it('disables "Import and restore to the server" with its reason on a Graph accou
 it('for a Takeout file shows the labels toggle, on, and a fallback picker defaulting to All Mail on Gmail, else Archive', async () => {
   const dialog = await openDialog();
   const picker = await folderPicker(dialog, FALLBACK);
-  expect(within(dialog).getByRole('switch', { name: 'Use Gmail labels' }).getAttribute('aria-checked')).toBe('true');
+  expect(within(dialog).getByRole('switch', { name: 'Use Gmail labels' })).toBeChecked();
   expect(picker.value).toBe('[Gmail]/All Mail');
   // The cached folder list is the choice, unselectable parents left out.
   expect([...picker.options].map((o) => o.value)).toEqual(['INBOX', '[Gmail]/All Mail', 'Archive', 'Work']);

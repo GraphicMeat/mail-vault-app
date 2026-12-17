@@ -1,3 +1,4 @@
+import { ReviewPicker, LanguagePicker } from '../components/ui/primitives.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Info, RotateCcw, X, ChevronLeft, ChevronRight, Play, ExternalLink } from 'lucide-react';
 import { coastDemo, demoBackend, resetDemoSession } from './runtime.js';
@@ -173,8 +174,8 @@ export function DemoShell({ children }) {
     );
     return () => { active = false; };
   }, [guided]);
-  const [panelOpen, setPanelOpen] = useState(true);
-  const [mobileNoticeOpen, setMobileNoticeOpen] = useState(isMobileDemoDevice);
+  const [panelOpen, setPanelOpen] = useState(() => !ReviewPicker || window.innerWidth >= 1280);
+  const [mobileNoticeOpen, setMobileNoticeOpen] = useState(() => !import.meta.env.MAILVAULT_ARIA_DEMO && isMobileDemoDevice());
   const [tourOpen, setTourOpen] = useState(false);
   const [tourStep, setTourStep] = useState(0);
   const [explanationKey, setExplanationKey] = useState('default');
@@ -187,6 +188,14 @@ export function DemoShell({ children }) {
   const tourNavigatingRef = useRef(false);
   const mobileNoticeRef = useRef(null);
   const mobileNoticePreviousFocusRef = useRef(null);
+
+  const changeLanguage = async code => {
+    await setLocale(code);
+    const url = new URL(window.location.href);
+    url.searchParams.set('lang', code);
+    window.history.replaceState(window.history.state, '', url);
+    setCustomExplanation(null);
+  };
 
   const dismissMobileNotice = () => setMobileNoticeOpen(false);
 
@@ -338,22 +347,17 @@ export function DemoShell({ children }) {
         <div className="demo-brand">
           <span className="demo-kicker">{demoTranslate(locale, 'brand.kicker')}</span>
           <span className="demo-title">{demoTranslate(locale, 'brand.title')}</span>
-          <span className="demo-pill">{demoTranslate(locale, 'brand.pill')}</span>
+          {ReviewPicker ? <ReviewPicker /> : <span className="demo-pill">{demoTranslate(locale, 'brand.pill')}</span>}
         </div>
         <nav className="demo-actions" aria-label={demoTranslate(locale, 'actions.aria')}>
-          <label className="demo-language">
-            {locale.slice(0, 2).toUpperCase()}
-            <select aria-label={demoTranslate(locale, 'actions.language')} value={locale} onChange={async event => {
-              const code = event.target.value;
-              await setLocale(code);
-              const url = new URL(window.location.href);
-              url.searchParams.set('lang', code);
-              window.history.replaceState(window.history.state, '', url);
-              setCustomExplanation(null);
-            }}>
-              {LOCALES.map(l => <option key={l.code} value={l.code}>{l.native}</option>)}
-            </select>
-          </label>
+          {LanguagePicker ? <LanguagePicker label={demoTranslate(locale, 'actions.language')} locale={locale} options={LOCALES} onChange={changeLanguage} /> : (
+            <label className="demo-language">
+              {locale.slice(0, 2).toUpperCase()}
+              <select aria-label={demoTranslate(locale, 'actions.language')} value={locale} onChange={event => changeLanguage(event.target.value)}>
+                {LOCALES.map(l => <option key={l.code} value={l.code}>{l.native}</option>)}
+              </select>
+            </label>
+          )}
           <a href={sitePrefix + demoSitePath('/', locale)} className="demo-link"><ExternalLink size={14} /> {demoTranslate(locale, 'actions.site')}</a>
           <a href={downloadPath} className="demo-link demo-download" onClick={() => trackDemoAcquisition('demo_download')}><ExternalLink size={14} /> {demoTranslate(locale, 'actions.download')}</a>
           <button type="button" data-testid="demo-tour" className="demo-button demo-tour-button" onClick={() => { trackDemoAcquisition('demo_tour_start'); tourNavigatingRef.current = false; setTourStep(0); setTourOpen(true); }}><Play size={14} /> {demoTranslate(locale, 'actions.tour')}</button>
@@ -375,6 +379,9 @@ export function DemoShell({ children }) {
             </>)}
             <h2>{explanation.title}</h2>
             <p>{explanation.body}</p>
+            {ReviewPicker && document.documentElement.dataset.controls === 'aria' && (
+              <p className="demo-simulation-note">Views are temporary and clear on reload. Desktop-only actions are unavailable.</p>
+            )}
             <p className="demo-simulation-note" role="status" data-testid="demo-storage-status">{demoTranslate(locale, storageCopyKey(storageStatus))}</p>
           </aside>
         )}

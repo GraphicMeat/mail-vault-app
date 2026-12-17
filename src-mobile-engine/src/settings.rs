@@ -113,7 +113,7 @@ pub(crate) const APP_FONTS: &[&str] =
 /// `attachmentReminder` (compose asks before such a send) and `templates` (`[{name, body}]`,
 /// compose inserts them), `quickActionsReader` (the viewer's bar). Stored for later waves: the rest.
 pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
-    ("theme", Kind::OneOf(&["system", "light", "dark"]), "\"light\""),
+    ("theme", Kind::OneOf(&["system", "light", "dark"]), "\"system\""),
     ("palette", Kind::OneOf(&["indigo", "graphite", "teal", "mono", "slate", "stone", "sage", "clay", "blue", "custom"]), "\"blue\""),
     // The Custom palette's own colours; `{}` draws the page's default custom colours.
     ("customPalette", Kind::CustomPalette, "{}"),

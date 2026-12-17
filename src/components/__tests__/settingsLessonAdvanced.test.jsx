@@ -3,6 +3,7 @@
 // Regular, Settings opens in Advanced for that visit (`initialSessionAdvanced`), says so in a line
 // at the top, and is back in Regular the next time it opens. The saved choice
 // (`settingsAdvanced`) is never written. Someone already in Advanced sees nothing new.
+import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -82,7 +83,7 @@ describe('Settings opened from a lesson at an Advanced page', () => {
 
   it('goes back to Regular from the switch', () => {
     openFromLesson();
-    expect(advancedSwitch().getAttribute('aria-checked')).toBe('true');
+    expect(advancedSwitch()).toBeChecked();
     fireEvent.click(advancedSwitch());
     expect(useSettingsStore.getState().settingsAdvanced).toBe(false);
     expect(navNames()).toEqual(REGULAR_NAV);
@@ -101,7 +102,7 @@ describe('Settings opened from a lesson at an Advanced page', () => {
     openFromLesson();
     expect(sessionLine()).toBeNull();
     expect(peekLine()).toBeNull();
-    expect(advancedSwitch().getAttribute('aria-checked')).toBe('true');
+    expect(advancedSwitch()).toBeChecked();
     expect(useSettingsStore.getState().settingsAdvanced).toBe(true);
   });
 });

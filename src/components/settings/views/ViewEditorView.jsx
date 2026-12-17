@@ -1,3 +1,4 @@
+import { QueryDrop } from '../../ui/primitives.js';
 // The view editor, as a view both apps render: a saved view's name, icon, words, senders, flags,
 // time range, accounts, presentation, tags and custom fields. Desktop's container is
 // components/ViewEditor.jsx (the view, tag, field and mail stores, the daemon's typeaheads, the
@@ -173,6 +174,9 @@ function QueryGroupsField({ prefix, label, placeholder, hint, groups, setGroups,
     if (dragged.current) { dragged.current = false; return; }
     action();
   };
+  const reviewDrag = useRef(null);
+  const reviewDrop = { prefix, scope: reviewDrag, commit: (item, target) => setGroups(dropItem(allGroups, item, target)) };
+  const WordGroup = QueryDrop || 'div';
   const isOver = target => dropOver === JSON.stringify(target);
   const isCarried = (g, i) => ghost?.item.kind === 'word' && ghost.item.g === g && ghost.item.i === i;
 
@@ -181,7 +185,8 @@ function QueryGroupsField({ prefix, label, placeholder, hint, groups, setGroups,
     <div className="view-query-groups" onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
       {groups.map((group, g) => <Fragment key={g}>
         {g > 0 && <span className="view-query-or" aria-hidden="true">{t('views.query.or')}</span>}
-        <div className={`view-query-group${isOver({ g }) ? ' is-over' : ''}`} data-drop={`g:${g}`}
+        <WordGroup {...(QueryDrop ? { ...reviewDrop, target: { g }, label: t('views.query.group', { n: g + 1 }) } : {})}
+          className={`view-query-group${isOver({ g }) ? ' is-over' : ''}`} data-drop={`g:${g}`}
           data-testid={`${prefix}-group-${g}`} role="group" aria-label={t('views.query.group', { n: g + 1 })}>
           {!group.length && <span className="view-query-empty">{t('views.query.empty')}</span>}
           {!group.length && groups.length > 1 && <button type="button" className="view-query-key-remove"
@@ -193,7 +198,11 @@ function QueryGroupsField({ prefix, label, placeholder, hint, groups, setGroups,
             {i > 0 && <span className="view-query-and" aria-hidden="true">{t('views.query.and')}</span>}
             {/* The word is the handle; only the X removes, so a press that
                 wobbles is never a deletion. */}
-            <span className={`view-query-key${isOver({ g, i }) ? ' is-over' : ''}${isCarried(g, i) ? ' is-dragging' : ''}`}
+            {QueryDrop ? <QueryDrop {...reviewDrop} target={{ g, i }} item={{ kind: 'word', g, i }} label={shownKey(key)}
+              className="view-query-key" data-drop={`w:${g}:${i}`}>
+              <button type="button" className="view-query-key-remove" aria-label={`${t('common.remove')} ${shownKey(key)}`}
+                onClick={() => setGroups(current => removeWord(current, g, i))}><X size={12} aria-hidden /></button>
+            </QueryDrop> : <span className={`view-query-key${isOver({ g, i }) ? ' is-over' : ''}${isCarried(g, i) ? ' is-dragging' : ''}`}
               data-drop={`w:${g}:${i}`} title={t('views.query.dragHint')}
               onPointerDown={startDrag({ kind: 'word', g, i }, key)}>
               {shownKey(key)}
@@ -202,9 +211,9 @@ function QueryGroupsField({ prefix, label, placeholder, hint, groups, setGroups,
                 onClick={() => setGroups(current => removeWord(current, g, i))}>
                 <X size={12} aria-hidden="true" />
               </button>
-            </span>
+            </span>}
           </Fragment>)}
-        </div>
+        </WordGroup>
       </Fragment>)}
     </div>
     <div className="view-query-entry" onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
@@ -220,12 +229,14 @@ function QueryGroupsField({ prefix, label, placeholder, hint, groups, setGroups,
           onChange={event => setInput(event.target.value)}
           onKeyDown={event => { if (event.key === 'Enter' && input.trim()) { event.preventDefault(); addKeys(); } }}
           onBlur={addKeys} />}
-      <button type="button" data-testid={`${prefix}-or`} data-drop="new"
+      {QueryDrop ? <QueryDrop {...reviewDrop} item={{ kind: 'or' }} target={{ g: 'new' }} label={`|| ${t('views.query.or')}`}
+        className="view-query-or-token" data-testid={`${prefix}-or`} onPress={() => { setGroups(addGroup(allGroups)); setInput(''); }} />
+      : <button type="button" data-testid={`${prefix}-or`} data-drop="new"
         className={`view-query-or-token${isOver({ g: 'new' }) ? ' is-over' : ''}`}
         title={t('views.query.orHint')} onPointerDown={startDrag({ kind: 'or' }, `|| ${t('views.query.or')}`)}
         onClick={unlessDragged(() => { setGroups(addGroup(allGroups)); setInput(''); })}>
         || {t('views.query.or')}
-      </button>
+      </button>}
     </div>
     <p id={`${prefix}-hint`} className="view-query-hint">{hint}</p>
     {ghost && createPortal(<div className="account-settings-drag-preview" aria-hidden="true"

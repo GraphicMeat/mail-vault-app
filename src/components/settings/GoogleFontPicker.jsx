@@ -114,7 +114,7 @@ export function GoogleFontPicker({ open, onClose, onPick, onChoose, onRemoved })
       <input type="search" value={query} onChange={e => setQuery(e.target.value)} aria-label={t('fonts.picker.search')}
         placeholder={t('fonts.picker.search')} autoFocus
         className="w-full h-9 px-3 text-sm rounded-lg border border-mail-border bg-mail-bg text-mail-text outline-none focus:border-mail-accent" />
-      <div className="flex flex-wrap gap-1" role="group" aria-label={t('fonts.picker.categories')}>
+      <div className="review-segments flex flex-wrap gap-1" role="group" aria-label={t('fonts.picker.categories')}>
         {[null, ...GOOGLE_FONT_CATEGORIES].map(cat => (
           <Button key={cat || 'all'} variant={category === cat ? 'accentTint' : 'ghost'} size="xs" aria-pressed={category === cat}
             onClick={() => setCategory(cat)}>

@@ -102,7 +102,7 @@ export const DataUsageAccountCardView = forwardRef(function DataUsageAccountCard
       </div>
 
       {/* Period switcher */}
-      <div className="flex gap-1 bg-mail-bg rounded-lg p-1 mb-3 w-fit">
+      <div className="review-segments flex gap-1 bg-mail-bg rounded-lg p-1 mb-3 w-fit">
         {PERIODS.map(p => (
           <button
             key={p.id}

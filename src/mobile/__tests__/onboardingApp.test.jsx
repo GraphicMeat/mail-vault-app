@@ -13,6 +13,8 @@ vi.mock('../transport.js', () => ({
   daemonCall: vi.fn(async (method, params = {}) => {
     engine.calls.push([method, params]);
     switch (method) {
+      case 'mobile.prefs.get':
+        return engine.prefs;
       case 'mobile.ping':
         return { engine: 'test', schema: 5 };
       case 'mobile.accounts.list':
@@ -54,6 +56,7 @@ const ACCOUNT = { id: 'a1', email: 'a1@example.test', displayName: 'A', oauth: f
 
 beforeEach(() => {
   engine.calls = [];
+  engine.prefs = {};
   engine.accounts = [];
   engine.settings = {};
   engine.settingsGate = null;
@@ -62,6 +65,27 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('App onboarding gate', () => {
+  it.each([
+    ['dark', {}, 'dark'],
+    ['light', {}, 'light'],
+    ['light', { theme: 'dark' }, 'dark'],
+    ['dark', { theme: 'light' }, 'light'],
+  ])('opens the first screen on %s devices with preferences %j in %s mode', async (device, prefs, expected) => {
+    engine.prefs = prefs;
+    vi.stubGlobal('matchMedia', (query) => ({
+      matches: query === '(prefers-color-scheme: ' + device + ')',
+      addEventListener() {}, removeEventListener() {},
+    }));
+    try {
+      const App = await freshApp();
+      render(<App />);
+      await screen.findByTestId('onboarding-language');
+      expect(document.documentElement.dataset.theme).toBe(expected);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('a fresh install opens the tour on the language step, not the add-account screen', async () => {
     const App = await freshApp();
     render(<App />);

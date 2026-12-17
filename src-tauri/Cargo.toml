@@ -97,6 +97,7 @@ tempfile = "3"
 mock-imap = { path = "../src-mock-imap" }
 
 [features]
+aria-preview = []
 default = ["custom-protocol", "sparkle", "blitz-render"]
 custom-protocol = ["tauri/custom-protocol"]
 webdriver = ["tauri-plugin-webdriver-automation"]

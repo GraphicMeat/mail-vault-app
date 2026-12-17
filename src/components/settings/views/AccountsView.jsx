@@ -9,7 +9,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   User, Mail, FileText, Shield, Check, Trash2, Loader, RefreshCw, Key, AlertCircle, Plus, Eye, EyeOff, Server, HardDrive, Send,
-  GripVertical,
+  GripVertical, ChevronRight,
 } from 'lucide-react';
 import { groupAccounts, moveGroup, placeGroup, reorderWithinGroup } from '../../../utils/groupAccounts';
 import { Button } from '../../ui/Button';
@@ -115,7 +115,7 @@ function useGroupDrag(onDrop) {
  * group moves by dragging its header grip (or its arrow keys). `onAdd` shows "Add account"; `footer` sits under it
  * (desktop's phone setup and move to another computer); `style` and `listRef` reach the column.
  */
-export function AccountListView({ accounts, selectedId, onSelect, onReorder, onAdd, footer = null, style, listRef }) {
+export function AccountListView({ accounts, drilldown = false, selectedId, onSelect, onReorder, onAdd, footer = null, style, listRef }) {
   const t = useT();
   const { Private, privateAttr: pa } = useViewEnv();
   const groupOf = Object.fromEntries(accounts.filter(account => account.group).map(account => [account.id, account.group]));
@@ -133,7 +133,7 @@ export function AccountListView({ accounts, selectedId, onSelect, onReorder, onA
   const drag = groupDrag.drag;
   const row = account => (
     <button type="button" className="account-settings-account-button"
-      aria-pressed={account.id === selectedId} onClick={() => onSelect(account.id)}>
+      aria-pressed={drilldown ? undefined : account.id === selectedId} onClick={() => onSelect(account.id)}>
       <AccountAvatar
         className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-white text-sm font-bold select-none${account.hidden ? ' opacity-40' : ''}`}
         color={account.color} initial={account.initial} image={account.image}
@@ -152,6 +152,7 @@ export function AccountListView({ accounts, selectedId, onSelect, onReorder, onA
           <Private kind="email">{account.email}</Private>
         </div>
       </div>
+      {drilldown && <ChevronRight size={17} aria-hidden="true" className="shrink-0 text-mail-text-muted" />}
     </button>
   );
   return (

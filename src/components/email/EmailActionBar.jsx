@@ -1,3 +1,4 @@
+import { useCompactReview } from '../ui/primitives.js';
 import React, { memo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useUnsubscribeStore, unsubscribeTarget } from '../../stores/unsubscribeStore';
@@ -87,8 +88,9 @@ export const EmailActionBar = memo(function EmailActionBar({
   const snoozePicker = snoozeRect && email && (
     <SnoozePicker keys={[selectionKey(email, useMailStore.getState())]} anchorRect={snoozeRect} onClose={() => setSnoozeRect(null)} />
   );
+  const compact = useCompactReview();
   const defaultReaderIds = DEFAULT_QUICK_ACTIONS.defaults.reader.entries.map(item => item.id).join('|');
-  const useReaderDefaultGroups = config.mode === 'inline' && config.entries.map(item => item.id).join('|') === defaultReaderIds;
+  const useReaderDefaultGroups = !compact && config.mode === 'inline' && config.entries.map(item => item.id).join('|') === defaultReaderIds;
   const mainEntries = config.entries.filter(item => !['open', 'source', 'theme'].includes(item.action));
   const toolEntries = config.entries.filter(item => item.action === 'theme');
   const moreEntries = config.entries.filter(item => ['open', 'source'].includes(item.action));
@@ -110,11 +112,11 @@ export const EmailActionBar = memo(function EmailActionBar({
     {snoozePicker}
   </div>;
   if (variant === 'chat') return <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={{ duration: .15 }} className="email-action-bar email-action-chat">
-    <QuickActions surface="reader" config={config} descriptors={descriptors} display={display} preview={preview} buttonClassName="email-action-button" identity={`${email?._accountId}:${email?._mailbox}:${email?.uid}`} onOpenChange={onMenuOpenChange} onActionStart={onActionStart} />
+    <QuickActions surface="reader" inlineLimit={compact ? 5 : undefined} config={config} descriptors={descriptors} display={display} preview={preview} buttonClassName="email-action-button" identity={`${email?._accountId}:${email?._mailbox}:${email?.uid}`} onOpenChange={onMenuOpenChange} onActionStart={onActionStart} />
     {snoozePicker}
   </motion.div>;
   return <div className="email-action-bar">
-    <QuickActions surface="reader" config={config} descriptors={descriptors} display={display} preview={preview} buttonClassName="email-action-button" identity={`${email?._accountId}:${email?._mailbox}:${email?.uid}`} onOpenChange={onMenuOpenChange} onActionStart={onActionStart} />
+    <QuickActions surface="reader" inlineLimit={compact ? 5 : undefined} config={config} descriptors={descriptors} display={display} preview={preview} buttonClassName="email-action-button" identity={`${email?._accountId}:${email?._mailbox}:${email?.uid}`} onOpenChange={onMenuOpenChange} onActionStart={onActionStart} />
     {snoozePicker}
   </div>;
 });

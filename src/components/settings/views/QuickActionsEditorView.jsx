@@ -1,3 +1,4 @@
+import { ActionOrder } from '../../ui/primitives.js';
 // Settings > Appearance > Quick actions, the editor both apps render: the surface tabs, each
 // surface's action strip (reorder, remove, add, custom colors), the layout and palette choices,
 // what each layout asks, and the scope (All views or the current view). It owns what the person is
@@ -96,6 +97,7 @@ function ActionStrip({ entries, palette, onReorder, onRemove, onColor, children 
   const t = useT();
   const strip = useRef(null);
   const dragged = useRef(null);
+  if (ActionOrder) return <ActionOrder {...{ entries, palette, onReorder, onRemove, onColor }}>{children}</ActionOrder>;
   const ids = entries.map((entry) => entry.id);
   const move = (from, to) => {
     if (from < 0 || to < 0 || to >= ids.length || from === to) return;

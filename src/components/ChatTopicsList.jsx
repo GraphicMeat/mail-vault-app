@@ -1,3 +1,4 @@
+import { ChatList, ChatItem } from './ui/primitives.js';
 import { Button } from './ui/Button';
 import React, { memo, useMemo } from 'react';
 import {
@@ -57,13 +58,14 @@ export function ChatTopicsList({ correspondent, topics, onBack, onSelectTopic })
       {/* Topics List */}
       <div className="flex-1 overflow-y-auto">
         <div className="chat-content-column">
+        <ChatList aria-label={t('chat.topicsCount', { count: topics.length })}>
         {topics.map(topic => (
           <TopicRow
             key={topic.threadId}
             topic={topic}
             onClick={() => onSelectTopic(topic)}
           />
-        ))}
+        ))}</ChatList>
         </div>
       </div>
     </div>
@@ -91,10 +93,8 @@ const TopicRow = memo(function TopicRow({ topic, onClick }) {
   }, [topic.dateRange]);
 
   return (
-    <div
-      role="button" tabIndex={0}
-      onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onClick(); } }}
-      onClick={onClick}
+    <ChatItem
+      onAction={onClick} textValue={dateRangeText || '—'} id={topic.threadId}
       className="flex items-start gap-3 px-6 py-4 border-b border-mail-border
                 cursor-pointer hover:bg-mail-surface-hover transition-colors"
     >
@@ -141,6 +141,6 @@ const TopicRow = memo(function TopicRow({ topic, onClick }) {
 
       {/* Arrow */}
       <ChevronLeft size={16} className="text-mail-text-muted rotate-180 flex-shrink-0 mt-1" />
-    </div>
+    </ChatItem>
   );
 });

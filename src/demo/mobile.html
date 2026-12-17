@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>MailVault — Phone preview</title>
+  <style>
+    body { margin:0; box-sizing:border-box;
+      padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      grid-template: minmax(0,1fr) / minmax(0,1fr); background:#182235; display:grid; place-items:center; height:100dvh }
+    iframe { display:block; border:0; width:min(100%,430px); height:100%; }
+    @media(min-width:520px) and (min-height:820px) {
+      iframe { height:min(920px,95dvh); border-radius:26px; box-shadow:0 12px 50px #0005 }
+    }
+    /* Keep a device frame in a desktop window, but use the available viewport on a tablet. */
+    @media (pointer:coarse), (display-mode:fullscreen), (display-mode:standalone) {
+      iframe { width:100%; height:100%; border-radius:0; box-shadow:none }
+    }
+    body[data-expanded] iframe, :fullscreen iframe { width:100%; height:100%; border-radius:0; box-shadow:none }
+  </style>
+</head>
+<body>
+  <iframe title="MailVault" allow="clipboard-read; clipboard-write"></iframe>
+  <script>
+    const url = new URL('./index.html', location.href);
+    url.search = location.search;
+    if (url.searchParams.get('layout') === 'full' || navigator.maxTouchPoints > 1) {
+      document.body.dataset.expanded = '';
+    }
+    url.searchParams.set('layout','phone');
+    document.querySelector('iframe').src = url.href;
+  </script>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import { ControlToolbar, ControlToggle } from '../ui/primitives.js';
 import React, { useEffect, useState } from 'react';
 import { Cloud, HardDrive, Layers, Plus, Search } from 'lucide-react';
 import { useT } from '../../i18n/index.js';
@@ -33,14 +34,14 @@ export function MailSourceFilter({ onOpenMail }) {
 export function MailSourceSwitch({ value, onChange }) {
   const t = useT();
   return (
-    <div className="mail-source-switch" role="group" aria-label={t('sidebar.mailSource')}>
+    <ControlToolbar className="mail-source-switch" role="group" aria-label={t('sidebar.mailSource')}>
       {SOURCES.map(mode => (
-        <button key={mode.id} type="button" data-source={mode.id} onClick={() => onChange(mode.id)}
+        <ControlToggle key={mode.id} type="button" data-source={mode.id} onClick={() => onChange(mode.id)}
           aria-pressed={value === mode.id} aria-label={t(mode.label)} title={t(`workspace.sourceHint.${mode.id}`)}>
           <mode.icon size={13} aria-hidden="true" /><span className="mail-source-label">{t(mode.label)}</span>
-        </button>
+        </ControlToggle>
       ))}
-    </div>
+    </ControlToolbar>
   );
 }
 

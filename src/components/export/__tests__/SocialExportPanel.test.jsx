@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, cleanup, waitFor, act, within } from '@testing-library/react';
@@ -306,7 +307,7 @@ describe('SocialExportPanel', () => {
       isSpam.mockReturnValue(true);
       renderPanel();
       expect(isSpam.mock.calls[0][0]).toBe(FIXTURE_MESSAGE);
-      expect(toggle('Show sender').getAttribute('aria-checked')).toBe('true');
+      expect(toggle('Show sender')).toBeChecked();
       expect(screen.getByText(/keeps the spam sender's address visible/i)).toBeTruthy();
       await waitFor(() => expect(buildSocialContent).toHaveBeenCalled());
       expect(buildSocialContent.mock.calls[0][1]).toEqual({ content: 'card', redact: true, theme: 'dark', mailTheme: 'dark', width: 820, revealSender: true });
@@ -314,7 +315,7 @@ describe('SocialExportPanel', () => {
       isSpam.mockReturnValue(false);
       buildSocialContent.mockClear();
       renderPanel();
-      expect(toggle('Show sender').getAttribute('aria-checked')).toBe('false');
+      expect(toggle('Show sender')).not.toBeChecked();
       await waitFor(() => expect(buildSocialContent).toHaveBeenCalled());
       expect(buildSocialContent.mock.calls[0][1]).not.toHaveProperty('revealSender');
       fireEvent.click(toggle('Show sender'));
@@ -371,20 +372,20 @@ describe('SocialExportPanel', () => {
     it('Sender details is remembered, builds the box, and is offered for the card and the app window', async () => {
       renderPanel();
       await waitFor(() => expect(buildSocialContent).toHaveBeenCalledTimes(1));
-      expect(toggle('Sender details').getAttribute('aria-checked')).toBe('false');
+      expect(toggle('Sender details')).not.toBeChecked();
       fireEvent.click(toggle('Sender details'));
       expect(setSocialExport).toHaveBeenCalledWith({ senderDetails: true });
       await waitFor(() => expect(buildSocialContent).toHaveBeenCalledTimes(2));
       expect(lastOptions()).toMatchObject({ content: 'card', senderDetails: true });
       fireEvent.click(screen.getByRole('button', { name: /app window/i }));
       await waitFor(() => expect(lastOptions()).toMatchObject({ content: 'app', senderDetails: true }));
-      expect(toggle('Sender details').getAttribute('aria-checked')).toBe('true');
+      expect(toggle('Sender details')).toBeChecked();
     });
 
     it('Links is a card-only toggle, remembered, and its option never reaches the app window', async () => {
       settingsState.socialExport = { ...settingsState.socialExport, links: true };
       renderPanel();
-      expect(toggle('Links').getAttribute('aria-checked')).toBe('true');
+      expect(toggle('Links')).toBeChecked();
       await waitFor(() => expect(buildSocialContent).toHaveBeenCalled());
       expect(buildSocialContent.mock.calls[0][1]).toMatchObject({ content: 'card', links: true });
       fireEvent.click(toggle('Links'));
@@ -435,12 +436,12 @@ describe('SocialExportPanel', () => {
     it('Hide To row: off by default, remembered, a different render, and carried to Save', async () => {
       renderPanel();
       await waitFor(() => expect(composeSocialImage).toHaveBeenCalled());
-      expect(toggle('Hide To row').getAttribute('aria-checked')).toBe('false');
+      expect(toggle('Hide To row')).not.toBeChecked();
       expect(lastOptions()).not.toHaveProperty('hideTo');
       fireEvent.click(toggle('Hide To row'));
       await waitFor(() => expect(lastOptions()).toMatchObject({ hideTo: true }));
       expect(setSocialExport).toHaveBeenCalledWith({ hideTo: true });
-      expect(toggle('Hide To row').getAttribute('aria-checked')).toBe('true');
+      expect(toggle('Hide To row')).toBeChecked();
       const save = screen.getByRole('button', { name: /save png/i });
       await waitFor(() => expect(save.disabled).toBe(false));
       fireEvent.click(save);

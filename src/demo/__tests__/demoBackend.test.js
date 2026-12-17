@@ -2,6 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDemoBackend } from '../backend.js';
 
 describe('demo mailbox backend', () => {
+  it('only delivers requested interactive lessons until reset', async () => {
+    const backend = createDemoBackend({ interactiveLessons: true });
+    const call = (method, params) => backend.invoke('daemon_rpc', { method, params });
+    expect(await call('lifecycle.sync')).toEqual({ rows: [] });
+    const lesson = await call('lifecycle.deliver_tip', { n: 22 });
+    expect(lesson).toMatchObject({ id: 'tip:22', rows: [{ id: 'tip:22', picked: true }] });
+    expect(await call('lifecycle.sync')).toEqual({ rows: lesson.rows });
+    backend.reset();
+    expect(await call('lifecycle.sync')).toEqual({ rows: [] });
+  });
   it('answers unread rows from the supplied projection without saving demo settings', async () => {
     const backend = createDemoBackend();
     const before = await backend.invoke('read_settings_json');

@@ -109,7 +109,7 @@ export function ImportModal({ onClose, reload = reloadWindow }) {
   }
 
   return (
-    <Dialog open onClose={close} dismissable={!busy} portal title={t('settings.transfer.importTitle')}
+    <Dialog open panelClassName="account-transfer-window" onClose={close} dismissable={!busy} portal title={t('settings.transfer.importTitle')}
       footer={<div className="flex justify-end gap-2 w-full">
         {!done && <Button variant="ghost" size="sm" onClick={onClose} disabled={!!busy}>{t('common.cancel')}</Button>}
         {action}
