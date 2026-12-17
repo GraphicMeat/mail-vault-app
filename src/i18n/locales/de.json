@@ -1493,7 +1493,7 @@
   "onboarding.resumeNever": "Nicht mehr anzeigen",
   "onboarding.resumeLater": "Nicht jetzt",
   "onboarding.resumeContinue": "Einrichtung fortsetzen",
-  "onboarding.splashTrustLine": "Deine Mail bleibt auf diesem Computer. Kein Konto, keine Telemetrie.",
+  "onboarding.splashTrustLine": "Deine Mail bleibt auf diesem Gerät. Kein Konto, keine Telemetrie.",
   "onboarding.storageTitle": "Wo deine E-Mails liegen",
   "onboarding.storageSubtitle": "Lege das fest, bevor E-Mails ankommen. Du kannst es später in den Einstellungen ändern.",
   "onboarding.storageMailTitle": "E-Mail-Ordner",

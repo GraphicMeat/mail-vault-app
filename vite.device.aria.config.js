@@ -2,7 +2,7 @@ import { sharedReviewModule } from './src/ui/aria/resolve.js';
 // Isolated phone review. Keep the fixture engine out of native builds.
 import { dirname, resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
-import mobile from './vite.mobile.config.js';
+import { deviceConfig as mobile } from './vite.mobile.config.js';
 import { reviewElements } from './src/ui/aria/reviewElements.js';
 
 export default {
@@ -29,7 +29,7 @@ export default {
       },
       transformIndexHtml: {
         order: 'pre',
-        handler: (html) => html.replace('/src/mobile/main.jsx', '/src/demo/aria/mobile.jsx'),
+        handler: (html) => html.replace('/src/preview/phone.js', '/src/demo/aria/mobile.jsx'),
       },
     },
   ],

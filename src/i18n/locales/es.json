@@ -1493,7 +1493,7 @@
   "onboarding.resumeNever": "No volver a mostrar",
   "onboarding.resumeLater": "Ahora no",
   "onboarding.resumeContinue": "Continuar configuración",
-  "onboarding.splashTrustLine": "Tu correo se queda en este ordenador. Sin cuenta, sin telemetría.",
+  "onboarding.splashTrustLine": "Tu correo se queda en este dispositivo. Sin cuenta, sin telemetría.",
   "onboarding.storageTitle": "Dónde se guarda tu correo",
   "onboarding.storageSubtitle": "Elígelo antes de que llegue el correo. Puedes cambiarlo más tarde en Ajustes.",
   "onboarding.storageMailTitle": "Carpeta de correo",

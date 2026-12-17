@@ -1,3 +1,4 @@
+import { oauthSignIn, cancelOAuth } from '../mobile/oauth';
 import {useMailStore as mail} from '../stores/mailStore';
 import {useSettingsStore as settings} from '../stores/settingsStore';
 import {useSearchStore as search} from '../stores/searchStore';
@@ -154,6 +155,17 @@ export async function connectPhone(){
     deleteEmailFromServer:(uid,opts={})=>act([allRows().find(r=>r.uid===uid&&r._accountId===(opts.accountId||active())&&r._mailbox===(opts.mailboxOverride||current().activeMailbox))],'delete'),
     createFolder:(parent,name)=>folderOp('create',{parent:parent||undefined,name}),
     renameFolder:(path,name)=>folderOp('rename',{path,name}),deleteFolder:path=>folderOp('delete',{path}),
+    // The phone engine stores credentials and creates the account on finish.
+    // Never exchange the code twice or send a second accounts.add.
+    cancelNativeSignIn: cancelOAuth,
+    async nativeSignIn(provider, email) {
+      const result = await oauthSignIn(provider, email);
+      if (result.ok) {
+        await reloadAccounts(result.account.id);
+        await sync();
+      }
+      return result;
+    },
     async addAccount(data){
       const reply=await rpc('mobile.accounts.add',connection(data));
       if(!reply.ok)throw new Error(reply.code);

@@ -208,3 +208,23 @@ describe('paging a mailbox whose cache is complete', () => {
     expect(useMailStore.getState().loadingMore).toBe(false);
   });
 });
+
+describe('arrivals in a partially cached inbox', () => {
+  it('reads a newer UID when another cached header is missing and the count stays flat', async () => {
+    const { _drainCache } = await import('../loadMoreEmails');
+    db.getEmailHeadersMeta.mockResolvedValue({ totalCached: 3, totalEmails: 4, uidNext: 913 });
+    db.listCachedUids.mockResolvedValue({ uids: [900, 910, 912] });
+    db.getEmailHeadersByUids.mockResolvedValue([{ uid: 912 }]);
+    const result = await _drainCache('account', 'INBOX', new Set([908, 909, 910]));
+    expect(result?.emails.map(row => row.uid)).toEqual([912]);
+    expect(db.getEmailHeadersByUids).toHaveBeenCalledWith('account', 'INBOX', [912]);
+  });
+
+  it('keeps stale cache entries out when the server count is already covered', async () => {
+    const { _drainCache } = await import('../loadMoreEmails');
+    db.getEmailHeadersMeta.mockResolvedValue({ totalCached: 2, totalEmails: 2, uidNext: 913 });
+    db.listCachedUids.mockResolvedValue({ uids: [910, 912] });
+    expect(await _drainCache('account', 'INBOX', new Set([909, 910]))).toBeNull();
+    expect(db.listCachedUids).not.toHaveBeenCalled();
+  });
+});

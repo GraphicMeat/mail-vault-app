@@ -1493,7 +1493,7 @@
   "onboarding.resumeNever": "Ne plus afficher",
   "onboarding.resumeLater": "Pas maintenant",
   "onboarding.resumeContinue": "Continuer la configuration",
-  "onboarding.splashTrustLine": "Votre courrier reste sur cet ordinateur. Pas de compte, pas de télémétrie.",
+  "onboarding.splashTrustLine": "Votre courrier reste sur cet appareil. Pas de compte, pas de télémétrie.",
   "onboarding.storageTitle": "Où vivent vos e-mails",
   "onboarding.storageSubtitle": "Choisissez-les avant l'arrivée du courrier. Vous pourrez les modifier plus tard dans les Paramètres.",
   "onboarding.storageMailTitle": "Dossier de courrier",

@@ -1,4 +1,4 @@
-// Review-only Babel visitor. Keep the desktop and production demo JSX intact.
+// Shared React Aria transform for the native apps and review demos.
 // Rewrite JSX tags only, never email HTML, CSS selectors, or DOM queries.
 const controls = new Set([
   'button',

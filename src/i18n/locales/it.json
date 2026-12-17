@@ -1493,7 +1493,7 @@
   "onboarding.resumeNever": "Non mostrare più",
   "onboarding.resumeLater": "Non ora",
   "onboarding.resumeContinue": "Continua la configurazione",
-  "onboarding.splashTrustLine": "La tua posta resta su questo computer. Nessun account, nessuna telemetria.",
+  "onboarding.splashTrustLine": "La tua posta resta su questo dispositivo. Nessun account, nessuna telemetria.",
   "onboarding.storageTitle": "Dove si trova la tua posta",
   "onboarding.storageSubtitle": "Sceglili prima che arrivi la posta. Puoi cambiarli più tardi nelle Impostazioni.",
   "onboarding.storageMailTitle": "Cartella della posta",

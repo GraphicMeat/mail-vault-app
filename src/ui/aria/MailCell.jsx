@@ -58,7 +58,7 @@ export function MailCell({
           )}
           {actions}
         </Text>
-        {lines > 0 && (
+        {lines > 0 && preview && (
           <Text className="ios-preview" data-testid="row-snippet">
             {preview}
           </Text>

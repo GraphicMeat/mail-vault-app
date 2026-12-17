@@ -229,6 +229,16 @@ describe('AddAccount provider picker', () => {
     expect(screen.queryByLabelText(t('mobile.add.password'))).toBeNull();
   });
 
+  it('passes the shared account form address to the native sign-in sheet', async () => {
+    const engine = oauthEngine();
+    const pending = oauthSignIn('google', 'ada@example.test');
+    engine.finish.resolve({ ok: false, code: 'CANCELLED' });
+    await pending;
+    expect(calls('mobile.oauth.begin')).toEqual([
+      ['mobile.oauth.begin', { provider: 'google', loginHint: 'ada@example.test' }],
+    ]);
+  });
+
   it('google button runs begin, opens the sheet, finishes and closes it', async () => {
     const engine = oauthEngine();
     const onOAuth = vi.fn((provider) => oauthSignIn(provider));

@@ -1,3 +1,13 @@
 html[data-shell=mobile] #root{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);height:100dvh;background:var(--mail-bg)}
 html[data-shell=mobile] #root > .h-screen{height:100%}
 html[data-shell=mobile] :is(.settings-window,.compose-window){padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom)}
+
+#splash {
+  display: grid;
+  place-content: center;
+  height: 100%;
+  text-align: center;
+  gap: 1rem;
+}
+#splash h1 { font-size: 1.5rem; font-weight: 700; }
+#splash button { color: var(--mail-accent); padding: 12px; }

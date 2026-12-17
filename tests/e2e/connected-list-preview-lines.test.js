@@ -69,7 +69,7 @@ describe('Preview lines under each message row', function () {
     const snippet = row?.querySelector('[data-testid="row-snippet"]');
     return snippet ? {
       text: snippet.textContent,
-      clamp: snippet.style.webkitLineClamp || snippet.style.WebkitLineClamp,
+      clamp: getComputedStyle(snippet).webkitLineClamp,
       rowHeight: row.getBoundingClientRect().height,
     } : null;
   }, SUBJECT);

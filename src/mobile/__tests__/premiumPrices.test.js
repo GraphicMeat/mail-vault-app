@@ -26,12 +26,17 @@ const PRICE = new RegExp([
   String.raw`\d\s?(?:USD|EUR|GBP)\b`,
 ].join('|'));
 
+function findPrice(text) {
+  // Mask only SVG path data, preserving offsets for the failure context.
+  return PRICE.exec(text.replace(/\bd:\s*"M[\d.,+\sMmLlHhVvCcSsQqTtAaZz-]+"/g, path => ' '.repeat(path.length)));
+}
+
 /** Each file with its first match and the text around it, so a failure says what it found. */
 function offenders(list) {
   const out = [];
   for (const f of list) {
     const text = readFileSync(f, 'utf8');
-    const m = PRICE.exec(text);
+    const m = findPrice(text);
     if (m) out.push(`${path.basename(f)}: ${JSON.stringify(text.slice(Math.max(0, m.index - 30), m.index + 30))}`);
   }
   return out;
@@ -46,6 +51,13 @@ function files(dir, ok) {
 }
 
 describe('no hard-coded prices', () => {
+  it('distinguishes SVG paths from prices in the same chunk', () => {
+    const icon = 'd:"M10 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6"';
+    expect(findPrice(icon)).toBeNull();
+    expect(findPrice(icon + ',label:"5.99"')?.[0]).toBe('5.99');
+    expect(findPrice('label:"€39.99"')).not.toBeNull();
+  });
+
   it('the mobile sources contain none', () => {
     expect(offenders(files(SRC, (n) => /\.(jsx?|css)$/.test(n) && !/\.test\./.test(n)))).toEqual([]);
   });

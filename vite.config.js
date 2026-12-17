@@ -1,9 +1,12 @@
 import { defineConfig } from 'vite';
-import react from '@vitejs/plugin-react';
+import { ariaWorkspace } from './scripts/aria-workspace.mjs';
+import { resolve } from 'node:path';
 import { pdfjsAssets } from './scripts/vite-pdfjs-assets.mjs';
 
 export default defineConfig({
-  plugins: [react(), pdfjsAssets()],
+  plugins: [...ariaWorkspace(), pdfjsAssets()],
+  resolve: { alias: { '@review/elements': resolve('src/ui/aria/elements.jsx') } },
+  define: { 'import.meta.env.ARIA_PHONE': 'false' },
   root: '.',
   // The Insights worker is created as a module worker, and its import graph
   // holds a dynamic import that rollup splits into a chunk: IIFE cannot split.

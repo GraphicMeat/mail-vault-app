@@ -1493,7 +1493,7 @@
   "onboarding.resumeNever": "Don't show this again",
   "onboarding.resumeLater": "Not now",
   "onboarding.resumeContinue": "Continue setup",
-  "onboarding.splashTrustLine": "Your mail stays on this computer. No account, no telemetry.",
+  "onboarding.splashTrustLine": "Your mail stays on this device. No account, no telemetry.",
   "onboarding.storageTitle": "Where your mail lives",
   "onboarding.storageSubtitle": "Choose these before any mail arrives. You can change them later in Settings.",
   "onboarding.storageMailTitle": "Mail folder",

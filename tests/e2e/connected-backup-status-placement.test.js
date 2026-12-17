@@ -26,7 +26,7 @@ async function choose(label) {
     button.click();
     return true;
   }, label), true, `Missing Appearance choice: ${label}`);
-  await wait(() => browser.execute(wanted => [...document.querySelectorAll('[data-testid="settings-page"] button[aria-pressed="true"]')]
+  await wait(() => browser.execute(wanted => [...document.querySelectorAll('[data-testid="settings-page"] button:is([aria-pressed="true"],[role="radio"][aria-checked="true"])')]
     .some(el => (el.getAttribute('aria-label') || el.textContent.trim()) === wanted), label), `${label} was not selected`);
 }
 
@@ -165,7 +165,7 @@ describe('Sidebar backup status placement', function () {
     assert.deepEqual(diskSettings().backupSchedules, schedules);
     await layoutSettings();
     assert.equal(await browser.execute(() => [...document.querySelectorAll('.settings-segments button')]
-      .some(el => el.textContent.trim() === 'Hidden' && el.getAttribute('aria-pressed') === 'true')), true);
+      .some(el => el.textContent.trim() === 'Hidden' && el.getAttribute('aria-checked') === 'true')), true);
   });
 
   it('opens the account’s backup details from stacked, split, and switcher layouts without switching mail accounts', async () => {

@@ -1,5 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import desktop from './vite.config.js';
+import { resolve, dirname } from 'node:path';
 import tailwindcss from 'tailwindcss';
 import autoprefixer from 'autoprefixer';
 import { readFileSync } from 'node:fs';
@@ -37,8 +39,14 @@ scopePreflight.postcss = true;
 
 // The mobile shell's frontend (src-tauri-mobile). Mirrors vite.config.js with the mobile entry
 // and its own output dir, so a mobile build never touches the desktop `dist`.
-export default defineConfig({
-  plugins: [react()],
+export const deviceConfig = defineConfig({
+  plugins: [react(), {
+    name: 'device-probe-entry',
+    transformIndexHtml: {
+      order: 'pre',
+      handler: html => html.replace('/src/preview/phone.js', '/src/mobile/main.jsx'),
+    },
+  }],
   css: {
     postcss: {
       plugins: [
@@ -76,3 +84,38 @@ export default defineConfig({
     open: '/mobile.html'
   }
 });
+
+// The production shell keeps mobile.html and its own Rust engine and storage.
+const ports = new Map([
+  ['stores/safeStorage', 'storage'],
+  ['services/transport', 'transport'],
+  ['services/daemonClient', 'transport'],
+  ['hooks/app/useStartupLoad', 'startup'],
+  ['hooks/usePipelineCoordinator', 'startup'],
+  ['hooks/useEmailScheduler', 'startup'],
+  ['hooks/useSearchIndexConfig', 'startup'],
+].map(([source, target]) => [resolve('src', source), resolve('src/preview', target + '.js')]));
+
+export const phoneConfig = defineConfig({
+  ...desktop,
+  server: deviceConfig.server,
+  build: deviceConfig.build,
+  define: { ...deviceConfig.define, 'import.meta.env.ARIA_PHONE': 'true' },
+  css: { postcss: { plugins: [
+    tailwindcss({ ...tailwindConfig, future: { ...tailwindConfig.future, hoverOnlyWhenSupported: true } }),
+    autoprefixer(),
+  ] } },
+  plugins: [
+    ...desktop.plugins,
+    {
+      name: 'native-ports',
+      enforce: 'pre',
+      resolveId(source, importer) {
+        if (!importer || !source.startsWith('.')) return;
+        return ports.get(resolve(dirname(importer), source.replace(/\.js$/, '')));
+      },
+    },
+  ],
+});
+
+export default process.env.MV_PERF_GATE === '1' ? deviceConfig : phoneConfig;

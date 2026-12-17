@@ -69,7 +69,7 @@ export function fields(snapshot,text){
 }
 export async function submit(snapshot,account){
   if(snapshot._editScheduledId)throw new Error('Use the mobile outbox to edit scheduled messages.');
-  if(/<img\b/i.test(snapshot.body||''))throw new Error('Attach pictures as files in the phone preview.');
+  if(/<img\b/i.test(snapshot.body||''))throw new Error('Attach pictures as files on mobile.');
   const {htmlToText}=await import('../utils/editorHtml');
   const text=htmlToText(snapshot.body||'')+(snapshot._quotedHtml?'\n\n'+htmlToText(snapshot._quotedHtml):'');
   const draft=snapshot._scheduleDraft;

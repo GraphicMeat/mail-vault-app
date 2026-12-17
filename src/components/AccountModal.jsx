@@ -217,7 +217,7 @@ export function AccountModal({ onClose, onSuccess }) {
   const pa = usePrivateAttr();
   const privateInput = usePrivateInputClass();
   const titleId = useId();
-  const { addAccount } = useAccountStore();
+  const { addAccount, nativeSignIn, cancelNativeSignIn } = useAccountStore();
 
   const phone = usePhone();
   const [step, setStep] = useState(1);
@@ -251,11 +251,11 @@ export function AccountModal({ onClose, onSuccess }) {
   const googleClientId = useId();
   const isGoogleProvider = !!provider && PROVIDER_CONFIGS()[provider]?.oauth2Provider === 'google';
   useEffect(() => {
-    if (!isGoogleProvider || googleClients) return undefined;
+    if (nativeSignIn || !isGoogleProvider || googleClients) return undefined;
     let live = true;
     loadGoogleClients().then(clients => { if (live) setGoogleClients(clients); });
     return () => { live = false; };
-  }, [isGoogleProvider, googleClients]);
+  }, [isGoogleProvider, googleClients, nativeSignIn]);
   const [oauthConnected, setOauthConnected] = useState(false);
   // A Google sign-in whose address differs from the typed one in a way the
   // daemon cannot judge (see `emailMaybeAlias`): held until the user decides.
@@ -543,7 +543,7 @@ export function AccountModal({ onClose, onSuccess }) {
 
     // Create an abort signal so the user can cancel the waiting state
     let cancelled = false;
-    oauthAbortRef.current = () => { cancelled = true; };
+    oauthAbortRef.current = () => { cancelled = true; cancelNativeSignIn?.(); };
 
     // Capture the email before async operations (user may have typed it)
     const userEnteredEmail = formData.email;
@@ -556,6 +556,13 @@ export function AccountModal({ onClose, onSuccess }) {
     const isPersonalMs = currentProvider === 'microsoft' && msTransport === 'graph';
 
     try {
+      if (nativeSignIn) {
+        const result = await nativeSignIn(currentProvider, userEnteredEmail.trim());
+        if (cancelled || result.code === 'CANCELLED') return;
+        if (result.ok) (onSuccess || onClose)();
+        else setError(t('account.oauthSignInFailed'));
+        return;
+      }
       // Step 1: Get the auth URL from the server (pass email as login_hint + provider)
       const { authUrl, state } = await getOAuth2AuthUrl(
         userEnteredEmail,
@@ -962,7 +969,7 @@ export function AccountModal({ onClose, onSuccess }) {
                   )}
 
                   {/* Advanced (Corporate) section for Microsoft OAuth2 */}
-                  {authType === 'oauth2' && providerConfig?.oauth2Provider === 'microsoft' && (
+                  {!nativeSignIn && authType === 'oauth2' && providerConfig?.oauth2Provider === 'microsoft' && (
                     <div className="mt-2">
                       <label className="flex items-center justify-between gap-2 mb-2 text-xs text-mail-text-muted">
                         {t('account.msTransport')}

@@ -41,7 +41,7 @@ async function clickSegment(label) {
 }
 
 /**
- * Read the selected state (aria-pressed) of a workspace segment.
+ * Read the selected state (aria-checked) of a workspace segment.
  * @param {string} label - The visible text of the segment to check
  * @returns {boolean}
  */
@@ -49,7 +49,7 @@ function segmentPressed(label) {
   return browser.execute((text) => {
     for (const btn of document.querySelectorAll('.settings-segments button')) {
       if (btn.offsetHeight > 0 && btn.textContent.trim() === text) {
-        return btn.getAttribute('aria-pressed') === 'true';
+        return btn.getAttribute('aria-checked') === 'true';
       }
     }
     return false;

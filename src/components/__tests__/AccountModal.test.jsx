@@ -48,8 +48,9 @@ vi.mock('../../services/transport.js',()=>({send:async(method,params)=>{
 vi.mock('../../stores/mailStore',()=>({useMailStore:{getState:()=>({accounts:nativeBoundary.accounts}),setState:fn=>{nativeBoundary.accounts=fn({accounts:nativeBoundary.accounts}).accounts;}}}));
 
 const mockAddAccount = vi.fn();
+let nativeSignIn;
 vi.mock('../../stores/accountStore', () => ({
-  useAccountStore: () => ({ addAccount: (...a) => mockAddAccount(...a) }),
+  useAccountStore: () => ({ nativeSignIn, addAccount: (...a) => mockAddAccount(...a) }),
 }));
 
 const mockGetOAuth2AuthUrl = vi.fn();
@@ -96,8 +97,19 @@ describe('AccountModal — OAuth callback finishes the add', () => {
   });
 
   afterEach(() => {
+    nativeSignIn = undefined;
     cleanup();
     vi.restoreAllMocks();
+  });
+
+  it('lets the phone engine finish sign-in without a duplicate account or desktop token exchange', async () => {
+    nativeSignIn = vi.fn().mockResolvedValue({ ok: true });
+    await openGmailStep2();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Sign in with Google/i })));
+    expect(nativeSignIn).toHaveBeenCalledWith('google', TYPED_EMAIL);
+    expect(mockGetOAuth2AuthUrl).not.toHaveBeenCalled();
+    expect(mockExchangeOAuth2Code).not.toHaveBeenCalled();
+    expect(mockAddAccount).not.toHaveBeenCalled();
   });
 
   it('adds the account with no extra click once the sign-in resolves, carrying the typed email', async () => {

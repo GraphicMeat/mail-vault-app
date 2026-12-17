@@ -54,6 +54,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('omits empty snippet elements until an indexed preview is available', () => {
+  const { container } = render(<Inbox />);
+  expect(screen.getAllByTestId('email-row')).toHaveLength(rows.length);
+  expect(container.querySelector('[data-testid="row-snippet"]')).toBeNull();
+});
+
 it('opens the actual message from the grid without entering selection mode', () => {
   const open = vi.fn();
   render(<Inbox openEmail={open} />);
@@ -73,7 +79,7 @@ it('retains the range anchor across controlled selection updates', () => {
 
 it('applies message layout and preview changes to mounted iOS rows', () => {
   const props = {
-    rows,
+    rows: rows.map(row => ({ ...row, email: { ...row.email, previewText: "Indexed body" } })),
     rowKey: (i) => 'mail-' + i,
     selKey: (e) => e.uid,
     selected: new Set(),

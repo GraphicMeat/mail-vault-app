@@ -46,18 +46,22 @@ export async function _drainCache(accountId, mailbox, loadedUids) {
   try {
     const meta = await db.getEmailHeadersMeta(accountId, mailbox);
     const totalCached = meta?.totalCached || 0;
-    // Keep the count gate. Without it a stale cache row the reconcile has not
-    // pruned yet (gone from the server) drains straight back into the list.
-    // It never hid an arrival: the IDLE watcher announces arrivals before the
-    // reconcile prunes (`sync_account_announcing`), so at that moment the
-    // cache holds every old row plus the new one and outnumbers the store.
-    if (totalCached <= loadedUids.size) return null;
+    // A missing older sidecar can offset an arrival. If the server count
+    // grew, admit only newer IMAP UIDs from that partial cache. Older gaps
+    // may be stale messages awaiting reconciliation.
+    let newest = 0;
+    const arrivalsOnly = totalCached <= loadedUids.size;
+    if (arrivalsOnly) {
+      if (!totalCached || !(meta.totalEmails > loadedUids.size) || !meta.uidNext) return null;
+      for (const uid of loadedUids) newest = Math.max(newest, uid);
+      if (meta.uidNext <= newest + 1) return null;
+    }
 
     const listing = await db.listCachedUids(accountId, mailbox);
     if (!listing?.uids?.length) return null;
 
     const missing = listing.uids
-      .filter(uid => !loadedUids.has(uid))
+      .filter(uid => !loadedUids.has(uid) && (!arrivalsOnly || (uid > newest && uid < meta.uidNext)))
       .sort((a, b) => b - a); // newest first, same order the list renders in
     if (!missing.length) return null;
 

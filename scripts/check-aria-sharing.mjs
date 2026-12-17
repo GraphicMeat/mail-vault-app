@@ -24,6 +24,11 @@ async function inventory(configFile, mode) {
     }
   }
   if (mode) {
+    const modules = bundle.output.flatMap(chunk => Object.keys(chunk.modules || {}));
+    const phone = mode === 'mobile';
+    assert(modules.some(path => path.endsWith(phone ? '/src/preview/phone.js' : '/src/main.jsx')), mode);
+    assert.equal(modules.some(path => path.endsWith('/src/preview/transport.js')), phone);
+    assert(bundle.output.some(chunk => chunk.fileName === (phone ? 'mobile.html' : 'app.html')), mode);
     for(const chunk of bundle.output){
       for(const path of Object.keys(chunk.modules||{})){
         assert(!path.includes('/src/demo/')&&!path.includes('/fixtures/mockEngine'),path);
@@ -62,8 +67,8 @@ for (const [name, pattern] of Object.entries({
 }
 assert.deepEqual(phone, desktop, 'The two demo builds contain different UI modules');
 
-const mac=await inventory('vite.native.aria.config.js','desktop');
-const ios=await inventory('vite.native.aria.config.js','mobile');
+const mac=await inventory('vite.config.js','desktop');
+const ios=await inventory('vite.mobile.config.js','mobile');
 const union=[...new Set([...mac,...ios])];
 console.log('Native JSX shared',union.filter(path=>mac.has(path)&&ios.has(path)).length,'/',union.length);
 for(const path of union) if(!mac.has(path)||!ios.has(path))console.log('Shell difference',path);

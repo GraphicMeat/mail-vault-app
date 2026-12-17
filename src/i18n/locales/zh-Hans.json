@@ -1493,7 +1493,7 @@
   "onboarding.resumeNever": "不再显示",
   "onboarding.resumeLater": "以后再说",
   "onboarding.resumeContinue": "继续设置",
-  "onboarding.splashTrustLine": "邮件留在这台电脑上。无需账号，没有遥测。",
+  "onboarding.splashTrustLine": "邮件留在此设备上。无需账号，没有遥测。",
   "onboarding.storageTitle": "邮件存放位置",
   "onboarding.storageSubtitle": "请在邮件到达之前选择。之后可以在“设置”中更改。",
   "onboarding.storageMailTitle": "邮件文件夹",

@@ -92,8 +92,8 @@ async function drive(flow, start) {
 }
 
 /** Signs a new account in with `provider` (`google` | `microsoft`). `{ok, account}` or `{ok: false, code}`. */
-export function oauthSignIn(provider) {
-  return run(() => daemonCall('mobile.oauth.begin', { provider }));
+export function oauthSignIn(provider, loginHint) {
+  return run(() => daemonCall('mobile.oauth.begin', { provider, ...(loginHint ? { loginHint } : {}) }));
 }
 
 /** Signs a parked (`needsAuth`) account in again. Same answer as `oauthSignIn`. */

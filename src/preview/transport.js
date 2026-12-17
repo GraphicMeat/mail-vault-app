@@ -10,6 +10,10 @@ export function phoneAccount(a){
     smtp:{host:a.smtpHost,port:a.smtpPort,secure:a.smtpSecurity==='ssl'}};
 }
 export function connection(a){
+  if (a.jmapSessionUrl) return {
+    kind: 'jmap', email: a.email, password: a.password,
+    displayName: a.name || a.displayName, jmapUrl: a.jmapSessionUrl,
+  };
   return {email:a.email,displayName:a.name||a.displayName,password:a.password,
     imapHost:a.imapHost||a.imap?.host,imapPort:Number(a.imapPort||a.imap?.port||993),
     smtpHost:a.smtpHost||a.smtp?.host,smtpPort:Number(a.smtpPort||a.smtp?.port||587),
@@ -50,7 +54,7 @@ export async function daemonCall(method, params={}){
     const {accounts,account,ownAddresses,...data}=params;
     return rpc('mobile.'+key,data);
   }
-  throw new DaemonError('Unavailable in the mobile preview: '+method,'UNSUPPORTED');
+  throw new DaemonError('Unavailable on mobile: '+method,'UNSUPPORTED');
 }
 export async function send(command,args={}){
   const accountId=args.accountId||args.account?.id;

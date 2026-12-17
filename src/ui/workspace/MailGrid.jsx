@@ -273,8 +273,7 @@ export function MailSample({
   );
 }
 
-// This preview uses the demo's bounded dataset. React Aria owns the full
-// collection so typeahead, range selection and screen readers see every row.
+// React Aria owns the loaded collection for typeahead, range selection and screen readers.
 export function MailGrid({
   rows,
   rowKey,

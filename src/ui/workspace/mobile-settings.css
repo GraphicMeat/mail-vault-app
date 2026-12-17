@@ -1,4 +1,4 @@
-/* Only the Aria phone preview opts in. Tablet and full-width previews keep two panes. */
+/* Phones use grouped navigation. Tablets and full-width windows keep two panes. */
 @media (min-width: 601px) and (max-width: 700px) {
   html[data-phone-preview][data-controls='aria'] .settings-window {
     & .settings-sidebar { display: flex; width: 210px; }

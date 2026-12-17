@@ -22,7 +22,7 @@ const L = (key) => {
 
 const SETTINGS = '[data-testid="settings-page"]';
 const SWITCH = `${SETTINGS} nav.settings-navigation .settings-mode-toggle [role="switch"]`;
-const GROUP = `[role="group"][aria-label="${L('sidebar.mailSource')}"]`;
+const GROUP = `[role="toolbar"][aria-label="${L('sidebar.mailSource')}"]`;
 const HEADER = '[data-testid="email-list-header"]';
 const CHAT = '[data-testid="chat-view"]';
 const SIDEBAR = '[data-testid="sidebar"]';
@@ -102,7 +102,7 @@ const pressedChoice = (labels) => browser.execute((sel, wanted) => {
 
 /** Is this Settings segment (Appearance > Window) pressed? */
 const segmentPressed = (label) => browser.execute((text) => [...document.querySelectorAll('[data-testid="settings-page"] .settings-segments button')]
-  .some((button) => button.offsetHeight > 0 && button.textContent.trim() === text && button.getAttribute('aria-pressed') === 'true'), label);
+  .some((button) => button.offsetHeight > 0 && button.textContent.trim() === text && button.getAttribute('aria-checked') === 'true'), label);
 
 async function clickSegment(label) {
   const clicked = await browser.execute((text) => {
@@ -125,7 +125,7 @@ async function openAppearance(tabKey) {
 
 async function pickLayout(label) {
   await clickButton(label);
-  await wait(() => browser.execute((sel, wanted) => [...document.querySelectorAll(`${sel} button[aria-pressed="true"]`)]
+  await wait(() => browser.execute((sel, wanted) => [...document.querySelectorAll(`${sel} button:is([aria-pressed="true"],[role="radio"][aria-checked="true"])`)]
     .some((button) => button.getAttribute('aria-label') === wanted), SETTINGS, label), `${label} was not selected`);
 }
 
@@ -164,10 +164,10 @@ describe('Mail source switch in the list header', function () {
     await openSettings();
     // Appearance's Sidebar and Window tabs are Advanced's: the harness seed is Advanced, but a
     // profile left in Regular would hide them.
-    initial.advanced = await browser.execute((sel) => document.querySelector(sel)?.getAttribute('aria-checked') === 'true', SWITCH);
+    initial.advanced = await browser.execute((sel) => document.querySelector(sel)?.checked === true, SWITCH);
     if (!initial.advanced) {
       await browser.execute((sel) => document.querySelector(sel)?.click(), SWITCH);
-      await wait(() => browser.execute((sel) => document.querySelector(sel)?.getAttribute('aria-checked') === 'true', SWITCH),
+      await wait(() => browser.execute((sel) => document.querySelector(sel)?.checked === true, SWITCH),
         'Show advanced settings did not turn on');
     }
     assert.equal(await clickSettingsNav(L('settings.appearance.appearance')), true);
@@ -196,7 +196,7 @@ describe('Mail source switch in the list header', function () {
       }
       if (initial.advanced === false) {
         await browser.execute((sel) => document.querySelector(sel)?.click(), SWITCH);
-        await wait(() => browser.execute((sel) => document.querySelector(sel)?.getAttribute('aria-checked') === 'false', SWITCH),
+        await wait(() => browser.execute((sel) => document.querySelector(sel)?.checked === false, SWITCH),
           'Show advanced settings did not turn back off');
       }
     } finally {

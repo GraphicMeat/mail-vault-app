@@ -1493,7 +1493,7 @@
   "onboarding.resumeNever": "今後表示しない",
   "onboarding.resumeLater": "後で",
   "onboarding.resumeContinue": "設定を続ける",
-  "onboarding.splashTrustLine": "メールはこのコンピューターに残ります。アカウントもテレメトリもありません。",
+  "onboarding.splashTrustLine": "メールはこの端末に残ります。アカウントもテレメトリもありません。",
   "onboarding.storageTitle": "メールの保存場所",
   "onboarding.storageSubtitle": "メールが届く前に選んでください。あとで「設定」から変更できます。",
   "onboarding.storageMailTitle": "メールフォルダ",

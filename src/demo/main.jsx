@@ -5,8 +5,8 @@ import { bindDemoSettingsStore, bindDemoThemeStore, initializeDemoSession, insta
 import { demoLocaleFromLocation } from './locale.js';
 import '../styles/index.css';
 import './demo-shell.css';
-import './mobile-settings.css';
-import './mobile-lessons.css';
+import '../ui/workspace/mobile-settings.css';
+import '../ui/workspace/mobile-lessons.css';
 
 if (new URLSearchParams(location.search).get('layout') === 'phone') {
   document.documentElement.dataset.phonePreview = '';
