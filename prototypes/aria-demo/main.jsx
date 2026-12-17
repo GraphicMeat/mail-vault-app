@@ -47,8 +47,8 @@ import {
   Copy,
   RotateCcw,
 } from 'lucide-react';
-import logo from '../assets/mailvault-icon-purple.png';
-import '../styles/fonts.css';
+import logo from '../../src/assets/mailvault-icon-purple.png';
+import '../../src/styles/fonts.css';
 import './style.css';
 import Alps from './Alps';
 

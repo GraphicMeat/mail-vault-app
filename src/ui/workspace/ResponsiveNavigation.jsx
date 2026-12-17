@@ -1,3 +1,4 @@
+const brand = 'MailVault';
 import { useNarrow } from './useNarrow';
 import React, { cloneElement, useEffect, useState } from 'react';
 import { Button, ToggleButton, Dialog, Modal, ModalOverlay, Toolbar } from 'react-aria-components';
@@ -59,7 +60,7 @@ function MobileNavigation({ children, ...props }) {
           <Menu />
         </Button>
         <span className="compact-brand">
-          <span>Mail</span>Vault
+          <span>{brand.slice(0, 4)}</span>{brand.slice(4)}
         </span>
         <Button
           aria-label={t('sidebar.refreshEmails')}
@@ -139,7 +140,7 @@ export function OperatorSheet({operators,onClose,onApply}) {
       {operators.map(({id,example}) => <ToggleButton key={id} className="operator-choice"
         isSelected={picked.includes(example)}
         onChange={on=>setPicked(prev=>on ? [...prev, example] : prev.filter(value=>value!==example))}>
-        <code>{example}</code><span>{t('search.operators.'+id)}</span>
+        <code>{example}</code><span>{t(`search.operators.${id}`)}</span>
         {picked.includes(example) && <Check size={18} aria-hidden/>}
       </ToggleButton>)}
     </div>

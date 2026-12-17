@@ -419,7 +419,7 @@ describe('Settings pages, as desktop lays them out', () => {
       t('settings.appearance.section.sidebar'), t('settings.appearance.section.messageList'),
       t('settings.appearance.section.reading'), t('settings.appearance.section.dateTime'), t('quickActions.title'),
     ]);
-    expect(screen.getByRole('button', { name: t('settings.colors.light') }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: t('settings.section.system') }).getAttribute('aria-pressed')).toBe('true');
     for (const blue of screen.getAllByRole('button', { name: t('settings.colors.blue') })) {
       expect(blue.getAttribute('aria-pressed')).toBe('true');
     }

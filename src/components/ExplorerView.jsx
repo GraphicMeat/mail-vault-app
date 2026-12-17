@@ -256,7 +256,7 @@ export function ExplorerView({
             const props = { ...focusProps(item.index),
               style: virtualized ? { position: 'absolute', top: 0, left: 0, width: '100%', height: item.size, transform: `translateY(${item.start}px)` }
                 : !group ? { position: 'relative', height: rowHeight } : undefined };
-            if (ExplorerRow !== 'div') Object.assign(props, { id: item.key, textValue: group ? groupLabel(group) : displayText(entry.email.subject || '—') });
+            if (ExplorerRow !== 'div') Object.assign(props, { id: item.key, textValue: group ? groupLabel(group) : displayText(entry.email.subject || t('common.noSubject')) });
             if (!group) return <ExplorerRow key={item.key} {...props} tabIndex={-1}>{renderEmail(entry.email)}</ExplorerRow>;
             const GroupIcon = group.thread ? MessagesSquare : Folder;
             return <ExplorerRow key={item.key} {...props} data-testid="explorer-group-row" data-label={groupLabel(group)} data-detail={groupDetail(group)}

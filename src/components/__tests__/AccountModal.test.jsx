@@ -726,3 +726,21 @@ describe('AccountModal: a user name instead of an address', () => {
     expect(field.type).toBe('email');
   });
 });
+
+const phoneLayout = vi.hoisted(() => vi.fn(() => false));
+vi.mock('../ui/SettingsPickers', () => ({ usePhone: phoneLayout }));
+
+it('keeps a single Back action beside the phone title and returns to the provider list', async () => {
+  phoneLayout.mockReturnValue(true);
+  try {
+    render(<AccountModal onClose={vi.fn()} onSuccess={vi.fn()} />);
+    fireEvent.click(screen.getByText('iCloud Mail'));
+    const back = screen.getByRole('button', { name: t('common.back') });
+    expect(screen.getByRole('heading', { name: t('settings.accounts.addAccount') }).parentElement.contains(back)).toBe(true);
+    fireEvent.click(back);
+    expect(screen.getByText('Gmail')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: t('common.back') })).toBeNull();
+  } finally {
+    phoneLayout.mockReturnValue(false);
+  }
+});

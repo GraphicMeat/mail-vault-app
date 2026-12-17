@@ -268,7 +268,9 @@ describe('src-daemon/events.json', () => {
 
   it('every event the webview listens for is emitted by someone', () => {
     expect(web.names.length).toBeGreaterThan(50);
-    const emitted = new Set([...LIST.daemon, ...LIST.shell, ...LIST.frontend, ...LIST.builtin]);
+    // The shared workspace also listens directly to the mobile Rust engine.
+    const mobile = JSON.parse(readFileSync('src-mobile-engine/events.json', 'utf8'));
+    const emitted = new Set([...LIST.daemon, ...LIST.shell, ...LIST.frontend, ...LIST.builtin, ...mobile]);
     expect(web.names.filter((n) => !emitted.has(n))).toEqual([]);
   });
 

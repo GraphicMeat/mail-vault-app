@@ -29,7 +29,7 @@ document.documentElement.dataset.controls = original ? 'original' : 'aria';
 
 // The desktop entry point delegates zoom to the native webview. Keep the
 // approval header at browser scale and zoom the workspace in this build.
-export function ReviewPicker() {
+export function ReviewPicker({ label, originalLabel }) {
   const font = useSettingsStore((s) => s.appFont);
   const scale = useSettingsStore((s) => s.textScale);
   React.useLayoutEffect(() => {
@@ -49,7 +49,7 @@ export function ReviewPicker() {
   return (
     <ToggleButtonGroup
       className="review-picker"
-      aria-label="Compare controls"
+      aria-label={label}
       selectionMode="single"
       disallowEmptySelection
       selectedKeys={[active]}
@@ -61,8 +61,8 @@ export function ReviewPicker() {
         location.assign(url);
       }}
     >
-      <ToggleButton id="original">Original</ToggleButton>
-      <ToggleButton id="aria">React Aria</ToggleButton>
+      <ToggleButton id="original">{originalLabel}</ToggleButton>
+      <ToggleButton id="aria">{'React Aria'}</ToggleButton>
     </ToggleButtonGroup>
   );
 }

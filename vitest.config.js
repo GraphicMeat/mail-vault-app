@@ -2,6 +2,9 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
+    // Node 25+ exposes a storage getter without a backing file. Let jsdom own
+    // storage in each isolated worker, as it does under the CI version of Node.
+    ...(Number(process.versions.node.split('.')[0]) >= 25 ? { execArgv: ['--no-experimental-webstorage'] } : {}),
     testTimeout: 60000,
     hookTimeout: 60000,
     setupFiles: ['./vitest.setup.js'],

@@ -74,6 +74,18 @@ describe('Preview lines under each message row', function () {
     } : null;
   }, SUBJECT);
 
+  // Taller rows can put the oldest message outside the virtualized window.
+  // Wait for that row before checking either presence or absence of its snippet.
+  async function showFixture() {
+    await browser.waitUntil(async () => {
+      await browser.execute(() => {
+        const list = document.querySelector('[data-testid="email-row"]')?.closest('.overflow-y-auto');
+        if (list) list.scrollTop = list.scrollHeight;
+      });
+      return (await visibleRowSubjects()).some(row => row.includes(SUBJECT));
+    }, { timeout: 30_000, interval: 500, timeoutMsg: 'the fixture never reached the list' });
+  }
+
   let yodaId;
 
   before(async function () {
@@ -85,12 +97,15 @@ describe('Preview lines under each message row', function () {
       (await browser.execute(() => window.__DB_PROBE__?.daemonHealth?.().alive)) === true, {
       timeout: 180_000, interval: 1_000, timeoutMsg: 'the daemon never came up',
     });
-    // All mail kept locally (the fixture is dated 2020), and two preview
-    // lines. The settings file the daemon reads is written 500 ms later.
+    // Check the fresh profile before changing retention for the 2020 fixture.
+    const defaults = await browser.execute(() => {
+      const { listDensity, emailListStyle, listPreviewLines } = window.__SETTINGS_STORE__.getState();
+      return { listDensity, emailListStyle, listPreviewLines };
+    });
+    expect(defaults).toEqual({ listDensity: 'comfortable', emailListStyle: 'compact', listPreviewLines: 2 });
     await browser.execute(() => {
       const s = window.__SETTINGS_STORE__.getState();
       s.setLocalCacheDurationMonths(0);
-      s.setListPreviewLines(2);
     });
     await browser.pause(1_500);
     await switchToFolder(YODA, 'INBOX');
@@ -109,9 +124,7 @@ describe('Preview lines under each message row', function () {
 
   it('shows the start of an indexed message under its row, two lines tall', async function () {
     await inInbox((client) => client.append('INBOX', rfc822(), [], new Date('2020-01-01T12:00:00Z')));
-    await browser.waitUntil(async () => (await visibleRowSubjects()).some((r) => r.includes(SUBJECT)), {
-      timeout: 30_000, interval: 500, timeoutMsg: 'the fixture never reached the list',
-    });
+    await showFixture();
 
     // The index holds off while the user is acting (a folder switch is
     // foreground work), so it is left alone until it has caught up: a
@@ -130,6 +143,7 @@ describe('Preview lines under each message row', function () {
     await browser.waitUntil(async () => {
       await switchToFolder(YODA, 'Sent');
       await switchToFolder(YODA, 'INBOX');
+      await showFixture();
       preview = await fixturePreview();
       return preview !== null;
     }, {
@@ -139,12 +153,13 @@ describe('Preview lines under each message row', function () {
 
     expect(preview.text).toBe(BODY);
     expect(preview.clamp).toBe('2');
-    // A compact row (the default) plus two 16px preview lines.
+    // A comfortable two-line row plus two 16px preview lines.
     expect(Math.round(preview.rowHeight)).toBe(52 + 2 * 16);
   });
 
   it('hides the preview again when it is turned off', async function () {
     await browser.execute(() => window.__SETTINGS_STORE__.getState().setListPreviewLines(0));
+    await showFixture();
     await browser.waitUntil(async () => (await fixturePreview()) === null, {
       timeout: 10_000, interval: 250, timeoutMsg: 'the preview stayed after the setting was turned off',
     });

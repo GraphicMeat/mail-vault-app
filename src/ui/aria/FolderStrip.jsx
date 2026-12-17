@@ -1,4 +1,5 @@
 import React, { useCallback, useState } from 'react';
+import { useT } from '../../i18n';
 import { Button, Toolbar } from 'react-aria-components';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
@@ -6,6 +7,7 @@ import { useHorizontalStrip } from './useHorizontalStrip';
 export { scrollStrip as scrollFolders } from './useHorizontalStrip';
 
 export function FolderStrip({ className, children, ...props }) {
+  const t = useT();
   const mobile = className === 'mv-folder-tabs';
   const Root = mobile ? 'nav' : 'div';
   const [edges, setEdges] = useState(0);
@@ -25,7 +27,7 @@ export function FolderStrip({ className, children, ...props }) {
     edges ? (
       <Button
         className="folder-step"
-        aria-label={left ? 'Scroll folders left' : 'Scroll folders right'}
+        aria-label={t('sidebar.folderTabs') + ' · ' + (left ? t('common.previous') : t('common.next'))}
         isDisabled={!(edges & (left ? 1 : 2))}
         onPress={() => {
           const el = ref.current;

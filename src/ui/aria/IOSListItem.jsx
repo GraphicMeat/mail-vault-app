@@ -106,7 +106,7 @@ export function ListItem({
               // otherwise animate back to the nearest snap point.
               let v = offset.x < -20 && onRemove ? -100 : offset.x > 20 && onLeading ? 100 : 0;
               let width = ref.current?.offsetWidth ?? 0;
-              if (onLeading && x.get() > width * 0.8) {
+              if (onLeading && width * 0.8 < x.get()) {
                 v = 0;
                 onLeading();
               } else if (onRemove && x.get() < -width * 0.8) {

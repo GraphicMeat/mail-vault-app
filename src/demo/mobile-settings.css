@@ -203,14 +203,14 @@
       & img { max-width: 100%; height: auto; }
     }
     & .account-setup-window {
-      & > .border-b {
+      & > .contents > .border-b {
         display: grid; grid-template-columns: 44px minmax(0,1fr) 44px;
         padding: 6px 12px; flex: none;
         & h2 { grid-column: 2; grid-row: 1; text-align: center; line-height: 1.25; }
         & button { display: inline-flex; height: 44px; width: 44px; padding: 0; color: var(--mail-accent-text); }
         & button:last-child { grid-column: 3; grid-row: 1; }
       }
-      & > .overflow-y-auto {
+      & > .contents > .overflow-y-auto {
         padding: 14px 14px max(16px, env(safe-area-inset-bottom));
         & > .grid, & > form {
           background: var(--mail-surface); border: 1px solid var(--mail-border); border-radius: 14px;
@@ -226,7 +226,7 @@
         & > form {
           padding: 14px;
           & > div:has(>label) + div:has(>label) { border-top: 1px solid var(--mail-border); padding-top: 14px; }
-          & > .pt-2 > button:first-child { display: none; }
+          & > button.w-full { padding-inline: 8px; font-size: 14px; gap: 6px; }
           & .grid-cols-2 { grid-template-columns: minmax(0,1fr); }
         }
       }

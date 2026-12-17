@@ -1,0 +1,130 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Mobile account checks</title>
+<!-- Build with vite build -c vite.mobile.aria.config.js. Copy this file beside
+     the output index.html and serve that directory on localhost for Safari.
+     Use only the fictional demo. No credentials, file imports or live OAuth. -->
+<output>Starting…</output>
+<br><iframe title="Phone demo"></iframe>
+<script type="module">
+const frame = document.querySelector('iframe');
+const status = document.querySelector('output');
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+function check(condition, message) {
+  if (!condition) throw new Error(message);
+}
+async function run(width, height, theme) {
+  frame.width = width;
+  frame.height = height;
+  await new Promise(resolve => {
+    frame.onload = resolve;
+    frame.src = 'index.html?lang=en&layout=phone&check=' + Date.now();
+  });
+  const doc = frame.contentDocument;
+  const visible = (selector, root = doc) => [...root.querySelectorAll(selector)]
+    .filter(el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+  async function wait(selector, label = '') {
+    for (let attempt = 0; attempt < 120; attempt++) {
+      const row = visible(selector).find(el => el.innerText.includes(label));
+      if (row) return row;
+      await pause(50);
+    }
+    throw new Error('Missing ' + selector + ' ' + label);
+  }
+  async function press(selector, label) {
+    const row = await wait(selector, label);
+    row.scrollIntoView({block: 'nearest'});
+    row.click();
+    await pause(160);
+  }
+  function fits(selector) {
+    const root = visible(selector).at(-1);
+    check(root, 'Missing ' + selector);
+    for (const el of [root, ...visible('*', root)]) {
+      if (el.clientWidth <= 1 || el.closest('svg,.sr-only,[aria-hidden=true]') ||
+          el.matches('input,textarea,.truncate')) continue;
+      check(el.scrollWidth <= el.clientWidth + 2, 'Overflow in ' + el.className + ' ' + el.innerText.slice(0, 40));
+    }
+  }
+  const back = () => press('.settings-header-context button');
+  const nav = label => press('.settings-sidebar .settings-nav-item', label);
+  const section = label => press('.settings-submenu button', label);
+  await press('button[aria-label="Settings"],button[title="Settings"]');
+  if (doc.documentElement.dataset.theme !== theme) {
+    await nav('Appearance');
+    await press('.regular-settings :is(label,button,[role=radio])', theme === 'dark' ? 'Dark' : 'Light');
+    await back();
+  }
+  check(doc.documentElement.dataset.theme === theme, 'Wrong theme');
+  await nav('Accounts');
+  await wait('.account-settings-account-button');
+  const names = visible('.account-settings-account-button').map(row => row.innerText.split('\n').at(-1));
+  check(names.length === 5 && new Set(names).size === 5, 'Expected five distinct accounts');
+  check(visible('.account-settings-group-header').length === 2, 'Missing account groups');
+  for (const email of names) {
+    await press('.account-settings-account-button', email);
+    await wait('.account-settings-identity-copy', email);
+    for (const label of ['Profile', 'Aliases', 'Connection', 'Advanced']) {
+      await section(label);
+      await wait('.settings-header-title', label);
+      check(!visible('.account-picker').length, 'Account switcher inside ' + label);
+      fits('.settings-window');
+      await back();
+    }
+    await back();
+  }
+  await section('Groups');
+  await wait('.groups-member');
+  check(visible('.groups-member').every(row => row.offsetHeight >= 44), 'Undersized member row');
+  await press('.groups-new button');
+  await wait('.groups-row-draft input');
+  fits('.settings-window');
+  await back();
+  await section('Devices');
+  for (const label of ['Show QR', 'Export', 'Import']) {
+    await press('.account-settings-page button', label);
+    await wait('.account-transfer-window');
+    fits('.account-transfer-window');
+    await press('.account-transfer-window button[aria-label="Close"]');
+    await pause(200);
+    if (!visible('.settings-window').length) {
+      await press('button[aria-label="Settings"],button[title="Settings"]');
+      await nav('Accounts');
+      await section('Devices');
+    }
+  }
+  await back();
+  await press('.account-settings-list button', 'Add Account');
+  const picker = '.account-setup-window .grid > button';
+  await wait(picker);
+  const providers = visible(picker).map(row => row.innerText.split('\n')[0]);
+  check(providers.length === 9, 'Incomplete provider list');
+  for (const name of providers) {
+    await press(picker, name);
+    const backButton = await wait('.account-setup-window button[aria-label="Back"]');
+    const close = await wait('.account-setup-window button[aria-label="Close"]');
+    check(backButton.offsetTop === close.offsetTop && backButton.offsetWidth === 44 &&
+      close.offsetWidth === 44, 'Uneven header controls');
+    if (name.includes('Custom')) {
+      const detect = await wait('.account-setup-window button', 'Auto-detect Server Settings');
+      check(detect.offsetHeight <= 48, 'Auto-detect label wrapped');
+      await press('.account-setup-window button', 'manually');
+    }
+    fits('.account-setup-window');
+    await press('.account-setup-window button[aria-label="Back"]');
+    await wait(picker);
+  }
+}
+try {
+  for (const theme of ['dark', 'light']) {
+    for (const [width, height] of [[320, 528], [375, 627]]) {
+      status.value = width + ' ' + theme;
+      await run(width, height, theme);
+    }
+  }
+  status.value = 'Passed';
+} catch (error) {
+  status.value += ' failed. ' + error.message;
+  throw error;
+}
+</script>

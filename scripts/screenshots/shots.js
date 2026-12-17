@@ -2168,8 +2168,10 @@ describe('MailVault marketing screenshots', function () {
       await expectState((s) => !s.viewerEmpty, `message "${needle}" did not open`);
       // The reader's action bar can still say "Mark read" for a beat after the
       // message opens, until its flags arrive. Wait for "Mark unread".
-      await browser.waitUntil(() => browser.execute((label) => (document.body.innerText || '').includes(label),
-        L('emailActionBar.markUnread')), { timeout: 10000, interval: 300 })
+      const unreadLabel = L('emailActionBar.markUnread');
+      await browser.waitUntil(() => browser.execute((label) => {
+        return (document.body.innerText || '').includes(label);
+      }, unreadLabel), { timeout: 10000, interval: 300 })
         .catch(() => console.log(`[groups] reader never showed "${L('emailActionBar.markUnread')}" for "${needle}"`));
     }
 
@@ -2271,8 +2273,10 @@ describe('MailVault marketing screenshots', function () {
         return text.includes(studio) && text.includes(billing);
       }, GROUP_MARKERS.work, GROUP_MARKERS.workBilling), { timeout: 20000, interval: 400,
         timeoutMsg: 'Work group inbox does not list both work accounts' });
-      if (await browser.execute((t) => [...document.querySelectorAll('[data-testid="email-row"]')]
-        .some((r) => (r.innerText || '').includes(t)), GROUP_MARKERS.testing)) {
+      if (await browser.execute((t) => {
+        return [...document.querySelectorAll('[data-testid="email-row"]')]
+          .some((r) => (r.innerText || '').includes(t));
+      }, GROUP_MARKERS.testing)) {
         throw new Error('Work group inbox lists a Testing message');
       }
       const rows = await groupRows();

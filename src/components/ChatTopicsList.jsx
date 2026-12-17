@@ -94,7 +94,7 @@ const TopicRow = memo(function TopicRow({ topic, onClick }) {
 
   return (
     <ChatItem
-      onAction={onClick} textValue={dateRangeText || '—'} id={topic.threadId}
+      onAction={onClick} textValue={dateRangeText || t('common.noSubject')} id={topic.threadId}
       className="flex items-start gap-3 px-6 py-4 border-b border-mail-border
                 cursor-pointer hover:bg-mail-surface-hover transition-colors"
     >

@@ -184,6 +184,21 @@ const PERSISTENCE_COPY = {
 };
 for (const [language, copy] of Object.entries(PERSISTENCE_COPY)) Object.assign(CATALOGS[language], copy);
 
+const REVIEW_COPY = {
+  en: ['Compare controls', 'Original', 'Views reset on reload. Desktop-only actions are unavailable.'],
+  de: ['Bedienelemente vergleichen', 'Original', 'Ansichten werden beim Neuladen zurückgesetzt. Desktop-Aktionen sind nicht verfügbar.'],
+  fr: ['Comparer les interfaces', 'Original', 'Les vues sont réinitialisées au rechargement. Les actions réservées au bureau sont indisponibles.'],
+  es: ['Comparar controles', 'Original', 'Las vistas se restablecen al recargar. Las acciones de escritorio no están disponibles.'],
+  it: ['Confronta controlli', 'Originale', 'Le viste si azzerano al ricaricamento. Le azioni desktop non sono disponibili.'],
+  'pt-BR': ['Comparar controles', 'Original', 'As visualizações são redefinidas ao recarregar. As ações de desktop estão indisponíveis.'],
+  ja: ['操作を比較', '標準', '再読み込みでビューがリセットされます。デスクトップ専用の操作は使えません。'],
+  ko: ['컨트롤 비교', '기본', '새로 고침하면 보기가 초기화됩니다. 데스크톱 전용 작업은 사용할 수 없습니다.'],
+  'zh-Hans': ['比较控件', '原版', '重新加载后视图将重置。桌面专属操作不可用。'],
+};
+for (const [language, [label, original, notice]] of Object.entries(REVIEW_COPY)) {
+  Object.assign(CATALOGS[language], { 'review.label': label, 'review.original': original, 'review.notice': notice });
+}
+
 const MOBILE_NOTICE_COPY = {
   de: { 'mobileNotice.kicker': 'MOBILE-ANSICHT', 'mobileNotice.title': 'Am besten auf dem Desktop', 'mobileNotice.body': 'Diese Demo ist noch nicht für Mobilgeräte optimiert. Wie die MailVault-App lässt sie sich am besten auf dem Desktop ansehen.', 'mobileNotice.dismiss': 'OK' },
   fr: { 'mobileNotice.kicker': 'VUE MOBILE', 'mobileNotice.title': 'À consulter de préférence sur ordinateur', 'mobileNotice.body': 'Cette démo n’est pas encore optimisée pour mobile. Comme l’application MailVault, elle s’affiche mieux sur ordinateur.', 'mobileNotice.dismiss': 'OK' },

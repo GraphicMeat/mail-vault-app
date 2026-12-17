@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useId } from 'react';
 import { useAccountStore } from '../stores/accountStore';
 import { useSettingsStore } from '../stores/settingsStore';
+import { usePhone } from './ui/SettingsPickers';
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { getOAuth2AuthUrl, exchangeOAuth2Code, testConnection, resolveEmailSettings } from '../services/api';
@@ -218,6 +219,7 @@ export function AccountModal({ onClose, onSuccess }) {
   const titleId = useId();
   const { addAccount } = useAccountStore();
 
+  const phone = usePhone();
   const [step, setStep] = useState(1);
   const [provider, setProvider] = useState(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -766,8 +768,8 @@ export function AccountModal({ onClose, onSuccess }) {
     >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-mail-border">
-          {step !== 1 && document.documentElement.hasAttribute('data-phone-preview') && (
-            <Button className="hidden account-provider-back" variant="ghost" icon onClick={backToProviders} aria-label={t('common.back')}>
+          {step !== 1 && phone && (
+            <Button className="account-provider-back" variant="ghost" icon onClick={backToProviders} aria-label={t('common.back')}>
               <ChevronLeft size={20} />
             </Button>
           )}
@@ -1343,14 +1345,12 @@ export function AccountModal({ onClose, onSuccess }) {
 
               {/* Actions */}
               <div className="flex gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={backToProviders}
-                  className="px-4 py-2.5 text-mail-text-muted hover:text-mail-text
-                            transition-colors"
-                >
-                  {t('common.back')}
-                </button>
+                {!phone && (
+                  <button type="button" onClick={backToProviders}
+                    className="px-4 py-2.5 text-mail-text-muted hover:text-mail-text transition-colors">
+                    {t('common.back')}
+                  </button>
+                )}
                 <Button
                   type="submit"
                   variant="primary"

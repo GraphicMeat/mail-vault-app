@@ -202,7 +202,7 @@ export const SearchControls =
                         </Text>
                         <Text slot={null} className="text-xs text-mail-text-muted truncate">
                           {o.op
-                            ? t('search.operators.' + o.op.id)
+                            ? t(`search.operators.${o.op.id}`)
                             : o.suggestion.detail &&
                               pa(o.suggestion.detail, o.suggestion.kind === 'sender' ? 'email' : 'text')}
                         </Text>

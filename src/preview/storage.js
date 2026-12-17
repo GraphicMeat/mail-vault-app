@@ -8,7 +8,7 @@ let queue = Promise.resolve();
 let writable = false;
 let failure;
 const settingsKey='mailvault-settings',themeKey='mailvault-theme';
-const themeFields = new Set(['theme','palette','customPalette']);
+const themeFields = ['theme', 'palette', 'customPalette'];
 
 export async function hydratePhone() {
   const [values,prefs] = await Promise.all([daemonCall('mobile.settings.get'),daemonCall('mobile.prefs.get')]);
@@ -16,7 +16,7 @@ export async function hydratePhone() {
   if(values.language)settings.language=values.language;
   const theme={};
   for(const key of Object.keys(PREF_DEFAULTS)){
-    if(key in prefs)(themeFields.has(key)?theme:settings)[key]=prefs[key];
+    if(key in prefs)(themeFields.includes(key)?theme:settings)[key]=prefs[key];
   }
   if(theme.theme==='system')theme.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
   stores.set(settingsKey,JSON.stringify({state:settings,version:23}));
@@ -28,7 +28,7 @@ export async function hydratePhone() {
 async function commit(name,before,after) {
   const delta={};
   for(const key of Object.keys(PREF_DEFAULTS)){
-    if(themeFields.has(key)!==(name===themeKey)||!(key in after))continue;
+    if(themeFields.includes(key)!==(name===themeKey)||!(key in after))continue;
     if(key in before && JSON.stringify(before[key])!==JSON.stringify(after[key]))delta[key]=after[key];
   }
   if(Object.keys(delta).length)await daemonCall('mobile.prefs.set',delta);

@@ -347,7 +347,7 @@ export function DemoShell({ children }) {
         <div className="demo-brand">
           <span className="demo-kicker">{demoTranslate(locale, 'brand.kicker')}</span>
           <span className="demo-title">{demoTranslate(locale, 'brand.title')}</span>
-          {ReviewPicker ? <ReviewPicker /> : <span className="demo-pill">{demoTranslate(locale, 'brand.pill')}</span>}
+          {ReviewPicker ? <ReviewPicker label={demoTranslate(locale, 'review.label')} originalLabel={demoTranslate(locale, 'review.original')} /> : <span className="demo-pill">{demoTranslate(locale, 'brand.pill')}</span>}
         </div>
         <nav className="demo-actions" aria-label={demoTranslate(locale, 'actions.aria')}>
           {LanguagePicker ? <LanguagePicker label={demoTranslate(locale, 'actions.language')} locale={locale} options={LOCALES} onChange={changeLanguage} /> : (
@@ -380,7 +380,7 @@ export function DemoShell({ children }) {
             <h2>{explanation.title}</h2>
             <p>{explanation.body}</p>
             {ReviewPicker && document.documentElement.dataset.controls === 'aria' && (
-              <p className="demo-simulation-note">Views are temporary and clear on reload. Desktop-only actions are unavailable.</p>
+              <p className="demo-simulation-note">{demoTranslate(locale, 'review.notice')}</p>
             )}
             <p className="demo-simulation-note" role="status" data-testid="demo-storage-status">{demoTranslate(locale, storageCopyKey(storageStatus))}</p>
           </aside>
