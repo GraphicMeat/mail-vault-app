@@ -123,6 +123,9 @@ describe('the preference rows', () => {
     expect(screen.queryByRole('switch', { name: t('settings.notifications.newEmailSound') })).toBe(null);
     unmount();
     engine.settings = { notifications: 'on', notificationPreview: true };
+    // The badge is on by default; start from it turned off.
+    engine.prefs = { ...PREF_DEFAULTS, badgeEnabled: false };
+    useMobileStore.setState({ prefs: { ...PREF_DEFAULTS, badgeEnabled: false } });
     render(<Notifications />);
     await flush();
     await flip(t('settings.notifications.newEmailSound'));

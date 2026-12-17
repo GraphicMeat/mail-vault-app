@@ -822,7 +822,8 @@ body {
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 44px;
+  /* As easy to hit as the account switcher's rows (56px), the text the same size. */
+  min-height: 52px;
   box-sizing: border-box;
   padding: 0 16px;
   border: 0;
@@ -1765,9 +1766,12 @@ body {
 .mv-drawer__heading-row { display: flex; align-items: center; padding-inline-end: 8px; }
 .mv-drawer__heading-row .mv-drawer__heading { flex: 1; }
 .mv-folder__icon { display: inline-flex; color: var(--mail-text-muted); }
+/* The glyphs are drawn at 16px; they grow with the text, to the switcher's weight. */
+.mv-folder__icon svg { width: 1.15em; height: 1.15em; }
 /* An account's section in All Inboxes' drawer: its header row, then its folders under it. */
 .mv-drawer__section { margin-top: 4px; }
-.mv-drawer__acct { font-weight: 600; gap: 8px; }
+.mv-drawer__acct { font-weight: 600; gap: 10px; }
+.mv-drawer__acct .mv-avatar--small { width: 28px; height: 28px; font-size: 0.8125rem; }
 /* The account's row opens its inbox; its own 44pt arrow at the end folds its folders (as a group's). */
 .mv-drawer__acct-row { display: flex; align-items: center; margin-inline: 8px; border-radius: 8px; }
 .mv-drawer__acct-row > .mv-drawer__acct { flex: 1; min-width: 0; padding-inline: 8px; }
@@ -1992,7 +1996,7 @@ html.mv-wheel-open .mv-list { overflow: hidden; touch-action: none; }
 .mv-group__count { flex: none; }
 /* Desktop's row: the group opens its inbox, its own 44pt arrow folds it. */
 .mv-group-item--split { display: flex; align-items: center; margin-inline: 8px; border-radius: 8px; }
-.mv-group-item--split .mv-group { flex: 1; min-width: 0; min-height: 44px; padding-inline: 4px 8px; }
+.mv-group-item--split .mv-group { flex: 1; min-width: 0; min-height: 52px; padding-inline: 4px 8px; }
 .mv-group-item--split .mv-group--trailing { padding-inline-start: 8px; }
 .mv-group__fold { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--mail-text-muted); }
 /* Desktop's selected group (sidebar-account-selected): the whole row, fold arrow included, one

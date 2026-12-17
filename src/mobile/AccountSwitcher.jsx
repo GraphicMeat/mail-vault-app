@@ -1,4 +1,5 @@
-// The account switcher: a bottom sheet listing, with two or more accounts, All Inboxes first
+// The account switcher: a bottom sheet (no heading; the sheet keeps its name) listing, with two
+// or more accounts, All Inboxes first
 // (every inbox as one list, with their unread count), then every account with its inbox unread
 // count, the open one checked, plus "Add account". Removing an account lives in Settings > the
 // account, not here. An account whose provider sign-in lapsed (`needsAuth`) offers "Sign in
@@ -95,7 +96,6 @@ export default function AccountSwitcher({ accounts, activeAccountId, unread, onS
   return (
     <Sheet kind="sheet" label={t('mobile.switcher.title')} onClose={onClose}>
       <div className="mv-sheet__grip" aria-hidden="true" />
-      <h2 className="mv-sheet__title">{t('mobile.switcher.title')}</h2>
       <ul className="mv-acct-list">
         {allInboxes && onAllInboxes && (
           <AllInboxesRow unread={allInboxes.unread} active={allInboxesActive} onSelect={onAllInboxes} />

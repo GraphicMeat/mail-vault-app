@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Changed: on the phone, the drawer's rows are taller, with larger icons and account pictures, so they are as easy to tap as the account list's; the text is the same size in both. The account list no longer has an "Accounts" heading over it.
+- Changed: on the iPhone, the app icon shows the number of unread emails by default, as the desktop's Dock icon does. Turn it off, or have it count every email, in Settings → Mail preferences → Notifications.
 - Added: Settings > Appearance > Message list > Account marks: in All Inboxes and other lists that span accounts, a message's row can be tinted in its account's color, carry a thin bar in that color down its left edge, and light its account in the sidebar while you point at it (or its group, when the group is collapsed). Turn on any mix, or none. New installs start with the tint; existing installs keep the sidebar highlight they had. Each account's color is set in Settings > Accounts. The phone has the tint and the bar.
 - Fixed: in the Explorer's sender view, a message's account dot now wears the account's own color instead of an unrelated one.
 - Fixed: on the phone, opening a folder (Inbox, say) from the All Inboxes drawer made the drawer jump to that one account, with All Inboxes, the groups and the other accounts gone. The drawer now works like the desktop sidebar: All Inboxes, every group and every account stay put whatever you open, and only the highlight moves; the open account's folders sit under the account list.

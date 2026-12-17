@@ -220,8 +220,8 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     // Notifications: the system's sound on a new-mail notification, and the app icon's badge
     // (background.rs `badge_count`; posted by the shell's background run).
     ("notificationSound", Kind::Bool, "true"),
-    // The phone set no badge.
-    ("badgeEnabled", Kind::Bool, "false"),
+    // On by default, as desktop's dock badge.
+    ("badgeEnabled", Kind::Bool, "true"),
     ("badgeMode", Kind::OneOf(&["unread", "total"]), "\"unread\""),
     // The viewer's bar, in order (Settings > Appearance > Quick actions; the page keeps the
     // phone's actions only, at most four: src/mobile/quickActions.js). The rest are under More.

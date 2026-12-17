@@ -84,7 +84,7 @@ export const PREF_DEFAULTS = Object.freeze({
   afterDeleteSameAccount: false,
   // Notifications (engine: the background run's `sound` and `badge`, posted by the shell).
   notificationSound: true,
-  badgeEnabled: false,
+  badgeEnabled: true,
   badgeMode: 'unread',
   // Folder glyph colours (drawer/folderColor.js): `colorful` is one colour per kind of folder,
   // `theme` the one accent; `folderIconColors` maps `<accountId>|<path>` to a colour picked for

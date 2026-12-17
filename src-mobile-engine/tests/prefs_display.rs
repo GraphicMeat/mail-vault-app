@@ -79,9 +79,10 @@ fn the_new_prefs_default_to_the_phone_as_it_was() {
     assert_eq!(p["autoDownloadAttachments"], false);
     assert_eq!(p["afterDeleteSameAccount"], false);
     assert_eq!(p["notificationSound"], true);
-    assert_eq!((p["badgeEnabled"].clone(), p["badgeMode"].clone()), (json!(false), json!("unread")));
+    // The app icon counts unread mail out of the box, as desktop's dock badge does.
+    assert_eq!((p["badgeEnabled"].clone(), p["badgeMode"].clone()), (json!(true), json!("unread")));
     assert!(e.notification_sound());
-    assert_eq!(e.badge_count().unwrap(), None, "no badge until it is turned on");
+    assert_eq!(e.badge_count().unwrap(), Some(0), "the badge is on by default, as on desktop");
 }
 
 #[test]
@@ -210,7 +211,8 @@ fn the_badge_counts_the_inboxes_of_the_accounts_shown() {
     // Not an inbox, and an account hidden from the lists: neither counts.
     add_row(tmp.path(), &ann, "Archive", 3, false);
     add_row(tmp.path(), &hid, "INBOX", 1, false);
-    assert_eq!(e.badge_count().unwrap(), None);
+    e.rpc("mobile.prefs.set", json!({ "badgeEnabled": false })).unwrap();
+    assert_eq!(e.badge_count().unwrap(), None, "no badge while it is turned off");
     e.rpc("mobile.prefs.set", json!({ "badgeEnabled": true })).unwrap();
     assert_eq!(e.badge_count().unwrap(), Some(2), "unread in the inboxes shown");
     // The phone's own read and delete count at once.
