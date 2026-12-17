@@ -6,7 +6,7 @@ import React from 'react';
 import {
   AlarmClock,
   Bell, BookTemplate, BookmarkCheck, BookmarkPlus, Check, ChevronDown, ChevronLeft, Clock, Eye, EyeOff,
-  FileText, FolderInput, Forward, Inbox, Mail, Wand2, MailOpen, Menu, MoreHorizontal, Paperclip, PenSquare,
+  FileText, FolderInput, Forward, ImageOff, Inbox, Mail, Wand2, MailOpen, Menu, MoreHorizontal, Paperclip, PenSquare,
   Plus, RefreshCw, Share, Reply, ReplyAll, Search, Send, ShieldAlert, Sparkles, Star, Tag, Trash2, Users, X,
 } from 'lucide-react';
 import { Button } from '../components/ui/Button.jsx';
@@ -86,6 +86,8 @@ export const TagIcon = glyph(Tag);
 /** The view builder: desktop's wand beside the sender (EmailSenderInfo.jsx). */
 export const ViewIcon = glyph(Wand2);
 export const ExportIcon = glyph(Share);
+/** Remote images held back (the reader's Load images notice). */
+export const ImagesHeldIcon = glyph(ImageOff, 18);
 
 /**
  * The back control every full-screen layer starts with: a 44px ghost icon button with a chevron

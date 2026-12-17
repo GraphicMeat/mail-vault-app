@@ -1,8 +1,10 @@
 // The message viewer. The header (subject, sender, recipients, date) comes from the list row, so it
 // paints on the tap; the body follows from `mobile.message.body` and is drawn in an iframe whose
 // document `prepareMailBody` + `assembleMailFrame` build (mailFrame.js: CSP first, links out of the frame, hostile parts
-// taken out). The frame is sandboxed with popups only, so a link opens in the system browser and
-// the mail can never run script or reach the app's origin. Remote images stay blocked by the CSP
+// taken out). The frame is sandboxed without scripts, so the mail can never run any; a link opens
+// in the system browser. It is same-origin only so the page can size it to its document
+// (attachEmailIframeAutoSize, desktop's): the header, every notice and the mail scroll as one
+// page, the header folding away as the mail is read, and only the toolbar stays. Remote images stay blocked by the CSP
 // until the user taps "Load images", which mounts a new frame with https: images allowed; with
 // `holdExternalContent` off (a desktop that loads them) they load at once, unless the body still
 // carries tracker pixels (a free phone keeps them): then the button stays.
@@ -50,7 +52,7 @@ import { useStepSwipe } from './gestures/useStepSwipe.js';
 import { useStepSlide } from './gestures/useStepSlide.js';
 import { ACTION_COLORS } from '../utils/quickActionColors.js';
 import '../styles/quick-actions.css';
-import { AiIcon, BackButton, CloseIcon, EnvelopeIcon, ExportIcon, TagIcon, ViewIcon, FlagIcon, ForwardIcon, MoreIcon, MoveIcon, ReplyAllIcon, ReplyIcon, ShieldIcon, SpamIcon, TrashIcon, SnoozeIcon } from './icons.jsx';
+import { AiIcon, BackButton, CloseIcon, EnvelopeIcon, ExportIcon, ImagesHeldIcon, TagIcon, ViewIcon, FlagIcon, ForwardIcon, MoreIcon, MoveIcon, ReplyAllIcon, ReplyIcon, ShieldIcon, SpamIcon, TrashIcon, SnoozeIcon } from './icons.jsx';
 import { junkFolder, splitReader } from './quickActions.js';
 import { readerRoom, useWidth, widenBar } from './layout.js';
 import { openPaywall } from './premium.js';
@@ -69,9 +71,13 @@ import CodeChip from './CodeChip.jsx';
 import { useMask, usePrivacy, getPrivacyDict, withParties, redactMail, maskValue } from './privacy.jsx';
 import { AiResult, useAiAction } from './AiActions.jsx';
 import { Button } from '../components/ui/Button.jsx';
+import { attachEmailIframeAutoSize } from '../utils/emailIframeAutoSize.js';
 
-/** Exactly this, never more: no `allow-same-origin`, no `allow-scripts`. */
-export const FRAME_SANDBOX = 'allow-popups allow-popups-to-escape-sandbox';
+/** Exactly this, never more: never `allow-scripts` (with `allow-same-origin` a frame could lift
+ *  its own sandbox). `allow-same-origin` alone lets the page read the document's height; the mail
+ *  is still inert: its CSP and the missing `allow-scripts` run nothing, and javascript: links are
+ *  gone (mailFrame.js). */
+export const FRAME_SANDBOX = 'allow-same-origin allow-popups allow-popups-to-escape-sandbox';
 
 const LIGHT_QUERY = '(prefers-color-scheme: light)';
 
@@ -573,7 +579,11 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
   const [frameRun, setFrameRun] = useState(0);
   const frameLoads = useRef(0);
   // Each new frame (Load images, the theme, inline images, a tap's reload) starts its own count.
-  const frameRef = useCallback((el) => { if (el) frameLoads.current = 0; }, []);
+  const [frameEl, setFrameEl] = useState(null);
+  const frameRef = useCallback((el) => { if (el) frameLoads.current = 0; setFrameEl(el); }, []);
+  // The frame is as tall as its document, so the page scrolls it with the header (desktop's sizing:
+  // a ResizeObserver follows late images, the signature fold, the text size and a Duo fold).
+  useEffect(() => (frameEl ? attachEmailIframeAutoSize(frameEl, { minHeight: 160, scrollX: true }) : undefined), [frameEl]);
   const onFrameLoad = useCallback(() => {
     frameLoads.current += 1;
     if (frameLoads.current === 1) {
@@ -620,19 +630,20 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
       role={docked ? 'region' : 'dialog'}
       aria-label={privacyOn ? maskValue(displayText(row.subject, t('common.noSubject')), 'text', withParties(getPrivacyDict(), partiesOf(row))) : displayText(row.subject, t('common.noSubject'))}
     >
+      <header className="mv-viewer__bar">
+        {/* Docked beside the list (layout.js), the reader has no Back (an X closes it) and its actions sit on this bar, as Mail's. */}
+        {docked ? toolbar : <BackButton className="mv-viewer__back" data-mv-viewer-close onClick={onClose} />}
+        {trackerCount > 0 && <TrackerShield count={trackerCount} stripped={Boolean(body.trackersStripped)} onOpen={() => setTrackerList(true)} />}
+        <KeepButton accountId={accountId} folder={folder} row={row} />
+        {/* Docked, the open message closes with an X at the bar's end (on the open Duo, the rail pill every Back is), back to the empty pane. */}
+        {docked && (
+          <Button variant="ghost" size="touch" icon className="mv-viewer__close" data-mv-back data-mv-viewer-close aria-label={t('common.close')} onClick={onClose}>
+            <CloseIcon size={22} />
+          </Button>
+        )}
+      </header>
+      <div className="mv-viewer__scroll">
       <div ref={top} className="mv-viewer__top">
-        <header className="mv-viewer__bar">
-          {/* Docked beside the list (layout.js), the reader has no Back (an X closes it) and its actions sit on this bar, as Mail's. */}
-          {docked ? toolbar : <BackButton className="mv-viewer__back" data-mv-viewer-close onClick={onClose} />}
-          {trackerCount > 0 && <TrackerShield count={trackerCount} stripped={Boolean(body.trackersStripped)} onOpen={() => setTrackerList(true)} />}
-          <KeepButton accountId={accountId} folder={folder} row={row} />
-          {/* Docked, the open message closes with an X at the bar's end (on the open Duo, the rail pill every Back is), back to the empty pane. */}
-          {docked && (
-            <Button variant="ghost" size="touch" icon className="mv-viewer__close" data-mv-back data-mv-viewer-close aria-label={t('common.close')} onClick={onClose}>
-              <CloseIcon size={22} />
-            </Button>
-          )}
-        </header>
         <Header row={row} accountId={accountId} auth={body?.authenticationResults} onSender={() => setSenderOpen(true)} onViewBuilder={() => setBuilding(true)} />
         <TagChips accountId={accountId} folder={folder} uid={row.uid} removable className="mv-viewer__tags" />
         <FieldStrip accountId={accountId} folder={folder} uid={row.uid} className="mv-viewer__fields" />
@@ -653,9 +664,10 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
         </div>
       )}
       {remoteImages > 0 && !remoteOn && (
-        <div className="mv-viewer__images">
+        <div className="mv-viewer__images mv-viewer__images--held">
+          <ImagesHeldIcon className="mv-viewer__images-icon" />
           <span>{pixelsKept ? t('mobile.viewer.imagesTrack') : t('mobile.viewer.imagesBlocked')}</span>
-          <Button variant="link" size="touch" className="flex-none" data-mv-load-images onClick={() => setAllowRemote(true)}>
+          <Button variant="accentTint" size="touch" pill className="flex-none mv-viewer__images-load" data-mv-load-images onClick={() => setAllowRemote(true)}>
             {t('mobile.viewer.loadImages', { count: remoteImages })}
           </Button>
         </div>
@@ -703,10 +715,10 @@ export default function Viewer({ accountId, folder, row, onClose, folders = [], 
           <span className="mv-viewer__edge" aria-hidden="true" />
         </div>
       )}
-      {!srcDoc && <div className="mv-viewer__fill" />}
       {state.phase === 'ready' && hasContent && (
         <QuickReplies accountId={accountId} folder={folder} uid={row.uid} onReply={(text) => startCompose('reply', text)} />
       )}
+      </div>
       {!docked && toolbar}
       {snoozing && <SnoozeSheet accountId={accountId} folder={folder} row={row} onClose={closeSnooze} onDone={() => { setSnoozing(false); onClose(); }} />}
       {picking && <MovePicker accountId={accountId} folders={folders} current={folder} onPick={pick} onClose={closePicker} />}

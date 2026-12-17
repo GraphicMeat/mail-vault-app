@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The viewer: the header straight from the list row, then the body from `mobile.message.body` in a
-// sandboxed frame that can neither run script nor reach the app's origin.
+// sandboxed frame that never runs script (same-origin only so the page can size it).
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import React from 'react';
 import { render, screen, cleanup, fireEvent, act, waitFor } from '@testing-library/react';
@@ -30,7 +30,7 @@ const { default: Viewer } = await import('../Viewer.jsx');
 const { useMobileStore } = await import('../store.js');
 const { PREF_DEFAULTS } = await import('../prefs.js');
 
-const SANDBOX = 'allow-popups allow-popups-to-escape-sandbox';
+const SANDBOX = 'allow-same-origin allow-popups allow-popups-to-escape-sandbox';
 
 const row = {
   uid: 7, subject: 'Weekly digest', fromName: 'Ada Lovelace', fromAddress: 'ada@example.test',
@@ -68,12 +68,12 @@ beforeEach(() => { engine.calls = []; engine.reply = body(); engine.inline = nul
 afterEach(cleanup);
 
 describe('Viewer', () => {
-  it('frame_has_no_same_origin_or_scripts', async () => {
+  it('frame_runs_no_scripts', async () => {
     renderViewer();
     await waitFor(() => expect(frame()).toBeTruthy());
     const f = frame();
     expect(f.getAttribute('sandbox')).toBe(SANDBOX);
-    expect(f.getAttribute('sandbox')).not.toMatch(/allow-same-origin|allow-scripts/);
+    expect(f.getAttribute('sandbox')).not.toMatch(/allow-scripts/);
     expect(f.getAttribute('title')).toBe(t('mobile.viewer.frameTitle'));
     expect(f.hasAttribute('src')).toBe(false);
     expect(f.getAttribute('srcdoc')).toContain('<meta http-equiv="Content-Security-Policy"');

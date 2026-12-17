@@ -413,8 +413,8 @@ body {
 /* Unread is desktop's: the surface ground plus the heavier weight. (The accent edge means selected.) */
 .mv-row--unread { background: var(--mail-surface); }
 
-/* The viewer: the header block on top, the mail frame filling the rest and scrolling itself (a
-   sandboxed frame without scripts cannot be measured, so it cannot grow to its content). */
+/* The viewer: the bar on top, then one scroller (the header, every notice and the mail, the frame
+   as tall as its document: Viewer.jsx), then the toolbar. Reading folds the header away. */
 .mv-viewer {
   position: fixed;
   inset: 0;
@@ -424,17 +424,24 @@ body {
   background: var(--mail-bg);
   padding-bottom: var(--mv-safe-bottom);
 }
+.mv-viewer__scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
 .mv-viewer__top {
   flex: none;
-  max-height: 50%;
-  overflow-y: auto;
   padding: 0 calc(var(--mv-safe-right) + 16px) 8px calc(var(--mv-safe-left) + 16px);
   border-bottom: 1px solid var(--mail-border);
 }
 /* The view builder's button beside the sender (desktop's wand in EmailSenderInfo.jsx). */
 .mv-viewer__builder { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-inline-start: 4px; border: 0; border-radius: 8px; background: none; color: var(--mail-text-muted); vertical-align: middle; }
 .mv-viewer__builder:active { background: var(--mail-surface-hover); }
-.mv-viewer__bar { padding-top: var(--mv-safe-top); margin: 0 -8px; display: flex; align-items: center; justify-content: space-between; }
+.mv-viewer__bar { flex: none; padding: var(--mv-safe-top) calc(var(--mv-safe-right) + 8px) 0 calc(var(--mv-safe-left) + 8px); display: flex; align-items: center; justify-content: space-between; background: var(--mail-bg); }
 /* BackButton (icons.jsx): every full-screen layer's back control. Its chevron points to where
    the layer came from, so it mirrors right to left. */
 .mv-back { flex: none; }
@@ -552,16 +559,24 @@ body {
 .mv-viewer__images {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 4px 12px;
   margin: 8px calc(var(--mv-safe-right) + 16px) 0 calc(var(--mv-safe-left) + 16px);
   padding: 0 4px 0 12px;
   border-radius: 12px;
   background: var(--mail-surface);
   font-size: 0.8125rem;
+  line-height: 1.35;
   color: var(--mail-text-muted);
 }
-.mv-viewer__images span { flex: 1; min-width: 0; padding: 6px 0; }
+/* The text takes the row; on a narrow screen the button drops under it, at the end. */
+.mv-viewer__images span { flex: 1 1 14rem; min-width: 0; padding: 6px 0; }
+/* Load images: the icon beside the text, the button a tinted pill (Viewer.jsx). */
+.mv-viewer__images--held { padding: 8px 8px 8px 12px; }
+.mv-viewer__images--held span { padding: 0; }
+.mv-viewer__images-icon { flex: none; color: var(--mail-text-muted); }
+.mv-viewer__images-load { margin-inline-start: auto; }
 .mv-viewer__notice {
   margin: 24px calc(var(--mv-safe-right) + 16px) 0 calc(var(--mv-safe-left) + 16px);
   text-align: center;
@@ -569,7 +584,6 @@ body {
 }
 .mv-viewer__images + .mv-viewer__framebox,
 .mv-viewer__images + .mv-viewer__notice { margin-top: 8px; }
-.mv-viewer__fill { flex: 1; min-height: 0; }
 /* Sender alerts (SenderAlerts.jsx): desktop's alert dialog, inline above the mail. */
 .mv-alert {
   margin: 8px calc(var(--mv-safe-right) + 16px) 0 calc(var(--mv-safe-left) + 16px);
@@ -1833,8 +1847,8 @@ body {
    document, so a tap in the left 20px reaches the button or row under it. The mail frame is its own
    document and never sees the page's touches: a 20px shield over its leading edge (`.mv-viewer__edge`)
    hands those touches to the page, so the swipe still starts over the message. */
-.mv-viewer__framebox { position: relative; flex: 1; min-height: 0; display: flex; }
-.mv-viewer__framebox > .mv-viewer__frame { flex: 1; }
+.mv-viewer__framebox { position: relative; flex: none; display: flex; }
+.mv-viewer__framebox > .mv-viewer__frame { flex: 1; height: 160px; min-height: 160px; }
 .mv-viewer__edge { position: absolute; top: 0; bottom: 0; inset-inline-start: 0; width: 20px; z-index: 1; touch-action: none; }
 /* The drawer pulled out by the edge swipe is placed by the swipe: no entrance animation. */
 .mv-overlay--still .mv-drawer, .mv-overlay--still .mv-overlay__backdrop { animation: none; }
@@ -1842,7 +1856,7 @@ body {
    only the vertical pan the drawer's own list needs. */
 .mv-sheet__grip, .mv-sheet__title { touch-action: none; }
 .mv-drawer { touch-action: pan-y pinch-zoom; }
-/* The viewer's header keeps its vertical scroll; a horizontal swipe on it steps to the next message. */
+/* The page scrolls the header vertically; a horizontal swipe on it steps to the next message. */
 .mv-viewer__top { touch-action: pan-y pinch-zoom; }
 
 /* The quick action wheel (quickActions/RowWheel.jsx): a held row neither shows the system's
