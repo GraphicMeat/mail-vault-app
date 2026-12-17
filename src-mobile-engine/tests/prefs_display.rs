@@ -64,14 +64,16 @@ fn num(v: &Value) -> f64 {
 }
 
 #[test]
-fn the_new_prefs_default_to_the_phone_as_it_was() {
+fn new_profiles_follow_the_system_and_use_comfortable_two_line_rows() {
     let tmp = tempfile::tempdir().unwrap();
     let e = open(tmp.path());
     let p = e.rpc("mobile.prefs.get", json!({})).unwrap();
     assert_eq!(num(&p["textScale"]), 1.0);
     assert_eq!(p["appFont"], "instrument-sans");
+    assert_eq!(p["theme"], "system");
+    assert_eq!(p["emailListStyle"], "compact");
     assert_eq!(p["listDensity"], "comfortable");
-    assert_eq!(p["listPreviewLines"], 1);
+    assert_eq!(p["listPreviewLines"], 2);
     assert_eq!(p["signatureDisplay"], "always-show");
     assert_eq!(p["actionButtonDisplay"], "icon-only");
     assert_eq!(p["trackpadSwipeEnabled"], true);
@@ -179,7 +181,7 @@ fn a_desktop_value_the_phone_has_not_is_left_out() {
     let p = e.rpc("mobile.prefs.get", json!({})).unwrap();
     assert_eq!(p["appFont"], "instrument-sans");
     assert_eq!(num(&p["textScale"]), 1.0);
-    assert_eq!(p["listPreviewLines"], 1);
+    assert_eq!(p["listPreviewLines"], 2);
     assert_eq!(p["notificationSound"], true);
     assert_eq!(p["badgeMode"], "unread");
     assert_eq!(p["listDensity"], "compact");

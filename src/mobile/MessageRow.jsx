@@ -63,7 +63,7 @@ export const RowFace = forwardRef(function RowFace({ row, shown = row, prefs, ac
   // Desktop's one-line message rows (`emailListStyle` `default`): the subject sits beside the
   // sender, and no text of the message follows.
   const single = prefs.emailListStyle === 'default';
-  const previewLines = single ? 0 : [0, 1, 2, 3].includes(prefs.listPreviewLines) ? prefs.listPreviewLines : 1;
+  const previewLines = single ? 0 : [0, 1, 2, 3].includes(prefs.listPreviewLines) ? prefs.listPreviewLines : PREF_DEFAULTS.listPreviewLines;
   const line = (
     <span className="mv-row__line">
       <span className="mv-row__subject" dir="auto">{mask(displayText(row.subject, t('common.noSubject')))}</span>

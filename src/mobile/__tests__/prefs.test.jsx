@@ -10,6 +10,13 @@ import {
   PREF_DEFAULTS, PALETTES, readPrefs, visibleAccounts, markReadPlan, afterDeleteRow, swipeKind, htmlToText, signatureFor, withSignature, applyLook,
 } from '../prefs.js';
 
+it('uses two preview lines on first launch and preserves an explicit one-line choice', () => {
+  expect(readPrefs({})).toMatchObject({
+    theme: 'system', listDensity: 'comfortable', emailListStyle: 'compact', listPreviewLines: 2,
+  });
+  expect(readPrefs({ listPreviewLines: 1 }).listPreviewLines).toBe(1);
+});
+
 const engine = vi.hoisted(() => ({ calls: [], prefs: {}, account: null }));
 
 vi.mock('../transport.js', () => ({

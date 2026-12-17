@@ -66,7 +66,7 @@ export const PREF_DEFAULTS = Object.freeze({
   textScale: 1,
   appFont: 'instrument-sans',
   listDensity: 'comfortable',
-  listPreviewLines: 1,
+  listPreviewLines: 2,
   // Desktop's account marks on an All Inboxes row (src/utils/accountRowMarks.js): the engine
   // tints a new install's rows and leaves an existing one's as they were (`{}`, none).
   accountRowMarks: Object.freeze({ tint: true, bar: false, sidebar: false }),
@@ -181,7 +181,7 @@ export function rowHeight(prefs) {
   const p = prefs || PREF_DEFAULTS;
   // One-line rows (desktop's `default` message rows): sender, subject and date on one line.
   const single = p.emailListStyle === 'default';
-  const lines = single ? 0 : PREVIEW_LINES.includes(p.listPreviewLines) ? p.listPreviewLines : 1;
+  const lines = single ? 0 : PREVIEW_LINES.includes(p.listPreviewLines) ? p.listPreviewLines : PREF_DEFAULTS.listPreviewLines;
   // The line heights mobile.css gives in rem, at a 16px rem.
   const text = ((single ? 22 : 40) + 18 * lines) * textScale(p);
   return Math.ceil(text) + (p.listDensity === 'compact' ? 10 : 18);

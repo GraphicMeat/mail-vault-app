@@ -109,11 +109,11 @@ fn raw(dir: &Path, key: &str) -> Option<String> {
 }
 
 #[test]
-fn prefs_default_to_light_blue() {
+fn prefs_follow_system_theme_with_blue_palette() {
     let tmp = tempfile::tempdir().unwrap();
     let e = open(tmp.path());
     let p = e.rpc("mobile.prefs.get", json!({})).unwrap();
-    assert_eq!(p["theme"], "light");
+    assert_eq!(p["theme"], "system");
     assert_eq!(p["appIcon"], "blue");
     assert_eq!(p["palette"], "blue");
     assert_eq!(p["markAsReadMode"], "auto");

@@ -185,7 +185,7 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     ("appFont", Kind::OneOf(APP_FONTS), "\"instrument-sans\""),
     ("listDensity", Kind::OneOf(&["comfortable", "compact"]), "\"comfortable\""),
     // The phone's rows always had one line of the message's text.
-    ("listPreviewLines", Kind::Int(0, 3), "1"),
+    ("listPreviewLines", Kind::Int(0, 3), "2"),
     // Desktop's account marks on an All Inboxes row (src/utils/accountRowMarks.js):
     // `{ tint, bar, sidebar }`, a mark not `true` is off. A store from before the setting reads
     // `{}` (its rows stay unmarked); a new store is seeded tinted (`seed_settings_advanced`).
@@ -400,7 +400,7 @@ impl Engine {
     /// count at once). `None` while the badge is off: the shell then clears it.
     pub fn badge_count(&self) -> Result<Option<u64>, EngineError> {
         self.read(|c| {
-            if get_in(c, "badgeEnabled")?.as_deref() != Some("true") {
+            if get_in(c, "badgeEnabled")?.as_deref() == Some("false") {
                 return Ok(None);
             }
             let unread_only = get_in(c, "badgeMode")?.as_deref() != Some("total");
