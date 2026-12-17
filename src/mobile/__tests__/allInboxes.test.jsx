@@ -8,8 +8,6 @@
 // Inboxes, an account's Drafts folder lists that account's local drafts above its messages.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import React from 'react';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { render, screen, cleanup, fireEvent, act, waitFor, within } from '@testing-library/react';
 import { t } from '../i18n.js';
 
@@ -374,14 +372,11 @@ describe('account marker', () => {
     expect(plain.container.querySelector('.mv-row__acct')).toBeNull();
   });
 
-  it('uses desktop\'s colour for the same account', () => {
-    // jsdom's import.meta.url is not a file URL: read from the repo root vitest runs in.
-    const src = readFileSync(resolve(process.cwd(), 'src/utils/accountAvatar.js'), 'utf8');
-    const block = src.slice(src.indexOf('AVATAR_COLORS = ['), src.indexOf('];', src.indexOf('AVATAR_COLORS = [')));
-    expect(ACCOUNT_COLORS).toEqual(block.match(/#[0-9a-f]{6}/gi));
-    // desktop's hashColor, run on the same address
-    const hash = (s) => { let h = 0; for (let i = 0; i < s.length; i++) { h = ((h << 5) - h) + s.charCodeAt(i); h |= 0; } return ACCOUNT_COLORS[Math.abs(h) % ACCOUNT_COLORS.length]; };
-    for (const email of ['a1@example.test', 'rokas@example.test', 'x@y.z']) expect(accountColor({ id: 'i', email })).toBe(hash(email));
+  it('uses desktop\'s colour for the same account', async () => {
+    // One module for both apps (src/utils/accountAvatar.js): the palette and the hash.
+    const desk = await import('../../utils/accountAvatar.js');
+    expect(ACCOUNT_COLORS).toBe(desk.AVATAR_COLORS);
+    for (const email of ['a1@example.test', 'rokas@example.test', 'x@y.z']) expect(accountColor({ id: 'i', email })).toBe(desk.hashColor(email));
     expect(accountColor({ id: 'i', email: 'a@b.c', color: '#123456' })).toBe('#123456');
   });
 });

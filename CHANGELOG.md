@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Added: 48 account colours instead of 8: twelve hues, each in four tones from bright to deep, laid out as a grid in Settings > Accounts > Advanced and for groups, on desktop and the phone. Accounts that never picked a colour keep the one they have.
 - Fixed: in All Inboxes with the Vault source on, a conversation whose newest message was your own reply showed "On the server, not in your vault" although its emails were in your vault. Your reply comes from Sent, which may not be in your vault; a conversation's status icon now speaks for the emails of the folder you are in.
 - Fixed: in the "Your own" colours tip, Apply with nothing pasted said "No hex codes found". It now switches to your Custom colours as they stand.
 - Changed: on the phone, the drawer's account list looks like the account list sheet: account pictures, name over address and the unread count as a badge. The drawer no longer has its own account button at the top; Add Account sits under the accounts, and the open account's folders fold from the Folders heading.
