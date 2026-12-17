@@ -150,5 +150,20 @@
   "61a5fa514a6a": "Mac용 Mail에서 메일상자를 선택하고 메일상자 → 메일상자 내보내기를 선택하세요. 사본을 확인하려면 파일 → 메일상자 가져오기에서 Apple Mail을 선택하고 저장한 .mbox 패키지를 가져오세요. 가져온 메일상자에서 오래된 메일과 첨부 파일을 열어 보세요.",
   "5327652e1d46": "iPhone에 이메일이 로컬로 저장되나요?",
   "7ee1e560a6c6": "네. Mail 앱은 메시지를 iPhone에 다운로드합니다. 기기에서 계정을 제거하면 다운로드한 메일도 사라질 수 있습니다. 먼저 중요한 메일을 별도로 저장하고 로그인하지 않아도 열리는지 확인하세요.",
-  "2f046c73f97c": "EML 파일이란? 예시로 알아보는 파일 구조와 여는 방법 - MailVault 블로그"
+  "2f046c73f97c": "EML 파일이란? 예시로 알아보는 파일 구조와 여는 방법 - MailVault 블로그",
+  "8867888cd178": "✅ Premium 필요",
+  "872dd23253d8": "Thunderbird 프로필, 그리고 PST 또는 OLM 파일을 통한 Outlook (Premium)",
+  "9cb2ad4f89ae": "PST·OLM 파일과 Thunderbird 프로필의 메일만 가져오며, Premium에서만 가능합니다. 연락처, 캘린더, 작업은 가져오지 않습니다.",
+  "8a73e013bcd0": "메시지가 아직 Outlook 사서함에 있다면, MailVault는 보관한 뒤 로컬 검색과 오프라인 접근을 위해 개별 .eml 파일로 저장할 수 있습니다. Premium에서는 PST 파일의 메일도 가져옵니다(연락처와 캘린더 항목은 제외). 그 파일이 유일한 사본이라면 PST를 그대로 두고 Outlook으로 여십시오.",
+  "451ac63fd1c8": "예, Premium에서 가능합니다. MailVault는 PST 파일과 Mac용 Outlook의 OLM 파일, 그리고 Thunderbird 프로필의 메일을 가져옵니다. 연락처, 캘린더, 작업은 제외됩니다. MBOX 파일도 가져오며 Gmail, Microsoft 365, Outlook.com, IMAP 계정에 연결합니다.",
+  "3889e8d078ba": "Gmail, Microsoft 365, Outlook.com 및 모든 IMAP 계정, Google Takeout 내보내기 같은 MBOX 파일, Premium에서는 PST·OLM 파일과 Thunderbird 프로필",
+  "00e69216e1f0": "<strong>더 많은 가져오기 원본, 특히 Windows에서.</strong> Outlook 프로필, PST 파일, Exchange Server 사서함, Windows Mail, Thunderbird 프로필을 읽습니다. MailVault는 PST·OLM 파일과 Thunderbird 프로필을 Premium에서만 가져오며, Outlook 프로필, Exchange Server 사서함, Windows Mail은 읽을 수 없습니다.",
+  "8cea74685aac": "<strong>MailStore Home을 선택하십시오.</strong> Windows를 쓰고, PST 파일이나 Outlook·Thunderbird 프로필을 무료로 가져오고 싶고, 첨부파일 검색과 삭제 규칙도 무료로 쓰고 싶으며, 보관 전용 도구로 충분하다면 알맞습니다.",
+  "4b1db073dc4a": "PST·OLM·Thunderbird 가져오기는 Premium, MBOX 가져오기 지원, Exchange 미지원",
+  "f92016dd6fc1": "<strong>PST 및 Exchange 가져오기</strong>: Outlook PST 파일이 있거나 Exchange 서버에서 직접 보관해야 한다면, MailStore는 이 원본들을 무료로 지원합니다. MailVault는 PST 파일을 Premium에서만 가져오며, Exchange 서버에서 직접 보관하는 대신 IMAP 또는 Microsoft Graph로 연결합니다.",
+  "f26bbd24f584": "기업용 규정 준수 기능이 필요하다면 <a href=\"/guides/mailstore-server-alternative.html\" class=\"text-primary-500 hover:text-primary-600 underline\">MailStore Server 대안</a>을 읽어 보십시오. 오래된 메일이 PST 파일에 있다면 MailVault Premium이 그 메일을 가져오고, Windows의 MailStore Home은 무료로 읽습니다. Mac에서 개인 메일을 보관하는 용도라면 MailVault로 충분하며, 기본 앱은 무료입니다.",
+  "af5cd88ef23b": "휴대폰에서도 MailVault를 쓴다면, 컴퓨터에 나오는 코드를 스캔해서 설정하세요. 그룹도 함께 넘어옵니다. 순서, 소속 계정, 색상, 이모지, 어떤 그룹을 접어 두었는지까지요.",
+  "a59b01f71503": "무료의 모든 기능에 더해 아래 22가지 기능. 하나를 골라 작동 방식을 보십시오.",
+  "ccb73661aa3d": "Premium 기능 22개 전체 ↓",
+  "d7c6667a0f51": "앱 온보딩에서 보는 것과 같은 22가지 기능입니다. 기능을 열어 살펴보십시오."
 }

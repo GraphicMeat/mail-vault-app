@@ -101,7 +101,7 @@
       "name": "MailVault는 PST 파일을 열 수 있습니까?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "아니요. MailVault는 MBOX 파일을 가져오고 Gmail, Microsoft 365, Outlook.com, IMAP 계정에 연결합니다. 오래된 메일이 PST 파일에 있다면 Windows의 MailStore Home이 보관할 수 있습니다."
+        "text": "예, Premium에서 가능합니다. MailVault는 PST 파일과 Mac용 Outlook의 OLM 파일, 그리고 Thunderbird 프로필의 메일을 가져옵니다. 연락처, 캘린더, 작업은 제외됩니다. MBOX 파일도 가져오며 Gmail, Microsoft 365, Outlook.com, IMAP 계정에 연결합니다."
       }
     },
     {
@@ -233,7 +233,7 @@
                 <tr class="border-b border-slate-200 dark:border-slate-700">
                   <td class="py-3 pr-4">메일을 가져오는 곳</td>
                   <td class="py-3 pr-4">Gmail, Yahoo Mail, Outlook.com, 모든 IMAP 또는 POP3 메일함, Outlook 2003~2019, Exchange Server 2003~2019, Thunderbird, SeaMonkey, Windows 메일, PST와 EML 파일</td>
-                  <td class="py-3">Gmail, Microsoft 365, Outlook.com, 모든 IMAP 계정. Google Takeout 내보내기 같은 MBOX 파일</td>
+                  <td class="py-3">Gmail, Microsoft 365, Outlook.com 및 모든 IMAP 계정, Google Takeout 내보내기 같은 MBOX 파일, Premium에서는 PST·OLM 파일과 Thunderbird 프로필</td>
                 </tr>
                 <tr class="border-b border-slate-200 dark:border-slate-700">
                   <td class="py-3 pr-4">보관본 저장 방식</td>
@@ -284,7 +284,7 @@
           <h2 class="text-2xl font-semibold text-slate-900 dark:text-slate-100 pt-4">MailStore Home이 앞서는 부분</h2>
 
           <ul class="list-disc pl-6 space-y-2">
-            <li><strong>더 많은 원본, 특히 Windows에서.</strong> Outlook 프로필, PST 파일, Exchange Server 메일함, Windows 메일, Thunderbird 프로필을 읽습니다. MailVault는 PST 파일을 전혀 읽지 못합니다.</li>
+            <li><strong>더 많은 가져오기 원본, 특히 Windows에서.</strong> Outlook 프로필, PST 파일, Exchange Server 사서함, Windows Mail, Thunderbird 프로필을 읽습니다. MailVault는 PST·OLM 파일과 Thunderbird 프로필을 Premium에서만 가져오며, Outlook 프로필, Exchange Server 사서함, Windows Mail은 읽을 수 없습니다.</li>
             <li><strong>무료 첨부 파일 검색.</strong> MailStore Home은 첨부 파일을 무료로 색인합니다. MailVault에서 PDF와 Office 첨부 파일 내부 검색은 Premium입니다.</li>
             <li><strong>무료 삭제 규칙.</strong> 보관 프로필은 보관이 끝난 뒤, 일정 대기 기간이 지난 뒤, 또는 기간 기준으로 메일함에서 메일을 제거할 수 있으며, 보관본에 있다고 확인된 메일만 제거합니다. 플래그가 지정된 메시지는 함께 지우는 옵션을 켜지 않는 한 남겨 둡니다. MailVault에서 자동 정리 규칙과 한 번에 하는 보관 후 삭제는 Premium입니다.</li>
             <li><strong>무료 포터블.</strong> 설치하지 않고 USB 드라이브에서 실행됩니다. MailVault의 포터블 모드는 Windows 전용이며 Premium입니다.</li>
@@ -329,7 +329,7 @@
           <h2 class="text-2xl font-semibold text-slate-900 dark:text-slate-100 pt-4">누가 무엇을 골라야 할까</h2>
 
           <ul class="list-disc pl-6 space-y-2">
-            <li>Windows를 쓰고, 가져올 PST 파일이나 Outlook과 Thunderbird 프로필이 있고, 무료 첨부 파일 검색과 무료 삭제 규칙을 원하며, 보관 전용 도구로 만족한다면 <strong>MailStore Home을 고르십시오</strong>.</li>
+            <li><strong>MailStore Home을 선택하십시오.</strong> Windows를 쓰고, PST 파일이나 Outlook·Thunderbird 프로필을 무료로 가져오고 싶고, 첨부파일 검색과 삭제 규칙도 무료로 쓰고 싶으며, 보관 전용 도구로 충분하다면 알맞습니다.</li>
             <li>Mac이나 Linux를 쓰고, 어디서든 열 수 있는 일반 파일로 보관본을 원하고, Gmail, Microsoft 365, Outlook.com, IMAP을 쓰며, 메일을 읽고 검색하고 간직하는 앱 하나를 원한다면 <strong>MailVault를 고르십시오</strong>.</li>
             <li>회사에 보존 정책, 소송 보존, 감사 로그가 필요하다면 <strong>둘 다 고르지 마십시오</strong>. 그것은 서버의 영역입니다.</li>
           </ul>
@@ -348,7 +348,7 @@
 
           <div class="pt-2">
             <p class="font-semibold text-slate-900 dark:text-slate-100 mb-1">MailVault는 PST 파일을 열 수 있습니까?</p>
-            <p>아니요. MailVault는 MBOX 파일을 가져오고 Gmail, Microsoft 365, Outlook.com, IMAP 계정에 연결합니다. 오래된 메일이 PST 파일에 있다면 Windows의 MailStore Home이 보관할 수 있습니다.</p>
+            <p>예, Premium에서 가능합니다. MailVault는 PST 파일과 Mac용 Outlook의 OLM 파일, 그리고 Thunderbird 프로필의 메일을 가져옵니다. 연락처, 캘린더, 작업은 제외됩니다. MBOX 파일도 가져오며 Gmail, Microsoft 365, Outlook.com, IMAP 계정에 연결합니다.</p>
           </div>
 
           <div class="pt-2">
