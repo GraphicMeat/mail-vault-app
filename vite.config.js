@@ -1,8 +1,9 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { pdfjsAssets } from './scripts/vite-pdfjs-assets.mjs';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), pdfjsAssets()],
   root: '.',
   // The Insights worker is created as a module worker, and its import graph
   // holds a dynamic import that rollup splits into a chunk: IIFE cannot split.

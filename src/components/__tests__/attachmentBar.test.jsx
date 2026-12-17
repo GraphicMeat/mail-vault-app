@@ -61,13 +61,32 @@ vi.mock('lucide-react', () => {
     has: () => true,
   });
 });
-vi.mock('framer-motion', () => ({
-  motion: new Proxy({}, {
-    get: () => React.forwardRef(({ children, initial, animate, exit, transition, ...props }, ref) =>
-      React.createElement('div', { ...props, ref }, children)),
-  }),
-  AnimatePresence: ({ children }) => children,
-}));
+// One component per tag, as framer-motion's own `motion.div` is: a fresh type
+// per access would remount the dialog's content (the viewer) on every render.
+vi.mock('framer-motion', () => {
+  const MotionDiv = React.forwardRef(({ children, initial, animate, exit, transition, ...props }, ref) =>
+    React.createElement('div', { ...props, ref }, children));
+  return {
+    motion: new Proxy({}, { get: () => MotionDiv }),
+    AnimatePresence: ({ children }) => children,
+  };
+});
+// pdf.js draws on a canvas jsdom does not have: one page, no text, counted opens.
+const { pdfOpen } = vi.hoisted(() => ({ pdfOpen: vi.fn() }));
+vi.mock('../../services/pdfjs', () => ({ openPdfDocument: (...a) => pdfOpen(...a) }));
+const fakePdf = () => ({
+  doc: {
+    numPages: 1,
+    getPage: async () => ({
+      getViewport: ({ scale }) => ({ width: 600 * scale, height: 800 * scale, scale }),
+      render: () => ({ promise: Promise.resolve(), cancel() {} }),
+      getTextContent: async () => ({ items: [] }),
+      cleanup() {},
+    }),
+  },
+  TextLayer: class { render() { return Promise.resolve(); } update() {} cancel() {} },
+  destroy: vi.fn(),
+});
 // The view is All Inboxes: the active mailbox is the pseudo-folder.
 vi.mock('../../stores/accountStore', () => ({
   useAccountStore: (selector) => selector({ activeAccountId: 'acct-active', activeMailbox: 'UNIFIED' }),
@@ -111,8 +130,8 @@ beforeEach(() => {
     throw new Error(`unexpected command ${cmd}`);
   });
   existing.clear();
-  URL.createObjectURL = vi.fn(() => 'blob:mock-pdf');
-  URL.revokeObjectURL = vi.fn();
+  pdfOpen.mockReset();
+  pdfOpen.mockImplementation(async () => fakePdf());
 });
 afterEach(() => {
   cleanup();
@@ -177,55 +196,59 @@ describe('AttachmentItem preview', () => {
     expect(read[1]).toEqual({ accountId: 'acct-1', mailbox: 'INBOX', uid: 7, attachmentIndex: 0 });
   });
 
-  it('previews a PDF in a frame', async () => {
+  it('previews a PDF as rendered pages', async () => {
     renderItem(PDF);
     fireEvent.click(screen.getByTestId('attachment-preview'));
 
-    const frame = await screen.findByTestId('attachment-preview-pdf');
-    expect(frame.tagName).toBe('IFRAME');
-    expect(frame.getAttribute('src')).toBe('blob:mock-pdf');
+    const viewer = await screen.findByTestId('attachment-preview-pdf');
+    expect(viewer.tagName).not.toBe('IFRAME');
+    await waitFor(() => expect(viewer.querySelector('[data-testid="attachment-pdf-page"] canvas')).toBeTruthy());
+    expect(pdfOpen).toHaveBeenCalledTimes(1);
   });
 
   // The reported defect: the open preview reloaded over and over. The frame's
   // blob: URL was minted again (and the old one revoked) on every render of
   // the row, because the preview's effect depended on a function the row
   // re-creates each render. Anything that repaints the row while someone is
-  // reading must leave the frame alone.
+  // reading must leave the document alone: pdf.js opens it once.
   describe('does not reload while open', () => {
     const openPdfPreview = async () => {
       const view = renderItem({ ...PDF });
       fireEvent.click(screen.getByTestId('attachment-preview'));
       await screen.findByTestId('attachment-preview-pdf');
+      await waitFor(() => expect(pdfOpen).toHaveBeenCalledTimes(1));
       return view;
     };
     const rowProps = {
       attachmentIndex: 0, emailUid: 7, accountId: 'acct-1', mailbox: 'INBOX',
     };
 
-    it('keeps the PDF frame when the row repaints from its own state', async () => {
+    it('keeps the PDF when the row repaints from its own state', async () => {
       await openPdfPreview();
-      expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
 
       // Download from inside the preview flips downloading/downloadedPath/
-      // justDownloaded on the row: three repaints under the open frame.
+      // justDownloaded on the row: three repaints under the open document.
       fireEvent.click(screen.getByTestId('attachment-preview-download'));
       await waitFor(() => expect(invoke.mock.calls.some(([cmd]) => cmd === 'save_attachment_to')).toBe(true));
-      await waitFor(() => expect(screen.getByTestId('attachment-preview-open')).toBeTruthy());
+      await waitFor(() => expect(screen.getByText('Downloaded')).toBeTruthy());
 
-      expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
-      expect(URL.revokeObjectURL).not.toHaveBeenCalled();
-      expect(screen.getByTestId('attachment-preview-pdf').getAttribute('src')).toBe('blob:mock-pdf');
+      expect(pdfOpen).toHaveBeenCalledTimes(1);
+      expect(pdfOpen.mock.results[0].value).toBeDefined();
+      const { destroy } = await pdfOpen.mock.results[0].value;
+      expect(destroy).not.toHaveBeenCalled();
+      expect(screen.getByTestId('attachment-preview-pdf')).toBeTruthy();
     });
 
-    it('keeps the PDF frame when the parent hands down an equal attachment object again', async () => {
+    it('keeps the PDF when the parent hands down an equal attachment object again', async () => {
       const { rerender } = await openPdfPreview();
       for (let i = 0; i < 3; i += 1) {
         rerender(<AttachmentItem attachment={{ ...PDF }} {...rowProps} />);
       }
       await act(async () => {});
 
-      expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
-      expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+      expect(pdfOpen).toHaveBeenCalledTimes(1);
+      const { destroy } = await pdfOpen.mock.results[0].value;
+      expect(destroy).not.toHaveBeenCalled();
     });
 
     it('reads the bytes once however often the row repaints', async () => {
@@ -239,9 +262,15 @@ describe('AttachmentItem preview', () => {
 
     it('still reloads for a different attachment', async () => {
       const { rerender } = await openPdfPreview();
+      invoke.mockImplementation(async (cmd) => {
+        if (cmd === 'cached_attachment_path') return null;
+        if (cmd === 'maildir_read_attachment') return 'JVBERi0xLjUK';
+        return null;
+      });
       rerender(<AttachmentItem attachment={{ ...PDF, filename: 'other.pdf' }} {...rowProps} attachmentIndex={1} />);
-      await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledTimes(2));
-      expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(pdfOpen).toHaveBeenCalledTimes(2));
+      const { destroy } = await pdfOpen.mock.results[0].value;
+      await waitFor(() => expect(destroy).toHaveBeenCalledTimes(1));
     });
   });
 
@@ -249,6 +278,19 @@ describe('AttachmentItem preview', () => {
     renderItem(ZIP);
     expect(screen.queryByTestId('attachment-preview')).toBeNull();
     expect(screen.getByTestId('attachment-download')).toBeTruthy();
+  });
+
+  it('offers Open in default app inside the preview, caching the file first', async () => {
+    renderItem(PNG);
+    fireEvent.click(screen.getByTestId('attachment-preview'));
+    await screen.findByTestId('attachment-preview-image');
+    expect(screen.getByTestId('attachment-preview-download')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('attachment-preview-open'));
+    await waitFor(() => expect(invoke.mock.calls.some(([cmd]) => cmd === 'open_file')).toBe(true));
+    const order = invoke.mock.calls.map(([cmd]) => cmd).filter((cmd) => cmd === 'cache_attachment' || cmd === 'open_file');
+    expect(order).toEqual(['cache_attachment', 'open_file']);
+    expect(invoke.mock.calls.find(([cmd]) => cmd === 'open_file')[1]).toEqual({ path: '/cache/acct-1_INBOX_7_0_invoice.pdf' });
   });
 
   it('downloads from inside the preview', async () => {

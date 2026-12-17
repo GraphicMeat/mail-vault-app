@@ -227,6 +227,7 @@ fn main() {
     let builder = builder
         .manage(NativeText::default())
         .manage(zoom::ZoomState::default())
+        .manage(zoom::ZoomCapture::default())
         .manage(native_lease::Leases::default())
         .manage(backup::NativeBackupAccess::default())
         .manage(bulk::HeldBulkPaths::default())
@@ -293,6 +294,7 @@ fn main() {
             app_windows::open_auxiliary_window,
             zoom::set_text_scale,
             zoom::zoom_window,
+            zoom::set_zoom_capture,
             zoom::e2e_zoom_levels,
             vault_flags::vault_apply_flags,
             vault_flags::vault_rename_mailbox,

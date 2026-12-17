@@ -12,7 +12,7 @@
 // `attachmentReminderLocked`: the reminder is Premium here and this account has none.
 // Search history: `searchHistoryCount`, `filterUsageCount`, `onClearSearchHistory`,
 // `onClearFilterHistory`. Desktop-only blocks come in as nodes: `defaultMailApp`, `composeOpenMode`,
-// `updateTrack`, `dailyTips`. `copy`: a row's text in the app's own
+// `updateTrack`, `dailyTips`, `previewTextRecognition` (a row in Attachments). `copy`: a row's text in the app's own
 // words where desktop's names a computer part (`refreshOnLaunchHint`, `autoDownloadHint`,
 // `swipeLabel`, `swipeHint`); `sendDelayWarning: false` drops the "stay awake" warning.
 import React from 'react';
@@ -44,6 +44,7 @@ export const BEHAVIOR_ROWS = ['closeToTray', 'refreshInterval', 'search'];
 export function BehaviorView({ values, onChange, rows = BEHAVIOR_ROWS, swipeActions, afterDeleteModes = AFTER_DELETE_MODES,
   sameAccountApplies, attachmentReminderLocked = false, searchHistoryCount = 0, filterUsageCount = 0,
   onClearSearchHistory, onClearFilterHistory, defaultMailApp = null, composeOpenMode = null, updateTrack = null, dailyTips = null,
+  previewTextRecognition = null,
   copy = {}, sendDelayWarning = true }) {
   const t = useT();
   const shown = new Set(rows);
@@ -183,6 +184,7 @@ export function BehaviorView({ values, onChange, rows = BEHAVIOR_ROWS, swipeActi
             </div>
           )}
         </div>
+        {previewTextRecognition}
       </div>
 
       {composeOpenMode}

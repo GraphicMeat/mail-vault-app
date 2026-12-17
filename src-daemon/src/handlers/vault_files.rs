@@ -127,6 +127,14 @@ pub(crate) async fn finished_export(events: &mut tokio::sync::broadcast::Receive
     }
 }
 
+/// `ocr_recognize_lines` answers within this, below its 60s reply budget
+/// (`rpc_registry::OCR_LINES`), so the app hears the daemon's own error.
+const OCR_CAP: std::time::Duration = std::time::Duration::from_secs(50);
+
+fn ocr_reply(bytes: &[u8]) -> Result<Value, String> {
+    serde_json::to_value(crate::ocr_lines::recognize_lines(bytes)?).map_err(|e| e.to_string())
+}
+
 pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {
     Some(match method {
         "maildir_read" => {
@@ -621,6 +629,23 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let mailbox = req!(str_arg(&id, params, "mailbox"));
             done(id, prefetch_attachments_for(state, stamp, &account_id, &mailbox).await.map(|n| Value::from(n as u64)))
         }
+        // The attachment preview's selectable-text overlay: lines and their
+        // boxes for one image the app already holds (`image`, base64).
+        // Not the index worker's extractor: a preview never queues behind
+        // index OCR, and it runs at normal QoS.
+        "ocr_recognize_lines" => {
+            use base64::Engine;
+            let image = req!(str_arg(&id, params, "image"));
+            let bytes = match base64::engine::general_purpose::STANDARD.decode(image.trim()) {
+                Ok(bytes) => bytes,
+                Err(e) => return Some(RpcResponse::error(id, crate::ipc::INVALID_PARAMS, format!("ocr: image is not base64: {e}"))),
+            };
+            let result = match tokio::time::timeout(OCR_CAP, blocking(move || ocr_reply(&bytes))).await {
+                Ok(r) => r.and_then(|r| r),
+                Err(_) => Err("ocr: timed out".to_owned()),
+            };
+            done(id, result)
+        }
         _ => return None,
     })
 }
@@ -753,6 +778,48 @@ mod tests {
         let b_cache = root.path().join("attachment_cache").join("b_INBOX_7_0").join("pixel.png");
         assert!(!a_cache.exists() && a_mark.is_none_or(|uid| uid == 0), "old attachment/prefetch recreated retired A publication; cache={}, highwater={a_mark:?}, outcomes={outcomes:?}, B={b:?}", a_cache.exists());
         assert!(b.result.is_some() && b_cache.exists(), "independent B attachment remains available");
+    }
+
+    #[tokio::test]
+    async fn ocr_recognize_lines_refuses_bytes_that_are_not_base64() {
+        let (_t, s) = st(true);
+        let r = call(&s, "ocr_recognize_lines", json!({"image": "not base64 !!", "mime": "image/png"})).await;
+        assert!(r.result.is_none(), "no reply for bad base64: {:?}", r.result);
+        assert!(r.error.is_some_and(|e| !e.message.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn ocr_recognize_lines_answers_this_platforms_shape() {
+        use base64::Engine;
+        let (_t, s) = st(true);
+        let png = fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/hello_top.png")).unwrap();
+        let image = base64::engine::general_purpose::STANDARD.encode(png);
+        let r = call(&s, "ocr_recognize_lines", json!({"image": image, "mime": "image/png"})).await;
+        let out = r.result.unwrap_or_else(|| panic!("ocr error: {:?}", r.error.map(|e| e.message)));
+        if cfg!(any(target_os = "macos", windows)) {
+            assert_eq!(out["supported"], json!(true), "{out}");
+            assert_eq!(out["reason"], Value::Null);
+            let lines = out["lines"].as_array().unwrap();
+            let hello = lines.iter().find(|l| l["text"].as_str().is_some_and(|t| t.to_lowercase().contains("hello"))).unwrap_or_else(|| panic!("no hello line: {out}"));
+            for key in ["x", "y", "w", "h"] {
+                assert!(hello[key].as_f64().is_some_and(|v| (0.0..=1.0).contains(&v)), "{key} in 0..1: {hello}");
+            }
+        } else {
+            assert_eq!(out, json!({"supported": false, "reason": "unsupported-platform", "lines": []}));
+        }
+    }
+
+    #[tokio::test]
+    async fn ocr_recognize_lines_refuses_bytes_that_are_not_an_image_where_ocr_runs() {
+        use base64::Engine;
+        let (_t, s) = st(true);
+        let image = base64::engine::general_purpose::STANDARD.encode(b"definitely not an image");
+        let r = call(&s, "ocr_recognize_lines", json!({"image": image, "mime": "image/png"})).await;
+        if cfg!(any(target_os = "macos", windows)) {
+            assert!(r.error.is_some(), "undecodable image is an error: {:?}", r.result);
+        } else {
+            assert_eq!(r.result.unwrap()["supported"], json!(false));
+        }
     }
 
     #[tokio::test]

@@ -639,6 +639,10 @@ export const useSettingsStore = create(
       // carries none (utils/missingAttachment.js).
       attachmentReminder: true,
 
+      // The attachment preview lays recognized text over images and scanned
+      // PDF pages (the daemon's OCR: Apple Vision, Windows OCR). Off by default.
+      previewTextRecognition: false,
+
       // Layout settings
       layoutMode: 'three-column', // 'three-column' | 'two-column'
       viewStyle: 'list', // 'list' | 'chat'
@@ -1540,6 +1544,7 @@ export const useSettingsStore = create(
       setDaemonAlwaysOn: (on) => set({ daemonAlwaysOn: !!on }),
       setAutoDownloadAttachments: (on) => set({ autoDownloadAttachments: on }),
       setAttachmentReminder: (on) => set({ attachmentReminder: !!on }),
+      setPreviewTextRecognition: (on) => set({ previewTextRecognition: !!on }),
 
       // Layout settings
       setLayoutMode: (mode) => set({ layoutMode: mode }),
@@ -2026,6 +2031,7 @@ export const useSettingsStore = create(
           searchIndexBodies: true,
           searchIndexAttachments: true,
           searchIndexImageText: true,
+          previewTextRecognition: false,
           cleanupRules: [],
           cleanupRulesDisarmed: false,
           cleanupLastRun: null,

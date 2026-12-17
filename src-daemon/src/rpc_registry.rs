@@ -219,6 +219,11 @@ const DELETE_QUEUE_RUN: Budget = Budget::Unbounded;
 /// rows again and reloads to see what came back.
 const MESSAGES_RESTORE: Budget = secs(150);
 
+/// The attachment preview's OCR of one image (`ocr_recognize_lines`): Vision
+/// loads its text models on the first call of a daemon's life, which alone
+/// can take seconds. The daemon's own 50s cap answers first.
+const OCR_LINES: Budget = secs(60);
+
 /// Ungated, no vault access, one atomic store per registered token.
 const CANCEL_TOKEN: Budget = secs(30);
 
@@ -598,6 +603,7 @@ pub(crate) const METHODS: &[Method] = &[
     row("oauth2_google_clients", Domain::Oauth2, LEGACY),
     row("oauth2_microsoft_personal", Domain::Oauth2, LEGACY),
     row("oauth2_refresh", Domain::Oauth2, LEGACY),
+    row("ocr_recognize_lines", Domain::VaultFiles, OCR_LINES).foreground(),
     row("op_journal_clear", Domain::Journal, ONE_ROW),
     row("op_journal_queue", Domain::Journal, ONE_ROW),
     row("op_journal_read", Domain::Journal, ONE_ROW),
@@ -883,6 +889,7 @@ mod tests {
         "people.owners",
         "compose.reply_context",
         "compose.check",
+        "ocr_recognize_lines",
     ];
 
     /// `blitz::is_foreground` before the table (oracle); only rows that exist

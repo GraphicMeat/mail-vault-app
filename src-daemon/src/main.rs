@@ -76,6 +76,7 @@ mod netgate;
 #[cfg(test)]
 mod oauth_mock_tests;
 mod oauth_tokens;
+mod ocr_lines;
 mod people_index;
 mod row_identity_job;
 mod people_snapshot;

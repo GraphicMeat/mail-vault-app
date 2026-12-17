@@ -39,3 +39,8 @@ html.platform-mac.tauri-window:not(.main-window) [data-window-titlebar] { paddin
 html.platform-win body[data-auxiliary-window="settings"] .fixed:has(.settings-window) { top: var(--window-caption-h); }
 html.platform-win body[data-auxiliary-window="settings"] .settings-window { height: calc(100dvh - var(--window-caption-h)); }
 html.platform-win .compose-bridge-error { top: calc(var(--window-caption-h) + 8px); }
+
+/* The attachment preview fills the window (AttachmentPreviewDialog.jsx): its header clears the
+   macOS lights and centres them in a 56px row; on Windows it starts below WindowCaption. */
+html.platform-mac.tauri-window .attachment-preview-header { padding-left: 88px; min-height: 56px; }
+html.platform-win .attachment-preview-overlay { top: var(--window-caption-h); }

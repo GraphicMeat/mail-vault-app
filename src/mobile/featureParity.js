@@ -41,8 +41,9 @@ export const FEATURES = Object.freeze({
   },
   attachments: {
     status: 'on', title: 'Attachments (open, save, preview)',
-    desktop: C('email/AttachmentBar.jsx', 'email/AttachmentPreviewDialog.jsx', 'compose/AttachmentChip.jsx'),
+    desktop: C('email/AttachmentBar.jsx', 'email/AttachmentPreviewDialog.jsx', 'email/AttachmentViewer.jsx', 'compose/AttachmentChip.jsx'),
     phone: ['src/mobile/AttachmentChip.jsx'],
+    why: 'Desktop previews in its own viewer (zoom, hand, selectable PDF text, OCR when on). The phone opens the system previewer (Quick Look), which zooms natively and selects text with Live Text, so it does not take AttachmentViewer.',
   },
   pgp: {
     status: 'on', title: 'OpenPGP status',

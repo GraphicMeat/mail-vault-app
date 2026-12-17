@@ -203,6 +203,7 @@ export const settingSearchGroups = [
     ['settings.behavior.autoRefreshInterval', 'sync refresh interval automatic check'],
     ['settings.behavior.autoDownloadAttachments', 'attachments download automatic'],
     ['settings.behavior.attachmentReminder', 'attachment reminder forgot missing send'],
+    ['settings.behavior.previewTextRecognition', 'recognize text ocr preview attachment image scanned pdf select copy live text'],
     ['settings.behavior.sendDelay', 'undo send delay sending'],
     ['settings.behavior.markEmailsRead', 'mark read unread delay'],
     ['settings.behavior.delayBeforeMarkingRead', 'mark read delay seconds'],
@@ -496,6 +497,7 @@ const NOT_ON_PHONE = {
   'storage format: the phone keeps mail in SQLite, there is no on-disk format to choose': ['settings.storage.formatLabel'],
   'empty vault: the phone keeps no vault to empty; removing an account removes its mail': ['settings.storage.dangerZone'],
   'image text (OCR) runs on desktop only': ['settings.searchIndex.imageText'],
+  'the phone previews attachments in the system viewer (Quick Look), which selects text itself': ['settings.behavior.previewTextRecognition'],
   'mailbox concurrency: a desktop search speed setting; the phone searches its own index': ['settings.searchIndex.concurrency'],
   'download modes: the phone keeps a window of recent mail per account (Keep mail from the last)': ['settings.storage.downloadMode'],
   'runs from a portable drive, which a phone cannot': [

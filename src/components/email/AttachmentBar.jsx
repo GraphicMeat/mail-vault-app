@@ -369,10 +369,13 @@ export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountI
       const path = downloadedPath ?? await send('cache_attachment', location);
       setDownloadedPath(path);
       await invoke('open_file', { path });
+      return true;
     } catch (err) {
       console.error('[Attachment] Open externally failed:', err);
       setError(t('email.attachments.failedDownload'));
       setTimeout(() => setError(null), 3000);
+      // The preview dialog covers the row: it shows its own error on false.
+      return false;
     } finally {
       setDownloading(false);
     }
@@ -580,10 +583,9 @@ export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountI
           attachment={attachment}
           kind={kind}
           loadContent={ensureContent}
-          downloadedPath={downloadedPath}
           onDownload={() => handleDownload()}
           onSaveAs={handleSaveAs}
-          onOpen={handleOpen}
+          onOpen={openExternally}
           onClose={() => setPreviewOpen(false)}
         />
       )}

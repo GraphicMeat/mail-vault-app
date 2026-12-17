@@ -291,6 +291,7 @@ export const RPC_METHODS = Object.freeze([
   "oauth2_google_clients",
   "oauth2_microsoft_personal",
   "oauth2_refresh",
+  "ocr_recognize_lines",
   "op_journal_clear",
   "op_journal_queue",
   "op_journal_read",

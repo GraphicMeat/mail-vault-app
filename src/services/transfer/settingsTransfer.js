@@ -21,7 +21,7 @@ export const GLOBAL_SETTINGS_ALLOWLIST = [
   'autoSaveDrafts', 'autoSaveInterval', 'spellcheckEnabled', 'composeContextVisible', 'composeContextSplit', 'closeToTray', 'composeOpenMode',
   'refreshInterval', 'refreshOnLaunch', 'badgeEnabled', 'badgeMode', 'markAsReadMode',
   'markAsReadDelay', 'confirmBeforeDelete', 'afterDeleteSelect', 'afterDeleteSameAccount', 'trackpadSwipeEnabled', 'updateTrack',
-  'autoDownloadAttachments', 'attachmentReminder', 'layoutMode', 'viewStyle', 'emailListStyle', 'listPreviewLines', 'listDensity', 'accountRowMarks', 'folderIconStyle', 'emailListGrouping',
+  'autoDownloadAttachments', 'attachmentReminder', 'previewTextRecognition', 'layoutMode', 'viewStyle', 'emailListStyle', 'listPreviewLines', 'listDensity', 'accountRowMarks', 'folderIconStyle', 'emailListGrouping',
   'emailListView', 'listTimelineVisible', 'hideViewMail', 'hideViewMailViews', 'explorerGrouping', 'explorerDateDepth',
   'insightsPreferences', 'threadReaderLayout', 'threadSortOrder', 'threadMode',
   'emailRowHighlight', 'dateFormat', 'customDateFormat', 'timeFormat', 'language',

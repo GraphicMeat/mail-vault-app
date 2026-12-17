@@ -11,6 +11,7 @@ import { afterDeleteRule } from '../../stores/slices/unifiedHelpers';
 import { DesktopViewEnv } from './DesktopViewEnv';
 import { BehaviorView } from './views/BehaviorView';
 import { DailyTipsSetting } from './DailyTipsSetting';
+import { PreviewTextRecognitionSetting } from './PreviewTextRecognitionSetting';
 
 const SWIPES = SWIPE_ACTIONS.map(value => ({ value, labelKey: SWIPE_ACTION_LABELS[value] }));
 
@@ -147,7 +148,8 @@ export function BehaviorSettings() {
         searchHistoryCount={searchHistory.length} filterUsageCount={filterUsageHistory.length}
         onClearSearchHistory={clearSearchHistory} onClearFilterHistory={clearFilterHistory}
         defaultMailApp={<DefaultMailApp />} composeOpenMode={<ComposeOpenMode />}
-        updateTrack={updateTrackSection} dailyTips={<DailyTipsSetting />} />
+        updateTrack={updateTrackSection} dailyTips={<DailyTipsSetting />}
+        previewTextRecognition={<PreviewTextRecognitionSetting />} />
     </DesktopViewEnv>
   );
 }

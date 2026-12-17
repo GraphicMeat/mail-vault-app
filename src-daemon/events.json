@@ -69,7 +69,8 @@
     "tray-open-account",
     "update-available",
     "update-download-progress",
-    "vault-status"
+    "vault-status",
+    "zoom-capture"
   ],
   "frontend": [
     "compose-window-message",

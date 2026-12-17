@@ -210,14 +210,18 @@ describe('Connected Attachments', function () {
     expect(await closePreview()).toBe(true);
   });
 
-  it('previews the PDF in a frame', async function () {
+  it('previews the PDF as rendered pages', async function () {
     expect(await clickInItem(ATTACHMENT_PDF, 'attachment-preview')).toBe(true);
+    // pdf.js draws each page into a canvas inside the viewer (no frame, no blob: URL).
     await browser.waitUntil(
-      () => browser.execute(() => !!document.querySelector('[data-testid="attachment-preview-pdf"]')),
-      { timeout: 20_000, interval: 250, timeoutMsg: 'the PDF frame never rendered' },
+      () => browser.execute(() => {
+        const canvas = document.querySelector('[data-testid="attachment-preview-pdf"] [data-testid="attachment-pdf-page"] canvas');
+        return !!canvas && canvas.width > 0 && canvas.height > 0;
+      }),
+      { timeout: 20_000, interval: 250, timeoutMsg: 'the PDF page never rendered' },
     );
-    const src = await browser.execute(() => document.querySelector('[data-testid="attachment-preview-pdf"]').getAttribute('src'));
-    expect(src.startsWith('blob:')).toBe(true);
+    expect(await browser.execute(() => !!document.querySelector('[data-testid="attachment-preview-pdf"] iframe'))).toBe(false);
+    expect(await browser.execute(() => !!document.querySelector('[data-testid="attachment-preview-open"]'))).toBe(true);
     expect(await closePreview()).toBe(true);
   });
 

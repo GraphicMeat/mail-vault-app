@@ -207,6 +207,8 @@ describe('daemon-owned commands', () => {
       // routes (2026-09-29).
       'mbox_upload_cancel', 'mbox_upload_discard', 'mbox_upload_pause', 'mbox_upload_resume', 'mbox_upload_status',
       'oauth2_auth_url', 'oauth2_exchange', 'oauth2_google_clients', 'oauth2_microsoft_personal', 'oauth2_refresh',
+      // The attachment preview's text recognition (services/previewOcr.js).
+      'ocr_recognize_lines',
       'op_journal_clear', 'op_journal_queue', 'op_journal_read',
       'pause_migration',
       'prefetch_attachments',

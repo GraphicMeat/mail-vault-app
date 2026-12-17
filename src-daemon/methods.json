@@ -290,6 +290,7 @@
   {"name": "oauth2_google_clients", "replySecs": null},
   {"name": "oauth2_microsoft_personal", "replySecs": null},
   {"name": "oauth2_refresh", "replySecs": null},
+  {"name": "ocr_recognize_lines", "replySecs": 60},
   {"name": "op_journal_clear", "replySecs": 30},
   {"name": "op_journal_queue", "replySecs": 30},
   {"name": "op_journal_read", "replySecs": 30},

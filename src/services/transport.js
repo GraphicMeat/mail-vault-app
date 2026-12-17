@@ -166,6 +166,8 @@ export const DAEMON_OWNED = new Set([
   'insights_begin_snapshot', 'insights_read_page', 'insights_release_snapshot',
   // Task 4.2: a pure reqwest fetch, no vault/app_dir/state at all.
   'fetch_remote_asset',
+  // Text in an attachment preview's picture (Apple Vision, Windows OCR); services/previewOcr.js.
+  'ocr_recognize_lines',
   // OpenPGP keys live in the keychain; the daemon lists, imports and removes them.
   'pgp.list_keys', 'pgp.import_key', 'pgp.remove_key',
   // Send-as aliases: what the provider lists (Gmail over OAuth) and what the

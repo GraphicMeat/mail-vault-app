@@ -10,6 +10,32 @@ use mailvault_core::window_zoom::{WindowZoom, ZoomStep};
 #[derive(Default)]
 pub(crate) struct ZoomState(std::sync::Mutex<WindowZoom>);
 
+/// Windows whose page zooms its own content (the attachment preview): View >
+/// Zoom In / Zoom Out / Actual Size go to that page as a `zoom-capture` event
+/// instead of zooming the window (utils/zoomShortcut.js `captureZoomKeys`).
+#[derive(Default)]
+pub(crate) struct ZoomCapture(std::sync::Mutex<std::collections::HashSet<String>>);
+
+#[tauri::command]
+pub(crate) fn set_zoom_capture(window: tauri::WebviewWindow, on: bool) {
+    let state = window.state::<ZoomCapture>();
+    if let Ok(mut labels) = state.0.lock() {
+        if on {
+            labels.insert(window.label().to_string());
+        } else {
+            labels.remove(window.label());
+        }
+    };
+}
+
+fn step_name(step: ZoomStep) -> &'static str {
+    match step {
+        ZoomStep::In => "in",
+        ZoomStep::Out => "out",
+        ZoomStep::Reset => "reset",
+    }
+}
+
 fn set_level(window: &tauri::WebviewWindow, level: f64) {
     if let Err(e) = window.set_zoom(level) {
         warn!("[zoom] {}: {}", window.label(), e);
@@ -52,7 +78,14 @@ fn step_window(window: &tauri::WebviewWindow, step: ZoomStep) {
 /// View > Zoom In / Zoom Out / Actual Size: the key window, whichever it is.
 pub(crate) fn step_focused_window(app: &tauri::AppHandle, step: ZoomStep) {
     if let Some(window) = app.webview_windows().into_values().find(|w| w.is_focused().unwrap_or(false)) {
-        step_window(&window, step);
+        let captured = window.state::<ZoomCapture>().0.lock().map(|labels| labels.contains(window.label())).unwrap_or(false);
+        if captured {
+            if let Err(e) = window.emit_to(window.label(), "zoom-capture", step_name(step)) {
+                warn!("[zoom] capture {}: {}", window.label(), e);
+            }
+        } else {
+            step_window(&window, step);
+        }
     }
 }
 
@@ -67,6 +100,9 @@ pub(crate) fn open_at_text_scale(window: &tauri::WebviewWindow) {
 }
 
 pub(crate) fn forget_window(window: &tauri::Window) {
+    if let Ok(mut labels) = window.state::<ZoomCapture>().0.lock() {
+        labels.remove(window.label());
+    };
     let state = window.state::<ZoomState>();
     if let Ok(mut zoom) = state.0.lock() {
         zoom.forget(window.label());
