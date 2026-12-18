@@ -37,8 +37,11 @@
 }
 /* The item also holds the lesson band and month header above the face
    (MailGrid `header`): pointing at those must not light the email. */
-.ios-row[data-hovered] .ios-face:hover {
+:where(.ios-row[data-hovered]) .ios-face:hover {
   background: var(--mail-surface-hover);
+}
+[data-theme='dark'] .ios-mail[data-highlight] :where(.ios-face) {
+  background: var(--mail-bg);
 }
 .ios-row:is([data-current], [data-selected]) .ios-face {
   background: var(--mail-accent-tint);
