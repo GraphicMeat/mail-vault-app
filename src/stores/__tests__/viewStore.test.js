@@ -491,6 +491,48 @@ describe('the badge counts after a change', () => {
 
 /// Field values arriving one rendered row at a time would group every row as
 /// "no value" and then reshuffle the list under the reader.
+describe('the open view after new mail', () => {
+  const evaluateCalls = () => harness.daemonCall.mock.calls.filter(([method]) => method === 'views.evaluate');
+  const answer = (counts, rows) => harness.daemonCall.mockImplementation(async (method) => {
+    if (method === 'views.counts') return counts;
+    if (method === 'views.evaluate') return { available: true, rows, total: rows.length };
+    if (method === 'views.folders') return { available: true, folders: [] };
+    return {};
+  });
+
+  beforeEach(() => {
+    useViewStore.setState({ views: [STARRED, MINE] });
+    useSearchStore.getState().showRows([row(1)]);
+    useViewStore.setState({ activeViewId: 'v1', counts: { v1: 1 }, loading: false, activeFolderKey: null, viewFolders: [] });
+  });
+
+  it('runs the open view again when its count changes, and shows the new mail in place', async () => {
+    answer({ v1: 2 }, [row(2), row(1)]);
+    await useViewStore.getState().refreshCounts();
+    await vi.waitFor(() => expect(evaluateCalls()).toHaveLength(1));
+    expect(evaluateCalls()[0][1]).toEqual(expect.objectContaining({ viewId: 'v1' }));
+    await vi.waitFor(() => expect(useSearchStore.getState().searchResults.map(email => email.uid)).toEqual([2, 1]));
+    expect(useViewStore.getState().loading).toBe(false);
+    expect(useViewStore.getState().activeViewId).toBe('v1');
+  });
+
+  it('leaves the open view alone when its count is the same', async () => {
+    answer({ v1: 1 }, [row(1)]);
+    await useViewStore.getState().refreshCounts();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(evaluateCalls()).toHaveLength(0);
+  });
+
+  it('runs it again once, not again for the count its own run asks for', async () => {
+    answer({ v1: 2 }, [row(2), row(1)]);
+    await useViewStore.getState().refreshCounts();
+    await vi.waitFor(() => expect(evaluateCalls()).toHaveLength(1));
+    await useViewStore.getState().refreshCounts();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(evaluateCalls()).toHaveLength(1);
+  });
+});
+
 describe('a view grouped by a custom field', () => {
   const GROUPED = { id: 'v2', name: 'By priority', icon: 'tag', position: 4, builtin: null, def: { group: 'field:f1' } };
   let loadRowValues;

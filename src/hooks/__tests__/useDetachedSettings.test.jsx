@@ -19,7 +19,7 @@ vi.mock('@tauri-apps/api/webviewWindow', () => ({ WebviewWindow: { getByLabel: v
 
 const { invoke } = await import('@tauri-apps/api/core');
 const { emitTo } = await import('@tauri-apps/api/event');
-const { useDetachedSettings, settingsOpensInWindow } = await import('../useDetachedSettings');
+const { useDetachedSettings, settingsOpensInWindow, hasAppWindows } = await import('../useDetachedSettings');
 
 beforeEach(() => { vi.clearAllMocks(); ready.length = 0; existing = null; });
 afterEach(cleanup);
@@ -96,6 +96,13 @@ describe('settingsOpensInWindow', () => {
 
   it('keeps it in the page where there are no windows (the website demo)', () => {
     expect(settingsOpensInWindow({})).toBe(false);
+  });
+
+  it('keeps it in the page on the phone, whose shell has no windows to open', () => {
+    const phone = { __TAURI_INTERNALS__: {}, document: { documentElement: { dataset: { shell: 'mobile' } } } };
+    expect(settingsOpensInWindow(phone)).toBe(false);
+    expect(hasAppWindows(phone)).toBe(false);
+    expect(hasAppWindows({ __TAURI_INTERNALS__: {}, document: { documentElement: { dataset: { shell: 'desktop' } } } })).toBe(true);
   });
 
   it('keeps it in the page under WebDriver unless a spec asks for the window', () => {

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Fixed: a saved view on screen did not show an email that just arrived until you switched to another folder and back. The open view now updates in place when the mail it holds changes, on desktop and the phone.
+- Fixed: on the phone, Settings did not open.
+- Changed: the compose window's From list heads each account group, as the sidebar does, on desktop and the phone.
+- Changed: on the phone, Send later opens as a sheet from the bottom of the screen.
+- Changed: on the iPhone Duo, an open email's close button sits in the right-hand rail, above Compose.
 - Changed: a new install follows the system's light or dark appearance, and keeps following it as the system switches. Settings > Appearance offers System beside Light and Dark; an install that already picked Light or Dark keeps its pick.
 - Removed: the light/dark switch from the sidebar's bottom bar and its More menu. Appearance is in Settings.
 - Added: a right click on an account in the sidebar, or a long press on the phone, offers Copy address. A long press on the phone no longer selects the account's text.

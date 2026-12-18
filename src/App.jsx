@@ -79,7 +79,7 @@ import { useLifecycleStore, runLessonAction } from './stores/lifecycleStore';
 import { useUpdateAvailable } from './hooks/useUpdateAvailable';
 import { usePipelineCoordinator } from './hooks/usePipelineCoordinator';
 import { useSettingsWindow } from './hooks/useSettingsWindow';
-import { useDetachedSettings, settingsOpensInWindow } from './hooks/useDetachedSettings';
+import { useDetachedSettings, settingsOpensInWindow, hasAppWindows } from './hooks/useDetachedSettings';
 import { useExportWindow } from './hooks/useExportWindow';
 import { currentQuickActionScopeSnapshot, watchQuickActionScope } from './hooks/useQuickActionConfiguration';
 import { useSearchIndexConfig } from './hooks/useSearchIndexConfig';
@@ -258,9 +258,8 @@ function App() {
   const closeExport = useExportStore(s => s.closeExport);
   const openSamples = useExportStore(s => s.openSamples);
   const closeSamples = useExportStore(s => s.closeSamples);
-  // The export in a window of its own, and back into the dialog.
-  // Not window.__TAURI__: the website demo fakes that one, and has no windows.
-  const isTauri = Boolean(window.__TAURI_INTERNALS__);
+  // The export in a window of its own, and back into the dialog: desktop only (no demo, no phone).
+  const isTauri = hasAppWindows();
   // `initial` is the dialog's { format, files, social? } on the way out and the
   // window's on the way back, each panel's choices under its own name.
   const { popOut: popOutExport } = useExportWindow({
@@ -302,11 +301,10 @@ function App() {
       };
     },
   });
-  // Desktop: Settings only in its own window (useDetachedSettings `open`). The in-page copy is
-  // for the website demo and WebDriver specs (settingsOpensInWindow).
+  // Desktop: Settings in its own window; in the page for the demo, the phone and WebDriver (settingsOpensInWindow).
   const openSettings = useCallback(async (request) => {
     if (settingsOpensInWindow()) { await openSettingsWindow(request); return; }
-    if (!request?.tab && await focusDetachedSettings()) return;
+    if (hasAppWindows() && !request?.tab && await focusDetachedSettings()) return;
     openSettingsHere(request);
   }, [focusDetachedSettings, openSettingsHere, openSettingsWindow]);
   const [settingsLocation, setSettingsLocation] = useState('');

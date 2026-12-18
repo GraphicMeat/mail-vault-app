@@ -220,6 +220,7 @@ export const EmailSelector = original
           kind: row.kind,
           locked,
           detail: hint || undefined,
+          group: row.section ?? null,
         };
       });
       if (props.testId === 'compose-from') return <SenderPicker {...props} options={options} />;

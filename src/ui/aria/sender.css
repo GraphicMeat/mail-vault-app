@@ -89,3 +89,16 @@
   outline: 2px solid var(--mail-accent-text);
   outline-offset: -2px;
 }
+/* An account group's name over its accounts, as the sidebar heads them. */
+.sender-group + .sender-group,
+.sender-option + .sender-group {
+  margin-top: 4px;
+  border-top: 1px solid var(--mail-border);
+  padding-top: 4px;
+}
+.sender-group-name {
+  padding: 6px 10px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mail-text-muted);
+}

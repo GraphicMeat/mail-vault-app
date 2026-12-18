@@ -45,4 +45,5 @@ export const RecipientCopies = null;
 export const FilterSheet = null;
 export const useCompactReview = () => false;
 export const OperatorSheet = null;
+export const PanelSheet = null;
 export const GroupCell = null;

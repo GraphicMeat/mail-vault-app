@@ -253,9 +253,16 @@ export const useViewStore = create((set, get) => ({
             unreadCounts[id] = value.unread;
           } else counts[id] = value;
         }
+        const before = get().counts;
         set({ counts, unreadCounts });
         // `{}` is the index not answering; anything else is it answering.
-        if (Object.keys(next).length) get().rerunUnanswered();
+        if (Object.keys(next).length && !get().rerunUnanswered()) {
+          // The open view holds more or less mail than when it ran (new mail
+          // arrived, one was moved in from elsewhere): show it in place. Only
+          // on a change, so the count its own run asks for does not run it again.
+          const open = get().activeViewId;
+          if (open && open in before && open in counts && before[open] !== counts[open]) void get().refreshOpenView();
+        }
         // Whatever changed what a view counts changed what it holds. Not on
         // the early return above: an index mid-build would answer "unknown"
         // and briefly show every hidden message again.
@@ -362,6 +369,44 @@ export const useViewStore = create((set, get) => ({
     // The badge beside every view is only true as of its last count, and
     // opening one is the moment a person looks at them.
     void get().refreshCounts();
+    return true;
+  },
+
+  /// Runs the open view again in place, for mail that came or went while it
+  /// was on screen: no loading state, the folder it is narrowed to, the search
+  /// box and the selection left as they are. A view opened (or closed) while
+  /// this runs owns the screen and its answer is dropped. True when it showed rows.
+  refreshOpenView: async () => {
+    const { activeViewId: id, activeFolderKey, viewFolders, loading, unavailableReason } = get();
+    if (!id || loading || unavailableReason) return false;
+    // A search typed over the view owns the list until it is cleared.
+    if (useSearchStore.getState().searchQuery?.trim()) return false;
+    const mine = runGeneration;
+    const targets = activeFolderKey ? viewFolders.find(folder => folder.key === activeFolderKey)?.targets : null;
+    let reply;
+    try {
+      reply = await daemonCall('views.evaluate', { viewId: id, accounts: accountsPayload(), ...(targets ? { folder: targets } : {}) });
+    } catch (error) {
+      console.warn('[views] could not run the open view again:', error?.message || error);
+      return false;
+    }
+    const current = () => mine === runGeneration && get().activeViewId === id && !get().loading;
+    if (!current() || !reply?.available) return false;
+    const rows = reply.rows || [];
+    const def = get().views.find(saved => saved.id === id)?.def;
+    if (def?.group?.startsWith('field:')) {
+      const mail = useMailStore.getState();
+      try {
+        await useFieldStore.getState().loadRowValues(
+          rows.map(email => ({ email, location: resolveEmailLocation(email, mail) })),
+        );
+      } catch (error) {
+        console.warn('[views] could not load the field values to group by:', error?.message || error);
+      }
+      if (!current()) return false;
+    }
+    if (useSearchStore.getState().searchQuery?.trim()) return false;
+    useSearchStore.getState().showRows(rows);
     return true;
   },
 

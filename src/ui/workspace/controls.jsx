@@ -233,7 +233,7 @@ export const WorkspaceNavigation = ResponsiveNavigation;
 export const ReviewNotice = original ? null : Notice;
 export const RecipientCopies = original ? null : CopyFields;
 export { FilterSheet } from "./ResponsiveNavigation";
-export { OperatorSheet } from './ResponsiveNavigation';
+export { OperatorSheet, PanelSheet } from './ResponsiveNavigation';
 import { GroupCell as Summary } from './GroupCell';
 import { ListItem } from '../aria/IOSListItem';
 export const GroupCell = original ? null : Summary;

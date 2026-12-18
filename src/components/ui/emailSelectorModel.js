@@ -75,9 +75,10 @@ export function selectableRows(leading, sections) {
   const rows = (leading || []).map(row => ({ ...row, kind: 'leading' }));
   for (const section of sections) {
     for (const item of section.items) {
-      rows.push({ kind: 'account', value: item.value, address: item.address, name: item.name, item });
+      const group = section.name ?? null;
+      rows.push({ kind: 'account', value: item.value, address: item.address, name: item.name, item, section: group });
       for (const alias of item.aliases) {
-        rows.push({ kind: 'alias', value: alias.value, address: alias.address, name: alias.name || '', item });
+        rows.push({ kind: 'alias', value: alias.value, address: alias.address, name: alias.name || '', item, section: group });
       }
     }
   }

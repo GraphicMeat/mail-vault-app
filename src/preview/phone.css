@@ -99,6 +99,17 @@ html[data-shell=mobile].mv-duo .compact-actions .compact-compose {
   box-shadow: 0 3px 12px #0002;
 }
 html[data-shell=mobile].mv-duo .compact-compose svg { width: 24px; height: 24px; }
+/* An open email's close sits in the rail too, right above Compose. */
+html[data-shell=mobile].mv-duo [data-testid=close-viewer] {
+  position: fixed;
+  right: calc((var(--phone-right) - 56px) / 2);
+  bottom: calc(env(safe-area-inset-bottom) + 20px + 56px + 12px);
+  z-index: 10;
+  width: 56px;
+  height: 56px;
+  box-shadow: 0 3px 12px #0002;
+  & svg { width: 24px; height: 24px; }
+}
 
 /* The dock lives inside the visual viewport frame, including during editing. */
 html[data-shell=mobile] [data-toast-dock] {

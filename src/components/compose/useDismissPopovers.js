@@ -32,11 +32,14 @@ export function useDismissPopovers({ showTemplates, templatesRef, setShowTemplat
   // Close the schedule popover on click outside or Escape — same shape as
   // the templates dropdown above. The picker's calendar and zone list are
   // portaled to body, outside scheduleRef: while one is open it owns the
-  // outside click and the Escape, and only that layer closes.
+  // outside click and the Escape, and only that layer closes. On a phone the
+  // panel is a bottom sheet (PanelSheet), portaled to body too: a tap in it
+  // is not outside.
   useEffect(() => {
     if (!showSchedulePicker) return;
     const handleClick = (e) => {
       if (hasOpenPopover()) return;
+      if (e.target?.closest?.('[data-filter-sheet]')) return;
       if (scheduleRef.current && !scheduleRef.current.contains(e.target)) setShowSchedulePicker(false);
     };
     const handleKey = (e) => {

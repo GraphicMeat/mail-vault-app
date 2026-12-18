@@ -232,7 +232,8 @@ html:where([data-compact-workspace]) {
         [data-testid='compose-resize'],
         [data-testid='compose-window-resize'],
         [data-testid='settings-detach'],
-        [data-testid='compose-detach']
+        [data-testid='compose-detach'],
+        [data-testid='compose-original-detach']
       ) {
       display: none;
     }

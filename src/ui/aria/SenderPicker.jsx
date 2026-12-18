@@ -3,8 +3,10 @@ import {
   Button,
   Dialog,
   DialogTrigger,
+  Header,
   ListBox,
   ListBoxItem,
+  ListBoxSection,
   SearchField,
   Input,
 } from 'react-aria-components';
@@ -33,6 +35,22 @@ function Identity({ sender }) {
   );
 }
 
+// The options in their account groups, in order: `[{ name, options }]`, the ungrouped ones
+// (`group` null) under no name. One section when no option has a group.
+function groupOptions(options) {
+  const sections = [];
+  const byName = new Map();
+  for (const o of options) {
+    const name = o.group ?? null;
+    if (!byName.has(name)) {
+      byName.set(name, { name, options: [] });
+      sections.push(byName.get(name));
+    }
+    byName.get(name).options.push(o);
+  }
+  return sections;
+}
+
 export function SenderPicker({
   options,
   value,
@@ -49,6 +67,19 @@ export function SenderPicker({
   };
   const matches = options.filter((o) =>
     (o.name + ' ' + o.address).toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const renderOption = (o, close) => (
+    <ListBoxItem
+      key={o.value}
+      id={o.value}
+      textValue={[o.name, o.address].join(' ')}
+      isDisabled={o.locked}
+      className="sender-option"
+      onAction={o.value === value ? close : undefined}
+    >
+      <Identity sender={o} />
+      {o.value === value && <Check size={17} />}
+    </ListBoxItem>
   );
   return (
     <DialogTrigger
@@ -89,19 +120,17 @@ export function SenderPicker({
                   }
                 }}
               >
-                {matches.map((o) => (
-                  <ListBoxItem
-                    key={o.value}
-                    id={o.value}
-                    textValue={[o.name, o.address].join(' ')}
-                    isDisabled={o.locked}
-                    className="sender-option"
-                    onAction={o.value === value ? close : undefined}
-                  >
-                    <Identity sender={o} />
-                    {o.value === value && <Check size={17} />}
-                  </ListBoxItem>
-                ))}
+                {groupOptions(matches).map((section) =>
+                  section.name == null ? (
+                    section.options.map((o) => renderOption(o, close))
+                  ) : (
+                    <ListBoxSection key={'group:' + section.name} id={'group:' + section.name}
+                      className="sender-group" aria-label={section.name}>
+                      <Header className="sender-group-name" dir="auto">{section.name}</Header>
+                      {section.options.map((o) => renderOption(o, close))}
+                    </ListBoxSection>
+                  ),
+                )}
               </ListBox>
               {footer && (
                 <Button

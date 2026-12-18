@@ -1,4 +1,4 @@
-import { AttachmentDrop, RecipientCopies } from './ui/primitives.js';
+import { AttachmentDrop, PanelSheet, RecipientCopies } from './ui/primitives.js';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, lazy, Suspense, memo } from 'react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { useOriginalPictures } from '../hooks/useOriginalPictures';
@@ -1530,12 +1530,11 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
                 >
                   <ChevronRight size={16} className={showSchedulePicker ? '-rotate-90 transition-transform' : 'rotate-90 transition-transform'} />
                 </button>
-                {showSchedulePicker && (
-                  <div style={{ maxWidth: scheduleMaxWidth }}
-                    data-testid="compose-schedule-panel"
-                    className="absolute bottom-full right-0 mb-1 w-[26rem] bg-mail-surface border border-mail-border
-                                  rounded-lg z-50 p-3 space-y-2">
-                    <div className="text-sm font-medium text-mail-text">{t('compose.later.title')}</div>
+                {showSchedulePicker && (() => {
+                  // Send later's choices: a panel over the button on a wide
+                  // window, a bottom sheet on a phone (PanelSheet).
+                  const later = (
+                  <>
                     <TabBar label={t('compose.later.title')} value={laterTab} onChange={setLaterTab}
                       tabs={[['in', t('compose.later.tabIn')], ['at', t('compose.later.tabAt')]].map(([key, label]) => ({ id: key, label, testId: `compose-later-tab-${key}` }))} />
                     {laterTab === 'in' ? <>
@@ -1598,8 +1597,23 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
                       </button>
                     </div>
                     )}
+                  </>
+                  );
+                  const panel = (
+                  <div style={{ maxWidth: scheduleMaxWidth }}
+                    data-testid="compose-schedule-panel"
+                    className="absolute bottom-full right-0 mb-1 w-[26rem] bg-mail-surface border border-mail-border
+                                  rounded-lg z-50 p-3 space-y-2">
+                    <div className="text-sm font-medium text-mail-text">{t('compose.later.title')}</div>
+                    {later}
                   </div>
-                )}
+                  );
+                  return PanelSheet
+                    ? <PanelSheet title={t('compose.later.title')} panel={panel} onClose={() => setShowSchedulePicker(false)}>
+                        <div data-testid="compose-schedule-panel" className="space-y-2">{later}</div>
+                      </PanelSheet>
+                    : panel;
+                })()}
               </div>
             </div>
           </div>

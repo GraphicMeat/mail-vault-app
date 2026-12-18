@@ -84,11 +84,21 @@ export function useDetachedSettings({ closeSettings, payload, windowSize }) {
 }
 
 /**
+ * Whether the app can open windows of its own (`open_auxiliary_window`): the desktop app only.
+ * The website demo has no Tauri at all, and the phone shell (mobile.html, `data-shell="mobile"`)
+ * is Tauri with a single webview and no such command.
+ */
+export function hasAppWindows(win = window) {
+  if (!win?.__TAURI_INTERNALS__) return false;
+  return win.document?.documentElement?.dataset?.shell !== 'mobile';
+}
+
+/**
  * Whether Settings opens in a window of its own: always in the desktop app. The website demo
- * has no windows. WebDriver specs drive Settings inside the main window unless one sets
- * `__SETTINGS_IN_WINDOW__` (connected-settings-window.test.js).
+ * and the phone have no windows. WebDriver specs drive Settings inside the main window unless
+ * one sets `__SETTINGS_IN_WINDOW__` (connected-settings-window.test.js).
  */
 export function settingsOpensInWindow(win = window) {
-  if (!win?.__TAURI_INTERNALS__) return false;
+  if (!hasAppWindows(win)) return false;
   return !('__WEBDRIVER__' in win) || !!win.__SETTINGS_IN_WINDOW__;
 }

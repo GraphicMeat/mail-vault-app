@@ -1,6 +1,7 @@
+import { registerPopoverLayer } from '../../hooks/useDialogA11y';
 const brand = 'MailVault';
 import { useNarrow, useDuoSplit } from './useNarrow';
-import React, { cloneElement, useEffect, useState } from 'react';
+import React, { cloneElement, useEffect, useRef, useState } from 'react';
 import { Button, ToggleButton, Dialog, Modal, ModalOverlay, Toolbar } from 'react-aria-components';
 import { Check, ChevronLeft, Menu, RefreshCw, Settings, Edit } from 'lucide-react';
 import { useT } from '../../i18n';
@@ -113,15 +114,26 @@ export function ResponsiveNavigation({ children, ...props }) {
 
 function SearchSheet({title, confirm, onClose, onConfirm, children}) {
   const t = useT();
+  // A layer over a host dialog (compose): its Tab and Escape are the sheet's, not the host's.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => registerPopoverLayer(() => closeRef.current(), { handlesTab: true }), []);
   return <ModalOverlay isOpen isDismissable onOpenChange={open=>{if(!open)onClose()}} className="filter-scrim">
     <Modal className="filter-sheet">
       <Dialog data-filter-sheet="" aria-label={title} className="filter-dialog">
         <header><h2>{title}</h2><Button onPress={onClose}>{t('common.close')}</Button></header>
         <div className="filter-fields">{children}</div>
-        <Button className="filter-apply" onPress={onConfirm}>{confirm}</Button>
+        {confirm && <Button className="filter-apply" onPress={onConfirm}>{confirm}</Button>}
       </Dialog>
     </Modal>
   </ModalOverlay>
+}
+
+// A panel that hangs from a button on a wide window (`panel`) is a bottom sheet
+// on a phone, holding the same controls (`children`) and its own buttons.
+export function PanelSheet({title,panel,onClose,children}) {
+  if(!useNarrow())return panel;
+  return <SearchSheet title={title} onClose={onClose}>{children}</SearchSheet>;
 }
 
 export function FilterSheet({children,dropdown,onClose,onSearch}) {

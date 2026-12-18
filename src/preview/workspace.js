@@ -179,7 +179,7 @@ export async function connectPhone(){
   window.addEventListener('aria-phone-error',e=>fail(new Error(e.detail)));
   await phone.getState().init();
   await reloadAccounts();
-  const {useViewStore}=await import('../stores/viewStore');
+  const {useViewStore,scheduleViewCountsRefresh}=await import('../stores/viewStore');
   const views=useViewStore.getState();
   void views.loadViews().then(()=>views.refreshCounts()).catch(fail);
   settings.subscribe((next,prev)=>{
@@ -194,7 +194,9 @@ export async function connectPhone(){
     }
   });
   let timer;
-  listen('mobile.folder.changed',()=>{clearTimeout(timer);timer=setTimeout(refresh,150)});
+  // New mail can change what a view holds: its badge counts again, and the view
+  // on screen runs again when its count moved (viewStore refreshCounts).
+  listen('mobile.folder.changed',()=>{clearTimeout(timer);timer=setTimeout(refresh,150);scheduleViewCountsRefresh()});
   async function resume(){
     await phone.getState().appState(!document.hidden,true);
     if(document.hidden)return;
