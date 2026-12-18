@@ -49,3 +49,20 @@ it('hands the engine theme mode to the theme store and writes a mode change back
     vi.unstubAllGlobals();
   }
 });
+
+it('round trips imported groups and preserves their appearance when moving accounts', async () => {
+  const list = [{ name: 'Work', color: '#112233', icon: '💼', collapsed: true }];
+  daemonCall.mockReset().mockResolvedValueOnce({}).mockResolvedValueOnce({
+    theme: 'dark', accountGroups: { list, members: { a: 'Work' } },
+  });
+  const state = await hydratePhone();
+  expect(state.accountGroups).toEqual({ a: 'Work' });
+  expect(state.accountGroupList).toEqual(['Work']);
+  expect(state.collapsedAccountGroups).toEqual({ Work: true });
+  state.accountGroups.b = 'Work';
+  safeStorage.setItem('mailvault-settings', JSON.stringify({ state }));
+  await flushSafeStorage();
+  expect(daemonCall).toHaveBeenLastCalledWith('mobile.prefs.set', {
+    accountGroups: { list, members: { a: 'Work', b: 'Work' } },
+  });
+});

@@ -19,11 +19,11 @@ const { useSettingsStore, migrateSettings } = await import('../settingsStore');
 
 const NEW_HIDDEN = {
   scheduled: true, insights: true, views: true, notes: true, contacts: true,
-  allInboxes: false, links: false, progress: true,
+  allInboxes: false, links: false, version: true, progress: true,
 };
 const OLD_HIDDEN = {
   scheduled: false, insights: false, views: false, notes: false, contacts: false,
-  allInboxes: false, links: false, progress: false,
+  allInboxes: false, links: false, version: true, progress: false,
 };
 const sidebarOf = s => ({
   sidebarFolders: s.sidebarFolders,

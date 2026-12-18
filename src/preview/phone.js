@@ -1,23 +1,31 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
+import { daemonCall } from '../mobile/transport';
 import {hydratePhone} from './storage';
 import '../styles/index.css';
 import '../ui/workspace/mobile-settings.css';
 import '../ui/workspace/mobile-lessons.css';
 import './phone.css';
+import { watchPhoneViewport } from './phoneViewport';
 import { watchDuo } from '../mobile/duo';
 import { watchTapHaptics } from '../mobile/haptics';
 
 async function boot(){
   document.documentElement.dataset.phonePreview = '';
   watchDuo(window, document.documentElement);
+  watchPhoneViewport(window.visualViewport, document.documentElement);
   watchTapHaptics();
   if(!window.__TAURI__?.core?.invoke)throw new Error('MailVault could not connect to the mobile engine.');
+  const log = payload => window.__TAURI__.core.invoke('mobile_log', {
+    line: 'MV_MOBILE ' + JSON.stringify(payload),
+  }).catch(() => {});
+  daemonCall('mobile.ping').then(ping => log({ ping }), () => log({ error: 'ping' }));
   const saved=await hydratePhone();
   const {setLocale}=await import('../i18n/index.js');
   await setLocale(saved.language||navigator.language.split('-')[0]);
   await import('../services/workflows/bindStoreActions');
   const {connectPhone}=await import('./workspace');
+  log({ startup: 'workspace' });
   await connectPhone();
   const {default:App}=await import('../App.jsx');
   const {AppErrorBoundary}=await import('../components/AppErrorBoundary');
@@ -40,6 +48,5 @@ boot().catch(error=>{
   console.error('Phone startup failed',error);
   const splash=document.getElementById('splash');
   splash.querySelector('button').hidden=false;
-  splash.querySelector('h1').textContent=error.message||String(error);
-  splash.querySelector('button')?.addEventListener('click',()=>location.reload());
+  splash.querySelector('h1').textContent='MailVault could not start.';
 });

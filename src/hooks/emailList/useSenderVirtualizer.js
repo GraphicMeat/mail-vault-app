@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 
-export function useSenderVirtualizer({ senderFlatItems, scrollContainerRef, isExplorer, emailListGrouping }) {
+export function useSenderVirtualizer({ ariaRows, senderFlatItems, scrollContainerRef, isExplorer, emailListGrouping }) {
   const SENDER_ROW_HEIGHT = 56;
   const TOPIC_ROW_HEIGHT = 52;
   const SENDER_EMAIL_ROW_HEIGHT = 44;
@@ -26,6 +26,7 @@ export function useSenderVirtualizer({ senderFlatItems, scrollContainerRef, isEx
     estimateSize: (index) => {
       const item = senderFlatItems[index];
       if (!item) return SENDER_ROW_HEIGHT;
+      if (ariaRows && item.type !== 'email-body') return 64;
       switch (item.type) {
         case 'sender': return SENDER_ROW_HEIGHT;
         case 'topic': return TOPIC_ROW_HEIGHT;

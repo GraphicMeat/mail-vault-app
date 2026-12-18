@@ -21,6 +21,11 @@
   padding-inline: 0;
   justify-content: center;
 }
+.review-tree[data-compact] .review-folder [slot='chevron'] {
+  position: absolute;
+  inset-inline-start: 4px;
+  margin: 0;
+}
 .review-tree[data-bubbles] {
   display: flex;
   flex-wrap: wrap;

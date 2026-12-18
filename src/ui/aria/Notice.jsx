@@ -1,3 +1,4 @@
+import { UNSAFE_PortalProvider as PortalProvider } from 'react-aria/PortalProvider';
 import React, { useState } from 'react';
 import {
   UNSTABLE_ToastQueue as ToastQueue,
@@ -14,13 +15,24 @@ export function Notice({ children, role, className, ...props }) {
     q.add('notice');
     return q;
   });
+  // ToastRegion normally portals to body. The dock already chose a host, so
+  // keep its message, controls and animated background in the same card.
+  const [host, setHost] = useState(null);
   return (
-    <ToastRegion queue={queue} className="review-notices">
-      {({ toast }) => (
-        <Toast toast={toast} className={className} {...props}>
-          <ToastContent className="review-notice-body">{children}</ToastContent>
-        </Toast>
+    <div ref={setHost} className="review-notices">
+      {host && (
+        <PortalProvider getContainer={() => host}>
+          <ToastRegion queue={queue} className="review-notices">
+            {({ toast }) => (
+              <Toast toast={toast} className={className ?? 'review-notices'} {...props}>
+                <ToastContent className="review-notice-body">
+                  <PortalProvider getContainer={null}>{children}</PortalProvider>
+                </ToastContent>
+              </Toast>
+            )}
+          </ToastRegion>
+        </PortalProvider>
       )}
-    </ToastRegion>
+    </div>
   );
 }

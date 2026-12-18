@@ -23,6 +23,7 @@ import {
 import { MailCell } from '../../ui/aria/MailCell';
 import { ListItem } from '../../ui/aria/IOSListItem';
 import { AnimatePresence } from 'motion/react';
+import { rowWindow, rowPosition } from './rowWindow';
 import { ChevronDown, ChevronRight, Cloud, HardDrive } from 'lucide-react';
 import { threadRowMembers, getSenderName } from '../../utils/emailParser';
 import { cleanPreviewText } from '../../utils/previewText';
@@ -85,6 +86,7 @@ function Cell({
   accountColors,
   renderActions,
   itemProps,
+  position,
   sample = false,
 }) {
   const { email, thread, members, sender, subject, preview, id } = row;
@@ -142,6 +144,8 @@ function Cell({
   return (
     <ListItem
       {...itemProps?.(index)}
+      style={position}
+      aria-rowindex={position ? index + 1 : undefined}
       faceRef={faceRef}
       hover={{
         ...hover,
@@ -292,6 +296,8 @@ export function MailGrid({
   compact = true,
   dense = false,
   rowHeight = 84,
+  virtualizer,
+  tipBandsAt,
   ...actions
 }) {
   const pa = usePrivateAttr();
@@ -304,7 +310,10 @@ export function MailGrid({
   const right = useSettingsStore((s) => s.swipeRightAction);
   const [revealed, setRevealed] = useState(null);
   const [pending, setPending] = useState(null);
-  const list = rows.map((item, index) => {
+  const Presence = virtualizer ? React.Fragment : AnimatePresence;
+  const list = rowWindow(rows, virtualizer).map(slot => {
+    const { index } = slot;
+    const item = rows[index];
     const thread = item.thread;
     const email = thread?.lastEmail ?? item.email;
     const members = thread ? threadRowMembers(thread.emails) : [email];
@@ -312,7 +321,7 @@ export function MailGrid({
     const subject = pa(thread?.subject || email.subject || '—');
     const preview = pa(cleanPreviewText(email.previewText || email.snippet || email.text || ''));
     return {
-      id: rowKey(index),
+      id: rowKey(index), index, position: rowPosition(slot),
       email,
       members,
       thread,
@@ -360,7 +369,8 @@ export function MailGrid({
         data-compact={compact || undefined}
         data-dense={dense || undefined}
         data-lines={lines}
-        style={{ '--row-height': rowHeight + 'px', '--lines': lines }}
+        aria-rowcount={rows.length}
+        style={{ height: virtualizer?.getTotalSize(), '--row-height': rowHeight + 'px', '--lines': lines }}
         aria-label={label}
         selectionMode={editing ? 'multiple' : 'none'}
         selectedKeys={selectedKeys}
@@ -370,25 +380,30 @@ export function MailGrid({
           if (e.key === 'Escape') setRevealed(null);
         }}
       >
-        <AnimatePresence>
-          {list.map((row, index) => (
-            <Cell
-              lines={lines}
-              left={left}
-              right={right}
-              key={row.id}
-              index={index}
-              header={monthHeaders.has(index) ? monthHeaderAt(index) : null}
-              row={row}
-              editing={editing}
-              shown={revealed === row.id}
-              revealRow={setRevealed}
-              requestDelete={setPending}
-              selKey={selKey}
-              {...actions}
-            />
-          ))}
-        </AnimatePresence>
+        <Presence>
+          {list.map(row => {
+            const index = row.index;
+            const bands = tipBandsAt?.(index, rows[index]);
+            return (
+              <Cell
+                lines={lines}
+                left={left}
+                right={right}
+                key={row.id}
+                index={index}
+                position={row.position}
+                header={<>{bands?.above}{monthHeaders.has(index) && monthHeaderAt(index)}{bands?.below}</>}
+                row={row}
+                editing={editing}
+                shown={revealed === row.id}
+                revealRow={setRevealed}
+                requestDelete={setPending}
+                selKey={selKey}
+                {...actions}
+              />
+            );
+          })}
+        </Presence>
       </GridList>
       {pending && (
         <ModalOverlay

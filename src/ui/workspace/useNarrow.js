@@ -1,14 +1,40 @@
 import { useSyncExternalStore } from 'react';
-const query = '(max-width: 600px)';
-// Without matchMedia (a test's jsdom) the screen counts as wide.
-const media = () => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(query) : null);
+
+const media = () => window.matchMedia?.('(max-width: 600px)');
+const compact = () => !!media()?.matches || document.documentElement.classList.contains('mv-duo');
+const listeners = new Set();
+let query;
+
+// Keep the CSS pane visibility and React navigation on the same breakpoint.
+// watchDuo updates the root first, including on folds above 600px.
+function update() {
+  document.documentElement.toggleAttribute('data-compact-workspace', compact());
+  listeners.forEach(listener => listener());
+}
+
 function subscribe(listener) {
-  const list = media();
-  if (!list?.addEventListener) return () => {};
-  list.addEventListener('change', listener);
-  return () => list.removeEventListener('change', listener);
+  if (!listeners.size) {
+    query = media();
+    update();
+    query?.addEventListener?.('change', update);
+    window.addEventListener('resize', update);
+  }
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) {
+      query?.removeEventListener?.('change', update);
+      window.removeEventListener('resize', update);
+    }
+  };
 }
 
 export function useNarrow() {
-  return useSyncExternalStore(subscribe, () => !!media()?.matches);
+  return useSyncExternalStore(subscribe, compact);
+}
+
+// An open Duo keeps compact navigation but has room for a persistent reader.
+const duoSplit = () => document.documentElement.classList.contains('mv-duo-open');
+export function useDuoSplit() {
+  return useSyncExternalStore(subscribe, duoSplit);
 }

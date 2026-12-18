@@ -15,6 +15,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { assertSidebarFooter } from './sidebarFooter.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { appDataDir } from './mockImap.js';
@@ -44,12 +45,12 @@ const railPaths = () => browser.execute(() => [...document.querySelectorAll('.si
   .filter(row => row.offsetHeight > 0).map(row => row.dataset.path));
 
 async function clickByLabel(label, root = '[data-testid="sidebar"]', role = 'button') {
-  const selector = role === 'button' ? 'button, [role="menuitem"], [role="radio"]' : `[role="${role}"]`;
-  await wait(() => browser.execute((scope, wanted, sel) => [...document.querySelectorAll(`${scope} ${sel}`)].some(item =>
+  const selector = role === 'button' ? 'button, [role^="menuitem"], [role="radio"], label:has(input[type="radio"])' : `[role="${role}"]`;
+  await wait(() => browser.execute((scope, wanted, sel) => [...document.querySelectorAll(`${scope} :is(${sel})`)].some(item =>
     [item.getAttribute('aria-label'), item.title, item.textContent.trim()].includes(wanted) && item.offsetHeight > 0 && !item.disabled),
   root, label, selector), `No enabled control "${label}" in ${root}`);
   await browser.execute((scope, wanted, sel) => {
-    const item = [...document.querySelectorAll(`${scope} ${sel}`)].find(node =>
+    const item = [...document.querySelectorAll(`${scope} :is(${sel})`)].find(node =>
       [node.getAttribute('aria-label'), node.title, node.textContent.trim()].includes(wanted) && node.offsetHeight > 0 && !node.disabled);
     item.scrollIntoView({ block: 'center', behavior: 'instant' });
     item.click();
@@ -161,11 +162,11 @@ describe('Collapsed sidebar and Customize Sidebar', function () {
     await setSettings({ sidebarFolders: 'shared' });
     await collapse();
     await clickByLabel('All Inboxes');
-    await wait(() => browser.execute(() => !!document.querySelector('.sidebar-collapsed-folders button[aria-current="true"] [data-testid="folder-unseen"]')),
+    await wait(() => browser.execute(() => !!document.querySelector('.sidebar-collapsed-folders [aria-current="true"] [data-testid="folder-unseen"]')),
       'The rail Inbox of All Inboxes shows no unread count');
     const inside = await browser.execute(() => {
       const rail = document.querySelector('.sidebar-collapsed-rail').getBoundingClientRect();
-      const badge = document.querySelector('.sidebar-collapsed-folders button[aria-current="true"] [data-testid="folder-unseen"]').getBoundingClientRect();
+      const badge = document.querySelector('.sidebar-collapsed-folders [aria-current="true"] [data-testid="folder-unseen"]').getBoundingClientRect();
       return badge.right <= rail.right + 0.5;
     });
     assert.equal(inside, true, 'The All Inboxes count hangs out of the rail');
@@ -183,13 +184,41 @@ describe('Collapsed sidebar and Customize Sidebar', function () {
     await switchToFolder(LUKE, 'INBOX');
   });
 
+  it('keeps the version opt-in across reloads and fills the footer with or without Focus', async function () {
+    await setSettings(DEFAULTS);
+    await wait(() => browser.execute(() => !!document.querySelector('.sidebar-footer-actions')), 'Footer did not mount');
+    const versionShown = () => browser.execute(() => !!document.querySelector('.sidebar-version'));
+    const toggleVersion = async () => {
+      await startCustomizing();
+      const label = await browser.execute(() =>
+        document.querySelector('.sidebar-edit-eye[aria-label*="MailVault v"]')?.getAttribute('aria-label'));
+      assert.ok(label, 'Missing version visibility control');
+      await clickByLabel(label, '[data-testid="sidebar-edit-panel"]');
+      await doneCustomizing();
+    };
+    assert.equal(await versionShown(), false);
+    await assertSidebarFooter(browser, 34);
+    await setSettings({ sidebarFooter: false });
+    await wait(() => browser.execute(() => !!document.querySelector('.sidebar-footer-links')), 'No links-only bar');
+    await assertSidebarFooter(browser, 34);
+    await toggleVersion();
+    await wait(versionShown, 'Version did not appear with the links');
+    await written(s => s.sidebarHidden?.version === false && !s.sidebarFooter, 'Version choice was not persisted');
+    assert.equal(await reloadApp(), 'ready');
+    await hydrated();
+    await wait(versionShown, 'Version disappeared after reload');
+    await toggleVersion();
+    await wait(async () => !(await versionShown()), 'Version label stayed visible');
+    await setSettings({ sidebarFooter: true });
+  });
+
   it('Customize: every item hides and shows, the positions move, and it all survives a reload', async function () {
     await startCustomizing();
     const hidden = await flipEyes('Hide');
     assert.ok(hidden.length >= 9, `Expected an eye per shortcut, All Inboxes, the bottom bar, links and progress, saw ${JSON.stringify(hidden)}`);
     await wait(async () => {
       const state = await settings(s => ({ hidden: s.sidebarHidden, footer: s.sidebarFooter }));
-      return state.footer === false && ['scheduled', 'insights', 'views', 'notes', 'contacts', 'allInboxes', 'links', 'progress'].every(key => state.hidden[key] === true);
+      return state.footer === false && ['scheduled', 'insights', 'views', 'notes', 'contacts', 'allInboxes', 'links', 'progress', 'version'].every(key => state.hidden[key] === true);
     }, 'Not every eye reached the settings store');
     // Nowhere to place a hidden progress: its position choice goes away.
     assert.equal(await browser.execute(() => !!document.querySelector('[data-testid="sidebar-edit-panel"] [role="radiogroup"][aria-label="Progress position"]')), false,
@@ -205,6 +234,7 @@ describe('Collapsed sidebar and Customize Sidebar', function () {
       contacts: !!document.querySelector('[data-testid="open-contacts"]'),
       allInboxes: [...document.querySelectorAll('[data-testid="sidebar"] button')].some(b => (b.textContent || '').trim().startsWith('All Inboxes')),
       footer: !!document.querySelector('.sidebar-footer'),
+      version: !!document.querySelector('.sidebar-version'),
     }));
     await wait(async () => Object.values(await gone()).every(shown => !shown), `Hidden items still drawn: ${JSON.stringify(await gone())}`);
 
@@ -235,6 +265,7 @@ describe('Collapsed sidebar and Customize Sidebar', function () {
     }));
     const heightOf = selector => browser.execute(sel => document.querySelector(sel)?.getBoundingClientRect().height ?? -1, selector);
 
+    await setSettings(DEFAULTS);
     await fill(40, 100);
     await wait(async () => (await where()).bar, `Bottom (default) did not draw the progress in the bottom bar: ${JSON.stringify(await where())}`);
 
@@ -284,7 +315,11 @@ describe('Collapsed sidebar and Customize Sidebar', function () {
   it('a switcher with nested or tree folders draws them in their own section', async function () {
     for (const folders of ['nested', 'tree']) {
       await setSettings({ sidebarAccounts: 'switcher', sidebarFolders: folders });
-      await wait(() => browser.execute(() => !!document.querySelector('[data-testid="sidebar"] section.sidebar-folder-section [data-testid="folder-row"]')),
+      await wait(() => browser.execute(() => {
+        const section = document.querySelector('[data-sidebar-accounts="switcher"][data-sidebar-folders="separate"] section.sidebar-folder-section');
+        section?.querySelector('[data-testid="fold-toggle"][aria-expanded="false"]')?.click();
+        return !!section?.querySelector('[data-testid="folder-row"]');
+      }),
         `switcher + ${folders} did not draw a folder section`);
       assert.equal(await browser.execute(() => !!document.querySelector('[data-testid="account-tree-folders"]')), false, `switcher + ${folders} drew an account tree`);
     }

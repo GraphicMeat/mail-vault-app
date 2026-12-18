@@ -9,7 +9,7 @@ describe('sidebar customization helpers', () => {
   });
 
   it('normalizes the hidden map to the known booleans', () => {
-    const all = { scheduled: false, insights: false, views: false, notes: false, contacts: false, allInboxes: false, links: false, progress: false };
+    const all = { scheduled: false, insights: false, views: false, notes: false, contacts: false, allInboxes: false, links: false, version: true, progress: false };
     expect(normalizeSidebarHidden(undefined)).toEqual(all);
     expect(normalizeSidebarHidden(null)).toEqual(all);
     expect(normalizeSidebarHidden(['notes'])).toEqual(all);

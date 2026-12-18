@@ -1,5 +1,5 @@
 const brand = 'MailVault';
-import { useNarrow } from './useNarrow';
+import { useNarrow, useDuoSplit } from './useNarrow';
 import React, { cloneElement, useEffect, useState } from 'react';
 import { Button, ToggleButton, Dialog, Modal, ModalOverlay, Toolbar } from 'react-aria-components';
 import { Check, ChevronLeft, Menu, RefreshCw, Settings, Edit } from 'lucide-react';
@@ -14,7 +14,8 @@ function MobileNavigation({ children, ...props }) {
   const reading = useMailStore((s) => !!(s.selectedEmail || s.selectedThread));
   const note = useLifecycleStore((s) => !!s.openId || s.peek != null || s.quizOpen);
   const { onCompose, onOpenSettings, insightsOpen, notesOpen, contactsOpen } = children.props;
-  const showBack = (reading || note) && !insightsOpen && !notesOpen && !contactsOpen;
+  const splitMail = useDuoSplit();
+  const showBack = !splitMail && (reading || note) && !insightsOpen && !notesOpen && !contactsOpen;
   const back = () => {
     useLifecycleStore.getState().close();
     useMailStore.getState().closeEmail();

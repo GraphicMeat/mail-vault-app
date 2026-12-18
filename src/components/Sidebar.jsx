@@ -1,3 +1,4 @@
+import { version } from '../../package.json';
 import React, { useState, useMemo, useEffect, useLayoutEffect, useCallback, useRef, memo } from 'react';
 import '../styles/sidebar-navigation.css';
 import { Dialog } from './ui/Dialog';
@@ -7,7 +8,6 @@ import { openInBrowser } from '../services/billingApi';
 import { DISCORD_INVITE, X_PROFILE } from '../utils/communityLinks';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { version } from '../../package.json';
 import { useMailStore } from '../stores/mailStore';
 import { useAccountStore } from '../stores/accountStore';
 import { useMessageListStore } from '../stores/messageListStore';
@@ -81,11 +81,6 @@ import {
   MoreHorizontal,
   Timer,
 } from 'lucide-react';
-
-/* A nightly is `2.19.1-nightly.<stamp>.g<sha>`: far wider than the sidebar, and the
-   stamp is noise next to the number, so it drops to its own quiet line. */
-const [versionBase, ...versionRest] = version.split('-');
-const versionBuild = versionRest.join('-');
 
 function refreshCurrentView() {
   return useMailStore.getState().refreshCurrentView();
@@ -418,6 +413,9 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
   // The bottom bar's links, and the download progress: in the bar, under the header, or nowhere.
   // Links have their own eye: with the bar hidden they still show, on a row of their own.
   const linksShown = !hidden.links;
+  const versionLabel = !hidden.version && <div className="sidebar-version" title={version}>
+    {t('sidebar.mailvaultVersion', { version: version.split('-')[0] })}
+  </div>;
   const progressAt = useSettingsStore(s => s.sidebarProgressAt) === 'top' ? 'top' : 'bottom';
   const progressInBar = !hidden.progress && progressAt === 'bottom';
   // Once the progress has shown it keeps its height until its place changes: an account switch that
@@ -1281,8 +1279,9 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
         sections={sections} displayNames={displayNames}
         renderAccount={renderAccount} unifiedRow={renderUnifiedRow(true)} onAddAccount={onAddAccount} groupNav={{ ...groupNav, openGroup }} />}
 
-      {!footerShown && !editing && linksShown && <div className="sidebar-footer sidebar-footer-links" data-testid="sidebar-links">
-        <div className="sidebar-footer-actions">{linkButtons}</div>
+      {!footerShown && !editing && (linksShown || versionLabel) && <div className="sidebar-footer sidebar-footer-links" data-testid="sidebar-links">
+        {linksShown && <div className="sidebar-footer-actions">{linkButtons}</div>}
+        {versionLabel}
       </div>}
 
       {footerShown && !editing && <div className="sidebar-footer">
@@ -1294,10 +1293,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
         <div className="sidebar-status">
           {progressInBar && <DownloadProgress totalEmails={totalEmails} cachedCount={cachedCount} filling={cacheFilling}
             spinning={loading || cacheFilling} reserved={progressReserved} idleLabel />}
-          <div className="sidebar-version" title={t('sidebar.mailvaultVersion', { version })}>
-            {t('sidebar.mailvaultVersion', { version: versionBase })}
-            {versionBuild && <span className="sidebar-version-build">{versionBuild}</span>}
-          </div>
+          {versionLabel}
           <PortableBadge onClick={() => onOpenSettings?.('portable')} />
         </div>
       </div>}

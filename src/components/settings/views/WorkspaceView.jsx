@@ -5,6 +5,7 @@
 // (`'<row key>.<value>'` to a key), where desktop's wording names a pointer the host has not got.
 // Message list density and preview lines sit together and share one sample, under the pair. A
 // hint that follows the choice keeps the height of its longest, so a change moves nothing.
+import { version } from '../../../../package.json';
 import React, { useId } from 'react';
 import { Check, Columns, Rows } from 'lucide-react';
 import { SettingRow } from '../../ui/SettingRow';
@@ -88,6 +89,7 @@ function SidebarItemsRow({ values, onChange }) {
       {item(t('sidebar.allInboxes'), !hidden.allInboxes, () => onChange('sidebarHidden', { ...hidden, allInboxes: !hidden.allInboxes }), 'sidebar-item-allInboxes')}
       {item(t('sidebar.customize.bottomBar'), footer, () => onChange('sidebarFooter', !footer), 'sidebar-item-footer')}
       {item(t('sidebar.customize.links'), !hidden.links, () => onChange('sidebarHidden', { ...hidden, links: !hidden.links }), 'sidebar-item-links')}
+      {item(t('sidebar.mailvaultVersion', { version: version.split('-')[0] }), !hidden.version, () => onChange('sidebarHidden', { ...hidden, version: !hidden.version }), 'sidebar-item-version')}
       {item(t('sidebar.customize.progress'), !hidden.progress, () => onChange('sidebarHidden', { ...hidden, progress: !hidden.progress }), 'sidebar-item-progress')}
       {!hidden.progress && <div role="group" className="settings-segments" aria-label={t('sidebar.customize.progressPosition')}>
         {[['top', 'sidebar.customize.progressTop'], ['bottom', 'sidebar.customize.progressBottom']].map(([value, label]) => (

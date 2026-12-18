@@ -1,6 +1,7 @@
 // The engine owns mobile preferences. Never copy account credentials or the
 // desktop daemon's settings document into web storage.
 import {daemonCall,requestNotificationPermission} from '../mobile/transport';
+import {readAccountGroups} from '../mobile/accountGroups';
 import {PREF_DEFAULTS} from '../mobile/prefs';
 
 const stores = new Map();
@@ -18,6 +19,15 @@ export async function hydratePhone() {
   for(const key of Object.keys(PREF_DEFAULTS)){
     if(key in prefs)(themeFields.includes(key)?theme:settings)[key]=prefs[key];
   }
+  // The desktop fresh-install preset hides Views. Respect the phone's own pick.
+  settings.sidebarHidden=prefs.sidebarHidden??PREF_DEFAULTS.sidebarHidden;
+  const {list,members}=readAccountGroups(prefs);
+  const attributes=field=>Object.fromEntries(list.filter(g=>g[field]).map(g=>[g.name.toLocaleLowerCase(),g[field]]));
+  settings.accountGroups=members;
+  settings.accountGroupList=list.map(g=>g.name);
+  settings.accountGroupColors=attributes('color');
+  settings.accountGroupIcons=attributes('icon');
+  settings.collapsedAccountGroups=Object.fromEntries(list.filter(g=>g.collapsed).map(g=>[g.name,true]));
   // The engine's `theme` is the pick ('system' | 'light' | 'dark'): the theme store's `themeMode`.
   theme.themeMode=['system','light','dark'].includes(theme.theme)?theme.theme:'system';
   if(theme.themeMode==='system')theme.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
@@ -28,7 +38,15 @@ export async function hydratePhone() {
 }
 
 // The theme store draws `theme` and keeps the pick in `themeMode`; the engine stores the pick.
-const enginePrefs=(name,state)=>name===themeKey&&state.themeMode?{...state,theme:state.themeMode}:state;
+function enginePrefs(name,state){
+  if(name===themeKey)return state.themeMode?{...state,theme:state.themeMode}:state;
+  const list=(state.accountGroupList||[]).map(name=>{
+    const key=name.toLocaleLowerCase();
+    return {name,color:state.accountGroupColors?.[key],icon:state.accountGroupIcons?.[key],
+      collapsed:!!state.collapsedAccountGroups?.[name]};
+  });
+  return {...state,accountGroups:{list,members:state.accountGroups||{}}};
+}
 async function commit(name,rawBefore,rawAfter) {
   const before=enginePrefs(name,rawBefore),after=enginePrefs(name,rawAfter);
   const delta={};

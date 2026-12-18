@@ -133,6 +133,16 @@ it('allows expansion and selection of nested folder tree items', () => {
   expect(activate).toHaveBeenCalledWith('Clients/Work');
 });
 
+it('anchors the active compact inbox count to its rail icon', () => {
+  render(<FolderCollection compact label="Folders" activeMailbox="INBOX"
+    nodes={[{ name: 'Inbox', path: 'INBOX', children: [] }]} expanded={new Set()}
+    contextMenu={() => undefined} unseenOf={() => 120} Icon={() => <svg />} />);
+  const icon = screen.getByTestId('folder-rail-icon');
+  expect(icon.closest('[aria-current="true"]')).toBeTruthy();
+  expect(icon.contains(screen.getByTestId('folder-unseen'))).toBe(true);
+  expect(icon.textContent).toBe('99+');
+});
+
 it('gives a wrapping label a single checkbox and reports the changed value', () => {
   const change = vi.fn();
   render(

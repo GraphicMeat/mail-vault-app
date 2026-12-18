@@ -59,12 +59,14 @@
 .sidebar-connection-notice .sidebar-cache-explanation { display: block; margin: 4px 0; overflow-wrap: anywhere; }
 .sidebar-footer { padding: 8px 12px 10px; border-top: 1px solid var(--mail-border); flex-shrink: 0; }
 /* The six utility buttons are one segmented block: equal columns edge to edge, hairline dividers, no slack. */
-.sidebar-footer-actions { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-top: 6px; overflow: hidden; border: 1px solid var(--mail-border); border-radius: 8px; background: var(--mail-surface); }
-.sidebar-footer-actions > button { min-width: 0; min-height: 34px; border-radius: 0; }
+.sidebar-footer-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-top: 6px; overflow: hidden; border: 1px solid var(--mail-border); border-radius: 8px; background: var(--mail-surface); }
+.sidebar-footer-actions > button { width: 100%; min-width: 0; min-height: 34px; border-radius: 0; }
 .sidebar-footer-actions > button + button { border-inline-start: 1px solid var(--mail-border); }
 .sidebar-footer-actions > button:focus-visible { outline-offset: -2px; }
 /* The links alone, with the bottom bar hidden: four cells, no gap above. */
-.sidebar-footer-links .sidebar-footer-actions { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 0; }
+.sidebar-footer-links .sidebar-footer-actions { margin-top: 0; }
+.sidebar-version { margin-top: 4px; color: var(--mail-text-muted); font-size: 11px; }
+.sidebar-status:empty { display: none; }
 .sidebar-status { margin-top: 10px; padding: 0 4px; color: var(--mail-text-muted); font-size: 11px; line-height: 1.5; }
 .sidebar-mail-count { display: flex; align-items: center; gap: 6px; }
 .sidebar-mail-count svg { flex-shrink: 0; }
@@ -72,8 +74,6 @@
 .sidebar-mail-count-spin { margin-inline-start: auto; }
 .sidebar-fill-track { height: 2px; margin: 5px 0 1px; overflow: hidden; border-radius: 1px; background: var(--mail-border); }
 .sidebar-fill-bar { height: 100%; background: var(--mail-accent-text); transition: width 300ms ease-out; }
-.sidebar-version { margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sidebar-version-build { display: block; overflow: hidden; text-overflow: ellipsis; font-family: var(--mail-font-mono, 'JetBrains Mono', ui-monospace, monospace); font-size: 10px; opacity: 0.8; }
 
 /* Folders in their own section scroll on their own at the sidebar's bottom, at the height the user drags
    (--sidebar-folder-height); the account list above takes the rest and scrolls too. */

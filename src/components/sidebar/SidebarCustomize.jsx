@@ -2,9 +2,10 @@
 // on, and the chip row that keeps live state on screen once the bottom bar is hidden. The choices
 // live in the settings store (`sidebarHidden`, `sidebarShortcutsAt`, `sidebarFooter`,
 // `sidebarProgressAt`, `accountOrder`); see utils/sidebarCustomize.js. Nothing here changes a default.
+import { version } from '../../../package.json';
 import React, { useEffect } from 'react';
 import {
-  ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronUp, Eye, EyeOff, Gift, Bug, HardDrive, Inbox, Link, Shield, SlidersHorizontal, Timer,
+  ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronUp, Eye, EyeOff, Gift, Bug, HardDrive, Inbox, Info, Link, Shield, SlidersHorizontal, Timer,
 } from 'lucide-react';
 import '../../styles/account-settings-navigation.css';
 import { Popover, MenuItem } from '../ui/Popover';
@@ -154,6 +155,7 @@ export function SidebarEditPanel({ sections, allInboxes = false, onMove, onReord
       <div className="sidebar-section-heading"><h2>{t('sidebar.customize.bottomBarHeading')}</h2></div>
       <EditRow name={t('sidebar.customize.bottomBar')} icon={Timer} hidden={!footer} onToggle={() => onToggleFooter(!footer)} />
       <EditRow name={t('sidebar.customize.links')} icon={Link} hidden={!!hidden.links} onToggle={() => onToggleHidden('links', !hidden.links)} />
+      <EditRow name={t('sidebar.mailvaultVersion', { version: version.split('-')[0] })} icon={Info} hidden={hidden.version} onToggle={() => onToggleHidden('version', !hidden.version)} />
       <EditRow name={t('sidebar.customize.progress')} icon={HardDrive} hidden={!!hidden.progress} onToggle={() => onToggleHidden('progress', !hidden.progress)} />
       {!hidden.progress && <SegmentedChoice className="sidebar-edit-position" label={t('sidebar.customize.progressPosition')} value={progressAt} onChange={onProgressAt}
         options={[{ value: 'top', label: t('sidebar.customize.progressTop') }, { value: 'bottom', label: t('sidebar.customize.progressBottom') }]} />}

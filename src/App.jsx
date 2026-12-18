@@ -1,3 +1,4 @@
+import { useDuoSplit } from './ui/workspace/useNarrow';
 import { WorkspaceNavigation } from './components/ui/primitives.js';
 import React, { useEffect, useState, useRef, useCallback, lazy, Suspense } from 'react';
 import { bootstrapTags } from './services/tagMigration';
@@ -244,6 +245,7 @@ function App() {
   useAutoCollapseSidebar({ windowWidth, sidebarCollapsed, setSidebarCollapsed });
 
   // Auto-switch to two-column on very narrow windows
+  const splitMail = useDuoSplit();
   const layoutMode = windowWidth < 768 ? 'two-column' : userLayoutMode;
   const { composeWindows, mailtoError, setMailtoError, composeState, setComposeState, openCompose, closeCompose, minimizeCompose, restoreCompose, canMountCompose, saveComposeState, cleanupComposeDraft, retryComposeCleanup, composeWindowOwnerRef } = useComposeWindows();
 
@@ -349,7 +351,7 @@ function App() {
   // which takes the tip rows (and the open one) away, and the summary stays.
   const lifecycleOpen = useLifecycleStore(s => !!s.openId || s.peek != null || s.quizOpen);
   const hasOpenMessage = useMailStore(s => !!s.selectedEmail || !!s.selectedThread) || lifecycleOpen;
-  const stackedSolo = layoutMode === 'two-column' && !hasOpenMessage;
+  const stackedSolo = !splitMail && layoutMode === 'two-column' && !hasOpenMessage;
   const clampedListHeight = clampListPaneHeight(listPaneHeight, windowHeight);
 
   const listPaneStyle = layoutMode === 'three-column'
@@ -745,6 +747,7 @@ function App() {
           sidebar off-screen. */}
       <div
         ref={mainContainerRef}
+        data-split-mail={splitMail || undefined}
         data-mail-pane={hasOpenMessage ? 'reading' : 'browsing'}
         hidden={overlayOpen}
         inert={overlayOpen ? '' : undefined}
@@ -763,7 +766,7 @@ function App() {
               data-mail-list="" style={listPaneStyle}
               className={`flex-shrink-0 min-h-0 flex flex-col ${layoutMode === 'three-column' ? 'border-r border-mail-border' : 'border-b border-mail-border'}`}
             >
-              <EmailList stacked={layoutMode === 'two-column'} onOpenMail={openMailFromSidebar} />
+              <EmailList stacked={!splitMail && layoutMode === 'two-column'} onOpenMail={openMailFromSidebar} />
             </div>
 
             {/* Divider and reader. Both stand down in the stacked layout while

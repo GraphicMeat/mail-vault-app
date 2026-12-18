@@ -99,7 +99,7 @@ export function ExplorerView({
   const focusAnchor = useRef(null);
   const focusAfterNavigation = useRef(false);
   const itemHeight = showGroups ? 64 : rowHeight;
-  const virtualized = ExplorerCollection === 'div' && entries.length > 60;
+  const virtualized = entries.length > 60;
   const getItemKey = useCallback(index => entries[index]?.group?.id || getSelectionKey(entries[index].email), [entries, getSelectionKey]);
   const virtualizer = useVirtualizer({ count: entries.length, getScrollElement: () => scrollRef.current,
     estimateSize: () => itemHeight, getItemKey, overscan: 5, enabled: virtualized });
@@ -247,7 +247,7 @@ export function ExplorerView({
     <div ref={scrollRef} data-testid="explorer-scroll" className="explorer-scroll">
       {entries.length === 0 ? <p data-testid="explorer-empty" className="explorer-empty">
         {t(loading ? 'explorer.loading' : normalizedQuery ? 'explorer.noMatches' : unreadOnly ? 'explorer.noUnread' : 'explorer.empty')}</p>
-        : !showGroups && renderMailGrid ? renderMailGrid(entries, getItemKey, focusProps)
+        : !showGroups && renderMailGrid ? renderMailGrid(entries, getItemKey, focusProps, virtualized ? virtualizer : undefined)
         : <ExplorerCollection className={GroupCell ? 'ios-mail ios-explorer' : undefined} data-compact={GroupCell ? '' : undefined} aria-label={t('explorer.name')} style={virtualized ? { height: virtualizer.getTotalSize(), position: 'relative' } : undefined}>
           {items.map(item => {
             const entry = entries[item.index];

@@ -305,7 +305,12 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   // Every row the same height for a given N, whether or not its body has been
   // indexed yet: the virtualizer places rows by arithmetic, never by measuring.
   // Density is part of that arithmetic, so the rows and their slots agree.
-  const ROW_HEIGHT = listRowHeight(ReviewMailList && !isExplorer ? emailListStyle === 'compact' : isCompact, previewLines, listDensity);
+  // Keep the native phone's larger type in sync with phone.css and virtual offsets.
+  const textScale = useSettingsStore(s => s.textScale);
+  const phoneRows = ReviewMailList && !isExplorer && typeof document !== 'undefined' && document.documentElement.dataset.shell === 'mobile';
+  const ROW_HEIGHT = phoneRows
+    ? Math.ceil(((emailListStyle === 'compact' ? 50 : 25) + previewLines * 21) * (textScale || 1)) + (listDensity === 'compact' ? 10 : 18)
+    : listRowHeight(ReviewMailList && !isExplorer ? emailListStyle === 'compact' : isCompact, previewLines, listDensity);
   const rowStyle = useMemo(() => ({ height: ROW_HEIGHT }), [ROW_HEIGHT]);
   const RowComponent = isCompact ? CompactEmailRow : EmailRow;
 
@@ -542,7 +547,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const { senderFlatItems, selectedSenderLocus } = useSenderFlatItems({ senderGroups, emailListGrouping, expandedSender, expandedTopics,
     expandedEmail, layoutMode, selectedEmailId, selKey });
 
-  const { senderVirtualizer } = useSenderVirtualizer({ senderFlatItems, scrollContainerRef, isExplorer, emailListGrouping });
+  const { senderVirtualizer } = useSenderVirtualizer({ ariaRows: !!SenderCollection, senderFlatItems, scrollContainerRef, isExplorer, emailListGrouping });
 
   const getChronoItemKey = useCallback((index) => {
     const item = threadedDisplay[index];
@@ -629,13 +634,14 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   });
 
   // Placeholders while a folder switch or a view is still loading.
-  const renderMailGrid = ReviewMailList && ((rows, rowKey, itemProps) => (
+  const renderMailGrid = ReviewMailList && ((rows, rowKey, itemProps, viewport) => (
     <ReviewMailList key={JSON.stringify([activeAccountId, activeMailbox, viewMode])}
             unifiedInbox={unifiedInbox} accountColors={accountColors}
             renderActions={(members, id, point) => <RowQuickActions openAt={point} emails={members} actions={rowActions}
               identity={id} onRequestDelete={requestRowDelete} onActionStart={handleRowActionStart} onClose={closeRowMenu} />}
             highlight={emailRowHighlight} lines={previewLines} compact={emailListStyle === 'compact'} dense={listDensity === 'compact'}
             rowHeight={ROW_HEIGHT} trackpad={trackpadSwipeEnabled}
+            virtualizer={viewport} tipBandsAt={itemProps ? undefined : tipBandsAt}
             rows={rows} rowKey={rowKey} itemProps={itemProps} selKey={selKey}
             selected={selectedEmailIds} current={selectedEmailId}
             editing={editingList || selectedEmailIds.size > 0}
@@ -1112,7 +1118,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
             </SenderRows>
           )
         ) : ReviewMailList ? (
-          renderMailGrid(threadedDisplay, getChronoItemKey)
+          renderMailGrid(threadedDisplay, getChronoItemKey, undefined, virtualizer)
         ) : (
           /* Virtualized chronological scroll rendering */
           /*

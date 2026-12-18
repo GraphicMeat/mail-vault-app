@@ -78,8 +78,8 @@
   min-width: 36px;
   min-height: 38px;
 }
-@media (max-width: 600px) {
-  html[data-controls] {
+html:where([data-compact-workspace]) {
+  &[data-controls] {
     & .demo-shell {
       min-height: 0;
       height: 100dvh;
@@ -109,21 +109,33 @@
       min-width: 0;
     }
     & [data-mail-pane] > [data-mail-list] {
+      max-width: none !important;
+      min-width: 0 !important;
       flex: 1;
       height: 100% !important;
       width: 100% !important;
       min-height: 0 !important;
     }
-    & [data-mail-pane='reading'] > [data-mail-list],
+    & [data-mail-pane='reading']:not([data-split-mail]) > [data-mail-list],
     & [data-mail-pane] > .mail-pane-divider {
       display: none;
     }
-    & [data-mail-pane='browsing'] > [data-mail-reader] {
+    & [data-mail-pane='browsing']:not([data-split-mail]) > [data-mail-reader] {
       display: none;
     }
     & [data-mail-pane] > [data-mail-reader] {
       min-height: 0 !important;
       min-width: 0 !important;
+    }
+    & [data-split-mail] {
+      flex-direction: row;
+      & > [data-mail-list] {
+        flex: 0 0 min(46.5%, 402px);
+        border-block-end: 0;
+        border-inline-end: 1px solid var(--mail-border);
+        overflow: clip;
+      }
+      & > [data-mail-reader] { overflow: clip; }
     }
     & .mail-list-header {
       padding: 8px 12px;
@@ -165,10 +177,9 @@
       opacity: 1;
       visibility: visible;
     }
+    & .mail-list-custody-status,
     & .mail-state-legend {
-      font-size: 11px;
-      gap: 8px;
-      padding: 4px 10px;
+      display: none;
     }
     & .compose-window,
     & .settings-window {
@@ -270,8 +281,8 @@ html[data-controls='aria'] .ios-face .ios-delete:is(.swipe-star, .swipe-snooze) 
 html[data-controls='aria'] .ios-face .ios-delete.swipe-toggleRead {
   background: #155eb2;
 }
-@media (max-width: 600px) {
-  html[data-controls] {
+html:where([data-compact-workspace]) {
+  &[data-controls] {
     & .compose-scroll > .flex:has(> .compose-editor) {
       flex: 1 0 270px;
     }
@@ -292,8 +303,8 @@ html[data-controls='aria'] .ios-face .ios-delete.swipe-toggleRead {
     }
   }
 }
-@media (max-width: 600px) {
-  html[data-controls='aria'] {
+html:where([data-compact-workspace]) {
+  &[data-controls='aria'] {
     & .compact-copies {
       font-size: 13px;
       font-weight: 600;
@@ -408,11 +419,6 @@ html[data-controls='aria'] .ios-face .ios-delete.swipe-toggleRead {
     & [data-testid='compose-main'] > div:first-child {
       padding: 4px 10px;
     }
-    & .mail-state-legend {
-      overflow-x: auto;
-      flex-wrap: nowrap;
-      white-space: nowrap;
-    }
   }
 }
 
@@ -466,8 +472,8 @@ html[data-controls='aria'] .email-action-bar {
   scrollbar-width: none;
   & :is(.email-action-group, .quick-actions) { flex-wrap: nowrap; flex-shrink: 0; }
 }
-@media (max-width: 600px) {
-  html[data-controls='aria'] .email-reader .custody-band {
+html:where([data-compact-workspace]) {
+  &[data-controls='aria'] .email-reader .custody-band {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     gap: 4px 8px;
@@ -499,8 +505,8 @@ html[data-controls='aria'] .email-action-bar {
   }
 }
 
-@media (max-width: 600px) {
-  html[data-controls='aria'] .mail-list-toolbar {
+@container mail-list (max-width: 600px) {
+  html:where([data-compact-workspace])[data-controls='aria'] .mail-list-toolbar {
     --icon-size: 36px;
     & :is(.mail-toolbar-button:not(.ios-edit), .review-threads button) {
       width: var(--icon-size);
@@ -514,7 +520,9 @@ html[data-controls='aria'] .email-action-bar {
     & .review-threads .thread-picker-icon + span + svg { display: none; }
     & .ios-edit { min-height: var(--icon-size); min-width: var(--icon-size); padding-inline: 4px; }
   }
-  html[data-controls='aria'] .email-action-bar .quick-actions[data-layout='inline'] {
+}
+html:where([data-compact-workspace]) {
+  &[data-controls='aria'] .email-action-bar .quick-actions[data-layout='inline'] {
     flex: 1;
     justify-content: space-between;
     & > button { min-width: 38px; min-height: 40px; }

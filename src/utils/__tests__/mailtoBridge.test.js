@@ -47,6 +47,24 @@ function fakeListen() {
 }
 
 describe('startMailtoBridge', () => {
+  it('does not request the desktop mailto queue on phone launch', async () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
+    const invoke = vi.fn().mockRejectedValue(new Error('Unknown command take_pending_mailto'));
+    const listen = vi.fn(async () => () => {});
+    const onError = vi.fn();
+    const bridge = startMailtoBridge({ invoke, listen, onError });
+    try {
+      await bridge.ready;
+      await bridge.retry();
+      expect(invoke).not.toHaveBeenCalled();
+      expect(listen).not.toHaveBeenCalled();
+      expect(onError).not.toHaveBeenCalled();
+    } finally {
+      bridge.stop();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('does not deliver a destructively taken URL after teardown', async () => {
     const { listen, settle } = fakeListen();
     let release;

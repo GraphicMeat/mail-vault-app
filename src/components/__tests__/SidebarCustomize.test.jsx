@@ -269,6 +269,23 @@ describe('Sidebar customization: All Inboxes, links, progress, groups', () => {
     expect(screen.queryByTestId('all-inboxes-btn')).toBeNull();
   });
 
+  it('groups the four links in one bar without a version label', () => {
+    render(<Sidebar />);
+    const bar = footer().querySelector('.sidebar-footer-actions');
+    for (const label of [t('sidebar.reportABug'), t('sidebar.referAFriend'), t('bugReport.joinDiscord'), t('bugReport.followX')]) {
+      expect(within(bar).getByRole('button', { name: label })).toBeTruthy();
+    }
+    expect(footer().querySelector('.sidebar-version')).toBeNull();
+  });
+
+  it('can show the version independently of the bottom bar', () => {
+    useSettingsStore.setState({ sidebarFooter: false, sidebarHidden: { version: false } });
+    render(<Sidebar />);
+    expect(footer().querySelector('.sidebar-version').textContent).toContain('MailVault');
+    act(() => useSettingsStore.getState().setSidebarHidden('version', true));
+    expect(footer().querySelector('.sidebar-version')).toBeNull();
+  });
+
   it('hides the links but keeps the rest of the bottom bar, and lists them in the more menu', () => {
     hide('links');
     render(<Sidebar />);

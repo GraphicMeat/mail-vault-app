@@ -18,12 +18,12 @@ export const SHORTCUT_LABELS = Object.freeze({
  * The other rows that can be hidden: the All Inboxes row, the bottom bar's links (report a bug,
  * refer a friend, Discord, X) and the download progress.
  */
-export const SIDEBAR_ITEMS = ['allInboxes', 'links', 'progress'];
+export const SIDEBAR_ITEMS = ['allInboxes', 'links', 'progress', 'version'];
 
 /** The hidden map as stored: every known key, each a boolean; anything else dropped. */
 export function normalizeSidebarHidden(value) {
   const saved = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-  return Object.fromEntries([...SIDEBAR_SHORTCUTS, ...SIDEBAR_ITEMS].map(key => [key, saved[key] === true]));
+  return Object.fromEntries([...SIDEBAR_SHORTCUTS, ...SIDEBAR_ITEMS].map(key => [key, key === 'version' ? saved.version !== false : saved[key] === true]));
 }
 
 /**
@@ -33,7 +33,7 @@ export function normalizeSidebarHidden(value) {
  * all-shown map).
  */
 export const NEW_INSTALL_SIDEBAR_HIDDEN = Object.freeze(normalizeSidebarHidden({
-  scheduled: true, insights: true, views: true, notes: true, contacts: true, progress: true,
+  scheduled: true, insights: true, views: true, notes: true, contacts: true, progress: true, version: true,
 }));
 
 /** Where the shortcuts sit: `bottom` (below the accounts) or `top`, the default. */

@@ -179,6 +179,20 @@ export async function connectPhone(){
   window.addEventListener('aria-phone-error',e=>fail(new Error(e.detail)));
   await phone.getState().init();
   await reloadAccounts();
+  const {useViewStore}=await import('../stores/viewStore');
+  const views=useViewStore.getState();
+  void views.loadViews().then(()=>views.refreshCounts()).catch(fail);
+  settings.subscribe((next,prev)=>{
+    if(prev.hideViewMail && !next.hideViewMail)
+      void rpc('mobile.views.setHidden',{viewIds:null}).then(refresh).catch(fail);
+  });
+  useViewStore.subscribe((next,prev)=>{
+    if(next.activeViewId && next.activeViewId!==prev.activeViewId){
+      cancel();
+      current().closeEmail();
+      current().clearSelection();
+    }
+  });
   let timer;
   listen('mobile.folder.changed',()=>{clearTimeout(timer);timer=setTimeout(refresh,150)});
   async function resume(){

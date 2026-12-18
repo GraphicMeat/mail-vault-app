@@ -36,9 +36,45 @@ export async function body(accountId,folder,uid){
 
 // The engine rejects desktop-only fields. Project each request before it
 // crosses the bridge. In particular never forward a desktop account object.
-const compatible=/^(people\.(get|create|update|delete)|tags\.(list|create|delete|update|assign|unassign|forMessages)|fields\.(list|save|set|values|delete|copy|reorder|optionUsage)|views\.(list|save|delete|evaluate|counts|reorder|keywords|keywordDetail|setHidden|suggestSenders|suggestTerms)|autoTags\.(list|create|delete|update|preview|backfill|undoBackfill|status)|focus\.(get|start|stop)|logs\.(get|clear)|followup\.(list|seen|dismiss)|lifecycle\.(sync|dismiss|markSeen)|chat\.(people|topics)|insights\.(query|messages)|snooze\.create|unsubscribe\.(list|run)|tracking\.stats|explorer\.browse|search\.(status|rebuild))$/;
+// The shared view store expects one result set. Follow the engine's per-account
+// cursors before publishing, keeping the original location even for equal UIDs.
+async function evaluateView({accounts=[],viewId,def,limit,members}){
+  // Match the desktop window. Only an explicit Select All needs every ID.
+  const windowSize=members?Infinity:(limit??500);
+  const addresses=new Map(accounts.map(a=>[a.accountId,a.address]));
+  const request=viewId?{viewId}:{def};
+  const rows=[];
+  let page;
+  do {
+    page=await rpc('mobile.views.evaluate',{...request});
+    if(!page.available)return page;
+    for(const row of page.rows){
+      const {accountId,folder}=row;
+      rows.push(members?{...row,mailbox:folder}:header(row,{id:accountId,email:addresses.get(accountId)},folder));
+      if(rows.length>=windowSize)break;
+    }
+    if(page.cursor && JSON.stringify(page.cursor)===JSON.stringify(request.cursor))
+      throw new Error('View cursor did not advance');
+    request.cursor=page.cursor;
+  }while(page.cursor && rows.length<windowSize);
+  return {available:true,total:page.total,[members?'members':'rows']:rows};
+}
+
+const compatible=/^(people\.(get|create|update|delete)|tags\.(list|create|delete|update|assign|unassign|forMessages)|fields\.(list|save|set|values|delete|copy|reorder|optionUsage)|views\.(delete|reorder|keywords|keywordDetail|setHidden|suggestSenders|suggestTerms)|autoTags\.(list|create|delete|update|preview|backfill|undoBackfill|status)|focus\.(get|start|stop)|logs\.(get|clear)|followup\.(list|seen|dismiss)|lifecycle\.(sync|dismiss|markSeen)|chat\.(people|topics)|insights\.(query|messages)|snooze\.create|unsubscribe\.(list|run)|tracking\.stats|explorer\.browse|search\.(status|rebuild))$/;
 export async function daemonCall(method, params={}){
   const key=method.replace(/_([a-z])/g,(_,letter)=>letter.toUpperCase());
+  if(key==='views.list')return (await rpc('mobile.views.list',{})).views;
+  if(key==='views.save')return (await rpc('mobile.views.save',{view:params.view})).view;
+  if(key==='views.counts'){
+    const {counts={},unread={}}=await rpc('mobile.views.counts',{});
+    if(!params.unread)return counts;
+    return Object.fromEntries(Object.entries(counts).map(([id,total])=>[id,{total,unread:unread[id]??0}]));
+  }
+  if(key==='views.hiddenMembers'){
+    const viewIds=params.viewIds??(await daemonCall('views.list')).map(view=>view.id);
+    return rpc('mobile.views.setHidden',{viewIds});
+  }
+  if(key==='views.evaluate')return evaluateView(params);
   if(key==='notes.list')return rpc('mobile.notes.list');
   if(key==='people.list'){
     const {people,total}=await rpc('mobile.people.list',{query:params.query||undefined,vipOnly:!!params.vipOnly,limit:params.limit,offset:params.offset||0});

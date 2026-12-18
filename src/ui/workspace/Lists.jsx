@@ -1,3 +1,4 @@
+import { rowWindow, rowPosition } from './rowWindow';
 import { ListItem } from '../aria/IOSListItem';
 import {Timeline as AriaTimeline} from '../../ui/aria/Timeline';
 import React from 'react';
@@ -44,7 +45,7 @@ export const FolderCollection = original
       const row = (node) => {
         const name = results?.get(node.path) || mailboxLabel(node.name);
         const active = node.path === activeMailbox;
-        const count = active ? 0 : unseenOf(node.path);
+        const count = active && !compact ? 0 : unseenOf(node.path);
         const children = results ? [] : node.children;
         return (
           <TreeItem
@@ -68,27 +69,29 @@ export const FolderCollection = original
               {({ isExpanded }) => (
                 <>
                   {!!children.length && (
-                    <Button slot="chevron" data-testid="folder-toggle" aria-label={name}>
+                    <Button slot="chevron" data-testid="folder-toggle" data-path={node.path} aria-label={name}>
                       <ChevronRight
                         size={14}
                         style={{ transform: isExpanded ? 'rotate(90deg)' : undefined }}
                       />
                     </Button>
                   )}
-                  <Icon node={node} size={compact ? 14 : 16} />
-                  {!compact && (
+                  {compact ? (
+                    <span className="relative inline-flex shrink-0" data-testid="folder-rail-icon" aria-current={active || undefined} aria-label={name}>
+                      <Icon node={node} size={14} />
+                      {count > 0 && (
+                        <Text data-testid="folder-unseen" className="sidebar-rail-count">
+                          {count > 99 ? '99+' : count}
+                        </Text>
+                      )}
+                    </span>
+                  ) : (
                     <>
+                      <Icon node={node} size={16} />
                       <Text className="truncate flex-1">{name}</Text>
                       <Pin path={node.path} />
+                      {count > 0 && <Text data-testid="folder-unseen" className="text-xs text-mail-text-muted">{count}</Text>}
                     </>
-                  )}
-                  {count > 0 && (
-                    <Text
-                      data-testid="folder-unseen"
-                      className={compact ? 'sidebar-rail-count' : 'text-xs text-mail-text-muted'}
-                    >
-                      {compact && count > 99 ? '99+' : count}
-                    </Text>
                   )}
                   {active && flash?.path === node.path && (
                     <Text
@@ -129,8 +132,11 @@ export const SenderCollection = original
   : function SenderCollection({ items, label, virtualizer, children }) {
       const pa = usePrivateAttr();
       return (
-        <GridList aria-label={label} className="review-senders ios-mail" data-compact="">
-          {items.map((item, index) => {
+        <GridList aria-label={label} className="review-senders ios-mail" data-compact=""
+          aria-rowcount={items.length} style={{ height: virtualizer.getTotalSize() }}>
+          {rowWindow(items, virtualizer).map(slot => {
+            const { index } = slot;
+            const item = items[index];
             const text =
               item.type === 'sender'
                 ? pa(item.sender.senderName || item.sender.senderEmail, 'name')
@@ -145,7 +151,8 @@ export const SenderCollection = original
                 textValue={text}
                 data-index={index}
                 data-kind={item.type}
-                style={{ '--row-height': (item.type === 'email-body' ? virtualizer.options.estimateSize(index) : 64) + 'px' }}
+                aria-rowindex={index + 1}
+                style={{ ...rowPosition(slot), '--row-height': slot.size + 'px' }}
               >
                 {children(item)}
               </ListItem>

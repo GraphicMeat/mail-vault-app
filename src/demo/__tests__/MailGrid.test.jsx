@@ -180,3 +180,38 @@ it('uses the configured swipe actions and removes them in edit mode', async () =
     act(() => useSettingsStore.setState({ swipeLeftAction, swipeRightAction }));
   }
 });
+
+it('mounts only the scroll window, reuses overlapping rows and opens the correct UID after a jump', () => {
+  const openEmail = vi.fn();
+  const messages = Array.from({length: 7575}, (_, i) => ({ email: {
+    ...rows[0].email, uid: i + 1, subject: 'Message ' + (i + 1),
+  }}));
+  const rowKey = vi.fn(i => 'mail-' + i);
+  let start = 0;
+  const virtualizer = {
+    getTotalSize: () => messages.length * 84,
+    getVirtualItems: () => Array.from({length: 16}, (_, offset) => ({
+      index: start + offset, start: (start + offset) * 84, size: 84,
+    })),
+  };
+  const grid = () => <MailGrid label="Inbox" rows={messages} rowKey={rowKey}
+    selKey={e => e.uid} selected={new Set()} monthHeaders={new Set()}
+    virtualizer={virtualizer} openEmail={openEmail} />;
+  // Fail fast if the grid touches the whole mailbox before rendering.
+  rowKey.mockImplementation(i => {
+    if (i < start || i >= start + 16) throw new Error('offscreen row ' + i);
+    return 'mail-' + i;
+  });
+  const { rerender } = render(grid());
+  const second = screen.getAllByTestId('email-row')[1];
+  start = 1;
+  rerender(grid());
+  expect(screen.getAllByTestId('email-row')[0]).toBe(second);
+  start = 7559;
+  rerender(grid());
+  const visible = screen.getAllByTestId('email-row');
+  expect(visible).toHaveLength(16);
+  expect(visible[15].textContent).toContain('Message 7575');
+  fireEvent.click(visible[15]);
+  expect(openEmail).toHaveBeenCalledWith(7575, messages[7574].email);
+});

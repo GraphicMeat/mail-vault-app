@@ -40,6 +40,9 @@ const appBinary = process.env.TAURI_APP_BINARY || resolve(
   'target/debug/mailvault'
 );
 
+// The installed macOS app has the same process name. Only reap the test binary.
+const testAppMatch = ['-f', '^' + resolve(appBinary).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([[:space:]]|$)'];
+
 // tauri-wd's port, one source of truth. A parallel clone of this repo (the
 // mac mini's mv-* runners, used for physical isolation because wdio needs a
 // fixed unique port) used to need this literal sed'd in three separate spots
@@ -409,16 +412,16 @@ async function waitForStrayAppToDie(timeoutMs = 5000) {
   }
   for (;;) {
     try {
-      execFileSync('pgrep', ['-x', 'mailvault'], { stdio: 'ignore' });
+      execFileSync('pgrep', testAppMatch, { stdio: 'ignore' });
     } catch {
       return; // pgrep exits non-zero when nothing matches: fully dead
     }
     if (Date.now() > deadline) {
       console.warn('[wdio] mailvault still alive after 5s — force-killing before the next session');
-      try { execFileSync('pkill', ['-9', '-x', 'mailvault']); } catch { /* already gone */ }
+      try { execFileSync('pkill', ['-9', ...testAppMatch]); } catch { /* already gone */ }
       return;
     }
-    try { execFileSync('pkill', ['-x', 'mailvault']); } catch { /* none running, or already exiting */ }
+    try { execFileSync('pkill', testAppMatch); } catch { /* none running, or already exiting */ }
     await new Promise((r) => setTimeout(r, 150));
   }
 }
@@ -550,7 +553,7 @@ export const config = {
       winPids({ underRepo: true }).forEach(winKillTree);
     } else {
       for (const name of ['tauri-wd', 'mailvault', 'mock-imap-server', 'mock-jmap-server']) {
-        try { execFileSync('pkill', ['-x', name]); } catch { /* none running */ }
+        try { execFileSync('pkill', name === 'mailvault' ? testAppMatch : ['-x', name]); } catch { /* none running */ }
       }
     }
 

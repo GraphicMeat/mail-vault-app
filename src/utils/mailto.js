@@ -134,6 +134,11 @@ export function plainTextBodyHtml(text) {
  * and `ready` for tests and anyone who needs the first drain to have landed.
  */
 export function startMailtoBridge({ invoke, listen, onError: reportError }) {
+  // Only the desktop Rust shell registers take_pending_mailto. In-message
+  // links use openMailtoCompose independently of this OS handoff.
+  if (import.meta.env.ARIA_PHONE) {
+    return { ready: Promise.resolve(), retry: async () => {}, stop: () => {} };
+  }
   const owner = { active: true };
   bridgeOwner = owner;
   let unlisten = null;
