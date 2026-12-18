@@ -56,6 +56,20 @@ html:where([data-compact-workspace], :has(.settings-phone)) {
     }
     & .settings-header-title h3 { font-size: 18px; }
     & .settings-content { background: var(--mail-bg); }
+    /* An account's pages scroll here at any width: review.css's copies of these rules apply only to
+       a narrow viewport, and the open Duo is past it. */
+    & .account-settings-page > .settings-tabbed-page > .settings-section-body {
+      flex: 1; min-height: 0; max-width: none; margin: 0; overflow-y: auto;
+    }
+    & .account-settings-layout { flex-direction: column; min-width: 0; overflow: hidden; }
+    & .account-settings-resizer { display: none; }
+    & .account-settings-detail { min-width: 0; min-height: 0; }
+    & .account-settings-page[data-view='accounts'] .account-settings-detail,
+    & .account-settings-detail > .settings-tabbed-page,
+    & .account-settings-detail > .settings-tabbed-page > [role='tabpanel'] {
+      display: block; overflow: visible; height: auto;
+    }
+    & .account-settings-page[data-view='accounts'] .account-settings-layout { overflow-y: auto; display: block; }
     & .settings-content .settings-form:not(.settings-form .settings-form),
     & .settings-content .account-settings-detail > .settings-tabbed-page > .settings-form {
       padding: 14px var(--group-inset) 24px;

@@ -8,6 +8,7 @@ import { mailboxLabel } from '../utils/imapUtf7';
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { SegmentedChoice } from './ui/SegmentedChoice';
+import { PanelSheet } from './ui/primitives.js';
 import { useT } from '../i18n';
 
 const asArray = ids => (Array.isArray(ids) ? ids : null);
@@ -179,13 +180,8 @@ export function HideViewMailButton() {
     : scope === 'account' ? t('list.hideViewMailViewEmptyIn', { place: accountLabel })
       : t('list.hideViewMailViewEmpty');
 
-  const picker = (
-    <Dialog open={draft !== null} onClose={close} portal title={t('list.hideViewMailPickTitle')}
-      description={hint} data-testid="hide-view-mail-modal"
-      footer={<>
-        <Button variant="secondary" onClick={close}>{t('common.cancel')}</Button>
-        <Button variant="primary" data-testid="hide-view-mail-ok" onClick={apply}>{t('list.hideViewMailOk')}</Button>
-      </>}>
+  const body = (
+    <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {accountId && (
           <SegmentedChoice label={t('list.hideViewMailScope')} value={scope}
@@ -236,8 +232,28 @@ export function HideViewMailButton() {
           {summary.length ? t('list.hideViewMailSummary', { count: summary.length }) : t('list.hideViewMailSummaryNone')}
         </p>
       )}
+    </>
+  );
+  const dialog = (
+    <Dialog open={draft !== null} onClose={close} portal title={t('list.hideViewMailPickTitle')}
+      description={hint} data-testid="hide-view-mail-modal"
+      footer={<>
+        <Button variant="secondary" onClick={close}>{t('common.cancel')}</Button>
+        <Button variant="primary" data-testid="hide-view-mail-ok" onClick={apply}>{t('list.hideViewMailOk')}</Button>
+      </>}>
+      {body}
     </Dialog>
   );
+  // On a phone (the workspace's PanelSheet) the picker is a bottom sheet with its OK.
+  const picker = PanelSheet && draft !== null ? (
+    <PanelSheet title={t('list.hideViewMailPickTitle')} panel={dialog} onClose={close}
+      confirm={t('list.hideViewMailOk')} onConfirm={apply}>
+      <div data-testid="hide-view-mail-sheet">
+        {hint && <p className="mb-3 text-sm text-mail-text-muted">{hint}</p>}
+        {body}
+      </div>
+    </PanelSheet>
+  ) : dialog;
 
   if (!configured) {
     return (

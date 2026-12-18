@@ -130,10 +130,11 @@ function SearchSheet({title, confirm, onClose, onConfirm, children}) {
 }
 
 // A panel that hangs from a button on a wide window (`panel`) is a bottom sheet
-// on a phone, holding the same controls (`children`) and its own buttons.
-export function PanelSheet({title,panel,onClose,children}) {
+// on a phone, holding the same controls (`children`) and its own buttons
+// (`confirm` names the one that applies them, `onConfirm` runs it).
+export function PanelSheet({title,panel,onClose,confirm,onConfirm,children}) {
   if(!useNarrow())return panel;
-  return <SearchSheet title={title} onClose={onClose}>{children}</SearchSheet>;
+  return <SearchSheet title={title} confirm={confirm} onConfirm={onConfirm} onClose={onClose}>{children}</SearchSheet>;
 }
 
 export function FilterSheet({children,dropdown,onClose,onSearch}) {

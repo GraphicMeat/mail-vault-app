@@ -448,14 +448,14 @@ html[data-theme="dark"][data-palette="blue"] {
 .filter-apply{flex:none;min-height:44px;border-radius:12px;background:var(--mail-accent-fill);color:white;font-weight:600;margin-top:8px}
 .filter-dialog button[data-focus-visible]{outline:2px solid var(--mail-accent-text);outline-offset:2px}
 
-.thread-picker-icon { display: none; }
+.thread-picker-icon { display: none; flex: none; }
 @container mail-list (max-width: 600px) {
   html[data-controls='aria'] .mail-list-toolbar .review-threads {
     min-width: 0;
     margin: 0;
     & button { min-height: 36px; gap: 2px; padding-inline: 5px; }
     & .thread-picker-icon { display: block; }
-    & button span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+    & button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   }
 }
 @container mail-list (max-width: 500px) {
@@ -519,6 +519,8 @@ html:where([data-compact-workspace]) {
       justify-content: center;
     }
     & .review-threads .thread-picker-icon + span + svg { display: none; }
+    /* An icon-sized slot: the mode's own glyph says which is on; the name stays for screen readers. */
+    & .review-threads button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     & .ios-edit { min-height: var(--icon-size); min-width: var(--icon-size); padding-inline: 4px; }
   }
 }

@@ -7,7 +7,7 @@ import * as baseline from '../../components/ui/primitives.js?baseline';
 import { Popover } from '../../ui/aria/Popover';
 import { MailGrid, MailSample, EditButton } from './MailGrid';
 import React from 'react';
-import { Check, ChevronDown, MessagesSquare } from 'lucide-react';
+import { Check, ChevronDown, ListTree, MessageSquare, MessagesSquare } from 'lucide-react';
 import {
   Button,
   GridList,
@@ -122,9 +122,14 @@ export const LanguagePicker = original
       );
     };
 
+// Each thread mode's glyph, so the button says which one is on where its name is cut short.
+// Two bubbles: conversations; a tree: conversations that unfold; one bubble: single messages.
+const THREAD_MODE_ICON = { grouped: MessagesSquare, expandable: ListTree, flat: MessageSquare };
+
 export const ThreadPicker = original
   ? null
   : function ThreadPicker({ label, value, options, onChange }) {
+      const Icon = THREAD_MODE_ICON[value] || MessagesSquare;
       return (
         <Picker
           label={label}
@@ -134,7 +139,7 @@ export const ThreadPicker = original
           className="mail-thread-select review-threads"
         >
           <Button data-testid="thread-mode-toggle" data-thread-mode={value} title={label}>
-            <MessagesSquare className="thread-picker-icon" size={16} aria-hidden />
+            <Icon className="thread-picker-icon" size={16} aria-hidden />
             <span>{options.find((item) => item.id === value)?.text}</span>
             <ChevronDown size={13} />
           </Button>

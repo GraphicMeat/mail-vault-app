@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Changed: on the phone, picking which views to hide mail from opens as a sheet from the bottom, with OK at the end, instead of a dialog in the middle.
+- Fixed: on the iPhone Duo opened up, an account's pages in Settings (Profile, Aliases, Connection, Advanced) could not be scrolled. They scroll at any width now.
+- Fixed: the conversation mode button (Threads, Expandable threads, Messages) showed the same icon and no name on the phone, so you could not tell which was on. Each mode now has its own icon, and the name shows wherever the button has room.
 - Changed: on the phone, the quick action wheel a long press opens follows your finger: slide to an action and lift to run it, or slide back to the centre and lift to close it with nothing chosen. Lifting without moving still leaves it open for taps.
 - Fixed: on the phone, a conversation in the Inbox showed only the mail you received. The replies you sent now show in it too, from your Sent folder.
 - Fixed: on the phone, the sender shield always said the sender was not checked. The email on screen is now checked, as on the desktop.
