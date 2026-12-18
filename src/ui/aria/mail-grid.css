@@ -35,7 +35,9 @@
 .ios-row[data-member] .ios-face {
   padding-left: 34px;
 }
-.ios-row[data-hovered] .ios-face {
+/* The item also holds the lesson band and month header above the face
+   (MailGrid `header`): pointing at those must not light the email. */
+.ios-row[data-hovered] .ios-face:hover {
   background: var(--mail-surface-hover);
 }
 .ios-row:is([data-current], [data-selected]) .ios-face {

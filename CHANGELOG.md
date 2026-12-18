@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: pointing at the MailVault onboarding thread (or a month heading) in the message list also highlighted the email under it. Only the row under the pointer is highlighted now.
 - Fixed: a saved view on screen did not show an email that just arrived until you switched to another folder and back. The open view now updates in place when the mail it holds changes, on desktop and the phone.
 - Fixed: on the phone, Settings did not open.
 - Changed: the compose window's From list heads each account group, as the sidebar does, on desktop and the phone.
