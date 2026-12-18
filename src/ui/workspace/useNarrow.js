@@ -1,7 +1,10 @@
 import { useSyncExternalStore } from 'react';
 
 const media = () => window.matchMedia?.('(max-width: 600px)');
-const compact = () => !!media()?.matches || document.documentElement.classList.contains('mv-duo');
+// A phone on its side (not a tablet): short, so it keeps the phone's navigation.
+const phoneLandscape = () => document.documentElement.dataset.shell === 'mobile'
+  && !!window.matchMedia?.('(orientation: landscape) and (max-height: 500px)')?.matches;
+const compact = () => !!media()?.matches || document.documentElement.classList.contains('mv-duo') || phoneLandscape();
 const listeners = new Set();
 let query;
 
@@ -33,8 +36,10 @@ export function useNarrow() {
   return useSyncExternalStore(subscribe, compact);
 }
 
-// An open Duo keeps compact navigation but has room for a persistent reader.
-const duoSplit = () => document.documentElement.classList.contains('mv-duo-open');
+// An open Duo, or a large phone on its side, keeps compact navigation but has room for a
+// persistent reader.
+const duoSplit = () => document.documentElement.classList.contains('mv-duo-open')
+  || (phoneLandscape() && window.innerWidth >= 700);
 export function useDuoSplit() {
   return useSyncExternalStore(subscribe, duoSplit);
 }

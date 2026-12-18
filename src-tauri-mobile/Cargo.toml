@@ -38,6 +38,8 @@ tauri-plugin-barcode-scanner = "2.5"
 # Android. Official Tauri plugin, MIT OR Apache-2.0. Mobile only (empty on a host build), but
 # listed for every target so its build script registers the permissions the capability names.
 tauri-plugin-haptics = "2.4"
+# `uname` for the device model (mobile_device_model). MIT OR Apache-2.0, already in the tree.
+libc = "0.2"
 
 [target.'cfg(target_os = "ios")'.dependencies]
 # "protected": the data-protection keychain, the one an iOS app has.

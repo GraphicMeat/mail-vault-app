@@ -122,6 +122,26 @@ async fn mobile_notifications_permission(app: tauri::AppHandle, prompt: Option<b
     .map_err(|e| NativeError::new("INTERNAL", e.to_string()))?
 }
 
+/// The device's model identifier (`iPhone19,4` for the iPhone Duo), as `uname` names it; the
+/// simulator's comes from `SIMULATOR_MODEL_IDENTIFIER`. Empty when unknown. The page tells the Duo
+/// by it (src/mobile/duo.js), the screen size being only a guess.
+#[tauri::command]
+fn mobile_device_model() -> String {
+    if let Ok(model) = std::env::var("SIMULATOR_MODEL_IDENTIFIER") {
+        return model;
+    }
+    #[cfg(unix)]
+    {
+        // SAFETY: `uname` fills the zeroed struct; `machine` is NUL-terminated on success.
+        let mut name: libc::utsname = unsafe { std::mem::zeroed() };
+        if unsafe { libc::uname(&mut name) } == 0 {
+            let machine = unsafe { std::ffi::CStr::from_ptr(name.machine.as_ptr()) };
+            return machine.to_string_lossy().into_owned();
+        }
+    }
+    String::new()
+}
+
 /// Settings > Appearance > App icon (`appIcon`): switches the home screen icon to `icon`
 /// (`purple` | `teal`); a no-op when it already is. The page calls it when the preference changes
 /// and at launch, so an imported choice applies too. Rejects with `{code, message}`: `INVALID`,
@@ -628,6 +648,7 @@ pub fn run() {
             mobile_notification_take,
             mobile_notifications_permission,
             mobile_app_icon,
+            mobile_device_model,
             store::mobile_store_products,
             store::mobile_store_purchase,
             store::mobile_store_restore

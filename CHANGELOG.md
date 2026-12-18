@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Changed: on an iPhone on its side, MailVault keeps the phone layout (the folder drawer, the message list beside the open email) instead of the desktop's three columns, and leaves room only on the camera's side instead of both.
+- Changed: the iPhone Duo is now recognized by its model, not guessed from its screen size. Folded on its side it uses the whole screen but for the camera's side; folded upright and open, the right-hand rail by the clock holds a new message's Close and Minimize buttons, and minimized windows stay clear of it.
+- Fixed: on the phone, with the keyboard up, the text being typed in a new message could go on out of sight under the keyboard. The line being typed now stays in view.
+- Fixed: in the built-in (Rust) email view, some newsletters, such as Google Maps notifications, set their heading one word or letter per line in a narrow column over the rest of the email. A table column given a width narrower than its table now fills the table, as in a browser.
 - Fixed: on the iPhone Duo, Settings ran under the clock on the right, hiding its close button, and drew a border around the screen. Unfolded, a page's title was squeezed into a narrow column one word per line. Settings now keeps clear of the status rail, has no border, and centers the page title between Back and Close.
 - Fixed: pointing at the MailVault onboarding thread (or a month heading) in the message list also highlighted the email under it. Only the row under the pointer is highlighted now.
 - Fixed: a saved view on screen did not show an email that just arrived until you switched to another folder and back. The open view now updates in place when the mail it holds changes, on desktop and the phone.

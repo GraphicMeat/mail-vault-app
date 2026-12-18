@@ -44,16 +44,47 @@ export function watchPhoneViewport(viewport, root) {
   update();
   window.addEventListener('resize', resize);
   root.addEventListener('focusin', revealFocus);
+  // Each typed line too: WebKit scrolls the caret into the layout viewport, which the
+  // keyboard does not shrink, so a new line can go on under the keyboard.
+  root.addEventListener('input', revealFocus);
   viewport.addEventListener('resize', update);
   viewport.addEventListener('scroll', update);
   return () => {
     cancelAnimationFrame(frame);
     window.removeEventListener('resize', resize);
     root.removeEventListener('focusin', revealFocus);
+    root.removeEventListener('input', revealFocus);
     root.removeAttribute('data-phone-keyboard');
     viewport.removeEventListener('resize', update);
     viewport.removeEventListener('scroll', update);
     root.style.removeProperty('--phone-height');
     root.style.removeProperty('--phone-top');
+  };
+}
+
+/** The side the camera is on, from the screen's rotation in degrees: `left`, `right`, or `''`
+ *  upright. iOS reports the same safe area on both long sides in landscape; only this one
+ *  needs it. */
+export function cameraSide(angle) {
+  const a = ((Number(angle) % 360) + 360) % 360;
+  return a === 90 ? 'left' : a === 270 ? 'right' : '';
+}
+
+/** Keeps `root`'s `data-camera` in step with the rotation. Returns a stop. */
+export function watchCameraSide(win, root) {
+  const update = () => {
+    const angle = win.screen?.orientation?.angle ?? win.orientation ?? 0;
+    const side = cameraSide(angle);
+    if (side) root.dataset.camera = side;
+    else delete root.dataset.camera;
+  };
+  update();
+  win.addEventListener('orientationchange', update);
+  win.screen?.orientation?.addEventListener?.('change', update);
+  win.addEventListener('resize', update);
+  return () => {
+    win.removeEventListener('orientationchange', update);
+    win.screen?.orientation?.removeEventListener?.('change', update);
+    win.removeEventListener('resize', update);
   };
 }

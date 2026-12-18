@@ -6,19 +6,22 @@ import '../styles/index.css';
 import '../ui/workspace/mobile-settings.css';
 import '../ui/workspace/mobile-lessons.css';
 import './phone.css';
-import { watchPhoneViewport } from './phoneViewport';
-import { watchDuo } from '../mobile/duo';
+import { watchCameraSide, watchPhoneViewport } from './phoneViewport';
+import { setDeviceModel, watchDuo } from '../mobile/duo';
 import { watchTapHaptics } from '../mobile/haptics';
 
 async function boot(){
   document.documentElement.dataset.phonePreview = '';
   watchDuo(window, document.documentElement);
+  watchCameraSide(window, document.documentElement);
   watchPhoneViewport(window.visualViewport, document.documentElement);
   watchTapHaptics();
   if(!window.__TAURI__?.core?.invoke)throw new Error('MailVault could not connect to the mobile engine.');
   const log = payload => window.__TAURI__.core.invoke('mobile_log', {
     line: 'MV_MOBILE ' + JSON.stringify(payload),
   }).catch(() => {});
+  // The model names the Duo (iPhone19,4); the screen size is only the fallback guess.
+  window.__TAURI__.core.invoke('mobile_device_model').then(setDeviceModel, () => {});
   daemonCall('mobile.ping').then(ping => log({ ping }), () => log({ error: 'ping' }));
   const saved=await hydratePhone();
   const {setLocale}=await import('../i18n/index.js');

@@ -33,6 +33,15 @@ describe('duoState', () => {
     expect(duoState({ width: 951, height: 669 }, { width: 867, height: 635 })).toBe('open');
   });
 
+  it('the model names the Duo; the size only says open or closed', () => {
+    expect(duoState({ width: 466, height: 678 }, { width: 466, height: 644 }, 'iPhone19,4')).toBe('closed');
+    expect(duoState({ width: 466, height: 678 }, { width: 867, height: 635 }, 'iPhone19,4')).toBe('open');
+    // A screen size the guess does not know, on the Duo by its model.
+    expect(duoState({ width: 470, height: 690 }, { width: 470, height: 650 }, 'iPhone19,4')).toBe('closed');
+    // Another iPhone whose screen happens to measure 466pt is not a Duo.
+    expect(duoState({ width: 466, height: 678 }, { width: 466, height: 644 }, 'iPhone18,2')).toBe(null);
+  });
+
   it('every other iPhone and iPad is not a Duo', () => {
     for (const [width, height] of [[375, 667], [393, 852], [402, 874], [430, 932], [440, 956], [744, 1133], [820, 1180], [1024, 1366], [0, 0]]) {
       expect(duoState({ width, height }, { width, height })).toBe(null);
@@ -83,10 +92,20 @@ describe('watchDuo', () => {
     expect(document.documentElement.classList.contains('mv-duo')).toBe(false);
   });
 
-  it('keeps no rail class: the Duo always has its rail, whatever the safe area reports', () => {
-    stop = watchDuo(fakeWindow(466, 678), document.documentElement);
-    expect(document.documentElement.classList.contains('mv-duo-rail')).toBe(false);
-    expect(src('duo.js')).not.toMatch(/mv-duo-rail|RAIL_MIN|safe-area-inset/);
+  it('keeps the status rail where the clock is: folded upright and open, not folded on its side', () => {
+    const win = fakeWindow(466, 678);
+    stop = watchDuo(win, document.documentElement);
+    const root = document.documentElement.classList;
+    expect(root.contains('mv-duo-rail')).toBe(true);
+    win.innerWidth = 678;
+    win.innerHeight = 432;
+    win.fire();
+    expect(root.contains('mv-duo')).toBe(true);
+    expect(root.contains('mv-duo-rail')).toBe(false);
+    win.innerWidth = 867;
+    win.innerHeight = 635;
+    win.fire();
+    expect(root.contains('mv-duo-rail')).toBe(true);
   });
 });
 

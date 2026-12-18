@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+// Landscape on the phone: iOS reports the same safe area on both long sides, but only one holds
+// the camera; the other side is filled. A regular iPhone on its side keeps the phone layout
+// (drawer navigation, list beside the open email), and the Duo is told by its model.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, expect, it, vi } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { cameraSide, watchCameraSide, watchPhoneViewport } from '../phoneViewport';
+import { useNarrow, useDuoSplit } from '../../ui/workspace/useNarrow';
+
+const css = readFileSync(resolve('src/preview/phone.css'), 'utf8');
+const root = document.documentElement;
+
+afterEach(() => {
+  root.removeAttribute('data-shell');
+  root.removeAttribute('data-camera');
+  root.removeAttribute('data-compact-workspace');
+  root.className = '';
+  vi.unstubAllGlobals();
+});
+
+it('names the side the camera is on from the rotation', () => {
+  expect(cameraSide(0)).toBe('');
+  expect(cameraSide(180)).toBe('');
+  expect(cameraSide(90)).toBe('left');
+  expect(cameraSide(-90)).toBe('right');
+  expect(cameraSide(270)).toBe('right');
+});
+
+it('marks the camera side on the root and follows a rotation', () => {
+  const win = Object.assign(new EventTarget(), { screen: { orientation: { angle: 90 } } });
+  const stop = watchCameraSide(win, root);
+  expect(root.dataset.camera).toBe('left');
+  win.screen.orientation.angle = 270;
+  win.dispatchEvent(new Event('orientationchange'));
+  expect(root.dataset.camera).toBe('right');
+  stop();
+});
+
+it('pads only the camera side in landscape, and keeps the Duo rail where the clock is', () => {
+  expect(css).toMatch(/\[data-camera=left\][^{]*\{[^}]*--phone-right:\s*0px/);
+  expect(css).toMatch(/\[data-camera=right\][^{]*\{[^}]*--phone-left:\s*0px/);
+  expect(css).toMatch(/--phone-insets:[^;]*var\(--phone-left\)/);
+  expect(css).toMatch(/\.mv-duo-rail\s*\{[^}]*--phone-right:\s*max\(84px/);
+  expect(css).not.toMatch(/\.mv-duo\s*\{[^}]*--phone-right/);
+});
+
+it('puts compose close and minimize in the Duo rail, and minimized bubbles clear of it', () => {
+  expect(css).toMatch(/\.mv-duo-rail[^{]*compose-close[^{]*\{[^}]*position:\s*fixed/);
+  expect(css).toMatch(/\.mv-duo-rail[^{]*compose-minimize[^{]*\{[^}]*top:/);
+  expect(css).toMatch(/\[data-minimized-stack\][^{]*\{[^}]*right:\s*calc\(var\(--phone-right\)/);
+  const modal = readFileSync(resolve('src/components/ComposeModal.jsx'), 'utf8');
+  expect(modal).toMatch(/data-testid="compose-minimize"/);
+  expect(modal).toMatch(/data-testid="compose-close"/);
+  expect(readFileSync(resolve('src/App.jsx'), 'utf8')).toMatch(/data-minimized-stack/);
+});
+
+it('keeps phone navigation on a regular iPhone on its side, with the list beside the email', () => {
+  root.dataset.shell = 'mobile';
+  vi.stubGlobal('matchMedia', (q) => ({ matches: q.includes('orientation: landscape') && q.includes('max-height: 500px'), addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal('innerWidth', 932);
+  const hook = renderHook(() => [useNarrow(), useDuoSplit()]);
+  act(() => window.dispatchEvent(new Event('resize')));
+  expect(hook.result.current).toEqual([true, true]);
+  hook.unmount();
+});
+
+it('keeps the line being typed in view while the keyboard is up', () => {
+  const host = document.createElement('div');
+  host.innerHTML = '<div class="compose-scroll"><div contenteditable="true">x</div></div>';
+  document.body.append(host);
+  const scroller = host.querySelector('.compose-scroll');
+  const field = host.querySelector('[contenteditable]');
+  Object.defineProperty(host, 'clientHeight', { value: 669 });
+  scroller.getBoundingClientRect = () => ({ top: 60, bottom: 280, height: 220 });
+  field.getBoundingClientRect = () => ({ top: 300, bottom: 340, height: 40 });
+  vi.stubGlobal('requestAnimationFrame', (fn) => { fn(); return 1; });
+  const viewport = Object.assign(new EventTarget(), { height: 330, offsetTop: 0, scale: 1 });
+  const stop = watchPhoneViewport(viewport, host);
+  field.focus();
+  scroller.scrollTop = 0;
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(scroller.scrollTop).toBeGreaterThan(0);
+  stop();
+  host.remove();
+});

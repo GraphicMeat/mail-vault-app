@@ -1081,7 +1081,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
             )}
             {onMinimize && (
               <Button variant="ghost" icon size="sm" className="hover:bg-mail-border"
-                onClick={handleMinimize}
+                onClick={handleMinimize} data-testid="compose-minimize"
                 title={t('common.minimize')}
               >
                 <Minimize2 size={16} className="text-mail-text-muted" />
@@ -1101,7 +1101,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               </Button>
             )}
             <Button variant="ghost" icon size="sm" className="hover:bg-mail-border"
-              onClick={confirmClose}
+              onClick={confirmClose} data-testid="compose-close"
               title={t('common.close')}
             >
               <X size={16} className="text-mail-text-muted" />

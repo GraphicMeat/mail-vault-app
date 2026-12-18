@@ -1,11 +1,17 @@
 html[data-shell=mobile] {
+  --phone-left: env(safe-area-inset-left);
   --phone-right: env(safe-area-inset-right);
   --phone-bottom: env(safe-area-inset-bottom);
-  --phone-insets: env(safe-area-inset-top) var(--phone-right) var(--phone-bottom) env(safe-area-inset-left);
+  --phone-insets: env(safe-area-inset-top) var(--phone-right) var(--phone-bottom) var(--phone-left);
   background: var(--mail-bg);
 }
-html[data-shell=mobile].mv-duo {
-  /* The folded display can report zero even while the clock occupies 84pt. */
+/* On its side, iOS reports the camera's safe area on both long sides: keep it on the camera's
+   side only (phoneViewport.js watchCameraSide) and fill the other. */
+html[data-shell=mobile][data-camera=left] { --phone-right: 0px; }
+html[data-shell=mobile][data-camera=right] { --phone-left: 0px; }
+html[data-shell=mobile].mv-duo-rail {
+  /* The Duo's status cluster sits in an 84pt rail on the right, folded upright and open; the
+     folded display can report zero even while the clock occupies it. */
   --phone-right: max(84px, env(safe-area-inset-right));
 }
 html[data-shell=mobile], html[data-shell=mobile] body {
@@ -92,7 +98,7 @@ html[data-shell=mobile].mv-duo {
 }
 
 /* Center Compose in Duo's system rail, below the clock and above the corner. */
-html[data-shell=mobile].mv-duo .compact-actions .compact-compose {
+html[data-shell=mobile].mv-duo-rail .compact-actions .compact-compose {
   position: fixed;
   right: calc((var(--phone-right) - 56px) / 2);
   bottom: calc(env(safe-area-inset-bottom) + 20px);
@@ -102,9 +108,9 @@ html[data-shell=mobile].mv-duo .compact-actions .compact-compose {
   border-radius: 50%;
   box-shadow: 0 3px 12px #0002;
 }
-html[data-shell=mobile].mv-duo .compact-compose svg { width: 24px; height: 24px; }
+html[data-shell=mobile].mv-duo-rail .compact-compose svg { width: 24px; height: 24px; }
 /* An open email's close sits in the rail too, right above Compose. */
-html[data-shell=mobile].mv-duo [data-testid=close-viewer] {
+html[data-shell=mobile].mv-duo-rail [data-testid=close-viewer] {
   position: fixed;
   right: calc((var(--phone-right) - 56px) / 2);
   bottom: calc(env(safe-area-inset-bottom) + 20px + 56px + 12px);
@@ -113,6 +119,28 @@ html[data-shell=mobile].mv-duo [data-testid=close-viewer] {
   height: 56px;
   box-shadow: 0 3px 12px #0002;
   & svg { width: 24px; height: 24px; }
+}
+
+/* Compose's Close and Minimize are rail pills too, under the status cluster (which reaches
+   about 227pt down with a live activity). */
+html[data-shell=mobile].mv-duo-rail .compose-window :is([data-testid=compose-close], [data-testid=compose-minimize]) {
+  position: fixed;
+  right: calc((var(--phone-right) - 48px) / 2);
+  top: calc(env(safe-area-inset-top) + 230px);
+  z-index: 10;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--mail-surface-hover);
+  & svg { width: 22px; height: 22px; }
+}
+html[data-shell=mobile].mv-duo-rail .compose-window [data-testid=compose-minimize] {
+  top: calc(env(safe-area-inset-top) + 230px + 60px);
+}
+/* Minimized windows (a compose, Settings) stack at the top right, clear of the rail. */
+html[data-shell=mobile] [data-minimized-stack] {
+  right: calc(var(--phone-right) + 12px);
+  top: calc(env(safe-area-inset-top) + 64px);
 }
 
 /* The dock lives inside the visual viewport frame, including during editing. */
