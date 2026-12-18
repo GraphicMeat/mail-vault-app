@@ -1089,3 +1089,19 @@ fn known_residue_row_separators_outer_lines() {
         assert!(first_row.clone().all(|y| (0..b).all(|d| near(img.px(x1 - b + d, y), WHITE))), "scale {scale}: no right line");
     }
 }
+
+/// A table's only column with a specified width narrower than the table (a `width="1"` spacer
+/// cell above a heading, as Google's Maps notifications have) is as wide as the table: auto
+/// table layout (CSS 2 17.5.2.2) gives the room left over to the columns, the specified ones
+/// too when there is no auto one. Blitz kept the column at its specified 1px (taffy's
+/// `minmax(auto, 1px)` track caps the cells' minimum and never stretches), so the heading's
+/// cell was its padding wide and the text went down it a word or a letter per line.
+#[test]
+fn a_specified_width_column_narrower_than_its_table_fills_it() {
+    let els = inspect(&fx("table-fixed-width-single-column.html"));
+    let t = get(&els, "t").rect.clone().unwrap();
+    let h = get(&els, "h").rect.clone().unwrap();
+    assert_eq!((t.x, t.w), (0.0, 360.0));
+    assert_eq!((h.x, h.w), (0.0, 360.0), "the heading cell spans the table");
+    assert_eq!(get(&els, "h").line_count, Some(1));
+}

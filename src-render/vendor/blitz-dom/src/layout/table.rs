@@ -1246,8 +1246,11 @@ impl TableTreeWrapper<'_, '_> {
     ) -> Option<(Vec<f32>, f32)> {
         let ctx = Arc::clone(&self.ctx);
         let n = ctx.column_prefs.len();
+        // MailVault parity fix: a lone column with a specified width is handled here too (see
+        // `has_auto` below); any other lone column is taffy's.
+        let lone_length = n == 1 && matches!(ctx.column_prefs[0], Some(ColumnPref::Length(_)));
         if ctx.is_fixed
-            || n < 2
+            || (n < 2 && !lone_length)
             || ctx
                 .cells
                 .iter()
@@ -1355,7 +1358,12 @@ impl TableTreeWrapper<'_, '_> {
             .collect();
         let mut overflow = width.iter().sum::<f32>() - available;
         if overflow <= 0.5 {
-            if !has_percent && !has_span {
+            // MailVault parity fix: with no auto column, the room left over goes to the
+            // specified-width ones (WebKit, in proportion to their widths). taffy's
+            // `minmax(auto, <length>)` tracks never stretch, so a `width="1"` spacer column
+            // stayed 1px wide in a 360px table and squeezed the text of its other cells.
+            let has_auto = ctx.column_prefs.iter().any(|p| p.is_none());
+            if !has_percent && !has_span && (has_auto || overflow >= -0.5) {
                 return None;
             }
             if overflow >= -0.5 {
