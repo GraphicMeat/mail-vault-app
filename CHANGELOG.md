@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: on the iPhone Duo, Settings ran under the clock on the right, hiding its close button, and drew a border around the screen. Unfolded, a page's title was squeezed into a narrow column one word per line. Settings now keeps clear of the status rail, has no border, and centers the page title between Back and Close.
 - Fixed: pointing at the MailVault onboarding thread (or a month heading) in the message list also highlighted the email under it. Only the row under the pointer is highlighted now.
 - Fixed: a saved view on screen did not show an email that just arrived until you switched to another folder and back. The open view now updates in place when the mail it holds changes, on desktop and the phone.
 - Fixed: on the phone, Settings did not open.

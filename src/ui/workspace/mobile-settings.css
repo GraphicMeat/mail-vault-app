@@ -28,6 +28,12 @@ html:where([data-compact-workspace], :has(.settings-phone)) {
       display: grid;
       grid-template-columns: 44px minmax(0, 1fr) 44px;
       align-items: center;
+      /* Back in the first column, the title in the middle, at any width: the
+         open Duo is past review.css's narrow-viewport rules. */
+      & .settings-header-context { display: contents; }
+      & .settings-header-context > button { grid-column: 1; grid-row: 1; }
+      & .settings-header-title { display: block; grid-column: 2; grid-row: 1; min-width: 0; }
+      & .settings-header-title .settings-page-description { display: none; }
       & :is(.settings-header-title, h2) { grid-column: 2; grid-row: 1; text-align: center; }
       & h2 { font-size: 18px; }
       & > :last-child { grid-column: 3; grid-row: 1; }

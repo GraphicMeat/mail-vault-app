@@ -22,7 +22,11 @@ html[data-shell=mobile] #root {
   background: var(--mail-bg);
 }
 html[data-shell=mobile] #root > .h-screen { height: 100%; }
-html[data-shell=mobile] .settings-window { padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom); }
+/* Full screen, so no window border; clear of the Duo's status rail on the right. */
+html[data-shell=mobile] .settings-window {
+  padding: env(safe-area-inset-top) var(--phone-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border: 0;
+}
 
 /* Cover even the unsafe regions with an opaque surface. Only the controls
    are inset. Keep the editor scroll inside that surface as the keyboard pans. */
