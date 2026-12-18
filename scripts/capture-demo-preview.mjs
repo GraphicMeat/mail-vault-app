@@ -74,11 +74,9 @@ async function waitForDemo(browser) {
   );
 }
 
+// The sidebar theme switch is gone; the demo exposes a setter on its global.
 async function setTheme(browser, theme) {
-  const icon = theme === 'light' ? 'sun' : 'moon';
-  const toggle = await browser.$(`button:has(svg.lucide-${icon})`);
-  if (!(await toggle.isExisting())) throw new Error(`sidebar theme toggle for ${theme} is missing`);
-  await toggle.click();
+  await browser.execute((mode) => window.__MAILVAULT_DEMO__?.setTheme?.(mode), theme);
   await browser.waitUntil(async () => {
     const result = await browser.execute((nextTheme) => document.documentElement.dataset.theme === nextTheme, theme);
     return result?.value ?? result;

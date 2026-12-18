@@ -142,7 +142,38 @@ jobs:
           MAILVAULT_HOME_TEST: ${{ vars.MAILVAULT_HOME_TEST }}
         run: node scripts/prepare-home-test.mjs
 
+      - name: Skip the deploy when the built site is unchanged
+        # Hash everything that would be shipped (the built website/ tree, this
+        # workflow, the delivery installer, the homepage test switch) and compare
+        # it with the hash recorded on the server after the last good deploy.
+        # Equal = nothing to ship: every step below is skipped and the run stays
+        # green. The record lives on the server, so a failed or cancelled deploy
+        # never counts as shipped. A manual run always deploys (use it after
+        # rotating a secret, which this hash cannot see).
+        id: gate
+        env:
+          MAILVAULT_HOME_TEST: ${{ vars.MAILVAULT_HOME_TEST }}
+        run: |
+          state=$( {
+            (cd website && find . -type f \
+              -not -path '*/node_modules/*' -not -path '*/__tests__/*' -not -name '*.db*' \
+              -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
+            sha256sum .github/workflows/deploy-website.yml scripts/install-site-delivery.sh
+            printf 'home-test=%s\n' "$MAILVAULT_HOME_TEST"
+          } | sha256sum | cut -c1-64)
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+          deployed=$(ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
+            ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
+            'cat /etc/mailvault-api/site-deploy.sha256 2>/dev/null || true')
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ] && [ "$deployed" = "$state" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Built site is identical to the deployed one ($state): nothing to deploy"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Sync demo assets and retain active chunks
+        if: steps.gate.outputs.changed == 'true'
         run: |
           ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
             ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
@@ -185,6 +216,7 @@ jobs:
           rm -f /tmp/mailvault-demo-assets.manifest
 
       - name: Rsync static files (excluding api/)
+        if: steps.gate.outputs.changed == 'true'
         run: |
           # Localized clips (de, es, ...) are uploaded by scripts/website-clips-upload.sh,
           # not kept in git: this delete must not take them. English ships from git.
@@ -210,6 +242,7 @@ jobs:
             ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/var/www/mailvaultapp/
 
       - name: Rsync API source (excluding node_modules, .env, data.db)
+        if: steps.gate.outputs.changed == 'true'
         run: |
           rsync -avz --delete \
             --exclude='__tests__/' \
@@ -226,6 +259,7 @@ jobs:
             ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/opt/mailvault-api/
 
       - name: Write CI-managed secrets.env atomically
+        if: steps.gate.outputs.changed == 'true'
         env:
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
           STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
@@ -283,6 +317,7 @@ jobs:
           rm -f /tmp/secrets.env
 
       - name: Ensure Caddy routes meatlytics paths to the API
+        if: steps.gate.outputs.changed == 'true'
         run: |
           ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
             ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} bash -s <<'SCRIPT'
@@ -317,6 +352,7 @@ jobs:
           SCRIPT
 
       - name: Ensure Caddy serves immutable demo assets and fresh HTML
+        if: steps.gate.outputs.changed == 'true'
         run: |
           ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
             ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} bash -s <<'SCRIPT'
@@ -347,6 +383,7 @@ jobs:
           SCRIPT
 
       - name: Ensure Caddy returns 404 for missing pages
+        if: steps.gate.outputs.changed == 'true'
         run: |
           ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
             ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} bash -s <<'SCRIPT'
@@ -403,6 +440,7 @@ jobs:
           SCRIPT
 
       - name: Install deps + restart service
+        if: steps.gate.outputs.changed == 'true'
         run: |
           ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
             ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
@@ -418,17 +456,20 @@ jobs:
              curl -sS -f --max-time 10 http://127.0.0.1:3001/api/health | head -1'
 
       - name: Route eligible MailVault pages to the server experiment
+        if: steps.gate.outputs.changed == 'true'
         run: |
           ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
             ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} bash -s < scripts/install-site-delivery.sh
 
       - name: Verify via Cloudflare (public)
+        if: steps.gate.outputs.changed == 'true'
         run: |
           curl -sS -f --max-time 15 https://mailvaultapp.com/api/health
           curl -sS -f --max-time 15 -o /dev/null -w "homepage: %{http_code}\n" https://mailvaultapp.com/
           test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' https://mailvaultapp.com/no-such-page-deploy-check)" = 404
 
       - name: Verify both subscription prices are sellable
+        if: steps.gate.outputs.changed == 'true'
         run: |
           # STRIPE_PRICE_*_EUR once pointed at another Stripe account: checkout 500'd with
           # "No such price" for weeks while health, pricing and this workflow stayed green.
@@ -469,6 +510,7 @@ jobs:
           done
 
       - name: Verify checkout self-heals a poisoned customer row
+        if: steps.gate.outputs.changed == 'true'
         env:
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
         run: |
@@ -534,6 +576,13 @@ jobs:
           curl -sS -X DELETE "https://api.stripe.com/v1/customers/$healed" -u "$STRIPE_SECRET_KEY:" > /dev/null
           run_sql "DELETE FROM mailvault_website.billing_customers WHERE email='$HEAL_EMAIL'"
           on_server "echo $state > $MARKER"
+
+      - name: Record the deployed site hash
+        if: steps.gate.outputs.changed == 'true'
+        run: |
+          ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
+            ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }} \
+            'echo ${{ steps.gate.outputs.state }} > /etc/mailvault-api/site-deploy.sha256'
 
       - name: Clean up SSH key
         if: always()

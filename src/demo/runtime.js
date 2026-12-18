@@ -265,6 +265,8 @@ export function bindDemoThemeStore(store) {
       schedulePersist({ immediate: true });
     }).catch(() => {});
   };
+  // The preview capture picks light or dark here; the sidebar switch it used to click is gone.
+  if (typeof window !== 'undefined' && window.__MAILVAULT_DEMO__) window.__MAILVAULT_DEMO__.setTheme = mode => store.getState().setTheme?.(mode);
   themeUnsubscribe = store.subscribe(persistTheme);
   persistTheme(store.getState?.() || {});
   return themeUnsubscribe;
