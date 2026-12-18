@@ -85,3 +85,31 @@ it('keeps the line being typed in view while the keyboard is up', () => {
   stop();
   host.remove();
 });
+
+it('turns compact when the Duo is named after the first render, with no resize', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  const hook = renderHook(() => [useNarrow(), useDuoSplit()]);
+  expect(hook.result.current).toEqual([false, false]);
+  // The model answers late (a launch from a notification): watchDuo sets the classes only.
+  await act(async () => { root.classList.add('mv-duo', 'mv-duo-open'); await Promise.resolve(); });
+  expect(hook.result.current).toEqual([true, true]);
+  expect(root.hasAttribute('data-compact-workspace')).toBe(true);
+  hook.unmount();
+});
+
+it('re-reads the visible area when the app comes back from the background', () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  Object.defineProperty(host, 'clientHeight', { value: 669 });
+  const viewport = Object.assign(new EventTarget(), { height: 330, offsetTop: 300, scale: 1 });
+  const stop = watchPhoneViewport(viewport, host);
+  expect(host.style.getPropertyValue('--phone-top')).toBe('300px');
+  // Away, the keyboard went and the pan ended, but no viewport event reached the page.
+  Object.assign(viewport, { height: 669, offsetTop: 0 });
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(host.style.getPropertyValue('--phone-top')).toBe('0px');
+  expect(host.style.getPropertyValue('--phone-height')).toBe('669px');
+  expect(host.hasAttribute('data-phone-keyboard')).toBe(false);
+  stop();
+  host.remove();
+});

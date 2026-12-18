@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: on the phone, coming back to MailVault from the background could show an empty screen when the keyboard had been up or the screen had changed while it was away. It now re-reads the screen when it comes back.
+- Fixed: on the iPhone Duo, opening MailVault from a notification while unfolded could show the desktop layout. It now switches to the phone layout as soon as it knows it is on a Duo.
 - Fixed: in the email view, Copy in the right-click menu copied nothing, and the right click could clear the selected text. The selection now stays and Copy copies it.
 - Fixed: in the selection bar's menu, moving the pointer from one action to the next left two actions highlighted for a moment. Only the action under the pointer is highlighted now.
 - Fixed: the Settings window could slide up as a whole, putting its top under the window buttons and leaving an empty band at the bottom. It now stays in place; only its lists scroll.

@@ -41,7 +41,13 @@ export function watchPhoneViewport(viewport, root) {
     root.style.setProperty('--phone-top', Math.max(0, viewport.offsetTop) + 'px');
     if (keyboard) revealFocus();
   };
+  // Back from the background: the keyboard went and a pan ended while the page was
+  // suspended, often with no viewport event after it. A stale pan or height
+  // leaves the frame off screen, an empty screen.
+  const visible = () => { if (!root.ownerDocument.hidden) update(); };
   update();
+  root.ownerDocument.addEventListener('visibilitychange', visible);
+  window.addEventListener('pageshow', update);
   window.addEventListener('resize', resize);
   root.addEventListener('focusin', revealFocus);
   // Each typed line too: WebKit scrolls the caret into the layout viewport, which the
@@ -51,6 +57,8 @@ export function watchPhoneViewport(viewport, root) {
   viewport.addEventListener('scroll', update);
   return () => {
     cancelAnimationFrame(frame);
+    root.ownerDocument.removeEventListener('visibilitychange', visible);
+    window.removeEventListener('pageshow', update);
     window.removeEventListener('resize', resize);
     root.removeEventListener('focusin', revealFocus);
     root.removeEventListener('input', revealFocus);
