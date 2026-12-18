@@ -19,6 +19,7 @@ export const MOBILE_TAILWIND_CONTENT = Object.freeze([
   './src/components/sidebar/FoldGlyph.jsx',
   './src/components/FolderColorPalette.jsx',
   './src/components/QuickActionsWheel.jsx',
+  './src/components/quickActionsFinger.js',
   './src/components/SelectionBarFrame.jsx',
   './src/components/SearchFilterFieldsView.jsx',
   './src/hooks/useDialogA11y.js',

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Changed: on the phone, the quick action wheel a long press opens follows your finger: slide to an action and lift to run it, or slide back to the centre and lift to close it with nothing chosen. Lifting without moving still leaves it open for taps.
 - Fixed: on the phone, a conversation in the Inbox showed only the mail you received. The replies you sent now show in it too, from your Sent folder.
 - Fixed: on the phone, the sender shield always said the sender was not checked. The email on screen is now checked, as on the desktop.
 - Fixed: on the phone, tags, custom fields, auto-tag rules, contacts, follow-up reminders, Notes "done", network activity and view suggestions could show empty lists or fail to save. They now read and save on the phone too.

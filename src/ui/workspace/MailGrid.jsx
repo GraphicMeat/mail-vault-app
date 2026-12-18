@@ -2,6 +2,8 @@ import { SenderAlertIcon, getSenderAlertLevel } from '../../components/SenderAle
 import { LinkAlertIcon } from '../../components/LinkAlertIcon';
 import { getAlertsForEmails, getLinkAlertLevel } from '../../services/bodyScan';
 import { createLongPress } from '../../mobile/gestures/recognizers';
+import { haptic } from '../../mobile/haptics';
+import { followFinger } from '../../components/quickActionsFinger';
 import { runRowQuickAction } from '../../utils/rowActionRegistry';
 import { SWIPE_ACTION_LABELS } from '../../components/SwipeBackdrop';
 import { AccountBadge, AccountRowMarks, useAccountHover } from '../../components/AccountBadge';
@@ -100,6 +102,8 @@ function Cell({
   );
   const faceRef = React.useRef(null);
   const [point, setPoint] = useState(null);
+  // The finger that opened the wheel, followed until it lifts.
+  const finger = React.useRef(null);
   const interactive = !sample && !editing && !!renderActions;
   // Keep the grid item's React Aria press responder in charge of taps.
   // A nested press responder consumes normal pointer-up events.
@@ -113,10 +117,19 @@ function Cell({
             new PointerEvent('pointercancel', { bubbles: true, pointerType: 'touch' }),
           );
           setPoint(position);
+          // The finger is still down: it picks a wedge by sliding to it, or nothing by coming back
+          // to the centre (quickActionsFinger.js), which closes the wheel as Escape does.
+          finger.current?.();
+          finger.current = followFinger({
+            ...position,
+            onHot: () => haptic.selection(),
+            onDismiss: () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+          });
         },
       }),
     [],
   );
+  React.useEffect(() => () => finger.current?.(), []);
   React.useEffect(() => hold.cancel, [hold, interactive]);
   const longPressProps = interactive
     ? {

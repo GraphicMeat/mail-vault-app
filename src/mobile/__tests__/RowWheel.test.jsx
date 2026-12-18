@@ -124,16 +124,19 @@ describe('a finger sliding over the wheel', () => {
     expect(v.h.onMove).toHaveBeenCalledWith(expect.objectContaining({ uid: 5 }), 'Junk');
   });
 
-  it('keeps the wheel when it lets go off every wedge, and does nothing on a disabled one', () => {
+  it('closes with nothing chosen when it lets go off every wedge after moving, and does nothing on a disabled one', () => {
     useMobileStore.setState({ prefs: { ...PREF_DEFAULTS, quickActions: { defaults: { row: { mode: 'radial', entries: [{ id: 'archive', action: 'archive' }, { id: 'reply', action: 'reply' }] } } } } });
-    const { h, onClose } = open();
+    let v = open();
     stubPoint(document.body);
     move(); release();
-    expect(onClose).not.toHaveBeenCalled();
+    expect(v.onClose).toHaveBeenCalledTimes(1);
+    for (const fn of Object.values(v.h)) expect(fn).not.toHaveBeenCalled();
+    cleanup();
+    v = open();
     stubPoint(wedge('archive'));
     move(); release();
-    expect(onClose).not.toHaveBeenCalled();
-    for (const fn of Object.values(h)) expect(fn).not.toHaveBeenCalled();
+    expect(v.onClose).not.toHaveBeenCalled();
+    for (const fn of Object.values(v.h)) expect(fn).not.toHaveBeenCalled();
   });
 
   it('keeps the list still while it is down: no scroll, no swipe, no tap on the row after', () => {

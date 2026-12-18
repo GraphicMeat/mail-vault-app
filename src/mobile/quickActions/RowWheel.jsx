@@ -6,9 +6,10 @@
 //
 // Touch: the press that opened the wheel is still down, so its pointer events keep arriving at the
 // row. They are taken here (stopped before the row's swipe sees them) to follow the finger over the
-// wedges (touch.js): one haptic tick per wedge changed, the wedge lights, and lifting on one runs
-// it. Lifting anywhere else leaves the wheel open for taps, and the click that follows the lift
-// is the hold's, not a tap on the row. While the finger is down the list neither scrolls nor
+// wedges (quickActionsFinger.js): one haptic tick per wedge changed, the wedge lights, and lifting
+// on one runs it. Once the finger moved, lifting anywhere else (back on the centre) picks nothing
+// and closes; a lift that never moved leaves the wheel open for taps. The click that follows the
+// lift is the hold's, not a tap on the row. While the finger is down the list neither scrolls nor
 // swipes (the one non-passive touchmove in the phone; `mv-wheel-open` also stops the scroller).
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { QuickActionsConfigured } from '../../components/QuickActionsWheel.jsx';
@@ -23,7 +24,7 @@ import { junkFolder } from '../quickActions.js';
 import { rowUids } from '../prefs.js';
 import { phoneScope, phoneSurface } from './config.js';
 import { SELECT_ENTRY, buildDescriptors, phoneFacts } from './descriptors.js';
-import { hotWedge, shadowNextRowClick, wedgeAt } from './touch.js';
+import { followFinger } from '../../components/quickActionsFinger.js';
 
 const EMPTY = Object.freeze([]);
 
@@ -38,52 +39,9 @@ export function wheelConfig(config, withSelect = true) {
   return { ...config, entries: withSelect ? [...entries, SELECT_ENTRY] : entries };
 }
 
-/** Follows the finger that is still down over the open wheel; see the header. */
-function useFinger(active) {
-  useEffect(() => {
-    if (!active) return undefined;
-    let hot = null;
-    let down = true;
-    const root = document.documentElement;
-    root.classList.add('mv-wheel-open');
-    const move = (e) => {
-      if (!down || !e.isPrimary) return;
-      e.stopPropagation();
-      const next = wedgeAt(e.clientX, e.clientY);
-      if (next !== hot) {
-        hot = hotWedge(hot, next);
-        if (hot) haptic.selection();
-      }
-    };
-    const up = (e) => {
-      if (!down || !e.isPrimary) return;
-      down = false;
-      e.stopPropagation();
-      shadowNextRowClick();
-      const el = hot;
-      hot = hotWedge(hot, null);
-      if (el) el.click();
-    };
-    const cancel = (e) => {
-      if (!down || !e.isPrimary) return;
-      down = false;
-      shadowNextRowClick();
-      hot = hotWedge(hot, null);
-    };
-    const touch = (e) => { if (down && e.cancelable) e.preventDefault(); };
-    window.addEventListener('pointermove', move, true);
-    window.addEventListener('pointerup', up, true);
-    window.addEventListener('pointercancel', cancel, true);
-    document.addEventListener('touchmove', touch, { passive: false });
-    return () => {
-      window.removeEventListener('pointermove', move, true);
-      window.removeEventListener('pointerup', up, true);
-      window.removeEventListener('pointercancel', cancel, true);
-      document.removeEventListener('touchmove', touch);
-      root.classList.remove('mv-wheel-open');
-      hotWedge(hot, null);
-    };
-  }, [active]);
+/** Follows the finger that is still down over the open wheel (quickActionsFinger.js). */
+function useFinger({ x, y }, onClose) {
+  useEffect(() => followFinger({ x, y, onDismiss: onClose, onHot: () => haptic.selection() }), [x, y, onClose]);
 }
 
 function Wheel({ target, onClose, onAction, onMove, onCompose, onSelect }) {
@@ -107,7 +65,7 @@ function Wheel({ target, onClose, onAction, onMove, onCompose, onSelect }) {
     );
     return () => { live = false; };
   }, [place.accountId, activeAccountId]);
-  useFinger(true);
+  useFinger(target, onClose);
 
   const scope = useMemo(
     () => phoneScope({ accountId: place.accountId, folder: place.folder, allInboxes: activeFolder === ALL_INBOXES }),
