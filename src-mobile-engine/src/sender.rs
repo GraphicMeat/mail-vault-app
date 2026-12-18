@@ -121,6 +121,13 @@ pub(crate) fn insights(engine: &Engine, params: Value) -> Result<Value, RpcError
     engine.shared().read(|c| insights_in(c, &p.address)).map_err(|e| RpcError::Internal(e.to_string()))
 }
 
+/// `mobile.message.verifySender {from, replyTo, returnPath, authenticationResults, dkimSignature}`
+/// -> core's verdict, the daemon's `message.verify_sender`: the sender shield of the phone's
+/// desktop UI (`services/senderVerdict.js`).
+pub(crate) fn verify(_: &Engine, params: Value) -> Result<Value, RpcError> {
+    serde_json::to_value(mailvault_core::sender_check::verify_sender(&params)).map_err(|e| RpcError::Internal(e.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,6 +146,18 @@ mod tests {
             (account, folder, uid, subject, from, date, format!("[{{\"name\":\"\",\"address\":\"{to}\"}}]")),
         )
         .unwrap();
+    }
+
+    /// Desktop's sender shield on the phone (`message.verify_sender` in the phone's desktop UI):
+    /// core's verdict over the header fields the app holds, the same answer the daemon gives.
+    #[test]
+    fn verifies_the_sender_like_the_desktop_daemon() {
+        let (_tmp, e) = engine();
+        let fields = json!({ "from": { "name": "S", "address": "s@x.example" }, "replyTo": null, "returnPath": null,
+            "authenticationResults": "mx.example; spf=pass smtp.mailfrom=x.example; dkim=pass header.d=x.example; dmarc=pass header.from=x.example", "dkimSignature": null });
+        let v = e.rpc("mobile.message.verifySender", fields.clone()).unwrap();
+        assert_eq!(v, serde_json::to_value(mailvault_core::sender_check::verify_sender(&fields)).unwrap());
+        assert_ne!(v["status"], "none", "{v}");
     }
 
     #[test]

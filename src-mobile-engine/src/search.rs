@@ -1103,7 +1103,7 @@ pub(crate) fn join_back(engine: &Engine, folders: &[(String, String)], hits: &[q
     engine
         .read(|c| {
             let mut st = c.prepare_cached(&format!(
-                "SELECT {cols}, message_id FROM messages
+                "SELECT {cols} FROM messages
                  WHERE account_id = ?1 AND folder = ?2 AND uid = ?3 AND COALESCE(local_deleted, 0) = 0"
             ))?;
             let mut out = Vec::with_capacity(hits.len());
@@ -1111,7 +1111,7 @@ pub(crate) fn join_back(engine: &Engine, folders: &[(String, String)], hits: &[q
                 let Some(paths) = by_dir.get(&(hit.account_id.as_str(), hit.vault_dir.clone())) else { continue };
                 for path in paths {
                     let found = st
-                        .query_row((&hit.account_id, path, hit.uid as i64), |r| Ok((crate::rpc::row_json(r)?, r.get::<_, String>(10)?)))
+                        .query_row((&hit.account_id, path, hit.uid as i64), |r| Ok((crate::rpc::row_json(r)?, r.get::<_, Option<String>>(10)?.unwrap_or_default())))
                         .optional()?;
                     let Some((mut row, message_id)) = found else { continue };
                     if !same_message(hit.message_id.as_deref(), &message_id) {

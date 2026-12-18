@@ -38,3 +38,17 @@ it('stops at the preview limit without requesting the next page', async () => {
   expect(result.total).toBe(7);
   expect(rpc).toHaveBeenCalledTimes(1);
 });
+
+it('asks the engine for the open email\'s words by its folder, not the desktop mailbox field', async () => {
+  rpc.mockClear().mockResolvedValueOnce({ available: true, keywords: [{ term: 'coldroll', kind: 'word' }] });
+  const reply = await daemonCall('views.keywords', { accountId: 'a', mailbox: 'INBOX', uid: 798, withAttachments: true });
+  expect(rpc).toHaveBeenCalledWith('mobile.views.keywords', { accountId: 'a', folder: 'INBOX', uid: 798 });
+  expect(reply.keywords[0].term).toBe('coldroll');
+});
+
+it('checks the sender of the email on screen with the engine (the sender shield)', async () => {
+  const fields = { from: { name: 'S', address: 's@x.example' }, replyTo: null, returnPath: null, authenticationResults: 'mx; dmarc=pass header.from=x.example', dkimSignature: null };
+  rpc.mockClear().mockResolvedValueOnce({ status: 'verified', tooltip: [], issues: [] });
+  expect((await daemonCall('message.verify_sender', fields)).status).toBe('verified');
+  expect(rpc).toHaveBeenCalledWith('mobile.message.verifySender', fields);
+});

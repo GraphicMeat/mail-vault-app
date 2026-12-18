@@ -29,6 +29,7 @@ This file is for local agent guidance and repo-specific working rules. Stable ar
 - The phone UI (`src/mobile/`) and the desktop UI (`src/components/`) share components wherever the behaviour is the same: sidebar group rows, account sections, folder lists, badges, settings rows. Build a shared component (pure props, no store import, store adapters at the call site) and use it on both; never fork a second copy of a desktop component for the phone.
 - When touching a phone screen that duplicates a desktop component, move it onto the shared one in the same change where applicable. An ongoing goal: refactor the phone UI onto shared components as much as possible; only the platform shell (sheets, touch targets, safe areas) stays phone-only.
 - A feature added on one side lands on the other in the same change (parity), through the shared component.
+- The phone runs the desktop UI (`src/preview/phone.js`); every desktop daemon call reaches the phone engine through the bridge registry in `src/preview/transport.js`: `PHONE` (mapped, with its param and reply shaping), `DESKTOP_ONLY`, or `MISSING` (the backlog). `bridgeCoverage.test.js` fails until a new daemon method is placed. Engine handlers reject unknown fields, so map desktop shapes (`mailbox` -> `folder`, wrapped replies) in the entry and pin it in `bridge.test.js`.
 
 ## Canonical Commands
 

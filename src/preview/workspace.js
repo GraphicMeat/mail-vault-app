@@ -7,13 +7,13 @@ import {serverUids} from '../stores/slices/serverUids';
 import {accountsInScope} from '../services/accountGroups';
 import {useMobileStore as phone,MAX_APPLY} from '../mobile/store';
 import {daemonCall as rpc,listen,takeNotificationTap} from '../mobile/transport';
-import {body,connection,header,phoneAccount} from './transport';
+import {body,connection,header,phoneAccount,sentHeaders} from './transport';
 
 const current=mail.getState;
 const set=mail.setState;
 const fail=error=>set({error:error.message||String(error),loading:false,loadingMore:false});
 const keyOf=row=>selectionKey(row,current());
-const allRows=()=>[...current().emails,...search.getState().searchResults];
+const allRows=()=>[...current().emails,...current().sentEmails,...search.getState().searchResults];
 const lookup=key=>allRows().find(row=>keyOf(row)===String(key));
 let navigation=0,selection=0,query=0,pages=[];
 let readTimer;
@@ -53,6 +53,11 @@ async function navigate(accountId,folder='INBOX',unified=false,group=null,refres
   pages=scope.map(account=>({account,folder:unified?_resolveMailboxPath(current().accountMailboxes[account.id],folder):folder,
     rows:[],cursor:null,total:0}));
   if(token===navigation)await loadMore(true);
+  // INBOX threads with the Sent mail (getChatEmails); after the list, so it never waits on it.
+  if(token===navigation){
+    const sent=folder==='INBOX'?await sentHeaders(scope,current().accountMailboxes).catch(()=>[]):[];
+    if(token===navigation)set({sentEmails:sent});
+  }
 }
 function refresh(){
   const {activeAccountId,activeMailbox,unifiedInbox,unifiedGroup}=current();

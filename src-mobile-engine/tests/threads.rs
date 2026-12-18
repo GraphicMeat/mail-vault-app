@@ -379,3 +379,19 @@ fn a_large_folder_pages_quickly_and_a_flag_change_does_not_regroup_it() {
     assert_eq!(row(&p, LARGE)["threadUnread"], 3, "{p}");
     assert!(took < LARGE_PAGE / 3, "a flag change regrouped the folder: {took:?}");
 }
+
+/// The phone's desktop UI threads its list itself (`buildThreads`, INBOX with Sent merged in): each
+/// row carries its Message-ID, In-Reply-To and References.
+#[test]
+fn a_row_carries_its_threading_headers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = open(tmp.path());
+    let c = db(tmp.path());
+    add_account(&c, "a");
+    seed(&c, "a");
+    let p = page(&e, "a", false, Value::Null, 10);
+    assert_eq!(row(&p, 2)["messageId"], "<b@x>", "{p}");
+    assert_eq!(row(&p, 2)["references"], json!(["<a@x>"]), "{p}");
+    assert_eq!(row(&p, 4)["inReplyTo"], "<b@x>", "{p}");
+    assert_eq!(row(&p, 6)["messageId"], Value::Null, "no Message-ID: {p}");
+}

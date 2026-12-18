@@ -73,7 +73,9 @@ describe('the alias lists live in the daemon', () => {
       if (file === join('src', 'services', 'rpcMethods.generated.js')) continue;
       const text = readFileSync(file, 'utf8');
       for (const name of ['mergeDiscovery', 'addAliasToList', 'applyDiscovery', 'aliases.discover']) {
-        if (text.includes(name) && file !== join('src', 'services', 'transport.js')) hits.push(`${file}: ${name}`);
+        // The transports (desktop's, and the phone's bridge registry) name methods, they run none.
+        const transportFile = file === join('src', 'services', 'transport.js') || file === join('src', 'preview', 'transport.js');
+        if (text.includes(name) && !transportFile) hits.push(`${file}: ${name}`);
       }
     }
     expect(hits).toEqual([]);

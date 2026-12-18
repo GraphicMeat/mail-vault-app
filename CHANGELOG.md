@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Fixed: on the phone, a conversation in the Inbox showed only the mail you received. The replies you sent now show in it too, from your Sent folder.
+- Fixed: on the phone, the sender shield always said the sender was not checked. The email on screen is now checked, as on the desktop.
+- Fixed: on the phone, tags, custom fields, auto-tag rules, contacts, follow-up reminders, Notes "done", network activity and view suggestions could show empty lists or fail to save. They now read and save on the phone too.
+- Fixed: on the phone, "Build a view from this email" said the words could not be loaded. It now offers the email's words.
 - Fixed: on the phone, coming back to MailVault from the background could show an empty screen when the keyboard had been up or the screen had changed while it was away. It now re-reads the screen when it comes back.
 - Fixed: on the iPhone Duo, opening MailVault from a notification while unfolded could show the desktop layout. It now switches to the phone layout as soon as it knows it is on a Duo.
 - Fixed: in the email view, Copy in the right-click menu copied nothing, and the right click could clear the selected text. The selection now stays and Copy copies it.
