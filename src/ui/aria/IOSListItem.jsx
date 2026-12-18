@@ -39,6 +39,7 @@ export function ListItem({
   style,
   checked,
   faceRef,
+  underlay,
   ...props
 }) {
   let ref = useRef(null);
@@ -123,6 +124,9 @@ export function ListItem({
               document.dispatchEvent(new PointerEvent('pointercancel'));
             }}
           >
+            {/* Drawn on the face's own edges (MailVault: account marks), so
+                the checkmark does not move them. */}
+            {underlay}
             {(selectionMode === 'multiple' || checked != null) && (
               <SelectionCheckmark isSelected={checked ?? isSelected} />
             )}

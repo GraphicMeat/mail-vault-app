@@ -523,18 +523,42 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
     const isMac = navigator.platform?.startsWith('Mac') || navigator.userAgent?.includes('Mac');
     let detachImageGestures = () => {};
 
+    // The selection under a right-press (or a macOS Ctrl+click), taken before
+    // WebKit can drop it: the menu puts it back and Copy copies it.
+    let pressed = null;
+    const handleMouseDown = (e) => {
+      if (e.button !== 2 && !e.ctrlKey) { pressed = null; return; }
+      const sel = e.currentTarget.getSelection?.();
+      pressed = sel?.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0).cloneRange() : null;
+    };
+
     const handleContextMenu = (e) => {
       const doc = iframe.contentDocument || iframe.contentWindow?.document;
       if (!doc) return;
       e.preventDefault();
       const existing = doc.getElementById('mv-ctx-menu');
       if (existing) existing.remove();
+      // The selection the menu was opened on, back on screen if the press
+      // dropped it; Copy restores it again before copying.
+      const sel = doc.getSelection();
+      const saved = sel?.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0).cloneRange() : pressed;
+      pressed = null;
+      const restore = () => {
+        if (saved && sel.isCollapsed) { sel.removeAllRanges(); sel.addRange(saved); }
+      };
+      restore();
+      const copySelection = () => {
+        restore();
+        if (doc.execCommand('copy') || !saved) return;
+        navigator.clipboard.writeText(saved.toString())
+          .catch(err => console.error('Failed to copy:', err));
+      };
       // Always emit light colors; Dark Reader will invert them in dark mode
       // via its MutationObserver (it catches the dynamically-added menu).
       const { menuBg, menuBorder, menuShadow, itemColor, itemHoverBg } = getContextMenuColors();
       const menu = doc.createElement('div');
       menu.id = 'mv-ctx-menu';
-      menu.style.cssText = `position:fixed;z-index:99999;background:${menuBg};border:1px solid ${menuBorder};border-radius:6px;padding:4px 0;min-width:180px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:13px;box-shadow:${menuShadow};`;
+      menu.style.cssText = `position:fixed;z-index:99999;user-select:none;-webkit-user-select:none;background:${menuBg};border:1px solid ${menuBorder};border-radius:6px;padding:4px 0;min-width:180px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:13px;box-shadow:${menuShadow};`;
       menu.style.left = e.clientX + 'px';
       menu.style.top = e.clientY + 'px';
       const link = e.target.closest?.('a[href]');
@@ -544,7 +568,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
           { label: isMac ? t('viewer.openImageInPreview') : t('viewer.openImage'), action: () => openImageFromMail(image) },
         ] : []),
         ...(image ? [{ label: t('email.attachments.save'), action: () => saveImageFromMail(image) }] : []),
-        { label: t('viewer.copy'), action: () => doc.execCommand('copy') },
+        { label: t('viewer.copy'), action: copySelection },
         ...(link ? [{
           label: t('viewer.copyLink'),
           // ponytail: copies the real address; a clipboard write is not painted on screen.
@@ -559,6 +583,8 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
         item.style.cssText = `padding:6px 14px;cursor:pointer;color:${itemColor};`;
         item.onmouseover = () => item.style.background = itemHoverBg;
         item.onmouseout = () => item.style.background = 'none';
+        // A press on the menu must not move the selection onto it.
+        item.onmousedown = (ev) => ev.preventDefault();
         item.onclick = () => { action(); menu.remove(); };
         menu.appendChild(item);
       });
@@ -592,11 +618,13 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
         if (currentDoc && currentDoc !== doc) {
           currentDoc.removeEventListener('click', handleClick);
           currentDoc.removeEventListener('contextmenu', handleContextMenu);
+          currentDoc.removeEventListener('mousedown', handleMouseDown, true);
         }
         detachImageGestures();
         currentDoc = doc;
         doc.addEventListener('click', handleClick);
         doc.addEventListener('contextmenu', handleContextMenu);
+        doc.addEventListener('mousedown', handleMouseDown, true);
         detachImageGestures = attachImageGestures(doc, inlineAttachments);
         // Dark Reader is inlined into the iframe HTML (see useMemo above);
         // it runs during load, so no post-load injection is needed here.
@@ -614,6 +642,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
         try {
           currentDoc.removeEventListener('click', handleClick);
           currentDoc.removeEventListener('contextmenu', handleContextMenu);
+          currentDoc.removeEventListener('mousedown', handleMouseDown, true);
           detachImageGestures();
         } catch { /* iframe may already be detached */ }
       }

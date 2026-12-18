@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Fixed: in the email view, Copy in the right-click menu copied nothing, and the right click could clear the selected text. The selection now stays and Copy copies it.
+- Fixed: in the selection bar's menu, moving the pointer from one action to the next left two actions highlighted for a moment. Only the action under the pointer is highlighted now.
+- Fixed: the Settings window could slide up as a whole, putting its top under the window buttons and leaving an empty band at the bottom. It now stays in place; only its lists scroll.
+- Fixed: in All Inboxes, selecting several messages moved each row's account bar to the right of the selection circle. The bar now stays on the row's left edge.
 - Changed: in the Explorer, Browse by and Date detail moved into the More (…) button at the end of the path, and MailVault's onboarding lessons no longer show there.
 - Fixed: in the Explorer, Search in the header only put the cursor in the small "Search this group" box, which looked like nothing happened. It now opens the mailbox search, as "Search whole mailbox" does.
 - Changed: on an iPhone on its side, MailVault keeps the phone layout (the folder drawer, the message list beside the open email) instead of the desktop's three columns, and leaves room only on the camera's side instead of both.

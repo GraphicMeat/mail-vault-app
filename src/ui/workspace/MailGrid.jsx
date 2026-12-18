@@ -174,8 +174,8 @@ function Cell({
       data-current={row.current || undefined}
       data-member={row.member || undefined}
       data-thread-count={thread?.messageCount}
+      underlay={unifiedInbox && <AccountRowMarks enabled email={email} accountColors={accountColors} />}
     >
-      {unifiedInbox && <AccountRowMarks enabled email={email} accountColors={accountColors} />}
       <MailCell
         unread={unread}
         unreadLabel={t('workspace.unread')}

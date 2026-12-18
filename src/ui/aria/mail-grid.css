@@ -18,6 +18,9 @@
   min-width: 0;
 }
 .ios-face {
+  /* The account marks anchor here, not to the content the selection
+     checkmark pushes aside. */
+  position: relative;
   /* Keep the negative-z tint above the face, behind its text, even at rest. */
   isolation: isolate;
   height: calc(var(--row-height) - 1px);

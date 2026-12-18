@@ -99,6 +99,9 @@
   color: var(--quick-action-color, var(--mail-text));
   text-align: left;
   white-space: normal;
+  /* A menu lights the item under the pointer only: a fade leaves the one it
+     just left lit too. */
+  transition: none;
 }
 
 .quick-actions-radial {

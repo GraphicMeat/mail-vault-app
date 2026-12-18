@@ -3,7 +3,10 @@
 
 .settings-window {
   width: 100%; max-width: 1240px; height: min(940px, 92dvh);
-  display: flex; min-height: 0; overflow: hidden; border-radius: 16px;
+  /* `clip`, not just `hidden`: a hidden box can still be scrolled by a focus
+     or scrollIntoView, which slid the whole window up. `hidden` stays as the
+     fallback for WebKit without `clip` (macOS 11). */
+  display: flex; min-height: 0; overflow: hidden; overflow: clip; border-radius: 16px;
 }
 /* Wide enough for a page's icon, its name and an Advanced tag on one line, a classic scrollbar
    included. */

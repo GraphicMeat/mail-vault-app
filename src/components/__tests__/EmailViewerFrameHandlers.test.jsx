@@ -129,6 +129,46 @@ describe('EmailViewer frame handlers follow the mounted frame', () => {
     }
   });
 
+  it('Copy in the right-click menu copies the text selected when the menu opened', async () => {
+    show(mail(31));
+    const frame = frameNow();
+    const link = await flaggedLinkIn(frame);
+    const doc = frame.contentDocument;
+    const sel = doc.getSelection();
+    sel.selectAllChildren(link);
+    const selected = sel.toString();
+    expect(selected).toBe('https://bank.test/login');
+    const copied = [];
+    doc.execCommand = vi.fn((cmd) => { copied.push([cmd, doc.getSelection().toString()]); return true; });
+    await act(async () => { fireEvent.contextMenu(link); });
+    const copy = [...doc.getElementById('mv-ctx-menu').children].find(el => el.textContent === 'Copy');
+    // The press on the item must not move the selection onto the menu.
+    expect(fireEvent.mouseDown(copy)).toBe(false);
+    // WebKit can still drop it on the right-click: Copy puts it back first.
+    sel.removeAllRanges();
+    await act(async () => { fireEvent.click(copy); });
+    expect(copied).toEqual([['copy', selected]]);
+  });
+
+  it('a right-press that drops the selection leaves it on screen and Copy copies it', async () => {
+    show(mail(32));
+    const frame = frameNow();
+    const link = await flaggedLinkIn(frame);
+    const doc = frame.contentDocument;
+    const sel = doc.getSelection();
+    sel.selectAllChildren(link);
+    const selected = sel.toString();
+    const copied = [];
+    doc.execCommand = vi.fn((cmd) => { copied.push([cmd, doc.getSelection().toString()]); return true; });
+    fireEvent.mouseDown(link, { button: 2 });
+    sel.removeAllRanges(); // WebKit collapsing it under the right-press
+    await act(async () => { fireEvent.contextMenu(link); });
+    expect(doc.getSelection().toString()).toBe(selected);
+    const copy = [...doc.getElementById('mv-ctx-menu').children].find(el => el.textContent === 'Copy');
+    await act(async () => { fireEvent.click(copy); });
+    expect(copied).toEqual([['copy', selected]]);
+  });
+
   it('the frame a message opens in has them', async () => {
     show(mail(1));
     await expectHandlersOn(frameNow());

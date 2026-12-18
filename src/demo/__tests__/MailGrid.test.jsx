@@ -151,6 +151,36 @@ it('updates tint, bar and sidebar hover for a row spanning accounts', async () =
   }
 });
 
+it('keeps the account bar on the row edge, left of the selection checkmark', async () => {
+  const { useSettingsStore } = await import('../../stores/settingsStore');
+  const { act } = await import('@testing-library/react');
+  const before = useSettingsStore.getState().accountRowMarks;
+  const email = { ...rows[0].email, _accountId: 'work', _accountEmail: 'work@example.test' };
+  try {
+    act(() => useSettingsStore.getState().setAccountRowMarks({ tint: true, bar: true }));
+    const { container } = render(
+      <MailGrid
+        label="All Inboxes"
+        rows={[{ email }]}
+        rowKey={() => 'work:1'}
+        selKey={(e) => e.uid}
+        selected={new Set()}
+        editing
+        monthHeaders={new Set()}
+        unifiedInbox
+        accountColors={{ work: '#336699' }}
+      />,
+    );
+    const face = container.querySelector('.ios-face');
+    expect(face.querySelector('svg[aria-hidden]')).toBeTruthy();
+    // Children of the face itself, not of the content the checkmark pushes aside.
+    expect(container.querySelector('.row-account-bar').parentElement).toBe(face);
+    expect(container.querySelector('.row-account-tint').parentElement).toBe(face);
+  } finally {
+    act(() => useSettingsStore.getState().setAccountRowMarks(before));
+  }
+});
+
 it('uses the configured swipe actions and removes them in edit mode', async () => {
   const { useSettingsStore } = await import('../../stores/settingsStore');
   const { act } = await import('@testing-library/react');
