@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Changed: in the Explorer, Browse by and Date detail moved into the More (…) button at the end of the path, and MailVault's onboarding lessons no longer show there.
+- Fixed: in the Explorer, Search in the header only put the cursor in the small "Search this group" box, which looked like nothing happened. It now opens the mailbox search, as "Search whole mailbox" does.
 - Changed: on an iPhone on its side, MailVault keeps the phone layout (the folder drawer, the message list beside the open email) instead of the desktop's three columns, and leaves room only on the camera's side instead of both.
 - Changed: the iPhone Duo is now recognized by its model, not guessed from its screen size. Folded on its side it uses the whole screen but for the camera's side; folded upright and open, the right-hand rail by the clock holds a new message's Close and Minimize buttons, and minimized windows stay clear of it.
 - Fixed: on the phone, with the keyboard up, the text being typed in a new message could go on out of sight under the keyboard. The line being typed now stays in view.

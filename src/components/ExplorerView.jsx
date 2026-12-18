@@ -1,7 +1,7 @@
 import { ExplorerCollection, ExplorerRow, GroupCell } from './ui/primitives.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ArrowLeft, ChevronRight, Folder, MessagesSquare, Search, X } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Folder, MessagesSquare, MoreHorizontal, Search, X } from 'lucide-react';
 import { buildExplorerTree, resolveExplorerPath } from '../utils/explorer';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useMailStore } from '../stores/mailStore';
@@ -78,6 +78,8 @@ export function ExplorerView({
   useEffect(() => { if (tree.threads.size) onThreadsChanged?.(tree.threads); }, [tree, onThreadsChanged]);
   const { node, breadcrumbs, path } = resolveExplorerPath(tree, rememberedPath);
   const location = JSON.stringify([scope, path]);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const optionsId = React.useId();
   const [search, setSearch] = useState({ location: '', value: '' });
   const query = search.location === location ? search.value : '';
   const normalizedQuery = query.trim().toLocaleLowerCase();
@@ -207,7 +209,20 @@ export function ExplorerView({
         if (email) { event.preventDefault(); onSelectEmail?.(email); }
       }
     }}>
-    <div className="explorer-controls">
+    <nav className="explorer-breadcrumbs" aria-label={t('explorer.path')}>
+      {path.length > 0 && <button type="button" data-testid="explorer-back" className="mail-toolbar-button"
+        aria-label={t('explorer.back')} onClick={event => navigate(path.slice(0, -1), event.detail === 0)}><ArrowLeft size={16} /></button>}
+      {breadcrumbs.map((group, index) => <React.Fragment key={group.id}>
+        {index > 0 && <ChevronRight size={12} className="shrink-0 text-mail-text-muted" aria-hidden="true" />}
+        <button type="button" className="explorer-crumb" aria-current={index === breadcrumbs.length - 1 ? 'location' : undefined}
+          onClick={event => navigate(path.slice(0, index), event.detail === 0)} title={groupLabel(group)} dir="auto">{displayText(groupLabel(group))}</button>
+      </React.Fragment>)}
+      <button type="button" data-testid="explorer-options" className="mail-toolbar-button explorer-options-toggle"
+        aria-label={t('sidebar.more')} title={t('sidebar.more')} aria-expanded={optionsOpen} aria-controls={optionsId}
+        onClick={() => setOptionsOpen(open => !open)}><MoreHorizontal size={16} /></button>
+    </nav>
+    {/* Browse by and Date detail: set once, so behind More at the end of the path, not a row. */}
+    <div id={optionsId} className="explorer-controls" hidden={!optionsOpen}>
       <label>{t('explorer.browseBy')}<select data-testid="explorer-grouping" aria-label={t('explorer.browseBy')}
         value={grouping} onChange={event => setGrouping(event.target.value)}>
         <option value="date">{t('explorer.date')}</option><option value="sender">{t('explorer.sender')}</option>
@@ -218,15 +233,6 @@ export function ExplorerView({
         <option value="month">{t('explorer.month')}</option><option value="day">{t('explorer.day')}</option>
       </select></label>
     </div>
-    <nav className="explorer-breadcrumbs" aria-label={t('explorer.path')}>
-      {path.length > 0 && <button type="button" data-testid="explorer-back" className="mail-toolbar-button"
-        aria-label={t('explorer.back')} onClick={event => navigate(path.slice(0, -1), event.detail === 0)}><ArrowLeft size={16} /></button>}
-      {breadcrumbs.map((group, index) => <React.Fragment key={group.id}>
-        {index > 0 && <ChevronRight size={12} className="shrink-0 text-mail-text-muted" aria-hidden="true" />}
-        <button type="button" className="explorer-crumb" aria-current={index === breadcrumbs.length - 1 ? 'location' : undefined}
-          onClick={event => navigate(path.slice(0, index), event.detail === 0)} title={groupLabel(group)} dir="auto">{displayText(groupLabel(group))}</button>
-      </React.Fragment>)}
-    </nav>
     <div className="explorer-search">
       <Search size={14} aria-hidden="true" />
       <input type="search" data-testid="explorer-search" aria-label={t('explorer.searchGroup')} placeholder={t('explorer.searchGroup')}

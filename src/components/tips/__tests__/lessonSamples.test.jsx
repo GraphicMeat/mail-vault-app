@@ -290,6 +290,7 @@ describe('lesson 18: the mailbox with the list\'s own mode controls', () => {
     openTip(18);
     const box = explorer();
     fireEvent.click(box.querySelector('[data-testid="mail-view-explorer"]'));
+    fireEvent.click(box.querySelector('[data-testid="explorer-options"]'));
     fireEvent.change(present(box.querySelector('[data-testid="explorer-grouping"]'), 'browse by'), { target: { value: 'sender' } });
     const senders = [...box.querySelectorAll('[data-testid="explorer-group-row"]')].map((el) => el.dataset.label);
     expect(senders).toContain('Fernway Forum');

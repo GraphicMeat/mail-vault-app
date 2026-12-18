@@ -264,6 +264,12 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const isExplorer = (viewConfig ? viewConfig.listView : searchInList ? 'list' : emailListView) === 'explorer';
   // The Explorer has no search box: back in it (the search cleared), none is left open for the List.
   useEffect(() => { if (isExplorer) setShowSearch(false); }, [isExplorer]);
+  // The Explorer's "Search whole mailbox" and the header's Search there: leaving the view, as
+  // a lesson's Show more, the List for this search only (`searchInList`).
+  const searchMailbox = () => {
+    if (activeView) closeView();
+    useSearchStore.getState().setSearchInList?.(true); setShowSearch(true);
+  };
   const fieldSchemas = useFieldStore(s => s.fields);
   const fieldValues = useFieldStore(s => s.byRow);
   // Grouping by a custom field: the value of a row, as the word to group it
@@ -665,7 +671,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
           </div>
           {activeView?.def?.hasAttachments ? <ViewAttachmentsDownload view={activeView} />
             : searchActive && searchHasAttachments && <ViewAttachmentsDownload rows={searchResults} name={t('list.searchResults')} />}
-          <MailListHeaderTools onOpenMail={onOpenMail} explorer={isExplorer} searchActive={searchActive && !activeViewId} showSearch={showSearch}
+          <MailListHeaderTools onOpenMail={onOpenMail} explorer={isExplorer} searchActive={searchActive && !activeViewId} showSearch={showSearch} onSearchMailbox={searchMailbox}
             onToggleSearch={() => { // closing a box no search ran in gives the Explorer back
               if (showSearch && !searchActive) useSearchStore.getState().setSearchInList?.(false);
               setShowSearch(!showSearch);
@@ -756,7 +762,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
       <FollowUpPinnedRows hidden={searchActive} />
       {/* So do MailVault's own notes about Premium; the daily tips sit in the list below, unless it
           has no time order to place them in. */}
-      <LifecyclePinnedRows hidden={searchActive} tips={pinTips} />
+      <LifecyclePinnedRows hidden={searchActive || isExplorer} tips={pinTips} />
       <div
         ref={scrollContainerRef}
         onTouchStart={handleTouchStart}
@@ -796,10 +802,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
             // Searching a folder is leaving the view, not narrowing it: while a
             // view is open, setting the global list mode alone changes nothing.
             // Like a lesson's Show more: the List for this search only (`searchInList`).
-            onSearchMailbox={() => {
-              if (activeView) closeView();
-              useSearchStore.getState().setSearchInList?.(true); setShowSearch(true);
-            }}
+            onSearchMailbox={searchMailbox}
             partial={!searchActive && windowIsPartial} hasMore={!searchActive && viewMode !== 'local' && hasMoreEmails}
             loadingMore={loadingMore} loading={loading} onLoadMore={loadMoreEmails} searchActive={searchActive}
             groupingOverride={viewGrouping} fieldGroup={viewFieldGroup}

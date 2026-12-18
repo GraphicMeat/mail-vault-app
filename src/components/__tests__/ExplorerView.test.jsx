@@ -22,7 +22,12 @@ function mount(extra = {}) {
   return render(<explorerModule.ExplorerView emails={emails} conversationEmails={emails} context={context} rootLabel="Inbox" selectedEmailIds={new Set()} getSelectionKey={keyOf} onSetSelection={() => {}} renderEmail={renderEmail} {...extra} />);
 }
 function enter(label) { fireEvent.click(screen.getByRole('button', { name: `Open group ${label}` })); }
-function grouping(value) { fireEvent.change(screen.getByRole('combobox', { name: 'Browse by' }), { target: { value } }); }
+function grouping(value) {
+  // Browse by sits behind the More button at the end of the path.
+  const more = screen.getByTestId('explorer-options');
+  if (more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more);
+  fireEvent.change(screen.getByRole('combobox', { name: 'Browse by' }), { target: { value } });
+}
 
 beforeEach(() => {
   useSettingsStore.getState().resetSettings();

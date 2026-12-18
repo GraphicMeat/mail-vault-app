@@ -3476,6 +3476,25 @@ describe('daily tips sit in the inbox list among the mail', () => {
     expect(lastVirtualizerConfig.count).toBe(MAIL.length);
   });
 
+  it('the Explorer shows no lessons, pinned or in the list: it browses mail only', async () => {
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    useSettingsStore.setState({ emailListView: 'explorer' });
+    try {
+      await drawList();
+      expect(document.querySelector('[data-testid="explorer-view"]')).toBeTruthy();
+      expect(document.querySelector('[data-testid="lifecycle-pinned-row"]')).toBeNull();
+      expect(tipRows()).toEqual([]);
+      // Browse by and Date detail sit behind the More button, not in a row of their own.
+      const controls = document.querySelector('.explorer-controls');
+      expect(controls.hidden).toBe(true);
+      fireEvent.click(document.querySelector('[data-testid="explorer-options"]'));
+      expect(controls.hidden).toBe(false);
+      expect(controls.querySelector('[data-testid="explorer-grouping"]')).toBeTruthy();
+    } finally {
+      useSettingsStore.setState({ emailListView: 'list' });
+    }
+  });
+
   it('the lessons are one thread row at the newest one\'s time; bold while any is unread, plain once all are read', async () => {
     lifecycle.setState({ rows: [tip(2, 0.5), tip(1, 4, true)] });
     let view = await drawList();

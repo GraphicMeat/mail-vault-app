@@ -5374,7 +5374,7 @@
   "tips.t18.whereTitle": "开关在哪里",
   "tips.t18.whereText": "在列表上方的工具栏里：最右边是列表和 Explorer，处于列表时旁边还有时间线。在下面的窗口里试试。",
   "tips.t18.drillTitle": "深入查看",
-  "tips.t18.drillText": "在 Explorer 中，依次点击年份、月份和邮件。顶部的浏览方式和日期粒度可以改变邮件的归类方式：按发件人，或细到某一天。",
+  "tips.t18.drillText": "在 Explorer 中，依次点击年份、月份和邮件。路径旁 … 按钮中的浏览方式和日期粒度可以改变邮件的归类方式：按发件人，或细到某一天。",
   "tips.t18.backTitle": "返回上一级",
   "tips.t18.backText": "点击分组上方路径中的任意一级，或旁边的返回箭头，也可以按 Alt+左方向键。",
   "tips.t18.intro": "选一个。立即生效。",
