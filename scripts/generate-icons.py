@@ -83,11 +83,9 @@ purple.resize((64, 64), resample).save(ROOT / 'website/favicon.ico', format='ICO
 (ICONS / 'android/values/ic_launcher_background.xml').write_text(f'<?xml version="1.0" encoding="utf-8"?>\n<resources>\n  <color name="ic_launcher_background">{LAUNCHER_BG}</color>\n</resources>\n')
 print(f'Generated {len(outputs) + 3} icon files from {SOURCE.name}')
 
-# The mobile shell's own copies of the primary launcher: the iOS app icon set and Android mipmaps.
+# Android launcher copies. The iOS catalog uses scripts/generate-ios-icons.mjs.
 import shutil
 MOBILE_RES = ROOT / 'src-tauri-mobile/gen/android/app/src/main/res'
-for path in (ICONS / 'ios').glob('*.png'):
-    shutil.copyfile(path, ROOT / 'src-tauri-mobile/gen/apple/Assets.xcassets/AppIcon.appiconset' / path.name)
 for density in ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']:
     for name in ['ic_launcher.png', 'ic_launcher_round.png', 'ic_launcher_foreground.png']:
         shutil.copyfile(ICONS / 'android' / f'mipmap-{density}' / name, MOBILE_RES / f'mipmap-{density}' / name)
@@ -109,17 +107,10 @@ for name in ['red', 'blue', 'green', 'sand', 'clay', 'sage', 'stone']:
     image.crop(image.getchannel('A').getbbox()).resize((64, 64), resample).save(alternates / f'{name}-tray.png')
     image.resize((256, 256), resample).save(ROOT / f'src/assets/mailvault-icon-{name}.png')
 
-# The mobile shell registers each additional choice as an iOS alternate / Android alias.
-import json
 for name in ['teal', 'red', 'purple', 'green', 'sand', 'clay', 'sage', 'stone']:
     image = purple if name == 'purple' else teal if name == 'teal' else Image.open(ROOT / f'src/assets/icon-masters/{name}.png').convert('RGBA')
-    apple = ROOT / f'src-tauri-mobile/gen/apple/Assets.xcassets/AppIcon-{name.title()}.appiconset'
-    apple.mkdir(parents=True, exist_ok=True)
-    filename = f'AppIcon-{name.title()}-1024.png'
     canvas = Image.new('RGBA', image.size, LAUNCHER_BG)
     canvas.alpha_composite(image)
-    canvas.convert('RGB').resize((1024, 1024), resample).save(apple / filename)
-    (apple / 'Contents.json').write_text(json.dumps({'images': [{'filename': filename, 'idiom': 'universal', 'platform': 'ios', 'size': '1024x1024'}], 'info': {'author': 'xcode', 'version': 1}}, indent=2) + '\n')
     for density, size in [('mdpi', 48), ('hdpi', 72), ('xhdpi', 96), ('xxhdpi', 144), ('xxxhdpi', 192)]:
         folder = ROOT / f'src-tauri-mobile/gen/android/app/src/main/res/mipmap-{density}'
         folder.mkdir(parents=True, exist_ok=True)

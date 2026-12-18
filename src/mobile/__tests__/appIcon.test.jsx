@@ -33,6 +33,21 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('app icon', () => {
+  it('shows the full-bleed iOS artwork for every iPhone picker option', async () => {
+    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone)');
+    try {
+      const { default: Appearance } = await import('../settings/Appearance.jsx');
+      const { APP_ICON_NAMES } = await import('../appIcon.js');
+      const { container } = render(<Appearance />);
+      const images = container.querySelectorAll('.app-icon-options img');
+      expect(Array.from(images, img => img.getAttribute('src'))).toEqual(
+        APP_ICON_NAMES.map(name => expect.stringContaining(`/ios-icons/${name}.png`))
+      );
+    } finally {
+      agent.mockRestore();
+    }
+  });
+
   it('a preference read applies the stored icon once, and again only on a change', async () => {
     const { useMobileStore } = await import('../store.js');
     shell.prefs = { appIcon: 'teal' };

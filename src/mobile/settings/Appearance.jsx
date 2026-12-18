@@ -35,13 +35,19 @@ import { applyCustomPalette, normalizeCustomPalette } from '../../utils/customPa
 import { useMobileStore } from '../store.js';
 import { useT } from '../i18n.js';
 import { setAppIcon } from '../transport.js';
-import { normalizeAppIcon } from '../appIcon.js';
+import { APP_ICON_NAMES, normalizeAppIcon } from '../appIcon.js';
 import { APP_FONTS, PALETTES, TEXT_SCALES, THEMES, fontStack, rowHeight, viewerTheme } from '../prefs.js';
 import { RowFace } from '../MessageRow.jsx';
 import QuickActions from './QuickActions.jsx';
 import { MobileViewEnv, SaveFailed, useSavePrefs } from './MobileViewEnv.jsx';
 
-const ICONS = APP_ICONS;
+const iosPreviews = import.meta.glob('../ios-icons/*.png', { eager: true, import: 'default' });
+// iPadOS can request desktop sites with a Macintosh user agent.
+const isIOS = typeof navigator !== 'undefined' && (/iPhone|iPad|iPod/.test(navigator.userAgent)
+  || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+const ICONS = isIOS
+  ? Object.fromEntries(APP_ICON_NAMES.map(name => [name, iosPreviews[`../ios-icons/${name}.png`]]))
+  : APP_ICONS;
 const LIGHT_QUERY = '(prefers-color-scheme: light)';
 
 function subscribeSystem(onChange) {
