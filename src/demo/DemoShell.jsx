@@ -1,4 +1,4 @@
-import { ReviewPicker, LanguagePicker } from '../components/ui/primitives.js';
+import { WorkspaceZoom, LanguagePicker } from '../components/ui/primitives.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Info, RotateCcw, X, ChevronLeft, ChevronRight, Play, ExternalLink } from 'lucide-react';
 import { coastDemo, demoBackend, resetDemoSession } from './runtime.js';
@@ -174,7 +174,7 @@ export function DemoShell({ children }) {
     );
     return () => { active = false; };
   }, [guided]);
-  const [panelOpen, setPanelOpen] = useState(() => !ReviewPicker || window.innerWidth >= 1280);
+  const [panelOpen, setPanelOpen] = useState(() => !WorkspaceZoom || window.innerWidth >= 1280);
   const [mobileNoticeOpen, setMobileNoticeOpen] = useState(() => !import.meta.env.MAILVAULT_ARIA_DEMO && isMobileDemoDevice());
   const [tourOpen, setTourOpen] = useState(false);
   const [tourStep, setTourStep] = useState(0);
@@ -347,7 +347,7 @@ export function DemoShell({ children }) {
         <div className="demo-brand">
           <span className="demo-kicker">{demoTranslate(locale, 'brand.kicker')}</span>
           <span className="demo-title">{demoTranslate(locale, 'brand.title')}</span>
-          {ReviewPicker ? <ReviewPicker label={demoTranslate(locale, 'review.label')} originalLabel={demoTranslate(locale, 'review.original')} /> : <span className="demo-pill">{demoTranslate(locale, 'brand.pill')}</span>}
+          {WorkspaceZoom && <WorkspaceZoom />}<span className="demo-pill">{demoTranslate(locale, 'brand.pill')}</span>
         </div>
         <nav className="demo-actions" aria-label={demoTranslate(locale, 'actions.aria')}>
           {LanguagePicker ? <LanguagePicker label={demoTranslate(locale, 'actions.language')} locale={locale} options={LOCALES} onChange={changeLanguage} /> : (
@@ -379,7 +379,7 @@ export function DemoShell({ children }) {
             </>)}
             <h2>{explanation.title}</h2>
             <p>{explanation.body}</p>
-            {ReviewPicker && document.documentElement.dataset.controls === 'aria' && (
+            {WorkspaceZoom && (
               <p className="demo-simulation-note">{demoTranslate(locale, 'review.notice')}</p>
             )}
             <p className="demo-simulation-note" role="status" data-testid="demo-storage-status">{demoTranslate(locale, storageCopyKey(storageStatus))}</p>

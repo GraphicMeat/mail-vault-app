@@ -11,11 +11,8 @@ import {
 import { Field } from '../../ui/aria/fields';
 import { GripVertical, X } from 'lucide-react';
 import { useT } from '../../components/settings/views/viewContext';
-const original = new URLSearchParams(location.search).get('controls') === 'original';
 
-export const ActionOrder = original
-  ? null
-  : function ActionOrder({ entries, onReorder, onRemove, onColor, palette, children }) {
+export const ActionOrder = function ActionOrder({ entries, onReorder, onRemove, onColor, palette, children }) {
       const t = useT();
       const { dragAndDropHooks } = useDragAndDrop({
         getItems: (keys) =>
@@ -81,9 +78,7 @@ export const ActionOrder = original
 
 // Only accept drags from this field. Do not copy search words into the
 // native transfer data, or deserialize a word position from another window.
-export const QueryDrop = original
-  ? null
-  : function QueryDrop({
+export const QueryDrop = function QueryDrop({
       scope,
       prefix,
       target,

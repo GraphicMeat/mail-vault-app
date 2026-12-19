@@ -13,16 +13,12 @@ import {
 } from 'react-aria-components';
 import { registerPopoverLayer } from '../../hooks/useDialogA11y';
 import { useViewportShift } from '../../hooks/useViewportShift';
-import * as baseline from '../../components/ui/Popover.jsx?baseline';
 
-const original = new URLSearchParams(location.search).get('controls') === 'original';
 
 // The caller provides screen coordinates (including context-menu clicks).
 // A transparent dismissable overlay keeps those coordinates independent of
 // the position of whichever button currently has keyboard focus.
-export const Popover = original
-  ? baseline.Popover
-  : forwardRef(function Panel(
+export const Popover = forwardRef(function Panel(
       {
         open,
         onClose,
@@ -124,9 +120,7 @@ function menuStyle(tone, className) {
     'review-menu-item ' + (tone === 'danger' ? 'text-mail-danger ' : 'text-mail-text ') + className
   );
 }
-export const MenuItem = original
-  ? baseline.MenuItem
-  : function MenuItem({
+export const MenuItem = function MenuItem({
       tone = 'default',
       className = '',
       disabled,
@@ -242,4 +236,4 @@ const Actions = forwardRef(function Actions({ children, role, onKeyDown, ...prop
     </div>
   );
 });
-export const actionMenu = original ? 'div' : Actions;
+export const actionMenu = Actions;

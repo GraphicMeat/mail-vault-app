@@ -1,7 +1,6 @@
 import { SenderPicker } from '../../ui/aria/SenderPicker';
 import { NumberField } from 'react-aria-components';
 import { ChevronUp } from 'lucide-react';
-import { Spin as OriginalSpin } from '../../components/ui/SpinField.jsx?baseline';
 import { Popover } from '../../ui/aria/Popover';
 import React, { useState } from 'react';
 import {
@@ -31,14 +30,8 @@ import { wallClockAt } from '../../utils/scheduledTime';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { useT } from '../../i18n';
 import { selectableRows } from '../../components/ui/emailSelectorModel';
-import * as comboBase from '../../components/ui/Combobox.jsx?baseline';
-import * as addressBase from '../../components/ui/EmailSelector.jsx?baseline';
-import * as timeBase from '../../components/ui/DateTimePicker.jsx?baseline';
-import * as infoBase from '../../components/ui/InfoPopover.jsx?baseline';
-import * as chipsBase from '../../components/settings/views/TypeaheadChipsView.jsx?baseline';
 import '../../ui/aria/screens.css';
 
-const original = new URLSearchParams(location.search).get('controls') === 'original';
 export { choiceFromKey } from '../../components/ui/SegmentedChoice.jsx?baseline';
 export { useAccountSections } from '../../components/ui/EmailSelector.jsx?baseline';
 export {
@@ -56,9 +49,7 @@ export {
   ChoiceCards,
 } from '../../ui/aria/sharedControls';
 
-export const InfoPopover = original
-  ? infoBase.InfoPopover
-  : function InfoPopover({ label, title, children, className = '', ...rest }) {
+export const InfoPopover = function InfoPopover({ label, title, children, className = '', ...rest }) {
       return (
         <DialogTrigger>
           <Button {...rest} className={'review-info ' + className} aria-label={label}>
@@ -74,9 +65,7 @@ export const InfoPopover = original
       );
     };
 
-export const DateTimePicker = original
-  ? timeBase.DateTimePicker
-  : function DateTimePicker({ value, onChange, tz, ariaLabel, testId, className = '' }) {
+export const DateTimePicker = function DateTimePicker({ value, onChange, tz, ariaLabel, testId, className = '' }) {
       const now = parseDateTime(wallClockAt(Date.now(), tz));
       const date = value ? parseDateTime(value.slice(0, 16)) : null;
       return (
@@ -115,9 +104,7 @@ export const DateTimePicker = original
       );
     };
 
-export const Combobox = original
-  ? comboBase.Combobox
-  : function Combobox({
+export const Combobox = function Combobox({
       options,
       value,
       onChange,
@@ -200,9 +187,7 @@ export const Combobox = original
       );
     };
 
-export const EmailSelector = original
-  ? addressBase.EmailSelector
-  : function EmailSelector({ sections, leading, lockedLabel, variant, ...props }) {
+export const EmailSelector = function EmailSelector({ sections, leading, lockedLabel, variant, ...props }) {
       const pa = usePrivateAttr();
       const options = selectableRows(leading, sections).map((row) => {
         const address = pa(row.address || '', 'email');
@@ -233,9 +218,7 @@ export const EmailSelector = original
       );
     };
 
-export const TypeaheadChipsView = original
-  ? chipsBase.TypeaheadChipsView
-  : function TypeaheadChipsView({
+export const TypeaheadChipsView = function TypeaheadChipsView({
       id,
       testId,
       label,
@@ -342,9 +325,7 @@ export const TypeaheadChipsView = original
       );
     };
 
-export const Spin = original
-  ? OriginalSpin
-  : function Spin({ value, label, onStep, onType, testId }) {
+export const Spin = function Spin({ value, label, onStep, onType, testId }) {
       return (
         <NumberField
           aria-label={label}

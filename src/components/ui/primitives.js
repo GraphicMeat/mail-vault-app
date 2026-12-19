@@ -4,7 +4,7 @@ import { createElement } from 'react';
 export const ControlToolbar = 'div';
 export const ControlToggle = 'button';
 export const SettingsSwitch = null;
-export const ReviewPicker = null;
+export const WorkspaceZoom = null;
 export const LanguagePicker = null;
 export const RowCheckbox = null;
 export const EditMessages = null;

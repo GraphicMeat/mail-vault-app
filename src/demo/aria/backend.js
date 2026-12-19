@@ -6,8 +6,6 @@ import { createReviewCollections } from './collections.js';
 export * from '../backend.js';
 
 export function createDemoBackend(options) {
-  if (new URLSearchParams(location.search).get('controls') === 'original')
-    return createBaseline(options);
   const backend = createBaseline(options);
   const makeCollections = (saved) =>
     createReviewCollections(() => backend.snapshot().messages, saved);

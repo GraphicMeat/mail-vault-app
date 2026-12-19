@@ -31,27 +31,22 @@ import {
 } from 'react-aria-components';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
-const original = new URLSearchParams(location.search).get('controls') === 'original';
-export const dialog = original ? 'section' : Dialog;
-export const animatedDialog = original ? motion.div : motion(Dialog);
+export const dialog = Dialog;
+export const animatedDialog = motion(Dialog);
 // Folder rows contain a separate disclosure button, so a native nested
 // button would be invalid. Pressable supplies keyboard and pointer handling.
-export const pressable = original
-  ? 'div'
-  : forwardRef(function PressableRow({ onClick, onKeyDown, ...props }, ref) {
+export const pressable = forwardRef(function PressableRow({ onClick, onKeyDown, ...props }, ref) {
       return (
         <Pressable onClick={onClick} isDisabled={props.tabIndex == null}>
           <div {...props} ref={ref} />
         </Pressable>
       );
     });
-export const input = original ? 'input' : Field;
-export const form = original ? 'form' : Form;
-export const toolbar = original ? 'div' : Toolbar;
-export const panel = original ? 'div' : Dialog;
-export const progress = original
-  ? 'div'
-  : forwardRef(function Progress(
+export const input = Field;
+export const form = Form;
+export const toolbar = Toolbar;
+export const panel = Dialog;
+export const progress = forwardRef(function Progress(
       { 'aria-valuemin': min, 'aria-valuemax': max, 'aria-valuenow': value, role, ...props },
       ref,
     ) {
@@ -67,14 +62,12 @@ export const progress = original
         />
       );
     });
-export const textarea = original ? 'textarea' : TextArea;
-export const a = original ? 'a' : Link;
+export const textarea = TextArea;
+export const a = Link;
 
 // Preserve the click event used by MailVault for currentTarget, modifiers
 // and stopPropagation. The shared Button also passes native disabled.
-export const button = original
-  ? 'button'
-  : forwardRef(function ReviewButton({ disabled, className = '', ...props }, ref) {
+export const button = forwardRef(function ReviewButton({ disabled, className = '', ...props }, ref) {
       // Keep the host tab/combobox roles and names. React Aria filters out
       // native title and role attributes when it constructs button props.
       if (props.role === 'checkbox') {
@@ -112,9 +105,7 @@ export const button = original
 
 // Some groups contain a tree or a nested component with its own keyboard
 // model. Only lift direct choices into a single RadioGroup.
-export const radioGroup = original
-  ? 'div'
-  : function Options({ children, role, onKeyDown, ...props }) {
+export const radioGroup = function Options({ children, role, onKeyDown, ...props }) {
       const items = Children.toArray(children);
       const fields = items.flatMap((item) => {
         if (item.type !== 'label') return [];
@@ -185,9 +176,7 @@ export const radioGroup = original
       );
     };
 
-export const details = original
-  ? 'details'
-  : function Details({ children, ...props }) {
+export const details = function Details({ children, ...props }) {
       const [summary, ...body] = Children.toArray(children);
       return (
         <Disclosure {...props}>
@@ -209,9 +198,7 @@ function flattenOptions(children) {
 
 // Existing single-choice fields consume event.target.value. React Aria
 // supplies a key instead; keep string conversion identical to an HTML select.
-export const select = original
-  ? 'select'
-  : function ReviewSelect({
+export const select = function ReviewSelect({
       value,
       defaultValue,
       onChange,
@@ -276,14 +263,12 @@ export const select = original
 export { actionMenu } from './panels';
 export { segments } from './sharedControls';
 
-export const checkLabel = original ? 'label' : CheckLabel;
+export const checkLabel = CheckLabel;
 
-export const tableRow = original ? 'tr' : Row;
-export const td = original ? 'td' : Cell;
-export const tbody = original ? 'tbody' : TableBody;
-export const table = original
-  ? 'table'
-  : function ReviewTable({ children, ...props }) {
+export const tableRow = Row;
+export const td = Cell;
+export const tbody = TableBody;
+export const table = function ReviewTable({ children, ...props }) {
       const [head, body] = Children.toArray(children);
       const headers = Children.toArray(head.props.children.props.children);
       return (

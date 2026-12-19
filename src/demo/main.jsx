@@ -7,9 +7,27 @@ import '../styles/index.css';
 import './demo-shell.css';
 import '../ui/workspace/mobile-settings.css';
 import '../ui/workspace/mobile-lessons.css';
+import '../preview/phone.css';
+import '../styles/fold.css';
+import { watchDuo } from '../mobile/duo.js';
 
-if (new URLSearchParams(location.search).get('layout') === 'phone') {
+const query = new URLSearchParams(location.search);
+if (query.get('layout') === 'phone') {
   document.documentElement.dataset.phonePreview = '';
+}
+// A device frame (mobile.html) passes the screen it stands for, as WebKit's window.screen reports
+// it there. The demo then runs as the phone app does: the phone shell, no demo header, and the
+// device profile (duo.js) reading that screen and the frame's size.
+const screenSize = /^(\d+)x(\d+)$/.exec(query.get('screen') || '');
+if (screenSize) {
+  document.documentElement.dataset.shell = 'mobile';
+  watchDuo({
+    screen: { width: +screenSize[1], height: +screenSize[2] },
+    get innerWidth() { return window.innerWidth; },
+    get innerHeight() { return window.innerHeight; },
+    addEventListener: (...args) => window.addEventListener(...args),
+    removeEventListener: (...args) => window.removeEventListener(...args),
+  }, document.documentElement);
 }
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
@@ -41,7 +59,7 @@ initializeDemoSession()
     root.render(
       <React.StrictMode>
         <MotionConfig reducedMotion="user">
-          <DemoShell><App /></DemoShell>
+          {screenSize ? <App /> : <DemoShell><App /></DemoShell>}
         </MotionConfig>
       </React.StrictMode>,
     );

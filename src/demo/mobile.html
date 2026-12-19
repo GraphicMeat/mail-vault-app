@@ -4,32 +4,123 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <title>MailVault — Phone preview</title>
+  <meta name="robots" content="noindex, follow">
+  <title>MailVault — Device preview</title>
   <style>
-    body { margin:0; box-sizing:border-box;
+    body { margin:0; box-sizing:border-box; height:100dvh; display:flex; flex-direction:column;
       padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-      grid-template: minmax(0,1fr) / minmax(0,1fr); background:#182235; display:grid; place-items:center; height:100dvh }
-    iframe { display:block; border:0; width:min(100%,430px); height:100%; }
-    @media(min-width:520px) and (min-height:820px) {
-      iframe { height:min(920px,95dvh); border-radius:26px; box-shadow:0 12px 50px #0005 }
-    }
-    /* Keep a device frame in a desktop window, but use the available viewport on a tablet. */
-    @media (pointer:coarse), (display-mode:fullscreen), (display-mode:standalone) {
-      iframe { width:100%; height:100%; border-radius:0; box-shadow:none }
-    }
-    body[data-expanded] iframe, :fullscreen iframe { width:100%; height:100%; border-radius:0; box-shadow:none }
+      background:#182235; color:#dbe4f3; font:13px/1 system-ui, sans-serif }
+    nav { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; padding:10px }
+    nav button { font:inherit; color:inherit; background:#0003; border:1px solid #fff3; border-radius:99px; padding:7px 12px; cursor:pointer }
+    nav button:hover { background:#fff1 }
+    nav button[aria-pressed=true] { background:#dbe4f3; color:#182235; border-color:transparent }
+    nav button:focus-visible { outline:2px solid #8ab4ff; outline-offset:2px }
+    nav button:disabled { opacity:.4; cursor:default }
+    #size { align-self:center; opacity:.6; font-variant-numeric:tabular-nums; min-width:8ch }
+    main { flex:1; min-height:0; display:grid; place-content:center; overflow:hidden }
+    /* The device's screen. Its padding is the safe areas the app cannot read in a frame (env() is
+       zero here), filled with the app's own background as on the device. */
+    #screen { position:relative; box-sizing:border-box; flex:none; overflow:hidden; background:#000; box-shadow:0 0 0 10px #05070c, 0 12px 50px #0008 }
+    iframe { display:block; border:0; width:100%; height:100% }
+    #clock { position:absolute; font:600 15px/1 system-ui, sans-serif; color:#fff; mix-blend-mode:difference; pointer-events:none }
+    #screen[data-clock=top] #clock { top:22px; left:42px }
+    #screen[data-clock=rail] #clock { top:26px; right:22px }
+    #screen:not([data-clock]) #clock { display:none }
+    body:is([data-device=desktop], [data-expanded]) main { place-content:stretch }
+    body[data-device=desktop] #screen { box-shadow:none }
+    /* On a real phone or tablet, or with layout=full: the demo itself, no frame around it. */
+    body[data-expanded] nav { display:none }
+    body[data-expanded] #screen { box-shadow:none }
   </style>
 </head>
 <body>
-  <iframe title="MailVault" allow="clipboard-read; clipboard-write"></iframe>
+  <nav aria-label="Device">
+    <button type="button" data-device="desktop">Desktop</button>
+    <button type="button" data-device="ipad">iPad</button>
+    <button type="button" data-device="iphone">iPhone</button>
+    <button type="button" data-device="fold-closed">iPhone Duo folded</button>
+    <button type="button" data-device="fold-open">iPhone Duo open</button>
+    <button type="button" id="rotate" aria-pressed="false">Landscape</button>
+    <span id="size"></span>
+  </nav>
+  <main><div id="screen"><iframe title="MailVault" allow="clipboard-read; clipboard-write"></iframe><span id="clock" aria-hidden="true">9:41</span></div></main>
   <script>
-    const url = new URL('./index.html', location.href);
-    url.search = location.search;
-    if (url.searchParams.get('layout') === 'full' || navigator.maxTouchPoints > 1) {
-      document.body.dataset.expanded = '';
+    // Upright size in pt; `screen` is what WebKit's window.screen reports on the device (the
+    // foldable keeps reporting its outer screen when open), passed to the demo so the app's own
+    // device profile decides the layout. Insets are the safe areas: [top, right, bottom, left].
+    const DEVICES = {
+      desktop: null,
+      ipad: { size: [820, 1180], screen: '820x1180', radius: 18, upright: [24, 0, 20, 0], side: [24, 0, 20, 0] },
+      iphone: { size: [393, 852], screen: '393x852', radius: 47, clock: 'top', upright: [59, 0, 34, 0], side: [0, 0, 21, 59] },
+      // The app keeps the status rail clear itself (data-rail); the clock is drawn over it here.
+      'fold-closed': { size: [466, 678], screen: '466x678', radius: 40, clock: 'rail', upright: [0, 0, 0, 0], side: [0, 0, 0, 0] },
+      'fold-open': { size: [669, 951], screen: '466x678', radius: 40, clock: 'rail', sideClock: 'rail', upright: [0, 0, 0, 0], side: [0, 0, 0, 0] },
+    };
+    const params = new URLSearchParams(location.search);
+    const expanded = params.get('layout') === 'full' || navigator.maxTouchPoints > 1;
+    const frame = document.querySelector('iframe');
+    const screenBox = document.getElementById('screen');
+    const rotate = document.getElementById('rotate');
+    let device = DEVICES[params.get('device')] !== undefined ? params.get('device') : 'iphone';
+    let landscape = params.get('rotate') === 'landscape';
+    let box = null;
+
+    function fit() {
+      if (!box) { screenBox.style.transform = ''; return; }
+      const area = document.querySelector('main');
+      const scale = Math.min(1, (area.clientWidth - 40) / box[0], (area.clientHeight - 40) / box[1]);
+      screenBox.style.transform = `scale(${scale})`;
     }
-    url.searchParams.set('layout','phone');
-    document.querySelector('iframe').src = url.href;
+
+    function show() {
+      const spec = DEVICES[device];
+      document.body.dataset.device = device;
+      for (const button of document.querySelectorAll('nav [data-device]')) button.setAttribute('aria-pressed', String(button.dataset.device === device));
+      rotate.disabled = !spec;
+      rotate.setAttribute('aria-pressed', String(!!spec && landscape));
+
+      const url = new URL('./index.html', location.href);
+      url.search = location.search;
+      for (const name of ['device', 'rotate', 'layout', 'screen']) url.searchParams.delete(name);
+      if (spec || expanded) url.searchParams.set('layout', 'phone');
+      if (spec && !expanded) url.searchParams.set('screen', spec.screen);
+      // Rotating and folding keep the page: the app sees a resize, as on the device.
+      if (frame.src !== url.href) frame.src = url.href;
+
+      const side = spec && landscape;
+      box = spec && !expanded ? (side ? [spec.size[1], spec.size[0]] : spec.size) : null;
+      screenBox.style.width = box ? box[0] + 'px' : '';
+      screenBox.style.height = box ? box[1] + 'px' : '';
+      screenBox.style.padding = box ? (side ? spec.side : spec.upright).map(n => n + 'px').join(' ') : '';
+      screenBox.style.borderRadius = box ? spec.radius + 'px' : '';
+      const clock = box && (side ? spec.sideClock : spec.clock);
+      if (clock) screenBox.dataset.clock = clock; else delete screenBox.dataset.clock;
+      document.getElementById('size').textContent = box ? box.join(' × ') : '';
+      fit();
+
+      const here = new URL(location.href);
+      here.searchParams.set('device', device);
+      if (side) here.searchParams.set('rotate', 'landscape'); else here.searchParams.delete('rotate');
+      history.replaceState(history.state, '', here);
+    }
+
+    // The safe areas take the app's background, in either theme.
+    frame.addEventListener('load', () => {
+      const root = frame.contentDocument?.documentElement;
+      if (!root) return;
+      const paint = () => { screenBox.style.background = frame.contentWindow.getComputedStyle(root).backgroundColor; };
+      new frame.contentWindow.MutationObserver(paint).observe(root, { attributes: true });
+      paint();
+    });
+    document.querySelector('nav').addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      if (button === rotate) landscape = !landscape; else device = button.dataset.device;
+      show();
+    });
+    addEventListener('resize', fit);
+    if (expanded) document.body.dataset.expanded = '';
+    show();
   </script>
 </body>
 </html>

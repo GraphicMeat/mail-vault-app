@@ -1,20 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ariaWorkspace } from './scripts/aria-workspace.mjs';
 import demo from './vite.demo.config.js';
-import { frameScripts } from './scripts/vite-frame-scripts.mjs';
 
-// Same app, translations and simulated backend as /demo/. Never overwrite
-// the checked-in website demo when building the review version.
+// The website demo (/demo/) for local review: launch theme, no analytics, its own
+// output directory so a review build never overwrites website/demo.
 export default {
   ...demo,
-  define: { ...demo.define, 'import.meta.env.MAILVAULT_ARIA_DEMO': 'true' },
-  resolve: {
-    alias: { ...demo.resolve.alias, '@review/elements': resolve('src/ui/aria/elements.jsx') },
-  },
   plugins: [
-    ...ariaWorkspace({demo:true}),
-    frameScripts(),
+    ...demo.plugins,
     { name:'demo-html',
       transformIndexHtml: {
         order: 'pre',

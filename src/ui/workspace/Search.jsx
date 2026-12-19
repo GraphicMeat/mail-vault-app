@@ -17,10 +17,7 @@ import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { parseTag } from '../../utils/searchTags';
 import { Popover } from '../../ui/aria/Popover';
 
-export const SearchControls =
-  new URLSearchParams(location.search).get('controls') === 'original'
-    ? null
-    : function SearchControls({
+export const SearchControls = function SearchControls({
         label,
         leading,
         trailing,

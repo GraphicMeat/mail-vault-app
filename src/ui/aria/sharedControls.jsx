@@ -19,10 +19,6 @@ import { Button } from 'react-aria-components';
 import { Check, ChevronRight, Palette, Type, Monitor, PanelLeft, List, BookOpen, Calendar, Zap,
   Bell, Keyboard, Globe, Users, Smartphone, User, AtSign, Cable, SlidersHorizontal, Clock, HardDrive, ArrowLeftRight } from 'lucide-react';
 import './sharedControls.css';
-import * as tabBase from '../../components/ui/SettingsTabs.jsx?baseline';
-import * as choiceBase from '../../components/ui/SegmentedChoice.jsx?baseline';
-import * as cardBase from '../../components/ui/ChoiceCards.jsx?baseline';
-import * as fieldBase from '../../components/ui/SettingsForm.jsx?baseline';
 
 export { choiceFromKey } from '../../components/ui/SegmentedChoice.jsx?baseline';
 export {
@@ -31,7 +27,6 @@ export {
   SettingsPageLayout,
   SettingsField,
 } from '../../components/ui/SettingsForm.jsx?baseline';
-const original = new URLSearchParams(location.search).get('controls') === 'original';
 export function ToggleSwitch({ active, label, onClick, disabled, testId }) {
   return (
     <Switch
@@ -70,9 +65,7 @@ function Strip({ tabs, label, barRef, highlight, testId }) {
     </TabList>
   );
 }
-export const TabBar = original
-  ? tabBase.TabBar
-  : function TabBar({ value, onChange, className = '', ...props }) {
+export const TabBar = function TabBar({ value, onChange, className = '', ...props }) {
       return (
         <Tabs
           className={'tab-bar-row ' + className}
@@ -122,9 +115,7 @@ function SectionPage({ navigation, tabs, label, value, onChange, children }) {
   );
 }
 
-export const SettingsTabs = original
-  ? tabBase.SettingsTabs
-  : function SettingsTabs({ value, onChange, children, ...props }) {
+export const SettingsTabs = function SettingsTabs({ value, onChange, children, ...props }) {
       const navigation = React.useContext(SettingsDrilldown);
       const root = useRef(null);
       useEffect(() => {
@@ -224,17 +215,11 @@ function Choices({
     </RadioGroup>
   );
 }
-export const SegmentedChoice = original ? choiceBase.SegmentedChoice : Choices;
-export const SegmentedControl = original
-  ? fieldBase.SegmentedControl
-  : (props) => <Choices {...props} className="settings-segmented" />;
-export const ChoiceCards = original
-  ? cardBase.ChoiceCards
-  : (props) => <Choices {...props} cards />;
+export const SegmentedChoice = Choices;
+export const SegmentedControl = (props) => <Choices {...props} className="settings-segmented" />;
+export const ChoiceCards = (props) => <Choices {...props} cards />;
 
-export const segments = original
-  ? 'div'
-  : function Segments({ children, role, ...props }) {
+export const segments = function Segments({ children, role, ...props }) {
       const items = Children.toArray(children);
       const selected = items.findIndex((i) => i.props['aria-pressed']);
       return (

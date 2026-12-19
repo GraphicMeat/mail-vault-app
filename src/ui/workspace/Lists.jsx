@@ -18,14 +18,10 @@ import { mailboxLabel } from '../../utils/imapUtf7';
 import { useT, useViewEnv } from '../../components/settings/views/viewContext';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { getSenderName } from '../../utils/emailParser';
-import { ReorderListView as OriginalReorder } from '../../components/settings/views/ReorderListView.jsx?baseline';
 import './lists.css';
 
-const original = new URLSearchParams(location.search).get('controls') === 'original';
 
-export const FolderCollection = original
-  ? null
-  : function FolderCollection({
+export const FolderCollection = function FolderCollection({
       nodes,
       expanded,
       onToggle,
@@ -127,9 +123,7 @@ export const FolderCollection = original
       );
     };
 
-export const SenderCollection = original
-  ? null
-  : function SenderCollection({ items, label, virtualizer, children }) {
+export const SenderCollection = function SenderCollection({ items, label, virtualizer, children }) {
       const pa = usePrivateAttr();
       return (
         <GridList aria-label={label} className="review-senders ios-mail" data-compact=""
@@ -162,9 +156,7 @@ export const SenderCollection = original
       );
     };
 
-export const ReorderListView = original
-  ? OriginalReorder
-  : function ReorderListView({ accounts, selectedAccountId, onReorder, children, labels, privateKind }) {
+export const ReorderListView = function ReorderListView({ accounts, selectedAccountId, onReorder, children, labels, privateKind }) {
       const t = useT(),
         { privateAttr } = useViewEnv();
       const shown = (a) => (privateKind ? privateAttr(a.email, privateKind) : a.email);
@@ -214,9 +206,7 @@ export const ReorderListView = original
       );
     };
 
-export const AttachmentDrop = original
-  ? null
-  : function AttachmentDrop({ addFiles, children }) {
+export const AttachmentDrop = function AttachmentDrop({ addFiles, children }) {
       return (
         <DropZone
           data-testid="compose-attach-dropzone"
@@ -233,4 +223,4 @@ export const AttachmentDrop = original
       );
     };
 
-export const Timeline = original ? null : AriaTimeline;
+export const Timeline = AriaTimeline;

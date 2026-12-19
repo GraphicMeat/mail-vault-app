@@ -10,10 +10,7 @@ import {
 } from 'react-aria-components';
 import { FOLDER_ICON_PALETTE } from '../../utils/folderIconColor';
 import { useT } from '../../components/settings/views/viewContext';
-import { ColorSwatches as OriginalColors } from '../../components/settings/views/ColorSwatches.jsx?baseline';
-import { FolderColorPalette as OriginalPalette } from '../../components/FolderColorPalette.jsx?baseline';
 
-const original = new URLSearchParams(location.search).get('controls') === 'original';
 function Swatches({ label, colors, color, onColor, folder }) {
   return (
     <ColorSwatchPicker
@@ -39,9 +36,7 @@ function Swatches({ label, colors, color, onColor, folder }) {
     </ColorSwatchPicker>
   );
 }
-export const ColorSwatches = original
-  ? OriginalColors
-  : function ColorSwatches({ onReset, ...props }) {
+export const ColorSwatches = function ColorSwatches({ onReset, ...props }) {
       const t = useT();
       return (
         <>
@@ -65,9 +60,7 @@ export const ColorSwatches = original
         </>
       );
     };
-export const FolderColorPalette = original
-  ? OriginalPalette
-  : function FolderColorPalette({
+export const FolderColorPalette = function FolderColorPalette({
       label,
       resetLabel,
       onPick,

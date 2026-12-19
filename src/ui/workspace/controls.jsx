@@ -3,7 +3,6 @@ import { CopyFields, ResponsiveNavigation } from './ResponsiveNavigation';
 import { ToggleSwitch } from '../../ui/aria/sharedControls';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { applyAppFont, normalizeTextScale } from '../../utils/appFont';
-import * as baseline from '../../components/ui/primitives.js?baseline';
 import { Popover } from '../../ui/aria/Popover';
 import { MailGrid, MailSample, EditButton } from './MailGrid';
 import React from 'react';
@@ -19,58 +18,33 @@ import {
   ListBoxItem,
   Select,
   ToggleButton,
-  ToggleButtonGroup,
   Toolbar,
 } from 'react-aria-components';
 import '../../ui/aria/review.css';
 
-const original = new URLSearchParams(location.search).get('controls') === 'original';
-document.documentElement.dataset.controls = original ? 'original' : 'aria';
+document.documentElement.dataset.controls = 'aria';
 
-// The desktop entry point delegates zoom to the native webview. Keep the
-// approval header at browser scale and zoom the workspace in this build.
-export function ReviewPicker({ label, originalLabel }) {
+// The desktop entry point delegates zoom to the native webview. The demo keeps its
+// header at browser scale and zooms the workspace instead.
+export function WorkspaceZoom() {
   const font = useSettingsStore((s) => s.appFont);
   const scale = useSettingsStore((s) => s.textScale);
   React.useLayoutEffect(() => {
-    if (original) return;
     const root = document.documentElement;
     const previous = root.style.getPropertyValue('--app-font');
     applyAppFont(font);
     return () => root.style.setProperty('--app-font', previous);
   }, [font]);
   React.useLayoutEffect(() => {
-    if (original) return;
     const root = document.documentElement;
     root.style.setProperty('--review-zoom', String(normalizeTextScale(scale)));
     return () => root.style.removeProperty('--review-zoom');
   }, [scale]);
-  const active = original ? 'original' : 'aria';
-  return (
-    <ToggleButtonGroup
-      className="review-picker"
-      aria-label={label}
-      selectionMode="single"
-      disallowEmptySelection
-      selectedKeys={[active]}
-      onSelectionChange={(keys) => {
-        const [next] = keys;
-        if (!next || next === active) return;
-        const url = new URL(location.href);
-        url.searchParams.set('controls', next);
-        location.assign(url);
-      }}
-    >
-      <ToggleButton id="original">{originalLabel}</ToggleButton>
-      <ToggleButton id="aria">{'React Aria'}</ToggleButton>
-    </ToggleButtonGroup>
-  );
+  return null;
 }
 
-export const ControlToolbar = original ? 'div' : Toolbar;
-export const ControlToggle = original
-  ? 'button'
-  : function ControlToggle({ 'aria-pressed': selected, onClick, title, ...props }) {
+export const ControlToolbar = Toolbar;
+export const ControlToggle = function ControlToggle({ 'aria-pressed': selected, onClick, title, ...props }) {
       return (
         <ToggleButton
           {...props}
@@ -81,7 +55,7 @@ export const ControlToggle = original
       );
     };
 
-export const SettingsSwitch = original ? null : ToggleSwitch;
+export const SettingsSwitch = ToggleSwitch;
 
 function Picker({ label, value, options, onChange, className, children }) {
   return (
@@ -105,9 +79,7 @@ function Picker({ label, value, options, onChange, className, children }) {
   );
 }
 
-export const LanguagePicker = original
-  ? null
-  : function LanguagePicker({ label, locale, options, onChange }) {
+export const LanguagePicker = function LanguagePicker({ label, locale, options, onChange }) {
       return (
         <Picker
           label={label}
@@ -122,9 +94,7 @@ export const LanguagePicker = original
       );
     };
 
-export const RowCheckbox = original
-  ? null
-  : function RowCheckbox({ checked, label, onToggle }) {
+export const RowCheckbox = function RowCheckbox({ checked, label, onToggle }) {
       // React Aria supplies the checked value, while range selection additionally
       // needs the modifier from the initiating press (before label activation).
       const shift = React.useRef(false);
@@ -153,13 +123,11 @@ export const RowCheckbox = original
       );
     };
 
-export const EditMessages = original ? null : EditButton;
-export const ReviewMailList = original ? null : MailGrid;
-export const ReviewMailSample = original ? null : MailSample;
+export const EditMessages = EditButton;
+export const ReviewMailList = MailGrid;
+export const ReviewMailSample = MailSample;
 
-export const SearchableChoice = original
-  ? null
-  : function SearchableChoice({ label, value, options, placeholder, onChange, create }) {
+export const SearchableChoice = function SearchableChoice({ label, value, options, placeholder, onChange, create }) {
       const key = String(value ?? '');
       const choices = options.filter((o) => String(o.value) !== '');
       if (key && !choices.some((o) => String(o.value) === key)) choices.push({ value: key, label: key });
@@ -203,19 +171,19 @@ export const SearchableChoice = original
 export { FolderCollection, SenderCollection, AttachmentDrop, Timeline } from './Lists';
 export { SearchControls } from './Search';
 export { ActionOrder, QueryDrop } from './Drag';
-export const ExplorerCollection = original ? 'div' : GridList;
-export const ExplorerRow = original ? 'div' : ListItem;
-export const ChatList = original ? baseline.ChatList : GridList;
-export const ChatItem = original ? baseline.ChatItem : GridListItem;
+export const ExplorerCollection = GridList;
+export const ExplorerRow = ListItem;
+export const ChatList = GridList;
+export const ChatItem = GridListItem;
 
 export const WorkspaceNavigation = ResponsiveNavigation;
 
-export const ReviewNotice = original ? null : Notice;
-export const RecipientCopies = original ? null : CopyFields;
+export const ReviewNotice = Notice;
+export const RecipientCopies = CopyFields;
 export { FilterSheet } from "./ResponsiveNavigation";
 export { OperatorSheet, PanelSheet } from './ResponsiveNavigation';
 import { GroupCell as Summary } from './GroupCell';
 import { ListItem } from '../aria/IOSListItem';
-export const GroupCell = original ? null : Summary;
+export const GroupCell = Summary;
 import { useNarrow } from './useNarrow';
-export const useCompactReview = original ? () => false : useNarrow;
+export const useCompactReview = useNarrow;
