@@ -1,15 +1,15 @@
 // Text recognition for the attachment preview (Settings > Behavior > "Recognize text in previews").
-// The daemon does the work: Apple Vision on macOS, Windows OCR on Windows; Linux has neither.
+// The daemon does the work: Apple Vision on macOS, Windows OCR on Windows; Linux has neither. On the
+// iPhone the engine does it with Apple Vision (`mobile.ocrRecognizeLines`); Android has none.
 import { send } from './transport';
 
 // A call that did not get an answer (daemon busy or restarting, or older than the app): not a
 // verdict on the platform, so the viewer may ask again later.
 const FAILED = Object.freeze({ supported: false, reason: 'failed', lines: [] });
 
-/** Whether this platform's daemon can recognize text at all (macOS, Windows). Not the phone,
- * whose engine has no OCR (and whose iOS user agent says "like Mac OS X"). */
+/** Whether this platform can recognize text at all: macOS and Windows, and the iPhone (whose user
+ * agent says "like Mac OS X"). */
 export function textRecognitionAvailable(ua = typeof navigator !== 'undefined' ? navigator.userAgent : '') {
-  if (import.meta.env.ARIA_PHONE) return false;
   return /Macintosh|Mac OS X|Windows/i.test(ua || '');
 }
 

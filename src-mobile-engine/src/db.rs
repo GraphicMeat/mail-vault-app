@@ -18,8 +18,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub const DB_FILE: &str = "mobile.db";
-pub const SCHEMA_VERSION: u32 = 10;
+pub const SCHEMA_VERSION: u32 = 11;
 const READERS: usize = 2;
+/// The longest a bulk writer waits for waiting taps to go first ([`Shared::let_writers_in`]).
+const LET_IN_MAX: std::time::Duration = std::time::Duration::from_millis(20);
 
 /// Schema 2, frozen: a new file is built as schema 2 plus every forward step, so it cannot drift
 /// from a migrated one. Version 1 was the list-only prototype and held nothing the server cannot
@@ -249,6 +251,8 @@ DELETE FROM sync_state WHERE folder <> '#limits' AND account_id IN (SELECT id FR
 
 /// Every table any schema version created; a rebuild drops them all (their indexes go with them).
 const ALL_TABLES: &[&str] = &[
+    "contacts",
+    "message_addr",
     "body_retry",
     "follow_ups",
     "notified",
@@ -271,6 +275,8 @@ const ALL_TABLES: &[&str] = &[
 /// them. `accounts` (keyed by `id`) and `settings` (global) are not in it.
 pub(crate) const PER_ACCOUNT_TABLES: &[&str] = &[
     "pending_actions",
+    "contacts",
+    "message_addr",
     "attachments",
     "bodies",
     "messages",
@@ -591,6 +597,12 @@ pub(crate) struct Shared {
     list_gens: Mutex<HashMap<(String, String), i64>>,
     /// Set when the `Engine` is dropped; the sync worker stops at its next batch.
     closing: AtomicBool,
+    /// Taps ([`as_tap`]) waiting for the writer: a bulk writer lets them in between its units
+    /// ([`Shared::let_writers_in`]). Other bulk writers are not counted: two would pause for each
+    /// other at every unit.
+    taps_waiting: std::sync::atomic::AtomicUsize,
+    /// Rebuildable files (`Engine::open`'s `cache_dir`).
+    pub(crate) cache_dir: PathBuf,
     /// Per folder `(account_id, folder)`: how many actions have settled there, and how many
     /// consecutive sync passes completed since the last one without another settling meanwhile.
     /// Sync clears an override the server disagrees with only on the second such pass (`sync.rs`).
@@ -641,13 +653,8 @@ pub(crate) struct Shared {
     /// The journal's replay worker (`actions.rs`); here so a worker that journals an action of its
     /// own (the outbox, after a reply went out) can wake it.
     pub(crate) replay: crate::actions::Replay,
-    /// Committed writes, counted ([`Shared::writes`]): what the people index and the contacts read
-    /// were taken at, so a call after no write reuses them.
-    writes: std::sync::atomic::AtomicU64,
-    /// The people store's connection with its index of the phone's mail (`people.rs`).
+    /// The people store's connection, reading the mail's address index (`people.rs`).
     pub(crate) people: crate::people::People,
-    /// Contacts autocomplete's read of the mail (`contacts.rs`).
-    pub(crate) contacts: crate::contacts::Cache,
     /// Unit tests: the most rows any one write transaction changed.
     #[cfg(test)]
     max_txn_rows: std::sync::atomic::AtomicU64,
@@ -689,10 +696,57 @@ impl From<rusqlite::Error> for OpenFail {
     }
 }
 
+/// Process-wide SQLite setup, once, before the engine's first connection: the code of turning
+/// memory statistics off (`Engine::open` logs a refusal), and whether the functions are in.
+///
+/// Memory statistics off: with them on, every allocation takes one global mutex, and the address
+/// index triggers (`contacts::v10_to_v11`) allocate for each address, so sync's writes and every
+/// other thread's SQLite work queue on it (measured: a 25-message write held the writer 50 to 80
+/// ms beside other engines, 3 to 4 ms without). Nothing here reads the statistics. Too late once
+/// SQLite has started (another connection opened first): then it is refused and nothing changes.
+///
+/// Then core's address rules as SQL functions (`contacts::sql_functions`) on every connection
+/// opened from now on, as an auto extension: the triggers call them, whichever connection writes
+/// `messages` (the writer, a second engine of the same dir, a test's own).
+fn sqlite_setup() -> &'static (std::ffi::c_int, Result<(), String>) {
+    static SETUP: OnceLock<(std::ffi::c_int, Result<(), String>)> = OnceLock::new();
+    SETUP.get_or_init(|| {
+        // SAFETY: `sqlite3_config` before `sqlite3_initialize` is how SQLite is configured; after
+        // it the call only returns SQLITE_MISUSE. First: registering below initializes SQLite.
+        let memstatus = unsafe { rusqlite::ffi::sqlite3_config(rusqlite::ffi::SQLITE_CONFIG_MEMSTATUS, 0 as std::ffi::c_int) };
+        unsafe extern "C" fn init(
+            db: *mut rusqlite::ffi::sqlite3,
+            err: *mut *mut std::ffi::c_char,
+            _: *const rusqlite::ffi::sqlite3_api_routines,
+        ) -> std::ffi::c_int {
+            // SAFETY: SQLite calls this with a connection it just opened; `sql_functions` only
+            // adds functions to it.
+            unsafe { rusqlite::auto_extension::init_auto_extension(db, err, crate::contacts::sql_functions) }
+        }
+        // SAFETY: `init` neither opens nor closes a database, nor touches the extension list.
+        let functions = unsafe { rusqlite::auto_extension::register_auto_extension(init) }.map_err(|e| e.to_string());
+        (memstatus, functions)
+    })
+}
+
 fn read_conn(path: &Path) -> rusqlite::Result<Connection> {
     let c = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     c.busy_timeout(std::time::Duration::from_secs(5))?;
     Ok(c)
+}
+
+thread_local! {
+    /// Set while this thread answers an RPC ([`as_tap`]).
+    static TAP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` as a tap, the person waiting on it: its writes go before a bulk writer's next unit
+/// ([`Shared::let_writers_in`]). `Engine::rpc` runs every call so.
+pub(crate) fn as_tap<T>(f: impl FnOnce() -> T) -> T {
+    let was = TAP.replace(true);
+    let out = f();
+    TAP.set(was);
+    out
 }
 
 /// The database half of an open engine; `Engine::open` adds the directories and the secret store.
@@ -726,6 +780,10 @@ fn try_open(path: &Path, rebuilt: bool) -> Result<Db, OpenFail> {
     // A log that starts over leaves the file at its largest unless cut: the first commit after a
     // restart cuts it back to this (`Checkpointer`).
     let _: i64 = w.query_row(&format!("PRAGMA journal_size_limit = {WAL_SIZE_LIMIT}"), [], |r| r.get(0))?;
+    // Before any step: schema 11's backfill reads the column.
+    if found >= 3 {
+        repair_early_v3(&w)?;
+    }
     if found < SCHEMA_VERSION {
         // One transaction for every step, so a crash leaves the old file. A new file (version 0)
         // or the v1 prototype is rebuilt from schema 2; from 2 on each step goes forward and keeps
@@ -762,6 +820,9 @@ fn try_open(path: &Path, rebuilt: bool) -> Result<Db, OpenFail> {
         if found < 10 {
             tx.execute_batch(V9_TO_V10)?;
         }
+        if found < 11 {
+            tx.execute_batch(&crate::contacts::v10_to_v11())?;
+        }
         // In the same transaction, so a crash cannot leave a new store without it (a later open
         // would take it for one from before the setting). A new file (version 0) is a new install,
         // unless it replaces a corrupt one: Settings opens in Regular only on a new install.
@@ -769,7 +830,6 @@ fn try_open(path: &Path, rebuilt: bool) -> Result<Db, OpenFail> {
         tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
         tx.commit()?;
     } else {
-        repair_early_v3(&w)?;
         // A current store from before the setting keeps the full settings it had.
         crate::settings::seed_settings_advanced(&w, false)?;
     }
@@ -788,7 +848,7 @@ fn try_open(path: &Path, rebuilt: bool) -> Result<Db, OpenFail> {
 }
 
 /// A v3 file written before `messages.thread_json` joined the v3 step (unreleased builds only)
-/// gains the column; nothing else changes. The next sync fills it.
+/// gains the column, before any later step reads it; nothing else changes. The next sync fills it.
 fn repair_early_v3(w: &Connection) -> rusqlite::Result<()> {
     let has: bool = w.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('messages') WHERE name = 'thread_json')", [], |r| r.get(0))?;
     if !has {
@@ -814,6 +874,10 @@ impl Engine {
     /// Opens `<data_dir>/mobile.db` (creating both directories as needed). `cache_dir` holds
     /// rebuildable files; `secrets` is the platform store account secrets go to.
     pub fn open(data_dir: &Path, cache_dir: &Path, secrets: Arc<dyn SecretStore>) -> Result<Engine, EngineError> {
+        let setup = sqlite_setup();
+        if let Err(e) = &setup.1 {
+            return Err(EngineError::Db(format!("sqlite functions: {e}")));
+        }
         std::fs::create_dir_all(data_dir).map_err(|e| EngineError::Io(e.to_string()))?;
         std::fs::create_dir_all(cache_dir).map_err(|e| EngineError::Io(e.to_string()))?;
         let path = data_dir.join(DB_FILE);
@@ -851,6 +915,8 @@ impl Engine {
                 event_sink: OnceLock::new(),
                 list_gens: Mutex::new(HashMap::new()),
                 closing: AtomicBool::new(false),
+                taps_waiting: std::sync::atomic::AtomicUsize::new(0),
+                cache_dir: cache_dir.to_path_buf(),
                 settles: Mutex::new(HashMap::new()),
                 oauth: crate::oauth::OAuth::default(),
                 net_log: crate::net_activity::open(data_dir),
@@ -870,9 +936,7 @@ impl Engine {
                 app_db: crate::tags::AppDb::new(data_dir),
                 auto_tags: crate::auto_tags::State::default(),
                 replay: crate::actions::Replay::default(),
-                writes: std::sync::atomic::AtomicU64::new(0),
                 people: crate::people::People::default(),
-                contacts: crate::contacts::Cache::default(),
                 #[cfg(test)]
                 max_txn_rows: std::sync::atomic::AtomicU64::new(0),
                 #[cfg(test)]
@@ -886,6 +950,9 @@ impl Engine {
             downloader: crate::offline::Downloader::default(),
             startup_replay: AtomicBool::new(journal || queued),
         };
+        if setup.0 != rusqlite::ffi::SQLITE_OK {
+            engine.shared.log(&format!("[db] SQLite kept its memory statistics on (code {}): it had started before the engine", setup.0));
+        }
         Checkpointer::start(&engine.shared);
         let verbose = crate::logs::is_verbose(engine.setting(crate::logs::VERBOSITY).ok().flatten().as_deref());
         engine.shared.logs.open(data_dir, verbose);
@@ -1097,8 +1164,25 @@ impl Drop for Engine {
 impl Shared {
     /// Runs `f` inside `BEGIN IMMEDIATE` on the single writer connection.
     pub(crate) fn write<T>(&self, f: impl FnOnce(&Connection) -> Result<T, rusqlite::Error>) -> Result<T, EngineError> {
+        let tap = TAP.get();
+        if tap {
+            self.taps_waiting.fetch_add(1, Ordering::SeqCst);
+        }
         let w = lock(&self.writer);
+        if tap {
+            self.taps_waiting.fetch_sub(1, Ordering::SeqCst);
+        }
         self.write_on(&w, f)
+    }
+
+    /// A bulk writer between two of its units: the writer lock is not fair, so a tap waiting on
+    /// it would lose it to the next unit again and again, and wait out the whole batch. Waits
+    /// while a tap is waiting, at most [`LET_IN_MAX`].
+    pub(crate) fn let_writers_in(&self) {
+        let start = std::time::Instant::now();
+        while self.taps_waiting.load(Ordering::SeqCst) > 0 && start.elapsed() < LET_IN_MAX {
+            std::thread::sleep(std::time::Duration::from_micros(200));
+        }
     }
 
     /// [`Shared::write`] when the writer is free right now; `None` (and `f` not run) when another
@@ -1121,15 +1205,8 @@ impl Shared {
         #[cfg(test)]
         self.max_txn_rows.fetch_max(w.total_changes() - before, Ordering::SeqCst);
         tx.commit().map_err(|e| EngineError::Db(e.to_string()))?;
-        self.writes.fetch_add(1, Ordering::SeqCst);
         self.ckpt.wrote();
         Ok(out)
-    }
-
-    /// How many writes have committed. Read before a read of the mail, a value is "as of" it: a
-    /// write that lands during the read moves it on, and the next caller reads again.
-    pub(crate) fn writes(&self) -> u64 {
-        self.writes.load(Ordering::SeqCst)
     }
 
     /// Bulk writers (the downloader, a sync pass) call this before each unit of work: it waits
@@ -1294,6 +1371,41 @@ mod tests {
 
     /// No commit checkpoints (the writer's autocheckpoint is off): the checkpointer copies the
     /// WAL into the file on its own thread once writes gather.
+
+    /// A bulk writer between its units lets a waiting tap in, not another bulk writer: two sync
+    /// passes would otherwise pause for each other at every unit.
+    #[test]
+    fn a_bulk_writer_does_not_wait_for_another_bulk_writer() {
+        let tmp = tempfile::tempdir().unwrap();
+        let e = Engine::open(tmp.path(), &tmp.path().join("cache"), Arc::new(crate::MemorySecrets::default())).unwrap();
+        let shared = e.shared().clone();
+        let (held, wait_held) = std::sync::mpsc::channel();
+        let a = {
+            let s = shared.clone();
+            std::thread::spawn(move || {
+                s.write(|_| {
+                    held.send(()).unwrap();
+                    std::thread::sleep(Duration::from_millis(300));
+                    Ok(())
+                })
+            })
+        };
+        wait_held.recv().unwrap();
+        let b = {
+            let s = shared.clone();
+            std::thread::spawn(move || {
+                let _ = crate::sync::write_for(&s, "a", |_| Ok(()));
+            })
+        };
+        std::thread::sleep(Duration::from_millis(50));
+        let t = Instant::now();
+        shared.let_writers_in();
+        let waited = t.elapsed();
+        a.join().unwrap().unwrap();
+        b.join().unwrap();
+        assert!(waited < Duration::from_millis(10), "waited {waited:?} for a bulk writer");
+    }
+
     #[test]
     fn the_wal_is_checkpointed_off_the_writers_path() {
         let tmp = tempfile::tempdir().unwrap();

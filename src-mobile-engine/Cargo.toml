@@ -15,7 +15,7 @@ perf-gate = []
 # rustls by cfg inside core).
 mailvault-core = { path = "../src-core" }
 # Same requirement as core, so both resolve to one libsqlite3-sys.
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled", "functions"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 # Core's futures run on async-std; some of core's timeouts are tokio timers, which need a runtime
@@ -26,6 +26,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "time", "net"] }
 sha2 = "0.10"
 # Outgoing attachments as core's builder takes them (the same base64 core already builds).
 base64 = "0.22"
+imagesize = "0.15"
 # JMAP session URLs as typed (the same url core already builds).
 url = "2"
 # The type of core's JMAP EventSource response, read chunk by chunk by the live thread (the same

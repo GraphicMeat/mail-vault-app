@@ -26,4 +26,8 @@ describe('the phone bridge covers the desktop daemon', () => {
     expect(MISSING.filter(m => !names.includes(m))).toEqual([]);
     expect(MISSING.filter(m => Object.hasOwn(PHONE, m) || DESKTOP_ONLY.some(re => re.test(m)))).toEqual([]);
   });
+
+  it('has no backlog left: every desktop method the phone reaches has its path', () => {
+    expect(MISSING).toEqual([]);
+  });
 });

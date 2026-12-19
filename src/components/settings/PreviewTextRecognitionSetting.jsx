@@ -3,19 +3,17 @@ import { useT } from '../../i18n/index.js';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { textRecognitionAvailable } from '../../services/previewOcr';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
-import { DesktopNoticeCard } from './views/DesktopNoticeView';
 
 /**
- * Settings > Behavior > Attachments: "Recognize text in previews" (desktop
- * only: the phone previews in Quick Look, which selects text itself). Off by
- * default. The daemon recognizes text with Apple Vision or Windows OCR; Linux
- * has neither, so there the row says so and stays off.
+ * Settings > Behavior > Attachments: "Recognize text in previews". Off by
+ * default. The daemon recognizes text with Apple Vision or Windows OCR, the
+ * iPhone engine with Apple Vision; Linux and Android have neither, so there the
+ * row says so and stays off.
  */
 export function PreviewTextRecognitionSetting() {
   const t = useT();
   const on = useSettingsStore((s) => s.previewTextRecognition === true);
   const setOn = useSettingsStore((s) => s.setPreviewTextRecognition);
-  if (import.meta.env.ARIA_PHONE) return <DesktopNoticeCard feature={t('settings.behavior.previewTextRecognition')} />;
   const available = textRecognitionAvailable();
   return (
     <div className="flex items-center justify-between py-2">

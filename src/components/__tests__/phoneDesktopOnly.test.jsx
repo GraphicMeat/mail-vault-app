@@ -2,7 +2,7 @@
 //
 // The phone runs the desktop UI, but some desktop machinery has no phone engine behind it
 // (cleanup rules, classification, learning, backup, search-index and storage-format controls,
-// lessons, image text recognition, the billing code watch). On the phone each says "<Feature>
+// lessons, the billing code watch). On the phone each says "<Feature>
 // is available in MailVault on desktop" in its place and sends no daemon call the phone cannot
 // answer; on desktop each is unchanged.
 import React from 'react';
@@ -132,9 +132,10 @@ describe('Lessons and daily tips on the phone', () => {
 });
 
 describe('image text recognition', () => {
-  it('is off on the phone, so the preview never asks the daemon', () => {
+  // The iPhone engine recognizes text with Apple Vision, as the Mac daemon does.
+  it('is on for the iPhone', () => {
     phone();
-    expect(textRecognitionAvailable(IPHONE)).toBe(false);
+    expect(textRecognitionAvailable(IPHONE)).toBe(true);
   });
   it('desktop keeps reading the platform', () => {
     expect(textRecognitionAvailable('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)')).toBe(true);
@@ -172,11 +173,13 @@ describe('download mode and image text settings', () => {
     render(<DownloadModeControl />);
     expect(screen.getAllByText(t('settings.storage.modeKeepRecent')).length).toBeGreaterThan(0);
   });
-  it('image text says it is on desktop on the phone, not "on Linux"', () => {
+  it('image text is the switch on the iPhone too', () => {
     phone();
+    vi.stubGlobal('navigator', { ...navigator, userAgent: IPHONE, platform: 'iPhone' });
     render(<PreviewTextRecognitionSetting />);
-    expect(screen.getByText(notice(t('settings.behavior.previewTextRecognition')))).toBeTruthy();
-    expect(screen.queryByTestId('toggle-preview-text-recognition')).toBeNull();
+    expect(screen.queryByText(notice(t('settings.behavior.previewTextRecognition')))).toBeNull();
+    const toggle = screen.getByTestId('toggle-preview-text-recognition');
+    expect(toggle.disabled).toBe(false);
   });
   it('image text is the switch on desktop', () => {
     render(<PreviewTextRecognitionSetting />);

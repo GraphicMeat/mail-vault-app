@@ -207,6 +207,7 @@ const TABLE: &[(&str, Handler)] = &[
     ("mobile.oauth.cancel", crate::oauth::cancel),
     ("mobile.oauth.finish", crate::oauth::finish),
     ("mobile.oauth.reauth", crate::oauth::reauth),
+    ("mobile.ocrRecognizeLines", crate::ocr::recognize_lines),
     ("mobile.offline.downloadNow", crate::offline::download_now),
     ("mobile.offline.get", crate::offline::get),
     ("mobile.offline.set", crate::offline::set),
@@ -285,6 +286,7 @@ const TABLE: &[(&str, Handler)] = &[
     ("mobile.people.update", crate::people::update),
     ("mobile.notes.setDone", crate::notes::set_done),
     ("mobile.export.file", crate::export_file::file),
+    ("mobile.fetchRemoteAsset", crate::remote_asset::fetch),
     ("mobile.transfer.export", crate::transfer_export::export),
     ("mobile.transfer.import", crate::transfer::import),
     ("mobile.unsubscribe.list", crate::unsubscribe::list),
@@ -402,6 +404,7 @@ const TABLE: &[(&str, Handler)] = &[
     ("mobile.oauth.cancel", crate::oauth::cancel),
     ("mobile.oauth.finish", crate::oauth::finish),
     ("mobile.oauth.reauth", crate::oauth::reauth),
+    ("mobile.ocrRecognizeLines", crate::ocr::recognize_lines),
     ("mobile.offline.downloadNow", crate::offline::download_now),
     ("mobile.offline.get", crate::offline::get),
     ("mobile.offline.set", crate::offline::set),
@@ -479,6 +482,7 @@ const TABLE: &[(&str, Handler)] = &[
     ("mobile.people.update", crate::people::update),
     ("mobile.notes.setDone", crate::notes::set_done),
     ("mobile.export.file", crate::export_file::file),
+    ("mobile.fetchRemoteAsset", crate::remote_asset::fetch),
     ("mobile.transfer.export", crate::transfer_export::export),
     ("mobile.transfer.import", crate::transfer::import),
     ("mobile.unsubscribe.list", crate::unsubscribe::list),
@@ -513,7 +517,7 @@ impl Engine {
         // A journal found by `open` replays from the first call on, if no sink came first.
         self.start_startup_replay();
         match TABLE.iter().find(|(n, _)| *n == method) {
-            Some((_, h)) => h(self, params),
+            Some((_, h)) => crate::db::as_tap(|| h(self, params)),
             None => Err(RpcError::Unsupported { method: method.to_string() }),
         }
     }

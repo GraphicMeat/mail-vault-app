@@ -211,7 +211,7 @@ fn now_ms() -> i64 {
 const STAMP: &str = "max(?4, COALESCE((SELECT max(last_access_ms) FROM bodies), 0) + 1)";
 const KEY: &str = "account_id = ?1 AND folder = ?2 AND uid = ?3";
 
-fn cap(shared: &Shared) -> u64 {
+pub(crate) fn cap(shared: &Shared) -> u64 {
     #[cfg(test)]
     {
         shared.body_cap.load(std::sync::atomic::Ordering::SeqCst)
@@ -367,7 +367,9 @@ pub(crate) fn body_for(shared: &Shared, params: Value) -> Result<Value, RpcError
             store_attachments(shared, &p, &body).map_err(internal)?;
         } else {
             store(shared, &p, &body, &snippet, true).map_err(internal)?;
-            evict(shared, cap(shared), &p).map_err(internal)?;
+            // One budget with the kept export assets (`remote_asset.rs`).
+            let budget = cap(shared).saturating_sub(crate::remote_asset::bytes(&shared.cache_dir));
+            evict(shared, budget, &p).map_err(internal)?;
         }
     }
     // Opened: a row outside the sync window that a server search stored is kept 30 days from now.
@@ -753,13 +755,18 @@ fn store_attachments(shared: &Shared, p: &BodyParams, body: &Body) -> Result<boo
     Ok(true)
 }
 
+/// What the unpinned bodies (the ones [`evict`] may drop) hold, in bytes.
+pub(crate) fn unpinned_bytes(shared: &Shared) -> Result<i64, EngineError> {
+    shared.read(|c| c.query_row(&format!("SELECT COALESCE(sum(b.bytes), 0) FROM bodies b WHERE {UNPINNED}"), [], |r| r.get(0)))
+}
+
 /// Deletes the least recently opened unpinned bodies until their total is at most `cap`, never
 /// the row of `keep` (the body just stored) and never a pinned one. Each round reads through the
 /// pool and deletes at most [`BATCH`] rows in its own write transaction.
 fn evict(shared: &Shared, cap: u64, keep: &BodyParams) -> Result<usize, EngineError> {
     let mut removed = 0;
     loop {
-        let total: i64 = shared.read(|c| c.query_row(&format!("SELECT COALESCE(sum(b.bytes), 0) FROM bodies b WHERE {UNPINNED}"), [], |r| r.get(0)))?;
+        let total = unpinned_bytes(shared)?;
         let mut over = total - cap as i64;
         if over <= 0 {
             return Ok(removed);

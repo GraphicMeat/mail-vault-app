@@ -132,7 +132,7 @@ pub(crate) async fn finished_export(events: &mut tokio::sync::broadcast::Receive
 const OCR_CAP: std::time::Duration = std::time::Duration::from_secs(50);
 
 fn ocr_reply(bytes: &[u8]) -> Result<Value, String> {
-    serde_json::to_value(crate::ocr_lines::recognize_lines(bytes)?).map_err(|e| e.to_string())
+    serde_json::to_value(mailvault_core::ocr_lines::recognize_lines(bytes)?).map_err(|e| e.to_string())
 }
 
 pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {

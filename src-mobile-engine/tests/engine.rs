@@ -62,9 +62,9 @@ fn open_creates_schema_v7_in_wal() {
     let mode: String = c.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
     let ver: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
     assert_eq!(mode, "wal");
-    assert_eq!(ver, 10);
+    assert_eq!(ver, 11);
     let pong = _e.rpc("mobile.ping", json!({})).unwrap();
-    assert_eq!(pong["schema"], 10);
+    assert_eq!(pong["schema"], 11);
     assert_eq!(pong["engine"], env!("CARGO_PKG_VERSION"));
     // The page enables its test hooks (`?ui=viewer`, the network probe) only on a perf-gate build.
     assert_eq!(pong["perfGate"], cfg!(feature = "perf-gate"));
@@ -250,8 +250,8 @@ fn columns(c: &Connection) -> Vec<(String, String, String, bool, Option<String>)
     out
 }
 
-/// A v3 file from before `messages.thread_json` joined the v3 step gains the column on open and
-/// keeps its rows.
+/// A v3 file from before `messages.thread_json` joined the v3 step gains the column on open,
+/// before the later steps (schema 11's address index reads it), and keeps its rows.
 #[test]
 fn an_early_v3_file_gains_thread_json() {
     let tmp = tempfile::tempdir().unwrap();
@@ -259,13 +259,22 @@ fn an_early_v3_file_gains_thread_json() {
     drop(open_seeded(tmp.path(), 3));
     {
         let c = Connection::open(&path).unwrap();
-        c.execute_batch("ALTER TABLE messages DROP COLUMN thread_json;").unwrap();
+        // Back to a schema 10 file from then: no address index, no `thread_json`.
+        c.execute_batch(
+            "DROP TRIGGER messages_addr_insert; DROP TRIGGER messages_addr_update; DROP TRIGGER messages_addr_delete;
+             DROP TRIGGER message_addr_contact_insert; DROP TRIGGER message_addr_contact_delete;
+             DROP TABLE contacts; DROP TABLE message_addr;
+             ALTER TABLE messages DROP COLUMN thread_json; PRAGMA user_version = 10;",
+        )
+        .unwrap();
     }
     let e = open(tmp.path()).unwrap();
     assert_eq!(page(&e, Value::Null, 10)["total"], 3);
     let c = Connection::open(&path).unwrap();
     let thread: String = c.query_row("SELECT thread_json FROM messages LIMIT 1", [], |r| r.get(0)).unwrap();
     assert_eq!(thread, "{}");
+    let indexed: i64 = c.query_row("SELECT count(*) FROM message_addr WHERE role = 'from'", [], |r| r.get(0)).unwrap();
+    assert_eq!(indexed, 3, "the mail is indexed");
 }
 
 #[test]
@@ -289,7 +298,7 @@ fn a_v2_file_migrates_to_v3_and_keeps_its_accounts() {
     let e = open(tmp.path()).unwrap();
     let c = Connection::open(&path).unwrap();
     let ver: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(ver, 10);
+    assert_eq!(ver, 11);
     let row: (String, String, String, String, i64, Option<String>, Option<String>) = c
         .query_row(
             "SELECT id, email, kind, auth, needs_auth, provider, smtp_host FROM accounts",
@@ -384,7 +393,7 @@ fn a_v1_file_is_still_dropped_and_rebuilt() {
     let e = open(tmp.path()).unwrap();
     let c = Connection::open(&path).unwrap();
     let ver: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(ver, 10);
+    assert_eq!(ver, 11);
     assert_eq!(e.rpc("mobile.messages.page", json!({ "accountId": "a", "folder": "INBOX", "cursor": null, "limit": 10 })).unwrap()["total"], 0);
     for t in V3_TABLES {
         // Every open writes `settingsAdvanced` once (settings.rs `seed_settings_advanced`): not a row
@@ -404,11 +413,11 @@ fn a_newer_file_is_refused_untouched() {
     }
     {
         let c = Connection::open(&path).unwrap();
-        c.execute_batch("PRAGMA user_version = 11;").unwrap();
+        c.execute_batch("PRAGMA user_version = 12;").unwrap();
     }
     let before = std::fs::read(&path).unwrap();
     let err = open(tmp.path()).err().expect("must refuse");
-    assert_eq!(err, EngineError::NewerSchema { found: 11, supported: 10 });
+    assert_eq!(err, EngineError::NewerSchema { found: 12, supported: 11 });
     assert_eq!(std::fs::read(&path).unwrap(), before, "a newer file must not be touched");
 }
 
@@ -418,10 +427,10 @@ fn newer_schema_in_rollback_mode_is_not_switched_to_wal() {
     let path = tmp.path().join("mobile.db");
     {
         let c = Connection::open(&path).unwrap();
-        c.execute_batch("PRAGMA journal_mode = DELETE; PRAGMA user_version = 11;").unwrap();
+        c.execute_batch("PRAGMA journal_mode = DELETE; PRAGMA user_version = 12;").unwrap();
     }
     let before = std::fs::read(&path).unwrap();
-    assert_eq!(open(tmp.path()).err(), Some(EngineError::NewerSchema { found: 11, supported: 10 }));
+    assert_eq!(open(tmp.path()).err(), Some(EngineError::NewerSchema { found: 12, supported: 11 }));
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
 
@@ -564,7 +573,7 @@ fn a_v3_file_migrates_forward_and_keeps_its_rows() {
     assert!(e.notifications_on());
     let c = Connection::open(&path).unwrap();
     let ver: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(ver, 10);
+    assert_eq!(ver, 11);
     let mark: (i64, Option<i64>) =
         c.query_row("SELECT last_uid, uid_validity FROM notify_state WHERE account_id = 'acc_0123456789abcdef'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
     assert_eq!(mark, (41, None));
@@ -606,7 +615,7 @@ fn a_v4_file_migrates_to_v5_and_keeps_its_outbox() {
     let _e = open(tmp.path()).unwrap();
     let c = Connection::open(&path).unwrap();
     let ver: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(ver, 10);
+    assert_eq!(ver, 11);
     let row: (String, i64, i64) =
         c.query_row("SELECT state, attempts, not_before_ms FROM outbox WHERE id = 'o1'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
     assert_eq!(row, ("failed".to_string(), 2, 0));
@@ -639,7 +648,7 @@ fn a_v6_file_migrates_to_v7_and_keeps_its_accounts() {
     let e = open(tmp.path()).unwrap();
     let c = Connection::open(&path).unwrap();
     let ver: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(ver, 10);
+    assert_eq!(ver, 11);
     let list = e.rpc("mobile.accounts.list", json!({})).unwrap();
     assert_eq!(list["accounts"][0]["email"], "u@example.test");
     assert_eq!(list["accounts"][0]["color"], Value::Null);
@@ -668,7 +677,7 @@ fn a_v7_file_migrates_to_v8_and_keeps_its_folders() {
     let _e = open(tmp.path()).unwrap();
     let c = Connection::open(&path).unwrap();
     let ver: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(ver, 10);
+    assert_eq!(ver, 11);
     let (synced, full): (Option<i64>, Option<i64>) =
         c.query_row("SELECT synced_ms, full_from_ms FROM folders WHERE account_id = 'a'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
     assert_eq!((synced, full), (Some(5), None));
@@ -700,7 +709,7 @@ fn a_v9_file_migrates_to_v10_and_forgets_its_jmap_folder_states() {
     let _e = open(tmp.path()).unwrap();
     let c = Connection::open(&path).unwrap();
     let ver: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(ver, 10);
+    assert_eq!(ver, 11);
     let answered: i64 = c.query_row("SELECT answered FROM messages WHERE account_id = 'i'", [], |r| r.get(0)).unwrap();
     assert_eq!(answered, 0);
     let mut st = c.prepare("SELECT account_id || '/' || folder FROM sync_state ORDER BY 1").unwrap();

@@ -26,8 +26,12 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 /// The default header window (`offline::DEFAULT_WINDOW`), in days.
 const WINDOW_DAYS: i64 = 90;
-/// Most message rows one write transaction touches.
+/// Most rows one write transaction touches (and headers one fetch asks for).
 const BATCH: usize = 200;
+/// Most message rows one write transaction inserts or deletes: each carries its address index
+/// rows, kept by triggers in the same transaction (`contacts::v10_to_v11`), so it is an eighth of
+/// [`BATCH`] to hold the writer as briefly.
+const MESSAGE_ROWS: usize = 25;
 const DAY_MS: i64 = 86_400_000;
 /// How long a row outside the window that a server search stored (or the user last opened) is kept
 /// when the pass does not list it: sync's removals leave it alone until this long after its mark.
@@ -962,14 +966,32 @@ fn quick_pass(
             }
         };
         let top = headers.iter().fold(mark, |(u, ms), h| (u.max(h.uid as i64), ms.max(header_date_ms(h))));
-        let wrote = write_for(shared, account, |c| {
-            let n = insert_headers(c, account, &folder, &headers, gen)?;
-            c.execute(
-                "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (&mark_key, format!("{validity} {} {}", top.0, top.1)),
-            )?;
-            Ok(n)
-        });
+        // The mark moves with the batch's last rows: a pass cut before them lists the batch again.
+        let parts: Vec<&[Header]> = headers.chunks(MESSAGE_ROWS).collect();
+        let mut wrote = Ok(0);
+        for (i, part) in parts.iter().enumerate() {
+            let w = write_for(shared, account, |c| {
+                let added = insert_headers(c, account, &folder, part, gen)?;
+                if i + 1 == parts.len() {
+                    c.execute(
+                        "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        (&mark_key, format!("{validity} {} {}", top.0, top.1)),
+                    )?;
+                }
+                Ok(added)
+            });
+            match w {
+                Ok(n) => wrote = wrote.map(|t| t + n),
+                Err(f) => {
+                    // The parts already written are in: they join the index all the same.
+                    let done: Vec<u32> = parts[..i].iter().flat_map(|p| header_uids(p)).collect();
+                    crate::search::index_uids(shared, account, &folder, &done);
+                    added += wrote.unwrap_or(0);
+                    wrote = Err(f);
+                    break;
+                }
+            }
+        }
         match wrote {
             Ok(n) => {
                 crate::search::index_uids(shared, account, &folder, &header_uids(&headers));
@@ -1021,6 +1043,9 @@ pub(crate) fn write_for<T>(shared: &Shared, account: &str, f: impl FnOnce(&Conne
         }
         f(c).map(Some)
     })?;
+    // A tap waiting on the writer goes before this pass's next unit (a batch is written in
+    // several, the next one ready at once).
+    shared.let_writers_in();
     out.ok_or(Fail::Gone)
 }
 
@@ -1058,9 +1083,10 @@ pub(crate) fn delete_uids(shared: &Shared, account: &str, folder: &str, uids: &[
             ("messages", "uid", "uid", true),
             ("remote_ids", "uid", "uid", false),
         ] {
+            let limit = if counts { MESSAGE_ROWS } else { BATCH };
             let sql = format!(
                 "DELETE FROM {table} WHERE account_id = ?1 AND folder = ?2 AND {key} IN
-                   (SELECT {cols} FROM {table} WHERE account_id = ?1 AND folder = ?2 AND uid IN ({list}){guard} LIMIT {BATCH})"
+                   (SELECT {cols} FROM {table} WHERE account_id = ?1 AND folder = ?2 AND uid IN ({list}){guard} LIMIT {limit})"
             );
             loop {
                 let n = write_for(shared, account, |c| c.execute(&sql, (account, folder)))?;
@@ -1189,13 +1215,13 @@ pub(crate) fn sync_folder_list(shared: &Shared, backend: &mut dyn Backend, accou
 }
 
 /// Deletes every message, body and attachment row of a folder, at most [`BATCH`] rows per
-/// transaction. Returns the number of message rows removed.
+/// transaction ([`MESSAGE_ROWS`] message rows). Returns the number of message rows removed.
 fn delete_folder_rows(shared: &Shared, account: &str, folder: &str) -> Result<usize, Fail> {
     let mut removed = 0;
     for (sql, counts) in [
         (
             "DELETE FROM messages WHERE account_id = ?1 AND folder = ?2 AND uid IN
-               (SELECT uid FROM messages WHERE account_id = ?1 AND folder = ?2 LIMIT 200)",
+               (SELECT uid FROM messages WHERE account_id = ?1 AND folder = ?2 LIMIT 25)",
             true,
         ),
         (
@@ -1400,9 +1426,25 @@ fn sync_folder_pass(
         shared.bulk_gate();
         go_on(shared, stop)?;
         let headers = backend.headers(&here, chunk)?;
-        let n = write_for(shared, account, |c| insert_headers(c, account, folder, &headers, pass.gen))?;
-        crate::search::index_uids(shared, account, folder, &header_uids(&headers));
-        pass.added += n;
+        // Rows in short units, the index once per batch: what was written joins it either way.
+        let mut written = 0;
+        let mut failed = None;
+        for part in headers.chunks(MESSAGE_ROWS) {
+            match write_for(shared, account, |c| insert_headers(c, account, folder, part, pass.gen)) {
+                Ok(n) => {
+                    pass.added += n;
+                    written += part.len();
+                }
+                Err(f) => {
+                    failed = Some(f);
+                    break;
+                }
+            }
+        }
+        crate::search::index_uids(shared, account, folder, &header_uids(&headers[..written]));
+        if let Some(f) = failed {
+            return Err(f);
+        }
     }
 
     let total = mbox.total;
@@ -1557,7 +1599,7 @@ pub(crate) fn store_found(shared: &Shared, account: &str, folder: &str, headers:
         Ok(out)
     })?;
     let gen = shared.list_gen(account, folder)?;
-    for chunk in headers.chunks(BATCH) {
+    for chunk in headers.chunks(MESSAGE_ROWS) {
         not_closing(shared)?;
         write_for(shared, account, |c| {
             insert_headers(c, account, folder, chunk, gen)?;

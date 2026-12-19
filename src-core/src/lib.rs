@@ -38,6 +38,8 @@ pub mod local_folder;
 pub mod maildir;
 pub mod message_store;
 pub mod notes_to_self;
+pub mod ocr_lines;
+pub mod export_fetch;
 pub mod search_index;
 pub mod takeout;
 pub mod mail_import;

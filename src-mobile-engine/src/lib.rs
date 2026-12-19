@@ -63,6 +63,8 @@ mod insights;
 mod notes;
 mod people;
 mod export_file;
+mod remote_asset;
+mod ocr;
 mod transfer_export;
 mod unsubscribe;
 #[cfg(feature = "perf-gate")]

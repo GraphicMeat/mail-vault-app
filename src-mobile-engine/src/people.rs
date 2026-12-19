@@ -19,15 +19,14 @@
 //! through the same core functions: `stats`, `messages`, `senders`, `owners`, `review.list`,
 //! `review.accept`, `review.dismiss`, `proposals`, `mergePreview`, `merge`, `split`, `undo`,
 //! `journal`, `importVcf`. The counts and lists read core's `message_addr` (and `header_cache`),
-//! which desktop keeps from its vault; the phone builds them from its own mail ([`with_mail`]).
+//! which desktop keeps from its vault; the phone keeps `message_addr` in mobile.db, beside its mail
+//! (written with each message row, `contacts::v10_to_v11`), and reads it here ([`MAIL`]).
 use crate::db::Engine;
 use crate::rpc::{parse, RpcError};
 use mailvault_core::people::store::{self, NewPerson, Patch, Sort};
 use mailvault_core::people::{correspondence as corr, dedupe, journal, merge, message_addr, review, senders, vcard};
 use rusqlite::Connection;
 use serde::Deserialize;
-use std::collections::HashMap;
-use std::hash::{Hash, Hasher};
 use serde_json::{json, Value};
 
 fn internal(e: impl ToString) -> RpcError {
@@ -45,43 +44,46 @@ fn refused(e: String) -> RpcError {
     }
 }
 
-/// The people store, per engine.
+/// The people store, per engine: its connection (core opens its file in exclusive mode, so a
+/// second connection would be refused rather than wait), kept open, with mobile.db attached; the
+/// lock is one people call at a time.
 #[derive(Default)]
 pub(crate) struct People {
-    /// Its connection and index; the lock is one people call at a time.
-    index: std::sync::Mutex<Index>,
-    /// One index update at a time ([`update_index`]). Held across the update, which takes `index`
-    /// only batch by batch: a call that needs no update never waits for one.
-    update: std::sync::Mutex<()>,
+    conn: std::sync::Mutex<Option<Connection>>,
 }
 
-/// The people store's connection, kept open (core opens its file in exclusive mode, so a second
-/// connection would be refused rather than wait), with the phone's mail indexed into its TEMP
-/// `message_addr` and `header_cache` ([`with_mail`]).
-#[derive(Default)]
-struct Index {
-    conn: Option<Connection>,
-    /// Each indexed message, `(account, folder, uid)`, and a hash of what was indexed of it.
-    rows: HashMap<(String, String, u32), u64>,
-    /// [`crate::db::Shared::writes`] the index was last brought up to date at.
-    at: Option<u64>,
-}
+/// The phone's mail as core's people queries read it, on the people connection: `message_addr` is
+/// mobile.db's, and `header_cache` is the list rows (core reads only a message's subject and
+/// whether it is list mail, which sync's `automated` stands for). TEMP views shadow custody's own
+/// tables of those names (empty on the phone).
+const MAIL: &str = "
+CREATE TEMP VIEW message_addr AS SELECT * FROM mail.message_addr;
+CREATE TEMP VIEW header_cache AS
+  SELECT account_id, folder AS mailbox_path, uid, date_ms AS sort_ms, 0 AS updated_ms,
+         json_object('subject', subject,
+                     'listUnsubscribe', CASE WHEN json_valid(thread_json) AND json_extract(thread_json, '$.automated') = 1 THEN 1 END) AS header_json
+    FROM mail.messages WHERE COALESCE(local_deleted, 0) = 0;";
 
-impl Index {
-    fn conn(&mut self, engine: &Engine) -> Result<&Connection, RpcError> {
-        if self.conn.is_none() {
-            let dir = engine.shared().data_dir().ok_or_else(|| internal("no data directory"))?;
-            let conn = mailvault_core::custody::db::open(dir).map_err(internal)?;
-            conn.execute_batch(MAIL_INDEX).map_err(internal)?;
-            self.conn = Some(conn);
-        }
-        Ok(self.conn.as_ref().expect("opened above"))
-    }
+fn open_conn(engine: &Engine) -> Result<Connection, RpcError> {
+    let dir = engine.shared().data_dir().ok_or_else(|| internal("no data directory"))?;
+    let conn = mailvault_core::custody::db::open(dir).map_err(internal)?;
+    // A read of the mail waits out a checkpoint rather than fail.
+    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(internal)?;
+    // mobile.db is attached without custody's exclusive lock (core sets it for the connection),
+    // so the engine's own connections keep writing it. Custody keeps its own: it entered WAL in
+    // exclusive mode, which a later NORMAL does not undo.
+    conn.execute_batch("PRAGMA locking_mode = NORMAL;").map_err(internal)?;
+    conn.execute("ATTACH DATABASE ?1 AS mail", [dir.join(crate::db::DB_FILE).to_string_lossy()]).map_err(internal)?;
+    conn.execute_batch(MAIL).map_err(internal)?;
+    Ok(conn)
 }
 
 fn with<T>(engine: &Engine, f: impl FnOnce(&Connection) -> Result<T, RpcError>) -> Result<T, RpcError> {
-    let mut index = crate::db::lock(&engine.shared().people.index);
-    f(index.conn(engine)?)
+    let mut conn = crate::db::lock(&engine.shared().people.conn);
+    if conn.is_none() {
+        *conn = Some(open_conn(engine)?);
+    }
+    f(conn.as_ref().expect("opened above"))
 }
 
 fn card(c: &Connection, id: &str) -> Result<Value, RpcError> {
@@ -183,145 +185,11 @@ pub(crate) fn own_in(c: &Connection) -> rusqlite::Result<Vec<String>> {
     Ok(out)
 }
 
-/// One list row of the phone's mail, as `message_addr` indexes it.
-struct Mail {
-    account: String,
-    folder: String,
-    uid: u32,
-    date_ms: i64,
-    header: Value,
-    /// A hash of the date and header: a change re-indexes the row.
-    hash: u64,
-}
-
-const MAIL_INDEX: &str = "
-CREATE TEMP TABLE message_addr (
-    account_id TEXT NOT NULL, mailbox_path TEXT NOT NULL, uid INTEGER NOT NULL, address TEXT NOT NULL,
-    role TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', sort_ms INTEGER NOT NULL, counted INTEGER NOT NULL DEFAULT 1,
-    msg_key TEXT NOT NULL DEFAULT '', PRIMARY KEY (account_id, mailbox_path, uid, role, address)
-) WITHOUT ROWID;
-CREATE INDEX temp.message_addr_addr ON message_addr(address, sort_ms DESC);
-CREATE TEMP TABLE header_cache (
-    account_id TEXT NOT NULL, mailbox_path TEXT NOT NULL, uid INTEGER NOT NULL,
-    sort_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL, header_json TEXT NOT NULL,
-    PRIMARY KEY (account_id, mailbox_path, uid)
-);";
-
-/// The phone's mail as `message_addr` indexes it. A message's `cc` is its `thread_json`'s;
-/// `listUnsubscribe` (the review queue's bulk test) stands for sync's `automated` (a list,
-/// `Precedence` or auto-reply header).
-fn read_mail(c: &Connection) -> rusqlite::Result<Vec<Mail>> {
-    let mut st = c.prepare_cached(
-        "SELECT account_id, folder, uid, subject, from_name, from_address, to_json, thread_json, message_id, date_ms
-         FROM messages WHERE COALESCE(local_deleted, 0) = 0",
-    )?;
-    let rows = st.query_map([], |r| {
-        let thread: Value = serde_json::from_str(&r.get::<_, String>(7)?).unwrap_or(Value::Null);
-        let mut header = json!({
-            "subject": r.get::<_, String>(3)?,
-            "from": { "name": r.get::<_, String>(4)?, "address": r.get::<_, String>(5)? },
-            "to": serde_json::from_str::<Value>(&r.get::<_, String>(6)?).unwrap_or(Value::Null),
-            "cc": thread["cc"],
-            "messageId": r.get::<_, String>(8)?,
-        });
-        if thread["automated"] == true {
-            header["listUnsubscribe"] = json!(true);
-        }
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(9)?, header))
-    })?;
-    let mut mail = Vec::new();
-    for row in rows {
-        let (account, folder, uid, date_ms, header) = row?;
-        // core's index keys a message by a 32-bit uid, as desktop's vault does
-        if let Ok(uid) = u32::try_from(uid) {
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            (date_ms, header.to_string()).hash(&mut h);
-            mail.push(Mail { account, folder, uid, date_ms, header, hash: h.finish() });
-        }
-    }
-    Ok(mail)
-}
-
-/// Messages re-indexed (or dropped) per turn on the people lock: a people call waiting on an
-/// update waits for one batch at most.
-const BATCH: usize = 500;
-
-/// Brings the index up to the mail as of `at` ([`crate::db::Shared::writes`]), one update at a
-/// time: the mail is read and compared off the index's lock, and only the messages that changed
-/// are dropped or indexed, in batches, each on a turn of its own, so `people.get` and the like
-/// interleave with a first build. An update that finds the index as new as `at` does nothing.
-fn update_index(engine: &Engine, at: u64) -> Result<(), RpcError> {
-    let shared = engine.shared();
-    let _one = crate::db::lock(&shared.people.update);
-    if crate::db::lock(&shared.people.index).at.is_some_and(|a| a >= at) {
-        return Ok(());
-    }
-    let mail = shared.read(read_mail).map_err(internal)?;
-    let (gone, changed) = {
-        let index = crate::db::lock(&shared.people.index);
-        let seen: std::collections::HashSet<(&str, &str, u32)> = mail.iter().map(|m| (m.account.as_str(), m.folder.as_str(), m.uid)).collect();
-        let gone: Vec<(String, String, u32)> = index.rows.keys().filter(|(a, f, u)| !seen.contains(&(a.as_str(), f.as_str(), *u))).cloned().collect();
-        let changed: Vec<&Mail> = mail.iter().filter(|m| index.rows.get(&(m.account.clone(), m.folder.clone(), m.uid)) != Some(&m.hash)).collect();
-        (gone, changed)
-    };
-    for batch in gone.chunks(BATCH) {
-        let mut index = crate::db::lock(&shared.people.index);
-        let c = index.conn(engine)?;
-        let tx = c.unchecked_transaction().map_err(internal)?;
-        for (account, folder, uid) in batch {
-            message_addr::forget_row(&tx, account, folder, *uid).map_err(internal)?;
-            tx.execute("DELETE FROM temp.header_cache WHERE account_id = ?1 AND mailbox_path = ?2 AND uid = ?3", rusqlite::params![account, folder, uid])
-                .map_err(internal)?;
-        }
-        tx.commit().map_err(internal)?;
-        for key in batch {
-            index.rows.remove(key);
-        }
-    }
-    for batch in changed.chunks(BATCH) {
-        let mut index = crate::db::lock(&shared.people.index);
-        let c = index.conn(engine)?;
-        let tx = c.unchecked_transaction().map_err(internal)?;
-        {
-            let mut put = tx
-                .prepare_cached("INSERT OR REPLACE INTO temp.header_cache (account_id, mailbox_path, uid, sort_ms, updated_ms, header_json) VALUES (?1, ?2, ?3, ?4, 0, ?5)")
-                .map_err(internal)?;
-            for m in batch {
-                #[cfg(test)]
-                INDEXED.with(|n| n.set(n.get() + 1));
-                message_addr::index_row(&tx, &m.account, &m.folder, m.uid, m.date_ms, &m.header).map_err(internal)?;
-                put.execute(rusqlite::params![m.account, m.folder, m.uid, m.date_ms, m.header.to_string()]).map_err(internal)?;
-            }
-        }
-        tx.commit().map_err(internal)?;
-        for m in batch {
-            index.rows.insert((m.account.clone(), m.folder.clone(), m.uid), m.hash);
-        }
-    }
-    crate::db::lock(&shared.people.index).at = Some(at);
-    Ok(())
-}
-
-/// `f` over the people store with core's per-message address index (`message_addr`) and header
-/// cache of the phone's mail, as TEMP tables that shadow custody's (empty on the phone) on the
-/// people connection, through core's own indexer (`message_addr::index_row`: the same addresses,
-/// roles, counted folders and message keys as desktop). Kept between calls: a call after no write
-/// indexes nothing, and after one only what changed ([`update_index`]). Also hands `f` the user's
-/// own addresses.
-// ponytail: keyed on every engine write, so during a sync each call re-reads (not re-indexes) all mail; key it on the mail's own changes if that shows.
+/// `f` over the people store with the phone's mail ([`MAIL`]), and the user's own addresses.
 fn with_mail<T>(engine: &Engine, f: impl FnOnce(&Connection, &[String]) -> Result<T, RpcError>) -> Result<T, RpcError> {
-    let shared = engine.shared();
-    let at = shared.writes();
-    if crate::db::lock(&shared.people.index).at != Some(at) {
-        update_index(engine, at)?;
-    }
-    let own = shared.read(own_in).map_err(internal)?;
+    let own = engine.shared().read(own_in).map_err(internal)?;
     with(engine, |c| f(c, &own))
 }
-
-// Rows `with_mail` indexed on this thread: a test's measure of how much each call rebuilds.
-#[cfg(test)]
-thread_local! { static INDEXED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
 fn to_json(v: impl serde::Serialize) -> Result<Value, RpcError> {
     serde_json::to_value(v).map_err(internal)
@@ -590,48 +458,15 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    fn indexed() -> usize {
-        INDEXED.with(|n| n.get())
-    }
-
-    fn add(e: &Engine, uid: i64, from: &str) {
-        e.write(|c| {
-            c.execute(
-                "INSERT INTO messages (account_id, folder, uid, subject, from_name, from_address, date_ms, snippet, seen, flagged,
-                   has_attachments, message_id, to_json, thread_json)
-                 VALUES ('a1', 'INBOX', ?1, 's', '', ?2, ?1, '', 1, 0, 0, ?3, '[{\"name\":\"\",\"address\":\"me@h.io\"}]', '{}')",
-                rusqlite::params![uid, from, format!("<m{uid}@x>")],
-            )
-        })
-        .unwrap();
-    }
-
-    /// The index of the phone's mail is built once and kept: a repeat call indexes nothing, and
-    /// new mail joins it by itself, row by row.
+    /// The people connection keeps custody exclusive and reads mobile.db shared.
     #[test]
-    fn a_repeat_call_reuses_the_index_and_new_mail_joins_it() {
+    fn custody_stays_exclusive_and_the_mail_is_attached_shared() {
         let tmp = tempfile::tempdir().unwrap();
         let e = Engine::open(tmp.path(), &tmp.path().join("cache"), Arc::new(crate::MemorySecrets::default())).unwrap();
-        e.write(|c| {
-            c.execute(
-                "INSERT INTO accounts (id, email, display_name, imap_host, imap_port, security, created_ms) VALUES ('a1', 'me@h.io', 'Me', 'h', 993, 'ssl', 1)",
-                [],
-            )
-        })
-        .unwrap();
-        add(&e, 1, "anna@x.io");
-        add(&e, 2, "bo@b.io");
-        let count = |e: &Engine| e.rpc("mobile.people.messages", json!({ "address": "anna@x.io" })).unwrap()["items"].as_array().unwrap().len();
-        let start = indexed();
-        assert_eq!(count(&e), 1);
-        assert_eq!(indexed() - start, 2, "the first call indexes every message");
-        assert_eq!(count(&e), 1);
-        assert_eq!(e.rpc("mobile.people.senders", json!({})).unwrap()["total"], 2);
-        assert_eq!(indexed() - start, 2, "a repeat call indexes nothing");
-        add(&e, 3, "anna@x.io");
-        assert_eq!(count(&e), 2, "new mail is found");
-        assert_eq!(indexed() - start, 3, "only the new message is indexed");
-        e.write(|c| c.execute("DELETE FROM messages WHERE uid = 1", [])).unwrap();
-        assert_eq!(count(&e), 1, "a removed message leaves the index");
+        let mode = |schema: &str| with(&e, |c| c.query_row(&format!("PRAGMA {schema}.locking_mode"), [], |r| r.get::<_, String>(0)).map_err(internal)).unwrap();
+        assert_eq!(mode("main").to_lowercase(), "exclusive");
+        assert_eq!(mode("mail").to_lowercase(), "normal");
+        e.rpc("mobile.people.senders", json!({})).unwrap();
+        e.set_setting("probe", "1").unwrap();
     }
 }

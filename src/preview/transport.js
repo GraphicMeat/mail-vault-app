@@ -461,6 +461,10 @@ export const PHONE={
   'body.classify_links':same,
   'body.verdicts':same,
   'dkim_key':same,
+  // The picture's text (Apple Vision in the engine), and a message export's remote images (the
+  // engine's guarded fetch, kept with the body cache): the daemon's own params and replies.
+  'ocr_recognize_lines':same,
+  'fetch_remote_asset':same,
   'dns_mail_health':same,
   'resolve_email_settings':same,
   'views.folders':same,
@@ -495,9 +499,9 @@ export const DESKTOP_ONLY=[
   // shell command `accounts_switch_transport`, never this daemon method.
   /^mail_search_(start|cancel)$/,/^accounts\.switch_transport$/,
   // Shown on the phone as "available on desktop" (SettingsPage desktop-notice pages, Storage,
-  // Help's lessons, the daily tips switch, download mode), or off there (image text, the billing
-  // code watch, the update dialog's release notes: the phone updates through its app store).
-  /^classification\./,/^learning\./,/^cleanup\./,/^ocr_recognize_lines$/,/^message\.signin_watch\./,
+  // Help's lessons, the daily tips switch, download mode), or off there (the billing code watch,
+  // the update dialog's release notes: the phone updates through its app store).
+  /^classification\./,/^learning\./,/^cleanup\./,/^message\.signin_watch\./,
   /^lifecycle\.(deliver_tip|reset_tips)$/,/^app\.release_/,/^storage\.fetch_mode_changed$/,
   // No caller on the phone: only the ported services/transport.js routing table names them, or
   // nothing does (codeBubble.js, message.code's caller, is never imported).
@@ -534,10 +538,6 @@ export const DESKTOP_ONLY=[
 
 // Desktop methods the phone reaches but has no path for yet: the backlog. Each rejects with UNSUPPORTED.
 export const MISSING=[
-  // Message export (exportService) mirrors a message's remote images into the file through it; on
-  // the phone each fetch is refused and the export shows each remote image's placeholder. The
-  // engine has no remote-asset fetch to map it to yet.
-  'fetch_remote_asset',
 ];
 
 export const phonePath=method=>{

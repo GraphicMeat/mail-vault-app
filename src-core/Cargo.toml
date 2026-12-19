@@ -77,6 +77,16 @@ tls-rustls = ["dep:futures-rustls", "dep:rustls", "dep:rustls-platform-verifier"
 [target.'cfg(not(target_os = "android"))'.dependencies]
 async-native-tls = "0.5"
 
+# ocr_lines: Apple Vision (the attachment preview's text overlay) on the Mac and the iPhone.
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-vision = "0.3"
+
+# ocr_lines: Windows.Media.Ocr.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Storage_Streams", "Win32_System_WinRT"] }
+
 [target.'cfg(target_os = "android")'.dependencies]
 futures-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

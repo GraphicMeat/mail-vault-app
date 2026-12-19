@@ -5185,6 +5185,9 @@ dependencies = [
  "maxminddb",
  "mock-imap",
  "mock-jmap",
+ "objc2",
+ "objc2-foundation",
+ "objc2-vision",
  "oo7",
  "outlook-pst",
  "pgp",
@@ -5209,6 +5212,7 @@ dependencies = [
  "url",
  "uuid",
  "walkdir",
+ "windows 0.62.2",
  "zeroize",
  "zip",
 ]
@@ -5258,7 +5262,6 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
- "windows 0.62.2",
  "zeroize",
  "zip",
 ]
@@ -5291,6 +5294,7 @@ version = "0.1.0"
 dependencies = [
  "async-std",
  "base64 0.22.1",
+ "imagesize",
  "libc",
  "mailvault-core",
  "mock-imap",

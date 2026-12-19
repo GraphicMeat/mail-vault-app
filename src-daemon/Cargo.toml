@@ -88,8 +88,6 @@ keyring = { version = "3", features = ["sync-secret-service"] }
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
-# ocr_recognize_lines: Windows.Media.Ocr (the attachment preview's text overlay).
-windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Storage_Streams", "Win32_System_WinRT"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

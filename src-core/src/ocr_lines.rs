@@ -1,14 +1,16 @@
 //! OCR of one image into text lines with their boxes, for the attachment
-//! preview's selectable-text overlay (`ocr_recognize_lines`). Not the search
-//! index's OCR (`attachment_extract`): a person waits on this one, so it runs
-//! at normal QoS on its own blocking thread and never queues behind the index.
+//! preview's selectable-text overlay: the daemon's `ocr_recognize_lines` and the
+//! phone engine's `mobile.ocrRecognizeLines`. Apple Vision on macOS and iOS,
+//! Windows OCR on Windows. Not the search index's OCR (the daemon's
+//! `attachment_extract`): a person waits on this one, so it runs at normal QoS
+//! on the caller's blocking thread and never queues behind the index.
 
 use serde::Serialize;
 
 /// One recognised line. The box is normalised to 0..1 of the image, origin at
 /// the TOP-LEFT corner (x, y = the line's top-left).
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub(crate) struct OcrLine {
+pub struct OcrLine {
     pub text: String,
     pub x: f64,
     pub y: f64,
@@ -20,7 +22,7 @@ pub(crate) struct OcrLine {
 /// cannot OCR (`unsupported-platform`, or `no-language` on Windows without an
 /// OCR language), else the lines in the engine's reading order.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub(crate) struct OcrLines {
+pub struct OcrLines {
     pub supported: bool,
     pub reason: Option<&'static str>,
     pub lines: Vec<OcrLine>,
@@ -35,10 +37,10 @@ impl OcrLines {
 
 /// Lines of text in `bytes` (PNG, JPEG or any format the platform decodes).
 /// `Err` for bytes the platform cannot decode as an image.
-pub(crate) fn recognize_lines(bytes: &[u8]) -> Result<OcrLines, String> {
-    #[cfg(any(target_os = "macos", windows))]
+pub fn recognize_lines(bytes: &[u8]) -> Result<OcrLines, String> {
+    #[cfg(any(target_os = "macos", target_os = "ios", windows))]
     return platform::recognize(bytes);
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
     {
         let _ = bytes;
         Ok(OcrLines::unsupported("unsupported-platform"))
@@ -61,7 +63,7 @@ fn flip_to_top_left(x: f64, y: f64, w: f64, h: f64) -> (f64, f64, f64, f64) {
     clamp_box(x, 1.0 - (y + h), w, h)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod platform {
     use super::{flip_to_top_left, OcrLine, OcrLines};
     use objc2::AllocAnyThread;
@@ -214,7 +216,7 @@ mod tests {
 
     /// `hello_top.png`: "hello" in rows 48..224 of 620, near the TOP. Without
     /// the bottom-left flip its box would start near 0.64.
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_os = "macos", target_os = "ios", windows))]
     #[test]
     fn ocr_recognize_lines_finds_hello_near_the_top() {
         let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/hello_top.png")).unwrap();
@@ -227,7 +229,7 @@ mod tests {
         assert!(line.y + line.h < 0.5, "line ends in the upper half: {line:?}");
     }
 
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(any(target_os = "macos", target_os = "ios", windows)))]
     #[test]
     fn ocr_recognize_lines_is_unsupported_on_this_platform() {
         let out = recognize_lines(b"anything").expect("no error on an unsupported platform");
