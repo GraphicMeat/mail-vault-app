@@ -1,5 +1,7 @@
 import { findSentMailboxPath } from '../utils/sentFolder';
-import { daemonCall as rpc, DaemonError } from '../mobile/transport';
+import { daemonCall as rpc, DaemonError, shareFile } from '../mobile/transport';
+import { SHELL, invoke as shellInvoke } from './shell';
+import { flushSafeStorage } from './storage';
 export { DaemonError };
 export const DAEMON_OWNED = new Set();
 export const isDaemonAvailable = async () => false;
@@ -51,11 +53,12 @@ export async function sentHeaders(accounts,accountMailboxes){
 // crosses the bridge. In particular never forward a desktop account object.
 // The shared view store expects one result set. Follow the engine's per-account
 // cursors before publishing, keeping the original location even for equal UIDs.
-async function evaluateView({accounts=[],viewId,def,limit,members}){
+async function evaluateView({accounts=[],viewId,def,limit,members,folder}){
   // Match the desktop window. Only an explicit Select All needs every ID.
   const windowSize=members?Infinity:(limit??500);
   const addresses=new Map(accounts.map(a=>[a.accountId,a.address]));
-  const request=viewId?{viewId}:{def};
+  // `folder`: a sidebar row's targets under the view, {accountId: path}.
+  const request={...(viewId?{viewId}:{def}),...(folder?{folder}:{})};
   const rows=[];
   let page;
   do {
@@ -108,6 +111,182 @@ async function mailboxes(p){
   const {folders}=await rpc('mobile.folders.list',{accountId:p.accountId||p.account?.id});
   return {mailboxes:folders};
 }
+const unsupported=method=>new DaemonError('Unavailable on mobile: '+method,'UNSUPPORTED');
+const engineAccounts=async()=>(await rpc('mobile.accounts.list',{})).accounts;
+const engineAccount=async id=>(await engineAccounts()).find(a=>a.id===id)||null;
+// The desktop record: the engine's account with its Sent folder pick (account settings `sentFolder`).
+export async function deskAccount(a){
+  const {sentFolder}=await rpc('mobile.accountSettings.get',{accountId:a.id});
+  return sentFolder?{...phoneAccount(a),sentFolderOverride:sentFolder}:phoneAccount(a);
+}
+const saved=account=>({accounts:[account],accepted:[account.id],skipped:{},version:0,credentialVersion:0,hostChanged:false});
+// The engine's account edit with the account's own servers: what a new password signs in with.
+const serverForm=a=>({imapHost:a.imapHost,imapPort:a.imapPort,security:a.security,smtpHost:a.smtpHost,smtpPort:a.smtpPort,smtpSecurity:a.smtpSecurity});
+const accountIdOf=async email=>(await engineAccounts()).find(a=>a.email.toLowerCase()===String(email||'').toLowerCase())?.id;
+// The Sent folder patch and a new password have engine paths; the rest of the desktop record lives
+// in the engine's accounts table.
+async function saveAccount({patch}){
+  const fields=patch?.fields||{};
+  const keys=Object.keys(fields);
+  if(!patch||patch.unset)throw unsupported('accounts.save');
+  if(keys.length===1&&keys[0]==='password'){
+    const r=await rpc('mobile.accounts.update',{accountId:patch.id,password:fields.password,...serverForm(await engineAccount(patch.id))});
+    if(!r.ok)throw new DaemonError(r.code==='AUTH_FAILED'?'errors.credentialsInvalid':r.message||r.code,r.code);
+    return saved(await deskAccount(r.account));
+  }
+  if(keys.some(k=>k!=='sentFolderOverride'))throw unsupported('accounts.save');
+  if('sentFolderOverride' in fields)await rpc('mobile.accountSettings.set',{accountId:patch.id,values:{sentFolder:fields.sentFolderOverride}});
+  return saved(await deskAccount(await engineAccount(patch.id)));
+}
+// changeServer's IMAP form. The engine probes before it saves, as the daemon's workflow does. It
+// changes a password IMAP account's servers only: a JMAP session (changeJmapServer) or any other
+// field is not the phone's to change here.
+const SERVER_FIELDS=['imapHost','imapPort','imapSecurity','smtpHost','smtpPort','password','updatedAt'];
+async function updateAccount({id,fields={},unset}){
+  if(unset?.length||Object.keys(fields).some(k=>!SERVER_FIELDS.includes(k)))throw unsupported('accounts.update');
+  const before=await engineAccount(id);
+  const r=await rpc('mobile.accounts.update',{accountId:id,password:fields.password??'',imapHost:fields.imapHost,imapPort:fields.imapPort,
+    security:fields.imapSecurity,smtpHost:fields.smtpHost,smtpPort:fields.smtpPort,smtpSecurity:Number(fields.smtpPort)===465?'ssl':'starttls'});
+  if(!r.ok){
+    // The server that refused: changeServer names it IMAP's or SMTP's by its host and port.
+    const smtp=r.code==='SMTP_FAILED';
+    return {ok:false,stage:'probe',error:'errors.conn.couldReachMailServerCheck',errorCode:r.code??null,
+      host:(smtp?fields.smtpHost:fields.imapHost)??null,port:Number(smtp?fields.smtpPort:fields.imapPort)||null};
+  }
+  return {ok:true,account:await deskAccount(r.account),connectionCheck:null,hostChanged:before?.imapHost!==r.account.imapHost,version:0,credentialVersion:0};
+}
+// Aliases are the account settings `aliases` ({address, name}) and `dismissedAliases` (lowercased
+// addresses discovery never offers again; core `aliases::list`'s rules).
+const aliasKey=a=>String(a||'').trim().toLowerCase();
+const banned=/[\s@<>()[\],;:"]/;
+function validAddress(address){
+  const at=address.indexOf('@');
+  const local=address.slice(0,at),domain=address.slice(at+1);
+  return at>0&&!banned.test(local)&&!banned.test(domain)&&domain.length>=3&&domain.slice(1,-1).includes('.');
+}
+const aliasSettings=accountId=>rpc('mobile.accountSettings.get',{accountId});
+async function addAlias(p){
+  const address=String(p.address||'').trim();
+  const {aliases,dismissedAliases=[]}=await aliasSettings(p.accountId);
+  const reason=!validAddress(address)?'invalid':aliasKey(address)===aliasKey(p.loginEmail)?'login'
+    :aliases.some(a=>aliasKey(a.address)===aliasKey(address))?'duplicate':null;
+  if(reason)return {ok:false,reason};
+  const name=String(p.name||'').trim();
+  const alias={address,name,source:p.source==='detected'||p.source==='provider'?p.source:'manual'};
+  // Added by hand, an address is no longer turned down.
+  const stored=await rpc('mobile.accountSettings.set',{accountId:p.accountId,values:{aliases:[...aliases,alias],
+    dismissedAliases:dismissedAliases.filter(d=>aliasKey(d)!==aliasKey(address))}});
+  return {ok:true,alias,aliases:stored.aliases,dismissed:stored.dismissedAliases};
+}
+// Removed for good: it is turned down too, so a lookup never brings it back.
+async function removeAlias(p){
+  const {aliases,dismissedAliases=[],sendAs}=await aliasSettings(p.accountId);
+  const key=aliasKey(p.address);
+  const cleared=!!sendAs&&aliasKey(sendAs)===key;
+  const dismissed=key&&!dismissedAliases.some(d=>aliasKey(d)===key)?[...dismissedAliases,key]:dismissedAliases;
+  const saved=await rpc('mobile.accountSettings.set',{accountId:p.accountId,
+    values:{aliases:aliases.filter(a=>aliasKey(a.address)!==key),dismissedAliases:dismissed,...(cleared?{sendAs:null}:{})}});
+  return {aliases:saved.aliases,dismissed:saved.dismissedAliases,defaultFromCleared:cleared};
+}
+async function folderStatus(p){
+  if(p.op==='invalidate')return {invalidated:true};
+  const {folders}=await rpc('mobile.folders.list',{accountId:p.accountId});
+  return {rows:folders.map(f=>({path:f.path,messages:f.total,unseen:f.unseen,uidNext:null,uidValidity:null}))};
+}
+// Follow-ups due per account (core unread_counts `due_followups`): each counts as unread mail.
+function dueFollowUps(rows=[]){
+  const out={};
+  for(const r of rows){
+    if(r?.state!=='due'||!r.sentMailbox||!Number.isInteger(r.sentUid)||r.seen||!r.accountId)continue;
+    out[r.accountId]=(out[r.accountId]||0)+1;
+  }
+  return out;
+}
+const bump=(counts,id,delta)=>{counts[id]=Math.max(0,(Number(counts[id])||0)+delta)};
+// The daemon's ops (core unread_counts `reduce_unread`): `shift` and `followUps` move the baseline
+// by the change they carry; every recount is each account's Inbox unread from the engine (which
+// applies what the desktop's projection does) plus its due follow-ups. Laid out as the daemon's
+// presentation rows.
+async function unreadCounts({op,baseline={},presentation={},projection,entries=[],sign=0,mode,before=[],after=[]}){
+  const accounts=presentation.accounts||[];
+  const counts={...baseline};
+  if(op==='shift'){
+    for(const e of entries){
+      if(!e?.accountId||e.mailbox!=='INBOX')continue;
+      if(mode==='unreadOnly'&&e.row?.flags?.includes('\\Seen'))continue;
+      bump(counts,e.accountId,Number(sign)||0);
+    }
+  }else if(op==='followUps'){
+    const known=new Set(before.map(r=>r?.id));
+    const old=dueFollowUps([...before,...after.filter(r=>r?.id&&!known.has(r.id)&&r.announced)]),now=dueFollowUps(after);
+    for(const id of new Set([...Object.keys(old),...Object.keys(now)]))bump(counts,id,(now[id]||0)-(old[id]||0));
+  }else{
+    const due=dueFollowUps(projection?.followUps);
+    await Promise.all(accounts.map(async a=>{
+      const {folders}=await rpc('mobile.folders.list',{accountId:a.id});
+      counts[a.id]=(folders.find(f=>f.path.toUpperCase()==='INBOX')?.unseen||0)+(due[a.id]||0);
+    }));
+  }
+  const order=presentation.accountOrder||[];
+  const at=a=>(order.indexOf(a.id)+1||Infinity);
+  const rows=[...accounts].sort((x,y)=>at(x)-at(y)).filter(a=>!presentation.hiddenAccounts?.[a.id])
+    .map(a=>({id:a.id,label:presentation.displayNames?.[a.id]||a.name||a.email||'',unread:counts[a.id]||0}));
+  return {counts,rows,total:rows.reduce((n,r)=>n+r.unread,0),wrote:true};
+}
+async function deletedList(){
+  const rows=[];
+  let after=null;
+  do {
+    const page=await rpc('mobile.deleted.list',after?{after}:{});
+    rows.push(...page.rows);
+    after=page.next;
+  }while(after);
+  return rows.map(d=>{
+    if(!d.row||typeof d.row!=='object')return d;
+    const row={...d.row};
+    delete row.uidNextAtDelete;
+    return {...d,row};
+  });
+}
+// The engine moves to its Snoozed folder itself, so the desktop takes its no-folder branch and
+// snooze.create carries the message where it is; the answer is the engine's row (its id undoes it).
+async function snoozeCreate(p){
+  if(p.uid==null)throw new DaemonError('snooze needs the message uid','INVALID');
+  const {rows=[]}=await rpc('mobile.snooze.create',{accountId:p.accountId,folder:p.mailbox,uids:[p.uid],wakeAt:p.wakeAt});
+  if(!rows.length)throw new DaemonError('The message was not snoozed','INVALID');
+  return rows[0];
+}
+// `confirmed`: the desktop UI's record of the user's review of this endpoint (its preview's
+// confirm, `aiSettings.endpointConsented`), which the engine needs before mail goes there.
+async function aiGenerate({prompt,system,maxTokens,accountIds,noMailContent}){
+  // A just-edited endpoint URL reaches the engine first: the review is of that one.
+  await flushSafeStorage().catch(()=>{});
+  const {useSettingsStore}=await import('../stores/settingsStore');
+  const confirmed=!!useSettingsStore.getState().aiSettings?.endpointConsented;
+  const r=await rpc('mobile.ai.generate',{prompt,system,maxTokens,accountIds,noMailContent,...(confirmed?{confirmed}:{})});
+  if(!r.ok)throw new DaemonError(r.code,r.code);
+  return {text:r.text};
+}
+// The engine builds the Insights model on each query, so a build is ready at once.
+const insightsCoverage=()=>({status:'ready',updatedAt:Date.now(),folders:[],errors:[]});
+async function insightsBuild({buildId}){
+  const {emit}=await import('@tauri-apps/api/event');
+  await emit('insights-build-progress',{buildId,finished:true,ok:true,loaded:0,coverage:insightsCoverage()});
+  return {ok:true,buildId};
+}
+async function unsubscribeList(key,accountId){
+  const rows=(await rpc('mobile.unsubscribe.list',{}))[key];
+  return accountId?rows.filter(r=>r.accountId===accountId):rows;
+}
+// Contacts > Export, through `attachment_export_start` (preview/shell.js): the engine writes the
+// vCard file, the share sheet takes it, and the job ends in the frame runAttachmentExport waits for.
+async function exportVcf({jobId,ids}){
+  const file=await rpc('mobile.people.exportVcf',ids?{ids}:{});
+  await shareFile({path:file.path,name:file.name,mime:file.mime});
+  const {emit}=await import('@tauri-apps/api/event');
+  await emit('attachment-export-progress',{jobId,finished:true,result:{file:file.name,count:file.count}});
+  return {jobId};
+}
 export const PHONE={
   'views.list':{params:()=>({}),reply:field('views')},
   'views.save':{params:p=>({view:p.view}),reply:field('view')},
@@ -140,6 +319,23 @@ export const PHONE={
   'people.create':createPerson,
   'people.update':{reply:field('person')},
   'people.delete':same,
+  // The rest of the people family: the engine's handlers take the daemon's params and answer its shapes.
+  'people.contacts.names':same,
+  'people.contacts.search':same,
+  'people.import_vcf':same,
+  'people.journal':same,
+  'people.merge':same,
+  'people.merge_preview':same,
+  'people.messages':same,
+  'people.owners':same,
+  'people.proposals':same,
+  'people.review.accept':same,
+  'people.review.dismiss':same,
+  'people.review.list':same,
+  'people.senders':same,
+  'people.split':same,
+  'people.stats':same,
+  'people.undo':same,
   'scheduled.list':async()=>{
     const rows=await rpc('mobile.outbox.list');
     return rows.filter(r=>r.scheduledMs).map(r=>({...r,fireAt:r.scheduledMs,status:r.state}));
@@ -187,6 +383,102 @@ export const PHONE={
   'smtp_test_connection':testAccount,
   'imap_get_mailboxes':mailboxes,
   'mailboxes.load':mailboxes,
+  'accounts.list':async()=>({accounts:await Promise.all((await engineAccounts()).map(deskAccount)),version:0}),
+  'accounts.get':async p=>{
+    const account=await engineAccount(p.id);
+    return {account:account&&await deskAccount(account),version:0};
+  },
+  'accounts.save':saveAccount,
+  'accounts.update':updateAccount,
+  'aliases.list':async p=>{
+    const {aliases,dismissedAliases=[]}=await aliasSettings(p.accountId);
+    return {aliases,dismissed:dismissedAliases};
+  },
+  'aliases.add':addAlias,
+  'aliases.remove':removeAlias,
+  // The phone's drafts are not desktop-managed records: preview/compose saves and discards them.
+  'drafts.list':async()=>({drafts:[],managed:[],missingBody:false}),
+  'scheduled.send_now':async p=>{
+    const find=async()=>(await rpc('mobile.outbox.list')).find(r=>r.id===p.id);
+    const before=await find();
+    if(!before)throw new DaemonError('No scheduled send '+p.id,'INVALID');
+    await rpc('mobile.outbox.retry',{id:p.id});
+    // Retried, it leaves the schedule (scheduledMs null): read it from the whole outbox. Gone
+    // already (sent before the re-read), it answers as it was, sending.
+    const row=await find();
+    return row?{...row,fireAt:row.scheduledMs,status:row.state}:{...before,fireAt:before.scheduledMs,status:'sending'};
+  },
+  'folders.status':folderStatus,
+  'counts.unread':unreadCounts,
+  'deleted.list':deletedList,
+  // The phone recovers to the server only: it keeps no vault to recover into (DeletedEmailsSettings
+  // offers no "Recover locally" there).
+  'deleted.recover':async p=>{
+    if(p.target==='local')throw unsupported('deleted.recover local');
+    const r=await rpc('mobile.deleted.recover',{ids:p.ids});
+    return {recovered:r.queued.map(({id})=>({id})),failed:r.failed};
+  },
+  'deleted.discard':{params:p=>({ids:p.ids}),reply:r=>({discarded:r.removed})},
+  'snooze.ensure_folder':async()=>null,
+  'snooze.create':snoozeCreate,
+  'people.contacts.top':{to:'mobile.contacts.top',params:p=>({accountId:p.accountId??null,limit:p.limit})},
+  'tags.ensure':{to:'mobile.tags.create',params:p=>({name:p.name,color:p.color}),reply:field('tag')},
+  'tags.rename':{to:'mobile.tags.update',params:p=>({id:p.id,name:p.name}),reply:()=>null},
+  'tags.set_color':{to:'mobile.tags.update',params:p=>({id:p.id,color:p.color}),reply:()=>null},
+  'insights.build':insightsBuild,
+  'insights.status':async()=>({ok:true,state:'ready',loaded:0,coverage:insightsCoverage()}),
+  'insights.aggregate':{to:'mobile.insights.query',params:p=>({query:p.query}),reply:result=>({ok:true,result})},
+  'insights.messages':{params:p=>({query:p.query,selection:p.selection}),reply:messages=>({ok:true,messages})},
+  'insights.release':async()=>({ok:true}),
+  // Desktop answers the endpoint from the URL it is asked about; the phone has no local model.
+  'ai.providers':async p=>{
+    const available=!!p.endpointUrl?.trim();
+    return [{provider:'endpoint',available,reason:available?'':'not configured'}];
+  },
+  'ai.set_endpoint_key':{to:'mobile.ai.setKey',params:p=>({key:p.key}),reply:()=>({stored:true})},
+  'net.probe':async()=>({online:navigator.onLine}),
+  // The engine finds the sender's newest list message itself.
+  'unsubscribe':{to:'mobile.unsubscribe.run',params:p=>({accountId:p.accountId,address:p.sender})},
+  'unsubscribe.senders':async p=>(await unsubscribeList('senders',p.accountId))
+    .map(({folder,lastMs,...s})=>({...s,mailbox:folder,lastAt:lastMs==null?null:new Date(lastMs).toISOString()})),
+  'unsubscribe.history':async p=>unsubscribeList('history',p.accountId),
+  'logs.set_verbosity':{to:'mobile.prefs.set',params:p=>({logVerbosity:p.verbosity}),reply:()=>({ok:true})},
+  'body.info':{to:'mobile.tracking.stats',params:()=>({}),reply:r=>({trackerPatterns:r.patterns})},
+  'bimi_logo':async p=>{
+    const accountId=await accountIdOf(p.accountEmail);
+    if(!accountId)return {logo:null};
+    return rpc('mobile.bimi.logo',{accountId,domain:p.domain,authenticationResults:p.authenticationResults??''});
+  },
+  'gravatar':async p=>{
+    const accountId=await accountIdOf(p.email);
+    return accountId?rpc('mobile.gravatar.get',{accountId}):{image:null};
+  },
+  'pgp.list_keys':{to:'mobile.pgp.listKeys',params:()=>({})},
+  'pgp.import_key':{to:'mobile.pgp.importKey'},
+  'pgp.remove_key':{to:'mobile.pgp.removeKey'},
+  // Thin engine handlers answering the daemon's shapes.
+  'body.scan':same,
+  'body.classify_links':same,
+  'body.verdicts':same,
+  'dkim_key':same,
+  'dns_mail_health':same,
+  'resolve_email_settings':same,
+  'views.folders':same,
+  'views.senders':same,
+  'views.picker_members':same,
+  // `accounts`: the account ids the typeahead is narrowed to.
+  'search.suggest':{params:p=>({...p})},
+  'scheduled.suggest_tz':same,
+  'snooze.list':same,
+  'snooze.cancel':same,
+  'aliases.discover':same,
+  'aliases.dismiss':{params:p=>({accountId:p.accountId,address:p.address})},
+  // The phone runs no lookup of its own at launch: only one the user asks for.
+  'aliases.refresh':async p=>(p.auto?{scheduled:false}:rpc('mobile.aliases.refresh',{accountId:p.accountId,loginEmail:p.loginEmail})),
+  'ai.generate':aiGenerate,
+  // The engine keeps every secret: the desktop's keychain read finds none and asks nothing.
+  'credentials.get':async()=>({status:'empty',credentials:{}}),
+  'people.export_vcf':exportVcf,
 };
 
 // Desktop methods the phone has no counterpart for by design, by name prefix: the desktop's own
@@ -199,183 +491,53 @@ export const DESKTOP_ONLY=[
   /^export_mbox_all$/,/^mail_import_/,/^search_index_/,/^fonts\./,/^keychain\./,/^policy\./,/^pipeline\./,
   /^start_restore$/,/^cancel_restore$/,/^archive_emails$/,/^cancel_archive$/,/^verify_archived_emails$/,
   /^header_cache_month_histogram$/,/^get_folder_mappings$/,/^(list|count|delete)_local_folder/,/^ping$/,
+  // preview/workspace.js replaces performSearch; the desktop UI switches transport through the
+  // shell command `accounts_switch_transport`, never this daemon method.
+  /^mail_search_(start|cancel)$/,/^accounts\.switch_transport$/,
+  // Shown on the phone as "available on desktop" (SettingsPage desktop-notice pages, Storage,
+  // Help's lessons, the daily tips switch, download mode), or off there (image text, the billing
+  // code watch, the update dialog's release notes: the phone updates through its app store).
+  /^classification\./,/^learning\./,/^cleanup\./,/^ocr_recognize_lines$/,/^message\.signin_watch\./,
+  /^lifecycle\.(deliver_tip|reset_tips)$/,/^app\.release_/,/^storage\.fetch_mode_changed$/,
+  // No caller on the phone: only the ported services/transport.js routing table names them, or
+  // nothing does (codeBubble.js, message.code's caller, is never imported).
+  /^accounts\.(reorder|replace_all)$/,/^credentials\.(save|update)$/,/^insights_(begin_snapshot|read_page|release_snapshot)$/,
+  /^llm\./,/^contacts_index\.get$/,/^follow_up\.create$/,/^net\.(report|status)$/,/^people\.suggest$/,
+  /^snooze\.reschedule$/,/^sync\.watch_status$/,/^compose\.receipts\.remove_account$/,/^message\.code$/,
+  // Compose, drafts and scheduled send: preview/compose.js (prepareMessage, checkCompose, submit, saveDraft).
+  /^compose\.(check|reply_context|send|stage)$/,/^drafts\.save$/,/^scheduled\.create$/,
+  // Accounts added and removed by workspace.js (mobile.accounts.add / remove, which drop the
+  // secrets); accounts.put is desktop startup's accounts.json repair and the backup import.
+  /^accounts\.(add|remove_local|put)$/,/^credentials\.delete$/,
+  // Sync and its context: the engine syncs (workspace.js; useEmailScheduler and
+  // usePipelineCoordinator are no-ops), and preview/storage.js keeps the settings.
+  /^sync\./,/^settings\.(get|patch|replace)$/,
+  // The desktop mail pipeline (no-op on the phone): body index, Graph id ledger, attachment prefetch.
+  /^storage\.body_indexed_uids$/,/^load_graph_id_map$/,/^prefetch_attachments$/,
+  // A desktop server delete's undo, and custody put-back: the phone deletes and undoes through
+  // mobile.actions.* (workspace.js), and keeps no custody rows.
+  /^messages\.(restore|put_back)$/,
+  // Desktop notifications: the engine notifies natively.
+  /^notify\.(arrival|decide)$/,
+  // Attachments go one by one to the system viewer or share sheet (AttachmentBar -> preview/compose.js
+  // handOff); Download All and a view's attachments, a folder of files, are not offered on the phone.
+  /^cache_attachment$/,/^cached_attachment_path$/,/^export_attachments$/,/^views\.export_attachments$/,
+  // Off on the phone in wave 4 (folderActivity.js); the phone has no legacy labels to migrate.
+  /^folders\.activity$/,/^tags\.migrate_legacy$/,
+  // Account transfer: Export shares the engine's file (ExportModal -> preview/shell.js shareTransfer);
+  // Import and "Set up the mobile app" are not offered (the phone brings accounts in by QR code).
+  /^transfer\.(export|decrypt|apply_config|phone_qr)$/,
+  // The desktop helper's delete queue: Settings > Daemon's pending actions say they are on desktop,
+  // and the phone deletes through mobile.actions.* (workspace.js act), which keeps its own queue.
+  /^delete_queue\./,
 ];
 
-// Desktop methods with no phone path yet: the backlog. Each rejects with UNSUPPORTED.
+// Desktop methods the phone reaches but has no path for yet: the backlog. Each rejects with UNSUPPORTED.
 export const MISSING=[
-  'accounts.add',
-  'accounts.get',
-  'accounts.list',
-  'accounts.put',
-  'accounts.remove_local',
-  'accounts.reorder',
-  'accounts.replace_all',
-  'accounts.save',
-  'accounts.switch_transport',
-  'accounts.update',
-  'ai.generate',
-  'ai.providers',
-  'ai.set_endpoint_key',
-  'aliases.add',
-  'aliases.discover',
-  'aliases.dismiss',
-  'aliases.list',
-  'aliases.refresh',
-  'aliases.remove',
-  'app.release_commits',
-  'app.release_notes',
-  'bimi_logo',
-  'body.classify_links',
-  'body.info',
-  'body.scan',
-  'body.verdicts',
-  'cache_attachment',
-  'cached_attachment_path',
-  'classification.cancel',
-  'classification.override',
-  'classification.reclassify_all',
-  'classification.results',
-  'classification.run',
-  'classification.status',
-  'classification.summary',
-  'cleanup.preview',
-  'cleanup.rules.get',
-  'cleanup.run_now',
-  'cleanup.status',
-  'compose.check',
-  'compose.receipts.remove_account',
-  'compose.reply_context',
-  'compose.send',
-  'compose.stage',
-  'contacts_index.get',
-  'counts.unread',
-  'credentials.delete',
-  'credentials.get',
-  'credentials.save',
-  'credentials.update',
-  'delete_queue.cancel',
-  'delete_queue.list',
-  'delete_queue.run',
-  'delete_queue.submit',
-  'deleted.discard',
-  'deleted.list',
-  'deleted.recover',
-  'dkim_key',
-  'dns_mail_health',
-  'drafts.list',
-  'drafts.save',
-  'export_attachments',
+  // Message export (exportService) mirrors a message's remote images into the file through it; on
+  // the phone each fetch is refused and the export shows each remote image's placeholder. The
+  // engine has no remote-asset fetch to map it to yet.
   'fetch_remote_asset',
-  'folders.activity',
-  'folders.status',
-  'follow_up.create',
-  'gravatar',
-  'insights.aggregate',
-  'insights.build',
-  'insights.messages',
-  'insights.release',
-  'insights.status',
-  'insights_begin_snapshot',
-  'insights_read_page',
-  'insights_release_snapshot',
-  'learning.delete_rule',
-  'learning.export',
-  'learning.import',
-  'learning.record_correction',
-  'learning.rules',
-  'learning.save_rule',
-  'learning.stats',
-  'lifecycle.deliver_tip',
-  'lifecycle.reset_tips',
-  'llm.cancel_download',
-  'llm.classify',
-  'llm.delete_model',
-  'llm.download',
-  'llm.list_models',
-  'llm.load',
-  'llm.status',
-  'llm.unload',
-  'load_graph_id_map',
-  'logs.set_verbosity',
-  'mail_search_cancel',
-  'mail_search_start',
-  'message.code',
-  'message.signin_watch.claim',
-  'message.signin_watch.start',
-  'message.signin_watch.status',
-  'message.signin_watch.stop',
-  'messages.put_back',
-  'messages.restore',
-  'net.probe',
-  'net.report',
-  'net.status',
-  'notify.arrival',
-  'notify.decide',
-  'ocr_recognize_lines',
-  'people.contacts.names',
-  'people.contacts.search',
-  'people.contacts.top',
-  'people.export_vcf',
-  'people.import_vcf',
-  'people.journal',
-  'people.merge',
-  'people.merge_preview',
-  'people.messages',
-  'people.owners',
-  'people.proposals',
-  'people.review.accept',
-  'people.review.dismiss',
-  'people.review.list',
-  'people.senders',
-  'people.split',
-  'people.stats',
-  'people.suggest',
-  'people.undo',
-  'pgp.import_key',
-  'pgp.list_keys',
-  'pgp.remove_key',
-  'prefetch_attachments',
-  'resolve_email_settings',
-  'scheduled.create',
-  'scheduled.send_now',
-  'scheduled.suggest_tz',
-  'search.suggest',
-  'settings.get',
-  'settings.patch',
-  'settings.replace',
-  'snooze.cancel',
-  'snooze.create',
-  'snooze.ensure_folder',
-  'snooze.list',
-  'snooze.reschedule',
-  'storage.body_indexed_uids',
-  'storage.fetch_mode_changed',
-  'sync.context',
-  'sync.events',
-  'sync.now',
-  'sync.probe',
-  'sync.refresh',
-  'sync.refresh_status',
-  'sync.status',
-  'sync.unwatch',
-  'sync.wait',
-  'sync.watch',
-  'sync.watch_status',
-  'tags.ensure',
-  'tags.migrate_legacy',
-  'tags.rename',
-  'tags.set_color',
-  'transfer.apply_config',
-  'transfer.decrypt',
-  'transfer.export',
-  'transfer.phone_qr',
-  'unsubscribe',
-  'unsubscribe.history',
-  'unsubscribe.senders',
-  'views.export_attachments',
-  'views.folders',
-  'views.picker_members',
-  'views.senders',
 ];
 
 export const phonePath=method=>{
@@ -396,6 +558,8 @@ export async function daemonCall(method, params={}){
   const reply=await rpc(engineMethod(name,entry),(entry.params||strip)(params??{}));
   return entry.reply?entry.reply(reply):reply;
 }
+// The transport's send also carries desktop shell commands: the shell bridge answers those.
 export async function send(command,args={}){
+  if(Object.hasOwn(SHELL,command))return shellInvoke(command,args);
   return daemonCall(command,args);
 }

@@ -376,6 +376,21 @@ describe('the quoted original in a reply', () => {
 
   // A compose moved into a window of its own had no way back. The window now
   // offers one, mirroring the pop-out the main window's compose offers.
+  // The phone has one screen: compose never pops out, not even when set to always open a window.
+  it('never pops out on the phone', async () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
+    try {
+      settings.composeOpenMode = 'window';
+      const onDetach = vi.fn().mockResolvedValue(undefined);
+      render(<ComposeModal mode="new" initialData={{ to: 'a@example.test', body: '<p>Body</p>', _baseline: null }}
+        onClose={() => {}} onMinimize={() => {}} onSaveState={() => {}} onDetach={onDetach} />);
+      await screen.findByTestId('compose-to');
+      await new Promise(r => setTimeout(r, 20));
+      expect(screen.queryByTestId('compose-detach')).toBeNull();
+      expect(onDetach).not.toHaveBeenCalled();
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('offers the move back into the main window only in a window of its own', async () => {
     const onAttach = vi.fn().mockResolvedValue(undefined);
     const inMain = render(<ComposeModal mode="new" onClose={() => {}} onMinimize={() => {}} onSaveState={() => {}}

@@ -343,3 +343,57 @@ fn hide_view_mail_leaves_view_mail_out_of_all_inboxes() {
     e.rpc("mobile.views.setHidden", json!({ "viewIds": null })).unwrap();
     assert_eq!(uids(&page(false)).len(), 4, "off: everything again");
 }
+
+// ── Desktop's view sidebar, hide picker and builder (`views.folders`, `.picker_members`, `.senders`) ──
+
+#[test]
+fn a_views_folders_group_by_role_and_one_of_them_narrows_the_view() {
+    let (_tmp, e) = sample();
+    let got = e.rpc("mobile.views.folders", json!({ "def": { "query": "invoice" }, "unread": true })).unwrap();
+    assert_eq!(
+        got,
+        json!({ "available": true, "folders": [
+            { "key": "inbox", "role": "inbox", "name": "INBOX", "count": 2, "unread": 0, "targets": { "acc_a": "INBOX", "acc_b": "INBOX" } },
+            { "key": "trash", "role": "trash", "name": "Trash", "count": 1, "unread": 1, "targets": { "acc_a": "Trash" } },
+        ] })
+    );
+    let plain = e.rpc("mobile.views.folders", json!({ "viewId": "builtin-starred" })).unwrap();
+    assert_eq!(plain["folders"], json!([{ "key": "inbox", "role": "inbox", "name": "INBOX", "count": 1, "targets": { "acc_a": "INBOX" } }]));
+    // The sidebar row's targets narrow the view to that folder on each account.
+    assert_eq!(uids(&eval(&e, json!({ "def": { "query": "invoice" }, "folder": { "acc_a": "Trash" } }))), vec![("acc_a".into(), 3)]);
+    assert_eq!(uids(&eval(&e, json!({ "def": { "query": "invoice" }, "folder": { "acc_a": "INBOX", "acc_b": "INBOX" } }))), vec![("acc_a".into(), 1), ("acc_b".into(), 4)]);
+}
+
+#[test]
+fn a_views_senders_leave_its_own_sender_rules_off_and_mark_your_own() {
+    let (_tmp, e) = sample();
+    let got = e.rpc("mobile.views.senders", json!({ "def": { "query": "invoice", "excludeSenders": ["billing@acme.test"] }, "limit": 10 })).unwrap();
+    assert_eq!(got["available"], true);
+    let senders = got["senders"].as_array().unwrap();
+    assert_eq!(senders.len(), 1, "{got}");
+    assert_eq!((senders[0]["address"].clone(), senders[0]["count"].clone(), senders[0]["own"].clone()), (json!("billing@acme.test"), json!(3), json!(false)));
+    let mine = e.rpc("mobile.views.senders", json!({ "def": { "accounts": ["acc_b"] }, "limit": 10 })).unwrap();
+    let own: Vec<(String, bool)> = mine["senders"].as_array().unwrap().iter().map(|s| (s["address"].as_str().unwrap().to_string(), s["own"].as_bool().unwrap())).collect();
+    assert!(own.contains(&("acc_b@example.test".to_string(), true)), "{mine}");
+    assert!(own.contains(&("billing@acme.test".to_string(), false)), "{mine}");
+}
+
+#[test]
+fn the_hide_pickers_numbers_are_each_views_own_listed_mail() {
+    let (_tmp, e) = sample();
+    let got = e.rpc("mobile.views.pickerMembers", json!({})).unwrap();
+    assert_eq!(got["available"], true);
+    assert_eq!(got["members"]["builtin-starred"], json!({ "acc_a": { "INBOX": [1] } }));
+    assert_eq!(got["members"]["builtin-attachments"], json!({ "acc_a": { "INBOX": [1], "Trash": [3] } }));
+}
+
+#[test]
+fn the_search_bars_typeahead_offers_senders_then_words() {
+    let (_tmp, e) = sample();
+    let senders = e.rpc("mobile.search.suggest", json!({ "prefix": "bill", "accounts": [], "limit": 10 })).unwrap();
+    assert_eq!(senders[0]["kind"], "sender", "{senders}");
+    assert_eq!(senders[0]["address"], "billing@acme.test");
+    let words = e.rpc("mobile.search.suggest", json!({ "prefix": "invo", "accounts": ["acc_b"], "mailboxes": ["INBOX"], "limit": 10 })).unwrap();
+    assert!(words.as_array().unwrap().iter().any(|s| s["kind"] == "term" && s["term"] == "invoice"), "{words}");
+    assert_eq!(e.rpc("mobile.search.suggest", json!({ "prefix": " ", "accounts": [] })).unwrap(), json!([]));
+}

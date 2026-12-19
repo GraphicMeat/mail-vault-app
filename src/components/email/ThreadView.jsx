@@ -521,7 +521,8 @@ function ThreadEmailItem({ email, thread = null, threadEmails = [], bodiesMapRef
             onToggleRead={onToggleRead}
             onToggleFlag={onToggleFlag}
             onExport={target => useExportStore.getState().openExport({ messages: [target] })}
-            onOpenInWindow={async () => {
+            // The phone is one full-screen web view: no window of its own.
+            onOpenInWindow={import.meta.env.ARIA_PHONE ? undefined : async () => {
               const invoke = window.__TAURI__?.core?.invoke;
               if (!invoke) return;
               if (refuseWindowUnderPrivacy()) return;

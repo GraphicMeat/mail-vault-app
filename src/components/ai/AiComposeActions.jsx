@@ -127,6 +127,13 @@ export function AiComposeActions({ actions = Object.keys(ACTIONS), accountIds = 
     else setPending(job);
   };
 
+  // The phone's engine sends mail only to an endpoint the user reviewed (preview/transport.js
+  // passes this record on): there the confirmed preview is recorded before the request leaves.
+  const confirm = async (job) => {
+    if (import.meta.env.ARIA_PHONE && activeProvider.type === 'endpoint') await setAiSettings({ endpointConsented: true });
+    return run(job);
+  };
+
   const run = async (job) => {
     if (!job || busy) return;
     setBusy(true);
@@ -205,7 +212,7 @@ export function AiComposeActions({ actions = Object.keys(ACTIONS), accountIds = 
         provider={activeProvider}
         busy={busy}
         onCancel={() => setPending(null)}
-        onConfirm={() => run(pending)}
+        onConfirm={() => confirm(pending)}
       />
     </div>
   );

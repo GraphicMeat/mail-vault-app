@@ -66,6 +66,17 @@ describe('Open in window', () => {
       expect(unhandled).not.toHaveBeenCalled();
     } finally { process.off('unhandledRejection', unhandled); }
   });
+  // The phone is one full-screen web view: a message never opens in a window of its own.
+  it('phone: there is no window to open', async () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
+    try {
+      show({ emailRenderer: 'web' });
+      fireEvent.click(screen.getByText('bar-window'));
+      await new Promise(r => setTimeout(r, 0));
+      expect(window.__TAURI__.core.invoke).not.toHaveBeenCalled();
+      expect(openWindow).not.toHaveBeenCalled();
+    } finally { vi.unstubAllEnvs(); }
+  });
   it('blitz: without Tauri nothing opens', async () => {
     show({ emailRenderer: 'blitz' });
     delete window.__TAURI__;

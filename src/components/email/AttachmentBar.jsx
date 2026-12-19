@@ -808,6 +808,8 @@ export function DownloadAllButton({ attachments, emailUid, accountId, mailbox, s
     }
   };
 
+  // The phone shares each attachment on its own: its share sheet takes one file, not a folder.
+  if (import.meta.env.ARIA_PHONE) return null;
   if (progress) return <ExportProgress progress={progress} label={t('email.attachments.saving')} />;
   if (saved) return <SavedToFolder dir={saved} />;
   return (

@@ -12,11 +12,17 @@ import { useLifecycleStore, runLessonAction } from '../../stores/lifecycleStore'
 import { TIPS } from '../../data/tips.js';
 import { Button } from '../ui/Button';
 import { SettingsCard } from '../ui/SettingsForm';
+import { DesktopNoticeCard } from './views/DesktopNoticeView';
 
 export function LessonsCard({ onClose, onLessonAction, children }) {
   const t = useT();
   const [asking, setAsking] = useState(false);
   const [done, setDone] = useState(false);
+  // The phone has no lessons (no daily tips): the card says so, Replay the tour stays.
+  if (import.meta.env.ARIA_PHONE) return <>
+    <DesktopNoticeCard feature={t('settings.lessons.title')} icon={BookOpen} />
+    {children && <SettingsCard>{children}</SettingsCard>}
+  </>;
   // In the Settings window the reader is in the main window: `onLessonAction` hands it over there
   // (and closes this window). Inline, it runs here and Settings closes.
   const go = (action) => {

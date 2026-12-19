@@ -10,8 +10,9 @@ import { X, Minus, Settings, ChevronLeft, ChevronRight, Search, Maximize2 } from
 import {
   allTabs, settingsHosts, settingSearchGroups, settingsSections, footerTabs, tabsById, hostOf,
   searchPages, searchSettings, settingText, landOnSetting,
-  regularSections, regularFooterTabs, isAdvancedPage, isAdvancedResult, needsAdvanced, REGULAR_SECTIONS,
+  regularSections, regularFooterTabs, isAdvancedPage, isAdvancedResult, needsAdvanced, REGULAR_SECTIONS, MOBILE_PAGES,
 } from './settings/settingsManifest';
+import { DesktopNoticeView } from './settings/views/DesktopNoticeView';
 import { AdvancedPeekBanner, AdvancedTag, AdvancedToggle, MoreInAdvanced } from './settings/views/RegularViews';
 import { RegularAppearance, RegularBackup, RegularMail } from './settings/regular/RegularSettings';
 import { DesktopViewEnv } from './settings/DesktopViewEnv';
@@ -201,8 +202,11 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
       ? current : accounts.find(account => account.id === initialAccountId)?.id || activeAccountId || accounts[0]?.id);
   }, [accounts, activeAccountId, initialAccountId]);
 
-  const hasAccountPills = accountPillTabIds.has(activeTab);
-  const hasConfigSubView = accountPillTabIds.has(activeTab);
+  // On the phone a page it does not have (the manifest's `desktopNotice` pages: Cleanup, Backup,
+  // Time Capsule, Migration; and Portable, whose decision is a reason) is one notice.
+  const desktopNotice = import.meta.env.ARIA_PHONE && typeof MOBILE_PAGES[activeTab] === 'string';
+  const hasAccountPills = !desktopNotice && accountPillTabIds.has(activeTab);
+  const hasConfigSubView = hasAccountPills;
   const currentTab = allTabs.find(t => t.id === activeTab);
   const host = hostOf[activeTab];
   const pageTab = host || currentTab;
@@ -560,7 +564,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
               if (contentRef.current) contentRef.current.scrollTop = 0;
               setDepth(d => d + 1);
             } } : null}>
-            {regularContent || (host ? (
+            {desktopNotice ? <DesktopNoticeView feature={t(currentTab.labelKey)} icon={currentTab.icon} /> : regularContent || (host ? (
               <SettingsTabs tabs={host.pages.map(id => ({ id, label: t(tabsById[id].labelKey) }))} value={activeTab}
                 onChange={id => phone ? setActiveTab(id) : leave(() => switchTab(id, peek))} label={t(host.labelKey)}>{pageContent}</SettingsTabs>
             ) : pageContent)}

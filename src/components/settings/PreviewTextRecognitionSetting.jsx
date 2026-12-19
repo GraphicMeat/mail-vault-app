@@ -3,6 +3,7 @@ import { useT } from '../../i18n/index.js';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { textRecognitionAvailable } from '../../services/previewOcr';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
+import { DesktopNoticeCard } from './views/DesktopNoticeView';
 
 /**
  * Settings > Behavior > Attachments: "Recognize text in previews" (desktop
@@ -14,6 +15,7 @@ export function PreviewTextRecognitionSetting() {
   const t = useT();
   const on = useSettingsStore((s) => s.previewTextRecognition === true);
   const setOn = useSettingsStore((s) => s.setPreviewTextRecognition);
+  if (import.meta.env.ARIA_PHONE) return <DesktopNoticeCard feature={t('settings.behavior.previewTextRecognition')} />;
   const available = textRecognitionAvailable();
   return (
     <div className="flex items-center justify-between py-2">

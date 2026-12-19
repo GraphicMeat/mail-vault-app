@@ -6,6 +6,7 @@ import { InfoPopover } from '../ui/InfoPopover';
 import { useSettingsStore, hasPremiumAccess, FETCH_MODES } from '../../stores/settingsStore';
 import { IS_APPSTORE_BUILD } from '../../utils/buildFlags';
 import { useT } from '../../i18n/index.js';
+import { DesktopNoticeCard } from './views/DesktopNoticeView';
 
 const MODE_LABEL = {
   onDemand: 'settings.storage.modeOnDemand',
@@ -50,6 +51,8 @@ export function DownloadModeControl({ accountId = null, onUpgrade, variant = 'se
   const override = useSettingsStore(s => (accountId ? s.fetchModes?.[accountId] : undefined));
   const windowMonths = useSettingsStore(s => s.localCacheDurationMonths);
   const [upsell, setUpsell] = useState(false);
+  // The phone keeps mail by its own offline window, not the desktop's download modes.
+  if (import.meta.env.ARIA_PHONE) return <DesktopNoticeCard feature={t('settings.storage.downloadMode')} />;
 
   // A saved window of 0 (older builds' "All emails" under Keep Recent) never
   // evicts; it gets its own choice so the group shows what is in effect.

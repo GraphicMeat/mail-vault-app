@@ -813,3 +813,36 @@ mod tests {
         assert_eq!(p.next_delay(9), Duration::from_secs(300));
     }
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SuggestTzParams {
+    address: String,
+}
+
+/// `mobile.scheduled.suggestTz {address}` -> `{headerOffsetMinutes, headerDateMs, rememberedTz}`:
+/// desktop's Send Later zone hint (`scheduled.suggest_tz`): the UTC offset and instant of the Date
+/// header of the newest message from `address` the phone holds (core `date_clock`, as desktop's
+/// `sender_clock`). `rememberedTz` is always `null`: the phone's outbox keeps no zone per send.
+/// ponytail: a scan of `messages` by sender; an index on `from_address` if a large store shows it.
+pub(crate) fn suggest_tz(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: SuggestTzParams = parse(params)?;
+    let address = p.address.trim();
+    let clock = if address.contains('@') {
+        let newest: Option<(Option<String>, i64)> = engine
+            .read(|c| {
+                c.query_row(
+                    "SELECT json_extract(thread_json, '$.date'), date_ms FROM messages WHERE lower(from_address) = lower(?1)
+                     ORDER BY date_ms DESC, uid DESC LIMIT 1",
+                    [address],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+            })
+            .map_err(|e| RpcError::Internal(e.to_string()))?;
+        newest.and_then(|(date, ms)| mailvault_core::custody::cache::date_clock(&date?, ms))
+    } else {
+        None
+    };
+    Ok(json!({ "headerOffsetMinutes": clock.map(|(o, _)| o), "headerDateMs": clock.and_then(|(_, at)| at), "rememberedTz": null }))
+}

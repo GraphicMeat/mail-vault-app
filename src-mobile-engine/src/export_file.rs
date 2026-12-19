@@ -23,7 +23,7 @@ struct Params {
     base64: String,
 }
 
-fn write(dir: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
+pub(crate) fn write(dir: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
     use sha2::{Digest, Sha256};
     std::fs::create_dir_all(dir)?;
     let name: String = Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();

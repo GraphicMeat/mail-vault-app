@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: on the phone, many desktop features failed or showed empty because the phone answered them in a different shape or not at all. They now work as on the desktop: account server and Sent-folder edits, aliases (with their signatures, discovery and dismissals), the deleted-mail bin, snooze with undo, unread badges with follow-ups, scheduled "send now", insights, unsubscribe, PGP keys, sender logos and Gravatar pictures, recipient suggestions, contacts (stats, mail, review, merge and split, vCard import and export through the share sheet), message scans and sender verdicts, DKIM and mail server checks, search suggestions, view folders, AI writing (after you confirm the preview) and send-time zone hints.
+- Changed: on the phone, features that need the desktop (cleanup, AI learning, backup, migration, portable vaults, some storage tools, attachment text recognition, daily tips, pop-out windows) say they are available in MailVault on desktop instead of failing. Exports go to the share sheet.
 - Changed: on the phone, picking which views to hide mail from opens as a sheet from the bottom, with OK at the end, instead of a dialog in the middle.
 - Fixed: on the iPhone Duo opened up, an account's pages in Settings (Profile, Aliases, Connection, Advanced) could not be scrolled. They scroll at any width now.
 - Fixed: the conversation mode button (Threads, Expandable threads, Messages) showed the same icon and no name on the phone, so you could not tell which was on. Each mode now has its own icon, and the name shows wherever the button has room.

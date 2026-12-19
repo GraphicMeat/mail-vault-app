@@ -36,17 +36,27 @@ export function ExportModal({ accounts, onClose }) {
     setExported(null);
     try {
       const accountIds = accounts.map(a => a.id).filter(id => selected.has(id));
-      const data = await exportTransfer({ accountIds, includeAppSettings, password });
-      const { save } = await import('@tauri-apps/plugin-dialog');
-      const filename = `MailVault-transfer-${new Date().toISOString().split('T')[0]}.mvtransfer`;
-      // Written to exactly the path the dialog returned: a sandboxed app is
-      // granted that path only, and the dialog applies the filter's extension.
-      const destPath = await save({ defaultPath: filename, filters: [{ name: t('settings.transfer.fileType'), extensions: ['mvtransfer'] }] });
-      if (!destPath) return;
-      await window.__TAURI__.core.invoke('save_attachment_to', { filename, contentBase64: data, destPath });
+      let count = accountIds.length;
+      if (import.meta.env.ARIA_PHONE) {
+        // No save panel on the phone: the engine seals the file and the share sheet takes it.
+        const { shareTransfer } = await import('../../preview/shell');
+        const reply = await shareTransfer({ password, accountIds });
+        count = reply.count;
+        // An account the engine holds no secret for is left out of the file: named, not dropped.
+        if (reply.skipped?.length) setError({ key: 'settings.transfer.errors.incomplete', values: { emails: reply.skipped.map(s => s.email).join(', ') } });
+      } else {
+        const data = await exportTransfer({ accountIds, includeAppSettings, password });
+        const { save } = await import('@tauri-apps/plugin-dialog');
+        const filename = `MailVault-transfer-${new Date().toISOString().split('T')[0]}.mvtransfer`;
+        // Written to exactly the path the dialog returned: a sandboxed app is
+        // granted that path only, and the dialog applies the filter's extension.
+        const destPath = await save({ defaultPath: filename, filters: [{ name: t('settings.transfer.fileType'), extensions: ['mvtransfer'] }] });
+        if (!destPath) return;
+        await window.__TAURI__.core.invoke('save_attachment_to', { filename, contentBase64: data, destPath });
+      }
       setPassword('');
       setConfirm('');
-      setExported(accountIds.length);
+      setExported(count);
     } catch (err) {
       setError(transferErrorKey(err));
     } finally {
@@ -66,7 +76,7 @@ export function ExportModal({ accounts, onClose }) {
         <TransferExportView accounts={accounts} selected={selected} onToggle={toggle} minPassword={TRANSFER_PASSWORD_MIN}
           password={password} onPassword={setPassword} confirm={confirm} onConfirm={setConfirm}
           error={error ? t(error.key, error.values) : null} exported={exported}
-          options={<label className="flex items-center gap-2 text-sm text-mail-text">
+          options={!import.meta.env.ARIA_PHONE && <label className="flex items-center gap-2 text-sm text-mail-text">
             <input type="checkbox" className="accent-mail-accent" checked={includeAppSettings} onChange={e => setIncludeAppSettings(e.target.checked)} />
             {t('settings.transfer.includeAppSettings')}
           </label>} />

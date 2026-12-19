@@ -1217,3 +1217,32 @@ mod tests {
         assert!(!same_message(Some("<a@x>"), "<b@x>"));
     }
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SuggestParams {
+    #[serde(default)]
+    prefix: String,
+    #[serde(default)]
+    accounts: Vec<String>,
+    #[serde(default)]
+    mailboxes: Vec<String>,
+    limit: Option<usize>,
+}
+
+/// `mobile.search.suggest {prefix, accounts?, mailboxes?, limit?}` -> `[{kind: "sender", address,
+/// name, count} | {kind: "term", term, count}]`: desktop's search bar typeahead (`search.suggest`,
+/// core `suggest_search`), at most `limit` (10, at most 20). No accounts named is every account, no
+/// mailboxes (folder paths) every folder. Never an error: an index that cannot answer offers nothing.
+pub(crate) fn suggest(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: SuggestParams = parse(params)?;
+    if p.prefix.trim().is_empty() {
+        return Ok(json!([]));
+    }
+    let guard = search_index::lock(&engine.shared().search.conn);
+    let found = guard
+        .as_ref()
+        .and_then(|c| query::suggest_search(c, &p.accounts, &p.mailboxes, &p.prefix, p.limit.unwrap_or(10).min(20)).ok())
+        .unwrap_or_default();
+    Ok(serde_json::to_value(found).unwrap_or_else(|_| json!([])))
+}

@@ -5,6 +5,7 @@ import { getAccounts } from '../../stores/accountStore';
 import { SettingRow } from '../ui/SettingRow';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
 import { SettingsCard } from '../ui/SettingsForm';
+import { DesktopNoticeCard } from './views/DesktopNoticeView';
 
 /**
  * Settings > Mail's "Daily tips" switch (desktop: the phone has no tips). On
@@ -17,6 +18,7 @@ import { SettingsCard } from '../ui/SettingsForm';
 export function DailyTipsSetting() {
   const t = useT();
   const on = useSettingsStore((s) => s.tipMessages !== false && !s.tipsDone);
+  if (import.meta.env.ARIA_PHONE) return <DesktopNoticeCard feature={t('tips.setting.label')} />;
   const toggle = () => {
     const s = useSettingsStore.getState();
     s.setTipMessages(!on);

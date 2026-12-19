@@ -7,7 +7,8 @@
 //! | `hidden`        | `true` / `false`              | `false`: in every list                |
 //! | `signature`     | JSON `{html, text, enabled}`  | none                                  |
 //! | `sendAs`        | address, `""` = the login     | `""`                                  |
-//! | `aliases`       | JSON `[{address, name}]`      | `[]`                                  |
+//! | `aliases`       | JSON `[{address, name, source?, signature?}]` | `[]`                  |
+//! | `dismissedAliases` | JSON `[address]`, lowercased: never offered again (core `aliases::list`) | `[]` |
 //! | `sentFolder`    | folder path                   | none: the phone finds its Sent folder |
 //! | `notify`        | `true` / `false`              | `true`                                |
 //! | `notifyFolders` | JSON `[path]`                 | `["INBOX"]`                           |
@@ -36,7 +37,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 /// The page may read and write these (besides `displayName`).
-pub(crate) const NAMES: &[&str] = &["hidden", "signature", "sendAs", "aliases", "sentFolder", "notify", "notifyFolders", "quietHours", "image"];
+pub(crate) const NAMES: &[&str] = &["hidden", "signature", "sendAs", "aliases", "dismissedAliases", "sentFolder", "notify", "notifyFolders", "quietHours", "image"];
 /// Longest signature (html and text each), in characters.
 const MAX_SIGNATURE: usize = 64 * 1024;
 /// Longest display name, in characters.
@@ -101,9 +102,30 @@ pub(crate) fn encode(name: &str, value: &Value) -> Option<String> {
                     Some(Value::String(s)) if one_line(s, MAX_NAME) => s,
                     _ => return None,
                 };
-                out.push(json!({ "address": addr, "name": name }));
+                let mut alias = json!({ "address": addr, "name": name });
+                // Desktop's record: where it came from, and its own signature (`{html, text}`).
+                if let Some(source) = a.get("source").and_then(Value::as_str).filter(|s| matches!(*s, "manual" | "detected" | "provider")) {
+                    alias["source"] = json!(source);
+                }
+                if let Some(sig) = a.get("signature").filter(|v| !v.is_null()) {
+                    let o = sig.as_object()?;
+                    let text = |k: &str| match o.get(k) {
+                        None | Some(Value::Null) => Some(String::new()),
+                        Some(Value::String(s)) if s.chars().count() <= MAX_SIGNATURE => Some(s.clone()),
+                        _ => None,
+                    };
+                    alias["signature"] = json!({ "html": text("html")?, "text": text("text")? });
+                }
+                out.push(alias);
             }
             Some(Value::Array(out).to_string())
+        }
+        "dismissedAliases" => {
+            let list = value.as_array()?;
+            if list.len() > 500 || !list.iter().all(|a| a.as_str().is_some_and(|s| !s.is_empty() && one_line(s, 320))) {
+                return None;
+            }
+            Some(value.to_string())
         }
         "sentFolder" => value.as_str().filter(|s| !s.is_empty() && one_line(s, 1000)).map(str::to_string),
         // The account's own picture (Settings > the account > Advanced): a small png, jpeg or webp
@@ -132,7 +154,7 @@ fn decode(name: &str, stored: Option<String>) -> Value {
         "hidden" => json!(false),
         "notify" => json!(true),
         "sendAs" => json!(""),
-        "aliases" => json!([]),
+        "aliases" | "dismissedAliases" => json!([]),
         "notifyFolders" => json!(["INBOX"]),
         _ => Value::Null,
     };
@@ -446,5 +468,18 @@ mod tests {
         for bad in [json!("/var/mobile/me.png"), json!("data:image/svg+xml;base64,PHN2Zy8+"), json!(7), json!(format!("data:image/png;base64,{}", "A".repeat(300 * 1024)))] {
             assert_eq!(encode("image", &bad), None, "{bad}");
         }
+    }
+
+    /// Desktop's alias record: where it came from and its own signature travel with it.
+    #[test]
+    fn an_alias_keeps_its_source_and_own_signature() {
+        let list = json!([
+            { "address": "a@x.io", "name": "A", "source": "detected", "signature": { "html": "<b>A</b>", "text": "A" } },
+            { "address": "b@x.io", "name": "" }
+        ]);
+        assert_eq!(decode("aliases", encode("aliases", &list)), list);
+        // A source it does not know is left out, not the alias.
+        let odd = json!([{ "address": "c@x.io", "name": "", "source": "elsewhere" }]);
+        assert_eq!(decode("aliases", encode("aliases", &odd)), json!([{ "address": "c@x.io", "name": "" }]));
     }
 }

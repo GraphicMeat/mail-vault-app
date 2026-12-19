@@ -6,8 +6,10 @@ import { send } from './transport';
 // verdict on the platform, so the viewer may ask again later.
 const FAILED = Object.freeze({ supported: false, reason: 'failed', lines: [] });
 
-/** Whether this platform's daemon can recognize text at all (macOS, Windows). */
+/** Whether this platform's daemon can recognize text at all (macOS, Windows). Not the phone,
+ * whose engine has no OCR (and whose iOS user agent says "like Mac OS X"). */
 export function textRecognitionAvailable(ua = typeof navigator !== 'undefined' ? navigator.userAgent : '') {
+  if (import.meta.env.ARIA_PHONE) return false;
   return /Macintosh|Mac OS X|Windows/i.test(ua || '');
 }
 

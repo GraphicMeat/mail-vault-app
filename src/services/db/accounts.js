@@ -225,8 +225,9 @@ let basicInitDone = false;
 export async function initBasic() {
   if (basicInitDone) return;
 
-  // Ensure base directories exist
-  await ensureDir(MAILDIR);
+  // Ensure base directories exist. The phone keeps mail in its engine: no Maildir, and no
+  // app data dir or filesystem plugin in its shell.
+  if (!import.meta.env.ARIA_PHONE) await ensureDir(MAILDIR);
 
   // accounts.json is not created here any more: a missing file is an empty
   // list to every reader, and the old `catch` wrote `[]` over the file when

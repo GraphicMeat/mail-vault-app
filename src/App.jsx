@@ -670,12 +670,12 @@ function App() {
           >
             {t('app.addFirstAccount')}
           </button>
-          <div className="mt-3">
+          {!import.meta.env.ARIA_PHONE /* the phone brings accounts in by QR code */ && <div className="mt-3">
             <button onClick={() => setShowImportModal(true)}
               className="text-sm text-mail-accent-text hover:underline">
               {t('app.importFromAnotherComputer')}
             </button>
-          </div>
+          </div>}
 
           <ChunkErrorBoundary name="Add account">
           <Suspense fallback={null}>

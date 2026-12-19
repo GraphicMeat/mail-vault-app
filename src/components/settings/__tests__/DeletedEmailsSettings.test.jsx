@@ -106,3 +106,13 @@ describe('DeletedEmailsSettings', () => {
     expect(alert.textContent).toBe('Could not recover this email.');
   });
 });
+
+describe('DeletedEmailsSettings on the phone', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it('offers no recover into the vault: the phone keeps none', async () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
+    render(<DeletedEmailsSettings />);
+    const tr = await row();
+    expect(tr.querySelector('[data-action="recover-local"]')).toBeNull();
+  });
+});

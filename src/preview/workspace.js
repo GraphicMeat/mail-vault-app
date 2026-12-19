@@ -7,7 +7,7 @@ import {serverUids} from '../stores/slices/serverUids';
 import {accountsInScope} from '../services/accountGroups';
 import {useMobileStore as phone,MAX_APPLY} from '../mobile/store';
 import {daemonCall as rpc,listen,takeNotificationTap} from '../mobile/transport';
-import {body,connection,header,phoneAccount,sentHeaders} from './transport';
+import {body,connection,deskAccount,header,phoneAccount,sentHeaders} from './transport';
 
 const current=mail.getState;
 const set=mail.setState;
@@ -65,7 +65,8 @@ function refresh(){
 }
 async function reloadAccounts(preferred){
   const {accounts:raw}=await rpc('mobile.accounts.list');
-  const accounts=raw.map(phoneAccount);
+  // With each account's Sent folder pick (sentFolderOverride), which sentHeaders reads.
+  const accounts=await Promise.all(raw.map(deskAccount));
   const accountMailboxes={},unreadPerAccount={},folderStatus={};
   await Promise.all(accounts.map(async a=>{
     const {folders}=await rpc('mobile.folders.list',{accountId:a.id});

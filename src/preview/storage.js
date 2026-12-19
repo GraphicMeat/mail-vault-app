@@ -11,9 +11,35 @@ let failure;
 const settingsKey='mailvault-settings',themeKey='mailvault-theme';
 const themeFields = ['theme', 'palette', 'customPalette'];
 
+// Each account's send-as settings, kept in the engine's account settings (`aliases` with their
+// source and own signature, `dismissedAliases`, `sendAs`): the desktop store's maps by account id.
+const SENDING={aliases:'aliases',dismissedAliases:'dismissedAliases',sendAsAddresses:'sendAs'};
+// None read (an engine error) leaves the lists empty rather than stop the launch.
+async function sending(){
+  const out={aliases:{},dismissedAliases:{},sendAsAddresses:{}};
+  try {
+    const accounts=(await daemonCall('mobile.accounts.list'))?.accounts||[];
+    await Promise.all(accounts.map(async a=>{
+      const s=await daemonCall('mobile.accountSettings.get',{accountId:a.id});
+      if(!s)return;
+      for(const [field,name] of Object.entries(SENDING))out[field][a.id]=s[name];
+    }));
+  } catch (error) {
+    console.warn('[storage] account send-as settings not read:', error?.message || error);
+    return {aliases:{},dismissedAliases:{},sendAsAddresses:{}};
+  }
+  return out;
+}
+
 export async function hydratePhone() {
-  const [values,prefs] = await Promise.all([daemonCall('mobile.settings.get'),daemonCall('mobile.prefs.get')]);
-  const settings = {onboardingComplete:values.onboardingComplete,notificationSettings:{enabled:values.notifications==='on'}};
+  const [values,prefs,ai,sendAs] = await Promise.all([daemonCall('mobile.settings.get'),daemonCall('mobile.prefs.get'),
+    Promise.resolve(daemonCall('mobile.ai.status')).catch(()=>null),sending()]);
+  const settings = {onboardingComplete:values.onboardingComplete,notificationSettings:{enabled:values.notifications==='on'},...sendAs};
+  // Desktop's Settings > AI: the phone's one provider, an endpoint. `endpointConsented` is the
+  // engine's record of a review of this URL.
+  const pref=key=>prefs[key]??PREF_DEFAULTS[key];
+  settings.aiSettings={enabled:!!pref('aiEnabled'),provider:'endpoint',endpointUrl:pref('aiEndpointUrl'),endpointModel:pref('aiEndpointModel'),
+    skipPreview:!!pref('aiSkipPreview'),endpointConsented:!!ai?.reviewed};
   if(values.language)settings.language=values.language;
   const theme={};
   for(const key of Object.keys(PREF_DEFAULTS)){
@@ -45,7 +71,20 @@ function enginePrefs(name,state){
     return {name,color:state.accountGroupColors?.[key],icon:state.accountGroupIcons?.[key],
       collapsed:!!state.collapsedAccountGroups?.[name]};
   });
-  return {...state,accountGroups:{list,members:state.accountGroups||{}}};
+  const ai=state.aiSettings||{};
+  return {...state,accountGroups:{list,members:state.accountGroups||{}},
+    ...(state.aiSettings?{aiEnabled:!!ai.enabled,aiEndpointUrl:ai.endpointUrl??'',aiEndpointModel:ai.endpointModel??'',aiSkipPreview:!!ai.skipPreview}:{})};
+}
+// What changed in each account's send-as settings, as account settings writes.
+function sendingWrites(before,after){
+  const writes={};
+  for(const [field,name] of Object.entries(SENDING)){
+    if(!(field in before)||!(field in after))continue;
+    for(const [id,value] of Object.entries(after[field]||{})){
+      if(value!==undefined&&JSON.stringify(before[field]?.[id])!==JSON.stringify(value))(writes[id]??={})[name]=value;
+    }
+  }
+  return writes;
 }
 async function commit(name,rawBefore,rawAfter) {
   const before=enginePrefs(name,rawBefore),after=enginePrefs(name,rawAfter);
@@ -66,6 +105,7 @@ async function commit(name,rawBefore,rawAfter) {
     settings.notifications=enabled?'on':'off';
   }
   if(Object.keys(settings).length)await daemonCall('mobile.settings.set',settings);
+  for(const [accountId,values] of Object.entries(sendingWrites(rawBefore,rawAfter)))await daemonCall('mobile.accountSettings.set',{accountId,values});
 }
 export const safeStorage={
   getItem:name=>stores.get(name)??null,

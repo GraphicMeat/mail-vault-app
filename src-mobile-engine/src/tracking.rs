@@ -37,7 +37,7 @@ const TOP: usize = 5;
 const BATCH: usize = 200;
 
 /// The verdict's key for message `uid` of `folder` (see the module): core's message key.
-fn key(c: &Connection, account: &str, folder: &str, uid: i64) -> rusqlite::Result<String> {
+pub(crate) fn key(c: &Connection, account: &str, folder: &str, uid: i64) -> rusqlite::Result<String> {
     let found: Option<(Option<String>, Option<String>)> = c
         .query_row(
             "SELECT m.message_id, r.remote_id FROM messages m

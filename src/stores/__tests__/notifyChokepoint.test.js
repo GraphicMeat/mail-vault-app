@@ -12,7 +12,9 @@ import { resolve, join } from 'node:path';
  */
 const SRC = resolve(process.cwd(), 'src');
 const ALLOWED_CALL = ['src/services/api.js', 'src/stores/focusStore.js'];
-const ALLOWED_INVOKE = ['src/services/api.js'];
+// preview/shell.js only names it, as data: its registry lists the command among those the phone
+// answers itself (the engine notifies natively), and nothing there invokes it.
+const ALLOWED_INVOKE = ['src/services/api.js', 'src/preview/shell.js'];
 
 function walk(dir, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

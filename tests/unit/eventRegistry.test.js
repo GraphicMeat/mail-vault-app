@@ -208,6 +208,10 @@ const SHELL_FILES = sources(walk('src-tauri/src', ['.rs'], ['/tests/']));
 const PUMP = SHELL_FILES.filter(({ file }) => ['src-tauri/src/daemon_channel.rs', 'src-tauri/src/native_lease.rs'].includes(file));
 // src/mobile has its own list (src-mobile-engine/events.json) and seam test.
 const WEB_FILES = sources(walk('src', ['.js', '.jsx'], ['__tests__', '.test.', '/mobile/', '/demo/']));
+// The phone's bridge (src/preview) answers the desktop UI in the daemon's place, so the daemon
+// events it stands in for are its own emits (`phone`), not one window's to another.
+const isPhone = ({ file }) => file.startsWith('src/preview/');
+const PHONE_FILES = WEB_FILES.filter(isPhone);
 const DEMO_FILES = sources(walk('src/demo', ['.js', '.jsx'], ['__tests__']));
 
 /** The restore helper's own `emit("running", …)` closure takes a state, not an event name. */
@@ -239,8 +243,8 @@ const web = jsListens(WEB_FILES);
 
 describe('src-daemon/events.json', () => {
   it('has the sections the tests read, each sorted without duplicates', () => {
-    expect(Object.keys(LIST).sort()).toEqual(['builtin', 'daemon', 'demo', 'frontend', 'shell', 'unheard']);
-    for (const key of ['builtin', 'daemon', 'demo', 'frontend', 'shell']) expect(LIST[key], key).toEqual(sorted(LIST[key]));
+    expect(Object.keys(LIST).sort()).toEqual(['builtin', 'daemon', 'demo', 'frontend', 'phone', 'shell', 'unheard']);
+    for (const key of ['builtin', 'daemon', 'demo', 'frontend', 'phone', 'shell']) expect(LIST[key], key).toEqual(sorted(LIST[key]));
     // One name may come from the shell and a window both (`open-settings`: the menu, or a compose window).
     expect(LIST.daemon.filter((n) => LIST.shell.includes(n) || LIST.frontend.includes(n))).toEqual([]);
   });
@@ -257,7 +261,12 @@ describe('src-daemon/events.json', () => {
   });
 
   it('frontend: exactly the names one webview window emits to another', () => {
-    expect(jsEmits(WEB_FILES)).toEqual(LIST.frontend);
+    expect(jsEmits(WEB_FILES.filter((f) => !isPhone(f)))).toEqual(LIST.frontend);
+  });
+
+  it('phone: the phone bridge emits exactly its list, each a daemon event it stands in for', () => {
+    expect(jsEmits(PHONE_FILES)).toEqual(LIST.phone);
+    expect(LIST.phone.filter((n) => !LIST.daemon.includes(n))).toEqual([]);
   });
 
   it('demo: the browser demo emits only daemon names and its own', () => {

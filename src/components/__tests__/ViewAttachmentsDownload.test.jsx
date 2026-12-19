@@ -51,11 +51,20 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllEnvs();
   delete window.__TAURI__;
   vi.useRealTimers();
 });
 
 describe('downloading a view’s attachments', () => {
+  // The phone's share sheet takes one file at a time: a view's attachments, a folder of files,
+  // are saved on desktop.
+  it('is not offered on the phone', () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
+    render(<ViewAttachmentsDownload view={view({ withinDays: 30 })} />);
+    expect(screen.queryByTestId('view-download-attachments')).toBeNull();
+  });
+
   it('a window across two months asks which part, on a wheel', async () => {
     render(<ViewAttachmentsDownload view={view({ withinDays: 30 })} />);
     fireEvent.click(screen.getByTestId('view-download-attachments'));

@@ -466,6 +466,15 @@ describe('DownloadAllButton', () => {
     bus.clear();
   });
 
+  // The phone's share sheet takes one file at a time: each attachment is shared on its own.
+  it('is not offered on the phone', () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
+    try {
+      renderAll();
+      expect(screen.queryByTestId('attachment-download-all')).toBeNull();
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('asks where to save, and a cancelled dialog saves nothing', async () => {
     picked = null;
     acceptJob();

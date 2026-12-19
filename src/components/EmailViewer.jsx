@@ -770,7 +770,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
           />
           <span className="min-w-0 break-words"><Private kind="text">{selectedEmail.subject}</Private></span>
         </h1>
-        <ReaderHeaderTools onOpenInWindow={showOpenInWindow ? openInWindow : undefined} onClose={onClose} />
+        <ReaderHeaderTools onOpenInWindow={showOpenInWindow && !import.meta.env.ARIA_PHONE ? openInWindow : undefined} onClose={onClose} />
       </div>
 
       {/* Custody band — the reading pane opens under the claim about where this
@@ -835,7 +835,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
             onToggleRead={handleToggleReadStatus}
             onToggleFlag={handleToggleFlag}
             onDeleteEverywhere={handleDeleteEverywhere}
-            onOpenInWindow={openInWindow}
+            onOpenInWindow={import.meta.env.ARIA_PHONE ? undefined : openInWindow}
             onViewSource={toggleRawSource}
             onExport={(email) => useExportStore.getState().openExport({ messages: [email] })}
             onToggleEmailTheme={() => setEmailThemeOverride(emailDarkMode ? 'light' : 'dark')}

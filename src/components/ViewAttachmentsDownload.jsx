@@ -81,6 +81,8 @@ export function ViewAttachmentsDownload({ view, rows, name }) {
   };
 
   const current = menu?.choices[active];
+  // The phone's share sheet takes one file at a time, not a folder of them.
+  if (import.meta.env.ARIA_PHONE) return null;
   if (progress) return <ExportProgress progress={progress} label={t('email.attachments.saving')} className="shrink-0 px-2" />;
   return <>
     <button ref={buttonRef} type="button" data-testid="view-download-attachments" className="mail-toolbar-button shrink-0"

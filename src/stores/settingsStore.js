@@ -2074,6 +2074,8 @@ export const useSettingsStore = create(
 // is written first and the daemon woken after (its eviction and Hoarder
 // workers). Never throws: a missing daemon picks the change up on its next pass.
 export async function notifyFetchModeChanged() {
+  // The phone's engine keeps mail by its own offline window: no download mode to tell.
+  if (import.meta.env.ARIA_PHONE) return;
   try {
     // A detached window cannot write the file; the main window it relays the
     // change to writes it and wakes the daemon itself.

@@ -458,7 +458,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
       setCodeFor(email);
       setCode('');
       // The daemon looks for the mail from here on, also once this window is gone.
-      setCodeLookingFor(true);
+      setCodeLookingFor(!import.meta.env.ARIA_PHONE);
       void startSigninWatch(ask);
     } catch (e) {
       setCodeError(e instanceof BillingRateLimitError

@@ -46,7 +46,8 @@ export function BehaviorSettings() {
   // Read at render, not at import — jsdom has no platform.
   const isWindows = navigator.platform?.startsWith('Win') || navigator.userAgent?.includes('Windows');
   const isMac = navigator.platform?.startsWith('Mac') || navigator.userAgent?.includes('Mac');
-  const showUpdateTrack = !IS_APPSTORE_BUILD && (isMac || isWindows);
+  // The phone updates through its app store.
+  const showUpdateTrack = !import.meta.env.ARIA_PHONE && !IS_APPSTORE_BUILD && (isMac || isWindows);
 
   // Which build this is decides the track when the user has never chosen one.
   const [isNightlyBuild, setIsNightlyBuild] = React.useState(false);
@@ -139,6 +140,7 @@ export function BehaviorSettings() {
 
   // Windows/Linux: the close button quits unless closeToTray is on. On macOS
   // closing the window never quits, so there is nothing to choose.
+  const phone = import.meta.env.ARIA_PHONE;
   return (
     <DesktopViewEnv>
       <BehaviorView values={settings} onChange={(key, value) => SETTERS[key](value)}
@@ -147,7 +149,8 @@ export function BehaviorSettings() {
         attachmentReminderLocked={!hasPremiumAccess(billingProfile)}
         searchHistoryCount={searchHistory.length} filterUsageCount={filterUsageHistory.length}
         onClearSearchHistory={clearSearchHistory} onClearFilterHistory={clearFilterHistory}
-        defaultMailApp={<DefaultMailApp />} composeOpenMode={<ComposeOpenMode />}
+        // The phone's default mail app is a system setting, and compose has no window of its own there.
+        defaultMailApp={!phone && <DefaultMailApp />} composeOpenMode={!phone && <ComposeOpenMode />}
         updateTrack={updateTrackSection} dailyTips={<DailyTipsSetting />}
         previewTextRecognition={<PreviewTextRecognitionSetting />} />
     </DesktopViewEnv>

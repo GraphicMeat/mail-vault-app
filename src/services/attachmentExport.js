@@ -81,14 +81,14 @@ export function startExportJob(method, folder, params) {
 }
 
 /// Ask where to save: the native folder picker, opening on Downloads. `null`
-/// is a cancel. The same `plugin:dialog|open` the dialog plugin's own `open()`
+/// is a cancel (a platform with no Downloads, the phone, opens with no default). The same `plugin:dialog|open` the dialog plugin's own `open()`
 /// sends (the plugin still adds the pick to the fs scope), but through the live
 /// `window.__TAURI__.core` bridge, which an e2e probe can answer: the plugin
 /// module's frozen import reaches the native side where no probe sees it.
 export async function pickFolder(title) {
   const { downloadDir } = await import('@tauri-apps/api/path');
   const picked = await window.__TAURI__.core.invoke('plugin:dialog|open', {
-    options: { directory: true, multiple: false, defaultPath: await downloadDir(), title },
+    options: { directory: true, multiple: false, defaultPath: await downloadDir().catch(() => undefined), title },
   });
   return typeof picked === 'string' && picked ? picked : null;
 }

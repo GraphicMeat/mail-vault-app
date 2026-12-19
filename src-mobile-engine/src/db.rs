@@ -641,6 +641,13 @@ pub(crate) struct Shared {
     /// The journal's replay worker (`actions.rs`); here so a worker that journals an action of its
     /// own (the outbox, after a reply went out) can wake it.
     pub(crate) replay: crate::actions::Replay,
+    /// Committed writes, counted ([`Shared::writes`]): what the people index and the contacts read
+    /// were taken at, so a call after no write reuses them.
+    writes: std::sync::atomic::AtomicU64,
+    /// The people store's connection with its index of the phone's mail (`people.rs`).
+    pub(crate) people: crate::people::People,
+    /// Contacts autocomplete's read of the mail (`contacts.rs`).
+    pub(crate) contacts: crate::contacts::Cache,
     /// Unit tests: the most rows any one write transaction changed.
     #[cfg(test)]
     max_txn_rows: std::sync::atomic::AtomicU64,
@@ -863,6 +870,9 @@ impl Engine {
                 app_db: crate::tags::AppDb::new(data_dir),
                 auto_tags: crate::auto_tags::State::default(),
                 replay: crate::actions::Replay::default(),
+                writes: std::sync::atomic::AtomicU64::new(0),
+                people: crate::people::People::default(),
+                contacts: crate::contacts::Cache::default(),
                 #[cfg(test)]
                 max_txn_rows: std::sync::atomic::AtomicU64::new(0),
                 #[cfg(test)]
@@ -1111,8 +1121,15 @@ impl Shared {
         #[cfg(test)]
         self.max_txn_rows.fetch_max(w.total_changes() - before, Ordering::SeqCst);
         tx.commit().map_err(|e| EngineError::Db(e.to_string()))?;
+        self.writes.fetch_add(1, Ordering::SeqCst);
         self.ckpt.wrote();
         Ok(out)
+    }
+
+    /// How many writes have committed. Read before a read of the mail, a value is "as of" it: a
+    /// write that lands during the read moves it on, and the next caller reads again.
+    pub(crate) fn writes(&self) -> u64 {
+        self.writes.load(Ordering::SeqCst)
     }
 
     /// Bulk writers (the downloader, a sync pass) call this before each unit of work: it waits

@@ -96,6 +96,8 @@ const ports = new Map([
   ['hooks/useSearchIndexConfig', 'startup'],
 ].map(([source, target]) => [resolve('src', source), resolve('src/preview', target + '.js')]));
 
+const SHELL_BRIDGE = resolve('src/preview/shell.js');
+
 export const phoneConfig = defineConfig({
   ...desktop,
   server: deviceConfig.server,
@@ -111,6 +113,9 @@ export const phoneConfig = defineConfig({
       name: 'native-ports',
       enforce: 'pre',
       resolveId(source, importer) {
+        // Desktop code's shell commands go through the phone's shell bridge (preview/shell.js),
+        // which itself imports the real module.
+        if (source === '@tauri-apps/api/core' && importer?.startsWith(resolve('src')) && importer !== SHELL_BRIDGE) return SHELL_BRIDGE;
         if (!importer || !source.startsWith('.')) return;
         return ports.get(resolve(dirname(importer), source.replace(/\.js$/, '')));
       },

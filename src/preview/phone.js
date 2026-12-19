@@ -9,6 +9,10 @@ import './phone.css';
 import { watchCameraSide, watchPhoneViewport } from './phoneViewport';
 import { setDeviceModel, watchDuo } from '../mobile/duo';
 import { watchTapHaptics } from '../mobile/haptics';
+import { wrapGlobal } from './shell';
+
+// Before any desktop module reads it: desktop shell commands answer through the phone's bridge.
+wrapGlobal();
 
 async function boot(){
   document.documentElement.dataset.phonePreview = '';

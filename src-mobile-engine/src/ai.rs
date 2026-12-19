@@ -338,6 +338,63 @@ pub(crate) fn run(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     })
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct GenerateParams {
+    prompt: String,
+    #[serde(default)]
+    system: Option<String>,
+    #[serde(default)]
+    max_tokens: Option<usize>,
+    #[serde(default)]
+    account_ids: Vec<String>,
+    #[serde(default)]
+    no_mail_content: bool,
+    /// The user reviewed a send to this endpoint in the desktop UI (its preview's confirm, kept as
+    /// `aiSettings.endpointConsented`): consents to this URL, as `mobile.ai.run`'s `confirmed`.
+    #[serde(default)]
+    confirmed: bool,
+    /// Desktop's provider choice: the phone has one, its own settings' endpoint.
+    #[serde(default)]
+    #[allow(dead_code)]
+    provider: Option<Value>,
+}
+
+/// `mobile.ai.generate {prompt, system?, maxTokens?, accountIds | noMailContent}` -> `{ok: true,
+/// text}` or `{ok: false, code}`: desktop's free prompt (`ai.generate`) for the desktop UI the phone
+/// runs, to the phone's endpoint. The settings gates and the Gmail rule as for any request, over
+/// `accountIds` (`noMailContent`: a prompt that holds no mail, as Settings' test). Mail goes only
+/// to a URL the user reviewed a send to on this phone (`mobile.ai.run` `confirmed`, or this
+/// call's own `confirmed`: the desktop UI's review), else `REVIEW_REQUIRED`.
+pub(crate) fn generate_prompt(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: GenerateParams = parse(params)?;
+    let cfg = Config::read(engine)?;
+    if let Some(code) = cfg.blocked() {
+        return Ok(refused(code));
+    }
+    let mail = !(p.no_mail_content && p.account_ids.is_empty());
+    if mail {
+        let ids: Vec<&str> = p.account_ids.iter().map(String::as_str).collect();
+        if !mail_allowed(engine.shared(), &cfg, &ids)? {
+            return Ok(refused(GOOGLE_REFUSED));
+        }
+        if p.confirmed {
+            let url = cfg.url.clone();
+            engine.write(|c| put_in(c, CONSENTED_URL, &url)).map_err(internal)?;
+        } else if !cfg.consented() {
+            return Ok(refused("REVIEW_REQUIRED"));
+        }
+    }
+    let account = match p.account_ids.as_slice() {
+        [one] => Some(one.as_str()),
+        _ => None,
+    };
+    Ok(match generate(engine.shared(), &cfg, &p.prompt, p.system.as_deref(), p.max_tokens.unwrap_or(512), RUN_TIMEOUT, account) {
+        Ok(text) => json!({ "ok": true, "text": text.trim() }),
+        Err(fail) => fail.reply(),
+    })
+}
+
 // ── The endpoint ────────────────────────────────────────────────────────────
 
 pub(crate) enum Fail {

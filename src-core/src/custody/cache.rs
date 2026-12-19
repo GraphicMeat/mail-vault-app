@@ -779,12 +779,18 @@ pub fn sender_clock(conn: &Connection, address: &str) -> Result<Option<(i32, Opt
         .optional()
         .map_err(err)?;
     let Some((Some(date), sort_ms)) = newest else { return Ok(None) };
-    let Some(offset) = date_offset_minutes(&date) else { return Ok(None) };
-    let at = DateTime::parse_from_rfc2822(without_trailing_comment(&date))
+    Ok(date_clock(&date, sort_ms))
+}
+
+/// What one Date header says about the sender's clock (see [`sender_clock`]): its UTC offset,
+/// and the instant it names, `sort_ms` (when set) standing in when it will not parse.
+pub fn date_clock(date: &str, sort_ms: i64) -> Option<(i32, Option<i64>)> {
+    let offset = date_offset_minutes(date)?;
+    let at = DateTime::parse_from_rfc2822(without_trailing_comment(date))
         .map(|d| d.timestamp_millis())
         .ok()
         .or((sort_ms > 0).then_some(sort_ms));
-    Ok(Some((offset, at)))
+    Some((offset, at))
 }
 
 /// Subject openings of automatic replies, for the follow-up check's cache

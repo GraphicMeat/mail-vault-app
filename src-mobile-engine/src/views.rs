@@ -32,7 +32,8 @@
 //!   `PREMIUM_REQUIRED`, as desktop's views page refuses it (the starters do not count).
 //! - `mobile.views.delete {id}` -> `{views}`; `mobile.views.reorder {ids}` -> `{views}` (every
 //!   view once, as core requires).
-//! - `mobile.views.evaluate {viewId | def, cursor?}` -> `{available, rows, total, cursor}`: list
+//! - `mobile.views.evaluate {viewId | def, cursor?, folder?}` -> `{available, rows, total, cursor}`
+//!   (`folder`: a `views.folders` row's targets, `{accountId: path}`, narrows the view to it): list
 //!   rows (plus `accountId` and `folder`), newest first across accounts, [`PAGE`] index hits a page;
 //!   `cursor` is null at the end. `available: false` (with `reason: "unavailable"`, no rows) when
 //!   the phone has no search index this run.
@@ -41,6 +42,8 @@
 //!   picked views find is left out of the folder lists (`mobile.messages.page`, flat and threaded)
 //!   until it is called again; `null` (or no index) turns the hide off. The page calls it when the
 //!   pick changes and after each sync, so new mail in a view leaves the list too.
+//! - `mobile.views.folders`, `.senders`, `.pickerMembers`: desktop's `views.folders`,
+//!   `views.senders` and `views.picker_members`, in their shapes (see each function).
 //! - `mobile.views.counts {}` -> `{counts: {viewId: total}}`; `{}` without an index.
 //! - `mobile.views.suggestSenders {prefix, accounts?, limit?}` -> `{senders: [{address, name,
 //!   count}]}` and `mobile.views.suggestTerms {prefix, accounts?, offset?, limit?}` -> `{terms:
@@ -277,11 +280,38 @@ fn unavailable() -> Value {
     json!({ "available": false, "reason": "unavailable", "rows": [], "total": 0, "cursor": null })
 }
 
+/// One folder of a view (a `views.folders` row's `targets`): each account's own path for it.
+type Folder = std::collections::BTreeMap<String, String>;
+
+/// The view narrowed to `folder`, as desktop's `view_batches`: per path, the accounts on it and the
+/// definition with that one mailbox. An account `folder` names nothing on is left out.
+fn narrowed(def: &ViewDef, accounts: &[ViewAccount], folder: Option<&Folder>) -> Vec<(ViewDef, Vec<ViewAccount>)> {
+    let Some(folder) = folder else { return vec![(def.clone(), accounts.to_vec())] };
+    let mut paths: Vec<&String> = folder.values().collect();
+    paths.sort();
+    paths.dedup();
+    paths
+        .into_iter()
+        .map(|path| {
+            let on_path = accounts.iter().filter(|a| folder.get(&a.account_id) == Some(path)).cloned().collect();
+            (ViewDef { mailboxes: vec![path.clone()], ..def.clone() }, on_path)
+        })
+        .collect()
+}
+
 pub(crate) fn evaluate(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let shared = engine.shared();
     let accounts = accounts(engine)?;
     let (def, keys) = prepared(engine, &params, &accounts)?;
-    let requests = requests(engine, &def, &accounts, &keys)?;
+    let folder: Option<Folder> = match params.get("folder") {
+        None | Some(Value::Null) => None,
+        Some(f) => Some(serde_json::from_value(f.clone()).map_err(|e| RpcError::Invalid(format!("folder: {e}")))?),
+    };
+    let mut requests_all = Vec::new();
+    for (def, on) in narrowed(&def, &accounts, folder.as_ref()) {
+        requests_all.extend(requests(engine, &def, &on, &keys)?);
+    }
+    let requests = requests_all;
     // Where each request's hits stand: a page takes the newest hits across requests, so each
     // request moves on by the hits of its own the page took.
     let mut offsets: Vec<usize> = params
@@ -360,6 +390,194 @@ pub(crate) fn suggest_terms(engine: &Engine, params: Value) -> Result<Value, Rpc
     let Some(c) = guard.as_ref() else { return Ok(json!({ "terms": [] })) };
     let found = query::suggest_terms(c, &p.accounts, &p.prefix, p.offset, p.limit.unwrap_or(20).min(50)).map_err(internal)?;
     Ok(json!({ "terms": found }))
+}
+
+/// Each `(account, vault dir)` the index names, as the folder path it stands for: the one path of
+/// that name, or `None` when no folder or two folders spell it (a hit there is never guessed).
+fn dir_paths(engine: &Engine) -> Result<HashMap<(String, String), Vec<String>>, RpcError> {
+    let mut by_dir: HashMap<(String, String), Vec<String>> = HashMap::new();
+    for (a, path) in crate::search::folder_paths(engine)? {
+        by_dir.entry((a, vault_dir_name(&path))).or_default().push(path);
+    }
+    Ok(by_dir)
+}
+
+fn one_path<'a>(by_dir: &'a HashMap<(String, String), Vec<String>>, account: &str, dir: &str) -> Option<&'a String> {
+    match by_dir.get(&(account.to_string(), dir.to_string())).map(Vec::as_slice) {
+        Some([one]) => Some(one),
+        _ => None,
+    }
+}
+
+/// Where a folder sits in the list under a view, by its role on its account (desktop's `role_of`).
+const ROLES: [(&str, &str); 5] = [("\\Sent", "sent"), ("\\Drafts", "drafts"), ("\\Archive", "archive"), ("\\Junk", "junk"), ("\\Trash", "trash")];
+const ROLE_ORDER: [&str; 6] = ["inbox", "sent", "drafts", "archive", "junk", "trash"];
+
+fn role_of(path: &str, account: &ViewAccount) -> Option<&'static str> {
+    if path.eq_ignore_ascii_case("INBOX") {
+        return Some("inbox");
+    }
+    ROLES.iter().find(|(use_, _)| account.special_use.get(*use_).is_some_and(|p| p == path)).map(|(_, role)| *role)
+}
+
+fn unavailable_list(key: &str) -> Value {
+    json!({ "available": false, "reason": "unavailable", key: [] })
+}
+
+/// `mobile.views.folders {viewId | def, unread?}` -> `{available, folders: [{key, role?, name,
+/// count, unread?, targets: {accountId: path}}]}`: desktop's `views.folders`, the folders a view
+/// finds mail in, grouped across accounts by role (Sent is Sent whatever each account calls it),
+/// else by path; inbox, sent, drafts, archive, junk, trash first, then by name.
+pub(crate) fn folders(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let shared = engine.shared();
+    let accounts = accounts(engine)?;
+    let (def, keys) = prepared(engine, &params, &accounts)?;
+    let with_unread = params.get("unread").and_then(Value::as_bool) == Some(true);
+    let by_dir = dir_paths(engine)?;
+    // key -> (role, (first account's position, its path), count, unread, targets)
+    let mut groups: HashMap<String, (Option<&'static str>, (usize, String), u64, u64, Folder)> = HashMap::new();
+    for request in requests(engine, &def, &accounts, &keys)? {
+        let counted = {
+            let guard = search_index::lock(&shared.search.conn);
+            let Some(c) = guard.as_ref() else { return Ok(unavailable_list("folders")) };
+            query::folder_counts(c, &request, with_unread).map_err(internal)?
+        };
+        for (account_id, dir, count, unread) in counted {
+            let Some((position, account)) = accounts.iter().enumerate().find(|(_, a)| a.account_id == account_id) else { continue };
+            let (path, role) = match one_path(&by_dir, &account_id, &dir) {
+                Some(path) => (path.clone(), role_of(path, account)),
+                None => (dir.clone(), None),
+            };
+            let key = role.map_or_else(|| format!("box:{path}"), str::to_owned);
+            let entry = groups.entry(key).or_insert_with(|| (role, (position, path.clone()), 0, 0, Folder::new()));
+            if position < entry.1 .0 {
+                entry.1 = (position, path.clone());
+            }
+            entry.2 += count;
+            entry.3 += unread;
+            entry.4.insert(account_id, path);
+        }
+    }
+    let mut list: Vec<_> = groups.into_iter().filter(|(_, g)| g.2 > 0).collect();
+    let rank = |role: Option<&str>| role.and_then(|r| ROLE_ORDER.iter().position(|o| *o == r)).unwrap_or(ROLE_ORDER.len());
+    list.sort_by(|(_, a), (_, b)| rank(a.0).cmp(&rank(b.0)).then_with(|| a.1 .1.to_lowercase().cmp(&b.1 .1.to_lowercase())));
+    let folders: Vec<Value> = list
+        .into_iter()
+        .map(|(key, (role, (_, name), count, unread, targets))| {
+            let mut folder = json!({ "key": key, "name": name, "count": count, "targets": targets });
+            if with_unread {
+                folder["unread"] = json!(unread);
+            }
+            if let Some(role) = role {
+                folder["role"] = json!(role);
+            }
+            folder
+        })
+        .collect();
+    Ok(json!({ "available": true, "folders": folders }))
+}
+
+/// `mobile.views.senders {viewId | def, limit?}` -> `{available, senders: [{address, name, count,
+/// own}]}`: desktop's `views.senders`, who sends what the view's words find with its own sender
+/// rules off (so a sender it keeps out stays offered), most mail first; `own`: an address of an
+/// account in the view's scope. The phone's index keeps no display names: `name` is mostly empty.
+pub(crate) fn senders(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let shared = engine.shared();
+    let accounts = accounts(engine)?;
+    let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(30).min(100) as usize;
+    let (def, keys) = prepared(engine, &params, &accounts)?;
+    let open = ViewDef { senders: Vec::new(), exclude_senders: Vec::new(), ..def };
+    let own: Vec<String> = accounts
+        .iter()
+        .filter(|a| open.accounts.is_empty() || open.accounts.contains(&a.account_id))
+        .flat_map(view_eval::own_addresses)
+        .collect();
+    let mut merged: std::collections::BTreeMap<String, (String, u64)> = std::collections::BTreeMap::new();
+    for request in requests(engine, &open, &accounts, &keys)? {
+        let counted = {
+            let guard = search_index::lock(&shared.search.conn);
+            let Some(c) = guard.as_ref() else { return Ok(unavailable_list("senders")) };
+            query::sender_counts(c, &request, limit).map_err(internal)?
+        };
+        for sender in counted {
+            let entry = merged.entry(sender.address).or_default();
+            if entry.0.is_empty() {
+                entry.0 = sender.name;
+            }
+            entry.1 += sender.count;
+        }
+    }
+    let mut ranked: Vec<(String, String, u64)> = merged.into_iter().map(|(address, (name, count))| (address, name, count)).collect();
+    ranked.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
+    ranked.truncate(limit);
+    let senders: Vec<Value> =
+        ranked.into_iter().map(|(address, name, count)| json!({ "address": address, "name": name, "count": count, "own": own.contains(&address) })).collect();
+    Ok(json!({ "available": true, "senders": senders }))
+}
+
+/// `mobile.views.pickerMembers {}` -> `{available, members: {viewId: {accountId: {folder:
+/// [uid]}}}}`: desktop's `views.picker_members`, the hide picker's numbers: each view's own
+/// messages, as the folder lists show them. A view with none listed is left out.
+pub(crate) fn picker_members(engine: &Engine, _: Value) -> Result<Value, RpcError> {
+    let shared = engine.shared();
+    let accounts = accounts(engine)?;
+    let views: Vec<(String, ViewDef, HashMap<String, Vec<String>>)> = shared
+        .app_db
+        .with(|c| {
+            store::ensure_starters(c)?;
+            let mut out = Vec::new();
+            for v in store::list(c)? {
+                let keys = view_eval::filter_keys(c, &v.def, &accounts)?;
+                out.push((v.id, v.def, keys));
+            }
+            Ok(out)
+        })
+        .map_err(internal)?;
+    let by_dir = dir_paths(engine)?;
+    // view -> (account, folder) -> uids
+    let mut found: Vec<(String, std::collections::BTreeMap<(String, String), std::collections::BTreeSet<i64>>)> = Vec::new();
+    for (id, def, keys) in &views {
+        let mut per_view = std::collections::BTreeMap::new();
+        for request in requests(engine, def, &accounts, keys)? {
+            let hits = {
+                let guard = search_index::lock(&shared.search.conn);
+                let Some(c) = guard.as_ref() else { return Ok(json!({ "available": false, "members": {} })) };
+                query::member_keys(c, &request).map_err(internal)?
+            };
+            for (account, dir, uid) in hits {
+                let Some(folder) = one_path(&by_dir, &account, &dir) else { continue };
+                per_view.entry((account, folder.clone())).or_insert_with(std::collections::BTreeSet::new).insert(i64::from(uid));
+            }
+        }
+        found.push((id.clone(), per_view));
+    }
+    let mut members = serde_json::Map::new();
+    engine
+        .read(|c| {
+            let mut st = c.prepare_cached(&format!("SELECT 1 FROM messages WHERE {} AND uid = ?3", crate::rpc::LISTED))?;
+            for (view, per_view) in &found {
+                let mut boxes = serde_json::Map::new();
+                for ((account, folder), uids) in per_view {
+                    let mut listed: Vec<i64> = Vec::new();
+                    for uid in uids {
+                        if st.exists((account, folder, uid))? {
+                            listed.push(*uid);
+                        }
+                    }
+                    if listed.is_empty() {
+                        continue;
+                    }
+                    let entry = boxes.entry(account.clone()).or_insert_with(|| json!({}));
+                    entry[folder.as_str()] = json!(listed);
+                }
+                if !boxes.is_empty() {
+                    members.insert(view.clone(), Value::Object(boxes));
+                }
+            }
+            Ok(())
+        })
+        .map_err(internal)?;
+    Ok(json!({ "available": true, "members": members }))
 }
 
 /// The messages Hide view mail leaves out, per `(account, folder)`.

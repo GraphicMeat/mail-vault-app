@@ -20,8 +20,8 @@ const invoke = (cmd, args) => transportSend(cmd, args);
 
 console.log('[db.js] Initializing (Maildir .eml)...');
 
-// Check Tauri connectivity on init
-transportSend('get_app_data_dir', {})
+// Check Tauri connectivity on init (the phone has no app data dir to ask: its engine keeps the mail)
+if (!import.meta.env.ARIA_PHONE) transportSend('get_app_data_dir', {})
   .then(result => {
     console.log('[db.js] Transport working. App data dir:', result);
     _isSnap = typeof result === 'string' && result.includes('/snap/');

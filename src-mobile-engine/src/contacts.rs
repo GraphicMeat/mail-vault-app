@@ -32,7 +32,38 @@ fn recipients(to_json: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-pub(crate) fn top_in(c: &Connection, account: Option<&str>, limit: usize) -> rusqlite::Result<Value> {
+// Full scans of the mail on this thread: a test's measure of what autocomplete recomputes.
+#[cfg(test)]
+thread_local! { static SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
+/// Every account's seen addresses (in account order) and the accounts' own logins.
+type Seen = (Vec<(String, Vec<Entry>)>, Vec<String>);
+
+/// The last [`per_account`] read and the [`crate::db::Shared::writes`] it was taken at.
+#[derive(Default)]
+pub(crate) struct Cache(std::sync::Mutex<Option<(u64, std::sync::Arc<Seen>)>>);
+
+/// [`per_account`], read again only after a write (new mail, a Sent folder pick, an account added
+/// or removed): autocomplete asks on every keystroke. The read runs off the cache's lock.
+// ponytail: any write empties it, so keystrokes during a sync read the mail again; key it on the mail's own changes if that shows.
+fn cached(engine: &Engine) -> Result<std::sync::Arc<Seen>, RpcError> {
+    let shared = engine.shared();
+    let at = shared.writes();
+    if let Some((when, seen)) = crate::db::lock(&shared.contacts.0).as_ref() {
+        if *when == at {
+            return Ok(seen.clone());
+        }
+    }
+    let seen = std::sync::Arc::new(shared.read(per_account).map_err(|e| RpcError::Internal(e.to_string()))?);
+    *crate::db::lock(&shared.contacts.0) = Some((at, seen.clone()));
+    Ok(seen)
+}
+
+/// Every account's seen addresses (in account order), the daemon's contacts index on the phone,
+/// and the accounts' own logins.
+fn per_account(c: &Connection) -> rusqlite::Result<Seen> {
+    #[cfg(test)]
+    SCANS.with(|n| n.set(n.get() + 1));
     let sent_paths = crate::sender::sent_folders(c)?;
     let mut own: Vec<String> = Vec::new();
     let mut order: Vec<String> = Vec::new();
@@ -86,14 +117,64 @@ pub(crate) fn top_in(c: &Connection, account: Option<&str>, limit: usize) -> rus
             (id, entries)
         })
         .collect();
-    let all = seen::merge(&per_account, &own);
-    Ok(serde_json::to_value(seen::top(&all, account, limit)).unwrap_or(Value::Null))
+    Ok((per_account, own))
 }
 
 pub(crate) fn top(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: Params = parse(params)?;
     let limit = p.limit.unwrap_or(50).min(200);
-    engine.shared().read(|c| top_in(c, p.account_id.as_deref(), limit)).map_err(|e| RpcError::Internal(e.to_string()))
+    let seen = cached(engine)?;
+    let all = seen::merge(&seen.0, &seen.1);
+    Ok(serde_json::to_value(seen::top(&all, p.account_id.as_deref(), limit)).unwrap_or(Value::Null))
+}
+
+/// The accounts asked for (`accountIds`; none = every account), in that order, as the daemon's
+/// `seen_contacts` answers them.
+fn scoped(engine: &Engine, ids: Option<Vec<String>>) -> Result<Vec<(String, Vec<Entry>)>, RpcError> {
+    let seen = cached(engine)?;
+    Ok(match ids {
+        Some(ids) => ids.iter().filter_map(|id| seen.0.iter().find(|(a, _)| a == id).cloned()).collect(),
+        None => seen.0.clone(),
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SearchParams {
+    #[serde(default)]
+    account_ids: Option<Vec<String>>,
+    #[serde(default)]
+    query: Option<String>,
+    #[serde(default)]
+    boost_account_id: Option<String>,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+/// `mobile.people.contacts.search {accountIds?, query, boostAccountId?, limit?}` -> `[contact]`:
+/// the daemon's `people.contacts.search` (recipient autocomplete), the user's own addresses
+/// (logins, `sendAs`, aliases) never offered.
+pub(crate) fn search(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: SearchParams = parse(params)?;
+    let limit = p.limit.unwrap_or(8).min(50);
+    let per = scoped(engine, p.account_ids)?;
+    let own = engine.shared().read(crate::people::own_in).map_err(|e| RpcError::Internal(e.to_string()))?;
+    let all = seen::merge(&per, &own);
+    Ok(serde_json::to_value(seen::search(&all, p.query.as_deref().unwrap_or(""), p.boost_account_id.as_deref(), limit)).unwrap_or(Value::Null))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct NamesParams {
+    #[serde(default)]
+    account_ids: Option<Vec<String>>,
+}
+
+/// `mobile.people.contacts.names {accountIds?}` -> `[name]`: the daemon's `people.contacts.names`
+/// (the names privacy mode masks), over the same addresses `mobile.contacts.top` sees.
+pub(crate) fn names(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: NamesParams = parse(params)?;
+    Ok(serde_json::to_value(seen::names(&scoped(engine, p.account_ids)?)).unwrap_or(Value::Null))
 }
 
 #[cfg(test)]
@@ -144,5 +225,31 @@ mod tests {
         let one = e.rpc("mobile.contacts.top", json!({ "accountId": "a2", "limit": 5 })).unwrap();
         assert_eq!(one["latest"].as_array().unwrap().len(), 1, "{one}");
         assert_eq!(one["latest"][0]["accountIds"], json!(["a2"]));
+    }
+
+    /// Autocomplete asks on every keystroke: the mail is read once, and again only after a change.
+    #[test]
+    fn autocomplete_reads_the_mail_once_until_it_changes() {
+        let (_tmp, e) = engine();
+        e.write(|c| {
+            c.execute("INSERT INTO accounts (id, email, display_name, imap_host, imap_port, security, created_ms) VALUES ('a1', 'me@home.test', '', 'h', 993, 'tls', 0)", [])?;
+            put(c, "a1", "INBOX", 1, "Ada", "ada@example.test", "me@home.test", 10);
+            Ok(())
+        })
+        .unwrap();
+        let search = |q: &str| e.rpc("mobile.people.contacts.search", json!({ "query": q })).unwrap();
+        let scans = || SCANS.with(|n| n.get());
+        let start = scans();
+        assert_eq!(search("a")[0]["address"], "ada@example.test");
+        assert_eq!(search("ad")[0]["address"], "ada@example.test");
+        e.rpc("mobile.people.contacts.names", json!({})).unwrap();
+        assert_eq!(scans() - start, 1, "one read for every keystroke");
+        e.write(|c| {
+            put(c, "a1", "INBOX", 2, "Adam", "adam@example.test", "me@home.test", 20);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(search("adam")[0]["address"], "adam@example.test", "new mail is offered");
+        assert_eq!(scans() - start, 2);
     }
 }

@@ -101,6 +101,10 @@
     "tauri://drag-enter",
     "tauri://drag-leave"
   ],
+  "phone": [
+    "attachment-export-progress",
+    "insights-build-progress"
+  ],
   "demo": [
     "demo:state",
     "sync:event"

@@ -47,7 +47,16 @@ async function writeSidecars(sidecars, destPath) {
   return failed;
 }
 
+// The phone has no save panel or Finder: each file goes to the share sheet (Save) or the system
+// viewer (Open) through the engine's export file, which takes the PNG and HTML exports. An
+// attachment beside it cannot go that way and is reported unwritten.
+const handOut = async (file, share) => (await import('../../preview/shell')).shareExport(file, share);
+
 export async function saveOneFile(file, title, sidecars = []) {
+  if (import.meta.env.ARIA_PHONE) {
+    await handOut(file, true);
+    return { path: file.name, failed: sidecars.map(s => s.name) };
+  }
   const forced = injectedPath();
   const destPath = forced ?? await (async () => {
     const { save } = await import('@tauri-apps/plugin-dialog');
@@ -59,6 +68,20 @@ export async function saveOneFile(file, title, sidecars = []) {
 }
 
 export async function saveFilesToDirectory(files, title) {
+  if (import.meta.env.ARIA_PHONE) {
+    const failed = [];
+    let written = 0;
+    for (const file of files) {
+      try {
+        await handOut(file, true);
+        written += 1;
+      } catch (err) {
+        console.error('[export] could not share', file.name, err);
+        failed.push(file.name);
+      }
+    }
+    return failed.length ? { dir: '', written, failed } : { dir: '', written };
+  }
   const forcedDir = injectedDir();
   const dir = forcedDir ?? await (async () => {
     const { open } = await import('@tauri-apps/plugin-dialog');
@@ -95,6 +118,7 @@ export async function stageFile(file) {
 // is rejected — which is why "Open" on a sample did nothing at all. The Rust
 // command is the same one the attachment bar has always used.
 export async function openInDefaultApp(file) {
+  if (import.meta.env.ARIA_PHONE) return (await handOut(file, false)).path;
   const destPath = await stageFile(file);
   const { invoke } = window.__TAURI__.core;
   await invoke('open_file', { path: destPath });

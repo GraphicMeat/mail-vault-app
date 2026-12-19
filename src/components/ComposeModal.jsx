@@ -79,6 +79,8 @@ function Copies({ children, hasRecipients }) {
 }
 
 export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initialData = null, templateBody = null, onClose, onMinimize, onSaveState, onDetach, onAttach, detached = false, onContextVisibleChange, onDiscard, snapshotRef, onAddTemplate, onQueueSend, onSchedule, onUpgrade, onOpenAliases, onSend, onDraftCleanup, acknowledgePreparation, prepareSendCheck, finalizeSendCheck, invalidateSendCheck, sendInvalidationRef, preparedQuote = null }) {
+  // The phone has one screen: compose never pops out, nor does the original beside it.
+  if (import.meta.env.ARIA_PHONE) onDetach = undefined;
   const sendGeneration = useRef(0);
   // Invalidations that came from outside this editor (a token refresh, a
   // settings push): a send they cut short re-checks; an edit's does not.
@@ -1663,10 +1665,10 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               {!contextCollapsed && (
                 <div className="flex shrink-0 items-center justify-end">
                   <OriginalThemeToggle dark={originalDark} onToggle={() => setOriginalDarkOverride(!originalDark)} />
-                  <Button variant="ghost" icon size="sm" onClick={openOriginalWindow}
+                  {!import.meta.env.ARIA_PHONE && <Button variant="ghost" icon size="sm" onClick={openOriginalWindow}
                     title={originalDetached ? t('compose.focusOriginalWindow') : t('compose.detachOriginal')}
                     aria-label={originalDetached ? t('compose.focusOriginalWindow') : t('compose.detachOriginal')}
-                    data-testid="compose-original-detach"><ExternalLink size={16} className="text-mail-text-muted" /></Button>
+                    data-testid="compose-original-detach"><ExternalLink size={16} className="text-mail-text-muted" /></Button>}
                 </div>
               )}
               {!contextCollapsed && (

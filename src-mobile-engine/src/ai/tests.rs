@@ -387,3 +387,58 @@ fn starters_lose_their_list_marks() {
     assert_eq!(parse_starters("1) Yes\n\n  2. No  \n- Maybe\n* Four"), vec!["Yes", "No", "Maybe"]);
     assert!(parse_starters(" \n- \n").is_empty());
 }
+
+// ── Desktop's free prompt (`ai.generate`) ─────────────────────────────────────
+
+/// The desktop UI's own prompt: the same settings gates and Gmail rule, and mail goes only to a
+/// URL the user reviewed a send to on this phone. A prompt that holds no mail (Settings' test)
+/// needs no review, and records none (only `confirmed` does).
+#[test]
+fn a_free_prompt_keeps_every_gate() {
+    let (_tmp, e) = engine();
+    let server = fake(200, |_| chat("Generated."));
+    let mail = json!({ "prompt": "Summarize: lunch on Friday?", "system": "Be brief.", "maxTokens": 100, "accountIds": ["plain"] });
+    assert_eq!(e.rpc("mobile.ai.generate", mail.clone()).unwrap(), json!({ "ok": false, "code": "AI_OFF" }));
+    e.rpc("mobile.prefs.set", json!({ "aiEnabled": true, "aiEndpointUrl": "https://api.example.test/v1", "aiEndpointModel": "m" })).unwrap();
+    let gmail = json!({ "prompt": "x", "accountIds": ["gmail"] });
+    assert_eq!(e.rpc("mobile.ai.generate", gmail).unwrap(), json!({ "ok": false, "code": GOOGLE_REFUSED }));
+    assert_eq!(e.rpc("mobile.ai.generate", json!({ "prompt": "x", "accountIds": [] })).unwrap()["code"], GOOGLE_REFUSED, "mail of no named account");
+
+    on(&e, &server.url);
+    assert_eq!(e.rpc("mobile.ai.generate", mail.clone()).unwrap(), json!({ "ok": false, "code": "REVIEW_REQUIRED" }));
+    let test = json!({ "prompt": TEST_PROMPT, "maxTokens": 60, "noMailContent": true });
+    assert_eq!(e.rpc("mobile.ai.generate", test).unwrap(), json!({ "ok": true, "text": "Generated." }));
+    assert_eq!(server.seen().len(), 1);
+    assert_eq!(e.rpc("mobile.ai.generate", mail.clone()).unwrap()["code"], "REVIEW_REQUIRED", "a test is not a review");
+
+    // Reviewed once (the phone's own review), the desktop's prompt may go there.
+    assert_eq!(e.rpc("mobile.ai.run", json!({ "action": "test", "confirmed": true })).unwrap()["ok"], true);
+    assert_eq!(e.rpc("mobile.ai.generate", mail).unwrap(), json!({ "ok": true, "text": "Generated." }));
+    let sent = server.seen().last().unwrap().body.clone();
+    assert_eq!(sent["max_tokens"], 100);
+    assert!(sent["messages"].to_string().contains("Summarize: lunch on Friday?"));
+    assert!(sent["messages"].to_string().contains("Be brief."));
+    assert!(e.rpc("mobile.ai.generate", json!({ "prompt": "x", "provider": { "type": "endpoint" } })).is_ok(), "desktop's provider is ignored");
+}
+
+/// The desktop UI's own review (its AiContextPreview, recorded as `aiSettings.endpointConsented`)
+/// reaches the engine as `confirmed`: it consents to this URL as `mobile.ai.run`'s does, and never
+/// lifts the settings gates or the Gmail rule.
+#[test]
+fn a_confirmed_free_prompt_records_the_review() {
+    let (_tmp, e) = engine();
+    // A cloud endpoint: Gmail mail is refused there, confirmed or not.
+    on(&e, "https://api.example.test/v1");
+    let gmail = json!({ "prompt": "x", "accountIds": ["gmail"], "confirmed": true });
+    assert_eq!(e.rpc("mobile.ai.generate", gmail).unwrap()["code"], GOOGLE_REFUSED);
+    assert_eq!(e.rpc("mobile.ai.status", json!({})).unwrap()["reviewed"], false, "a refused prompt consents to nothing");
+    let server = fake(200, |_| chat("Generated."));
+    on(&e, &server.url);
+    let mail = json!({ "prompt": "Summarize: lunch?", "accountIds": ["plain"] });
+    assert_eq!(e.rpc("mobile.ai.generate", mail.clone()).unwrap()["code"], "REVIEW_REQUIRED");
+    let mut confirmed = mail.clone();
+    confirmed["confirmed"] = json!(true);
+    assert_eq!(e.rpc("mobile.ai.generate", confirmed).unwrap(), json!({ "ok": true, "text": "Generated." }));
+    assert_eq!(e.rpc("mobile.ai.status", json!({})).unwrap()["reviewed"], true);
+    assert_eq!(e.rpc("mobile.ai.generate", mail).unwrap()["ok"], true);
+}

@@ -98,7 +98,8 @@ export function LogsSettings() {
           console.error('Failed to copy logs:', err);
         }
       }}
-      exportAction={
+      // The phone has no save panel: its log is copied, not saved to a file.
+      exportAction={!import.meta.env.ARIA_PHONE && (
         <Button variant="ghost" size="sm" className="hover:bg-mail-border"
           onClick={async () => {
             console.log('Export button clicked, logs length:', logs?.length);
@@ -146,7 +147,7 @@ export function LogsSettings() {
           <Download size={14} />
           {t('common.export')}
         </Button>
-      } />
+      )} />
     </DesktopViewEnv>
   );
 }

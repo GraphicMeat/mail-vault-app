@@ -8,7 +8,8 @@ import { ownAddresses } from '../../utils/ownAddresses';
  * to type it. The daemon does the looking (message.signin_watch.*, src-daemon/src/signin_watch.rs):
  * Inbox and the server's Spam of every account that receives the address, on a thread of its
  * own, until the code is found or its 10 minutes are up. The watch outlives the window that
- * started it, so a detached or reopened Settings picks it up from the status.
+ * started it, so a detached or reopened Settings picks it up from the status. The phone's engine
+ * has no watch: there the code is typed.
  */
 
 export const SIGNIN_WATCH_EVENT = 'signin-code-watch';
@@ -53,22 +54,26 @@ const quietly = async (fn, fallback = null) => {
  * live requests (only mail naming one is read). Replaces any watch already running.
  */
 export async function startSigninWatch({ email, since, startedAt = since, requestIds = [] }) {
+  if (import.meta.env.ARIA_PHONE) return;
   const accounts = accountsFor(email);
   if (!accounts.length) return;
   await quietly(async () => (await api()).signinWatchStart({ email, since, startedAt, accounts, requestIds }));
 }
 
 export async function stopSigninWatch() {
+  if (import.meta.env.ARIA_PHONE) return;
   await quietly(async () => (await api()).signinWatchStop());
 }
 
 /** `{email, since, startedAt, requestIds, active, found}` or null. */
 export async function signinWatchStatus() {
+  if (import.meta.env.ARIA_PHONE) return null;
   return quietly(async () => (await api()).signinWatchStatus());
 }
 
 /** The found code, handed out once across every window, or null. */
 export async function claimSigninCode(email) {
+  if (import.meta.env.ARIA_PHONE) return null;
   return quietly(async () => (await (await api()).signinWatchClaim(email))?.code || null);
 }
 

@@ -21,7 +21,9 @@ function flatPaths(nodes, out = []) {
 /** Ask for the newest message date of every folder of `accountId` and store it under
  *  `folderActivity[accountId]`: `{ [path]: ms }`, or `null` when the daemon cannot say. */
 export async function refreshFolderActivity(accountId, mailboxes) {
-  if (!accountId) return;
+  // ponytail: the phone's engine has no `folders.activity` yet, so every folder counts as active
+  // there; map it in the bridge once the engine can answer.
+  if (!accountId || import.meta.env.ARIA_PHONE) return;
   const paths = flatPaths(mailboxes);
   const key = paths.map(box => box.path).sort().join('\u0000');
   const last = recent.get(accountId);

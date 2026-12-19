@@ -54,7 +54,8 @@ export function DeletedEmailsSettings() {
   return <DesktopViewEnv>
     <DeletedEmailsView rows={rows} days={days} onDays={setDays} error={error} busy={busy != null} accountLabel={accountLabel}
       onRecover={id => act(id, () => recoverFromBin([id], 'server'))}
-      onRecoverLocal={id => act(id, () => recoverFromBin([id], 'local'))}
+      // The phone keeps no vault to recover into: it recovers to the server only.
+      onRecoverLocal={import.meta.env.ARIA_PHONE ? undefined : id => act(id, () => recoverFromBin([id], 'local'))}
       onDiscard={id => act(id, () => daemonCall('deleted.discard', { ids: [id] }), 'deletedBin.discardFailed')} />
   </DesktopViewEnv>;
 }

@@ -121,6 +121,30 @@ describe('AiComposeActions', () => {
     expect(daemonCall).not.toHaveBeenCalledWith('ai.generate', expect.anything());
   });
 
+  // The phone's engine sends mail only to an endpoint the user reviewed: the confirmed preview
+  // is that review, recorded before the request leaves (preview/transport.js hands it on).
+  it('on the phone, a confirmed preview records the review before the request', async () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
+    try {
+      useSettingsStore.setState({ aiSettings: { enabled: true, provider: 'endpoint', endpointUrl: 'http://h/v1', endpointModel: 'm', endpointConsented: false } });
+      let consentedAtGenerate;
+      daemonCall.mockImplementation((method) => {
+        if (method === 'ai.providers') return Promise.resolve([{ provider: 'endpoint', available: true, reason: '' }]);
+        consentedAtGenerate = useSettingsStore.getState().aiSettings.endpointConsented;
+        return Promise.resolve({ text: 'Shortened.' });
+      });
+      const onResult = vi.fn();
+      render(<AiComposeActions actions={['shorten']} accountIds={['plain']} getDraftText={() => 'a long draft'} onResult={onResult} />);
+      await waitFor(() => expect(screen.getByText('Shorten').disabled).toBe(false));
+      fireEvent.click(screen.getByText('Shorten'));
+      fireEvent.click(screen.getByTestId('ai-preview-confirm'));
+      await waitFor(() => expect(onResult).toHaveBeenCalled());
+      expect(consentedAtGenerate).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('tells the daemon whose mail it is sending', async () => {
     useSettingsStore.setState({ aiSettings: { enabled: true, provider: 'localGguf', endpointUrl: '', endpointModel: '', endpointConsented: false, skipPreview: true } });
     daemonCall.mockImplementation((method) => {
