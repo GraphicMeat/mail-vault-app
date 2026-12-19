@@ -490,13 +490,26 @@ function getComputedStyleText(doc) {
 // 'unsafe-inline' and drop every style in the mail, and without https: in img-src "Load images"
 // could never load one.
 describe('the app CSP the frame inherits', () => {
-  const conf = JSON.parse(readFileSync(resolve(process.cwd(), 'src-tauri-mobile/tauri.conf.json'), 'utf8'));
+  const read = (name) => JSON.parse(readFileSync(resolve(process.cwd(), 'src-tauri-mobile', name), 'utf8'));
+  const conf = read('tauri.conf.json');
   const csp = conf.app.security.csp;
   const directive = (name) => csp.split(';').map((d) => d.trim().split(/\s+/)).find(([n]) => n === name)?.slice(1) ?? [];
 
   it('keeps inline styles allowed: style-src is not rewritten with hashes', () => {
     expect(directive('style-src')).toContain("'unsafe-inline'");
-    expect(conf.app.security.dangerousDisableAssetCspModification).toEqual(['style-src']);
+    expect(conf.app.security.dangerousDisableAssetCspModification).toEqual(expect.arrayContaining(['style-src']));
+  });
+
+  // The phone runs the desktop reader, whose frame carries Dark Reader and the fold scripts
+  // inline (nonce-pinned by the frame's own CSP, so mail scripts still never run). The app page
+  // must allow inline scripts, unhashed (a hash or nonce switches 'unsafe-inline' off), or the
+  // mail never goes dark and the theme toggle does nothing. This file's own frame names no
+  // script-src, so it stays at `default-src 'none'` whatever the page allows.
+  it.each(['tauri.conf.json', 'tauri.aria.conf.json'])('%s lets the reader frame run its inline scripts', (name) => {
+    const { security } = read(name).app;
+    const scripts = security.csp.split(';').map((d) => d.trim().split(/\s+/)).find(([n]) => n === 'script-src')?.slice(1) ?? [];
+    expect(scripts).toEqual(expect.arrayContaining(["'self'", "'unsafe-inline'"]));
+    expect(security.dangerousDisableAssetCspModification).toEqual(expect.arrayContaining(['script-src']));
   });
 
   it('allows the inline image scheme, so a part not yet on the phone loads in place', () => {
@@ -505,6 +518,5 @@ describe('the app CSP the frame inherits', () => {
 
   it('allows https: images, so only the frame CSP decides when they load', () => {
     expect(directive('img-src')).toContain('https:');
-    expect(directive('script-src')).toEqual(["'self'"]);
   });
 });
