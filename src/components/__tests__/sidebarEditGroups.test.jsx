@@ -37,3 +37,12 @@ it('drags a group before another', () => {
   at('pointerUp', 120);
   expect(onReorder).toHaveBeenCalledWith(['solo', 'h1', 'w1', 'w2']);
 });
+
+// Privacy mode masks a group's name in its grip's label, as it does on screen.
+it('masks the group name in the grip label in privacy mode', async () => {
+  const { usePrivacyStore } = await import('../../stores/privacyStore');
+  usePrivacyStore.setState({ enabled: true });
+  panel(() => {});
+  expect(screen.queryByRole('button', { name: 'Reorder group Work' })).toBeNull();
+  usePrivacyStore.setState({ enabled: false });
+});

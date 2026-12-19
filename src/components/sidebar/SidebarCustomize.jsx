@@ -157,6 +157,7 @@ export function SidebarEditPanel({ sections, allInboxes = false, onMove, onReord
   const shown = sections.flatMap(section => section.accounts);
   const groupOf = Object.fromEntries(sections.flatMap(section => section.name ? section.accounts.map(a => [a.id, section.name]) : []));
   const reorderGroups = ids => { if (ids) onReorder(ids); };
+  const pa = usePrivateAttr();
   const groupDrag = useGroupDrag((name, beforeName) => reorderGroups(placeGroup(shown, groupOf, name, beforeName)));
   const named = sections.filter(section => section.name).length;
   const accountList = (
@@ -169,7 +170,7 @@ export function SidebarEditPanel({ sections, allInboxes = false, onMove, onReord
           accounts={section.accounts} onMove={onMove} onReorder={onReorder}
           dragAttrs={{ ...groupDropAttrs(groupDrag.drag, section.name, index, sections.length), 'data-dragging': groupDrag.drag?.name === section.name || undefined }}
           grip={named > 1 && <GroupGrip groupDrag={groupDrag} name={section.name}
-            label={t('settings.accounts.reorderGroup', { name: section.name })} title={t('settings.accounts.reorderGroupInstructions')}
+            label={t('settings.accounts.reorderGroup', { name: pa(section.name, 'name') })} title={t('settings.accounts.reorderGroupInstructions')}
             onShift={delta => reorderGroups(moveGroup(shown, groupOf, section.name, delta))} />} />
       ))}
     </div>
