@@ -1,4 +1,4 @@
-import { ControlToolbar, ControlToggle, ThreadPicker, ReviewMailList, GroupCell, EditMessages, SenderCollection } from './ui/primitives.js';
+import { ControlToolbar, ControlToggle, ReviewMailList, GroupCell, EditMessages, SenderCollection } from './ui/primitives.js';
 import React, { memo, useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import ReactDOM from 'react-dom';
 import { useMailStore } from '../stores/mailStore';
@@ -87,13 +87,6 @@ import { useSenderVirtualizer } from '../hooks/emailList/useSenderVirtualizer';
 import { useSenderFlatItems } from '../hooks/emailList/useSenderFlatItems';
 import { useListScrollEffects } from '../hooks/emailList/useListScrollEffects';
 import { usePullToRefresh } from '../hooks/emailList/usePullToRefresh';
-
-// Labels describe what the list shows; users choose a mode directly.
-const THREAD_MODE_LABEL = {
-  grouped: 'workspace.threads',
-  expandable: 'workspace.expandableThreads',
-  flat: 'workspace.messages',
-};
 
 // One identity for "no siblings", so the memo below keeps a stable result
 // while nothing is open and the rows it feeds do not all repaint.
@@ -303,7 +296,6 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const setEmailListGrouping = useSettingsStore(s => s.setEmailListGrouping);
   const threadMode = useSettingsStore(s => s.threadMode);
   const emailRowHighlight = useSettingsStore(s => s.emailRowHighlight);
-  const setThreadMode = useSettingsStore(s => s.setThreadMode);
   const threadSortOrder = useSettingsStore(s => s.threadSortOrder);
   const layoutMode = useSettingsStore(s => s.layoutMode);
   const [narrowList, setNarrowList] = useState(false);
@@ -460,6 +452,14 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     });
   }, []);
   useEffect(() => { setExpandedThreads(new Set()); }, [activeMailbox, activeAccountId, viewMode, threadMode]);
+  // Expandable mode: opening a conversation (click or tap) also unfolds it.
+  // Only the chevron folds it back.
+  const openThread = useCallback((thread) => {
+    if (threadMode === 'expandable') {
+      setExpandedThreads(prev => prev.has(thread.threadId) ? prev : new Set(prev).add(thread.threadId));
+    }
+    selectThread(thread);
+  }, [threadMode, selectThread]);
 
   // Fingerprint for thread computation — only merge INBOX + Sent for INBOX views
   const mergedEmails = useMemo(
@@ -651,7 +651,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
             rows={rows} rowKey={rowKey} itemProps={itemProps} selKey={selKey}
             selected={selectedEmailIds} current={selectedEmailId}
             editing={editingList || selectedEmailIds.size > 0}
-            select={setEmailsSelected} openEmail={selectEmailRow} openThread={selectThread}
+            select={setEmailsSelected} openEmail={selectEmailRow} openThread={openThread}
             expandable={threadMode === 'expandable'} expanded={expandedThreads}
             expand={toggleThreadExpanded} toggleStar={toggleFlagged}
             monthHeaders={itemProps ? new Set() : monthHeaders} monthHeaderAt={monthHeaderAt} label={mailboxTitle} />
@@ -709,16 +709,6 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
           title={emailListGrouping === 'sender' ? t('list.switchChronologicalView') : t('list.groupSender')}>
           <Users size={14} /><span className="mail-toolbar-label">{t('workspace.senders')}</span>
         </ControlToggle>}
-        {!isExplorer && emailListGrouping !== 'sender' && (
-          ThreadPicker ? <ThreadPicker value={threadMode} onChange={setThreadMode}
-            label={t('settings.appearance.threadMode')}
-            options={Object.entries(THREAD_MODE_LABEL).map(([id, label]) => ({id, text: t(label)}))} /> :
-          <select value={threadMode} onChange={e => setThreadMode(e.target.value)}
-            aria-label={t('settings.appearance.threadMode')} title={t('settings.appearance.threadMode')}
-            className="mail-thread-select" data-testid="thread-mode-toggle" data-thread-mode={threadMode}>
-            {Object.entries(THREAD_MODE_LABEL).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
-          </select>
-        )}
         {!isExplorer && emailListGrouping === 'chronological' && <TimelineToggle on={timelineVisible} onToggle={toggleTimelineVisible} />}
         {/* Every mode: the hide filters the folder's rows, which the explorer
             draws too. Icon-only at every width, like Reset: its words are its
@@ -1179,7 +1169,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                       rowId={rowId}
                       thread={item.thread}
                       isSelected={item.thread.emails.some(e => selectedEmailId === selKey(e))}
-                      onSelectThread={selectThread}
+                      onSelectThread={openThread}
                       onSetSelection={checkRows}
                       anyChecked={anyChecked}
                       style={rowStyle}

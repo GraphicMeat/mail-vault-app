@@ -68,7 +68,7 @@ describe('Explorer in the native mailbox', function () {
     assert.ok((await groups()).length > 0);
     assert.equal(await browser.execute(() => document.querySelector('[data-testid="thread-mode-toggle"]') !== null), false);
     await click('[data-testid="mail-view-list"]');
-    assert.equal(await browser.execute(() => document.querySelector('[data-testid="thread-mode-toggle"]')?.value), 'flat');
+    assert.equal(await browser.execute(() => window.__SETTINGS_STORE__.getState().threadMode), 'flat');
     assert.ok(await browser.execute(() => document.querySelectorAll('[data-testid="email-row"]').length > 0));
   });
 

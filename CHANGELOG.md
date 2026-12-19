@@ -7,7 +7,8 @@
 - Changed: on the phone, features that need the desktop (cleanup, AI learning, backup, migration, portable vaults, some storage tools, attachment text recognition, daily tips, pop-out windows) say they are available in MailVault on desktop instead of failing. Exports go to the share sheet.
 - Changed: on the phone, picking which views to hide mail from opens as a sheet from the bottom, with OK at the end, instead of a dialog in the middle.
 - Fixed: on the iPhone Duo opened up, an account's pages in Settings (Profile, Aliases, Connection, Advanced) could not be scrolled. They scroll at any width now.
-- Fixed: the conversation mode button (Threads, Expandable threads, Messages) showed the same icon and no name on the phone, so you could not tell which was on. Each mode now has its own icon, and the name shows wherever the button has room.
+- Changed: with expandable conversations (the default), clicking or tapping a conversation in the list opens it and unfolds its replies under it. The arrow beside it still folds and unfolds without opening.
+- Changed: the conversation mode (Threads, Expandable threads, Messages) is chosen in Settings > Reading only; the button above the message list is gone.
 - Changed: on the phone, the quick action wheel a long press opens follows your finger: slide to an action and lift to run it, or slide back to the centre and lift to close it with nothing chosen. Lifting without moving still leaves it open for taps.
 - Fixed: on the phone, a conversation in the Inbox showed only the mail you received. The replies you sent now show in it too, from your Sent folder.
 - Fixed: on the phone, the sender shield always said the sender was not checked. The email on screen is now checked, as on the desktop.

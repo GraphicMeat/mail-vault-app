@@ -1,11 +1,11 @@
 /**
- * E2E Test: the three thread modes, driven from the list header
+ * E2E Test: the three thread modes (Settings > Reading > Conversations)
  *
  * `threadMode` decides what a conversation looks like in the list: one row
  * (grouped), one row that unfolds its replies in place (expandable), or no
- * threading at all (flat). The list toolbar's selector offers them, so the whole feature
- * is reachable without opening Settings — and each mode has a different row
- * shape, which is what this spec asserts.
+ * threading at all (flat). Each mode has a different row shape, which is what
+ * this spec asserts. In expandable mode a click on the row opens the
+ * conversation and unfolds it; the chevron alone unfolds and folds.
  *
  * Fixture: FRAGMENTED_SUBJECT. Its conversation is five messages, THREE of them
  * in INBOX (frag-0, frag-2, frag-4 from the partner) and two in Sent (our
@@ -33,20 +33,14 @@ async function visibleRows() {
       + `${(r.textContent || '').trim().slice(0, 50)}`));
 }
 
-/** The mode the toolbar selector reports, or null when it isn't there. */
+/** The mode setting (the list header has no picker; it lives in Settings). */
 const headerMode = () => browser.execute(() =>
-  document.querySelector('[data-testid="thread-mode-toggle"]')?.getAttribute('data-thread-mode') ?? null);
+  window.__SETTINGS_STORE__?.getState?.().threadMode ?? null);
 
-/** Select a mode using the real toolbar control. */
+/** Set the mode the way Settings does. */
 async function selectMode(mode) {
-  const clicked = await browser.execute(value => {
-    const select = document.querySelector('[data-testid="thread-mode-toggle"]');
-    if (!select || select.offsetHeight === 0) return false;
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, value);
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    return select.value === value;
-  }, mode);
-  expect(clicked).toBe(true);
+  await browser.execute(value => window.__SETTINGS_STORE__.getState().setThreadMode(value), mode);
+  expect(await headerMode()).toBe(mode);
 }
 
 /** Visible rows carrying the fixture's subject, thread rows and members alike. */
@@ -75,6 +69,21 @@ const disclosure = () => browser.execute((subj) => {
       && (r.textContent || '').includes(subj));
   return row?.querySelector('[data-testid="thread-expand"]')?.getAttribute('aria-expanded') ?? null;
 }, FRAGMENTED_SUBJECT);
+
+/** Click the fixture's thread row itself, away from its chevron. */
+async function clickThreadRow() {
+  const clicked = await browser.execute((subj) => {
+    const row = [...document.querySelectorAll('[data-testid="email-row"]')]
+      .find(r => r.offsetHeight > 0
+        && Number(r.getAttribute('data-thread-count') || 1) > 1
+        && (r.textContent || '').includes(subj));
+    const target = row?.querySelector('[data-testid="row-subject"]') || row;
+    if (!target) return false;
+    target.click();
+    return true;
+  }, FRAGMENTED_SUBJECT);
+  expect(clicked).toBe(true);
+}
 
 async function clickDisclosure() {
   const clicked = await browser.execute((subj) => {
@@ -112,7 +121,7 @@ const conversationUids = (merged) => browser.execute((subj, fromChat) => {
   return list.filter(e => norm(e.subject) === want).map(e => String(e.uid)).sort();
 }, FRAGMENTED_SUBJECT, merged);
 
-describe('Thread modes from the list header', function () {
+describe('Thread modes', function () {
   this.timeout(240_000);
 
   /** INBOX rows of the fixture conversation — read once the list is warm. */
@@ -213,6 +222,30 @@ describe('Thread modes from the list header', function () {
       },
     );
     expect(await disclosure()).toBe('false');
+  });
+
+  it('expandable: clicking the row opens the conversation and unfolds it', async function () {
+    const whole = await conversationUids(true);
+    await clickThreadRow();
+    await browser.waitUntil(
+      async () => (await memberRows()).length === whole.length,
+      {
+        timeout: 30_000,
+        interval: 500,
+        timeoutMsg: `a row click did not unfold: ${JSON.stringify(await memberRows())}; `
+          + `list: ${JSON.stringify(await visibleRows())}`,
+      },
+    );
+    expect(await disclosure()).toBe('true');
+    expect(await selectedThread()).not.toBe(null);
+
+    // A second click keeps it unfolded; only the chevron folds.
+    await clickThreadRow();
+    expect((await memberRows()).length).toBe(whole.length);
+    await clickDisclosure();
+    await browser.waitUntil(async () => (await memberRows()).length === 0,
+      { timeout: 30_000, interval: 500, timeoutMsg: 'member rows survived the fold' });
+    await browser.execute(() => window.__MAIL_STORE__?.getState?.().closeEmail?.());
   });
 
   it('flat: every message is its own row', async function () {

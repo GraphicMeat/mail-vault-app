@@ -1651,27 +1651,39 @@ describe('thread modes', () => {
     expect(container.querySelector('[data-thread-count]')).toBeNull();
   });
 
-  it('header selector lets users choose each conversation mode directly', async () => {
-    await mount('grouped');
-    const { useSettingsStore } = await import('../../stores/settingsStore');
-    const select = screen.getByRole('combobox', { name: 'Conversations' });
-    expect(select.value).toBe('grouped');
-    for (const value of ['flat', 'expandable', 'grouped']) {
-      fireEvent.change(select, { target: { value } });
-      expect(useSettingsStore.getState().setThreadMode).toHaveBeenLastCalledWith(value);
+  // The mode is a setting (Settings > Reading), not a list control.
+  it('the list header carries no conversation mode picker', async () => {
+    for (const mode of ['grouped', 'expandable', 'flat']) {
+      await mount(mode);
+      expect(screen.queryByTestId('thread-mode-toggle')).toBeNull();
+      expect(screen.queryByRole('combobox', { name: 'Conversations' })).toBeNull();
+      cleanup();
     }
   });
 
-  it('header button is hidden while the list is grouped by sender', async () => {
-    const { useSettingsStore } = await import('../../stores/settingsStore');
-    useSettingsStore.setState({ emailListGrouping: 'sender' });
-    try {
-      await mount('grouped');
-      expect(screen.queryByTestId('thread-mode-toggle')).toBeNull();
-      expect(screen.getByTestId('unread-filter-toggle')).toBeTruthy();
-    } finally {
-      useSettingsStore.setState({ emailListGrouping: 'chronological' });
-    }
+  // A click (or tap) on the conversation opens it and unfolds its replies in
+  // place; a second click keeps it unfolded. Only the chevron folds it.
+  it('expandable: clicking the thread row unfolds it and opens it', async () => {
+    const { container } = await mount('expandable');
+    const { useMailStore } = await import('../../stores/mailStore');
+    useMailStore.getState().selectThread.mockClear();
+    const row = () => container.querySelector('[data-thread-count="3"]');
+    fireEvent.click(row());
+    await settle();
+    expect(useMailStore.getState().selectThread).toHaveBeenCalledTimes(1);
+    expect(lastVirtualizerConfig.count).toBe(4);
+    expect(container.querySelectorAll('[data-testid="thread-member-row"]').length).toBe(3);
+
+    fireEvent.click(row());
+    await settle();
+    expect(lastVirtualizerConfig.count).toBe(4);
+  });
+
+  it('grouped: clicking the thread row opens it without unfolding', async () => {
+    const { container } = await mount('grouped');
+    fireEvent.click(container.querySelector('[data-thread-count="3"]'));
+    await settle();
+    expect(lastVirtualizerConfig.count).toBe(1);
   });
 
   it('expandable: the chevron unfolds the replies under the thread row, and folds them back', async () => {

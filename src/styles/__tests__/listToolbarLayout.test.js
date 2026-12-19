@@ -35,21 +35,6 @@ describe('list toolbar labels', () => {
   });
 });
 
-// Icon-only, the controls need ~398px (the split Hide view mail button
-// included) and the list
-// pane can be dragged to 300px. Between those the row would wrap by a few pixels at a time, so the
-// thread select drops to a row of its own for the whole narrow range, and the
-// height is then the same whatever a click does.
-describe('the thread select in the narrowest list', () => {
-  it('takes its own row from a width that still fits the icon-only controls', () => {
-    const at = css.search(/\.mail-thread-select \{ order: 1;/);
-    expect(at, 'the select-on-its-own-row rule').toBeGreaterThan(-1);
-    const opener = css.lastIndexOf('@container mail-list', at);
-    const width = Number(css.slice(opener, at).match(/max-width: (\d+)px/)?.[1]);
-    expect(width).toBeGreaterThanOrEqual(398);
-  });
-});
-
 // A labelled button is 28px tall (one line of 12px text plus padding); an
 // icon-only one was 26px, so the row changed height at the width the labels go.
 describe('the list/explorer switch', () => {

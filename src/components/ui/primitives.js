@@ -6,7 +6,6 @@ export const ControlToggle = 'button';
 export const SettingsSwitch = null;
 export const ReviewPicker = null;
 export const LanguagePicker = null;
-export const ThreadPicker = null;
 export const RowCheckbox = null;
 export const EditMessages = null;
 export const ReviewMailList = null;

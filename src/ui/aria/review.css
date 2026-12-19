@@ -104,26 +104,6 @@
     font-size: 11px;
   }
 }
-.review-threads.mail-thread-select {
-  padding: 0;
-}
-.review-threads button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  min-height: 30px;
-  padding: 0 7px;
-  border-radius: 7px;
-  border: 1px solid var(--mail-border);
-  background: var(--mail-bg);
-}
-.review-threads button span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.review-threads button[data-pressed],
 .review-language[data-pressed] {
   border-color: var(--mail-accent-text);
 }
