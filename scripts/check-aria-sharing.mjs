@@ -19,7 +19,7 @@ async function inventory(configFile, mode) {
   for (const chunk of bundle.output) {
     for (const [id, info] of Object.entries(chunk.modules || {})) {
       if (!info.renderedLength || id.startsWith('\0')) continue;
-      const path = relative(process.cwd(), id.split('?')[0]);
+      const path = relative(process.cwd(), id.split('?')[0]).replaceAll('\\', '/');
       if (/^src\/.*\.[jt]sx$/.test(path)) files.add(path);
     }
   }
@@ -74,6 +74,6 @@ console.log('Native JSX shared',union.filter(path=>mac.has(path)&&ios.has(path))
 for(const path of union) if(!mac.has(path)||!ios.has(path))console.log('Shell difference',path);
 // The keychain unlock animation belongs to the desktop keychain flow.
 const feature=path=>path==='src/components/StartupKeychainScreen.jsx'?false:path.startsWith('src/components/')||path.startsWith('src/features/')||path.startsWith('src/ui/')||path==='src/App.jsx';
-for(const path of desktop){
-  if(feature(path))assert(mac.has(path)&&ios.has(path),'Missing native UI '+path);
-}
+// Every one, not the first: a list to decide on in one pass.
+const missing=[...desktop].filter(path=>feature(path)&&!(mac.has(path)&&ios.has(path)));
+assert.deepEqual(missing.map(path=>path+(mac.has(path)?'':' (desktop)')+(ios.has(path)?'':' (phone)')),[],'Missing native UI');
