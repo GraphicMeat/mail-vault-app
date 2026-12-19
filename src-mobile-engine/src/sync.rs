@@ -620,6 +620,18 @@ fn sync_session(shared: &Shared, backend: &mut dyn Backend, job: &Job, gave_way:
         inbox_done();
         watched_pass(shared, backend, &job.account, job.deadline);
     }
+    // The phone's thread view joins INBOX with Sent: an account's refresh reads Sent's new
+    // headers too, so a reply sent from elsewhere joins its conversation without opening Sent.
+    // It gives way to a page pass like the list, and a failure there never fails the refresh.
+    if job.folder.is_none() && !job.quiet && out.is_ok() && !gave_way.get() {
+        if let Some(sent) = crate::followup::sent_folder(shared, &job.account) {
+            if let Ok(Some(path)) = folder_path(shared, &job.account, &sent) {
+                if !is_inbox(&path) {
+                    let _ = sync_folder(shared, backend, &job.account, &path, &|| crate::offline::page_waiting(shared, &job.account));
+                }
+            }
+        }
+    }
     // A pass that gave way lists when it goes on. The list's counts give way to a pass waiting
     // behind it (the folder the user just opened); the rest keep the counts they had until the
     // next list.

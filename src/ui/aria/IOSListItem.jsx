@@ -124,8 +124,12 @@ export function ListItem({
               if (reduce) x.set(v);
               else animate(x, v, { ...inertiaTransition, min: v, max: v });
             }}
-            onDragStart={() => {
+            // Where the row sat when the finger landed. By onDragStart the first move is
+            // already applied, and a row seen as open there kept that offset on release.
+            onPointerDownCapture={() => {
               dragStart.current = x.get();
+            }}
+            onDragStart={() => {
               // Cancel react-aria press event when dragging starts.
               document.dispatchEvent(new PointerEvent('pointercancel'));
             }}
@@ -139,7 +143,7 @@ export function ListItem({
             {onLeading && (
               <Button
                 className={'ios-delete ' + leading.className}
-                style={{ left: 'auto', right: '100%', width: 'max(100px,var(--x))' }}
+                style={{ left: 'auto', right: '100%', width: 'calc(var(--x))', justifyContent: 'flex-end' }}
                 onPress={() => {
                   reveal(null);
                   onLeading();
@@ -147,8 +151,10 @@ export function ListItem({
                 onFocus={() => x.set(100)}
                 onBlur={() => x.set(0)}
               >
-                {leading.icon}
-                {leading.label}
+                <span className="ios-action">
+                  {leading.icon}
+                  {leading.label}
+                </span>
               </Button>
             )}
             <motion.div
@@ -163,9 +169,9 @@ export function ListItem({
               <Button
                 className={('ios-delete ' + (trailingClass || '')).trim()}
                 style={{
-                  // Calculate the size of the button based on the drag position,
-                  // which is stored in a CSS variable above.
-                  width: 'max(100px, calc(-1 * var(--x)))',
+                  // The button fills the gap the swipe opened (stored in a CSS
+                  // variable above), so its label shows inside it.
+                  width: 'calc(-1 * var(--x))',
                   justifyContent: align,
                 }}
                 onPress={() => {
@@ -179,7 +185,7 @@ export function ListItem({
               >
                 <motion.span
                   initial={false}
-                  className="px-4"
+                  className="ios-action"
                   animate={{
                     // Whenever the alignment changes, perform a keyframe animation
                     // between the previous position and new position. This is done

@@ -700,3 +700,25 @@ fn a_newly_opened_folder_goes_before_the_rest_of_the_folder_list() {
     let statuses_before = after[..sent].iter().filter(|c| c.contains("STATUS")).count();
     assert!(statuses_before <= 1, "the list read {statuses_before} more folders before Sent: {after:?}");
 }
+
+/// The phone's thread view joins INBOX with Sent: an account's refresh brings in a reply sent
+/// from another device, without the user opening Sent.
+#[test]
+fn an_account_refresh_reads_sent_too() {
+    let server = MockImap::start(
+        Scenario::new()
+            .mailbox(inbox(vec![msg(1, "Question", 1)]))
+            .mailbox(Mailbox::new("Sent").with_attrs(&["\\HasNoChildren", "\\Sent"])),
+    );
+    let f = setup(&server);
+    f.sync(None);
+    server.mutate(|s| {
+        let mb = s.find_mut("Sent").unwrap();
+        let uid = mb.uid_next;
+        mb.add(msg(uid, "Re: Question", 0));
+    });
+    f.sync(None);
+    let sent = f.engine.rpc("mobile.messages.page", json!({ "accountId": f.account, "folder": "Sent", "cursor": null, "limit": 50 })).unwrap();
+    let subjects: Vec<&str> = sent["rows"].as_array().unwrap().iter().map(|r| r["subject"].as_str().unwrap()).collect();
+    assert_eq!(subjects, vec!["Re: Question"], "{sent}");
+}

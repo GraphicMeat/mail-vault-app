@@ -130,7 +130,7 @@ pub(crate) fn record_sent(shared: &Shared, account: &str, message_id: &str, fiel
 
 /// The account's Sent folder: the one the user picked (`sentFolder`), else the `\Sent` one as the
 /// list stores it, when it has one.
-fn sent_folder(shared: &Shared, account: &str) -> Option<String> {
+pub(crate) fn sent_folder(shared: &Shared, account: &str) -> Option<String> {
     shared
         .read(|c| {
             use rusqlite::OptionalExtension;

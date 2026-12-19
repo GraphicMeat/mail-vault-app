@@ -266,7 +266,8 @@ html[data-controls='aria'] .ios-face .ios-delete {
   font-size: 12px;
   line-height: 1.2;
   overflow-wrap: anywhere;
-  padding-inline: 6px;
+  /* The label's own box pads it (.ios-action). */
+  padding-inline: 0;
 }
 html[data-controls='aria'] .ios-face .ios-delete:is(.swipe-archive, .swipe-move) {
   background: #08775f;

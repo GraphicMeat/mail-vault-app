@@ -8,6 +8,7 @@ import {accountsInScope} from '../services/accountGroups';
 import {useMobileStore as phone,MAX_APPLY} from '../mobile/store';
 import {daemonCall as rpc,listen,takeNotificationTap} from '../mobile/transport';
 import {body,connection,deskAccount,header,phoneAccount,sentHeaders} from './transport';
+import {createManualRefreshThrottle} from '../utils/manualRefreshThrottle';
 
 const current=mail.getState;
 const set=mail.setState;
@@ -137,6 +138,13 @@ function bindSearch(){
     }catch(error){if(token===query){search.setState({isSearching:false,searchError:error.message});fail(error)}}
   }});
 }
+/** The refresh icon turns while the engine reports an account syncing, or a tap's refresh runs. */
+export function syncSpinner(engine=phone){
+  let tap=false;
+  const paint=()=>set({manualRefreshSpinning:tap||Object.values(engine.getState().syncState||{}).some(s=>s?.state==='syncing')});
+  engine.subscribe((next,prev)=>{if(next.syncState!==prev.syncState)paint()});
+  return on=>{tap=on;paint()};
+}
 export async function connectPhone(){
   const selected=()=>Array.from(current().selectedEmailIds,lookup);
   const active=()=>current().activeAccountId;
@@ -149,10 +157,12 @@ export async function connectPhone(){
     try{await Promise.all(current().accounts.filter(a=>current().unifiedInbox||a.id===active()).map(a=>
       rpc('mobile.sync.refresh',{accountId:a.id,folder:current().activeMailbox})));await refresh()}catch(error){fail(error)}
   }
+  // The engine queues the pass and answers at once: the icon follows its sync reports.
+  const refreshNow=createManualRefreshThrottle(sync,syncSpinner());
   set({init:async()=>{},activateAccount:(id,path)=>navigate(id,path||'INBOX'),setActiveAccount:id=>navigate(id),
     setUnifiedInbox:(enabled,group)=>navigate(active(),'INBOX',enabled,group),
     switchUnifiedFolder:path=>navigate(active(),path,true,current().unifiedGroup),
-    loadUnifiedInbox:refresh,loadEmails:refresh,loadMoreEmails:()=>loadMore(),refreshCurrentView:sync,refreshAllAccounts:sync,
+    loadUnifiedInbox:refresh,loadEmails:refresh,loadMoreEmails:()=>loadMore(),refreshCurrentView:refreshNow,refreshAllAccounts:sync,
     selectEmail,_cancelSelection:cancel,markSelectedAsRead:()=>act(selected(),'seen'),markSelectedAsUnread:()=>act(selected(),'unseen'),
     setSelectedFlagged:on=>act(selected(),on?'flag':'unflag'),toggleFlagged:key=>act([lookup(key)],lookup(key)?.flagged?'unflag':'flag'),
     deleteSelectedFromServer:()=>act(selected(),'delete'),deleteMessages:targets=>act(targets.map(t=>lookup(t.key)),'delete'),

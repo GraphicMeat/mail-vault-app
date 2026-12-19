@@ -13,6 +13,9 @@
 - Changed: Billing, Diagnostics and Help & Support close the Settings list and scroll with it, instead of staying pinned under it.
 - Changed: on the phone, an open email scrolls as one: its subject, sender and actions go up with the text instead of staying on screen.
 - Fixed: the sidebar's refresh button now turns for as long as the refresh runs, on every account, and the phone's top-bar refresh button turns too.
+- Fixed: on the phone, the refresh button now turns while mail is being fetched, including fetches the app starts by itself, not only for a moment after a tap.
+- Fixed: on the phone, a conversation could miss the replies you sent from another device until you opened Sent. Refreshing an account now brings in its Sent mail too, so threads stay whole.
+- Fixed: a swiped message row could stop part-way open or leave a sliver of its action showing after closing. It now always settles fully open or fully closed, and the action's label stays in view while the finger pulls the row.
 - Fixed: Fold all and Unfold all in the sidebar's More (…) menu now fold and unfold the account groups too, so they work on the phone. On the phone the menu opens as a sheet from the bottom.
 - Added: Customize Sidebar orders account groups too: drag the grip beside a group's name, or use its arrow keys, as in Settings > Accounts.
 - Fixed: on the phone, accounts could not be reordered by touch in Settings > Accounts or Customize Sidebar: a long press only lifted a square picture of the row. Drag the handle beside an account to move it.
