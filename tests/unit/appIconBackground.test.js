@@ -1,12 +1,13 @@
-// Home screen icons sit on black: the enamel artwork is dark-edged, and on the old purple fill it
-// was hard to see. Every opaque launcher image (iOS app icon sets, Android square launchers) must
-// have a black corner, the pixel outside the artwork.
+// Home screen icons: the enamel artwork is dark-edged, so the plain-launcher PNGs (src-tauri/icons/ios,
+// Android square launchers) sit on black and must have a black corner, the pixel outside the artwork.
+// The nine iOS app icon sets are full-bleed colour (2026-12-18): iOS masks the corners itself, so each
+// must be an opaque RGB PNG (App Store rejects alpha) whose corner is the artwork colour, never black.
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 
-/** RGB of pixel (0,0) of an 8-bit RGB or RGBA PNG. Row 0's first pixel is stored raw under every filter. */
-function cornerPixel(path) {
+/** Colour type and RGB of pixel (0,0) of an 8-bit RGB or RGBA PNG. Row 0's first pixel is stored raw under every filter. */
+function readCorner(path) {
   const png = readFileSync(path);
   let offset = 8;
   let colorType = null;
@@ -25,8 +26,9 @@ function cornerPixel(path) {
   }
   expect([2, 6], `${path} color type`).toContain(colorType);
   const raw = inflateSync(Buffer.concat(idat));
-  return [raw[1], raw[2], raw[3]];
+  return { colorType, rgb: [raw[1], raw[2], raw[3]] };
 }
+const cornerPixel = (path) => readCorner(path).rgb;
 
 const APPLE = 'src-tauri-mobile/gen/apple/Assets.xcassets';
 const appleSets = readdirSync(APPLE).filter((name) => name.endsWith('.appiconset'));
@@ -45,7 +47,13 @@ describe('launcher icon background', () => {
     expect(androidPngs.length).toBeGreaterThanOrEqual(10 * 5);
   });
 
-  it.each([...applePngs, ...iosPngs, ...androidPngs])('%s has a black corner', (path) => {
+  it.each(applePngs)('%s is opaque full-bleed colour, not black', (path) => {
+    const { colorType, rgb } = readCorner(path);
+    expect(colorType, 'RGB without an alpha channel').toBe(2);
+    expect(rgb).not.toEqual([0, 0, 0]);
+  });
+
+  it.each([...iosPngs, ...androidPngs])('%s has a black corner', (path) => {
     expect(cornerPixel(path)).toEqual([0, 0, 0]);
   });
 

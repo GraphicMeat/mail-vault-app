@@ -222,7 +222,7 @@ mod tests {
         CacheEntry { mailboxes, fetched_at, last_known_good, last_known_good_at: fetched_at }
     }
 
-    // tests/unit/emptyCacheCorruption.test.js and mailboxTree.test.js, isMailboxTreeComplete / countMailboxes.
+    // Ported from the JS isMailboxTreeComplete / countMailboxes.
     #[test]
     fn tree_completeness_table() {
         let cases: Vec<(&str, Vec<Value>, bool)> = vec![
@@ -284,7 +284,7 @@ mod tests {
         }
     }
 
-    // tests/unit/emptyCacheCorruption.test.js, isSuspiciousEmptyMailboxResult.
+    // Ported from the JS isSuspiciousEmptyMailboxResult.
     #[test]
     fn suspicious_empty_table() {
         let full = entry(Some(flat(&["INBOX", "Sent", "Trash"])), Some(NOW));
