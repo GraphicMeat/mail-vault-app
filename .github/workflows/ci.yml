@@ -27,6 +27,9 @@ on:
       - 'src-core/**'
       - 'src-daemon/**'
       - 'src-mock-imap/**'
+      - 'src-mock-jmap/**'
+      - 'src-mobile-engine/**'
+      - 'vendor/**'
       - 'src-render/**'
       - 'src-tauri/**'
       - 'tests/**'
@@ -62,7 +65,7 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          PATHS=(src src-core src-daemon src-mock-imap src-render src-tauri tests
+          PATHS=(src src-core src-daemon src-mock-imap src-mock-jmap src-mobile-engine vendor src-render src-tauri tests
             package.json package-lock.json Cargo.toml Cargo.lock
             ':(glob)vite.config.*' ':(glob)vitest.config.*'
             scripts/check-blitz-removal.sh .github/workflows/ci.yml)
@@ -127,7 +130,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libssl-dev libdbus-1-dev libfontconfig1-dev fonts-dejavu-core
-      - run: cargo test -p imap-proto -p mailvault-core -p mailvault-daemon -p mock-imap
+      - run: cargo test --no-fail-fast -p imap-proto -p outlook-pst -p mailvault-core -p mailvault-daemon -p mailvault-mobile-engine -p mock-imap -p mock-jmap
       # JS integration suite drives the same mock server through imapflow — an
       # independent client implementation cross-checking the mock. Replaced the
       # credential-gated live-conformance workflow.
