@@ -230,6 +230,27 @@ export function DemoShell({ children }) {
 
   useEffect(() => { trackDemoAcquisition('demo_open'); }, []);
 
+  // What the desktop app opens in a window of its own (Settings, and compose when set so): the
+  // demo has no second window, so the dialog is dressed as one (demo-shell.css) and its title
+  // bar moves it.
+  const composeOpenMode = useSettingsStore(s => s.composeOpenMode);
+  useEffect(() => {
+    document.documentElement.dataset.demoCompose = composeOpenMode === 'window' ? 'window' : 'app';
+    const onDown = event => {
+      if (event.button !== 0 || document.documentElement.dataset.shell === 'mobile') return;
+      const bar = event.target.closest?.('.settings-window:not(.settings-phone) :is(.settings-header, .settings-sidebar-heading), [data-demo-compose="window"] .compose-window [data-testid="compose-main"] > div:first-child');
+      if (!bar || event.target.closest('button,input,select,a')) return;
+      const box = bar.closest('.settings-window, .compose-window');
+      const [x, y] = (box.style.translate || '0px 0px').split(' ').map(parseFloat);
+      const move = e => { box.style.translate = `${x + e.clientX - event.clientX}px ${(y || 0) + e.clientY - event.clientY}px`; };
+      const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => { document.removeEventListener('pointerdown', onDown); delete document.documentElement.dataset.demoCompose; };
+  }, [composeOpenMode]);
+
   const tour = TOUR[tourStep];
   const explanation = customExplanation || copy(explanationKey);
   const tourCopy = useMemo(() => copy(tour.key), [locale, tour.key]);

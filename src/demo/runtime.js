@@ -9,6 +9,8 @@ const previewOnboarding = import.meta.env.MAILVAULT_ARIA_DEMO &&
   new URLSearchParams(globalThis.location?.search).get('onboarding') === '1';
 const settingsState = {
   onboardingComplete: !previewOnboarding, searchIndexReindexOffer: false, language: 'en',
+  // The demo shows compose the way a visitor would set the desktop app up: a window of its own.
+  composeOpenMode: 'window',
   cacheLimitMB: 128,
   linkSafetyEnabled: true, linkSafetyClickConfirm: true, trackerBlockingEnabled: true,
   trackerAlerts: {}, cleanupRules: [], cleanupRulesDisarmed: false, backupGlobalEnabled: true,

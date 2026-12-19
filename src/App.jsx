@@ -832,7 +832,7 @@ function App() {
             onDiscard={data => cleanupComposeDraft(data, 'discard', w.id)}
             onDraftCleanup={(data, kind) => cleanupComposeDraft(data, kind, w.id)}
             onSend={w.bugReport ? () => useSettingsStore.getState().setLastBugReportAt(Date.now()) : undefined}
-            onDetach={async data => composeWindowOwnerRef.current.detach({
+            onDetach={!isTauri ? undefined /* the demo and the phone have no windows */ : async data => composeWindowOwnerRef.current.detach({
               id: w.id,
               mode: w.mode || 'new',
               snapshot: { ...data, _composeWindowId: w.id },

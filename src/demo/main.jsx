@@ -10,6 +10,7 @@ import '../ui/workspace/mobile-lessons.css';
 import '../preview/phone.css';
 import '../styles/fold.css';
 import { watchDuo } from '../mobile/duo.js';
+import { installDeviceKeyboard } from './deviceKeyboard.js';
 
 const query = new URLSearchParams(location.search);
 if (query.get('layout') === 'phone') {
@@ -28,6 +29,7 @@ if (screenSize) {
     addEventListener: (...args) => window.addEventListener(...args),
     removeEventListener: (...args) => window.removeEventListener(...args),
   }, document.documentElement);
+  installDeviceKeyboard();
 }
 
 const root = ReactDOM.createRoot(document.getElementById('root'));

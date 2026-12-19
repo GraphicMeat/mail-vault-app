@@ -60,3 +60,36 @@ body[data-mailvault-demo][data-demo-panel="closed"] > .fixed.inset-0 { top: 48px
   .demo-actions .demo-button { font-size:0; gap:0; min-height:34px; min-width:34px; }
   .demo-download svg { display:none; }
 }
+
+/* What the desktop app opens in a window of its own: Settings always, compose when Settings >
+   Behavior says so. The demo has one window, so the dialog is dressed as one: no scrim, the app
+   behind stays live, the title bar moves it (DemoShell). A phone has one screen. */
+@media (min-width: 721px) {
+  html:not([data-shell=mobile]) {
+    & .fixed:has(> .settings-window:not(.settings-phone)),
+    &[data-demo-compose=window] .fixed:has(> .compose-window) { background: transparent; pointer-events: none; backdrop-filter: none; }
+    & .settings-window:not(.settings-phone),
+    &[data-demo-compose=window] .compose-window { pointer-events: auto; border-radius: 10px; box-shadow: 0 24px 70px #0009, 0 0 0 1px #0005; }
+    /* The dialog's own dimmed, blurred backdrop: a second window has none. */
+    & .fixed:has(> .settings-window:not(.settings-phone)) > .absolute.inset-0:not(.settings-window) { display: none; }
+    /* A settings window, not a sheet over the whole app; its lights sit in the sidebar's heading,
+       where the desktop app keeps them (window-frame.css). */
+    & .settings-window:not(.settings-phone) { max-width: 920px !important; max-height: 640px !important; }
+    & .settings-window:not(.settings-phone) .settings-header { user-select: none; }
+    & .settings-window:not(.settings-phone) .settings-sidebar-heading,
+    &[data-demo-compose=window] .compose-window [data-testid=compose-main] > div:first-child { position: relative; padding-left: 78px; user-select: none; }
+    & .settings-window:not(.settings-phone) .settings-sidebar-heading::before,
+    &[data-demo-compose=window] .compose-window [data-testid=compose-main] > div:first-child::before {
+      content: ''; position: absolute; left: 14px; top: 50%; width: 52px; height: 12px; translate: 0 -50%; pointer-events: none;
+      background: radial-gradient(circle at 6px 6px, #ff5f57 5.5px, transparent 6px), radial-gradient(circle at 26px 6px, #febc2e 5.5px, transparent 6px), radial-gradient(circle at 46px 6px, #28c840 5.5px, transparent 6px);
+    }
+  }
+}
+/* A device frame's keyboard (deviceKeyboard.js). */
+.demo-keyboard { position: fixed; inset: auto 0 0; z-index: 1000; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-evenly; padding: 6px 3px calc(6px + var(--phone-bottom, 0px)); background: color-mix(in srgb, var(--mail-surface) 80%, var(--mail-text) 20%); }
+.demo-keyboard[hidden] { display: none; }
+.demo-keyboard > div { display: flex; justify-content: center; gap: 5px; flex: 1; max-height: 54px; padding: 4px 0; }
+.demo-keyboard button { flex: 1 1 0; max-width: 64px; border: 0; border-radius: 6px; font: 400 18px/1 system-ui, sans-serif; color: var(--mail-text); background: var(--mail-surface); box-shadow: 0 1px 0 #0006; }
+.demo-keyboard button.wide { flex: 1.6 1 0; max-width: 110px; font-size: 14px; }
+.demo-keyboard button.space { flex: 5 1 0; max-width: none; font-size: 14px; }
+.demo-keyboard button:active { background: var(--mail-hover); }
