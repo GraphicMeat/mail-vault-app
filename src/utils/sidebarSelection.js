@@ -41,3 +41,12 @@ export function showAllInboxesRow(accountCount, hidden = {}) {
 export function sectionAccounts(section, folded) {
   return section.name !== null && folded ? [] : section.accounts;
 }
+
+/**
+ * What the app opens at launch, desktop and phone alike: `{ allInboxes: true }`,
+ * or `{ accountId }` for `fallback` (the account the caller would open on its own).
+ * `shownCount` is the accounts the sidebar shows; `hidden` is Customize Sidebar's.
+ */
+export function launchTarget(shownCount, hidden, fallback) {
+  return { allInboxes: showAllInboxesRow(shownCount, hidden), accountId: fallback };
+}

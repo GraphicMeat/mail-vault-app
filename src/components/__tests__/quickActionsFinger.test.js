@@ -57,3 +57,26 @@ it('leaves the wheel open for taps when the finger lifts where it pressed', () =
   expect(onDismiss).not.toHaveBeenCalled();
   expect(wedge.onclick).not.toHaveBeenCalled();
 });
+
+// A touch's scroll is decided when it lands: a browser that found no blocking touchmove listener
+// then sends the rest of that touch uncancelable, scrolls the list under the wheel and cancels
+// the pointer. So the listener is there before any finger lands, and blocks only while following.
+it('blocks touch scrolling with a listener that is in place before the finger lands', async () => {
+  vi.resetModules();
+  const spy = vi.spyOn(document, 'addEventListener');
+  const fresh = await import('../quickActionsFinger');
+  const early = spy.mock.calls.find(([type, , opts]) => type === 'touchmove' && opts?.passive === false);
+  spy.mockRestore();
+  expect(early).toBeTruthy();
+  const touchmove = () => {
+    const e = new Event('touchmove', { bubbles: true, cancelable: true });
+    document.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  expect(touchmove()).toBe(false);
+  stop = fresh.followFinger({ x: 100, y: 100 });
+  expect(touchmove()).toBe(true);
+  stop();
+  stop = null;
+  expect(touchmove()).toBe(false);
+});

@@ -371,6 +371,7 @@ pub(crate) const METHODS: &[Method] = &[
     row("bimi_logo", Domain::Unsubscribe, LEGACY),
     row("body.classify_links", Domain::Body, BODY_SCAN),
     row("body.info", Domain::Body, BODY_SCAN),
+    row("body.previews", Domain::Body, BODY_SCAN),
     row("body.scan", Domain::Body, BODY_SCAN).foreground(),
     row("body.verdicts", Domain::Body, BODY_SCAN),
     row("bulk.cancel", Domain::Bulk, secs(30)),

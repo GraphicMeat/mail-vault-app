@@ -55,6 +55,16 @@ export function shadowNextClick(win = window, ms = CLICK_SHADOW_MS) {
   return done;
 }
 
+// A touch's scroll is decided when it lands: with no blocking touchmove listener then, the
+// browser sends the rest of that touch uncancelable, scrolls the list under the wheel and cancels
+// the pointer, so the finger stops following. One listener, in place before any finger lands,
+// blocks only while a wheel follows one.
+// ponytail: page-wide, so every touch scroll waits on this one-line handler; scope it to the list scrollers if scroll start ever lags.
+let following = 0;
+if (typeof document !== 'undefined') {
+  document.addEventListener('touchmove', (e) => { if (following && e.cancelable) e.preventDefault(); }, { passive: false });
+}
+
 /**
  * Follows the primary pointer, still down at `{x, y}`, until it lifts. `onHot(wedge)` on each new
  * wedge under it (a haptic tick); `onDismiss()` when it lifts off the wedges after moving. While it
@@ -77,9 +87,13 @@ export function followFinger({ x, y, onDismiss, onHot, win = window }) {
       if (hot) onHot?.(hot);
     }
   };
+  const release = () => {
+    if (down) following--;
+    down = false;
+  };
   const lift = (e, run) => {
     if (!down || !e.isPrimary) return;
-    down = false;
+    release();
     e.stopPropagation();
     shadowNextClick(win);
     const el = hot;
@@ -89,17 +103,15 @@ export function followFinger({ x, y, onDismiss, onHot, win = window }) {
   };
   const up = (e) => lift(e, true);
   const cancel = (e) => lift(e, false);
-  const touch = (e) => { if (down && e.cancelable) e.preventDefault(); };
   win.addEventListener('pointermove', move, true);
   win.addEventListener('pointerup', up, true);
   win.addEventListener('pointercancel', cancel, true);
-  doc.addEventListener('touchmove', touch, { passive: false });
+  following++;
   return () => {
-    down = false;
+    release();
     win.removeEventListener('pointermove', move, true);
     win.removeEventListener('pointerup', up, true);
     win.removeEventListener('pointercancel', cancel, true);
-    doc.removeEventListener('touchmove', touch);
     root.classList.remove('mv-wheel-open');
     hot = hotWedge(hot, null);
   };

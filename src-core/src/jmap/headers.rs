@@ -175,6 +175,7 @@ pub fn to_header(email: &Value, uid: u32) -> EmailHeader {
         list_id: raw_header(email, "header:List-Id"),
         precedence: raw_header(email, "header:Precedence"),
         auto_reply: auto_reply(email),
+        snippet: text("preview").filter(|p| !p.trim().is_empty()),
     }
 }
 
@@ -191,5 +192,13 @@ mod tests {
         });
         let row = serde_json::to_value(to_header(&email, 1)).unwrap();
         assert_eq!(row["dkimSignature"], "a=rsa-sha256; d=brand.test; s=k1");
+    }
+
+    #[test]
+    fn a_jmap_row_carries_the_preview_as_its_snippet() {
+        let row = serde_json::to_value(to_header(&serde_json::json!({"id": "e1", "preview": "Hello there"}), 1)).unwrap();
+        assert_eq!(row["snippet"], "Hello there");
+        let bare = serde_json::to_value(to_header(&serde_json::json!({"id": "e2"}), 2)).unwrap();
+        assert!(bare.get("snippet").is_none());
     }
 }

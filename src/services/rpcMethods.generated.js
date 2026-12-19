@@ -59,6 +59,7 @@ export const RPC_METHODS = Object.freeze([
   "bimi_logo",
   "body.classify_links",
   "body.info",
+  "body.previews",
   "body.scan",
   "body.verdicts",
   "bulk.cancel",

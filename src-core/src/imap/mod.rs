@@ -18,7 +18,7 @@ use crate::net::tls_failure_reason;
 use crate::net_activity::{NetEvent, Protocol};
 use crate::transfer_stats::CountingStream;
 
-pub use parts::{fetch_parts, fetch_section, fetch_section_range, fetch_selected_section_range, parts_of, PartInfo};
+pub use parts::{fetch_parts, fetch_parts_many, fetch_section, fetch_section_range, fetch_selected_section_range, parts_of, PartInfo};
 pub use listing::{find_role_mailbox, resolve_trash_path, TRASH_CANDIDATES};
 use listing::{ensure_role_mailbox, list_names, RoleMailboxError};
 pub use pool::{ImapPool, ImapSession, ImapTransport};
@@ -270,6 +270,10 @@ pub struct EmailHeader {
     /// row from before this field (no key at all) tells itself apart.
     #[serde(rename = "autoReply", serialize_with = "empty_when_none")]
     pub auto_reply: Option<String>,
+    /// The provider's own preview line (JMAP `preview`, Graph `bodyPreview`);
+    /// an IMAP row has none until `body.previews` stamps one into the cache.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub snippet: Option<String>,
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -3436,6 +3440,7 @@ fn parse_header_from_fetch(fetch: &Fetch) -> Result<EmailHeader, String> {
         list_id,
         precedence,
         auto_reply,
+        snippet: None,
     })
 }
 

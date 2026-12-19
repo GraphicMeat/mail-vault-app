@@ -58,6 +58,7 @@
   {"name": "bimi_logo", "replySecs": null},
   {"name": "body.classify_links", "replySecs": 30},
   {"name": "body.info", "replySecs": 30},
+  {"name": "body.previews", "replySecs": 30},
   {"name": "body.scan", "replySecs": 30},
   {"name": "body.verdicts", "replySecs": 30},
   {"name": "bulk.cancel", "replySecs": 30},

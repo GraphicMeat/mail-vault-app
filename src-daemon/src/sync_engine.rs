@@ -2857,6 +2857,7 @@ mod tests {
             list_id: None,
             precedence: None,
             auto_reply: None,
+            snippet: None,
         }
     }
 

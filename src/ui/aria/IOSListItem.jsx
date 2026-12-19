@@ -3,6 +3,7 @@
 // Adapted for JSX, MailVault theme, reduced motion, trackpads and confirmed deletion.
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, GridListItem } from 'react-aria-components';
+import { swipeSnap } from '../../utils/swipeGesture.js';
 import {
   motion,
   animate,
@@ -43,6 +44,7 @@ export function ListItem({
   ...props
 }) {
   let ref = useRef(null);
+  const dragStart = useRef(0);
   let x = useMotionValue(initialSwipe === 'leading' ? 100 : initialSwipe === 'trailing' ? -100 : 0);
   const reduce = useReducedMotion();
   useEffect(() => {
@@ -92,7 +94,9 @@ export function ListItem({
                 Math.abs(e.deltaX) < Math.max(4, Math.abs(e.deltaY))
               )
                 return;
-              const next = e.deltaX > 0 ? (onRemove ? -100 : 0) : onLeading ? 100 : 0;
+              let next = e.deltaX > 0 ? (onRemove ? -100 : 0) : onLeading ? 100 : 0;
+              // An open row closes before the other side can open.
+              if (Math.sign(next) === -Math.sign(x.get())) next = 0;
               reveal(next ? id : null);
               x.set(next);
             }}
@@ -102,10 +106,11 @@ export function ListItem({
                 : undefined
             }
             dragConstraints={{ right: onLeading ? undefined : 0, left: onRemove ? undefined : 0 }}
-            onDragEnd={(e, { offset }) => {
+            onDragEnd={() => {
               // If the user dragged past 80% of the width, remove the item
               // otherwise animate back to the nearest snap point.
-              let v = offset.x < -20 && onRemove ? -100 : offset.x > 20 && onLeading ? 100 : 0;
+              // ponytail: the rest gap applies where the row settles, not while framer drags it; hold x at 0 in onDrag if that shows.
+              let v = swipeSnap({ start: dragStart.current, pos: x.get(), leading: !!onLeading, trailing: !!onRemove });
               let width = ref.current?.offsetWidth ?? 0;
               if (onLeading && width * 0.8 < x.get()) {
                 v = 0;
@@ -120,6 +125,7 @@ export function ListItem({
               else animate(x, v, { ...inertiaTransition, min: v, max: v });
             }}
             onDragStart={() => {
+              dragStart.current = x.get();
               // Cancel react-aria press event when dragging starts.
               document.dispatchEvent(new PointerEvent('pointercancel'));
             }}

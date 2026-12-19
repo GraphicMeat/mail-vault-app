@@ -66,6 +66,27 @@ describe('SwipeRow renders an action only for the side being revealed', () => {
     expect(acts()).toEqual([]);
   });
 
+  it('a drag that turns back past the start rests at no action before the other side shows', () => {
+    const { row, acts, onAction } = renderSwipe();
+    const move = (x) => fireEvent.pointerMove(row, { pointerId: 1, clientX: x, clientY: 21, isPrimary: true });
+    dragRow(row, 60, { release: false }); // leading, 60px
+    expect(acts()).toEqual(['leading']);
+    move(20 - 30); // 30px past the start: the rest gap
+    expect(acts()).toEqual([]);
+    expect(row.style.transform).toBe('');
+    move(20 - 120); // far past it: the other side follows
+    expect(acts()).toEqual(['trailing']);
+    fireEvent.pointerUp(row, { pointerId: 1, clientX: 20 - 120, clientY: 21, isPrimary: true });
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it('an open row dragged back just past the start closes, it does not open the other side', () => {
+    const { row, acts } = renderSwipe({ initialOpen: 'leading' });
+    dragRow(row, -130); // open leading row (about 88px) dragged to about -40
+    expect(acts()).not.toContain('trailing');
+    expect(row.style.transform).toBe('');
+  });
+
   it('a row settling closed keeps its action until the slide ends', () => {
     const { row, acts, swipe } = renderSwipe();
     dragRow(row, 60);

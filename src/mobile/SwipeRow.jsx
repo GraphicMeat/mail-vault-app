@@ -13,6 +13,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { haptic } from './haptics.js';
 import { inEdgeZone } from './gestures/recognizers.js';
+import { detent } from '../utils/swipeGesture.js';
 
 /** How far (px) an open row stays slid, at the least: a wider icon and label slide it further. */
 export const SWIPE_OPEN = 88;
@@ -162,11 +163,13 @@ export default function SwipeRow({ leading, trailing, onAction, initialOpen = nu
       }
       if (Math.abs(dx) <= SLOP) return;
       d.axis = 'x';
+      // The side this swipe goes to: turning back past the start rests at no action first.
+      d.dir = Math.sign(d.base) || Math.sign(dx);
       swiped.current = true;
       try { content.current?.setPointerCapture?.(e.pointerId); } catch { /* not capturable: fine */ }
     }
     d.dx = dx;
-    let x = Math.max(-d.width, Math.min(d.width, d.base + dx));
+    let x = Math.max(-d.width, Math.min(d.width, detent(d.base + dx, d.dir)));
     // Physical right is the leading side in a left-to-right layout.
     const lead = d.rtl ? -x : x;
     if ((lead > 0 && !leading) || (lead < 0 && !trailing)) x = 0;

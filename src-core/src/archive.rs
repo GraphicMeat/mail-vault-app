@@ -807,7 +807,7 @@ async fn fetch_imap(
     let (in_reply_to, references) = parse_threading_headers(&raw_bytes);
 
     // Generate snippet from text body
-    let snippet = crate::vault_eml::preview_snippet(email.text.as_deref());
+    let snippet = crate::vault_eml::preview_snippet(email.text.as_deref(), email.html.as_deref());
 
     let index_entry = serde_json::json!({
         "uid": email.uid,
@@ -899,7 +899,7 @@ pub fn custody_entry_from_raw(uid: u32, raw: &[u8], flags: &[String]) -> serde_j
             "message_id": p.message_id,
             "in_reply_to": in_reply_to,
             "references": references,
-            "snippet": crate::vault_eml::preview_snippet(p.text.as_deref()),
+            "snippet": crate::vault_eml::preview_snippet(p.text.as_deref(), p.html.as_deref()),
             "source": "local",
             "_external_copy_failed": false,
         }),

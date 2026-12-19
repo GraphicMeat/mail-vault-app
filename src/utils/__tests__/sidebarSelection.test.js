@@ -1,6 +1,6 @@
 // The one selection rule the desktop sidebar and the phone drawer share (utils/sidebarSelection.js).
 import { describe, it, expect } from 'vitest';
-import { sidebarSelection, folderMarked, showAllInboxesRow, sectionAccounts } from '../sidebarSelection.js';
+import { sidebarSelection, folderMarked, showAllInboxesRow, sectionAccounts, launchTarget } from '../sidebarSelection.js';
 
 describe('sidebarSelection', () => {
   it('an account folder marks the account and the folder, nothing unified', () => {
@@ -52,5 +52,17 @@ describe('the rows drawn', () => {
     expect(sectionAccounts({ name: 'Work', accounts }, true)).toEqual([]);
     expect(sectionAccounts({ name: 'Work', accounts }, false)).toBe(accounts);
     expect(sectionAccounts({ name: null, accounts }, true)).toBe(accounts);
+  });
+});
+
+describe('launchTarget', () => {
+  it('opens All Inboxes at launch once two accounts are shown', () => {
+    expect(launchTarget(2, {}, 'a1')).toEqual({ allInboxes: true, accountId: 'a1' });
+  });
+  it('opens the one account when only one is shown', () => {
+    expect(launchTarget(1, {}, 'a1')).toEqual({ allInboxes: false, accountId: 'a1' });
+  });
+  it('opens the account when Customize Sidebar hides All Inboxes', () => {
+    expect(launchTarget(3, { allInboxes: true }, 'a1')).toEqual({ allInboxes: false, accountId: 'a1' });
   });
 });

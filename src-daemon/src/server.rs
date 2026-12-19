@@ -4066,7 +4066,9 @@ mod tests {
                 let since = state.sync_engine.change_gen();
                 let mut new = crate::jmap_test_support::email("code-e9", "Password Reset Request",
                     "2026-10-04T10:00:00Z");
-                new.raw = "From: Codes <codes@example.test>\r\nTo: alice@example.test\r\nSubject: Password Reset Request\r\nDate: Sun, 04 Oct 2026 10:00:00 +0000\r\nMessage-ID: <code-e9@x>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nYour verification code is 364758.\r\n".into();
+                new.raw = "From: Codes <codes@example.test>\r\nTo: alice@example.test\r\nSubject: Password Reset Request\r\nDate: Sun, 04 Oct 2026 10:00:00 +0000\r\nMessage-ID: <code-e9@x>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nHello Alice, someone asked to reset the password of your account today.\r\n\r\nYour verification code is 364758.\r\n".into();
+                // The code sits past the JMAP `preview` (the row's snippet, 64 chars in the mock),
+                // so only the body can offer it.
                 mock.mutate(|server| server.add_email("acc1", "mb-inbox", new));
                 let request_id = if fail_body { "s4-jmap-code-fail" } else { "s4-jmap-code" };
                 let accepted = boxed_request(&state, req("sync.refresh", json!({

@@ -70,6 +70,10 @@ CREATE TABLE files (
 /// Meta key: the one-time drop of parses whose snippet is HTML source ran.
 const HTML_SNIPPETS_REPARSED: &str = "html_snippets_reparsed";
 
+/// Meta key: the one-time drop of parses whose snippet is empty (an HTML-only
+/// body, read before `preview_snippet` fell back to the HTML part) ran.
+const EMPTY_SNIPPETS_REPARSED: &str = "empty_snippets_reparsed";
+
 /// Stored in `light_row` for a file that does not parse as mail, so it is
 /// parsed once like any other and then skipped by `light_rows`.
 const UNPARSEABLE: &str = "";
@@ -189,6 +193,12 @@ fn init(conn: &Connection, root: &str) -> rusqlite::Result<()> {
         conn.execute_batch(&format!(
             "BEGIN; UPDATE files SET light_row = NULL WHERE light_row LIKE '%\"snippet\":\"<%'; \
              INSERT INTO meta(key, value) VALUES ('{HTML_SNIPPETS_REPARSED}', '1'); COMMIT;"
+        ))?;
+    }
+    if get(EMPTY_SNIPPETS_REPARSED)?.is_none() {
+        conn.execute_batch(&format!(
+            "BEGIN; UPDATE files SET light_row = NULL WHERE light_row LIKE '%\"snippet\":\"\"%'; \
+             INSERT INTO meta(key, value) VALUES ('{EMPTY_SNIPPETS_REPARSED}', '1'); COMMIT;"
         ))?;
     }
     conn.query_row("SELECT account_id, vault_dir, uid, filename, size, mtime_ns, seq, light_row, flags FROM files LIMIT 0", [], |_| Ok(()))
@@ -927,6 +937,31 @@ mod tests {
         drop(reg);
         let reg = VaultRegistry::open(&f.app, &f.root);
         assert_eq!(rows(&reg)[0].as_deref(), Some(r#"{"uid":1,"snippet":"<b>kept</b>"}"#), "runs once, not on every open");
+    }
+
+    /// A parse stored before an HTML-only body was previewed has an empty
+    /// snippet: dropped once, so it is parsed again. Other parses stay.
+    #[test]
+    fn a_stored_parse_with_an_empty_snippet_is_dropped_once() {
+        let f = fixture();
+        {
+            let reg = VaultRegistry::open(&f.app, &f.root);
+            let g = guard(&reg.conn);
+            let conn = g.as_ref().unwrap();
+            for (uid, row) in [(1, r#"{"snippet":"","uid":1}"#), (2, r#"{"snippet":"Hello","uid":2}"#)] {
+                conn.execute(
+                    "INSERT INTO files (account_id, vault_dir, uid, filename, size, mtime_ns, seq, light_row) VALUES ('acct', 'INBOX', ?1, 'f', 0, 0, 1, ?2)",
+                    rusqlite::params![uid, row],
+                )
+                .unwrap();
+            }
+            conn.execute("DELETE FROM meta WHERE key = 'empty_snippets_reparsed'", []).unwrap();
+        }
+        let reg = VaultRegistry::open(&f.app, &f.root);
+        let g = guard(&reg.conn);
+        let mut stmt = g.as_ref().unwrap().prepare("SELECT light_row FROM files ORDER BY uid").unwrap();
+        let rows: Vec<Option<String>> = stmt.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(rows, vec![None, Some(r#"{"snippet":"Hello","uid":2}"#.to_string())]);
     }
 
     #[test]

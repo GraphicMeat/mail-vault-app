@@ -118,8 +118,14 @@ struct Reply {
 /// lines for other messages (a server's unsolicited flag news) are skipped. async-imap's
 /// `Fetch` would hide the difference between a `BODY[n] NIL` item and no item at all.
 async fn fetch_uid(session: &mut ImapSession, uid: u32, spec: &str, want: Option<&SectionPath>) -> Result<Vec<Reply>, String> {
+    let lines = fetch_set(session, &uid.to_string(), spec, want).await?;
+    Ok(lines.into_iter().filter(|(u, _)| *u == uid).map(|(_, r)| r).collect())
+}
+
+/// `fetch_uid` over a uid set (`1,5,9`): every line that names a uid, with it.
+async fn fetch_set(session: &mut ImapSession, set: &str, spec: &str, want: Option<&SectionPath>) -> Result<Vec<(u32, Reply)>, String> {
     use imap_proto::{Response, Status};
-    let command = format!("UID FETCH {uid} {spec}");
+    let command = format!("UID FETCH {set} {spec}");
     patient(async {
         let id = session.run_command(&command).await.map_err(|e| format!("{command} failed: {e}"))?;
         let mut out = Vec::new();
@@ -148,8 +154,8 @@ async fn fetch_uid(session: &mut ImapSession, uid: u32, spec: &str, want: Option
                             _ => {}
                         }
                     }
-                    if this_uid == Some(uid) {
-                        out.push(r);
+                    if let Some(uid) = this_uid {
+                        out.push((uid, r));
                     }
                 }
                 _ => {}
@@ -180,6 +186,24 @@ pub async fn fetch_parts(session: &mut ImapSession, mailbox: &str, uid: u32) -> 
         return Ok((None, mbox.uid_validity));
     };
     Ok((Some(parts), mbox.uid_validity))
+}
+
+/// Selects `mailbox` once and lists the parts of every uid in `uids` with one `UID FETCH`,
+/// with the mailbox's UIDVALIDITY. A uid the server did not answer for is left out (gone, or
+/// never there): no per-uid proof, so a caller must not read absence as deletion.
+pub async fn fetch_parts_many(session: &mut ImapSession, mailbox: &str, uids: &[u32]) -> Result<(std::collections::HashMap<u32, Vec<PartInfo>>, Option<u32>), String> {
+    let mbox = select_mailbox(session, mailbox).await?;
+    let mut out = std::collections::HashMap::new();
+    if uids.is_empty() {
+        return Ok((out, mbox.uid_validity));
+    }
+    let set = uids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+    for (uid, r) in fetch_set(session, &set, "(UID BODYSTRUCTURE)", None).await? {
+        if let Some(parts) = r.parts {
+            out.entry(uid).or_insert(parts);
+        }
+    }
+    Ok((out, mbox.uid_validity))
 }
 
 /// One part's body: `UID FETCH uid (UID BODYSTRUCTURE BODY.PEEK[section])`, decoded per the

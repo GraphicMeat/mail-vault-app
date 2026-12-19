@@ -43,6 +43,7 @@ vi.mock('../../stores/mailStore', () => {
 const { EmailRow, CompactEmailRow, listRowHeight, SNIPPET_LINE_PX } = await import('../EmailRow');
 const { ThreadRow, CompactThreadRow } = await import('../ThreadRow');
 const { useSettingsStore } = await import('../../stores/settingsStore');
+const { usePreviewStore, previewKey } = await import('../../stores/previewStore');
 
 const SNIPPET = 'Hi Ann, the invoice for September is attached. Let me know if anything looks off.';
 const email = (extra = {}) => ({
@@ -94,6 +95,14 @@ for (const [name, renderRow] of Object.entries(rows)) {
       act(() => useSettingsStore.setState({ listPreviewLines: 1 }));
       const { container } = render(renderRow(email({ previewText: undefined, snippet: 'From the vault' })));
       expect(container.querySelector('[data-testid="row-snippet"]')?.textContent).toBe('From the vault');
+    });
+
+    it('shows the text the daemon found for a row that came without one', () => {
+      act(() => useSettingsStore.setState({ listPreviewLines: 1 }));
+      act(() => usePreviewStore.setState({ texts: { [previewKey('acct-1', 'INBOX', 42)]: 'Asked for on screen' } }));
+      const { container } = render(renderRow(email({ previewText: undefined })));
+      expect(container.querySelector('[data-testid="row-snippet"]')?.textContent).toBe('Asked for on screen');
+      act(() => usePreviewStore.setState({ texts: {} }));
     });
 
     // The sender column is a share of its container: a row with a preview

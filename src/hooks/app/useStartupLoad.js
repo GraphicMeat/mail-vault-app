@@ -6,6 +6,8 @@ import { tErr } from '../../i18n/index.js';
 import { startNotificationDeleteBridge, startNotificationOpenBridge } from '../../utils/notificationOpen';
 import { useCodeBubbleStore } from '../../stores/codeBubbleStore';
 import { useStartupKeychain } from './useStartupKeychain';
+import { launchTarget } from '../../utils/sidebarSelection';
+import { normalizeSidebarHidden } from '../../utils/sidebarCustomize';
 
 // Debug: log to Rust side via invoke
 const debugLog = (...args) => {
@@ -76,9 +78,11 @@ export function useStartupLoad({ setPendingOperation, openMailTarget }) {
 
           // activateAccount handles all local cache + server loading in parallel
           if (!useMailStore.getState().unifiedInbox) {
-            // The multi-account review starts where the account marks are visible.
+            // Every launch opens All Inboxes, wherever the sidebar shows it.
             const mail = useMailStore.getState();
-            const opening = import.meta.env.MAILVAULT_ARIA_DEMO && accounts.length > 1
+            const { hiddenAccounts, sidebarHidden } = useSettingsStore.getState();
+            const shown = accounts.filter(a => !hiddenAccounts[a.id]).length;
+            const opening = launchTarget(shown, normalizeSidebarHidden(sidebarHidden), firstVisible.id).allInboxes
               ? mail.setUnifiedInbox(true)
               : mail.activateAccount(firstVisible.id, 'INBOX');
             opening.catch(e => console.warn('[QuickLoad] Opening inbox failed (non-fatal):', e));

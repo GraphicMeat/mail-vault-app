@@ -284,9 +284,16 @@ pub fn parse_eml_bytes_light(raw: &[u8], uid: u32, flags: Vec<String>) -> Result
 }
 
 /// The list preview of a body: its first 150 chars, line breaks flattened.
+/// No text part (or a blank one): the HTML part's text, whitespace folded.
 /// Shared by the archive runner's reply and the vault registry's light rows.
-pub fn preview_snippet(text: Option<&str>) -> String {
-    crate::search_index::text::text_part_text(text.unwrap_or("")).chars().take(150).collect::<String>().replace('\n', " ").replace('\r', "")
+pub fn preview_snippet(text: Option<&str>, html: Option<&str>) -> String {
+    let snippet = crate::search_index::text::text_part_text(text.unwrap_or("")).chars().take(150).collect::<String>().replace('\n', " ").replace('\r', "");
+    match html {
+        Some(html) if snippet.trim().is_empty() => {
+            crate::search_index::text::html_to_text(html).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(150).collect()
+        }
+        _ => snippet,
+    }
 }
 
 /// The vault registry's stored row for one message: `LightEmail` without
@@ -295,7 +302,7 @@ pub fn preview_snippet(text: Option<&str>) -> String {
 /// `flags` and `isArchived` from the current name. `None` when it is not mail.
 pub fn light_row_json(raw: &[u8], uid: u32) -> Option<String> {
     let email = parse_eml_bytes_light(raw, uid, Vec::new()).ok()?;
-    let snippet = preview_snippet(email.text.as_deref());
+    let snippet = preview_snippet(email.text.as_deref(), email.html.as_deref());
     let mut row = serde_json::to_value(&email).ok()?;
     let obj = row.as_object_mut()?;
     for k in ["text", "html", "flags"] {
@@ -491,6 +498,13 @@ mod tests {
     }
 
     #[test]
+    fn an_html_only_light_row_previews_the_html_text() {
+        let raw = "From: A <a@x.test>\r\nSubject: Hi\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><head><style>p{color:red}</style></head><body><p>Hello</p>\r\n\r\n<p>  world</p></body></html>\r\n";
+        let row: serde_json::Value = serde_json::from_str(&light_row_json(raw.as_bytes(), 1).unwrap()).unwrap();
+        assert_eq!(row["snippet"], "Hello world");
+    }
+
+    #[test]
     fn a_light_row_has_no_body_or_flags_and_carries_the_snippet() {
         let long = "x".repeat(200);
         let raw = format!("From: A <a@x.test>\r\nSubject: Hi\r\n\r\nline one\r\nline two {long}");
@@ -505,9 +519,9 @@ mod tests {
         assert!(!snippet.contains('\r') && !snippet.contains('\n'));
         assert!(snippet.chars().count() <= 150);
         // 150 chars are taken first, so the stripped `\r` counted toward them.
-        let flat = preview_snippet(Some(&format!("a\r\nb{long}")));
+        let flat = preview_snippet(Some(&format!("a\r\nb{long}")), None);
         assert_eq!(flat, format!("a b{}", "x".repeat(146)));
-        assert_eq!(preview_snippet(None), "");
+        assert_eq!(preview_snippet(None, None), "");
     }
 
     // A search hit and a vault read have no header sync row behind them, so

@@ -10,6 +10,7 @@ import { isOutgoingRow } from '../utils/sentFolder';
 import { listRowGround } from '../utils/listRowGround';
 import { getCachedAlerts } from '../services/bodyScan';
 import { useMailStore } from '../stores/mailStore';
+import { usePreviewStore, previewKey, requestPreview } from '../stores/previewStore';
 import { emailScopeKey, selectionKey } from '../stores/slices/unifiedHelpers';
 import { useCustodyLanding } from '../hooks/useCustodyLanding';
 import { LinkAlertIcon } from './LinkAlertIcon';
@@ -133,7 +134,17 @@ export function listRowHeight(compact, previewLines = 0, density = 'comfortable'
  */
 export function RowSnippet({ email }) {
   const lines = useRowPreviewLines();
-  const text = cleanPreviewText(email?.previewText || email?.snippet);
+  const own = cleanPreviewText(email?.previewText || email?.snippet);
+  const { activeAccountId, activeMailbox, unifiedInbox } = useMailStore.getState();
+  const accountId = email?._accountId || activeAccountId;
+  // A merged list's row names its own folder; without one there is nothing to ask for.
+  const mailbox = email?._mailbox || (unifiedInbox ? null : activeMailbox);
+  const asked = usePreviewStore(s => (own || !email ? undefined : s.texts[previewKey(accountId, mailbox, email.uid)]));
+  // A row on screen without a preview line asks the daemon for one (previewStore).
+  React.useEffect(() => {
+    if (lines && !own && email && email.uid != null) requestPreview(accountId, mailbox, email.uid, email.messageId);
+  }, [lines, own, accountId, mailbox, email?.uid, email?.messageId]);
+  const text = own || cleanPreviewText(asked);
   if (!lines || !text) return null;
   return (
     <div data-testid="row-snippet" dir="auto" className="row-snippet" style={{ WebkitLineClamp: lines, maxHeight: lines * SNIPPET_LINE_PX }}>

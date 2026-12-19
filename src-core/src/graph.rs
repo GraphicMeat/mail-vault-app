@@ -76,7 +76,7 @@ fn messages_list_url(base: &str, folder_id: &str, top: u32, skip: u32, before: O
     let filter = before.map(|b| format!("&$filter=receivedDateTime le {b}")).unwrap_or_default();
     let folder_id = percent_encode(folder_id);
     format!(
-        "{base}/me/mailFolders/{folder_id}/messages?$top={top}&$skip={skip}{filter}&$select=id,subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,isRead,hasAttachments,internetMessageId&$orderby=receivedDateTime desc"
+        "{base}/me/mailFolders/{folder_id}/messages?$top={top}&$skip={skip}{filter}&$select=id,subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,isRead,hasAttachments,internetMessageId,bodyPreview&$orderby=receivedDateTime desc"
     )
 }
 
@@ -134,6 +134,8 @@ pub struct GraphMessage {
     pub internet_message_id: Option<String>,
     pub body: Option<GraphBody>,
     pub internet_message_headers: Option<Vec<GraphHeader>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_preview: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -263,6 +265,7 @@ impl GraphMessage {
             list_id: self.get_header("List-Id"),
             precedence: self.get_header("Precedence"),
             auto_reply: None,
+            snippet: self.body_preview.clone().filter(|p| !p.trim().is_empty()),
         }
     }
 
@@ -2149,6 +2152,14 @@ mod tests {
     }
 
     #[test]
+    fn a_listed_row_carries_the_body_preview_as_its_snippet() {
+        assert!(messages_list_url("https://g.test/v1.0", "fld", 10, 0, None).contains(",bodyPreview"));
+        let msg: GraphMessage = serde_json::from_value(serde_json::json!({"id": "m1", "bodyPreview": "Hello there"})).unwrap();
+        let row = serde_json::to_value(msg.to_email_header(1)).unwrap();
+        assert_eq!(row["snippet"], "Hello there");
+    }
+
+    #[test]
     fn a_folder_id_stays_one_path_segment() {
         let url = messages_list_url("https://g.test/v1.0", "../../users/x?y=1", 10, 0, None);
         assert!(url.starts_with("https://g.test/v1.0/me/mailFolders/..%2F..%2Fusers%2Fx%3Fy%3D1/messages?$top=10"), "{url}");
@@ -2352,6 +2363,7 @@ mod tests {
             internet_message_id: Some("<test-123@outlook.com>".to_string()),
             body: None,
             internet_message_headers: None,
+            body_preview: None,
         };
 
         let header = msg.to_email_header(42);
@@ -2475,6 +2487,7 @@ mod tests {
             internet_message_id: None,
             body: None,
             internet_message_headers: None,
+            body_preview: None,
         };
 
         let header = msg.to_email_header(1);
@@ -2521,6 +2534,7 @@ mod tests {
                     value: "<root-000@outlook.com> <original-123@outlook.com>".to_string(),
                 },
             ]),
+            body_preview: None,
         };
 
         let header = msg.to_email_header(99);

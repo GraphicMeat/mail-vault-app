@@ -460,6 +460,8 @@ export const PHONE={
   'body.scan':same,
   'body.classify_links':same,
   'body.verdicts':same,
+  // The engine fills each row's snippet itself when it reads the body (src-mobile-engine body.rs).
+  'body.previews':async()=>({previews:[]}),
   'dkim_key':same,
   // The picture's text (Apple Vision in the engine), and a message export's remote images (the
   // engine's guarded fetch, kept with the body cache): the daemon's own params and replies.

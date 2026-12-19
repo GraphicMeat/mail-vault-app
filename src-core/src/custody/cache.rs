@@ -172,12 +172,22 @@ pub fn save_headers_reporting_new(conn: &Connection, account: &str, mailbox: &st
             // folder's generation); the four naming fields are stored.
             let mut stored_row = row.clone();
             crate::row_identity::stored_fields(&mut stored_row, account, mailbox);
-            let json = serde_json::to_string(&stored_row).map_err(|e| e.to_string())?;
             // An unchanged header costs one primary-key read and no index work.
             let stored: Option<String> = tx.query_row(
                 "SELECT header_json FROM header_cache WHERE account_id=?1 AND mailbox_path=?2 AND uid=?3",
                 params![account, mailbox, uid], |r| r.get(0),
             ).ok();
+            // A rewrite without a preview keeps the one the row has (`patch_snippets`),
+            // when it is the same message.
+            if stored_row.get("snippet").is_none() {
+                if let Some(old) = stored.as_deref().filter(|s| s.contains("\"snippet\"")).and_then(|s| serde_json::from_str::<Value>(s).ok()) {
+                    let same = old.get("messageId").filter(|id| !id.is_null()).is_some_and(|id| stored_row.get("messageId") == Some(id));
+                    if let (Some(snippet), true) = (old.get("snippet"), same) {
+                        if let Some(obj) = stored_row.as_object_mut() { obj.insert("snippet".into(), snippet.clone()); }
+                    }
+                }
+            }
+            let json = serde_json::to_string(&stored_row).map_err(|e| e.to_string())?;
             stmt.execute(params![account, mailbox, uid, sort_ms(row), written_at, json]).map_err(err)?;
             if stored.is_none() {
                 added.push(uid);
@@ -1520,6 +1530,21 @@ pub fn patch_changes(conn: &Connection, account: &str, mailbox: &str, changes: &
     Ok(changed)
 }
 
+/// Stamps `snippet` (the list's preview line) on cached rows; a uid with no
+/// row is skipped. `updated_ms` stays: a preview is not a listing.
+pub fn patch_snippets(conn: &Connection, account: &str, mailbox: &str, snippets: &[(u32, String)]) -> Result<(), String> {
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    {
+        let mut stmt = tx
+            .prepare_cached("UPDATE header_cache SET header_json=json_set(header_json,'$.snippet',?4) WHERE account_id=?1 AND mailbox_path=?2 AND uid=?3")
+            .map_err(err)?;
+        for (uid, snippet) in snippets {
+            stmt.execute(params![account, mailbox, uid, snippet]).map_err(err)?;
+        }
+    }
+    tx.commit().map_err(err)
+}
+
 pub fn clear_headers(conn: &Connection, account: Option<&str>, mailbox: Option<&str>) -> Result<(), String> {
     match (account, mailbox) {
         (Some(a), Some(m)) => {
@@ -1681,6 +1706,31 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let conn = open(tmp.path()).unwrap();
         (tmp, conn)
+    }
+
+    /// A preview stamped on a row survives a later write of the same message
+    /// that carries none (a header resync), and is read back with the row.
+    #[test]
+    fn a_resave_without_a_snippet_keeps_the_stored_one_and_a_snippet_patch_reads_back() {
+        let (_t, c) = store();
+        let row = |extra: Value| {
+            let mut r = json!({"uid": 1, "messageId": "<m1@x>", "subject": "Hi"});
+            r.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            json!({"emails": [r]}).to_string()
+        };
+        save_headers(&c, "a", "INBOX", &row(json!({}))).unwrap();
+        patch_snippets(&c, "a", "INBOX", &[(1, "Hello".into()), (9, "no row".into())]).unwrap();
+        save_headers(&c, "a", "INBOX", &row(json!({"flags": ["\\Seen"]}))).unwrap();
+        assert_eq!(load_by_uids(&c, "a", "INBOX", &[1]).unwrap()[0]["snippet"], "Hello");
+        // Another message under the uid: nothing carried over.
+        save_headers(&c, "a", "INBOX", &json!({"emails": [{"uid": 1, "messageId": "<other@x>"}]}).to_string()).unwrap();
+        assert!(load_by_uids(&c, "a", "INBOX", &[1]).unwrap()[0].get("snippet").is_none());
+        // No Message-ID on either side proves nothing: a reused uid keeps no preview.
+        save_headers(&c, "a", "INBOX", &json!({"emails": [{"uid": 2}]}).to_string()).unwrap();
+        patch_snippets(&c, "a", "INBOX", &[(2, "Old".into())]).unwrap();
+        save_headers(&c, "a", "INBOX", &json!({"emails": [{"uid": 2, "subject": "new"}]}).to_string()).unwrap();
+        assert!(load_by_uids(&c, "a", "INBOX", &[2]).unwrap()[0].get("snippet").is_none());
+        assert_eq!(load_by_uids(&c, "a", "INBOX", &[9]).unwrap().len(), 0);
     }
 
     /// `folder_headers_shared` over a test's own connection, two uids or rows

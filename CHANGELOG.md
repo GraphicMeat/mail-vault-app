@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Fixed: message previews in the list were missing for many messages. Rows on screen now fetch their preview when none is stored, from the local copy or, for mail only on the server, from its text part without marking it read. HTML-only mail previews its text, and Outlook (Graph) and JMAP accounts show the provider's preview straight away.
+- Fixed: swiping a message row back past where it started opened the other side's action at once. The row now rests with no action for a moment before the other side appears, as on the iPhone, and an open row pushed back closes instead of flipping.
+- Changed: with two or more accounts, MailVault on the desktop opens in All Inboxes.
+- Fixed: on the phone, the quick action wheel could stop following the finger when it moved, scrolling the list instead. The list stays still while the finger is on the wheel.
+
 - Fixed: on the phone, mail always showed on a light background and the light/dark button in the reader did nothing. Mail follows dark mode again and the button switches it, and long quotes and signatures fold as on the desktop.
 - Added: on the iPhone, text in an attachment preview (photos, scans) can be selected and copied, recognised on the device as on the Mac.
 - Fixed: on the phone, a message exported with remote images left them as placeholders. The images are fetched once, kept with the cached mail, and put in the export.

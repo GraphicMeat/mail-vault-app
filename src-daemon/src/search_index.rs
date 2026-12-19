@@ -184,10 +184,14 @@ pub(crate) fn g<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// HTML part as text. Newsletters often ship a one-line text stub ("View this
 /// email in your browser") with the whole message only in the HTML.
 fn body_of(row: &serde_json::Value) -> String {
-    let text = row.get("text").and_then(|v| v.as_str()).unwrap_or("");
-    let text = core::text::text_part_text(text);
+    body_text(row.get("text").and_then(|v| v.as_str()), row.get("html").and_then(|v| v.as_str()))
+}
+
+/// `body_of` over a parsed message's parts (`body.previews`).
+pub(crate) fn body_text(text: Option<&str>, html: Option<&str>) -> String {
+    let text = core::text::text_part_text(text.unwrap_or(""));
     let text = text.as_str();
-    let html = row.get("html").and_then(|v| v.as_str()).map(core::text::html_to_text).unwrap_or_default();
+    let html = html.map(core::text::html_to_text).unwrap_or_default();
     // Trimmed, so a whitespace-only text part never beats real HTML text.
     if html.trim().chars().count() > text.trim().chars().count() { html } else { text.to_string() }
 }
@@ -1387,28 +1391,27 @@ pub fn attach_snippets(st: &SearchIndexState, account_id: &str, mailbox: &str, r
     if uids.is_empty() {
         return;
     }
-    let vault_dir = core::text::vault_dir_name(mailbox);
-    let mut found = None;
-    for _ in 0..10 {
-        match st.db.try_lock() {
-            Ok(guard) => {
-                found = guard.as_ref().and_then(|c| db::snippets(c, account_id, &vault_dir, &uids).ok());
-                break;
-            }
-            Err(std::sync::TryLockError::Poisoned(p)) => {
-                found = p.into_inner().as_ref().and_then(|c| db::snippets(c, account_id, &vault_dir, &uids).ok());
-                break;
-            }
-            Err(std::sync::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(5)),
-        }
-    }
-    let Some(found) = found.filter(|f| !f.is_empty()) else { return };
+    let Some(found) = snippets_within(st, account_id, mailbox, &uids, 10).filter(|f| !f.is_empty()) else { return };
     for row in rows.iter_mut() {
         let snippet = row.get("uid").and_then(Value::as_u64).and_then(|u| found.get(&(u as u32)));
         if let (Some(snippet), Some(obj)) = (snippet, row.as_object_mut()) {
             obj.insert("previewText".into(), Value::String(snippet.clone()));
         }
     }
+}
+
+/// The index's preview lines of `uids` in one folder, trying its lock up to
+/// `tries` times 5 ms apart; `None` when it stayed busy or is closed.
+pub fn snippets_within(st: &SearchIndexState, account_id: &str, mailbox: &str, uids: &[u32], tries: usize) -> Option<std::collections::HashMap<u32, String>> {
+    let vault_dir = core::text::vault_dir_name(mailbox);
+    for _ in 0..tries {
+        match st.db.try_lock() {
+            Ok(guard) => return guard.as_ref().and_then(|c| db::snippets(c, account_id, &vault_dir, uids).ok()),
+            Err(std::sync::TryLockError::Poisoned(p)) => return p.into_inner().as_ref().and_then(|c| db::snippets(c, account_id, &vault_dir, uids).ok()),
+            Err(std::sync::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(5)),
+        }
+    }
+    None
 }
 
 /// A change wider than one folder (a mailbox rename moves whole directories): a full pass soon.

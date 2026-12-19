@@ -47,6 +47,8 @@ vi.mock('../../stores/mailStore', () => {
 
 vi.mock('../../services/daemonClient', () => ({ daemonCall: vi.fn() }));
 const { daemonCall } = await import('../../services/daemonClient');
+// A row without a preview line also asks for one (body.previews): count the logo asks only.
+const logoAsks = () => daemonCall.mock.calls.filter(([method]) => method === 'bimi_logo').length;
 const { useSettingsStore } = await import('../../stores/settingsStore');
 const { EmailRow, CompactEmailRow } = await import('../EmailRow');
 const { _resetBimiLookups } = await import('../email/BimiLogo');
@@ -115,7 +117,7 @@ for (const [name, renderRow] of variants) {
     it('asks as the account the row belongs to', async () => {
       daemonCall.mockResolvedValue({ logo: null });
       render(renderRow(email({ _accountId: 'acct-2' })));
-      await vi.waitFor(() => expect(daemonCall).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(logoAsks()).toBe(1));
       expect(daemonCall.mock.calls[0][1].accountEmail).toBe('other@mail.test');
     });
 
@@ -129,7 +131,7 @@ for (const [name, renderRow] of variants) {
     it('draws nothing but an SVG data URI', async () => {
       daemonCall.mockResolvedValue({ logo: 'data:text/html;base64,PHNjcmlwdD4=' });
       render(renderRow(email()));
-      await vi.waitFor(() => expect(daemonCall).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(logoAsks()).toBe(1));
       await new Promise(resolve => setTimeout(resolve, 0));
       expect(screen.queryByTestId('bimi-logo')).toBeNull();
     });
@@ -141,13 +143,13 @@ it('asks again after a failed lookup', async () => {
   daemonCall.mockRejectedValueOnce(new Error('daemon down')).mockResolvedValue({ logo: LOGO });
   const e = email();
   render(<EmailRow email={e} {...rowProps()} />);
-  await vi.waitFor(() => expect(daemonCall).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(logoAsks()).toBe(1));
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(screen.queryByTestId('bimi-logo')).toBeNull();
   cleanup();
   render(<EmailRow email={e} {...rowProps()} />);
   expect((await screen.findByTestId('bimi-logo')).getAttribute('src')).toBe(LOGO);
-  expect(daemonCall).toHaveBeenCalledTimes(2);
+  expect(logoAsks()).toBe(2);
 });
 
 // A virtualized list remounts every row it scrolls back to. A domain with no
@@ -157,11 +159,11 @@ it('asks once per message for a sender that has no logo, however often the row r
   daemonCall.mockResolvedValue({ logo: null });
   const e = email();
   render(<EmailRow email={e} {...rowProps()} />);
-  await vi.waitFor(() => expect(daemonCall).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(logoAsks()).toBe(1));
   cleanup();
   render(<EmailRow email={e} {...rowProps()} />);
   await new Promise(resolve => setTimeout(resolve, 0));
-  expect(daemonCall).toHaveBeenCalledTimes(1);
+  expect(logoAsks()).toBe(1);
   expect(screen.queryByTestId('bimi-logo')).toBeNull();
 });
 

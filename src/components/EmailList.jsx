@@ -974,7 +974,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                         } ${focusedRow?.type === 'topic' && focusedRow?.topicKey === item.topicKey ? 'ring-2 ring-mail-accent ring-inset' : ''}`}
                       >
                         {GroupCell ? <GroupCell title={pa(item.topic.originalSubject || t('common.noSubject'))}
-                          detail={pa(cleanPreviewText(item.topic.emails[0]?.snippet || '') || t('common.emailCount', { count: item.topic.emails.length }))}
+                          detail={pa(cleanPreviewText(item.topic.emails[0]?.previewText || item.topic.emails[0]?.snippet || '') || t('common.emailCount', { count: item.topic.emails.length }))}
                           date={item.topic.lastDate} messages={item.topic.emails} unread={item.topic.unreadCount}
                           expanded={expandedTopics.has(item.topicKey)} /> : <>
                         <div className="flex-1 min-w-0">

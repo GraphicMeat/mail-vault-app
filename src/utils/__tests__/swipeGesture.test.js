@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { idleSwipe, swipeStep, swipeThreshold, SWIPE_THRESHOLD_PX } from '../swipeGesture';
+import { idleSwipe, swipeStep, swipeThreshold, swipeSnap, SWIPE_DETENT_PX, SWIPE_THRESHOLD_PX } from '../swipeGesture';
 
 // Two-finger trackpad swipes arrive as wheel events. Fingers moving left
 // scroll right (deltaX > 0), and the row follows the fingers.
@@ -52,8 +52,14 @@ describe('swipeStep', () => {
     expect(state.side).toBe('right');
   });
 
-  it('follows the fingers when they turn back, and commits the side it ends on', () => {
-    const { steps, state } = run([...left(80), ...right(240), { type: 'release' }]);
+  it('turning back past the start rests at no action before the other side follows', () => {
+    // Fingers back 30px past where they started: inside the rest gap, the row sits still.
+    const back = run([...left(80), ...right(110)]);
+    expect(back.state.offset).toBe(0);
+    const release = swipeStep(back.state, { type: 'release' }, WIDE);
+    expect(release.outcome).toBe('cancel');
+    // Far past it, the other side follows, short by the gap.
+    const { steps, state } = run([...left(80), ...right(80 + SWIPE_DETENT_PX + 200), { type: 'release' }]);
     expect(steps[9].side).toBe('left');
     expect(state.side).toBe('right');
     expect(state.outcome).toBe('commit');
@@ -88,5 +94,32 @@ describe('swipeStep', () => {
     expect(swipeThreshold(1000)).toBe(SWIPE_THRESHOLD_PX);
     const { state } = run([...left(80), { type: 'release' }], { width: 200 });
     expect(state.outcome).toBe('commit');
+  });
+});
+
+// Workspace rows (IOSListItem) settle where a drag lets go: a row open on one side never
+// lands on the other unless it was dragged past the rest gap.
+describe('swipeSnap', () => {
+  const both = { leading: true, trailing: true };
+  it('opens the side a drag from rest goes to', () => {
+    expect(swipeSnap({ start: 0, pos: 40, ...both })).toBe(100);
+    expect(swipeSnap({ start: 0, pos: -40, ...both })).toBe(-100);
+    expect(swipeSnap({ start: 0, pos: 10, ...both })).toBe(0);
+  });
+  it('closes a row dragged from one side to just past the start', () => {
+    expect(swipeSnap({ start: 100, pos: -30, ...both })).toBe(0);
+    expect(swipeSnap({ start: -100, pos: 30, ...both })).toBe(0);
+  });
+  it('an open row pushed partway back closes or stays, never flips', () => {
+    expect(swipeSnap({ start: 100, pos: 60, ...both })).toBe(0);
+    expect(swipeSnap({ start: 100, pos: 10, ...both })).toBe(0);
+    expect(swipeSnap({ start: 100, pos: 95, ...both })).toBe(100);
+    expect(swipeSnap({ start: -100, pos: -60, ...both })).toBe(0);
+  });
+  it('opens the other side only past the rest gap', () => {
+    expect(swipeSnap({ start: 100, pos: -(SWIPE_DETENT_PX + 40), ...both })).toBe(-100);
+  });
+  it('never opens a side that has no action', () => {
+    expect(swipeSnap({ start: 0, pos: 60, leading: false, trailing: true })).toBe(0);
   });
 });
