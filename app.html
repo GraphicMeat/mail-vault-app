@@ -42,20 +42,12 @@
         <h1><span>Mail</span>Vault</h1>
         <div class="splash-error">
           <p>The app is taking longer than expected to load.</p>
-          <button onclick="window.location.reload()">Reload</button>
+          <button type="button">Reload</button>
         </div>
       </div>
     </div>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
-    <script>
-      // If splash is still showing after 10s, something went wrong with React
-      setTimeout(function() {
-        var splash = document.getElementById('splash');
-        if (splash && !splash.classList.contains('fade-out')) {
-          splash.classList.add('splash-stuck');
-        }
-      }, 10000);
-    </script>
+    <script src="/splash-watch.js"></script>
   </body>
 </html>
