@@ -29,7 +29,7 @@ async function visibleRows() {
     .filter(r => r.offsetHeight > 0)
     .slice(0, 12)
     .map(r => `${r.getAttribute('data-thread-count') || '1'}× `
-      + `${r.closest('[data-testid="thread-member-row"]') ? '(member) ' : ''}`
+      + `${(r.hasAttribute('data-member') || r.closest('[data-testid="thread-member-row"]')) ? '(member) ' : ''}`
       + `${(r.textContent || '').trim().slice(0, 50)}`));
 }
 
@@ -49,16 +49,18 @@ const subjectRows = () => browser.execute((subj) =>
     .filter(r => r.offsetHeight > 0 && (r.textContent || '').includes(subj))
     .map(r => ({
       count: Number(r.getAttribute('data-thread-count') || 1),
-      member: r.closest('[data-testid="thread-member-row"]') !== null,
+      member: (r.hasAttribute('data-member') || r.closest('[data-testid="thread-member-row"]') !== null),
     })), FRAGMENTED_SUBJECT);
 
 /** Member rows currently unfolded, and whether each one is the fixture's. */
+// Both list renderers: the classic one wraps a member in thread-member-row,
+// the grid marks the row itself with data-member.
 const memberRows = () => browser.execute((subj) =>
-  [...document.querySelectorAll('[data-testid="thread-member-row"]')]
+  [...document.querySelectorAll('[data-testid="thread-member-row"] [data-testid="email-row"], [data-testid="email-row"][data-member]')]
     .filter(r => r.offsetHeight > 0)
     .map(r => ({
       matches: (r.textContent || '').includes(subj),
-      uid: r.querySelector('[data-testid="email-row"]')?.getAttribute('data-uid') ?? null,
+      uid: r.getAttribute('data-uid'),
     })), FRAGMENTED_SUBJECT);
 
 /** The fixture's chevron, with its current aria-expanded (null when absent). */

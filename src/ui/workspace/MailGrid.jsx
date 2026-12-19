@@ -205,6 +205,7 @@ function Cell({
           expandable && thread && !editing ? (
             <Button
               className="ios-expand"
+              data-testid="thread-expand"
               aria-expanded={isExpanded}
               aria-label={t(isExpanded ? 'thread.hideReplies' : 'thread.showReplies')}
               onPress={() => expand(thread.threadId)}
