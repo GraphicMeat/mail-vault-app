@@ -1,8 +1,8 @@
 // foldDetection: where a mail's quote and signature are
 //
 // ONE source for two runtimes:
-//   - the reading-pane iframe: iframeQuoteFolding.js reads this file ?raw,
-//     strips the export keyword, and inlines it into its injected script;
+//   - the reading-pane iframe: frameScriptSources.js strips the export keyword
+//     and wraps it into the fold scripts (frame/*-folds.js, or inline);
 //   - the Blitz pre-pass (src/features/blitz/prepass/folds.js): imports it and
 //     runs it on an inert DOMParser document.
 // So the two can never fold different things.

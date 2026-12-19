@@ -1,96 +1,49 @@
 import { t } from '../i18n/index.js';
 // eslint-disable-next-line import/no-unresolved
 import foldDetectionRaw from './foldDetection.js?raw';
+import { quoteFoldScript, signatureFoldScript } from './frameScriptSources.js';
+import { frameScriptTag } from './frameScriptTag.js';
 
-// The shared detection as plain script text: the same file the Blitz pre-pass
-// imports, so the iframe and Blitz always fold the same thing. Read ?raw (a
-// string literal, which minification never rewrites), not Function.toString.
-const FOLD_DETECTION_SOURCE = foldDetectionRaw.replace(/^export /gm, '');
+// The fold scripts' text lives in frameScriptSources.js, with the shared
+// detection (foldDetection.js, the same file the Blitz pre-pass imports), so the
+// iframe and Blitz always fold the same thing. Here: the <script> tag, which
+// loads it as a file (frameScriptTag.js) with the labels as data; `inline`
+// writes the text in instead (tests run it that way).
+// The labels are resolved here, not in the frame: the frame has no `t`.
+
+const inlineWith = (inline, build) => (inline ? (params) => build(foldDetectionRaw, params) : null);
 
 /**
- * Returns a <script> block to inject into email iframe srcDoc.
- * Finds quoted content elements and makes them collapsible.
+ * Returns the <script> that finds quoted content and makes it collapsible.
  *
  * @param {string} nonce - the frame's CSP nonce; without it the script-src
  *   'nonce-…' policy blocks this <script>, so callers must pass the same value
  *   they gave buildEmailIframeHtml.
  */
-export function getQuoteFoldingScript(nonce = '') {
-  // Interpolated here, not called inside the template: the script runs in the
-  // iframe, which has no `t` — a bare t() call in the body is a ReferenceError
-  // the moment the toggle is clicked. JSON.stringify quotes and escapes it.
-  const SHOW = JSON.stringify(t('util.iframeQuoteFolding.showQuotedText'));
-  const HIDE = JSON.stringify(t('util.iframeQuoteFolding.hideQuotedText'));
-  return `
-<script${nonce ? ` nonce="${nonce}"` : ''}>
-(function() {
-${FOLD_DETECTION_SOURCE}
-  function fold(el) {
-    el.dataset.quoteFolded = 'true';
-    el.style.display = 'none';
-
-    var toggle = document.createElement('div');
-    toggle.dataset.quoteToggle = 'true';
-    toggle.textContent = '\\u22EF';
-    toggle.title = ${SHOW};
-    styleQuoteToggle(toggle, !!document.body && isDarkBackground(getComputedStyle(document.body).backgroundColor));
-    toggle.addEventListener('click', function() {
-      var visible = el.style.display !== 'none';
-      el.style.display = visible ? 'none' : '';
-      toggle.textContent = visible ? '\\u22EF' : '\\u25BE ' + ${HIDE};
-      toggle.title = visible ? ${SHOW} : ${HIDE};
-      if (window.parent) {
-        window.parent.postMessage({ type: 'iframe-resize', height: document.body.scrollHeight }, '*');
-      }
-    });
-    el.parentNode.insertBefore(toggle, el);
-  }
-  quoteFoldTargets(document).forEach(fold);
-})();
-<\/script>`;
+export function getQuoteFoldingScript(nonce = '', { inline = false } = {}) {
+  return frameScriptTag('quote-folds.js', {
+    nonce,
+    data: { show: t('util.iframeQuoteFolding.showQuotedText'), hide: t('util.iframeQuoteFolding.hideQuotedText') },
+    inline: inlineWith(inline, quoteFoldScript),
+  });
 }
 
 /**
- * Returns a <script> block to inject into email iframe srcDoc.
- * Finds signature elements and handles them based on the display mode.
+ * Returns the <script> that handles signatures by the display mode.
  *
  * @param {'smart' | 'always-show' | 'always-hide' | 'collapsed'} mode
  * @param {string} nonce - the frame's CSP nonce (see getQuoteFoldingScript).
  */
-export function getSignatureFoldingScript(mode, nonce = '') {
+export function getSignatureFoldingScript(mode, nonce = '', { inline = false } = {}) {
   if (mode === 'always-show') return '';
-
-  // Validate mode to prevent script injection
   const VALID_MODES = ['smart', 'always-hide', 'collapsed'];
-  const safeMode = VALID_MODES.includes(mode) ? mode : 'collapsed';
-  const SHOW_SIG = JSON.stringify(t('util.iframeQuoteFolding.showSignature'));
-  const HIDE_SIG = JSON.stringify(t('util.iframeQuoteFolding.hideSignature'));
-
-  return `
-<script${nonce ? ` nonce="${nonce}"` : ''}>
-(function() {
-${FOLD_DETECTION_SOURCE}
-  var mode = '${safeMode}';
-  signatureFoldTargets(document).forEach(function(el) {
-    el.dataset.sigFolded = 'true';
-    if (mode === 'always-hide') {
-      el.style.display = 'none';
-      return;
-    }
-    el.style.display = 'none';
-    var toggle = document.createElement('div');
-    toggle.textContent = '\\u25B8 ' + ${SHOW_SIG};
-    toggle.style.cssText = SIGNATURE_TOGGLE_CSS;
-    toggle.addEventListener('click', function() {
-      var visible = el.style.display !== 'none';
-      el.style.display = visible ? 'none' : '';
-      toggle.textContent = visible ? '\\u25B8 ' + ${SHOW_SIG} : '\\u25BE ' + ${HIDE_SIG};
-      if (window.parent) {
-        window.parent.postMessage({ type: 'iframe-resize', height: document.body.scrollHeight }, '*');
-      }
-    });
-    el.parentNode.insertBefore(toggle, el);
+  return frameScriptTag('signature-folds.js', {
+    nonce,
+    data: {
+      mode: VALID_MODES.includes(mode) ? mode : 'collapsed',
+      show: t('util.iframeQuoteFolding.showSignature'),
+      hide: t('util.iframeQuoteFolding.hideSignature'),
+    },
+    inline: inlineWith(inline, signatureFoldScript),
   });
-})();
-<\/script>`;
 }

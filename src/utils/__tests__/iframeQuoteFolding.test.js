@@ -8,7 +8,7 @@ import GMAIL_REPLY from './fixtures/quote-fold-gmail-reply.html?raw';
 /** Run the injected fold script against `html` the way the iframe does. */
 function render(html) {
   document.body.innerHTML = html;
-  const js = getQuoteFoldingScript().replace(/<\/?script>/g, '');
+  const js = getQuoteFoldingScript('', { inline: true }).replace(/<\/?script>/g, '');
   // eslint-disable-next-line no-new-func
   new Function(js)();
 }
@@ -58,7 +58,7 @@ describe('getQuoteFoldingScript', () => {
   // imports and therefore no `t`. A t() call left in the template body threw
   // ReferenceError on the first click and killed the resize message with it.
   it('emits no t() call into the iframe — the strings are already interpolated', () => {
-    for (const js of [getQuoteFoldingScript(), getSignatureFoldingScript('collapsed')]) {
+    for (const js of [getQuoteFoldingScript('', { inline: true }), getSignatureFoldingScript('collapsed', '', { inline: true })]) {
       expect(js).not.toMatch(/\bt\(['"`]/);
     }
   });

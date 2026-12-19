@@ -2,9 +2,10 @@ import { defineConfig } from 'vite';
 import { ariaWorkspace } from './scripts/aria-workspace.mjs';
 import { resolve } from 'node:path';
 import { pdfjsAssets } from './scripts/vite-pdfjs-assets.mjs';
+import { frameScripts } from './scripts/vite-frame-scripts.mjs';
 
 export default defineConfig({
-  plugins: [...ariaWorkspace(), pdfjsAssets()],
+  plugins: [...ariaWorkspace(), pdfjsAssets(), frameScripts()],
   resolve: { alias: { '@review/elements': resolve('src/ui/aria/elements.jsx') } },
   define: { 'import.meta.env.ARIA_PHONE': 'false' },
   root: '.',

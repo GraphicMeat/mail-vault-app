@@ -21,7 +21,7 @@ const FIXTURES = {
 /** The iframe path: the real injected scripts, run as the frame runs them. */
 function viaScripts(html, mode) {
   document.body.innerHTML = html;
-  for (const js of [getQuoteFoldingScript(), getSignatureFoldingScript(mode)]) {
+  for (const js of [getQuoteFoldingScript('', { inline: true }), getSignatureFoldingScript(mode, '', { inline: true })]) {
     // eslint-disable-next-line no-new-func
     if (js) new Function(js.replace(/<\/?script>/g, ''))();
   }
@@ -70,7 +70,7 @@ describe('fold detection: one source for the iframe and the pre-pass', () => {
   }
 
   it('the injected script inlines the shared source, without export or import', () => {
-    const js = getQuoteFoldingScript();
+    const js = getQuoteFoldingScript('', { inline: true });
     expect(js).toContain('function quoteFoldTargets(');
     expect(js).not.toMatch(/^\s*export\s/m);
     expect(js).not.toMatch(/\bimport\s/);

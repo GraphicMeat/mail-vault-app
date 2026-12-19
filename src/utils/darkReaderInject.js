@@ -1,9 +1,9 @@
 // Dark Reader (v4.9.x UMD) helpers for email HTML rendering.
 //
 // Strategy:
-// - The UMD bundle is loaded as a raw string at module load (Vite ?raw);
-//   one fetch, cached for the lifetime of the app.
-// - Callers embed it into the iframe/popup HTML directly via
+// - In-app frames load it as the file frame/darkreader.js; the file://
+//   popup gets the UMD text (Vite ?raw) inline.
+// - Callers embed its <script> into the iframe/popup HTML via
 //   `getDarkReaderInlineScripts()` — DR runs during page load, so there's
 //   no race between the iframe `load` event and React effect setup, and no
 //   flash of light content when toggling themes.
@@ -16,6 +16,8 @@
 // eslint-disable-next-line import/no-unresolved
 import darkReaderSource from 'darkreader/darkreader.js?raw';
 import { getEmailColors } from './mailChrome';
+import { darkReaderScript } from './frameScriptSources.js';
+import { frameScriptTag } from './frameScriptTag.js';
 
 const DEFAULT_OPTIONS = {
   brightness: 100,
@@ -23,26 +25,26 @@ const DEFAULT_OPTIONS = {
   sepia: 0,
 };
 
-// Return inline <script> tags to embed Dark Reader into an HTML document.
-// Used for both srcdoc iframes and standalone popup windows — DR runs as
-// the document loads, so there is no race with post-load injection.
-//
-// `nonce` is the frame's CSP nonce: the document pins `script-src 'nonce-…'`,
-// so both tags need it to run. Dark Reader's OWN runtime helper script (the
-// stylesheet-proxy it injects with createElement) gets no nonce and is blocked
-// — DR is built for that (it falls back to a rAF stylesheet watcher and the
-// `securitypolicyviolation` path), so theming still applies.
-export function getDarkReaderInlineScripts({ palette = 'indigo', nonce = '', ...options } = {}) {
+/** The options the frame enables Dark Reader with, for `palette`. */
+export function darkReaderOptions({ palette = 'indigo', ...options } = {}) {
   const colors = getEmailColors('dark', palette);
-  const opts = JSON.stringify({
-    ...DEFAULT_OPTIONS,
-    darkSchemeBackgroundColor: colors.background,
-    darkSchemeTextColor: colors.text,
-    ...options,
+  return { ...DEFAULT_OPTIONS, darkSchemeBackgroundColor: colors.background, darkSchemeTextColor: colors.text, ...options };
+}
+
+// The <script> that runs Dark Reader in an email document, with the frame's
+// CSP nonce (the document pins `script-src 'nonce-…'`). It runs as the
+// document loads, so there is no race with post-load injection. Dark Reader's
+// OWN runtime helper script (the stylesheet-proxy it injects with
+// createElement) gets no nonce and is blocked; DR falls back to a rAF
+// stylesheet watcher, so theming still applies.
+//
+// By default the file `frame/darkreader.js` (frameScriptTag.js): a srcdoc
+// frame inherits the app page's CSP, which on the phone runs no inline script.
+// `inline` writes the text in, for the file:// popup only.
+export function getDarkReaderInlineScripts({ palette = 'indigo', nonce = '', inline = false, ...options } = {}) {
+  return frameScriptTag('darkreader.js', {
+    nonce,
+    data: { opts: JSON.stringify(darkReaderOptions({ palette, ...options })) },
+    inline: inline ? (params) => darkReaderScript(darkReaderSource, params) : null,
   });
-  // Neutralize any stray </script> inside the source so the outer tag
-  // doesn't terminate early.
-  const safeSource = darkReaderSource.replace(/<\/script>/gi, '<\\/script>');
-  const attr = nonce ? ` nonce="${nonce}"` : '';
-  return `<script${attr}>${safeSource}</script><script${attr}>try{if(window.DarkReader&&typeof window.DarkReader.enable==='function'){window.DarkReader.enable(${opts});}}catch(e){console.error('[DarkReader enable]',e);}</script>`;
 }

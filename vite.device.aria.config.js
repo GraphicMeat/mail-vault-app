@@ -4,11 +4,13 @@ import { dirname, resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { deviceConfig as mobile } from './vite.mobile.config.js';
 import { reviewElements } from './src/ui/aria/reviewElements.js';
+import { frameScripts } from './scripts/vite-frame-scripts.mjs';
 
 export default {
   ...mobile,
   plugins: [
     react({ babel: { plugins: [[reviewElements, { mobile: true }]] } }),
+    frameScripts(),
     {
       name: 'mobile-aria-review',
       enforce: 'pre',

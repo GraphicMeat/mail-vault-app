@@ -546,7 +546,7 @@ function ThreadEmailItem({ email, thread = null, threadEmails = [], bodiesMapRef
               const popupHtml = buildEmailIframeHtml({
                 bodyHtml: popupBody,
                 themeTag: effectiveTheme,
-                extraHead: `${emailDarkMode ? getDarkReaderInlineScripts({ palette, nonce: popupNonce }) : ''}${refusalHead(popupScan)}`,
+                extraHead: `${emailDarkMode ? getDarkReaderInlineScripts({ palette, nonce: popupNonce, inline: true }) : ''}${refusalHead(popupScan)}`,
                 nonce: popupNonce,
               });
               invoke('open_email_window', { html: popupHtml, title: email.subject || 'Email' });

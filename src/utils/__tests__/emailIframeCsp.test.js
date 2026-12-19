@@ -89,10 +89,10 @@ describe('buildEmailIframeHtml CSP', () => {
 
 describe('fold scripts accept the render nonce', () => {
   it('getQuoteFoldingScript stamps the nonce on its <script>', () => {
-    expect(getQuoteFoldingScript('N0NCE')).toMatch(/<script nonce="N0NCE">/);
+    expect(getQuoteFoldingScript('N0NCE')).toMatch(/^<script nonce="N0NCE"[ >]/);
   });
   it('getSignatureFoldingScript stamps the nonce on its <script>', () => {
-    expect(getSignatureFoldingScript('collapsed', 'N0NCE')).toMatch(/<script nonce="N0NCE">/);
+    expect(getSignatureFoldingScript('collapsed', 'N0NCE')).toMatch(/^<script nonce="N0NCE"[ >]/);
   });
 });
 
@@ -100,7 +100,7 @@ describe('Dark Reader inline scripts accept the render nonce', () => {
   it('stamps the nonce on every <script> tag it emits', () => {
     const out = getDarkReaderInlineScripts({ palette: 'indigo', nonce: 'N0NCE' });
     const scripts = out.match(/<script\b[^>]*>/gi) || [];
-    expect(scripts.length).toBe(2);
+    expect(scripts.length).toBe(1);
     for (const tag of scripts) expect(tag).toContain('nonce="N0NCE"');
   });
 });

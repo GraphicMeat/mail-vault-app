@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { readStyleSheet } from '../../styles/__tests__/readStyleSheet.js';
 import { getEmailColors, getChatLinkColors } from '../mailChrome';
-import { getDarkReaderInlineScripts } from '../darkReaderInject';
+import { darkReaderOptions } from '../darkReaderInject';
 
 const css = readStyleSheet(new URL('../../styles/index.css', import.meta.url));
 function injectedOptions(palette) {
-  const script = getDarkReaderInlineScripts({ palette });
-  return JSON.parse(script.match(/window\.DarkReader\.enable\((\{.*?\})\);/)[1]);
+  return darkReaderOptions({ palette });
 }
 describe('email palette matches the app', () => {
   for (const palette of ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'blue']) {

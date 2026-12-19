@@ -500,16 +500,14 @@ describe('the app CSP the frame inherits', () => {
     expect(conf.app.security.dangerousDisableAssetCspModification).toEqual(expect.arrayContaining(['style-src']));
   });
 
-  // The phone runs the desktop reader, whose frame carries Dark Reader and the fold scripts
-  // inline (nonce-pinned by the frame's own CSP, so mail scripts still never run). The app page
-  // must allow inline scripts, unhashed (a hash or nonce switches 'unsafe-inline' off), or the
-  // mail never goes dark and the theme toggle does nothing. This file's own frame names no
-  // script-src, so it stays at `default-src 'none'` whatever the page allows.
-  it.each(['tauri.conf.json', 'tauri.aria.conf.json'])('%s lets the reader frame run its inline scripts', (name) => {
+  // The phone runs the desktop reader, whose frame loads its own scripts as files on the app's
+  // origin (utils/frameScriptTag.js), nonced by the frame's CSP. So the app page keeps inline
+  // scripts off and lets Tauri hash its own: an injected inline script never runs.
+  it.each(['tauri.conf.json', 'tauri.aria.conf.json'])('%s runs no inline script', (name) => {
     const { security } = read(name).app;
     const scripts = security.csp.split(';').map((d) => d.trim().split(/\s+/)).find(([n]) => n === 'script-src')?.slice(1) ?? [];
-    expect(scripts).toEqual(expect.arrayContaining(["'self'", "'unsafe-inline'"]));
-    expect(security.dangerousDisableAssetCspModification).toEqual(expect.arrayContaining(['script-src']));
+    expect(scripts).toEqual(["'self'"]);
+    expect(security.dangerousDisableAssetCspModification ?? []).not.toContain('script-src');
   });
 
   it('allows the inline image scheme, so a part not yet on the phone loads in place', () => {

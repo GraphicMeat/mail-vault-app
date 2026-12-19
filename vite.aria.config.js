@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ariaWorkspace } from './scripts/aria-workspace.mjs';
 import demo from './vite.demo.config.js';
+import { frameScripts } from './scripts/vite-frame-scripts.mjs';
 
 // Same app, translations and simulated backend as /demo/. Never overwrite
 // the checked-in website demo when building the review version.
@@ -13,6 +14,7 @@ export default {
   },
   plugins: [
     ...ariaWorkspace({demo:true}),
+    frameScripts(),
     { name:'demo-html',
       transformIndexHtml: {
         order: 'pre',

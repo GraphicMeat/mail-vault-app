@@ -1,12 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { blitzThemeFor } from '../themeInputs';
-import { getDarkReaderInlineScripts } from '../../../../utils/darkReaderInject';
+import { darkReaderOptions } from '../../../../utils/darkReaderInject';
 
-const drOptions = (palette) => {
-  const html = getDarkReaderInlineScripts({ palette, nonce: '' });
-  const all = [...html.matchAll(/DarkReader\.enable\((\{[^)]*\})\)/g)];
-  return JSON.parse(all[all.length - 1][1]);
-};
+const drOptions = (palette) => darkReaderOptions({ palette });
 
 describe('blitzThemeFor', () => {
   for (const palette of ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'blue']) {

@@ -1,13 +1,14 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { frameScripts } from './scripts/vite-frame-scripts.mjs';
 
 const demo = path => resolve(process.cwd(), 'src/demo', path);
 
 export default defineConfig({
   root: resolve(process.cwd(), 'src/demo'),
   base: '/demo/',
-  plugins: [react()],
+  plugins: [react(), frameScripts()],
   // Same as vite.config.js: the Insights worker's graph holds a dynamic
   // import that rollup splits into a chunk, which an IIFE worker cannot.
   worker: {

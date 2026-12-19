@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import desktop from './vite.config.js';
+import { frameScripts } from './scripts/vite-frame-scripts.mjs';
 import { resolve, dirname } from 'node:path';
 import tailwindcss from 'tailwindcss';
 import autoprefixer from 'autoprefixer';
@@ -40,7 +41,7 @@ scopePreflight.postcss = true;
 // The mobile shell's frontend (src-tauri-mobile). Mirrors vite.config.js with the mobile entry
 // and its own output dir, so a mobile build never touches the desktop `dist`.
 export const deviceConfig = defineConfig({
-  plugins: [react(), {
+  plugins: [react(), frameScripts(), {
     name: 'device-probe-entry',
     transformIndexHtml: {
       order: 'pre',

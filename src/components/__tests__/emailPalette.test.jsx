@@ -33,8 +33,8 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const frameOptions = () => {
   const html = document.querySelector('iframe').getAttribute('srcdoc');
-  const match = html.match(/window\.DarkReader\.enable\((\{.*?\})\);/);
-  return match ? JSON.parse(match[1]) : null;
+  const tag = new DOMParser().parseFromString(html, 'text/html').querySelector('script[src$="frame/darkreader.js"]');
+  return tag ? JSON.parse(tag.dataset.opts) : null;
 };
 
 for (const view of ['single', 'thread', 'expanded']) {
