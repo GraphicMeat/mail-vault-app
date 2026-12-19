@@ -1,5 +1,6 @@
 // ── Manual-refresh throttle ──
-// UI fires instantly on every click (brief spinner). Actual sync runs at most
+// UI fires instantly on every click: the spinner turns while a sync runs, and at
+// least REFRESH_SPINNER_MIN_MS from the click. Actual sync runs at most
 // once per REFRESH_COOLDOWN_MS, and at most one at a time. Clicks during the
 // cooldown or during an in-flight sync are coalesced into a single trailing
 // run.
@@ -13,10 +14,18 @@ export function createManualRefreshThrottle(run, setSpinning) {
   let refreshInFlight = false;
   let pendingRefresh = false;
   let pendingTimer = null;
+  let spinning = false;
+  let spinUntil = 0;
+  let spinTimer = null;
 
-  function flashSpinner() {
-    setSpinning(true);
-    setTimeout(() => setSpinning(false), REFRESH_SPINNER_MIN_MS);
+  // One source for the spinner: a sync in flight, or the click's minimum turn. A
+  // fixed flash per click stopped it while a long sync (every account) still ran.
+  function paintSpinner() {
+    clearTimeout(spinTimer);
+    const left = spinUntil - Date.now();
+    const next = refreshInFlight || left > 0;
+    if (!refreshInFlight && left > 0) spinTimer = setTimeout(paintSpinner, left);
+    if (next !== spinning) setSpinning(spinning = next);
   }
 
   function scheduleTrailingRefresh(delayMs) {
@@ -44,12 +53,14 @@ export function createManualRefreshThrottle(run, setSpinning) {
     }
     refreshInFlight = true;
     lastRefreshAt = Date.now();
+    paintSpinner();
     try {
       await run();
     } catch (err) {
       console.warn('[accountSlice] refreshCurrentView failed:', err);
     } finally {
       refreshInFlight = false;
+      paintSpinner();
       if (pendingRefresh) {
         // The timer consumes this intent. Clearing it here drops a click made
         // while the first refresh was in flight.
@@ -60,7 +71,8 @@ export function createManualRefreshThrottle(run, setSpinning) {
   }
 
   return function throttledRefresh() {
-    flashSpinner();
+    spinUntil = Date.now() + REFRESH_SPINNER_MIN_MS;
+    paintSpinner();
     runRefresh();
   };
 }

@@ -59,8 +59,9 @@
       ipad: { size: [820, 1180], screen: '820x1180', radius: 18, clock: 'bar', sideClock: 'bar', home: true, upright: [24, 0, 20, 0], side: [24, 0, 20, 0] },
       iphone: { size: [393, 852], screen: '393x852', radius: 47, clock: 'top', home: true, upright: [59, 0, 34, 0], side: [0, 59, 21, 59], camera: 'right' },
       // The app keeps the status rail clear itself (data-rail); the clock is drawn over it here.
+      // Open on its side: the device's safe area (right 84 under the rail, bottom 34) and rotation.
       'fold-closed': { size: [466, 678], screen: '466x678', radius: 40, clock: 'rail', upright: [0, 0, 0, 0], side: [0, 0, 0, 0] },
-      'fold-open': { size: [669, 951], screen: '466x678', radius: 40, clock: 'rail', sideClock: 'rail', upright: [0, 0, 0, 0], side: [0, 0, 0, 0] },
+      'fold-open': { size: [669, 951], screen: '466x678', radius: 40, clock: 'rail', sideClock: 'rail', home: true, upright: [0, 0, 0, 0], side: [0, 84, 34, 0], camera: 'right' },
     };
     const params = new URLSearchParams(location.search);
     const expanded = params.get('layout') === 'full' || navigator.maxTouchPoints > 1;

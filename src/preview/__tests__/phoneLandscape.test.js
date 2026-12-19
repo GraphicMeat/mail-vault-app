@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Landscape on the phone: iOS reports the same safe area on both long sides, but only one holds
-// the camera; the other side is filled. A regular iPhone on its side keeps the phone layout
+// Landscape on the phone: it runs full screen, the safe areas iOS reports on both long sides
+// ignored. A regular iPhone on its side keeps the phone layout
 // (drawer navigation, list beside the open email), and the Duo is told by its model.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -38,12 +38,57 @@ it('marks the camera side on the root and follows a rotation', () => {
   stop();
 });
 
-it('pads only the camera side in landscape, and keeps the Duo rail where the clock is', () => {
-  expect(css).toMatch(/\[data-camera=left\][^{]*\{[^}]*--phone-right:\s*0px/);
-  expect(css).toMatch(/\[data-camera=right\][^{]*\{[^}]*--phone-left:\s*0px/);
+it('runs a phone on its side full screen, its top bar clear of the corners, and keeps the Duo rail', () => {
+  expect(css).toMatch(/\[data-camera\]\s*\{[^}]*--phone-left:\s*0px;\s*--phone-right:\s*0px/);
+  expect(css).toMatch(/\[data-camera\]\s*\{[^}]*\[data-fold-slot=corner\]\s*\{\s*padding-inline:\s*24px/);
+  expect(css).not.toMatch(/\[data-camera=(left|right)\]/);
   expect(css).toMatch(/--phone-insets:[^;]*var\(--phone-left\)/);
-  expect(css).toMatch(/\[data-rail\]\s*\{[^}]*--phone-right:\s*max\(var\(--mv-rail\)/);
+  // Settings and toasts follow the same sides, not the raw safe area.
+  expect(css).toMatch(/\.settings-window \{\s*padding:[^;]*var\(--phone-left\)/);
+  expect(css).not.toMatch(/left: calc\(var\(--safe-left/);
+  // The Duo open reports a rotation too (the real device, 12-19): its content runs under the rail,
+  // and only the top bar's end keeps clear of the clock.
+  expect(css).toMatch(/\[data-rail\]:not\(\[data-camera\]\)\s*\{[^}]*--phone-right:\s*max\(var\(--mv-rail\)/);
+  expect(css).toMatch(/\[data-camera\] \{[\s\S]*?&\[data-rail\] \[data-fold-slot=corner\] \{ padding-inline-end: var\(--mv-rail\)/);
   expect(css).not.toMatch(/\[data-fold\]\s*\{[^}]*--phone-right/);
+});
+
+it('draws the list and the open email down to the bottom edge, their scroll clearing the home bar', () => {
+  // Padding a pane leaves an empty strip over the home bar; the scroll content clears it instead.
+  expect(css).toMatch(/& :is\(\.mail-list, \[data-mail-reader\]\) \.overflow-y-auto, & \.explorer-scroll \{\s*padding-bottom: var\(--phone-bottom\);\s*scroll-padding-bottom: var\(--phone-bottom\)/);
+  expect(css).not.toMatch(/\[data-mail-reader\] \{ padding-bottom/);
+  expect(css).not.toMatch(/\.mail-list > \.overflow-y-auto/);
+  // Settings keeps clear of the Duo's rail even on its side: its Back and Close sit there.
+  expect(css).toMatch(/\.settings-window \{\s*padding:[^;]*max\(var\(--phone-right\), var\(--mv-rail, 0px\)\) 0 var\(--phone-left\);/);
+  // Only where the page scrolls: an account page scrolls inside it (overflow-hidden), and its
+  // own scrollers clear the home bar (the device, 12-19: a strip under Accounts).
+  expect(css).toMatch(/\.settings-window \{[^}]*& :is\(\.settings-content\.overflow-y-auto, \.settings-navigation\) \{ padding-bottom: var\(--phone-bottom\)/);
+  const settings = readFileSync(resolve('src/ui/workspace/mobile-settings.css'), 'utf8');
+  for (const scroller of [
+    // After the form rule (24px), which would otherwise win: Groups' last row sat under the home bar.
+    /\.settings-form:not\(\.settings-form \.settings-form\)[\s\S]*& \.settings-content \.account-settings-page > \.settings-tabbed-page > \.settings-section-body \{ padding-bottom: calc\(24px \+ var\(--phone-bottom, 0px\)\); \}/,
+    // Cleanup's list, not its box: the box's p-6 left a strip under the list.
+    /\[class~='p-6'\]:has\(> \[data-testid='cleanup-summary'\]\) \{\s*padding-bottom: 0;\s*& > \.overflow-y-auto \{ padding-bottom: calc\(24px \+ var\(--phone-bottom, 0px\)\); \}/,
+    /\.account-settings-page\[data-view='accounts'\] \.account-settings-layout \{[^}]*overflow-y: auto;[^}]*padding-bottom: var\(--phone-bottom, 0px\)/,
+    /\.account-settings-page\[data-view='directory'\] \{\s*overflow-y: auto;\s*padding-bottom: var\(--phone-bottom, 0px\)/,
+  ]) expect(settings).toMatch(scroller);
+});
+
+it('scrolls an open email as one, its header with it', () => {
+  // A pinned header (subject, sender, actions: about 290pt) left the body a sliver on a phone.
+  expect(css).toMatch(/\[data-compact-workspace\] :is\(\.email-reader, \.thread-reader\) \{\s*overflow-y: auto;\s*& > :is\(\.overflow-y-auto, \.thread-reader-content\), & > \.thread-reader-content > \.overflow-y-auto \{ flex: none; min-height: auto; overflow: visible; \}/);
+});
+
+it('puts Settings back and close low in the Duo rail', () => {
+  const page = readFileSync(resolve('src/components/SettingsPage.jsx'), 'utf8');
+  expect(page).toMatch(/aria-label=\{t\('common\.back'\)\}\s+data-fold-slot="rail-bottom-2"/);
+  expect(page).toMatch(/aria-label=\{t\('common\.close'\)\} title=\{t\('common\.close'\)\} data-fold-slot="rail-bottom"/);
+  // The header's own button styling leaves a button the rail holds to the slot.
+  expect(readFileSync(resolve('src/ui/workspace/mobile-settings.css'), 'utf8'))
+    .toMatch(/> button\[aria-label\]:not\(:root\[data-rail\] \[data-fold-slot\^=rail\]\) \{/);
+  // A low rail button is a muted circle unless it brings its own surface (Compose's accent).
+  const fold = readFileSync(resolve('src/styles/fold.css'), 'utf8');
+  expect(fold).toMatch(/:where\(:root\[data-rail\]\) \[data-fold-slot\^=rail-bottom\] \{ background: var\(--mail-surface-hover\); \}/);
 });
 
 it('puts compose close and minimize in the Duo rail, and minimized bubbles clear of it', () => {

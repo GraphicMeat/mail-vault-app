@@ -420,18 +420,23 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
   const backButton = !home && (phone || (hasConfigSubView && subView === 'config')) && (
     <Button ref={backRef} variant="ghost" icon size="sm"
       onClick={() => {
-        if (phone && depth) leave(() => setDepth(depth - 1));
+        // The levels share one scroller: start the level above at its top, as push does. A long
+        // page's offset left on a short one drew it blank in WebKit until the next scroll.
+        if (phone && depth) leave(() => {
+          if (contentRef.current) contentRef.current.scrollTop = 0;
+          setDepth(depth - 1);
+        });
         else if (hasConfigSubView && subView === 'config') setSubView(null);
         else leave(() => { setShowIndex(true); setPeek(false); });
       }}
-      aria-label={t('common.back')}
+      aria-label={t('common.back')} data-fold-slot="rail-bottom-2"
     >
       <ChevronLeft size={18} className="text-mail-text-muted" />
     </Button>
   );
   const closeButton = (
     <Button variant="ghost" icon size="md"
-      aria-label={t('common.close')} title={t('common.close')} onClick={requestClose}
+      aria-label={t('common.close')} title={t('common.close')} data-fold-slot="rail-bottom" onClick={requestClose}
     >
       <X size={20} className="text-mail-text-muted" />
     </Button>
@@ -465,8 +470,10 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
                 {phone ? <div className="settings-row-group">{section.tabs.map(renderNavItem)}</div> : section.tabs.map(renderNavItem)}
               </React.Fragment>
             ))}
-            </div>
+            {/* Billing, Diagnostics and Help close the list and scroll with it: pinned below, they
+                took a third of a phone's screen. */}
             {(!phone || !query.trim()) && <div className="settings-nav-footer">{navFooter.map(renderNavItem)}</div>}
+            </div>
             {!phone && <AdvancedToggle on={tierAdvanced} onChange={changeAdvanced} hint={!tierAdvanced} />}
           </nav>
         </div>

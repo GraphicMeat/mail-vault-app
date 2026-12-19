@@ -5,11 +5,15 @@ html[data-shell=mobile] {
   --phone-insets: var(--safe-top, env(safe-area-inset-top)) var(--phone-right) var(--phone-bottom) var(--phone-left);
   background: var(--mail-bg);
 }
-/* On its side, iOS reports the camera's safe area on both long sides: keep it on the camera's
-   side only (phoneViewport.js watchCameraSide) and fill the other. */
-html[data-shell=mobile][data-camera=left] { --phone-right: 0px; }
-html[data-shell=mobile][data-camera=right] { --phone-left: 0px; }
-html[data-shell=mobile][data-rail] {
+/* On its side (phoneViewport.js watchCameraSide; the open Duo reports a rotation too) a phone
+   runs full screen: the camera, the rounded corners and the Duo's rail sit over the content. The
+   top bar's end buttons clear the corners, and on the Duo the clock. */
+html[data-shell=mobile][data-camera] {
+  --phone-left: 0px; --phone-right: 0px;
+  & [data-fold-slot=corner] { padding-inline: 24px; }
+  &[data-rail] [data-fold-slot=corner] { padding-inline-end: var(--mv-rail); }
+}
+html[data-shell=mobile][data-rail]:not([data-camera]) {
   /* The status cluster sits in a rail on the right (duo.js: data-rail, --mv-rail), folded upright
      and open; the folded display can report zero even while the clock occupies it. */
   --phone-right: max(var(--mv-rail), var(--safe-right, env(safe-area-inset-right)));
@@ -44,10 +48,13 @@ html[data-shell=mobile]:not([data-compact-workspace]) #root {
   padding-bottom: 0;
   & [data-testid=sidebar] > * { padding-top: calc(var(--safe-top, env(safe-area-inset-top)) + 4px); }
 }
-/* Full screen, so no window border; clear of the Duo's status rail on the right. */
+/* Full screen, so no window border; clear of the Duo's status rail on the right, on its side
+   too, as its Back and Close sit there. Its pages scroll down to the bottom edge, their last row
+   clear of the home indicator. */
 html[data-shell=mobile] .settings-window {
-  padding: var(--safe-top, env(safe-area-inset-top)) var(--phone-right) var(--safe-bottom, env(safe-area-inset-bottom)) var(--safe-left, env(safe-area-inset-left));
+  padding: var(--safe-top, env(safe-area-inset-top)) max(var(--phone-right), var(--mv-rail, 0px)) 0 var(--phone-left);
   border: 0;
+  & :is(.settings-content.overflow-y-auto, .settings-navigation) { padding-bottom: var(--phone-bottom); }
 }
 
 /* Cover even the unsafe regions with an opaque surface. Only the controls
@@ -117,7 +124,7 @@ html[data-shell=mobile] [data-minimized-stack] {
 /* The dock lives inside the visual viewport frame, including during editing. */
 html[data-shell=mobile] [data-toast-dock] {
   position: absolute;
-  left: calc(var(--safe-left, env(safe-area-inset-left)) + 12px);
+  left: calc(var(--phone-left) + 12px);
   right: calc(var(--phone-right) + 12px);
   & > div { max-width: 100%; overflow-wrap: anywhere; }
 }
@@ -128,15 +135,22 @@ html[data-shell=mobile] [data-toast-dock="top"] {
   top: calc(var(--safe-top, env(safe-area-inset-top)) + 12px);
 }
 
-/* Let mail scroll to the screen edge. At the end of the list the last
-   message must clear the home indicator. */
+/* Let mail scroll to the screen edge. At the end of the list or the email the last line must
+   clear the home indicator: pad the scroll content, never the pane, which would leave a strip. */
 html[data-shell=mobile][data-compact-workspace] #root:has([data-mail-pane]:not([hidden]) .mail-list) {
   padding-bottom: 0;
-  & .mail-list > .overflow-y-auto {
+  & :is(.mail-list, [data-mail-reader]) .overflow-y-auto, & .explorer-scroll {
     padding-bottom: var(--phone-bottom);
     scroll-padding-bottom: var(--phone-bottom);
   }
-  & .explorer-scroll, & [data-mail-reader] { padding-bottom: var(--phone-bottom); }
+}
+
+/* An open email scrolls as one on a phone: its subject, sender and actions go up with the body.
+   Pinned, they took about 290pt and left the body a sliver. Its scroll content keeps the end
+   padding above. */
+html[data-shell=mobile][data-compact-workspace] :is(.email-reader, .thread-reader) {
+  overflow-y: auto;
+  & > :is(.overflow-y-auto, .thread-reader-content), & > .thread-reader-content > .overflow-y-auto { flex: none; min-height: auto; overflow: visible; }
 }
 
 /* The drawer is a portal, outside the main workspace. */

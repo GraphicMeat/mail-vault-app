@@ -381,6 +381,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
   const pinnedFolders = useSettingsStore(s => s.pinnedFolders);
   const toggleAccountFolded = useSettingsStore(s => s.toggleAccountFolded);
   const setAllFolded = useSettingsStore(s => s.setAllFolded);
+  const setAccountGroupsCollapsed = useSettingsStore(s => s.setAccountGroupsCollapsed);
   const folderActivity = useAccountStore(s => s.folderActivity);
   const tagCloud = useSettingsStore(s => s.sidebarStyle) === 'tagcloud';
   const sidebarDensity = useSettingsStore(s => s.sidebarDensity) || 'comfortable';
@@ -748,11 +749,12 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
   const startCustomizing = () => { if (collapsed) toggleSidebarCollapsed(); setEditing(true); };
   const stopCustomizing = useCallback(() => setEditing(false), []);
   const togglePrivacy = () => { if (usePrivacyStore.getState().setEnabled(!privacyOn) === 'premium') onOpenSettings?.('billing'); };
-  // Fold all / Unfold all: every shown account, All Inboxes when it is drawn, and every group.
-  const foldIds = [...orderedAccounts.map(a => a.id), ...(showUnifiedInbox ? ['__unified'] : []),
-    ...sections.filter(section => section.name).map(section => groupFoldKey(section.name))];
-  const foldAll = () => setAllFolded(foldIds, true);
-  const unfoldAll = () => setAllFolded(foldIds, false);
+  // Fold all / Unfold all: every shown account, All Inboxes when it is drawn, and every group: its
+  // folder block and its account list (with Tabs folders, as on the phone, the list is all that folds).
+  const groupNames = sections.filter(section => section.name).map(section => section.name);
+  const foldIds = [...orderedAccounts.map(a => a.id), ...(showUnifiedInbox ? ['__unified'] : []), ...groupNames.map(groupFoldKey)];
+  const foldAll = () => { setAllFolded(foldIds, true); setAccountGroupsCollapsed(groupNames, true); };
+  const unfoldAll = () => { setAllFolded(foldIds, false); setAccountGroupsCollapsed(groupNames, false); };
   const linkButtons = <>
     <Button variant="ghost" icon size="sm" onClick={onReportBug} title={t('sidebar.reportABug')} aria-label={t('sidebar.reportABug')}><Bug size={15} /></Button>
     <Button variant="ghost" icon size="sm" onClick={onReferFriend} title={t('sidebar.referAFriend')} aria-label={t('sidebar.referAFriend')}><Gift size={15} /></Button>

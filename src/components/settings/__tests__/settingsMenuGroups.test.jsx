@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The Settings menu: four headed groups, a pinned footer, and host entries
+// The Settings menu: four headed groups, a closing group in the same scroll, and host entries
 // that fold related pages under one tab row. Every folded page keeps its own
 // id as a destination (deep links, search, the detached window).
 import React from 'react';
@@ -28,9 +28,9 @@ const page = () => screen.getByTestId('settings-content').dataset.page;
 const current = () => nav().querySelector('.settings-nav-item[aria-current="page"] .settings-nav-label')?.textContent;
 const selectedTab = () => screen.getAllByRole('tab').filter(tab => tab.getAttribute('aria-selected') === 'true').map(tab => tab.textContent);
 
-it('lists the groups, their entries in order, and the footer', () => {
+it('lists the groups, their entries in order, and the closing group in the same scroll', () => {
   render(<SettingsPage onClose={() => {}} />);
-  const groups = [...nav().querySelectorAll('.settings-nav-pages > *')]
+  const groups = [...nav().querySelectorAll('.settings-nav-pages > :not(.settings-nav-footer)')]
     .map(el => el.matches('.settings-nav-heading') ? `# ${el.textContent}` : el.querySelector('.settings-nav-label').textContent);
   expect(groups).toEqual([
     '# General', 'Appearance', 'Mail preferences',
@@ -38,7 +38,8 @@ it('lists the groups, their entries in order, and the footer', () => {
     '# Organize', 'Views', 'Auto Tags', 'AI', 'Unsubscribe', 'Email Cleanup',
     '# Vault & privacy', 'Storage', 'Backup & Restore', ...(IS_APPSTORE_BUILD ? [] : ['Portable']), 'Time Capsule', 'Privacy & security',
   ]);
-  expect([...nav().querySelectorAll('.settings-nav-footer .settings-nav-item')].map(el => el.querySelector('.settings-nav-label').textContent))
+  // Billing, Diagnostics and Help scroll with the list, not pinned below it.
+  expect([...nav().querySelectorAll('.settings-nav-pages > .settings-nav-footer:last-child .settings-nav-item')].map(el => el.querySelector('.settings-nav-label').textContent))
     .toEqual(['Billing', 'Diagnostics', 'Help & Support']);
 });
 

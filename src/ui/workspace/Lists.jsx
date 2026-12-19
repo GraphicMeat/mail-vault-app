@@ -18,6 +18,7 @@ import { mailboxLabel } from '../../utils/imapUtf7';
 import { useT, useViewEnv } from '../../components/settings/views/viewContext';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { getSenderName } from '../../utils/emailParser';
+import { ReorderListView as PointerReorder } from '../../components/settings/views/ReorderListView.jsx?baseline';
 import './lists.css';
 
 
@@ -156,7 +157,13 @@ export const SenderCollection = function SenderCollection({ items, label, virtua
       );
     };
 
-export const ReorderListView = function ReorderListView({ accounts, selectedAccountId, onReorder, children, labels, privateKind }) {
+// A finger orders with the handle and pointer events (the baseline list): the phone's web view has
+// no native drag (iPhone WKWebView lifts a square snapshot on a long press and never drops).
+export const ReorderListView = function ReorderListView(props) {
+      return globalThis.matchMedia?.('(pointer: coarse)').matches ? <PointerReorder {...props} /> : <DragReorder {...props} />;
+    };
+
+const DragReorder = function DragReorder({ accounts, selectedAccountId, onReorder, children, labels, privateKind }) {
       const t = useT(),
         { privateAttr } = useViewEnv();
       const shown = (a) => (privateKind ? privateAttr(a.email, privateKind) : a.email);

@@ -1353,6 +1353,11 @@ export const useSettingsStore = create(
         const { [accountId]: _, ...rest } = state.pinnedFolders;
         return { pinnedFolders: next.length ? { ...rest, [accountId]: next } : rest };
       }),
+      setAccountGroupsCollapsed: (names, collapsed) => set(state => {
+        const next = { ...state.collapsedAccountGroups };
+        for (const name of names) if (collapsed) next[name] = true; else delete next[name];
+        return { collapsedAccountGroups: normalizeCollapsedGroups(next) };
+      }),
       toggleAccountGroupCollapsed: (name) => set(state => {
         if (typeof name !== 'string' || !name || name.length > 40) return {};
         const collapsedAccountGroups = { ...state.collapsedAccountGroups, [name]: true };

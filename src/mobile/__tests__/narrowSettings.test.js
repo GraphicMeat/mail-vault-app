@@ -61,7 +61,7 @@ describe('shared settings views at phone width', () => {
 
   it('touch sizes apply to the phone only, and leave the tab bar\'s pills their own height', () => {
     const coarse = phone.slice(phone.indexOf('@media (pointer: coarse)'));
-    expect(coarse).toMatch(/\.mv-shared-ui :is\(button, select/);
+    expect(coarse).toMatch(/:is\(\.mv-shared-ui, \.settings-phone\) :is\(button, select/);
     expect(desktop.match(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/g)?.join('\n') ?? '').not.toMatch(/(^|[\s,{])\.(settings-nav-item|tab-bar)/);
     expect(coarse).toMatch(/:not\(\.tab-bar > button\)/);
     expect(coarse).toMatch(/\.toggle-switch::before/);

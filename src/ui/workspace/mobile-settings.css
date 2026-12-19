@@ -42,7 +42,8 @@ html:where([data-compact-workspace], :has(.settings-phone)) {
       grid-template-columns: 44px minmax(0, 1fr) auto;
       & button[title]:not([aria-label]) span { display: none; }
     }
-    & :is(.settings-header-context, .settings-header > div:last-child, .settings-sidebar-heading) > button[aria-label] {
+    /* Not a button the Duo's rail holds (Back, Close): fold.css styles it there. */
+    & :is(.settings-header-context, .settings-header > div:last-child, .settings-sidebar-heading) > button[aria-label]:not(:root[data-rail] [data-fold-slot^=rail]) {
       box-sizing: border-box;
       flex: 0 0 44px;
       width: 44px;
@@ -57,7 +58,8 @@ html:where([data-compact-workspace], :has(.settings-phone)) {
     & .settings-header-title h3 { font-size: 18px; }
     & .settings-content { background: var(--mail-bg); }
     /* An account's pages scroll here at any width: review.css's copies of these rules apply only to
-       a narrow viewport, and the open Duo is past it. */
+       a narrow viewport, and the open Duo is past it. Each scroller runs to the bottom edge, its
+       end clear of the home indicator (../../preview/phone.css). */
     & .account-settings-page > .settings-tabbed-page > .settings-section-body {
       flex: 1; min-height: 0; max-width: none; margin: 0; overflow-y: auto;
     }
@@ -69,12 +71,19 @@ html:where([data-compact-workspace], :has(.settings-phone)) {
     & .account-settings-detail > .settings-tabbed-page > [role='tabpanel'] {
       display: block; overflow: visible; height: auto;
     }
-    & .account-settings-page[data-view='accounts'] .account-settings-layout { overflow-y: auto; display: block; }
+    & .account-settings-page[data-view='accounts'] .account-settings-layout { overflow-y: auto; display: block; padding-bottom: var(--phone-bottom, 0px); }
     & .settings-content .settings-form:not(.settings-form .settings-form),
     & .settings-content .account-settings-detail > .settings-tabbed-page > .settings-form {
       padding: 14px var(--group-inset) 24px;
     }
     & .settings-content .account-settings-page[data-view='accounts'] > .settings-tabbed-page > .settings-form { padding: 0; }
+    /* After the form rule, which it extends: the scroller's end clears the home indicator. */
+    & .settings-content .account-settings-page > .settings-tabbed-page > .settings-section-body { padding-bottom: calc(24px + var(--phone-bottom, 0px)); }
+    /* Cleanup's list runs to the bottom edge; its box would leave a strip under it. */
+    & .settings-content [class~='p-6']:has(> [data-testid='cleanup-summary']) {
+      padding-bottom: 0;
+      & > .overflow-y-auto { padding-bottom: calc(24px + var(--phone-bottom, 0px)); }
+    }
     & :is(.settings-section, .settings-editor-section, .settings-preference-group, .settings-form > .bg-mail-surface.rounded-xl) {
       padding: 14px;
       border: var(--group-border);
@@ -105,8 +114,13 @@ html:where([data-compact-workspace], :has(.settings-phone)) {
       grid-template-columns: minmax(0, 1fr) auto;
     }
     & :is(.setting-row-copy, .settings-editor-field-copy) { padding: 0; }
-    & :is(.setting-row-copy, .settings-editor-field-copy) > :first-child { font-size: 15px; font-weight: 500; }
-    & :is(.setting-row-copy p, .settings-editor-field-copy small) { font-size: 13px; line-height: 1.4; }
+    /* At the phone sidebar's sizes (src/preview/phone.css .compact-drawer): 18px names, 30px
+       tiles, iOS-sized switches; settings.css gives every target 44pt on a touch screen. */
+    & .settings-nav-item { min-height: 52px; font-size: 1.125rem; & .settings-nav-label { font-size: inherit; } }
+    & .settings-nav-tile { width: 30px; height: 30px; }
+    & .toggle-switch { width: 51px; height: 31px; border-radius: 16px; &::after { width: 27px; height: 27px; } }
+    & :is(.setting-row-copy, .settings-editor-field-copy) > :first-child { font-size: 17px; font-weight: 500; }
+    & :is(.setting-row-copy p, .settings-editor-field-copy small) { font-size: 15px; line-height: 1.4; }
     & :is(.setting-row, .settings-editor-field) + :is(.setting-row, .settings-editor-field),
     & .settings-section :is(.space-y-3, .space-y-4, .space-y-6) > .flex.justify-between + .flex.justify-between,
     & .account-settings-choice-row + .account-settings-choice-row {
@@ -140,6 +154,7 @@ html:where([data-compact-workspace], :has(.settings-phone)) {
   }
   &[data-phone-preview][data-controls='aria'] .account-settings-page[data-view='directory'] {
     overflow-y: auto;
+    padding-bottom: var(--phone-bottom, 0px);
     & .account-settings-list {
       width: 100%; max-width: none; min-width: 0; overflow: visible;
       & > .p-4 { padding: 8px 14px 0; }

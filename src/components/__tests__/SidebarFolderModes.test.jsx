@@ -246,3 +246,19 @@ describe('chevron and row structure', () => {
     expect(toggle.parentElement.firstElementChild).toBe(toggle);
   });
 });
+
+// On the phone (Tabs) an account has no folder block to fold: what folds is its group.
+describe('Fold all and Unfold all fold the groups', () => {
+  it('collapses every named group, and opens them again', () => {
+    useSettingsStore.setState({ sidebarFolders: 'tabs', accountGroups: { studio: 'Work', personal: 'Home' } });
+    render(<Sidebar />);
+    const nav = accountList().closest('.sidebar-navigation-scroll');
+    const expanded = name => screen.getByRole('button', { name: new RegExp(`^(Collapse|Expand) ${name}$`) }).getAttribute('aria-expanded');
+    fireEvent.contextMenu(nav);
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: t('sidebar.foldAll') }));
+    expect([expanded('Work'), expanded('Home')]).toEqual(['false', 'false']);
+    fireEvent.contextMenu(nav);
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: t('sidebar.unfoldAll') }));
+    expect([expanded('Work'), expanded('Home')]).toEqual(['true', 'true']);
+  });
+});

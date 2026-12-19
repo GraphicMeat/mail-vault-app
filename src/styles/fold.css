@@ -14,7 +14,7 @@
                     rounded top corner
 
    Rail slots apply while the rail is there (data-rail: open, and folded upright), corner in every
-   posture. A rail button is a 48pt muted circle at the top and a 56pt raised one at the bottom;
+   posture, and on any phone on its side (../preview/phone.css). A rail button is a 48pt muted circle at the top and a 56pt raised one at the bottom;
    --fold-size on the element overrides the side. Two elements in one slot overlap: the one on the
    upper layer wins, so give a screen that covers another the same slot as the button it replaces.
    A new place in the rail is a new slot here, not a rule beside the component. */
@@ -38,6 +38,8 @@
   box-shadow: 0 3px 12px #0002;
   & svg { width: 24px; height: 24px; }
 }
+/* A low one is a muted circle unless it brings its own surface (Compose's accent). */
+:where(:root[data-rail]) [data-fold-slot^=rail-bottom] { background: var(--mail-surface-hover); }
 :root[data-rail] [data-fold-slot=rail-top-2] { top: calc(var(--safe-top, env(safe-area-inset-top)) + var(--mv-rail-top) + var(--fold-size) + 12px); }
 :root[data-rail] [data-fold-slot=rail-bottom-2] { bottom: calc(var(--safe-bottom, env(safe-area-inset-bottom)) + 20px + var(--fold-size) + 12px); }
 :root[data-fold] [data-fold-slot=corner] {

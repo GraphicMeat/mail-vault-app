@@ -9,6 +9,14 @@
 - Changed: with two or more accounts, MailVault on the desktop opens in All Inboxes.
 - Fixed: on the phone, the quick action wheel could stop following the finger when it moved, scrolling the list instead. The list stays still while the finger is on the wheel.
 
+- Changed: on the phone, Settings is sized for fingers like the sidebar: larger rows, names and switches, and every button at least 44 points.
+- Changed: Billing, Diagnostics and Help & Support close the Settings list and scroll with it, instead of staying pinned under it.
+- Changed: on the phone, an open email scrolls as one: its subject, sender and actions go up with the text instead of staying on screen.
+- Fixed: the sidebar's refresh button now turns for as long as the refresh runs, on every account, and the phone's top-bar refresh button turns too.
+- Fixed: Fold all and Unfold all in the sidebar's More (…) menu now fold and unfold the account groups too, so they work on the phone. On the phone the menu opens as a sheet from the bottom.
+- Fixed: on the phone, accounts could not be reordered by touch in Settings > Accounts or Customize Sidebar: a long press only lifted a square picture of the row. Drag the handle beside an account to move it.
+- Fixed: in Settings on the phone, Back from a long page scrolled down (Appearance > Sidebar) could show an empty screen until a second Back.
+- Changed: on an iPhone or iPhone Duo on its side, MailVault uses the whole screen; the corner buttons keep clear of the rounded corners, and on the Duo the Settings Back and Close buttons sit low in the rail beside the clock.
 - Fixed: on the phone, mail always showed on a light background and the light/dark button in the reader did nothing. Mail follows dark mode again and the button switches it, and long quotes and signatures fold as on the desktop.
 - Added: on the iPhone, text in an attachment preview (photos, scans) can be selected and copied, recognised on the device as on the Mac.
 - Fixed: on the phone, a message exported with remote images left them as placeholders. The images are fetched once, kept with the cached mail, and put in the export.

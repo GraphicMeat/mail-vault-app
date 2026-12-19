@@ -442,6 +442,11 @@ html[data-theme="dark"][data-palette="blue"] {
 .filter-fields{min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px 3px}
 .filter-apply{flex:none;min-height:44px;border-radius:12px;background:var(--mail-accent-fill);color:white;font-weight:600;margin-top:8px}
 .filter-dialog button[data-focus-visible]{outline:2px solid var(--mail-accent-text);outline-offset:2px}
+/* A menu as a sheet (the sidebar's More): full-width rows at the phone sidebar's size. */
+.filter-fields .sidebar-sheet-row{display:flex;align-items:center;gap:14px;width:100%;min-height:52px;padding:0 6px;border-radius:12px;font-size:1.0625rem;text-align:start;color:var(--mail-text)}
+.filter-fields .sidebar-sheet-row svg{color:var(--mail-text-muted);flex:none}
+.filter-fields .sidebar-sheet-row[aria-pressed=true] svg{color:var(--mail-accent-text)}
+.filter-fields .sidebar-menu-separator{height:1px;margin:6px 0;background:var(--mail-border)}
 
 @container mail-list (max-width: 500px) {
   html[data-controls='aria'] .mail-list-header .mail-source-switch {

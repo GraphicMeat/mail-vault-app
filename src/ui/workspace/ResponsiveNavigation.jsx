@@ -13,6 +13,8 @@ function MobileNavigation({ children, ...props }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const reading = useMailStore((s) => !!(s.selectedEmail || s.selectedThread));
+  // Turns while a refresh runs, as the sidebar's button does.
+  const spinning = useMailStore((s) => s.loading || s.loadingMore || s.manualRefreshSpinning);
   const note = useLifecycleStore((s) => !!s.openId || s.peek != null || s.quizOpen);
   const { onCompose, onOpenSettings, insightsOpen, notesOpen, contactsOpen } = children.props;
   const splitMail = useFoldSplit();
@@ -68,7 +70,7 @@ function MobileNavigation({ children, ...props }) {
           aria-label={t('sidebar.refreshEmails')}
           onPress={() => useMailStore.getState().refreshCurrentView()}
         >
-          <RefreshCw />
+          <RefreshCw className={spinning ? 'animate-spin' : undefined} />
         </Button>
         <Button aria-label={t('sidebar.settings')} onPress={() => onOpenSettings()}>
           <Settings />

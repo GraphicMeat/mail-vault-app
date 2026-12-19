@@ -1,0 +1,38 @@
+// @vitest-environment jsdom
+// The phone's Settings drill-down shares one scroller between levels. Back from a long page that
+// was scrolled down (Appearance > Sidebar) left its offset on the short page above: WebKit drew
+// that page blank until a second Back (the Duo, 12-19). Back starts the level above at its top.
+import React from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useMailStore } from '../../../stores/mailStore';
+import { useSettingsStore } from '../../../stores/settingsStore';
+import { SettingsPage } from '../../SettingsPage';
+import '../../../services/workflows/bindStoreActions';
+
+vi.mock('../../../services/db', () => ({ getCachedMailboxes: async () => [], saveAccount: async () => {} }));
+// The phone build's controls (src/ui/aria/resolve.js), on a phone.
+vi.mock('../../ui/SettingsPickers', async () => ({ ...(await import('../../../ui/aria/SettingsPickers.jsx')), usePhone: () => true }));
+vi.mock('../../ui/SettingsTabs', async () => await import('../../../ui/aria/sharedControls'));
+vi.mock('../../ui/SegmentedChoice', async () => await import('../../../ui/aria/sharedControls'));
+vi.mock('../../ui/ChoiceCards', async () => await import('../../../ui/aria/sharedControls'));
+vi.mock('../../ui/SettingsForm', async () => await import('../../../ui/aria/sharedControls'));
+
+beforeEach(() => {
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })));
+  useMailStore.setState({ accounts: [], activeAccountId: null });
+  useSettingsStore.setState({ settingsAdvanced: true });
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it('opens the level above at its top after Back from a scrolled page', async () => {
+  render(<SettingsPage onClose={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: /^Appearance/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Sidebar/ }));
+  const content = screen.getByTestId('settings-content');
+  content.scrollTop = 2990;
+  expect(content.scrollTop).toBe(2990);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Back' })); });
+  expect(await screen.findByRole('button', { name: /^Sidebar/ })).toBeTruthy();
+  expect(screen.getByTestId('settings-content').scrollTop).toBe(0);
+});
