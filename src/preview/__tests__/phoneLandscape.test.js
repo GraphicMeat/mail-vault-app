@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { cameraSide, watchCameraSide, watchPhoneViewport } from '../phoneViewport';
-import { useNarrow, useDuoSplit } from '../../ui/workspace/useNarrow';
+import { useNarrow, useFoldSplit } from '../../ui/workspace/useNarrow';
 
 const css = readFileSync(resolve('src/preview/phone.css'), 'utf8');
 const root = document.documentElement;
@@ -16,7 +16,7 @@ afterEach(() => {
   root.removeAttribute('data-shell');
   root.removeAttribute('data-camera');
   root.removeAttribute('data-compact-workspace');
-  root.className = '';
+  delete root.dataset.fold;
   vi.unstubAllGlobals();
 });
 
@@ -42,17 +42,25 @@ it('pads only the camera side in landscape, and keeps the Duo rail where the clo
   expect(css).toMatch(/\[data-camera=left\][^{]*\{[^}]*--phone-right:\s*0px/);
   expect(css).toMatch(/\[data-camera=right\][^{]*\{[^}]*--phone-left:\s*0px/);
   expect(css).toMatch(/--phone-insets:[^;]*var\(--phone-left\)/);
-  expect(css).toMatch(/\.mv-duo-rail\s*\{[^}]*--phone-right:\s*max\(84px/);
-  expect(css).not.toMatch(/\.mv-duo\s*\{[^}]*--phone-right/);
+  expect(css).toMatch(/\[data-rail\]\s*\{[^}]*--phone-right:\s*max\(var\(--mv-rail\)/);
+  expect(css).not.toMatch(/\[data-fold\]\s*\{[^}]*--phone-right/);
 });
 
 it('puts compose close and minimize in the Duo rail, and minimized bubbles clear of it', () => {
-  expect(css).toMatch(/\.mv-duo-rail[^{]*compose-close[^{]*\{[^}]*position:\s*fixed/);
-  expect(css).toMatch(/\.mv-duo-rail[^{]*compose-minimize[^{]*\{[^}]*top:/);
+  // Marked on the element (fold.css slots), not placed by a rule that names it.
+  const fold = readFileSync(resolve('src/styles/fold.css'), 'utf8');
+  expect(fold).toMatch(/\[data-rail\] \[data-fold-slot\^=rail\] \{[^}]*position:\s*fixed/);
+  expect(fold).toMatch(/\[data-fold-slot\^=rail-top\] \{[^}]*top: calc\(env\(safe-area-inset-top\) \+ var\(--mv-rail-top\)\)/);
+  expect(css).not.toMatch(/\[data-rail\][^{]*(compose-close|compose-minimize|close-viewer|compact-compose)/);
+  expect(readFileSync(resolve('src/preview/phone.js'), 'utf8')).toMatch(/styles\/fold\.css/);
   expect(css).toMatch(/\[data-minimized-stack\][^{]*\{[^}]*right:\s*calc\(var\(--phone-right\)/);
   const modal = readFileSync(resolve('src/components/ComposeModal.jsx'), 'utf8');
-  expect(modal).toMatch(/data-testid="compose-minimize"/);
-  expect(modal).toMatch(/data-testid="compose-close"/);
+  expect(modal).toMatch(/data-testid="compose-minimize" data-fold-slot="rail-top-2"/);
+  expect(modal).toMatch(/data-testid="compose-close" data-fold-slot="rail-top"/);
+  expect(readFileSync(resolve('src/components/email/CloseViewerButton.jsx'), 'utf8')).toMatch(/data-fold-slot="rail-bottom-2"/);
+  const nav = readFileSync(resolve('src/ui/workspace/ResponsiveNavigation.jsx'), 'utf8');
+  expect(nav).toMatch(/className="compact-compose"\s+data-fold-slot="rail-bottom"/);
+  expect(nav).toMatch(/className="compact-actions" data-fold-slot="corner"/);
   expect(readFileSync(resolve('src/App.jsx'), 'utf8')).toMatch(/data-minimized-stack/);
 });
 
@@ -60,7 +68,7 @@ it('keeps phone navigation on a regular iPhone on its side, with the list beside
   root.dataset.shell = 'mobile';
   vi.stubGlobal('matchMedia', (q) => ({ matches: q.includes('orientation: landscape') && q.includes('max-height: 500px'), addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal('innerWidth', 932);
-  const hook = renderHook(() => [useNarrow(), useDuoSplit()]);
+  const hook = renderHook(() => [useNarrow(), useFoldSplit()]);
   act(() => window.dispatchEvent(new Event('resize')));
   expect(hook.result.current).toEqual([true, true]);
   hook.unmount();
@@ -88,10 +96,10 @@ it('keeps the line being typed in view while the keyboard is up', () => {
 
 it('turns compact when the Duo is named after the first render, with no resize', async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
-  const hook = renderHook(() => [useNarrow(), useDuoSplit()]);
+  const hook = renderHook(() => [useNarrow(), useFoldSplit()]);
   expect(hook.result.current).toEqual([false, false]);
-  // The model answers late (a launch from a notification): watchDuo sets the classes only.
-  await act(async () => { root.classList.add('mv-duo', 'mv-duo-open'); await Promise.resolve(); });
+  // The model answers late (a launch from a notification): watchDuo sets the attribute only.
+  await act(async () => { root.dataset.fold = 'open'; await Promise.resolve(); });
   expect(hook.result.current).toEqual([true, true]);
   expect(root.hasAttribute('data-compact-workspace')).toBe(true);
   hook.unmount();

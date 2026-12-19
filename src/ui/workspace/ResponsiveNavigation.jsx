@@ -1,6 +1,6 @@
 import { registerPopoverLayer } from '../../hooks/useDialogA11y';
 const brand = 'MailVault';
-import { useNarrow, useDuoSplit } from './useNarrow';
+import { useNarrow, useFoldSplit } from './useNarrow';
 import React, { cloneElement, useEffect, useRef, useState } from 'react';
 import { Button, ToggleButton, Dialog, Modal, ModalOverlay, Toolbar } from 'react-aria-components';
 import { Check, ChevronLeft, Menu, RefreshCw, Settings, Edit } from 'lucide-react';
@@ -15,7 +15,7 @@ function MobileNavigation({ children, ...props }) {
   const reading = useMailStore((s) => !!(s.selectedEmail || s.selectedThread));
   const note = useLifecycleStore((s) => !!s.openId || s.peek != null || s.quizOpen);
   const { onCompose, onOpenSettings, insightsOpen, notesOpen, contactsOpen } = children.props;
-  const splitMail = useDuoSplit();
+  const splitMail = useFoldSplit();
   const showBack = !splitMail && (reading || note) && !insightsOpen && !notesOpen && !contactsOpen;
   const back = () => {
     useLifecycleStore.getState().close();
@@ -47,7 +47,7 @@ function MobileNavigation({ children, ...props }) {
   }, [open]);
   return (
     <div {...props} className="compact-navigation">
-      <Toolbar aria-label={t('workspace.messages')} className="compact-actions">
+      <Toolbar aria-label={t('workspace.messages')} className="compact-actions" data-fold-slot="corner">
         {showBack && (
           <Button aria-label={t('common.back')} onPress={back}>
             <ChevronLeft />
@@ -75,6 +75,7 @@ function MobileNavigation({ children, ...props }) {
         </Button>
         <Button
           className="compact-compose"
+          data-fold-slot="rail-bottom"
           aria-label={t('sidebar.compose')}
           onPress={() => onCompose()}
         >

@@ -24,6 +24,7 @@ export function CloseViewerButton({ className = '', onClose }) {
   return (
     <Button
       data-testid="close-viewer"
+      data-fold-slot="rail-bottom-2"
       variant="ghost"
       icon
       size="sm"

@@ -1,0 +1,46 @@
+/* Fold slots: how an element says "on a foldable I render somewhere else".
+
+   Mark the element with data-fold-slot and write no device rule for it. On every other phone,
+   tablet and desktop the attribute does nothing and the element stays where its component put it.
+   The device itself is known in one file (src/mobile/duo.js), which sets on the root:
+     data-fold="closed|open", data-rail, --mv-rail, --mv-rail-top, --mv-corner.
+
+   Slots:
+     rail-top       first button under the status cluster      (compose's Close)
+     rail-top-2     the one under it                           (compose's Minimize)
+     rail-bottom    the primary action, low in the rail        (Compose)
+     rail-bottom-2  the one above it                           (an open email's Close)
+     corner         a bar whose leading content (a title, the first button) must clear the
+                    rounded top corner
+
+   Rail slots apply while the rail is there (data-rail: open, and folded upright), corner in every
+   posture. A rail button is a 48pt muted circle at the top and a 56pt raised one at the bottom;
+   --fold-size on the element overrides the side. Two elements in one slot overlap: the one on the
+   upper layer wins, so give a screen that covers another the same slot as the button it replaces.
+   A new place in the rail is a new slot here, not a rule beside the component. */
+:root[data-rail] [data-fold-slot^=rail] {
+  position: fixed;
+  right: calc((var(--mv-rail) - var(--fold-size)) / 2);
+  z-index: 10;
+  width: var(--fold-size);
+  height: var(--fold-size);
+  border-radius: 50%;
+}
+:root[data-rail] [data-fold-slot^=rail-top] {
+  --fold-size: 48px;
+  top: calc(env(safe-area-inset-top) + var(--mv-rail-top));
+  background: var(--mail-surface-hover);
+  & svg { width: 22px; height: 22px; }
+}
+:root[data-rail] [data-fold-slot^=rail-bottom] {
+  --fold-size: 56px;
+  bottom: calc(env(safe-area-inset-bottom) + 20px);
+  box-shadow: 0 3px 12px #0002;
+  & svg { width: 24px; height: 24px; }
+}
+:root[data-rail] [data-fold-slot=rail-top-2] { top: calc(env(safe-area-inset-top) + var(--mv-rail-top) + var(--fold-size) + 12px); }
+:root[data-rail] [data-fold-slot=rail-bottom-2] { bottom: calc(env(safe-area-inset-bottom) + 20px + var(--fold-size) + 12px); }
+:root[data-fold] [data-fold-slot=corner] {
+  padding-top: calc(var(--mv-corner) - 2px);
+  padding-inline-start: calc(var(--mv-corner) + 4px);
+}

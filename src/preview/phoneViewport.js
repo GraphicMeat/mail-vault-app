@@ -4,11 +4,11 @@ export function watchPhoneViewport(viewport, root) {
   if (!viewport) return;
   let frame;
   let width = root.clientWidth;
-  // A Duo screen switch can leave WebKit reporting the previous keyboard's
+  // A fold (the screen switches) can leave WebKit reporting the previous keyboard's
   // geometry indefinitely. End editing, preserving the mounted draft.
   const resize = () => {
     const next = root.clientWidth;
-    if (next !== width && root.classList.contains('mv-duo')) {
+    if (next !== width && root.hasAttribute('data-fold')) {
       width = next;
       const field = root.ownerDocument.activeElement;
       if (field?.closest('.compose-window')) field.blur();

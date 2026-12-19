@@ -2,14 +2,24 @@
 // iPad has (the widest iPhone is 440pt, the smallest iPad 744pt). WebKit's window.screen keeps
 // reporting that outer screen even unfolded, so open or closed is read from the window: open, it
 // is larger than the outer screen (867x635 of the 951x669 open screen, past its safe areas). A
-// screen that does report the open size (951x669) reads open too. The root carries `mv-duo`, and
-// `mv-duo-open` while unfolded, for mobile.css: folded or open, the screen keeps an 84pt rail on its
-// right for the status cluster, and Back, an open email's close and compose are pills in it; the
-// edges clear the rounded corners, and Import from computer sits in the right half. The rail is
-// not measured: the folded phone can report no right safe area while the clock still sits there.
+// screen that does report the open size (951x669) reads open too.
+//
+// This file is the only one that knows the device. The styles and the hooks read what it writes
+// on the root, never the device's name (duo.test.js fails on one):
+//   data-fold="closed|open"  a foldable, and its posture
+//   data-rail                the status cluster holds a rail on the right edge now
+//   --mv-rail, --mv-rail-top, --mv-corner  the rail's width, where its buttons start under the
+//                            cluster, and the least top inset that clears the rounded corners
+// Folded or open, the screen keeps the rail, and Back, an open email's close and compose are pills
+// in it. The rail is not measured: the folded phone can report no right safe area while the clock
+// still sits there.
 
 const CLOSED_SHORT = 466;
 const OPEN = [669, 951];
+// 84pt rail (the simulator's right safe area, both postures). Its buttons start 230pt down: with a
+// live activity (Now Playing) the cluster reaches about 227pt on the folded phone (device, 12-16).
+// ponytail: one foldable, one set; key it by model when a second one exists.
+const LAYOUT = { '--mv-rail': '84px', '--mv-rail-top': '230px', '--mv-corner': '16px' };
 const near = (a, b) => Math.abs(a - b) <= 2;
 const sides = ({ width, height }) => [Math.min(width, height), Math.max(width, height)];
 
@@ -40,7 +50,7 @@ export function duoState(screen, inner, model = deviceModel) {
   return sides(inner)[1] > long + 2 ? 'open' : 'closed';
 }
 
-/** Keeps `root`'s Duo classes in step with `win` (a fold, a rotation). Returns a stop. */
+/** Keeps `root`'s fold attributes and sizes in step with `win` (a fold, a rotation). Returns a stop. */
 export function watchDuo(win, root) {
   const update = () => {
     const screen = win.screen ?? {};
@@ -48,12 +58,16 @@ export function watchDuo(win, root) {
       { width: screen.width || 0, height: screen.height || 0 },
       { width: win.innerWidth || 0, height: win.innerHeight || 0 },
     );
-    root.classList.toggle('mv-duo', state !== null);
-    root.classList.toggle('mv-duo-open', state === 'open');
+    if (state) root.dataset.fold = state;
+    else delete root.dataset.fold;
+    for (const [name, value] of Object.entries(LAYOUT)) {
+      if (state) root.style.setProperty(name, value);
+      else root.style.removeProperty(name);
+    }
     // The status cluster's rail: on the right of the open screen and of the folded one upright.
     // Folded on its side the clock is gone and only the camera's side needs room.
     const upright = (win.innerHeight || 0) >= (win.innerWidth || 0);
-    root.classList.toggle('mv-duo-rail', state === 'open' || (state === 'closed' && upright));
+    root.toggleAttribute('data-rail', state === 'open' || (state === 'closed' && upright));
   };
   update();
   watchers.add(update);

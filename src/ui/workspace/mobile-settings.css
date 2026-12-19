@@ -1,6 +1,6 @@
 /* Phones use grouped navigation. Tablets and full-width windows keep two panes. */
 @media (min-width: 601px) and (max-width: 700px) {
-  html[data-phone-preview][data-controls='aria']:not(.mv-duo) .settings-window {
+  html[data-phone-preview][data-controls='aria']:not([data-fold]) .settings-window {
     & .settings-sidebar { display: flex; width: 210px; }
     & .settings-header-title { display: block; }
     & :is(.settings-mobile-navigation, .settings-mobile-search) { display: none; }

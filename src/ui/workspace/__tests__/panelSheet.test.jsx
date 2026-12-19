@@ -7,7 +7,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 globalThis.CSS ??= {};
 globalThis.CSS.escape ??= (value) => String(value);
 
-vi.mock('../useNarrow', () => ({ useNarrow: () => true, useDuoSplit: () => false }));
+vi.mock('../useNarrow', () => ({ useNarrow: () => true, useFoldSplit: () => false }));
 import { PanelSheet } from '../ResponsiveNavigation';
 
 // A panel's own buttons (a picker's OK) come with it into the phone's sheet.

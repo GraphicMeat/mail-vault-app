@@ -3,13 +3,14 @@
    `data-palette` on the root, which prefs.js applyLook always sets (the system's light or dark for
    `system`, following it live). Only the phone's own colours are defined here, keyed the same way.
    Safe areas: env(safe-area-inset-*) on iOS; the Android WebView reports 0 there, so the shell
-   (gen/android MainActivity) sets --mv-inset-* instead. --mv-safe-* takes the larger of the two. */
+   (gen/android MainActivity) sets --mv-inset-* instead. --mv-safe-* takes the larger of the two,
+   and of what a foldable needs past both (duo.js: --mv-corner at the top, --mv-rail on the right). */
 :root {
   /* The phone's base text size (prefs.js PHONE_TEXT_BASE) for the first paint; applyLook then sets
      it with the text size preference. */
   font-size: 20px;
-  --mv-safe-top: max(env(safe-area-inset-top), var(--mv-inset-top, 0px));
-  --mv-safe-right: max(env(safe-area-inset-right), var(--mv-inset-right, 0px));
+  --mv-safe-top: max(env(safe-area-inset-top), var(--mv-inset-top, 0px), var(--mv-corner, 0px));
+  --mv-safe-right: max(env(safe-area-inset-right), var(--mv-inset-right, 0px), var(--mv-rail, 0px));
   --mv-safe-bottom: max(env(safe-area-inset-bottom), var(--mv-inset-bottom, 0px));
   --mv-safe-left: max(env(safe-area-inset-left), var(--mv-inset-left, 0px));
   --mv-danger: #f87171;
@@ -655,7 +656,7 @@ body {
 /* A split screen's button sits at the list column's end, under the middle of the screen: the stack
    rises above it there. The Duo's button sits in its rail: the stack keeps clear of the rail. */
 .mv-app--split > .mv-toasts--fab { bottom: calc(var(--mv-safe-bottom) + 84px); padding-inline-end: calc(var(--mv-safe-right) + 12px); }
-:root.mv-duo .mv-app > .mv-toasts--fab { bottom: calc(var(--mv-safe-bottom) + 16px); padding-inline-end: calc(var(--mv-duo-rail) + 8px); }
+:root[data-fold] .mv-app > .mv-toasts--fab { bottom: calc(var(--mv-safe-bottom) + 16px); padding-inline-end: calc(var(--mv-rail) + 8px); }
 /* Above the selection bar (.mv-selbar: safe + 12px) while it is up. */
 .mv-toasts--lifted { bottom: calc(var(--mv-safe-bottom) + 84px); }
 .mv-toast {
@@ -1016,29 +1017,23 @@ body {
 .mv-import-scan__progress { margin: 0; min-height: 1.4em; color: var(--mail-text-muted); display: flex; flex-direction: column; gap: 4px; }
 .mv-import-scan__hint { color: var(--mv-danger); }
 
-/* iPhone Duo (duo.js). Its rounded corners are wider than the safe area says, so the top keeps at
-   least 16pt. Folded and open, the right edge is an 84pt rail for the status cluster (the safe area
-   the simulator reports in both postures; the folded phone can report none, so it is kept here),
-   and it holds only Back, an open email's close and compose, as pills where Mail keeps its
-   actions; other phones and iPads keep Back top left. Open, setup (the tour, Add account, Import
-   from computer and its camera frame) is centered in the right half. */
-:root.mv-duo {
-  --mv-safe-top: max(env(safe-area-inset-top), var(--mv-inset-top, 0px), 16px);
-  --mv-duo-rail: max(env(safe-area-inset-right), var(--mv-inset-right, 0px), 84px);
-  --mv-safe-right: var(--mv-duo-rail);
-}
-.mv-duo .mv-back { order: 99; margin-inline-start: auto; }
-.mv-duo .mv-viewer__bar > .mv-viewer__back { margin-inline-start: 0; }
-.mv-duo .mv-add__bar { justify-content: flex-end; }
+/* A foldable (duo.js sets data-fold and the sizes). Its rounded corners are wider than the safe
+   area says, so the top keeps at least --mv-corner. Folded and open, the right edge is a rail
+   (--mv-rail) for the status cluster, and it holds only Back, an open email's close and compose,
+   as pills where Mail keeps its actions; other phones and iPads keep Back top left. Open, setup
+   (the tour, Add account, Import from computer and its camera frame) is centered in the right
+   half. The pills read --mv-rail, not --mv-safe-right: a split column sets that one to 0. */
+[data-fold] .mv-back { order: 99; margin-inline-start: auto; }
+[data-fold] .mv-viewer__bar > .mv-viewer__back { margin-inline-start: 0; }
+[data-fold] .mv-add__bar { justify-content: flex-end; }
 /* :root outranks the shared rule for icon buttons (settings.css, `.mv-shared-ui button:has(> svg:only-child)`),
-   so the chevron pill is 56pt like the text one. It sits under the whole status cluster: with a
-   live activity (Now Playing) that reaches about 227pt down the rail on the folded phone (device,
-   12-16), so a pill higher up hid behind the clock and the battery. One place, folded and open. */
-:root.mv-duo [data-mv-back] {
+   so the chevron pill is 56pt like the text one. It sits under the whole status cluster
+   (--mv-rail-top): a pill higher up hid behind the clock and the battery. One place, folded and open. */
+:root[data-fold] [data-mv-back] {
   position: fixed;
   z-index: 60;
-  top: calc(var(--mv-safe-top) + 230px);
-  right: calc((var(--mv-duo-rail) - 56px) / 2);
+  top: calc(var(--mv-safe-top) + var(--mv-rail-top));
+  right: calc((var(--mv-rail) - 56px) / 2);
   box-sizing: border-box;
   width: auto;
   min-width: 56px;
@@ -1051,41 +1046,41 @@ body {
 }
 /* Settings and Help: each row's button (or toggle, or group of them) sits at the right end of its
    row, as the Back pill does; a select or a text field keeps the row's width. */
-.mv-duo .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control):not(:has(> :is(select, input, textarea))) { justify-self: end; }
-.mv-duo .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control) > .flex { justify-content: flex-end; }
-.mv-duo [data-mv-help] [data-testid] > :last-child { margin-inline-start: auto; }
+[data-fold] .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control):not(:has(> :is(select, input, textarea))) { justify-self: end; }
+[data-fold] .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control) > .flex { justify-content: flex-end; }
+[data-fold] [data-mv-help] [data-testid] > :last-child { margin-inline-start: auto; }
 /* A docked email's close sits under any other layer's Back (a conversation beside it, the chat
    view's person, the explorer's folder), and hides under a
    layer above the email, whose own Back takes the spot. Compose is a round pill low in the rail,
    over a docked email, hidden under such a layer too. The selection bar stops short of the rail. */
-:root.mv-duo .mv-app:has([data-mv-back]:not(.mv-viewer__close)) .mv-viewer__close[data-mv-back] { top: calc(var(--mv-safe-top) + 282px); }
+:root[data-fold] .mv-app:has([data-mv-back]:not(.mv-viewer__close)) .mv-viewer__close[data-mv-back] { top: calc(var(--mv-safe-top) + var(--mv-rail-top) + 52px); }
 /* A sheet or the drawer over a screen: its pills are the only ones (the screen's Back or a docked
    email's close would float over the sheet, and a tap meant to close the sheet would leave the
    screen under it, as compose's Back did under its From sheet). */
-:root.mv-duo:has(.mv-overlay) [data-mv-back]:not(.mv-overlay [data-mv-back]) { display: none; }
-:root.mv-duo .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) .mv-viewer__close { display: none; }
-:root.mv-duo .mv-app > .mv-fab {
-  right: calc((var(--mv-duo-rail) - 56px) / 2);
+:root[data-fold]:has(.mv-overlay) [data-mv-back]:not(.mv-overlay [data-mv-back]) { display: none; }
+:root[data-fold] .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) .mv-viewer__close { display: none; }
+:root[data-fold] .mv-app > .mv-fab {
+  right: calc((var(--mv-rail) - 56px) / 2);
   left: auto;
   bottom: calc(var(--mv-safe-bottom) + 16px);
   z-index: 11;
   border-radius: 999px;
 }
-:root.mv-duo .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) > .mv-fab { display: none; }
-:root.mv-duo .mv-selbar { inset-inline-end: calc(var(--mv-safe-right) + 12px); }
-.mv-duo .mv-viewer__framebox { margin-inline-end: var(--mv-safe-right); }
+:root[data-fold] .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) > .mv-fab { display: none; }
+:root[data-fold] .mv-selbar { inset-inline-end: calc(var(--mv-safe-right) + 12px); }
+[data-fold] .mv-viewer__framebox { margin-inline-end: var(--mv-safe-right); }
 /* A saved view lists beside a docked email: above it, so the view's Back pill shows in the rail. */
-:root.mv-duo .mv-app--split > .mv-drafts.mv-view { z-index: 11; }
+:root[data-fold] .mv-app--split > .mv-drafts.mv-view { z-index: 11; }
 /* Search opened from a view's header lists over it (the view sits above the docked email there). */
-:root.mv-duo .mv-app--split:has(> .mv-search) > .mv-drafts.mv-view { z-index: 8; }
+:root[data-fold] .mv-app--split:has(> .mv-search) > .mv-drafts.mv-view { z-index: 8; }
 /* A conversation too: above the empty reader or a docked email (10), so its Back pill shows. */
-:root.mv-duo .mv-app--split > .mv-thread { z-index: 11; }
+:root[data-fold] .mv-app--split > .mv-thread { z-index: 11; }
 /* A title that leads its bar (the Back moved to the right) starts where a row's sender does. */
-.mv-duo :is(.mv-compose__bar, .mv-settings__header) { padding-inline-start: calc(var(--mv-safe-left) + 16px); }
-.mv-duo-open .mv-add { margin-inline-start: 50%; padding-inline-start: 20px; }
-.mv-duo-open .mv-add > * { width: 100%; max-width: 420px; margin-inline: auto; }
-.mv-duo-open .mv-tour__body, .mv-duo-open .mv-tour__actions { width: 50%; max-width: none; margin-inline: 50% 0; padding-inline-start: 20px; }
-.mv-duo-open .mv-import-scan { left: 50%; }
+[data-fold] :is(.mv-compose__bar, .mv-settings__header) { padding-inline-start: calc(var(--mv-safe-left) + 16px); }
+[data-fold=open] .mv-add { margin-inline-start: 50%; padding-inline-start: 20px; }
+[data-fold=open] .mv-add > * { width: 100%; max-width: 420px; margin-inline: auto; }
+[data-fold=open] .mv-tour__body, [data-fold=open] .mv-tour__actions { width: 50%; max-width: none; margin-inline: 50% 0; padding-inline-start: 20px; }
+[data-fold=open] .mv-import-scan { left: 50%; }
 .mv-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .mv-field__label { font-size: 0.8125rem; font-weight: 500; color: var(--mail-text-muted); }
 .mv-input {

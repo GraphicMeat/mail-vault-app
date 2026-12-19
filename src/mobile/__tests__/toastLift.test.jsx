@@ -98,9 +98,9 @@ describe('toasts and the compose button', () => {
     // A split screen's button sits at the list column's end: the stack rises above it there. The
     // Duo's button sits in its rail: the stack keeps clear of the rail.
     expect(css).toMatch(/\.mv-app--split > \.mv-toasts--fab \{[^}]*bottom: calc\(var\(--mv-safe-bottom\) \+ 84px\)/);
-    expect(css).toMatch(/:root\.mv-duo \.mv-app > \.mv-toasts--fab \{[^}]*padding-inline-end: calc\(var\(--mv-duo-rail\) \+ 8px\)/);
+    expect(css).toMatch(/:root\[data-fold\] \.mv-app > \.mv-toasts--fab \{[^}]*padding-inline-end: calc\(var\(--mv-rail\) \+ 8px\)/);
     // The Duo's button stays low in the rail even split open: the stack stays low beside it.
-    expect(css).toMatch(/:root\.mv-duo \.mv-app > \.mv-toasts--fab \{[^}]*bottom: calc\(var\(--mv-safe-bottom\) \+ 16px\)/);
+    expect(css).toMatch(/:root\[data-fold\] \.mv-app > \.mv-toasts--fab \{[^}]*bottom: calc\(var\(--mv-safe-bottom\) \+ 16px\)/);
     // Over the selection bar the stack stays above it.
     expect(css).toMatch(/\.mv-toasts--lifted \{[^}]*bottom: calc\(var\(--mv-safe-bottom\) \+ 84px\)/);
   });

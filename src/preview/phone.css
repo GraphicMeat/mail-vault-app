@@ -9,10 +9,10 @@ html[data-shell=mobile] {
    side only (phoneViewport.js watchCameraSide) and fill the other. */
 html[data-shell=mobile][data-camera=left] { --phone-right: 0px; }
 html[data-shell=mobile][data-camera=right] { --phone-left: 0px; }
-html[data-shell=mobile].mv-duo-rail {
-  /* The Duo's status cluster sits in an 84pt rail on the right, folded upright and open; the
-     folded display can report zero even while the clock occupies it. */
-  --phone-right: max(84px, env(safe-area-inset-right));
+html[data-shell=mobile][data-rail] {
+  /* The status cluster sits in a rail on the right (duo.js: data-rail, --mv-rail), folded upright
+     and open; the folded display can report zero even while the clock occupies it. */
+  --phone-right: max(var(--mv-rail), env(safe-area-inset-right));
 }
 html[data-shell=mobile], html[data-shell=mobile] body {
   overflow: hidden;
@@ -85,57 +85,12 @@ html[data-shell=mobile][data-phone-keyboard] {
 #splash h1 { font-size: 1.5rem; font-weight: 700; }
 #splash button { color: var(--mail-accent); padding: 12px; }
 
-/* Leave breathing room inside the rounded corner on both Duo displays. */
-html[data-shell=mobile].mv-duo {
-  & .compact-actions {
-    padding-top: 14px;
-    padding-inline-start: 20px;
-  }
-  & .compact-drawer .sidebar-header {
-    padding-top: 16px;
-    padding-inline-start: 22px;
-  }
-}
-
-/* Center Compose in Duo's system rail, below the clock and above the corner. */
-html[data-shell=mobile].mv-duo-rail .compact-actions .compact-compose {
-  position: fixed;
-  right: calc((var(--phone-right) - 56px) / 2);
-  bottom: calc(env(safe-area-inset-bottom) + 20px);
-  z-index: 10;
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  box-shadow: 0 3px 12px #0002;
-}
-html[data-shell=mobile].mv-duo-rail .compact-compose svg { width: 24px; height: 24px; }
-/* An open email's close sits in the rail too, right above Compose. */
-html[data-shell=mobile].mv-duo-rail [data-testid=close-viewer] {
-  position: fixed;
-  right: calc((var(--phone-right) - 56px) / 2);
-  bottom: calc(env(safe-area-inset-bottom) + 20px + 56px + 12px);
-  z-index: 10;
-  width: 56px;
-  height: 56px;
-  box-shadow: 0 3px 12px #0002;
-  & svg { width: 24px; height: 24px; }
-}
-
-/* Compose's Close and Minimize are rail pills too, under the status cluster (which reaches
-   about 227pt down with a live activity). */
-html[data-shell=mobile].mv-duo-rail .compose-window :is([data-testid=compose-close], [data-testid=compose-minimize]) {
-  position: fixed;
-  right: calc((var(--phone-right) - 48px) / 2);
-  top: calc(env(safe-area-inset-top) + 230px);
-  z-index: 10;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: var(--mail-surface-hover);
-  & svg { width: 22px; height: 22px; }
-}
-html[data-shell=mobile].mv-duo-rail .compose-window [data-testid=compose-minimize] {
-  top: calc(env(safe-area-inset-top) + 230px + 60px);
+/* Leave breathing room inside the rounded corner on both displays of a foldable. What moves into
+   its rail (Compose, an open email's Close, compose's Close and Minimize) and the bars that clear
+   its corner are marked data-fold-slot on the element: ../styles/fold.css. */
+html[data-shell=mobile][data-fold] .compact-drawer .sidebar-header {
+  padding-top: 16px;
+  padding-inline-start: 22px;
 }
 /* Minimized windows (a compose, Settings) stack at the top right, clear of the rail. */
 html[data-shell=mobile] [data-minimized-stack] {

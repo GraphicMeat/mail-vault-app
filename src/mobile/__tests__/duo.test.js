@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 // The iPhone Duo (duo.js): told apart by its outer screen, 466pt wide (no other iPhone or iPad
-// has it), and open when the window is larger than that screen. On it the root carries `mv-duo` (and `mv-duo-open`
-// while unfolded): every back control moves to the right side and clears the rounded corners, and
+// has it), and open when the window is larger than that screen. On it the root carries `data-fold`
+// (`closed` or `open`), `data-rail` and the rail's sizes: every back control moves to the right side and clears the rounded corners, and
 // Import from computer sits centered in the right half of the open screen. Other phones and iPads
 // keep the back control top left.
 import { describe, it, expect, afterEach } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { duoState, watchDuo } from '../duo.js';
 
@@ -53,7 +53,8 @@ describe('watchDuo', () => {
   let stop;
   afterEach(() => {
     stop?.();
-    document.documentElement.className = '';
+    stop = undefined;
+    for (const name of ['data-fold', 'data-rail', 'style']) document.documentElement.removeAttribute(name);
   });
 
   const fakeWindow = (width, height) => {
@@ -77,41 +78,64 @@ describe('watchDuo', () => {
   it('marks the root and follows a fold', () => {
     const win = fakeWindow(466, 678);
     stop = watchDuo(win, document.documentElement);
-    const root = document.documentElement.classList;
-    expect(root.contains('mv-duo')).toBe(true);
-    expect(root.contains('mv-duo-open')).toBe(false);
+    const root = document.documentElement;
+    expect(root.dataset.fold).toBe('closed');
     win.innerWidth = 867;
     win.innerHeight = 635;
     win.fire();
-    expect(root.contains('mv-duo')).toBe(true);
-    expect(root.contains('mv-duo-open')).toBe(true);
+    expect(root.dataset.fold).toBe('open');
+  });
+
+  it('gives the styles the rail and corner sizes, on a foldable only', () => {
+    const root = document.documentElement;
+    const win = fakeWindow(466, 678);
+    stop = watchDuo(win, root);
+    expect(root.style.getPropertyValue('--mv-rail')).toBe('84px');
+    // Under the whole status cluster, a live activity (Now Playing) included: on the folded
+    // phone that cluster reaches about 227pt down (device screenshot, 12-16).
+    expect(root.style.getPropertyValue('--mv-rail-top')).toBe('230px');
+    expect(root.style.getPropertyValue('--mv-corner')).toBe('16px');
+    win.resize(393, 852);
+    expect(root.hasAttribute('data-fold')).toBe(false);
+    expect(root.hasAttribute('data-rail')).toBe(false);
+    for (const name of ['--mv-rail', '--mv-rail-top', '--mv-corner']) expect(root.style.getPropertyValue(name)).toBe('');
   });
 
   it('leaves another phone unmarked', () => {
     stop = watchDuo(fakeWindow(393, 852), document.documentElement);
-    expect(document.documentElement.classList.contains('mv-duo')).toBe(false);
+    expect(document.documentElement.hasAttribute('data-fold')).toBe(false);
   });
 
   it('keeps the status rail where the clock is: folded upright and open, not folded on its side', () => {
     const win = fakeWindow(466, 678);
     stop = watchDuo(win, document.documentElement);
-    const root = document.documentElement.classList;
-    expect(root.contains('mv-duo-rail')).toBe(true);
+    const root = document.documentElement;
+    expect(root.hasAttribute('data-rail')).toBe(true);
     win.innerWidth = 678;
     win.innerHeight = 432;
     win.fire();
-    expect(root.contains('mv-duo')).toBe(true);
-    expect(root.contains('mv-duo-rail')).toBe(false);
+    expect(root.dataset.fold).toBe('closed');
+    expect(root.hasAttribute('data-rail')).toBe(false);
     win.innerWidth = 867;
     win.innerHeight = 635;
     win.fire();
-    expect(root.contains('mv-duo-rail')).toBe(true);
+    expect(root.hasAttribute('data-rail')).toBe(true);
   });
 });
 
 const src = (name) => readFileSync(resolve(__dirname, '..', name), 'utf8');
 
 describe('Duo styles', () => {
+  it('only duo.js knows the device: styles and hooks read the fold attributes', () => {
+    // A device-named class in a stylesheet or a hook is one more place to touch for the next
+    // foldable. Built here so this file does not match itself.
+    const named = 'mv-' + 'duo';
+    const root = resolve(__dirname, '../..');
+    const hits = readdirSync(root, { recursive: true })
+      .filter((f) => /\.(css|jsx?)$/.test(f) && readFileSync(resolve(root, f), 'utf8').includes(named));
+    expect(hits).toEqual([]);
+  });
+
   it('every back control is marked, so the Duo can place it', () => {
     expect(src('icons.jsx')).toMatch(/className=\{`mv-back \$\{className\}`\}[^>]*data-mv-back/);
     expect(src('onboarding/Onboarding.jsx')).toMatch(/data-mv-back[^>]*data-testid="onboarding-back"|data-testid="onboarding-back"[^>]*data-mv-back/);
@@ -119,81 +143,78 @@ describe('Duo styles', () => {
   });
 
   it('the back sits after its bar\'s other controls', () => {
-    expect(rule('.mv-duo .mv-back')).toMatch(/order: 99/);
-    expect(rule('.mv-duo .mv-back')).toMatch(/margin-inline-start: auto/);
-    expect(rule('.mv-duo .mv-viewer__bar > .mv-viewer__back')).toMatch(/margin-inline-start: 0/);
-    expect(rule('.mv-duo .mv-add__bar')).toMatch(/justify-content: flex-end/);
+    expect(rule('[data-fold] .mv-back')).toMatch(/order: 99/);
+    expect(rule('[data-fold] .mv-back')).toMatch(/margin-inline-start: auto/);
+    expect(rule('[data-fold] .mv-viewer__bar > .mv-viewer__back')).toMatch(/margin-inline-start: 0/);
+    expect(rule('[data-fold] .mv-add__bar')).toMatch(/justify-content: flex-end/);
   });
 
   it("folded or open, the back is a pill in the rail under the status cluster, as Mail's actions", () => {
     // :root lifts it over the shared settings rule for icon buttons
     // (`.mv-shared-ui button:has(> svg:only-child)`, 0-2-2), which held Settings' chevron at 46pt.
-    expect(css).not.toMatch(/\.mv-duo-rail/);
-    expect(rule(':root.mv-duo-open [data-mv-back]')).toBe('');
-    const pill = rule(':root.mv-duo [data-mv-back]');
+    expect(css).not.toMatch(/\[data-rail\]/);
+    expect(rule(':root[data-fold=open] [data-mv-back]')).toBe('');
+    const pill = rule(':root[data-fold] [data-mv-back]');
     expect(pill).toMatch(/width: auto/);
     expect(pill).toMatch(/min-width: 56px/);
     expect(pill).toMatch(/position: fixed/);
-    // Under the whole status cluster, a live activity (Now Playing) included: on the folded
-    // phone that cluster reaches about 227pt down (device screenshot, 12-16), so a pill at 150pt
-    // sat behind the clock and the battery. One place, folded and open.
-    expect(pill).toMatch(/top: calc\(var\(--mv-safe-top\) \+ 230px\)/);
-    expect(pill).toMatch(/right: calc\(\(var\(--mv-duo-rail\) - 56px\) \/ 2\)/);
+    // Under the whole status cluster (duo.js sizes it). One place, folded and open.
+    expect(pill).toMatch(/top: calc\(var\(--mv-safe-top\) \+ var\(--mv-rail-top\)\)/);
+    expect(pill).toMatch(/right: calc\(\(var\(--mv-rail\) - 56px\) \/ 2\)/);
     expect(pill).toMatch(/border-radius: 999px/);
-    expect(rule(':root.mv-duo:not(.mv-duo-open) [data-mv-back]')).toBe('');
+    expect(rule(':root[data-fold]:not([data-fold=open]) [data-mv-back]')).toBe('');
   });
 
   it('clears the rounded corners at the top and right', () => {
-    expect(rule(':root.mv-duo')).toMatch(/--mv-safe-top: max\(env\(safe-area-inset-top\), var\(--mv-inset-top, 0px\), \d+px\)/);
-    // The rail for the status cluster: 84pt folded and open (measured on the simulator), kept
-    // whatever the device reports at the moment, so content never runs under the clock.
-    expect(rule(':root.mv-duo')).toMatch(/--mv-duo-rail: max\(env\(safe-area-inset-right\), var\(--mv-inset-right, 0px\), 84px\)/);
-    expect(rule(':root.mv-duo')).toMatch(/--mv-safe-right: var\(--mv-duo-rail\)/);
+    // The rail for the status cluster is kept whatever the device reports at the moment, so
+    // content never runs under the clock; another phone has neither size, and keeps its insets.
+    expect(css).toMatch(/--mv-safe-top: max\(env\(safe-area-inset-top\), var\(--mv-inset-top, 0px\), var\(--mv-corner, 0px\)\);/);
+    expect(css).toMatch(/--mv-safe-right: max\(env\(safe-area-inset-right\), var\(--mv-inset-right, 0px\), var\(--mv-rail, 0px\)\);/);
   });
 
   it('open: setup (the tour, Add account, Import from computer) is centered in the right half', () => {
-    expect(rule('.mv-duo-open .mv-add')).toMatch(/margin-inline-start: 50%/);
-    expect(rule('.mv-duo-open .mv-add > *')).toMatch(/margin-inline: auto/);
-    expect(rule('.mv-duo-open .mv-tour__body, .mv-duo-open .mv-tour__actions')).toMatch(/margin-inline: 50% 0/);
-    expect(rule('.mv-duo-open .mv-import-scan')).toMatch(/left: 50%/);
+    expect(rule('[data-fold=open] .mv-add')).toMatch(/margin-inline-start: 50%/);
+    expect(rule('[data-fold=open] .mv-add > *')).toMatch(/margin-inline: auto/);
+    expect(rule('[data-fold=open] .mv-tour__body, [data-fold=open] .mv-tour__actions')).toMatch(/margin-inline: 50% 0/);
+    expect(rule('[data-fold=open] .mv-import-scan')).toMatch(/left: 50%/);
   });
 
   it("Settings and Help: each row's button sits at the right end of its row, on the Duo only", () => {
     // A stacked settings row (one column on a phone) whose control is a button, a toggle or a group
     // of them: the control goes to the row's end. A select or a text field keeps the full width.
-    expect(rule('.mv-duo .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control):not(:has(> :is(select, input, textarea)))')).toMatch(/justify-self: end/);
-    expect(rule('.mv-duo .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control) > .flex')).toMatch(/justify-content: flex-end/);
-    expect(rule('.mv-duo [data-mv-help] [data-testid] > :last-child')).toMatch(/margin-inline-start: auto/);
+    expect(rule('[data-fold] .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control):not(:has(> :is(select, input, textarea)))')).toMatch(/justify-self: end/);
+    expect(rule('[data-fold] .mv-shared-ui :is(.setting-row-control, .settings-editor-field-control) > .flex')).toMatch(/justify-content: flex-end/);
+    expect(rule('[data-fold] [data-mv-help] [data-testid] > :last-child')).toMatch(/margin-inline-start: auto/);
     // The drawer's own rows (Settings, Focus, Notes to Self...) stay left aligned, as every other drawer row.
     expect(css).not.toMatch(/\.mv-drawer__footer[^{]*\{[^}]*(justify-content: flex-end|margin-inline-start: auto)/);
     // Nothing of it reaches another phone or an iPad.
     for (const sel of ['.setting-row-control', '.settings-editor-field-control', '[data-mv-help]', '.mv-drawer__footer']) {
       const lines = css.split('\n').filter((l) => l.includes(sel) && /justify|margin-inline-start: auto/.test(l));
-      for (const l of lines) expect(l).toMatch(/\.mv-duo/);
+      for (const l of lines) expect(l).toMatch(/\[data-fold\]/);
     }
   });
 
   it('compose is a round pill low in the rail, folded and open; the selection bar stops short of it', () => {
     // 0-4-0 outranks the split layout's placements (`.mv-app--split.mv-app--below > .mv-fab`, 0-3-0).
-    const fab = rule(':root.mv-duo .mv-app > .mv-fab');
-    expect(fab).toMatch(/right: calc\(\(var\(--mv-duo-rail\) - 56px\) \/ 2\)/);
+    const fab = rule(':root[data-fold] .mv-app > .mv-fab');
+    expect(fab).toMatch(/right: calc\(\(var\(--mv-rail\) - 56px\) \/ 2\)/);
     expect(fab).toMatch(/bottom: calc\(var\(--mv-safe-bottom\) \+ 16px\)/);
     expect(fab).toMatch(/border-radius: 999px/);
     // Above a docked email (10), under Settings (12) and every layer above.
     expect(fab).toMatch(/z-index: 11/);
-    expect(rule(':root.mv-duo .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) > .mv-fab')).toMatch(/display: none/);
-    expect(rule(':root.mv-duo .mv-selbar')).toMatch(/inset-inline-end: calc\(var\(--mv-safe-right\) \+ 12px\)/);
+    expect(rule(':root[data-fold] .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) > .mv-fab')).toMatch(/display: none/);
+    expect(rule(':root[data-fold] .mv-selbar')).toMatch(/inset-inline-end: calc\(var\(--mv-safe-right\) \+ 12px\)/);
   });
 
   it("an email's body stops at the rail too", () => {
-    expect(rule('.mv-duo .mv-viewer__framebox')).toMatch(/margin-inline-end: var\(--mv-safe-right\)/);
+    expect(rule('[data-fold] .mv-viewer__framebox')).toMatch(/margin-inline-end: var\(--mv-safe-right\)/);
   });
 
   it("the docked email's close is the rail pill, under any other Back pill, hidden under a layer above it", () => {
     // Any layer's Back (a conversation, the chat view's person, the explorer's folder) takes the
     // close's spot, so the close drops under it: never two pills on one place.
-    expect(rule(':root.mv-duo .mv-app:has([data-mv-back]:not(.mv-viewer__close)) .mv-viewer__close[data-mv-back]')).toMatch(/top: calc\(var\(--mv-safe-top\) \+ 282px\)/);
-    expect(rule(':root.mv-duo .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) .mv-viewer__close')).toMatch(/display: none/);
+    expect(rule(':root[data-fold] .mv-app:has([data-mv-back]:not(.mv-viewer__close)) .mv-viewer__close[data-mv-back]')).toMatch(/top: calc\(var\(--mv-safe-top\) \+ var\(--mv-rail-top\) \+ 52px\)/);
+    expect(rule(':root[data-fold] .mv-app:has(> :is(.mv-settings, .mv-compose, .mv-search, .mv-drafts:not(.mv-view))) .mv-viewer__close')).toMatch(/display: none/);
   });
 
   it('split: a saved view lists in the left third like the inbox, the reader beside it', () => {
@@ -205,7 +226,7 @@ describe('Duo styles', () => {
     expect(below).toMatch(/width: auto/);
     expect(below).toMatch(/bottom: 60%/);
     // On the Duo the view lists above the docked email (10), so its Back pill shows in the rail.
-    expect(rule(':root.mv-duo .mv-app--split > .mv-drafts.mv-view')).toMatch(/z-index: 11/);
+    expect(rule(':root[data-fold] .mv-app--split > .mv-drafts.mv-view')).toMatch(/z-index: 11/);
   });
 
   it('split: a conversation lists in the left third like the inbox, the empty reader beside it, its Back in the rail', () => {
@@ -218,17 +239,17 @@ describe('Duo styles', () => {
     expect(below).toMatch(/bottom: 60%/);
     expect(css).toMatch(/\[dir="rtl"\] \.mv-app--split > \.mv-thread \{[^}]*left: auto/);
     // On the Duo it lists above the docked email or the empty reader (10), so its Back pill shows.
-    expect(rule(':root.mv-duo .mv-app--split > .mv-thread')).toMatch(/z-index: 11/);
+    expect(rule(':root[data-fold] .mv-app--split > .mv-thread')).toMatch(/z-index: 11/);
   });
 
   it('a sheet or the drawer hides the rail pills of the screens under it', () => {
     // A pill of the screen under it (compose's Back under its From sheet, a docked email's close)
     // floats over the sheet: a tap meant to close the sheet would leave the screen.
-    expect(rule(':root.mv-duo:has(.mv-overlay) [data-mv-back]:not(.mv-overlay [data-mv-back])')).toMatch(/display: none/);
+    expect(rule(':root[data-fold]:has(.mv-overlay) [data-mv-back]:not(.mv-overlay [data-mv-back])')).toMatch(/display: none/);
   });
 
   it("a title that leads its bar starts where a row's sender does (16pt in), on the Duo", () => {
-    expect(rule('.mv-duo :is(.mv-compose__bar, .mv-settings__header)')).toMatch(/padding-inline-start: calc\(var\(--mv-safe-left\) \+ 16px\)/);
+    expect(rule('[data-fold] :is(.mv-compose__bar, .mv-settings__header)')).toMatch(/padding-inline-start: calc\(var\(--mv-safe-left\) \+ 16px\)/);
     expect(css).toMatch(/padding: 8px calc\(var\(--mv-safe-right\) \+ 16px\) 8px calc\(var\(--mv-safe-left\) \+ 16px\);/);
   });
 

@@ -1,17 +1,17 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { useNarrow, useDuoSplit } from '../ui/workspace/useNarrow';
+import { useNarrow, useFoldSplit } from '../ui/workspace/useNarrow';
 import { watchPhoneViewport } from './phoneViewport';
 
 it('keeps the unfolded Duo compact and restores wide layout on a tablet', () => {
   const root = document.documentElement;
-  root.classList.add('mv-duo', 'mv-duo-open');
+  root.dataset.fold = 'open';
   const hook = renderHook(useNarrow);
   expect(hook.result.current).toBe(true);
   expect(root.hasAttribute('data-compact-workspace')).toBe(true);
   act(() => {
-    root.classList.remove('mv-duo', 'mv-duo-open');
+    delete root.dataset.fold;
     window.dispatchEvent(new Event('resize'));
   });
   expect(hook.result.current).toBe(false);
@@ -21,18 +21,18 @@ it('keeps the unfolded Duo compact and restores wide layout on a tablet', () => 
 
 it('keeps drawer navigation while switching between list-only and split mail', () => {
   const root = document.documentElement;
-  root.classList.add('mv-duo');
-  const hook = renderHook(() => [useNarrow(), useDuoSplit()]);
+  root.dataset.fold = 'closed';
+  const hook = renderHook(() => [useNarrow(), useFoldSplit()]);
   expect(hook.result.current).toEqual([true, false]);
   for (const open of [true, false]) {
     act(() => {
-      root.classList.toggle('mv-duo-open', open);
+      root.dataset.fold = open ? 'open' : 'closed';
       window.dispatchEvent(new Event('resize'));
     });
     expect(hook.result.current).toEqual([true, open]);
   }
   hook.unmount();
-  root.classList.remove('mv-duo');
+  delete root.dataset.fold;
   root.removeAttribute('data-compact-workspace');
 });
 
@@ -60,7 +60,7 @@ it('tracks keyboard resize, viewport panning and dismissal', () => {
 
 it('ends editing on a Duo fold without clearing the draft or blurring on keyboard resize', () => {
   const root = document.createElement('div');
-  root.className = 'mv-duo';
+  root.dataset.fold = 'closed';
   root.innerHTML = '<div class="compose-window"><input value="Draft"></div>';
   document.body.append(root);
   let width = 466;

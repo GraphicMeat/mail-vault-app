@@ -1,4 +1,4 @@
-import { useDuoSplit } from './ui/workspace/useNarrow';
+import { useFoldSplit } from './ui/workspace/useNarrow';
 import { WorkspaceNavigation } from './components/ui/primitives.js';
 import React, { useEffect, useState, useRef, useCallback, lazy, Suspense } from 'react';
 import { bootstrapTags } from './services/tagMigration';
@@ -245,7 +245,7 @@ function App() {
   useAutoCollapseSidebar({ windowWidth, sidebarCollapsed, setSidebarCollapsed });
 
   // Auto-switch to two-column on very narrow windows
-  const splitMail = useDuoSplit();
+  const splitMail = useFoldSplit();
   const layoutMode = windowWidth < 768 ? 'two-column' : userLayoutMode;
   const { composeWindows, mailtoError, setMailtoError, composeState, setComposeState, openCompose, closeCompose, minimizeCompose, restoreCompose, canMountCompose, saveComposeState, cleanupComposeDraft, retryComposeCleanup, composeWindowOwnerRef } = useComposeWindows();
 
