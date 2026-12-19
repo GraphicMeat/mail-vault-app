@@ -46,8 +46,8 @@ const props = (extra = {}) => ({
 });
 
 beforeEach(() => {
-  // The sidebar light is one of the account marks; every mark is on here.
-  useSettingsStore.setState({ displayNames: { 'acct-2': 'Home base' }, accountRowMarks: { tint: true, bar: true, sidebar: true } });
+  // The sidebar light is one of the account marks; no colour mark, so the badge shows.
+  useSettingsStore.setState({ displayNames: { 'acct-2': 'Home base' }, accountRowMarks: { tint: false, bar: false, sidebar: true } });
   useAccountHoverStore.setState({ accountId: null });
 });
 afterEach(cleanup);
@@ -116,6 +116,8 @@ describe.each([['EmailRow', EmailRow], ['CompactEmailRow', CompactEmailRow]])('%
     const bar = screen.queryByTestId('row-account-bar');
     expect(!!tint).toBe(marks.tint);
     expect(!!bar).toBe(marks.bar);
+    // The account's colour already says whose row it is: the initials bubble goes.
+    expect(!!screen.queryByTestId('account-dot')).toBe(!marks.tint && !marks.bar);
     if (tint) expect(tint.style.getPropertyValue('--row-account')).toBe('#123456');
     if (bar) expect(bar.style.backgroundColor).toBe('rgb(18, 52, 86)');
     fireEvent.mouseEnter(screen.getByTestId('email-row'));

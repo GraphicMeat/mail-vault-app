@@ -737,6 +737,13 @@ describe('getChatEmails in All inboxes', () => {
     expect(useMailStore.getState().getChatEmails().map(e => e._accountId)).toEqual(['acct-1']);
   });
 
+  // The phone opens All inboxes as `unifiedInbox` over INBOX, not the desktop's UNIFIED mailbox.
+  it('merges every account\'s Sent rows in the phone\'s All inboxes too', () => {
+    seed({ activeMailbox: 'INBOX', unifiedInbox: true, sortedEmails: [inboxRow('acct-2', 5, 2)], sentEmails: [sentRow('acct-2', 6, 4, 'Sent')] });
+    expect(useMailStore.getState().getChatEmails().map(e => `${e._accountId}:${e._mailbox}`)).toEqual(['acct-2:Sent', 'acct-2:INBOX']);
+    useMailStore.setState({ unifiedInbox: false });
+  });
+
   it('still keeps another account\'s Sent rows out of one account\'s INBOX', () => {
     seed({
       activeMailbox: 'INBOX',

@@ -31,7 +31,7 @@ import {
   ImageDown,
   Loader,
 } from 'lucide-react';
-import { getRealAttachments, replaceCidUrls } from '../../services/attachmentUtils';
+import { getRealAttachments, rawText, replaceCidUrls } from '../../services/attachmentUtils';
 import { SenderInsightsPanel } from '../SenderInsightsPanel';
 import { ViewBuilderPanel } from './ViewBuilderPanel';
 import { EmailSenderInfo } from './EmailSenderInfo';
@@ -594,7 +594,7 @@ function ThreadEmailItem({ email, thread = null, threadEmails = [], bodiesMapRef
             {showRaw && (rawSource || rawError) ? (
               sourceBlocked ? <SourceBlocked /> : (
                 <pre className="text-xs font-mono text-mail-text bg-mail-surface rounded-lg p-4 overflow-x-auto whitespace-pre-wrap break-all" data-testid={rawError ? 'thread-raw-error' : undefined}>
-                  {rawError || atob(rawSource)}
+                  {rawError || rawText(rawSource)}
                 </pre>
               )
             ) : (

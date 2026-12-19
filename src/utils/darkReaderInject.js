@@ -15,7 +15,7 @@
 
 // eslint-disable-next-line import/no-unresolved
 import darkReaderSource from 'darkreader/darkreader.js?raw';
-import { getEmailColors } from './mailChrome';
+import { getEmailColors, neutralText } from './mailChrome';
 import { darkReaderScript } from './frameScriptSources.js';
 import { frameScriptTag } from './frameScriptTag.js';
 
@@ -28,7 +28,7 @@ const DEFAULT_OPTIONS = {
 /** The options the frame enables Dark Reader with, for `palette`. */
 export function darkReaderOptions({ palette = 'indigo', ...options } = {}) {
   const colors = getEmailColors('dark', palette);
-  return { ...DEFAULT_OPTIONS, darkSchemeBackgroundColor: colors.background, darkSchemeTextColor: colors.text, ...options };
+  return { ...DEFAULT_OPTIONS, darkSchemeBackgroundColor: colors.background, darkSchemeTextColor: neutralText(colors.text), ...options };
 }
 
 // The <script> that runs Dark Reader in an email document, with the frame's

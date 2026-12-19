@@ -181,6 +181,32 @@
 .review-panel-content {
   outline: none;
 }
+/* A phone's menu (panels.jsx Popover): a bottom sheet, its rows sized for a finger. */
+.review-sheet-scrim {
+  background: rgb(0 0 0 / 0.45);
+}
+.review-panel.review-sheet {
+  inset: auto 0 0 0;
+  max-height: 85dvh;
+  background: var(--mail-surface);
+  border-width: 1px 0 0;
+  border-radius: 20px 20px 0 0;
+  padding: 8px 8px calc(8px + var(--safe-bottom, env(safe-area-inset-bottom)));
+  & :is(.review-menu-item, [role^='menuitem']) {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 52px;
+    padding-inline: 16px;
+    gap: 14px;
+    font-size: 1.0625rem;
+    border-radius: 12px;
+    & svg {
+      width: 22px;
+      height: 22px;
+    }
+  }
+}
 .review-menu-item {
   display: flex;
   align-items: center;

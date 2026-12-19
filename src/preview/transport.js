@@ -1,4 +1,6 @@
 import { findSentMailboxPath } from '../utils/sentFolder';
+import { bareContentId } from '../utils/cidRefs';
+import { partUrl } from '../mobile/inlineImages';
 import { daemonCall as rpc, DaemonError, shareFile } from '../mobile/transport';
 import { SHELL, invoke as shellInvoke } from './shell';
 import { flushSafeStorage } from './storage';
@@ -34,7 +36,31 @@ export function header(row,account,folder){
 export async function body(accountId,folder,uid){
   const result=await rpc('mobile.message.body',{accountId,folder,uid:Number(uid)});
   if(result.gone)throw new DaemonError('Message is no longer available','GONE');
-  return {...result,uid:Number(uid),_accountId:accountId,_mailbox:folder};
+  // The desktop reader types a part by `contentType`; the engine names it `mime`.
+  const attachments=result.attachments?.map(a=>({...a,contentType:a.contentType??a.mime}));
+  return {...result,...(attachments&&{attachments}),uid:Number(uid),_accountId:accountId,_mailbox:folder};
+}
+
+// Inline `cid:` images (attachmentUtils hydrateInlineImages): each asked index's bytes (base64) by
+// Content-ID, from the engine's inline images. One not on the phone yet is read through the shell's
+// `mvpart:` scheme, which downloads it; null when it cannot be had now.
+async function inlineParts({accountId,mailbox,uid,attachmentIndices=[]}){
+  const p={accountId,folder:mailbox,uid:Number(uid)};
+  const [{attachments=[]},{images={},pending={}}]=await Promise.all([rpc('mobile.message.body',p),rpc('mobile.message.inlineImages',p)]);
+  return Promise.all(attachmentIndices.map(async i=>{
+    const cid=bareContentId(attachments[i]?.contentId);
+    const url=images[cid]??partUrl(pending[cid]);
+    if(!url)return null;
+    if(url.startsWith('data:'))return url.slice(url.indexOf(',')+1);
+    try{
+      const r=await fetch(url);
+      if(!r.ok)return null;
+      const bytes=new Uint8Array(await r.arrayBuffer());
+      let bin='';
+      for(let k=0;k<bytes.length;k+=0x8000)bin+=String.fromCharCode(...bytes.subarray(k,k+0x8000));
+      return btoa(bin);
+    }catch{return null}
+  }));
 }
 
 // Each account's Sent headers (first page) for `sentEmails`: the desktop list threads INBOX
@@ -302,6 +328,8 @@ export const PHONE={
   'views.evaluate':evaluateView,
   // The phone holds no attachment text: `withAttachments` asks nothing more.
   'views.keywords':{params:p=>({accountId:p.accountId,folder:p.mailbox,uid:p.uid})},
+  // Read source: the server's copy (the phone keeps the parts, not the file).
+  'maildir_read_raw_source':{to:'mobile.message.raw',params:item,reply:field('b64')},
   'views.keyword_detail':same,
   'views.delete':same,
   'views.reorder':same,
@@ -379,6 +407,7 @@ export const PHONE={
   'drafts.discard':async p=>(await import('./compose')).discardDraft(p),
   'imap_get_email':readBody,
   'imap_get_email_light':readBody,
+  'maildir_read_attachments':inlineParts,
   'imap_test_connection':testAccount,
   'smtp_test_connection':testAccount,
   'imap_get_mailboxes':mailboxes,

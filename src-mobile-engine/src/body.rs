@@ -250,6 +250,31 @@ pub(crate) fn message_body(engine: &Engine, params: Value) -> Result<Value, RpcE
     Ok(reply)
 }
 
+/// `mobile.message.raw {accountId, folder, uid}` -> `{b64}`: the whole message as the server holds
+/// it (RFC 822, base64), for Read source; desktop's `maildir_read_raw_source`. Null when the server
+/// no longer has the uid. Asked of the server each time: the phone keeps the parts, not the file.
+pub(crate) fn message_raw(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    use base64::Engine as _;
+    let p: BodyParams = parse(params)?;
+    let shared = engine.shared();
+    let validity: Option<Option<i64>> = shared
+        .read(|c| c.query_row("SELECT uid_validity FROM folders WHERE account_id = ?1 AND path = ?2", (&p.account_id, &p.folder), |r| r.get(0)).optional())
+        .map_err(internal)?;
+    let Some(validity) = validity else {
+        return Err(RpcError::Invalid("unknown folder".into()));
+    };
+    let raw = backend::open(shared, &p.account_id).and_then(|mut b| b.raw(&FolderRow::new(&p.folder, validity), p.uid));
+    match raw {
+        Ok(raw) => Ok(json!({ "b64": raw.map(|r| base64::engine::general_purpose::STANDARD.encode(r)) })),
+        Err(Fail::Gone) => Err(RpcError::Invalid("unknown account".into())),
+        Err(Fail::Closing) => Err(RpcError::Internal("the engine is closing".into())),
+        Err(Fail::Code(code, why)) => {
+            shared.log(&format!("[raw] {} {} {}: {} {}", p.account_id, p.folder, p.uid, code.as_str(), why));
+            Err(RpcError::Internal(code.as_str().into()))
+        }
+    }
+}
+
 /// `senderAlert` and `replyToMismatch` (`alerts.rs`) from the stored headers, while link safety is
 /// on (desktop shows them only then); null otherwise, or when the row cannot be read.
 fn add_sender_alerts(shared: &Shared, reply: &mut Value, on: bool, params: &Value) {
@@ -865,6 +890,35 @@ mod tests {
         assert!(shown.contains("data-mv-tracker-blocked"), "{shown}");
         assert!(shown.contains("https://cdn.example.com/hero.jpg"), "{shown}");
         assert!(!shown.contains("util.trackerDetect"), "a catalog key leaked into the html: {shown}");
+    }
+
+    /// Read source on the phone: the whole message as the server holds it, base64, as desktop's
+    /// `maildir_read_raw_source` answers; a uid the server no longer has answers null.
+    #[test]
+    fn raw_source_is_the_whole_message() {
+        use base64::Engine as _;
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
+        let mut mb = Mailbox::new("INBOX");
+        mb.add(html_message(1, 1));
+        let server = mock_imap::MockImap::start(mock_imap::Scenario::new().mailbox(mb));
+        let tmp = tempfile::tempdir().unwrap();
+        let e = Engine::open(tmp.path(), &tmp.path().join("cache"), Arc::new(crate::MemorySecrets::default())).unwrap();
+        let added = e
+            .rpc(
+                "mobile.accounts.add",
+                json!({ "email": "u@example.test", "password": "pw", "imapHost": server.host(), "imapPort": server.port(), "security": "none", "smtpHost": server.host(), "smtpPort": server.smtp_port(), "smtpSecurity": "starttls" }),
+            )
+            .unwrap();
+        let account = added["account"]["id"].as_str().unwrap().to_string();
+        crate::sync::sync_now_for_test(e.shared(), &account, None);
+        let v = e.rpc("mobile.message.raw", json!({ "accountId": account, "folder": "INBOX", "uid": 1 })).unwrap();
+        let raw = base64::engine::general_purpose::STANDARD.decode(v["b64"].as_str().expect("b64")).unwrap();
+        let raw = String::from_utf8(raw).unwrap();
+        assert!(raw.starts_with("From: a <a@example.com>\r\nSubject: s1\r\n"), "{raw}");
+        assert!(raw.contains("lorem ipsum"), "{raw}");
+        let gone = e.rpc("mobile.message.raw", json!({ "accountId": account, "folder": "INBOX", "uid": 9 })).unwrap();
+        assert_eq!(gone["b64"], Value::Null);
     }
 
     #[test]

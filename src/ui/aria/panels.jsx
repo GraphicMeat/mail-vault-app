@@ -27,6 +27,7 @@ export const Popover = forwardRef(function Panel(
         role,
         z,
         handlesTab,
+        sheet: asSheet = true,
         className = '',
         children,
         ...rest
@@ -34,7 +35,12 @@ export const Popover = forwardRef(function Panel(
       ref,
     ) {
       const node = useRef(null);
-      useViewportShift(node, open, [style.left, style.top, style.bottom, style.right]);
+      // On the phone every menu is a bottom sheet with finger-sized rows, never a box at the tap
+      // (`sheet={false}`: a panel drawn at its spot, the quick actions wheel). A picker under a field
+      // (no menu role: Combobox, EmailSelector) stays under it.
+      const sheet = asSheet && variant === 'menu' && role === 'menu'
+        && typeof document !== 'undefined' && document.documentElement.matches('[data-shell="mobile"], [data-phone-preview]');
+      useViewportShift(node, open && !sheet, [style.left, style.top, style.bottom, style.right]);
       useEffect(
         () => (open ? registerPopoverLayer(onClose, { handlesTab: true }) : undefined),
         [open, onClose],
@@ -83,12 +89,12 @@ export const Popover = forwardRef(function Panel(
           onOpenChange={(v) => {
             if (!v) onClose?.();
           }}
-          className={'review-overlay ' + (z || '')}
+          className={'review-overlay ' + (sheet ? 'review-sheet-scrim ' : '') + (z || '')}
         >
           <Modal
             ref={node}
-            className={'review-panel border border-mail-border ' + classes + ' ' + className}
-            style={style}
+            className={'review-panel border border-mail-border ' + (sheet ? 'review-sheet' : classes) + ' ' + className}
+            style={sheet ? undefined : style}
             data-capture-exclude=""
           >
             <Dialog

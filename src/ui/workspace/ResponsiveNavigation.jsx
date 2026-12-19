@@ -3,9 +3,10 @@ const brand = 'MailVault';
 import { useNarrow, useFoldSplit } from './useNarrow';
 import React, { cloneElement, useEffect, useRef, useState } from 'react';
 import { Button, ToggleButton, Dialog, Modal, ModalOverlay, Toolbar } from 'react-aria-components';
-import { Check, ChevronLeft, Menu, RefreshCw, Settings, Edit } from 'lucide-react';
+import { Check, ChevronLeft, Menu, Settings, Edit } from 'lucide-react';
 import { useT } from '../../i18n';
 import { useMailStore } from '../../stores/mailStore';
+import { RefreshIcon } from '../../components/RefreshIcon';
 import { useLifecycleStore } from '../../stores/lifecycleStore';
 import './responsive.css';
 
@@ -70,7 +71,7 @@ function MobileNavigation({ children, ...props }) {
           aria-label={t('sidebar.refreshEmails')}
           onPress={() => useMailStore.getState().refreshCurrentView()}
         >
-          <RefreshCw className={spinning ? 'animate-spin' : undefined} />
+          <RefreshIcon spinning={spinning} />
         </Button>
         <Button aria-label={t('sidebar.settings')} onPress={() => onOpenSettings()}>
           <Settings />

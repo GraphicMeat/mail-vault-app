@@ -167,7 +167,7 @@ export const FEATURES = Object.freeze({
   },
   accountsAndFolders: {
     status: 'on', title: 'Accounts, groups, folders sidebar',
-    desktop: C('Sidebar.jsx', 'AccountBadge.jsx', 'FolderTree.jsx', 'FolderColorPalette.jsx', 'sidebar/AccountChooser.jsx',
+    desktop: C('Sidebar.jsx', 'RefreshIcon.jsx', 'AccountBadge.jsx', 'FolderTree.jsx', 'FolderColorPalette.jsx', 'sidebar/AccountChooser.jsx',
       'sidebar/AccountFolders.jsx', 'sidebar/AccountGroupHeader.jsx', 'sidebar/AccountRows.jsx', 'sidebar/AccountSections.jsx',
       'sidebar/FolderSelector.jsx', 'sidebar/UnifiedFolderList.jsx'),
     phone: ['src/mobile/FolderDrawer.jsx', 'src/mobile/AccountSwitcher.jsx', 'src/mobile/drawer/AccountGroups.jsx', 'src/mobile/drawer/AccountSection.jsx'],

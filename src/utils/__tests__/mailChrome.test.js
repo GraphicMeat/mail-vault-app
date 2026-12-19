@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readStyleSheet } from '../../styles/__tests__/readStyleSheet.js';
-import { getEmailColors, getChatLinkColors } from '../mailChrome';
+import { getEmailColors, getChatLinkColors, neutralText } from '../mailChrome';
 import { darkReaderOptions } from '../darkReaderInject';
 
 const css = readStyleSheet(new URL('../../styles/index.css', import.meta.url));
@@ -15,7 +15,7 @@ describe('email palette matches the app', () => {
       const colors = getEmailColors('dark', palette);
       expect(colors.background).toBe(tokens.match(/--mail-bg:\s*(#[\da-f]+)/)[1]);
       expect(colors.text).toBe(tokens.match(/--mail-text:\s*(#[\da-f]+)/)[1]);
-      expect(injectedOptions(palette)).toMatchObject({ darkSchemeBackgroundColor: colors.background, darkSchemeTextColor: colors.text, contrast: 100, brightness: 100 });
+      expect(injectedOptions(palette)).toMatchObject({ darkSchemeBackgroundColor: colors.background, darkSchemeTextColor: neutralText(colors.text), contrast: 100, brightness: 100 });
       expect(injectedOptions(palette)).not.toHaveProperty('palette');
     });
   }

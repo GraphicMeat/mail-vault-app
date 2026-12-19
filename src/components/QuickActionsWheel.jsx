@@ -905,6 +905,7 @@ export function QuickActionsConfigured({
         open={opened}
         onClose={dismiss}
         handlesTab
+        sheet={!radial}
         role="menu"
         aria-label={triggerText}
         onKeyDown={onMenuKeyDown}

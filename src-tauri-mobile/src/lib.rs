@@ -531,6 +531,8 @@ pub fn run() {
                         .status(200)
                         .header("Content-Type", mime)
                         .header("Cache-Control", "private, max-age=31536000, immutable")
+                        // The desktop reader reads the bytes too (preview/transport.js inlineParts).
+                        .header("Access-Control-Allow-Origin", "*")
                         .body(bytes),
                     None => tauri::http::Response::builder().status(404).body(Vec::new()),
                 };

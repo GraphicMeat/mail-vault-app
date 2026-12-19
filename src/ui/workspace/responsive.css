@@ -517,9 +517,13 @@ html:where([data-compact-workspace]) {
 html:where([data-compact-workspace]) {
   &[data-controls='aria'] .email-action-bar .quick-actions[data-layout='inline'] {
     flex: 1;
-    justify-content: space-between;
-    & > button { min-width: 38px; min-height: 40px; }
+    justify-content: flex-start;
+    gap: 6px;
+    & > button { min-width: 44px; min-height: 44px; }
+    & > button svg { width: 22px; height: 22px; }
   }
+  /* The action bar sits close under the To line. */
+  &[data-controls='aria'] .email-reader [data-testid='sender-header'] { padding-bottom: 4px; }
   [data-compact-search] .review-search {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

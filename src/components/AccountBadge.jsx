@@ -16,6 +16,9 @@ export function AccountBadge({ email, accountColors }) {
   const displayName = useSettingsStore(s => s.displayNames?.[email._accountId]);
   const account = useMailStore(s => s.accounts?.find(a => a.id === email._accountId)) || { id: email._accountId, email: email._accountEmail };
   const image = useAccountImage(account);
+  // A row tinted or barred in the account's colour already says whose it is.
+  const { tint, bar } = normalizeAccountRowMarks(useSettingsStore(s => s.accountRowMarks));
+  if (tint || bar) return null;
   return (
     <AccountAvatar
       data-testid="account-dot"

@@ -603,13 +603,13 @@ export const createMessageListSlice = (set, get) => ({
   getChatEmails: () => {
     const { sortedEmails, sentEmails, archivedEmailIds, viewMode } = get();
 
-    const { activeAccountId, activeMailbox, unifiedFolder, unifiedGroup, accounts } = get();
+    const { activeAccountId, activeMailbox, unifiedFolder, unifiedGroup, unifiedInbox, accounts } = get();
     // Hidden accounts decide which Sent rows All inboxes merges, so they are
     // part of the key: hiding one must drop its replies at once.
     const { hiddenAccounts, accountGroups } = useSettingsStore.getState() || {};
     const scopedIds = new Set(accountsInScope(accounts, { hiddenAccounts, accountGroups, group: unifiedGroup }).map(account => account.id));
     const hiddenKey = Object.keys(hiddenAccounts || {}).filter(id => hiddenAccounts[id]).sort().join(',');
-    const fp = `${activeAccountId}-${activeMailbox}-${unifiedFolder}-${unifiedGroup}-${hiddenKey}-${viewMode}-${sortedEmails.length}-${sortedEmails[0]?.uid || 0}-${sortedEmails[sortedEmails.length - 1]?.uid || 0}-${sentEmails.length}-${sentEmails[0]?.uid || 0}-${_flagChangeCounter}-${archivedEmailIds.size}`;
+    const fp = `${activeAccountId}-${activeMailbox}-${!!unifiedInbox}-${unifiedFolder}-${unifiedGroup}-${hiddenKey}-${viewMode}-${sortedEmails.length}-${sortedEmails[0]?.uid || 0}-${sortedEmails[sortedEmails.length - 1]?.uid || 0}-${sentEmails.length}-${sentEmails[0]?.uid || 0}-${_flagChangeCounter}-${archivedEmailIds.size}`;
     if (fp === _chatEmailsFingerprint && _chatEmailsCache.length > 0
       && _chatEmailsInputs?.sortedEmails === sortedEmails && _chatEmailsInputs?.sentEmails === sentEmails) return _chatEmailsCache;
     _chatEmailsInputs = { sortedEmails, sentEmails };
@@ -647,7 +647,8 @@ export const createMessageListSlice = (set, get) => ({
     // All inboxes holds every visible account's INBOX, so every visible
     // account's Sent joins it; one account's view takes that account's only,
     // or another account's replies would thread into its conversations.
-    const spans = activeMailbox === 'UNIFIED';
+    // The phone opens it as `unifiedInbox` over INBOX, the desktop as the UNIFIED mailbox.
+    const spans = activeMailbox === 'UNIFIED' || !!unifiedInbox;
     for (const email of sentEmails) {
       const foreign = activeAccountId && email._accountId && email._accountId !== activeAccountId;
       if (spans ? !scopedIds.has(email._accountId) : foreign) continue;

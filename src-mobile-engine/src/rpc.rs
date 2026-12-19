@@ -196,6 +196,7 @@ const TABLE: &[(&str, Handler)] = &[
     ("mobile.logs.get", crate::logs::get),
     ("mobile.message.body", crate::body::message_body),
     ("mobile.message.inlineImages", crate::attachments::inline_images),
+    ("mobile.message.raw", crate::body::message_raw),
     ("mobile.message.verifySender", crate::sender::verify),
     ("mobile.messages.page", messages_page),
     ("mobile.messages.months", messages_months),
@@ -393,6 +394,7 @@ const TABLE: &[(&str, Handler)] = &[
     ("mobile.logs.get", crate::logs::get),
     ("mobile.message.body", crate::body::message_body),
     ("mobile.message.inlineImages", crate::attachments::inline_images),
+    ("mobile.message.raw", crate::body::message_raw),
     ("mobile.message.verifySender", crate::sender::verify),
     ("mobile.messages.page", messages_page),
     ("mobile.messages.months", messages_months),
@@ -594,6 +596,7 @@ pub(crate) const ROW_COLUMNS: &str = "uid, subject, from_name, from_address, dat
 
 /// `senderAlert` (`alerts.rs`): `"red"` | `"yellow"` | null, desktop's impersonation check.
 /// `messageId`, `inReplyTo` and `references`: the phone's desktop UI threads the list itself.
+/// `authenticationResults`: what the list's BIMI logo lookup needs.
 pub(crate) fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     let from_name = r.get::<_, String>(2)?;
     let from_address = r.get::<_, String>(3)?;
@@ -602,6 +605,8 @@ pub(crate) fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         "messageId": r.get::<_, Option<String>>(10)?.filter(|id| !id.is_empty()),
         "inReplyTo": ancestry.get("inReplyTo").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null),
         "references": ancestry.get("references").filter(|v| v.is_array()).cloned().unwrap_or_else(|| json!([])),
+        // The receiving server's verdict: the list asks for the sender's BIMI logo with it.
+        "authenticationResults": ancestry.get("authResults").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null),
         "uid": r.get::<_, i64>(0)?,
         "subject": r.get::<_, String>(1)?,
         "senderAlert": crate::alerts::sender_alert(&from_name, &from_address),

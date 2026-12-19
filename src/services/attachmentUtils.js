@@ -12,6 +12,17 @@ import { t } from '../i18n/index.js';
 import { avoidReserved, isWindowsPlatform } from '../stores/slices/unifiedHelpers.js';
 
 /** Bare base64 from a daemon read or a `data:` URI: the prefix and any line breaks dropped. */
+/** A raw message (base64) as text: its bytes read as UTF-8, which atob alone reads as Latin-1;
+ *  bytes that are not UTF-8 (an 8-bit Latin-1 message) stay Latin-1. */
+export function rawText(b64) {
+  const binary = atob(b64);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)));
+  } catch {
+    return binary;
+  }
+}
+
 export function getCleanBase64(content) {
   let base64Content = content;
   if (typeof base64Content === 'string' && base64Content.startsWith('data:')) {

@@ -20,7 +20,27 @@ const LIGHT_EMAIL_COLORS = { background: '#ffffff', text: '#333333' };
 export function getEmailColors(theme = 'dark', palette = 'indigo') {
   if (theme !== 'dark') return LIGHT_EMAIL_COLORS;
   if (palette === 'custom') return customEmailColors();
-  return DARK_EMAIL_COLORS[palette] || DARK_EMAIL_COLORS.indigo;
+  return liveColors(palette) || DARK_EMAIL_COLORS[palette] || DARK_EMAIL_COLORS.indigo;
+}
+
+// The colours the app is drawn in, when it shows `palette` dark: a build can re-tint a palette
+// (the phone's blue, ui/workspace/responsive.css), and a message sits on the list's own ground.
+function liveColors(palette) {
+  const root = typeof document === 'undefined' ? null : document.documentElement;
+  if (root?.dataset.theme !== 'dark' || (root.dataset.palette || 'indigo') !== palette) return null;
+  const style = getComputedStyle(root);
+  const background = style.getPropertyValue('--mail-bg').trim();
+  const text = style.getPropertyValue('--mail-text').trim();
+  return background && text ? { background, text } : null;
+}
+
+/** `hex` as the grey of its own lightness. Dark Reader gives grey mail text the hue of its text
+ *  colour, so a tinted one turned plain text blue; a grey one keeps it white. */
+export function neutralText(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const rgb = [n >> 16, (n >> 8) & 255, n & 255];
+  const g = Math.round((Math.max(...rgb) + Math.min(...rgb)) / 2).toString(16).padStart(2, '0');
+  return `#${g}${g}${g}`;
 }
 
 // Default fallbacks for the chat frame's live CSS tokens.

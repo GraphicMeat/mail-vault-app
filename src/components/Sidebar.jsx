@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useMailStore } from '../stores/mailStore';
 import { useAccountStore } from '../stores/accountStore';
+import { RefreshIcon } from './RefreshIcon';
 import { useMessageListStore } from '../stores/messageListStore';
 import { useSyncStore } from '../stores/syncStore';
 import { useUiStore } from '../stores/uiStore';
@@ -914,7 +915,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
             onClick={refreshCurrentView}
             title={t('sidebar.refreshEmails')}
           >
-            <RefreshCw size={15} className={`text-mail-text-muted ${loading || loadingMore || manualRefreshSpinning ? 'animate-spin' : ''}`} />
+            <RefreshIcon size={15} className="text-mail-text-muted" spinning={loading || loadingMore || manualRefreshSpinning} />
           </Button>
           {/* Backup in progress indicator (collapsed) */}
           <CollapsedBackupIcon onOpenBackup={onOpenBackup} />
@@ -1171,7 +1172,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
         </h1>
         <div className="sidebar-header-tools">
           <Button variant="ghost" icon size="sm" onClick={refreshCurrentView} title={t('sidebar.refreshEmails')}>
-            <RefreshCw size={16} className={loading || loadingMore || manualRefreshSpinning ? 'animate-spin' : ''} />
+            <RefreshIcon size={16} spinning={loading || loadingMore || manualRefreshSpinning} />
           </Button>
           {moreButton(16)}
           <Button variant="ghost" icon size="sm" onClick={onOpenSettings} title={t('sidebar.settings')} aria-label={t('sidebar.settings')} data-testid="open-settings">

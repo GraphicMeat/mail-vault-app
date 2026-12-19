@@ -16,7 +16,7 @@ import {
   AlertTriangle,
   RefreshCw,
 } from 'lucide-react';
-import { getRealAttachments, replaceCidUrls } from '../services/attachmentUtils';
+import { getRealAttachments, rawText, replaceCidUrls } from '../services/attachmentUtils';
 import * as db from '../services/db';
 import { describeMessageState, isBackedUp, useBackedUp } from './email/MessageStateIcon';
 import { custodyRowFor } from '../stores/slices/custody';
@@ -896,7 +896,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
           {showRaw && (rawSource || rawError) ? (
             sourceBlocked ? <SourceBlocked /> : (
               <pre className="text-xs font-mono text-mail-text bg-mail-surface rounded-lg p-4 overflow-x-auto whitespace-pre-wrap break-all" data-testid={rawError ? 'email-raw-error' : undefined}>
-                {rawError || atob(rawSource)}
+                {rawError || rawText(rawSource)}
               </pre>
             )
           ) : selectedEmail.pgp === 'locked' ? (

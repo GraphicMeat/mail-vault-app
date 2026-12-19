@@ -17,6 +17,8 @@ const engineItem = { accountId: 'a', folder: 'INBOX', uid: 7 };
 const cases = [
   // [desktop method, desktop params, engine method, engine params, engine reply, desktop reply]
   ['tags.list', {}, 'mobile.tags.list', {}, { tags: [{ id: 't' }] }, [{ id: 't' }]],
+  // Read source: the engine asks the server for the whole message (the phone keeps no file).
+  ['maildir_read_raw_source', { accountId: 'a', mailbox: 'INBOX', uid: 7 }, 'mobile.message.raw', engineItem, { b64: 'RnJvbQ==' }, 'RnJvbQ=='],
   ['tags.assign', { tagId: 't', items: [item] }, 'mobile.tags.assign', { tagId: 't', items: [engineItem] }, { ok: true }, { ok: true }],
   ['tags.unassign', { tagId: 't', items: [item] }, 'mobile.tags.unassign', { tagId: 't', items: [engineItem] }, { ok: true }, { ok: true }],
   ['tags.for_messages', { items: [item] }, 'mobile.tags.forMessages', { items: [engineItem] }, { a: 1 }, { a: 1 }],
@@ -117,6 +119,24 @@ it('people.create sends the name and addresses, then the rest as an update, and 
   expect(rpc).toHaveBeenNthCalledWith(1, 'mobile.people.create', { displayName: 'Ada', emails: ['a@x'] });
   expect(rpc).toHaveBeenNthCalledWith(2, 'mobile.people.update', { id: 'p', patch: { phones: [], org: 'X', notes: '' } });
   expect(card).toEqual({ id: 'p', org: 'X' });
+});
+
+// Inline cid: images (attachmentUtils hydrateInlineImages): each asked index answers its part's
+// bytes by Content-ID, from the engine's inline images, or null for one it cannot give now.
+it('maildir_read_attachments answers the inline images the body references, by index', async () => {
+  rpc.mockImplementation(async (method) => (method === 'mobile.message.body'
+    ? { attachments: [{ section: '2', mime: 'image/png', contentId: '<p@x>' }, { section: '3', mime: 'image/png', contentId: '<q@x>' }] }
+    : { images: { 'p@x': 'data:image/png;base64,UE5H' }, pending: {}, missing: [] }));
+  const got = await daemonCall('maildir_read_attachments', { accountId: 'a', mailbox: 'Sent', uid: 85, attachmentIndices: [0, 1] });
+  expect(got).toEqual(['UE5H', null]);
+  expect(rpc).toHaveBeenCalledWith('mobile.message.inlineImages', { accountId: 'a', folder: 'Sent', uid: 85 });
+});
+
+// The desktop reader types a part by `contentType` (a data: URL of it); the engine names it `mime`.
+it('a body\'s attachments carry the desktop\'s contentType', async () => {
+  rpc.mockResolvedValueOnce({ html: '', attachments: [{ section: '2', mime: 'image/png', contentId: '<p@x>' }] });
+  const { email } = await daemonCall('imap_get_email_light', { accountId: 'a', mailbox: 'INBOX', uid: 1 });
+  expect(email.attachments[0].contentType).toBe('image/png');
 });
 
 it('follow_up.mark_announced asks nothing: the engine marks what it lists', async () => {

@@ -22,7 +22,7 @@ import BlitzTiles from '../BlitzTiles';
 import { _resetDocRegistryForTest } from '../surfaces/docRegistry';
 import { reportDocGone } from '../surfaces/docGone';
 import { replySelection } from '../../../utils/replySelection';
-import { getEmailColors } from '../../../utils/mailChrome';
+import { getEmailColors, neutralText } from '../../../utils/mailChrome';
 
 let paneWidth = 600;
 const meta = (over = {}) => ({ cssWidth: 600, cssHeight: 1100, tileCssHeight: 512, tileCount: 3, links: [], plainText: '', folds: [], ...over });
@@ -399,7 +399,7 @@ describe('BlitzTiles', () => {
       const { rerender } = render(tiles({ theme: { dark: true, palette: 'teal' } }));
       await waitFor(() => expect(openRender).toHaveBeenCalledTimes(1));
       const teal = getEmailColors('dark', 'teal');
-      expect(openRender.mock.calls[0][0].theme).toEqual({ mode: 'dark', bg: teal.background, fg: teal.text, brightness: 100, contrast: 100, sepia: 0 });
+      expect(openRender.mock.calls[0][0].theme).toEqual({ mode: 'dark', bg: teal.background, fg: neutralText(teal.text), brightness: 100, contrast: 100, sepia: 0 });
       rerender(tiles({ theme: { dark: false, palette: 'teal' } }));
       await waitFor(() => expect(openRender).toHaveBeenCalledTimes(2));
       expect(openRender.mock.calls[1][0].theme).toEqual({ mode: 'light' });

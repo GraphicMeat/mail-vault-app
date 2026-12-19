@@ -514,6 +514,16 @@ describe('the app CSP the frame inherits', () => {
     expect(directive('img-src')).toEqual(expect.arrayContaining(['mvpart:', 'http://mvpart.localhost']));
   });
 
+  // The desktop reader takes an inline image's bytes (preview/transport.js inlineParts): one not on
+  // the phone yet is read from the scheme, which the shell answers to the app's origin.
+  it.each(['tauri.conf.json', 'tauri.aria.conf.json'])('%s lets the app read the inline image scheme', (name) => {
+    const csp = read(name).app.security.csp;
+    const connect = csp.split(';').map((d) => d.trim().split(/\s+/)).find(([n]) => n === 'connect-src')?.slice(1) ?? [];
+    expect(connect).toEqual(expect.arrayContaining(['mvpart:', 'http://mvpart.localhost']));
+    const shell = readFileSync(resolve(process.cwd(), 'src-tauri-mobile/src/lib.rs'), 'utf8');
+    expect(shell).toMatch(/\.header\("Access-Control-Allow-Origin", "\*"\)/);
+  });
+
   it('allows https: images, so only the frame CSP decides when they load', () => {
     expect(directive('img-src')).toContain('https:');
   });

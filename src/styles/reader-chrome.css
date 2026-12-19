@@ -20,7 +20,4 @@
   .email-reader [data-testid="sender-header"] { padding: 12px; }
   .email-plain-body { padding: 16px; }
 }
-@container (max-width: 620px) {
-  .email-sender-main { flex-wrap: wrap; row-gap: 4px; }
-  .email-sender-main > div:first-child { flex-basis: 100%; }
-}
+/* The date stays on the sender's line: the name truncates first. */

@@ -722,3 +722,15 @@ fn an_account_refresh_reads_sent_too() {
     let subjects: Vec<&str> = sent["rows"].as_array().unwrap().iter().map(|r| r["subject"].as_str().unwrap()).collect();
     assert_eq!(subjects, vec!["Re: Question"], "{sent}");
 }
+
+/// A row carries the receiving server's Authentication-Results, so the list can show the
+/// sender's verified (BIMI) logo where the account's initials used to be.
+#[test]
+fn a_row_carries_its_authentication_results() {
+    let raw = "From: Shop <news@shop.example>\nTo: user@example.com\nSubject: Sale\nDate: Thu, 01 Jan 2026 12:00:00 +0000\nMessage-ID: <auth-1@shop.example>\nAuthentication-Results: mx.example; dmarc=pass header.from=shop.example\nContent-Type: text/plain; charset=UTF-8\n\nHi.\n";
+    let server = MockImap::start(Scenario::new().mailbox(inbox(vec![Message::new(1, raw.to_string()).with_internal_ms(now_ms())])));
+    let f = setup(&server);
+    f.sync(None);
+    let row = f.page(Value::Null, 10)["rows"][0].clone();
+    assert_eq!(row["authenticationResults"], "mx.example; dmarc=pass header.from=shop.example", "{row}");
+}

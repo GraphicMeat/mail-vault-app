@@ -7,6 +7,7 @@ import { followFinger } from '../../components/quickActionsFinger';
 import { runRowQuickAction } from '../../utils/rowActionRegistry';
 import { SWIPE_ACTION_LABELS } from '../../components/SwipeBackdrop';
 import { AccountBadge, AccountRowMarks, useAccountHover } from '../../components/AccountBadge';
+import { BimiLogo } from '../../components/email/BimiLogo';
 import { useSettingsStore } from '../../stores/settingsStore';
 import React, { useState } from 'react';
 import {
@@ -193,8 +194,10 @@ function Cell({
         unread={unread}
         unreadLabel={t('workspace.unread')}
         account={
-          unifiedInbox &&
-          email._accountEmail && <AccountBadge email={email} accountColors={accountColors} />
+          <>
+            {unifiedInbox && email._accountEmail && <AccountBadge email={email} accountColors={accountColors} />}
+            <BimiLogo email={email} size={16} />
+          </>
         }
         sender={sender}
         subject={subject}
