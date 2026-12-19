@@ -27,6 +27,8 @@ vi.mock('../../utils/spamFolder', () => ({ isSpamMessage: () => spam.value }));
 vi.mock('../../utils/captureTarget', () => ({
   captureTargetOf: (email) => ({ uid: email.uid }),
   isCaptureTarget: (email, target) => !!email && email.uid === target.uid,
+  // The real rule (open message, else newest) is captureTarget's own test; here the open one or the first.
+  socialMessage: (list, state) => list.find(m => m.uid === state.selectedEmail?.uid) ?? list[0],
 }));
 const buildSocialContent = vi.hoisted(() => vi.fn(async () => ({ width: 10, height: 10 })));
 vi.mock('../../services/export/social/buildSocialExport', () => ({

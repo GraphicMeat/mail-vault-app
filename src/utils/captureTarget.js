@@ -20,3 +20,14 @@ export function isCaptureTarget(email, target, state) {
   if (!own || own.uid !== target.uid) return false;
   return ['accountId', 'mailbox'].every(field => target[field] == null || own[field] === target[field]);
 }
+
+/**
+ * The one message a social image shows when the export holds several (a conversation, a
+ * selection): the one open in the reader, so the app-window shot can be taken, else the newest.
+ */
+export function socialMessage(messages, state) {
+  if (messages.length < 2) return messages[0];
+  const open = state?.selectedEmail;
+  return messages.find(m => open && isCaptureTarget(open, captureTargetOf(m, state), state))
+    ?? messages.reduce((a, b) => (new Date(b.date) > new Date(a.date) ? b : a));
+}

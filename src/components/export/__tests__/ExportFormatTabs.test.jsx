@@ -21,14 +21,4 @@ describe('ExportFormatTabs', () => {
     fireEvent.click(screen.getByRole('radio', { name: /^social$/i }));
     expect(onChange).toHaveBeenCalledWith('social');
   });
-
-  it('disables Social for a thread and says why, without blocking the others', () => {
-    const onChange = vi.fn();
-    render(<ExportFormatTabs value="image" onChange={onChange} socialDisabled />);
-    const social = screen.getByRole('radio', { name: /^social$/i });
-    expect(social.disabled).toBe(true);
-    expect(social.closest('label').getAttribute('title')).toMatch(/select one message for a social image/i);
-    fireEvent.click(screen.getByRole('radio', { name: /^html$/i }));
-    expect(onChange).toHaveBeenCalledWith('html');
-  });
 });

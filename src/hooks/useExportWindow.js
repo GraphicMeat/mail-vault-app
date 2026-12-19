@@ -7,7 +7,7 @@ import { useThemeStore } from '../stores/themeStore';
 import { usePrivacyStore } from '../stores/privacyStore';
 import { useMailStore } from '../stores/mailStore';
 import { isSpamMessage } from '../utils/spamFolder';
-import { captureTargetOf, isCaptureTarget } from '../utils/captureTarget';
+import { captureTargetOf, isCaptureTarget, socialMessage } from '../utils/captureTarget';
 import { buildLocal } from '../services/export/exportSource';
 import { buildSocialContent, socialFileName } from '../services/export/social/buildSocialExport';
 import { canvasToPngBase64 } from '../services/export/social/encodePng';
@@ -57,7 +57,7 @@ export function useExportWindow({ onDock }) {
           theme: { theme: theme.theme, themeMode: theme.themeMode, palette: theme.palette, customPalette: theme.customPalette },
           settings: { socialExport: useSettingsStore.getState().socialExport },
           // A Social tab opened from Image or HTML has no choices of its own to say it.
-          socialDefaults: { revealSender: isSpamMessage(record.messages[0], useMailStore.getState()) },
+          socialDefaults: { revealSender: isSpamMessage(socialMessage(record.messages, useMailStore.getState()), useMailStore.getState()) },
         }).catch(() => {});
       }),
       listen('export-window-request', async ({ payload }) => {
@@ -71,13 +71,14 @@ export function useExportWindow({ onDock }) {
             if (!premium) throw new Error('premium');
             const { format: _format, ...social } = options;
             const state = useMailStore.getState();
-            if (social.content === 'app' && !isCaptureTarget(state.selectedEmail, captureTargetOf(messages[0], state), state)) {
+            const message = socialMessage(messages, state);
+            if (social.content === 'app' && !isCaptureTarget(state.selectedEmail, captureTargetOf(message, state), state)) {
               await reply({ ok: false, error: 'not-open' });
               return;
             }
             const [canvas, name] = await Promise.all([
-              buildSocialContent(messages[0], social),
-              socialFileName(messages[0], { redact: social.redact, revealSender: social.revealSender }),
+              buildSocialContent(message, social),
+              socialFileName(message, { redact: social.redact, revealSender: social.revealSender }),
             ]);
             // The words ride along as plain data: the window's clicks need the hit map the PNG cannot carry.
             await reply({ ok: true, result: { base64: await canvasToPngBase64(canvas), name, ...(canvas.mvWords ? { words: canvas.mvWords } : {}) } });

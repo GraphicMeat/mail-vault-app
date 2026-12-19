@@ -138,9 +138,9 @@ describe('the format tabs of the window', () => {
     expect(tab('Social').disabled).toBe(false);
   });
 
-  it('keeps Social off for a thread, as the dialog does', async () => {
+  it('offers Social for a thread too, as the dialog does', async () => {
     await open();
-    expect(tab('Social').disabled).toBe(true);
+    expect(tab('Social').disabled).toBe(false);
   });
 
   it('switches Image to HTML in place: the same window builds the other format, options kept', async () => {

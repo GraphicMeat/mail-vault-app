@@ -109,9 +109,8 @@ export function ExportWindow() {
 function Loaded({ boot, build, social }) {
   const t = useT();
   const { initial, messages, socialDefaults } = boot;
-  const isThread = messages.length > 1;
   // `initial` is { format, files, social? }: each panel's choices under its own name.
-  const [format, setFormat] = useState(initial.format === 'social' && isThread ? 'image' : initial.format || 'image');
+  const [format, setFormat] = useState(initial.format || 'image');
   const opts = useExportOptions(initial.files);
   // The pop-out's style seeds Social once. After that the window's own settings,
   // kept current below, are the truth: a seed read again would undo a change made here.
@@ -136,7 +135,7 @@ function Loaded({ boot, build, social }) {
         </h1>
         <div ref={setPopInSlot} className="flex items-center gap-1" />
       </header>
-      <ExportFormatTabs value={format} onChange={pick} socialDisabled={isThread} />
+      <ExportFormatTabs value={format} onChange={pick} />
       {format === 'social' ? (
         <SocialExportPanel detached source={social} initial={{ revealSender: socialDefaults?.revealSender ?? false, ...socialSeed.current }}
           onDone={close} headerSlot={popInSlot}

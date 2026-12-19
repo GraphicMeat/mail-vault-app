@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { captureTargetOf, isCaptureTarget } from '../captureTarget';
+import { captureTargetOf, isCaptureTarget, socialMessage } from '../captureTarget';
 
 const state = { activeAccountId: 'acct-a', activeMailbox: 'INBOX' };
 
@@ -34,5 +34,21 @@ describe('isCaptureTarget', () => {
     expect(isCaptureTarget({ uid: 7 }, null, state)).toBe(false);
     expect(isCaptureTarget(null, target, state)).toBe(false);
     expect(isCaptureTarget({ uid: 7 }, { uid: 7 }, { activeAccountId: 'a', activeMailbox: 'UNIFIED' })).toBe(false);
+  });
+});
+
+describe('socialMessage', () => {
+  const old = { uid: 1, date: '2026-08-01T10:00:00Z' };
+  const newest = { uid: 3, date: '2026-08-20T10:00:00Z' };
+  const middle = { uid: 2, date: '2026-08-10T10:00:00Z' };
+  it('is the only message of one', () => {
+    expect(socialMessage([old], state)).toBe(old);
+  });
+  it('is the one open in the reader, when it is among them', () => {
+    expect(socialMessage([old, middle, newest], { ...state, selectedEmail: { uid: 2 } })).toBe(middle);
+  });
+  it('is the newest otherwise', () => {
+    expect(socialMessage([old, newest, middle], state)).toBe(newest);
+    expect(socialMessage([old, newest], { ...state, selectedEmail: { uid: 9 } })).toBe(newest);
   });
 });

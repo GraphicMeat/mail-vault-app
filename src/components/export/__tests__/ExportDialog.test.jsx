@@ -18,8 +18,9 @@ vi.mock('../../../services/export/exportSaver', () => ({
 // The Social panel reads the mail store and the spam folder; neither is under test here.
 vi.mock('../../../stores/mailStore', () => ({ useMailStore: { getState: () => ({}) } }));
 vi.mock('../../../utils/spamFolder', () => ({ isSpamMessage: () => false }));
+const buildSocialContent = vi.fn(async () => ({ width: 200, height: 300 }));
 vi.mock('../../../services/export/social/buildSocialExport', () => ({
-  buildSocialContent: async () => ({ width: 200, height: 300 }),
+  buildSocialContent: (...args) => buildSocialContent(...args),
   buildSocialExport: async () => ({ ok: false, reason: 'render' }),
   chromeTheme: () => 'light',
 }));
@@ -98,11 +99,16 @@ describe('ExportDialog', () => {
     expect(screen.queryByRole('radio', { name: /one tall image/i })).toBeNull();
   });
 
-  it('offers Social for one message only, and says so', () => {
+  // A conversation exported from its row or its header is several messages: Social still makes
+  // one image, of the message open in the reader, else the newest.
+  it('offers Social for a conversation, made from its newest message', async () => {
+    buildSocialContent.mockClear();
     render(<ExportDialog {...props} messages={messages} />);
     const social = screen.getByRole('radio', { name: /^social$/i });
-    expect(social.disabled).toBe(true);
-    expect(social.closest('label').getAttribute('title')).toMatch(/select one message for a social image/i);
+    expect(social.disabled).toBe(false);
+    fireEvent.click(social);
+    await waitFor(() => expect(buildSocialContent).toHaveBeenCalled());
+    expect(buildSocialContent.mock.calls.at(-1)[0].uid).toBe(2);
   });
 
   it('opens on Social with the choices a detached window handed back, and offers the window', async () => {

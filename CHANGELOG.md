@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: Social export was greyed out when exporting a conversation (from its row or the Export thread button). It is offered there too and makes an image of the message open in the reader, or the newest one.
+
 - Fixed: message previews in the list were missing for many messages. Rows on screen now fetch their preview when none is stored, from the local copy or, for mail only on the server, from its text part without marking it read. HTML-only mail previews its text, and Outlook (Graph) and JMAP accounts show the provider's preview straight away.
 - Fixed: swiping a message row back past where it started opened the other side's action at once. The row now rests with no action for a moment before the other side appears, as on the iPhone, and an open row pushed back closes instead of flipping.
 - Changed: with two or more accounts, MailVault on the desktop opens in All Inboxes.

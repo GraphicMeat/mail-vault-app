@@ -11,6 +11,8 @@ import { SocialExportPanel } from './SocialExportPanel';
 import { ExportFilesPanel } from './ExportFilesPanel';
 import { ExportFormatTabs } from './ExportFormatTabs';
 import { useExportOptions } from './useExportOptions';
+import { useMailStore } from '../../stores/mailStore';
+import { socialMessage } from '../../utils/captureTarget';
 
 // `social` / `files`: the choices of the Social and of the Image and HTML export
 // coming back from the export window; the dialog opens on Social when it sent
@@ -51,10 +53,7 @@ export function ExportDialog({ open, messages, account, mailbox, social, files, 
   }, [open, social, files]);
 
   const isThread = messages.length > 1;
-  // The dialog outlives a close: Social picked for one message must not stick
-  // when it reopens on a thread, where Social is not offered.
-  const activeFormat = isThread && format === 'social' ? 'image' : format;
-  const isSocial = activeFormat === 'social';
+  const isSocial = format === 'social';
   const offerWindow = isPremium && !!onPopOut;
   // Turned on mid-dialog: the export follows, as it does when the dialog opens with it on.
   const privacyOn = usePrivacyStore(s => s.enabled);
@@ -83,14 +82,14 @@ export function ExportDialog({ open, messages, account, mailbox, social, files, 
         </>
       ) : (
         <div className="flex-1 min-h-0 flex flex-col gap-4">
-          <ExportFormatTabs value={activeFormat} onChange={setFormat} socialDisabled={isThread} />
+          <ExportFormatTabs value={format} onChange={setFormat} />
 
           {isSocial ? (
-            <SocialExportPanel fill message={messages[0]} account={account} mailbox={mailbox} onDone={onClose}
+            <SocialExportPanel fill message={socialMessage(messages, useMailStore.getState())} account={account} mailbox={mailbox} onDone={onClose}
               initial={social} onPopOut={onPopOut && (choices => onPopOut({ format: 'social', files: opts.choices('image'), social: choices }))}
               headerSlot={offerWindow ? popOutSlot : undefined} />
           ) : (
-            <ExportFilesPanel opts={opts} format={activeFormat} messages={messages} account={account} mailbox={mailbox}
+            <ExportFilesPanel opts={opts} format={format} messages={messages} account={account} mailbox={mailbox}
               onDone={onClose} onPopOut={onPopOut && (choices => onPopOut({ format: choices.format, files: choices }))} headerSlot={offerWindow ? popOutSlot : undefined} />
           )}
         </div>
