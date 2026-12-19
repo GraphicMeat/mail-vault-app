@@ -16,6 +16,7 @@ import { Button } from '../../ui/Button';
 import { SettingsTabs } from '../../ui/SettingsTabs';
 import { ReorderListView } from './ReorderListView';
 import { ColorSwatches } from './ColorSwatches';
+import { GroupGrip, groupDropAttrs, useGroupDrag } from './GroupGrip';
 import { useT, useViewEnv } from './viewContext';
 import '../../../styles/account-settings-navigation.css';
 import { AccountAvatar } from '../../ui/AccountAvatar';
@@ -44,68 +45,6 @@ function SavedBadge({ visible }) {
       )}
     </AnimatePresence>
   );
-}
-
-/**
- * Dragging a group by its header grip: the pointer picks the named group it is dropped before
- * (null: last), measured from each `section[data-group-name]` in the account list. Ungrouped
- * accounts never move, so they are no target. `onDrop(name, beforeName)` runs on release.
- */
-function useGroupDrag(onDrop) {
-  const pointerRef = useRef(null);
-  const [drag, setDrag] = useState(null);
-  const cancel = () => {
-    pointerRef.current = null;
-    setDrag(null);
-  };
-  useEffect(() => {
-    const onKeyDown = event => {
-      if (event.key === 'Escape' && pointerRef.current) {
-        event.preventDefault();
-        event.stopPropagation();
-        cancel();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    window.addEventListener('blur', cancel);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown, true);
-      window.removeEventListener('blur', cancel);
-    };
-  }, []);
-  const start = (event, name) => {
-    if (event.button !== 0 || event.isPrimary === false || pointerRef.current) return;
-    event.preventDefault();
-    event.currentTarget.focus({ preventScroll: true });
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    pointerRef.current = {
-      name, pointerId: event.pointerId, list: event.currentTarget.closest('.account-settings-list'),
-      startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY,
-    };
-  };
-  const move = event => {
-    const pointer = pointerRef.current;
-    if (!pointer || pointer.pointerId !== event.pointerId) return;
-    pointer.x = event.clientX;
-    pointer.y = event.clientY;
-    pointer.active ||= Math.hypot(pointer.x - pointer.startX, pointer.y - pointer.startY) >= 5;
-    if (!pointer.active || !pointer.list) return;
-    const box = pointer.list.getBoundingClientRect();
-    pointer.overList = pointer.x >= box.left && pointer.x <= box.right && pointer.y >= box.top && pointer.y <= box.bottom;
-    pointer.beforeName = [...pointer.list.querySelectorAll('section[data-group-name]')].find(section => {
-      const rect = section.getBoundingClientRect();
-      return pointer.y < rect.top + rect.height / 2;
-    })?.dataset.groupName ?? null;
-    setDrag({ name: pointer.name, x: pointer.x, y: pointer.y, overList: pointer.overList, beforeName: pointer.beforeName });
-  };
-  const finish = event => {
-    const pointer = pointerRef.current;
-    if (!pointer || pointer.pointerId !== event.pointerId) return;
-    move(event);
-    if (pointer.active && pointer.overList) onDrop(pointer.name, pointer.beforeName);
-    cancel();
-  };
-  return { drag, start, move, finish, cancel };
 }
 
 /**
@@ -156,7 +95,7 @@ export function AccountListView({ accounts, drilldown = false, selectedId, onSel
     </button>
   );
   return (
-    <div ref={listRef} className="account-settings-list" style={style}>
+    <div ref={listRef} className="account-settings-list" style={style} data-group-list="">
       <div className="p-4">
         <div className="text-sm font-medium text-mail-text-muted mb-3">
           {t('settings.accounts.accounts')}
@@ -169,21 +108,11 @@ export function AccountListView({ accounts, drilldown = false, selectedId, onSel
         ) : sections.map((section, index) => {
           const label = section.name === null ? t('settings.accounts.accounts') : pa(section.name, 'name');
           return <section key={section.name ?? ''} className={`account-settings-group${drag?.name === section.name ? ' is-dragging' : ''}`}
-            data-group-name={section.name ?? undefined}
-            data-group-drop-before={drag?.overList && section.name !== null && drag.beforeName === section.name || undefined}
-            data-group-drop-end={drag?.overList && drag.beforeName === null && index === sections.length - 1 || undefined}>
+            data-group-name={section.name ?? undefined} {...groupDropAttrs(drag, section.name, index, sections.length)}>
             {section.name !== null && <div className="account-settings-group-header">
-              {onReorder && sections.filter(other => other.name !== null).length > 1 && <button type="button" className="account-settings-drag-handle account-settings-group-grip"
-                aria-label={t('settings.accounts.reorderGroup', { name: label })} title={t('settings.accounts.reorderGroupInstructions')}
-                onPointerDown={event => groupDrag.start(event, section.name)} onPointerMove={groupDrag.move}
-                onPointerUp={groupDrag.finish} onPointerCancel={groupDrag.cancel} onLostPointerCapture={groupDrag.cancel}
-                onKeyDown={event => {
-                  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-                  event.preventDefault();
-                  shiftGroup(section.name, event.key === 'ArrowUp' ? -1 : 1);
-                }}>
-                <GripVertical size={14} aria-hidden="true" />
-              </button>}
+              {onReorder && sections.filter(other => other.name !== null).length > 1 && <GroupGrip groupDrag={groupDrag} name={section.name}
+                label={t('settings.accounts.reorderGroup', { name: label })} title={t('settings.accounts.reorderGroupInstructions')}
+                onShift={delta => shiftGroup(section.name, delta)} />}
               <span><Private kind="name">{section.name}</Private></span>
             </div>}
             {onReorder ? (

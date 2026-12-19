@@ -191,7 +191,8 @@ html[data-shell=mobile] .compact-drawer {
     width: 30px;
     height: 30px;
     font-size: .875rem;
-  }
+  }  /* Customize Sidebar's grips (accounts and groups) at a finger's size. */
+  & .account-settings-drag-handle { min-width: 36px; min-height: 44px; }
 }
 html[data-shell=mobile] [data-testid=close-viewer] {
   width: 44px;

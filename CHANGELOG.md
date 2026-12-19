@@ -14,6 +14,7 @@
 - Changed: on the phone, an open email scrolls as one: its subject, sender and actions go up with the text instead of staying on screen.
 - Fixed: the sidebar's refresh button now turns for as long as the refresh runs, on every account, and the phone's top-bar refresh button turns too.
 - Fixed: Fold all and Unfold all in the sidebar's More (…) menu now fold and unfold the account groups too, so they work on the phone. On the phone the menu opens as a sheet from the bottom.
+- Added: Customize Sidebar orders account groups too: drag the grip beside a group's name, or use its arrow keys, as in Settings > Accounts.
 - Fixed: on the phone, accounts could not be reordered by touch in Settings > Accounts or Customize Sidebar: a long press only lifted a square picture of the row. Drag the handle beside an account to move it.
 - Fixed: in Settings on the phone, Back from a long page scrolled down (Appearance > Sidebar) could show an empty screen until a second Back.
 - Changed: on an iPhone or iPhone Duo on its side, MailVault uses the whole screen; the corner buttons keep clear of the rounded corners, and on the Duo the Settings Back and Close buttons sit low in the rail beside the clock.

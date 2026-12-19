@@ -14,6 +14,8 @@ import { PanelSheet } from '../ui/primitives.js';
 import { SegmentedChoice } from '../ui/SegmentedChoice';
 import { XLogo, DiscordLogo } from '../ui/BrandGlyphs';
 import { AccountReorderList } from '../settings/AccountReorderList';
+import { GroupGrip, groupDropAttrs, useGroupDrag } from '../settings/views/GroupGrip';
+import { moveGroup, placeGroup } from '../../utils/groupAccounts';
 import { registerPopoverLayer } from '../../hooks/useDialogA11y';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { Private } from '../privacy/Private';
@@ -103,12 +105,13 @@ function EditRow({ name, hidden, onToggle, icon: Icon }) {
 }
 
 /** One group's accounts (or the ungrouped ones), each with a drag handle and arrows bounded to the group. */
-function EditAccountGroup({ name, accounts, onMove, onReorder }) {
+function EditAccountGroup({ name, accounts, onMove, onReorder, grip, dragAttrs }) {
   const t = useT();
   const pa = usePrivateAttr();
   return (
-    <div className="sidebar-edit-account-group" role={name ? 'group' : undefined} aria-label={name ? pa(name, 'name') : undefined}>
-      {name && <div className="sidebar-group-label"><Private kind="name">{name}</Private></div>}
+    <div {...dragAttrs} className={`sidebar-edit-account-group${dragAttrs?.['data-dragging'] ? ' is-dragging' : ''}`}
+      data-group-name={name ?? undefined} role={name ? 'group' : undefined} aria-label={name ? pa(name, 'name') : undefined}>
+      {name && <div className="sidebar-group-label sidebar-edit-group-label">{grip}<Private kind="name">{name}</Private></div>}
       <AccountReorderList accounts={accounts} onReorder={onReorder} privateKind="email"
         labels={{ list: name ? pa(name, 'name') : t('workspace.accounts'), instructions: t('settings.accounts.reorderInstructions') }}>
         {account => {
@@ -150,14 +153,24 @@ export function SidebarEditPanel({ sections, allInboxes = false, onMove, onReord
       ))}
     </div>
   );
+  // Groups move as in Settings > Accounts: by the grip on their name, with the ungrouped kept first.
+  const shown = sections.flatMap(section => section.accounts);
+  const groupOf = Object.fromEntries(sections.flatMap(section => section.name ? section.accounts.map(a => [a.id, section.name]) : []));
+  const reorderGroups = ids => { if (ids) onReorder(ids); };
+  const groupDrag = useGroupDrag((name, beforeName) => reorderGroups(placeGroup(shown, groupOf, name, beforeName)));
+  const named = sections.filter(section => section.name).length;
   const accountList = (
-    <div className="sidebar-edit-group">
+    <div className="sidebar-edit-group" data-group-list="">
       <div className="sidebar-section-heading"><h2>{t('workspace.accounts')}</h2></div>
       {allInboxes && <EditRow name={t('sidebar.allInboxes')} icon={Inbox} hidden={!!hidden.allInboxes}
         onToggle={() => onToggleHidden('allInboxes', !hidden.allInboxes)} />}
-      {sections.map(section => (
+      {sections.map((section, index) => (
         <EditAccountGroup key={section.name === null ? 'ungrouped' : `group-${section.name}`} name={section.name}
-          accounts={section.accounts} onMove={onMove} onReorder={onReorder} />
+          accounts={section.accounts} onMove={onMove} onReorder={onReorder}
+          dragAttrs={{ ...groupDropAttrs(groupDrag.drag, section.name, index, sections.length), 'data-dragging': groupDrag.drag?.name === section.name || undefined }}
+          grip={named > 1 && <GroupGrip groupDrag={groupDrag} name={section.name}
+            label={t('settings.accounts.reorderGroup', { name: section.name })} title={t('settings.accounts.reorderGroupInstructions')}
+            onShift={delta => reorderGroups(moveGroup(shown, groupOf, section.name, delta))} />} />
       ))}
     </div>
   );
