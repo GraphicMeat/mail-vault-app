@@ -1,8 +1,8 @@
 html[data-shell=mobile] {
-  --phone-left: env(safe-area-inset-left);
-  --phone-right: env(safe-area-inset-right);
-  --phone-bottom: env(safe-area-inset-bottom);
-  --phone-insets: env(safe-area-inset-top) var(--phone-right) var(--phone-bottom) var(--phone-left);
+  --phone-left: var(--safe-left, env(safe-area-inset-left));
+  --phone-right: var(--safe-right, env(safe-area-inset-right));
+  --phone-bottom: var(--safe-bottom, env(safe-area-inset-bottom));
+  --phone-insets: var(--safe-top, env(safe-area-inset-top)) var(--phone-right) var(--phone-bottom) var(--phone-left);
   background: var(--mail-bg);
 }
 /* On its side, iOS reports the camera's safe area on both long sides: keep it on the camera's
@@ -12,7 +12,7 @@ html[data-shell=mobile][data-camera=right] { --phone-left: 0px; }
 html[data-shell=mobile][data-rail] {
   /* The status cluster sits in a rail on the right (duo.js: data-rail, --mv-rail), folded upright
      and open; the folded display can report zero even while the clock occupies it. */
-  --phone-right: max(var(--mv-rail), env(safe-area-inset-right));
+  --phone-right: max(var(--mv-rail), var(--safe-right, env(safe-area-inset-right)));
 }
 html[data-shell=mobile], html[data-shell=mobile] body {
   overflow: hidden;
@@ -25,12 +25,28 @@ html[data-shell=mobile] #root {
   height: var(--phone-height, 100dvh);
   padding: var(--phone-insets);
   overflow: clip;
-  background: var(--mail-bg);
+  /* The status bar carries the top bar's surface. */
+  background: linear-gradient(var(--mail-surface), var(--mail-surface)) top / 100% var(--safe-top, env(safe-area-inset-top)) no-repeat var(--mail-bg);
+}
+/* A foldable's top bar (the corner slot, ../styles/fold.css) runs on under the clock: the rail
+   takes its surface and its rule. */
+html[data-shell=mobile][data-rail] #root {
+  background:
+    linear-gradient(var(--mail-border), var(--mail-border)) right calc(var(--mv-corner) + 44px) / var(--mv-rail) 1px no-repeat,
+    linear-gradient(var(--mail-surface), var(--mail-surface)) top right / var(--mv-rail) calc(var(--mv-corner) + 44px) no-repeat,
+    var(--mail-bg);
 }
 html[data-shell=mobile] #root > .h-screen { height: 100%; }
+/* A wide screen (a tablet, a phone on its side) runs edge to edge: the columns reach the top and
+   bottom edges, and only the sidebar, which sits under the clock, starts below the status bar. */
+html[data-shell=mobile]:not([data-compact-workspace]) #root {
+  padding-top: 0;
+  padding-bottom: 0;
+  & [data-testid=sidebar] > * { padding-top: calc(var(--safe-top, env(safe-area-inset-top)) + 4px); }
+}
 /* Full screen, so no window border; clear of the Duo's status rail on the right. */
 html[data-shell=mobile] .settings-window {
-  padding: env(safe-area-inset-top) var(--phone-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: var(--safe-top, env(safe-area-inset-top)) var(--phone-right) var(--safe-bottom, env(safe-area-inset-bottom)) var(--safe-left, env(safe-area-inset-left));
   border: 0;
 }
 
@@ -95,13 +111,13 @@ html[data-shell=mobile][data-fold] .compact-drawer .sidebar-header {
 /* Minimized windows (a compose, Settings) stack at the top right, clear of the rail. */
 html[data-shell=mobile] [data-minimized-stack] {
   right: calc(var(--phone-right) + 12px);
-  top: calc(env(safe-area-inset-top) + 64px);
+  top: calc(var(--safe-top, env(safe-area-inset-top)) + 64px);
 }
 
 /* The dock lives inside the visual viewport frame, including during editing. */
 html[data-shell=mobile] [data-toast-dock] {
   position: absolute;
-  left: calc(env(safe-area-inset-left) + 12px);
+  left: calc(var(--safe-left, env(safe-area-inset-left)) + 12px);
   right: calc(var(--phone-right) + 12px);
   & > div { max-width: 100%; overflow-wrap: anywhere; }
 }
@@ -109,7 +125,7 @@ html[data-shell=mobile] [data-toast-dock="bottom"] {
   bottom: calc(var(--phone-bottom) + 12px);
 }
 html[data-shell=mobile] [data-toast-dock="top"] {
-  top: calc(env(safe-area-inset-top) + 12px);
+  top: calc(var(--safe-top, env(safe-area-inset-top)) + 12px);
 }
 
 /* Let mail scroll to the screen edge. At the end of the list the last

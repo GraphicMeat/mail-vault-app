@@ -28,8 +28,8 @@
 }
 .mail-arrival-close {
   position: absolute;
-  top: max(20px, env(safe-area-inset-top));
-  right: max(20px, env(safe-area-inset-right));
+  top: max(20px, var(--safe-top, env(safe-area-inset-top)));
+  right: max(20px, var(--safe-right, env(safe-area-inset-right)));
   z-index: 3;
   display: grid;
   place-items: center;

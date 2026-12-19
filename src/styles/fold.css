@@ -28,18 +28,18 @@
 }
 :root[data-rail] [data-fold-slot^=rail-top] {
   --fold-size: 48px;
-  top: calc(env(safe-area-inset-top) + var(--mv-rail-top));
+  top: calc(var(--safe-top, env(safe-area-inset-top)) + var(--mv-rail-top));
   background: var(--mail-surface-hover);
   & svg { width: 22px; height: 22px; }
 }
 :root[data-rail] [data-fold-slot^=rail-bottom] {
   --fold-size: 56px;
-  bottom: calc(env(safe-area-inset-bottom) + 20px);
+  bottom: calc(var(--safe-bottom, env(safe-area-inset-bottom)) + 20px);
   box-shadow: 0 3px 12px #0002;
   & svg { width: 24px; height: 24px; }
 }
-:root[data-rail] [data-fold-slot=rail-top-2] { top: calc(env(safe-area-inset-top) + var(--mv-rail-top) + var(--fold-size) + 12px); }
-:root[data-rail] [data-fold-slot=rail-bottom-2] { bottom: calc(env(safe-area-inset-bottom) + 20px + var(--fold-size) + 12px); }
+:root[data-rail] [data-fold-slot=rail-top-2] { top: calc(var(--safe-top, env(safe-area-inset-top)) + var(--mv-rail-top) + var(--fold-size) + 12px); }
+:root[data-rail] [data-fold-slot=rail-bottom-2] { bottom: calc(var(--safe-bottom, env(safe-area-inset-bottom)) + 20px + var(--fold-size) + 12px); }
 :root[data-fold] [data-fold-slot=corner] {
   padding-top: calc(var(--mv-corner) - 2px);
   padding-inline-start: calc(var(--mv-corner) + 4px);

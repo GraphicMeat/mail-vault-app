@@ -68,8 +68,8 @@
 }
 .compact-drawer .mail-sidebar {
   width: 100%;
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-top: var(--safe-top, env(safe-area-inset-top));
+  padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom));
 }
 .compact-drawer .sidebar-header {
   padding-block: 10px;
@@ -85,7 +85,7 @@ html:where([data-compact-workspace]) {
       height: 100dvh;
       display: flex;
       flex-direction: column;
-      padding-top: env(safe-area-inset-top);
+      padding-top: var(--safe-top, env(safe-area-inset-top));
     }
     & .demo-header {
       height: 40px;
@@ -99,7 +99,7 @@ html:where([data-compact-workspace]) {
       height: auto;
     }
     & .demo-app-wrap {
-      padding-bottom: env(safe-area-inset-bottom);
+      padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom));
     }
     & :has(> .compact-navigation) {
       flex-direction: column;
@@ -436,7 +436,7 @@ html[data-theme="dark"][data-palette="blue"] {
 }
 .filter-scrim{position:fixed;inset:0;display:flex;align-items:flex-end;z-index:500;background:rgb(0 0 0/.45)}
 .filter-sheet{width:100%;background:var(--mail-surface);color:var(--mail-text);border-radius:20px 20px 0 0;box-shadow:0 -8px 40px #0002}
-.filter-dialog{display:flex;flex-direction:column;max-height:calc(92dvh - env(safe-area-inset-top));padding:0 18px calc(14px + env(safe-area-inset-bottom));outline:none}
+.filter-dialog{display:flex;flex-direction:column;max-height:calc(92dvh - var(--safe-top, env(safe-area-inset-top)));padding:0 18px calc(14px + var(--safe-bottom, env(safe-area-inset-bottom)));outline:none}
 .filter-dialog header{display:flex;align-items:center;justify-content:space-between;min-height:56px;font-weight:650;border-bottom:1px solid var(--mail-border)}
 .filter-dialog header button{color:var(--mail-accent-text);font-size:14px;min-height:44px}
 .filter-fields{min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px 3px}
@@ -449,6 +449,8 @@ html[data-theme="dark"][data-palette="blue"] {
     & button { min-width: 36px; min-height: 34px; }
     & svg { width: 16px; height: 16px; }
   }
+  /* Search beside it is as tall, so the two share a centre line. */
+  html[data-controls='aria'] .mail-list-header .mail-source-switch + .mail-toolbar-button { min-height: 40px; }
 }
 
 html[data-controls='aria'] .email-action-bar {

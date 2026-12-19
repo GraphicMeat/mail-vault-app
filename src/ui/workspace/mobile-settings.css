@@ -217,7 +217,7 @@ html:where([data-compact-workspace], :has(.settings-phone)) {
       & :is(form, .space-y-4) { min-width: 0; }
     }
     & .account-transfer-window {
-      padding: 14px 14px max(16px, env(safe-area-inset-bottom));
+      padding: 14px 14px max(16px, var(--safe-bottom, env(safe-area-inset-bottom)));
       & > .space-y-4 { padding: 14px; background: var(--mail-surface); border: 1px solid var(--mail-border); border-radius: 14px; }
       & > .flex.mt-6 { margin-top: 14px; flex-wrap: wrap; & button { flex: 1 1 110px; } }
       & img { max-width: 100%; height: auto; }
@@ -231,7 +231,7 @@ html:where([data-compact-workspace], :has(.settings-phone)) {
         & button:last-child { grid-column: 3; grid-row: 1; }
       }
       & > .contents > .overflow-y-auto {
-        padding: 14px 14px max(16px, env(safe-area-inset-bottom));
+        padding: 14px 14px max(16px, var(--safe-bottom, env(safe-area-inset-bottom)));
         & > .grid, & > form {
           background: var(--mail-surface); border: 1px solid var(--mail-border); border-radius: 14px;
         }
