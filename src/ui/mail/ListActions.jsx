@@ -1,7 +1,6 @@
 import React from 'react';
 import { Mail, CheckSquare, Square, Users, RotateCcw } from 'lucide-react';
 import { useT } from '../../i18n';
-import { useSearchStore } from '../../stores/searchStore';
 import {
   ControlToolbar,
   ControlToggle,
@@ -41,6 +40,7 @@ export function ListHeaderActions({
   searchMailbox,
   extra,
   setExtra,
+  leaveSearch,
   hits,
 }) {
   return (
@@ -64,7 +64,7 @@ export function ListHeaderActions({
         onSearchMailbox={searchMailbox}
         onToggleSearch={() => {
           // closing a box no search ran in gives the Explorer back
-          if (showSearch && !searchActive) useSearchStore.getState().setSearchInList?.(false);
+          if (showSearch && !searchActive) leaveSearch();
           setShowSearch(!showSearch);
         }}
       />
@@ -90,7 +90,7 @@ export function ListHeaderActions({
           resetView={() => clearViewOverride(activeView.id)}
           switchMode={(mode) => {
             if (mode === 'explorer') {
-              useSearchStore.getState().setSearchInList?.(false);
+              leaveSearch();
               setShowSearch(false);
             }
             setListView(mode);
@@ -122,6 +122,7 @@ export function ListToolbar({
   allSelected,
   selectAllShown,
   openBulkModal,
+  leaveSearch,
 }) {
   const t = useT();
   return (
@@ -190,7 +191,7 @@ export function ListToolbar({
         explorer={isExplorer}
         onList={() => setListView('list')}
         onExplorer={() => {
-          useSearchStore.getState().setSearchInList?.(false);
+          leaveSearch();
           setListView('explorer');
           setShowSearch(false);
         }}

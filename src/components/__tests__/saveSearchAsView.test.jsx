@@ -8,7 +8,11 @@ vi.mock('lucide-react', () => {
   const icon = (name) => props => React.createElement('span', { 'data-icon': name, ...props });
   return new Proxy({}, { get: (_t, name) => typeof name === 'symbol' || name === 'then' ? undefined : icon(String(name)), has: () => true });
 });
-vi.mock('../../i18n/index.js', () => ({ t: key => key, useT: () => key => key, getLocale: () => 'en' }));
+vi.mock('../../i18n/index.js', () => ({
+  t: (key, vars) => (vars ? [key, ...Object.values(vars)].join(' ') : key),
+  useT: () => key => key,
+  getLocale: () => 'en',
+}));
 
 let definition;
 vi.mock('../../stores/searchStore', () => ({

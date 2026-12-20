@@ -124,3 +124,41 @@ fn status_counts_the_index_and_rebuild_builds_it_again_off_the_caller() {
     let s = e.rpc("mobile.search.status", json!({})).unwrap();
     assert_eq!((s["indexed"].as_u64(), s["state"].as_str()), (Some(250), Some("idle")), "{s}");
 }
+
+/// A page that saves every preference sends the download mode it already has: nothing is cleaned
+/// up again (On Demand's clean-up rebuilds the index).
+#[test]
+fn saving_the_download_mode_it_already_has_cleans_nothing_up() {
+    let tmp = seeded("plover", 40);
+    let e = open(tmp.path());
+    idle(&e);
+    set_pref(&e, "fetchMode", json!("onDemand"));
+    idle(&e);
+    assert!(search(&e, "narwhal").is_empty(), "On Demand keeps no body words");
+    let before = e.search_backfill().rows;
+    set_pref(&e, "fetchMode", json!("onDemand"));
+    idle(&e);
+    assert_eq!(e.search_backfill().rows, before, "an unchanged mode rebuilt the index");
+}
+
+/// A Clear whose deletes had not run when the app went away (suspended, killed) runs at the next
+/// open: the pause alone would keep the copies on the phone for good.
+#[test]
+fn a_clear_cut_short_runs_at_the_next_open() {
+    let tmp = seeded("tern", 5);
+    let e = open(tmp.path());
+    idle(&e);
+    assert_eq!(search(&e, "narwhal"), vec![2]);
+    drop(e);
+    let c = Connection::open(tmp.path().join("mobile.db")).unwrap();
+    c.execute("INSERT INTO settings (key, value) VALUES ('offline.cleared', 'true'), ('offline.discardDue', 'true')", []).unwrap();
+    drop(c);
+    let e = open(tmp.path());
+    idle(&e);
+    let c = Connection::open(tmp.path().join("mobile.db")).unwrap();
+    let bodies: i64 = c.query_row("SELECT count(*) FROM bodies", [], |r| r.get(0)).unwrap();
+    assert_eq!(bodies, 0, "the copies stayed");
+    let due: i64 = c.query_row("SELECT count(*) FROM settings WHERE key = 'offline.discardDue'", [], |r| r.get(0)).unwrap();
+    assert_eq!(due, 0, "the clean-up is still due after it ran");
+    assert!(search(&e, "narwhal").is_empty());
+}

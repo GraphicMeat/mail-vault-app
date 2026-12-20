@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
-import { useSelectionStore } from '../../stores/selectionStore';
 import { t, useT } from '../../i18n/index.js';
 import { deskText } from './translate.js';
 import { Sheet } from './Sheet';
+import { localDay as dayOf } from '../../utils/localDay';
 
 const emailCount = (count) => t('common.emailCount', { count });
 const recent = [
@@ -14,12 +14,6 @@ const recent = [
   ['views.within.90', 89, 0],
 ];
 
-// Date controls use local calendar days. Comparing day strings keeps both
-// endpoints inclusive, including across daylight saving changes.
-function dayOf(date) {
-  const two = (n) => String(n).padStart(2, '0');
-  return [date.getFullYear(), two(date.getMonth() + 1), two(date.getDate())].join('-');
-}
 
 function Choice({ label, count, on, choose }) {
   return (
@@ -43,10 +37,10 @@ export function DateSelection({
   loadingMore,
   onBulk,
   onClose,
+  onSelect,
+  onReplace,
 }) {
   const t = useT();
-  const replaceSelection = useSelectionStore((s) => s.setSelection);
-  const selectRows = useSelectionStore((s) => s.setEmailsSelected);
   const [mode, setMode] = useState('Years');
   const [years, setYears] = useState([]);
   const [period, setPeriod] = useState('bulk.ops.today');
@@ -109,9 +103,9 @@ export function DateSelection({
 
   function apply() {
     const emails = pending.map((m) => m.row);
-    if (adding) selectRows(emails, true);
+    if (adding) onSelect(emails, true);
     else
-      replaceSelection(
+      onReplace(
         pending.map((m) => m.key),
         emails,
       );

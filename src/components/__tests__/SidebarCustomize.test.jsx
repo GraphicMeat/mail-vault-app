@@ -56,10 +56,10 @@ afterEach(() => { cleanup(); useViewStore.setState({ activeViewId: null }); });
 const hide = key => useSettingsStore.setState({ sidebarHidden: { ...NONE_HIDDEN, [key]: true } });
 const openMenu = () => {
   fireEvent.click(screen.getByRole('button', { name: t('sidebar.more') }));
-  return within(screen.getByRole('dialog', { name: t('sidebar.more') })).getByTestId('sidebar-more-menu');
+  return screen.getByRole('menu');
 };
 const startEditing = () => {
-  fireEvent.click(within(openMenu()).getByRole('button', { name: t('sidebar.customize.open') }));
+  fireEvent.click(within(openMenu()).getByRole('menuitem', { name: t('sidebar.customize.open') }));
   return screen.getByTestId('sidebar-edit-bar');
 };
 const follows = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING);
@@ -115,8 +115,8 @@ describe('Sidebar customization', () => {
     expect(screen.queryByTestId('focus-button')).toBeNull();
     for (const label of LINKS) expect(screen.getByRole('button', { name: label }), label).toBeTruthy();
     const menu = openMenu();
-    expect(within(menu).getByRole('button', { name: t('sidebar.menu.startFocus') })).toBeTruthy();
-    for (const label of LINKS) expect(within(menu).queryByRole('button', { name: label }), label).toBeNull();
+    expect(within(menu).getByRole('menuitem', { name: t('sidebar.menu.startFocus') })).toBeTruthy();
+    for (const label of LINKS) expect(within(menu).queryByRole('menuitem', { name: label }), label).toBeNull();
   });
 
   it('with the bottom bar and the links hidden, lists the links in the more menu', () => {
@@ -124,7 +124,7 @@ describe('Sidebar customization', () => {
     render(<Sidebar />);
     for (const label of LINKS) expect(screen.queryByRole('button', { name: label }), label).toBeNull();
     const menu = openMenu();
-    for (const label of LINKS) expect(within(menu).getByRole('button', { name: label }), label).toBeTruthy();
+    for (const label of LINKS) expect(within(menu).getByRole('menuitem', { name: label }), label).toBeTruthy();
   });
 
   it('with the bottom bar hidden, keeps the shown links on the collapsed rail', () => {
@@ -136,7 +136,7 @@ describe('Sidebar customization', () => {
   it('offers Customize and the fold commands, nothing of the bottom bar, while it is shown', () => {
     render(<Sidebar />);
     const menu = openMenu();
-    expect(within(menu).getAllByRole('button').map(item => item.textContent)).toEqual([t('sidebar.customize.open'), t('sidebar.foldAll'), t('sidebar.unfoldAll')]);
+    expect(within(menu).getAllByRole('menuitem').map(item => item.textContent)).toEqual([t('sidebar.customize.open'), t('sidebar.foldAll'), t('sidebar.unfoldAll')]);
   });
 
   // Appearance lives in Settings: the sidebar has no light/dark switch, in the bar, on the rail or in More.
@@ -148,7 +148,7 @@ describe('Sidebar customization', () => {
     useSettingsStore.setState({ sidebarFooter: false });
     const second = render(<Sidebar />);
     const menu = openMenu();
-    for (const name of names) expect(within(menu).queryByRole('button', { name }), name).toBeNull();
+    for (const name of names) expect(within(menu).queryByRole('menuitem', { name }), name).toBeNull();
     second.unmount();
     useSettingsStore.setState({ sidebarFooter: true, sidebarCollapsed: true });
     render(<Sidebar />);
@@ -241,7 +241,7 @@ describe('Sidebar customization', () => {
     render(<Sidebar />);
     const nav = screen.getByTestId('sidebar-account-list').closest('.sidebar-navigation-scroll');
     fireEvent.contextMenu(nav);
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('sidebar.customize.open') }));
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: t('sidebar.customize.open') }));
     expect(screen.getByTestId('sidebar-edit-bar')).toBeTruthy();
   });
 
@@ -292,8 +292,8 @@ describe('Sidebar customization: All Inboxes, links, progress, groups', () => {
     expect(screen.getByTestId('focus-button')).toBeTruthy();
     for (const label of [t('sidebar.reportABug'), t('sidebar.referAFriend'), t('bugReport.joinDiscord'), t('bugReport.followX')]) {
       expect(screen.queryByRole('button', { name: label }), label).toBeNull();
-      expect(within(openMenu()).getByRole('button', { name: label }), label).toBeTruthy();
-      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+      expect(within(openMenu()).getByRole('menuitem', { name: label }), label).toBeTruthy();
+      fireEvent.keyDown(document.body, { key: 'Escape' });
     }
   });
 

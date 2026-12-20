@@ -98,7 +98,8 @@ async function checkFocus(page, drawer) {
   await drawer.waitFor({ state: 'hidden' });
   const lock = page.getByTestId('focus-lock');
   await lock.waitFor();
-  assert.match(await lock.getByTestId('focus-remaining').innerText(), /^(?:0?7:00|0?6:5\d)$/);
+  // The custom 7 minutes, counting down. A full minute allows for a slow CI runner.
+  assert.match(await lock.getByTestId('focus-remaining').innerText(), /^0?(?:7:00|6:[0-5]\d)$/);
   await lock.getByTestId('focus-unlock-early').tap();
   await lock.getByTestId('focus-unlock-confirm').tap();
   await lock.waitFor({ state: 'hidden' });

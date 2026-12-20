@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useMailStore } from '../../../stores/mailStore';
 import { DuoBar } from '../DuoBar';
-import { ReaderReview, ThreadHeader, ThreadPick } from '../Reader';
+import { MessageTools, ReaderReview, ThreadHeader, ThreadPick } from '../Reader';
 
 const inbox = {
   _accountId: 'work',
@@ -88,7 +88,7 @@ it('moves to a live folder belonging to the displayed account, excluding the sou
 
 it('routes deletion of only the chosen Sent copy to the selection review', () => {
   useMailStore.setState({ selectedEmail: null, selectedThread: thread });
-  const review = vi.fn();
+  const review = vi.fn((event) => event.preventDefault());
   const controller = new AbortController();
   window.addEventListener('mail:delete-selection', review, { signal: controller.signal });
   try {
@@ -102,6 +102,50 @@ it('routes deletion of only the chosen Sent copy to the selection review', () =>
     expect([...useMailStore.getState().selectedEmailIds]).toEqual(['work:Sent:3']);
   } finally {
     controller.abort();
+  }
+});
+
+it('gives the review a way back to the empty selection the pick replaced', () => {
+  useMailStore.setState({ selectedEmail: null, selectedThread: thread });
+  let cancel;
+  const review = vi.fn((event) => { cancel = event.detail?.onCancel; event.preventDefault(); });
+  const controller = new AbortController();
+  window.addEventListener('mail:delete-selection', review, { signal: controller.signal });
+  try {
+    render(<DuoBar {...props()} />);
+    fireEvent.click(screen.getByTestId('duo-delete'));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: /Jack/ }));
+    fireEvent.click(dialog.getByRole('button', { name: /Continue.*1/ }));
+    expect(useMailStore.getState().selectedEmailIds.size).toBe(1);
+    act(() => cancel());
+    expect(useMailStore.getState().selectedEmailIds.size).toBe(0);
+  } finally {
+    controller.abort();
+  }
+});
+
+it('leaves the list out of selection mode when no review takes the thread delete', () => {
+  useMailStore.setState({ selectedEmail: null, selectedThread: thread });
+  render(<DuoBar {...props()} />);
+  fireEvent.click(screen.getByTestId('duo-delete'));
+  const dialog = within(screen.getByRole('dialog'));
+  fireEvent.click(dialog.getByRole('button', { name: /Jack/ }));
+  fireEvent.click(dialog.getByRole('button', { name: /Continue.*1/ }));
+  expect(useMailStore.getState().selectedEmailIds.size).toBe(0);
+});
+
+it('moves the reply buttons when the device folds or unfolds after the reader opened', async () => {
+  const descriptors = ['reply', 'replyAll', 'forward', 'star'].map((action) => ({
+    id: action, action, label: action, onActivate: vi.fn(),
+  }));
+  render(<MessageTools email={inbox} descriptors={descriptors} />);
+  expect(document.querySelector('[data-quick-action="reply"]')).not.toBeNull();
+  try {
+    await act(async () => document.documentElement.setAttribute('data-fold', 'open'));
+    await waitFor(() => expect(document.querySelector('[data-quick-action="reply"]')).toBeNull());
+  } finally {
+    document.documentElement.removeAttribute('data-fold');
   }
 });
 

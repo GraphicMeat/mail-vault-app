@@ -1,7 +1,7 @@
 // Run against a packaged MailVault preview on localhost. This script does
 // not rebuild the demo, overwrite manual ratings, or touch the live profile.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,9 +22,12 @@ function run(name, args = [], output) {
   if (result.error) throw result.error;
   if (result.status !== 0) failed = true;
 }
-console.log('Interaction records', dir);
-for (const name of ['preferences', 'accounts', 'system', 'features'])
-  run(name, [], join(dir, 'df98-' + name + '.json'));
-run('report', [dest, dir]);
+try {
+  for (const name of ['preferences', 'accounts', 'system', 'features'])
+    run(name, [], join(dir, 'df98-' + name + '.json'));
+  run('report', [dest, dir]);
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}
 if (failed) process.exitCode = 1;
 else console.log('Report', join(dest, 'Checks.html'));

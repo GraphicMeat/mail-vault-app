@@ -3,6 +3,7 @@
 import {daemonCall,requestNotificationPermission} from '../mobile/transport';
 import {readAccountGroups} from '../mobile/accountGroups';
 import {PREF_DEFAULTS,readSidebarPrefs} from '../mobile/prefs';
+import {takeNotifyEdits} from '../stores/notifyEdits';
 
 const stores = new Map();
 let queue = Promise.resolve();
@@ -42,7 +43,7 @@ async function readAccounts(){
 }
 
 // A damaged or older lesson record must never stop the phone from opening.
-export function readLessons(value) {
+function readLessons(value) {
   const initial = { enabled: false, completed: [], skipDay: null };
   if (!value) return initial;
   try {
@@ -91,6 +92,16 @@ function searchPrefs(state) {
     searchHistory: boundedHistory(state.searchHistory, searchHistoryLimit, historyText),
     filterUsageHistory: boundedHistory(state.filterUsageHistory, 1000, filterRecord),
   };
+}
+
+/** After an import wrote settings: read them back into the settings and theme stores and the locale. */
+export async function reloadPhoneSettings() {
+  const { useSettingsStore } = await import('../stores/settingsStore');
+  const { useThemeStore } = await import('../stores/themeStore');
+  const { setLocale } = await import('../i18n');
+  const saved = await hydratePhone();
+  await Promise.all([useSettingsStore.persist.rehydrate(), useThemeStore.persist.rehydrate()]);
+  if (saved.language) await setLocale(saved.language);
 }
 
 export async function hydratePhone() {
@@ -161,10 +172,14 @@ function accountWrites(before,after){
     }
   }
   for(const [id,rule] of Object.entries(after.notificationSettings?.accounts||{})){
-    const previous=before.notificationSettings?.accounts?.[id];
+    // The store fills a rule the engine could not read with defaults, so a
+    // diff cannot tell an edit from a default: send exactly the edited fields.
+    const edited=takeNotifyEdits(id);
+    const previous=before.notificationSettings?.accounts?.[id]??{};
     for(const [field,name] of Object.entries(NOTIFY)){
       const value=rule?.[field];
-      if(value===undefined||JSON.stringify(previous?.[field])===JSON.stringify(value))continue;
+      if(value===undefined)continue;
+      if(edited?!edited.has(field):JSON.stringify(previous[field])===JSON.stringify(value))continue;
       // The time field can briefly be blank while the user is editing it.
       if(field==='quietHours'&&value&&(!value.start||!value.end))continue;
       (writes[id]??={})[name]=value;
@@ -175,12 +190,15 @@ function accountWrites(before,after){
 async function commit(name,rawBefore,rawAfter) {
   const before=enginePrefs(name,rawBefore),after=enginePrefs(name,rawAfter);
   const delta={};
+  // One refused write must not drop the others: keep going, report the first.
+  let failed;
+  const write=async(method,params)=>{try{await daemonCall(method,params)}catch(error){failed??=error}};
   if(name===settingsKey){
     // The native notification renderer reads this separately from prefs.
     // Save privacy changes even if another preference or permission fails.
     const {showPreview,importantSenders}=after.notificationSettings||{};
     if(typeof showPreview==='boolean'&&showPreview!==before.notificationSettings?.showPreview){
-      await daemonCall('mobile.settings.set',{notificationPreview:showPreview});
+      await write('mobile.settings.set',{notificationPreview:showPreview});
     }
     if(Array.isArray(importantSenders)&&JSON.stringify(importantSenders)!==JSON.stringify(before.notificationSettings?.importantSenders)){
       delta.importantSenders=importantSenders;
@@ -196,8 +214,11 @@ async function commit(name,rawBefore,rawAfter) {
     if ('searchHistory' in delta || trimSearches) delta.searchHistory = next.searchHistory;
     if ('filterUsageHistory' in delta) delta.filterUsageHistory = next.filterUsageHistory;
   }
-  if(Object.keys(delta).length)await daemonCall('mobile.prefs.set',delta);
-  if(name!==settingsKey)return;
+  if(Object.keys(delta).length)await write('mobile.prefs.set',delta);
+  if(name!==settingsKey){
+    if(failed)throw failed;
+    return;
+  }
   const settings={};
   for(const key of ['language','onboardingComplete']){
     if(key in after && before[key]!==after[key])settings[key]=after[key];
@@ -207,8 +228,9 @@ async function commit(name,rawBefore,rawAfter) {
     if(enabled && !(await requestNotificationPermission()).granted)throw new Error('Notifications permission denied');
     settings.notifications=enabled?'on':'off';
   }
-  if(Object.keys(settings).length)await daemonCall('mobile.settings.set',settings);
-  for(const [accountId,values] of Object.entries(accountWrites(rawBefore,rawAfter)))await daemonCall('mobile.accountSettings.set',{accountId,values});
+  if(Object.keys(settings).length)await write('mobile.settings.set',settings);
+  for(const [accountId,values] of Object.entries(accountWrites(rawBefore,rawAfter)))await write('mobile.accountSettings.set',{accountId,values});
+  if(failed)throw failed;
 }
 export const safeStorage={
   getItem:name=>stores.get(name)??null,

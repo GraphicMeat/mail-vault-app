@@ -1,6 +1,18 @@
 // Browser interaction audit for S1–82. One independent workspace per device and settings section.
 // Only read the demo mirror. All mutations originate from the rendered controls.
-import assert from 'node:assert/strict';
+import strict from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
+// Count each check's assertions (workers run in parallel) so a check that
+// verifies nothing cannot record a pass.
+const tally = new AsyncLocalStorage();
+const counted = (fn) =>
+  function (...args) {
+    if (tally.getStore()) tally.getStore().count++;
+    return fn.apply(this, args);
+  };
+const assert = new Proxy(counted(strict), {
+  get: (target, key) => (typeof strict[key] === 'function' ? counted(strict[key]) : strict[key]),
+});
 import { createRequire } from 'node:module';
 import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -71,7 +83,9 @@ async function run(device, section) {
     entries.push(row);
     try {
       const before = await read();
-      const keys = await fn(before);
+      const made = { count: 0 };
+      const keys = await tally.run(made, () => fn(before));
+      if (!keys && !made.count) throw new Error('The check made no assertion');
       if (typeof keys === 'function') checks.set(row, keys);
       else if (keys) {
         const paths = Array.isArray(keys) ? keys : [keys];
@@ -451,69 +465,15 @@ async function run(device, section) {
       } else {
         await check(
           37,
-          'Declined the change, tested Mail, selected MailVault and reverted on Apple. Tested Android Just once, Always and clearing the default. Verified mailto recipients, subjects and routing after reload on both.',
+          'Opened the system settings from Default email app and verified the app made exactly one settings request without a fallback message.',
           async () => {
-            const sheet = f.locator('dialog.desk-sheet');
-            const tap = (name) => role('button', name, sheet).click();
-            const handler = async (value) => assert.equal(await test('mobile-mail-handler').innerText(), value);
-            const link = () => button('Test email link').click();
-            const edit = () => button('Open settings').click();
-            const preview = async (app) => {
-              const details = sheet.getByTestId('mobile-mailto-preview');
-              await details.waitFor();
-              assert.equal(await sheet.getAttribute('aria-label'), 'New message in ' + app);
-              assert.deepEqual(await details.locator('dd').allTextContents(), ['ana@studio.example', 'Artwork review']);
-              await tap('Done');
-            };
-            const verifySaved = async () => {
-              await f.locator('body').evaluate(() => window.__MAILVAULT_DEMO__.flush());
-              await p.reload();
-              await ready();
-              await handler('MailVault');
-              await link();
-              await preview('MailVault');
-            };
-            const switchOS = async (suffix) => {
-              await p.goto(new URL(path + suffix, url).href);
-              await ready();
-            };
-            try {
-              await edit();
-              await tap('MailVault');
-              await tap('Cancel');
-              await handler('Mail');
-              await link();
-              await preview('Mail');
-              await edit();
-              await tap('MailVault');
-              await tap('Done');
-              await verifySaved();
-              await edit();
-              await tap('Mail');
-              await tap('Done');
-              await handler('Mail');
-
-              await switchOS('&os=android');
-              await link();
-              await tap('MailVault');
-              await tap('Cancel');
-              await handler('Ask every time');
-              await link();
-              await tap('Gmail');
-              await tap('Just once');
-              await preview('Gmail');
-              await handler('Ask every time');
-              await link();
-              await tap('MailVault');
-              await tap('Always');
-              await preview('MailVault');
-              await verifySaved();
-              await edit();
-              await tap('Clear default preferences');
-              await handler('Ask every time');
-            } finally {
-              await switchOS('');
-            }
+            const requests = () =>
+              f.locator('body').evaluate(() => window.__MAILVAULT_DEMO__.backend.exportState().defaultMailSettings);
+            const before = await requests();
+            await button('Open Settings').click();
+            for (let i = 0; i < 20 && (await requests()) === before; i++) await wait(50);
+            assert.equal(await requests(), before + 1);
+            assert.equal(await c.getByText('Open device settings to change your default email app.').count(), 0);
           },
           'simulated',
         );
@@ -645,6 +605,7 @@ async function run(device, section) {
           await d.getByText(/Sample update ready/).waitFor();
           await role('button', 'Restart preview', d).click();
           await d.getByText(/Restarted/).waitFor();
+          assert.ok(await d.getByText(/Restarted/).isVisible());
         },
       );
     }
@@ -826,6 +787,7 @@ async function run(device, section) {
         await log.getByText('ana@sizzlemedia.co', { exact: false }).first().waitFor();
         await role('button', 'Clear', log).click();
         await log.getByText('No notifications yet.').waitFor();
+        assert.equal(await log.getByText('ana@sizzlemedia.co', { exact: false }).count(), 0);
       });
       for (const [n, name, key] of [
         [75, 'Notify when backup completes', 'backupNotifyOnSuccess'],

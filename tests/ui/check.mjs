@@ -107,6 +107,25 @@ export function scaffold(deltas, problems, { sync = false, directory = 'tests/ui
   }
 }
 
+// Fewer controls than the reviewed baseline is a loss even when a journey covers the new
+// signature. It clears only when baseline.json records the smaller module.
+export function lostControls(baseline, current) {
+  const count = (signature) => Number(String(signature).split('-')[0]);
+  return Object.entries(baseline)
+    .filter(([file, signature]) => current[file] && count(current[file]) < count(signature))
+    .map(
+      ([file, signature]) =>
+        file +
+        ' lost controls (' +
+        count(signature) +
+        ' -> ' +
+        count(current[file]) +
+        '). Check both platforms still reach them, then record ' +
+        current[file] +
+        ' in tests/ui/baseline.json',
+    );
+}
+
 export async function inspect({ sync = false } = {}) {
   const { items, problems, mobileLabels } = await registry();
   const baseline = read('tests/ui/baseline.json');
@@ -125,6 +144,7 @@ export async function inspect({ sync = false } = {}) {
         'Removed interactive module ' + file + ' — review its platform tests before retiring the entry',
       );
   }
+  problems.push(...lostControls(baseline.controls, current));
   const deltas = new Map([
     ...differences(baseline.controls, current).map((path) => [path, current[path]]),
     ...[...items].filter(([key]) => !baseline.ids.includes(key)),

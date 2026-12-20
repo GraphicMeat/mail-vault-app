@@ -104,10 +104,7 @@ afterEach(() => {
 describe('lesson 20: keep an email in a bubble, in the sample', () => {
   const keep = () => sample('lesson-keep');
   const reader = () => present(keep().querySelector('[data-testid="lesson-keep-reader"]'), 'sample reader');
-  const keepButton = () => {
-    fireEvent.click(within(reader()).getByRole('button', { name: 'Actions for this email' }));
-    return present(document.querySelector('dialog[open] [data-quick-action="keep"]'), 'the reader bookmark action');
-  };
+  const keepButton = () => present(reader().querySelector('[data-quick-action="keep"]'), 'the reader\'s Keep button');
   const bubbles = () => [...keep().querySelectorAll('[data-testid="keep-bubble"]')];
   const rows = () => [...keep().querySelectorAll('[data-testid="mini-row"]')];
 

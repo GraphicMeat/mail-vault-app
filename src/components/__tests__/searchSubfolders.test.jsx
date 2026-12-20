@@ -127,6 +127,39 @@ describe('searching a folder and everything under it', () => {
   });
 });
 
+describe('the result summary', () => {
+  afterEach(async () => { const { setLocale } = await import('../../i18n/index.js'); await setLocale('en'); });
+
+  it('says how many of the results are shown in the reader\'s language', async () => {
+    const { setLocale } = await import('../../i18n/index.js');
+    await setLocale('de');
+    searchState.searchResults = [{ uid: 1, source: 'local' }, { uid: 2, source: 'local' }];
+    render(<SearchBar shown={1} />);
+    expect(document.querySelector('[data-testid="search-summary"]').textContent).toContain('1 von 2 Treffern angezeigt');
+  });
+});
+
+describe('the classic filter panel', () => {
+  it('re-runs the active search when a filter changes', async () => {
+    vi.useFakeTimers();
+    try {
+      open();
+      fireEvent.click(subBox());
+      vi.runAllTimers();
+      expect(searchState.performSearch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('closes again from the filter button', () => {
+    open();
+    expect(scopeSelect()).not.toBe(null);
+    fireEvent.click(document.querySelector('[data-testid="search-filters-toggle"]'));
+    expect(scopeSelect()).toBe(null);
+  });
+});
+
 describe('what the offline index could not answer', () => {
   const capped = () => document.querySelector('[data-testid="search-index-capped"]');
   const building = () => document.querySelector('[data-testid="search-index-building"]');

@@ -80,12 +80,14 @@ export function useAppShortcuts({ setComposeState, composeState, insightsOpen, n
     },
     delete: () => {
       const { selectedEmail, selectedEmailId, selectedEmailIds, selectedThread } = useMailStore.getState();
-      // Use the focused surface's confirmation and undo flow. Older surfaces
-      // without a handler keep the existing command below.
+      // Use the focused surface's confirmation and undo flow. A mounted
+      // surface consumes the event even when it declines (read-only, already
+      // choosing), and then Delete does nothing. A thread with no thread
+      // reader goes to the open message's confirmed delete. The raw command
+      // below runs only when no surface is mounted.
       const surface = selectedEmailIds?.size ? 'selection' : selectedThread ? 'thread' : 'message';
-      if (!window.dispatchEvent(new Event('mail:delete-' + surface, { cancelable: true }))) return;
-      // Only a mounted thread reader can ask which messages to remove.
-      if (surface === 'thread') return;
+      const offer = (name) => !window.dispatchEvent(new Event('mail:delete-' + name, { cancelable: true }));
+      if (offer(surface) || (surface === 'thread' && offer('message'))) return;
       // Ticked rows are what the key acts on, like Move and Snooze: with a
       // message open beside a selection, deleting only the open one left the
       // ticked rows in place. Same workflow as the selection bar's Delete.

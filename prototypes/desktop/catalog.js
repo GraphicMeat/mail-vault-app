@@ -390,7 +390,7 @@ export const checks = cases.map(([title, key, detail], i) => ({
 // A setting can live inside an editor or be conditional. Give the user
 // the last step after the app lands on its containing section.
 const mobileTasks = {
-  37: 'Choose a default app and test an email link. Switch the system selector to Android to try Just once and Always.',
+  37: 'Open Settings from Default email app. The phone system makes the choice; the preview only records the request.',
   62: 'Turn on Daily tips. Open the inbox, try the next lesson or dismiss the tip for today.',
   114: 'Use the Premium profile. Turn attachment indexing on, then search Offline for “marigold” with image recognition off and on.',
   116: 'Change the mailbox limit from one to five. Compare batch counts after an All Inboxes search.',

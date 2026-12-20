@@ -11,8 +11,7 @@ import {
   MoreHorizontal,
 } from 'lucide-react';
 import { useMailStore } from '../../stores/mailStore';
-import { selectionKey, resolveEmailLocation, inLocalFolder } from '../../stores/slices/unifiedHelpers';
-import { serverDeleteDispositionOf } from '../../utils/deleteDisposition';
+import { selectionKey, resolveEmailLocation } from '../../stores/slices/unifiedHelpers';
 import { deskText } from './translate.js';
 import { t, useT } from '../../i18n/index.js';
 import { formatEmailDate } from '../../utils/dateFormat';
@@ -25,26 +24,12 @@ import { withArchivedState } from '../../utils/quickActionFacts';
 import { displayText } from '../../utils/bidiText';
 import { Sheet } from './Sheet';
 import { listScope, useDeleteShortcut } from './VisibleMail';
+import { useFoldable } from '../workspace/useNarrow';
 
 function keyOf(row) {
   return selectionKey(row, useMailStore.getState());
 }
 
-// Keep confirmation on for permanent deletes and uncertain destinations.
-export function canUndoDelete(rows) {
-  if (!rows) return true;
-  const state = useMailStore.getState();
-  return (
-    rows.length > 0 &&
-    rows.every((row) => {
-      if (row.source === 'local-only' || row._origin === 'local-only') return false;
-      return (
-        inLocalFolder(row, state) ||
-        serverDeleteDispositionOf([resolveEmailLocation(row, state)], state) === 'trash'
-      );
-    })
-  );
-}
 function folder(row) {
   const box = resolveEmailLocation(row, useMailStore.getState())?.mailbox;
   return box === 'INBOX' ? t('sidebar.inbox') : box === 'Sent' ? t('list.sent') : box;
@@ -221,7 +206,9 @@ export function ThreadHeader({
     choose(true);
   };
   useDeleteShortcut('thread', () => {
-    if (!readOnly && !choosing) select();
+    if (readOnly || choosing) return false;
+    select();
+    return true;
   });
   useEffect(() => {
     if (!choosing) return;
@@ -242,7 +229,7 @@ export function ThreadHeader({
   return (
     <header className="reader-thread-heading" data-tauri-drag-region={readOnly ? undefined : 'deep'}>
       {!readOnly && (
-        <div className="reader-thread-toolbar">
+        <div className="reader-thread-toolbar" data-fold-slot="bar">
           <MessagesSquare size={18} />
           <span aria-live="polite">
             {choosing
@@ -421,7 +408,7 @@ export function MessageTools({ email, descriptors, onActionStart, moveButtonRef,
   const t = useT();
   const [open, setOpen] = useState(false);
   const button = useRef(null);
-  const main = document.documentElement.dataset.fold
+  const main = useFoldable()
     ? ['forward', 'star']
     : ['reply', 'replyAll', 'forward', 'star'];
   // Whole-thread bookmarks live with the thread header, outside "This email".
@@ -455,7 +442,7 @@ export function MessageTools({ email, descriptors, onActionStart, moveButtonRef,
     </button>
   );
   return (
-    <div className="reader-message-tools quick-actions">
+    <div className="reader-message-tools quick-actions" data-fold-slot="tools">
       {descriptors.filter((item) => main.includes(item.action)).map((item) => entry(item, false))}
       {extras.length > 0 && (
         <button

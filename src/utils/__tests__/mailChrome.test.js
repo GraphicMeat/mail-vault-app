@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest';
+import { readStyleSheet } from '../../styles/__tests__/readStyleSheet.js';
 import { getEmailColors, getChatLinkColors, neutralText } from '../mailChrome';
 import { darkReaderOptions } from '../darkReaderInject';
 
+const css = readStyleSheet(new URL('../../styles/index.css', import.meta.url));
 function injectedOptions(palette) {
   return darkReaderOptions({ palette });
 }
-describe('email reader palette', () => {
+describe('email palette matches the app', () => {
   for (const palette of ['indigo', 'graphite', 'teal', 'mono', 'slate', 'stone', 'sage', 'clay', 'blue']) {
-    it(`keeps HTML and plain text neutral in dark ${palette}`, () => {
+    it(`uses ${palette}'s actual dark background and text for both HTML and plain text`, () => {
+      const selector = palette === 'indigo' ? '[data-theme="dark"] {' : `[data-theme="dark"][data-palette="${palette}"] {`;
+      const tokens = css.slice(css.indexOf(selector)).split('}')[0];
       const colors = getEmailColors('dark', palette);
-      expect(colors).toEqual({ background: '#1c1c1e', text: '#efefef' });
+      expect(colors.background).toBe(tokens.match(/--mail-bg:\s*(#[\da-f]+)/)[1]);
+      expect(colors.text).toBe(tokens.match(/--mail-text:\s*(#[\da-f]+)/)[1]);
       expect(injectedOptions(palette)).toMatchObject({ darkSchemeBackgroundColor: colors.background, darkSchemeTextColor: neutralText(colors.text), contrast: 100, brightness: 100 });
       expect(injectedOptions(palette)).not.toHaveProperty('palette');
     });

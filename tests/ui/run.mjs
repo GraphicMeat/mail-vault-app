@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { build, preview } from 'vite';
 import { inspect } from './check.mjs';
@@ -12,15 +12,6 @@ const report = mkdtempSync(join(parent, 'run-'));
 const outDir = join(report, 'App');
 console.log('UI report directory', report);
 await build({ configFile: 'prototypes/desktop/vite.config.mjs', logLevel: 'error', build: { outDir } });
-// The CI artifact has an interaction report in place of the design gallery.
-const frame = join(outDir, 'mobile.html');
-writeFileSync(
-  frame,
-  readFileSync(frame, 'utf8').replace(
-    'href="../" target="_top">Screenshot guide',
-    'href="../Checks.html" target="_top">Interaction checks',
-  ),
-);
 writeFileSync(
   join(report, 'index.html'),
   '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=Checks.html"><a href="Checks.html">Interaction checks</a>',

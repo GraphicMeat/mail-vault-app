@@ -136,7 +136,7 @@ describe('download progress placement', () => {
   const bottom = () => screen.queryByTestId('sidebar-progress-bottom');
   const startEditing = () => {
     fireEvent.click(screen.getByRole('button', { name: t('sidebar.more') }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('sidebar.customize.open') }));
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: t('sidebar.customize.open') }));
   };
 
   it('stays at the bottom while customizing when Bottom is chosen', () => {

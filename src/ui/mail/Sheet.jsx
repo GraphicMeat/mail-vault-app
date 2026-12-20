@@ -25,6 +25,7 @@ export function Sheet({ title, onClose, onBack, footer, children, role = 'dialog
       ref={ref}
       role={role}
       className="desk-sheet"
+      data-fold-slot="sheet"
       aria-label={title}
       aria-describedby={describedBy}
       tabIndex={-1}

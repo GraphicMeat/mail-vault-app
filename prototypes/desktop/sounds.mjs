@@ -1,4 +1,5 @@
 import { relative } from 'node:path';
+import { patch } from './patch.mjs';
 
 // Only the browser demo supplies the shell's preview command and accepts a
 // locally generated arrival. It never requests OS notification permission.
@@ -30,6 +31,6 @@ export default {
       );
     }
     if (file.endsWith('/NotificationSettings.jsx') || file.endsWith('/regular/RegularSettings.jsx'))
-      return code.replace(/const supportsChime = [^;]+;/, 'const supportsChime = true;');
+      return patch(code, file, [/const supportsChime = [^;]+;/, 'const supportsChime = true;']);
   },
 };

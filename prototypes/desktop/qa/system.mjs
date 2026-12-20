@@ -2,10 +2,12 @@
 import { createRequire } from 'node:module';
 import { writeFileSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const url = process.env.URL || 'http://127.0.0.1:5197/App/';
-const output = process.env.OUTPUT || '/tmp/df98-system.json';
+const output = process.env.OUTPUT || join(tmpdir(), 'df98-system.json');
 const devices = (process.env.DEVICES || 'desktop iphone ipad fold-open fold-closed').split(' ');
 const only = process.env.ONLY?.split(' ');
 const records = [];
@@ -104,7 +106,7 @@ async function run(device) {
       );
       log([...pending], e.message.split('\n')[0], 'failed');
       if (process.env.DEBUG_QA)
-        await page.screenshot({ path: '/tmp/sys-' + device + '-' + path + '.png' }).catch(() => {});
+        await page.screenshot({ path: join(tmpdir(), 'sys-' + device + '-' + path + '.png') }).catch(() => {});
     }
   }
   const gate = async (ids, title) => {

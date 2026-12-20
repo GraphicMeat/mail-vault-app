@@ -85,6 +85,10 @@ struct Work {
     busy: bool,
     /// `mobile.search.rebuild` asked for a new index.
     rebuild: bool,
+    /// The download mode changed or Clear ran: `offline::apply_policy`'s clean-up is due.
+    policy: bool,
+    /// Clear ran: the clean-up discards every copy, whatever lifts the pause before it runs.
+    discard: bool,
     /// Settings or Premium changed: compare the settings again and sweep attachments again.
     wake: bool,
 }
@@ -165,6 +169,10 @@ pub(crate) fn start(shared: &Arc<Shared>) {
             log_err(shared, "starting the index worker", e);
         }
     }
+    // A Clear the last run did not finish (suspended, killed) runs now.
+    if shared.read(crate::offline::discard_due).unwrap_or(false) {
+        request_policy(shared, true);
+    }
 }
 
 /// The engine is going away: the worker stops after its current job or chunk and is joined, and
@@ -226,33 +234,41 @@ fn run(shared: &Arc<Shared>) {
     lock(&shared.search.stats).thread = Some(std::thread::current().id());
     let mut bg = Background::default();
     loop {
-        let (job, rebuild) = {
+        let (job, rebuild, policy) = {
             let mut w = lock(&shared.search.work);
             w.busy = false;
             if w.stop || shared.is_closing() {
                 return;
             }
-            if w.rebuild {
+            if w.policy {
+                w.policy = false;
+                w.busy = true;
+                (None, false, Some(std::mem::take(&mut w.discard)))
+            } else if w.rebuild {
                 w.rebuild = false;
                 w.wake = false;
                 w.busy = true;
-                (None, true)
+                (None, true, None)
             } else if let Some(j) = w.jobs.pop_front() {
                 w.busy = true;
-                (Some(j), false)
+                (Some(j), false, None)
             } else if w.wake {
                 w.wake = false;
                 bg = Background::default();
-                (None, false)
+                (None, false, None)
             } else if bg.done {
                 // Under the work lock, so a wake or a rebuild asked now is never marked done.
                 lock(&shared.search.stats).done = true;
                 let _w = shared.search.cv.wait(w).unwrap_or_else(|p| p.into_inner());
                 continue;
             } else {
-                (None, false)
+                (None, false, None)
             }
         };
+        if let Some(discard) = policy {
+            crate::offline::apply_policy(shared, discard);
+            continue;
+        }
         if rebuild {
             rebuild_now(shared);
             bg = Background::default();
@@ -299,11 +315,13 @@ fn bodies_on(c: &Connection) -> rusqlite::Result<bool> {
 }
 
 /// One unit: the settings the index holds against the user's. Bodies switched, or attachment
-/// text switched off (its records go now), starts a replace pass. Returns whether one is due (also
+/// or image text switched off (those records go now), starts a replace pass. In Index Only it
+/// also asks again for the bodies the new terms need (markers keep their terms meanwhile). Returns whether one is due (also
 /// one a restart cut short). A fresh index takes the settings as they are: the backfill builds
 /// it so. An index from before the settings existed was built with bodies.
 fn check_config(shared: &Shared) -> Result<bool, String> {
     let want = config_now(shared)?;
+    let index_only = shared.read(|c| Ok(crate::offline::mode(c)? == "indexOnly")).unwrap_or(false);
     let guard = search_index::lock(&shared.search.conn);
     let Some(c) = guard.as_ref() else { return Ok(false) };
     let pending = sdb::meta_get_checked(c, REINDEX)?.as_deref() == Some("1");
@@ -322,18 +340,76 @@ fn check_config(shared: &Shared) -> Result<bool, String> {
         return Ok(pending);
     }
     let bodies_changed = held.get(..2) != want.get(..2);
-    let attachments_off = (held.contains("a1") && want.contains("a0")) || (held.contains("i1") && want.contains("i0"));
+    let bodies_back = index_only && held.starts_with("b0") && want.starts_with("b1");
+    let attachments_off = held.contains("a1") && want.contains("a0");
+    // Image text off forgets image records only: other parts are not read again.
+    let images_off = !attachments_off && held.contains("i1") && want.contains("i0");
+    // Index Only: a marker's terms are rewritten only from its body, so the messages whose
+    // forgotten text is in their terms fetch it again.
+    let refetch: Vec<(String, String, u32)> = if index_only && want.starts_with("b1") && !bodies_back && (attachments_off || images_off) {
+        let mut st = c
+            .prepare("SELECT DISTINCT m.account_id, m.vault_dir, m.uid FROM attachments a JOIN messages m ON m.id = a.message_row
+                      WHERE a.state = 'ok' AND (?1 = 0 OR a.mime LIKE 'image/%')")
+            .map_err(|e| e.to_string())?;
+        let rows = st.query_map([images_off as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(|e| e.to_string())?;
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?
+    } else {
+        Vec::new()
+    };
     let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
     if attachments_off {
         writer::forget_attachments(&tx)?;
+    } else if images_off {
+        tx.execute("DELETE FROM attachments WHERE mime LIKE 'image/%'", []).map_err(|e| e.to_string())?;
     }
-    if bodies_changed || attachments_off {
+    let replace = bodies_changed || attachments_off || images_off;
+    if replace {
         tx.execute("DELETE FROM meta WHERE substr(key, 1, length(?1)) = ?1", [REINDEX_MARK]).map_err(|e| e.to_string())?;
         sdb::meta_set(&tx, REINDEX, "1")?;
     }
     sdb::meta_set(&tx, CONFIG, &want)?;
     tx.commit().map_err(|e| e.to_string())?;
-    Ok(pending || bodies_changed || attachments_off)
+    // `mobile.db` is written only after the search lock is let go.
+    drop(guard);
+    if bodies_back {
+        // Body words were dropped while off: every marker's body is needed again.
+        release_markers(shared);
+    } else if !refetch.is_empty() {
+        refetch_markers(shared, &refetch);
+    }
+    Ok(pending || replace)
+}
+
+/// SQL (`?1` account, `?2` folder, `?3` uid): an Index Only marker whose terms need its body
+/// again. It stays a marker, so its terms are kept meanwhile; `last_access_ms` -1 makes the
+/// downloader fetch it (body.rs `prefetch`, `offline::left`), and the copy replaces it.
+pub(crate) const REFETCH_MARKER: &str = "UPDATE bodies SET last_access_ms = -1
+    WHERE account_id = ?1 AND folder = ?2 AND uid = ?3 AND bytes = 0 AND parts_json IS NULL AND html IS NULL AND text IS NULL";
+
+/// [`REFETCH_MARKER`] for index rows `(account, vault_dir, uid)`, mapped back to `mobile.db`'s folders.
+fn refetch_markers(shared: &Shared, wanted: &[(String, String, u32)]) {
+    let wanted: std::collections::HashSet<&(String, String, u32)> = wanted.iter().collect();
+    let markers = shared.read(|c| {
+        let mut st = c.prepare("SELECT account_id, folder, uid FROM bodies WHERE bytes = 0 AND parts_json IS NULL AND html IS NULL AND text IS NULL")?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)? as u32)))?.collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    });
+    let markers: Vec<(String, String, u32)> = match markers {
+        Ok(m) => m.into_iter().filter(|(a, f, u)| wanted.contains(&(a.clone(), text::vault_dir_name(f), *u))).collect(),
+        Err(e) => return log_err(shared, "reading body markers", e),
+    };
+    for chunk in markers.chunks(CHUNK) {
+        let out = shared.write(|c| {
+            for (a, f, u) in chunk {
+                c.execute(REFETCH_MARKER, (a, f, *u as i64))?;
+            }
+            Ok(())
+        });
+        if let Err(e) = out {
+            return log_err(shared, "marking bodies to fetch again", e);
+        }
+    }
+    crate::offline::wake(shared);
 }
 
 /// `mobile.search.rebuild`'s work, on the worker: `search.db` deleted and made again (one unit
@@ -911,8 +987,8 @@ impl LocalParams {
     /// Whether a filter is on: then a query without words still searches.
     fn filtered(&self) -> bool {
         self.sender.as_deref().is_some_and(|s| !s.trim().is_empty())
-            || self.subject.is_some()
-            || self.to.is_some()
+            || self.subject.as_deref().is_some_and(|s| !s.trim().is_empty())
+            || self.to.as_deref().is_some_and(|s| !s.trim().is_empty())
             || self.unread
             || !self.exclude.is_empty()
             || self.field_filter
@@ -977,7 +1053,8 @@ pub(crate) fn local(engine: &Engine, params: Value) -> Result<Value, RpcError> {
         offset,
         sender: p.sender.clone().filter(|s| !s.trim().is_empty()),
         subject: p.subject.clone(),
-        to_any: p.to.clone().into_iter().collect(),
+        // A blank `to` would match every address.
+        to_any: p.to.clone().filter(|s| !s.trim().is_empty()).into_iter().collect(),
         unread: p.unread.then_some(true),
         exclude_terms: p.exclude.clone(),
         date_from: p.date_from,
@@ -1093,7 +1170,7 @@ pub(crate) fn status(engine: &Engine, _params: Value) -> Result<Value, RpcError>
         .unwrap_or(0);
     let busy = {
         let w = lock(&shared.search.work);
-        w.busy || w.rebuild || w.wake || !w.jobs.is_empty() || !lock(&shared.search.stats).done
+        w.busy || w.rebuild || w.policy || w.wake || !w.jobs.is_empty() || !lock(&shared.search.stats).done
     };
     let (available, indexed, attachments) = match counts {
         Some((i, a)) => (true, i, a),
@@ -1121,6 +1198,17 @@ pub(crate) fn rebuild(engine: &Engine, _params: Value) -> Result<Value, RpcError
 pub(crate) fn request_rebuild(shared: &Shared) {
     let mut w = lock(&shared.search.work);
     w.rebuild = true;
+    lock(&shared.search.stats).done = false;
+    drop(w);
+    shared.search.cv.notify_all();
+}
+
+/// The download mode changed or Clear ran (`discard`): the worker runs `offline::apply_policy`
+/// (bulk deletes and directory removal) after the unit it is on, never the caller's thread.
+pub(crate) fn request_policy(shared: &Shared, discard: bool) {
+    let mut w = lock(&shared.search.work);
+    w.policy = true;
+    w.discard |= discard;
     lock(&shared.search.stats).done = false;
     drop(w);
     shared.search.cv.notify_all();

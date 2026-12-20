@@ -134,18 +134,9 @@ describe('tip 6: a sample to play in', () => {
     expect(inline(sampleOf('thunderbird'))).toEqual(['archive', 'delete', 'star']);
     // MailVault's row opens its wheel from one button, as the list draws it.
     expect(openRow(sampleOf('mailvault')).querySelector('.quick-actions-trigger')).not.toBeNull();
-    for (const preset of ['gmail', 'outlook', 'thunderbird']) {
+    for (const preset of ['gmail', 'outlook', 'thunderbird', 'mailvault']) {
       for (const action of ['reply', 'archive', 'delete']) readerButton(sampleOf(preset), action);
     }
-    const mailvault = sampleOf('mailvault');
-    readerButton(mailvault, 'reply');
-    const trigger = mailvault.querySelector('[data-testid="mini-reader"] .reader-direct[aria-haspopup="dialog"]');
-    fireEvent.click(present(trigger, 'email actions'));
-    const sheet = present(document.querySelector('dialog[open].desk-sheet'), 'reader actions sheet');
-    for (const action of ['archive', 'delete']) {
-      expect(sheet.querySelector(`[data-quick-action="${action}"]`)).toBeTruthy();
-    }
-    fireEvent.keyDown(sheet, { key: 'Escape' });
   });
 
   it('archive, delete, move and junk take the row away from the sample only', async () => {

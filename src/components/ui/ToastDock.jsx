@@ -63,6 +63,7 @@ export function ToastDockHost() {
           key={edge}
           ref={(el) => setHost(edge, el)}
           data-toast-dock={edge}
+          data-fold-slot={`toasts-${edge}`}
           className={`${STACK_CLASS} ${STACK[edge]}`}
         />
       ))}

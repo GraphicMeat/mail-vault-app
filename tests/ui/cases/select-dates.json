@@ -1,7 +1,6 @@
 {
-  "title": "Select a year in the date picker",
+  "title": "Select a year in the date picker and apply it",
   "covers": {
-    "src/components/EmailList.jsx": "17-7e39f3783532b318dce0",
     "src/ui/mail/ListActions.jsx": "13-db9a9d69f90c3a850c01"
   },
   "desktop": {
@@ -18,13 +17,15 @@
       {
         "selector": "dialog.desk-sheet .desk-date-years button >> nth=0",
         "action": "click"
+      },
+      {
+        "selector": "dialog.desk-sheet .desk-primary",
+        "action": "click"
       }
     ],
     "expect": {
-      "selector": "dialog.desk-sheet .desk-date-years button >> nth=0",
-      "state": "attribute",
-      "name": "aria-pressed",
-      "value": "true"
+      "selector": "[data-testid=selection-action-bar]",
+      "state": "visible"
     }
   },
   "mobile": {
@@ -41,13 +42,15 @@
       {
         "selector": "dialog.desk-sheet .desk-date-years button >> nth=0",
         "action": "click"
+      },
+      {
+        "selector": "dialog.desk-sheet .desk-primary",
+        "action": "click"
       }
     ],
     "expect": {
-      "selector": "dialog.desk-sheet .desk-date-years button >> nth=0",
-      "state": "attribute",
-      "name": "aria-pressed",
-      "value": "true"
+      "selector": "[data-testid=selection-action-bar]",
+      "state": "visible"
     }
   }
 }

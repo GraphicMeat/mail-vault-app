@@ -51,6 +51,14 @@ describe('custom fields', () => {
     expect(useFieldStore.getState().fields).toEqual({ 'acct-1': [], 'acct-2': [privateField] });
   });
 
+  it('reports a shared field saved even when another account cannot reload it', async () => {
+    useFieldStore.setState({ fields: { 'acct-1': [OWNER], gone: [OWNER] } });
+    mockDaemonCall.mockImplementation((method, params) =>
+      method === 'fields.list' && params.accountId === 'gone' ? Promise.reject(new Error('no such account'))
+        : Promise.resolve(method === 'fields.save' ? OWNER : [OWNER]));
+    await expect(useFieldStore.getState().saveField('acct-1', OWNER)).resolves.toEqual(OWNER);
+  });
+
   it('sends the row identity when a value is set', async () => {
     await useFieldStore.getState().setValue(email, location, 'f1', 'hi');
     expect(mockDaemonCall).toHaveBeenCalledWith('fields.set', {

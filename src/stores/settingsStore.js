@@ -11,6 +11,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { safeStorage, flushSafeStorage, safeStorageWritable } from './safeStorage';
 import { daemonCall } from '../services/daemonClient';
 import { normalizeNotificationSound } from '../utils/notificationSounds';
+import { markNotifyEdit } from './notifyEdits';
 import { normalizeInsightsPreferences } from '../utils/insights/preferences';
 import { DEFAULT_APP_FONT, normalizeAppFont, normalizeTextScale } from '../utils/appFont';
 import {
@@ -1454,7 +1455,7 @@ export const useSettingsStore = create(
         notificationSettings: { ...state.notificationSettings, sound: normalizeNotificationSound(sound) },
       })),
 
-      setAccountNotificationEnabled: (accountId, enabled) => set((state) => ({
+      setAccountNotificationEnabled: (accountId, enabled) => (markNotifyEdit(accountId, 'enabled'), set((state) => ({
         notificationSettings: {
           ...state.notificationSettings,
           accounts: {
@@ -1465,9 +1466,9 @@ export const useSettingsStore = create(
             },
           },
         },
-      })),
+      }))),
 
-      setAccountNotificationFolders: (accountId, folders) => set((state) => ({
+      setAccountNotificationFolders: (accountId, folders) => (markNotifyEdit(accountId, 'folders'), set((state) => ({
         notificationSettings: {
           ...state.notificationSettings,
           accounts: {
@@ -1478,9 +1479,9 @@ export const useSettingsStore = create(
             },
           },
         },
-      })),
+      }))),
 
-      setAccountQuietHours: (accountId, quietHours) => set((state) => ({
+      setAccountQuietHours: (accountId, quietHours) => (markNotifyEdit(accountId, 'quietHours'), set((state) => ({
         notificationSettings: {
           ...state.notificationSettings,
           accounts: {
@@ -1491,7 +1492,7 @@ export const useSettingsStore = create(
             },
           },
         },
-      })),
+      }))),
 
       toggleMutedView: (viewId) => set((state) => {
         const muted = state.notificationSettings.mutedViewIds || [];

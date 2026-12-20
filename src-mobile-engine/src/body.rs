@@ -492,7 +492,7 @@ pub(crate) fn prefetch(shared: &Shared, backend: &mut dyn backend::Backend, acco
                  JOIN folders f ON f.account_id = m.account_id AND f.path = m.folder
                  WHERE m.account_id = ?1 AND m.date_ms >= ?2 AND f.noselect = 0
                    AND m.out_of_window_ms IS NULL AND m.local_deleted IS NULL
-                   AND NOT EXISTS (SELECT 1 FROM bodies b WHERE b.account_id = m.account_id AND b.folder = m.folder AND b.uid = m.uid)
+                   AND NOT EXISTS (SELECT 1 FROM bodies b WHERE b.account_id = m.account_id AND b.folder = m.folder AND b.uid = m.uid AND b.last_access_ms >= 0)
                    AND NOT EXISTS (SELECT 1 FROM body_retry r WHERE r.account_id = m.account_id AND r.folder = m.folder AND r.uid = m.uid AND r.next_ms > ?3)
                  ORDER BY m.date_ms DESC, m.uid DESC LIMIT ?4",
             )?;
@@ -728,7 +728,12 @@ fn store(shared: &Shared, p: &BodyParams, body: &Body, snippet: &str, opened: bo
             let vendors = body.stored.tracker_list.iter().map(|t| t.vendor.as_str());
             crate::tracking::record(c, account, folder, uid, vendors, body.stored.trackers)?;
         }
-        if !crate::offline::keep_bodies(c)? {
+        // The list preview (and ai.rs's fallback) stays even when no copy is kept.
+        c.execute(&format!("UPDATE messages SET snippet = ?4 WHERE {KEY}"), (account, folder, uid, snippet))?;
+        // A pause after Clear stops downloads, not the copy of a message the user opened.
+        // Nothing is kept while Clear's deletes are still to run: they would take it.
+        let keep = if opened { crate::offline::mode(c)? != "onDemand" && !crate::offline::discard_due(c)? } else { crate::offline::keep_bodies(c)? };
+        if !keep {
             return Ok(false);
         }
         c.execute(
@@ -738,7 +743,6 @@ fn store(shared: &Shared, p: &BodyParams, body: &Body, snippet: &str, opened: bo
             ),
             (account, folder, uid, now, &body.html, &body.text, &parts_json, bytes as i64),
         )?;
-        c.execute(&format!("UPDATE messages SET snippet = ?4 WHERE {KEY}"), (account, folder, uid, snippet))?;
         Ok(true)
     })?;
     if !stored {

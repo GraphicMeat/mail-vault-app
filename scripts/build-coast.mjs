@@ -4,7 +4,7 @@ import { features } from './coast-features.mjs';
 import { browse } from './coast-topics.mjs';
 import { load } from 'cheerio';
 import { readFileSync, readdirSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildIndex } from './build-search-index.mjs';
 
@@ -18,9 +18,10 @@ const base = 'https://mailvaultapp.com';
 const destinations = new Map();
 for (const language of languages) {
   for (const dir of folders) {
-    const folder = join(prefix(language), dir);
+    // Keys are URL paths: posix separators on every OS, or Windows never matches a link.
+    const folder = posix.join(prefix(language), dir);
     for (const name of readdirSync(join(root, folder))) {
-      if (name.endsWith('.html')) destinations.set(join(folder, name),language);
+      if (name.endsWith('.html')) destinations.set(posix.join(folder, name),language);
     }
   }
   destinations.set(prefix(language) + 'guides.html',language);

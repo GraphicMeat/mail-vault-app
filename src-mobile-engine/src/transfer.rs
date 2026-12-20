@@ -564,14 +564,15 @@ fn phone_folder_colors(picks: &Value, accounts: &[(String, String)], kept: serde
     out
 }
 
-/// A desktop swipe as the phone has it: star is flag, archive the closest the phone has (move,
-/// which asks where), snooze nothing.
+/// A desktop swipe as the phone has it ([`crate::settings::SWIPES`]), snooze nothing.
 pub(crate) fn phone_swipe(desktop: &str) -> &'static str {
     match desktop {
         "toggleRead" => "toggleRead",
         "delete" => "delete",
-        "star" | "flag" => "flag",
-        "archive" | "move" => "move",
+        "flag" => "flag",
+        "star" => "star",
+        "archive" => "archive",
+        "move" => "move",
         _ => "none",
     }
 }
@@ -604,9 +605,12 @@ pub(crate) fn phone_reader_actions(desktop: &[String]) -> Vec<&'static str> {
 }
 
 /// Desktop settings the generic `prefs` map never sets: each has its own mapping here (account
-/// ids, the phone's vocabulary, the loopback check), or is the phone's own.
-const PREFS_NOT_PASSED: &[&str] =
-    &["folderIconColors", "quickActions", "quickActionsReader", "templates", "importantSenders", "accountGroups", "customPalette", "notificationSound", "logVerbosity"];
+/// ids, the phone's vocabulary, the loopback check), or is the phone's own (`fetchMode`: its
+/// Premium check and clean-up are `mobile.prefs.set`'s).
+const PREFS_NOT_PASSED: &[&str] = &[
+    "folderIconColors", "quickActions", "quickActionsReader", "templates", "importantSenders", "accountGroups", "customPalette", "notificationSound", "logVerbosity",
+    "fetchMode",
+];
 
 /// The desktop's global settings into the phone's preference rows, each through its own check.
 /// First the generic `prefs` (a desktop setting the phone has under the same name), then the

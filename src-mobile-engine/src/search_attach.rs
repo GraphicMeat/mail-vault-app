@@ -141,11 +141,9 @@ fn index_part(shared: &Shared, p: &Part) -> Result<bool, String> {
         // FTS stores terms, not the original body. Let the normal offline
         // pass refresh only this message if it must combine two sets of
         // terms. Never download outside the chosen window or network limits.
+        // The marker stays until then, so a header write keeps the body terms.
         if text.is_some() && docs.iter().any(|d| d.keep_terms) {
-            shared.write(|c| c.execute(
-                "DELETE FROM bodies WHERE account_id=?1 AND folder=?2 AND uid=?3 AND bytes=0 AND parts_json IS NULL",
-                (&p.account, &p.folder, p.uid),
-            )).map_err(|e| e.to_string())?;
+            shared.write(|c| c.execute(search::REFETCH_MARKER, (&p.account, &p.folder, p.uid as i64))).map_err(|e| e.to_string())?;
             crate::offline::wake(shared);
         }
     }
@@ -382,6 +380,90 @@ mod tests {
         crate::search::attachment_ready(e.shared(), "acc", "INBOX", 1, "15");
         idle(&e);
         assert_eq!(found(&e, "mango"), vec![1], "the new part was taken for one already recorded");
+    }
+
+    fn markers(e: &Engine) -> i64 {
+        e.read(|c| c.query_row("SELECT count(*) FROM bodies WHERE bytes = 0 AND parts_json IS NULL AND html IS NULL AND text IS NULL", [], |r| r.get(0)))
+            .unwrap()
+    }
+
+    const ZEPHYR: &str = "INSERT OR REPLACE INTO bodies (account_id, folder, uid, text, parts_json, bytes) VALUES ('acc', 'INBOX', 1, 'a zephyr over the dunes', '{}', 22)";
+
+    /// Index Only: uid 1 (dated today) had its body indexed, then kept as a marker: its words
+    /// live only in the index.
+    fn index_only_marker(e: &Engine) {
+        e.write(|c| {
+            c.execute("UPDATE messages SET date_ms = ?1 WHERE uid = 1", [crate::compose::now_ms()])?;
+            c.execute(ZEPHYR, [])?;
+            crate::settings::put_in(c, "fetchMode", "indexOnly")
+        })
+        .unwrap();
+        crate::search::wake(e.shared());
+        idle(e);
+        assert_eq!(found(e, "zephyr"), vec![1]);
+        assert_eq!(markers(e), 1);
+    }
+
+    /// Attachment text for a marker: the marker stays (a header write keeps the body words) and
+    /// the body is fetched again; its next copy brings both sets of words.
+    #[test]
+    fn a_marker_keeps_its_body_words_when_attachment_text_arrives() {
+        let tmp = tempfile::tempdir().unwrap();
+        let e = engine(&tmp);
+        index_only_marker(&e);
+        crate::premium::set_active_for_test(e.shared(), true);
+        put_file(&e, 1, "2", b"the kumquat orchard ledger");
+        crate::search::wake(e.shared());
+        idle(&e);
+        // A sync pass listing the message again.
+        crate::search::index_uids(e.shared(), "acc", "INBOX", &[1]);
+        assert_eq!(found(&e, "zephyr"), vec![1], "the body words went with the marker");
+        assert_eq!(markers(&e), 1);
+        assert_eq!(crate::offline::left(e.shared(), "acc", crate::compose::now_ms()).unwrap().bodies, 1, "the body is not fetched again");
+        // The next copy, as a download stores it.
+        e.write(|c| c.execute(ZEPHYR, [])).unwrap();
+        crate::search::index_uids(e.shared(), "acc", "INBOX", &[1]);
+        assert_eq!(found(&e, "zephyr"), vec![1]);
+        assert_eq!(found(&e, "kumquat"), vec![1]);
+    }
+
+    /// Image text off forgets image records only: a text part whose file is gone stays searchable.
+    #[test]
+    fn image_text_off_forgets_image_text_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let e = engine(&tmp);
+        crate::premium::set_active_for_test(e.shared(), true);
+        put_file(&e, 1, "2", b"the kumquat orchard ledger");
+        crate::search::wake(e.shared());
+        idle(&e);
+        assert_eq!(found(&e, "kumquat"), vec![1]);
+        let name = crate::attachments::part_name(e.shared(), "acc", "INBOX", 1, "2").unwrap();
+        std::fs::remove_file(e.shared().search.att_dir.get().unwrap().join(name)).unwrap();
+        e.rpc("mobile.prefs.set", json!({ "searchIndexImageText": false })).unwrap();
+        idle(&e);
+        assert_eq!(found(&e, "kumquat"), vec![1], "a text part went with image text");
+    }
+
+    /// Index Only: a search index setting change releases only the markers whose body it needs
+    /// again (body words back on), never every one.
+    #[test]
+    fn an_index_setting_change_keeps_the_markers_it_does_not_need() {
+        let tmp = tempfile::tempdir().unwrap();
+        let e = engine(&tmp);
+        index_only_marker(&e);
+        for key in ["searchIndexImageText", "searchIndexAttachments"] {
+            e.rpc("mobile.prefs.set", json!({ key: false })).unwrap();
+            idle(&e);
+            assert_eq!(markers(&e), 1, "{key} off released the marker");
+            assert_eq!(found(&e, "zephyr"), vec![1], "{key} off dropped the body words");
+        }
+        e.rpc("mobile.prefs.set", json!({ "searchIndexBodies": false })).unwrap();
+        idle(&e);
+        assert!(found(&e, "zephyr").is_empty());
+        assert_eq!(markers(&e), 1);
+        e.rpc("mobile.prefs.set", json!({ "searchIndexBodies": true })).unwrap();
+        idle(&e);
+        assert_eq!(markers(&e), 0, "body words back on need every body again");
     }
 
     #[test]

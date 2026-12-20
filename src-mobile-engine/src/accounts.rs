@@ -556,6 +556,8 @@ pub(crate) fn insert_new(
                 now_ms(),
             ],
         )?;
+        // A Clear covered the accounts it was asked for; a new one downloads.
+        crate::offline::unpause(c)?;
         extra(c, &id)
     });
     match inserted {

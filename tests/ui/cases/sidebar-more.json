@@ -1,0 +1,49 @@
+{
+  "title": "Customize the sidebar from its More menu",
+  "covers": {
+    "src/components/sidebar/SidebarCustomize.jsx": "20-c7bdea66de8d859c1aff"
+  },
+  "desktop": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": "[data-testid=sidebar-more]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=sidebar-more-menu] :text(\"Customize Sidebar\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=sidebar-edit-bar]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": "button[aria-label=Folders]",
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
+      },
+      {
+        "selector": "[data-testid=sidebar-more]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=sidebar-more-menu] :text(\"Customize Sidebar\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=sidebar-edit-bar]",
+      "state": "visible"
+    }
+  }
+}

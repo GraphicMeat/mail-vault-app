@@ -38,7 +38,7 @@ export const mobileComparison = {
   ],
   37: [
     'Added to mobile',
-    'The system chooses the app that opens email links. The preview simulates that choice. On a device, registration depends on platform eligibility and system settings.',
+    'The system chooses the app that opens email links. The app only opens its settings. On a device, registration depends on platform eligibility and system settings.',
     'src/ui/mail/MobileDefaultMail.jsx · src-tauri-mobile/native',
   ],
   38: [

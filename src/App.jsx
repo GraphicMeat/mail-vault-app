@@ -743,6 +743,7 @@ function App() {
         ref={mainContainerRef}
         data-split-mail={splitMail || undefined}
         data-mail-pane={hasOpenMessage ? 'reading' : 'browsing'}
+        data-fold-slot="pane"
         hidden={overlayOpen}
         inert={overlayOpen ? '' : undefined}
         style={overlayOpen ? {display:'none'} : undefined}

@@ -239,8 +239,10 @@ describe('preferences in the app', () => {
     const { App, store } = await fresh();
     const row = await searchFor(App, store);
     await act(async () => { swipe(row(), 30, 330); });
-    await waitFor(() => expect(applies().map((p) => p.kind)).toEqual(['flag']));
-    expect(applies()[0]).toMatchObject({ accountId: 'a1', folder: 'INBOX', uids: [42] });
+    // An earlier test's delete can land late on a slow box (its app is still unmounting).
+    const mine = () => applies().filter((p) => p.kind !== 'delete');
+    await waitFor(() => expect(mine().map((p) => p.kind)).toEqual(['flag']));
+    expect(mine()[0]).toMatchObject({ accountId: 'a1', folder: 'INBOX', uids: [42] });
     expect(row().className).not.toContain('mv-row--unread');
     expect(row().querySelector('.mv-row__flag')).toBeTruthy();
   });

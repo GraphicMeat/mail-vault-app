@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { patch } from './patch.mjs';
 
 // Only the prototype's phone route gets the mobile engine's offline and
 // index controls. The desktop route keeps the original StorageView.
@@ -16,18 +17,18 @@ export default {
       if (!code.includes(recognition)) this.error('The attachment preview recognition control changed.');
       return (
         `import { hotelCard, recognizeHotelCard } from '${resolve('prototypes/desktop/hotelCard.js')}';\n` +
-        code
-          .replace(
+        patch(
+          code,
+          id,
+          [
             recognition,
             `const sample = globalThis.__MV_PHONE__ && kind === 'image' && content && content === hotelCard()?.content;
             const available = !!sample || textRecognitionAvailable();
             const recognizing = recognizeText && available;`,
-          )
-          .replace(
-            'onRecognize={recognizeLines}',
-            'onRecognize={sample ? recognizeHotelCard : recognizeLines}',
-          )
-          .replace('recognizeAvailable={textRecognitionAvailable()}', 'recognizeAvailable={available}')
+          ],
+          ['onRecognize={recognizeLines}', 'onRecognize={sample ? recognizeHotelCard : recognizeLines}'],
+          ['recognizeAvailable={textRecognitionAvailable()}', 'recognizeAvailable={available}'],
+        )
       );
     }
   },

@@ -270,16 +270,22 @@ export function register({ test, mock }) {
   test(
     21,
     launch,
-    'Assigned a client field and checked the value after closing and reopening the field strip.',
-    async ({ tid, t, wait }) => {
-      const fields = t('Fields'),
-        input = tid('field-input-ref-0').first();
-      await fields.click();
+    'Assigned a client field and checked the value after reopening the thread.',
+    async ({ $, tid, wait, go }) => {
+      const input = tid('field-input-ref-0').first();
+      // Compact layouts fold the fields under a summary. Desktop and iPad show them inline.
+      const open = async () => {
+        // The build turns the fold into a disclosure, so find its trigger by its text, not a tag.
+        await input.waitFor({ state: 'attached' });
+        if (!(await input.isVisible())) await $('.reader-fields :text-is("Fields")').first().click();
+      };
+      await open();
       await input.fill('Sample client');
       await input.blur();
       await wait(280);
-      await fields.click();
-      await fields.click();
+      await $('body').evaluate(() => window.__MAILVAULT_DEMO__.flush());
+      await go(launch);
+      await open();
       assert.equal(await input.inputValue(), 'Sample client');
     },
   );

@@ -36,6 +36,7 @@ on:
       - 'prototypes/desktop/**'
       - 'scripts/check-aria-sharing.mjs'
       - 'scripts/aria-workspace.mjs'
+      - 'scripts/vite-pdfjs-assets.mjs'
       - 'app.html'
       - 'mobile.html'
       - 'vite.*.config.*'
@@ -73,7 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           PATHS=(src src-core src-daemon src-mock-imap src-mock-jmap src-mobile-engine vendor src-render src-tauri src-tauri-mobile prototypes/desktop tests
-            scripts/check-aria-sharing.mjs scripts/aria-workspace.mjs app.html mobile.html ':(glob)vite.*.config.*'
+            scripts/check-aria-sharing.mjs scripts/aria-workspace.mjs scripts/vite-pdfjs-assets.mjs app.html mobile.html ':(glob)vite.*.config.*'
             package.json package-lock.json Cargo.toml Cargo.lock
             ':(glob)vite.config.*' ':(glob)vitest.config.*'
             scripts/check-blitz-removal.sh .github/workflows/ci.yml)

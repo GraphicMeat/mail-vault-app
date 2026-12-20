@@ -5,21 +5,6 @@
 [data-theme='light'] [data-mail-reader] {
   --reader-paper: var(--desk-list);
 }
-[data-desk][data-theme='dark']:not([data-palette='custom']) [data-mail-reader] {
-  --reader-paper: #1c1c1e;
-  --mail-bg: #101012;
-  --mail-surface: #1c1c1e;
-  --mail-surface-hover: #2b2b2e;
-  --mail-text: #f3f3f4;
-  --mail-text-muted: #b6b6ba;
-  --mail-border: #343437;
-  --mail-accent-tint: #303033;
-  --mail-accent-text: #e5e5e7;
-  --mail-accent-fill: #606065;
-  --mail-accent: #d3d3d6;
-  --mail-server: #ccccd0;
-  background-color: var(--mail-bg);
-}
 [data-desk][data-theme='dark'] [data-mail-reader] .local-mail-label {
   color: var(--mail-text);
   border-color: var(--mail-border);

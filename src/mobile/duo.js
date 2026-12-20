@@ -10,6 +10,8 @@
 //   data-rail                the status cluster holds a rail on the right edge now
 //   --mv-rail, --mv-rail-top, --mv-corner  the rail's width, where its buttons start under the
 //                            cluster, and the least top inset that clears the rounded corners
+//   --mv-edge, --mv-edge-top  the workspace's action strip in that rail (fold.css `edge`): its
+//                            width and where it starts while the rail is there
 // Folded or open, the screen keeps the rail, and Back, an open email's close and compose are pills
 // in it. The rail is not measured: the folded phone can report no right safe area while the clock
 // still sits there.
@@ -19,7 +21,10 @@ const OPEN = [669, 951];
 // 84pt rail (the simulator's right safe area, both postures). Its buttons start 230pt down: with a
 // live activity (Now Playing) the cluster reaches about 227pt on the folded phone (device, 12-16).
 // ponytail: one foldable, one set; key it by model when a second one exists.
-const LAYOUT = { '--mv-rail': '84px', '--mv-rail-top': '230px', '--mv-corner': '16px' };
+const LAYOUT = {
+  '--mv-rail': '84px', '--mv-rail-top': '230px', '--mv-corner': '16px',
+  '--mv-edge': '72px', '--mv-edge-top': '114px',
+};
 const near = (a, b) => Math.abs(a - b) <= 2;
 const sides = ({ width, height }) => [Math.min(width, height), Math.max(width, height)];
 

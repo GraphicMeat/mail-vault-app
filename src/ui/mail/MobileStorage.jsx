@@ -2,9 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Clock, Database, Folder, Trash2 } from 'lucide-react';
 import { useT } from '../../i18n';
 import { formatBytes } from '../../utils/formatBytes';
-import { useMailStore } from '../../stores/mailStore';
-import { FETCH_MODES, useSettingsStore } from '../../stores/settingsStore';
-import { flushSafeStorage } from '../../stores/safeStorage';
 import { daemonCall } from '../../mobile/transport';
 import { StorageView, StorageUsageRow } from '../../components/settings/views/StorageView';
 import { SearchIndexView } from '../../components/settings/views/SearchIndexView';
@@ -31,7 +28,7 @@ const windows = {
 
 // A late poll must never overwrite a setting just changed. Keep measurements
 // separate from preferences, and never estimate a download's progress.
-function useStorage() {
+function useStorage(prefs) {
   const [values, setValues] = useState({});
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -87,20 +84,20 @@ function useStorage() {
   // engine refuses it, reflect the actual persisted value on this screen.
   const save = (key, value) =>
     run(async () => {
-      const previous = useSettingsStore.getState()[key];
-      useSettingsStore.setState({ [key]: value });
+      const previous = prefs.get(key);
+      prefs.set({ [key]: value });
       try {
-        await flushSafeStorage();
+        await prefs.flush();
       } catch (error) {
         const actual = await daemonCall('mobile.prefs.get').catch(() => null);
-        useSettingsStore.setState({ [key]: actual?.[key] ?? previous });
+        prefs.set({ [key]: actual?.[key] ?? previous });
         throw error;
       }
     });
   return { ...values, busy, failed, run, save };
 }
 
-function Offline({ engine, labels, mode, onUpgrade }) {
+function Offline({ engine, labels, mode, modes: fetchModes, onUpgrade }) {
   const t = useT();
   const { busy, offline, run, save, state } = engine;
   if (!offline) return null;
@@ -136,7 +133,7 @@ function Offline({ engine, labels, mode, onUpgrade }) {
           value={mode}
           label={t('settings.storage.downloadMode')}
           onChange={chooseMode}
-          options={FETCH_MODES.map((value) => ({ value, label: t(modes[value][0]), disabled: busy }))}
+          options={fetchModes.map((value) => ({ value, label: t(modes[value][0]), disabled: busy }))}
         />
         <p className="text-xs text-mail-text-muted">{t(modes[mode][1])}</p>
         {!premium && <p className="text-xs text-mail-text-muted">{t('settings.storage.hoarderUpsell')}</p>}
@@ -225,13 +222,13 @@ function Offline({ engine, labels, mode, onUpgrade }) {
   );
 }
 
-function Index({ engine, onUpgrade }) {
+function Index({ engine, values, onUpgrade }) {
   const t = useT();
   const { busy, offline, index, run, save } = engine;
-  const bodies = useSettingsStore((s) => s.searchIndexBodies !== false);
-  const attachments = useSettingsStore((s) => s.searchIndexAttachments !== false);
-  const images = useSettingsStore((s) => s.searchIndexImageText !== false);
-  const concurrency = useSettingsStore((s) => s.searchMailboxConcurrency);
+  const bodies = values.searchIndexBodies !== false;
+  const attachments = values.searchIndexAttachments !== false;
+  const images = values.searchIndexImageText !== false;
+  const concurrency = values.searchMailboxConcurrency;
   const premium = !!offline?.premium;
   const supported = !!index?.imageTextSupported;
   return (
@@ -276,7 +273,7 @@ function Index({ engine, onUpgrade }) {
   );
 }
 
-function Danger({ engine, accounts }) {
+function Danger({ engine, accounts, prefs }) {
   const t = useT();
   const [question, setQuestion] = useState(null);
   const { offline, busy, failed, run } = engine;
@@ -300,11 +297,11 @@ function Danger({ engine, accounts }) {
         if (known.size !== question.ids.length || question.ids.some((id) => !known.has(id))) {
           throw new Error('Accounts changed');
         }
-        for (const id of question.ids) await useMailStore.getState().removeAccount(id);
+        for (const id of question.ids) await prefs.removeAccount(id);
       } else {
         const result = await daemonCall('mobile.offline.clear', { accountIds: question.ids });
         if (!result?.cleared) throw new Error('Clear failed');
-        useMailStore.getState().closeEmail();
+        prefs.closeEmail();
       }
     });
     if (done || remove) setQuestion(null);
@@ -376,11 +373,12 @@ function Danger({ engine, accounts }) {
   );
 }
 
-export default function MobileStorage({ accounts, onUpgrade }) {
+/** `prefs`: the store adapter, components/settings/mobileStoragePrefs.js. */
+export default function MobileStorage({ accounts, onUpgrade, prefs }) {
   const t = useT();
-  const engine = useStorage();
+  const engine = useStorage(prefs);
   const { usage, offline } = engine;
-  const mode = useSettingsStore((s) => s.fetchMode);
+  const mode = prefs.values.fetchMode;
   const labels = new Map(accounts.map((a) => [a.id, a.displayName || a.name || a.email]));
   const count = offline?.accounts.reduce((sum, a) => sum + a.offline, 0) || 0;
   const status = engine.error
@@ -403,7 +401,8 @@ export default function MobileStorage({ accounts, onUpgrade }) {
           <Offline
             engine={engine}
             labels={labels}
-            mode={FETCH_MODES.includes(mode) ? mode : 'keepRecent'}
+            mode={prefs.fetchModes.includes(mode) ? mode : 'keepRecent'}
+            modes={prefs.fetchModes}
             onUpgrade={onUpgrade}
           />
         </>
@@ -432,12 +431,12 @@ export default function MobileStorage({ accounts, onUpgrade }) {
           </details>
         )
       }
-      searchIndex={<Index engine={engine} onUpgrade={onUpgrade} />}
+      searchIndex={<Index engine={engine} values={prefs.values} onUpgrade={onUpgrade} />}
     >
       <DesktopNoticeCard feature={t('settings.storage.advancedCustomStorageFolder')} icon={Folder} />
       <DesktopNoticeCard feature={t('settings.storage.formatLabel')} icon={Database} />
       <DesktopNoticeCard feature={t('settings.storage.autoCleanupHeading')} icon={Clock} />
-      <Danger engine={engine} accounts={accounts} />
+      <Danger engine={engine} accounts={accounts} prefs={prefs} />
     </StorageView>
   );
 }

@@ -7,7 +7,7 @@
 // removing the vault's only copy, keep asking: nothing there is recoverable.
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 vi.mock('lucide-react', () => {
   const icon = (name) => (props) => React.createElement('span', { 'data-icon': name, ...props });
@@ -60,6 +60,18 @@ describe('confirmBeforeDelete', () => {
     expect(executor).not.toHaveBeenCalled();
   });
 
+  // The callers tag only server deletes (the vault keeps its copy), so a tagged
+  // delete from a folder whose server outcome is not known still skips.
+  it('deletes a tagged reader row without a confirm when it is off', async () => {
+    useSettingsStore.setState({ confirmBeforeDelete: false });
+    const executor = vi.fn().mockResolvedValue(undefined);
+    const row = { uid: 9, _accountId: 'acct-x', _mailbox: 'Projects', subject: 'Plan' };
+    render(<DeleteConfirmModal pending={{ executor, copy, confirmOptional: true, desktopRows: [row] }} onClose={vi.fn()} />);
+    await flush();
+    expect(screen.queryByText('Delete from server?')).toBeNull();
+    expect(executor).toHaveBeenCalledTimes(1);
+  });
+
   it('runs a second delete raised by the same mount', async () => {
     useSettingsStore.setState({ confirmBeforeDelete: false });
     const first = vi.fn().mockResolvedValue(undefined);
@@ -83,4 +95,20 @@ it('asks when the setting is missing entirely', async () => {
   await flush();
   expect(screen.getByText('Delete from server?')).toBeTruthy();
   expect(executor).not.toHaveBeenCalled();
+});
+
+// A review raised over a temporary selection (the Duo bar's thread pick) puts the
+// selection back on Cancel, and only on Cancel.
+it('runs the pending onCancel on Cancel, not on the delete', async () => {
+  const onCancel = vi.fn();
+  const executor = vi.fn().mockResolvedValue(undefined);
+  const { rerender } = render(<DeleteConfirmModal pending={{ executor, copy, onCancel }} onClose={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  const second = { executor, copy, onCancel: vi.fn() };
+  rerender(<DeleteConfirmModal pending={second} onClose={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: /Delete/ }));
+  await flush();
+  expect(executor).toHaveBeenCalledTimes(1);
+  expect(second.onCancel).not.toHaveBeenCalled();
 });

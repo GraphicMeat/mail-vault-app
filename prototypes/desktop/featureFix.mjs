@@ -1,4 +1,6 @@
 // Preview-only adaptations. Keep the shipping app and its provider bridges intact.
+import { patch } from './patch.mjs';
+
 const sampleLogo =
   'data:image/svg+xml;base64,' +
   Buffer.from(
@@ -45,8 +47,11 @@ export default {
       );
     }
     if (id.endsWith('/src/demo/backend.js')) {
-      return replace(
-        'const lessons = new Map();',
+      return patch(
+        code,
+        id,
+        [
+          'const lessons = new Map();',
         `$&
         const scene = new URLSearchParams(globalThis.location?.search).get('action');
         const seedLessons=()=>{if(scene==='offer'||scene==='lesson'){
@@ -54,16 +59,17 @@ export default {
           lessons.set(id,{id, kind:scene==='lesson'?'tip':'free-nudge', atMs:now(), seen:false, dismissed:false});
         }};
         seedLessons();`,
-      )
-        .replace('reset: () => { lessons.clear();', '$& seedLessons();')
-        .replace(
+        ],
+        ['reset: () => { lessons.clear();', '$& seedLessons();'],
+        [
           "if (method === 'lifecycle.dismiss') lessons.delete",
           "if (method === 'lifecycle.mark_seen' && lessons.has(args.params?.id)) lessons.get(args.params.id).seen = true;\n        $&",
-        )
-        .replace(
+        ],
+        [
           "if (method === 'lifecycle.sync') return { rows: clone([...lessons.values()]) };",
           "if (method === 'lifecycle.sync') return { rows: clone([...lessons.values()].filter(r=>r.kind==='tip'||!args.params?.state?.billingProfile?.premiumAccess)) };",
-        );
+        ],
+      );
     }
     if (id.endsWith('/src/components/email/BimiLogo.jsx')) {
       return replace(

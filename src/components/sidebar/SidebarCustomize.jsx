@@ -8,6 +8,7 @@ import {
   ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronUp, Eye, EyeOff, Gift, Bug, HardDrive, Inbox, Info, Link, Shield, SlidersHorizontal, Timer,
 } from 'lucide-react';
 import '../../styles/account-settings-navigation.css';
+import { Popover, MenuItem } from '../ui/Popover';
 import { Button } from '../ui/Button';
 import { Sheet } from '../../ui/mail/Sheet.jsx';
 import { SegmentedChoice } from '../ui/SegmentedChoice';
@@ -30,10 +31,37 @@ import { SHORTCUT_LABELS, SIDEBAR_SHORTCUTS } from '../../utils/sidebarCustomize
  */
 const SheetRow = ({ run, action, checked, children }) =>
   <button type="button" className="desk-row" aria-pressed={checked} onClick={run(action)}>{children}</button>;
+const MoreItem = ({ run, action, checked, children }) =>
+  <MenuItem onClick={run(action)} {...(checked === undefined ? {} : { role: 'menuitemcheckbox', 'aria-checked': checked })}>{children}</MenuItem>;
+
 export function SidebarMoreMenu({ position, onClose, footerShown, linksShown = footerShown, onFoldAll, onUnfoldAll, onCustomize, onStartFocus, privacyOn, onTogglePrivacy,
   onReportBug, onReferFriend, onDiscord, onX }) {
   const t = useT();
+  // The phone shell, not the window width: a narrow desktop window keeps the menu.
+  const compact = typeof document !== 'undefined' && document.documentElement.dataset.shell === 'mobile';
   const run = action => () => { onClose(); action?.(); };
+  // A menu by the button on the desktop; the phone takes a sheet of the same rows.
+  if (!compact) return (
+    <Popover open={!!position} onClose={onClose} style={position || undefined} role="menu" data-testid="sidebar-more-menu">
+      <MoreItem run={run} action={onCustomize}><SlidersHorizontal size={14} aria-hidden="true" />{t('sidebar.customize.open')}</MoreItem>
+      {onFoldAll && onUnfoldAll && <>
+        <MoreItem run={run} action={onFoldAll}><ChevronsDownUp size={14} aria-hidden="true" />{t('sidebar.foldAll')}</MoreItem>
+        <MoreItem run={run} action={onUnfoldAll}><ChevronsUpDown size={14} aria-hidden="true" />{t('sidebar.unfoldAll')}</MoreItem>
+      </>}
+      {!footerShown && <>
+        <div className="sidebar-menu-separator" role="separator" />
+        <MoreItem run={run} action={onStartFocus}><Timer size={14} aria-hidden="true" />{t('sidebar.menu.startFocus')}</MoreItem>
+        <MoreItem run={run} action={onTogglePrivacy} checked={!!privacyOn}><Shield size={14} aria-hidden="true" />{t('privacy.title')}</MoreItem>
+      </>}
+      {!linksShown && <>
+        <div className="sidebar-menu-separator" role="separator" />
+        <MoreItem run={run} action={onReportBug}><Bug size={14} aria-hidden="true" />{t('sidebar.reportABug')}</MoreItem>
+        <MoreItem run={run} action={onReferFriend}><Gift size={14} aria-hidden="true" />{t('sidebar.referAFriend')}</MoreItem>
+        <MoreItem run={run} action={onDiscord}><DiscordLogo size={14} />{t('bugReport.joinDiscord')}</MoreItem>
+        <MoreItem run={run} action={onX}><XLogo size={12} />{t('bugReport.followX')}</MoreItem>
+      </>}
+    </Popover>
+  );
   if (!position) return null;
   return (
     <Sheet title={t('sidebar.more')} onClose={onClose}>

@@ -21,13 +21,6 @@ const mocks = vi.hoisted(() => ({
   note: (name, args) => { if (mocks.log) mocks.log.push([name, args]); },
 }));
 
-vi.mock('../../ui/mail/Reader.jsx', async importOriginal => ({
-  ...await importOriginal(),
-  MessageTools: ({ descriptors }) => {
-    mocks.calls.push({ surface: 'reader', descriptors });
-    return null;
-  },
-}));
 vi.mock('../QuickActions', () => ({
   QuickActions: props => { mocks.calls.push(props); return null; },
 }));

@@ -1,13 +1,14 @@
 // Generate a read-only record from the four suites. Never touch the user's manual results.
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { catalog, layouts, registry } from '../../../tests/ui/inventory.mjs';
 import assert from 'node:assert/strict';
 import { mobileReason } from '../mobileComparison.js';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(process.argv[2] || join(here, '../.cache/review'));
-const directory = resolve(process.argv[3] || '/tmp');
+const directory = resolve(process.argv[3] || tmpdir());
 const labels = {
   desktop: 'Desktop',
   iphone: 'iPhone',

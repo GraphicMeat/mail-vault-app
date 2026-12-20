@@ -30,7 +30,8 @@ async function reloadSchemas(store, accountId, fieldId, scope) {
   if (wasShared || scope === '*') {
     for (const id of Object.keys(store.fields)) accounts.add(id);
   }
-  await Promise.all([...accounts].map(id => store.loadFields(id)));
+  // The save already landed; one account's refresh failing (a removed account) must not undo that.
+  await Promise.allSettled([...accounts].map(id => store.loadFields(id)));
 }
 
 export const useFieldStore = create((set, get) => ({

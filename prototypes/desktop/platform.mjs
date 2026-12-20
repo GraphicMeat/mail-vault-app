@@ -1,4 +1,5 @@
 import { dirname, resolve, relative } from 'node:path';
+import { patch } from './patch.mjs';
 
 const hints = {
   en: 'Dark mail uses neutral text and backgrounds. Custom email colors override these defaults. You can switch individual messages to light.',
@@ -26,76 +27,74 @@ export default {
   transform(code, id) {
     const file = relative(process.cwd(), id.split('?')[0]);
     if (file === 'src/services/bodyScan.js')
-      return code.replace(
+      return patch(code, file, [
         'return answer && holdOn ? { ...answer, holdKey, holding: !allowed } : answer;',
         `if(answer && holdOn && !allowed && answer.html.includes('alt="Studio swatch"')){
         return {...answer,holdKey,holding:true,html:answer.html.replace(/<img[^>]*alt="Studio swatch"[^>]*>/g,'')};
       }
       return answer && holdOn ? { ...answer, holdKey, holding: !allowed } : answer;`,
-      );
+      ]);
     if (file === 'src/components/settings/BillingSettings.jsx')
-      code = code
-        .replace(
+      code = patch(
+        code,
+        file,
+        [
           '<SettingsPageLayout ref={rootRef}>',
           `<SettingsPageLayout ref={rootRef}>
         <button type="button" className="lab-action" onClick={()=>window.dispatchEvent(new CustomEvent('demo-tests',{detail:'plans'}))}>Demo prices · Try purchases and restore</button>`,
-        )
-        .replace(
+        ],
+        [
           'const handleSignIn = async (address = selectedEmail) => {',
           `const handleSignIn = async (address = selectedEmail) => { window.dispatchEvent(new CustomEvent('demo-tests',{detail:'plans'}));return;`,
-        );
+        ],
+      );
     if (file === 'src/components/settings/views/AiProvidersView.jsx')
-      return code
-        .replace(
+      return patch(
+        code,
+        file,
+        [
           '<SettingsPageLayout>',
           `<SettingsPageLayout>
        <button type="button" className="lab-action" onClick={()=>window.dispatchEvent(new CustomEvent('demo-tests',{detail:'ai'}))}>Try a sample rewrite · No provider is contacted</button>`,
-        )
-        .replace(
+        ],
+        [
           /<input\s+type="password"[^>]+(?:=>[\s\S]*?)?\/>/,
           `<select aria-label={t('ai.settings.endpointKey')} className="settings-input" value={keyInput} onChange={event=>onKeyInput(event.target.value)}><option value="">Choose sample key</option><option value="demo">Demo key</option></select>`,
-        );
+        ],
+      );
     if (file === 'src/components/settings/WorkspaceSettings.jsx')
-      code = code.replace('&& IS_LINUX', "&& globalThis.__MV_PLATFORM__==='linux'");
+      code = patch(code, file, ['&& IS_LINUX', "&& globalThis.__MV_PLATFORM__==='linux'"]);
     if (file === 'src/components/settings/BehaviorSettings.jsx')
-      code = code
-        .replace(
-          /const isWindows = navigator[^;]+;/,
-          "const isWindows=globalThis.__MV_PLATFORM__==='windows';",
-        )
-        .replace(/const isMac = navigator[^;]+;/, "const isMac=globalThis.__MV_PLATFORM__==='mac';")
-        .replace('...(isMac ? []', '...(isMac || phone ? []')
-        .replace('!IS_APPSTORE_BUILD &&', '!globalThis.__MV_STORE__ && !IS_APPSTORE_BUILD &&')
-        .replace(
+      code = patch(
+        code,
+        file,
+        [/const isWindows = navigator[^;]+;/, "const isWindows=globalThis.__MV_PLATFORM__==='windows';"],
+        [/const isMac = navigator[^;]+;/, "const isMac=globalThis.__MV_PLATFORM__==='mac';"],
+        ['!IS_APPSTORE_BUILD &&', '!globalThis.__MV_STORE__ && !IS_APPSTORE_BUILD &&'],
+        [
           'const checkForUpdatesNow = async () => {',
           "const checkForUpdatesNow = async () => { window.dispatchEvent(new CustomEvent('demo-tests',{detail:'check-update'}));return;",
-        );
+        ],
+      );
     if (file === 'src/components/SettingsPage.jsx')
-      code = code
-        .replace(
-          'searchPages, searchSettings, settingText,',
-          'searchPages, mobileSearchPages, searchSettings, settingText,',
-        )
-        .replace(
-          'searchSettings(t, query, searchPages)',
-          'searchSettings(t, query, globalThis.__MV_PHONE__ ? mobileSearchPages : searchPages)',
-        )
-        .replace(
-          'const [subView, setSubView] = useState(null);',
-          "const [subView, setSubView] = useState(initialSection==='config'?'config':null);",
-        );
+      code = patch(code, file, [
+        'const [subView, setSubView] = useState(null);',
+        "const [subView, setSubView] = useState(initialSection==='config'?'config':null);",
+      ]);
     if (file === 'src/components/Sidebar.jsx')
-      return code.replace(
+      return patch(code, file, [
         'const [showScheduled, setShowScheduled] = useState(false)',
         "const [showScheduled, setShowScheduled] = useState(()=>new URLSearchParams(location.search).get('action')==='scheduled')",
-      );
+      ]);
     if (file === 'src/App.jsx') {
-      code = code
-        .replace(
+      code = patch(
+        code,
+        file,
+        [
           'const [showAccountModal, setShowAccountModal] = useState(false)',
           "const [showAccountModal, setShowAccountModal] = useState(()=>new URLSearchParams(location.search).get('action')==='add')",
-        )
-        .replace(
+        ],
+        [
           '  useAppShortcuts({',
           `  const previewStarted = React.useRef(false);
   React.useEffect(()=>{
@@ -106,48 +105,48 @@ export default {
     if(action==='shortcuts') setShowShortcutsModal(true);
   },[initialized,accounts,openCompose]);
   useAppShortcuts({`,
-        );
+        ],
+      );
       if (!/import React[ ,]/.test(code)) code = "import React from 'react';\n" + code;
     }
     if (file === 'src/demo/tauri-path.js')
       return code + "\nexport async function downloadDir(){return 'browser-downloads';}";
     if (file === 'src/demo/backend.js')
-      return code
-        .replace(
-          'address: ACCOUNTS.find(row => row.id === targetAccount)?.email',
-          "address: (email.from==='proofs@primecut.example' && email.from) || ACCOUNTS.find(row => row.id === targetAccount)?.email",
-        )
-        .replace(
-          'const seedAccountList = () => ACCOUNTS.map',
-          "const seedAccountList = () => (globalThis.__MV_PROFILE__ === 'empty' ? [] : globalThis.__MV_PROFILE__ === 'free' ? ACCOUNTS.slice(0,1) : ACCOUNTS).map",
-        );
+      return patch(code, file, [
+        'const seedAccountList = () => ACCOUNTS.map',
+        "const seedAccountList = () => (globalThis.__MV_PROFILE__ === 'empty' ? [] : globalThis.__MV_PROFILE__ === 'free' ? ACCOUNTS.slice(0,1) : ACCOUNTS).map",
+      ]);
     if (file === 'src/demo/runtime.js')
-      return code
-        .replaceAll(
+      return patch(
+        code,
+        file,
+        [
           'JSON.stringify(ACCOUNTS)',
           "JSON.stringify(globalThis.__MV_PROFILE__==='empty'?[]:globalThis.__MV_PROFILE__==='free'?ACCOUNTS.slice(0,1):ACCOUNTS)",
-        )
-        .replace(
+          'all',
+        ],
+        [
           'DEMO_STORAGE_DB_NAME + (previewOnboarding',
           'DEMO_STORAGE_DB_NAME + globalThis.__MV_PROFILE_DB__ + (previewOnboarding',
-        )
-        .replace(
+        ],
+        [
           'billingProfile: { ...settingsState.billingProfile,',
           'billingProfile: freshInstall.billingProfile || { ...settingsState.billingProfile,',
-        )
-        .replace('freshInstall ? 23', "freshInstall ? (globalThis.__MV_PROFILE__ === 'migrated' ? 18 : 23)");
+        ],
+        ['freshInstall ? 23', "freshInstall ? (globalThis.__MV_PROFILE__ === 'migrated' ? 18 : 23)"],
+      );
     if (file === 'src/demo/billingApi.js')
-      return code.replace(
+      return patch(code, file, [
         "return { customerId: 'demo-customer'",
         "return globalThis.__MV_BILLING__ || { customerId: 'demo-customer'",
-      );
+      ]);
     // JSON is translated by Vite after pre transforms.
     const locale = file.match(/^src\/i18n\/locales\/(.+)\.json$/)?.[1];
     if (hints[locale])
-      return code.replace(
+      return patch(code, file, [
         /("settings.colors.emailThemeHint":\s*)"[^"\n]*"/,
         '$1' + JSON.stringify(hints[locale]),
-      );
+      ]);
     if (!code.includes('import.meta.env.ARIA_PHONE')) return;
     if (file === 'src/App.jsx' || file === 'src/ui/workspace/screens.jsx' || file.startsWith('src/components/') || file.startsWith('src/ui/mail/')) {
       // The demo provides compose and Focus eligibility through its own

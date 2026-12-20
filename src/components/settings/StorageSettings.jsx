@@ -1,4 +1,5 @@
 import { Button } from '../ui/Button';
+import { useMobileStoragePrefs } from './mobileStoragePrefs';
 import React, { useState, useEffect } from 'react';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore, hasPremiumAccess } from '../../stores/settingsStore';
@@ -45,13 +46,17 @@ const MobileStorage = React.lazy(() => import('../../ui/mail/MobileStorage'));
  */
 const CLEANUP_FOLDERS = ['all', 'INBOX', 'Sent', 'Trash', 'Junk', 'Archive'];
 
+function PhoneStorage(props) {
+  return <MobileStorage {...props} prefs={useMobileStoragePrefs()} />;
+}
+
 export function StorageSettings(props) {
   const t = useT();
   if (!import.meta.env.ARIA_PHONE) return <DesktopStorage {...props} />;
   return (
     <DesktopViewEnv>
       <React.Suspense fallback={<p role="status">{t('settings.storage.calculating')}</p>}>
-        <MobileStorage {...props} />
+        <PhoneStorage {...props} />
       </React.Suspense>
     </DesktopViewEnv>
   );

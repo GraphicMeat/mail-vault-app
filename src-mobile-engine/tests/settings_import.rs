@@ -230,6 +230,16 @@ fn prefs_set_checks_every_value_and_changes_nothing_on_a_refusal() {
 }
 
 #[test]
+fn set_setting_takes_the_download_mode_through_the_preference_checks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = open(tmp.path());
+    assert!(e.set_setting("fetchMode", "hoarder").is_err(), "All mail without Premium");
+    assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap()["fetchMode"], "keepRecent");
+    e.set_setting("fetchMode", "onDemand").unwrap();
+    assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap()["fetchMode"], "onDemand");
+}
+
+#[test]
 fn every_import_applies_the_desktop_settings_as_they_are_now() {
     let tmp = tempfile::tempdir().unwrap();
     let e = open(tmp.path());
@@ -241,9 +251,9 @@ fn every_import_applies_the_desktop_settings_as_they_are_now() {
     assert_eq!((p["theme"].clone(), p["palette"].clone()), (json!("light"), json!("teal")));
     assert_eq!((p["markAsReadMode"].clone(), p["markAsReadDelay"].clone()), (json!("delay"), json!(5)));
     assert_eq!(p["confirmBeforeDelete"], true);
-    // Both apps use all five after-delete modes. Archive and star map to move and flag.
+    // Both apps use all five after-delete modes. The phone has archive and star swipes too.
     assert_eq!(p["afterDeleteSelect"], "previousUnread");
-    assert_eq!((p["swipeLeftAction"].clone(), p["swipeRightAction"].clone()), (json!("move"), json!("flag")));
+    assert_eq!((p["swipeLeftAction"].clone(), p["swipeRightAction"].clone()), (json!("archive"), json!("star")));
     assert_eq!((p["sendDelay"].clone(), p["holdExternalContent"].clone()), (json!(10), json!(false)));
     // Gravatar off on desktop is off on the phone: no lookup after setup.
     assert_eq!(p["gravatarEnabled"], false);

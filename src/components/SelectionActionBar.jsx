@@ -81,7 +81,7 @@ export function SelectionActionBar() {
   // from the selection as it stands. null means the modal is closed.
   const deleteConfirmation = useDeleteConfirmation();
   const deleteMode = deleteConfirmation.pending?.mode ?? null;
-  const setDeleteMode = mode => deleteConfirmation.request({ mode });
+  const setDeleteMode = (mode, onCancel) => deleteConfirmation.request({ mode, onCancel });
   const [showMoveDropdown, setShowMoveDropdown] = useState(false);
   const [snoozeRect, setSnoozeRect] = useState(null);
   const [moveLeft, setMoveLeft] = useState(0);
@@ -174,14 +174,14 @@ export function SelectionActionBar() {
     setShowMoveDropdown(true);
   };
 
-  const handleDelete = () => {
-    setDeleteMode("server");
+  const handleDelete = (onCancel) => {
+    setDeleteMode("server", onCancel);
   };
 
   const handleDeleteEverywhere = () => {
     setDeleteMode("everywhere");
   };
-  const handleDeleteUnarchive = () => setDeleteMode("unarchive");
+  const handleDeleteUnarchive = (onCancel) => setDeleteMode("unarchive", onCancel);
 
   const confirmDelete = () => {
     const mode = deleteMode;
@@ -298,12 +298,13 @@ export function SelectionActionBar() {
   } = facts;
   const hasUnread = facts.has.markRead;
   const selectionKeys = [...selectedEmailIds];
-  useDeleteShortcut("selection", () => {
+  useDeleteShortcut("selection", (event) => {
     const action = facts.localOnly && !localFolder ? "unarchive" : "deleteServer";
     const { disabled, hidden } = quickActionAvailability("selection", { action }, facts);
-    if (disabled || hidden || !facts.resolved) return;
-    if (action === "unarchive") handleDeleteUnarchive();
-    else handleDelete();
+    if (disabled || hidden || !facts.resolved) return false;
+    if (action === "unarchive") handleDeleteUnarchive(event?.detail?.onCancel);
+    else handleDelete(event?.detail?.onCancel);
+    return true;
   });
 
   // What a button does on the selection, for runMessageAction. Which
@@ -313,9 +314,9 @@ export function SelectionActionBar() {
     pickSnooze: event => setSnoozeRect(event.currentTarget.getBoundingClientRect()),
     setRead: read => handleAction(read ? markSelectedAsRead : markSelectedAsUnread),
     archive: () => handleAction(saveSelectedLocally),
-    unarchive: handleDeleteUnarchive,
-    delete: handleDelete,
-    deleteServer: handleDelete,
+    unarchive: () => handleDeleteUnarchive(),
+    delete: () => handleDelete(),
+    deleteServer: () => handleDelete(),
     deleteEverywhere: handleDeleteEverywhere,
     export: exportSelected,
     moveTo: mailbox => handleAction(() => useMailStore.getState().moveEmails(selectionKeys, mailbox), { report: "list.moveFailed" }),
@@ -425,6 +426,7 @@ export function SelectionActionBar() {
           // A local folder's delete keeps a deleted-bin copy, so it may skip.
           confirmOptional: deleteMode === "server" && (allServerBacked || localFolder),
           executor: confirmDelete,
+          onCancel: deleteConfirmation.pending?.onCancel,
           copy: confirmCopy[deleteMode](),
           desktopRows: deleteMode === "unarchive"
             ? selectedRows.filter(row => isRowArchived(row, useMailStore.getState()))

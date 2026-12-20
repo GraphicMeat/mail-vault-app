@@ -226,6 +226,11 @@ function FilterSheet(props) {
   const change = (patch) => setDraft((current) => ({ ...current, ...patch }));
   const views = useViewStore((s) => s.views);
   const members = useViewStore((s) => s.pickerMembers);
+  // What the preview count reads, subscribed so the count follows it while open.
+  const hideKeys = useViewHideStore((s) => s.keys);
+  const tagRules = useAutoTagStore((s) => s.rules);
+  const tagsByRow = useTagStore((s) => s.byRow);
+  const snoozeRows = useSnoozeStore((s) => s.rows);
   const settings = useSettingsStore.getState();
   const t = useT();
   const count = (n) => t('common.emailCount', { count: n });
@@ -279,51 +284,62 @@ function FilterSheet(props) {
   }, [canHide]);
   // One message can be in several selected views. Count it once per mailbox,
   // and resolve all overrides even if that mailbox isn't the current one.
-  const viewHidden = new Set();
-  const impact = new Map();
-  const held = {};
-  if (members) {
-    for (const [view, accounts] of Object.entries(members)) {
-      for (const [id, boxes] of Object.entries(accounts)) {
-        for (const [folder, uids] of Object.entries(boxes)) {
-          if (scope === 'all' || (id === account && (scope === 'account' || folder === box)))
-            held[view] = (held[view] || 0) + uids.length;
-          if (!effective(id, folder).includes(view)) continue;
-          for (const uid of uids) {
-            const key = [id, folder, uid].join('|');
-            if (viewHidden.has(key)) continue;
-            viewHidden.add(key);
-            impact.set(id, (impact.get(id) || 0) + 1);
+  // `effective` reads only picks, account, box and settings.
+  const { viewHidden, impact, held } = useMemo(() => {
+    const viewHidden = new Set();
+    const impact = new Map();
+    const held = {};
+    if (members) {
+      for (const [view, accounts] of Object.entries(members)) {
+        for (const [id, boxes] of Object.entries(accounts)) {
+          for (const [folder, uids] of Object.entries(boxes)) {
+            if (scope === 'all' || (id === account && (scope === 'account' || folder === box)))
+              held[view] = (held[view] || 0) + uids.length;
+            if (!effective(id, folder).includes(view)) continue;
+            for (const uid of uids) {
+              const key = [id, folder, uid].join('|');
+              if (viewHidden.has(key)) continue;
+              viewHidden.add(key);
+              impact.set(id, (impact.get(id) || 0) + 1);
+            }
           }
         }
       }
     }
-  }
+    return { viewHidden, impact, held };
+  }, [members, scope, picks, account, box, settings]); // eslint-disable-line react-hooks/exhaustive-deps
   const available = views.map((v) => v.id).filter((id) => !members || held[id] || selected.includes(id));
   const selectViews = (ids) => setPicks({ ...picks, enabled: picks.enabled || !!ids?.length, [scope]: ids });
-  function preview(source) {
-    // The app annotates row objects in place. A draft can count copies without
-    // changing the list or which messages the selection bar acts on.
-    const rows = searchActive
-      ? props.hits
-      : deriveDisplayRows({
-          ...state,
-          viewMode: source,
-          emails: state.emails.map((m) => ({ ...m })),
-          localEmails: state.localEmails.map((m) => ({ ...m })),
-          viewHidden: !picks.enabled ? null : members ? viewHidden : useViewHideStore.getState().keys,
-          hiddenTagIds: useAutoTagStore.getState().hiddenTagIds(),
-          tagsByRow: useTagStore.getState().byRow,
-          localSnoozes: localSnoozeKeys(useSnoozeStore.getState().rows),
-        });
-    return filterUnread(
-      matching(rows, draft),
-      draft.unread,
-      state.selectedEmailId,
-      (row) => selectionKey(row, state),
-      unreadOnly ? state.unreadKeep : null,
-    ).length;
-  }
+  // Each source is counted once per change of what the count reads, not on every render.
+  const preview = useMemo(() => {
+    const counts = new Map();
+    return (source) => {
+      if (counts.has(source)) return counts.get(source);
+      // The app annotates row objects in place. A draft can count copies without
+      // changing the list or which messages the selection bar acts on.
+      const rows = searchActive
+        ? props.hits
+        : deriveDisplayRows({
+            ...state,
+            viewMode: source,
+            emails: state.emails.map((m) => ({ ...m })),
+            localEmails: state.localEmails.map((m) => ({ ...m })),
+            viewHidden: !picks.enabled ? null : members ? viewHidden : hideKeys,
+            hiddenTagIds: useAutoTagStore.getState().hiddenTagIds(),
+            tagsByRow,
+            localSnoozes: localSnoozeKeys(snoozeRows),
+          });
+      const count = filterUnread(
+        matching(rows, draft),
+        draft.unread,
+        state.selectedEmailId,
+        (row) => selectionKey(row, state),
+        unreadOnly ? state.unreadKeep : null,
+      ).length;
+      counts.set(source, count);
+      return count;
+    };
+  }, [searchActive, props.hits, state, picks.enabled, members, viewHidden, draft, unreadOnly, hideKeys, tagRules, tagsByRow, snoozeRows]);
   function apply() {
     if (canHide) {
       if (

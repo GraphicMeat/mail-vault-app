@@ -125,13 +125,13 @@ export const SearchControls = function SearchControls({
               {hasRecent && !recentFolded && (
                 <TagGroup
                   aria-label={t('search.recentSearches')}
-                  onRemove={(ids) => onRemoveRecent?.(matchingRecent[Number([...ids][0])])}
+                  onRemove={(ids) => onRemoveRecent?.([...ids][0])}
                 >
                   <TagList>
-                    {matchingRecent.map((query, i) => (
+                    {matchingRecent.map((query) => (
                       <Tag
-                        key={i}
-                        id={String(i)}
+                        key={query}
+                        id={query}
                         className="review-tag"
                         data-testid="search-recent"
                         textValue={pa(query, 'text')}

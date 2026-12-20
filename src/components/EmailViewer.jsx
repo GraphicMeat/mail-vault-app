@@ -383,12 +383,13 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
   };
 
   useDeleteShortcut('message', () => {
-    if (!selectedEmail || loadingEmail) return;
+    if (!selectedEmail || loadingEmail) return false;
     if (selectedEmail.source === 'local-only' || selectedEmail._origin === 'local-only') {
       handleRemoveLocal(selectedEmail);
     } else {
       handleDelete(selectedEmail);
     }
+    return true;
   });
 
   const handleDeleteEverywhere = target => {

@@ -1,4 +1,4 @@
-import { ReaderReview, canUndoDelete } from '../ui/mail/Reader.jsx';
+import { ReaderReview } from '../ui/mail/Reader.jsx';
 import React, { useEffect, useId, useRef } from 'react';
 import { AlertTriangle, Trash2 } from 'lucide-react';
 import { displayText } from '../utils/bidiText';
@@ -34,10 +34,17 @@ export function DeleteConfirmModal({ pending, onClose }) {
   const confirmBeforeDelete = useSettingsStore(s => s.confirmBeforeDelete);
   // `=== false`, not falsy: a store that has not answered yet (a stub, a
   // rehydrate in flight) must read as "ask", never as "delete on the click".
-  const skipConfirm = confirmBeforeDelete === false && !!pending?.confirmOptional && canUndoDelete(pending.desktopRows);
+  const skipConfirm = confirmBeforeDelete === false && !!pending?.confirmOptional;
 
+  // Cancel, Escape or a backdrop click: a review over a temporary selection puts it back.
+  const confirmed = useRef(null);
+  const cancel = () => {
+    if (confirmed.current !== pending) pending?.onCancel?.();
+    onClose();
+  };
   const confirm = () => {
     const exec = pending?.executor;
+    confirmed.current = pending;
     onClose();
     if (!exec) return;
     Promise.resolve()
@@ -62,12 +69,12 @@ export function DeleteConfirmModal({ pending, onClose }) {
   });
 
   if (skipConfirm) return null;
-  if (pending?.desktopRows?.length) return <ReaderReview pending={pending} onClose={onClose} confirm={confirm} />;
+  if (pending?.desktopRows?.length) return <ReaderReview pending={pending} onClose={cancel} confirm={confirm} />;
 
   return (
     <Dialog
       open={Boolean(pending)}
-      onClose={onClose}
+      onClose={cancel}
       role="alertdialog"
       // Portal + the top layer: this is raised from inside a virtualized row,
       // whose ancestor `transform` would otherwise be its containing block.
@@ -80,7 +87,7 @@ export function DeleteConfirmModal({ pending, onClose }) {
         <div className="flex justify-end gap-2 w-full">
           {/* Cancel takes first focus: nothing destructive is ever one stray
               Return away. */}
-          <Button variant="ghost" size="sm" onClick={onClose} data-autofocus>
+          <Button variant="ghost" size="sm" onClick={cancel} data-autofocus>
             {t('common.cancel')}
           </Button>
           <Button variant="danger" size="sm" onClick={confirm}>

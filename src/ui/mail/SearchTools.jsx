@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Clock, History, Search, Tag, X } from 'lucide-react';
-import { useTagStore } from '../../stores/tagStore';
 import { addTags, commitText, formatTag, parseTag, pickOperator } from '../../utils/searchTags';
 import { SEARCH_OPERATORS } from '../../utils/searchQuery';
 import { usePrivateAttr, usePrivateInputClass } from '../../hooks/usePrivacy';
@@ -19,8 +18,7 @@ const hasTag = (terms, name) =>
   });
 
 // Present local tags alongside the app's indexed terms and senders.
-export function useTagChoices(draft, terms, suggestions) {
-  const tags = useTagStore((state) => state.tags);
+export function useTagChoices(draft, terms, suggestions, tags) {
   const text = draft.trim().toLowerCase();
   if (!text || text.startsWith('/')) return suggestions;
   const needle = text.replace(/^tag:"?/, '').replace(/"$/, '');
@@ -62,8 +60,8 @@ export function SearchShortcuts({
   locationPicker,
   inputRef,
   popular,
+  labels,
 }) {
-  const labels = useTagStore((s) => s.tags);
   const [sheet, setSheet] = useState(null);
   const [pending, setPending] = useState(tags);
   const searchWithin = useRef(null);
@@ -89,7 +87,7 @@ export function SearchShortcuts({
   const fromHistory = sheet === 'history';
   const filterLabel = fromHistory ? deskText('Filter history') : deskText('Search tags');
   const emptyLabel = fromHistory ? deskText('No recent searches') : deskText('No tags yet');
-  const matches = (text) => pa(text, 'text').toLowerCase().includes(filter.trim().toLowerCase());
+  const matches = (text) => text.toLowerCase().includes(filter.trim().toLowerCase());
   const choices = fromHistory ? searchHistory.filter(matches) : labels.filter((tag) => matches(tag.name));
   const historyTitle = t('search.recentSearches');
   const tagTitle = deskText('Tags');

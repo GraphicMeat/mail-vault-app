@@ -232,17 +232,12 @@ export function buildEmailIframeHtml({ bodyHtml, themeTag = 'light', extraHead =
     <meta name="color-scheme" content="light">
     <style>
       :root { color-scheme: light; }
-      [data-mv-theme=dark] body a:any-link {
-        color: inherit;
-        text-decoration: underline;
-        text-underline-offset: 0.15em;
-      }
       * { box-sizing: border-box; }
       html, body {
         margin: 0;
         padding: 0;
         background: #ffffff;
-        color: ${themeTag === 'dark' ? '#090909' : '#333333'};
+        color: #333333;
       }
       body {
         padding: 24px;

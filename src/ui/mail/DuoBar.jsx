@@ -239,19 +239,24 @@ export function DuoBar({
     const state = useMailStore.getState();
     if (action === 'reply') {
       close();
-      const email = await replyTarget(picked[0], null, state);
+      // The quoted context needs every body; resolve each once, the reply target among them.
       const context = thread && (await Promise.all(rows.map((row) => replyTarget(row, null, state))));
+      const email = context?.[rows.indexOf(picked[0])] ?? (await replyTarget(picked[0], null, state));
       duoReply(context ? { ...email, _threadContext: context } : email);
     } else if (action === 'delete') {
       // Use the ordinary selection review, including the vault and Sent
       // breakdown, rather than silently deleting an entire conversation.
+      const ticked = !selected && thread;
       flushSync(() => {
         close();
-        if (!selected && thread) state.setSelection(picked.map(keyOf), picked);
+        if (ticked) state.setSelection(picked.map(keyOf), picked);
       });
-      window.dispatchEvent(
-        new Event('mail:delete-' + (selected || thread ? 'selection' : 'message'), { cancelable: true }),
+      const onCancel = ticked ? () => useMailStore.getState().clearSelection() : undefined;
+      const handled = !window.dispatchEvent(
+        new CustomEvent('mail:delete-' + (selected || thread ? 'selection' : 'message'), { cancelable: true, detail: { onCancel } }),
       );
+      // No review opened: give back the empty selection the pick replaced.
+      if (ticked && !handled) useMailStore.getState().clearSelection();
     } else setSheet({ action: 'folders', rows: picked });
   };
   function request(action) {
@@ -263,10 +268,11 @@ export function DuoBar({
   const actionCount = selected ? ' · ' + keys.size : '';
   return (
     <>
-      <div className="duo-toolbar" data-wide={expanded || undefined}>
+      <div className="duo-toolbar" data-fold-slot="strip" data-wide={expanded || undefined}>
         {!full && (
           <Action
             className="duo-folders"
+            data-fold-slot="lead"
             icon={SidebarIcon}
             label={t('sidebar.folderTabs')}
             aria-expanded={open}
@@ -274,7 +280,7 @@ export function DuoBar({
             onClick={showFolders}
           />
         )}
-        <nav className="duo-rail" aria-label={t('workspace.messages')}>
+        <nav className="duo-rail" data-fold-slot="edge" aria-label={t('workspace.messages')}>
           {reading && (
             <Action
               icon={!splitMail ? ChevronLeft : expanded ? Minimize2 : Maximize2}

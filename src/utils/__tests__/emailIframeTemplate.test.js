@@ -525,3 +525,14 @@ describe('code in the reader frame', () => {
     expect(rule(':where(pre code)')).toMatch(/background-color:\s*transparent/);
   });
 });
+
+describe('dark mail links', () => {
+  it('keeps the sender link colour instead of painting links in the text colour', () => {
+    const out = buildEmailIframeHtml({ bodyHtml: '<a href="https://example.test" style="color:#1a73e8">link</a>', themeTag: 'dark' });
+    expect(out).not.toMatch(/a:any-link\s*\{[^}]*color:\s*inherit/);
+  });
+
+  it('starts dark mail from the same body text colour as light, for Dark Reader to map', () => {
+    expect(buildEmailIframeHtml({ bodyHtml: '<p>x</p>', themeTag: 'dark' })).toMatch(/html, body \{[^}]*color: #333333;/);
+  });
+});

@@ -78,3 +78,64 @@ describe('delete shortcut over a selection', () => {
     expect(deleteSelectedFromServer).not.toHaveBeenCalled();
   });
 });
+
+// A mounted surface owns the key: when it declines (disabled, read-only, already choosing, still
+// loading) Delete does nothing. The raw command runs only when no surface is mounted. A thread
+// with no thread reader goes to the message surface (EmailViewer's confirmed delete) first.
+describe('delete shortcut and the mounted surface', () => {
+  let deleteEmailFromServer;
+  let deleteSelectedFromServer;
+  const listen = (name, fn) => {
+    window.addEventListener(name, fn);
+    return () => window.removeEventListener(name, fn);
+  };
+
+  beforeEach(() => {
+    useSettingsStore.setState({ keyboardShortcuts: { ...DEFAULT_SHORTCUTS }, keyboardShortcutsEnabled: true });
+    deleteEmailFromServer = vi.fn(() => Promise.resolve());
+    deleteSelectedFromServer = vi.fn(() => Promise.resolve({ deleted: [] }));
+    useMailStore.setState({
+      selectedEmailIds: new Set(),
+      selectedEmailId: 'a:INBOX:3',
+      selectedEmail: null,
+      selectedThread: { threadId: 't', emails: [{ uid: 3 }], lastEmail: { uid: 3 } },
+      deleteEmailFromServer,
+      deleteSelectedFromServer,
+    });
+    renderHook(() => useAppShortcuts(props));
+  });
+
+  afterEach(() => {
+    cleanup();
+    useMailStore.setState({ selectedThread: null });
+  });
+
+  it('a declining selection surface consumes the key: nothing is deleted', () => {
+    useMailStore.setState({ selectedEmailIds: new Set(['a:INBOX:1']), selectedThread: null });
+    const stop = listen('mail:delete-selection', (event) => event.preventDefault());
+    try { press('Delete'); } finally { stop(); }
+    expect(deleteSelectedFromServer).not.toHaveBeenCalled();
+    expect(deleteEmailFromServer).not.toHaveBeenCalled();
+  });
+
+  it('a declining thread reader consumes the key: nothing is deleted', () => {
+    const message = vi.fn();
+    const stops = [listen('mail:delete-thread', (event) => event.preventDefault()), listen('mail:delete-message', message)];
+    try { press('Delete'); } finally { stops.forEach((stop) => stop()); }
+    expect(message).not.toHaveBeenCalled();
+    expect(deleteEmailFromServer).not.toHaveBeenCalled();
+  });
+
+  it('a thread with no thread reader goes to the message surface', () => {
+    const message = vi.fn((event) => event.preventDefault());
+    const stop = listen('mail:delete-message', message);
+    try { press('Delete'); } finally { stop(); }
+    expect(message).toHaveBeenCalledOnce();
+    expect(deleteEmailFromServer).not.toHaveBeenCalled();
+  });
+
+  it('with no surface mounted at all, the raw command runs', () => {
+    press('Delete');
+    expect(deleteEmailFromServer).toHaveBeenCalledWith('a:INBOX:3');
+  });
+});

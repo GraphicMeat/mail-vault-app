@@ -6,6 +6,7 @@ import { useT } from '../i18n/index.js';
 import { SettingsViewProvider } from './settings/views/viewContext';
 import { FieldStripView } from './fields/FieldViews';
 import './fields/readerFields.css';
+import { useNarrow } from '../ui/workspace/useNarrow';
 
 /// The custom fields of the message being read, editable in place: desktop's
 /// container of the shared view (fields/FieldViews.jsx), over the field store.
@@ -16,6 +17,7 @@ const EMPTY_VALUES = {};
 
 export function FieldStrip({ email, className = '' }) {
   const t = useT();
+  const compact = useNarrow();
   const fields = useFieldStore(state => state.fields);
   const byRow = useFieldStore(state => state.byRow);
   const setValue = useFieldStore(state => state.setValue);
@@ -37,11 +39,13 @@ export function FieldStrip({ email, className = '' }) {
   const rowKey = fieldRowKey(location.accountId, location.mailbox, email.uid);
   const values = byRow[rowKey] || EMPTY_VALUES;
 
+  const strip = <FieldStripView schema={schema} values={values} className={className}
+    onChange={(field, value) => setValue(email, location, field.id, value)} />;
+  // The desktop shows the fields inline; the compact workspace folds them away.
   return <SettingsViewProvider t={t}>
-    <details className="reader-fields" key={rowKey}>
+    {compact ? <details className="reader-fields" key={rowKey}>
       <summary>{t('fields.section')}</summary>
-      <FieldStripView schema={schema} values={values} className={className}
-        onChange={(field, value) => setValue(email, location, field.id, value)} />
-    </details>
+      {strip}
+    </details> : strip}
   </SettingsViewProvider>;
 }

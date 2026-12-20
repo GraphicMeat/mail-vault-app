@@ -1,15 +1,37 @@
 import { customChatLinks, customEmailColors } from './customPalette';
 
-// Keep the dark reader neutral across built-in palettes. An explicitly
-// customized reader keeps the user's own background and foreground.
-const DARK_EMAIL_COLORS = { background: '#1c1c1e', text: '#efefef' };
+// Email mode is independent of app mode. Keep both dark palettes here because
+// a dark message inside a light app cannot read the app's current CSS values.
+// The palette contrast tests also compare these tokens with styles/index.css.
+const DARK_EMAIL_COLORS = {
+  indigo: { background: '#0a0a12', text: '#e8e8ef' },
+  graphite: { background: '#121313', text: '#edece7' },
+  teal: { background: '#0a1517', text: '#e6f1f2' },
+  mono: { background: '#111111', text: '#ececec' },
+  slate: { background: '#101317', text: '#e6e9ee' },
+  stone: { background: '#141311', text: '#ece8e2' },
+  sage: { background: '#121411', text: '#e7ebe4' },
+  blue: { background: '#0b1525', text: '#eaf3ff' },
+  clay: { background: '#151312', text: '#eee7e4' },
+};
 const LIGHT_EMAIL_COLORS = { background: '#ffffff', text: '#333333' };
 
 // Custom: the colours last applied (utils/customPalette.js applyCustomPalette).
 export function getEmailColors(theme = 'dark', palette = 'indigo') {
   if (theme !== 'dark') return LIGHT_EMAIL_COLORS;
   if (palette === 'custom') return customEmailColors();
-  return DARK_EMAIL_COLORS;
+  return liveColors(palette) || DARK_EMAIL_COLORS[palette] || DARK_EMAIL_COLORS.indigo;
+}
+
+// The colours the app is drawn in, when it shows `palette` dark: a build can re-tint a palette
+// (the phone's blue, ui/workspace/responsive.css), and a message sits on the list's own ground.
+function liveColors(palette) {
+  const root = typeof document === 'undefined' ? null : document.documentElement;
+  if (root?.dataset.theme !== 'dark' || (root.dataset.palette || 'indigo') !== palette) return null;
+  const style = getComputedStyle(root);
+  const background = style.getPropertyValue('--mail-bg').trim();
+  const text = style.getPropertyValue('--mail-text').trim();
+  return background && text ? { background, text } : null;
 }
 
 /** `hex` as the grey of its own lightness. Dark Reader gives grey mail text the hue of its text
@@ -22,8 +44,8 @@ export function neutralText(hex) {
 }
 
 // Default fallbacks for the chat frame's live CSS tokens.
-export const MAIL_DARK_BG = '#0a0a12';
-export const MAIL_DARK_TEXT = '#e8e8ef';
+export const MAIL_DARK_BG = DARK_EMAIL_COLORS.indigo.background;
+export const MAIL_DARK_TEXT = DARK_EMAIL_COLORS.indigo.text;
 
 // Chat bubble links live in an isolated frame, so they cannot read the app's
 // tokens. Indigo and graphite keep the original indigo links; teal and the

@@ -6,6 +6,7 @@ import { daemonCall } from '../../mobile/transport';
 import { hydratePhone } from '../storage';
 import { useSettingsStore } from '../../stores/settingsStore';
 import MobileStorage from '../../ui/mail/MobileStorage';
+import { useMobileStoragePrefs } from '../../components/settings/mobileStoragePrefs';
 
 const { removeAccount, closeEmail } = vi.hoisted(() => ({ removeAccount: vi.fn(), closeEmail: vi.fn() }));
 vi.mock('../../mobile/transport', () => ({ daemonCall: vi.fn() }));
@@ -93,7 +94,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 async function open() {
-  render(<MobileStorage accounts={accounts} onUpgrade={upgrade} />);
+  const Mounted = (props) => <MobileStorage {...props} prefs={useMobileStoragePrefs()} />;
+  render(<Mounted accounts={accounts} onUpgrade={upgrade} />);
   await screen.findByTestId('download-mode');
 }
 const click = async (node) =>

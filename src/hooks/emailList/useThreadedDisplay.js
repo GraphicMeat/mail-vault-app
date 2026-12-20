@@ -70,11 +70,12 @@ export function useThreadedDisplay({ displayEmails, searchActive, deferredThread
         thread.lastEmail = freshen(thread.lastEmail) || thread.emails[thread.emails.length - 1];
         rows.push({ type: 'thread', thread });
         if (unfold && expandedThreads.has(thread.threadId)) {
-          // A workspace checkbox is scoped to the filtered list. Sent
-          // context remains available in the reader and in classic rows.
+          // A workspace checkbox is scoped to the filtered list, but the
+          // Sent copies an INBOX list merges in stay: a reply you wrote is
+          // part of what you unfold, as in classic rows.
           const ordered = threadSortOrder === 'newest-first' ? [...thread.emails].reverse() : thread.emails;
           for (const email of ordered) {
-            if (visibleOnly && !freshByKey.has(emailKey(email))) continue;
+            if (visibleOnly && !email._fromSentFolder && !freshByKey.has(emailKey(email))) continue;
             rows.push({ type: 'thread-member', email, threadId: thread.threadId });
           }
         }

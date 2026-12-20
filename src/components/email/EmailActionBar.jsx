@@ -1,5 +1,6 @@
 import { MessageTools } from '../../ui/mail/Reader.jsx';
 import { useCompactReview } from '../ui/primitives.js';
+import { useFoldable } from '../../ui/workspace/useNarrow';
 import React, { memo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useUnsubscribeStore, unsubscribeTarget } from '../../stores/unsubscribeStore';
@@ -90,15 +91,17 @@ export const EmailActionBar = memo(function EmailActionBar({
     <SnoozePicker keys={[selectionKey(email, useMailStore.getState())]} anchorRect={snoozeRect} onClose={() => setSnoozeRect(null)} />
   );
   const compact = useCompactReview();
+  const foldable = useFoldable();
   const defaultReaderIds = DEFAULT_QUICK_ACTIONS.defaults.reader.entries.map(item => item.id).join('|');
   const useReaderDefaultGroups = config.mode === 'inline'
-    && (!compact || (document.documentElement.dataset.fold && variant !== 'chat' && !preview))
+    && (!compact || (foldable && variant !== 'chat' && !preview))
     && config.entries.map(item => item.id).join('|') === defaultReaderIds;
   const mainEntries = config.entries.filter(item => !['open', 'source', 'theme'].includes(item.action));
   const toolEntries = config.entries.filter(item => item.action === 'theme');
   const moreEntries = config.entries.filter(item => ['open', 'source'].includes(item.action));
   const groupedConfig = entries => ({ ...config, entries, favoriteId: null });
-  if (variant !== 'chat' && useReaderDefaultGroups && (!preview || onActionPreview)
+  // The compact workspace takes the sheet; the desktop keeps every everyday action direct.
+  if (compact && variant !== 'chat' && useReaderDefaultGroups && (!preview || onActionPreview)
       && config.palette === DEFAULT_QUICK_ACTIONS.defaults.reader.palette
       && !config.entries.some(entry => entry.color)) {
     return <>

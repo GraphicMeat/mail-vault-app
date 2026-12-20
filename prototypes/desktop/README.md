@@ -14,7 +14,7 @@ Of the original 35 desktop settings missing from mobile, 13 are now interactive 
 
 ### Try the latest eight
 
-- **Default email app** (S37). Open Mail preferences → Behavior. Choose MailVault and test the sample email link. In the Android preview compare Just once and Always, then clear the default. These choices only affect sample links in this demo.
+- **Default email app** (S37). Open Mail preferences → Behavior and choose Open Settings. The phone system chooses the email app, so the preview only records that the app asked to open the system settings.
 - **Daily tips, Lessons and Start the lessons again** (S62, S136, S137). Enable Daily tips in Behavior. Open a tip in the inbox or [start onboarding](http://127.0.0.1:5197/App/mobile.html?onboarding=1&profile=empty&device=iphone). Practice changing preview lines, assigning a swipe and archiving selected messages from a sample thread. Restart in Help & Support to reset progress and enable tips. Your saved preview and swipe settings stay in place.
 - **Recognize text in images** (S114). In Storage → Search index, enable attachment indexing and image recognition on the Premium profile. Search Offline for `marigold` to find Harbour House’s room card. Open `room-card.png` and turn on the scan icon to select the printed words. That preview control is independent of indexing. Disable image recognition in Search index and repeat the search. The browser uses prepared text from that sample image to simulate Apple Vision or Android text recognition.
 - **Mailboxes searched at once** (S116). Choose 1–5 in Search index on Premium. Search for `warmer` in All Inboxes and compare the number of batches. Free uses one mailbox at a time.
@@ -36,15 +36,15 @@ The browser checks use disposable demo profiles. Open a result to see the action
 3. Switch devices to repeat a test. **Rotate** and **Inset** let you check landscape and camera clearance. The four mobile layouts share one mobile mailbox per profile. Desktop has its own. Selecting another profile preserves the current profile’s data.
 4. **Export results for all devices** downloads a CSV with the 33 review cases, 69 feature groups and 202 indexed settings. The last six review cases cover the light inbox, Duo navigation, thread actions, search sheets, calendar and sound. Manual results are separate from automated smoke tests. Results stay in this browser on this origin and survive profile resets.
 
-## Open the packaged demo
+## Open the demo
 
-[Open MailVault](http://127.0.0.1:5197/App/) · [All demos](http://127.0.0.1:5197/App/mobile.html?device=desktop) · [Appearance](http://127.0.0.1:5197/App/?settings=appearance&section=window) · [Screenshot guide](http://127.0.0.1:5197/)
+[Open MailVault](http://127.0.0.1:5197/App/) · [All demos](http://127.0.0.1:5197/App/mobile.html?device=desktop) · [Appearance](http://127.0.0.1:5197/App/?settings=appearance&section=window)
 
-The package contains the browser app, a guide with 100 screenshots and a local Python 3 launcher. After extracting it on macOS, double-click `Start.command` or run `python3 preview.py` from the extracted directory. The launcher serves only this folder on the loopback interface. Use Control-C to stop it. If port 5197 is already in use, the launcher accepts `--port 5196`. The screenshot guide also opens offline from `index.html`. The app uses JavaScript modules and needs the local server.
+These links assume a report directory served on port 5197 (see [UI coverage](../../tests/ui/README.md)). The app uses JavaScript modules and needs a local server.
 
 ## Try it on different screens
 
-Select **Test center → All devices** in the sidebar. Switch between desktop, iPad, iPhone, Duo folded and Duo open. Use **Rotate** to turn a device. Choose a task in the menu to try search, selection, a conversation, Contacts, Notes to Self, Insights or Settings. The device bar stays outside the letter and the settings window. The guide keeps the three earlier design studies under **Earlier designs**.
+Select **Test center → All devices** in the sidebar. Switch between desktop, iPad, iPhone, Duo folded and Duo open. Use **Rotate** to turn a device. Choose a task in the menu to try search, selection, a conversation, Contacts, Notes to Self, Insights or Settings. The device bar stays outside the letter and the settings window.
 
 - [Light inbox in Stone](http://127.0.0.1:5197/App/?theme=light&palette=stone&panel=search) — Every light palette has white message rows. The selected row keeps its highlight. Try collapsing the sidebar or switching to iPad to check the icons and badges.
 - [Duo open](http://127.0.0.1:5197/App/mobile.html?device=fold-open&rotate=landscape&theme=dark&thread=launch) — Open folders from the top left. The diagonal arrows on the right expand the reader and restore the list. The pencil opens Compose. While reading, use the three grouped buttons to delete, move or reply. Switch to [Duo folded](http://127.0.0.1:5197/App/mobile.html?device=fold-closed&theme=light&thread=launch) for a single pane. The arrow now returns to the list.
@@ -83,7 +83,7 @@ The current workspace puts account navigation, storage location, filtering and v
 | [Date & time](http://127.0.0.1:5197/App/?settings=appearance&section=date-time) | Date and time formatting |
 | [Quick actions](http://127.0.0.1:5197/App/?settings=appearance&section=quick-actions) | Row, selection and reader actions, styles, colors and per-view choices |
 
-Mail preferences includes keyboard shortcuts, trackpad swipes, deletion behavior and notifications. Accounts includes groups. Views manages saved searches and layouts. The screenshot guide links to the remaining advanced pages, including storage, backup, privacy and diagnostics.
+Mail preferences includes keyboard shortcuts, trackpad swipes, deletion behavior and notifications. Accounts includes groups. Views manages saved searches and layouts.
 
 ## Scope of the simulation
 
@@ -119,7 +119,7 @@ node prototypes/desktop/check-views.mjs
 node node_modules/vite/bin/vite.js build --config prototypes/desktop/vite.config.mjs
 ```
 
-The development URL is `http://127.0.0.1:5199/`. The standalone build is in `prototypes/desktop/dist/`. The screenshot guide and launcher belong to the separate package, with the build under `App/` and captures under `Screenshots/`. The build-time substitutions in the prototype target this checkout’s component structure and should be rechecked after production markup changes.
+The development URL is `http://127.0.0.1:5199/`. The standalone build is in `prototypes/desktop/dist/`. The build-time substitutions in the prototype target this checkout’s component structure. A substitution whose anchor no longer matches fails the build.
 
 With Playwright and Chromium available, run these checks against the development server.
 
@@ -129,6 +129,6 @@ node prototypes/desktop/check-duo.mjs
 node prototypes/desktop/check-sounds.mjs
 ```
 
-To repeat the full interaction audit, run the packaged demo locally. From the project root, run `node prototypes/desktop/qa/run.mjs /path/to/preview` with the directory that contains `App/`. This runs all four browser suites against port 5197 and writes `Checks.html`, `Checks.csv` and `Mobile.html` in that directory. The report generator rejects duplicate or missing device and item pairs. Each result describes the specific workflow exercised. Coverage of a feature group does not imply every combination of settings or failure conditions was tested.
+To repeat the full interaction audit, run `npm run test:ui`, which builds the demo under `App/` in a report directory. Against an existing report, run `node prototypes/desktop/qa/run.mjs /path/to/report` from the project root. This runs all four browser suites against port 5197 and writes `Checks.html`, `Checks.csv` and `Mobile.html` in that directory. The report generator rejects duplicate or missing device and item pairs. Each result describes the specific workflow exercised. Coverage of a feature group does not imply every combination of settings or failure conditions was tested.
 
-Optionally set `URL` to another local MailVault preview with a trailing slash and `PLAYWRIGHT_MODULE` to the installed Playwright module. This worktree uses a preview-only source overlay for the phone UI from `65ff37343` on top of `95353a85d`. The built package is self-contained.
+Optionally set `URL` to another local MailVault preview with a trailing slash and `PLAYWRIGHT_MODULE` to the installed Playwright module.

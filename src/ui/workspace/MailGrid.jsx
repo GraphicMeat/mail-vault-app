@@ -162,7 +162,7 @@ function Cell({
         subject,
         preview,
         editing && thread
-          ? deskText('{count} of {total} selected', { count: row.picked, total: thread.messageCount }) +
+          ? deskText('{count} of {total} selected', { count: row.picked, total: thread.messageCount ?? members.length }) +
             '. ' +
             deskText('{count} shown', { count: t('common.emailCount', { count: members.length }) })
           : null,
@@ -184,7 +184,7 @@ function Cell({
       data-current={row.current || undefined}
       data-member={row.member || undefined}
       data-thread-count={thread?.messageCount}
-      data-partial={(editing && thread && row.picked > 0 && row.picked < thread.messageCount) || undefined}
+      data-partial={(editing && thread && row.picked > 0 && row.picked < members.length) || undefined}
       underlay={unifiedInbox && <AccountRowMarks enabled email={email} accountColors={accountColors} />}
     >
       <MailCell
@@ -350,7 +350,8 @@ export function MailGrid({
       preview,
       member: item.type === 'thread-member',
       current: members.some((m) => selKey(m) === current),
-      picked: thread?.emails.filter((m) => selected.has(selKey(m))).length,
+      // Over the members the row can select, so select-all never reads as partial.
+      picked: thread && members.filter((m) => selected.has(selKey(m))).length,
       checked: members.some((m) => selected.has(selKey(m))),
     };
   });

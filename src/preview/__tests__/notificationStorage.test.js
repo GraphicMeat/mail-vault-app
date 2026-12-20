@@ -71,6 +71,55 @@ it('patches just the edited account rules and preserves imported folders and oth
   });
 });
 
+it('edits a rule the engine could not read without resetting its watched folders', async () => {
+  const accountId = 'a1';
+  const engine = window.__TAURI__.core.invoke;
+  const invoke = vi.spyOn(window.__TAURI__.core, 'invoke').mockImplementation((command, args) =>
+    command === 'daemon_rpc' && args.method === 'mobile.accountSettings.get' && args.params.accountId === accountId
+      ? Promise.reject(new Error('busy')) : engine(command, args));
+  await reload();
+  invoke.mockClear();
+  const quietHours = { enabled: true, start: '22:30', end: '06:00' };
+  useSettingsStore.getState().setAccountQuietHours(accountId, quietHours);
+  await flushSafeStorage();
+  expect(invoke).toHaveBeenCalledWith('daemon_rpc', {
+    method: 'mobile.accountSettings.set', params: { accountId, values: { quietHours } },
+  });
+});
+
+// The store fills an unread rule with on-and-Inbox defaults, so turning it on matches them.
+// The engine still gets the switch, and only the switch.
+it('turns on a rule the engine could not read, sending only the switch', async () => {
+  const accountId = 'a1';
+  const folders = ['INBOX', 'Projects/Alpha'];
+  await daemonCall('mobile.accountSettings.set', { accountId, values: { notify: false, notifyFolders: folders } });
+  const engine = window.__TAURI__.core.invoke;
+  const invoke = vi.spyOn(window.__TAURI__.core, 'invoke').mockImplementation((command, args) =>
+    command === 'daemon_rpc' && args.method === 'mobile.accountSettings.get' && args.params.accountId === accountId
+      ? Promise.reject(new Error('busy')) : engine(command, args));
+  await reload();
+  invoke.mockClear();
+  useSettingsStore.getState().setAccountNotificationEnabled(accountId, true);
+  await flushSafeStorage();
+  expect(invoke).toHaveBeenCalledWith('daemon_rpc', {
+    method: 'mobile.accountSettings.set', params: { accountId, values: { notify: true } },
+  });
+  invoke.mockRestore();
+  expect(await daemonCall('mobile.accountSettings.get', { accountId })).toMatchObject({ notify: true, notifyFolders: folders });
+});
+
+it('keeps the other preference writes when the privacy flag write fails', async () => {
+  await reload();
+  const engine = window.__TAURI__.core.invoke;
+  vi.spyOn(window.__TAURI__.core, 'invoke').mockImplementation((command, args) =>
+    command === 'daemon_rpc' && args.method === 'mobile.settings.set' && 'notificationPreview' in args.params
+      ? Promise.reject(new Error('refused')) : engine(command, args));
+  const { notificationSettings } = useSettingsStore.getState();
+  useSettingsStore.setState({ notificationSettings: { ...notificationSettings, showPreview: false, sound: 'Ping' } });
+  await expect(flushSafeStorage()).rejects.toThrow('refused');
+  expect(await daemonCall('mobile.prefs.get')).toMatchObject({ mailChime: 'Ping' });
+});
+
 it('keeps priority sender additions, quiet-hours exceptions and removals in native preferences', async () => {
   const match = 'team@example.test';
   await reload();

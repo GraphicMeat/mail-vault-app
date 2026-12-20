@@ -10,6 +10,9 @@ vi.mock('lucide-react', () => {
 });
 vi.mock('../../i18n/index.js', () => ({ t: key => key, useT: () => (key, vars) => (vars ? `${key}:${JSON.stringify(vars)}` : key) }));
 
+const layout = vi.hoisted(() => ({ narrow: false }));
+vi.mock('../../ui/workspace/useNarrow', async (importOriginal) => ({ ...await importOriginal(), useNarrow: () => layout.narrow }));
+
 let useMailStoreMock;
 let useFieldStoreMock;
 vi.mock('../../stores/mailStore', () => ({
@@ -54,10 +57,17 @@ beforeEach(() => {
     setValue: vi.fn(async () => true),
   }));
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); layout.narrow = false; });
 
 describe('the property strip in the reader', () => {
-  it('closes the field disclosure when the reader moves to another email', () => {
+  it('shows the fields inline on the desktop, not behind a disclosure', () => {
+    const { container } = render(<FieldStrip email={email} />);
+    expect(container.querySelector('details')).toBeNull();
+    expect(screen.getAllByTestId(/^field-name-/).length).toBeGreaterThan(0);
+  });
+
+  it('closes the compact workspace field disclosure when the reader moves to another email', () => {
+    layout.narrow = true;
     const { container, rerender } = render(<FieldStrip email={email} />);
     const disclosure = () => container.querySelector('details.reader-fields');
     expect(disclosure().open).toBe(false);

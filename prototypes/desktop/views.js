@@ -155,11 +155,15 @@ function predicate(def, accounts, folder, tags, fields, phone) {
       return false;
     if (['blocked', 'outside'].includes(senderState(def, from)) || !includes(lower(address(m.from)), senders))
       return false;
-    if (search?.to && !lower(m.to.map(address).join(' ')).includes(lower(search.to))) return false;
-    if (search?.subject && !lower(m.subject).includes(lower(search.subject))) return false;
+    // Saved searches carry the app's operators at the top level (viewDefFromSearch).
+    const to = search?.to ?? def.to;
+    const subject = search?.subject ?? def.subject;
+    const exclude = search?.exclude ?? def.excludeTerms;
+    if (to && !lower(m.to.map(address).join(' ')).includes(lower(to))) return false;
+    if (subject && !lower(m.subject).includes(lower(subject))) return false;
     const matches = (row) => {
       const text = body(row);
-      return includes(text, query) && !search?.exclude?.some((word) => text.includes(lower(word)));
+      return includes(text, query) && !exclude?.some((word) => text.includes(lower(word)));
     };
     if (!phone || !search) return matches(m);
     return (

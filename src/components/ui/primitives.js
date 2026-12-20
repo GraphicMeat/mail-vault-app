@@ -37,7 +37,10 @@ export function ReviewRows({ children }) { return children; }
 export const NavigationList = 'ul';
 export const NavigationItem = 'li';
 
-export const WorkspaceNavigation = 'div';
+// The review build's navigation takes the foldable's reply hand-off; a div must not.
+export function WorkspaceNavigation({ duoReply: _duoReply, ...props }) {
+  return createElement('div', props);
+}
 
 export const ReviewNotice = null;
 export const RecipientCopies = null;

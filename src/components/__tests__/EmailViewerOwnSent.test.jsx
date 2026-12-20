@@ -40,7 +40,7 @@ function renderViewer(mailbox, to = [{ address: 'a@example.test' }]) {
     emails: [email], sortedEmails: [email], savedEmailIds: new Set(), archivedEmailIds: new Set(),
   });
   const { container } = render(<EmailViewer />);
-  return within(container.querySelector('.reader-message-tools'));
+  return within(container.querySelector('.email-action-bar'));
 }
 
 beforeEach(() => {

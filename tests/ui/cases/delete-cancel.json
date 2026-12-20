@@ -1,0 +1,60 @@
+{
+  "title": "Cancel deleting a selection and keep it selected",
+  "covers": {
+    "src/components/DeleteConfirmModal.jsx": "4-c4dcb5cdae6bbf2b16a4"
+  },
+  "desktop": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": ".desk-list-tools button[aria-label=\"Select messages\"]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=email-row] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=selection-action-bar] [data-quick-action=deleteServer] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "dialog.desk-sheet button:has-text(\"Cancel\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=selection-action-bar]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": ".desk-list-tools button[aria-label=\"Select messages\"]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=email-row] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=selection-action-bar] button[aria-label=\"Quick actions\"]",
+        "action": "click"
+      },
+      {
+        "selector": "[role=menuitem][data-quick-action=deleteServer]",
+        "action": "click"
+      },
+      {
+        "selector": "dialog.desk-sheet button:has-text(\"Cancel\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=selection-action-bar]",
+      "state": "visible"
+    }
+  }
+}

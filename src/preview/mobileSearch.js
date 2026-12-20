@@ -1,3 +1,4 @@
+import { dayStart, dayEnd } from '../utils/localDay';
 import { formatTag } from '../utils/searchTags';
 import { parseSearchQuery } from '../utils/searchQuery';
 import { viewDefFromRequest } from '../utils/viewDefFromSearch';
@@ -22,8 +23,8 @@ function filtersFor(query, filters) {
     unread: !!f.unread,
     exclude,
   };
-  if (f.dateFrom) criteria.dateFrom = Math.floor(new Date(f.dateFrom + 'T00:00:00').getTime() / 1000);
-  if (f.dateTo) criteria.dateTo = Math.floor(new Date(f.dateTo + 'T23:59:59').getTime() / 1000);
+  if (f.dateFrom) criteria.dateFrom = Math.floor(dayStart(f.dateFrom).getTime() / 1000);
+  if (f.dateTo) criteria.dateTo = Math.floor(dayEnd(f.dateTo).getTime() / 1000);
   return { criteria, tags, fields, folder: f.folder, location: f.location };
 }
 
@@ -43,6 +44,9 @@ function mailboxes(mail, prefs, folder) {
     return Array.from(new Set(paths.filter(Boolean)), (path) => ({ accountId, folder: path }));
   });
 }
+
+// The newest rows a search shows, as desktop's index (search_index DEFAULT_LIMIT).
+export const SEARCH_LIMIT = 500;
 
 const lower = (value) => String(value ?? '').toLocaleLowerCase();
 function matches(row, f) {
@@ -165,7 +169,8 @@ export async function searchPhone({ rpc, query, filters, mail, prefs, active }) 
         found.push(...response.rows);
         if (!response.cursor || response.cursor === cursor) break;
         cursor = response.cursor;
-      } while (active());
+        // Past the limit is enough to know the list is cut; never read the whole index.
+      } while (active() && found.length <= SEARCH_LIMIT);
     }
     const kept = await annotated(rpc, found, server ? tagIds : [], fieldSets.get(target.accountId) || []);
     for (const row of kept) rows.set(JSON.stringify([row.accountId, row.folder, row.uid]), row);
@@ -193,5 +198,8 @@ export async function searchPhone({ rpc, query, filters, mail, prefs, active }) 
           ? 'mobile.search.partial'
           : 'search.allSourcesFailed'
         : null;
-  return { rows: [...rows.values()].sort((a, b) => b.dateMs - a.dateMs), error, definition };
+  const sorted = [...rows.values()].sort((a, b) => b.dateMs - a.dateMs);
+  // `matched` is what was read, a floor once a folder was cut at the limit.
+  const coverage = sorted.length > SEARCH_LIMIT ? { matched: sorted.length, shown: SEARCH_LIMIT } : null;
+  return { rows: sorted.slice(0, SEARCH_LIMIT), error, definition, coverage };
 }

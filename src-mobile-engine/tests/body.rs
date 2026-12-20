@@ -201,6 +201,20 @@ fn body_fetches_only_text_parts() {
     assert_eq!(server.commands().len(), n, "a cached body went to the server");
 }
 
+/// On Demand keeps no copy of an opened body, but the list row still takes its snippet (the
+/// preview, and what ai.rs reads when no body is kept).
+#[test]
+fn an_opened_body_leaves_its_snippet_when_on_demand_keeps_no_copy() {
+    let server = MockImap::start(Scenario::new().mailbox(Mailbox::new("INBOX").push_msg(html_only(1, "<p>Hello there</p>"))));
+    let f = setup(&server);
+    f.engine.rpc("mobile.prefs.set", json!({ "fetchMode": "onDemand" })).unwrap();
+    assert_eq!(f.snippet(1), "");
+    assert_eq!(f.body(1)["gone"], false);
+    assert_eq!(f.snippet(1), "Hello there");
+    let kept: i64 = f.db().query_row("SELECT count(*) FROM bodies WHERE html IS NOT NULL", [], |r| r.get(0)).unwrap();
+    assert_eq!(kept, 0, "On Demand kept the body");
+}
+
 /// Owner decision 3: stripping tracking pixels is Premium, and the phone has no Premium yet. A
 /// free user's body keeps its pixel (found and counted); remote images, the pixel among them,
 /// stay blocked by the viewer until Load images.

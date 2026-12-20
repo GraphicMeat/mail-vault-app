@@ -556,6 +556,7 @@ pub(crate) fn prefs_set(engine: &Engine, params: Value) -> Result<Value, RpcErro
         let stored = encode(kind, value).ok_or_else(|| RpcError::Invalid(format!("{key} has a value it does not take")))?;
         writes.push((key.as_str(), stored));
     }
+    let mode_before = engine.read(crate::offline::mode).map_err(|e| RpcError::Internal(e.to_string()))?;
     engine
         .write(|c| {
             for (key, value) in &writes {
@@ -567,16 +568,13 @@ pub(crate) fn prefs_set(engine: &Engine, params: Value) -> Result<Value, RpcErro
     if let Some((_, v)) = writes.iter().find(|(k, _)| *k == crate::logs::VERBOSITY) {
         engine.shared().logs.set_verbose(crate::logs::is_verbose(Some(v.as_str())));
     }
-    if obj.contains_key("fetchMode") {
+    // A page that saves every preference sends the mode it already has: no clean-up then.
+    if obj.contains_key("fetchMode") && engine.read(crate::offline::mode).map_err(|e| RpcError::Internal(e.to_string()))? != mode_before {
         crate::offline::policy_changed(engine).map_err(|e| RpcError::Internal(e.to_string()))?;
     }
     if writes.iter().any(|(key, _)| key.starts_with("searchIndex") || *key == "fetchMode") {
         // The index worker compares the settings it holds against these, after its current unit.
-        if obj.keys().any(|key| key.starts_with("searchIndex")) && engine.read(crate::offline::mode).map_err(|e| RpcError::Internal(e.to_string()))? == "indexOnly" {
-            crate::search::request_rebuild(engine.shared());
-        } else {
-            crate::search::wake(engine.shared());
-        }
+        crate::search::wake(engine.shared());
     }
     prefs_get(engine, Value::Null)
 }
@@ -646,10 +644,8 @@ pub(crate) fn set_user_key(engine: &Engine, key: &str, value: &str) -> Option<Re
             let (kind, _) = local_pref(key)?;
             // Stored as text: a flag or number arrives as its text, read here as JSON first.
             let v = serde_json::from_str::<Value>(value).ok().filter(|v| encode(kind, v).is_some()).unwrap_or_else(|| json!(value));
-            return Some(match encode(kind, &v) {
-                Some(stored) => engine.write(|c| put_in(c, key, &stored)),
-                None => Err(EngineError::Db(format!("{key} has a value it does not take"))),
-            });
+            // Through prefs_set: its Premium check and side effects (fetchMode, search index).
+            return Some(prefs_set(engine, json!({ key: v })).map(|_| ()).map_err(|e| EngineError::Db(e.to_string())));
         }
     };
     Some(apply(engine, &p).map_err(|e| EngineError::Db(e.to_string())))

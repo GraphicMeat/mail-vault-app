@@ -10,6 +10,7 @@ import { useViewStore } from '../stores/viewStore';
 import { useSearchStore } from '../stores/searchStore';
 import { effectiveSearchMailboxConcurrency, hasPremiumAccess, useSettingsStore } from '../stores/settingsStore';
 import { useMailStore } from '../stores/mailStore';
+import { useTagStore } from '../stores/tagStore';
 import { flattenMailboxes } from '../stores/slices/unifiedHelpers';
 import { SUBTREE_PREFIX, mailboxDescendants } from '../services/workflows/mailboxTree';
 import { decodeImapUtf7 } from '../utils/imapUtf7';
@@ -137,7 +138,8 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
   const [draftFilters, setDraftFilters] = useState(searchFilters);
   const sheetFilters = SearchControls && showFilters ? draftFilters : searchFilters;
   const updateSheet = SearchControls ? patch => setDraftFilters(current => ({ ...current, ...patch })) : setSearchFilters;
-  const editSheet = (key, value) => updateSheet({ [key]: value });
+  // Classic filters apply at once and re-run an active search.
+  const editSheet = (key, value) => SearchControls ? updateSheet({ [key]: value }) : handleFilterChange(key, value);
   // The query as tags, plus the text being typed after them. The store keeps
   // one string, the tags joined (`serializeTags`).
   const [tags, setTags] = useState(() => tokenizeQuery(searchQuery));
@@ -164,7 +166,8 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
   const suggestScopeKey = useAccountStore(s => suggestionMailboxes(s, searchFilters.folder).join('\n'));
   const suggestMailboxes = useMemo(() => (suggestScopeKey ? suggestScopeKey.split('\n') : []), [suggestScopeKey]);
   const indexSuggestions = useSearchSuggestions(suggestAccounts.length ? draft : '', suggestAccounts, suggestMailboxes);
-  const suggestions = useTagChoices(draft, tags, indexSuggestions);
+  const labels = useTagStore(s => s.tags);
+  const suggestions = useTagChoices(draft, tags, indexSuggestions, labels);
   const [helpAnchor, setHelpAnchor] = useState(null);
   const [hintVisible, setHintVisible] = useState(false);
   const inputRef = useRef(null);
@@ -490,7 +493,11 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
             data-testid="search-filters-toggle"
             aria-expanded={showFilters}
             aria-label={t('search.searchFilters')}
-            onClick={() => { setDraftFilters(searchFilters); setShowFilters(true); }}
+            onClick={() => {
+              if (showFilters) return setShowFilters(false);
+              setDraftFilters(searchFilters);
+              setShowFilters(true);
+            }}
             className={`p-2 rounded-lg border transition-colors ${
               showFilters || searchFilters.sender || searchFilters.dateFrom || searchFilters.dateTo || searchFilters.hasAttachments
                 || searchFilters.starred || searchFilters.folder !== 'current'
@@ -572,7 +579,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
         <>
           <SearchShortcuts {...{ draft, tags, setDraft, searchActive, searchFilters,
               searchHistory, handleHistorySelect, removeSearchFromHistory, clearSearchHistory,
-              handleTagsChange, locationPicker, inputRef }}
+              handleTagsChange, locationPicker, inputRef, labels }}
               removeFilters={patch => { setSearchFilters(patch); performSearch(); }}
               popular={popularFilters.length > 0 && popularFiltersSection} />
             {helpAnchor && <SearchOperators onClose={closeHelp} apply={insertExample}
@@ -665,9 +672,8 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="min-w-0" data-testid="search-summary">
                   {shown < searchResults.length
-                    ? getLocale().startsWith('en') ? 'Showing ' + shown + ' of ' + searchResults.length + (searchResults.length === 1 ? ' result' : ' results')
-                      : t('list.emails', { shown, total: searchResults.length })
-                    : SearchControls && searchResults.length === 1 && getLocale().startsWith("en") ? "Found 1 result" : <T k="search.foundResults" vars={{ count: searchResults.length }}
+                    ? t('search.showingResults', { shown, count: searchResults.length })
+                    : SearchControls && searchResults.length === 1 ? t('search.foundOneResult') : <T k="search.foundResults" vars={{ count: searchResults.length }}
                      parts={[(s) => <span className="font-medium text-mail-text">{s}</span>]} />}
                   {!scopedToBranch && searchFilters.folder === 'current' && (unifiedInbox
                     ? t('search.inUnifiedFolder', { folder: currentFolderName })

@@ -1,15 +1,11 @@
 {
-  "title": "Edit a client field and reopen it in a thread",
+  "title": "Edit a client field in the reader",
   "covers": {
     "src/components/FieldStrip.jsx": "2-f9fdb3cb43cf7b28f759"
   },
   "desktop": {
     "route": "thread=launch",
     "steps": [
-      {
-        "selector": ".reader-fields :text-is(\"Fields\") >> nth=0",
-        "action": "click"
-      },
       {
         "selector": "[data-testid=field-input-ref-0]:visible >> nth=0",
         "action": "fill",
@@ -19,14 +15,6 @@
         "selector": "[data-testid=field-input-ref-0]:visible >> nth=0",
         "action": "press",
         "value": "Tab"
-      },
-      {
-        "selector": ".reader-fields :text-is(\"Fields\") >> nth=0",
-        "action": "click"
-      },
-      {
-        "selector": ".reader-fields :text-is(\"Fields\") >> nth=0",
-        "action": "click"
       }
     ],
     "expect": {
@@ -40,7 +28,12 @@
     "steps": [
       {
         "selector": ".reader-fields :text-is(\"Fields\") >> nth=0",
-        "action": "click"
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
       },
       {
         "selector": "[data-testid=field-input-ref-0]:visible >> nth=0",
@@ -54,11 +47,21 @@
       },
       {
         "selector": ".reader-fields :text-is(\"Fields\") >> nth=0",
-        "action": "click"
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
       },
       {
         "selector": ".reader-fields :text-is(\"Fields\") >> nth=0",
-        "action": "click"
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
       }
     ],
     "expect": {

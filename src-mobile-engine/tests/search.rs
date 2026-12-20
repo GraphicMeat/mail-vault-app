@@ -291,6 +291,32 @@ fn local_search_takes_desktops_filters_with_or_without_words() {
 }
 
 #[test]
+fn local_search_takes_subject_to_unread_and_exclude() {
+    let server = MockImap::start(Scenario::new().mailbox(mailbox(
+        "INBOX",
+        vec![mail(1, "Invoice one", "Pay.", 3), mail(2, "Invoice two", "Pay.", 2), mail(3, "Lunch invoice", "Soup.", 1)],
+    )));
+    let f = setup(&server);
+    f.sync(None);
+    let ids = |p: Value| uids(&search(&f.engine, p));
+    let a = f.account.as_str();
+    // Subject: words the subject line holds, alone or with words.
+    assert_eq!(ids(json!({ "accountId": a, "query": "", "subject": "lunch" })), vec![3]);
+    assert_eq!(ids(json!({ "accountId": a, "query": "invoice", "subject": "invoice t" })), vec![2]);
+    // To: a recipient the message carries, never the sender.
+    assert_eq!(ids(json!({ "accountId": a, "query": "", "to": "user@example.com" })), vec![3, 2, 1]);
+    assert!(ids(json!({ "accountId": a, "query": "", "to": "sender1@example.com" })).is_empty());
+    // Unread: read state as the phone has it.
+    f.act("seen", &[2], None);
+    assert_eq!(ids(json!({ "accountId": a, "query": "invoice", "unread": true })), vec![3, 1]);
+    // Exclude: a message holding any of the terms is left out.
+    assert_eq!(ids(json!({ "accountId": a, "query": "invoice", "exclude": ["lunch", "one"] })), vec![2]);
+    // A blank subject or to is no filter: alone, it lists nothing.
+    assert_eq!(search(&f.engine, json!({ "accountId": a, "query": "", "subject": "  " })), json!({ "rows": [], "cursor": null }));
+    assert_eq!(search(&f.engine, json!({ "accountId": a, "query": "", "to": " " })), json!({ "rows": [], "cursor": null }));
+}
+
+#[test]
 fn deleted_and_moved_rows_leave_the_index() {
     let server = MockImap::start(
         Scenario::new()

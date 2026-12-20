@@ -115,3 +115,22 @@ it('keeps the same nested folder scope for the mobile search and its saved view'
   expect(rows.map((row) => row.folder).sort()).toEqual(paths);
   expect(definition).toMatchObject({ accounts: ['a'], mailboxes: paths });
 });
+
+it('stops paging the local index past the newest rows a search shows and says it was cut', async () => {
+  const mail = { accounts: [{ id: 'a' }], activeAccountId: 'a', activeMailbox: 'INBOX', unifiedInbox: false, accountMailboxes: {} };
+  const rpc = vi.fn(async (method, args) => {
+    if (method === 'mobile.premium.status') return { premium: false };
+    if (method === 'mobile.tags.list') return { tags: [] };
+    if (method === 'mobile.fields.list') return { fields: [] };
+    if (method !== 'mobile.search.local') throw new Error(method);
+    const from = args.cursor ?? 0;
+    if (from >= 2000) return { rows: [], cursor: null };
+    const rows = Array.from({ length: 50 }, (_, i) => ({ accountId: 'a', folder: 'INBOX', uid: from + i + 1, dateMs: 1e12 - from - i }));
+    return { rows, cursor: from + 50 };
+  });
+  const result = await searchPhone({ mail, prefs: {}, query: 'is:starred', filters: { location: 'local' }, active: () => true, rpc });
+  expect(result.rows).toHaveLength(500);
+  expect(result.rows[0].uid).toBe(1);
+  expect(result.coverage).toEqual({ matched: 550, shown: 500 });
+  expect(rpc.mock.calls.filter(([m]) => m === 'mobile.search.local').length).toBeLessThan(40);
+});

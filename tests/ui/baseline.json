@@ -320,7 +320,7 @@
     "src/components/ConfirmDialog.jsx": "3-f38633a7611b82adea46",
     "src/components/ContactsPicker.jsx": "7-ffaf5e36bc4dba3ad2ae",
     "src/components/DeleteConfirmModal.jsx": "4-5dd0f49d0585a1feb159",
-    "src/components/EmailList.jsx": "30-b45be0c4d410a1c956d8",
+    "src/components/EmailList.jsx": "17-02c5e5e10f7e406d72d3",
     "src/components/EmailRow.jsx": "12-8c87fae959fa412b1d63",
     "src/components/EmailViewer.jsx": "13-1e1fb97ff84daae46976",
     "src/components/ExplorerView.jsx": "21-e02275433c0a141e564e",
@@ -793,7 +793,7 @@
     "src/ui/workspace/Lists.jsx": "6-a8e36a7e712fe3b11423",
     "src/ui/workspace/MailGrid.jsx": "5-6bc8ca83af49f32bcbe3",
     "src/ui/workspace/ResponsiveNavigation.jsx": "17-964c32668c3da0d6500b",
-    "src/ui/workspace/Search.jsx": "10-1c8ebd47e11e0440a8f5",
+    "src/ui/workspace/Search.jsx": "10-756c3f5640122a1c6fdd",
     "src/ui/workspace/controls.jsx": "9-905655ea3a3ad2b353cb",
     "src/ui/workspace/screens.jsx": "22-7d0f2fada6dd8f926cdc"
   }

@@ -10,6 +10,8 @@ export function createDemoBackend(options) {
   const backend = withViews(withSettings(enhanceCollections(create(options))));
   let defaultMail = false;
   let hasDemoKey = false;
+  // The phone's Default email app only opens the system settings.
+  let defaultMailSettings = 0;
   return {
     ...backend,
     reset() {
@@ -18,7 +20,7 @@ export function createDemoBackend(options) {
       return backend.reset();
     },
     exportState() {
-      return { ...backend.exportState(), desktopSearchSamples: true, defaultMail, hasDemoKey };
+      return { ...backend.exportState(), desktopSearchSamples: true, defaultMail, hasDemoKey, defaultMailSettings };
     },
     restoreState(stored) {
       defaultMail = !!stored.defaultMail;
@@ -43,6 +45,7 @@ export function createDemoBackend(options) {
         method === 'accounts_switch_transport'
       )
         return accountPatch(backend, method, params);
+      if (method === 'mobile_default_mail_settings') return void defaultMailSettings++;
       if (method === 'oauth2_google_clients') return { mailvault: true, default: 'thunderbird' };
       if (method === 'gravatar') return demoPicture(params.email);
       if (method === 'smtp_send_email' && /^rejected@/i.test(params.account?.fromEmail || ''))

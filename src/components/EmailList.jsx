@@ -197,6 +197,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const syncSelectedThread = useSelectionStore(s => s.syncSelectedThread);
   const selectedThread = useSelectionStore(s => s.selectedThread);
   const setEmailsSelected = useSelectionStore(s => s.setEmailsSelected);
+  const setSelection = useSelectionStore(s => s.setSelection);
   const clearSelection = useSelectionStore(s => s.clearSelection);
   const clearSearch = useSearchStore(s => s.clearSearch);
   const getChatEmails = useMessageListStore(s => s.getChatEmails);
@@ -509,8 +510,9 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
       return;
     }
 
-    // Only merge INBOX + Sent when viewing an INBOX; other folders use their own emails
-    const usesMerged = !ReviewMailList && !searchActive && userAddress?.length > 0 && mergesSent;
+    // Only merge INBOX + Sent when viewing an INBOX; other folders use their own emails.
+    // A Starred or Attachments filter narrows the list itself, so it keeps the filtered rows.
+    const usesMerged = !extra.starred && !extra.attachments && !searchActive && userAddress?.length > 0 && mergesSent;
     const emails = usesMerged
       ? filterUnread(getChatEmails(), unreadOnly, selectedEmailId, e => selectionKey(e, useMailStore.getState()), unreadKeep)
       : displayEmails;
@@ -532,7 +534,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     }, 0);
 
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [isExplorer, searchActive, displayEmails, sentEmails, emailListGrouping, archivedSize, userAddress, mergesSent, activeMailbox, alertCount, unreadOnly, unreadKeep, selectedEmailId]);
+  }, [isExplorer, searchActive, displayEmails, sentEmails, emailListGrouping, archivedSize, userAddress, mergesSent, activeMailbox, alertCount, unreadOnly, unreadKeep, selectedEmailId, extra]);
 
   const { displayRowCache, emailKey, threadedDisplay } = useThreadedDisplay({ displayEmails, searchActive, deferredThreads, expandedThreads, threadMode, threadSortOrder, visibleOnly: !!ReviewMailList });
 
@@ -649,7 +651,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const orderedRows = useMemo(() => isExplorer ? null : emailListGrouping === 'sender'
     ? senderGroups?.flatMap(group => group.topics.flatMap(topic => topic.emails.map(email => ({ email }))))
     : threadedDisplay, [isExplorer, emailListGrouping, senderGroups, threadedDisplay]);
-  const eligible = useShownMail({ shown, rows: orderedRows, origin, scope, explorer: isExplorer, keyOf: selKey, store: useMailStore });
+  const eligible = useShownMail({ shown, rows: orderedRows, origin, scope, explorer: isExplorer, keyOf: selKey, store: useMailStore, settling: loading || viewLoading });
   const selectionRows = useMemo(() => [...eligible.values()], [eligible]);
   const loaded = searchActive ? hits.length : loadedMessages.length;
   const total = searchActive ? (viewTotal ?? loaded) : Math.max(loaded, viewMode === 'local' ? 0 : shownTotal);
@@ -670,7 +672,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
 
   // Placeholders while a folder switch or a view is still loading.
   const renderMailGrid = ReviewMailList && ((rows, rowKey, itemProps, viewport) => (
-    <ReviewMailList eligible={eligible} key={scope}
+    <ReviewMailList eligible={eligible} key={JSON.stringify([activeAccountId, activeMailbox, viewMode, activeViewId, !!searchActive])}
             unifiedInbox={unifiedInbox} accountColors={accountColors}
             renderActions={(members, id, point) => <RowQuickActions openAt={point} emails={members} actions={rowActions}
               identity={id} onRequestDelete={requestRowDelete} onActionStart={handleRowActionStart} onClose={closeRowMenu} />}
@@ -688,10 +690,11 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
 
   const skeletonRows = <EmailListSkeleton rowHeight={ROW_HEIGHT} />;
 
-  const listActions = { isExplorer, searchActive, viewMode, unreadOnly, toggleUnreadOnly, timelineVisible, toggleTimelineVisible, emailListGrouping, setEmailListGrouping, viewConfig, activeView, hideToggleOffered, clearViewOverride, setListView, setShowSearch, selectedEmailIds, clearSelection, setEditingList, editingList };
+  const listActions = { isExplorer, searchActive, viewMode, unreadOnly, toggleUnreadOnly, timelineVisible, toggleTimelineVisible, emailListGrouping, setEmailListGrouping, viewConfig, activeView, hideToggleOffered, clearViewOverride, setListView, setShowSearch, selectedEmailIds, clearSelection, setEditingList, editingList,
+    leaveSearch: () => useSearchStore.getState().setSearchInList?.(false) };
   return (
     <div data-stacked={stacked || undefined} className="mail-list flex flex-col h-full min-h-0 overflow-hidden">
-      <div data-tauri-drag-region="deep" data-testid="email-list-header" className="mail-list-header">
+      <div data-tauri-drag-region="deep" data-testid="email-list-header" className="mail-list-header" data-fold-slot="lead-bar">
         <div className="flex items-start justify-between gap-3 min-w-0">
           <div className="min-w-0 flex-1">
             <h2 data-testid="mailbox-title" className="text-lg font-semibold text-mail-text truncate" title={unifiedGroup && activeMailbox === 'UNIFIED' ? pa(mailboxTitle, 'name') : mailboxTitle}>
@@ -714,7 +717,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
         onLoadMore={!searchActive && !isExplorer && viewMode !== 'local' && hasMoreEmails ? loadMoreEmails : null}
         loadingMore={loadingMore}
         onBulk={!import.meta.env.ARIA_PHONE && !searchActive && !isExplorer && !activeViewId ? openBulkModal : null}
-        dateRange={isExplorer ? null : dateRange} onClose={() => setDatesOpen(false)} />}
+        dateRange={isExplorer ? null : dateRange} onClose={() => setDatesOpen(false)}
+        onSelect={setEmailsSelected} onReplace={setSelection} />}
       {ReviewMailList && <ActiveFilters {...{ unreadOnly, toggleUnreadOnly, viewMode, extra, setExtra, isExplorer,
         timelineVisible, emailListGrouping, setEmailListGrouping, toggleTimelineVisible }}
         showList={() => setListView('list')} />}

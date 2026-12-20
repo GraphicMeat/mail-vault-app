@@ -404,15 +404,12 @@ describe('BlitzTiles', () => {
       await waitFor(() => expect(openRender).toHaveBeenCalledTimes(2));
       expect(openRender.mock.calls[1][0].theme).toEqual({ mode: 'light' });
     });
-    it('reopens the document when the reader colours change, including custom colours', async () => {
+    it('a palette change reopens the doc', async () => {
       openRender.mockResolvedValue({ docId: 1, rev: 1, meta: meta() });
       const { rerender } = render(tiles({ theme: { dark: true, palette: 'graphite' } }));
       await screen.findAllByTestId('blitz-tile');
       expect(openRender).toHaveBeenCalledTimes(1);
       rerender(tiles({ theme: { dark: true, palette: 'teal' } }));
-      // Built-in palettes share neutral paper. A custom reader still has its own colours.
-      expect(openRender).toHaveBeenCalledTimes(1);
-      rerender(tiles({ theme: { dark: true, palette: 'custom' } }));
       await waitFor(() => expect(openRender).toHaveBeenCalledTimes(2));
     });
   });

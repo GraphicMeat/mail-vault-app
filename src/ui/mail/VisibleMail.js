@@ -16,9 +16,9 @@ function orderedMail(eligible, rows, keyOf) {
   return [...ordered.values()];
 }
 
-export function useShownMail({ shown, rows, origin, scope, explorer, keyOf, store }) {
+export function useShownMail({ shown, rows, origin, scope, explorer, keyOf, store, settling = false }) {
   const previous = useRef();
-  const eligible = useMemo(() => new Map(shown.map((m) => [keyOf(m), m])), [shown, keyOf, scope]);
+  const eligible = useMemo(() => new Map(shown.map((m) => [keyOf(m), m])), [shown, keyOf]);
   const ordered = useMemo(
     () => (rows ? orderedMail(eligible, rows, keyOf) : [...eligible.values()]),
     [eligible, rows, keyOf],
@@ -26,8 +26,10 @@ export function useShownMail({ shown, rows, origin, scope, explorer, keyOf, stor
   useLayoutEffect(() => {
     const before = previous.current;
     const next = { ordered, eligible, scope, explorer, origin };
-    previous.current = next;
     const release = publishVisibleMail(next);
+    // A reload can dip the rows mid-load: prune against the settled list.
+    if (settling && before?.origin === origin && before.scope === scope) return release;
+    previous.current = next;
     // A deliberate pick in the reader may include a Sent reply. Keep it
     // through ordinary repaints, but don't carry it across a scope change.
     const { selectedEmailIds: keys, selectedEmailSnapshots, setSelection } = store.getState();
@@ -43,7 +45,7 @@ export function useShownMail({ shown, rows, origin, scope, explorer, keyOf, stor
       if (keep.length !== keys.size) setSelection(keep, [...eligible.values()], selectedEmailSnapshots);
     }
     return release;
-  }, [scope, origin, explorer, eligible, ordered, store]);
+  }, [scope, origin, explorer, eligible, ordered, store, settling]);
   return eligible;
 }
 
@@ -56,12 +58,15 @@ export function listCount(translate, shown, loaded, total, unread) {
 
 // Delete goes to the same mounted action as a click. The receiving action
 // checks eligibility and opens the normal review, including the undo policy.
+// A mounted surface owns the key: it consumes the event whether it acts or
+// declines, so a declined Delete does nothing. The app's raw delete command
+// runs only when no surface is mounted.
 export function useDeleteShortcut(surface, run) {
   useLayoutEffect(() => {
     const event = 'mail:delete-' + surface;
     const handle = (event) => {
       event.preventDefault();
-      run();
+      if (!run(event)) event.detail?.onCancel?.();
     };
     window.addEventListener(event, handle);
     return () => window.removeEventListener(event, handle);

@@ -15,8 +15,8 @@ import featureFix from './featureFix.mjs';
 import accountsFix from './accountsFix.mjs';
 import systemFix from './systemFix.mjs';
 import mobileAccounts from './mobileAccounts.mjs';
-import mobileShell from './mobileShell.mjs';
 import mobileStorage from './mobileStorage.mjs';
+import { patch } from './patch.mjs';
 
 const root = resolve('prototypes/desktop');
 const local = (file) => resolve(root, file);
@@ -39,14 +39,14 @@ const workspace = {
       );
     }
     if (!id.endsWith('/src/hooks/useSettingsWindow.js')) return;
-    return code.replace(
+    return patch(code, id, [
       'useReducer(transition, INITIAL_STATE)',
       `useReducer(transition, INITIAL_STATE, state => {
       const url = new URLSearchParams(location.search);
       const tab = url.get("settings");
       return tab ? transition(state, {type:"open", tab, section:url.get("section"),labelKey:url.get("label"),sessionAdvanced:url.get('tier')!=='regular'}) : state;
     })`,
-    );
+    ]);
   },
   resolveId(source, importer) {
     if (importer === resolve('src/demo/main.jsx') && source === './DemoShell.jsx')
@@ -76,7 +76,6 @@ export default {
     accountsFix,
     systemFix,
     mobileAccounts,
-    mobileShell,
     mobileStorage,
     platform,
     ...demo.plugins,

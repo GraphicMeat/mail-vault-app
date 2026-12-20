@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SearchBar } from '../../../components/SearchBar';
 import { EmailList } from '../../../components/EmailList';
 import { useSearchStore } from '../../../stores/searchStore';
@@ -9,6 +9,7 @@ import { useTagStore } from '../../../stores/tagStore';
 import { useSettingsStore } from '../../../stores/settingsStore';
 import { selectionKey } from '../../../stores/slices/unifiedHelpers';
 import { useMailStore } from '../../../stores/mailStore';
+import { useViewHideStore } from '../../../stores/viewHideStore';
 import { MailGrid } from '../../workspace/MailGrid';
 import { DateSelection } from '../DateSelection';
 import { viewDefFromRequest } from '../../../utils/viewDefFromSearch';
@@ -17,10 +18,16 @@ import { visibleMail } from '../../../utils/visibleMail';
 
 // Vite aliases the primitives in packaged builds. Exercise the same search
 // component here, replacing only the call that would contact a mail service.
+const reviewMounts = vi.hoisted(() => ({ count: 0 }));
 vi.mock('../../../components/ui/primitives.js', async (original) => ({
   ...(await original()),
   SearchControls: (await import('../../workspace/Search')).SearchControls,
-  ReviewMailList: (props) => <MailGrid {...props} />,
+  ReviewMailList: function Review(props) {
+    React.useEffect(() => {
+      reviewMounts.count += 1;
+    }, []);
+    return <MailGrid {...props} />;
+  },
 }));
 
 const settings = useSettingsStore.getState();
@@ -130,6 +137,54 @@ it('applies a list filter before selecting by date and excludes filtered sibling
   expect([...useMailStore.getState().selectedEmailIds]).toEqual(['account:INBOX:2']);
 });
 
+// The filter preview counts the list the person will see, so it follows the hide state while open.
+it('recounts the filter preview when the hidden view mail changes', () => {
+  const hide = useViewHideStore.getState();
+  useSettingsStore.setState({ emailListView: 'list', emailListGrouping: 'chronological', threadMode: 'flat', hideViewMail: true });
+  useMailStore.setState({
+    accounts: [{ id: 'account', email: 'account@example.test' }],
+    sortedEmails: messages,
+    emails: messages,
+    totalEmails: messages.length,
+    loading: false,
+  });
+  try {
+    render(<EmailList />);
+    fireEvent.click(screen.getByRole('button', { name: 'Filters and view' }));
+    expect(screen.getByRole('button', { name: 'Show 3 emails' })).toBeTruthy();
+    act(() => useViewHideStore.setState({ keys: new Set(['account|INBOX|1']) }));
+    expect(screen.getByRole('button', { name: 'Show 2 emails' })).toBeTruthy();
+  } finally {
+    useViewHideStore.setState(hide);
+  }
+});
+
+// A new list (entering or leaving search) starts fresh; refining the same list keeps its state.
+it('remounts the list on entering search, not on a new run or the Unread toggle', () => {
+  // unreadOnly lives in the mail store; useUiStore is only a selector over it.
+  const unreadOnly = useMailStore.getState().unreadOnly;
+  useSettingsStore.setState({ emailListView: 'list', emailListGrouping: 'chronological', threadMode: 'flat' });
+  useMailStore.setState({
+    accounts: [{ id: 'account', email: 'account@example.test' }],
+    sortedEmails: messages,
+    emails: messages,
+    totalEmails: messages.length,
+    loading: false,
+  });
+  try {
+    render(<EmailList />);
+    const before = reviewMounts.count;
+    act(() => useSearchStore.setState({ searchActive: true, searchResults: messages, activeSearchId: 'one' }));
+    expect(reviewMounts.count).toBe(before + 1);
+    act(() => useSearchStore.setState({ activeSearchId: 'two' }));
+    act(() => useMailStore.setState({ unreadOnly: true }));
+    act(() => useMailStore.setState({ unreadOnly: false }));
+    expect(reviewMounts.count).toBe(before + 1);
+  } finally {
+    useMailStore.setState({ unreadOnly });
+  }
+});
+
 it('shows loaded scope and selects only the matching year with real message snapshots', () => {
   const close = vi.fn(),
     load = vi.fn();
@@ -143,6 +198,8 @@ it('shows loaded scope and selects only the matching year with real message snap
       scope="Inbox"
       onLoadMore={load}
       onClose={close}
+      onSelect={useMailStore.getState().setEmailsSelected}
+      onReplace={useMailStore.getState().setSelection}
     />,
   );
   expect(screen.getByText('3 of 12 loaded')).toBeTruthy();
@@ -175,12 +232,33 @@ it('filters thread checkboxes to listed messages but reports the full conversati
   );
   const row = screen.getByRole('row');
   expect(row.getAttribute('data-partial')).toBe('true');
+  // The label counts the whole conversation, not only the listed members.
+  expect(row.getAttribute('aria-label')).toContain('1 of 3 selected');
   fireEvent.click(row);
   expect(select).toHaveBeenCalledWith(messages.slice(0, 2), false);
 });
 
+it('reads a thread as fully picked once every listed member is ticked', () => {
+  const eligible = new Map(messages.slice(0, 2).map((m) => [m.uid, m]));
+  const thread = { threadId: 'abc', messageCount: 3, emails: messages, lastEmail: messages[2] };
+  render(
+    <MailGrid
+      label="Inbox"
+      rows={[{ type: 'thread', thread }]}
+      rowKey={() => 'abc'}
+      selKey={keyOf}
+      eligible={eligible}
+      selected={new Set([1, 2])}
+      editing
+      monthHeaders={new Set()}
+      select={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole('row').getAttribute('data-partial')).toBeNull();
+});
+
 it('scopes commands to the currently mounted list and dispatches delete once', () => {
-  const remove = vi.fn();
+  const remove = vi.fn(() => true);
   function List({ shown }) {
     useShownMail({ shown, origin: 'inbox', scope: 'starred', keyOf, store: useMailStore });
     useDeleteShortcut('selection', remove);
@@ -194,6 +272,36 @@ it('scopes commands to the currently mounted list and dispatches delete once', (
   unmount();
   expect(visibleMail()).toBeUndefined();
   expect(window.dispatchEvent(new Event('mail:delete-selection', { cancelable: true }))).toBe(true);
+});
+
+it('keeps ticked rows through a mid-load dip and prunes once the list settles', () => {
+  function List({ shown, settling }) {
+    useShownMail({ shown, origin: 'inbox', scope: 'all', keyOf, store: useMailStore, settling });
+    return null;
+  }
+  const { rerender } = render(<List shown={messages} settling={false} />);
+  useMailStore.getState().setSelection([1], messages);
+  rerender(<List shown={[]} settling />);
+  expect([...useMailStore.getState().selectedEmailIds]).toEqual([1]);
+  rerender(<List shown={messages} settling={false} />);
+  expect([...useMailStore.getState().selectedEmailIds]).toEqual([1]);
+  rerender(<List shown={messages.slice(1)} settling={false} />);
+  expect([...useMailStore.getState().selectedEmailIds]).toEqual([]);
+});
+
+// A declined Delete does nothing: the surface said no, so the app's raw delete must not run.
+it('consumes the delete event even when the mounted surface declines', () => {
+  const decline = vi.fn(() => false);
+  function List() {
+    useDeleteShortcut('selection', decline);
+    return null;
+  }
+  render(<List />);
+  const onCancel = vi.fn();
+  expect(window.dispatchEvent(new CustomEvent('mail:delete-selection', { cancelable: true, detail: { onCancel } }))).toBe(false);
+  expect(decline).toHaveBeenCalledOnce();
+  // DuoBar ticked rows for the review: a decline gives back the selection they replaced.
+  expect(onCancel).toHaveBeenCalledOnce();
 });
 
 it('saves the resolved native scope without retaining credentials in views', () => {

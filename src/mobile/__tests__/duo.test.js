@@ -95,10 +95,14 @@ describe('watchDuo', () => {
     // phone that cluster reaches about 227pt down (device screenshot, 12-16).
     expect(root.style.getPropertyValue('--mv-rail-top')).toBe('230px');
     expect(root.style.getPropertyValue('--mv-corner')).toBe('16px');
+    // The workspace's action strip (fold.css `edge`): narrower than the status rail, its first
+    // button just under the clock.
+    expect(root.style.getPropertyValue('--mv-edge')).toBe('72px');
+    expect(root.style.getPropertyValue('--mv-edge-top')).toBe('114px');
     win.resize(393, 852);
     expect(root.hasAttribute('data-fold')).toBe(false);
     expect(root.hasAttribute('data-rail')).toBe(false);
-    for (const name of ['--mv-rail', '--mv-rail-top', '--mv-corner']) expect(root.style.getPropertyValue(name)).toBe('');
+    for (const name of ['--mv-rail', '--mv-rail-top', '--mv-corner', '--mv-edge', '--mv-edge-top']) expect(root.style.getPropertyValue(name)).toBe('');
   });
 
   it('leaves another phone unmarked', () => {
@@ -255,6 +259,42 @@ describe('Duo styles', () => {
 
   it('main.jsx watches for the Duo before the first paint', () => {
     expect(src('main.jsx')).toMatch(/watchDuo\(window, document\.documentElement\)/);
+  });
+});
+
+describe('workspace action strip (fold slots)', () => {
+  const ui = (name) => readFileSync(resolve(__dirname, '../../ui', name), 'utf8');
+  const fold = readFileSync(resolve(__dirname, '../../styles/fold.css'), 'utf8');
+  const selectors = (sheet) => [...sheet.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{/g)]
+    .map((m) => m[1].trim()).filter((sel) => sel && !sel.startsWith('@'));
+
+  it('the bar styles only itself: no fold rule beside a component, nothing a plain phone can match', () => {
+    for (const name of readdirSync(resolve(__dirname, '../../ui/mail')).filter((f) => f.endsWith('.css'))) {
+      expect(ui('mail/' + name), name).not.toMatch(/\[data-(fold|rail)[\]=]/);
+    }
+    for (const sel of selectors(ui('mail/duo.css')).flatMap((s) => s.split(','))) expect(sel, sel).toMatch(/\.duo-/);
+  });
+
+  it('each element the foldable places marks itself with a slot that fold.css places', () => {
+    const marks = {
+      strip: ui('mail/DuoBar.jsx'), edge: ui('mail/DuoBar.jsx'), lead: ui('mail/DuoBar.jsx'),
+      'lead-bar': readFileSync(resolve(__dirname, '../../components/EmailList.jsx'), 'utf8'),
+      bar: ui('mail/Reader.jsx'), tools: ui('mail/Reader.jsx'),
+      pane: readFileSync(resolve(__dirname, '../../App.jsx'), 'utf8'),
+      sheet: ui('mail/Sheet.jsx'),
+    };
+    for (const [slot, source] of Object.entries(marks)) {
+      expect(source, slot).toContain(`data-fold-slot="${slot}"`);
+      expect(fold, slot).toMatch(new RegExp(`\\[data-fold-slot=${slot}\\]`));
+    }
+    expect(readFileSync(resolve(__dirname, '../../components/ui/ToastDock.jsx'), 'utf8')).toMatch(/data-fold-slot=\{`toasts-\$\{edge\}`\}/);
+    expect(fold).toMatch(/\[data-fold-slot\^=toasts\]/);
+  });
+
+  it('sizes the strip from the device profile and gates it on the fold, not on the desk build', () => {
+    expect(fold).toMatch(/:root\[data-fold\] \{[^}]*--fold-edge: max\(var\(--mv-edge\), var\(--safe-right, 0px\)\)/);
+    expect(fold).toMatch(/:root\[data-fold\]\[data-rail\] \[data-fold-slot=edge\] \{[^}]*top: var\(--mv-edge-top\)/);
+    expect(fold).not.toMatch(/data-desk/);
   });
 });
 

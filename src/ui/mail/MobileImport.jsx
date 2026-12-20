@@ -34,13 +34,8 @@ export function MobileImport({ onAdded }) {
       try {
         if (added.current || reply.existing.length) await reloadAccounts(first?.id);
         if (reply.settingsApplied) {
-          const { useSettingsStore } = await import('../../stores/settingsStore');
-          const { useThemeStore } = await import('../../stores/themeStore');
-          const { hydratePhone } = await import('../../preview/storage');
-          const { setLocale } = await import('../../i18n');
-          const saved = await hydratePhone();
-          await Promise.all([useSettingsStore.persist.rehydrate(), useThemeStore.persist.rehydrate()]);
-          if (saved.language) await setLocale(saved.language);
+          const { reloadPhoneSettings } = await import('../../preview/storage');
+          await reloadPhoneSettings();
         }
       } catch (error) {
         window.dispatchEvent(new CustomEvent('aria-phone-error', { detail: error.message }));

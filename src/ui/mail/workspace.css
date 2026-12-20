@@ -325,7 +325,7 @@ html[data-shell='mobile'] .attachment-preview-header {
   display: grid;
   grid-template-columns: minmax(0, 1fr) max-content;
   gap: 2px 8px;
-  padding: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 4px) calc(var(--duo-edge, var(--phone-right, 0px)) + 12px)
+  padding: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 4px) calc(var(--fold-edge, var(--phone-right, 0px)) + 12px)
     6px calc(var(--phone-left, 0px) + 12px);
 }
 html[data-shell='mobile'] .attachment-preview-header [role='toolbar'] {

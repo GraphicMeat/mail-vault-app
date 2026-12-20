@@ -113,32 +113,39 @@ pub(crate) fn bounds(shared: &Shared, account: &str, now: i64) -> Bounds {
 // The per-account window remains stored in every mode. A global All mail
 // choice therefore never overwrites a shorter range on an individual account.
 const PAUSED: &str = "offline.cleared";
+/// Clear's deletes are still to run (the index worker clears it once they are done; an engine
+/// open asks again). Downloads and copies wait while it is set.
+const DISCARD: &str = "offline.discardDue";
+
+pub(crate) fn discard_due(c: &Connection) -> rusqlite::Result<bool> {
+    Ok(crate::settings::get_in(c, DISCARD)?.is_some())
+}
 
 pub(crate) fn mode(c: &Connection) -> rusqlite::Result<String> {
     Ok(crate::settings::get_in(c, "fetchMode")?.unwrap_or_else(|| "keepRecent".into()))
 }
 
 pub(crate) fn keep_bodies(c: &Connection) -> rusqlite::Result<bool> {
-    Ok(crate::settings::get_in(c, PAUSED)?.is_none() && mode(c)? != "onDemand")
+    Ok(crate::settings::get_in(c, PAUSED)?.is_none() && !discard_due(c)? && mode(c)? != "onDemand")
 }
 
 pub(crate) fn active(shared: &Shared) -> bool {
     shared.read(keep_bodies).unwrap_or(false)
 }
 
-fn account_ids(engine: &Engine) -> Result<Vec<String>, EngineError> {
-    engine.read(|c| {
+fn account_ids(shared: &Shared) -> Result<Vec<String>, EngineError> {
+    shared.read(|c| {
         let mut st = c.prepare("SELECT id FROM accounts")?;
         let ids = st.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
         Ok(ids)
     })
 }
 
-fn drop_downloads(engine: &Engine, ids: &[String]) -> Result<(), EngineError> {
+fn drop_downloads(shared: &Shared, ids: &[String]) -> Result<(), EngineError> {
     for id in ids {
         // Only the engine's regenerable, prefetched attachment directory.
         // Drafts, outbox, deleted-mail recovery and leased exports are separate.
-        if let Some(dir) = attachments_dir(engine.shared(), id) {
+        if let Some(dir) = attachments_dir(shared, id) {
             if let Err(e) = std::fs::remove_dir_all(dir) {
                 if e.kind() != std::io::ErrorKind::NotFound {
                     return Err(EngineError::Db(e.to_string()));
@@ -146,38 +153,60 @@ fn drop_downloads(engine: &Engine, ids: &[String]) -> Result<(), EngineError> {
             }
         }
     }
-    lock(&engine.shared().offline.att_retry).clear();
+    lock(&shared.offline.att_retry).clear();
     Ok(())
 }
 
+/// Ends the pause after Clear: Download now, a new download mode or a new account asks for mail.
+pub(crate) fn unpause(c: &Connection) -> rusqlite::Result<()> {
+    c.execute("DELETE FROM settings WHERE key = ?1", [PAUSED]).map(|_| ())
+}
+
+/// The download mode changed (`mobile.prefs.set`). The clean-up runs on the index worker.
 pub(crate) fn policy_changed(engine: &Engine) -> Result<(), EngineError> {
-    let selected = engine.read(mode)?;
-    if selected == "onDemand" {
-        discard_copies(engine, &account_ids(engine)?)?;
-    } else if selected == "indexOnly" {
-        drop_downloads(engine, &account_ids(engine)?)?;
-    } else {
-        // A zero-byte Index Only marker is never a full message.
-        engine.write(|c| c.execute("DELETE FROM bodies WHERE parts_json IS NULL AND html IS NULL AND text IS NULL AND bytes = 0", []))?;
-    }
+    engine.write(unpause)?;
+    crate::search::request_policy(engine.shared(), false);
     engine.offline_wake();
     Ok(())
 }
 
-fn discard_copies(engine: &Engine, ids: &[String]) -> Result<(), EngineError> {
+/// The index worker's clean-up after a mode change (for the mode as it is now) or Clear (`discard`).
+pub(crate) fn apply_policy(shared: &Shared, discard: bool) {
+    if let Err(e) = clean_up(shared, discard) {
+        shared.log(&format!("[offline] clean-up: {e}"));
+    }
+    wake(shared);
+}
+
+fn clean_up(shared: &Shared, discard: bool) -> Result<(), EngineError> {
+    let (selected, due) = shared.read(|c| Ok((mode(c)?, discard_due(c)?)))?;
+    if discard || due || selected == "onDemand" {
+        discard_copies(shared, &account_ids(shared)?)?;
+        shared.write(|c| c.execute("DELETE FROM settings WHERE key = ?1", [DISCARD]))?;
+        Ok(())
+    } else if selected == "indexOnly" {
+        drop_downloads(shared, &account_ids(shared)?)
+    } else {
+        // A zero-byte Index Only marker is never a full message.
+        shared.write(|c| c.execute("DELETE FROM bodies WHERE parts_json IS NULL AND html IS NULL AND text IS NULL AND bytes = 0", []))?;
+        Ok(())
+    }
+}
+
+fn discard_copies(shared: &Shared, ids: &[String]) -> Result<(), EngineError> {
     // Keep headers (including local flag changes), pending operations, drafts
     // and account settings. Rebuild from those headers without residual text.
     for id in ids {
         loop {
-            let n = engine.write(|c| {
+            let n = shared.write(|c| {
                 c.execute("DELETE FROM bodies WHERE account_id=?1 AND (folder, uid) IN (SELECT folder, uid FROM bodies WHERE account_id=?1 LIMIT 200)", [id])
             })?;
             if n == 0 { break; }
-            engine.shared().bulk_gate();
+            shared.bulk_gate();
         }
     }
-    crate::search::request_rebuild(engine.shared());
-    drop_downloads(engine, ids)
+    crate::search::request_rebuild(shared);
+    drop_downloads(shared, ids)
 }
 
 #[derive(Deserialize)]
@@ -187,7 +216,8 @@ struct ClearParams {
 }
 
 /// Only clear the accounts for which the phone showed its question. Keep the
-/// pause across launches and network changes, until an explicit Download now.
+/// pause across launches and network changes, until [`unpause`]. The copies go
+/// on the index worker ([`apply_policy`]).
 pub(crate) fn clear(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let mut p: ClearParams = parse(params)?;
     p.account_ids.sort();
@@ -198,12 +228,13 @@ pub(crate) fn clear(engine: &Engine, params: Value) -> Result<Value, RpcError> {
             return Ok(false);
         }
         crate::settings::put_in(c, PAUSED, "true")?;
+        crate::settings::put_in(c, DISCARD, "true")?;
         Ok(true)
     }).map_err(internal)?;
     if !matches {
         return Err(RpcError::Invalid("accounts changed".into()));
     }
-    discard_copies(engine, &p.account_ids).map_err(internal)?;
+    crate::search::request_policy(engine.shared(), true);
     Ok(json!({ "cleared": true }))
 }
 
@@ -465,7 +496,7 @@ pub(crate) fn left(shared: &Shared, account: &str, now: i64) -> Result<Left, Eng
         let bodies: i64 = c.query_row(
             "SELECT count(*) FROM messages m JOIN folders f ON f.account_id = m.account_id AND f.path = m.folder
              WHERE m.account_id = ?1 AND m.date_ms >= ?2 AND m.out_of_window_ms IS NULL AND m.local_deleted IS NULL AND f.noselect = 0
-               AND NOT EXISTS (SELECT 1 FROM bodies b WHERE b.account_id = m.account_id AND b.folder = m.folder AND b.uid = m.uid)
+               AND NOT EXISTS (SELECT 1 FROM bodies b WHERE b.account_id = m.account_id AND b.folder = m.folder AND b.uid = m.uid AND b.last_access_ms >= 0)
                AND NOT EXISTS (SELECT 1 FROM body_retry r WHERE r.account_id = m.account_id AND r.folder = m.folder AND r.uid = m.uid AND r.next_ms > ?3)",
             (account, b.fetch_from, now),
             |r| r.get(0),
@@ -836,10 +867,9 @@ struct NowParams {
 /// asked for again at once, and the foreground downloader looks for work now.
 pub(crate) fn download_now(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: NowParams = parse(params)?;
-    if p.account_id.is_none() {
-        engine.write(|c| c.execute("DELETE FROM settings WHERE key = ?1", [PAUSED])).map_err(internal)?;
-        crate::search::wake(engine.shared());
-    }
+    // The pause is global: a Download now of one account ends it too.
+    engine.write(unpause).map_err(internal)?;
+    crate::search::wake(engine.shared());
     engine
         .write(|c| match &p.account_id {
             Some(a) => c.execute("UPDATE body_retry SET next_ms = 0 WHERE account_id = ?1", [a]),
@@ -1051,6 +1081,83 @@ mod tests {
         assert_eq!(details()["accounts"][0]["offline"], 2);
         assert_eq!(details()["accounts"][0]["window"], "1m");
         assert_eq!(search(), 1);
+    }
+
+    /// The pause after Clear is global and ends with any request for mail: Download now (of one
+    /// account too), a new download mode, or a new account (Clear covered only the accounts it
+    /// was asked for). While paused, a message the user opens is still kept.
+    #[test]
+    fn a_clear_pauses_downloads_until_mail_is_asked_for_again() {
+        let mut mb = Mailbox::new("INBOX");
+        mb.add(mail(1, 1));
+        let server = MockImap::start(Scenario::new().mailbox(mb));
+        let f = fx(&server);
+        let idle = || {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while !f.e.search_idle() {
+                assert!(Instant::now() < deadline, "the index never went idle");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let cleared = || f.e.rpc("mobile.offline.get", json!({})).unwrap()["cleared"] == true;
+        let clear = || {
+            f.e.rpc("mobile.offline.clear", json!({ "accountIds": [f.account] })).unwrap();
+            assert!(cleared());
+            idle();
+        };
+        crate::sync::sync_now_for_test(f.e.shared(), &f.account, Some("INBOX"));
+        clear();
+        f.e.rpc("mobile.message.body", json!({ "accountId": f.account, "folder": "INBOX", "uid": 1 })).unwrap();
+        assert_eq!(f.count("SELECT count(*) FROM bodies WHERE text IS NOT NULL OR html IS NOT NULL"), 1, "an opened body was not kept");
+
+        f.e.rpc("mobile.offline.downloadNow", json!({ "accountId": f.account })).unwrap();
+        assert!(!cleared(), "Download now of one account kept the pause");
+        clear();
+        f.e.rpc("mobile.prefs.set", json!({ "fetchMode": "indexOnly" })).unwrap();
+        assert!(!cleared(), "a new download mode kept the pause");
+        f.e.rpc("mobile.prefs.set", json!({ "fetchMode": "keepRecent" })).unwrap();
+        clear();
+
+        let added = f
+            .e
+            .rpc(
+                "mobile.accounts.add",
+                json!({ "email": "v@example.test", "password": "pw", "imapHost": server.host(), "imapPort": server.port(), "security": "none", "smtpHost": server.host(), "smtpPort": server.smtp_port(), "smtpSecurity": "starttls" }),
+            )
+            .unwrap();
+        let other = added["account"]["id"].as_str().unwrap().to_string();
+        assert!(!cleared(), "a new account stayed paused");
+        assert!(crate::sync::download_now_for_test(f.e.shared(), &other, false).is_ok());
+        let kept: i64 = f.e.read(|c| c.query_row("SELECT count(*) FROM bodies WHERE account_id = ?1", [&other], |r| r.get(0))).unwrap();
+        assert_eq!(kept, 1, "the new account downloaded nothing");
+    }
+
+    /// Download now right after Clear, before the worker ran Clear's deletes: nothing is
+    /// downloaded until they ran, so they never take a copy fetched after the Clear.
+    #[test]
+    fn download_now_waits_for_a_pending_clear() {
+        let mut mb = Mailbox::new("INBOX");
+        mb.add(mail(1, 1));
+        let server = MockImap::start(Scenario::new().mailbox(mb));
+        let f = fx(&server);
+        crate::sync::sync_now_for_test(f.e.shared(), &f.account, Some("INBOX"));
+        // A Clear the worker has not reached yet.
+        f.e.write(|c| {
+            crate::settings::put_in(c, PAUSED, "true")?;
+            crate::settings::put_in(c, "offline.discardDue", "true")
+        })
+        .unwrap();
+        f.e.rpc("mobile.offline.downloadNow", json!({})).unwrap();
+        f.download();
+        assert_eq!(f.count("SELECT count(*) FROM bodies"), 0, "downloaded before Clear's deletes ran");
+        crate::search::request_policy(f.e.shared(), true);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !f.e.search_idle() {
+            assert!(Instant::now() < deadline, "the index never went idle");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        f.download();
+        assert_eq!(f.count("SELECT count(*) FROM bodies"), 1, "nothing downloaded after the Clear ran");
     }
 
     /// The window replaces the fixed 90 days: a wider one lists older mail, `all` (Premium) lists

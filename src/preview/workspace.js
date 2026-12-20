@@ -154,7 +154,7 @@ function bindSearch(){
         return account?[header(row,account,row.folder)]:[];
       });
       search.getState().showRows(rows);
-      search.setState({searchViewDefinition:result.definition,searchError:result.error});
+      search.setState({searchViewDefinition:result.definition,searchError:result.error,searchIndexCoverage:result.coverage});
       if(!result.error||rows.length)settings.getState().addSearchToHistory(text);
     }catch(error){if(token===query){search.setState({isSearching:false,searchError:error.message});fail(error)}}
   }});

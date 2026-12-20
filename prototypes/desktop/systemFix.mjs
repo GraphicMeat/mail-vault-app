@@ -1,5 +1,6 @@
 // Keep native pickers, helper tasks and diagnostics entirely within this demo.
 import { resolve } from 'node:path';
+import { patch } from './patch.mjs';
 
 export default {
   name: 'desktop-systemFix',
@@ -74,7 +75,7 @@ export default {
         : shown?.warning && <p role="status" className="text-xs text-mail-warning">Daily {shown.warning.direction} usage is {Math.round(shown.warning.fraction*100)}% of the limit.</p>}`,
       );
     } else if (id.endsWith('/views/DataUsageView.jsx')) {
-      code = code.replaceAll('type="number"', 'type="number" step="any"');
+      code = patch(code, id, ['type="number"', 'type="number" step="any"', 'all']);
     } else if (id.endsWith('/LogsSettings.jsx')) {
       change(
         "const { ask } = await import('@tauri-apps/plugin-dialog');",
