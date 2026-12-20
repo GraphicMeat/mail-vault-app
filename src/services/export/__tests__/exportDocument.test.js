@@ -194,6 +194,12 @@ describe('buildMessageDocument parts', () => {
     expect(buildMessageDocument({ message, bodyHtml: body, part: 'body' })).toContain('color:#000 !important');
   });
 
+  it('body, dark: near-white backgrounds share one white so Dark Reader gives them one shade', () => {
+    const body = '<table bgcolor="#f8f9fa"><tr><td>hi</td></tr></table>';
+    expect(buildMessageDocument({ message, bodyHtml: body, part: 'body', theme: 'dark' })).not.toContain('#f8f9fa');
+    expect(buildMessageDocument({ message, bodyHtml: body, part: 'body' })).toContain('#f8f9fa');
+  });
+
   it('extraHead lands after the stylesheet, inside the head', () => {
     const html = buildMessageDocument({ message, bodyHtml: '<p>hi</p>', part: 'body', extraHead: '<meta name="x">' });
     expect(html).toMatch(/<\/style><meta name="x"><\/head>/);

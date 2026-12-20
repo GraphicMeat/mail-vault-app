@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: in dark mode, HTML mail with white cards on a light grey page (such as Google Cloud notices) showed a patchwork of different dark boxes. Near-white backgrounds now share one dark shade, in the reader and in dark exports.
+
 - Fixed: Social export was greyed out when exporting a conversation (from its row or the Export thread button). It is offered there too and makes an image of the message open in the reader, or the newest one.
 
 - Changed: the inbox and reader share the same controls on desktop and phone. Search opens recent searches and tags in separate sheets. You can select mail by year or date range and act on individual messages in a conversation.

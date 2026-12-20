@@ -7,6 +7,7 @@ import {
   stripInlineColorImportant,
   neutralizeEmailDarkScheme,
   buildEmailIframeHtml,
+  flattenNearWhiteBackgrounds,
 } from '../emailIframeTemplate';
 
 describe('getEmailBodyContent', () => {
@@ -136,6 +137,52 @@ describe('buildEmailIframeHtml dark-scheme suppression', () => {
     const out = buildEmailIframeHtml({ bodyHtml: mail, themeTag: 'light' });
     expect(out).toContain('color-scheme: light');
     expect(out).toContain('background: #ffffff');
+  });
+});
+
+// Dark Reader maps each light background to its own dark shade, so a mail
+// that layers #fff cards on a #f8f9fa page (Google Cloud trial notice) turns
+// into a patchwork of slightly different dark boxes. Neutral near-whites are
+// one paper colour in dark mode.
+describe('flattenNearWhiteBackgrounds', () => {
+  it('turns neutral near-white backgrounds into white in every form', () => {
+    const html = '<table bgcolor="#f8f9fa"><tr><td style="background-color:#F1F3F4;padding:0">'
+      + '<div style="background: rgb(232, 234, 237) url(x.png)">a</div>'
+      + "<p style='background:#fafafa'>b</p><td bgcolor=whitesmoke>c</td></tr></table>"
+      + '<style>.card{background-color:#fcfcfc;color:#202124}.x{background:#eee}</style>';
+    const out = flattenNearWhiteBackgrounds(html);
+    expect(out).toContain('bgcolor="#ffffff"');
+    expect(out).toContain('background-color:#ffffff;padding:0');
+    expect(out).toContain('background: #ffffff url(x.png)');
+    expect(out).toContain("background:#ffffff'");
+    expect(out).toContain('bgcolor=#ffffff');
+    expect(out).toContain('.card{background-color:#ffffff;color:#202124}');
+    expect(out).toContain('.x{background:#ffffff}');
+  });
+
+  it('keeps tinted, mid and dark backgrounds and text colours', () => {
+    const html = '<td style="background-color:#e8f0fe;color:#f8f9fa">a</td>'
+      + '<td bgcolor="#4285f4">b</td><td style="background:#cccccc">c</td>'
+      + '<td style="background:#1a73e8">d</td><td style="border-color:#f8f9fa">e</td>';
+    expect(flattenNearWhiteBackgrounds(html)).toBe(html);
+  });
+
+  it('leaves text that only mentions colours alone', () => {
+    const html = '<p>background:#f8f9fa is our grey</p>';
+    expect(flattenNearWhiteBackgrounds(html)).toBe(html);
+  });
+});
+
+describe('buildEmailIframeHtml near-white backgrounds', () => {
+  const body = '<table bgcolor="#f8f9fa"><tr><td style="background-color:#ffffff">x</td></tr></table>';
+
+  it('flattens them when Dark Reader will run', () => {
+    const out = buildEmailIframeHtml({ bodyHtml: body, themeTag: 'dark' });
+    expect(out).not.toContain('#f8f9fa');
+  });
+
+  it('leaves the light look untouched', () => {
+    expect(buildEmailIframeHtml({ bodyHtml: body, themeTag: 'light' })).toContain(body);
   });
 });
 
