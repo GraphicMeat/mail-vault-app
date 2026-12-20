@@ -8,8 +8,7 @@
 // notice that the feature is in MailVault on desktop), or the reason it is not on the phone. A
 // reason starting with `engine:` names a feature the phone engine does not have yet (to be built);
 // any other reason means the phone does not have it for good (window, tray, dock, keyboard,
-// desktop folders, desktop-only features). The parity guard
-// (src/mobile/__tests__/settingsParity.test.js) holds every `true` to a label the phone renders.
+// desktop folders, desktop-only features). The parity checks cover the shipping shared workspace and phone engine.
 import {
   User,
   Mail,
@@ -283,7 +282,7 @@ export const settingSearchGroups = [
     ['settings.accounts.removeAccount', 'account remove delete disconnect'],
   ] },
   { id: 'accounts', section: 'devices', sectionKey: 'settings.accounts.tabDevices', settings: [
-    ['settings.phoneSetup.title', 'mobile app phone iphone android set up qr code devices pair'],
+    ['settings.phoneSetup.title', 'mobile app phone iphone android set up qr code devices pair import accounts computer desktop receive setup transfer scan'],
     ['settings.transfer.title', 'export import transfer move migrate another computer new mac accounts passwords encrypted file'],
   ] },
   { id: 'views', settings: [
@@ -483,23 +482,14 @@ const DESKTOP_FEATURE = 'desktop feature';
 
 const NOT_ON_PHONE = {
   'window or tray: a phone app has no window to close to a tray': ['settings.behavior.closeToTray'],
-  'the default mail app is chosen in the phone system settings': ['settings.behavior.defaultMail.title'],
   'compose opens in its own window, a phone has one screen': ['settings.behavior.composeOpen.title'],
-  'sidebar layout: the phone has a drawer, not a sidebar': ['workspace.sidebarAccounts', 'workspace.sidebarItems', 'sidebar.customize.position', 'sidebar.customize.progressPosition', 'workspace.navigation'],
   'menu bar (Linux desktop window)': ['workspace.menuBar'],
-  'setting up the mobile app: the phone is the mobile app, it brings accounts in by QR code': ['settings.phoneSetup.title'],
   'keyboard shortcuts': ['shortcuts.keyboardShortcuts', 'settings.shortcuts.enableKeyboardShortcuts'],
-  'daily tips: the phone has no tips, they teach the desktop app': ['tips.setting.label', 'settings.lessons.title', 'settings.lessons.restart'],
   'update track: the phone updates through its app store': ['settings.behavior.updateTrackTitle', 'settings.behavior.updateTrackLabel', 'settings.behavior.updateTrackCheckNow'],
   'daemon always on: the phone has no background daemon to keep running': ['settings.daemon.alwaysOn.label'],
   'custom storage folder: the phone keeps mail in its app container': ['settings.storage.advancedCustomStorageFolder'],
   'pointer hover: a phone has no pointer': ['settings.appearance.rowHighlight', 'settings.dataUsage.showUsageHover'],
   'storage format: the phone keeps mail in SQLite, there is no on-disk format to choose': ['settings.storage.formatLabel'],
-  'empty vault: the phone keeps no vault to empty; removing an account removes its mail': ['settings.storage.dangerZone'],
-  'image text (OCR) runs on desktop only': ['settings.searchIndex.imageText'],
-  'the phone previews attachments in the system viewer (Quick Look), which selects text itself': ['settings.behavior.previewTextRecognition'],
-  'mailbox concurrency: a desktop search speed setting; the phone searches its own index': ['settings.searchIndex.concurrency'],
-  'download modes: the phone keeps a window of recent mail per account (Keep mail from the last)': ['settings.storage.downloadMode'],
   'runs from a portable drive, which a phone cannot': [
     'portable.title', 'portable.copyConfig', 'portable.copyMail', 'portable.removeFromHost', 'portable.newPassword',
     'settings.transfer.confirmPassword', 'portable.running.title', 'portable.currentPassword',
@@ -521,16 +511,32 @@ const NOT_ON_PHONE = {
   ],
 };
 const ENGINE_GAPS = {
-  'engine: search history and popular filters (the phone search keeps no history)': ['settings.behavior.search', 'settings.behavior.searchHistoryLimit', 'settings.behavior.popularFiltersPeriod', 'settings.behavior.numberPopularFiltersShow'],
   'engine: notification decision log (the background run decides and records nothing)': ['notifyPolicy.log.title'],
-  'engine: playing the new-mail sound on demand (no shell call plays it)': ['settings.notifications.previewSound'],
-  'engine: account groups (the phone keeps no group per account, and its switcher and drawer have no group sections)': ['settings.accounts.group', 'settings.accounts.groupColor', 'settings.groups.tabGroups', 'settings.groups.newGroup', 'settings.groups.changeIcon'],
   'engine: choosing the Google sign-in app (the phone keeps the client an account was signed in or imported with, and has no switch between them)': ['googleClient.settingsLabel'],
   'engine: switching a Microsoft account between Graph and IMAP (the phone keeps the transport it was added or imported with; a switch signs in again and re-files the mail)': ['account.msTransport'],
   'engine: AI provider choice (the phone has one endpoint)': ['ai.settings.provider'],
   'engine: hiding auto-tagged mail from the Inbox (the phone list does not hide tagged mail; a rule keeps its Inbox action for desktop)': ['autoTag.inboxAction'],
 };
+// The performance probe uses src/mobile/Settings.jsx. Its older controls are
+// independent of the production workspace mounted by src/preview/phone.js.
+const WORKSPACE_ONLY = [
+  'settings.accounts.group', 'settings.accounts.groupColor', 'settings.groups.tabGroups', 'settings.groups.newGroup', 'settings.groups.changeIcon',
+  'settings.behavior.search', 'settings.behavior.searchHistoryLimit', 'settings.behavior.popularFiltersPeriod', 'settings.behavior.numberPopularFiltersShow',
+  'workspace.sidebarAccounts', 'workspace.sidebarItems', 'sidebar.customize.position', 'sidebar.customize.progressPosition', 'workspace.navigation',
+  'settings.behavior.defaultMail.title',
+  'tips.setting.label',
+  'settings.lessons.title',
+  'settings.lessons.restart',
+  'settings.storage.dangerZone',
+  'settings.searchIndex.imageText',
+  'settings.searchIndex.concurrency',
+  'settings.storage.downloadMode',
+  'settings.phoneSetup.title',
+  'settings.behavior.previewTextRecognition',
+  'settings.notifications.previewSound',
+];
 const ON_PHONE = [
+  ...WORKSPACE_ONLY,
   'workspace.sidebarFolders',
   'lifecycle.setting.label',
   'settings.appearance.theme', 'settings.colors.palette', 'settings.icons.title', 'settings.appearance.emailViewerTheme',
@@ -584,6 +590,10 @@ export const MOBILE_SETTINGS = Object.freeze({
   ...Object.fromEntries(Object.entries(NOT_ON_PHONE).flatMap(([reason, keys]) => keys.map(key => [key, reason]))),
   ...Object.fromEntries(Object.entries(ENGINE_GAPS).flatMap(([reason, keys]) => keys.map(key => [key, reason]))),
 });
+export const PROBE_SETTINGS = Object.freeze({
+  ...MOBILE_SETTINGS,
+  ...Object.fromEntries(WORKSPACE_ONLY.map(key => [key, 'shared workspace only'])),
+});
 /** Every key listed in more than one of the three lists above (a guard test keeps it empty). */
 export const MOBILE_SETTINGS_DUPLICATES = (() => {
   const all = [...ON_PHONE, ...Object.values(NOT_ON_PHONE).flat(), ...Object.values(ENGINE_GAPS).flat()];
@@ -595,6 +605,7 @@ export const MOBILE_SETTINGS_DUPLICATES = (() => {
  * trackpad (`desktop key: phone key`): the phone's search shows and lands on the phone's label.
  */
 export const MOBILE_LABELS = Object.freeze({
+  'settings.phoneSetup.title': 'mobile.import.entry',
   'settings.notifications.enableDesktopNotifications': 'mobile.settings.notifyToggle',
   'settings.behavior.swipe.enabled': 'mobile.prefs.swipeRows',
 });
@@ -641,6 +652,7 @@ export const REGULAR_SECTIONS = Object.freeze({
 const REGULAR_STAND_INS = { language: 'appearance' };
 /** The settings (label keys) Regular pages show. Every other searchable setting is Advanced. */
 export const REGULAR_SETTINGS = new Set([
+  'settings.notifications.previewSound',
   'settings.appearance.theme', 'settings.colors.palette', 'settings.text.size',
   'settings.notifications.enableDesktopNotifications', 'settings.notifications.newEmailSound',
   'settings.behavior.sendDelay', 'settings.behavior.defaultMail.title', 'tips.setting.label',
@@ -745,6 +757,9 @@ export const mobileSearchPages = searchPages.filter(page => (page.keywords
   })
   // A page renamed after its one setting is found once, as that setting.
   .filter((page, _, all) => page.keywords || !all.some(other => other.keywords && other.id === page.id && other.labelKey === page.labelKey));
+
+export const probeSearchPages = mobileSearchPages.filter(page =>
+  !page.keywords || onPhone(PROBE_SETTINGS[page.settingKey || page.labelKey]));
 
 const CONTROL = 'input, select, textarea, button, [tabindex]';
 export const FOCUSABLE = 'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex="0"]';

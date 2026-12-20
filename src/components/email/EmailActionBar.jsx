@@ -1,3 +1,4 @@
+import { MessageTools } from '../../ui/mail/Reader.jsx';
 import { useCompactReview } from '../ui/primitives.js';
 import React, { memo, useState } from 'react';
 import { motion } from 'framer-motion';
@@ -90,11 +91,22 @@ export const EmailActionBar = memo(function EmailActionBar({
   );
   const compact = useCompactReview();
   const defaultReaderIds = DEFAULT_QUICK_ACTIONS.defaults.reader.entries.map(item => item.id).join('|');
-  const useReaderDefaultGroups = !compact && config.mode === 'inline' && config.entries.map(item => item.id).join('|') === defaultReaderIds;
+  const useReaderDefaultGroups = config.mode === 'inline'
+    && (!compact || (document.documentElement.dataset.fold && variant !== 'chat' && !preview))
+    && config.entries.map(item => item.id).join('|') === defaultReaderIds;
   const mainEntries = config.entries.filter(item => !['open', 'source', 'theme'].includes(item.action));
   const toolEntries = config.entries.filter(item => item.action === 'theme');
   const moreEntries = config.entries.filter(item => ['open', 'source'].includes(item.action));
   const groupedConfig = entries => ({ ...config, entries, favoriteId: null });
+  if (variant !== 'chat' && useReaderDefaultGroups && (!preview || onActionPreview)
+      && config.palette === DEFAULT_QUICK_ACTIONS.defaults.reader.palette
+      && !config.entries.some(entry => entry.color)) {
+    return <>
+      <MessageTools key={selectionKey(email, state)}
+        {...{ email, descriptors, onActionStart, moveButtonRef, display, keepsThread }} />
+      {snoozePicker}
+    </>;
+  }
   if (variant === 'chat' && useReaderDefaultGroups) return <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={{ duration: .15 }} className="email-action-bar email-action-chat">
     <div className="email-action-group email-action-main"><QuickActions surface="reader" config={groupedConfig(mainEntries)} descriptors={descriptors} display={display} preview={preview} buttonClassName="email-action-button" identity={`${email?._accountId}:${email?._mailbox}:${email?.uid}`} onActionStart={onActionStart} /></div>
     <div className="email-action-group email-action-tools">

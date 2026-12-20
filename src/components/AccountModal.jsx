@@ -1,3 +1,4 @@
+import { MobileImport } from '../ui/mail/MobileImport';
 import React, { useState, useRef, useEffect, useId } from 'react';
 import { useAccountStore } from '../stores/accountStore';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -792,6 +793,7 @@ export function AccountModal({ onClose, onSuccess }) {
         <div className="p-6 overflow-y-auto">
           {step === 1 ? (
             <div className="grid grid-cols-2 gap-2">
+              {import.meta.env.ARIA_PHONE && <MobileImport onAdded={onSuccess} />}
               {Object.entries(PROVIDER_CONFIGS()).map(([key, config]) => (
                 <button
                   key={key}

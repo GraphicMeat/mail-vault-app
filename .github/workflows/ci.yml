@@ -32,6 +32,13 @@ on:
       - 'vendor/**'
       - 'src-render/**'
       - 'src-tauri/**'
+      - 'src-tauri-mobile/**'
+      - 'prototypes/desktop/**'
+      - 'scripts/check-aria-sharing.mjs'
+      - 'scripts/aria-workspace.mjs'
+      - 'app.html'
+      - 'mobile.html'
+      - 'vite.*.config.*'
       - 'tests/**'
       - 'package.json'
       - 'package-lock.json'
@@ -65,7 +72,8 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          PATHS=(src src-core src-daemon src-mock-imap src-mock-jmap src-mobile-engine vendor src-render src-tauri tests
+          PATHS=(src src-core src-daemon src-mock-imap src-mock-jmap src-mobile-engine vendor src-render src-tauri src-tauri-mobile prototypes/desktop tests
+            scripts/check-aria-sharing.mjs scripts/aria-workspace.mjs app.html mobile.html ':(glob)vite.*.config.*'
             package.json package-lock.json Cargo.toml Cargo.lock
             ':(glob)vite.config.*' ':(glob)vitest.config.*'
             scripts/check-blitz-removal.sh .github/workflows/ci.yml)
@@ -83,6 +91,40 @@ jobs:
             echo "Last tested: ${LAST:-none}; HEAD: ${GITHUB_SHA}"
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
+
+  ui-coverage:
+    needs: gate
+    if: needs.gate.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      # On missing coverage, include the incomplete cases for the author.
+      # Never approve a new expectation or modify the source branch.
+      - run: npm run ui:sync
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ui-cases-for-review
+          path: tests/ui/cases/
+          retention-days: 7
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:ui
+        env:
+          JOBS: 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-coverage
+          path: prototypes/desktop/.cache/reports/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
 
   unit-integration:
     needs: gate

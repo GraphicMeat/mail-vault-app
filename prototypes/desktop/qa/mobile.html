@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>MailVault · Mobile settings comparison</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --paper: #fff;
+        --ink: #192029;
+        --muted: #515e6b;
+        --line: #dce1e6;
+        --soft: #f4f6f7;
+        --link: #0457a9;
+        --added: #00634c;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --paper: #151618;
+          --ink: #f7f7f7;
+          --line: #414348;
+          --muted: #c0c5cd;
+          --soft: #212327;
+          --link: #e2e8f0;
+          --added: #77dfbc;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: auto;
+        max-width: 1100px;
+        padding: 0 clamp(16px, 4vw, 48px) 48px;
+        color: var(--ink);
+        background: var(--paper);
+        font:
+          16px/1.48 -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          sans-serif;
+      }
+      nav,
+      .tools,
+      .actions {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px 18px;
+      }
+      nav {
+        padding: 16px 0;
+        border-bottom: 1px solid var(--line);
+        font-size: 14px;
+      }
+      nav b {
+        margin-right: auto;
+        font-size: 17px;
+      }
+      a {
+        color: var(--link);
+        font-weight: 550;
+        text-underline-offset: 3px;
+      }
+      a,
+      summary,
+      input,
+      select {
+        touch-action: manipulation;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 550;
+        padding: 8px 0;
+      }
+      details {
+        font-size: 14px;
+        color: var(--muted);
+      }
+      h1 {
+        margin: 36px 0 12px;
+        font-size: clamp(30px, 4vw, 42px);
+        line-height: 1.13;
+        letter-spacing: -0.03em;
+      }
+      p {
+        margin: 8px 0;
+        max-width: 75ch;
+      }
+      header {
+        padding-bottom: 20px;
+      }
+      header p {
+        line-height: 1.57;
+      }
+      .tools {
+        gap: 10px;
+        padding: 13px 0;
+        background: var(--paper);
+        border-block: 1px solid var(--line);
+      }
+      input,
+      select {
+        min-width: 0;
+        max-width: 100%;
+        min-height: 44px;
+        padding: 8px 11px;
+        font: inherit;
+        color: var(--ink);
+        background: var(--soft);
+        border-radius: 9px;
+        border: 1px solid var(--line);
+      }
+      input {
+        flex: 1 1 270px;
+      }
+      .count,
+      small {
+        display: block;
+        font-size: 14px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .count {
+        margin: 15px 0 7px;
+      }
+      section {
+        display: grid;
+        grid-template-columns: minmax(0, 32%) 1fr;
+        gap: 16px 36px;
+        padding: 20px 0;
+        border-bottom: 1px solid var(--line);
+        overflow-wrap: anywhere;
+      }
+      section > div {
+        min-width: 0;
+      }
+      section p {
+        margin: 0 0 6px;
+      }
+      h2 {
+        font-size: 18px;
+        letter-spacing: -0.012em;
+        line-height: 1.3;
+        margin: 4px 0 0;
+      }
+      strong {
+        display: block;
+        color: var(--muted);
+        font-size: 14px;
+        margin-bottom: 5px;
+      }
+      strong.added {
+        color: var(--added);
+      }
+      .actions {
+        font-size: 15px;
+      }
+      .actions a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 42px;
+      }
+      section details {
+        margin-top: 3px;
+      }
+      section details p {
+        color: var(--ink);
+      }
+      code {
+        font-size: 13px;
+        overflow-wrap: anywhere;
+      }
+      footer {
+        margin-top: 25px;
+        color: var(--muted);
+        font-size: 14px;
+      }
+      :focus-visible {
+        outline: 3px solid var(--link);
+        outline-offset: 3px;
+      }
+      @media (max-width: 680px) {
+        section {
+          grid-template-columns: 1fr;
+          gap: 12px;
+        }
+        input {
+          flex-basis: 100%;
+        }
+        select {
+          flex: 1 1 150px;
+          font-size: 16px;
+        }
+        nav b {
+          flex-basis: 100%;
+        }
+        .actions a {
+          min-height: 44px;
+        }
+        h1 {
+          margin-top: 24px;
+        }
+      }
+      @media (min-width: 840px) {
+        .tools {
+          position: sticky;
+          top: 0;
+          z-index: 1;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <nav>
+      <b>MailVault</b><a href="App/mobile.html?device=desktop">Workspace</a> <a href="Checks.html">Interaction checks</a
+      ><a href="App/mobile.html?device=iphone&amp;test=settings">Test center</a>
+    </nav>
+    <header>
+      <h1>Mobile settings reviewed</h1>
+      <p>
+        Of these 37 settings, <b>13 now have working previews</b> and
+        <b>24 remain on desktop</b>. The latest eight cover default email, tips, onboarding, search and
+        storage.
+      </p>
+      <details>
+        <summary>How the comparison was made</summary>
+        <p>
+          The phone and desktop apps share a workspace. The eight recent additions have
+          production controls, with OS support depending on the device. The demo uses fictional mail,
+          simulated system settings and precomputed text from one sample image.
+        </p>
+        <p>
+          Each row names the original desktop entry. Expand “Source and check” to see the action checked in
+          the chosen layout. The 37 entries include section headings and the desktop backup badge. A separate Test center simulation does not establish native support.
+        </p>
+        <p>
+          The original review used <code>65ff37343</code>. The current phone build starts at
+          <code>src/preview/phone.js</code>. Its searchable destinations are listed in
+          <code>src/components/settings/settingsManifest.js</code>.
+        </p>
+      </details>
+    </header>
+    <main>
+      <div class="tools">
+        <input type="search" aria-label="Find a setting" placeholder="Find a setting, reason or ID" />
+        <select aria-label="Availability" id="status">
+          <option value="">All reviewed settings</option>
+          <option value="latest">Latest eight</option>
+          <option value="mobile">All additions (13)</option>
+          <option value="desktop">Desktop only (24)</option>
+        </select>
+        <select id="device" aria-label="Mobile layout"></select>
+      </div>
+      <div class="count" role="status"></div>
+      <div id="rows"></div>
+    </main>
+    <footer>
+      Browser demo · Settings and mail are stored locally. Device hardware, live servers and operating system
+      services are simulated.
+    </footer>
+    <script>
+      const { rows, labels } = /*RESULTS*/ null;
+      const $ = (s) => document.querySelector(s);
+      const device = $('#device'),
+        filter = $('#status'),
+        search = $('input');
+      const devices = Object.keys(labels);
+      for (const key of devices.slice(1)) device.add(new Option(labels[key], key));
+      const query = new URLSearchParams(location.search);
+      if (devices.indexOf(query.get('device')) > 0) device.value = query.get('device');
+      if (['desktop', 'mobile', 'latest'].includes(query.get('show'))) filter.value = query.get('show');
+      search.value = query.get('q') || '';
+      const added = (r) => r.status !== 'Desktop only';
+      const rank = (r) => (r.status === 'Added to mobile' ? 0 : added(r) ? 1 : 2);
+      rows.sort((a, b) => rank(a) - rank(b) || Number(a.id.slice(1)) - Number(b.id.slice(1)));
+      function element(tag, parent, text, cls) {
+        const el = document.createElement(tag);
+        if (text) el.textContent = text;
+        if (cls) el.className = cls;
+        parent.append(el);
+        return el;
+      }
+      function render() {
+        const term = search.value.toLowerCase().trim(),
+          box = $('#rows'),
+          i = devices.indexOf(device.value);
+        box.replaceChildren();
+        document.querySelector('nav a:last-child').href =
+          'App/mobile.html?device=' + device.value + '&test=settings';
+        document.querySelector('nav a[href^="Checks.html"]').href = 'Checks.html?device=' + device.value;
+        for (const row of rows) {
+          const mobile = added(row),
+            item = row.cells[i];
+          if (
+            filter.value === 'latest'
+              ? rank(row) !== 0
+              : filter.value && mobile !== (filter.value === 'mobile')
+          )
+            continue;
+          if (
+            /^s\d+$/.test(term)
+              ? term !== row.id.toLowerCase()
+              : ![row.id, row.title, row.context, row.reason, item.title]
+                  .join(' ')
+                  .toLowerCase()
+                  .includes(term)
+          )
+            continue;
+          const section = element('section', box);
+          section.id = row.id;
+          const name = element('div', section);
+          element('small', name, row.id + ' · ' + row.context);
+          element('h2', name, row.title);
+          const info = element('div', section);
+          element('strong', info, row.status, mobile ? 'added' : '');
+          element('p', info, row.reason);
+          const links = element('div', info, null, 'actions');
+          function link(label, href) {
+            const a = element('a', links, label + ' ↗');
+            a.setAttribute('aria-label', label + ' · ' + row.title);
+            a.href = href;
+            a.target = '_blank';
+            a.rel = 'noopener';
+          }
+          if (mobile) link('Try on ' + labels[device.value], item.action);
+          if (['S37', 'S114'].includes(row.id)) link('Try Android', item.action + '&os=android');
+          if (row.id === 'S136')
+            link('Open onboarding', 'App/mobile.html?onboarding=1&profile=empty&device=' + device.value);
+          if (['S114', 'S116', 'S117'].includes(row.id))
+            link(
+              'Open search',
+              'App/mobile.html?panel=search&thread=none&device=' +
+                device.value +
+                (row.id === 'S116' ? '' : '&source=local'),
+            );
+          link(mobile ? 'Compare desktop' : 'Try on desktop', row.cells[0].action);
+          const more = element('details', info);
+          element('summary', more, 'Source and check');
+          element('code', more, row.source);
+          element(
+            'p',
+            more,
+            labels[device.value] + ' · ' + item.status + ' · ' + (item.check || item.detail),
+          );
+        }
+        $('.count').textContent = box.children.length
+          ? box.children.length + ' of ' + rows.length + ' settings'
+          : 'No matches. Try another term or change the filter.';
+      }
+      for (const el of [device, filter, search]) el.addEventListener('input', render);
+      render();
+    </script>
+  </body>
+</html>

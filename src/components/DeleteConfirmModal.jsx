@@ -1,3 +1,4 @@
+import { ReaderReview, canUndoDelete } from '../ui/mail/Reader.jsx';
 import React, { useEffect, useId, useRef } from 'react';
 import { AlertTriangle, Trash2 } from 'lucide-react';
 import { displayText } from '../utils/bidiText';
@@ -33,7 +34,7 @@ export function DeleteConfirmModal({ pending, onClose }) {
   const confirmBeforeDelete = useSettingsStore(s => s.confirmBeforeDelete);
   // `=== false`, not falsy: a store that has not answered yet (a stub, a
   // rehydrate in flight) must read as "ask", never as "delete on the click".
-  const skipConfirm = confirmBeforeDelete === false && !!pending?.confirmOptional;
+  const skipConfirm = confirmBeforeDelete === false && !!pending?.confirmOptional && canUndoDelete(pending.desktopRows);
 
   const confirm = () => {
     const exec = pending?.executor;
@@ -61,6 +62,7 @@ export function DeleteConfirmModal({ pending, onClose }) {
   });
 
   if (skipConfirm) return null;
+  if (pending?.desktopRows?.length) return <ReaderReview pending={pending} onClose={onClose} confirm={confirm} />;
 
   return (
     <Dialog

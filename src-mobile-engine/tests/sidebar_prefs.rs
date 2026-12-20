@@ -35,6 +35,38 @@ fn the_sidebar_layout_defaults_round_trips_and_refuses_the_rest() {
 }
 
 #[test]
+fn shared_sidebar_choices_are_validated_and_survive_reopening_the_engine() {
+    let tmp = tempfile::tempdir().unwrap();
+    {
+        let e = open(tmp.path());
+        let defaults = e.rpc("mobile.prefs.get", json!({})).unwrap();
+        assert_eq!(defaults["sidebarAccounts"], "list");
+        assert_eq!(defaults["sidebarStyle"], "list");
+        assert_eq!(defaults["sidebarProgressAt"], "bottom");
+        assert_eq!(defaults["viewFolderMode"], "fold");
+        e.rpc("mobile.prefs.set", json!({ "viewFolderMode": "inbox" })).unwrap();
+        assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap()["viewFolderMode"], "inbox");
+        e.rpc("mobile.prefs.set", json!({
+            "sidebarAccounts": "switcher", "sidebarStyle": "tagcloud", "sidebarFolders": "separate",
+            "sidebarProgressAt": "top", "sidebarShortcutsAt": "bottom", "viewFolderMode": "all"
+        })).unwrap();
+    }
+    let e = open(tmp.path());
+    let saved = e.rpc("mobile.prefs.get", json!({})).unwrap();
+    assert_eq!(saved["sidebarAccounts"], "switcher");
+    assert_eq!(saved["sidebarStyle"], "tagcloud");
+    assert_eq!(saved["sidebarFolders"], "separate");
+    assert_eq!(saved["sidebarProgressAt"], "top");
+    assert_eq!(saved["sidebarShortcutsAt"], "bottom");
+    assert_eq!(saved["viewFolderMode"], "all");
+    for key in ["sidebarAccounts", "sidebarStyle", "sidebarProgressAt", "viewFolderMode"] {
+        let result = e.rpc("mobile.prefs.set", json!({ (key): "invalid", "sidebarFooter": false }));
+        assert_eq!(result.unwrap_err().code(), "INVALID", "{key}");
+        assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap(), saved, "{key}");
+    }
+}
+
+#[test]
 fn a_desktop_import_carries_the_layout_and_an_every_view_pick() {
     let tmp = tempfile::tempdir().unwrap();
     let e = open(tmp.path());

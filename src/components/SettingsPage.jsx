@@ -9,7 +9,7 @@ import { SettingsNavIcon } from './ui/SettingsNavIcon';
 import { X, Minus, Settings, ChevronLeft, ChevronRight, Search, Maximize2 } from 'lucide-react';
 import {
   allTabs, settingsHosts, settingSearchGroups, settingsSections, footerTabs, tabsById, hostOf,
-  searchPages, searchSettings, settingText, landOnSetting,
+  searchPages, mobileSearchPages, searchSettings, settingText, landOnSetting,
   regularSections, regularFooterTabs, isAdvancedPage, isAdvancedResult, needsAdvanced, REGULAR_SECTIONS, MOBILE_PAGES,
 } from './settings/settingsManifest';
 import { DesktopNoticeView } from './settings/views/DesktopNoticeView';
@@ -223,7 +223,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
     ? t('settingsPage.tabSettings', { tab: currentTab ? t(currentTab.labelKey) : '' })
     : [pageLabelKey && t(pageLabelKey), advanced && sectionKey && t(sectionKey)].filter(Boolean).join(' · ');
   useEffect(() => { onNavigationLabelChange?.(navigationLabel); }, [navigationLabel, onNavigationLabelChange]);
-  const results = query.trim() ? searchSettings(t, query, searchPages) : [];
+  const results = query.trim() ? searchSettings(t, query, import.meta.env.ARIA_PHONE ? mobileSearchPages : searchPages) : [];
   const openResult = page => {
     if (page.labelKey === 'settings.mode.showAdvanced') {
       setQuery('');

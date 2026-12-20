@@ -1,0 +1,42 @@
+{
+  "title": "Remove a saved search rule",
+  "covers": {
+    "src/components/settings/views/ViewEditorView.jsx": "49-a8b9f4a5ae1877b515b0"
+  },
+  "desktop": {
+    "route": "settings=views&action=saved-rules",
+    "steps": [
+      {
+        "selector": "[data-testid=views-row-demo-invoices]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=view-search-rules] .view-query-key:has-text(\"subject:Statement\") button",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=view-search-rules]",
+      "state": "text",
+      "value": "-void"
+    }
+  },
+  "mobile": {
+    "route": "settings=views&action=saved-rules",
+    "steps": [
+      {
+        "selector": "[data-testid=views-row-demo-invoices]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=view-search-rules] .view-query-key:has-text(\"subject:Statement\") button",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=view-search-rules]",
+      "state": "text",
+      "value": "-void"
+    }
+  }
+}

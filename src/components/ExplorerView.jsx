@@ -39,7 +39,7 @@ function GroupCheckbox({ emails, selectedEmailIds, getSelectionKey, onSetSelecti
 export function ExplorerView({
   emails, conversationEmails = emails, context = EMPTY_CONTEXT, rootLabel,
   unreadOnly = false, selectedEmailId = null, unreadKeep = null, selectedEmailIds, getSelectionKey, onSetSelection,
-  renderMailGrid, renderEmail, onSelectEmail, onOpenThread, onSearchMailbox, hasOpenThread = false, onThreadsChanged,
+  onShown, renderMailGrid, renderEmail, onSelectEmail, onOpenThread, onSearchMailbox, hasOpenThread = false, onThreadsChanged,
   partial = false, hasMore = false, loadingMore = false, loading = false, onLoadMore,
   rowHeight = 56, searchActive = false, groupingOverride = null, fieldGroup = null, onGroupingChange = null,
   dateDepthOverride = null, onDateDepthChange = null, pathOverride = null, onPathChange = null, sample = false,
@@ -91,6 +91,10 @@ export function ExplorerView({
     || [email.subject, email.from?.name, email.from?.address, email.snippet]
       .some(text => typeof text === 'string' && text.toLocaleLowerCase().includes(normalizedQuery))),
   [node, unreadCut, normalizedQuery]);
+
+  React.useLayoutEffect(() => {
+    onShown?.({ rows: visibleEmails, scope: location + normalizedQuery });
+  }, [onShown, visibleEmails, location, normalizedQuery]);
   const showGroups = !normalizedQuery && node.children.length > 0;
   const entries = useMemo(() => showGroups
     ? node.children.map(group => ({ group, emails: unreadCut(group.emails) }))

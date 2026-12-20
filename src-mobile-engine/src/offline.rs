@@ -101,8 +101,110 @@ pub(crate) fn bounds_for(window: &str, premium: bool, now: i64) -> Bounds {
 
 /// `account`'s bounds now. A read failure counts as the default window.
 pub(crate) fn bounds(shared: &Shared, account: &str, now: i64) -> Bounds {
-    let w = shared.read(|c| stored_window(c, account)).unwrap_or_else(|_| DEFAULT_WINDOW.to_string());
+    let w = shared.read(|c| {
+        if mode(c)? == "hoarder" {
+            return Ok("all".to_owned());
+        }
+        stored_window(c, account)
+    }).unwrap_or_else(|_| DEFAULT_WINDOW.to_string());
     bounds_for(&w, crate::premium::active(shared), now)
+}
+
+// The per-account window remains stored in every mode. A global All mail
+// choice therefore never overwrites a shorter range on an individual account.
+const PAUSED: &str = "offline.cleared";
+
+pub(crate) fn mode(c: &Connection) -> rusqlite::Result<String> {
+    Ok(crate::settings::get_in(c, "fetchMode")?.unwrap_or_else(|| "keepRecent".into()))
+}
+
+pub(crate) fn keep_bodies(c: &Connection) -> rusqlite::Result<bool> {
+    Ok(crate::settings::get_in(c, PAUSED)?.is_none() && mode(c)? != "onDemand")
+}
+
+pub(crate) fn active(shared: &Shared) -> bool {
+    shared.read(keep_bodies).unwrap_or(false)
+}
+
+fn account_ids(engine: &Engine) -> Result<Vec<String>, EngineError> {
+    engine.read(|c| {
+        let mut st = c.prepare("SELECT id FROM accounts")?;
+        let ids = st.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+        Ok(ids)
+    })
+}
+
+fn drop_downloads(engine: &Engine, ids: &[String]) -> Result<(), EngineError> {
+    for id in ids {
+        // Only the engine's regenerable, prefetched attachment directory.
+        // Drafts, outbox, deleted-mail recovery and leased exports are separate.
+        if let Some(dir) = attachments_dir(engine.shared(), id) {
+            if let Err(e) = std::fs::remove_dir_all(dir) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    return Err(EngineError::Db(e.to_string()));
+                }
+            }
+        }
+    }
+    lock(&engine.shared().offline.att_retry).clear();
+    Ok(())
+}
+
+pub(crate) fn policy_changed(engine: &Engine) -> Result<(), EngineError> {
+    let selected = engine.read(mode)?;
+    if selected == "onDemand" {
+        discard_copies(engine, &account_ids(engine)?)?;
+    } else if selected == "indexOnly" {
+        drop_downloads(engine, &account_ids(engine)?)?;
+    } else {
+        // A zero-byte Index Only marker is never a full message.
+        engine.write(|c| c.execute("DELETE FROM bodies WHERE parts_json IS NULL AND html IS NULL AND text IS NULL AND bytes = 0", []))?;
+    }
+    engine.offline_wake();
+    Ok(())
+}
+
+fn discard_copies(engine: &Engine, ids: &[String]) -> Result<(), EngineError> {
+    // Keep headers (including local flag changes), pending operations, drafts
+    // and account settings. Rebuild from those headers without residual text.
+    for id in ids {
+        loop {
+            let n = engine.write(|c| {
+                c.execute("DELETE FROM bodies WHERE account_id=?1 AND (folder, uid) IN (SELECT folder, uid FROM bodies WHERE account_id=?1 LIMIT 200)", [id])
+            })?;
+            if n == 0 { break; }
+            engine.shared().bulk_gate();
+        }
+    }
+    crate::search::request_rebuild(engine.shared());
+    drop_downloads(engine, ids)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ClearParams {
+    account_ids: Vec<String>,
+}
+
+/// Only clear the accounts for which the phone showed its question. Keep the
+/// pause across launches and network changes, until an explicit Download now.
+pub(crate) fn clear(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let mut p: ClearParams = parse(params)?;
+    p.account_ids.sort();
+    let matches = engine.write(|c| {
+        let mut st = c.prepare("SELECT id FROM accounts ORDER BY id")?;
+        let ids = st.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+        if ids.is_empty() || ids != p.account_ids {
+            return Ok(false);
+        }
+        crate::settings::put_in(c, PAUSED, "true")?;
+        Ok(true)
+    }).map_err(internal)?;
+    if !matches {
+        return Err(RpcError::Invalid("accounts changed".into()));
+    }
+    discard_copies(engine, &p.account_ids).map_err(internal)?;
+    Ok(json!({ "cleared": true }))
 }
 
 // ── Engine state ────────────────────────────────────────────────────────────
@@ -155,6 +257,7 @@ pub(crate) fn downloads_allowed(shared: &Shared) -> bool {
 /// Attachments may download: not constrained and not metered.
 pub(crate) fn attachments_allowed(shared: &Shared) -> bool {
     downloads_allowed(shared) && !shared.offline.metered.load(Ordering::SeqCst)
+        && shared.read(|c| Ok(keep_bodies(c)? && mode(c)? != "indexOnly")).unwrap_or(false)
 }
 
 /// Wakes the foreground downloader (it looks for work at once).
@@ -520,7 +623,7 @@ fn front_loop(shared: Arc<Shared>, worker: Worker) {
             return;
         }
         wait = IDLE_WAIT;
-        if !in_front(&shared) || !downloads_allowed(&shared) || shared.offline.front_off.load(Ordering::SeqCst) {
+        if !in_front(&shared) || !downloads_allowed(&shared) || !active(&shared) || shared.offline.front_off.load(Ordering::SeqCst) {
             continue;
         }
         match front_round(&shared, &worker) {
@@ -606,7 +709,7 @@ pub(crate) fn page_waiting(shared: &Shared, account: &str) -> bool {
 /// on a constrained network, when the engine closes, and once the account's daily download limit
 /// is reached with "Pause background downloads" on (`usage.rs`).
 pub(crate) fn stop_download(shared: &Shared, account: &str, deadline: Option<Instant>, front: bool) -> bool {
-    if !downloads_allowed(shared) || crate::usage::background_capped(shared, account) {
+    if !downloads_allowed(shared) || !active(shared) || crate::usage::background_capped(shared, account) {
         return true;
     }
     if front {
@@ -631,18 +734,20 @@ fn account_json(engine: &Engine, account: &str) -> Result<Value, RpcError> {
     let now = crate::compose::now_ms();
     let window = shared.read(|c| stored_window(c, account)).map_err(internal)?;
     let premium = crate::premium::active(shared);
-    let b = bounds_for(&window, premium, now);
-    let (bodies_bytes, total, offline): (i64, i64, i64) = shared
+    let b = bounds(shared, account, now);
+    let hoarder = shared.read(mode).map_err(internal)? == "hoarder";
+    let (bodies_bytes, total, offline, processed): (i64, i64, i64, i64) = shared
         .read(|c| {
             let bytes: i64 = c.query_row("SELECT COALESCE(sum(bytes), 0) FROM bodies WHERE account_id = ?1", [account], |r| r.get(0))?;
-            let (total, offline) = c.query_row(
-                "SELECT count(*), COALESCE(sum(EXISTS (SELECT 1 FROM bodies b WHERE b.account_id = m.account_id AND b.folder = m.folder AND b.uid = m.uid)), 0)
+            let (total, offline, processed) = c.query_row(
+                "SELECT count(*), count(b.parts_json), count(b.uid)
                  FROM messages m JOIN folders f ON f.account_id = m.account_id AND f.path = m.folder
+                 LEFT JOIN bodies b ON b.account_id = m.account_id AND b.folder = m.folder AND b.uid = m.uid
                  WHERE m.account_id = ?1 AND m.date_ms >= ?2 AND m.out_of_window_ms IS NULL AND m.local_deleted IS NULL AND f.noselect = 0",
                 (account, b.fetch_from),
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )?;
-            Ok((bytes, total, offline))
+            Ok((bytes, total, offline, processed))
         })
         .map_err(internal)?;
     let att = attachments_dir(shared, account).map_or(0, |d| dir_bytes(&d));
@@ -650,11 +755,13 @@ fn account_json(engine: &Engine, account: &str) -> Result<Value, RpcError> {
     Ok(json!({
         "accountId": account,
         "window": window,
-        "effectiveWindow": if window == "all" && !premium { DEFAULT_WINDOW } else { window.as_str() },
+        "effectiveWindow": if hoarder || window == "all" { if premium { "all" } else { DEFAULT_WINDOW } } else { window.as_str() },
+        "capped": crate::usage::background_capped(shared, account),
         "bodiesBytes": bodies_bytes,
         "attachmentsBytes": att,
         "messages": total,
         "offline": offline,
+        "processed": processed,
         "foldersLeft": l.folders,
     }))
 }
@@ -679,6 +786,7 @@ pub(crate) fn get(engine: &Engine, _params: Value) -> Result<Value, RpcError> {
     let st = &engine.shared().offline;
     Ok(json!({
         "premium": crate::premium::active(engine.shared()),
+        "cleared": engine.setting(PAUSED).map_err(internal)?.is_some(),
         "network": { "constrained": st.constrained.load(Ordering::SeqCst), "expensive": st.metered.load(Ordering::SeqCst) },
         "accounts": accounts,
     }))
@@ -728,6 +836,10 @@ struct NowParams {
 /// asked for again at once, and the foreground downloader looks for work now.
 pub(crate) fn download_now(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: NowParams = parse(params)?;
+    if p.account_id.is_none() {
+        engine.write(|c| c.execute("DELETE FROM settings WHERE key = ?1", [PAUSED])).map_err(internal)?;
+        crate::search::wake(engine.shared());
+    }
     engine
         .write(|c| match &p.account_id {
             Some(a) => c.execute("UPDATE body_retry SET next_ms = 0 WHERE account_id = ?1", [a]),
@@ -876,6 +988,69 @@ mod tests {
                 Err(_) => panic!("download stopped early"),
             }
         }
+    }
+
+    #[test]
+    fn download_modes_keep_the_window_and_clear_only_regenerable_copies() {
+        let mut mb = Mailbox::new("INBOX");
+        mb.add(mail(1, 1));
+        mb.add(mail(2, 200));
+        mb.add(with_parts(3));
+        let server = MockImap::start(Scenario::new().mailbox(mb));
+        let f = fx(&server);
+        let mode = |value: &str| f.e.rpc("mobile.prefs.set", json!({ "fetchMode": value }));
+        let search = || {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while !f.e.search_idle() {
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            f.e.rpc("mobile.search.local", json!({ "query": "Body" })).unwrap()["rows"].as_array().unwrap().len()
+        };
+        let details = || f.e.rpc("mobile.offline.get", json!({})).unwrap();
+        assert_eq!(mode("bad").unwrap_err().code(), "INVALID");
+        assert_eq!(mode("hoarder").unwrap_err().code(), "PREMIUM_REQUIRED");
+        crate::premium::set_active_for_test(f.e.shared(), true);
+        f.e.set_network(false, false);
+        f.set("1m").unwrap();
+        mode("hoarder").unwrap();
+        f.download();
+        assert_eq!(details()["accounts"][0]["offline"], 3);
+        assert!(details()["accounts"][0]["attachmentsBytes"].as_u64().unwrap() > 0);
+        assert_eq!(details()["accounts"][0]["window"], "1m");
+        assert_eq!(details()["accounts"][0]["effectiveWindow"], "all");
+        assert_eq!(search(), 2);
+
+        mode("indexOnly").unwrap();
+        f.download();
+        assert_eq!(search(), 1);
+        assert_eq!(details()["accounts"][0]["bodiesBytes"], 0);
+        assert_eq!(details()["accounts"][0]["attachmentsBytes"], 0);
+        assert_eq!(details()["accounts"][0]["processed"], 2);
+        let open = || f.e.rpc("mobile.message.body", json!({ "accountId":f.account,"folder":"INBOX","uid":1 })).unwrap();
+        assert!(open().to_string().contains("Body 1"));
+        assert_eq!(search(), 1);
+        assert_eq!(details()["accounts"][0]["bodiesBytes"], 0);
+        assert_eq!(f.e.rpc("mobile.offline.clear", json!({ "accountIds":["somebody-else"] })).unwrap_err().code(), "INVALID");
+        f.e.rpc("mobile.offline.clear", json!({ "accountIds":[f.account] })).unwrap();
+        assert_eq!(details()["cleared"], true);
+        assert_eq!(search(), 0);
+        assert_eq!(f.uids("INBOX"), [1,3]);
+        assert_eq!(details()["accounts"][0]["processed"], 0);
+        assert!(stop_download(f.e.shared(), &f.account, None, false));
+        f.e.rpc("mobile.offline.downloadNow", json!({})).unwrap();
+        f.download();
+        assert_eq!(details()["cleared"], false);
+        assert_eq!(search(), 1);
+        mode("onDemand").unwrap();
+        assert!(open().to_string().contains("Body 1"));
+        assert_eq!(search(), 0);
+        assert_eq!(f.count("SELECT count(*) FROM bodies"), 0);
+        mode("keepRecent").unwrap();
+        f.download();
+        assert_eq!(details()["accounts"][0]["offline"], 2);
+        assert_eq!(details()["accounts"][0]["window"], "1m");
+        assert_eq!(search(), 1);
     }
 
     /// The window replaces the fixed 90 days: a wider one lists older mail, `all` (Premium) lists

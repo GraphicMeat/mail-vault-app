@@ -4,6 +4,8 @@
 // sets them once (W1a); the user changes them in Settings.
 
 import { applyCustomPalette } from '../utils/customPalette.js';
+import { normalizeSidebarParts } from '../utils/sidebarLayouts.js';
+import { normalizeProgressAt, normalizeShortcutsAt } from '../utils/sidebarCustomize.js';
 
 export const PREF_DEFAULTS = Object.freeze({
   theme: 'system',
@@ -16,6 +18,9 @@ export const PREF_DEFAULTS = Object.freeze({
   afterDeleteSelect: 'next',
   swipeLeftAction: 'delete',
   swipeRightAction: 'toggleRead',
+  mobileLessonState: '',
+  previewTextRecognition: false,
+  mailChime: 'Glass',
   sendDelay: 0,
   holdExternalContent: true,
   trackerBlockingEnabled: true,
@@ -41,6 +46,16 @@ export const PREF_DEFAULTS = Object.freeze({
   // Settings > Search index (SearchIndexSettings.jsx): body words, and attachment text (Premium).
   searchIndexBodies: true,
   searchIndexAttachments: true,
+  searchIndexImageText: true,
+  searchMailboxConcurrency: 3,
+  searchHistoryLimit: 20,
+  topFiltersLimit: 20,
+  filterHistoryPeriodDays: 30,
+  // Local to this device: never taken from an account or settings transfer.
+  searchHistory: Object.freeze([]),
+  filterUsageHistory: Object.freeze([]),
+  emailListGrouping: 'chronological',
+  fetchMode: 'keepRecent',
   // Compose's "Templates": `[{name, body}]` (Settings > Mail preferences).
   templates: Object.freeze([]),
   // Hide view mail (HideViewMailSheet.jsx): the picked views' mail leaves the folder lists. A pick
@@ -49,12 +64,16 @@ export const PREF_DEFAULTS = Object.freeze({
   hideViewMailViews: null,
   // Desktop's notes about Premium pinned in the inbox (LifecycleNotes.jsx).
   lifecycleMessages: true,
-  // Desktop's folder mode (FolderTabs.jsx, FolderDrawer.jsx) and Customize Sidebar's hidden map.
+  // The shared sidebar's account picker, folder presentation and saved view folders.
+  sidebarAccounts: 'list',
+  sidebarStyle: 'list',
+  viewFolderMode: 'fold',
   sidebarFolders: 'shared',
   sidebarHidden: Object.freeze({}),
   // Customize Sidebar (drawer/DrawerCustomize.jsx), desktop's names: the shortcuts above or below
   // the folders, the bottom bar (Focus, the privacy switch), and the accounts' order (their ids).
   sidebarShortcutsAt: 'top',
+  sidebarProgressAt: 'bottom',
   sidebarFooter: true,
   accountOrder: Object.freeze([]),
   // Desktop's Explorer (Explorer.jsx): the folder as the list or the Explorer, and how it groups.
@@ -213,6 +232,18 @@ export function viewerTheme(systemLight, prefs) {
   return systemLight ? 'light' : 'dark';
 }
 
+// A switcher has no account row to nest folders in. Use the same fallback
+// as the shared settings store when restoring an older or imported layout.
+export function readSidebarPrefs(reply) {
+  return {
+    ...normalizeSidebarParts(reply?.sidebarAccounts, reply?.sidebarFolders),
+    sidebarStyle: reply?.sidebarStyle === 'tagcloud' ? 'tagcloud' : PREF_DEFAULTS.sidebarStyle,
+    sidebarShortcutsAt: normalizeShortcutsAt(reply?.sidebarShortcutsAt),
+    sidebarProgressAt: normalizeProgressAt(reply?.sidebarProgressAt),
+    viewFolderMode: ['inbox', 'all'].includes(reply?.viewFolderMode) ? reply.viewFolderMode : PREF_DEFAULTS.viewFolderMode,
+  };
+}
+
 /** The engine's answer over the defaults; a value of the wrong type keeps the default. */
 export function readPrefs(reply) {
   const out = { ...PREF_DEFAULTS };
@@ -221,7 +252,7 @@ export function readPrefs(reply) {
     const list = Array.isArray(PREF_DEFAULTS[key]);
     if (list ? Array.isArray(reply[key]) : typeof reply[key] === typeof PREF_DEFAULTS[key]) out[key] = reply[key];
   }
-  return out;
+  return { ...out, ...readSidebarPrefs(reply) };
 }
 
 /**

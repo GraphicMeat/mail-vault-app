@@ -38,7 +38,8 @@ describe('thread reader layouts', () => {
   it('saves the layout and selects a different message in split view', () => {
     useSettingsStore.setState({ threadReaderLayout: 'timeline', threadSortOrder: 'oldest-first' });
     render(<ThreadView thread={thread} />);
-    fireEvent.change(screen.getByLabelText('Layout'), { target: { value: 'split' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Thread options' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Split view' }));
     expect(useSettingsStore.getState().threadReaderLayout).toBe('split');
     expect(screen.getByRole('button', { name: /Newest.*Latest/ }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: /Older.*Earlier/ }));

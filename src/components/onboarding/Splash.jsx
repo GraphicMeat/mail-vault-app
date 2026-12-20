@@ -1,3 +1,4 @@
+import { WelcomeLessons } from '../../ui/mail/MobileLearning';
 import React from 'react';
 import { motion } from 'framer-motion';
 import { ArrowRight, Check } from 'lucide-react';
@@ -23,7 +24,7 @@ export function Splash({ onContinue }) {
   const active = useSettingsStore(s => s.language) || 'en';
 
   return (
-    <OnboardingScreen className="onboarding-splash"
+    <OnboardingScreen className="onboarding-splash" secondary={import.meta.env.ARIA_PHONE ? <WelcomeLessons /> : null}
       primary={<Button variant="primary" size="lg" onClick={onContinue} data-testid="onboarding-continue">
         {t('common.continue')}
         <ArrowRight size={14} />

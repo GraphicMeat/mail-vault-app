@@ -127,7 +127,7 @@ describe('custom fields on the phone', () => {
     fireEvent.click(screen.getByRole('tab', { name: t('fields.section') }));
     await flush();
     expect(screen.getByText(t('mobile.fields.explainer'))).toBeTruthy();
-    expect(screen.getByTestId('field-row-f1').textContent).toContain('Priority');
+    expect(screen.getByRole('textbox', { name: t('fields.rename', { name: 'Priority' }) }).value).toBe('Priority');
     expect(screen.getByTestId('field-row-f2').textContent).toContain(t('fields.scope.global'));
 
     fireEvent.change(screen.getByTestId('new-field-name'), { target: { value: 'Client' } });

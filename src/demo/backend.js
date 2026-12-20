@@ -1962,7 +1962,7 @@ export function createDemoBackend({ interactiveLessons = false, initialSettings 
       case 'insights_read_page': { const rows = snapshots.get(args.snapshotId) || []; return { rows: rows.map(insightsCopy), nextCursor: null, coverage: { status: 'ready', updatedAt: new Date().toISOString(), folders: [], warnings: { unknownDates: 0, fallbackDates: 0, uncertainIdentity: 0, unreadableFiles: 0 }, errors: [] } }; }
       case 'insights_release_snapshot': snapshots.delete(args.snapshotId); return null;
       case 'ping': return { pong: true, simulated: true };
-      case 'net.probe': case 'check_network_connectivity': return true;
+      case 'net.probe': return true;
       case 'contacts_index.get': return Object.fromEntries(ACCOUNT_IDS.map(id => [id, []]));
       case 'load_graph_id_map': case 'graph_cache_mime': return {};
       case 'graph_list_folders': return { folders: clone(accountMailboxes(accountId)), simulated: true };

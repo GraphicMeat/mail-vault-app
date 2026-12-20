@@ -22,6 +22,17 @@ function itemOf(email, location) {
 
 const EMPTY = {};
 
+// A settings page can edit a field while the reader shows another account.
+// Refresh every loaded schema for a shared field, including one made private.
+async function reloadSchemas(store, accountId, fieldId, scope) {
+  const wasShared = store.fieldsFor(accountId).some(field => field.id === fieldId && field.scope === '*');
+  const accounts = new Set([accountId]);
+  if (wasShared || scope === '*') {
+    for (const id of Object.keys(store.fields)) accounts.add(id);
+  }
+  await Promise.all([...accounts].map(id => store.loadFields(id)));
+}
+
 export const useFieldStore = create((set, get) => ({
   /// account id → its schema (the global fields first, then its own).
   fields: {},
@@ -43,7 +54,7 @@ export const useFieldStore = create((set, get) => ({
 
   saveField: async (accountId, field) => {
     const saved = await daemonCall('fields.save', { field });
-    await get().loadFields(accountId);
+    await reloadSchemas(get(), accountId, field.id, field.scope);
     return saved;
   },
 
@@ -52,7 +63,7 @@ export const useFieldStore = create((set, get) => ({
   /// views use cannot work here.
   moveField: async (accountId, fieldId, delta) => {
     await daemonCall('fields.reorder', { id: fieldId, delta });
-    await get().loadFields(accountId);
+    await reloadSchemas(get(), accountId, fieldId);
   },
 
   deleteField: async (accountId, fieldId) => {
@@ -63,7 +74,7 @@ export const useFieldStore = create((set, get) => ({
         return [key, rest];
       })),
     }));
-    await get().loadFields(accountId);
+    await reloadSchemas(get(), accountId, fieldId);
   },
 
   /// How many messages hold each choice of a field. Asked before a choice is
@@ -98,9 +109,9 @@ export const useFieldStore = create((set, get) => ({
     set(state => {
       const byRow = { ...state.byRow };
       resolved.forEach((row, index) => {
-        const values = lists[index] || {};
-        if (Object.keys(values).length) byRow[row.key] = values;
-        else delete byRow[row.key];
+        // Empty is a completed read too. Deleting the entry makes the reader
+        // request the same empty message again on every render.
+        byRow[row.key] = lists[index] || {};
       });
       return { byRow };
     });
@@ -116,10 +127,7 @@ export const useFieldStore = create((set, get) => ({
       const current = { ...(state.byRow[key] || {}) };
       if (value === null || value === undefined || value === '') delete current[fieldId];
       else current[fieldId] = value;
-      const byRow = { ...state.byRow };
-      if (Object.keys(current).length) byRow[key] = current;
-      else delete byRow[key];
-      return { byRow };
+      return { byRow: { ...state.byRow, [key]: current } };
     });
     try {
       await daemonCall('fields.set', {

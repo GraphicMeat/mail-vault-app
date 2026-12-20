@@ -129,11 +129,13 @@ describe('Sidebar navigation', () => {
     expect(useAccountHoverStore.getState().accountId).toBeNull();
   });
 
-  it('keeps Settings beside Refresh outside the scrolling navigation', () => {
+  it.each([true, false])('keeps Settings and Refresh outside the scrolling navigation with footer %s', sidebarFooter => {
+    useSettingsStore.setState({ sidebarFooter });
     const onOpenSettings = vi.fn();
     render(<Sidebar onOpenSettings={onOpenSettings} />);
     const header = screen.getByTestId('sidebar-header');
-    expect(within(header).getByTitle('Refresh emails')).toBeTruthy();
+    const refreshArea = sidebarFooter ? document.querySelector('.sidebar-footer') : header;
+    expect(within(refreshArea).getByTitle('Refresh emails')).toBeTruthy();
     fireEvent.click(within(header).getByRole('button', { name: 'Settings' }));
     expect(onOpenSettings).toHaveBeenCalledOnce();
     expect(screen.getAllByTestId('open-settings')).toHaveLength(1);

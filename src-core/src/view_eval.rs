@@ -146,8 +146,7 @@ pub fn request_for(def: &ViewDef, account: &ViewAccount, keys: &HashMap<String, 
             .filter_map(|role| Some((account.account_id.clone(), account.special_use.get(*role)?.clone())))
             .collect(),
         sender: def.sender.clone(),
-        // A view has no `subject:` of its own (`viewDefFromSearch` leaves it out).
-        subject: None,
+        subject: def.subject.clone(),
         // "The last N days" and "last month" are resolved now, not when the
         // view was saved.
         date_from,
@@ -157,12 +156,13 @@ pub fn request_for(def: &ViewDef, account: &ViewAccount, keys: &HashMap<String, 
         starred: def.starred,
         answered: def.answered,
         to_any: if def.to_me { own.clone() } else { Vec::new() },
+        recipient: def.to.clone(),
         from_none: if def.not_from_me { own } else { Vec::new() },
         from_any: def.senders.clone(),
         from_not: def.exclude_senders.clone(),
         to_not: def.exclude_recipients.clone(),
         exclude_keys: def.exclude_messages.clone(),
-        exclude_terms: Vec::new(),
+        exclude_terms: def.exclude_terms.clone(),
         // A tag or field filter with no identities behind it matches nothing,
         // which is the correct answer for a tag nobody has used.
         msg_keys: narrows_by_metadata(def).then(|| keys.get(&account.account_id).cloned().unwrap_or_default()),
@@ -222,6 +222,23 @@ mod tests {
     fn own_addresses_are_the_login_and_aliases_once_each() {
         let a = ViewAccount { aliases: vec![" Me@X.test ".into(), "alt@x.test".into(), "".into()], ..account("a", "me@x.test") };
         assert_eq!(own_addresses(&a), vec!["me@x.test".to_string(), "alt@x.test".to_string()]);
+    }
+
+    #[test]
+    fn saved_search_keeps_subject_recipient_and_exclusions_after_round_trip() {
+        let def: ViewDef = serde_json::from_value(json!({
+            "query": "invoice",
+            "subject": "march",
+            "to": "finance@x.test",
+            "excludeTerms": ["paid", "old project"],
+            "toMe": true
+        })).unwrap();
+        let stored: ViewDef = serde_json::from_str(&serde_json::to_string(&def).unwrap()).unwrap();
+        let r = request_for(&stored, &account("a", "me@x.test"), &HashMap::new(), 0);
+        assert_eq!(r.subject.as_deref(), Some("march"));
+        assert_eq!(r.recipient.as_deref(), Some("finance@x.test"));
+        assert_eq!(r.to_any, vec!["me@x.test"]);
+        assert_eq!(r.exclude_terms, vec!["paid", "old project"]);
     }
 
     #[test]

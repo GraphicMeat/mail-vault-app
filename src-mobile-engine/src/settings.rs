@@ -46,6 +46,8 @@ pub(crate) enum Kind {
     Text(usize),
     /// A JSON list of at most this many bytes.
     List(usize),
+    SearchHistory,
+    FilterUsageHistory,
     /// A JSON list of at most this many bytes, or null (desktop's "every one" for a pick).
     ListOrNull(usize),
     /// A JSON object of at most this many bytes (the page checks its shape).
@@ -99,7 +101,7 @@ pub(crate) const FOLDER_COLORS_MAX_BYTES: usize = 32 * 1024;
 pub(crate) const ACCOUNT_GROUPS_MAX_BYTES: usize = 32 * 1024;
 
 /// What a swipe may do on the phone.
-pub(crate) const SWIPES: &[&str] = &["toggleRead", "delete", "flag", "move", "none"];
+pub(crate) const SWIPES: &[&str] = &["toggleRead", "delete", "flag", "move", "none", "star", "archive"];
 /// Desktop's `TEXT_SCALES` (`src/utils/appFont.js`).
 pub(crate) const TEXT_SCALES: &[f64] = &[0.9, 1.0, 1.1, 1.25, 1.5];
 /// Desktop's bundled `APP_FONTS` ids (`src/utils/appFont.js`): every one ships with the app. A
@@ -123,10 +125,13 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     // Delete has its undo toast; no question first.
     ("confirmBeforeDelete", Kind::Bool, "false"),
     // After a delete the viewer opens the message below.
-    ("afterDeleteSelect", Kind::OneOf(&["next", "previous", "none"]), "\"next\""),
+    ("afterDeleteSelect", Kind::OneOf(&["next", "previous", "nextUnread", "previousUnread", "none"]), "\"next\""),
     // Swiping left shows the trailing action (delete), swiping right the leading one (read).
     ("swipeLeftAction", Kind::OneOf(SWIPES), "\"delete\""),
     ("swipeRightAction", Kind::OneOf(SWIPES), "\"toggleRead\""),
+    ("mobileLessonState", Kind::Text(512), "\"\""),
+    ("previewTextRecognition", Kind::Bool, "false"),
+    ("mailChime", Kind::OneOf(&["Glass", "Ping", "Pop", "Purr", "Tink", "none"]), "\"Glass\""),
     // Seconds a sent message waits with Undo; 0 sends at once. Within the free schedule limit.
     ("sendDelay", Kind::Int(0, 300), "0"),
     // Remote images wait for "Load images".
@@ -157,6 +162,13 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     // text of downloaded attachments (Premium).
     ("searchIndexBodies", Kind::Bool, "true"),
     ("searchIndexAttachments", Kind::Bool, "true"),
+    ("searchIndexImageText", Kind::Bool, "true"),
+    ("searchMailboxConcurrency", Kind::Int(1, 5), "3"),
+    ("searchHistoryLimit", Kind::Int(20, 500), "20"),
+    ("filterHistoryPeriodDays", Kind::Int(30, 365), "30"),
+    ("topFiltersLimit", Kind::Int(1, 50), "20"),
+    ("emailListGrouping", Kind::OneOf(&["chronological", "sender"]), "\"chronological\""),
+    ("fetchMode", Kind::OneOf(&["keepRecent", "hoarder", "onDemand", "indexOnly"]), "\"keepRecent\""),
     ("importantSenders", Kind::List(64 * 1024), "[]"),
     ("templates", Kind::List(512 * 1024), "[]"),
     // Hide view mail (desktop's names, so a desktop import carries them): on, and the views picked;
@@ -165,14 +177,16 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     ("hideViewMailViews", Kind::ListOrNull(16 * 1024), "null"),
     // MailVault's notes about Premium pinned in the inbox (lifecycle.rs), desktop's switch.
     ("lifecycleMessages", Kind::Bool, "true"),
-    // Desktop's folder mode and Customize Sidebar's hidden map (FolderTabs.jsx, FolderDrawer.jsx):
-    // every desktop value is kept, so an import carries it; the phone draws tabs and pinned, and
-    // the rest as all folders.
+    // The shared sidebar's account picker, folder presentation and saved view folders.
+    ("sidebarAccounts", Kind::OneOf(&["list", "switcher"]), "\"list\""),
+    ("sidebarStyle", Kind::OneOf(&["list", "tagcloud"]), "\"list\""),
+    ("viewFolderMode", Kind::OneOf(&["fold", "inbox", "all"]), "\"fold\""),
     ("sidebarFolders", Kind::OneOf(&["shared", "separate", "nested", "pinned", "smart", "tabs", "tree"]), "\"shared\""),
     ("sidebarHidden", Kind::Object(4 * 1024), "{}"),
     // Customize Sidebar (desktop's names): the shortcuts above or below the folders, the bottom bar
     // (Focus, the privacy switch), and the accounts' order (the phone's account ids).
     ("sidebarShortcutsAt", Kind::OneOf(&["top", "bottom"]), "\"top\""),
+    ("sidebarProgressAt", Kind::OneOf(&["bottom", "top"]), "\"bottom\""),
     ("sidebarFooter", Kind::Bool, "true"),
     ("accountOrder", Kind::List(16 * 1024), "[]"),
     // Desktop's Explorer (explorer.rs, Explorer.jsx): the list or the Explorer, and how it groups.
@@ -277,8 +291,32 @@ pub(crate) fn seed_settings_advanced(c: &Connection, fresh: bool) -> rusqlite::R
     Ok(())
 }
 
+// transfer::apply_global uses pref(), so never include private history in
+// that lookup, even for an otherwise valid desktop settings payload.
+const LOCAL_ONLY: &[(&str, Kind, &str)] = &[
+    ("searchHistory", Kind::SearchHistory, "[]"),
+    ("filterUsageHistory", Kind::FilterUsageHistory, "[]"),
+];
+
+fn local_pref(key: &str) -> Option<(Kind, &'static str)> {
+    pref(key).or_else(|| LOCAL_ONLY.iter().find(|p| p.0 == key).map(|p| (p.1, p.2)))
+}
+
 pub(crate) fn pref(key: &str) -> Option<(Kind, &'static str)> {
     PREFS.iter().find(|p| p.0 == key).map(|p| (p.1, p.2))
+}
+
+const HISTORY_BYTES: usize = 512 * 1024;
+
+fn history_text(value: &Value) -> bool {
+    value.as_str().is_some_and(|s| !s.trim().is_empty() && s.len() <= 4096 && !s.contains(['\n', '\r', '\0']))
+}
+
+fn filter_entry(value: &Value) -> bool {
+    value.as_object().is_some_and(|obj| obj.len() == 3)
+        && matches!(value["type"].as_str(), Some("sender" | "folder" | "dateRange" | "hasAttachments"))
+        && history_text(&value["value"])
+        && value["timestamp"].as_u64().is_some_and(|n| n <= 9_007_199_254_740_991)
 }
 
 /// `value` as stored for a preference of `kind`, or `None` when it is not one it takes.
@@ -288,6 +326,15 @@ pub(crate) fn encode(kind: Kind, value: &Value) -> Option<String> {
         Kind::OneOf(allowed) => value.as_str().filter(|s| allowed.contains(s)).map(str::to_string),
         Kind::Int(lo, hi) => value.as_i64().filter(|n| (lo..=hi).contains(n)).map(|n| n.to_string()),
         Kind::Text(max) => value.as_str().filter(|s| s.chars().count() <= max && !s.contains(['\n', '\r'])).map(str::to_string),
+        Kind::SearchHistory | Kind::FilterUsageHistory => {
+            let entries = value.as_array()?;
+            let valid = if matches!(kind, Kind::SearchHistory) {
+                entries.len() <= 500 && entries.iter().all(history_text)
+            } else {
+                entries.len() <= 1000 && entries.iter().all(filter_entry)
+            };
+            valid.then(|| value.to_string()).filter(|s| s.len() <= HISTORY_BYTES)
+        }
         Kind::List(max) => value.is_array().then(|| value.to_string()).filter(|s| s.len() <= max),
         Kind::ListOrNull(max) => (value.is_array() || value.is_null()).then(|| value.to_string()).filter(|s| s.len() <= max),
         Kind::Object(max) => value.is_object().then(|| value.to_string()).filter(|s| s.len() <= max),
@@ -308,7 +355,8 @@ pub(crate) fn decode(kind: Kind, stored: Option<String>, default: &str) -> Value
         },
         Kind::OneOf(_) | Kind::Text(_) => Some(json!(s)),
         Kind::Int(..) => s.parse::<i64>().ok().map(|n| json!(n)),
-        Kind::List(_) | Kind::ListOrNull(_) | Kind::Object(_) | Kind::CustomPalette => serde_json::from_str::<Value>(&s).ok(),
+        Kind::SearchHistory | Kind::FilterUsageHistory if s.len() > HISTORY_BYTES => None,
+        Kind::SearchHistory | Kind::FilterUsageHistory | Kind::List(_) | Kind::ListOrNull(_) | Kind::Object(_) | Kind::CustomPalette => serde_json::from_str::<Value>(&s).ok(),
         Kind::Num(_) => s.parse::<f64>().ok().map(|n| json!(n)),
     };
     v.filter(|v| encode(kind, v).is_some()).unwrap_or_else(fallback)
@@ -437,15 +485,16 @@ impl Engine {
     }
 
     fn prefs_json(&self) -> Result<Value, EngineError> {
+        let all = PREFS.iter().chain(LOCAL_ONLY);
         let stored = self.read(|c| {
-            let mut out = Vec::with_capacity(PREFS.len());
-            for (key, _, _) in PREFS {
+            let mut out = Vec::with_capacity(PREFS.len() + LOCAL_ONLY.len());
+            for (key, _, _) in all.clone() {
                 out.push(get_in(c, key)?);
             }
             Ok(out)
         })?;
         let mut out = serde_json::Map::new();
-        for ((key, kind, default), v) in PREFS.iter().zip(stored) {
+        for ((key, kind, default), v) in all.zip(stored) {
             out.insert((*key).to_string(), decode(*kind, v, default));
         }
         Ok(Value::Object(out))
@@ -498,9 +547,12 @@ pub(crate) fn prefs_get(engine: &Engine, _params: Value) -> Result<Value, RpcErr
 pub(crate) fn prefs_set(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let params = if params.is_null() { json!({}) } else { params };
     let obj = params.as_object().ok_or_else(|| RpcError::Invalid("params must be an object".into()))?;
+    if obj.get("fetchMode").and_then(Value::as_str) == Some("hoarder") && !crate::premium::active(engine.shared()) {
+        return Err(RpcError::Premium("PREMIUM_REQUIRED"));
+    }
     let mut writes = Vec::with_capacity(obj.len());
     for (key, value) in obj {
-        let (kind, _) = pref(key).ok_or_else(|| RpcError::Invalid(format!("{key} is not a preference")))?;
+        let (kind, _) = local_pref(key).ok_or_else(|| RpcError::Invalid(format!("{key} is not a preference")))?;
         let stored = encode(kind, value).ok_or_else(|| RpcError::Invalid(format!("{key} has a value it does not take")))?;
         writes.push((key.as_str(), stored));
     }
@@ -515,9 +567,16 @@ pub(crate) fn prefs_set(engine: &Engine, params: Value) -> Result<Value, RpcErro
     if let Some((_, v)) = writes.iter().find(|(k, _)| *k == crate::logs::VERBOSITY) {
         engine.shared().logs.set_verbose(crate::logs::is_verbose(Some(v.as_str())));
     }
-    if writes.iter().any(|(key, _)| key.starts_with("searchIndex")) {
+    if obj.contains_key("fetchMode") {
+        crate::offline::policy_changed(engine).map_err(|e| RpcError::Internal(e.to_string()))?;
+    }
+    if writes.iter().any(|(key, _)| key.starts_with("searchIndex") || *key == "fetchMode") {
         // The index worker compares the settings it holds against these, after its current unit.
-        crate::search::wake(engine.shared());
+        if obj.keys().any(|key| key.starts_with("searchIndex")) && engine.read(crate::offline::mode).map_err(|e| RpcError::Internal(e.to_string()))? == "indexOnly" {
+            crate::search::request_rebuild(engine.shared());
+        } else {
+            crate::search::wake(engine.shared());
+        }
     }
     prefs_get(engine, Value::Null)
 }
@@ -584,7 +643,7 @@ pub(crate) fn set_user_key(engine: &Engine, key: &str, value: &str) -> Option<Re
             None => return Some(Err(EngineError::Db(format!("{ONBOARDING_COMPLETE} is true or false")))),
         },
         _ => {
-            let (kind, _) = pref(key)?;
+            let (kind, _) = local_pref(key)?;
             // Stored as text: a flag or number arrives as its text, read here as JSON first.
             let v = serde_json::from_str::<Value>(value).ok().filter(|v| encode(kind, v).is_some()).unwrap_or_else(|| json!(value));
             return Some(match encode(kind, &v) {
@@ -594,4 +653,65 @@ pub(crate) fn set_user_key(engine: &Engine, key: &str, value: &str) -> Option<Re
         }
     };
     Some(apply(engine, &p).map_err(|e| EngineError::Db(e.to_string())))
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn open(tmp: &tempfile::TempDir) -> Engine {
+        Engine::open(tmp.path(), &tmp.path().join("cache"), Arc::new(crate::MemorySecrets::default())).unwrap()
+    }
+
+    #[test]
+    fn phone_history_survives_reopen_and_deletion_but_is_never_importable() {
+        let tmp = tempfile::tempdir().unwrap();
+        let values = json!({
+            "searchHistoryLimit": 30, "topFiltersLimit": 10, "filterHistoryPeriodDays": 90, "emailListGrouping": "sender",
+            "searchHistory": ["tag:Travel", "from:ana@example.test"],
+            "filterUsageHistory": [{"type":"sender", "value":"ana@example.test", "timestamp":1_782_000_000_000i64}]
+        });
+        let saved = open(&tmp).rpc("mobile.prefs.set", values.clone()).unwrap();
+        assert_eq!(open(&tmp).rpc("mobile.prefs.get", json!({})).unwrap(), saved);
+        for (key, value) in values.as_object().unwrap() {
+            assert_eq!(saved[key], *value);
+        }
+        // The transfer mapping cannot address either private list.
+        for key in ["searchHistory", "filterUsageHistory"] {
+            assert!(pref(key).is_none());
+        }
+        assert!(pref("searchHistoryLimit").is_some());
+        open(&tmp).rpc("mobile.prefs.set", json!({"searchHistory":["tag:Travel"], "filterUsageHistory":[]})).unwrap();
+        let after = open(&tmp).rpc("mobile.prefs.get", json!({})).unwrap();
+        assert_eq!(after["searchHistory"], json!(["tag:Travel"]));
+        assert_eq!(after["filterUsageHistory"], json!([]));
+        open(&tmp).rpc("mobile.prefs.set", json!({"searchHistory":[]})).unwrap();
+        assert_eq!(open(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["searchHistory"], json!([]));
+    }
+
+    #[test]
+    fn invalid_history_and_limits_are_rejected_atomically() {
+        let tmp = tempfile::tempdir().unwrap();
+        let e = open(&tmp);
+        let before = e.rpc("mobile.prefs.get", json!({})).unwrap();
+        let filter = json!({"type":"folder", "value":"Inbox", "timestamp":1});
+        for bad in [
+            json!({"searchHistoryLimit":19}), json!({"searchHistoryLimit":501}), json!({"topFiltersLimit":51}),
+            json!({"filterHistoryPeriodDays":29}), json!({"filterHistoryPeriodDays":366}), json!({"emailListGrouping":"bad"}),
+            json!({"searchHistory":[null]}), json!({"searchHistory":["a".repeat(4097)]}), json!({"searchHistory":vec!["x";501]}),
+            json!({"searchHistory":vec!["x".repeat(4096); 129]}), json!({"filterUsageHistory":vec![filter;1001]}),
+            json!({"filterUsageHistory":[{"type":"bad","value":"hello","timestamp":100}]}),
+            json!({"filterUsageHistory":[{"type":"folder","value":"Inbox","timestamp":-1}]}),
+            json!({"filterUsageHistory":[{"type":"folder","value":"Inbox","timestamp":1,"extra":1}]}),
+        ] {
+            let mut update = bad;
+            update["topFiltersLimit"] = update.get("topFiltersLimit").cloned().unwrap_or(json!(5));
+            assert_eq!(e.rpc("mobile.prefs.set", update).unwrap_err().code(), "INVALID");
+        }
+        assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap(), before);
+        e.write(|c| put_in(c, "filterUsageHistory", "[null]")).unwrap();
+        e.write(|c| put_in(c, "searchHistory", "broken")).unwrap();
+        assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap(), before);
+    }
 }

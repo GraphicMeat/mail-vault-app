@@ -1,3 +1,4 @@
+import { MobileImport } from './ui/mail/MobileImport';
 import { useFoldSplit } from './ui/workspace/useNarrow';
 import { WorkspaceNavigation } from './components/ui/primitives.js';
 import React, { useEffect, useState, useRef, useCallback, lazy, Suspense } from 'react';
@@ -109,7 +110,6 @@ import { tErr, t as tr, useT, setLocale } from './i18n/index.js';
 import { emitTo, listen } from '@tauri-apps/api/event';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getAccountCacheMailboxes } from './services/cacheManager';
-
 // Surfaces that only exist once the user asks for them. Keeping them in the
 // startup chunk cost ~1.1 MB of JavaScript that has to parse before the first
 // message list can paint — ComposeModal alone drags in TipTap and ProseMirror.
@@ -117,7 +117,6 @@ import { getAccountCacheMailboxes } from './services/cacheManager';
 const InsightsPage = lazy(() => import('./components/insights/InsightsPage'));
 const NotesBoard = lazy(() => import('./components/notes/NotesBoard'));
 const ContactsView = lazy(() => import('./components/contacts/ContactsView').then(m => ({ default: m.ContactsView })));
-
 const AccountModal = lazy(() => import('./components/AccountModal').then(m => ({ default: m.AccountModal })));
 const ExportModal = lazy(() => import('./components/transfer/ExportModal').then(m => ({ default: m.ExportModal })));
 const ImportModal = lazy(() => import('./components/transfer/ImportModal').then(m => ({ default: m.ImportModal })));
@@ -126,7 +125,6 @@ const ComposeModal = lazy(() => import('./components/ComposeModal').then(m => ({
 const SettingsPage = lazy(() => import('./components/SettingsPage').then(m => ({ default: m.SettingsPage })));
 const UpdateModal = lazy(() => import('./components/UpdateModal').then(m => ({ default: m.UpdateModal })));
 const ShortcutsModal = lazy(() => import('./components/ShortcutsModal').then(m => ({ default: m.ShortcutsModal })));
-
 // Resizable divider component
 function ResizeDivider({ orientation, onResize, onResizeEnd }) {
   const t = useT();
@@ -648,12 +646,9 @@ function App() {
     }
     return (
       <>
+      <OnboardingResumePrompt ready={onboardingPromptReady} />
       <div className="h-screen bg-mail-bg flex items-center justify-center pt-8" data-testid="welcome-screen">
-        <motion.div
-          initial={{ opacity: 1, y: 0 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="text-center"
-        >
+        <div className="text-center">
           <div className="mb-8">
             <h1 className="text-4xl font-display font-bold text-mail-text mb-2">
               <span className="text-mail-accent-text">{t('app.mail')}</span>{t('app.vault')}
@@ -670,6 +665,7 @@ function App() {
           >
             {t('app.addFirstAccount')}
           </button>
+          {import.meta.env.ARIA_PHONE && <MobileImport onAdded={accountAdded} />}
           {!import.meta.env.ARIA_PHONE /* the phone brings accounts in by QR code */ && <div className="mt-3">
             <button onClick={() => setShowImportModal(true)}
               className="text-sm text-mail-accent-text hover:underline">
@@ -687,7 +683,7 @@ function App() {
             {showImportModal && <ImportModal onClose={() => setShowImportModal(false)} />}
           </Suspense>
           </ChunkErrorBoundary>
-        </motion.div>
+        </div>
       </div>
       {settingsLayer}
       {mailArrival}
@@ -715,7 +711,7 @@ function App() {
           With no scrollbar the offset sticks and the sidebar and list end up
           off-screen for good. `clip` cannot scroll at all. */}
       <div className="flex-1 flex min-w-0 min-h-0 overflow-clip">
-      <WorkspaceNavigation data-testid="sidebar" className="shrink-0 min-h-0">
+      <WorkspaceNavigation duoReply={target => setComposeState({ mode: 'reply', replyTo: target })} data-testid="sidebar" className="shrink-0 min-h-0">
         <Sidebar
           onAddAccount={() => setShowAccountModal(true)}
           onCompose={() => setComposeState({})}
@@ -955,7 +951,6 @@ function App() {
       />
       <KeychainUnlockCard />
       <PortableUnlockCard />
-      <OnboardingResumePrompt ready={onboardingPromptReady} />
       <UndoSendToast onUndo={(cs) => openCompose(cs)} />
       <UndoToast />
       <UnsubscribeHost />

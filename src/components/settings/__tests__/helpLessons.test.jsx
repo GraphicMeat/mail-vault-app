@@ -3,8 +3,7 @@
 // Settings > Help lists the lessons (the daily tips): a picked one arrives now in the lessons'
 // thread ("MailVault onboarding") and opens in the reader, its options live, and "Start the lessons again" restarts their
 // daily delivery after a short inline confirmation. The settings the lessons
-// changed stay as they are. Search finds the card by "lessons"; the phone has
-// no lessons.
+// changed stay as they are. Search finds the card by "lessons"; mobile has its own interactive lessons.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -164,12 +163,12 @@ describe('Help: the lessons', () => {
 });
 
 describe('the lessons in search', () => {
-  it('Help\'s lessons card is found by "lessons", and is not on the phone', () => {
+  it('Help\'s lessons card is found by "lessons", on both desktop and mobile', () => {
     const entry = settingSearchGroups.filter((g) => g.id === 'help').flatMap((g) => g.settings)
       .find(([key]) => key === 'settings.lessons.title');
     expect(present(entry, 'search entry')[1]).toMatch(/\blessons\b/);
-    expect(typeof MOBILE_SETTINGS['settings.lessons.title']).toBe('string');
-    expect(onPhone(MOBILE_SETTINGS['settings.lessons.title'])).toBe(false);
+    expect(onPhone(MOBILE_SETTINGS['settings.lessons.title'])).toBe(true);
+    expect(onPhone(MOBILE_SETTINGS['settings.lessons.restart'])).toBe(true);
   });
 });
 

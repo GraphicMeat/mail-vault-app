@@ -1,3 +1,4 @@
+import { useDeleteShortcut } from '../ui/mail/VisibleMail.js';
 import { captureBulkScope } from '../services/bulkSelection.js';
 import { captureSelectionSnapshot } from '../services/headerIdentity.js';
 import React, { memo, useState, useEffect, useRef, useMemo } from 'react';
@@ -306,6 +307,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
     const location = resolveEmailLocation(target, useMailStore.getState());
     if (!location) return;
     setPendingDelete({
+      desktopRows: [target],
       executor: () => removeLocalEmail(target.uid, location),
       copy: {
         title: target.source === 'local-only' || target._origin === 'local-only' ? t('viewer.deleteEmail') : t('viewer.unarchiveEmail'),
@@ -365,6 +367,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
     const location = resolveEmailLocation(target, useMailStore.getState());
     if (!location) return;
     setPendingDelete({
+      desktopRows: [target],
       confirmOptional: true,
       executor: () => confirmDeleteEmail(target, location),
       copy: {
@@ -378,6 +381,15 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
       },
     });
   };
+
+  useDeleteShortcut('message', () => {
+    if (!selectedEmail || loadingEmail) return;
+    if (selectedEmail.source === 'local-only' || selectedEmail._origin === 'local-only') {
+      handleRemoveLocal(selectedEmail);
+    } else {
+      handleDelete(selectedEmail);
+    }
+  });
 
   const handleDeleteEverywhere = target => {
     if (!target) return;
@@ -393,6 +405,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
     const purgeKey = selectionKey(target, state);
     const purgeScope = captureBulkScope([purgeKey], state, [target]);
     setPendingDelete({
+      desktopRows: [target],
       copy: { title: copy.title, description: copy.description, confirmLabel: copy.label },
       executor: async () => {
         const current = useMailStore.getState();

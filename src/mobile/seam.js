@@ -50,6 +50,15 @@ function scanAliases(src, dynamic, where) {
 export async function analyzeSeam(entry) {
   const result = await build({
     entryPoints: [entry],
+    plugins: [{
+      name: 'raw-imports',
+      setup(builder) {
+        builder.onResolve({ filter: /\?raw$/ }, args => ({
+          path: path.resolve(args.resolveDir, args.path.slice(0, -4)), namespace: 'raw',
+        }));
+        builder.onLoad({ filter: /.*/, namespace: 'raw' }, () => ({ contents: '', loader: 'text' }));
+      },
+    }],
     absWorkingDir: ROOT,
     bundle: true,
     write: false,

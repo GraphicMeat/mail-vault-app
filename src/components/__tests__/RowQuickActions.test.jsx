@@ -440,7 +440,7 @@ describe('RowQuickActions', () => {
     expect(onRequestDelete).toHaveBeenCalledTimes(1);
     expect(onRequestDelete).toHaveBeenCalledWith(expect.any(Function), expect.objectContaining({
       title: 'viewer.unarchiveEmail', confirmLabel: 'rowMenu.unarchive',
-    }));
+    }), { desktopRows: [first, second], desktopScope: [first, second] });
     expect(actions.removeLocalEmails).not.toHaveBeenCalled();
     await onRequestDelete.mock.calls[0][0]();
     // One batched call; each copy keeps its own exact location.

@@ -94,11 +94,11 @@ describe('account tree folds by default', () => {
     render(<Sidebar />);
     const nav = accountList().closest('.sidebar-navigation-scroll');
     fireEvent.contextMenu(nav);
-    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: t('sidebar.unfoldAll') }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('sidebar.unfoldAll') }));
     expect(screen.getByRole('button', { name: hide('Personal') })).toBeTruthy();
     expect(screen.getByRole('button', { name: hide('Design studio') })).toBeTruthy();
     fireEvent.contextMenu(nav);
-    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: t('sidebar.foldAll') }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('sidebar.foldAll') }));
     expect(screen.getByRole('button', { name: show('Personal') })).toBeTruthy();
   });
 
@@ -255,10 +255,10 @@ describe('Fold all and Unfold all fold the groups', () => {
     const nav = accountList().closest('.sidebar-navigation-scroll');
     const expanded = name => screen.getByRole('button', { name: new RegExp(`^(Collapse|Expand) ${name}$`) }).getAttribute('aria-expanded');
     fireEvent.contextMenu(nav);
-    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: t('sidebar.foldAll') }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('sidebar.foldAll') }));
     expect([expanded('Work'), expanded('Home')]).toEqual(['false', 'false']);
     fireEvent.contextMenu(nav);
-    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: t('sidebar.unfoldAll') }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('sidebar.unfoldAll') }));
     expect([expanded('Work'), expanded('Home')]).toEqual(['true', 'true']);
   });
 });

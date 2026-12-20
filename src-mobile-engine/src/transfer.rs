@@ -603,15 +603,6 @@ pub(crate) fn phone_reader_actions(desktop: &[String]) -> Vec<&'static str> {
     out
 }
 
-/// The desktop's "after delete" as the phone has it: the unread variants are plain next/previous.
-fn phone_after_delete(desktop: &str) -> &'static str {
-    match desktop {
-        "next" | "nextUnread" => "next",
-        "previous" | "previousUnread" => "previous",
-        _ => "none",
-    }
-}
-
 /// Desktop settings the generic `prefs` map never sets: each has its own mapping here (account
 /// ids, the phone's vocabulary, the loopback check), or is the phone's own.
 const PREFS_NOT_PASSED: &[&str] =
@@ -643,6 +634,7 @@ fn apply_global(c: &Connection, s: &PhoneSettings) -> rusqlite::Result<()> {
     text("theme", &s.theme);
     text("palette", &s.palette);
     text("markAsReadMode", &s.mark_as_read_mode);
+    text("afterDeleteSelect", &s.after_delete_select);
     text("dateFormat", &s.date_format);
     text("customDateFormat", &s.custom_date_format);
     text("timeFormat", &s.time_format);
@@ -667,9 +659,6 @@ fn apply_global(c: &Connection, s: &PhoneSettings) -> rusqlite::Result<()> {
     // The phone plays the system's sound or none: any desktop sound is a sound.
     if let Some(v) = &s.notification_sound {
         values.push(("notificationSound", json!(v != "none")));
-    }
-    if let Some(v) = &s.after_delete_select {
-        values.push(("afterDeleteSelect", json!(phone_after_delete(v))));
     }
     if let Some(v) = &s.swipe_left_action {
         values.push(("swipeLeftAction", json!(phone_swipe(v))));

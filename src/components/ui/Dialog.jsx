@@ -1,5 +1,6 @@
-import React, { useId } from 'react';
+import React, { useContext, useId } from 'react';
 import { createPortal } from 'react-dom';
+import { PortalHost } from './PortalHost';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useDialogA11y } from '../../hooks/useDialogA11y';
@@ -40,7 +41,7 @@ import { useT } from '../../i18n';
  * @param {string}   [panelBg='bg-mail-bg'] the panel's ink step
  * @param {string}   [panelBorder]     a hairline other than `--mail-border`,
  *                                     for a dialog whose whole point is alarm
- * @param {boolean}  [portal=false]    render into `<body>` — for a dialog
+ * @param {boolean}  [portal=false]    render into the overlay host or `<body>` — for a dialog
  *                                     raised from inside a clipped or
  *                                     transformed subtree
  * @param {string}   [z]                a level from `./layers`, not a number
@@ -82,6 +83,7 @@ export function Dialog({
   ...rest
 }) {
   const t = useT();
+  const host = useContext(PortalHost);
   const titleId = useId();
   const descId = useId();
   const dismiss = dismissable ? onClose : undefined;
@@ -191,5 +193,5 @@ export function Dialog({
     </AnimatePresence>
   );
 
-  return portal ? createPortal(dialog, document.body) : dialog;
+  return portal ? createPortal(dialog, host || document.body) : dialog;
 }

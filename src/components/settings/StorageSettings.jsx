@@ -24,8 +24,6 @@ import {
   Play,
   Pencil,
   AlertTriangle,
-  Database,
-  Search,
 } from 'lucide-react';
 import { decodeImapUtf7 } from '../../utils/imapUtf7';
 import { formatDateTime } from '../../utils/dateFormat';
@@ -34,7 +32,10 @@ import { t, tErr, useT } from '../../i18n/index.js';
 import { formatCount } from '../../utils/formatCount';
 import { DesktopViewEnv } from './DesktopViewEnv';
 import { StorageView } from './views/StorageView';
-import { DesktopNoticeCard } from './views/DesktopNoticeView';
+
+// Phone storage talks directly to mobile.db. Do not mount the desktop
+// cleanup subscriptions or vault operations when there is no daemon.
+const MobileStorage = React.lazy(() => import('../../ui/mail/MobileStorage'));
 
 /**
  * The folders the rule picker offers: roles, resolved per account by the
@@ -44,12 +45,20 @@ import { DesktopNoticeCard } from './views/DesktopNoticeView';
  */
 const CLEANUP_FOLDERS = ['all', 'INBOX', 'Sent', 'Trash', 'Junk', 'Archive'];
 
-export function StorageSettings({ accounts, onUpgrade }) {
+export function StorageSettings(props) {
   const t = useT();
-  // The phone's engine has no cleanup rules, search-index or format controls, cache files or
-  // vault: each of those says it is on desktop, and their daemon calls never go out.
-  const phone = import.meta.env.ARIA_PHONE;
-  const onDesktop = (key, icon) => <DesktopNoticeCard feature={t(key)} icon={icon} />;
+  if (!import.meta.env.ARIA_PHONE) return <DesktopStorage {...props} />;
+  return (
+    <DesktopViewEnv>
+      <React.Suspense fallback={<p role="status">{t('settings.storage.calculating')}</p>}>
+        <MobileStorage {...props} />
+      </React.Suspense>
+    </DesktopViewEnv>
+  );
+}
+
+function DesktopStorage({ accounts, onUpgrade }) {
+  const t = useT();
   const priceBlurb = usePremiumPriceBlurb();
   // A native confirm() can only offer OK/Cancel, so the button on the most
   // destructive action in the app could not name what it was about to erase.
@@ -107,7 +116,6 @@ export function StorageSettings({ accounts, onUpgrade }) {
   // The last run and whether one is going, and every run's end after that.
   // A reconnect or a lagged event stream may have eaten the end: ask again.
   useEffect(() => {
-    if (phone) return undefined;
     let alive = true;
     const offs = [];
     const ask = () => cleanupStatus().then((status) => {
@@ -157,7 +165,6 @@ export function StorageSettings({ accounts, onUpgrade }) {
 
   // Rules the daemon reads but will not run say so on their row.
   useEffect(() => {
-    if (phone) return undefined;
     let alive = true;
     readCleanupRules().then((r) => {
       if (!alive) return;
@@ -239,8 +246,8 @@ export function StorageSettings({ accounts, onUpgrade }) {
   return (
     <DesktopViewEnv>
     <StorageView download={<DownloadModeControl onUpgrade={onUpgrade} />} usage={usageText}
-      beforeSearchIndex={phone ? onDesktop('settings.storage.formatLabel', Database) : <StorageFormatSettings usage={localStorageUsage} />}
-      searchIndex={phone ? onDesktop('settings.searchIndex.title', Search) : <SearchIndexSettings onUpgrade={onUpgrade} />}
+      beforeSearchIndex={<StorageFormatSettings usage={localStorageUsage} />}
+      searchIndex={<SearchIndexSettings onUpgrade={onUpgrade} />}
       usageExtras={<>
           {/* Messages from a previous server generation.
               A UID reissue (change of mail host, or one the server did itself)
@@ -303,7 +310,7 @@ export function StorageSettings({ accounts, onUpgrade }) {
           )}
 
           {/* Clear cache */}
-          {phone ? onDesktop('settings.storage.clearCachedEmails', Trash2) : <div className="flex items-center justify-between p-3 bg-mail-bg rounded-lg">
+          <div className="flex items-center justify-between p-3 bg-mail-bg rounded-lg">
             <div>
               <div className="text-sm text-mail-text">{t('settings.storage.clearCachedEmails')}</div>
               <div className="text-xs text-mail-text-muted">
@@ -381,7 +388,7 @@ export function StorageSettings({ accounts, onUpgrade }) {
                 </Button>
               </div>
             )}
-          </div>}
+          </div>
           {clearCacheResult && (
             <div className="text-xs text-mail-success px-1">
               {t('settings.storage.clearedCachedEmails', { count: formatCount(clearCacheResult.deletedCount) })}
@@ -392,7 +399,7 @@ export function StorageSettings({ accounts, onUpgrade }) {
       </>}>
 
       {/* Auto-Cleanup Rules */}
-      {phone ? onDesktop('settings.storage.autoCleanupHeading', Clock) : <div data-testid="settings-auto-cleanup" className="settings-section relative overflow-hidden">
+      <div data-testid="settings-auto-cleanup" className="settings-section relative overflow-hidden">
         <h4 className="font-semibold text-mail-text mb-4 flex items-center gap-2">
           <Clock size={18} className="text-mail-accent-text" />
           {t('settings.storage.autoCleanupHeading')}
@@ -701,7 +708,7 @@ export function StorageSettings({ accounts, onUpgrade }) {
             </>)}
           </div>
         )}
-      </div>}
+      </div>
 
       {/* Advanced: Folder Selection (only for supported browsers) */}
       {supportsFileSystem && (
@@ -754,7 +761,7 @@ export function StorageSettings({ accounts, onUpgrade }) {
       </div>
 
       {/* Danger Zone */}
-      {phone ? onDesktop('settings.storage.dangerZone', Trash2) : <div className="bg-mail-surface border border-mail-danger/30 rounded-xl p-5">
+      <div className="bg-mail-surface border border-mail-danger/30 rounded-xl p-5">
         <h4 className="font-semibold text-mail-danger mb-4 flex items-center gap-2">
           <Trash2 size={18} />
           {t('settings.storage.dangerZone')}
@@ -769,7 +776,7 @@ export function StorageSettings({ accounts, onUpgrade }) {
           <Trash2 size={16} />
           {t('settings.storage.emptyVault')}
         </Button>
-      </div>}
+      </div>
 
       <ConfirmDialog
         isOpen={showClearConfirm}

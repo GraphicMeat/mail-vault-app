@@ -49,8 +49,45 @@ afterEach(cleanup);
 describe('the custom field editor', () => {
   it('lists the fields this account can use and says which are shared', () => {
     render(<FieldsSettings />);
-    expect(screen.getByTestId('field-row-f1').textContent).toContain('Priority');
+    expect(screen.getByDisplayValue('Priority').closest('li')).toBe(screen.getByTestId('field-row-f1'));
     expect(screen.getByTestId('field-row-g1').textContent).toContain('fields.scope.global');
+  });
+
+  it('cancels a rename with Escape and refuses a blank field name', () => {
+    render(<FieldsSettings />);
+    const input = screen.getByDisplayValue('Priority');
+    input.focus();
+    fireEvent.change(input, { target: { value: 'Cancel me' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(input.value).toBe('Priority');
+    fireEvent.change(input, { target: { value: '   ' } });
+    fireEvent.blur(input);
+    expect(input.value).toBe('Priority');
+    expect(useFieldStoreMock.getState().saveField).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pending name edit when adding a choice before the daemon answers', () => {
+    useFieldStoreMock.setState({ saveField: vi.fn(() => new Promise(() => {})) });
+    render(<FieldsSettings />);
+    const input = screen.getByDisplayValue('Priority');
+    fireEvent.change(input, { target: { value: 'Review' } });
+    fireEvent.blur(input);
+    fireEvent.change(screen.getByTestId('new-option-f1'), { target: { value: 'Urgent' } });
+    fireEvent.click(screen.getByRole('button', { name: 'settings.accounts.aliases.add' }));
+    const second = useFieldStoreMock.getState().saveField.mock.calls[1][1];
+    expect(second.name).toBe('Review');
+    expect(second.options.map(option => option.label)).toEqual(['High', 'Urgent']);
+  });
+
+  it('drops the previous account’s copy choices when switching the target account', () => {
+    useFieldStoreMock.setState({ fields: { 'acct-1': [PRIORITY], 'acct-2': [{ ...OWNER, scope: 'acct-2' }] } });
+    render(<FieldsSettings />);
+    pickEmail('copy-from-account', 'acct-2');
+    fireEvent.click(screen.getByTestId('copy-field-g1'));
+    pickEmail('fields-account', 'acct-2');
+    expect(screen.queryByTestId('copy-fields-run')).toBeNull();
+    expect(screen.getByDisplayValue('Owner')).toBeTruthy();
+    expect(useMailStoreMock.getState().activeAccountId).toBe('acct-1');
   });
 
   it('adds a field of the chosen kind to this account', () => {

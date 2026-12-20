@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // Settings > Mail has a "Daily tips" switch, in Regular and in Advanced, and
-// search finds it. The phone has no tips, so it is a desktop-only setting.
+// search finds it. Mobile uses its own lessons.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -80,11 +80,11 @@ describe('the Daily tips switch', () => {
     expect(screen.queryByTestId('tips-setting-toggle')).toBeNull();
   });
 
-  it('is found by search on the Mail page, shown in Regular, and kept off the phone', () => {
+  it('is found by search on the Mail page, shown in Regular, and available on the phone', () => {
     const group = settingSearchGroups.find(g => g.id === 'mail-preferences' && g.settings.some(([key]) => key === 'tips.setting.label'));
     expect(group?.section).toBe('behavior');
     expect(REGULAR_SETTINGS.has('tips.setting.label')).toBe(true);
     expect(MOBILE_SETTINGS['tips.setting.label']).toBeTruthy();
-    expect(onPhone(MOBILE_SETTINGS['tips.setting.label'])).toBe(false);
+    expect(onPhone(MOBILE_SETTINGS['tips.setting.label'])).toBe(true);
   });
 });

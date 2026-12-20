@@ -5,6 +5,7 @@ import { resolveEmailLocation } from '../stores/slices/unifiedHelpers';
 import { useT } from '../i18n/index.js';
 import { SettingsViewProvider } from './settings/views/viewContext';
 import { FieldStripView } from './fields/FieldViews';
+import './fields/readerFields.css';
 
 /// The custom fields of the message being read, editable in place: desktop's
 /// container of the shared view (fields/FieldViews.jsx), over the field store.
@@ -33,10 +34,14 @@ export function FieldStrip({ email, className = '' }) {
   if (!location || !schema.length) return null;
   // Read from the subscribed cache, not from a `getState()` snapshot: a value
   // that arrives after the strip mounts has to repaint it.
-  const values = byRow[fieldRowKey(location.accountId, location.mailbox, email.uid)] || EMPTY_VALUES;
+  const rowKey = fieldRowKey(location.accountId, location.mailbox, email.uid);
+  const values = byRow[rowKey] || EMPTY_VALUES;
 
   return <SettingsViewProvider t={t}>
-    <FieldStripView schema={schema} values={values} className={className}
-      onChange={(field, value) => setValue(email, location, field.id, value)} />
+    <details className="reader-fields" key={rowKey}>
+      <summary>{t('fields.section')}</summary>
+      <FieldStripView schema={schema} values={values} className={className}
+        onChange={(field, value) => setValue(email, location, field.id, value)} />
+    </details>
   </SettingsViewProvider>;
 }

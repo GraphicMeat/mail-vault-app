@@ -508,7 +508,7 @@ pub(crate) fn prefetch(shared: &Shared, backend: &mut dyn backend::Backend, acco
             // A long WAL is caught up before the next body joins it (`db.rs` `Checkpointer`);
             // asked before `stop`, so a pass that waited behind it still stops at once.
             shared.bulk_gate();
-            if stop() || bytes >= PASS_BYTES {
+            if stop() || !crate::offline::active(shared) || bytes >= PASS_BYTES {
                 return Ok(cached);
             }
             crate::sync::not_closing(shared)?;
@@ -717,11 +717,20 @@ fn store(shared: &Shared, p: &BodyParams, body: &Body, snippet: &str, opened: bo
     // A body nobody opened yet (a download's) is the oldest row: an open's eviction takes it
     // before any body the user read; opening it later stamps it as any hit does.
     let stamp = if opened { STAMP } else { "0" };
-    shared.write(|c| {
+    let stored = shared.write(|c| {
         if !message_exists(c, p)? {
-            return Ok(());
+            return Ok(false);
         }
         let (account, folder, uid, now) = key(p);
+        // Keep the tracking report accurate for opened messages, even when
+        // the chosen download policy prevents saving the message itself.
+        if opened {
+            let vendors = body.stored.tracker_list.iter().map(|t| t.vendor.as_str());
+            crate::tracking::record(c, account, folder, uid, vendors, body.stored.trackers)?;
+        }
+        if !crate::offline::keep_bodies(c)? {
+            return Ok(false);
+        }
         c.execute(
             &format!(
                 "INSERT OR REPLACE INTO bodies (account_id, folder, uid, html, text, parts_json, bytes, last_access_ms)
@@ -730,14 +739,11 @@ fn store(shared: &Shared, p: &BodyParams, body: &Body, snippet: &str, opened: bo
             (account, folder, uid, now, &body.html, &body.text, &parts_json, bytes as i64),
         )?;
         c.execute(&format!("UPDATE messages SET snippet = ?4 WHERE {KEY}"), (account, folder, uid, snippet))?;
-        // An opened message's pixels stay counted after the body leaves the cache (`tracking.rs`);
-        // a downloaded one counts once it is opened.
-        if opened {
-            let vendors = body.stored.tracker_list.iter().map(|t| t.vendor.as_str());
-            crate::tracking::record(c, account, folder, uid, vendors, body.stored.trackers)?;
-        }
-        Ok(())
+        Ok(true)
     })?;
+    if !stored {
+        return Ok(());
+    }
     // The body's words join the index (a tap: the index worker does it next).
     crate::search::index_uids_for_tap(shared, &p.account_id, &p.folder, &[p.uid]);
     // A held body makes the message an auto-tag candidate (`auto_tags.rs`).

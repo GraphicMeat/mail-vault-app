@@ -57,6 +57,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('the property strip in the reader', () => {
+  it('closes the field disclosure when the reader moves to another email', () => {
+    const { container, rerender } = render(<FieldStrip email={email} />);
+    const disclosure = () => container.querySelector('details.reader-fields');
+    expect(disclosure().open).toBe(false);
+    fireEvent.click(disclosure().querySelector('summary'));
+    expect(disclosure().open).toBe(true);
+    rerender(<FieldStrip email={{ ...email, uid: 8 }} />);
+    expect(disclosure().open).toBe(false);
+  });
+
   it('shows every field the account has, global ones first', () => {
     render(<FieldStrip email={email} />);
     const names = screen.getAllByTestId(/^field-name-/).map(node => node.textContent);

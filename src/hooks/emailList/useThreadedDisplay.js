@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react';
 import { emailKey as messageKey } from '../../stores/slices/unifiedHelpers';
 
-export function useThreadedDisplay({ displayEmails, searchActive, deferredThreads, expandedThreads, threadMode, threadSortOrder }) {
+export function useThreadedDisplay({ displayEmails, searchActive, deferredThreads, expandedThreads, threadMode, threadSortOrder, visibleOnly = false }) {
   // ── Cached display-row builder ──
   // Separates structural rebuilds (membership/order) from lightweight flag-freshening passes.
   // Structural rebuild: when thread set or display email UIDs change.
@@ -42,7 +42,7 @@ export function useThreadedDisplay({ displayEmails, searchActive, deferredThread
 
     // Reuse cached rows only when thread model AND display emails are both unchanged.
     // deferredThreads is a new Map on every recomputation, so identity check is reliable.
-    if (cache.deferredThreads === deferredThreads && cache.displayEmails === displayEmails
+    if (cache.visibleOnly === visibleOnly && cache.deferredThreads === deferredThreads && cache.displayEmails === displayEmails
         && cache.expandedThreads === expandedThreads && cache.threadMode === threadMode
         && cache.threadSortOrder === threadSortOrder) {
       return cache.rows;
@@ -70,20 +70,20 @@ export function useThreadedDisplay({ displayEmails, searchActive, deferredThread
         thread.lastEmail = freshen(thread.lastEmail) || thread.emails[thread.emails.length - 1];
         rows.push({ type: 'thread', thread });
         if (unfold && expandedThreads.has(thread.threadId)) {
-          // The whole conversation, the Sent copies an INBOX list merges in
-          // included: a reply you wrote is part of what you unfold. Each row
-          // carries its own folder (`_mailbox`), so opening one opens the
-          // right message and ticking one keys by folder (selectionKey). The
-          // thread row's own checkbox and menu still act on threadRowMembers.
+          // A workspace checkbox is scoped to the filtered list. Sent
+          // context remains available in the reader and in classic rows.
           const ordered = threadSortOrder === 'newest-first' ? [...thread.emails].reverse() : thread.emails;
-          for (const email of ordered) rows.push({ type: 'thread-member', email, threadId: thread.threadId });
+          for (const email of ordered) {
+            if (visibleOnly && !freshByKey.has(emailKey(email))) continue;
+            rows.push({ type: 'thread-member', email, threadId: thread.threadId });
+          }
         }
       }
     }
 
-    displayRowCache.current = { deferredThreads, rows, displayEmails, expandedThreads, threadMode, threadSortOrder };
+    displayRowCache.current = { visibleOnly, deferredThreads, rows, displayEmails, expandedThreads, threadMode, threadSortOrder };
     return rows;
-  }, [displayEmails, searchActive, deferredThreads, emailKey, expandedThreads, threadMode, threadSortOrder]);
+  }, [displayEmails, searchActive, deferredThreads, emailKey, expandedThreads, threadMode, threadSortOrder, visibleOnly]);
 
   return { displayRowCache, emailKey, threadedDisplay };
 }

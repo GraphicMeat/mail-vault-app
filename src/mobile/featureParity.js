@@ -2,7 +2,9 @@
 // manifest, src/components/settings/settingsManifest.js). Every desktop component file belongs to
 // one feature here, and __tests__/featureParity.test.js holds the phone to it:
 //
-//   on        the phone has it: `phone` names the phone modules that draw it
+//   on        the shared app reaches its desktop components on both platforms,
+//             or the dedicated shippingPhone replacement. `phone` names modules
+//             in the separate mobile performance probe when it offers the same feature.
 //   todo      the phone should have it and does not yet: `label` is the desktop string the phone
 //             will render once it does (an expected failure until then), `why` what it needs
 //   skip      left off the phone on purpose, `why` says why; `approved` is Rokas's call
@@ -352,9 +354,10 @@ export const FEATURES = Object.freeze({
     why: 'Engine decides (core lifecycle rules, phone facts); pinned on INBOX and All Inboxes; the note opens the store paywall, never a web price.',
   },
   dailyTips: {
-    status: 'skip', approved: null, title: 'Daily tips and the setup quiz',
+    status: 'on', title: 'Daily tips and onboarding lessons',
+    shippingPhone: ['src/ui/mail/MobileLearning.jsx'],
     desktop: C('tips/TipMessageView.jsx', 'tips/ArchiveVaultTip.jsx', 'tips/SettingTip.jsx', 'tips/TipPreview.jsx', 'tips/MiniWorkspace.jsx', 'tips/TipArt.jsx', 'tips/TipsQuiz.jsx', 'tips/TipScenes.jsx', 'tips/LessonLeaveDialog.jsx', 'tips/LessonStopDialog.jsx', 'tips/LessonExplainer.jsx', 'tips/LessonSamples.jsx', 'tips/KeepSample.jsx', 'tips/GroupsSample.jsx', 'tips/SafetySample.jsx', 'tips/NetworkSample.jsx', 'tips/sampleRows.jsx', 'LifecycleListRows.jsx', 'LifecycleRowActions.jsx'),
-    why: 'The tips teach the desktop app (its sidebar, reading pane and settings); the phone has no tips.',
+    why: 'The shared phone app offers three interactive lessons and daily tips. Desktop retains its setup quiz.',
   },
   signatureImages: {
     status: 'on', approved: false, title: 'Signature image scale dialog',
@@ -402,7 +405,7 @@ export const FEATURES = Object.freeze({
     why: 'Desktop OS integration; the phone uses its own secure store.',
   },
   desktopShell: {
-    status: 'platform', title: 'Windows, updates, error boundaries, default mail app',
+    status: 'platform', title: 'Desktop windows, updates and error boundaries',
     desktop: C('WindowCaption.jsx', 'ComposeWindow.jsx', 'OriginalMessageWindow.jsx', 'UpdateModal.jsx',
       'UpdateInstallFailedPrompt.jsx', 'AppErrorBoundary.jsx', 'ChunkErrorBoundary.jsx', 'SpellcheckHelpDialog.jsx',
       'transfer/ExportModal.jsx', 'transfer/ImportModal.jsx'),

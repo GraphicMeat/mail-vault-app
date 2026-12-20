@@ -1,0 +1,124 @@
+// @vitest-environment jsdom
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { installMockEngine } from '../../mobile/__tests__/fixtures/mockEngine';
+import { useMobileStore } from '../../mobile/store';
+import { useMailStore as mail } from '../../stores/mailStore';
+import { useSearchStore } from '../../stores/searchStore';
+import { useSettingsStore as settings } from '../../stores/settingsStore';
+import { useViewStore } from '../../stores/viewStore';
+import { publishVisibleMail } from '../../utils/visibleMail';
+import { connectPhone, reloadAccounts } from '../workspace';
+
+const current = mail.getState;
+const key = (uid, account = 'a1') => account + ':INBOX:' + uid;
+const row = (uid, seen, accountId = 'a1') => ({
+  accountId, uid, seen, dateMs: 10000 + uid * 100, subject: accountId + ' ' + uid,
+});
+let rows = [];
+let release;
+let fail;
+
+// Use the production phone bindings, including the native refresh that follows
+// a delete. Only the engine controls which rows come back on the next page.
+beforeAll(async () => {
+  installMockEngine();
+  const invoke = window.__TAURI__.core.invoke;
+  window.__TAURI__.core.invoke = async (command, args) => {
+    if (command === 'daemon_rpc') {
+      const { method, params } = args;
+      if (method === 'mobile.messages.page') {
+        const page = rows.filter(r => params.folder === 'INBOX' && params.accountId === r.accountId);
+        return { rows: page, total: page.length, nextCursor: null };
+      }
+      if (method === 'mobile.actions.apply' && params.kind === 'delete') {
+        if (fail) return { skipped: params.uids };
+        rows = rows.filter(r => params.accountId !== r.accountId || !params.uids.includes(r.uid));
+        return { queued: params.uids.length, skipped: [] };
+      }
+      if (method === 'mobile.actions.apply' && params.kind === 'seen') {
+        rows = rows.map(r => params.accountId === r.accountId && params.uids.includes(r.uid) ? { ...r, seen: true } : r);
+        return { queued: params.uids.length, skipped: [] };
+      }
+    }
+    return invoke(command, args);
+  };
+  useMobileStore.setState({ init: vi.fn(), appState: vi.fn() });
+  useViewStore.setState({ loadViews: async () => {}, refreshCounts: async () => {} });
+  await connectPhone();
+});
+
+beforeEach(async () => {
+  fail = false;
+  rows = [row(5, false), row(4, true), row(3, true), row(2, true), row(1, false)];
+  settings.setState({ markAsReadMode: 'manual', afterDeleteSelect: 'next', afterDeleteSameAccount: false });
+  await reloadAccounts();
+  await current().selectEmail(key(3));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  release?.();
+  release = null;
+});
+
+it('marks the newly opened message read without clearing a selection made during the delay', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  settings.setState({ markAsReadMode: 'delay', markAsReadDelay: 2, afterDeleteSelect: 'nextUnread' });
+  await current().deleteEmailFromServer(key(3));
+  expect(current().selectedEmailId).toBe(key(1));
+  expect(current().emails.find(e => e.uid === 1).seen).toBe(false);
+  const selected = [key(2), key(4)];
+  current().setSelection(selected, current().emails);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(current().emails.find(e => e.uid === 1).seen).toBe(true);
+  expect(current().selectedEmailIds).toEqual(new Set(selected));
+  await current().markSelectedAsRead();
+  expect(current().selectedEmailIds.size).toBe(0);
+});
+
+it.each([
+  ['none', null], ['next', 2], ['previous', 4], ['nextUnread', 1], ['previousUnread', 5],
+])('opens the intended message after deletion with %s', async (mode, uid) => {
+  settings.getState().setAfterDeleteSelect(mode);
+  await current().deleteEmailFromServer(3, { accountId: 'a1', mailboxOverride: 'INBOX' });
+  expect(current().selectedEmailId).toBe(uid ? key(uid) : null);
+  expect(current().selectedEmail?.uid ?? null).toBe(uid);
+  expect(current().emails.some(e => e.uid === 3)).toBe(false);
+});
+
+it.each([
+  [true, key(1)], [false, key(3, 'g1')],
+])('uses the same-account preference (%s) in a bulk delete with duplicate UIDs', async (same, next) => {
+  rows.push({ ...row(3, false, 'g1'), dateMs: 10250 });
+  await reloadAccounts();
+  await current().selectEmail(key(3));
+  settings.getState().setAfterDeleteSameAccount(same);
+  current().setSelection([key(3), key(2)], current().emails);
+  await current().deleteSelectedFromServer();
+  expect(current().selectedEmailId).toBe(next);
+  expect(current().emails).toContainEqual(expect.objectContaining({ _accountId: 'g1', uid: 3 }));
+});
+
+it('uses the filtered search order, skips removed rows and falls back at the edge', async () => {
+  const shown = current().emails.filter(e => [3, 5].includes(e.uid));
+  useSearchStore.getState().showRows(shown);
+  release = publishVisibleMail({ ordered: shown });
+  await current().deleteEmailFromServer(key(3));
+  expect(current().selectedEmailId).toBe(key(5));
+  expect(useSearchStore.getState().searchResults.map(row => row.uid)).toEqual([5]);
+});
+
+it('keeps the remaining thread open instead of switching to the neighbouring message', async () => {
+  const emails = current().emails.filter(e => [1, 3].includes(e.uid));
+  mail.setState({ selectedThread: { emails, lastEmail: emails[0] }, selectedEmail: null });
+  await current().deleteEmailFromServer(key(3));
+  expect(current().selectedThread?.emails.map(row => row.uid)).toEqual([1]);
+  expect(current().selectedEmailId).toBe(key(1));
+});
+
+it('leaves the reader alone when another message is removed or the engine refuses a delete', async () => {
+  await current().deleteEmailFromServer(key(2));
+  expect(current().selectedEmailId).toBe(key(3));
+  fail = true;
+  await expect(current().deleteEmailFromServer(key(3))).rejects.toThrow();
+  expect(current().selectedEmailId).toBe(key(3));
+});

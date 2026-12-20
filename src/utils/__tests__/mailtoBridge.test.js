@@ -47,17 +47,26 @@ function fakeListen() {
 }
 
 describe('startMailtoBridge', () => {
-  it('does not request the desktop mailto queue on phone launch', async () => {
+  it('opens cold and warm phone links as editable prefills without a desktop preparation request', async () => {
     vi.stubEnv('ARIA_PHONE', 'true');
-    const invoke = vi.fn().mockRejectedValue(new Error('Unknown command take_pending_mailto'));
-    const listen = vi.fn(async () => () => {});
+    const { listen, settle, fire } = fakeListen();
+    const invoke = vi.fn()
+      .mockResolvedValueOnce(['mailto:test+tag@example.test?subject=Hi&body=%3Chello%3E'])
+      .mockResolvedValueOnce(['https://example.test', 'mailto:b@example.test?cc=team@example.test'])
+      .mockResolvedValueOnce([]);
     const onError = vi.fn();
     const bridge = startMailtoBridge({ invoke, listen, onError });
     try {
+      settle();
       await bridge.ready;
+      await fire('mailto-open');
       await bridge.retry();
-      expect(invoke).not.toHaveBeenCalled();
-      expect(listen).not.toHaveBeenCalled();
+      expect(invoke).toHaveBeenCalledWith('take_pending_mailto');
+      expect(opened).toEqual([
+        { _prefill: true, to: 'test+tag@example.test', cc: '', bcc: '', subject: 'Hi', body: '&lt;hello&gt;' },
+        { _prefill: true, to: 'b@example.test', cc: 'team@example.test', bcc: '', subject: '', body: '' },
+      ]);
+      expect(preparationIO.calls).toEqual([]);
       expect(onError).not.toHaveBeenCalled();
     } finally {
       bridge.stop();

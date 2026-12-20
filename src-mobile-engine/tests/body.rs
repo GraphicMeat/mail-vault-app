@@ -303,6 +303,22 @@ const PIXEL_HTML: &str = "<p>Hello</p>\
     <img src=\"https://cdn.example.com/hero.jpg\" width=\"600\" height=\"300\">\
     <img src=\"https://track.example.net/open/abc123.gif\" width=\"1\" height=\"1\">";
 
+#[test]
+fn on_demand_skips_the_cache_but_counts_a_tracker_only_once() {
+    let server = MockImap::start(Scenario::new().mailbox(Mailbox::new("INBOX").push_msg(html_only(1, PIXEL_HTML))));
+    let f = setup(&server);
+    f.engine.rpc("mobile.prefs.set", json!({ "fetchMode": "onDemand" })).unwrap();
+    for _ in 0..2 {
+        let before = server.commands().len();
+        assert_eq!(f.body(1)["trackers"], 1);
+        assert!(server.commands().len() > before);
+        assert_eq!(f.db().query_row("SELECT count(*) FROM bodies", [], |row| row.get::<_, i64>(0)).unwrap(), 0);
+    }
+    let stats = f.engine.rpc("mobile.tracking.stats", json!({})).unwrap();
+    assert_eq!(stats["messages"], 1);
+    assert_eq!(stats["pixels"], 1);
+}
+
 /// Premium: the pixel is replaced by its marker, named in `trackerList` (vendor and host, no URL),
 /// and the remote-image count no longer includes it. The cache is untouched, so a lapse returns
 /// to free behaviour on the next open.

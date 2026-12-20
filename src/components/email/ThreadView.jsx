@@ -1,3 +1,4 @@
+import { ThreadHeader, ThreadPick, ReaderLocation } from '../../ui/mail/Reader.jsx';
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { useMailStore } from '../../stores/mailStore';
 import { useMessageListStore } from '../../stores/messageListStore';
@@ -27,8 +28,6 @@ import { attachImageGestures } from '../../utils/emailImageGestures';
 import { getDarkReaderInlineScripts } from '../../utils/darkReaderInject';
 import {
   Paperclip,
-  Archive,
-  ImageDown,
   Loader,
 } from 'lucide-react';
 import { getRealAttachments, rawText, replaceCidUrls } from '../../services/attachmentUtils';
@@ -38,10 +37,10 @@ import { EmailSenderInfo } from './EmailSenderInfo';
 import { EmailActionBar } from './EmailActionBar';
 import { useKeepToggle } from './useKeepToggle';
 import { TagChips } from '../TagChips';
+import { FieldStrip } from '../FieldStrip';
 import { useExportStore } from '../../stores/exportStore';
 import { useViewBuilderStore } from '../../stores/viewBuilderStore';
 import { AttachmentItem, DownloadAllButton } from './AttachmentBar';
-import { ReaderHeaderTools } from './ReaderHeaderTools';
 import { DeleteConfirmModal } from '../DeleteConfirmModal';
 import { useDeleteConfirmation, READER_CONFIRMING_ACTIONS } from '../../hooks/useDeleteConfirmation';
 import { remoteAllowed, scanForFrame, scanHead, refusalHead, LINK_ALERT_STYLE } from '../../services/bodyScan';
@@ -72,7 +71,7 @@ import { ConnectedStateIcon, isBackedUp } from './MessageStateIcon';
 import { formatEmailDate } from '../../utils/dateFormat';
 import { isOutgoingMailboxName } from '../../utils/sentFolder';
 import { AddressText } from './AddressText';
-import { t as tr, useT  } from '../../i18n/index.js';
+import { useT } from '../../i18n/index.js';
 import { ReadDelayProgress } from '../ReadDelayProgress';
 import { formatRecipientLine } from '../../utils/recipientLine';
 
@@ -500,7 +499,11 @@ function ThreadEmailItem({ email, thread = null, threadEmails = [], bodiesMapRef
           </p>
         )}
       </div>
-      {!readOnly && <div className="pl-12 pb-1"><TagChips email={email} /></div>}
+      {!readOnly && <div className="reader-meta">
+        {expanded && <ReaderLocation email={email} />}
+        <TagChips email={email} />
+        {expanded && <FieldStrip email={email} />}
+      </div>}
 
       {/* Action bar — below sender info, above content */}
       {expanded && !readOnly && (
@@ -667,7 +670,10 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
   const threadSortOrder = useSettingsStore(s => s.threadSortOrder);
   const layoutSetting = useSettingsStore(s => s.threadReaderLayout) || 'timeline';
   // Split needs a reader's width; a compose pane gets the timeline.
-  const readerLayout = readOnly ? 'timeline' : layoutSetting;
+  const [choice, setChoice] = useState(null);
+  useEffect(() => { setChoice(null); }, [thread.threadId, thread.emails.length]);
+  const choosing = !readOnly && choice != null && choice === thread.threadId;
+  const readerLayout = readOnly || choosing ? 'timeline' : layoutSetting;
   const setReaderLayout = useSettingsStore(s => s.setThreadReaderLayout);
   const [expandedMessages, setExpandedMessages] = useState({});
   const [selectedMessage, setSelectedMessage] = useState(null);
@@ -690,6 +696,7 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
     const location = resolveEmailLocation(email, state);
     const localOnly = email.source === 'local-only' || email._origin === 'local-only';
     setPendingDelete({
+      desktopRows: [email],
       // Removing the only copy is not undoable — that one always asks.
       confirmOptional: !localOnly,
       executor: () => localOnly
@@ -711,6 +718,7 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
   const requestUnarchive = useCallback((email) => {
     const location = resolveEmailLocation(email, useMailStore.getState());
     setPendingDelete({
+      desktopRows: [email],
       executor: () => useMailStore.getState().removeLocalEmail(email.uid, location),
       copy: {
         title: t('viewer.unarchiveEmail'),
@@ -757,6 +765,7 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
     const key = selectionKey(email, state);
     const purgeScope = captureBulkScope([key], state, [email]);
     setPendingDelete({
+      desktopRows: [email],
       executor: () => purgeEverywhereReporting([key], { scope: purgeScope }),
       copy: { title: copy.title, description: copy.description, confirmLabel: copy.label },
     });
@@ -880,7 +889,10 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
 
   // Resolve by full message identity: different folders may reuse the same UID.
   const threadId = thread.threadId;
-  const virtualizerContextRef = useRef({ threadId: null, readerLayout: null });
+  // The picker replaces the timeline with much shorter rows under the same
+  // message keys, so it needs its own measurements on entry and exit.
+  const measurementLayout = choosing ? 'selection' : readerLayout;
+  const virtualizerContextRef = useRef({ threadId: null, measurementLayout: null });
   useEffect(() => {
     setExpandedMessages({});
     setSelectedMessage(null);
@@ -888,9 +900,9 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
   }, [threadId]);
   useLayoutEffect(() => {
     const previous = virtualizerContextRef.current;
-    const needsFullReset = previous.threadId !== threadId || previous.readerLayout !== readerLayout;
+    const needsFullReset = previous.threadId !== threadId || previous.measurementLayout !== measurementLayout;
     previous.threadId = threadId;
-    previous.readerLayout = readerLayout;
+    previous.measurementLayout = measurementLayout;
 
     // A layout switch changes the height of collapsed rows, and a different
     // thread may reuse keys for unrelated messages. Those transitions need a
@@ -908,21 +920,21 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
     }
     const index = sortedEmails.findIndex(email => emailKey(email) === openKey);
     if (index >= 0) virtualizer.scrollToIndex(index, { align: 'start' });
-  }, [threadId, threadSortOrder, readerLayout, openKey, virtualizer]);
+  }, [threadId, threadSortOrder, measurementLayout, openKey, virtualizer]);
 
   // Archive All acts on the part of the thread that lives in the folder on
   // screen — the same rule as the row's archive button (see threadRowMembers).
   // The Sent copies an INBOX list merges in are context, not members.
   const members = useMemo(() => threadRowMembers(thread.emails), [thread.emails]);
-  const allArchived = members.every(e => isRowArchived(e, useMailStore.getState(), archivedEmailIds));
+  const archiveRows = members.filter(e => !isRowArchived(e, useMailStore.getState(), archivedEmailIds));
+  const allArchived = archiveRows.length === 0;
 
   const handleArchiveThread = async () => {
     setSaving(true);
     try {
       // Rows, not uids: each one names its own account and folder, which is
       // what a thread opened from All Inboxes needs to archive at all.
-      const rows = members.filter(em => !isRowArchived(em, useMailStore.getState(), archivedEmailIds));
-      if (rows.length > 0) await saveEmailsLocally(rows);
+      if (archiveRows.length) await saveEmailsLocally(archiveRows);
     } finally {
       setSaving(false);
     }
@@ -931,66 +943,30 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
   return (
     <div className="thread-reader flex-1 flex flex-col bg-mail-bg overflow-hidden min-h-0 min-w-0 h-full">
       {!readOnly && <ReadDelayProgress />}
-      {/* Thread header. Read-only sits inside the main window: no drag region. */}
-      <div data-tauri-drag-region={readOnly ? undefined : true} className="flex items-center justify-between px-3 py-2.5 border-b border-mail-border">
-        <div className="flex flex-col justify-center flex-1 min-w-0 min-h-[34px]">
-          <h1 className="text-sm font-semibold text-mail-text truncate">
-            <Private kind="text">{thread.subject}</Private>
-          </h1>
-          <span className="text-xs text-mail-text-muted">
-            {t('email.thread.messagesInThread', { count: thread.messageCount })}
-          </span>
-        </div>
-
-        {!readOnly && <>
-        <button
-          onClick={() => useExportStore.getState().openExport({ messages: sortedEmails })}
-          title={t('email.thread.exportThread')}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 ml-2 rounded-lg text-sm font-medium
-                     text-mail-text-muted hover:text-mail-text hover:bg-mail-surface-hover transition-colors"
-        >
-          <ImageDown size={14} />
-          {t('common.export')}
-        </button>
-
-        {!allArchived && (
-          <button
-            onClick={handleArchiveThread}
-            disabled={saving}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm
-                      font-medium transition-colors disabled:opacity-50 ml-2 text-mail-local"
-            style={{ backgroundColor: 'color-mix(in srgb, var(--mail-local) 10%, transparent)' }}
-            onMouseEnter={e => e.currentTarget.style.backgroundColor = 'color-mix(in srgb, var(--mail-local) 20%, transparent)'}
-            onMouseLeave={e => e.currentTarget.style.backgroundColor = 'color-mix(in srgb, var(--mail-local) 10%, transparent)'}
-          >
-            <Archive size={14} />
-            {saving ? tr('email.thread.archiving') : tr('email.thread.archiveAll')}
-          </button>
-        )}
-
-        <ReaderHeaderTools className="ml-2" keepThread={thread} />
-        </>}
-      </div>
-
-      {!readOnly && <div className="px-3 py-2 border-b border-mail-border flex items-center gap-2">
-        <label htmlFor="thread-reader-layout" className="text-xs text-mail-text-muted">{t('email.thread.layout')}</label>
-        <select id="thread-reader-layout" value={readerLayout} onChange={e => setReaderLayout(e.target.value)}
-          className="bg-mail-surface text-mail-text text-xs border border-mail-border rounded px-2 py-1">
-          {['timeline', 'compact', 'split'].map(layout => <option key={layout} value={layout}>{t(`email.thread.layout.${layout}`)}</option>)}
-        </select>
-
-        {/* AI Compose actions (Phase 6) — "Summarize thread" reads the whole
-            conversation (real thread text, not one message): the one action
-            that belongs at this level rather than under a single row. */}
-        <div className="ml-auto">
+      <ThreadHeader
+        key={thread.threadId}
+        thread={thread}
+        rows={sortedEmails}
+        readOnly={readOnly}
+        choosing={choosing}
+        choose={next => setChoice(next ? thread.threadId : null)}
+        layout={readerLayout}
+        setLayout={setReaderLayout}
+        saving={saving}
+        archiveRows={archiveRows}
+        folderRows={members}
+        save={allArchived ? null : handleArchiveThread}
+        exportThread={() => useExportStore.getState().openExport({ messages: sortedEmails })}
+      >
+        {!readOnly && (
           <AiComposeActions
             actions={['summarize']}
             accountIds={accountIdsOf(sortedEmails, activeAccountId)}
             getThreadText={() => boundedThreadText(sortedEmails.map(message => bodiesMapRef.current.get(emailKey(message))?.email || message))}
             onResult={(_actionId, text) => setAiSummary(text)}
           />
-        </div>
-      </div>}
+        )}
+      </ThreadHeader>
       {aiSummary && (
         <div data-testid="ai-summary-panel" className="mx-3 mt-2 rounded-lg border border-mail-border bg-mail-surface p-3 text-sm text-mail-text space-y-2">
           <p className="whitespace-pre-wrap">{aiSummary}</p>
@@ -1033,7 +1009,7 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
                   transform: `translateY(${vr.start}px)`,
                 }}
               >
-                {readerLayout === 'split' ? (
+                {choosing ? <ThreadPick email={email} /> : readerLayout === 'split' ? (
                   <button type="button" aria-pressed={emailKey(selectedEmail) === emailKey(email)}
                     onClick={() => { setSelectedMessage(emailKey(email)); setExpandedMessages(previous => ({ ...previous, [emailKey(email)]: true })); }}
                     className={`w-full h-14 text-left px-3 flex items-center gap-2 border-b border-mail-border ${emailKey(selectedEmail) === emailKey(email) ? 'bg-mail-accent-tint' : 'hover:bg-mail-surface-hover'}`}>

@@ -8,7 +8,7 @@
 // - `description`, `hints.{bodies, attachments}`: the app's own words (desktop's by default);
 //   `messages.recovering`: what an unavailable index says.
 // - `imageText` (`{ value, onToggle }`) and `concurrency` (`{ value, isPremium, onChange }`):
-//   rows only desktop has. `onUpgrade` links the word "Premium" in a hint. `onDelete` shows Delete.
+//   optional platform controls. `onUpgrade` links "Premium" in a hint. `onDelete` shows Delete.
 // - `children`: rendered last inside the section (desktop's delete confirmation).
 import React from 'react';
 import { Search } from 'lucide-react';
@@ -19,7 +19,7 @@ import { useT, useViewEnv } from './viewContext';
 const PREMIUM_MARKER = 'premium';
 
 export function SearchIndexView({
-  description, hints = {}, messages = {}, enabled, bodies, attachments, onBodies, onAttachments,
+  description, hints = {}, messages = {}, enabled, bodies, attachments, onBodies, onAttachments, busy = false,
   imageText = null, concurrency = null, info, error = null, onRebuild, onDelete = null, onUpgrade = null, children = null,
 }) {
   const t = useT();
@@ -75,7 +75,7 @@ export function SearchIndexView({
             <div className="text-sm text-mail-text">{t('settings.searchIndex.bodies')}</div>
             <div className="text-xs text-mail-text-muted">{hints.bodies ?? t('settings.searchIndex.bodiesHint')}</div>
           </div>
-          <ToggleSwitch active={enabled && bodies} disabled={!enabled} onClick={onBodies}
+          <ToggleSwitch active={enabled && bodies} disabled={!enabled || busy} onClick={onBodies}
             testId="search-index-bodies" label={t('settings.searchIndex.bodies')} />
         </div>
 
@@ -84,7 +84,7 @@ export function SearchIndexView({
             <div className="text-sm text-mail-text">{t('settings.searchIndex.attachments')}</div>
             <div className="text-xs text-mail-text-muted">{hints.attachments ?? renderPremiumHint('settings.searchIndex.attachmentsHint')}</div>
           </div>
-          <ToggleSwitch active={enabled && attachments} disabled={!enabled} onClick={onAttachments}
+          <ToggleSwitch active={enabled && attachments} disabled={!enabled || busy} onClick={onAttachments}
             testId="search-index-attachments" label={t('settings.searchIndex.attachments')} />
         </div>
 
@@ -92,9 +92,9 @@ export function SearchIndexView({
           <div className="index-action-row flex items-center justify-between gap-4 p-3 bg-mail-bg rounded-lg">
             <div>
               <div className="text-sm text-mail-text">{t('settings.searchIndex.imageText')}</div>
-              <div className="text-xs text-mail-text-muted">{renderPremiumHint('settings.searchIndex.imageTextHint')}</div>
+              <div className="text-xs text-mail-text-muted">{hints.imageText ?? renderPremiumHint('settings.searchIndex.imageTextHint')}</div>
             </div>
-            <ToggleSwitch active={enabled && imageText.value} disabled={!enabled} onClick={imageText.onToggle}
+            <ToggleSwitch active={enabled && imageText.value} disabled={!enabled || imageText.disabled} onClick={imageText.onToggle}
               testId="search-index-image-text" label={t('settings.searchIndex.imageText')} />
           </div>
         )}
@@ -112,7 +112,7 @@ export function SearchIndexView({
                 data-testid="search-mailbox-concurrency"
                 aria-label={t('settings.searchIndex.concurrency')}
                 value={concurrency.value}
-                disabled={!concurrency.isPremium}
+                disabled={!concurrency.isPremium || concurrency.disabled}
                 onChange={e => concurrency.onChange(Number(e.target.value))}
                 className="rounded-lg border border-mail-border bg-mail-surface px-3 py-1.5 text-sm text-mail-text disabled:opacity-70"
               >
@@ -164,7 +164,7 @@ export function SearchIndexView({
           </div>
           <div className="flex gap-2">
             {enabled ? (
-              <Button size="sm" data-testid="search-index-rebuild" onClick={onRebuild}>
+              <Button size="sm" data-testid="search-index-rebuild" disabled={busy} onClick={onRebuild}>
                 {t('settings.searchIndex.rebuild')}
               </Button>
             ) : (

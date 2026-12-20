@@ -1,0 +1,151 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useMailStore } from '../../../stores/mailStore';
+import { DuoBar } from '../DuoBar';
+import { ReaderReview, ThreadHeader, ThreadPick } from '../Reader';
+
+const inbox = {
+  _accountId: 'work',
+  _mailbox: 'INBOX',
+  uid: 3,
+  subject: 'Design work',
+  date: '2026-09-01',
+  from: { name: 'Helen', address: 'helen@example.org' },
+  text: 'Any updates?',
+  source: 'server',
+  flags: [],
+};
+const sent = {
+  ...inbox,
+  _mailbox: 'Sent',
+  from: { name: 'Jack', address: 'jack@example.org' },
+  text: 'Yes, tomorrow.',
+  date: '2026-09-02',
+};
+const thread = { threadId: 'work', subject: inbox.subject, emails: [inbox, sent] };
+const original = useMailStore.getState();
+const props = () => ({
+  onCompose: vi.fn(),
+  onOpenSettings: vi.fn(),
+  duoReply: vi.fn(),
+  splitMail: true,
+  back: vi.fn(),
+  spinning: false,
+  open: false,
+  showFolders: vi.fn(),
+});
+
+beforeEach(() => {
+  useMailStore.setState({
+    activeAccountId: 'other',
+    activeMailbox: 'INBOX',
+    accounts: [{ id: 'work', email: 'jack@example.org' }],
+    mailboxes: [{ path: 'Other', name: 'Other' }],
+    accountMailboxes: { work: ['INBOX', 'Sent', 'Archive'].map((name) => ({ path: name, name })) },
+    selectedThread: null,
+    selectedEmail: inbox,
+    selectedEmailIds: new Set(),
+    selectedEmailSnapshots: new Map(),
+    moveEmails: vi.fn().mockResolvedValue(undefined),
+    sortedEmails: [inbox],
+    sentEmails: [sent],
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  useMailStore.setState(original, true);
+});
+
+it('expands, restores the list, composes, and uses Back on the cover screen', () => {
+  const handlers = props();
+  const view = render(<DuoBar {...handlers} />);
+  fireEvent.click(screen.getByTestId('duo-expand'));
+  expect(screen.getByTestId('duo-expand').getAttribute('aria-label')).toBe('Show message list');
+  expect(document.querySelector('.duo-folders')).toBeNull();
+  fireEvent.click(screen.getByTestId('duo-expand'));
+  fireEvent.click(document.querySelector('.duo-folders'));
+  expect(handlers.showFolders).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByTestId('duo-compose'));
+  expect(handlers.onCompose).toHaveBeenCalledOnce();
+  view.rerender(<DuoBar {...handlers} splitMail={false} />);
+  fireEvent.click(screen.getByTestId('duo-expand'));
+  expect(handlers.back).toHaveBeenCalledOnce();
+});
+
+it('moves to a live folder belonging to the displayed account, excluding the source mailbox', async () => {
+  render(<DuoBar {...props()} />);
+  fireEvent.click(screen.getByTestId('duo-move'));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.queryByRole('button', { name: /Inbox|Other/i })).toBeNull();
+  fireEvent.click(dialog.getByRole('button', { name: 'Archive' }));
+  fireEvent.click(dialog.getByRole('button', { name: /Move.*1/ }));
+  expect(useMailStore.getState().moveEmails).toHaveBeenCalledWith(['work:INBOX:3'], 'Archive');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+it('routes deletion of only the chosen Sent copy to the selection review', () => {
+  useMailStore.setState({ selectedEmail: null, selectedThread: thread });
+  const review = vi.fn();
+  const controller = new AbortController();
+  window.addEventListener('mail:delete-selection', review, { signal: controller.signal });
+  try {
+    render(<DuoBar {...props()} />);
+    fireEvent.click(screen.getByTestId('duo-delete'));
+    expect(review).not.toHaveBeenCalled();
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: /Jack/ }));
+    fireEvent.click(dialog.getByRole('button', { name: /Continue.*1/ }));
+    expect(review).toHaveBeenCalledOnce();
+    expect([...useMailStore.getState().selectedEmailIds]).toEqual(['work:Sent:3']);
+  } finally {
+    controller.abort();
+  }
+});
+
+it('distinguishes selected messages from unchanged siblings and starts focus on Cancel', () => {
+  useMailStore.setState({ selectedEmail: null, selectedThread: thread });
+  const onClose = vi.fn();
+  const confirm = vi.fn();
+  const pending = {
+    desktopRows: [sent],
+    copy: { title: 'Trash', description: 'Move to Trash', confirmLabel: 'Move' },
+  };
+  render(<ReaderReview pending={pending} onClose={onClose} confirm={confirm} />);
+  const review = within(screen.getByRole('alertdialog'));
+  expect(review.getByText(/Unchanged/).textContent).toContain('1 in Inbox');
+  expect(review.getByText('Jack')).toBeTruthy();
+  expect(document.activeElement).toBe(review.getByRole('button', { name: 'Cancel' }));
+  fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(confirm).not.toHaveBeenCalled();
+});
+
+it('restores a prior thread selection when canceled, including account and folder identity', () => {
+  useMailStore.setState({ selectedThread: thread, selectedEmail: null });
+  useMailStore.getState().setEmailsSelected([inbox], true);
+  function Choosing() {
+    const [choosing, choose] = React.useState(false);
+    return (
+      <>
+        <ThreadHeader
+          thread={thread}
+          rows={thread.emails}
+          folderRows={[inbox]}
+          archiveRows={[inbox]}
+          choosing={choosing}
+          choose={choose}
+        />
+        {choosing && <ThreadPick email={sent} />}
+      </>
+    );
+  }
+  render(<Choosing />);
+  fireEvent.click(screen.getByRole('button', { name: 'Select emails in thread' }));
+  fireEvent.click(screen.getByRole('button', { name: /Jack/ }));
+  expect([...useMailStore.getState().selectedEmailIds]).toEqual(['work:INBOX:3', 'work:Sent:3']);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel thread selection' }));
+  expect([...useMailStore.getState().selectedEmailIds]).toEqual(['work:INBOX:3']);
+});

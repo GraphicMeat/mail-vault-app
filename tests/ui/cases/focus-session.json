@@ -1,0 +1,57 @@
+{
+  "title": "Start a 15-minute Focus session",
+  "covers": {
+    "src/components/Sidebar.jsx": "74-667e54b71beb099ac2db"
+  },
+  "desktop": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": "[data-testid=focus-button]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=focus-preset-15]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=focus-start]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=focus-lock]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": "button[aria-label=Folders]",
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
+      },
+      {
+        "selector": "[data-testid=focus-button]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=focus-preset-15]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=focus-start]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=focus-lock]",
+      "state": "visible"
+    }
+  }
+}

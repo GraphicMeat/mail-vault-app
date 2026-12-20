@@ -120,9 +120,9 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
       className={`sidebar-view-row${active ? ' is-active' : ''}`}
       aria-current={active ? 'true' : undefined}
       title={label}
-      // Closed, the title opens the view at its Inbox; from a folder it goes
+      // Searches open across folders. Other views open at Inbox. From a folder it goes
       // back to the whole view; from the whole view it closes it.
-      onClick={() => { onOpenMail?.(); return whole ? closeView() : open ? openView(view, { folder: null }) : openView(view, { inbox: true }); }}>
+      onClick={() => { onOpenMail?.(); return whole ? closeView() : open ? openView(view, { folder: null }) : openView(view, { inbox: !view.def?.search }); }}>
       <ViewIcon icon={view.icon} size={collapsed ? 18 : 14} />
       {!collapsed && <>
         <span className="sidebar-view-name">{label}</span>
@@ -175,32 +175,31 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
     </div>;
   }
 
-  if (!showViews) return <div className="sidebar-notes-entry flex flex-col pb-0.5">{showNotes && notesEntry}{showContacts && contactsEntry}</div>;
-
-  return <section className="sidebar-views-section" aria-label={t('views.section')}>
-    <div className="sidebar-section-heading">
-      {/* The heading itself folds the section: a separate chevron beside a
-          heading that does nothing is two targets for one act. */}
-      <SectionFold className="sidebar-views-fold" data-testid="views-fold" label={t('views.section')}
-        folded={folded} onToggle={toggleFold} />
-      <button type="button" className="sidebar-view-edit" data-testid="view-edit"
-        aria-label={t('views.edit')} title={t('views.edit')} onClick={openSettingsPage}>
-        <Pencil size={14} />
-      </button>
-      <button type="button" className="sidebar-view-new" data-testid="view-new"
-        aria-label={t('views.new')} title={t('views.new')} onClick={newView}>
-        <Plus size={14} />
-      </button>
-    </div>
-    {/* Not in .sidebar-view-list: every button there is a saved view. */}
+  return <>
     {(showNotes || showContacts) && <div className="sidebar-notes-entry flex flex-col pb-0.5">{showNotes && notesEntry}{showContacts && contactsEntry}</div>}
-    {!folded && <>
-      <div className="sidebar-view-list">
-        {views.map(row)}
+    {showViews && <section className="sidebar-views-section" aria-label={t('views.section')}>
+      <div className="sidebar-section-heading">
+        {/* The heading itself folds the section: a separate chevron beside a
+            heading that does nothing is two targets for one act. */}
+        <SectionFold className="sidebar-views-fold" data-testid="views-fold" label={t('views.section')}
+          folded={folded} onToggle={toggleFold} />
+        <button type="button" className="sidebar-view-edit" data-testid="view-edit"
+          aria-label={t('views.edit')} title={t('views.edit')} onClick={openSettingsPage}>
+          <Pencil size={14} />
+        </button>
+        <button type="button" className="sidebar-view-new" data-testid="view-new"
+          aria-label={t('views.new')} title={t('views.new')} onClick={newView}>
+          <Plus size={14} />
+        </button>
       </div>
-      {markedView && unavailableReason && <p className="sidebar-views-unavailable" role="status" data-testid="views-unavailable">
-        {t(`views.unavailable.${unavailableReason}`)}
-      </p>}
-    </>}
-  </section>;
+      {!folded && <>
+        <div className="sidebar-view-list">
+          {views.map(row)}
+        </div>
+        {markedView && unavailableReason && <p className="sidebar-views-unavailable" role="status" data-testid="views-unavailable">
+          {t(`views.unavailable.${unavailableReason}`)}
+        </p>}
+      </>}
+    </section>}
+  </>;
 }

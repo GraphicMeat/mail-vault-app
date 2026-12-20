@@ -137,7 +137,7 @@ export function RegularMailView({ notifications, sound = null, sendDelay, onSend
         </SettingRow>
         {notice}
         {sound?.kind === 'choice' && (
-          <SettingRow label={t('settings.notifications.newEmailSound')}>
+          <SettingRow label={t('settings.notifications.newEmailSound')} preview={sound.preview}>
             <select value={sound.value} onChange={event => sound.onChange(event.target.value)}>
               <option value="none">{t('settings.notifications.soundOff')}</option>
               {sound.sounds.map(name => <option key={name} value={name}>{name}</option>)}

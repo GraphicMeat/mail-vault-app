@@ -278,6 +278,11 @@ impl<R: Runtime> MvNative<R> {
         self.call_for("storeRestore", NoArgs {})
     }
 
+    /// Show system default-app settings, without changing any choice.
+    pub fn open_default_mail_settings(&self) -> Result<(), NativeError> {
+        self.call("openDefaultMailSettings", NoArgs {})
+    }
+
     /// Switches the home screen icon to `icon`, one of [`APP_ICONS`]; a no-op when it already is.
     /// iOS shows its own notice of the change. Refuses (`INVALID`) any other name.
     pub fn set_app_icon(&self, icon: &str) -> Result<(), NativeError> {

@@ -11,7 +11,7 @@ import { useT, useViewEnv } from './settings/views/viewContext';
  * From and To, Has attachments, Starred, and Clear all filters. `onFilterChange(key, value)`: a
  * field changed; `onSetFilters(patch)`: a preset, a reset or Clear all filters.
  */
-export function SearchFilterFieldsView({ filters, onFilterChange, onSetFilters, folderField = null }) {
+export function SearchFilterFieldsView({ filters, onFilterChange, onSetFilters, folderField = null, dateRange = null }) {
   const t = useT();
   const privateInput = useViewEnv().privateInputClass;
   return (
@@ -36,7 +36,7 @@ export function SearchFilterFieldsView({ filters, onFilterChange, onSetFilters, 
       </div>
 
       {/* Date range */}
-      <div>
+      {dateRange ?? <div>
         <div className="flex items-center justify-between mb-1">
           <label className="text-xs text-mail-text-muted flex items-center gap-1">
             <Calendar size={12} />
@@ -132,7 +132,7 @@ export function SearchFilterFieldsView({ filters, onFilterChange, onSetFilters, 
           <span>{t('common.from')}</span>
           <span>{t('common.to')}</span>
         </div>
-      </div>
+      </div>}
 
       {/* Has attachments */}
       <label className="flex items-center gap-2 cursor-pointer">

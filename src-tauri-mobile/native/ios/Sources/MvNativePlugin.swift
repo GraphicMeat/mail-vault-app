@@ -13,6 +13,7 @@
 // in project.yml) or back to the primary.
 
 import AuthenticationServices
+import MvShellC
 import PhotosUI
 import QuickLook
 import Tauri
@@ -20,6 +21,18 @@ import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
 import WebKit
+
+// Tao owns the scene delegate. It forwards URL opens on a running scene,
+// but the initial scene's connection options arrive before that callback.
+@objc(MailVaultWindowScene)
+public final class MailVaultWindowScene: UIWindowScene {
+  public override init(session: UISceneSession, connectionOptions: UIScene.ConnectionOptions) {
+    super.init(session: session, connectionOptions: connectionOptions)
+    for context in connectionOptions.urlContexts where context.url.scheme?.lowercased() == "mailto" {
+      context.url.absoluteString.withCString { mv_scene_mailto($0) }
+    }
+  }
+}
 
 struct FileArgs: Decodable {
   let path: String
@@ -486,6 +499,26 @@ extension MvNativePlugin {
     }
     center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
       answer(granted)
+    }
+  }
+
+  /// iOS only lists eligible clients. Opening Settings does not imply a change.
+  @objc public func openDefaultMailSettings(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      let target: String
+      if #available(iOS 18.3, *) {
+        target = UIApplication.openDefaultApplicationsSettingsURLString
+      } else {
+        target = UIApplication.openSettingsURLString
+      }
+      guard let url = URL(string: target) else {
+        invoke.reject("Settings unavailable", code: "NO_APP")
+        return
+      }
+      UIApplication.shared.open(url, options: [:]) { opened in
+        if opened { invoke.resolve() }
+        else { invoke.reject("Settings unavailable", code: "NO_APP") }
+      }
     }
   }
 

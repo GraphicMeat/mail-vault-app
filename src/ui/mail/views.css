@@ -1,0 +1,69 @@
+.desk-sheet .desk-hide-scope button {
+  min-height: 38px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.desk-hide-action {
+  min-height: 40px;
+  font-size: 14px;
+  color: var(--mail-accent-text);
+  font-weight: 550;
+}
+.desk-hide-action:enabled:hover {
+  text-decoration: underline;
+}
+.desk-hide-action:disabled,
+.desk-row.desk-hide-pick:disabled {
+  color: var(--mail-text-muted);
+  cursor: default;
+  background: transparent;
+}
+.desk-hide-pick span:first-child,
+.desk-hide-account span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.desk-hide-pick .desk-value {
+  flex: none;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.desk-hide-heading,
+.desk-hide-account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 6px;
+}
+.desk-hide-heading {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  margin-top: 12px;
+}
+.desk-hide-heading h3,
+[data-testid='hide-view-mail-summary'] h3 {
+  color: var(--mail-text-muted);
+  font-size: 14px;
+  font-weight: 500;
+  flex-basis: 100%;
+  margin: 0;
+}
+[data-testid='hide-view-mail-summary'] h3 {
+  margin: 16px 6px 6px;
+}
+.desk-sheet .desk-hide-heading {
+  justify-content: space-between;
+}
+.desk-sheet .desk-hide-heading button {
+  overflow-wrap: anywhere;
+}
+.desk-hide-account {
+  justify-content: space-between;
+  line-height: 1.8;
+  font-size: 14px;
+}
+.desk-hide-account span:last-child {
+  color: var(--mail-text-muted);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}

@@ -50,6 +50,7 @@ const TERM_PAGE = 20;
 /// it. The time range is four keys and one control, so one line.
 const CHANGE_LABELS = {
   name: 'views.name', icon: 'views.icon', query: 'views.filter.query', sender: 'views.filter.sender',
+  subject: 'compose.subject', to: 'common.to', excludeTerms: 'views.filter.query',
   unread: 'views.filter.unread', starred: 'views.filter.starred', answered: 'views.filter.answered',
   hasAttachments: 'views.filter.attachments', toMe: 'views.filter.toMe', notFromMe: 'views.filter.notFromMe',
   accounts: 'views.filter.accounts', range: 'views.filter.within', withinDays: 'views.filter.within',
@@ -280,6 +281,14 @@ export function ViewEditorView({
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [groups, setGroups] = useState(() => parseGroups(def.query));
   const [queryInput, setQueryInput] = useState('');
+  const [subject, setSubject] = useState(def.subject);
+  const [to, setTo] = useState(def.to);
+  const [excludedTerms, setExcludedTerms] = useState(def.excludeTerms || []);
+  const searchRules = [
+    ...(subject ? [[`subject:${subject}`, () => setSubject(null)]] : []),
+    ...(to ? [[`to:${to}`, () => setTo(null)]] : []),
+    ...excludedTerms.map((term, i) => [`-${term}`, () => setExcludedTerms(terms => terms.filter((_, n) => n !== i))]),
+  ];
   /// Senders in the query's notation: `acme || billing && stripe`. A sender
   /// saved before groups existed is one name, spaces and all.
   const [senderGroups, setSenderGroups] = useState(() => parseSenders(def.sender));
@@ -344,6 +353,9 @@ export function ViewEditorView({
   /// carried through an edit rather than dropped.
   const editedDef = () => ({
     ...def,
+    ...(def.subject && { subject }),
+    ...(def.to && { to }),
+    ...(def.excludeTerms && { excludeTerms: excludedTerms }),
     accounts: chosenAccounts,
     query: serializeQuery(addTyped(groups, queryInput)),
     sender: serializeGroups(addTyped(senderGroups, senderInput)) || null,
@@ -490,6 +502,15 @@ export function ViewEditorView({
     <QueryGroupsField prefix="view-query" label={t('views.filter.query')} placeholder={t('views.query.placeholder')}
       hint={t('views.query.hint')} groups={groups} setGroups={setGroups} input={queryInput} setInput={setQueryInput}
       suggest={termsFor} pageSize={TERM_PAGE} minChars={2} privateTag={privateTag} />
+
+    {searchRules.length > 0 && <div className="view-query-groups" data-testid="view-search-rules">
+      {searchRules.map(([rule, remove], i) => <span className="view-query-key" key={i}>
+        {privateTag(rule)}
+        <button type="button" className="view-query-key-remove" aria-label={t('search.tags.remove', { tag: privateTag(rule) })} onClick={remove}>
+          <X size={12} aria-hidden="true" />
+        </button>
+      </span>)}
+    </div>}
 
     <QueryGroupsField prefix="view-sender" label={t('views.filter.sender')} placeholder={t('views.sender.placeholder')}
       hint={t('views.sender.hint')} groups={senderGroups} setGroups={setSenderGroups} input={senderInput} setInput={setSenderInput}

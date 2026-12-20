@@ -98,6 +98,20 @@ Protected native mirror purge retains a versioned original artifact proof in the
 
 ### Frontend
 
+#### Shared mail UI and platform checks
+
+The desktop entry in `src/main.jsx` and the phone entry in `src/preview/phone.js`
+use the same `src/App.jsx` workspace. Shared mail controls live in `src/ui/mail`.
+The phone bridge routes storage, search and account operations to the mobile
+engine. The device gallery in `prototypes/desktop` supplies its own sample
+accounts and service responses. It never needs a live mail profile.
+
+`tests/ui` checks the feature and settings registries, platform decisions and
+interactive controls against the test inventory. The production entry tests
+use fixture data at the native boundary. The gallery runs scenarios on five
+layouts and reports simulated outcomes and desktop-only exclusions separately.
+See [UI coverage](tests/ui/README.md) for the workflow when changing a control.
+
 #### Atomic UI design and reuse
 
 Build UI from the smallest useful shared units, then compose them into workflows:

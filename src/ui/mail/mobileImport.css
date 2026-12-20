@@ -1,0 +1,62 @@
+.mail-mobile-import {
+  font-size: 15px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.mail-mobile-import :is(.mv-add__form, .mv-import-scan__panel, .mv-import__steps) {
+  display: grid;
+  gap: 12px;
+}
+.mail-mobile-import h1 {
+  margin-bottom: 10px;
+  font-size: 18px;
+  font-weight: 600;
+}
+.mail-mobile-import :is(.mv-add__lead, .mv-import__reason) {
+  display: block;
+  color: var(--mail-text-muted);
+  margin-bottom: 12px;
+}
+.mail-mobile-import :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid var(--mail-border-strong);
+  border-radius: 10px;
+  color: var(--mail-text);
+  background: var(--mail-surface);
+  font-size: 16px;
+}
+.mail-mobile-import .mv-import__secret {
+  display: flex;
+}
+.mail-mobile-import .mv-import__steps {
+  padding: 12px 0 12px 20px;
+  list-style: decimal;
+}
+.mail-mobile-import .mv-import__shots {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.mail-mobile-import :is(h2, summary) {
+  font-weight: 600;
+}
+.mail-mobile-import .mv-add__error {
+  color: var(--mail-danger);
+}
+
+html.mv-import-scanning, html.mv-import-scanning body,
+.mv-import-scanning dialog.desk-sheet, .mv-import-scanning dialog.desk-sheet::backdrop {
+  background: transparent !important;
+  backdrop-filter: none;
+}
+.mv-import-scanning body > *, .mv-import-scanning .desk-sheet-page { visibility: hidden; }
+.mv-import-scanning .mv-import-scan { visibility: visible; }
+.mv-import-scanning .mv-import-scan__panel {
+  background: var(--mail-bg);
+  padding: 18px;
+  border-radius: 16px;
+  margin-top: 40dvh;
+}

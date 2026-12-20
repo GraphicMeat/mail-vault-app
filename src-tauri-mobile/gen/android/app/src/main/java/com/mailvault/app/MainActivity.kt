@@ -22,7 +22,20 @@ class MainActivity : TauriActivity() {
   private var insetsScript: ScriptHandler? = null
   private var lastInsetsJs: String? = null
 
+  // Tao forwards VIEW data as RunEvent::Opened on both launch and resume.
+  // SENDTO uses the same mailto URI. Never forward streams, attachment extras
+  // or an old request being replayed by Recents.
+  private fun mailIntent(source: Intent, restoring: Boolean = false): Intent {
+    if (!source.scheme.equals("mailto", ignoreCase = true)) return source
+    if (source.action != Intent.ACTION_SENDTO && source.action != Intent.ACTION_VIEW) return source
+    if (restoring || source.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) {
+      return Intent(Intent.ACTION_MAIN)
+    }
+    return Intent(Intent.ACTION_VIEW, source.data)
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
+    intent?.let { setIntent(mailIntent(it, restoring = savedInstanceState != null)) }
     enableEdgeToEdge()
     // A background run may have started this process without an activity and filled ndk-context
     // itself; the shell empties it again so tao's fill in super.onCreate does not abort the
@@ -40,8 +53,9 @@ class MainActivity : TauriActivity() {
   // the activity from the task's first intent and hands the tap's intent here, before the native
   // plugin is registered: keep it as the activity's intent so the plugin's load() finds it.
   override fun onNewIntent(intent: Intent) {
-    setIntent(intent)
-    super.onNewIntent(intent)
+    val incoming = mailIntent(intent)
+    setIntent(incoming)
+    super.onNewIntent(incoming)
   }
 
   private external fun nativeBeforeActivity()

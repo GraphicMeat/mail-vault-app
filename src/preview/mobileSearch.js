@@ -1,0 +1,197 @@
+import { formatTag } from '../utils/searchTags';
+import { parseSearchQuery } from '../utils/searchQuery';
+import { viewDefFromRequest } from '../utils/viewDefFromSearch';
+import { accountsInScope } from '../services/accountGroups';
+import { _resolveMailboxPath, flattenMailboxes } from '../stores/slices/unifiedHelpers';
+import { mailboxDescendants, SUBTREE_PREFIX } from '../services/workflows/mailboxTree';
+
+// The native index owns local filtering. The remote method accepts only
+// words, so apply header filters to its rows and keep private tags and custom
+// field values on the device.
+function filtersFor(query, filters) {
+  const { text, tags, fields, exclude, ...typed } = parseSearchQuery(query);
+  const f = { ...filters };
+  for (const [key, value] of Object.entries(typed)) if (value) f[key] = value;
+  const criteria = {
+    query: text,
+    sender: f.sender || undefined,
+    subject: f.subject || undefined,
+    to: f.to || undefined,
+    hasAttachments: !!f.hasAttachments,
+    starred: !!f.starred,
+    unread: !!f.unread,
+    exclude,
+  };
+  if (f.dateFrom) criteria.dateFrom = Math.floor(new Date(f.dateFrom + 'T00:00:00').getTime() / 1000);
+  if (f.dateTo) criteria.dateTo = Math.floor(new Date(f.dateTo + 'T23:59:59').getTime() / 1000);
+  return { criteria, tags, fields, folder: f.folder, location: f.location };
+}
+
+function mailboxes(mail, prefs, folder) {
+  const scoped = mail.unifiedInbox
+    ? accountsInScope(mail.accounts, { ...prefs, group: mail.unifiedGroup })
+    : mail.accounts.filter((a) => a.id === mail.activeAccountId);
+  return scoped.flatMap(({ id: accountId }) => {
+    const boxes = flattenMailboxes(mail.accountMailboxes[accountId]);
+    const current = !folder || folder === 'current' ? mail.activeMailbox : folder;
+    const paths =
+      current === 'all'
+        ? boxes.filter((b) => !b.noselect && !b.noSelect).map((b) => b.path)
+        : current?.startsWith(SUBTREE_PREFIX)
+          ? mailboxDescendants(_resolveMailboxPath(boxes, current.slice(SUBTREE_PREFIX.length)), boxes)
+          : [_resolveMailboxPath(boxes, current || 'INBOX')];
+    return Array.from(new Set(paths.filter(Boolean)), (path) => ({ accountId, folder: path }));
+  });
+}
+
+const lower = (value) => String(value ?? '').toLocaleLowerCase();
+function matches(row, f) {
+  if ((f.hasAttachments && !row.hasAttachments) || (f.starred && !row.flagged) || (f.unread && row.seen))
+    return false;
+  const date = Math.floor(row.dateMs / 1000);
+  if (date < f.dateFrom || date > f.dateTo) return false;
+  const sender = lower([row.fromName, row.fromAddress].join(' '));
+  if (
+    (f.sender && !sender.includes(lower(f.sender))) ||
+    (f.subject && !lower(row.subject).includes(lower(f.subject)))
+  )
+    return false;
+  const to = lower(row.to?.flatMap((a) => [a.name, a.address]).join(' '));
+  if (f.to && !to.includes(lower(f.to))) return false;
+  const text = lower([row.subject, row.snippet, sender, to].join(' '));
+  return !f.exclude.some((word) => text.includes(lower(word)));
+}
+
+async function annotated(rpc, rows, ids, conditions) {
+  if (!rows.length || (!ids.length && !conditions.length)) return rows;
+  if (ids.some((id) => !id)) return [];
+  const kept = [];
+  for (let i = 0; i < rows.length; i += 100) {
+    const batch = rows.slice(i, i + 100);
+    const items = batch.map(({ accountId, folder, uid }) => ({ accountId, folder, uid }));
+    const tagRows = ids.length ? (await rpc('mobile.tags.forMessages', { items })).tags : [];
+    const fieldRows = conditions.length ? (await rpc('mobile.fields.values', { items })).values : [];
+    batch.forEach((row, n) => {
+      if (!ids.every((id) => tagRows[n]?.includes(id))) return;
+      if (
+        conditions.every(({ fieldId, value }) => {
+          const current = fieldRows[n]?.[fieldId];
+          return (
+            fieldId &&
+            current != null &&
+            (value === null || [current].flat().some((v) => lower(v) === lower(value)))
+          );
+        })
+      )
+        kept.push(row);
+    });
+  }
+  return kept;
+}
+
+// A bounded pool also stops issuing requests when the person dismisses or
+// replaces the query. A failed mailbox must not discard the other results.
+export async function searchPhone({ rpc, query, filters, mail, prefs, active }) {
+  const plan = filtersFor(query, filters);
+  const { criteria, location } = plan;
+  const tasks = mailboxes(mail, prefs, plan.folder);
+  // Keep the scope as it was executed, before the workers consume their queue.
+  // Never infer it from hits, which omit accounts with no matches today.
+  const paths = new Map();
+  for (const { accountId, folder } of tasks) {
+    if (!paths.has(accountId)) paths.set(accountId, []);
+    paths.get(accountId).push(folder);
+  }
+  const targets = Array.from(paths, ([accountId, folders]) => ({
+    accountId,
+    localMailboxes: plan.folder === 'all' ? null : folders,
+  }));
+  const labels = plan.tags.length ? (await rpc('mobile.tags.list', {})).tags : [];
+  const tagIds = plan.tags.map((name) => labels.find((t) => lower(t.name) === lower(name))?.id);
+  const fieldSets = new Map();
+  if (plan.fields.length) {
+    for (const { accountId } of targets) {
+      if (!active()) break;
+      const { fields } = await rpc('mobile.fields.list', { accountId });
+      fieldSets.set(
+        accountId,
+        plan.fields.map(({ name, value }) => ({
+          fieldId: fields.find((f) => lower(f.name) === lower(name))?.id,
+          value,
+        })),
+      );
+    }
+  }
+  // A field with the same name can denote different IDs in different accounts.
+  // A saved view can apply only one field condition to all its accounts.
+  const fields = [...fieldSets.values()];
+  const definition = fields.some((set) => set.some((f, i) => f.fieldId !== fields[0][i].fieldId))
+    ? { unsupported: ['fields'] }
+    : viewDefFromRequest(
+        {
+          ...criteria,
+          location,
+          targets,
+          unread: criteria.unread || null,
+          starred: criteria.starred || null,
+        },
+        tagIds,
+        fields[0] || [],
+      );
+  const word = criteria.query || criteria.subject || criteria.sender || criteria.to;
+  const premium = (await rpc('mobile.premium.status', {}).catch(() => null))?.premium === true;
+  const count = premium ? Math.min(5, Math.max(1, Math.floor(prefs.searchMailboxConcurrency || 3))) : 1;
+  const rows = new Map();
+  let errors = 0,
+    sources = 0;
+  async function collect(target, server) {
+    let found = [];
+    if (server) {
+      // No endpoint for a remote filter-only search. Keep this explicit.
+      if (!word) return;
+      const response = await rpc('mobile.search.server', { ...target, query: word });
+      found = response.rows.filter((row) => matches(row, criteria));
+    } else {
+      const query = [criteria.query, ...plan.tags.map((name) => formatTag('tag', name))].join(' ').trim();
+      let cursor;
+      do {
+        const response = await rpc('mobile.search.local', {
+          ...target,
+          ...criteria,
+          query,
+          cursor,
+          fieldFilter: plan.fields.length > 0,
+        });
+        found.push(...response.rows);
+        if (!response.cursor || response.cursor === cursor) break;
+        cursor = response.cursor;
+      } while (active());
+    }
+    const kept = await annotated(rpc, found, server ? tagIds : [], fieldSets.get(target.accountId) || []);
+    for (const row of kept) rows.set(JSON.stringify([row.accountId, row.folder, row.uid]), row);
+    sources++;
+  }
+  async function worker() {
+    while (active() && tasks.length) {
+      const target = tasks.shift();
+      for (const server of [false, true]) {
+        if (!active() || (server ? location === 'local' : location === 'server')) continue;
+        try {
+          await collect(target, server);
+        } catch {
+          errors++;
+        }
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(count, tasks.length) }, worker));
+  const error =
+    location === 'server' && !word
+      ? 'mobile.search.serverWords'
+      : errors
+        ? sources
+          ? 'mobile.search.partial'
+          : 'search.allSourcesFailed'
+        : null;
+  return { rows: [...rows.values()].sort((a, b) => b.dateMs - a.dateMs), error, definition };
+}

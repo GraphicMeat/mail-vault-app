@@ -1605,7 +1605,7 @@ describe('moveEmails', () => {
   // A move is several server round trips with nothing on screen: the rows
   // vanish from the list at once and the run itself is invisible. Same tally
   // shape as an archive, painted into the same bottom-right toast.
-  it('reports progress per group and finishes at the full count', async () => {
+  it('reports progress per group and replaces the final count with one undo confirmation', async () => {
     primeStore(seedThread(), []);
     useMailStore.setState({
       mailboxes: MAILBOXES,
@@ -1626,8 +1626,11 @@ describe('moveEmails', () => {
     await state.moveEmails(keys, 'Archive');
 
     expect(midRun).toEqual({ total: 2, completed: 0, errors: 0, active: true, folder: 'Archive' });
-    expect(useMailStore.getState().moveProgress)
-      .toEqual({ total: 2, completed: 2, errors: 0, active: false, folder: 'Archive' });
+    expect(useMailStore.getState().moveProgress).toBeNull();
+    expect(useMailStore.getState().undo).toMatchObject({
+      labelKey: 'undo.moved',
+      labelParams: { count: 2, folder: 'Archive' },
+    });
   });
 
   it('clears the progress toast when a group fails, and still throws', async () => {

@@ -116,7 +116,7 @@ export function RowQuickActions({ emails, exportEmails = emails, actions, onRequ
       { putBack: accountsCanPutBack(serverTargets.map(target => target.location), state) },
     ),
     confirmLabel: t('rowMenu.deleteServer'),
-  }, { confirmOptional: true });
+  }, { confirmOptional: true, desktopRows: serverEmails, desktopScope: emails });
   const requestUnarchive = () => {
     const archived = emails.filter(email => isRowArchived(email, state));
     const localOnly = archived.some(isLocalOnly);
@@ -131,13 +131,13 @@ export function RowQuickActions({ emails, exportEmails = emails, actions, onRequ
       title: t('viewer.unarchiveEmail'),
       description: localOnly ? t('viewer.emailOnlyExistsLocalArchive') : t('viewer.cachedCopyRemovedEmailStill'),
       confirmLabel: t('rowMenu.unarchive'),
-    });
+    }, { desktopRows: archived, desktopScope: emails });
   };
   const requestEverywhereDelete = () => {
     const scope = captureBulkScope(keys, useMailStore.getState(), emails);
     onRequestDelete?.(() => purgeSelected({ scope }), {
       title: purge.title, description: purge.description, confirmLabel: purge.label,
-    });
+    }, { desktopRows: emails });
   };
   // Reply/replyAll open on the header alone right away — the wheel closes and
   // compose appears instantly — then hand in the resolved body once it lands.

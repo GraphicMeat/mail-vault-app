@@ -766,6 +766,11 @@ fn members_of(
         let mut request = SearchRequest { limit: Some(MAX_LIMIT), ..request_for(def, account, keys, now) };
         if let Some(folder) = folder {
             let Some(mailbox) = folder.get(&account.account_id) else { continue };
+            // A stale folder choice cannot expand a saved search's scope,
+            // particularly when the caller asks for every member to act on.
+            if !def.mailboxes.is_empty() && !def.mailboxes.contains(mailbox) {
+                continue;
+            }
             request.mailboxes = Some(vec![mailbox.clone()]);
         }
         // The custody proof `evaluate` stamps rows with, read once per
@@ -1129,6 +1134,9 @@ fn view_batches<'a>(
     paths.dedup();
     let mut out = Vec::new();
     for path in paths {
+        if !def.mailboxes.is_empty() && !def.mailboxes.contains(path) {
+            continue;
+        }
         let on_path: Vec<Account> =
             accounts.iter().filter(|account| folder.get(&account.account_id) == Some(path)).cloned().collect();
         let narrowed = ViewDef { mailboxes: vec![path.clone()], ..def.clone() };
@@ -2908,6 +2916,16 @@ mod tests {
             "def": { "excludeSpecial": ["\\Sent"] }, "accounts": accounts, "folder": folder
         })).await;
         assert_eq!(kept_out["total"], 0, "{kept_out}");
+
+        // A saved inbox search cannot expose Sent via a second folder choice,
+        // in either its displayed rows or its bulk action membership.
+        let inbox = json!({ "mailboxes": ["INBOX"] });
+        let other = call(&s, "views.evaluate", json!({ "def": inbox, "accounts": accounts, "folder": folder })).await;
+        assert_eq!(other["total"], 0, "{other}");
+        let other_members = call(&s, "views.evaluate", json!({
+            "def": inbox, "accounts": accounts, "folder": folder, "members": true
+        })).await;
+        assert_eq!(other_members["members"], json!([]), "{other_members}");
     }
 
     /// The app relaunched and asks before the index opens: the views show

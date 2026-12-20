@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 //
 // The phone runs the desktop UI, but some desktop machinery has no phone engine behind it
-// (cleanup rules, classification, learning, backup, search-index and storage-format controls,
-// lessons, the billing code watch). On the phone each says "<Feature>
+// (cleanup rules, classification, learning, backup, storage format, the billing code watch). On the phone each says "<Feature>
 // is available in MailVault on desktop" in its place and sends no daemon call the phone cannot
 // answer; on desktop each is unchanged.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { setLocale, t } from '../../i18n/index.js';
 import '../../services/workflows/bindStoreActions';
 
@@ -15,6 +14,14 @@ const calls = vi.hoisted(() => []);
 vi.mock('../../services/transport', async (orig) => ({
   ...(await orig()),
   send: vi.fn(async (method) => { calls.push(method); return null; }),
+}));
+vi.mock('../../mobile/transport', async (orig) => ({
+  ...(await orig()),
+  daemonCall: vi.fn(async (method) => {
+    calls.push(method);
+    if (method === 'mobile.offline.get') return { accounts: [], network: {}, premium: true };
+    return null;
+  }),
 }));
 vi.mock('../../services/daemonClient', async (orig) => ({
   ...(await orig()),
@@ -87,12 +94,14 @@ describe('Settings pages the phone has no machinery for', () => {
 });
 
 describe('Storage on the phone', () => {
-  it('shows auto-cleanup, search index, cache, format and vault controls as on desktop, calling none', async () => {
+  it('offers local storage and index controls without calling the desktop daemon', async () => {
     phone();
     render(<StorageSettings accounts={[ACCOUNT]} />);
     await settle();
-    for (const key of ['settings.storage.autoCleanupHeading', 'settings.searchIndex.title', 'settings.storage.clearCachedEmails',
-      'settings.storage.formatLabel', 'settings.storage.dangerZone']) expect(screen.getByText(notice(t(key)))).toBeTruthy();
+    expect(await screen.findByTestId('mobile-danger')).toBeTruthy();
+    expect(await screen.findByTestId('download-mode')).toBeTruthy();
+    expect(calls).toContain('mobile.search.status');
+    for (const key of ['settings.storage.autoCleanupHeading', 'settings.storage.formatLabel']) expect(screen.getByText(notice(t(key)))).toBeTruthy();
     expect(screen.queryByTestId('settings-auto-cleanup')).toBeNull();
     expect(sent(/^(cleanup|search_index_|storage_format_)/)).toEqual([]);
   });
@@ -107,20 +116,23 @@ describe('Storage on the phone', () => {
 });
 
 describe('Lessons and daily tips on the phone', () => {
-  it('Help shows the lessons as on desktop', async () => {
+  it('Help supports restarting mobile lessons with confirmation', async () => {
     phone();
     render(<HelpSettings onClose={() => {}} />);
     await settle();
-    expect(screen.getByText(notice(t('settings.lessons.title')))).toBeTruthy();
-    expect(screen.queryAllByTestId('lesson-row')).toEqual([]);
-    expect(screen.queryByTestId('lessons-restart')).toBeNull();
+    expect(screen.getAllByTestId('lesson-row')).toHaveLength(3);
+    fireEvent.click(screen.getByTestId('lessons-restart'));
+    fireEvent.click(screen.getByTestId('lessons-restart-yes'));
+    expect(screen.getByTestId('lessons-restart-done')).toBeTruthy();
+    expect(useSettingsStore.getState().mobileLearning).toMatchObject({ enabled: true, completed: [] });
   });
 
-  it('the daily tips switch says it is on desktop', () => {
+  it('the daily tips switch changes the mobile lesson preference', () => {
     phone();
     render(<DailyTipsSetting />);
-    expect(screen.getByText(notice(t('tips.setting.label')))).toBeTruthy();
-    expect(screen.queryByTestId('tips-setting-toggle')).toBeNull();
+    const enabled = !!useSettingsStore.getState().mobileLearning?.enabled;
+    fireEvent.click(screen.getByTestId('tips-setting-toggle'));
+    expect(useSettingsStore.getState().mobileLearning.enabled).toBe(!enabled);
   });
 
   it('desktop keeps the lessons and the switch', async () => {
@@ -212,10 +224,11 @@ const { AccountTransfer } = await import('../settings/AccountTransfer');
 describe('Settings > Accounts > Devices', () => {
   const handlers = { onSetupPhone: () => {}, onExportAccounts: () => {}, onImportAccounts: () => {} };
   // The phone is the mobile app, and it brings accounts in by QR code, not by a transfer file.
-  it('offers only Export on the phone', () => {
+  it('offers QR import and Export on the phone', () => {
     phone();
     render(<AccountTransfer page accounts={[ACCOUNT]} {...handlers} />);
     expect(screen.getByRole('button', { name: t('settings.transfer.export') })).toBeTruthy();
+    expect(screen.getByRole('button', { name: t('mobile.import.entry') })).toBeTruthy();
     expect(screen.queryByRole('button', { name: t('settings.transfer.import') })).toBeNull();
     expect(screen.queryByRole('button', { name: t('settings.phoneSetup.show') })).toBeNull();
   });
@@ -256,13 +269,17 @@ const { BehaviorSettings } = await import('../settings/BehaviorSettings');
 describe('Settings > General > Behavior on the phone', () => {
   // The phone updates through its app store, its default mail app is a system setting, and
   // compose has no window of its own to open in.
-  it('has no update track, default mail app or compose window choice', async () => {
+  it('opens default mail settings without offering a compose window or update track', async () => {
     phone();
     vi.stubGlobal('navigator', { ...navigator, userAgent: IPHONE, platform: 'iPhone' });
     render(<BehaviorSettings />);
     await settle();
     expect(screen.queryByText(t('settings.behavior.updateTrackTitle'))).toBeNull();
-    expect(screen.queryByText(t('settings.behavior.defaultMail.title'))).toBeNull();
+    const invoke = vi.fn().mockResolvedValue(null);
+    vi.stubGlobal('__TAURI__', { core: { invoke } });
+    fireEvent.click(screen.getByRole('button', { name: t('mobile.import.openSettings') }));
+    await settle();
+    expect(invoke).toHaveBeenCalledWith('mobile_default_mail_settings');
     expect(screen.queryByText(t('settings.behavior.composeOpen.title'))).toBeNull();
   });
 

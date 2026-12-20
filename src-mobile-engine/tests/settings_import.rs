@@ -129,6 +129,22 @@ fn prefs_follow_system_theme_with_blue_palette() {
 }
 
 #[test]
+fn all_shared_after_delete_modes_persist_and_invalid_values_leave_the_choice_intact() {
+    let tmp = tempfile::tempdir().unwrap();
+    for mode in ["none", "next", "previous", "nextUnread", "previousUnread"] {
+        let value = json!({ "afterDeleteSelect": mode, "afterDeleteSameAccount": true });
+        open(tmp.path()).rpc("mobile.prefs.set", value).unwrap();
+        let engine = open(tmp.path());
+        for invalid in [json!({"afterDeleteSelect": "sideways"}), json!({"afterDeleteSameAccount": "yes"})] {
+            assert_eq!(engine.rpc("mobile.prefs.set", invalid).unwrap_err().code(), "INVALID");
+        }
+        let prefs = engine.rpc("mobile.prefs.get", json!({})).unwrap();
+        assert_eq!(prefs["afterDeleteSelect"], mode);
+        assert_eq!(prefs["afterDeleteSameAccount"], true);
+    }
+}
+
+#[test]
 fn every_desk_palette_is_a_palette_the_phone_takes() {
     let tmp = tempfile::tempdir().unwrap();
     let e = open(tmp.path());
@@ -168,6 +184,22 @@ fn a_custom_palette_takes_known_colours_only() {
 }
 
 #[test]
+fn shared_workspace_swipes_and_storage_preferences_survive_reopening_the_phone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let values = json!({
+        "swipeLeftAction": "archive", "swipeRightAction": "star", "trackpadSwipeEnabled": false,
+        "mobileLessonState": "{\"completed\":[\"swipe\"]}", "previewTextRecognition": true,
+        "searchIndexImageText": false, "searchMailboxConcurrency": 5, "fetchMode": "indexOnly"
+    });
+    let after = open(tmp.path()).rpc("mobile.prefs.set", values.clone()).unwrap();
+    let restored = open(tmp.path()).rpc("mobile.prefs.get", json!({})).unwrap();
+    for (key, value) in values.as_object().unwrap() {
+        assert_eq!(after[key], *value, "{key}");
+        assert_eq!(restored[key], *value, "{key}");
+    }
+}
+
+#[test]
 fn prefs_set_checks_every_value_and_changes_nothing_on_a_refusal() {
     let tmp = tempfile::tempdir().unwrap();
     let e = open(tmp.path());
@@ -177,7 +209,11 @@ fn prefs_set_checks_every_value_and_changes_nothing_on_a_refusal() {
         json!({ "theme": "neon" }),
         json!({ "sendDelay": 301 }),
         json!({ "sendDelay": "5" }),
-        json!({ "swipeLeftAction": "archive" }),
+        json!({ "swipeLeftAction": "purge" }),
+        json!({ "searchMailboxConcurrency": 6 }),
+        json!({ "searchMailboxConcurrency": 0 }),
+        json!({ "searchIndexImageText": "yes" }),
+        json!({ "fetchMode": "invalid" }),
         json!({ "nope": true }),
         json!({ "theme": "light", "markAsReadDelay": -1 }),
         json!({ "customDateFormat": "a\nb" }),
@@ -205,8 +241,8 @@ fn every_import_applies_the_desktop_settings_as_they_are_now() {
     assert_eq!((p["theme"].clone(), p["palette"].clone()), (json!("light"), json!("teal")));
     assert_eq!((p["markAsReadMode"].clone(), p["markAsReadDelay"].clone()), (json!("delay"), json!(5)));
     assert_eq!(p["confirmBeforeDelete"], true);
-    // The phone's vocabulary: previousUnread is previous, archive is move, star is flag.
-    assert_eq!(p["afterDeleteSelect"], "previous");
+    // Both apps use all five after-delete modes. Archive and star map to move and flag.
+    assert_eq!(p["afterDeleteSelect"], "previousUnread");
     assert_eq!((p["swipeLeftAction"].clone(), p["swipeRightAction"].clone()), (json!("move"), json!("flag")));
     assert_eq!((p["sendDelay"].clone(), p["holdExternalContent"].clone()), (json!(10), json!(false)));
     // Gravatar off on desktop is off on the phone: no lookup after setup.

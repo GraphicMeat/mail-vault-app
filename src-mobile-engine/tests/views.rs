@@ -347,6 +347,20 @@ fn hide_view_mail_leaves_view_mail_out_of_all_inboxes() {
 // ── Desktop's view sidebar, hide picker and builder (`views.folders`, `.picker_members`, `.senders`) ──
 
 #[test]
+fn saved_search_filters_survive_storage_and_cannot_be_widened_by_folder_selection() {
+    let (_tmp, e) = sample();
+    e.rpc("mobile.views.save", json!({
+        "view": { "id": "search", "name": "March", "icon": "tag", "position": 0, "builtin": null,
+            "def": { "subject": "invoice", "excludeTerms": ["april"], "mailboxes": ["INBOX"] }
+        }
+    })).unwrap();
+    let saved = eval(&e, json!({ "viewId": "search" }));
+    assert_eq!(uids(&saved), vec![("acc_a".into(), 1)]);
+    let outside = eval(&e, json!({ "viewId": "search", "folder": { "acc_a": "Trash" } }));
+    assert!(uids(&outside).is_empty());
+}
+
+#[test]
 fn a_views_folders_group_by_role_and_one_of_them_narrows_the_view() {
     let (_tmp, e) = sample();
     let got = e.rpc("mobile.views.folders", json!({ "def": { "query": "invoice" }, "unread": true })).unwrap();

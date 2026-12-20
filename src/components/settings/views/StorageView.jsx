@@ -25,7 +25,7 @@ export function StorageUsageRow({ label, value, hint = null, valueClassName = 't
 }
 
 export function StorageView({
-  statusNote, downloadTitle, download = null, usage, usageExtras = null, beforeSearchIndex = null, searchIndex = null, children = null,
+  status, statusNote, downloadTitle, download = null, usage, usageExtras = null, beforeSearchIndex = null, searchIndex = null, children = null,
 }) {
   const t = useT();
   const note = statusNote === undefined ? t('settings.storage.ordinaryFilesNothingUploaded') : statusNote;
@@ -41,7 +41,7 @@ export function StorageView({
         <div className={`flex items-center gap-3 p-3 bg-mail-local-tint border border-mail-local/20 rounded-lg${note ? ' mb-4' : ''}`}>
           <div className="w-3 h-3 bg-mail-success rounded-full" />
           <span className="text-sm text-mail-text">
-            {t('settings.storage.emailsStoredSecurelyLocalStorage')}
+            {status ?? t('settings.storage.emailsStoredSecurelyLocalStorage')}
           </span>
         </div>
 

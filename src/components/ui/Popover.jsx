@@ -1,5 +1,6 @@
-import React, { forwardRef, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { forwardRef, useCallback, useContext, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { PortalHost } from './PortalHost';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useViewportShift } from '../../hooks/useViewportShift';
 import { hasOpenDialog, registerPopoverLayer } from '../../hooks/useDialogA11y';
@@ -48,6 +49,7 @@ export const Popover = forwardRef(function Popover({
   ...rest
 }, ref) {
   const panelRef = useRef(null);
+  const host = useContext(PortalHost);
   const setPanel = useCallback((node) => {
     panelRef.current = node;
     if (typeof ref === 'function') ref(node);
@@ -98,7 +100,7 @@ export const Popover = forwardRef(function Popover({
         )}
       </AnimatePresence>
     </>,
-    document.body
+    host || document.body
   );
 });
 

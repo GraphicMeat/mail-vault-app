@@ -1,0 +1,25 @@
+﻿Page,Navigation,ID,Indexed,Visible,Result,Phone
+Email Cleanup,Email Cleanup,cleanup,2,2,Opens directly,Desktop notice
+Time Capsule,Time Capsule,time-capsule,1,1,Opens directly,Desktop notice
+Tracker Blocking,Privacy & security,tracking,1,1,Opens directly,Listed for phone
+Migration,Migration,migration,2,2,Opens directly,Desktop notice
+Backup & Restore,Backup & Restore,backup,15,12,Opens directly,Desktop notice
+Portable,Portable,portable,8,6,Opens directly,Excluded
+Appearance,Appearance,appearance,36,31,Opens directly,Listed for phone
+Mail preferences,Mail preferences,mail-preferences,46,43,Opens directly,Listed for phone
+Accounts,Accounts,accounts,24,20,Opens directly,Listed for phone
+Templates,Templates,templates,2,0,Opens directly,Listed for phone
+AI,AI,ai-providers,6,1,Opens directly,Listed for phone
+Auto Tags,Auto Tags,auto-tags,11,0,Opens directly,Listed for phone
+Unsubscribe,Unsubscribe,unsubscribe,2,2,Opens directly,Listed for phone
+Views,Views,views,3,2,"Direct open fails. Open Appearance, then Views.",Listed for phone
+Storage,Storage,storage,14,12,Opens with omitted controls,Listed for phone
+Data Usage,Storage,data-usage,5,5,Opens directly,Listed for phone
+Security,Privacy & security,security,3,3,Opens directly,Listed for phone
+Encryption,Privacy & security,encryption,3,2,Opens with a service error,Listed for phone
+Network Activity,Privacy & security,network-activity,7,7,Opens with a service error,Listed for phone
+Billing,Billing,billing,3,2,Opens directly,Listed for phone
+Language,Mail preferences,language,1,1,Opens in Mail preferences,Listed for phone
+Background Daemon,Diagnostics,daemon,2,0,Opens with omitted controls,Listed for phone
+Logs,Diagnostics,logs,2,1,Opens directly,Listed for phone
+Help & Support,Help & Support,help,3,2,Opens directly,Listed for phone

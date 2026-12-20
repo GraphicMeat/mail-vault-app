@@ -1,4 +1,5 @@
 import React from 'react';
+import { ReviewMailList } from './ui/primitives.js';
 import { Search } from 'lucide-react';
 import { useT } from '../i18n/index.js';
 import { MailSourceFilter } from './sidebar/FolderSelector';
@@ -14,7 +15,7 @@ export function MailListHeaderTools({ onOpenMail, explorer, searchActive, showSe
   const focusField = (event, testId) => event.currentTarget.closest('.mail-list')?.querySelector(`[data-testid="${testId}"]`)?.focus();
   return (
     <>
-      <MailSourceFilter onOpenMail={onOpenMail} />
+      {!ReviewMailList && <MailSourceFilter onOpenMail={onOpenMail} />}
       <button type="button" data-testid="mail-search-toggle" onClick={event => {
         if (explorer) onSearchMailbox ? onSearchMailbox() : focusField(event, 'explorer-search');
         else if (searchActive) focusField(event, 'mail-search-input');

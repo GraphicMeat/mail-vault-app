@@ -1,0 +1,14 @@
+/* Let the save row scroll above the simulated keyboard on every phone. */
+html[data-phone-keyboard] .view-editor {
+  padding-bottom: max(0px, calc(100dvh - var(--phone-height) - var(--phone-top, 0px)));
+}
+.ios-sender [data-testid='bimi-logo'] {
+  display: inline-block;
+  vertical-align: text-bottom;
+}
+
+/* The unfolded phone is 669px wide. The desktop breakpoint at 700px
+   otherwise hides the only remaining navigation surface after Back. */
+html[data-shell='mobile'] .settings-window.settings-phone .settings-sidebar[data-home] {
+  display: flex;
+}

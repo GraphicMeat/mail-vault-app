@@ -50,3 +50,9 @@ const foldSplit = () => document.documentElement.dataset.fold === 'open'
 export function useFoldSplit() {
   return useSyncExternalStore(subscribe, foldSplit);
 }
+
+// A model can arrive after the initial render without changing the viewport.
+const foldable = () => document.documentElement.hasAttribute('data-fold');
+export function useFoldable() {
+  return useSyncExternalStore(subscribe, foldable);
+}

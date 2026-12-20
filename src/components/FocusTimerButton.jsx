@@ -40,13 +40,16 @@ const INPUT_CLASS = 'w-20 px-2 py-1.5 bg-mail-bg border border-mail-border round
  * `trigger={false}` draws no button: with the sidebar's bottom bar hidden its More menu opens the
  * dialog instead, by raising `openSignal` (any new truthy value opens it once).
  */
-export function FocusTimerButton({ collapsed, onUpgrade, trigger = true, openSignal = 0 }) {
+export function FocusTimerButton({ collapsed, onUpgrade, onStarted, trigger = true, openSignal = 0 }) {
   const t = useT();
   const durationMin = useFocusStore(s => s.durationMin);
   const start = useFocusStore(s => s.start);
-  const isPremium = hasPremiumAccess(useSettingsStore(s => s.billingProfile));
-
+  const profile = useSettingsStore(s => s.billingProfile);
+  const [phonePremium, setPhonePremium] = useState(false);
   const [open, setOpen] = useState(false);
+  // The phone stores its entitlement in the native engine. Ask for the
+  // current answer before presenting the timer, including after a purchase.
+  const isPremium = import.meta.env.ARIA_PHONE ? phonePremium : hasPremiumAccess(profile);
   /* The raw field text, not a number. Clearing the box to retype leaves it
      empty for a keystroke or two, and a number state would snap a 0 back
      under the cursor. `minutes` is derived, and is the one source of truth
@@ -65,7 +68,12 @@ export function FocusTimerButton({ collapsed, onUpgrade, trigger = true, openSig
   /* Read the remembered duration when the dialog OPENS, not at mount: persist
      hydration is async, so a sidebar mounted before it would offer the
      defaults instead of what the user last chose. */
-  const openDialog = () => {
+  const openDialog = async () => {
+    if (import.meta.env.ARIA_PHONE) {
+      const { daemonCall } = await import('../mobile/transport');
+      const status = await daemonCall('mobile.premium.status').catch(() => null);
+      setPhonePremium(status?.premium === true);
+    }
     const { durationMin: last, scene } = useFocusStore.getState();
     setDraft(String(last));
     setSceneDraft(scene);
@@ -126,7 +134,7 @@ export function FocusTimerButton({ collapsed, onUpgrade, trigger = true, openSig
           <Button
             variant="primary" size="lg" fullWidth
             disabled={!valid}
-            onClick={() => { start(minutes, sceneDraft); setOpen(false); }}
+            onClick={() => { start(minutes, sceneDraft); setOpen(false); onStarted?.(); }}
             data-testid="focus-start"
           >
             {t('bulk.ops.start')}

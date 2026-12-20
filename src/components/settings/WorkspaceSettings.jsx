@@ -6,8 +6,12 @@ import { IS_LINUX } from '../../utils/menuBar';
 import { WORKSPACE_ROWS, WorkspaceView } from './views/WorkspaceView';
 import { DesktopViewEnv } from './DesktopViewEnv';
 
-// The menu bar row is Linux's only (its File/Logs menu bar).
-const only = rows => rows.filter(key => key !== 'showMenuBar' || IS_LINUX);
+// Only desktop schedules produce a backup status. The File/Logs menu is Linux-only.
+const only = rows => rows.filter(key => {
+  if (key === 'showMenuBar') return !import.meta.env.ARIA_PHONE && IS_LINUX;
+  if (key === 'sidebarBackupStatusLocation') return !import.meta.env.ARIA_PHONE;
+  return true;
+});
 const setterOf = key => `set${key[0].toUpperCase()}${key.slice(1)}`;
 
 /** Desktop's container: the settings store over WorkspaceView; `rows`: the page's rows (all by default). */

@@ -1,95 +1,310 @@
-// npm run test:e2e:phone — production phone entry, isolated fixture data and browser profile.
+// npm run test:e2e:phone — production phone entry, isolated fixture data and browser profiles.
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { chromium } from 'playwright';
 import { build, preview } from 'vite';
-import { remote } from 'webdriverio';
 import { phoneConfig } from '../../vite.mobile.config.js';
 import { assertSidebarFooter } from './sidebarFooter.js';
 
-async function checkPhone(url, width, height, layout) {
-  const browser = await remote({ logLevel: 'error', capabilities: {
-    browserName: 'chrome', 'wdio:enforceWebDriverClassic': true,
-    'goog:chromeOptions': { args: ['--headless=new', '--lang=en-US'],
-      mobileEmulation: { deviceMetrics: { width, height, pixelRatio: 2, mobile: true, touch: true } } },
-  } });
-  const wait = (fn, timeoutMsg) => browser.waitUntil(() => browser.execute(fn), { timeout: 15000, interval: 100, timeoutMsg });
-  const click = async selector => {
-    const element = browser.$(selector);
-    await element.waitForDisplayed({ timeout: 10000 });
-    await element.click();
-  };
-  const menu = '.compact-actions [aria-haspopup="dialog"]';
-  try {
-    await browser.url(url);
-    await wait(() => !!document.querySelector('[data-testid="email-row"]'), 'Inbox did not load');
-    const metrics = await browser.execute(() => {
-      const rect = sel => document.querySelector(sel)?.getBoundingClientRect();
-      return {
-        menu: rect('.compact-actions [aria-haspopup="dialog"]').left,
-        top: rect('.compact-brand').top,
-        compose: rect('.compact-compose').left,
-        split: !!document.querySelector('[data-split-mail]'),
-        listRight: rect('[data-mail-list]').right,
-        readerLeft: rect('[data-mail-reader]')?.left,
-        readerRight: rect('[data-mail-reader]')?.right,
-        extraBars: [...document.querySelectorAll('.mail-list-custody-status, .mail-state-legend')].some(el => el.offsetHeight > 0),
-        sender: parseFloat(getComputedStyle(document.querySelector('.ios-sender')).fontSize),
-      };
-    });
-    assert.equal(metrics.split, layout === 'open');
-    assert.ok(metrics.sender >= 18);
-    assert.equal(metrics.extraBars, false);
-    if (layout === 'open') {
-      assert.ok(metrics.listRight > 350 && metrics.listRight <= metrics.readerLeft, JSON.stringify(metrics));
-      assert.ok(metrics.readerRight <= width - 84 && metrics.readerRight - metrics.readerLeft > 400, JSON.stringify(metrics));
+async function bounds(locator) {
+  await locator.waitFor();
+  const box = await locator.boundingBox();
+  assert.ok(box, 'Missing bounds for ' + locator);
+  return { ...box, right: box.x + box.width, bottom: box.y + box.height };
+}
+
+async function checkRail(page, reading) {
+  const { width, height } = page.viewportSize();
+  const rail = page.locator('.duo-rail');
+  const box = await bounds(rail);
+  assert.ok(box.x >= width - 84 && box.right <= width, JSON.stringify(box));
+  assert.ok(box.y > 0 && box.bottom < height);
+  const buttons = rail.getByRole('button');
+  assert.equal(await buttons.count(), reading ? 5 : 3);
+  const targets = await Promise.all((await buttons.all()).map(bounds));
+  for (const [index, target] of targets.entries()) {
+    assert.ok(target.width >= 44 && target.width === target.height, JSON.stringify(target));
+    assert.ok(target.x >= box.x && target.right <= box.right);
+    assert.ok(target.y >= (index ? targets[index - 1].bottom : box.y) && target.bottom <= box.bottom);
+  }
+  if (reading) {
+    for (const name of ['expand', 'delete', 'move', 'reply']) {
+      const action = rail.getByTestId('duo-' + name);
+      assert.ok(await action.isVisible(), name + ' missing from reader rail');
+      assert.ok(await action.isEnabled(), name + ' disabled for archived message');
     }
-    if (layout !== 'regular') {
-      assert.ok(metrics.menu >= 20 && metrics.top >= 16, JSON.stringify(metrics));
-      assert.ok(metrics.compose >= width - 84);
-    } else assert.ok(metrics.menu < 20 && metrics.compose < width - 42);
-    await click(menu);
-    await wait(() => !!document.querySelector('[data-testid="view-count-v1"]'), 'Missing saved view badge');
-    await assertSidebarFooter(browser, 44);
-    assert.equal(await browser.$('.sidebar-version').isExisting(), false);
-    const badge = browser.$('.compact-drawer [data-testid="view-count-v1"]');
-    await badge.waitForDisplayed({ timeout: 5000 });
-    assert.equal(await badge.getText(), '1');
-    assert.equal(await browser.$('[aria-label="Personal"] .sidebar-group-open').isExisting(), true);
-    assert.equal(await browser.$('[aria-label="Personal"] .sidebar-account-open').isExisting(), false);
-    await click('[data-testid="view-row-v1"]');
-    await wait(() => document.querySelector('[data-testid="row-subject"]')?.textContent === 'Archived invoice', 'Wrong saved view results');
-    await click('[data-testid="row-subject"]');
-    await wait(() => !!window.lastBodyRequest, 'No message requested');
-    const request = await browser.execute(() => window.lastBodyRequest);
+    const reader = await bounds(page.locator('[data-mail-reader]'));
+    assert.ok(reader.right <= box.x, 'Reader overlaps actions ' + JSON.stringify({ reader, box }));
+  }
+  const compose = await bounds(rail.getByTestId('duo-compose'));
+  assert.equal(compose.y, targets.at(-1).y);
+  assert.ok(compose.bottom >= height - 50, 'Compose should be at the bottom right');
+  return box;
+}
+
+async function checkReaderActions(page, request) {
+  // The shared phone fixture has folders and messages but no reply-preparation
+  // endpoint. Extend only this page's engine, recording the actual mail identity.
+  await page.evaluate(() => {
+    const invoke = window.__TAURI__.core.invoke;
+    window.__TAURI__.core.invoke = async (command, args) => {
+      if (command === 'daemon_rpc' && args.method === 'mobile.compose.prepare') {
+        window.replyRequest = args.params;
+        return { to: 'ann@example.com', subject: 'Re: Archived invoice', quoteText: 'Invoice attached.' };
+      }
+      return invoke(command, args);
+    };
+  });
+  await page.getByTestId('duo-move').tap();
+  const folders = page.getByRole('dialog');
+  await folders.getByRole('button', { name: 'Projects', exact: true }).tap();
+  assert.equal(await folders.getByRole('button', { name: 'Archive', exact: true }).count(), 0);
+  assert.ok(await folders.getByRole('button', { name: /Move.*1/ }).isEnabled());
+  await folders.getByRole('button', { name: 'Cancel' }).tap();
+  await page.getByTestId('duo-delete').tap();
+  const review = page.getByRole('alertdialog');
+  await review.locator('.reader-sheet-message').waitFor();
+  assert.match(await review.locator('.reader-sheet-message').innerText(), /Archive/);
+  await review.getByRole('button', { name: 'Cancel' }).tap();
+  await page.getByTestId('duo-reply').tap();
+  await page.waitForFunction(
+    () => document.querySelector('[data-testid="compose-subject"]')?.value === 'Re: Archived invoice',
+  );
+  assert.deepEqual(await page.evaluate(() => window.replyRequest), {
+    mode: 'reply',
+    accountId: request.accountId,
+    folder: request.folder,
+    uid: request.uid,
+  });
+  await page.getByTestId('compose-close').tap();
+  await page.getByTestId('compose-modal').waitFor({ state: 'hidden' });
+}
+
+async function checkFocus(page, drawer) {
+  const button = drawer.getByTestId('focus-button');
+  await button.tap();
+  const dialog = drawer.getByTestId('focus-dialog');
+  await dialog.getByTestId('focus-custom').fill('7');
+  assert.ok(await dialog.evaluate((el) => el.contains(document.activeElement)));
+  await dialog.getByRole('button', { name: 'Close' }).tap();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.ok(await button.isVisible(), 'Canceling a Focus session should keep the drawer open');
+  await button.tap();
+  await dialog.getByTestId('focus-custom').fill('7');
+  await dialog.getByTestId('focus-scene-none').tap();
+  await dialog.getByTestId('focus-start').tap();
+  await drawer.waitFor({ state: 'hidden' });
+  const lock = page.getByTestId('focus-lock');
+  await lock.waitFor();
+  assert.match(await lock.getByTestId('focus-remaining').innerText(), /^(?:0?7:00|0?6:5\d)$/);
+  await lock.getByTestId('focus-unlock-early').tap();
+  await lock.getByTestId('focus-unlock-confirm').tap();
+  await lock.waitFor({ state: 'hidden' });
+  await page.getByTestId('focus-early').getByRole('button', { name: 'Close' }).tap();
+  await page.getByTestId('focus-early').waitFor({ state: 'hidden' });
+}
+
+async function checkPhone(browser, url, width, height, layout) {
+  const page = await browser.newPage({
+    // Measure resting touch targets instead of the 140ms press scale.
+    reducedMotion: 'reduce',
+    viewport: { width, height },
+    screen: { width, height },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+    locale: 'en-US',
+  });
+  page.setDefaultTimeout(10000);
+  await page.addInitScript(() => {
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+  });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const duo = layout !== 'regular';
+  const open = layout === 'open';
+  const menu = page.locator(duo ? '.duo-folders' : '.compact-actions [aria-haspopup="dialog"]');
+  const drawer = page.locator('.compact-drawer');
+  const compose = page.locator(duo ? '[data-testid="duo-compose"]' : '.compact-compose');
+  const list = page.locator('[data-mail-list]');
+  const reader = page.locator('[data-mail-reader]');
+  const expand = page.getByTestId('duo-expand');
+  const subject = page.getByTestId('row-subject');
+  try {
+    await page.goto(url);
+    await page.getByTestId('email-row').first().waitFor();
+    assert.equal(await page.locator('html').getAttribute('data-fold'), duo ? layout : null);
+    assert.equal(await page.locator('[data-split-mail]').count(), open ? 1 : 0);
+    const senderSize = await page
+      .locator('.ios-sender')
+      .first()
+      .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    assert.ok(senderSize >= 18, 'Sender font too small: ' + senderSize);
+    assert.equal(
+      await page.locator('.mail-list-custody-status:visible, .mail-state-legend:visible').count(),
+      0,
+    );
+
+    const listBox = await bounds(list);
+    const menuBox = await bounds(menu);
+    if (duo) {
+      const rail = await checkRail(page, false);
+      assert.ok(menuBox.x >= 12 && menuBox.y >= 12 && menuBox.width >= 44 && menuBox.height >= 44);
+      assert.ok(menuBox.right <= (await bounds(page.locator('.mail-list-header h2'))).x);
+      assert.ok(listBox.right <= rail.x, 'List overlaps actions');
+      if (open) {
+        const pane = await bounds(reader);
+        assert.ok(listBox.width >= Math.min(width * 0.35, 350) && listBox.right <= pane.x);
+        assert.ok(
+          pane.right <= rail.x && pane.width > (width > 800 ? 400 : 280),
+          JSON.stringify({ pane, rail }),
+        );
+      }
+    } else {
+      assert.equal(await page.locator('.duo-rail').count(), 0);
+      assert.ok(menuBox.x < 20 && (await bounds(compose)).x < width - 42);
+    }
+
+    await compose.tap();
+    await page.getByTestId('compose-subject').waitFor();
+    assert.equal(await page.getByTestId('compose-subject').inputValue(), '');
+    if (duo) assert.equal(await page.locator('.duo-toolbar').isVisible(), false);
+    await page.getByTestId('compose-close').tap();
+    await page.getByTestId('compose-modal').waitFor({ state: 'hidden' });
+
+    await menu.tap();
+    const badge = drawer.getByTestId('view-count-v1');
+    await badge.waitFor();
+    // The desktop footer assertion accepts a WebDriver-style script executor.
+    await assertSidebarFooter({ execute: (script) => page.evaluate(script) }, 44);
+    assert.equal(await drawer.locator('.sidebar-version').count(), 0);
+    assert.equal(await badge.innerText(), '1');
+    assert.equal(await drawer.locator('[aria-label="Personal"] .sidebar-group-open').count(), 1);
+    assert.equal(await drawer.locator('[aria-label="Personal"] .sidebar-account-open').count(), 0);
+    await drawer.getByTestId('view-row-v1').tap();
+    await drawer.waitFor({ state: 'hidden' });
+    await subject.filter({ hasText: /^Archived invoice$/ }).waitFor();
+    assert.deepEqual(await subject.allTextContents(), ['Archived invoice']);
+    await subject.tap();
+    await page.waitForFunction(() => !!window.lastBodyRequest);
+    const request = await page.evaluate(() => window.lastBodyRequest);
     assert.equal(request.accountId, 'a3');
     assert.equal(request.folder, 'Archive');
-    await click(menu);
-    await click('[aria-label="Work"] .sidebar-group-open');
-    await wait(() => {
+    await reader.waitFor();
+    if (duo) {
+      await checkRail(page, true);
+      await checkReaderActions(page, request);
+      if (open) {
+        const split = await bounds(reader);
+        assert.equal(await expand.getAttribute('aria-label'), 'Expand email');
+        await expand.tap();
+        await list.waitFor({ state: 'hidden' });
+        assert.equal(await menu.isVisible(), false);
+        const full = await bounds(reader);
+        assert.ok(full.width >= split.width + listBox.width - 2, JSON.stringify({ full, split, listBox }));
+        assert.equal(await expand.getAttribute('aria-label'), 'Show message list');
+        await checkRail(page, true);
+        await expand.tap();
+        await list.waitFor();
+        assert.equal((await bounds(reader)).width, split.width);
+      } else {
+        assert.equal(await list.isVisible(), false);
+        assert.equal(await expand.getAttribute('aria-label'), 'Back');
+        await expand.tap();
+        await reader.waitFor({ state: 'hidden' });
+      }
+      assert.equal(await subject.innerText(), 'Archived invoice');
+    }
+    await menu.tap();
+    await drawer.locator('[aria-label="Work"] .sidebar-group-open').tap();
+    await drawer.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => {
       const subjects = [...document.querySelectorAll('[data-testid="row-subject"]')];
-      return subjects.length > 0 && subjects.every(s => s.textContent.startsWith('a1 '));
-    }, 'Group did not scope the inbox to Work');
-    console.log('Passed:', layout, width, height);
+      return subjects.length > 0 && subjects.every((s) => s.textContent.startsWith('a1 '));
+    });
+    await menu.tap();
+    await checkFocus(page, drawer);
+    await subject.first().waitFor();
+    if (duo) {
+      // Removing one fictional message should advance within the visible inbox.
+      await page.evaluate(() => {
+        const invoke = window.__TAURI__.core.invoke;
+        window.__TAURI__.core.invoke = async (command, args) => {
+          if (command !== 'daemon_rpc') return invoke(command, args);
+          const { method, params } = args;
+          if (method === 'mobile.actions.apply' && params.kind === 'delete') {
+            window.deleted = params;
+            return { queued: params.uids.length, skipped: [] };
+          }
+          const result = await invoke(command, args);
+          if (
+            method === 'mobile.messages.page' &&
+            window.deleted &&
+            window.deleted.accountId === params.accountId &&
+            window.deleted.folder === params.folder
+          ) {
+            result.rows = result.rows.filter((row) => !window.deleted.uids.includes(row.uid));
+            result.total = result.rows.length;
+          }
+          return result;
+        };
+      });
+      await subject.first().tap();
+      await page.waitForFunction(() => window.lastBodyRequest?.folder === 'INBOX');
+      const opened = await page.evaluate(() => window.lastBodyRequest);
+      await page.getByTestId('duo-delete').tap();
+      const confirmation = page.getByRole('alertdialog');
+      await confirmation.locator('.reader-confirm').tap();
+      await page.waitForFunction(
+        () => window.deleted && window.lastBodyRequest.uid === window.deleted.uids[0] - 1,
+      );
+      const deleted = await page.evaluate(() => window.deleted);
+      assert.equal(deleted.accountId, opened.accountId);
+      assert.equal(deleted.folder, opened.folder);
+      assert.deepEqual(deleted.uids, [opened.uid]);
+      await reader.waitFor();
+    }
+    assert.deepEqual(errors, []);
+    console.log('Passed phone sidebar', layout, width, height);
+  } catch (error) {
+    console.error('Phone sidebar', layout, width, height, errors);
+    throw error;
   } finally {
-    await browser.deleteSession();
+    await page.close();
   }
 }
 
 const outDir = await mkdtemp(join(tmpdir(), 'mailvault-phone-'));
-let server;
+let server, browser;
 try {
-  await build({ ...phoneConfig, configFile: false, logLevel: 'error', build: { ...phoneConfig.build, outDir },
-    plugins: [...phoneConfig.plugins, { name: 'phone-e2e', transformIndexHtml: {
-      order: 'pre', handler: html => html.replace('/src/preview/phone.js', '/tests/e2e/phoneFixture.js'),
-    } }] });
+  await build({
+    ...phoneConfig,
+    configFile: false,
+    logLevel: 'error',
+    build: { ...phoneConfig.build, outDir },
+    plugins: [
+      ...phoneConfig.plugins,
+      {
+        name: 'phone-e2e',
+        transformIndexHtml: {
+          order: 'pre',
+          handler: (html) => html.replace('/src/preview/phone.js', '/tests/e2e/phoneFixture.js'),
+        },
+      },
+    ],
+  });
   server = await preview({ configFile: false, build: { outDir }, preview: { host: '127.0.0.1', port: 0 } });
   const url = new URL('mobile.html', server.resolvedUrls.local[0]).href;
-  await checkPhone(url, 466, 678, 'folded');
-  await checkPhone(url, 951, 669, 'open');
-  await checkPhone(url, 375, 667, 'regular');
+  browser = await chromium.launch();
+  await checkPhone(browser, url, 466, 678, 'closed');
+  await checkPhone(browser, url, 951, 669, 'open');
+  await checkPhone(browser, url, 375, 667, 'regular');
+  await checkPhone(browser, url, 678, 466, 'closed');
+  await checkPhone(browser, url, 669, 951, 'open');
 } finally {
+  await browser?.close();
   await server?.close();
   await rm(outDir, { recursive: true, force: true });
 }

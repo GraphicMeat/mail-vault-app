@@ -95,6 +95,7 @@ function StarToggle({ email, actions, size }) {
 // line height, so a row is its layout's height plus N of these, the same for
 // every row whatever its text and the virtualizer never has to measure one.
 export const SNIPPET_LINE_PX = 16;
+const WORKSPACE_ROW_BASE_PX = { compact: 72, default: 64 };
 const ROW_BASE_PX = { compact: 52, default: 56 };
 // Message list density compact (Settings > Appearance > Layout): the same
 // lines with less air around them, `.row-dense` in index.css.
@@ -121,8 +122,8 @@ export function useRowDense() {
   return (own?.density ?? density) === 'compact';
 }
 
-export function listRowHeight(compact, previewLines = 0, density = 'comfortable') {
-  const base = density === 'compact' ? DENSE_ROW_BASE_PX : ROW_BASE_PX;
+export function listRowHeight(compact, previewLines = 0, density = 'comfortable', workspace = false) {
+  const base = density === 'compact' ? DENSE_ROW_BASE_PX : workspace ? WORKSPACE_ROW_BASE_PX : ROW_BASE_PX;
   return (compact ? base.compact : base.default) + previewLines * SNIPPET_LINE_PX;
 }
 

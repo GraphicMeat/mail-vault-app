@@ -100,17 +100,18 @@ export function ListItem({
               reveal(next ? id : null);
               x.set(next);
             }}
-            drag={
-              (onRemove || onLeading) && checked == null && selectionMode === 'none'
-                ? 'x'
-                : undefined
-            }
+            drag={(onRemove || onLeading) && checked == null && selectionMode === 'none' ? 'x' : undefined}
             dragConstraints={{ right: onLeading ? undefined : 0, left: onRemove ? undefined : 0 }}
             onDragEnd={() => {
               // If the user dragged past 80% of the width, remove the item
               // otherwise animate back to the nearest snap point.
               // ponytail: the rest gap applies where the row settles, not while framer drags it; hold x at 0 in onDrag if that shows.
-              let v = swipeSnap({ start: dragStart.current, pos: x.get(), leading: !!onLeading, trailing: !!onRemove });
+              let v = swipeSnap({
+                start: dragStart.current,
+                pos: x.get(),
+                leading: !!onLeading,
+                trailing: !!onRemove,
+              });
               let width = ref.current?.offsetWidth ?? 0;
               if (onLeading && width * 0.8 < x.get()) {
                 v = 0;
@@ -137,9 +138,19 @@ export function ListItem({
             {/* Drawn on the face's own edges (MailVault: account marks), so
                 the checkmark does not move them. */}
             {underlay}
-            {(selectionMode === 'multiple' || checked != null) && (
-              <SelectionCheckmark isSelected={checked ?? isSelected} />
-            )}
+            {(selectionMode === 'multiple' || checked != null) &&
+              (props['data-partial'] ? (
+                <svg
+                  className="w-6 h-6 shrink-0 ml-4 text-mail-accent-text"
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                >
+                  <circle cx="12" cy="12" r="9" stroke="currentColor" fill="none" strokeWidth="1.5" />
+                  <path d="M8 12H16" stroke="currentColor" strokeLinecap="round" strokeWidth="2" />
+                </svg>
+              ) : (
+                <SelectionCheckmark isSelected={checked ?? isSelected} />
+              ))}
             {onLeading && (
               <Button
                 className={'ios-delete ' + leading.className}

@@ -46,6 +46,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   useFocusStore.getState().abandon();
   cleanup();
   document.body.innerHTML = '';
@@ -160,6 +162,26 @@ describe('FocusTimerButton: custom minutes', () => {
 });
 
 describe('FocusTimerButton: premium gate', () => {
+  it('uses the phone entitlement on each open and dismisses the drawer only on a successful start', async () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
+    const invoke = vi.fn()
+      .mockResolvedValueOnce({ premium: false })
+      .mockResolvedValueOnce({ premium: true });
+    vi.stubGlobal('__TAURI__', { core: { invoke } });
+    const started = vi.fn();
+    render(<FocusTimerButton onStarted={started} />);
+    fireEvent.click(screen.getByTestId('focus-button'));
+    expect(await screen.findByTestId('focus-upsell')).toBeTruthy();
+    expect(invoke).toHaveBeenCalledWith('daemon_rpc', { method: 'mobile.premium.status', params: {} });
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(started).not.toHaveBeenCalled();
+    act(() => useSettingsStore.setState({ billingProfile: FREE }));
+    fireEvent.click(screen.getByTestId('focus-button'));
+    fireEvent.click(await screen.findByTestId('focus-start'));
+    expect(started).toHaveBeenCalledOnce();
+    expect(useFocusStore.getState().endsAt).toBeGreaterThan(Date.now());
+  });
+
   for (const [label, profile] of [['no profile', null], ['no subscription', FREE]]) {
     it(`sells the feature instead of starting one with ${label}`, () => {
       useSettingsStore.setState({ billingProfile: profile });

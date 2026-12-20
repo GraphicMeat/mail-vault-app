@@ -425,6 +425,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
     const explicitLocation = { accountId: location.accountId, mailbox: location.mailbox };
     const localOnly = target.source === 'local-only' || target._origin === 'local-only';
     setPendingConfirmation({
+      desktopRows: [target],
       // A local-only copy is the only copy: removing it is not undoable, so it
       // keeps asking whatever the setting says.
       confirmOptional: !localOnly,
@@ -451,6 +452,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
     const targetArchived = isRowArchived(target, state, archivedEmailIds) || isArchived;
     if (targetArchived) {
       setPendingConfirmation({
+        desktopRows: [target],
         executor: () => useMailStore.getState().removeLocalEmail(target.uid, explicitLocation),
         copy: {
           title: t('viewer.unarchiveEmail'),
@@ -481,6 +483,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
     const key = selectionKey(scopedTarget, state);
     const purgeScope = captureBulkScope([key], state, [scopedTarget]);
     setPendingConfirmation({
+      desktopRows: [target],
       executor: () => purgeEverywhereReporting([key], { scope: purgeScope }),
       copy: { title: copy.title, description: copy.description, confirmLabel: copy.label },
     });

@@ -1,0 +1,45 @@
+[data-desk] .demo-app-wrap.desk-workspace {
+  transform: none;
+  height: var(--desk-height);
+}
+.desk-demo {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 42px;
+  padding: 0 12px 0 18px;
+  color: var(--mail-text-muted);
+  font-size: 13px;
+  border-top: 1px solid var(--mail-border);
+}
+.demo-gallery {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  margin-right: auto;
+  min-height: 36px;
+  color: var(--mail-text);
+}
+.demo-gallery:hover {
+  color: var(--mail-accent-text);
+}
+html[data-desk][data-demo-compose='window'] .fixed:has(> .compose-window) {
+  background: rgb(8 11 15 / 23%);
+}
+html[data-desk][data-demo-compose='window'] .compose-window [data-testid='compose-main'] > div:first-child {
+  cursor: move;
+  padding-inline-start: 22px;
+}
+html[data-desk][data-demo-compose='window']
+  .compose-window
+  [data-testid='compose-main']
+  > div:first-child::before {
+  display: none;
+}
+html[data-desk][data-demo-compose='window'] .compose-window {
+  border-radius: 17px;
+  box-shadow: 0 20px 70px rgb(0 0 0 / 28%);
+}
+
+/* Phone sheets rise above the home indicator. On a landscape Duo, leave
+   the device's status rail free on the right. */

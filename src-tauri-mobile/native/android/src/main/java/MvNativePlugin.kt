@@ -28,6 +28,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
@@ -150,6 +151,13 @@ class MvNativePlugin(private val activity: Activity) : Plugin(activity) {
     // MainActivity is singleTask: a tap while it exists arrives here.
     override fun onNewIntent(intent: Intent) {
         Notifier.takeTap(activity, intent)
+    }
+
+    // Android has no separate email role. Some devices offer a default
+    // for mailto links in the intent chooser rather than on this screen.
+    @Command
+    fun openDefaultMailSettings(invoke: Invoke) {
+        start(invoke, Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
     }
 
     // `setAppIcon {icon}`: the launcher entry is a color-specific activity-alias of MainActivity

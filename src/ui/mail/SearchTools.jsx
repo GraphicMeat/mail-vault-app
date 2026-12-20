@@ -1,0 +1,326 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, Clock, History, Search, Tag, X } from 'lucide-react';
+import { useTagStore } from '../../stores/tagStore';
+import { addTags, commitText, formatTag, parseTag, pickOperator } from '../../utils/searchTags';
+import { SEARCH_OPERATORS } from '../../utils/searchQuery';
+import { usePrivateAttr, usePrivateInputClass } from '../../hooks/usePrivacy';
+import { getLocale, useT } from '../../i18n';
+import { Sheet } from './Sheet';
+import { displayDay } from './SearchDateRange';
+import { deskText } from './translate.js';
+
+// A native picker stays inside the top-layer dialog.
+export const FolderSelect = 'select';
+const tagQuery = (name) => formatTag('tag', name);
+const hasTag = (terms, name) =>
+  terms.some((term) => {
+    const part = parseTag(term);
+    return part.key === 'tag' && part.value.toLowerCase() === name.toLowerCase();
+  });
+
+// Present local tags alongside the app's indexed terms and senders.
+export function useTagChoices(draft, terms, suggestions) {
+  const tags = useTagStore((state) => state.tags);
+  const text = draft.trim().toLowerCase();
+  if (!text || text.startsWith('/')) return suggestions;
+  const needle = text.replace(/^tag:"?/, '').replace(/"$/, '');
+  const labels = tags.filter((tag) => !hasTag(terms, tag.name) && tag.name.toLowerCase().includes(needle));
+  return [
+    ...labels.map((tag) => ({
+      kind: 'tag',
+      key: 'tag:' + tag.id,
+      tags: [tagQuery(tag.name)],
+      label: tag.name,
+      detail: deskText('Tag'),
+    })),
+    ...suggestions,
+  ];
+}
+
+function TagName({ tag }) {
+  const pa = usePrivateAttr();
+  return (
+    <>
+      <Tag size={15} style={{ color: tag.color || 'var(--mail-accent-text)' }} />
+      {pa(tag.name, 'text')}
+    </>
+  );
+}
+
+export function SearchShortcuts({
+  draft,
+  tags,
+  setDraft,
+  searchActive,
+  searchHistory,
+  searchFilters,
+  removeFilters,
+  handleHistorySelect,
+  removeSearchFromHistory,
+  clearSearchHistory,
+  handleTagsChange,
+  locationPicker,
+  inputRef,
+  popular,
+}) {
+  const labels = useTagStore((s) => s.tags);
+  const [sheet, setSheet] = useState(null);
+  const [pending, setPending] = useState(tags);
+  const searchWithin = useRef(null);
+  const [filter, setFilter] = useState('');
+  const phone = document.documentElement.dataset.shell === 'mobile';
+  const committed = tags.join(' ');
+  useEffect(() => {
+    if (phone && committed && !draft && searchActive) inputRef.current?.blur();
+  }, [phone, committed, draft, searchActive, inputRef]);
+  const pa = usePrivateAttr();
+  const privateClass = usePrivateInputClass();
+  const t = useT();
+  const close = () => {
+    setSheet(null);
+    setFilter('');
+  };
+  const apply = () => {
+    handleTagsChange(pending);
+    setDraft('');
+    close();
+    if (!phone) requestAnimationFrame(() => inputRef.current?.focus());
+  };
+  const fromHistory = sheet === 'history';
+  const filterLabel = fromHistory ? deskText('Filter history') : deskText('Search tags');
+  const emptyLabel = fromHistory ? deskText('No recent searches') : deskText('No tags yet');
+  const matches = (text) => pa(text, 'text').toLowerCase().includes(filter.trim().toLowerCase());
+  const choices = fromHistory ? searchHistory.filter(matches) : labels.filter((tag) => matches(tag.name));
+  const historyTitle = t('search.recentSearches');
+  const tagTitle = deskText('Tags');
+  const { dateFrom, dateTo, sender, hasAttachments, starred } = searchFilters;
+  const active = [];
+  if (sender) active.push([t('search.from', { filter: pa(sender, 'email') }), { sender: '' }]);
+  if (dateFrom || dateTo) {
+    const text =
+      dateFrom && dateTo
+        ? new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium' }).formatRange(
+            new Date(dateFrom + 'T12:00'),
+            new Date(dateTo + 'T12:00'),
+          )
+        : (dateFrom ? t('common.from') : t('common.to')) + ' ' + displayDay(dateFrom || dateTo);
+    active.push([text, { dateFrom: null, dateTo: null }]);
+  }
+  if (hasAttachments) active.push([t('search.hasAttachments'), { hasAttachments: false }]);
+  if (starred) active.push([t('search.starred'), { starred: false }]);
+  return (
+    <div className="desk-search-shortcuts">
+      {active.length > 0 && (
+        <div className="desk-search-active">
+          {active.map(([label, patch]) => (
+            <button
+              type="button"
+              key={Object.keys(patch)[0]}
+              aria-label={deskText('Clear {label}', { label })}
+              onClick={() => removeFilters(patch)}
+            >
+              <span>{label}</span> <X size={14} />
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="desk-search-links">
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          data-testid="search-history-button"
+          onClick={() => setSheet('history')}
+        >
+          <History size={16} aria-hidden="true" /> {historyTitle}
+        </button>
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          data-testid="search-tags-button"
+          onClick={() => {
+            const typed = commitText(draft).filter(
+              (term) => parseTag(term).key !== 'tag' || labels.some((tag) => hasTag([term], tag.name)),
+            );
+            setPending(addTags(tags, typed));
+            setSheet('tags');
+          }}
+        >
+          <Tag size={16} aria-hidden="true" /> {tagTitle}
+        </button>
+        <div className="desk-search-location">
+          <span>{deskText('Location')}</span>
+          {locationPicker}
+        </div>
+      </div>
+      {sheet && (
+        <Sheet
+          title={fromHistory ? historyTitle : tagTitle}
+          onClose={close}
+          footer={
+            fromHistory
+              ? searchHistory.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearSearchHistory();
+                      close();
+                    }}
+                  >
+                    {t('search.clearAll')}
+                  </button>
+                )
+              : labels.length > 0 && (
+                  <button type="button" className="desk-primary" onClick={apply}>
+                    {t('common.done')}
+                  </button>
+                )
+          }
+        >
+          <label className="search-sheet-field">
+            <Search size={16} aria-hidden="true" />
+            <input
+              ref={searchWithin}
+              className={privateClass}
+              type="search"
+              aria-label={filterLabel}
+              value={filter}
+              placeholder={filterLabel}
+              onChange={(event) => setFilter(event.target.value)}
+            />
+          </label>
+          <div className="desk-group">
+            {fromHistory
+              ? choices.map((query) => {
+                  const title = pa(query, 'text');
+                  return (
+                    <div key={query} className="search-recent-entry">
+                      <button
+                        type="button"
+                        className="desk-row"
+                        data-testid="search-recent"
+                        onClick={() => {
+                          close();
+                          handleHistorySelect(query);
+                        }}
+                      >
+                        <Clock size={16} aria-hidden="true" />
+                        <span>{title}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="desk-icon"
+                        aria-label={deskText('Remove {query} from history', { query: title })}
+                        onClick={() => {
+                          searchWithin.current?.focus();
+                          removeSearchFromHistory(query);
+                        }}
+                      >
+                        <X size={15} />
+                      </button>
+                    </div>
+                  );
+                })
+              : choices.map((tag) => {
+                  const picked = hasTag(pending, tag.name);
+                  return (
+                    <button
+                      type="button"
+                      className="desk-row desk-pick-tag"
+                      key={tag.id}
+                      aria-pressed={picked}
+                      onClick={() =>
+                        setPending(
+                          picked
+                            ? pending.filter((term) => !hasTag([term], tag.name))
+                            : addTags(pending, [tagQuery(tag.name)]),
+                        )
+                      }
+                    >
+                      <TagName tag={tag} />
+                      <span className="desk-pick-check">{picked && <Check size={14} strokeWidth={3} />}</span>
+                    </button>
+                  );
+                })}
+          </div>
+          {!choices.length && <p>{filter ? deskText('No matches') : emptyLabel}</p>}
+          {fromHistory && !filter && popular && (
+            <div
+              className="desk-popular-filters"
+              data-testid="popular-filters"
+              onClick={(event) => {
+                if (event.target.closest('button')) close();
+              }}
+            >
+              {popular}
+            </div>
+          )}
+        </Sheet>
+      )}
+    </div>
+  );
+}
+
+export function SearchOperators({ onClose, apply, start }) {
+  const t = useT();
+  return (
+    <Sheet title={t('search.operators.title')} onClose={onClose}>
+      <p>{t('search.operators.slashTip')}</p>
+      <div className="desk-group" data-testid="search-operators-panel">
+        {SEARCH_OPERATORS.map((op) => (
+          <div className="desk-row desk-operator" key={op.id}>
+            <button
+              type="button"
+              onClick={() =>
+                pickOperator(op).key ? start(op.syntax === '-word' ? '-' : op.syntax) : apply(op.syntax)
+              }
+            >
+              <strong>{op.syntax}</strong>
+              <small>{t(`search.operators.${op.id}`)}</small>
+            </button>
+            {op.example !== op.syntax && (
+              <button type="button" className="desk-example" onClick={() => apply(op.example)}>
+                {op.example}
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
+
+export function SearchFilterSheet({ children, onSearch, onClose }) {
+  const t = useT();
+  return (
+    <Sheet
+      title={t('search.searchFilters')}
+      onClose={onClose}
+      footer={
+        <button
+          type="button"
+          className="desk-primary"
+          onClick={() => {
+            onClose();
+            onSearch();
+          }}
+        >
+          {t('search.search')}
+        </button>
+      }
+    >
+      <div
+        data-filter-sheet=""
+        className="desk-group desk-search-fields"
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && e.target.type === 'text' && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            onClose();
+            onSearch();
+          }
+        }}
+      >
+        {children}
+      </div>
+    </Sheet>
+  );
+}

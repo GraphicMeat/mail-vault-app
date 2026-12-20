@@ -3,12 +3,13 @@ import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { actionMenu as Actions, MenuItem } from '../../ui/aria/panels';
+import { Popover } from '../../components/ui/Popover';
 import { CopyFields, FilterSheet, OperatorSheet, ResponsiveNavigation } from '../../ui/workspace/ResponsiveNavigation';
 
 let media;
 beforeEach(() => {
   vi.stubGlobal('CSS', { escape: String, supports: () => false });
-  media = Object.assign(new EventTarget(), { matches: true });
+  media = Object.assign(new EventTarget(), { matches: true, addListener: vi.fn(), removeListener: vi.fn() });
   vi.stubGlobal('matchMedia', () => media);
   vi.stubGlobal(
     'ResizeObserver',
@@ -47,6 +48,29 @@ it('opens the same sidebar in a drawer and forwards the selected settings sectio
   });
   expect(screen.getByText('Accounts')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Folders' })).toBeNull();
+});
+
+it('keeps folder popovers inside the drawer focus scope and dismisses only the popover', async () => {
+  function Folders() {
+    const [open, setOpen] = React.useState(false);
+    return (
+      <>
+        <button onClick={() => setOpen(true)}>Choose folder</button>
+        <Popover open={open} onClose={() => setOpen(false)}>
+          <button onClick={() => setOpen(false)}>Projects</button>
+        </Popover>
+      </>
+    );
+  }
+  render(<ResponsiveNavigation><Folders /></ResponsiveNavigation>);
+  fireEvent.click(screen.getByRole('button', { name: 'Folders' }));
+  const drawer = await screen.findByRole('dialog');
+  fireEvent.click(screen.getByText('Choose folder'));
+  const option = screen.getByRole('button', { name: 'Projects' });
+  expect(drawer.contains(option)).toBe(true);
+  fireEvent.click(option);
+  expect(drawer.querySelector('.fixed.inset-0')).toBeNull();
+  expect(screen.getByRole('dialog')).toBe(drawer);
 });
 
 it('keeps existing copy recipients visible and expands empty fields on request', () => {

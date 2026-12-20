@@ -41,6 +41,14 @@ targets:
     info:
       path: mailvault-mobile_iOS/Info.plist
       properties:
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneClassName: MailVaultWindowScene
+        CFBundleURLTypes:
+          - CFBundleURLName: com.mailvault.app.mailto
+            CFBundleURLSchemes: [mailto]
         LSRequiresIPhoneOS: true
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]

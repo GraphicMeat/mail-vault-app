@@ -72,6 +72,18 @@ describe('the sender rules a view carries', () => {
     expect(screen.queryByTestId('view-sender-rules')).toBeNull();
   });
 
+  it('lets the user review and remove individual filters from a saved search', () => {
+    const def = { to: 'finance@x.test', subject: 'March', excludeTerms: ['old', 'paid'] };
+    render(<ViewEditor view={{ ...VIEW, def }} onClose={() => {}} showPreview={false} />);
+    const rules = screen.getByTestId('view-search-rules');
+    expect(rules.textContent).toContain('to:finance@x.test');
+    expect(rules.textContent).toContain('subject:March');
+    fireEvent.click(within(rules).getByRole('button', { name: /-old/ }));
+    expect(useUnsavedStore.getState().guard).not.toBeNull();
+    submit();
+    expect(saved().def).toMatchObject({ ...def, excludeTerms: ['paid'] });
+  });
+
   it('saves a rule removed, and leaves the others alone', () => {
     render(<ViewEditor view={VIEW} onClose={() => {}} showPreview={false} />);
     fireEvent.click(screen.getByTestId('view-allowed-sender-0-remove'));

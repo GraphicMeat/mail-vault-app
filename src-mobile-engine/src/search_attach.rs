@@ -2,8 +2,8 @@
 //! text", `searchIndexAttachments`, Premium as on desktop). Only parts the phone has downloaded
 //! (`attachments.rs`: the cache, or the offline files) are read; nothing is fetched for the index.
 //! Core's extraction (`search_index::attachments::extract`) reads text-like parts (txt, csv, html,
-//! ...) and Office documents (docx, xlsx, pptx) in pure Rust; a PDF or an image needs a platform
-//! extractor the phone does not have, so those parts are not read at all.
+//! ...) and Office documents (docx, xlsx, pptx). Apple devices can also read supported
+//! image files locally with Vision. PDF text extraction is unavailable on the phone.
 //!
 //! What a part gave is recorded in `search.db` (`writer::record_attachment`, keyed by the part's
 //! section, [`part_key`]), and the message is written again so its text is
@@ -14,7 +14,7 @@
 
 use crate::db::Shared;
 use crate::search;
-use mailvault_core::search_index::attachments::{self as core_att, AttachmentInput, NoOcrExtractor};
+use mailvault_core::search_index::attachments::{self as core_att, AttachmentInput, BoundedExtractor, ExtractError, TextExtractor};
 use mailvault_core::search_index::{self, writer};
 use rusqlite::OptionalExtension;
 use std::path::PathBuf;
@@ -27,7 +27,39 @@ const SWEEP_READS: usize = 4;
 /// Attachment text is on (`searchIndexAttachments`, on unless turned off) and Premium is.
 pub(crate) fn enabled(shared: &Shared) -> bool {
     let on = shared.read(|c| crate::settings::get_in(c, "searchIndexAttachments")).ok().flatten().as_deref() != Some("false");
-    on && crate::premium::active(shared)
+    on && crate::offline::active(shared) && crate::premium::active(shared)
+}
+
+pub(crate) const IMAGE_SUPPORT: bool = cfg!(any(target_os = "ios", target_os = "macos", windows));
+
+fn images_enabled(shared: &Shared) -> bool {
+    IMAGE_SUPPORT && shared.read(|c| crate::settings::get_in(c, "searchIndexImageText"))
+        .is_ok_and(|value| value.as_deref() != Some("false"))
+}
+
+struct DeviceExtractor;
+
+impl TextExtractor for DeviceExtractor {
+    fn pdf_text_layer(&self, _: &[u8]) -> Result<(String, usize), ExtractError> {
+        Err(ExtractError::Permanent("unsupported"))
+    }
+
+    fn pdf_ocr(&self, _: &[u8], _: usize) -> Result<String, ExtractError> {
+        Err(ExtractError::Permanent("unsupported"))
+    }
+
+    fn image_ocr(&self, bytes: &[u8], _: &str) -> Result<String, ExtractError> {
+        // The unattended path is stricter than attachment preview. Refuse an
+        // unknown or excessive decoded size before entering the native decoder.
+        let size = imagesize::blob_size(bytes).map_err(|_| ExtractError::Permanent("unsupported"))?;
+        if size.width.saturating_mul(size.height) > 16_000_000 {
+            return Err(ExtractError::Permanent("too_large"));
+        }
+        let result = mailvault_core::ocr_lines::recognize_lines(bytes)
+            .map_err(|_| ExtractError::Permanent("failed"))?;
+        if !result.supported { return Err(ExtractError::Permanent("unsupported")); }
+        Ok(result.lines.into_iter().map(|line| line.text).collect::<Vec<_>>().join("\n"))
+    }
 }
 
 /// A part core reads without a platform extractor.
@@ -73,7 +105,7 @@ pub(crate) fn part_key(section: &str) -> u32 {
 /// Indexes one part's text if it is readable, downloaded and not recorded yet. Returns whether it
 /// read a file.
 fn index_part(shared: &Shared, p: &Part) -> Result<bool, String> {
-    if !readable(&p.mime, &p.filename) {
+    if !readable(&p.mime, &p.filename) && !(p.mime.starts_with("image/") && images_enabled(shared)) {
         return Ok(false);
     }
     let index = part_key(&p.section);
@@ -88,7 +120,11 @@ fn index_part(shared: &Shared, p: &Part) -> Result<bool, String> {
     let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(p.size);
     let bytes = if size > core_att::MAX_PART_BYTES { Vec::new() } else { std::fs::read(&path).map_err(|e| e.to_string())? };
     let input = AttachmentInput { filename: p.filename.clone(), mime: p.mime.clone(), size, bytes };
-    let (state, text) = core_att::extract(&input, true, true, &NoOcrExtractor);
+    static EXTRACTOR: std::sync::OnceLock<BoundedExtractor<DeviceExtractor>> = std::sync::OnceLock::new();
+    // Match desktop's native-call limit. Initialising Vision's recognition
+    // model on a busy device can take more than thirty seconds.
+    let extractor = EXTRACTOR.get_or_init(|| BoundedExtractor::new(DeviceExtractor, std::time::Duration::from_secs(60)));
+    let (state, text) = core_att::extract(&input, true, true, extractor);
     if state == "pending" {
         // Transient: the next sweep tries again.
         return Ok(true);
@@ -101,6 +137,17 @@ fn index_part(shared: &Shared, p: &Part) -> Result<bool, String> {
     // with the message's next write.
     if writer::record_attachment(c, &p.account, &p.folder, p.uid, index, &p.filename, &p.mime, size, state, text.as_deref())? {
         search::write_docs(c, &p.account, &p.folder, &docs, false, None)?;
+        drop(guard);
+        // FTS stores terms, not the original body. Let the normal offline
+        // pass refresh only this message if it must combine two sets of
+        // terms. Never download outside the chosen window or network limits.
+        if text.is_some() && docs.iter().any(|d| d.keep_terms) {
+            shared.write(|c| c.execute(
+                "DELETE FROM bodies WHERE account_id=?1 AND folder=?2 AND uid=?3 AND bytes=0 AND parts_json IS NULL",
+                (&p.account, &p.folder, p.uid),
+            )).map_err(|e| e.to_string())?;
+            crate::offline::wake(shared);
+        }
     }
     Ok(true)
 }
@@ -195,7 +242,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     fn idle(e: &Engine) {
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + Duration::from_secs(75);
         while !e.search_idle() {
             assert!(Instant::now() < deadline, "the index never went idle");
             std::thread::sleep(Duration::from_millis(10));
@@ -246,6 +293,28 @@ mod tests {
         let dir = e.shared().search.att_dir.get().unwrap().clone();
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(name), bytes).unwrap();
+    }
+
+    #[test]
+    fn downloaded_image_uses_the_device_recognizer_only_if_enabled() {
+        let tmp = tempfile::tempdir().unwrap();
+        let e = engine(&tmp);
+        crate::premium::set_active_for_test(e.shared(), true);
+        e.rpc("mobile.prefs.set", json!({ "searchIndexImageText": false })).unwrap();
+        e.write(|c| c.execute("UPDATE attachments SET mime='image/png', filename='scan.png' WHERE uid=2", [])).unwrap();
+        let bytes = include_bytes!("../../src-core/tests/fixtures/hello_top.png");
+        put_file(&e, 2, "2", bytes);
+        crate::search::wake(e.shared());
+        idle(&e);
+        let status = e.rpc("mobile.search.status", json!({})).unwrap();
+        assert_eq!(status["imageTextSupported"], IMAGE_SUPPORT);
+        assert!(found(&e, "hello").is_empty());
+        e.rpc("mobile.prefs.set", json!({ "searchIndexImageText": true })).unwrap();
+        idle(&e);
+        assert_eq!(found(&e, "hello"), if IMAGE_SUPPORT { vec![2] } else { Vec::new() });
+        e.rpc("mobile.prefs.set", json!({ "searchIndexImageText": false })).unwrap();
+        idle(&e);
+        assert!(found(&e, "hello").is_empty());
     }
 
     #[test]

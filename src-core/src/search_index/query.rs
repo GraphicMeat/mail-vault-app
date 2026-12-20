@@ -64,6 +64,10 @@ pub struct SearchRequest {
     /// `addrs_lc`, which merges To, Cc, Bcc and Reply-To, so a message that
     /// only Cc'd you counts.
     pub to_any: Vec<String>,
+    /// An explicit `to:` in a saved search also has to match when the
+    /// person editing the view turns on "To me" (the `to_any` group).
+    #[serde(skip)]
+    pub recipient: Option<String>,
     /// Drop a message sent by any of these. "Needs reply" excludes your own
     /// sent mail this way.
     pub from_none: Vec<String>,
@@ -589,9 +593,12 @@ fn where_clause(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<(Str
         conn.execute_batch(HEADER_SEEN_TABLE).map_err(|e| e.to_string())?;
         clauses.push(format!("{SEEN_SQL} = {}", if unread { 0 } else { 1 }));
     }
-    if !req.to_any.is_empty() {
+    for addresses in [req.to_any.as_slice(), req.recipient.as_slice()] {
+        if addresses.is_empty() {
+            continue;
+        }
         let mut branches = Vec::new();
-        for address in &req.to_any {
+        for address in addresses {
             // A row indexed before `to_lc` existed has none, and falling back
             // to every address on the message is what this filter used to do:
             // looser, but never emptier than before a reindex.
@@ -1338,6 +1345,13 @@ mod tests {
         let (_tmp, db) = fixture();
         assert_eq!(uids(&db, SearchRequest { to_any: vec!["me@x.test".into()], ..req("luke", "") }).len(), 4);
         assert!(uids(&db, SearchRequest { to_any: vec!["nobody@x.test".into()], ..req("luke", "") }).is_empty());
+        // Adding "To me" in the editor must never widen the saved `to:` filter.
+        let both = SearchRequest {
+            recipient: Some("nobody@x.test".into()),
+            to_any: vec!["me@x.test".into()],
+            ..req("luke", "")
+        };
+        assert!(uids(&db, both).is_empty());
     }
 
     /// "Addressed to me" must not mean "mentions me": every message carries its

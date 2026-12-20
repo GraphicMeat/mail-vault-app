@@ -11,6 +11,7 @@ export function MailCell({
   sender,
   alert,
   count,
+  picked,
   attachment,
   date,
   disclosure,
@@ -34,12 +35,9 @@ export function MailCell({
             {sender}
           </Text>
           {alert}
-          {count > 1 && <Text className="ios-count">{count}</Text>}
+          {count > 1 && <Text className="ios-count">{picked == null ? count : picked + '/' + count}</Text>}
           {attachment && (
-            <Paperclip
-              size={13}
-              aria-label={typeof attachment === 'string' ? attachment : undefined}
-            />
+            <Paperclip size={13} aria-label={typeof attachment === 'string' ? attachment : undefined} />
           )}
           <Text className="ios-date">{date}</Text>
           {disclosure ?? <ChevronRight size={15} aria-hidden />}

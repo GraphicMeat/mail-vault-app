@@ -1,3 +1,4 @@
+import { MobileImport } from '../../ui/mail/MobileImport';
 import React, { useState } from 'react';
 import { Key, Lock, EyeOff, HardDrive, Laptop, Server, X } from 'lucide-react';
 import { AccountModal } from '../AccountModal';
@@ -76,6 +77,7 @@ export function AccountStep({ onAdded, onSkip }) {
     <div className="onboarding-account-grid">
      <div className="onboarding-account-copy">
 
+      {import.meta.env.ARIA_PHONE && <MobileImport onAdded={onAdded} />}
       <div data-testid="onboarding-mechanisms">
         {MECHANISMS().map((m) => {
           const Icon = m.icon;

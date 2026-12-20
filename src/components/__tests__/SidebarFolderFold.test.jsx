@@ -101,11 +101,11 @@ describe('Sidebar folding', () => {
     render(<Sidebar />);
     const nav = screen.getByTestId('sidebar-account-list').closest('.sidebar-navigation-scroll');
     fireEvent.contextMenu(nav);
-    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: t('sidebar.foldAll') }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('sidebar.foldAll') }));
     expect(useSettingsStore.getState().foldedAccounts).toEqual({ studio: true, personal: true, __unified: true });
     expect(rowOf('Clients')).toBeNull();
     fireEvent.contextMenu(nav);
-    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: t('sidebar.unfoldAll') }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('sidebar.unfoldAll') }));
     expect(useSettingsStore.getState().foldedAccounts).toEqual(OPEN);
     expect(rowOf('Clients')).toBeTruthy();
   });

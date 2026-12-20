@@ -292,6 +292,7 @@ fn narrowed(def: &ViewDef, accounts: &[ViewAccount], folder: Option<&Folder>) ->
     paths.dedup();
     paths
         .into_iter()
+        .filter(|path| def.mailboxes.is_empty() || def.mailboxes.contains(path))
         .map(|path| {
             let on_path = accounts.iter().filter(|a| folder.get(&a.account_id) == Some(path)).cloned().collect();
             (ViewDef { mailboxes: vec![path.clone()], ..def.clone() }, on_path)

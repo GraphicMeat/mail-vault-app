@@ -1,0 +1,129 @@
+.fields-settings {
+  container-type: inline-size;
+}
+.fields-account {
+  margin-top: 12px;
+}
+.fields-settings .field-options form {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+.fields-settings .field-options form button {
+  padding-inline: 8px;
+  color: var(--mail-accent-text);
+  font-weight: 600;
+}
+.fields-settings .fields-list {
+  gap: 10px;
+  margin-block: 14px;
+}
+.fields-settings .fields-row {
+  flex-wrap: wrap;
+  background: var(--mail-bg);
+  padding: 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  gap: 6px;
+}
+.fields-settings .fields-row button,
+.fields-settings .fields-add button,
+.fields-settings .fields-copy button {
+  min-height: 34px;
+  min-width: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 8px;
+}
+.fields-settings button:disabled {
+  opacity: 0.45;
+}
+.fields-settings .fields-row > button:not(:disabled):hover {
+  background: var(--mail-surface-hover);
+}
+.fields-settings :is(.fields-row-name, .field-options input, .fields-add input) {
+  background: var(--mail-surface);
+  color: var(--mail-text);
+  padding: 6px 9px;
+  min-width: 0;
+  min-height: 34px;
+  font-size: 13px;
+  border-radius: 7px;
+  border: 1px solid var(--mail-border);
+}
+.fields-settings .field-options {
+  gap: 8px;
+}
+.fields-settings .field-option {
+  gap: 4px;
+  min-width: 0;
+}
+.fields-settings .field-options input[type='color'] {
+  padding: 2px;
+  width: 34px;
+  cursor: pointer;
+}
+.fields-settings .fields-row-name {
+  flex: 1 1 124px;
+}
+.fields-settings .fields-add input {
+  flex: 1 1 130px;
+}
+.fields-settings .fields-copy {
+  margin-top: 16px;
+}
+.fields-settings .fields-copy label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px;
+}
+.fields-settings .fields-add button,
+.fields-settings .fields-copy > button[data-testid='copy-fields-run'] {
+  padding-inline: 12px;
+  font-size: 13px;
+  background: var(--mail-accent-tint);
+  color: var(--mail-accent-text);
+  font-weight: 600;
+}
+@container (max-width: 560px) {
+  .fields-settings .fields-row {
+    display: grid;
+    grid-template-columns: 40px 40px minmax(0, 1fr) 40px;
+    align-items: center;
+    gap: 4px;
+  }
+  .fields-settings .fields-row-name {
+    grid-column: 1/4;
+    width: 100%;
+  }
+  .fields-settings .fields-row-kind {
+    font-size: 11px;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .fields-settings .fields-row > button[data-testid^='field-scope-'] {
+    flex: 1;
+  }
+  .fields-settings .field-options {
+    display: grid;
+    grid-column: 1/-1;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+  .fields-settings .field-options input:not([type='color']) {
+    flex: 1;
+    width: 100%;
+    max-width: none;
+  }
+  .fields-settings .fields-add button {
+    flex-basis: 100%;
+  }
+  .fields-settings :is(.fields-row button, .fields-add button, .fields-copy button) {
+    min-height: 40px;
+    min-width: 40px;
+  }
+}

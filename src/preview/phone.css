@@ -90,6 +90,13 @@ html[data-shell=mobile] #root:has(.compose-window) :is([data-mail-pane], .compac
 
 html[data-shell=mobile][data-phone-keyboard] {
   --phone-bottom: 0px;
+  /* Portalled settings live outside #root. Give their scroller the same
+     visible area so focused fields and their pickers clear the keyboard. */
+  & .fixed:has(> .settings-window) {
+    inset-block: var(--phone-top, 0px) auto;
+    height: var(--phone-height);
+  }
+  & .settings-window { max-height: var(--phone-height); }
   & .compose-window .compose-footer { padding: 4px 8px; gap: 2px; }
   & .compose-window .compose-footer > div:last-child { display: flex; width: auto; gap: 4px; }
   & .compose-window .compose-footer > div:first-child { gap: 0; }

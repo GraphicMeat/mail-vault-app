@@ -180,7 +180,7 @@ const DragReorder = function DragReorder({ accounts, selectedAccountId, onReorde
       return (
         <GridList
           aria-label={labels?.list || t('settings.accounts.accounts')}
-          dragAndDropHooks={accounts.length > 1 ? dragAndDropHooks : undefined}
+          key={accounts.length > 1 ? "reorder" : "static"} dragAndDropHooks={accounts.length > 1 ? dragAndDropHooks : undefined}
           className="account-settings-reorder-list review-reorder"
         >
           {accounts.map((account) => (

@@ -1,0 +1,53 @@
+{
+  "title": "Select a year in the date picker",
+  "covers": {
+    "src/components/EmailList.jsx": "17-7e39f3783532b318dce0",
+    "src/ui/mail/ListActions.jsx": "13-db9a9d69f90c3a850c01"
+  },
+  "desktop": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": ".desk-list-tools button[aria-label=\"Select messages\"]",
+        "action": "click"
+      },
+      {
+        "selector": ".desk-edit-bar button:has-text(\"By date\")",
+        "action": "click"
+      },
+      {
+        "selector": "dialog.desk-sheet .desk-date-years button >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "dialog.desk-sheet .desk-date-years button >> nth=0",
+      "state": "attribute",
+      "name": "aria-pressed",
+      "value": "true"
+    }
+  },
+  "mobile": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": ".desk-list-tools button[aria-label=\"Select messages\"]",
+        "action": "click"
+      },
+      {
+        "selector": ".desk-edit-bar button:has-text(\"By date\")",
+        "action": "click"
+      },
+      {
+        "selector": "dialog.desk-sheet .desk-date-years button >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "dialog.desk-sheet .desk-date-years button >> nth=0",
+      "state": "attribute",
+      "name": "aria-pressed",
+      "value": "true"
+    }
+  }
+}

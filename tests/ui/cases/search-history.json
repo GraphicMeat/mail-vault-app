@@ -1,0 +1,52 @@
+{
+  "title": "Find and reuse a recent search",
+  "covers": {
+    "src/ui/mail/SearchTools.jsx": "17-115b2556ee5d27f0721c"
+  },
+  "desktop": {
+    "route": "panel=search",
+    "steps": [
+      {
+        "selector": "[data-testid=search-history-button]",
+        "action": "click"
+      },
+      {
+        "selector": "dialog.desk-sheet input",
+        "action": "fill",
+        "value": "Copen"
+      },
+      {
+        "selector": "[data-testid=search-recent] :text-is(\"Copenhagen\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=mail-search-input]",
+      "state": "value",
+      "value": "Copenhagen"
+    }
+  },
+  "mobile": {
+    "route": "panel=search",
+    "steps": [
+      {
+        "selector": "[data-testid=search-history-button]",
+        "action": "click"
+      },
+      {
+        "selector": "dialog.desk-sheet input",
+        "action": "fill",
+        "value": "Copen"
+      },
+      {
+        "selector": "[data-testid=search-recent] :text-is(\"Copenhagen\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=mail-search-input]",
+      "state": "value",
+      "value": "Copenhagen"
+    }
+  }
+}

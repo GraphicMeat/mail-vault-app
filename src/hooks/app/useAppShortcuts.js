@@ -4,6 +4,7 @@ import { useSettingsStore } from '../../stores/settingsStore';
 import { useMailStore } from '../../stores/mailStore';
 import { selectionKey, stepThroughList, viewId } from '../../stores/slices/unifiedHelpers';
 import { filterUnread } from '../../utils/emailParser';
+import { visibleMail, visibleExplorer } from '../../utils/visibleMail';
 import { useKeyboardShortcuts } from '../useKeyboardShortcuts';
 import { openActiveReply } from '../../utils/composeOpener';
 import { undoLastAction } from '../../services/workflows/messageMutations';
@@ -28,14 +29,15 @@ export function useAppShortcuts({ setComposeState, composeState, insightsOpen, n
   // Comparing the open message's id to a bare `e.uid` is what made this do
   // nothing at all in the unified inbox.
   const step = (delta) => {
-    if (currentListView() === 'explorer' && useSettingsStore.getState().viewStyle !== 'chat') {
+    if ((visibleExplorer() ?? currentListView() === 'explorer') && useSettingsStore.getState().viewStyle !== 'chat') {
       window.dispatchEvent(new CustomEvent('mailvault:explorer-step', { detail: delta }));
       return;
     }
     const state = useMailStore.getState();
     const { sortedEmails, selectedEmailId, selectedEmail, selectEmail, unreadOnly, unreadKeep } = state;
     const keyOf = (e) => selectionKey(e, state);
-    const visible = filterUnread(sortedEmails, unreadOnly, selectedEmailId, keyOf, unreadKeep);
+    const rows = visibleMail();
+    const visible = rows ?? filterUnread(sortedEmails, unreadOnly, selectedEmailId, keyOf, unreadKeep);
     // The open email places the step when the list no longer shows it. Not
     // matched by key: a body fetched from the server carries no _accountId.
     // With nothing open, the message a delete just closed the reader on keeps
@@ -43,7 +45,8 @@ export function useAppShortcuts({ setComposeState, composeState, insightsOpen, n
     const anchor = state.readerAnchor?.view === viewId(state) ? state.readerAnchor.email : null;
     const open = selectedEmail || state.selectedThread?.lastEmail || anchor || null;
     const target = stepThroughList(visible, selectedEmailId, keyOf, delta, open);
-    if (target) selectEmail(keyOf(target));
+    if (target && rows) selectEmail(keyOf(target), target.source, target._mailbox, null, target);
+    else if (target) selectEmail(keyOf(target));
   };
 
   // Keyboard shortcuts — wire all shortcut actions to app state/store methods
@@ -76,7 +79,13 @@ export function useAppShortcuts({ setComposeState, composeState, insightsOpen, n
       if (email) useMailStore.getState().saveEmailsLocally([email]);
     },
     delete: () => {
-      const { selectedEmail, selectedEmailId, selectedEmailIds } = useMailStore.getState();
+      const { selectedEmail, selectedEmailId, selectedEmailIds, selectedThread } = useMailStore.getState();
+      // Use the focused surface's confirmation and undo flow. Older surfaces
+      // without a handler keep the existing command below.
+      const surface = selectedEmailIds?.size ? 'selection' : selectedThread ? 'thread' : 'message';
+      if (!window.dispatchEvent(new Event('mail:delete-' + surface, { cancelable: true }))) return;
+      // Only a mounted thread reader can ask which messages to remove.
+      if (surface === 'thread') return;
       // Ticked rows are what the key acts on, like Move and Snooze: with a
       // message open beside a selection, deleting only the open one left the
       // ticked rows in place. Same workflow as the selection bar's Delete.
@@ -120,7 +129,14 @@ export function useAppShortcuts({ setComposeState, composeState, insightsOpen, n
     goToSent: () => { const s = useMailStore.getState(); s.activateAccount(s.activeAccountId, 'Sent'); },
     goToDrafts: () => { const s = useMailStore.getState(); s.activateAccount(s.activeAccountId, 'Drafts'); },
     toggleSelect: () => {
-      const email = useMailStore.getState().selectedEmail;
+      const state = useMailStore.getState();
+      const rows = visibleMail();
+      if (rows) {
+        const row = rows.find(m => selectionKey(m, state) === state.selectedEmailId);
+        if (row) state.setEmailsSelected([row], !state.selectedEmailIds.has(state.selectedEmailId));
+        return;
+      }
+      const email = state.selectedEmail;
       if (email) {
         useMailStore.getState().toggleEmailSelection(email.uid, email._accountId, email._mailbox, email);
       }

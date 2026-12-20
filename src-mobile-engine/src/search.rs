@@ -119,7 +119,12 @@ pub(crate) fn open(shared: &Shared, data_dir: &Path, cache_dir: &Path) {
     let path = data_dir.join(DB_FILE);
     let _ = shared.search.path.set(path.clone());
     let _ = shared.search.att_dir.set(cache_dir.join(crate::attachments::DIR));
-    *search_index::lock(&shared.search.conn) = open_file(shared, &path);
+    let db = open_file(shared, &path);
+    let empty = db.as_ref().is_some_and(|c| c.query_row("SELECT NOT EXISTS(SELECT 1 FROM messages)", [], |r| r.get::<_, bool>(0)).unwrap_or(false));
+    *search_index::lock(&shared.search.conn) = db;
+    if empty {
+        release_markers(shared);
+    }
 }
 
 fn open_file(shared: &Shared, path: &Path) -> Option<Connection> {
@@ -185,6 +190,8 @@ struct Background {
     checked: bool,
     backfill: Backfill,
     sweep: crate::search_attach::Sweep,
+    compacted: bool,
+    compact_after: Option<(String, String, u32)>,
     done: bool,
 }
 
@@ -201,6 +208,8 @@ impl Background {
                 log_err(shared, "backfill", e);
                 self.backfill.done = true;
             }
+        } else if !self.compacted {
+            self.compacted = !compact_batch(shared, &mut self.compact_after);
         } else if !self.sweep.done {
             if let Err(e) = self.sweep.step(shared) {
                 log_err(shared, "attachment sweep", e);
@@ -276,11 +285,12 @@ pub(crate) fn attachment_ready(shared: &Shared, account: &str, folder: &str, uid
 
 /// The settings as [`CONFIG`] spells them, from `mobile.db`.
 fn config_now(shared: &Shared) -> Result<String, String> {
-    let (b, a) = shared
-        .read(|c| Ok((crate::settings::get_in(c, "searchIndexBodies")?, crate::settings::get_in(c, "searchIndexAttachments")?)))
+    let (b, a, images) = shared
+        .read(|c| Ok((crate::settings::get_in(c, "searchIndexBodies")?, crate::settings::get_in(c, "searchIndexAttachments")?,
+                       crate::settings::get_in(c, "searchIndexImageText")?)))
         .map_err(|e| e.to_string())?;
     let on = |v: Option<String>| if v.as_deref() == Some("false") { '0' } else { '1' };
-    Ok(format!("b{}a{}", on(b), on(a)))
+    Ok(format!("b{}a{}i{}", on(b), on(a), on(images)))
 }
 
 /// Body words are indexed (`searchIndexBodies`, on unless turned off).
@@ -312,7 +322,7 @@ fn check_config(shared: &Shared) -> Result<bool, String> {
         return Ok(pending);
     }
     let bodies_changed = held.get(..2) != want.get(..2);
-    let attachments_off = held.ends_with("a1") && want.ends_with("a0");
+    let attachments_off = (held.contains("a1") && want.contains("a0")) || (held.contains("i1") && want.contains("i0"));
     let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
     if attachments_off {
         writer::forget_attachments(&tx)?;
@@ -336,6 +346,10 @@ fn rebuild_now(shared: &Shared) {
         log_err(shared, "removing search.db", e);
     }
     *guard = open_file(shared, path);
+    drop(guard);
+    // FTS is the only copy of indexed terms in Index Only. A new search.db
+    // needs fresh input. Release only markers, never good cached bodies.
+    release_markers(shared);
 }
 
 fn enqueue(shared: &Shared, job: Job) {
@@ -441,6 +455,8 @@ pub(crate) struct Doc {
     uid: u32,
     doc: IndexDoc,
     flags: Vec<String>,
+    pub(crate) keep_terms: bool,
+    has_copy: bool,
 }
 
 /// The docs of `uids` (rows that exist), read fresh from `mobile.db` with their cached body
@@ -454,7 +470,7 @@ pub(crate) fn read_docs(shared: &Shared, account: &str, folder: &str, uids: &[u3
             let mut st = c.prepare(&format!(
                 "SELECT m.uid, m.subject, m.from_name, m.from_address, m.date_ms, m.message_id, m.to_json, m.thread_json,
                         m.has_attachments, COALESCE(m.local_seen, m.seen), COALESCE(m.local_flagged, m.flagged), b.html, b.text,
-                        m.answered
+                        m.answered, b.bytes = 0 AND b.parts_json IS NULL AND b.html IS NULL AND b.text IS NULL, b.parts_json IS NOT NULL
                  FROM messages m LEFT JOIN bodies b ON b.account_id = m.account_id AND b.folder = m.folder AND b.uid = m.uid
                  WHERE m.account_id = ?1 AND m.folder = ?2 AND m.uid IN ({list})"
             ))?;
@@ -477,15 +493,17 @@ pub(crate) fn read_docs(shared: &Shared, account: &str, folder: &str, uids: &[u3
                         r.get::<_, String>(7)?,
                         r.get::<_, Option<String>>(11)?,
                         r.get::<_, Option<String>>(12)?,
+                        r.get::<_, Option<bool>>(14)?.unwrap_or(false),
+                        r.get::<_, bool>(15)?,
                     ))
                 })?
                 .collect::<Result<Vec<_>, _>>()?;
             Ok((bodies, rows))
         })?;
-        for (row, thread, html, text_part) in rows {
+        for (row, thread, html, text_part, marker, has_copy) in rows {
             let thread: Value = serde_json::from_str(&thread).unwrap_or(Value::Null);
             let body = if bodies { body_text(html.as_deref(), text_part.as_deref()) } else { String::new() };
-            out.push(Doc { uid: row.uid, flags: flag_letters(row.seen, row.flagged, row.answered), doc: doc_of(&row, &thread, &body) });
+            out.push(Doc { uid: row.uid, has_copy, keep_terms: bodies && marker, flags: flag_letters(row.seen, row.flagged, row.answered), doc: doc_of(&row, &thread, &body) });
         }
     }
     Ok(out)
@@ -503,12 +521,15 @@ pub(crate) fn write_docs(c: &Connection, account: &str, folder: &str, docs: &[Do
     for (i, chunk) in chunks.into_iter().enumerate() {
         let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
         for d in chunk {
-            if only_missing {
+            if only_missing || d.keep_terms {
                 let held = tx
                     .prepare_cached("SELECT 1 FROM messages WHERE account_id = ?1 AND vault_dir = ?2 AND uid = ?3")
                     .and_then(|mut st| st.query_row((account, &vault_dir, d.uid), |_| Ok(())).optional())
                     .map_err(|e| e.to_string())?;
                 if held.is_some() {
+                    if d.keep_terms && !only_missing {
+                        writer::set_flags(&tx, account, folder, d.uid, &d.flags)?;
+                    }
                     continue;
                 }
             }
@@ -536,12 +557,68 @@ pub(crate) fn index_uids(shared: &Shared, account: &str, folder: &str, uids: &[u
         Ok(d) => d,
         Err(e) => return log_err(shared, "reading rows to index", e),
     };
-    let guard = search_index::lock(&shared.search.conn);
-    if let Some(c) = guard.as_ref() {
+    {
+        let guard = search_index::lock(&shared.search.conn);
+        let Some(c) = guard.as_ref() else { return };
         if let Err(e) = write_docs(c, account, folder, &docs, false, None) {
-            log_err(shared, "indexing rows", e);
+            return log_err(shared, "indexing rows", e);
         }
     }
+    // A header can be indexed while the downloader is adding a body. Only
+    // compact copies we actually read, leaving later arrivals for their pass.
+    let copies: Vec<_> = docs.iter().filter(|d| d.has_copy).map(|d| d.uid).collect();
+    if !copies.is_empty() {
+        compact_indexed(shared, account, folder, &copies);
+    }
+}
+
+// Index Only keeps one zero-byte marker per downloaded UID. A marker prevents
+// the downloader from fetching the same body forever, but body::cached treats
+// it as a miss. Only release the full copy after a successful index commit.
+fn compact_indexed(shared: &Shared, account: &str, folder: &str, uids: &[u32]) {
+    if !shared.read(|c| Ok(crate::offline::mode(c)? == "indexOnly")).unwrap_or(false) {
+        return;
+    }
+    let out = shared.write(|c| {
+        if crate::offline::mode(c)? != "indexOnly" { return Ok(0); }
+        c.execute(
+            &format!("UPDATE bodies SET html=NULL, text=NULL, parts_json=NULL, bytes=0
+                      WHERE account_id=?1 AND folder=?2 AND uid IN ({}) AND parts_json IS NOT NULL", crate::sync::uid_list(uids)),
+            (account, folder),
+        )
+    });
+    if let Err(e) = out { log_err(shared, "releasing indexed bodies", e); }
+}
+
+fn release_markers(shared: &Shared) {
+    if shared.read(crate::offline::mode).ok().as_deref() != Some("indexOnly") { return; }
+    match shared.write(|c| c.execute("DELETE FROM bodies WHERE parts_json IS NULL AND html IS NULL AND text IS NULL AND bytes=0", [])) {
+        Ok(_) => crate::offline::wake(shared),
+        Err(e) => log_err(shared, "releasing body markers", e),
+    }
+}
+
+// Switching an existing installation to Index Only and resuming a cut-short
+// conversion both take the same bounded steps as normal background indexing.
+fn compact_batch(shared: &Shared, after: &mut Option<(String, String, u32)>) -> bool {
+    let todo = shared.read(|c| {
+        if crate::offline::mode(c)? != "indexOnly" { return Ok(Vec::new()); }
+        let mut st = c.prepare("SELECT account_id, folder, uid FROM bodies WHERE parts_json IS NOT NULL
+            AND (account_id, folder, uid) > (?1,?2,?3) ORDER BY account_id, folder, uid LIMIT 50")?;
+        let rows = st.query_map(after.clone().unwrap_or_default(), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, u32>(2)?)))?.collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    });
+    let Ok(rows) = todo else { return false };
+    if rows.is_empty() || search_index::lock(&shared.search.conn).is_none() {
+        return false;
+    }
+    *after = rows.last().cloned();
+    let mut groups = HashMap::<_, Vec<u32>>::new();
+    for (account, folder, uid) in rows { groups.entry((account, folder)).or_default().push(uid); }
+    for ((account, folder), uids) in groups {
+        index_uids(shared, &account, &folder, &uids);
+    }
+    true
 }
 
 /// [`index_uids`] for a tap (a body just opened): the index worker does it next; the tap writes
@@ -810,6 +887,17 @@ struct LocalParams {
     #[serde(default)]
     sender: Option<String>,
     #[serde(default)]
+    subject: Option<String>,
+    #[serde(default)]
+    to: Option<String>,
+    #[serde(default)]
+    unread: bool,
+    #[serde(default)]
+    exclude: Vec<String>,
+    /// Field values are narrowed by the workspace after loading the index rows.
+    #[serde(default)]
+    field_filter: bool,
+    #[serde(default)]
     date_from: Option<i64>,
     #[serde(default)]
     date_to: Option<i64>,
@@ -823,6 +911,11 @@ impl LocalParams {
     /// Whether a filter is on: then a query without words still searches.
     fn filtered(&self) -> bool {
         self.sender.as_deref().is_some_and(|s| !s.trim().is_empty())
+            || self.subject.is_some()
+            || self.to.is_some()
+            || self.unread
+            || !self.exclude.is_empty()
+            || self.field_filter
             || self.date_from.is_some()
             || self.date_to.is_some()
             || self.has_attachments
@@ -883,6 +976,10 @@ pub(crate) fn local(engine: &Engine, params: Value) -> Result<Value, RpcError> {
         limit: Some(PAGE),
         offset,
         sender: p.sender.clone().filter(|s| !s.trim().is_empty()),
+        subject: p.subject.clone(),
+        to_any: p.to.clone().into_iter().collect(),
+        unread: p.unread.then_some(true),
+        exclude_terms: p.exclude.clone(),
         date_from: p.date_from,
         date_to: p.date_to,
         has_attachments: p.has_attachments,
@@ -1008,6 +1105,7 @@ pub(crate) fn status(engine: &Engine, _params: Value) -> Result<Value, RpcError>
         "indexed": indexed,
         "total": total,
         "attachments": attachments,
+        "imageTextSupported": crate::search_attach::IMAGE_SUPPORT,
         "sizeBytes": size,
     }))
 }
@@ -1016,13 +1114,16 @@ pub(crate) fn status(engine: &Engine, _params: Value) -> Result<Value, RpcError>
 /// makes it again and indexes every row from `mobile.db` (bodies and attachment text as the
 /// settings say), after the unit it is on. Search answers from what is indexed meanwhile.
 pub(crate) fn rebuild(engine: &Engine, _params: Value) -> Result<Value, RpcError> {
-    let shared = engine.shared();
+    request_rebuild(engine.shared());
+    Ok(json!({ "ok": true }))
+}
+
+pub(crate) fn request_rebuild(shared: &Shared) {
     let mut w = lock(&shared.search.work);
     w.rebuild = true;
     lock(&shared.search.stats).done = false;
     drop(w);
     shared.search.cv.notify_all();
-    Ok(json!({ "ok": true }))
 }
 
 /// A query of tag terms alone: every row (in the account and folder, when named) carrying every

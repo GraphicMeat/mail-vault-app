@@ -17,7 +17,7 @@ vi.mock('framer-motion', () => ({
 
 const settings = vi.hoisted(() => ({ actionButtonDisplay: 'icon-label' }));
 vi.mock('../../stores/settingsStore', () => ({
-  useSettingsStore: (selector) => selector(settings),
+  useSettingsStore: Object.assign(selector => selector(settings), { getState: () => settings }),
 }));
 const mailState = { activeAccountId: 'acct-1', activeMailbox: 'INBOX', accounts: [{ id: 'acct-1' }], mailboxes: [] };
 function useMailStore(selector) { return selector(mailState); }
@@ -65,19 +65,20 @@ function renderBar(props = {}) {
 }
 
 function openMore() {
-  const more = screen.queryByRole('button', { name: 'More' });
+  const more = screen.queryByRole('button', { name: /^(More|Actions for this email)$/ });
   if (more && more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more);
 }
 function action(label) {
   const direct = screen.queryByRole('button', { name: label, exact: true });
   if (direct) return direct;
   openMore();
-  return screen.getByRole('menuitem', { name: label, exact: true });
+  return screen.getByRole('button', { name: label, exact: true });
 }
 const labels = () => {
   openMore();
   return [...screen.queryAllByRole('button'), ...screen.queryAllByRole('menuitem')]
-    .map(button => button.textContent).filter(label => label !== 'More').sort();
+    .filter(button => !button.closest('dialog header') && !button.hasAttribute('aria-haspopup'))
+    .map(button => button.textContent).sort();
 };
 
 // vitest runs without `globals`, so testing-library never registers its own
@@ -356,59 +357,57 @@ describe('EmailActionBar — star', () => {
 
 
 describe('reader toolbar action placement', () => {
-  it('keeps common actions visible and focuses the menu with full keyboard navigation', async () => {
+  it('focuses the action sheet and returns focus to its trigger on Escape', async () => {
     renderBar();
-    expect(screen.queryByRole('menu')).toBeNull();
-    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Reply', 'Reply All', 'Forward', 'Archive', 'Delete', 'Move', 'Mark unread', 'Dark', 'More']);
-    const more = screen.getByRole('button', { name: 'More' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const more = screen.getByRole('button', { name: 'Actions for this email' });
+    expect(screen.getAllByRole('button').map(button => button.getAttribute('aria-label')))
+      .toEqual(['Reply', 'Reply All', 'Forward', 'Actions for this email']);
     fireEvent.click(more);
-    const open = screen.getByRole('menuitem', { name: 'Open' });
-    expect(document.activeElement).toBe(open);
-    fireEvent.keyDown(open, { key: 'End' });
-    expect(document.activeElement.textContent).toBe('Source');
-    fireEvent.keyDown(document.activeElement, { key: 'Home' });
-    expect(document.activeElement).toBe(open);
-    fireEvent.keyDown(open, { key: 'ArrowDown' });
-    expect(document.activeElement.textContent).toBe('Source');
-    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+    expect(document.activeElement).toBe(screen.getByRole('dialog'));
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.keyDown(action('Source'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(more.getAttribute('aria-expanded')).toBe('false');
     await waitFor(() => expect(document.activeElement).toBe(more));
   });
 
-  it.each(['icon-only', 'icon-label', 'text-only'])('exposes everyday actions directly in %s mode', display => {
+  it.each(['icon-only', 'icon-label', 'text-only'])('keeps direct and sheet actions available in %s mode', display => {
     settings.actionButtonDisplay = display;
     const handlers = renderBar({ handlers: allHandlers({ onToggleFlag: vi.fn(), onExport: vi.fn() }) });
     for (const [label, handler] of [['Move', 'onMove'], ['Mark unread', 'onToggleRead'], ['Star', 'onToggleFlag'], ['Export', 'onExport']]) {
-      const button = screen.getByRole('button', { name: label, exact: true });
+      const button = action(label);
+      const direct = label === 'Star';
+      expect(!!button.closest('dialog')).toBe(!direct);
       fireEvent.click(button);
       expect(handlers[handler]).toHaveBeenCalledWith(...(handler === 'onToggleFlag' ? [EMAIL, true]
         : handler === 'onToggleRead' ? [EMAIL, false] : [EMAIL]));
-      expect(button.querySelector('svg') !== null).toBe(display !== 'text-only');
-      expect(button.textContent).toBe(display === 'icon-only' ? '' : label);
+      expect(button.querySelector('svg') !== null).toBe(!direct || display !== 'text-only');
+      expect(button.textContent).toBe(direct && display === 'icon-only' ? '' : label);
+      expect(screen.queryByRole('dialog')).toBeNull();
     }
-    openMore();
-    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Open', 'Source']);
   });
 
-  it('anchors the folder picker to Move and exposes its expanded state', () => {
+  it('anchors the folder picker to the persistent trigger and exposes its expanded state', () => {
     const moveButtonRef = React.createRef();
     const props = { email: EMAIL, onMove: vi.fn(), onOpenInWindow: vi.fn(), moveButtonRef };
     const { rerender } = render(<EmailActionBar {...props} />);
-    const move = screen.getByRole('button', { name: 'Move' });
-    expect(moveButtonRef.current).toBe(move);
-    expect(move.getAttribute('aria-expanded')).toBe('false');
+    const more = screen.getByRole('button', { name: 'Actions for this email' });
+    expect(moveButtonRef.current).toBe(more);
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(action('Move'));
+    expect(props.onMove).toHaveBeenCalledWith(EMAIL);
     rerender(<EmailActionBar {...props} moveDropdownOpen />);
-    expect(move.getAttribute('aria-expanded')).toBe('true');
-    expect(moveButtonRef.current).toBe(move);
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    expect(moveButtonRef.current).toBe(more);
   });
 
-  it('omits More when only everyday actions are available', () => {
-    renderBar({ handlers: { onMove: vi.fn(), onToggleRead: vi.fn(), onToggleFlag: vi.fn(), onExport: vi.fn() } });
-    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
+  it('omits the sheet trigger when only direct actions are available', () => {
+    renderBar({ handlers: { onReply: vi.fn(), onReplyAll: vi.fn(), onToggleFlag: vi.fn(), onForward: vi.fn() } });
+    expect(screen.queryByRole('button', { name: 'Actions for this email' })).toBeNull();
     expect(screen.getAllByRole('button')).toHaveLength(4);
   });
 });
-
 
 it('keeps Insights detail read-only while retaining reply and source actions', () => {
   renderBar({ email: { ...EMAIL, _insightsReadOnly: true }, handlers: allHandlers({ onToggleFlag: vi.fn() }) });
@@ -507,9 +506,9 @@ describe('EmailActionBar — bookmark', () => {
     expect(handlers.onKeep).toHaveBeenCalledWith(EMAIL);
   });
 
-  it('offers "Bookmark thread" where the keep takes the whole thread', () => {
+  it('leaves whole-thread bookmarks in the thread header', () => {
     render(<EmailActionBar email={EMAIL} variant="thread" isRead {...allHandlers({ onKeep: vi.fn() })} keepsThread />);
-    expect(action('Bookmark thread')).toBeTruthy();
+    expect(labels()).not.toContain('Bookmark thread');
     expect(labels()).not.toContain('Bookmark message');
   });
 

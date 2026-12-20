@@ -8,9 +8,8 @@ import {
   ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronUp, Eye, EyeOff, Gift, Bug, HardDrive, Inbox, Info, Link, Shield, SlidersHorizontal, Timer,
 } from 'lucide-react';
 import '../../styles/account-settings-navigation.css';
-import { Popover, MenuItem } from '../ui/Popover';
 import { Button } from '../ui/Button';
-import { PanelSheet } from '../ui/primitives.js';
+import { Sheet } from '../../ui/mail/Sheet.jsx';
 import { SegmentedChoice } from '../ui/SegmentedChoice';
 import { XLogo, DiscordLogo } from '../ui/BrandGlyphs';
 import { AccountReorderList } from '../settings/AccountReorderList';
@@ -30,46 +29,35 @@ import { SHORTCUT_LABELS, SIDEBAR_SHORTCUTS } from '../../utils/sidebarCustomize
  * nothing is lost by hiding the bar).
  */
 const SheetRow = ({ run, action, checked, children }) =>
-  <button type="button" className="sidebar-sheet-row" aria-pressed={checked} onClick={run(action)}>{children}</button>;
-const MoreItem = ({ run, action, checked, children }) =>
-  <MenuItem onClick={run(action)} {...(checked === undefined ? {} : { role: 'menuitemcheckbox', 'aria-checked': checked })}>{children}</MenuItem>;
-
+  <button type="button" className="desk-row" aria-pressed={checked} onClick={run(action)}>{children}</button>;
 export function SidebarMoreMenu({ position, onClose, footerShown, linksShown = footerShown, onFoldAll, onUnfoldAll, onCustomize, onStartFocus, privacyOn, onTogglePrivacy,
   onReportBug, onReferFriend, onDiscord, onX }) {
   const t = useT();
   const run = action => () => { onClose(); action?.(); };
-  // A menu by the button; on a phone (the workspace's PanelSheet) a bottom sheet of the same rows.
-  const items = sheet => {
-    const Item = sheet ? SheetRow : MoreItem;
-    const size = sheet ? 20 : 14;
-    return <>
-      <Item run={run} action={onCustomize}><SlidersHorizontal size={size} aria-hidden="true" />{t('sidebar.customize.open')}</Item>
-      {onFoldAll && onUnfoldAll && <>
-        <Item run={run} action={onFoldAll}><ChevronsDownUp size={size} aria-hidden="true" />{t('sidebar.foldAll')}</Item>
-        <Item run={run} action={onUnfoldAll}><ChevronsUpDown size={size} aria-hidden="true" />{t('sidebar.unfoldAll')}</Item>
-      </>}
-      {!footerShown && <>
-        <div className="sidebar-menu-separator" role="separator" />
-        <Item run={run} action={onStartFocus}><Timer size={size} aria-hidden="true" />{t('sidebar.menu.startFocus')}</Item>
-        <Item run={run} action={onTogglePrivacy} checked={!!privacyOn}><Shield size={size} aria-hidden="true" />{t('privacy.title')}</Item>
-      </>}
-      {!linksShown && <>
-        <div className="sidebar-menu-separator" role="separator" />
-        <Item run={run} action={onReportBug}><Bug size={size} aria-hidden="true" />{t('sidebar.reportABug')}</Item>
-        <Item run={run} action={onReferFriend}><Gift size={size} aria-hidden="true" />{t('sidebar.referAFriend')}</Item>
-        <Item run={run} action={onDiscord}><DiscordLogo size={size} />{t('bugReport.joinDiscord')}</Item>
-        <Item run={run} action={onX}><XLogo size={sheet ? 18 : 12} />{t('bugReport.followX')}</Item>
-      </>}
-    </>;
-  };
-  const menu = (
-    <Popover open={!!position} onClose={onClose} style={position || undefined} role="menu" data-testid="sidebar-more-menu">
-      {items(false)}
-    </Popover>
+  if (!position) return null;
+  return (
+    <Sheet title={t('sidebar.more')} onClose={onClose}>
+      <div data-testid="sidebar-more-menu">
+        <div className="desk-group">
+          <SheetRow run={run} action={onCustomize}><SlidersHorizontal size={20} />{t('sidebar.customize.open')}</SheetRow>
+          {onFoldAll && onUnfoldAll && <>
+            <SheetRow run={run} action={onFoldAll}><ChevronsDownUp size={20} />{t('sidebar.foldAll')}</SheetRow>
+            <SheetRow run={run} action={onUnfoldAll}><ChevronsUpDown size={20} />{t('sidebar.unfoldAll')}</SheetRow>
+          </>}
+        </div>
+        {!footerShown && <div className="desk-group">
+          <SheetRow run={run} action={onStartFocus}><Timer size={20} />{t('sidebar.menu.startFocus')}</SheetRow>
+          <SheetRow run={run} action={onTogglePrivacy} checked={!!privacyOn}><Shield size={20} />{t('privacy.title')}</SheetRow>
+        </div>}
+        {!linksShown && <div className="desk-group">
+          <SheetRow run={run} action={onReportBug}><Bug size={20} />{t('sidebar.reportABug')}</SheetRow>
+          <SheetRow run={run} action={onReferFriend}><Gift size={20} />{t('sidebar.referAFriend')}</SheetRow>
+          <SheetRow run={run} action={onDiscord}><DiscordLogo size={20} />{t('bugReport.joinDiscord')}</SheetRow>
+          <SheetRow run={run} action={onX}><XLogo size={18} />{t('bugReport.followX')}</SheetRow>
+        </div>}
+      </div>
+    </Sheet>
   );
-  return PanelSheet && position
-    ? <PanelSheet title={t('sidebar.more')} panel={menu} onClose={onClose}>{items(true)}</PanelSheet>
-    : menu;
 }
 
 /** The bar that stands in for Compose while editing: what to do, and the way out. Escape also leaves. */

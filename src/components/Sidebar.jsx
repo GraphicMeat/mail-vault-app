@@ -1,3 +1,4 @@
+import { APP_ICONS, normalizeAppIcon } from '../utils/appIcon';
 import { version } from '../../package.json';
 import React, { useState, useMemo, useEffect, useLayoutEffect, useCallback, useRef, memo } from 'react';
 import '../styles/sidebar-navigation.css';
@@ -62,7 +63,7 @@ import { OverlayScrollArea } from './ui/OverlayScrollArea';
 import { FolderSectionResizer } from './sidebar/FolderSectionResizer';
 import { moveVisibleAccount, normalizeSidebarHidden, reorderVisibleAccounts } from '../utils/sidebarCustomize';
 import {
-  Inbox,
+  Layers,
   Network,
   AlertCircle,
   AlertTriangle,
@@ -408,6 +409,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
   const setAccountOrder = useSettingsStore(s => s.setAccountOrder);
   // Customize Sidebar (utils/sidebarCustomize.js). Read through the normalizer: a test or an old
   // store may hold none of it, and that is the sidebar as it was.
+  const appIcon = useSettingsStore(s => APP_ICONS[normalizeAppIcon(s.appIcon)]);
   const sidebarHiddenRaw = useSettingsStore(s => s.sidebarHidden);
   const hidden = useMemo(() => normalizeSidebarHidden(sidebarHiddenRaw), [sidebarHiddenRaw]);
   const shortcutsAt = useSettingsStore(s => s.sidebarShortcutsAt) === 'bottom' ? 'bottom' : 'top';
@@ -768,11 +770,11 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
     onReportBug={onReportBug} onReferFriend={onReferFriend}
     onDiscord={() => openInBrowser(DISCORD_INVITE).catch(() => {})} onX={() => openInBrowser(X_PROFILE).catch(() => {})} />;
   const moreButton = glyph => <Button variant="ghost" icon size="sm" onClick={openMoreMenu} title={t('sidebar.more')} aria-label={t('sidebar.more')}
-    aria-haspopup="menu" aria-expanded={!!moreMenu} data-testid="sidebar-more" className={editing ? 'is-active' : undefined}>
+    aria-haspopup="dialog" aria-expanded={!!moreMenu} data-testid="sidebar-more" className={editing ? 'is-active' : undefined}>
     <MoreHorizontal size={glyph} className={collapsed ? 'text-mail-text-muted' : undefined} />
   </Button>;
   // With the bar hidden, the menu's Start focus session opens the same dialog, without its button.
-  const hiddenFocusDialog = !footerShown && <FocusTimerButton trigger={false} openSignal={focusSignal} onUpgrade={() => onOpenSettings?.('billing')} />;
+  const hiddenFocusDialog = !footerShown && <FocusTimerButton trigger={false} openSignal={focusSignal} onStarted={onDismissDrawer} onUpgrade={() => onOpenSettings?.('billing')} />;
   // A right click on the sidebar's own background (not on a row) offers Customize too.
   const onNavContextMenu = event => {
     if (event.target !== event.currentTarget) return;
@@ -818,7 +820,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
                            : 'text-mail-text-muted hover:text-mail-text hover:bg-mail-surface-hover'}`}
               title={t('sidebar.allInboxes')}
             >
-              <Inbox size={16} />
+              <Layers size={16} />
               {allUnread > 0 && (
                 <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full
                                   bg-mail-accent-fill text-white text-[9px] leading-[14px] text-center">
@@ -851,64 +853,66 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
 
         {/* Account icons */}
         <SidebarViews collapsed hidden={hidden} onOpenSettings={onOpenSettings} onOpenNotes={onOpenNotes} onOpenContacts={onOpenContacts} onOpenMail={onOpenMail} notesOpen={notesOpen} contactsOpen={contactsOpen} mailHidden={mailHidden} />
-        <div className="sidebar-collapsed-accounts w-full py-2 border-b border-mail-border flex flex-col items-center gap-1 flex-1 min-h-0 overflow-y-auto">
-          <AccountSections compact sections={sections} {...groupNav} onOpenGroup={groupNav.openGroup} onToggleGroup={groupNav.toggleGroup} renderAccount={account => (
-            <div
-              key={account.id}
-              ref={el => { hoverRowRefs.current[account.id] = el; }}
-              onMouseEnter={() => handleAccountHoverStart(account.id)}
-              onMouseLeave={scheduleHoverClose}
-            >
-              <CollapsedAccountButton
-                account={account}
-                label={displayNames[account.id] || account.name || account.email}
-                isActive={account.id === selection.accountId}
-                color={getAccountColor(accountColors, account)}
-                initial={getAccountInitial(account, displayNames[account.id])}
-                image={accountImages[account.id]}
-                unifiedInbox={unifiedInbox}
-                connectionStatus={connectionStatus}
-                unreadCount={unreadPerAccount[account.id] || 0}
-                onActivateInbox={() => activateInbox(account.id)}
-                onActivate={() => {
-                  const lastMailbox = useSettingsStore.getState().getLastMailbox(account.id);
-                  openMailFolder(account.id, lastMailbox || 'INBOX');
-                }}
-                onOpenBackup={onOpenBackup}
-                insightsOpen={mailHidden}
-              />
-            </div>
-          )} />
-          {orderedAccounts.length === 0 && (
-            <button
-              data-testid="add-account-btn"
-              onClick={onAddAccount}
-              className="p-1.5 hover:bg-mail-surface-hover rounded-lg transition-all"
-              title={t('sidebar.addAccount')}
-            >
-              <Plus size={16} className="text-mail-text-muted" />
-            </button>
-          )}
+        <div className="desk-rail-nav">
+          <div className="sidebar-collapsed-accounts w-full py-2 border-b border-mail-border flex flex-col items-center gap-1 flex-1 min-h-0 overflow-y-auto">
+            <AccountSections compact sections={sections} {...groupNav} onOpenGroup={groupNav.openGroup} onToggleGroup={groupNav.toggleGroup} renderAccount={account => (
+              <div
+                key={account.id}
+                ref={el => { hoverRowRefs.current[account.id] = el; }}
+                onMouseEnter={() => handleAccountHoverStart(account.id)}
+                onMouseLeave={scheduleHoverClose}
+              >
+                <CollapsedAccountButton
+                  account={account}
+                  label={displayNames[account.id] || account.name || account.email}
+                  isActive={account.id === selection.accountId}
+                  color={getAccountColor(accountColors, account)}
+                  initial={getAccountInitial(account, displayNames[account.id])}
+                  image={accountImages[account.id]}
+                  unifiedInbox={unifiedInbox}
+                  connectionStatus={connectionStatus}
+                  unreadCount={unreadPerAccount[account.id] || 0}
+                  onActivateInbox={() => activateInbox(account.id)}
+                  onActivate={() => {
+                    const lastMailbox = useSettingsStore.getState().getLastMailbox(account.id);
+                    openMailFolder(account.id, lastMailbox || 'INBOX');
+                  }}
+                  onOpenBackup={onOpenBackup}
+                  insightsOpen={mailHidden}
+                />
+              </div>
+            )} />
+            {orderedAccounts.length === 0 && (
+              <button
+                data-testid="add-account-btn"
+                onClick={onAddAccount}
+                className="p-1.5 hover:bg-mail-surface-hover rounded-lg transition-all"
+                title={t('sidebar.addAccount')}
+              >
+                <Plus size={16} className="text-mail-text-muted" />
+              </button>
+            )}
+          </div>
+
+          {/* Folder icons with expandable children — hidden in unified inbox mode */}
+          {/* Tabs mode keeps the folders in the chip row above the list; the rail draws none. */}
+          {sidebarFolders !== 'tabs' && unifiedInbox && <UnifiedFolderList compact onOpenMail={onOpenMail} mailHidden={mailHidden} />}
+          {sidebarFolders !== 'tabs' && !unifiedInbox && <div className="sidebar-collapsed-folders flex-1 min-h-0 overflow-y-auto w-full py-2 text-sm">
+            <FolderTree
+              compact
+              visiblePaths={railVisible}
+              accountId={activeAccountId}
+              mailboxes={shownMailboxes}
+              activeMailbox={selection.folder}
+              expanded={expandedFolders}
+              onToggle={toggleFolder}
+              onSelect={selectFolder}
+              counts={folderStatus?.[activeAccountId]}
+              onContextMenu={onFolderContextMenu}
+            />
+          </div>}
+
         </div>
-
-        {/* Folder icons with expandable children — hidden in unified inbox mode */}
-        {/* Tabs mode keeps the folders in the chip row above the list; the rail draws none. */}
-        {sidebarFolders !== 'tabs' && unifiedInbox && <UnifiedFolderList compact onOpenMail={onOpenMail} mailHidden={mailHidden} />}
-        {sidebarFolders !== 'tabs' && !unifiedInbox && <div className="sidebar-collapsed-folders flex-1 min-h-0 overflow-y-auto w-full py-2 text-sm">
-          <FolderTree
-            compact
-            visiblePaths={railVisible}
-            accountId={activeAccountId}
-            mailboxes={shownMailboxes}
-            activeMailbox={selection.folder}
-            expanded={expandedFolders}
-            onToggle={toggleFolder}
-            onSelect={selectFolder}
-            counts={folderStatus?.[activeAccountId]}
-            onContextMenu={onFolderContextMenu}
-          />
-        </div>}
-
         {/* Footer icons */}
         <div className="w-full py-2 border-t border-mail-border flex flex-col items-center gap-0.5 shrink-0">
           <Button variant="ghost" icon size="sm"
@@ -1049,7 +1053,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
         onOpenMail?.();
         setUnifiedInbox(true);
       }}>
-      <span className="sidebar-unified-icon"><Inbox size={17} /></span>
+      <span className="sidebar-unified-icon"><Layers size={17} /></span>
       <span className="flex-1 min-w-0 truncate text-left">{t('sidebar.allInboxes')}</span>
       {allUnread > 0 && <span className="sidebar-unread-count" aria-hidden="true">{allUnread > 99 ? '99+' : allUnread}</span>}
     </button>
@@ -1144,6 +1148,12 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
   const shownAccountLabel = (unifiedGroup || (!unifiedInbox && activeAccount)) ? pa(selectedAccountLabel, 'name') : selectedAccountLabel;
   const shownAccountEmail = pa(activeAccount?.email, 'email');
 
+  const refreshButton = (
+    <Button variant="ghost" icon size="sm" onClick={refreshCurrentView} title={t('sidebar.refreshEmails')} aria-label={t('sidebar.refreshEmails')}>
+      <RefreshIcon size={16} spinning={loading || loadingMore || manualRefreshSpinning} />
+    </Button>
+  );
+
   // Scheduled, Insights, then Views with Notes to Self and Contacts: above the accounts, or below
   // everything else (a Fragment, so the default DOM and the split layout's flex children stay as they were).
   const shortcutsBlock = <>
@@ -1168,12 +1178,11 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
     <div className="mail-sidebar w-64 h-full bg-mail-surface border-r border-mail-border flex flex-col relative" data-sidebar-density={sidebarDensity}>
       <div data-tauri-drag-region="deep" data-testid="sidebar-header" className="sidebar-header">
         <h1 className="sidebar-brand font-display font-bold">
+          <img src={appIcon} width="28" height="28" alt="" />
           <span className="text-mail-accent-text">{t('sidebar.mail')}</span><span>{t('sidebar.vault')}</span>
         </h1>
         <div className="sidebar-header-tools">
-          <Button variant="ghost" icon size="sm" onClick={refreshCurrentView} title={t('sidebar.refreshEmails')}>
-            <RefreshIcon size={16} spinning={loading || loadingMore || manualRefreshSpinning} />
-          </Button>
+          {(!footerShown || editing) && refreshButton}
           {moreButton(16)}
           <Button variant="ghost" icon size="sm" onClick={onOpenSettings} title={t('sidebar.settings')} aria-label={t('sidebar.settings')} data-testid="open-settings">
             <Settings size={16} />
@@ -1194,9 +1203,9 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
           <PrivacyModeButton onUpgrade={() => onOpenSettings?.('billing')} />{t('privacy.title')}
         </span>,
         (!footerShown || editing) && portable && <PortableBadge key="portable" onClick={() => onOpenSettings?.('portable')} />,
-        progressAt === 'top' && !hidden.progress && (cacheFilling || progressReserved) && <div key="fill" className="sidebar-status-fill"
-          style={cacheFilling ? undefined : { visibility: 'hidden' }} aria-hidden={cacheFilling ? undefined : 'true'}>
-          <DownloadProgress totalEmails={totalEmails} cachedCount={cachedCount} filling={cacheFilling} reserved={progressReserved} />
+        progressAt === 'top' && !hidden.progress && (totalEmails > 0 || progressReserved) && <div key="fill" className="sidebar-status-fill"
+          style={totalEmails > 0 ? undefined : { visibility: 'hidden' }} aria-hidden={totalEmails > 0 ? undefined : 'true'}>
+          <DownloadProgress totalEmails={totalEmails} cachedCount={cachedCount} filling={cacheFilling} reserved={progressReserved} idleLabel />
         </div>,
       ]} />}
 
@@ -1234,7 +1243,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
                 aria-haspopup="dialog" aria-expanded={!!chooserPosition}
                 onClick={chooserPosition ? closeChooser : openChooser}
                 onDoubleClick={() => { if (activeAccount && !unifiedInbox) activateInbox(activeAccount.id); }}>
-                {unifiedInbox ? <span className="sidebar-unified-icon"><Inbox size={17} /></span>
+                {unifiedInbox ? <span className="sidebar-unified-icon"><Layers size={17} /></span>
                   : activeAccount ? <AccountAvatar className="sidebar-account-avatar" color={getAccountColor(accountColors, activeAccount)}
                     initial={getAccountInitial(activeAccount, displayNames[activeAccount.id])} image={accountImages[activeAccount.id]} aria-hidden="true" />
                   : <Plus size={17} />}
@@ -1288,11 +1297,12 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
       </div>}
 
       {footerShown && !editing && <div className="sidebar-footer">
-        <FocusTimerButton onUpgrade={() => onOpenSettings('billing')} />
-        <div className="sidebar-footer-actions">
+        <div className="sidebar-utilities">
+          <FocusTimerButton onStarted={onDismissDrawer} onUpgrade={() => onOpenSettings('billing')} />
           <PrivacyModeButton onUpgrade={() => onOpenSettings('billing')} />
-          {linksShown && linkButtons}
+          {refreshButton}
         </div>
+        {linksShown && <div className="sidebar-footer-actions">{linkButtons}</div>}
         <div className="sidebar-status">
           {progressInBar && <DownloadProgress totalEmails={totalEmails} cachedCount={cachedCount} filling={cacheFilling}
             spinning={loading || cacheFilling} reserved={progressReserved} idleLabel />}
@@ -1301,8 +1311,8 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
         </div>
       </div>}
 
-      {progressStrip && (cacheFilling || progressReserved) && <div className="sidebar-progress-bottom" data-testid="sidebar-progress-bottom">
-        <DownloadProgress totalEmails={totalEmails} cachedCount={cachedCount} filling={cacheFilling} reserved={progressReserved} />
+      {progressStrip && (totalEmails > 0 || progressReserved) && <div className="sidebar-progress-bottom" data-testid="sidebar-progress-bottom">
+        <DownloadProgress totalEmails={totalEmails} cachedCount={cachedCount} filling={cacheFilling} reserved={progressReserved} idleLabel />
       </div>}
 
       {errorModal}

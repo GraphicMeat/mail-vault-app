@@ -62,7 +62,10 @@ function assertNoOverlap(expectedCount = emails.length) {
   }
 }
 function choose(layout) {
-  fireEvent.change(screen.getByLabelText('Layout'), { target: { value: layout } });
+  fireEvent.click(screen.getByRole('button', { name: 'Thread options' }));
+  const names = { timeline: 'Timeline', compact: 'Compact', split: 'Split view' };
+  fireEvent.click(screen.getByRole('button', { name: names[layout] }));
+  expect(useSettingsStore.getState().threadReaderLayout).toBe(layout);
   resize();
   assertNoOverlap();
 }
@@ -112,6 +115,26 @@ it('continues measuring body growth and sort changes after a layout switch', () 
   act(() => useSettingsStore.getState().setThreadSortOrder('newest-first'));
   resize();
   assertNoOverlap();
+});
+
+it('remeasures selection rows and a filtered conversation before restoring the reader', () => {
+  const view = render(<ThreadView thread={thread} />);
+  resize();
+  fireEvent.click(screen.getAllByTestId('thread-email-header')[1]);
+  resize();
+  fireEvent.click(screen.getByRole('button', { name: 'Select emails in thread' }));
+  resize();
+  assertNoOverlap();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel thread selection' }));
+  resize();
+  assertNoOverlap();
+  const remaining = emails.slice(1);
+  view.rerender(<ThreadView thread={{ ...thread, emails: remaining, messageCount: remaining.length }} />);
+  resize();
+  assertNoOverlap(remaining.length);
+  expandedHeight = 760;
+  resize();
+  assertNoOverlap(remaining.length);
 });
 
 it('keeps keyed row measurements when a sent reply is replaced after refresh', () => {

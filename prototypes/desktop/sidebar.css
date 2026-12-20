@@ -1,0 +1,252 @@
+/* Keep the expanded sidebar and its live account tree independent of the rail
+   and of the small layout samples in Settings. */
+[data-desk] .mail-sidebar {
+  --nav-row: 40px;
+  --nav-gutter: 12px;
+  --nav-gap: 16px;
+}
+[data-desk] .mail-sidebar[data-sidebar-density='compact'] {
+  --nav-row: clamp(28px, calc((var(--desk-height, 100vh) - 290px) / 21), 37px);
+  --nav-gap: 12px;
+}
+[data-desk] .mail-sidebar .sidebar-header {
+  min-height: 64px;
+  padding: 10px 8px 10px 16px;
+  gap: 6px;
+}
+[data-desk] .mail-sidebar .sidebar-brand {
+  display: flex;
+  align-items: center;
+  font-size: 18px;
+  letter-spacing: -0.035em;
+  font-weight: 650;
+  white-space: nowrap;
+}
+[data-desk] .sidebar-brand img {
+  flex: none;
+  margin-right: 6px;
+}
+[data-desk] .sidebar-brand span {
+  color: inherit;
+}
+[data-desk] .sidebar-header-tools button {
+  width: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  color: var(--mail-text-muted);
+}
+/* Hiding the bottom bar brings Refresh up beside the app name. */
+[data-desk] .sidebar-header:has(.sidebar-header-tools > :nth-child(4)) {
+  padding-inline: 12px 8px;
+  gap: 4px;
+}
+[data-desk] .sidebar-header:has(.sidebar-header-tools > :nth-child(4)) .sidebar-brand {
+  font-size: 16px;
+}
+[data-desk] .sidebar-header:has(.sidebar-header-tools > :nth-child(4)) img {
+  width: 24px;
+  margin-right: 5px;
+}
+[data-desk] .sidebar-header-tools:has(> :nth-child(4)) button {
+  width: 28px;
+  min-width: 28px;
+}
+[data-desk] .mail-sidebar .sidebar-compose {
+  padding: 0 16px 10px;
+}
+[data-desk] .mail-sidebar .sidebar-compose > button {
+  min-height: 40px;
+  font-size: 15px;
+  font-weight: 600;
+  border-radius: 11px;
+}
+[data-desk] .mail-sidebar .sidebar-compose > button svg {
+  width: 18px;
+  height: 18px;
+}
+
+[data-desk] .mail-sidebar[data-sidebar-density] .sidebar-navigation-scroll {
+  --shortcut-height: var(--nav-row);
+  --sidebar-pad: var(--nav-gutter);
+}
+/* The independent folder pane shares its height with shortcuts and saved
+   views. Keep both panes usable when someone shows every optional row. */
+[data-desk] .sidebar-navigation-scroll[data-sidebar-folders='separate'] {
+  overflow-y: auto;
+}
+@media (min-height: 521px) {
+  [data-desk] .sidebar-navigation-scroll[data-sidebar-folders='separate'] {
+    --sidebar-folder-height: 35%;
+  }
+  [data-desk] .sidebar-navigation-scroll[data-sidebar-folders='separate'] .sidebar-folder-resizer {
+    margin: 0;
+  }
+  [data-desk]
+    .mail-sidebar
+    .sidebar-navigation-scroll[data-sidebar-accounts='list'][data-sidebar-folders='separate']
+    .sidebar-account-section {
+    min-height: clamp(90px, 21%, 150px);
+  }
+  [data-desk]
+    .sidebar-navigation-scroll[data-sidebar-folders='separate']
+    .sidebar-folder-section:not(:has(.sidebar-find-folded)) {
+    flex-shrink: 1;
+    min-height: calc(2 * var(--nav-row) + 46px);
+  }
+}
+[data-desk] .mail-sidebar .sidebar-account-row,
+[data-desk] .mail-sidebar .sidebar-account-open,
+[data-desk] .mail-sidebar .review-tree:not([data-bubbles]) .review-folder {
+  min-height: var(--nav-row);
+  border-radius: 8px;
+  font-size: 14px;
+  gap: 10px;
+}
+[data-desk] .mail-sidebar .sidebar-account-name {
+  font-size: 14px;
+}
+[data-desk] .mail-sidebar .sidebar-account-tree {
+  margin: 0;
+  padding-inline-start: 2px;
+}
+[data-desk] .mail-sidebar .sidebar-unified-row {
+  padding-left: 10px;
+  gap: 9px;
+  font-weight: 600;
+}
+[data-desk] .mail-sidebar .sidebar-unified-icon {
+  width: 18px;
+}
+[data-desk] .mail-sidebar .review-tree:not([data-bubbles]) .review-folder {
+  padding-inline-start: calc(12px + var(--tree-item-level, 1) * 14px);
+  font-weight: 500;
+}
+[data-desk] .mail-sidebar .review-folder:not(.text-mail-accent-text) svg {
+  /* The theme's generic folder icon follows the quiet row colour.
+     Explicit colours on individual folders keep their own value. */
+  --mail-accent-text: var(--mail-text-muted);
+}
+[data-desk] .mail-sidebar .review-folder.text-mail-accent-text {
+  color: var(--mail-accent-text);
+  background-color: var(--mail-accent-tint);
+  font-weight: 600;
+}
+[data-desk] .mail-sidebar .sidebar-account-list > [role='group'] {
+  margin-top: var(--nav-gap);
+}
+[data-desk] .mail-sidebar .sidebar-group-open {
+  padding-block: 0;
+  gap: 8px;
+}
+[data-desk] .mail-sidebar .sidebar-group-open .sidebar-group-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+[data-desk] .mail-sidebar .sidebar-group-row:not(.sidebar-account-selected) {
+  color: var(--mail-text-muted);
+}
+[data-desk] .mail-sidebar[data-sidebar-density='compact'] .sidebar-account-open {
+  padding-block: 3px;
+}
+[data-desk] .mail-sidebar .sidebar-account-row:has(> .sidebar-fold-toggle) {
+  gap: 0;
+}
+[data-desk] .mail-sidebar .sidebar-unread-count,
+[data-desk] .mail-sidebar .sidebar-view-count {
+  min-width: 18px;
+  padding: 0;
+  background: transparent;
+  color: var(--mail-text-muted);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+/* Destination shortcuts, then a distinct, collapsible saved-views section. */
+[data-desk] .mail-sidebar .sidebar-account-section + :is(button, .sidebar-notes-entry),
+[data-desk] .mail-sidebar .sidebar-views-section {
+  margin-top: var(--nav-gap);
+}
+[data-desk]
+  .mail-sidebar
+  .sidebar-navigation-scroll
+  :is([data-testid='sidebar-scheduled-btn'], .sidebar-insights-row, .sidebar-notes-entry button):not(
+    [aria-current]
+  ) {
+  color: var(--mail-text);
+}
+[data-desk]
+  .mail-sidebar
+  .sidebar-navigation-scroll
+  :is([data-testid='sidebar-scheduled-btn'], .sidebar-insights-row, .sidebar-view-row):not([aria-current])
+  svg {
+  color: var(--mail-text-muted);
+}
+[data-desk] .mail-sidebar .sidebar-views-section .sidebar-views-fold {
+  justify-content: flex-start;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+[data-desk] .mail-sidebar .sidebar-views-section .sidebar-views-fold h2 {
+  font: inherit;
+}
+[data-desk] .mail-sidebar .sidebar-view-row[aria-current] {
+  color: var(--mail-accent-text);
+}
+
+[data-desk] .mail-sidebar .sidebar-footer {
+  padding: 7px 14px;
+}
+[data-desk] [data-testid='sidebar-more-menu'] .desk-row[aria-pressed='true'] {
+  color: var(--mail-accent-text);
+}
+[data-desk] .sidebar-utilities {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+[data-desk] .sidebar-utilities button {
+  min-height: 32px;
+  flex-shrink: 0;
+  color: var(--mail-text-muted);
+}
+[data-desk] .sidebar-utilities [data-testid='focus-button'] {
+  width: auto;
+  min-width: 0;
+  flex: 1;
+  justify-content: flex-start;
+  text-align: start;
+  font-size: 13px;
+}
+[data-desk] .sidebar-utilities button svg {
+  width: 17px;
+  height: 17px;
+}
+[data-desk] .mail-sidebar .sidebar-status {
+  margin-top: 6px;
+  padding-inline: 8px;
+  font-size: 12px;
+}
+[data-desk] .mail-sidebar :is(.sidebar-status-fill, .sidebar-progress-bottom) {
+  color: var(--mail-text-muted);
+  font-size: 12px;
+}
+[data-desk] .mail-sidebar .sidebar-status-fill {
+  padding: 0 6px 6px;
+}
+[data-desk] .mail-sidebar .sidebar-progress-bottom {
+  padding: 8px 18px;
+}
+@media (max-height: 800px) {
+  [data-desk] .mail-sidebar[data-sidebar-density='compact'] {
+    --nav-gap: 8px;
+  }
+  [data-desk] .mail-sidebar .sidebar-header {
+    min-height: 52px;
+  }
+  [data-desk] .mail-sidebar .sidebar-compose {
+    padding-bottom: 6px;
+  }
+}

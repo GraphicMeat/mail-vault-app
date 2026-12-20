@@ -1,8 +1,11 @@
+import {searchPhone} from './mobileSearch';
 import { oauthSignIn, cancelOAuth } from '../mobile/oauth';
 import {useMailStore as mail} from '../stores/mailStore';
 import {useSettingsStore as settings} from '../stores/settingsStore';
 import {useSearchStore as search} from '../stores/searchStore';
-import {selectionKey,_resolveMailboxPath} from '../stores/slices/unifiedHelpers';
+import {emailKey,selectionKey,_resolveMailboxPath} from '../stores/slices/unifiedHelpers';
+import {pruneSelectedThread} from '../stores/slices/readerThread';
+import {openAfterDelete} from '../services/workflows/messageMutations';
 import {serverUids} from '../stores/slices/serverUids';
 import {accountsInScope} from '../services/accountGroups';
 import {useMobileStore as phone,MAX_APPLY} from '../mobile/store';
@@ -64,7 +67,7 @@ function refresh(){
   const {activeAccountId,activeMailbox,unifiedInbox,unifiedGroup}=current();
   return navigate(activeAccountId,activeMailbox,unifiedInbox,unifiedGroup,true);
 }
-async function reloadAccounts(preferred){
+export async function reloadAccounts(preferred){
   const {accounts:raw}=await rpc('mobile.accounts.list');
   // With each account's Sent folder pick (sentFolderOverride), which sentHeaders reads.
   const accounts=await Promise.all(raw.map(deskAccount));
@@ -79,7 +82,24 @@ async function reloadAccounts(preferred){
   set({accounts,accountMailboxes,unreadPerAccount,folderStatus,activeAccountId:id,mailboxes:accountMailboxes[id]||[]});
   return navigate(id,'INBOX',!preferred&&accounts.length>1);
 }
-async function act(rows,kind,target){
+// Resolve against the live reader only after the engine accepts the delete.
+// The list still has the old order here, including the row we count from.
+function afterDelete(rows){
+  const live=current();
+  const removed=new Set(rows.map(keyOf));
+  const gone=row=>removed.has(keyOf(row));
+  const thread=pruneSelectedThread(live,gone);
+  if(thread?.selectedThread){
+    set(thread);
+  }else if(thread||removed.has(live.selectedEmailId)){
+    const isOpen=row=>keyOf(row)===live.selectedEmailId;
+    const next=openAfterDelete(live,isOpen,gone)??openAfterDelete(live,gone,gone);
+    live.closeEmail();
+    if(next)void selectEmail(keyOf(next),null,null,null,next);
+  }
+  if(search.getState().searchActive)search.getState().removeSearchResults(rows.map(emailKey));
+}
+async function act(rows,kind,target,{clearSelection=true}={}){
   const groups=new Map();
   for(const row of rows){
     if(!row)throw new Error('Message is no longer in the list');
@@ -95,8 +115,9 @@ async function act(rows,kind,target){
         if(result.skipped?.length)throw new Error('Some messages could not be changed');
       }
     }
-    if(['delete','move'].includes(kind)&&rows.some(r=>keyOf(r)===current().selectedEmailId))current().closeEmail();
-    current().clearSelection();
+    if(kind==='delete')afterDelete(rows);
+    if(kind==='move'&&rows.some(r=>keyOf(r)===current().selectedEmailId))current().closeEmail();
+    if(clearSelection)current().clearSelection();
   }finally{await refresh()}
 }
 async function selectEmail(key,source,mailbox,location,clicked){
@@ -111,8 +132,10 @@ async function selectEmail(key,source,mailbox,location,clicked){
     if(token!==selection)return;
     set({selectedEmail:{...row,...message},loadingEmail:false});
     const {markAsReadMode,markAsReadDelay}=settings.getState();
+    // The automatic read belongs to the reader, even if a selection started
+    // in the list while the timer was running.
     if(!row.seen&&['auto','delay'].includes(markAsReadMode))
-      readTimer=setTimeout(()=>act([row],'seen').catch(fail),markAsReadMode==='delay'?1000*markAsReadDelay:0);
+      readTimer=setTimeout(()=>act([row],'seen',null,{clearSelection:false}).catch(fail),markAsReadMode==='delay'?1000*markAsReadDelay:0);
   }catch(error){if(token===selection){set({loadingEmail:false});fail(error)}}
 }
 function bindSearch(){
@@ -120,21 +143,19 @@ function bindSearch(){
   search.setState({clearSearch(){query++;clear()},async performSearch(){
     const token=++query;
     const {searchFilters:f,searchQuery:text}=search.getState();
-    const {accounts,activeAccountId,activeMailbox,unifiedInbox}=current();
-    const params={query:text,sender:f.sender||undefined,hasAttachments:!!f.hasAttachments,starred:!!f.starred};
-    if(f.folder==='current'&&!unifiedInbox)Object.assign(params,{accountId:activeAccountId,folder:activeMailbox});
-    else if(f.folder && f.folder!=='current' && f.folder!=='all')Object.assign(params,{accountId:activeAccountId,folder:f.folder});
-    if(f.dateFrom)params.dateFrom=Math.floor(new Date(f.dateFrom+'T00:00:00').getTime()/1000);
-    if(f.dateTo)params.dateTo=Math.floor(new Date(f.dateTo+'T23:59:59').getTime()/1000);
-    search.setState({searchActive:true,isSearching:true,searchError:null,searchResults:[]});
+    const state=current();
+    const {accounts}=state;
+    search.setState({searchActive:true,isSearching:true,searchError:null,searchResults:[],searchViewDefinition:null});
     try{
-      const result=await rpc('mobile.search.local',params);
+      const result=await searchPhone({rpc,query:text,filters:f,mail:state,prefs:settings.getState(),active:()=>token===query});
       if(token!==query)return;
       const rows=result.rows.flatMap(row=>{
         const account=accounts.find(a=>a.id===row.accountId);
         return account?[header(row,account,row.folder)]:[];
       });
       search.getState().showRows(rows);
+      search.setState({searchViewDefinition:result.definition,searchError:result.error});
+      if(!result.error||rows.length)settings.getState().addSearchToHistory(text);
     }catch(error){if(token===query){search.setState({isSearching:false,searchError:error.message});fail(error)}}
   }});
 }
@@ -168,7 +189,7 @@ export async function connectPhone(){
     deleteSelectedFromServer:()=>act(selected(),'delete'),deleteMessages:targets=>act(targets.map(t=>lookup(t.key)),'delete'),
     moveEmails:(keys,to)=>act(Array.from(keys,lookup),'move',to),
     markEmailReadStatus:(key,read)=>act([lookup(key)],read?'seen':'unseen'),
-    deleteEmailFromServer:(uid,opts={})=>act([allRows().find(r=>r.uid===uid&&r._accountId===(opts.accountId||active())&&r._mailbox===(opts.mailboxOverride||current().activeMailbox))],'delete'),
+    deleteEmailFromServer:(uid,opts={})=>act([lookup(uid)??allRows().find(r=>r.uid===uid&&r._accountId===(opts.accountId||active())&&r._mailbox===(opts.mailboxOverride||current().activeMailbox))],'delete'),
     createFolder:(parent,name)=>folderOp('create',{parent:parent||undefined,name}),
     renameFolder:(path,name)=>folderOp('rename',{path,name}),deleteFolder:path=>folderOp('delete',{path}),
     // The phone engine stores credentials and creates the account on finish.
@@ -189,7 +210,11 @@ export async function connectPhone(){
       await sync();
       return phoneAccount(reply.account);
     },
-    async removeAccount(accountId){await rpc('mobile.accounts.remove',{accountId});await reloadAccounts()}
+    async removeAccount(accountId){
+      const result = await rpc('mobile.accounts.remove',{accountId});
+      await reloadAccounts();
+      if (!result?.removed) throw new Error('Account removal failed');
+    }
   });
   bindSearch();
   window.addEventListener('aria-phone-error',e=>fail(new Error(e.detail)));

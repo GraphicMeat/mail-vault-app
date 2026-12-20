@@ -29,6 +29,7 @@ vi.mock('../../hooks/useChatBodyLoader', async () => {
 vi.mock('../email/EmailActionBar', () => ({ EmailActionBar: () => <div data-testid="action-bar-stub" data-quick-action="reply" /> }));
 vi.mock('../email/QuickReplyChips', () => ({ QuickReplyChips: () => <div data-testid="quick-replies-stub" /> }));
 vi.mock('../TagChips', () => ({ TagChips: () => <div data-testid="tag-chips-stub" /> }));
+vi.mock('../FieldStrip', () => ({ FieldStrip: ({ email }) => <div data-testid="field-strip-stub">{email._mailbox}</div> }));
 vi.mock('../../utils/replyTarget', () => ({ replyTarget: async (header) => header }));
 vi.mock('../../services/workflows/threadReadTimer', () => timers);
 vi.mock('../../utils/composeOpener', () => opener);
@@ -82,6 +83,7 @@ describe('ThreadView readOnly', () => {
     expect(document.querySelector('[data-quick-action]')).toBeNull();
     expect(screen.queryByTestId('quick-replies-stub')).toBeNull();
     expect(screen.queryByTestId('tag-chips-stub')).toBeNull();
+    expect(screen.queryByTestId('field-strip-stub')).toBeNull();
     expect(screen.queryByLabelText('Layout')).toBeNull();
     expect(screen.queryByRole('progressbar')).toBeNull();
     // Export, Archive All and Close act on the reader; none belong here.
@@ -125,6 +127,16 @@ describe('ThreadView readOnly', () => {
     expect(timers.startThreadReadTimer).toHaveBeenCalled();
     expect(opener.registerActiveReply).toHaveBeenCalled();
     expect(screen.getAllByTestId('action-bar-stub').length).toBeGreaterThan(0);
+  });
+
+  it('only shows field editors on expanded messages, even with the same UID in two folders', () => {
+    render(<ThreadView thread={thread} onComposeReply={vi.fn()} />);
+    const folders = () => screen.getAllByTestId('field-strip-stub').map(node => node.textContent);
+    expect(folders()).toEqual(['Sent']);
+    fireEvent.click(screen.getAllByTestId('thread-email-header')[0]);
+    expect(folders()).toEqual(['INBOX', 'Sent']);
+    fireEvent.click(screen.getAllByTestId('thread-email-header')[1]);
+    expect(folders()).toEqual(['INBOX']);
   });
 
   it('opens the message the host names instead of the newest', () => {

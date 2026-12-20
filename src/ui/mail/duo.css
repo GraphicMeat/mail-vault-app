@@ -1,0 +1,285 @@
+/* One reserved strip. Use the same insets with the camera hidden and
+   with the outer display sideways, where iOS reports no safe right edge. */
+html[data-desk][data-fold] {
+  --duo-edge: max(72px, var(--safe-right, 0px));
+  --duo-button: 48px;
+  --duo-glass: color-mix(in srgb, var(--mail-text) 7%, var(--desk-list));
+  --duo-outline: color-mix(in srgb, var(--mail-text) 15%, transparent);
+}
+html[data-desk][data-fold][data-theme='dark'] {
+  --duo-glass: #242426;
+  --duo-outline: #ffffff20;
+}
+html[data-desk][data-fold] #root:has(.duo-toolbar) {
+  padding-right: 0;
+  background: var(--mail-bg);
+}
+html[data-desk][data-fold] .compact-navigation:has(.duo-toolbar) {
+  position: relative;
+  height: 0;
+  border: none;
+}
+html[data-desk][data-fold] .compact-navigation:has(.duo-toolbar) + [data-mail-pane] {
+  margin-right: var(--duo-edge);
+}
+.duo-toolbar {
+  color: var(--mail-text);
+}
+.duo-rail {
+  position: fixed;
+  top: max(18px, var(--safe-top, 0px));
+  bottom: max(22px, var(--phone-bottom, 0px));
+  right: 0;
+  z-index: 14;
+  width: var(--duo-edge);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+[data-rail] .duo-rail {
+  top: 114px;
+}
+.duo-lower {
+  margin-top: auto;
+  flex: none;
+  display: grid;
+  gap: 14px;
+}
+.duo-toolbar button {
+  display: grid;
+  place-items: center;
+  height: var(--duo-button);
+  width: var(--duo-button);
+  border-radius: 50%;
+  color: inherit;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color 140ms,
+    transform 140ms;
+  -webkit-tap-highlight-color: transparent;
+}
+.duo-toolbar button svg {
+  width: 23px;
+  height: 23px;
+}
+.duo-toolbar .duo-folders,
+.duo-rail > button,
+.duo-group,
+.duo-lower > button {
+  background: var(--duo-glass);
+  border-radius: 999px;
+  box-shadow:
+    inset 0 0 0 1px var(--duo-outline),
+    inset 0 1px 2px #ffffff18,
+    0 2px 6px #0000000c;
+}
+.duo-toolbar .duo-folders {
+  --duo-button: 44px;
+  z-index: 12;
+  position: absolute;
+  left: 15px;
+  top: 14px;
+}
+.duo-folders svg {
+  width: 25px;
+  height: 25px;
+}
+.duo-toolbar button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.duo-toolbar button:active:enabled {
+  transform: scale(0.94);
+}
+.duo-toolbar button:focus-visible {
+  outline: 2px solid var(--mail-accent-text);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .duo-toolbar button:hover:enabled {
+    background: color-mix(in srgb, var(--mail-text) 11%, var(--duo-glass));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .duo-toolbar button {
+    transition: none;
+  }
+  .duo-toolbar button:active:enabled {
+    transform: none;
+  }
+}
+/* Do not unmount the list just because the user wants a wider reader. */
+html[data-fold='open']
+  .compact-navigation:has(.duo-toolbar[data-wide])
+  + [data-mail-pane]
+  > [data-mail-list] {
+  display: none;
+}
+html[data-fold] .compact-navigation:has(.duo-toolbar) + [data-mail-pane] .mail-list-header {
+  padding: 14px 10px 12px 69px;
+  min-height: 73px;
+}
+html[data-fold] .mail-list-header > div {
+  gap: 4px;
+}
+html[data-fold] .mail-list-header .desk-list-tools {
+  gap: 0;
+}
+html[data-fold] .mail-list-header .desk-list-tools :is(.desk-icon, .mail-toolbar-button) {
+  width: 42px;
+  min-width: 42px;
+  height: 44px;
+}
+html[data-fold] [data-mail-pane][data-split-mail] > [data-mail-list] {
+  flex-basis: clamp(288px, 42%, 392px);
+}
+html[data-fold] [data-mail-reader] [data-testid='close-viewer'][data-fold-slot] {
+  position: static;
+  width: 36px;
+  height: 40px;
+  background: transparent;
+  box-shadow: none;
+  z-index: auto;
+}
+html[data-fold='closed'] [data-mail-reader] [data-testid='close-viewer'][data-fold-slot] {
+  display: none;
+}
+html[data-fold] [data-mail-reader] .reader-thread-toolbar {
+  min-height: 73px;
+}
+html[data-fold] [data-mail-reader] .reader-thread-toolbar > span {
+  min-width: 0;
+}
+html[data-fold] [data-mail-reader] {
+  --reader-pad: 17px;
+}
+html[data-fold][data-theme='dark']:not([data-palette='custom'])
+  #root:has(.duo-toolbar):has([data-mail-pane='reading'])
+  > .h-screen {
+  background: #101012;
+}
+html[data-fold='closed'][data-theme='light']
+  #root:has(.duo-toolbar):has([data-mail-pane='browsing'])
+  > .h-screen {
+  background: white;
+}
+html[data-fold] [data-mail-list] .mail-list {
+  padding-bottom: max(var(--phone-bottom, 0px), 10px);
+}
+html[data-fold] [data-mail-reader] {
+  padding-bottom: var(--phone-bottom, 0px);
+}
+html[data-fold] .desk-sheet {
+  padding-right: var(--safe-right, 0px);
+}
+.duo-context {
+  color: var(--mail-text-muted);
+  margin: 0 0 14px;
+  font-size: 15px;
+}
+.duo-picks {
+  display: grid;
+  gap: 8px;
+}
+.duo-picks .reader-pick {
+  padding: 14px;
+  border: 1px solid var(--mail-border);
+  background: var(--desk-group);
+}
+.duo-picks .reader-pick[aria-pressed='true'] {
+  border-color: var(--mail-accent-text);
+  background: var(--mail-accent-tint);
+}
+@media (max-width: 740px) {
+  html[data-fold='open'] [data-mail-reader] {
+    --reader-pad: 12px;
+  }
+  html[data-fold='open'] .mail-list-header h2 {
+    font-size: 16px;
+  }
+  html[data-fold='open'] .mail-list-header .desk-list-tools :is(.desk-icon, .mail-toolbar-button) {
+    min-width: 38px;
+    width: 38px;
+  }
+  html[data-fold='open'] [data-mail-reader] .reader-thread-toolbar {
+    gap: 2px;
+    font-size: 13px;
+  }
+  html[data-fold='open'] [data-mail-reader] .reader-thread-toolbar button {
+    padding-inline: 5px;
+  }
+  html[data-fold='open'] [data-mail-reader] .reader-thread-toolbar > svg {
+    display: none;
+  }
+}
+@media (max-height: 540px) {
+  html[data-fold] {
+    --duo-button: 46px;
+  }
+  html[data-fold] .duo-rail {
+    top: 18px;
+    bottom: 18px;
+  }
+  html[data-fold] .duo-lower {
+    gap: 10px;
+  }
+}
+
+/* The portrait clock can be present without an OS right inset.
+   Keep the sheet title and dismissal affordance outside of it. */
+html[data-desk][data-fold='open'][data-rail] .desk-sheet {
+  width: min(100vw, calc(408px + var(--duo-edge)));
+  padding-right: var(--duo-edge);
+}
+html[data-fold] [data-toast-dock] {
+  right: var(--duo-edge);
+  left: 10px;
+}
+html[data-fold] [data-toast-dock='bottom'] {
+  bottom: max(16px, var(--phone-bottom, 0px));
+}
+html[data-fold][data-phone-keyboard] .duo-rail {
+  bottom: calc(100dvh - var(--phone-height) + 10px);
+  top: 72px;
+}
+@media (max-height: 500px) {
+  html[data-fold][data-phone-keyboard] .duo-rail {
+    top: 6px;
+  }
+  html[data-fold][data-phone-keyboard] .compact-navigation:has(.duo-toolbar) .duo-folders {
+    display: none;
+  }
+}
+html[data-fold][data-phone-keyboard] .duo-toolbar {
+  --duo-button: 44px;
+}
+html[data-fold] .duo-rail {
+  gap: 8px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+html[data-fold] .duo-toolbar .duo-folders svg {
+  width: 25px;
+  height: 25px;
+}
+html[data-fold] body:has(.compose-window) .duo-toolbar {
+  display: none;
+}
+html[data-fold] [data-mail-reader] .reader-message-tools button {
+  min-width: 40px;
+  min-height: 40px;
+}
+/* The outer display in landscape has no system rail. Reserve space for
+   Compose on the other pages too, without replacing their own toolbars. */
+html[data-desk][data-fold='closed']:not([data-rail]) #root:has(.compact-actions) {
+  padding-right: var(--duo-edge);
+}
+html[data-desk][data-fold='closed']:not([data-rail]) .compact-actions .compact-compose {
+  position: fixed;
+  right: 12px;
+  bottom: 18px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+}

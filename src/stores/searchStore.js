@@ -5,6 +5,7 @@ import { useMailStore } from './mailStore';
 import { effectiveSearchMailboxConcurrency, useSettingsStore } from './settingsStore';
 import { emailKey, SPECIAL_USE_MAP } from './slices/unifiedHelpers';
 import { parseSearchQuery } from '../utils/searchQuery';
+import { viewDefFromRequest } from '../utils/viewDefFromSearch';
 import { useTagStore } from './tagStore';
 import { useFieldStore } from './fieldStore';
 import { daemonCall } from '../services/daemonClient';
@@ -139,6 +140,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
     // saved List / Explorer choice; Clear ends it, and the list goes back to that choice.
     searchInList: false,
     searchQuery: '',
+    searchViewDefinition: null,
     searchFilters: { ...DEFAULT_SEARCH_FILTERS },
     searchResults: [],
     ...searchRows.emptyRows(),
@@ -190,6 +192,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
         activeSearchId: null,
         lastSequence: 0,
         searchSnapshot,
+        searchViewDefinition: null,
         searchActive: true,
         isSearching: false,
         searchProgress: null,
@@ -330,6 +333,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
       set({
         searchGeneration: runGeneration,
         activeSearchId: null,
+        searchViewDefinition: null,
         lastSequence: 0,
         searchSnapshot,
         searchResults: [],
@@ -379,7 +383,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
           targets,
         };
         activeId = searchId;
-        set({ activeSearchId: searchId });
+        set({ activeSearchId: searchId, searchViewDefinition: viewDefFromRequest(request, tagIds, fieldConditions) });
 
         let ordered = Promise.resolve();
         const narrows = tagIds.length || fieldConditions.length;
@@ -437,6 +441,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
         searchActive: false,
         searchInList: false,
         searchQuery: '',
+        searchViewDefinition: null,
         searchFilters: { ...DEFAULT_SEARCH_FILTERS },
         searchResults: [],
         ...searchRows.emptyRows(),

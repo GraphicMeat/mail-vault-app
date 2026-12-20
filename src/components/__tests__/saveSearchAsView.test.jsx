@@ -8,7 +8,12 @@ vi.mock('lucide-react', () => {
   const icon = (name) => props => React.createElement('span', { 'data-icon': name, ...props });
   return new Proxy({}, { get: (_t, name) => typeof name === 'symbol' || name === 'then' ? undefined : icon(String(name)), has: () => true });
 });
-vi.mock('../../i18n/index.js', () => ({ t: key => key, useT: () => key => key }));
+vi.mock('../../i18n/index.js', () => ({ t: key => key, useT: () => key => key, getLocale: () => 'en' }));
+
+let definition;
+vi.mock('../../stores/searchStore', () => ({
+  useSearchStore: selector => selector({ searchViewDefinition: definition }),
+}));
 
 let useViewStoreMock;
 let useTagStoreMock;
@@ -30,6 +35,7 @@ vi.mock('../../stores/settingsStore', () => ({
 const { SaveSearchAsView } = await import('../SaveSearchAsView');
 
 beforeEach(() => {
+  definition = null;
   useViewStoreMock = create(() => ({
     createView: vi.fn(async view => ({ ok: true, view })),
     openView: vi.fn(async () => true),
@@ -41,6 +47,26 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('saving the search on screen as a view', () => {
+  it('saves the executed request even if the draft search was edited', async () => {
+    definition = { subject: 'March', to: 'finance@x.test', excludeTerms: ['paid'], accounts: ['one'] };
+    render(<SaveSearchAsView listFilters={{ unread: true }} />);
+    fireEvent.click(screen.getByTestId('save-search-as-view'));
+    fireEvent.change(screen.getByTestId('save-view-name'), { target: { value: 'Unpaid' } });
+    fireEvent.submit(screen.getByTestId('save-view-form'));
+    expect(useViewStoreMock.getState().createView.mock.calls[0][0].def).toEqual({ ...definition, unread: true });
+    expect(useViewStoreMock.getState().defFromSearch).not.toHaveBeenCalled();
+  });
+
+  it('keeps an unsupported search out of views and lists the filters blocking it', () => {
+    definition = { unsupported: ['server', 'folder'] };
+    render(<SaveSearchAsView />);
+    fireEvent.click(screen.getByTestId('save-search-as-view'));
+    expect(screen.getByRole('status').textContent).toContain('search.location.server, common.folder');
+    expect(screen.queryByTestId('save-view-form')).toBeNull();
+    expect(useViewStoreMock.getState().createView).not.toHaveBeenCalled();
+    expect(useViewStoreMock.getState().openView).not.toHaveBeenCalled();
+  });
+
   it('saves the definition the search describes, under the name typed', async () => {
     render(<SaveSearchAsView />);
     fireEvent.click(screen.getByTestId('save-search-as-view'));

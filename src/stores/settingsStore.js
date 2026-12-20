@@ -137,6 +137,7 @@ const normalizeViewOverrides = value => Object.fromEntries(
       stamp: entry.stamp,
       ...(['list', 'explorer'].includes(entry.listView) ? { listView: entry.listView } : {}),
       ...(typeof entry.grouping === 'string' && entry.grouping.length <= 256 ? { grouping: entry.grouping } : {}),
+      ...(['sender', 'chronological'].includes(entry.listGrouping) ? { listGrouping: entry.listGrouping } : {}),
       ...(typeof entry.timeline === 'boolean' ? { timeline: entry.timeline } : {}),
     }])
 );
@@ -2037,6 +2038,7 @@ export const useSettingsStore = create(
           searchIndexAttachments: true,
           searchIndexImageText: true,
           previewTextRecognition: false,
+          mobileLearning: { enabled: false, completed: [], skipDay: null },
           cleanupRules: [],
           cleanupRulesDisarmed: false,
           cleanupLastRun: null,

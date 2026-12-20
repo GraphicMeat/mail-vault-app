@@ -114,7 +114,7 @@ export function NotificationsView({ enabled, onEnabled, enabledBusy = false, sho
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
                     <select
-                      id="new-email-sound"
+                      id="new-email-sound" aria-label={t('settings.notifications.newEmailSound')}
                       aria-describedby="new-email-sound-hint"
                       value={sound.value}
                       disabled={sound.previewing}
@@ -130,7 +130,7 @@ export function NotificationsView({ enabled, onEnabled, enabledBusy = false, sho
                       disabled={sound.value === 'none' || sound.previewing}
                       aria-label={t('settings.notifications.previewSound')}
                       aria-busy={sound.previewing}
-                      className="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-mail-border text-sm text-mail-text hover:bg-mail-surface-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      className="mail-chime-button"
                     >
                       <Volume2 size={16} aria-hidden="true" />
                       {t('settings.notifications.previewSound')}

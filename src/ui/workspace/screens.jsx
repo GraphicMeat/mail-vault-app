@@ -9,6 +9,7 @@ import {
   CalendarCell,
   CalendarGrid,
   ComboBox,
+  ComboBoxStateContext,
   DatePicker,
   DateInput,
   DateSegment,
@@ -104,6 +105,63 @@ export const DateTimePicker = function DateTimePicker({ value, onChange, tz, ari
       );
     };
 
+// The keyboard may scroll the picker into view. React Aria closes
+// anchored popovers on scroll, so finish opening at the new position.
+function PickerInput(props) {
+  const combo = React.useRef();
+  combo.current = React.useContext(ComboBoxStateContext);
+  const pending = React.useRef();
+  React.useEffect(() => () => pending.current?.(), []);
+  return <Input {...props} onFocus={event => {
+    props.onFocus?.(event);
+    const node = event.currentTarget;
+    if (!import.meta.env.ARIA_PHONE) return;
+    pending.current?.();
+    const doc = node.ownerDocument;
+    const viewport = doc.defaultView.visualViewport;
+    const root = doc.getElementById('root');
+    let timer, frame;
+    const stop = () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      doc.removeEventListener('scroll', settle, true);
+      viewport?.removeEventListener('resize', settle);
+      node.removeEventListener('input', stop);
+      pending.current = null;
+      node.removeEventListener('blur', stop);
+      node.removeEventListener('keydown', stop);
+    };
+    const open = () => {
+      stop();
+      if (node === doc.activeElement && !combo.current.isOpen)
+        combo.current.open(null, 'manual');
+    };
+    const settle = () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      timer = setTimeout(() => {
+        // A timer can fire before the keyboard resize has painted. Measure
+        // against the same visible area as the popover and let any queued
+        // scroll event run before installing React Aria's scroll listener.
+        frame = requestAnimationFrame(() => {
+          const visible = root?.getBoundingClientRect();
+          const field = node.getBoundingClientRect();
+          if (visible && (field.bottom > visible.bottom || field.top < visible.top))
+            node.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+          frame = requestAnimationFrame(open);
+        });
+      }, 100);
+    };
+    pending.current = stop;
+    node.addEventListener('blur', stop);
+    node.addEventListener('keydown', stop);
+    doc.addEventListener('scroll', settle, true);
+    viewport?.addEventListener('resize', settle);
+    node.addEventListener('input', stop);
+    settle();
+  }} />;
+}
+
 export const Combobox = function Combobox({
       options,
       value,
@@ -135,7 +193,7 @@ export const Combobox = function Combobox({
           className={'review-combo ' + className}
           aria-label={ariaLabel}
           isDisabled={disabled}
-          menuTrigger="focus"
+          menuTrigger={import.meta.env.ARIA_PHONE ? 'input' : 'focus'}
           selectedKey={current < 0 ? null : String(current)}
           inputValue={query ?? active}
           onInputChange={setQuery}
@@ -151,16 +209,12 @@ export const Combobox = function Combobox({
           items={filtered}
           allowsEmptyCollection
         >
-          <Input
-            id={id}
-            placeholder={placeholder}
-            data-testid={testId}
-            onFocus={(e) => e.target.select()}
-          />
+          <PickerInput id={id} placeholder={placeholder} data-testid={testId} onFocus={(e) => e.target.select()} />
           <Button aria-label={ariaLabel}>
             <ChevronDown size={14} />
           </Button>
-          <Popover className="review-popover review-options">
+          <Popover boundaryElement={import.meta.env.ARIA_PHONE ? document.getElementById('root') : undefined}
+            className="review-popover review-options">
             <ListBox renderEmptyState={() => t('common.noMatches')}>
               {(item) => (
                 <ListBoxItem
@@ -305,7 +359,8 @@ export const TypeaheadChipsView = function TypeaheadChipsView({
               }}
             />
             <Popover
-              className="review-popover review-options"
+              boundaryElement={import.meta.env.ARIA_PHONE ? document.getElementById('root') : undefined}
+            className="review-popover review-options"
               onScroll={(e) => {
                 const el = e.currentTarget;
                 if (el.scrollTop + el.clientHeight >= el.scrollHeight - 4) onLoadMore?.();

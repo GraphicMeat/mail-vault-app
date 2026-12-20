@@ -142,6 +142,55 @@ fn mobile_device_model() -> String {
     String::new()
 }
 
+/// Open the OS settings page. Only the user can choose the default mail app.
+#[tauri::command]
+async fn mobile_default_mail_settings(app: tauri::AppHandle) -> Result<(), NativeError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let native = app
+            .try_state::<MvNative<tauri::Wry>>()
+            .ok_or_else(|| NativeError::new("INTERNAL", "the native plugin is not loaded"))?;
+        native.open_default_mail_settings()
+    })
+    .await
+    .map_err(|e| NativeError::new("INTERNAL", e.to_string()))?
+}
+
+/// Hold the URLs until the compose bridge has mounted, including cold starts.
+/// The wake-up event never contains the message or its recipients.
+#[derive(Default)]
+struct PendingMailto(std::sync::Mutex<Vec<String>>);
+
+static PENDING_MAILTO: PendingMailto = PendingMailto(std::sync::Mutex::new(Vec::new()));
+
+impl PendingMailto {
+    fn receive(&self, urls: &[tauri::Url]) -> bool {
+        use tauri_plugin_mv_native::links::{decide, AppOrigin, Nav};
+        let mut queue = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let before = queue.len();
+        for url in urls {
+            if queue.len() == 32 {
+                break;
+            }
+            if url.scheme() != "mailto" || url.has_host() {
+                continue;
+            }
+            if let Nav::External(checked) = decide(url, AppOrigin::current()) {
+                queue.push(checked);
+            }
+        }
+        queue.len() > before
+    }
+
+    fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+}
+
+#[tauri::command]
+fn mobile_mailto_take() -> Vec<String> {
+    PENDING_MAILTO.take()
+}
+
 /// Settings > Appearance > App icon (`appIcon`): switches the home screen icon to `icon`
 /// (`purple` | `teal`); a no-op when it already is. The page calls it when the preference changes
 /// and at launch, so an imported choice applies too. Rejects with `{code, message}`: `INVALID`,
@@ -650,6 +699,8 @@ pub fn run() {
             mobile_notification_take,
             mobile_notifications_permission,
             mobile_app_icon,
+            mobile_default_mail_settings,
+            mobile_mailto_take,
             mobile_device_model,
             store::mobile_store_products,
             store::mobile_store_purchase,
@@ -667,6 +718,10 @@ pub fn run() {
 fn on_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {
     #[cfg(mobile)]
     {
+        if let tauri::RunEvent::Opened { urls } = event {
+            background::receive_mailto(urls);
+            return;
+        }
         let mut params = match event {
             tauri::RunEvent::WindowEvent { event: tauri::WindowEvent::Suspended, .. } => json!({ "foreground": false }),
             tauri::RunEvent::WindowEvent { event: tauri::WindowEvent::Resumed, .. } => json!({ "foreground": true, "resumed": true }),
@@ -695,6 +750,22 @@ fn on_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {
 #[cfg(test)]
 mod tests {
     use super::changes_background;
+
+    #[test]
+    fn mailto_delivers_checked_links_once_in_order() {
+        let pending = super::PendingMailto::default();
+        let url = |text| tauri::Url::parse(text).unwrap();
+        assert!(!pending.receive(&[
+            url("https://example.test"),
+            url("mailto://example.test/a"),
+            url("mailto:a@b.test?attach=/private/file"),
+            url("mailto:a@b.test?subject=Hi%0D%0ABcc:x@y.test"),
+        ]));
+        assert!(pending.receive(&[url("mailto:a+b@c.test?SUBJECT=Hi"), url("mailto:d@e.test")]));
+        assert_eq!(pending.take(), ["mailto:a%2Bb@c.test?subject=Hi", "mailto:d@e.test"]);
+        assert!(pending.take().is_empty());
+    }
+
     use serde_json::json;
 
     /// Plan Ruling 13: the calls that can change `wants_background`, and no others (a native call

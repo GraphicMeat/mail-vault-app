@@ -1,3 +1,5 @@
+import { MobileDefaultMail } from '../../../ui/mail/MobileDefaultMail';
+import { RegularSoundPreview } from '../../../ui/mail/RegularSoundPreview';
 // Desktop's Regular pages: the shared Regular views (settings/views/RegularViews.jsx) over the
 // same stores and setters the full pages use, plus Regular Backup (desktop only: the phone keeps
 // no vault). Each page ends with "N more in Advanced settings" (`onEnableAdvanced`).
@@ -45,16 +47,16 @@ export function RegularMail({ onEnableAdvanced }) {
   const sendDelay = useSettingsStore(s => s.sendDelay);
   const setSendDelay = useSettingsStore(s => s.setSendDelay);
   // The named sounds play on macOS only, as on the full Notifications page.
-  const isMac = typeof navigator !== 'undefined' && navigator.platform?.startsWith('Mac');
+  const supportsChime = import.meta.env.ARIA_PHONE || (typeof navigator !== 'undefined' && navigator.platform?.startsWith('Mac'));
   return (
     <DesktopViewEnv>
       <RegularMailView
-        notifications={{ label: t('settings.notifications.enableDesktopNotifications'), on: notificationSettings.enabled, onChange: setNotificationEnabled }}
-        sound={isMac && notificationSettings.enabled ? {
-          kind: 'choice', value: normalizeNotificationSound(notificationSettings.sound), sounds: NOTIFICATION_SOUNDS, onChange: setNotificationSound,
+        notifications={{ label: t(import.meta.env.ARIA_PHONE ? 'mobile.settings.notifyToggle' : 'settings.notifications.enableDesktopNotifications'), on: notificationSettings.enabled, onChange: setNotificationEnabled }}
+        sound={supportsChime && notificationSettings.enabled ? {
+          kind: 'choice', value: normalizeNotificationSound(notificationSettings.sound), preview: <RegularSoundPreview value={normalizeNotificationSound(notificationSettings.sound)} />, sounds: NOTIFICATION_SOUNDS, onChange: setNotificationSound,
         } : null}
         sendDelay={sendDelay} onSendDelay={setSendDelay}
-        defaultMailApp={<DefaultMailApp />} dailyTips={<DailyTipsSetting />}>
+        defaultMailApp={import.meta.env.ARIA_PHONE ? <MobileDefaultMail /> : <DefaultMailApp />} dailyTips={<DailyTipsSetting />}>
         <MoreInAdvanced pageId="mail-preferences" onEnable={onEnableAdvanced} />
       </RegularMailView>
     </DesktopViewEnv>

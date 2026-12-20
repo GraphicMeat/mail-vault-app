@@ -38,6 +38,19 @@ describe('custom fields', () => {
     expect(useFieldStore.getState().fieldsFor('acct-2')).toEqual([OWNER]);
   });
 
+  it('refreshes other open accounts when a shared field becomes private', async () => {
+    useFieldStore.setState({ fields: { 'acct-1': [OWNER], 'acct-2': [OWNER] } });
+    const privateField = { ...OWNER, scope: 'acct-2' };
+    mockDaemonCall.mockResolvedValueOnce(privateField).mockResolvedValueOnce([privateField]).mockResolvedValueOnce([]);
+    await useFieldStore.getState().saveField('acct-2', privateField);
+    expect(mockDaemonCall.mock.calls).toEqual([
+      ['fields.save', { field: privateField }],
+      ['fields.list', { accountId: 'acct-2' }],
+      ['fields.list', { accountId: 'acct-1' }],
+    ]);
+    expect(useFieldStore.getState().fields).toEqual({ 'acct-1': [], 'acct-2': [privateField] });
+  });
+
   it('sends the row identity when a value is set', async () => {
     await useFieldStore.getState().setValue(email, location, 'f1', 'hi');
     expect(mockDaemonCall).toHaveBeenCalledWith('fields.set', {
@@ -89,6 +102,17 @@ describe('custom fields', () => {
     const asks = mockDaemonCall.mock.calls.filter(([method]) => method === 'fields.values');
     expect(asks).toHaveLength(1);
     expect(asks[0][1].items).toHaveLength(2);
+  });
+
+  it('keeps an empty response cached, including when the last value is cleared', async () => {
+    mockDaemonCall.mockResolvedValueOnce({ values: [{}] });
+    await useFieldStore.getState().loadRowValues([{ email, location }]);
+    requestRowValues(email, location);
+    await useFieldStore.getState().setValue(email, location, 'f1', 'hi');
+    await useFieldStore.getState().setValue(email, location, 'f1', null);
+    requestRowValues(email, location);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    expect(mockDaemonCall.mock.calls.filter(([method]) => method === 'fields.values')).toHaveLength(1);
   });
 
   it('deleting a field forgets its values everywhere on screen', async () => {

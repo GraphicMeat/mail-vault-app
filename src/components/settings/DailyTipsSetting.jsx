@@ -5,10 +5,10 @@ import { getAccounts } from '../../stores/accountStore';
 import { SettingRow } from '../ui/SettingRow';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
 import { SettingsCard } from '../ui/SettingsForm';
-import { DesktopNoticeCard } from './views/DesktopNoticeView';
+import { MobileTipsSetting } from '../../ui/mail/MobileLearning';
 
 /**
- * Settings > Mail's "Daily tips" switch (desktop: the phone has no tips). On
+ * Settings > Mail's "Daily tips" switch. On
  * while the tips run: off once stopped or once the quiz is done; turning it on
  * again lets them carry on from the next tip. Turned on where accounts are
  * already set up and the tips never started (an install from before them),
@@ -18,7 +18,7 @@ import { DesktopNoticeCard } from './views/DesktopNoticeView';
 export function DailyTipsSetting() {
   const t = useT();
   const on = useSettingsStore((s) => s.tipMessages !== false && !s.tipsDone);
-  if (import.meta.env.ARIA_PHONE) return <DesktopNoticeCard feature={t('tips.setting.label')} />;
+  if (import.meta.env.ARIA_PHONE) return <MobileTipsSetting />;
   const toggle = () => {
     const s = useSettingsStore.getState();
     s.setTipMessages(!on);

@@ -103,7 +103,7 @@ describe('renderSocialCard', () => {
     expect(nonce.length).toBeGreaterThanOrEqual(16);
     expect(body.extraHead).toContain(`<script nonce="${nonce}">DR graphite</script>`);
     expect(body.extraHead.indexOf('Content-Security-Policy')).toBeLessThan(body.extraHead.indexOf('<script'));
-    expect(body.backgroundColor).toBe('#121313'); // graphite dark mail ground
+    expect(body.backgroundColor).toBe('#1c1c1e'); // neutral dark reader background
     expect(typeof body.beforeCapture).toBe('function');
     expect(callFor('head').sandbox).toBeUndefined();
     expect(callFor('head').theme).toBe('light');

@@ -1,0 +1,76 @@
+{
+  "title": "Save a search as a view",
+  "covers": {
+    "src/components/SaveSearchAsView.jsx": "6-8b9e38f10cd27c84d80e"
+  },
+  "desktop": {
+    "route": "panel=search",
+    "steps": [
+      {
+        "selector": "[data-testid=search-tags-button]",
+        "action": "click"
+      },
+      {
+        "selector": "dialog.desk-sheet button:has-text(\"Proofs\")",
+        "action": "click"
+      },
+      {
+        "selector": "dialog.desk-sheet .desk-primary",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=save-search-as-view]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=save-view-name]",
+        "action": "fill",
+        "value": "Review proofs"
+      },
+      {
+        "selector": "[data-testid=save-view-form] [type=submit]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=mailbox-title]",
+      "state": "text",
+      "value": "Review proofs"
+    }
+  },
+  "mobile": {
+    "route": "panel=search",
+    "steps": [
+      {
+        "selector": "[data-testid=search-tags-button]",
+        "action": "click"
+      },
+      {
+        "selector": "dialog.desk-sheet button:has-text(\"Proofs\")",
+        "action": "click"
+      },
+      {
+        "selector": "dialog.desk-sheet .desk-primary",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=save-search-as-view]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=save-view-name]",
+        "action": "fill",
+        "value": "Review proofs"
+      },
+      {
+        "selector": "[data-testid=save-view-form] [type=submit]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=mailbox-title]",
+      "state": "text",
+      "value": "Review proofs"
+    }
+  }
+}

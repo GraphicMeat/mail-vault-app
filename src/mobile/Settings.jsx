@@ -33,7 +33,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import {
-  settingsSections, footerTabs, settingsHosts, hostOf, tabsById, navEntryOnPhone, mobileSearchPages, searchSettings,
+  settingsSections, footerTabs, settingsHosts, hostOf, tabsById, navEntryOnPhone, probeSearchPages, searchSettings,
   settingText, landOnSetting, MOBILE_PAGES, MOBILE_PAGE_LABELS, onPhoneNotice,
   isAdvancedPage, isAdvancedResult, needsAdvanced, REGULAR_SECTIONS,
 } from '../components/settings/settingsManifest';
@@ -205,7 +205,7 @@ export default function Settings({ onClose, onReplayTour, onAddAccount, onBugEma
     setPlace(to);
     setSearchNavigation((n) => n + 1);
   };
-  const results = query.trim() ? searchSettings(t, query, mobileSearchPages) : [];
+  const results = query.trim() ? searchSettings(t, query, probeSearchPages) : [];
 
   // An Advanced page's tag describes its row rather than joining its name.
   const navItem = (tab) => (

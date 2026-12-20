@@ -1,0 +1,44 @@
+/* Thread messages and the single-message reader share one field editor. */
+.reader-fields {
+  font-size: 13px;
+  color: var(--mail-text-muted);
+}
+.reader-fields :is(summary, .review-summary) {
+  cursor: pointer;
+  padding-block: 5px;
+  width: fit-content;
+}
+.reader-fields:is([open], [data-expanded]) {
+  flex: 1 1 100%;
+}
+.reader-fields .field-strip {
+  gap: 8px 14px;
+  padding-block: 6px;
+  font-size: 13px;
+}
+.reader-fields .field-strip-item {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.reader-fields .field-strip :is(input[type='text'], input[type='date'], select) {
+  min-width: 0;
+  min-height: 32px;
+  font-size: 13px;
+  padding: 4px 8px;
+  border-radius: 7px;
+}
+.reader-fields .field-multi {
+  flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+  .reader-fields :is(summary, .review-summary) {
+    padding-block: 10px;
+  }
+  .reader-fields .field-strip-item {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+  .reader-fields .field-strip :is(input[type='text'], input[type='date'], select) {
+    min-height: 40px;
+  }
+}

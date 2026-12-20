@@ -29,6 +29,8 @@ const ENGINE_READ = {
   // What the search index holds (search.rs `index_options`); the page only sets it.
   searchIndexBodies: true,
   searchIndexAttachments: true,
+  searchIndexImageText: true,
+  fetchMode: true,
   // The log's detail level (logs.rs `VERBOSITY`, applied to the next line written).
   logVerbosity: true,
   // How long the deleted-mail bin keeps a message (bin.rs `retention_days`, its sweep).
@@ -46,7 +48,17 @@ function files(dir) {
 const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
 const reads = (src, key) => new RegExp(`(\\.|['"\`])${key}\\b`).test(src);
 
-const readers = files(ROOT)
+// Production uses the shared workspace. Limit additional sources to code
+// that hydrates preferences or applies them outside the settings screens.
+const readers = [
+  ...files(ROOT),
+  ...files(resolve(ROOT, '../preview')),
+  resolve(ROOT, '../components/email/AttachmentPreviewDialog.jsx'),
+  resolve(ROOT, '../components/EmailList.jsx'),
+  resolve(ROOT, '../components/SearchBar.jsx'),
+  resolve(ROOT, '../components/Sidebar.jsx'),
+  resolve(ROOT, '../components/SidebarViews.jsx'),
+]
   .filter((p) => !NOT_READERS.has(relative(ROOT, p)) && !NOT_READER_DIRS.some((d) => relative(ROOT, p).startsWith(d)))
   .map((p) => ({ path: relative(ROOT, p), src: stripComments(readFileSync(p, 'utf8')) }));
 
@@ -56,8 +68,8 @@ function helpers() {
   const starts = [...src.matchAll(/^export (?:function|const) (\w+)/gm)];
   return starts
     .map((m, i) => ({ name: m[1], body: src.slice(m.index, starts[i + 1]?.index ?? src.length) }))
-    // Functions only: a list such as PREF_DEFAULTS names every key and reads none.
-    .filter((h) => h.name !== h.name.toUpperCase());
+    // Neither a defaults table nor a validator proves that the UI uses a preference.
+    .filter((h) => h.name !== h.name.toUpperCase() && h.name !== 'readSidebarPrefs');
 }
 
 function engineSource() {
@@ -85,6 +97,20 @@ describe('every phone preference has a reader', () => {
       expect([...direct, ...viaHelper], `${key} is read nowhere on the phone`).not.toEqual([]);
     });
   }
+
+  it('the shared inbox consumes grouping and both histories outside preference hydration', () => {
+    const source = file => stripComments(readFileSync(resolve(ROOT, file), 'utf8'));
+    expect(source('../components/EmailList.jsx')).toMatch(/\.emailListGrouping\b/);
+    const search = source('../components/SearchBar.jsx');
+    expect(search).toMatch(/\bgetPopularFilters\(\)/);
+    expect(search).toMatch(/\baddSearchToHistory\b/);
+    expect(source('../ui/mail/SearchTools.jsx')).toMatch(/searchHistory\.filter\b/);
+    const store = source('../stores/settingsStore.js');
+    const history = store.slice(store.indexOf('addSearchToHistory:'), store.indexOf('clearFilterHistory:'));
+    for (const key of ['searchHistory', 'searchHistoryLimit', 'filterHistoryPeriodDays', 'filterUsageHistory', 'topFiltersLimit']) {
+      expect(reads(history, key), key).toBe(true);
+    }
+  });
 
   it('the guard sees a key nobody reads', () => {
     expect(readers.some((r) => reads(r.src, 'noSuchPreference'))).toBe(false);

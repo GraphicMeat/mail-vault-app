@@ -25,9 +25,12 @@ const unsupported=command=>new DaemonError('Unavailable on mobile: '+command,'UN
 export const SHARE_SHEET='share-sheet';
 
 export const SHELL={
+  'preview_notification_sound': async ({sound}) => (await import('../utils/mailChime')).playChime(sound),
   'read_logs':{to:'mobile.logs.get',params:p=>({lines:p.lines}),reply:r=>r.text},
   'clear_logs':{to:'mobile.logs.clear',params:()=>({}),reply:()=>null},
   'log_from_frontend':{to:'mobile_log',params:p=>({line:String(p.message??'')})},
+  'mobile_default_mail_settings':{to:'mobile_default_mail_settings',params:()=>({})},
+  'take_pending_mailto':{to:'mobile_mailto_take',params:()=>({})},
   'set_app_icon':{to:'mobile_app_icon',params:p=>({icon:p.icon})},
   // net.probe's answer: the engine has no probe of its own.
   'check_network_connectivity':async()=>navigator.onLine,
@@ -72,9 +75,9 @@ export const SHELL_DESKTOP_ONLY=[
   // getOAuth2AuthUrl, which the phone does not answer; src/mobile/oauth.js oauthSwitchToImap,
   // the phone's own switch, is not wired into the desktop UI.
   /^accounts_switch_transport$/,
-  // Native notifications and the launch hand-offs (mailto, notification taps, billing links): the
+  // Native notifications and the launch hand-offs (notification taps, billing links): the
   // engine notifies natively and the phone shell takes taps (mobile_notification_take).
-  /^send_notification$/,/^preview_notification_sound$/,/^take_(notification_open|notification_deletes|pending_mailto|pending_activation)$/,
+  /^send_notification$/,/^take_(notification_open|notification_deletes|pending_activation)$/,
   // Desktop features: the archive (& back up) & delete jobs with their backup drive (as the daemon's
   // abd.*), cleanup rules (a desktop-notice page), the App Store build's backup purchase, the
   // GitHub star unlock, the spell checker's OS dictionary.

@@ -45,7 +45,7 @@ function renderViewer(selectedEmail, onComposeReply = vi.fn()) {
     emails: [HEADER], sortedEmails: [HEADER], savedEmailIds: new Set(), archivedEmailIds: new Set(),
   });
   const view = render(<EmailViewer onComposeReply={onComposeReply} />);
-  return { ...view, bar: within(view.container.querySelector('.email-action-bar')), onComposeReply };
+  return { ...view, bar: within(view.container.querySelector('.reader-message-tools')), onComposeReply };
 }
 
 beforeEach(() => {

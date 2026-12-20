@@ -15,6 +15,7 @@ import { watchTextAppearance } from './utils/appFont';
 import { watchMenuBar, watchQuitShortcut } from './utils/menuBar';
 import { watchZoomShortcut } from './utils/zoomShortcut';
 import './styles/index.css';
+import './ui/mail/index.css';
 import './features/blitz';
 import { WindowCaption } from './components/WindowCaption';
 // Last-resort boundary: error text and stack in development builds only.

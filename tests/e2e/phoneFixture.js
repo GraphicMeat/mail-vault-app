@@ -13,7 +13,7 @@ window.__TAURI__.core.invoke = async (command, args) => {
   switch (args.method) {
     case 'mobile.settings.get': return { ...reply, language: 'en', onboardingComplete: true };
     case 'mobile.prefs.get': return {
-      ...reply, sidebarFooter: true, sidebarHidden: { scheduled: true, insights: true, notes: true, contacts: true },
+      ...reply, confirmBeforeDelete: true, afterDeleteSelect: 'next', sidebarFooter: true, sidebarHidden: { scheduled: true, insights: true, notes: true, contacts: true },
       accountGroups: { list: [{ name: 'Work' }, { name: 'Personal', collapsed: true }],
         members: { a1: 'Work', a3: 'Personal' } },
     };

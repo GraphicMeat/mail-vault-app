@@ -13,6 +13,7 @@ import { resolveGraphMessageId } from '../cacheManager';
 import { _resolveUnifiedContext, requireUnifiedContext, _selKey, _parseSelKey, spansMailboxes, resolveEmailLocation, emailKey, emailScopeKey, sameMessage, rowIdentity, selectionKey, nextAfterRemoval, afterDeleteRule, viewId, vaultKey, vaultKeys } from '../../stores/slices/unifiedHelpers';
 import { pruneSelectedThread } from '../../stores/slices/readerThread';
 import { filterUnread, isUnread } from '../../utils/emailParser';
+import { visibleMail } from '../../utils/visibleMail';
 import { isLocalMailbox } from './mailboxTree';
 import { forget as forgetHeaderMemo } from '../headerMemo';
 import { cancelPendingMarkRead } from './selectEmail';
@@ -773,12 +774,12 @@ async function _publishRemoval(useMailStore, { accountId, mailbox, uids }) {
 // cursor. The setting names a direction and whether only unread mail counts;
 // "same account" matters in a list that spans accounts, and is the wish kept
 // longest (nextAfterRemoval gives the last one up first).
-function _openAfterDelete(state, isOpenRow, isRemoved) {
+export function openAfterDelete(state, isOpenRow, isRemoved) {
   const settings = useSettingsStore.getState();
   const rule = afterDeleteRule(settings.afterDeleteSelect);
   if (!rule) return null;
   const keyOf = (e) => selectionKey(e, state);
-  const visible = filterUnread(state.sortedEmails, state.unreadOnly, state.selectedEmailId, keyOf, state.unreadKeep);
+  const visible = visibleMail() ?? filterUnread(state.sortedEmails, state.unreadOnly, state.selectedEmailId, keyOf, state.unreadKeep);
   const account = settings.afterDeleteSameAccount ? rowIdentity(visible.find(isOpenRow), state)?.accountId : null;
   const prefer = [
     ...(account ? [(e) => rowIdentity(e, state)?.accountId === account] : []),
@@ -854,7 +855,7 @@ function _hideDeleted(useMailStore, targets, { keys = [] } = {}) {
     ? threadUpdate.selectedThread === null
     : gone(live.selectedEmail) || targets.some(t => selectionStillNames(() => live, t));
   const isOpen = (e) => selectionKey(e, live) === live.selectedEmailId;
-  const openNext = closes ? (_openAfterDelete(live, isOpen, gone) ?? _openAfterDelete(live, gone, gone)) : null;
+  const openNext = closes ? (openAfterDelete(live, isOpen, gone) ?? openAfterDelete(live, gone, gone)) : null;
   const emails = live.emails.filter(e => !gone(e));
   useMailStore.setState({
     deleteTombstones: new Set([...live.deleteTombstones, ...ids]),
@@ -3132,7 +3133,8 @@ export async function applyFlagToKeys(keys, flag, on, opts) {
   // single row acted on while an unrelated bulk selection is live is NOT that,
   // so the selection is only cleared when these keys ARE the selection.
   const selected = state.selectedEmailIds;
-  if (keys.length && new Set(keys).size === selected.size && keys.every(k => selected.has(k))) {
+  // A delayed automatic mark-read must not consume the user's selection.
+  if (opts?.undoable !== false && keys.length && new Set(keys).size === selected.size && keys.every(k => selected.has(k))) {
     useMailStore.setState({ selectedEmailIds: new Set(), selectedEmailSnapshots: new Map() });
   }
 
@@ -3985,7 +3987,9 @@ export async function moveEmails(keys, targetMailbox) {
   }
   // The dropdown reports a thrown failure inline; a toast left mid-move would
   // claim a run that is not happening and has no way to be dismissed.
-  if (thrown) useMailStore.setState({ moveProgress: null });
+  // The undo banner already names a successful move. Keep the completion
+  // toast for operations without undo (including Graph) and partial failures.
+  if (thrown || (records.length && !tally.errors)) useMailStore.setState({ moveProgress: null });
   else if (groups.size) paintMove(false);
 
   if (doneGroups.length) {

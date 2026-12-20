@@ -1,18 +1,24 @@
+import { DuoBar, SidebarIcon } from '../mail/DuoBar.jsx';
+import { useSettingsStore } from '../../stores/settingsStore';
 import { registerPopoverLayer } from '../../hooks/useDialogA11y';
 const brand = 'MailVault';
-import { useNarrow, useFoldSplit } from './useNarrow';
+import { useNarrow, useFoldSplit, useFoldable } from './useNarrow';
 import React, { cloneElement, useEffect, useRef, useState } from 'react';
 import { Button, ToggleButton, Dialog, Modal, ModalOverlay, Toolbar } from 'react-aria-components';
 import { Check, ChevronLeft, Menu, Settings, Edit } from 'lucide-react';
 import { useT } from '../../i18n';
 import { useMailStore } from '../../stores/mailStore';
 import { RefreshIcon } from '../../components/RefreshIcon';
+import { PortalHost } from '../../components/ui/PortalHost';
 import { useLifecycleStore } from '../../stores/lifecycleStore';
 import './responsive.css';
 
-function MobileNavigation({ children, ...props }) {
+function MobileNavigation({ children, duoReply, ...props }) {
+  const duo = useFoldable();
+  const chat = useSettingsStore(s => s.viewStyle === 'chat');
   const t = useT();
   const [open, setOpen] = useState(false);
+  const [drawerBody, setDrawerBody] = useState(null);
   const reading = useMailStore((s) => !!(s.selectedEmail || s.selectedThread));
   // Turns while a refresh runs, as the sidebar's button does.
   const spinning = useMailStore((s) => s.loading || s.loadingMore || s.manualRefreshSpinning);
@@ -21,6 +27,7 @@ function MobileNavigation({ children, ...props }) {
   const splitMail = useFoldSplit();
   const showBack = !splitMail && (reading || note) && !insightsOpen && !notesOpen && !contactsOpen;
   const back = () => {
+    if (!window.dispatchEvent(new Event('mail:back', { cancelable: true }))) return;
     useLifecycleStore.getState().close();
     useMailStore.getState().closeEmail();
     requestAnimationFrame(() =>
@@ -50,45 +57,50 @@ function MobileNavigation({ children, ...props }) {
   }, [open]);
   return (
     <div {...props} className="compact-navigation">
-      <Toolbar aria-label={t('workspace.messages')} className="compact-actions" data-fold-slot="corner">
-        {showBack && (
-          <Button aria-label={t('common.back')} onPress={back}>
-            <ChevronLeft />
+      {duo && !insightsOpen && !notesOpen && !contactsOpen && !note && !chat ? (
+        <DuoBar onCompose={onCompose} onOpenSettings={onOpenSettings} duoReply={duoReply} splitMail={splitMail}
+          back={back} spinning={spinning} open={open} showFolders={() => setOpen(true)} />
+      ) : (
+        <Toolbar aria-label={t('workspace.messages')} className="compact-actions" data-fold-slot="corner">
+          {showBack && (
+            <Button aria-label={t('common.back')} onPress={back}>
+              <ChevronLeft />
+            </Button>
+          )}
+          <Button
+            aria-label={t('sidebar.folderTabs')}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            onPress={() => setOpen(true)}
+          >
+            {duo ? <SidebarIcon /> : <Menu />}
           </Button>
-        )}
-        <Button
-          aria-label={t('sidebar.folderTabs')}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          onPress={() => setOpen(true)}
-        >
-          <Menu />
-        </Button>
-        <span className="compact-brand">
-          <span>{brand.slice(0, 4)}</span>{brand.slice(4)}
-        </span>
-        <Button
-          aria-label={t('sidebar.refreshEmails')}
-          onPress={() => useMailStore.getState().refreshCurrentView()}
-        >
-          <RefreshIcon spinning={spinning} />
-        </Button>
-        <Button aria-label={t('sidebar.settings')} onPress={() => onOpenSettings()}>
-          <Settings />
-        </Button>
-        <Button
-          className="compact-compose"
-          data-fold-slot="rail-bottom"
-          aria-label={t('sidebar.compose')}
-          onPress={() => onCompose()}
-        >
-          <Edit />
-        </Button>
-      </Toolbar>
+          <span className="compact-brand">
+            <span>{brand.slice(0, 4)}</span>{brand.slice(4)}
+          </span>
+          <Button
+            aria-label={t('sidebar.refreshEmails')}
+            onPress={() => useMailStore.getState().refreshCurrentView()}
+          >
+            <RefreshIcon spinning={spinning} />
+          </Button>
+          <Button aria-label={t('sidebar.settings')} onPress={() => onOpenSettings()}>
+            <Settings />
+          </Button>
+          <Button
+            className="compact-compose"
+            data-fold-slot="rail-bottom"
+            aria-label={t('sidebar.compose')}
+            onPress={() => onCompose()}
+          >
+            <Edit />
+          </Button>
+        </Toolbar>
+      )}
       <ModalOverlay isOpen={open} onOpenChange={setOpen} isDismissable className="compact-scrim">
         <Modal className="compact-drawer">
-          <Dialog aria-label={t('sidebar.folderTabs')} className="compact-drawer-body">
-            {cloneElement(children, actions)}
+          <Dialog ref={setDrawerBody} aria-label={t('sidebar.folderTabs')} className="compact-drawer-body">
+            <PortalHost.Provider value={drawerBody}>{cloneElement(children, actions)}</PortalHost.Provider>
           </Dialog>
         </Modal>
       </ModalOverlay>
@@ -107,10 +119,10 @@ export function CopyFields({ hasRecipients, children }) {
   );
 }
 
-export function ResponsiveNavigation({ children, ...props }) {
+export function ResponsiveNavigation({ children, duoReply, ...props }) {
   const narrow = useNarrow();
   return narrow ? (
-    <MobileNavigation {...props}>{children}</MobileNavigation>
+    <MobileNavigation {...props} duoReply={duoReply}>{children}</MobileNavigation>
   ) : (
     <div {...props}>{children}</div>
   );

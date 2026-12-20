@@ -1,0 +1,60 @@
+{
+  "title": "Copy a field between accounts",
+  "covers": {
+    "src/components/settings/FieldsSettings.jsx": "1-48547cefee15a56051fa",
+    "src/components/settings/views/FieldsView.jsx": "24-4b4c238a1c7295f74bd7",
+    "src/ui/workspace/screens.jsx": "23-5e829872fe9f62c6aed1"
+  },
+  "desktop": {
+    "route": "settings=mail-preferences&section=fields",
+    "steps": [
+      {
+        "selector": "[data-testid=copy-from-account]",
+        "action": "click"
+      },
+      {
+        "selector": "[role=option]:has-text(\"gmail\") >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=copy-field-ref-1]",
+        "action": "check"
+      },
+      {
+        "selector": "[data-testid=copy-fields-run]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "input[aria-label=\"Rename Project\"]",
+      "state": "value",
+      "value": "Project"
+    }
+  },
+  "mobile": {
+    "route": "settings=mail-preferences&section=fields",
+    "steps": [
+      {
+        "selector": "[data-testid=copy-from-account]",
+        "action": "click"
+      },
+      {
+        "selector": "[role=option]:has-text(\"gmail\") >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=copy-field-ref-1]",
+        "action": "check"
+      },
+      {
+        "selector": "[data-testid=copy-fields-run]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "input[aria-label=\"Rename Project\"]",
+      "state": "value",
+      "value": "Project"
+    }
+  }
+}

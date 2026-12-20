@@ -1,0 +1,55 @@
+[data-mv-offline] {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-mv-offline] p {
+  margin-top: 4px;
+  line-height: 1.45;
+}
+.mv-offline-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.mv-offline-toggle button {
+  flex: none;
+  min-height: 40px;
+  white-space: nowrap;
+}
+[data-mv-offline-account] {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--mail-border);
+  min-width: 0;
+}
+[data-controls='aria'] [data-mv-offline] .segmented-choice {
+  display: flex;
+  width: 100%;
+  margin-top: 8px;
+  flex-wrap: wrap;
+  overflow: visible;
+}
+[data-controls='aria'] [data-mv-offline] .segmented-choice > :is(label, button) {
+  flex: 1 1 auto;
+  min-height: 40px;
+  padding-inline: 5px;
+  font-variant-numeric: tabular-nums;
+}
+[data-controls='aria'] [data-mv-offline] [data-testid='download-mode'] .segmented-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 8px;
+}
+[data-mv-download-status] progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin-top: 6px;
+  accent-color: var(--mail-accent);
+}
+#settings-search-index .mv-offline-hint {
+  padding-top: 12px;
+  line-height: 1.5;
+}

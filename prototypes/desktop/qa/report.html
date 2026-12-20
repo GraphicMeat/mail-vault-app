@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>MailVault · Interaction checks</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --paper: #fff;
+        --line: #dce1e6;
+        --secondary: #515d6b;
+        --panel: #f4f6f7;
+        --fg: #1a222d;
+        --pass: #00634c;
+        --mock: #654487;
+        --warn: #923711;
+        --ink: #055aaf;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --paper: #151618;
+          --panel: #212327;
+          --fg: #f7f7f7;
+          --line: #3a3c42;
+          --secondary: #bdc1ca;
+          --pass: #77dfbc;
+          --mock: #d3aff7;
+          --warn: #ffb198;
+          --ink: #f7f7f7;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        background: var(--paper);
+        color: var(--fg);
+        font:
+          15px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          system-ui,
+          sans-serif;
+        max-width: 1220px;
+        margin: 0 auto;
+        padding: 0 clamp(16px, 4vw, 48px) 50px;
+      }
+      a {
+        color: var(--ink);
+        font-weight: 550;
+        text-underline-offset: 3px;
+      }
+      nav,
+      form,
+      footer,
+      .facts,
+      .summary,
+      .tools {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      nav {
+        padding: 21px 0;
+        border-bottom: 1px solid var(--line);
+        font-size: 14px;
+      }
+      nav b {
+        margin-right: auto;
+        font-size: 17px;
+      }
+      h1,
+      h2 {
+        line-height: 1.16;
+        letter-spacing: -0.03em;
+      }
+      h1 {
+        font-size: clamp(26px, 4vw, 36px);
+        margin: 29px 0 8px;
+      }
+      h2 {
+        font-size: 22px;
+        margin: 18px 0 6px;
+      }
+      p {
+        max-width: 84ch;
+        color: var(--secondary);
+        margin: 0.4em 0;
+      }
+      summary {
+        color: var(--secondary);
+        cursor: pointer;
+        padding: 6px 0;
+        font-size: 14px;
+      }
+      details p {
+        font-size: 14px;
+      }
+      .tools {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+        padding: 20px 0 12px;
+      }
+      form {
+        gap: 9px;
+      }
+      button,
+      input,
+      select {
+        color: inherit;
+        font: inherit;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: var(--paper);
+        min-height: 42px;
+        padding: 6px 12px;
+        max-width: 100%;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      input {
+        flex: 1;
+        min-width: 170px;
+      }
+      select {
+        max-width: 100%;
+        padding-right: 7px;
+      }
+      button:hover,
+      a:hover,
+      tbody tr:hover {
+        background: var(--panel);
+      }
+      :focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: 1px;
+      }
+      .summary {
+        font-size: 14px;
+        color: var(--secondary);
+        font-variant-numeric: tabular-nums;
+      }
+      .summary strong {
+        margin-right: auto;
+        color: var(--fg);
+      }
+      table {
+        width: 100%;
+        border-spacing: 0;
+        font-size: 14px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 9px 5px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: middle;
+      }
+      thead th {
+        background: var(--panel);
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        font-weight: 600;
+        white-space: nowrap;
+        line-height: 2;
+        text-align: center;
+      }
+      th:first-child {
+        text-align: left;
+        padding-left: 12px;
+      }
+      tbody th {
+        width: 42%;
+        font-weight: 550;
+      }
+      small {
+        font-size: 12px;
+        color: var(--secondary);
+        display: block;
+        font-weight: 400;
+      }
+      td {
+        text-align: center;
+        width: 11.6%;
+        padding: 0 2px;
+      }
+      td button {
+        width: 100%;
+        font-weight: 550;
+        padding: 4px 2px;
+        border-color: transparent;
+        border-radius: 7px;
+        font-size: 13px;
+        background: transparent;
+      }
+      td button:hover {
+        border-color: var(--line);
+        background: var(--paper);
+      }
+      .passed {
+        color: var(--pass);
+      }
+      .simulated {
+        color: var(--mock);
+      }
+      .unavailable {
+        color: var(--secondary);
+      }
+      .partial,
+      .failed {
+        color: var(--warn);
+      }
+      dialog {
+        background: var(--paper);
+        color: var(--fg);
+        border: 1px solid var(--line);
+        padding: 24px;
+        width: min(470px, calc(100vw - 24px));
+        border-radius: 20px;
+        box-shadow: 0 12px 64px #0003;
+      }
+      dialog::backdrop {
+        background: #0007;
+      }
+      dialog p {
+        margin: 12px 0;
+        font-size: 16px;
+        color: var(--fg);
+        overflow-wrap: anywhere;
+      }
+      dialog footer {
+        margin-top: 24px;
+      }
+      .facts button {
+        margin-left: auto;
+      }
+      .facts {
+        font-size: 14px;
+      }
+      #none {
+        padding: 32px 0;
+      }
+      #demo {
+        background: var(--fg);
+        color: var(--paper);
+        border-radius: 10px;
+        padding: 11px 16px;
+        text-decoration: none;
+      }
+      @media (max-width: 850px) {
+        input {
+          flex-basis: 100%;
+        }
+        select {
+          flex: 1;
+          min-width: 110px;
+        }
+        .summary strong {
+          width: 100%;
+        }
+        tbody th {
+          width: auto;
+        }
+        td {
+          min-width: 96px;
+        }
+        nav b {
+          width: 100%;
+        }
+        body {
+          font-size: 14px;
+        }
+        th:first-child {
+          padding-left: 6px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <nav>
+      <b>MailVault</b><a href="App/mobile.html?device=desktop">Workspace</a
+      ><a href="App/mobile.html?device=desktop&amp;test=home">Test center</a
+      ><a id="comparison" href="Mobile.html">Mobile settings</a><a href="Checks.csv" download>Export CSV</a>
+    </nav>
+    <h1>Browser interaction checks</h1>
+    <p>
+      <span id="matrix-size"></span> Select a result to review the test or try it yourself.
+    </p>
+    <p id="index-note"></p>
+    <details id="journeys" hidden>
+      <summary></summary>
+      <ul></ul>
+      <a href="Journeys.json" download>Download individual results</a>
+    </details>
+    <details>
+      <summary>How to read these results</summary>
+      <p><b class="passed">Passed</b> means a browser interaction produced the expected result.
+        <b class="simulated">Simulated</b> means the check passed using a mock service or device action.
+        <b>Unavailable</b> means the layout omits that control. Use the desktop link to try it.</p>
+      <p>Each result covers the scenario described, using fictional accounts in Chromium.
+        Device hardware and live services require separate testing. Your Test center ratings stay private to your browser.</p>
+    </details>
+    <div class="tools">
+      <form onsubmit="return false;">
+        <input type="search" aria-label="Find a check" placeholder="Find a setting, feature or ID" />
+        <select id="device" aria-label="Device"></select>
+        <select id="kind" aria-label="Type">
+          <option value="">All checks</option>
+          <option value="S">Settings</option>
+          <option value="M">Features</option>
+          <option value="outside">Outside mobile settings search</option>
+        </select>
+        <select id="result" aria-label="Result">
+          <option value="">All results</option>
+        </select>
+        <button type="reset">Reset</button>
+      </form>
+      <div class="summary" aria-live="polite"></div>
+    </div>
+    <table aria-label="Interaction results">
+      <thead></thead>
+      <tbody></tbody>
+    </table>
+    <p id="none" hidden>No matching checks. Try another filter.</p>
+    <dialog aria-labelledby="name">
+      <div class="facts">
+        <strong id="status"></strong><span id="layout"></span><button id="close" type="button">Close</button>
+      </div>
+      <h2 id="name"></h2>
+      <small id="where"></small>
+      <p id="detail"></p>
+      <footer>
+        <a id="demo" target="_blank" rel="noopener">Try in demo ↗</a
+        ><a id="sim" target="_blank" rel="noopener">Simulation ↗</a>
+      </footer>
+    </dialog>
+    <script>
+      const { rows, labels, journeys } = /*RESULTS*/ null;
+      const $ = (q) => document.querySelector(q);
+      if (journeys.length) {
+        const panel = $('#journeys');
+        panel.hidden = false;
+        const passed = journeys.filter(j => j.status === 'passed').length;
+        panel.querySelector('summary').textContent = 'Additional checks · ' + passed + ' of ' + journeys.length + ' passed';
+        for (const test of new Set(journeys.map(j => j.test))) {
+          const group = journeys.filter(j => j.test === test);
+          const title = group[0].title || test.replace(/\.json$/, '').replaceAll('-', ' ');
+          const item = document.createElement('li');
+          const failed = group.filter(j => j.status !== 'passed').map(j => labels[j.device]);
+          item.textContent = title[0].toUpperCase() + title.slice(1) + ' · ' +
+            (failed.length ? 'Failed on ' + failed.join(', ') : group.length + ' layouts passed');
+          panel.querySelector('ul').appendChild(item);
+        }
+      }
+      const settings = rows.filter(row => row.id.startsWith('S'));
+      $('#matrix-size').textContent = settings.length + ' settings and ' + (rows.length - settings.length) + ' feature groups across ' + Object.keys(labels).length + ' layouts.';
+      const outside = settings.filter(row => row.outsideIndex).length;
+      $('#index-note').textContent = 'The production mobile settings index lists ' + (settings.length - outside) +
+        ' of ' + settings.length + ' entries. Filter by “Outside mobile settings search” to review the other ' +
+        outside + ', including features you can simulate in the browser.';
+      const states = {
+        passed: 'Passed',
+        simulated: 'Simulated',
+        unavailable: 'Unavailable',
+        partial: 'Partial',
+        failed: 'Failed',
+      };
+      const devices = Object.keys(labels),
+        narrow = matchMedia('(max-width:850px)');
+      const device = $('#device'),
+        kind = $('#kind'),
+        result = $('#result'),
+        dlg = $('dialog');
+      const query = new URLSearchParams(location.search);
+      if (query.get('kind') === 'outside') kind.value = 'outside';
+      function option(select, name, key) {
+        select.add(new Option(name, key));
+      }
+      const totals = rows.flatMap((row) => row.cells.map((c) => c.status));
+      for (const [id, title] of Object.entries(states)) if (totals.includes(id)) option(result, title, id);
+      function setDevices() {
+        const current = device.value || query.get('device');
+        device.replaceChildren();
+        if (!narrow.matches) option(device, 'All devices', '');
+        for (const [key, name] of Object.entries(labels)) option(device, name, key);
+        if (devices.includes(current)) device.value = current;
+      }
+      function cell(tag, text, parent) {
+        const e = document.createElement(tag);
+        e.textContent = text;
+        parent.appendChild(e);
+        return e;
+      }
+      function describe(row, i) {
+        const item = row.cells[i];
+        $('#name').textContent = item.title || row.title;
+        $('#status').textContent = states[item.status];
+        $('#status').className = item.status;
+        $('#layout').textContent = labels[devices[i]];
+        $('#where').textContent = row.id + ' · ' + (row.context || 'Mail feature');
+        $('#detail').textContent = item.detail + (row.outsideIndex
+          ? ' The mobile settings index omits this entry (' + row.outsideIndex + ').' : '');
+        const desktop = item.status === 'unavailable' && i !== 0;
+        $('#demo').href = (desktop ? row.cells[0] : item).action;
+        $('#demo').textContent = desktop ? 'Try on desktop ↗' : 'Try in demo ↗';
+        $('#sim').hidden = !item.simulation;
+        if (item.simulation)
+          $('#sim').href = 'App/mobile.html?device=' + devices[i] + '&test=' + item.simulation;
+        dlg.showModal();
+      }
+      function render() {
+        $('#comparison').href = device.value ? 'Mobile.html?device=' + device.value : 'Mobile.html';
+        const term = $('input').value.trim().toLowerCase();
+        const summary = $('.summary'),
+          body = $('tbody'),
+          head = $('thead');
+        body.replaceChildren();
+        head.replaceChildren();
+        summary.replaceChildren();
+        const h = cell('tr', '', head),
+          cols = devices.map((d, i) => i).filter((i) => !device.value || devices[i] === device.value);
+        cell('th', 'Check', h);
+        for (const i of cols) cell('th', labels[devices[i]], h);
+        let count = 0;
+        const counts = {};
+        for (const row of rows) {
+          if (kind.value === 'outside' ? !row.outsideIndex : kind.value && !row.id.startsWith(kind.value)) continue;
+          const matches = (i) => !result.value || result.value === row.cells[i].status;
+          if (!cols.some(matches)) continue;
+          if (
+            /^[sm]\d+$/.test(term)
+              ? term !== row.id.toLowerCase()
+              : term &&
+                ![row.id, row.title, row.context, ...cols.flatMap((i) => [row.cells[i].title, row.cells[i].detail])]
+                  .join(' ')
+                  .toLowerCase()
+                  .includes(term)
+          )
+            continue;
+          const tr = cell('tr', '', body);
+          const th = cell('th', cols.length === 1 ? row.cells[cols[0]].title : row.title, tr);
+          th.scope = 'row';
+          cell('small', row.id + ' · ' + (row.context || 'Feature'), th);
+          for (const i of cols) {
+            const td = cell('td', '', tr);
+            if (!matches(i)) {
+              td.textContent = '–';
+              continue;
+            }
+            const status = row.cells[i].status;
+            counts[status] = (counts[status] || 0) + 1;
+            count++;
+            const b = cell('button', states[status], td);
+            b.className = status;
+            b.setAttribute('aria-label', row.id + ' ' + labels[devices[i]] + ' ' + states[status]);
+            b.onclick = () => describe(row, i);
+          }
+        }
+        cell('strong', count.toLocaleString('en-US') + (count === 1 ? ' result' : ' results'), summary);
+        for (const [key, name] of Object.entries(states))
+          if (counts[key]) cell('span', counts[key] + ' ' + name.toLowerCase(), summary).className = key;
+        $('#none').hidden = count > 0;
+      }
+      setDevices();
+      if (query.has('id')) $('input').value = query.get('id');
+      $('form').oninput = render;
+      $('form').onreset = () => setTimeout(render);
+      narrow.onchange = () => {
+        setDevices();
+        render();
+      };
+      $('#close').onclick = () => dlg.close();
+      render();
+    </script>
+  </body>
+</html>

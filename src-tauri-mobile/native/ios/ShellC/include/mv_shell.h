@@ -30,6 +30,8 @@ _Bool mv_offline_pending(void);
 char *mv_snooze_reminders(void);
 // Frees a string an mv_* call answered (mv_background_fetch, mv_store_verify, mv_store_account_token).
 void mv_free_string(char *s);
+// A new scene was opened with a mailto URL.
+void mv_scene_mailto(const char *href);
 // A notification was tapped; `json` is its payload {accountId, folder, uid?}.
 void mv_notification_tapped(const char *json);
 // The system languages, most preferred first, comma separated.

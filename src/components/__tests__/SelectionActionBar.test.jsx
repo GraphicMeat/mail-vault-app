@@ -52,6 +52,7 @@ const selectionFixtureRows = [1, 2].map(uid => ({
 const useMailStoreMock = create(() => ({
   activeAccountId: 'acct-1', activeMailbox: 'INBOX', accounts: [{ id: 'acct-1' }], mailboxes: [],
   emails: selectionFixtureRows, sortedEmails: selectionFixtureRows, localEmails: [], sentEmails: [],
+  getChatEmails: () => useMailStoreMock.getState().sortedEmails,
   selectedEmailIds: new Set(K('INBOX', 1, 2)),
   archivedEmailIds: new Set(),
   clearSelection: vi.fn(),

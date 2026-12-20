@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Settings parity, rendered: each phone settings page is mounted (src/mobile/Settings.jsx over a
+// Device performance probe parity, rendered: each phone settings page is mounted (src/mobile/Settings.jsx over a
 // fake engine, fixtures/mockEngine.js) and every setting the shared manifest
 // (settingsManifest.js) lists on that page is looked for in the page itself, by its label as the
 // phone shows it (MOBILE_LABELS), the way a search result lands on it (`findSettingRow`). A
@@ -11,7 +11,7 @@ import React from 'react';
 import { render, cleanup, act, fireEvent } from '@testing-library/react';
 import { installMockEngine } from './fixtures/mockEngine.js';
 import {
-  settingSearchGroups, MOBILE_PAGES, MOBILE_SETTINGS, MOBILE_LABELS, findSettingRow, settingText,
+  settingSearchGroups, MOBILE_PAGES, PROBE_SETTINGS, MOBILE_LABELS, findSettingRow, settingText,
 } from '../../components/settings/settingsManifest';
 
 let mock;
@@ -109,7 +109,7 @@ describe('settings parity, rendered', () => {
       const missing = [];
       const leaking = [];
       for (const [key] of group.settings) {
-        const decision = MOBILE_SETTINGS[key];
+        const decision = PROBE_SETTINGS[key];
         const found = Boolean(findSetting(root, label(key), { tabs: decision === true }));
         if (decision === true && !found) missing.push(key);
         if (decision !== true && found) leaking.push(key);

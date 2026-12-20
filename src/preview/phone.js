@@ -7,6 +7,7 @@ import '../ui/workspace/mobile-settings.css';
 import '../ui/workspace/mobile-lessons.css';
 import './phone.css';
 import '../styles/fold.css';
+import '../ui/mail/index.css';
 import { watchCameraSide, watchPhoneViewport } from './phoneViewport';
 import { setDeviceModel, watchDuo } from '../mobile/duo';
 import { watchTapHaptics } from '../mobile/haptics';

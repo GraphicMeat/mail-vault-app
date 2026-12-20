@@ -1,3 +1,4 @@
+import { deskText } from '../mail/translate.js';
 import { SenderAlertIcon, getSenderAlertLevel } from '../../components/SenderAlertIcon';
 import { LinkAlertIcon } from '../../components/LinkAlertIcon';
 import { getAlertsForEmails, getLinkAlertLevel } from '../../services/bodyScan';
@@ -10,19 +11,7 @@ import { AccountBadge, AccountRowMarks, useAccountHover } from '../../components
 import { BimiLogo } from '../../components/email/BimiLogo';
 import { useSettingsStore } from '../../stores/settingsStore';
 import React, { useState } from 'react';
-import {
-  Button,
-  Dialog,
-  GridList,
-  Group,
-  Heading,
-  Modal,
-  ModalOverlay,
-  Text,
-  ToggleButton,
-  Tooltip,
-  TooltipTrigger,
-} from 'react-aria-components';
+import { Button, GridList, ToggleButton, Tooltip, TooltipTrigger } from 'react-aria-components';
 import { MailCell } from '../../ui/aria/MailCell';
 import { ListItem } from '../../ui/aria/IOSListItem';
 import { AnimatePresence } from 'motion/react';
@@ -36,7 +25,6 @@ import { useT } from '../../i18n';
 import { describeMessageState, useBackedUp } from '../../components/email/MessageStateIcon';
 import { withArchivedState } from '../../utils/quickActionFacts';
 import { useMailStore } from '../../stores/mailStore';
-import { deleteMessages } from '../../services/workflows/messageMutations';
 import { listRowHeight } from '../../components/EmailRow';
 import '../../ui/aria/mail-grid.css';
 
@@ -81,7 +69,6 @@ function Cell({
   left,
   right,
   revealRow,
-  requestDelete,
   expandable,
   expanded,
   expand,
@@ -96,11 +83,11 @@ function Cell({
   const senderAlert = getSenderAlertLevel(members);
   const linkLevel = getLinkAlertLevel(members);
   const t = useT();
-  const unread = thread ? thread.unreadCount > 0 : !email.flags?.includes('\\Seen');
+  const unread = thread
+    ? members.some((m) => !m.flags?.includes('\\Seen'))
+    : !email.flags?.includes('\\Seen');
   const starred = members.some((m) => m.flags?.includes('\\Flagged'));
-  const deletable = members.filter(
-    (m) => m.source !== 'local-only' && !m.serverDeleted && !m.serverAbsent,
-  );
+  const deletable = members.filter((m) => m.source !== 'local-only' && !m.serverDeleted && !m.serverAbsent);
   const faceRef = React.useRef(null);
   const [point, setPoint] = useState(null);
   // The finger that opened the wheel, followed until it lifts.
@@ -114,9 +101,7 @@ function Cell({
         onFire: (position) => {
           const face = faceRef.current;
           if (!face) return;
-          face.dispatchEvent(
-            new PointerEvent('pointercancel', { bubbles: true, pointerType: 'touch' }),
-          );
+          face.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerType: 'touch' }));
           setPoint(position);
           // The finger is still down: it picks a wedge by sliding to it, or nothing by coming back
           // to the centre (quickActionsFinger.js), which closes the wheel as Escape does.
@@ -124,7 +109,8 @@ function Cell({
           finger.current = followFinger({
             ...position,
             onHot: () => haptic.selection(),
-            onDismiss: () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+            onDismiss: () =>
+              document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
           });
         },
       }),
@@ -149,12 +135,11 @@ function Cell({
     if (action === 'delete' && !deletable.length) return null;
     return () => {
       revealRow(null);
-      if (action === 'delete') requestDelete(deletable);
-      else runRowQuickAction(faceRef.current, action === 'star' ? ['star', 'unstar'] : [action]);
+      runRowQuickAction(faceRef.current, action === 'star' ? ['star', 'unstar'] : [action]);
     };
   };
   const hover = useAccountHover(email._accountId, !!(unifiedInbox && email._accountEmail));
-  const isExpanded = thread && expanded.has(thread.threadId);
+  const isExpanded = thread && expanded?.has(thread.threadId);
   return (
     <ListItem
       {...itemProps?.(index)}
@@ -172,7 +157,18 @@ function Cell({
           : undefined,
       }}
       id={id}
-      textValue={[sender, subject, preview].join('\n')}
+      textValue={[
+        sender,
+        subject,
+        preview,
+        editing && thread
+          ? deskText('{count} of {total} selected', { count: row.picked, total: thread.messageCount }) +
+            '. ' +
+            deskText('{count} shown', { count: t('common.emailCount', { count: members.length }) })
+          : null,
+      ]
+        .filter(Boolean)
+        .join('\n')}
       onRemove={actionFor(left)}
       trailingClass={'swipe-' + left}
       deleteLabel={left && t(SWIPE_ACTION_LABELS[left])}
@@ -188,6 +184,7 @@ function Cell({
       data-current={row.current || undefined}
       data-member={row.member || undefined}
       data-thread-count={thread?.messageCount}
+      data-partial={(editing && thread && row.picked > 0 && row.picked < thread.messageCount) || undefined}
       underlay={unifiedInbox && <AccountRowMarks enabled email={email} accountColors={accountColors} />}
     >
       <MailCell
@@ -195,13 +192,16 @@ function Cell({
         unreadLabel={t('workspace.unread')}
         account={
           <>
-            {unifiedInbox && email._accountEmail && <AccountBadge email={email} accountColors={accountColors} />}
+            {unifiedInbox && email._accountEmail && (
+              <AccountBadge email={email} accountColors={accountColors} />
+            )}
             <BimiLogo email={email} size={16} />
           </>
         }
         sender={sender}
         subject={subject}
         count={thread?.messageCount}
+        picked={editing && thread ? row.picked : null}
         attachment={members.some((m) => m.has_attachments)}
         date={row.time ?? (email.date && formatEmailDate(new Date(email.date)))}
         disclosure={
@@ -221,7 +221,12 @@ function Cell({
         actions={
           <>
             {senderAlert && <SenderAlertIcon {...senderAlert} />}
-            {linkLevel && <LinkAlertIcon level={linkLevel} alerts={getAlertsForEmails(members, useMailStore.getState())} />}
+            {linkLevel && (
+              <LinkAlertIcon
+                level={linkLevel}
+                alerts={getAlertsForEmails(members, useMailStore.getState())}
+              />
+            )}
             {sample ? <Cloud size={15} className="text-mail-server" /> : <Storage email={email} />}
             {!editing && renderActions?.(members, id, point)}
           </>
@@ -262,8 +267,7 @@ export function MailSample({
       sender: message.sender ?? pa(getSenderName(email), 'name'),
       subject: message.subject ?? pa(email.subject || '—'),
       preview:
-        message.snippet ??
-        pa(cleanPreviewText(email.previewText || email.snippet || email.text || '')),
+        message.snippet ?? pa(cleanPreviewText(email.previewText || email.snippet || email.text || '')),
       current: !!highlight && index === 0,
     };
   });
@@ -281,14 +285,7 @@ export function MailSample({
       inert={renderActions ? undefined : ''}
     >
       {rows.map((row, index) => (
-        <Cell
-          key={row.id}
-          sample
-          row={row}
-          index={index}
-          lines={lines}
-          renderActions={renderActions}
-        />
+        <Cell key={row.id} sample row={row} index={index} lines={lines} renderActions={renderActions} />
       ))}
     </GridList>
   );
@@ -300,6 +297,7 @@ export function MailGrid({
   rowKey,
   selKey,
   selected,
+  eligible,
   current,
   editing,
   select,
@@ -318,7 +316,6 @@ export function MailGrid({
   ...actions
 }) {
   const pa = usePrivateAttr();
-  const t = useT();
   // formatEmailDate reads the current preferences at call time.
   useSettingsStore((s) => s.timeFormat);
   useSettingsStore((s) => s.dateFormat);
@@ -326,19 +323,25 @@ export function MailGrid({
   const left = useSettingsStore((s) => s.swipeLeftAction);
   const right = useSettingsStore((s) => s.swipeRightAction);
   const [revealed, setRevealed] = useState(null);
-  const [pending, setPending] = useState(null);
+
   const Presence = virtualizer ? React.Fragment : AnimatePresence;
-  const list = rowWindow(rows, virtualizer).map(slot => {
+  const list = rowWindow(rows, virtualizer).map((slot) => {
     const { index } = slot;
     const item = rows[index];
     const thread = item.thread;
-    const email = thread?.lastEmail ?? item.email;
-    const members = thread ? threadRowMembers(thread.emails) : [email];
+    const members = thread
+      ? eligible
+        ? thread.emails.map((m) => eligible.get(selKey(m))).filter(Boolean)
+        : threadRowMembers(thread.emails)
+      : [item.email];
+    const email = members.at(-1) ?? thread?.lastEmail;
     const sender = pa(getSenderName(email), 'name');
     const subject = pa(thread?.subject || email.subject || '—');
     const preview = pa(cleanPreviewText(email.previewText || email.snippet || email.text || ''));
     return {
-      id: rowKey(index), index, position: rowPosition(slot),
+      id: rowKey(index),
+      index,
+      position: rowPosition(slot),
       email,
       members,
       thread,
@@ -347,6 +350,7 @@ export function MailGrid({
       preview,
       member: item.type === 'thread-member',
       current: members.some((m) => selKey(m) === current),
+      picked: thread?.emails.filter((m) => selected.has(selKey(m))).length,
       checked: members.some((m) => selected.has(selKey(m))),
     };
   });
@@ -359,6 +363,11 @@ export function MailGrid({
       ? lastSelection
       : checkedIds;
   function changeSelection(keys) {
+    if (keys === 'all' && eligible) {
+      setLastSelection(null);
+      select([...eligible.values()], true);
+      return;
+    }
     setLastSelection(keys);
     const added = [],
       removed = [];
@@ -398,7 +407,7 @@ export function MailGrid({
         }}
       >
         <Presence>
-          {list.map(row => {
+          {list.map((row) => {
             const index = row.index;
             const bands = tipBandsAt?.(index, rows[index]);
             return (
@@ -409,12 +418,18 @@ export function MailGrid({
                 key={row.id}
                 index={index}
                 position={row.position}
-                header={<>{bands?.above}{monthHeaders.has(index) && monthHeaderAt(index)}{bands?.below}</>}
+                header={
+                  <>
+                    {bands?.above}
+                    {monthHeaders.has(index) && monthHeaderAt(index)}
+                    {bands?.below}
+                  </>
+                }
                 row={row}
                 editing={editing}
                 shown={revealed === row.id}
                 revealRow={setRevealed}
-                requestDelete={setPending}
+
                 selKey={selKey}
                 {...actions}
               />
@@ -422,44 +437,6 @@ export function MailGrid({
           })}
         </Presence>
       </GridList>
-      {pending && (
-        <ModalOverlay
-          className="ios-overlay"
-          isOpen
-          isDismissable
-          onOpenChange={(v) => {
-            if (!v) setPending(null);
-          }}
-        >
-          <Modal className="ios-modal">
-            <Dialog role="alertdialog">
-              <Heading slot="title">{t('rowMenu.deleteServer2')}</Heading>
-              <Text>
-                {t('common.emailCount', { count: pending.length })} · {pa(pending[0].subject)}
-              </Text>
-              <Group>
-                <Button autoFocus onPress={() => setPending(null)}>
-                  {t('common.cancel')}
-                </Button>
-                <Button
-                  className="ios-confirm"
-                  onPress={() => {
-                    const targets = pending.map((m) => ({ key: selKey(m) }));
-                    setPending(null);
-                    (useMailStore.getState().deleteMessages ?? deleteMessages)(targets).catch((error) =>
-                      useMailStore.setState({
-                        error: t('list.deleteFailed', { err: error.message }),
-                      }),
-                    );
-                  }}
-                >
-                  {t('rowMenu.deleteServer')}
-                </Button>
-              </Group>
-            </Dialog>
-          </Modal>
-        </ModalOverlay>
-      )}
     </>
   );
 }

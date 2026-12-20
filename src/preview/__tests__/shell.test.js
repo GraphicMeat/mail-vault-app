@@ -44,6 +44,14 @@ it('a log line and the app icon go to the phone shell', async () => {
   expect(args(native)).toEqual([['mobile_log', { line: 'm' }], ['mobile_app_icon', { icon: 'teal' }]]);
 });
 
+it('uses the native settings panel and takes mailto links from the mobile queue', async () => {
+  native.mockResolvedValueOnce(null).mockResolvedValueOnce(['mailto:a@example.test']);
+  await shellCall('mobile_default_mail_settings', {}, native);
+  expect(await shellCall('take_pending_mailto', undefined, native)).toEqual(['mailto:a@example.test']);
+  expect(args(native)).toEqual([['mobile_default_mail_settings', {}], ['mobile_mailto_take', {}]]);
+  expect(rpc).not.toHaveBeenCalled();
+});
+
 it('connectivity is the web view\'s own', async () => {
   vi.stubGlobal('navigator', { onLine: false });
   expect(await shellCall('check_network_connectivity', {}, native)).toBe(false);

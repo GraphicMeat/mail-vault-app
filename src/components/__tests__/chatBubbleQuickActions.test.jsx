@@ -86,6 +86,7 @@ let ChatBubbleView;
 function makeMailState(overrides = {}) {
   const state = {
     activeAccountId: ACCOUNT_A.id, activeMailbox: 'UNIFIED', unifiedInbox: true, unifiedFolder: 'INBOX', mailboxScope: null,
+    getChatEmails: () => [], sortedEmails: [],
     accounts: [ACCOUNT_A, ACCOUNT_B], mailboxes: [{ path: 'Archive', name: 'Archive' }],
     selectedEmailIds: new Set(['unrelated']), backedUpKeys: null, backedUpScopes: null, backupConfigured: null,
     saveEmailsLocally: vi.fn().mockResolvedValue(undefined), removeLocalEmail: vi.fn().mockResolvedValue(undefined),

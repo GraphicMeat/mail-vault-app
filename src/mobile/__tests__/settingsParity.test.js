@@ -2,7 +2,7 @@
 // Settings parity between desktop and the phone, over the shared manifest
 // (src/components/settings/settingsManifest.js): every desktop page and every desktop setting has a
 // phone decision, and every setting the manifest puts on the phone has its label in a module the
-// phone build reaches from src/mobile/main.jsx. A new desktop page or setting with no decision, or
+// shipping phone build reaches from src/preview/phone.js. A new desktop page or setting with no decision, or
 // a phone claim the phone does not render, turns this red. Static: a label named in a branch the
 // phone never takes still counts, so the phone's page tests prove the controls themselves.
 import { describe, it, expect } from 'vitest';
@@ -13,7 +13,7 @@ import {
   allTabs, settingSearchGroups, MOBILE_PAGES, MOBILE_SETTINGS, MOBILE_LABELS, DESKTOP_NOTICE,
 } from '../../components/settings/settingsManifest';
 
-const ENTRY = fileURLToPath(new URL('../main.jsx', import.meta.url));
+const ENTRY = fileURLToPath(new URL('../../preview/phone.js', import.meta.url));
 let source;
 const phoneSource = async () => {
   source ??= renderingSource((await analyzeSeam(ENTRY)).modules);
@@ -30,8 +30,9 @@ const manifest = (extra = {}) => ({
 });
 
 describe('settings parity', () => {
-  it('reads the phone build, not the manifest or the catalogs', async () => {
-    const src = await phoneSource();
+  it('keeps the separate device probe independent of desktop settings and catalogs', async () => {
+    const legacy = fileURLToPath(new URL('../main.jsx', import.meta.url));
+    const src = renderingSource((await analyzeSeam(legacy)).modules);
     expect(src.length).toBeGreaterThan(10000);
     // Only the manifest and the catalog name these desktop-only labels.
     expect(names(src, 'settings.backup.schedule.automaticBackup')).toBe(false);

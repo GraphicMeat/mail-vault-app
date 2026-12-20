@@ -1,3 +1,4 @@
+import { MobileDefaultMail } from '../../ui/mail/MobileDefaultMail';
 import { Button } from '../ui/Button';
 import React from 'react';
 import { useSettingsStore, SWIPE_ACTIONS, hasPremiumAccess } from '../../stores/settingsStore';
@@ -144,13 +145,14 @@ export function BehaviorSettings() {
   return (
     <DesktopViewEnv>
       <BehaviorView values={settings} onChange={(key, value) => SETTERS[key](value)}
-        rows={['refreshInterval', 'search', ...(isMac ? [] : ['closeToTray'])]}
+        rows={['refreshInterval', 'search', ...(isMac || phone ? [] : ['closeToTray'])]}
+        copy={phone ? { swipeLabel: t('mobile.prefs.swipeRows'), swipeHint: t('mobile.prefs.swipeRowsHint') } : undefined}
         swipeActions={SWIPES} sameAccountApplies={!!afterDeleteRule(afterDeleteSelect)}
         attachmentReminderLocked={!hasPremiumAccess(billingProfile)}
         searchHistoryCount={searchHistory.length} filterUsageCount={filterUsageHistory.length}
         onClearSearchHistory={clearSearchHistory} onClearFilterHistory={clearFilterHistory}
         // The phone's default mail app is a system setting, and compose has no window of its own there.
-        defaultMailApp={!phone && <DefaultMailApp />} composeOpenMode={!phone && <ComposeOpenMode />}
+        defaultMailApp={import.meta.env.ARIA_PHONE ? <MobileDefaultMail /> : <DefaultMailApp />} composeOpenMode={!phone && <ComposeOpenMode />}
         updateTrack={updateTrackSection} dailyTips={<DailyTipsSetting />}
         previewTextRecognition={<PreviewTextRecognitionSetting />} />
     </DesktopViewEnv>

@@ -1,0 +1,70 @@
+{
+  "title": "Edit a client field and reopen it in a thread",
+  "covers": {
+    "src/components/FieldStrip.jsx": "2-f9fdb3cb43cf7b28f759"
+  },
+  "desktop": {
+    "route": "thread=launch",
+    "steps": [
+      {
+        "selector": ".reader-fields :text-is(\"Fields\") >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=field-input-ref-0]:visible >> nth=0",
+        "action": "fill",
+        "value": "Green Valley"
+      },
+      {
+        "selector": "[data-testid=field-input-ref-0]:visible >> nth=0",
+        "action": "press",
+        "value": "Tab"
+      },
+      {
+        "selector": ".reader-fields :text-is(\"Fields\") >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": ".reader-fields :text-is(\"Fields\") >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=field-input-ref-0]:visible >> nth=0",
+      "state": "value",
+      "value": "Green Valley"
+    }
+  },
+  "mobile": {
+    "route": "thread=launch",
+    "steps": [
+      {
+        "selector": ".reader-fields :text-is(\"Fields\") >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=field-input-ref-0]:visible >> nth=0",
+        "action": "fill",
+        "value": "Green Valley"
+      },
+      {
+        "selector": "[data-testid=field-input-ref-0]:visible >> nth=0",
+        "action": "press",
+        "value": "Tab"
+      },
+      {
+        "selector": ".reader-fields :text-is(\"Fields\") >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": ".reader-fields :text-is(\"Fields\") >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=field-input-ref-0]:visible >> nth=0",
+      "state": "value",
+      "value": "Green Valley"
+    }
+  }
+}

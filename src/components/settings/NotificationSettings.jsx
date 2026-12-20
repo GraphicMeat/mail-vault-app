@@ -1,3 +1,4 @@
+import { useT } from '../../i18n';
 import React, { useState, useEffect } from 'react';
 import { useSettingsStore, getAccountInitial, getAccountColor } from '../../stores/settingsStore';
 import { getNotificationDecisions, clearNotificationDecisions } from '../../stores/focusStore';
@@ -17,6 +18,7 @@ const COMMON_FOLDERS = ['INBOX', 'Sent', 'Drafts', 'Trash', 'Junk', 'Archive'];
  * the dock badge.
  */
 export function NotificationSettings({ accounts }) {
+  const t = useT();
   const {
     notificationSettings,
     setNotificationEnabled,
@@ -45,7 +47,7 @@ export function NotificationSettings({ accounts }) {
   const [previewing, setPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState(false);
   const [decisions, setDecisions] = useState([]);
-  const isMac = typeof navigator !== 'undefined' && navigator.platform?.startsWith('Mac');
+  const supportsChime = import.meta.env.ARIA_PHONE || (typeof navigator !== 'undefined' && navigator.platform?.startsWith('Mac'));
   const selectedSound = normalizeNotificationSound(notificationSettings.sound);
 
   // The log is a plain in-memory ring, not a store — refresh on open and on
@@ -82,9 +84,14 @@ export function NotificationSettings({ accounts }) {
   return (
     <DesktopViewEnv>
       <NotificationsView
+        copy={import.meta.env.ARIA_PHONE ? {
+          enableLabel: t('mobile.settings.notifyToggle'),
+          enableHint: t('mobile.settings.notifyHint'),
+          soundHint: t('mobile.chime.hint'),
+        } : undefined}
         enabled={notificationSettings.enabled} onEnabled={setNotificationEnabled}
         showPreview={notificationSettings.showPreview} onShowPreview={setNotificationShowPreview}
-        sound={isMac ? {
+        sound={supportsChime ? {
           kind: 'choice', value: selectedSound, sounds: NOTIFICATION_SOUNDS, previewing, previewError, onPreview: previewSound,
           onChange: (value) => { setNotificationSound(value); setPreviewError(false); },
         } : null}

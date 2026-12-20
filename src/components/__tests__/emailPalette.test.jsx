@@ -43,26 +43,28 @@ for (const view of ['single', 'thread', 'expanded']) {
       return render(view === 'single' ? <EmailViewer /> : view === 'expanded' ? <FullViewEmailModal email={email} onClose={() => {}} />
         : <ThreadView thread={{ threadId: 't', subject: email.subject, emails: [email], messageCount: 1 }} />);
     }
-    it('updates the rendered email when the palette changes', () => {
+    it('keeps built-in palettes neutral when the app color changes', () => {
       open();
-      expect(frameOptions().darkSchemeBackgroundColor).toBe('#121313');
+      expect(frameOptions().darkSchemeBackgroundColor).toBe('#1c1c1e');
       act(() => useThemeStore.getState().setPalette('indigo'));
-      expect(frameOptions().darkSchemeBackgroundColor).toBe('#0a0a12');
+      expect(frameOptions().darkSchemeBackgroundColor).toBe('#1c1c1e');
     });
     it('honors forced dark mode in a light app and lets the reader switch this message to light', () => {
       useThemeStore.setState({ theme: 'light' });
       useSettingsStore.setState({ emailViewerTheme: 'dark' });
       open();
-      expect(frameOptions().darkSchemeBackgroundColor).toBe('#121313');
+      expect(frameOptions().darkSchemeBackgroundColor).toBe('#1c1c1e');
+      fireEvent.click(screen.getByRole('button', { name: 'Actions for this email' }));
       fireEvent.click(screen.getByRole('button', { name: 'Light', exact: true }));
       expect(frameOptions()).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Actions for this email' }));
       fireEvent.click(screen.getByRole('button', { name: 'Dark', exact: true }));
-      expect(frameOptions().darkSchemeBackgroundColor).toBe('#121313');
+      expect(frameOptions().darkSchemeBackgroundColor).toBe('#1c1c1e');
     });
   });
 }
-it('paints plain text with the same Graphite background as HTML', () => {
+it('paints plain text with the same neutral background as HTML', () => {
   useMailStore.setState({ selectedEmail: { ...email, html: '' } });
   render(<EmailViewer />);
-  expect(document.querySelector('.email-plain-body').style.backgroundColor).toBe('rgb(18, 19, 19)');
+  expect(document.querySelector('.email-plain-body').style.backgroundColor).toBe('rgb(28, 28, 30)');
 });

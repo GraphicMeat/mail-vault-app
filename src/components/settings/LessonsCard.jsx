@@ -1,4 +1,4 @@
-// Settings > Help > Lessons (desktop only: the phone has no daily tips). Every lesson (daily tip,
+// Settings > Help > Lessons (a mobile practice list or desktop daily tips). Every lesson (daily tip,
 // src/data/tips.js) as a row: its still, its number and title. A row delivers that lesson now into
 // the lessons' thread ("MailVault onboarding", in All inboxes and the top account's inbox) and opens
 // it in the reader, live (lifecycleStore `pickTip`), and closes Settings. Under the list, the quiz ("Set it all up now", in the
@@ -12,17 +12,13 @@ import { useLifecycleStore, runLessonAction } from '../../stores/lifecycleStore'
 import { TIPS } from '../../data/tips.js';
 import { Button } from '../ui/Button';
 import { SettingsCard } from '../ui/SettingsForm';
-import { DesktopNoticeCard } from './views/DesktopNoticeView';
+import { MobileLessons } from '../../ui/mail/MobileLearning';
 
 export function LessonsCard({ onClose, onLessonAction, children }) {
   const t = useT();
   const [asking, setAsking] = useState(false);
   const [done, setDone] = useState(false);
-  // The phone has no lessons (no daily tips): the card says so, Replay the tour stays.
-  if (import.meta.env.ARIA_PHONE) return <>
-    <DesktopNoticeCard feature={t('settings.lessons.title')} icon={BookOpen} />
-    {children && <SettingsCard>{children}</SettingsCard>}
-  </>;
+  if (import.meta.env.ARIA_PHONE) return <MobileLessons>{children}</MobileLessons>;
   // In the Settings window the reader is in the main window: `onLessonAction` hands it over there
   // (and closes this window). Inline, it runs here and Settings closes.
   const go = (action) => {

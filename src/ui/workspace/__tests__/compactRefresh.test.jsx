@@ -8,7 +8,7 @@ import { useMailStore } from '../../../stores/mailStore';
 globalThis.CSS ??= {};
 globalThis.CSS.escape ??= (value) => String(value);
 
-vi.mock('../useNarrow', () => ({ useNarrow: () => true, useFoldSplit: () => false }));
+vi.mock('../useNarrow', () => ({ useNarrow: () => true, useFoldSplit: () => false, useFoldable: () => false }));
 import { ResponsiveNavigation } from '../ResponsiveNavigation';
 
 // The phone's top-bar refresh turns while a refresh runs, as the sidebar's does.

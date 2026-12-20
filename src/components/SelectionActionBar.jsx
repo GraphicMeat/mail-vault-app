@@ -1,3 +1,5 @@
+import { useDeleteShortcut } from "../ui/mail/VisibleMail.js";
+import { quickActionAvailability } from "../utils/quickActionAvailability";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useSelectionStore } from "../stores/selectionStore";
@@ -209,7 +211,7 @@ export function SelectionActionBar() {
   // this bar acts per message, and so does the bulk modal — which reads "65
   // emails selected" off the same selection. Leading with threads made the two
   // disagree on screen ("52 selected (65 emails)") about a run that touches 65.
-  const selectionLabel = summary.threads === summary.emails
+  const selectionLabel = summary.threads === 1 || summary.threads === summary.emails
     ? t("selection.selected", { summary: summary.emails })
     : t("selection.selectedConversations", {
       summary: summary.emails,
@@ -296,6 +298,14 @@ export function SelectionActionBar() {
   } = facts;
   const hasUnread = facts.has.markRead;
   const selectionKeys = [...selectedEmailIds];
+  useDeleteShortcut("selection", () => {
+    const action = facts.localOnly && !localFolder ? "unarchive" : "deleteServer";
+    const { disabled, hidden } = quickActionAvailability("selection", { action }, facts);
+    if (disabled || hidden || !facts.resolved) return;
+    if (action === "unarchive") handleDeleteUnarchive();
+    else handleDelete();
+  });
+
   // What a button does on the selection, for runMessageAction. Which
   // buttons are on offer is the view's.
   const actionCtx = {
@@ -416,6 +426,10 @@ export function SelectionActionBar() {
           confirmOptional: deleteMode === "server" && (allServerBacked || localFolder),
           executor: confirmDelete,
           copy: confirmCopy[deleteMode](),
+          desktopRows: deleteMode === "unarchive"
+            ? selectedRows.filter(row => isRowArchived(row, useMailStore.getState()))
+            : selectedRows,
+          desktopScope: selectedRows,
         }}
         onClose={deleteConfirmation.modalProps.onClose}
       />

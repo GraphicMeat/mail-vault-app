@@ -136,7 +136,7 @@ describe('download progress placement', () => {
   const bottom = () => screen.queryByTestId('sidebar-progress-bottom');
   const startEditing = () => {
     fireEvent.click(screen.getByRole('button', { name: t('sidebar.more') }));
-    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: t('sidebar.customize.open') }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('sidebar.customize.open') }));
   };
 
   it('stays at the bottom while customizing when Bottom is chosen', () => {
@@ -171,7 +171,8 @@ describe('download progress placement', () => {
     expect(slot.style.visibility).toBe('hidden');
     expect(screen.queryByRole('progressbar')).toBeNull();
     act(() => useMailStore.setState({ totalEmails: 50, cachedCount: 50 }));
-    expect(chips().querySelector('.sidebar-status-fill').style.visibility).toBe('hidden');
+    expect(chips().querySelector('.sidebar-mail-count-label').textContent).toContain('50');
+    expect(chips().querySelector('.sidebar-fill-track').style.visibility).toBe('hidden');
   });
 
   it('keeps its height in the bottom bar once shown', () => {

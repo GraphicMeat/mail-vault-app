@@ -1,4 +1,10 @@
-import { ControlToolbar, ControlToggle, ReviewMailList, GroupCell, EditMessages, SenderCollection } from './ui/primitives.js';
+import { ListHeaderActions, ListToolbar, ListEditBar } from '../ui/mail/ListActions';
+import { MobileInboxTip } from '../ui/mail/MobileLearning.jsx';
+import { DeskStorage, ActiveFilters, useListFilters } from '../ui/mail/ListTools.jsx';
+import { useShownMail, listCount } from '../ui/mail/VisibleMail.js';
+import { DateSelection } from '../ui/mail/DateSelection.jsx';
+import { SenderSelection } from '../ui/mail/SenderSelection.jsx';
+import { ReviewMailList, GroupCell, SenderCollection } from './ui/primitives.js';
 import React, { memo, useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import ReactDOM from 'react-dom';
 import { useMailStore } from '../stores/mailStore';
@@ -11,7 +17,6 @@ import { mergesSentIntoThreads } from '../utils/sentFolder';
 import { useFieldStore, fieldRowKey } from '../stores/fieldStore';
 import { useUiStore } from '../stores/uiStore';
 import { FolderTabs } from './FolderTabs';
-import { MailListHeaderTools } from './MailListHeaderTools';
 import { EmailListSkeleton } from './EmailListSkeleton';
 import { useViewStore, viewLabel, viewFolderLabel, effectiveViewConfig, viewDefaults, viewPresentationStamp } from '../stores/viewStore';
 import { ViewAttachmentsDownload, useTimelineDownload, PeriodDownloadButtons } from './ViewAttachmentsDownload';
@@ -23,7 +28,6 @@ import { listRowGround } from '../utils/listRowGround';
 import { decodeImapUtf7 } from '../utils/imapUtf7';
 import { localFolderLeaf } from '../utils/localMailbox.js';
 import { formatCount } from '../utils/formatCount';
-import { Button } from './ui/Button';
 import { LinkAlertIcon } from './LinkAlertIcon';
 import { SenderAlertIcon, getSenderAlertLevel } from './SenderAlertIcon';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -40,20 +44,14 @@ import {
   Cloud,
   ServerOff,
   Paperclip,
-  CheckSquare,
-  Square,
   Archive,
   X,
   Layers,
   Search,
   MessageSquare,
-  Users,
   Mail,
-  RotateCcw,
 } from 'lucide-react';
 import { BulkOperationsModal } from './BulkOperationsModal';
-import { HideViewMailButton } from './HideViewMailButton';
-import { ListViewSwitch, TimelineToggle } from './email/ListModeControls';
 import { FollowUpPinnedRows } from './FollowUpPinnedRows';
 import { LifecyclePinnedRows } from './LifecyclePinnedRows';
 import { useListTipBands } from './LifecycleListRows';
@@ -135,9 +133,10 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const viewMode = useUiStore(s => s.viewMode);
   const totalEmails = useMessageListStore(s => s.totalEmails);
   const selectedEmailId = useSelectionStore(s => s.selectedEmailId);
-  const [editingList, setEditingList] = useState(false);
+  const [datesOpen, setDatesOpen] = useState(false);
+  const [editingList, setEditingList] = useState(datesOpen);
   const selectedEmailIds = useSelectionStore(s => s.selectedEmailIds);
-  const sortedEmails = useMessageListStore(s => s.sortedEmails);
+  const loadedMessages = useMessageListStore(s => s.sortedEmails);
   const sentEmails = useMessageListStore(s => s.sentEmails);
   const hasMoreEmails = useMessageListStore(s => s.hasMoreEmails);
   const unreadOnly = useUiStore(s => s.unreadOnly);
@@ -168,11 +167,17 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   // "Hide view mail" is a folder's switch: inside a view the view's rows are
   // the point, and with no views there is nothing for it to hide.
   const viewCount = useViewStore(s => s.views.length);
+
   const activeViewId = useViewStore(s => s.activeViewId);
+  useEffect(() => { if (activeViewId) setShowSearch(false); }, [activeViewId]);
   const activeViewFolder = useViewStore(s => (s.activeFolderKey && s.viewFolders?.find(folder => folder.key === s.activeFolderKey)) || null);
   const hideToggleOffered = !activeViewId && viewCount > 0;
   const hideViewMail = useSettingsStore(s => s.hideViewMail);
-  const searchResults = useSearchStore(s => s.searchResults);
+
+  const hits = useSearchStore(s => s.searchResults);
+  const { extra, setExtra, sortedEmails, searchResults } =
+    useListFilters(loadedMessages, hits, activeAccountId, activeMailbox, activeViewId);
+
   const searchRun = useSearchStore(s => s.activeSearchId);
   const searchHasAttachments = useSearchStore(s => !!s.searchFilters?.hasAttachments);
   const flagSeq = useUiStore(s => s._flagSeq);
@@ -228,7 +233,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const emailListStyle = useSettingsStore(s => s.emailListStyle);
   const previewLines = useSettingsStore(s => normalizeListPreviewLines(s.listPreviewLines));
   const listDensity = useSettingsStore(s => s.listDensity);
-  const emailListGrouping = useSettingsStore(s => s.emailListGrouping);
+  const globalGrouping = useSettingsStore(s => s.emailListGrouping);
   const emailListView = useSettingsStore(s => s.emailListView);
   const setEmailListView = useSettingsStore(s => s.setEmailListView);
   const listTimelineVisible = useSettingsStore(s => s.listTimelineVisible);
@@ -243,6 +248,11 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const viewConfig = activeView ? effectiveViewConfig(activeView, { emailListView, viewOverrides }) : null;
   const overrideView = patch => setViewOverride(activeView.id, viewPresentationStamp(activeView.def), patch,
     viewDefaults(activeView, { emailListView }));
+
+  const savedSenderOrder = activeView && viewOverrides?.[activeView.id];
+  const emailListGrouping = (savedSenderOrder?.stamp === viewPresentationStamp(activeView?.def)
+    && savedSenderOrder?.listGrouping) || globalGrouping;
+  if (viewConfig && emailListGrouping !== globalGrouping) viewConfig.overridden = true;
   const timelineVisible = viewConfig ? viewConfig.timeline : listTimelineVisible;
   const toggleTimelineVisible = () => {
     if (activeView) overrideView({ timeline: !timelineVisible });
@@ -293,7 +303,11 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   }, [savedGrouping, fieldSchemas, fieldValues, activeAccountId, t]);
   const explorerContext = useMemo(() => ({ activeAccountId, activeMailbox, viewMode, unifiedInbox, unifiedGroup, mailboxScope }),
     [activeAccountId, activeMailbox, viewMode, unifiedInbox, unifiedGroup, mailboxScope]);
-  const setEmailListGrouping = useSettingsStore(s => s.setEmailListGrouping);
+
+  const setGlobalGrouping = useSettingsStore(s => s.setEmailListGrouping);
+  const setEmailListGrouping = mode => activeView
+    ? setViewOverride(activeView.id, viewPresentationStamp(activeView.def), { listGrouping: mode }, { listGrouping: globalGrouping })
+    : setGlobalGrouping(mode);
   const threadMode = useSettingsStore(s => s.threadMode);
   const emailRowHighlight = useSettingsStore(s => s.emailRowHighlight);
   const threadSortOrder = useSettingsStore(s => s.threadSortOrder);
@@ -308,7 +322,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const phoneRows = ReviewMailList && !isExplorer && typeof document !== 'undefined' && document.documentElement.dataset.shell === 'mobile';
   const ROW_HEIGHT = phoneRows
     ? Math.ceil(((emailListStyle === 'compact' ? 50 : 25) + previewLines * 21) * (textScale || 1)) + (listDensity === 'compact' ? 10 : 18)
-    : listRowHeight(ReviewMailList && !isExplorer ? emailListStyle === 'compact' : isCompact, previewLines, listDensity);
+    : listRowHeight(ReviewMailList && !isExplorer ? emailListStyle === 'compact' : isCompact, previewLines, listDensity, !!ReviewMailList);
   const rowStyle = useMemo(() => ({ height: ROW_HEIGHT }), [ROW_HEIGHT]);
   const RowComponent = isCompact ? CompactEmailRow : EmailRow;
 
@@ -430,7 +444,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   // placeholders for good. A skeleton only ever means "still loading".
   const skeletonOn = showSkeleton && loading;
 
-  const { dateRange, vaultShare, hidingViewMail, shownTotal, windowIsPartial } = useListHeaderMetrics({ displayEmails, sortedEmails, hideViewMail, activeViewId, searchActive, unifiedInbox, activeMailbox, activeAccountId, mailboxScope, totalEmails, viewMode });
+  const { dateRange, vaultShare, hidingViewMail, shownTotal, windowIsPartial } = useListHeaderMetrics({ displayEmails, sortedEmails: loadedMessages, hideViewMail, activeViewId, searchActive, unifiedInbox, activeMailbox, activeAccountId, mailboxScope, totalEmails, viewMode });
 
   // Count emails with alerts — used in fingerprints to invalidate caches when alerts change
   const alertCount = useMemo(() => {
@@ -496,7 +510,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     }
 
     // Only merge INBOX + Sent when viewing an INBOX; other folders use their own emails
-    const usesMerged = !searchActive && userAddress?.length > 0 && mergesSent;
+    const usesMerged = !ReviewMailList && !searchActive && userAddress?.length > 0 && mergesSent;
     const emails = usesMerged
       ? filterUnread(getChatEmails(), unreadOnly, selectedEmailId, e => selectionKey(e, useMailStore.getState()), unreadKeep)
       : displayEmails;
@@ -520,7 +534,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [isExplorer, searchActive, displayEmails, sentEmails, emailListGrouping, archivedSize, userAddress, mergesSent, activeMailbox, alertCount, unreadOnly, unreadKeep, selectedEmailId]);
 
-  const { displayRowCache, emailKey, threadedDisplay } = useThreadedDisplay({ displayEmails, searchActive, deferredThreads, expandedThreads, threadMode, threadSortOrder });
+  const { displayRowCache, emailKey, threadedDisplay } = useThreadedDisplay({ displayEmails, searchActive, deferredThreads, expandedThreads, threadMode, threadSortOrder, visibleOnly: !!ReviewMailList });
 
 
   const { rowKeyOf, isFreshRow } = useRowAppearance({ threadedDisplay, emailKey });
@@ -625,7 +639,22 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     : activeMailbox === 'UNIFIED' ? (unifiedGroup || t('sidebar.allInboxes'))
       : activeMailbox === 'INBOX' ? t('sidebar.inbox')
         : localTitle ?? decodeImapUtf7(activeMailbox.includes('.') ? activeMailbox.split('.').pop() : activeMailbox.includes('/') ? activeMailbox.split('/').pop() : activeMailbox);
+
+  const [branch, setBranch] = useState(null);
+  const shown = isExplorer && branch ? branch.rows : displayEmails;
+  const origin = JSON.stringify([activeAccountId, activeMailbox, mailboxScope?.paths, unifiedGroup,
+    activeViewId, activeViewFolder?.key]);
+  const scope = JSON.stringify([origin, searchActive, searchRun, viewMode, hideViewMail, unreadOnly, extra.starred,
+    extra.attachments, isExplorer && branch?.scope, emailListGrouping]);
+  const orderedRows = useMemo(() => isExplorer ? null : emailListGrouping === 'sender'
+    ? senderGroups?.flatMap(group => group.topics.flatMap(topic => topic.emails.map(email => ({ email }))))
+    : threadedDisplay, [isExplorer, emailListGrouping, senderGroups, threadedDisplay]);
+  const eligible = useShownMail({ shown, rows: orderedRows, origin, scope, explorer: isExplorer, keyOf: selKey, store: useMailStore });
+  const selectionRows = useMemo(() => [...eligible.values()], [eligible]);
+  const loaded = searchActive ? hits.length : loadedMessages.length;
+  const total = searchActive ? (viewTotal ?? loaded) : Math.max(loaded, viewMode === 'local' ? 0 : shownTotal);
   const mailboxSummary = viewLoading ? ''
+    : ReviewMailList ? listCount(t, eligible.size, loaded, total, unreadOnly)
     // A view's rows are its own: the folder behind it has no say in the count.
     : activeView && searchActive ? formatListCount({ shown: displayEmails.length, loaded: searchResults.length, total: viewTotal ?? searchResults.length, unreadOnly })
       : formatListCount({
@@ -641,7 +670,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
 
   // Placeholders while a folder switch or a view is still loading.
   const renderMailGrid = ReviewMailList && ((rows, rowKey, itemProps, viewport) => (
-    <ReviewMailList key={JSON.stringify([activeAccountId, activeMailbox, viewMode])}
+    <ReviewMailList eligible={eligible} key={scope}
             unifiedInbox={unifiedInbox} accountColors={accountColors}
             renderActions={(members, id, point) => <RowQuickActions openAt={point} emails={members} actions={rowActions}
               identity={id} onRequestDelete={requestRowDelete} onActionStart={handleRowActionStart} onClose={closeRowMenu} />}
@@ -659,6 +688,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
 
   const skeletonRows = <EmailListSkeleton rowHeight={ROW_HEIGHT} />;
 
+  const listActions = { isExplorer, searchActive, viewMode, unreadOnly, toggleUnreadOnly, timelineVisible, toggleTimelineVisible, emailListGrouping, setEmailListGrouping, viewConfig, activeView, hideToggleOffered, clearViewOverride, setListView, setShowSearch, selectedEmailIds, clearSelection, setEditingList, editingList };
   return (
     <div data-stacked={stacked || undefined} className="mail-list flex flex-col h-full min-h-0 overflow-hidden">
       <div data-tauri-drag-region="deep" data-testid="email-list-header" className="mail-list-header">
@@ -671,65 +701,23 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
           </div>
           {activeView?.def?.hasAttachments ? <ViewAttachmentsDownload view={activeView} />
             : searchActive && searchHasAttachments && <ViewAttachmentsDownload rows={searchResults} name={t('list.searchResults')} />}
-          <MailListHeaderTools onOpenMail={onOpenMail} explorer={isExplorer} searchActive={searchActive && !activeViewId} showSearch={showSearch} onSearchMailbox={searchMailbox}
-            onToggleSearch={() => { // closing a box no search ran in gives the Explorer back
-              if (showSearch && !searchActive) useSearchStore.getState().setSearchInList?.(false);
-              setShowSearch(!showSearch);
-            }} />
+          <ListHeaderActions {...listActions} {...{ onOpenMail, activeViewId, showSearch, searchMailbox, extra, setExtra, hits }} />
         </div>
-        <MailboxCustodyStatus vaultShare={vaultShare} vaultShareLabel={vaultShareLabel} searchActive={searchActive || viewLoading} />
+        {!ReviewMailList && <MailboxCustodyStatus vaultShare={vaultShare} vaultShareLabel={vaultShareLabel} searchActive={searchActive || viewLoading} />}
       </div>
       <FolderTabs />
-      <ControlToolbar className="mail-list-toolbar" role="toolbar" aria-label={t('workspace.listControls')}>
-        {/* Searching has already narrowed the list to the hits, so "select
-            messages" means those hits — the bulk modal asks a different
-            question (a date range over the whole mailbox) and cannot see the
-            search at all. */}
-        {EditMessages && !isExplorer && emailListGrouping !== 'sender' ?
-          <EditMessages active={editingList || selectedEmailIds.size > 0} onChange={next => {
-            if (!next) clearSelection();
-            setEditingList(next);
-          }} /> :
-        <Button variant="ghost" icon size="sm" className="shrink-0"
-          title={allSelected ? t('workspace.clearSelection') : t('workspace.selectMessages')}
-          aria-label={allSelected ? t('workspace.clearSelection') : t('workspace.selectMessages')}
-          onClick={() => allSelected ? clearSelection()
-            : searchActive ? selectAllShown()
-            : openBulkModal()}>
-          {allSelected ? <CheckSquare size={18} className="text-mail-accent-text" /> : <Square size={18} />}
-        </Button>}
-        <ControlToggle type="button" data-testid="unread-filter-toggle" onClick={toggleUnreadOnly}
-          className={`mail-toolbar-button ${unreadOnly ? 'is-active' : ''}`}
-          title={unreadOnly ? t('list.showAllMessages') : t('list.showUnreadOnly')} aria-pressed={unreadOnly}>
-          <Mail size={14} /><span className="mail-toolbar-label">{t('workspace.unread')}</span>
-        </ControlToggle>
-        {!isExplorer && <ControlToggle type="button" onClick={() => setEmailListGrouping(emailListGrouping === 'chronological' ? 'sender' : 'chronological')}
-          className={`mail-toolbar-button ${emailListGrouping === 'sender' ? 'is-active' : ''}`}
-          aria-pressed={emailListGrouping === 'sender'}
-          title={emailListGrouping === 'sender' ? t('list.switchChronologicalView') : t('list.groupSender')}>
-          <Users size={14} /><span className="mail-toolbar-label">{t('workspace.senders')}</span>
-        </ControlToggle>}
-        {!isExplorer && emailListGrouping === 'chronological' && <TimelineToggle on={timelineVisible} onToggle={toggleTimelineVisible} />}
-        {/* Every mode: the hide filters the folder's rows, which the explorer
-            draws too. Icon-only at every width, like Reset: its words are its
-            name and tooltip, so the labelled toolbar never has to fit them. */}
-        {hideToggleOffered && <HideViewMailButton />}
-        {/* The switch is pinned to the right edge and always last: the controls
-            before it come and go with the mode, and it must not move under the
-            pointer when they do. */}
-        <ListViewSwitch explorer={isExplorer} onList={() => setListView('list')}
-          onExplorer={() => { useSearchStore.getState().setSearchInList?.(false); setListView('explorer'); setShowSearch(false); }}>
-          {/* Inside a view both buttons switch that view only; Reset takes it
-              back to how it was saved. It is there from the start, icon-only
-              and disabled until the view differs, so a click on Timeline or
-              List never adds a control and never reflows the toolbar. */}
-          {viewConfig && <button type="button" data-testid="view-reset-layout" className="mail-toolbar-button"
-            disabled={!viewConfig.overridden} aria-label={t('views.resetLayout')} title={t('views.resetLayoutHint')}
-            onClick={() => clearViewOverride(activeView.id)}>
-            <RotateCcw size={14} /></button>}
-        </ListViewSwitch>
-      </ControlToolbar>
-
+      {!ReviewMailList && <ListToolbar {...listActions} {...{ allSelected, selectAllShown, openBulkModal }} />}
+      {editingList && <ListEditBar {...{ selectionRows, setEmailsSelected, selectedEmailIds, selKey, datesOpen, setDatesOpen, clearSelection, setEditingList }} />}
+      {datesOpen && <DateSelection rows={selectionRows} selected={selectedEmailIds} selKey={selKey}
+        scope={unifiedGroup && activeMailbox === 'UNIFIED' ? pa(mailboxTitle, 'name') : mailboxTitle}
+        loaded={loaded} total={total}
+        onLoadMore={!searchActive && !isExplorer && viewMode !== 'local' && hasMoreEmails ? loadMoreEmails : null}
+        loadingMore={loadingMore}
+        onBulk={!import.meta.env.ARIA_PHONE && !searchActive && !isExplorer && !activeViewId ? openBulkModal : null}
+        dateRange={isExplorer ? null : dateRange} onClose={() => setDatesOpen(false)} />}
+      {ReviewMailList && <ActiveFilters {...{ unreadOnly, toggleUnreadOnly, viewMode, extra, setExtra, isExplorer,
+        timelineVisible, emailListGrouping, setEmailListGrouping, toggleTimelineVisible }}
+        showList={() => setListView('list')} />}
       {/* Search Bar */}
       <AnimatePresence>
         {!isExplorer && (showSearch || (searchActive && !activeViewId)) && (
@@ -740,7 +728,14 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
             id="mail-search-panel" className="border-b border-mail-border bg-mail-surface/50 relative z-20 flex-shrink-0"
           >
             <div className="px-4 py-3">
-              <SearchBar autoFocus={showSearch} />
+              <SearchBar
+                shown={eligible.size}
+                listFilters={{
+                  ...(extra.starred && { starred: true }),
+                  ...(extra.attachments && { hasAttachments: true }),
+                  ...(unreadOnly && { unread: true }),
+                }}
+                autoFocus={showSearch && document.documentElement.dataset.shell !== 'mobile'} />
             </div>
           </motion.div>
         )}
@@ -750,6 +745,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
       <div className="relative flex-1 min-h-0 flex flex-col">
       {/* Due follow-up reminders sit above the list, never in it. */}
       <FollowUpPinnedRows hidden={searchActive} />
+      {import.meta.env.ARIA_PHONE && !searchActive && !showSearch && !activeViewId && !isExplorer &&
+       !editingList && !selectedEmailIds.size && ['UNIFIED','INBOX'].includes(activeMailbox) && <MobileInboxTip />}
       {/* So do MailVault's own notes about Premium; the daily tips sit in the list below, unless it
           has no time order to place them in. */}
       <LifecyclePinnedRows hidden={searchActive || isExplorer} tips={pinTips} />
@@ -781,7 +778,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
         ) : viewLoading ? (
           skeletonRows
         ) : isExplorer ? (
-          <ExplorerView renderMailGrid={renderMailGrid} emails={searchActive ? searchResults : sortedEmails}
+          <ExplorerView onShown={setBranch} renderMailGrid={renderMailGrid} emails={searchActive ? searchResults : sortedEmails}
             conversationEmails={mergedEmails || (searchActive ? searchResults : sortedEmails)}
             context={explorerContext} rootLabel={activeViewId ? mailboxTitle : searchActive ? t('list.searchResults') : activeMailbox === 'UNIFIED' ? (unifiedGroup ? pa(unifiedGroup, 'name') : t('sidebar.allInboxes')) : activeMailbox === 'INBOX' ? t('sidebar.inbox') : decodeImapUtf7(activeMailbox)}
             unreadOnly={unreadOnly} selectedEmailId={selectedEmailId} unreadKeep={unreadKeep}
@@ -891,7 +888,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
             </div>
           ) : senderGroups.length === 0 ? null : (
             <SenderRows virtualizer={senderVirtualizer} items={senderFlatItems} label={mailboxTitle}>
-              {item => <>
+              {item => <SenderSelection item={item} editing={editingList || selectedEmailIds.size > 0}
+                eligible={eligible} selected={selectedEmailIds} keyOf={selKey} change={setEmailsSelected}>
                     {item.type === 'sender' && (
                       <button
                         aria-expanded={expandedSender === item.sender.senderEmail}
@@ -1107,7 +1105,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                         </div>
                       </div>
                     )}
-              </>}
+              </SenderSelection>}
             </SenderRows>
           )
         ) : ReviewMailList ? (
@@ -1251,21 +1249,21 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
       )}
       </div>
 
-      {/* View Mode Legend — three glyphs and one modifier, each explaining
-          itself on hover or focus. Not one row per state: the dot is a
-          modifier, and showing it as one is what teaches the composition. */}
-      <div className="mail-state-legend px-4 py-2.5 border-t border-mail-border bg-mail-surface/50
-                      flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-mail-text-muted flex-shrink-0">
-        {LEGEND_ENTRIES().map(entry => (
-          <StateTooltip key={entry.id} label={entry.label} detail={entry.detail} state={entry.id} testId="legend-state-icon">
-            <span className="flex items-center gap-1.5 whitespace-nowrap leading-none">
-              {entry.glyph}
-              <span>{entry.text}</span>
-            </span>
-          </StateTooltip>
-        ))}
-      </div>
-
+      {ReviewMailList ? (
+        <DeskStorage {...{ vaultShare, vaultShareLabel, dateRange, viewMode }} searchActive={searchActive || viewLoading || isExplorer} />
+      ) : (
+        <div className="mail-state-legend px-4 py-2.5 border-t border-mail-border bg-mail-surface/50
+                        flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-mail-text-muted flex-shrink-0">
+          {LEGEND_ENTRIES().map(entry => (
+            <StateTooltip key={entry.id} label={entry.label} detail={entry.detail} state={entry.id} testId="legend-state-icon">
+              <span className="flex items-center gap-1.5 whitespace-nowrap leading-none">
+                {entry.glyph}
+                <span>{entry.text}</span>
+              </span>
+            </StateTooltip>
+          ))}
+        </div>
+      )}
       <BulkSelectionBubble />
       <BulkOperationsModal
         isOpen={bulkModalOpen}

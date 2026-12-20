@@ -2,7 +2,7 @@
 // desktop daemon's settings document into web storage.
 import {daemonCall,requestNotificationPermission} from '../mobile/transport';
 import {readAccountGroups} from '../mobile/accountGroups';
-import {PREF_DEFAULTS} from '../mobile/prefs';
+import {PREF_DEFAULTS,readSidebarPrefs} from '../mobile/prefs';
 
 const stores = new Map();
 let queue = Promise.resolve();
@@ -14,39 +14,111 @@ const themeFields = ['theme', 'palette', 'customPalette'];
 // Each account's send-as settings, kept in the engine's account settings (`aliases` with their
 // source and own signature, `dismissedAliases`, `sendAs`): the desktop store's maps by account id.
 const SENDING={aliases:'aliases',dismissedAliases:'dismissedAliases',sendAsAddresses:'sendAs'};
-// None read (an engine error) leaves the lists empty rather than stop the launch.
-async function sending(){
-  const out={aliases:{},dismissedAliases:{},sendAsAddresses:{}};
+const NOTIFY={enabled:'notify',folders:'notifyFolders',quietHours:'quietHours'};
+// Fetch the notification rules with the account's sending identities. If one
+// account disappears during startup, keep the others' settings intact.
+async function readAccounts(){
+  const out={aliases:{},dismissedAliases:{},sendAsAddresses:{},rules:{}};
   try {
     const accounts=(await daemonCall('mobile.accounts.list'))?.accounts||[];
     await Promise.all(accounts.map(async a=>{
-      const s=await daemonCall('mobile.accountSettings.get',{accountId:a.id});
-      if(!s)return;
-      for(const [field,name] of Object.entries(SENDING))out[field][a.id]=s[name];
+      try {
+        const s=await daemonCall('mobile.accountSettings.get',{accountId:a.id});
+        if(!s)return;
+        for(const [field,name] of Object.entries(SENDING))out[field][a.id]=s[name];
+        out.rules[a.id]={
+          enabled:s.notify!==false,
+          folders:Array.isArray(s.notifyFolders)?s.notifyFolders:['INBOX'],
+          quietHours:s.quietHours??null,
+        };
+      } catch (error) {
+        console.warn('[storage] account settings not read:', error?.message || error);
+      }
     }));
   } catch (error) {
-    console.warn('[storage] account send-as settings not read:', error?.message || error);
-    return {aliases:{},dismissedAliases:{},sendAsAddresses:{}};
+    console.warn('[storage] accounts not read:', error?.message || error);
   }
   return out;
 }
 
+// A damaged or older lesson record must never stop the phone from opening.
+export function readLessons(value) {
+  const initial = { enabled: false, completed: [], skipDay: null };
+  if (!value) return initial;
+  try {
+    const { enabled, completed, skipDay } = JSON.parse(value);
+    if (!Array.isArray(completed)) return initial;
+    return {
+      enabled: enabled === true,
+      completed: [...new Set(completed.filter(id => ['preview', 'swipe', 'thread'].includes(id)))],
+      skipDay: typeof skipDay === 'string' ? skipDay : null,
+    };
+  } catch { return initial; }
+}
+
+// Private history lives only in mobile.db. Skip unsafe or oversized entries
+// before writing so one pasted query cannot prevent other preferences saving.
+// Keep the history bounds aligned with settings.rs and the shared store.
+const utf8 = new TextEncoder();
+const filterTypes = new Set(['sender', 'folder', 'dateRange', 'hasAttachments']);
+const historyText = value => typeof value === 'string' && value.trim() &&
+  !/[\r\n\0]/.test(value) && value.length <= 4096 && utf8.encode(value).length <= 4096;
+function filterRecord(entry) {
+  return entry && filterTypes.has(entry.type) && historyText(entry.value) &&
+    Number.isSafeInteger(entry.timestamp) && entry.timestamp >= 0 && Object.keys(entry).length === 3;
+}
+function boundedHistory(value, max, valid) {
+  const entries = [];
+  let bytes = 2; // JSON brackets
+  if (Array.isArray(value)) for (const entry of value) {
+    if (!valid(entry)) continue;
+    bytes += utf8.encode(JSON.stringify(entry)).length + (entries.length ? 1 : 0);
+    if (bytes > 512 * 1024) break;
+    entries.push(entry);
+    if (entries.length === max) break;
+  }
+  return entries;
+}
+function searchPrefs(state) {
+  const number = (key, min, max) => Number.isInteger(state[key]) && state[key] >= min && state[key] <= max
+    ? state[key] : PREF_DEFAULTS[key];
+  const searchHistoryLimit = number('searchHistoryLimit', 20, 500);
+  return {
+    searchHistoryLimit,
+    filterHistoryPeriodDays: number('filterHistoryPeriodDays', 30, 365),
+    topFiltersLimit: number('topFiltersLimit', 1, 50),
+    emailListGrouping: state.emailListGrouping === 'sender' ? 'sender' : PREF_DEFAULTS.emailListGrouping,
+    searchHistory: boundedHistory(state.searchHistory, searchHistoryLimit, historyText),
+    filterUsageHistory: boundedHistory(state.filterUsageHistory, 1000, filterRecord),
+  };
+}
+
 export async function hydratePhone() {
-  const [values,prefs,ai,sendAs] = await Promise.all([daemonCall('mobile.settings.get'),daemonCall('mobile.prefs.get'),
-    Promise.resolve(daemonCall('mobile.ai.status')).catch(()=>null),sending()]);
-  const settings = {onboardingComplete:values.onboardingComplete,notificationSettings:{enabled:values.notifications==='on'},...sendAs};
+  const [values,prefs,ai,{rules,...sendAs}] = await Promise.all([daemonCall('mobile.settings.get'),daemonCall('mobile.prefs.get'),
+    Promise.resolve(daemonCall('mobile.ai.status')).catch(()=>null),readAccounts()]);
+  const settings = {onboardingComplete:values.onboardingComplete,...sendAs};
   // Desktop's Settings > AI: the phone's one provider, an endpoint. `endpointConsented` is the
   // engine's record of a review of this URL.
   const pref=key=>prefs[key]??PREF_DEFAULTS[key];
   settings.aiSettings={enabled:!!pref('aiEnabled'),provider:'endpoint',endpointUrl:pref('aiEndpointUrl'),endpointModel:pref('aiEndpointModel'),
     skipPreview:!!pref('aiSkipPreview'),endpointConsented:!!ai?.reviewed};
+  settings.mobileLearning = readLessons(pref('mobileLessonState'));
+  settings.notificationSettings={
+    enabled:values.notifications==='on',
+    showPreview:values.notificationPreview!==false,
+    sound:pref('mailChime'),
+    accounts:rules,
+    importantSenders:Array.isArray(prefs.importantSenders)?prefs.importantSenders:[],
+  };
   if(values.language)settings.language=values.language;
   const theme={};
   for(const key of Object.keys(PREF_DEFAULTS)){
-    if(key in prefs)(themeFields.includes(key)?theme:settings)[key]=prefs[key];
+    if(key in prefs && !['mobileLessonState', 'mailChime'].includes(key))(themeFields.includes(key)?theme:settings)[key]=prefs[key];
   }
+  Object.assign(settings, searchPrefs(prefs));
   // The desktop fresh-install preset hides Views. Respect the phone's own pick.
   settings.sidebarHidden=prefs.sidebarHidden??PREF_DEFAULTS.sidebarHidden;
+  Object.assign(settings,readSidebarPrefs(prefs));
   const {list,members}=readAccountGroups(prefs);
   const attributes=field=>Object.fromEntries(list.filter(g=>g[field]).map(g=>[g.name.toLocaleLowerCase(),g[field]]));
   settings.accountGroups=members;
@@ -72,11 +144,15 @@ function enginePrefs(name,state){
       collapsed:!!state.collapsedAccountGroups?.[name]};
   });
   const ai=state.aiSettings||{};
-  return {...state,accountGroups:{list,members:state.accountGroups||{}},
+  return {...state,
+    ...(state.mobileLearning && {mobileLessonState:JSON.stringify(state.mobileLearning)}),
+    ...(state.notificationSettings?.sound && {mailChime:state.notificationSettings.sound}),
+    accountGroups:{list,members:state.accountGroups||{}},
     ...(state.aiSettings?{aiEnabled:!!ai.enabled,aiEndpointUrl:ai.endpointUrl??'',aiEndpointModel:ai.endpointModel??'',aiSkipPreview:!!ai.skipPreview}:{})};
 }
-// What changed in each account's send-as settings, as account settings writes.
-function sendingWrites(before,after){
+// Patch only changed fields. In particular, re-sending a default folder list
+// while changing quiet hours would drop the engine's other watched folders.
+function accountWrites(before,after){
   const writes={};
   for(const [field,name] of Object.entries(SENDING)){
     if(!(field in before)||!(field in after))continue;
@@ -84,14 +160,41 @@ function sendingWrites(before,after){
       if(value!==undefined&&JSON.stringify(before[field]?.[id])!==JSON.stringify(value))(writes[id]??={})[name]=value;
     }
   }
+  for(const [id,rule] of Object.entries(after.notificationSettings?.accounts||{})){
+    const previous=before.notificationSettings?.accounts?.[id];
+    for(const [field,name] of Object.entries(NOTIFY)){
+      const value=rule?.[field];
+      if(value===undefined||JSON.stringify(previous?.[field])===JSON.stringify(value))continue;
+      // The time field can briefly be blank while the user is editing it.
+      if(field==='quietHours'&&value&&(!value.start||!value.end))continue;
+      (writes[id]??={})[name]=value;
+    }
+  }
   return writes;
 }
 async function commit(name,rawBefore,rawAfter) {
   const before=enginePrefs(name,rawBefore),after=enginePrefs(name,rawAfter);
   const delta={};
+  if(name===settingsKey){
+    // The native notification renderer reads this separately from prefs.
+    // Save privacy changes even if another preference or permission fails.
+    const {showPreview,importantSenders}=after.notificationSettings||{};
+    if(typeof showPreview==='boolean'&&showPreview!==before.notificationSettings?.showPreview){
+      await daemonCall('mobile.settings.set',{notificationPreview:showPreview});
+    }
+    if(Array.isArray(importantSenders)&&JSON.stringify(importantSenders)!==JSON.stringify(before.notificationSettings?.importantSenders)){
+      delta.importantSenders=importantSenders;
+    }
+  }
   for(const key of Object.keys(PREF_DEFAULTS)){
     if(themeFields.includes(key)!==(name===themeKey)||!(key in after))continue;
-    if(key in before && JSON.stringify(before[key])!==JSON.stringify(after[key]))delta[key]=after[key];
+    if((key in before || key === 'previewTextRecognition') && JSON.stringify(before[key])!==JSON.stringify(after[key]))delta[key]=after[key];
+  }
+  const trimSearches = delta.searchHistoryLimit < before.searchHistoryLimit;
+  if (name === settingsKey && ('searchHistory' in delta || 'filterUsageHistory' in delta || trimSearches)) {
+    const next = searchPrefs(rawAfter);
+    if ('searchHistory' in delta || trimSearches) delta.searchHistory = next.searchHistory;
+    if ('filterUsageHistory' in delta) delta.filterUsageHistory = next.filterUsageHistory;
   }
   if(Object.keys(delta).length)await daemonCall('mobile.prefs.set',delta);
   if(name!==settingsKey)return;
@@ -105,7 +208,7 @@ async function commit(name,rawBefore,rawAfter) {
     settings.notifications=enabled?'on':'off';
   }
   if(Object.keys(settings).length)await daemonCall('mobile.settings.set',settings);
-  for(const [accountId,values] of Object.entries(sendingWrites(rawBefore,rawAfter)))await daemonCall('mobile.accountSettings.set',{accountId,values});
+  for(const [accountId,values] of Object.entries(accountWrites(rawBefore,rawAfter)))await daemonCall('mobile.accountSettings.set',{accountId,values});
 }
 export const safeStorage={
   getItem:name=>stores.get(name)??null,

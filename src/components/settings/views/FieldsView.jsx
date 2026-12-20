@@ -9,11 +9,12 @@
 // `onMove(accountId, fieldId, delta)`, `onCopy(fieldIds, accountId)` and `optionUsage(fieldId)`
 // (a promise of `{ optionId: count }`). `explainerKey` names the line under the heading (the
 // phone's says where it keeps them).
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Trash2, Globe, User, ChevronUp, ChevronDown } from 'lucide-react';
 import { SettingsCard } from '../../ui/SettingsForm';
 import { accountSections } from '../../ui/emailSelectorModel';
 import { useT, useViewEnv } from './viewContext';
+import './fields.css';
 
 const KINDS = ['select', 'multi_select', 'date', 'checkbox', 'text'];
 const GLOBAL = '*';
@@ -38,16 +39,16 @@ function OptionEditor({ field, onSave, usageOf }) {
     setOptions(field.options || []);
   }
 
-  const apply = (next) => {
+  const apply = async (next) => {
     setOptions(next);
-    onSave(next);
+    if (await onSave(next) === null) setOptions(current => current === next ? options : current);
   };
 
+  const taken = options.some(option => option.label.toLocaleLowerCase() === label.trim().toLocaleLowerCase());
   const add = (event) => {
     event.preventDefault();
     const trimmed = label.trim();
     if (!trimmed) return;
-    const taken = options.some(option => option.label.toLocaleLowerCase() === trimmed.toLocaleLowerCase());
     if (taken) return;
     setLabel('');
     apply([...options, {
@@ -89,14 +90,25 @@ function OptionEditor({ field, onSave, usageOf }) {
       <input data-testid={`new-option-${field.id}`} value={label} maxLength={80}
         placeholder={t('fields.newOption')} aria-label={t('fields.newOption')}
         onChange={event => setLabel(event.target.value)} />
+      {label.trim() && <button type="submit" disabled={taken}>{t('settings.accounts.aliases.add')}</button>}
     </form>
   </span>;
 }
 
 /// The custom fields of one account: what they are called, what kind of
 /// answer they take, and whether every account shares them.
-export function FieldsView({
-  accountId, accounts = [], accountRows = null, fields = {}, onLoad, onSave, onDelete, onMove, onCopy, optionUsage,
+export function FieldsView({ accountId: active, accounts = [], ...props }) {
+  const [choice, setChoice] = useState(null);
+  const accountId = accounts.find(account => account.id === choice)?.id
+    || accounts.find(account => account.id === active)?.id || accounts[0]?.id || active;
+  if (!accountId) return null;
+  // Switching accounts is local to this page. Discard drafts, pending deletion
+  // prompts and copy selections so none can be applied to a different account.
+  return <AccountFields key={accountId} {...props} accountId={accountId} accounts={accounts} onAccount={setChoice} />;
+}
+
+function AccountFields({
+  accountId, onAccount, accounts, accountRows = null, fields = {}, onLoad, onSave, onDelete, onMove, onCopy, optionUsage,
   explainerKey = 'fields.explainer',
 }) {
   const t = useT();
@@ -106,6 +118,7 @@ export function FieldsView({
   const [confirming, setConfirming] = useState(null);
   const [copyFrom, setCopyFrom] = useState('');
   const [picked, setPicked] = useState([]);
+  const pending = useRef(new Map());
 
   useEffect(() => { if (accountId) onLoad(accountId); }, [accountId, onLoad]);
   useEffect(() => { if (copyFrom) onLoad(copyFrom); }, [copyFrom, onLoad]);
@@ -124,19 +137,32 @@ export function FieldsView({
       scope: accountId,
       name: trimmed,
       kind,
-      options: kind === 'select' || kind === 'multi_select' ? [] : [],
+      options: [],
       position: schema.length,
     });
   };
 
-  /// Sharing is a scope change, not a copy: the field keeps its id, so every
-  /// value already given to it stays attached.
-  const toggleScope = (field) => onSave(accountId, {
-    ...field,
-    scope: field.scope === GLOBAL ? accountId : GLOBAL,
-  });
+  // A blur may save a name just before the next button changes options or
+  // scope. Keep the latest full definition while the store is refreshing.
+  const edit = async (field, patch) => {
+    const next = { ...(pending.current.get(field.id) || field), ...patch };
+    pending.current.set(field.id, next);
+    try {
+      return await onSave(accountId, next);
+    } finally {
+      if (pending.current.get(field.id) === next) pending.current.delete(field.id);
+    }
+  };
 
-  const saveOptions = (field, options) => onSave(accountId, { ...field, options });
+  const rename = async (field, input) => {
+    const name = input.value.trim() || field.name;
+    input.value = name;
+    if (name === field.name) return;
+    const saved = await edit(field, { name });
+    if (saved === null && input.value === name) input.value = field.name;
+  };
+
+  const toggleScope = field => edit(field, { scope: field.scope === GLOBAL ? accountId : GLOBAL });
 
   /// Where a field sits inside its own scope. The list renders the global
   /// fields before the account's own, so a button at the end of a group would
@@ -156,9 +182,23 @@ export function FieldsView({
     <div className="sidebar-section-heading"><h2>{t('fields.section')}</h2></div>
     <p className="text-xs text-mail-text-muted">{t(explainerKey)}</p>
 
+    {accounts.length > 1 && <div className="fields-account">
+      <AccountPicker testId="fields-account" ariaLabel={t('settings.storage.account')} value={accountId}
+        sections={accountRows || accountSections(accounts)} onChange={onAccount} />
+    </div>}
+
     <ul className="fields-list">
       {schema.map(field => <li key={field.id} className="fields-row" data-testid={`field-row-${field.id}`}>
-        <span className="fields-row-name">{field.name}</span>
+        <input key={field.name} className="fields-row-name" defaultValue={field.name}
+          maxLength={80} aria-label={t('fields.rename', { name: field.name })}
+          onBlur={event => rename(field, event.currentTarget)}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing || !['Escape', 'Enter'].includes(event.key)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.key === 'Escape') event.currentTarget.value = field.name;
+            event.currentTarget.blur();
+          }} />
         <span className="fields-row-kind">{t(`fields.kind.${field.kind}`)}</span>
         <button type="button" data-testid={`field-move-up-${field.id}`} aria-label={t('fields.moveUp')}
           disabled={!canMoveUp(field)} onClick={() => onMove(accountId, field.id, -1)}>
@@ -183,7 +223,7 @@ export function FieldsView({
             <Trash2 size={12} />
           </button>}
         {(field.kind === 'select' || field.kind === 'multi_select')
-          && <OptionEditor field={field} onSave={options => saveOptions(field, options)} usageOf={optionUsage} />}
+          && <OptionEditor field={field} onSave={options => edit(field, { options })} usageOf={optionUsage} />}
       </li>)}
     </ul>
 

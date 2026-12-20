@@ -1,4 +1,5 @@
 import { prepareMailto } from '../services/composePrep';
+import { parseMailto } from './mailtoPolicy';
 // ── mailto: links in a message body open compose, not the OS mail client ──
 //
 // The body renders in an iframe, so its click handler cannot reach App's
@@ -27,8 +28,13 @@ async function deliver(owner = bridgeOwner) {
     const intent = pendingIntents[0];
     if (intent.shell && !owner) return;
     let result;
-    try { result = await prepareMailto(intent.href, intent.accountId, { isCurrent: current }); }
-    catch (error) { if (!current()) return; throw error; }
+    try {
+      // The phone prepares a draft locally. Both OS links
+      // and links in a message use the same escaped, field-limited prefill.
+      result = import.meta.env.ARIA_PHONE
+        ? { initialData: parseMailto(intent.href, intent.accountId) }
+        : await prepareMailto(intent.href, intent.accountId, { isCurrent: current });
+    } catch (error) { if (!current()) return; throw error; }
     if (!current()) return;
     if (result.initialData) opener(result.initialData);
     pendingIntents.shift();
@@ -40,7 +46,7 @@ export function retryMailtoCompose() {
 
 export function setMailtoComposeOpener(fn, options = {}) { _opener = fn; openerGeneration++; onError = options.onError || null; }
 
-export { parseMailto } from './mailtoPolicy';
+export { parseMailto };
 
 /**
  * Open compose prefilled from a `mailto:` href. False when the href is not a
@@ -134,11 +140,6 @@ export function plainTextBodyHtml(text) {
  * and `ready` for tests and anyone who needs the first drain to have landed.
  */
 export function startMailtoBridge({ invoke, listen, onError: reportError }) {
-  // Only the desktop Rust shell registers take_pending_mailto. In-message
-  // links use openMailtoCompose independently of this OS handoff.
-  if (import.meta.env.ARIA_PHONE) {
-    return { ready: Promise.resolve(), retry: async () => {}, stop: () => {} };
-  }
   const owner = { active: true };
   bridgeOwner = owner;
   let unlisten = null;
