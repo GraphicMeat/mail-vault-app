@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: in dark mode, HTML mail with white cards on a light grey page (such as Google Cloud notices) showed a patchwork of different dark boxes. Near-white backgrounds now share one dark shade, in the reader and in dark exports.
+
 - Fixed: Social export was greyed out when exporting a conversation (from its row or the Export thread button). It is offered there too and makes an image of the message open in the reader, or the newest one.
 
 - Fixed: message previews in the list were missing for many messages. Rows on screen now fetch their preview when none is stored, from the local copy or, for mail only on the server, from its text part without marking it read. HTML-only mail previews its text, and Outlook (Graph) and JMAP accounts show the provider's preview straight away.

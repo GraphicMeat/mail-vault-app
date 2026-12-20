@@ -53,6 +53,55 @@ export function stripInlineColorImportant(html) {
     .replace(/style\s*=\s*'([^']*)'/gi, (_m, css) => `style='${dropPriority(css)}'`);
 }
 
+// Dark Reader darkens every light background by its own lightness, so a mail
+// that layers #ffffff cards on a #f8f9fa page renders as a patchwork of
+// slightly different dark boxes. In dark mode a neutral near-white background
+// (every channel >= 224, channels within 16 of each other) becomes plain
+// white, so Dark Reader paints all of them the one palette background.
+// Tinted (#e8f0fe), mid and dark backgrounds keep their colour. Only
+// `bgcolor`, and `background`/`background-color` in style attributes and
+// <style> blocks, are touched: text that mentions a colour keeps its words.
+const NEAR_WHITE_NAMES = new Set(['white', 'whitesmoke', 'snow', 'ghostwhite']);
+const COLOR_TOKEN = /#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|\b[a-z]+\b/gi;
+const BG_DECL = /(^|[;{\s"'])(background(?:-color)?\s*:\s*)([^;}"'<]*)/gi;
+
+function toRgb(token) {
+  const c = token.toLowerCase();
+  if (NEAR_WHITE_NAMES.has(c)) return [255, 255, 255];
+  if (c[0] === '#') {
+    const h = c.slice(1);
+    if (h.length === 3) return [...h].map((d) => parseInt(d + d, 16));
+    if (h.length === 6) return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+    if (h.length === 8 && h.slice(6) === 'ff') return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+    return null;
+  }
+  const m = c.match(/^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)\s*(?:[,/]\s*([\d.]+%?)\s*)?\)$/);
+  if (!m) return null;
+  if (m[4] !== undefined && parseFloat(m[4]) < (m[4].endsWith('%') ? 100 : 1)) return null;
+  return [m[1], m[2], m[3]].map(Number);
+}
+
+function isNearWhite(token) {
+  const rgb = toRgb(token);
+  if (!rgb) return false;
+  return Math.min(...rgb) >= 224 && Math.max(...rgb) - Math.min(...rgb) <= 16;
+}
+
+const flattenColor = (token) => (isNearWhite(token) ? '#ffffff' : token);
+const flattenCss = (css) => css.replace(
+  BG_DECL,
+  (_m, lead, prop, value) => `${lead}${prop}${value.replace(COLOR_TOKEN, flattenColor)}`
+);
+
+export function flattenNearWhiteBackgrounds(html) {
+  if (!html) return html;
+  return html
+    .replace(/(\sbgcolor\s*=\s*)(["']?)([^"'\s>]+)\2/gi, (_m, attr, q, v) => `${attr}${q}${flattenColor(v)}${q}`)
+    .replace(/(style\s*=\s*")([^"]*)"/gi, (_m, open, css) => `${open}${flattenCss(css)}"`)
+    .replace(/(style\s*=\s*')([^']*)'/gi, (_m, open, css) => `${open}${flattenCss(css)}'`)
+    .replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (_m, open, css, close) => `${open}${flattenCss(css)}${close}`);
+}
+
 // A mail's own dark-mode CSS must never fire in the reading pane.
 //
 // `@media (prefers-color-scheme: dark)` reads the OS appearance. Neither
@@ -154,11 +203,13 @@ export function buildEmailIframeHtml({ bodyHtml, themeTag = 'light', extraHead =
   // Inline `!important` colours outrank Dark Reader's override sheet — strip
   // their priority when DR is going to run (themeTag 'dark' is the single
   // signal every caller pairs with getDarkReaderInlineScripts()).
+  // Neutral near-white backgrounds collapse to one white in dark mode, so Dark
+  // Reader gives them one dark shade, not a patchwork.
   // The mail's own dark variant is suppressed in BOTH themes: rendered light it
   // paints black on black, rendered dark it leaves Dark Reader nothing light to
   // invert.
   const body = keepImageProportions(neutralizeEmailDarkScheme(
-    themeTag === 'dark' ? stripInlineColorImportant(bodyHtml) : bodyHtml
+    themeTag === 'dark' ? flattenNearWhiteBackgrounds(stripInlineColorImportant(bodyHtml)) : bodyHtml
   ));
 
   // The CSP <meta> is the FIRST element in <head> so it governs everything that
