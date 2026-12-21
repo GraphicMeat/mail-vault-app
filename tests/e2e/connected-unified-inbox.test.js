@@ -217,7 +217,8 @@ describe('Unified Inbox', function () {
   it('opens a unified thread with every message drawn once', async function () {
     // The unified list is hundreds of rows across three accounts and only a
     // window of it is rendered, so this pages down until a thread row appears
-    // rather than reading the first screen and giving up.
+    // rather than reading the first screen and giving up. Vader's 700 newer
+    // messages come first, about a hundred screens of them, hence the short interval.
     let threadCount = 0;
     await browser.waitUntil(async () => {
       threadCount = await browser.execute(() => {
@@ -240,8 +241,8 @@ describe('Unified Inbox', function () {
         return 0;
       });
       if (!threadCount) return false;
-      return browser.execute(() => (document.body.textContent || '').includes('messages in thread'));
-    }, { timeout: 60_000, interval: 500, timeoutMsg: 'no multi-message thread row in the unified list' });
+      return browser.execute(() => !!document.querySelector('.reader-thread-heading h1'));
+    }, { timeout: 50_000, interval: 200, timeoutMsg: 'no multi-message thread row in the unified list' });
 
     const { headers, distinct } = await browser.execute(() => {
       const texts = [...document.querySelectorAll('[data-testid="thread-email-header"]')]

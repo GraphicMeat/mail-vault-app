@@ -47,10 +47,11 @@ describe('View builder', function () {
   const headerNames = (name) => browser.execute((needle) =>
     (document.querySelector('[data-testid="sender-header"]')?.innerText || '').includes(needle), name);
 
+  /// A chip is a label around its checkbox: the word is on the label, the state on the input.
   const chips = () => browser.execute(() =>
-    [...document.querySelectorAll('[data-testid="view-builder-chips"] [role="checkbox"]')].map((chip) => ({
-      text: (chip.textContent || '').trim(),
-      checked: chip.getAttribute('aria-checked'),
+    [...document.querySelectorAll('[data-testid="view-builder-chips"] input[type="checkbox"]')].map((box) => ({
+      text: (box.closest('label').textContent || '').trim(),
+      checked: box.checked,
     })));
 
   const builderOpen = () => browser.execute(() =>
@@ -128,15 +129,15 @@ describe('View builder', function () {
     // None picked yet, and the first is a word of this email. Not compared
     // with the list asked above word for word: the indexer reaching the body
     // between the two asks changes which words survive.
-    expect(shown.every((c) => c.checked === 'false')).toBe(true);
+    expect(shown.every((c) => c.checked === false)).toBe(true);
     const term = shown[0].text;
     expect(`${SENDER_AUTH_SUBJECT} ${SENDER_AUTH_BODY}`.toLowerCase()).toContain(term);
 
     const before = (await listViews()).map((v) => v.id);
     expect(await browser.execute(() => document.querySelector('[data-testid="view-builder-new"]')?.disabled)).toBe(true);
 
-    await browser.execute(() => document.querySelector('[data-testid="view-builder-chips"] [role="checkbox"]').click());
-    await browser.waitUntil(async () => (await chips())[0]?.checked === 'true',
+    await browser.execute(() => document.querySelector('[data-testid="view-builder-chips"] input[type="checkbox"]').click());
+    await browser.waitUntil(async () => (await chips())[0]?.checked === true,
       { timeout: 5_000, timeoutMsg: `the chip "${term}" did not turn on` });
     await browser.waitUntil(async () => browser.execute(() =>
       document.querySelector('[data-testid="view-builder-new"]')?.disabled === false),
@@ -181,10 +182,10 @@ describe('View builder', function () {
     // The receiver: one tick keeps mail to Luke out of the chosen view, the
     // next lets it back.
     const tick = () => browser.execute((luke) => {
-      const chip = [...document.querySelectorAll('[data-testid="view-builder-recipients"] [role="checkbox"]')]
-        .find((el) => el.textContent.trim() === luke);
-      if (!chip || chip.disabled) return false;
-      chip.click();
+      const box = [...document.querySelectorAll('[data-testid="view-builder-recipients"] input[type="checkbox"]')]
+        .find((el) => el.closest('label').textContent.trim() === luke);
+      if (!box || box.disabled) return false;
+      box.click();
       return true;
     }, LUKE);
     const blockedIn = async () => (await listViews()).filter((v) => (v.def.excludeRecipients || []).includes(LUKE));

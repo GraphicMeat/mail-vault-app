@@ -26,7 +26,8 @@
  */
 
 import { waitForApp, reloadApp, waitForEmails, switchToFolder } from './helpers.js';
-import { clickSelectionAction } from './selectionBar.js';
+import { CONFIRM_DIALOG, clickSelectionAction, confirmSelectionDialog } from './selectionBar.js';
+import { clearSelection, listRows, toggleRows, showRow, freshSubjects } from './listRows.js';
 
 const LUKE = 'luke@mock.test';
 
@@ -38,55 +39,37 @@ describe('Search results carry their custody proof', function () {
   // Archived and nothing more: still on the server, and must stay grey.
   let plainSubject = null;
 
-  const rows = () => browser.execute(() =>
-    [...document.querySelectorAll('[data-testid="email-row"]')].map((row) => ({
-      text: (row.innerText || '').replace(/\s*\n\s*/g, ' | ').trim(),
-      icon: row.querySelector('[data-testid="msg-state-icon"]')?.getAttribute('data-state') || null,
-    })));
+  const rowFor = async (subject) => (await listRows()).find((r) => r.subject === subject);
 
-  const rowFor = async (subject) => (await rows()).find((r) => r.text.includes(subject));
-
-  const clickRowCheckbox = (subject) => browser.execute((needle) => {
-    for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-      if (!(row.innerText || '').includes(needle)) continue;
-      const box = row.querySelector('input[type="checkbox"]');
-      if (!box) return false;
-      box.click();
-      return true;
-    }
-    return false;
-  }, subject);
 
 
   async function archive(subject) {
-    expect(await clickRowCheckbox(subject)).toBe(true);
+    await showRow(subject);
+    expect(await toggleRows(subject)).toBe(1);
     expect(await clickSelectionAction('archive')).toBe(true);
-    await browser.waitUntil(async () => !!(await rowFor(subject))?.icon?.startsWith('archived'), {
+    await browser.waitUntil(async () => !!(await rowFor(subject))?.state?.startsWith('archived'), {
       timeout: 60_000, interval: 300,
       timeoutMsg: `"${subject}" never became an archived row`,
     });
+    // The bar leaves the row picked, and the next click on it would unpick it.
+    await clearSelection();
   }
 
   /** Archive, then destroy the server copy through the app — leaves `serverDeleted`. */
   async function archiveAndDeleteFromServer(subject) {
     await archive(subject);
-    expect(await clickRowCheckbox(subject)).toBe(true);
+    expect(await toggleRows(subject)).toBe(1);
     expect(await clickSelectionAction('deleteServer')).toBe(true);
-    // The confirmation's own button, told apart from the bar's by the title the
-    // bar buttons carry and the popover's do not.
-    const confirmed = await browser.execute(() => {
-      for (const btn of document.querySelectorAll('button')) {
-        const label = (btn.textContent || '').trim();
-        const isConfirm = label === 'Delete' || label === 'Delete from server';
-        if (isConfirm && btn.offsetHeight > 0 && !btn.getAttribute('title')) { btn.click(); return true; }
-      }
-      return false;
+    await browser.waitUntil(() => browser.execute((sel) =>
+      [...document.querySelectorAll(`${sel} button`)].at(-1)?.textContent.trim() === 'Delete from server', CONFIRM_DIALOG), {
+      timeout: 15_000, interval: 200, timeoutMsg: 'no confirmation offered "Delete from server"',
     });
-    expect(confirmed).toBe(true);
-    await browser.waitUntil(async () => !!(await rowFor(subject))?.icon?.startsWith('local-only'), {
+    expect(await confirmSelectionDialog()).toBe(true);
+    await browser.waitUntil(async () => !!(await rowFor(subject))?.state?.startsWith('local-only'), {
       timeout: 60_000, interval: 500,
       timeoutMsg: `"${subject}" never went gold in the folder list — nothing to search for yet`,
     });
+    await clearSelection();
   }
 
   /**
@@ -131,11 +114,9 @@ describe('Search results carry their custody proof', function () {
       timeout: 30_000, interval: 200,
       timeoutMsg: `Search (${folder}) for "${query}" never finished`,
     });
-    await browser.waitUntil(async () => !!(await rowFor(subject)), {
-      timeout: 30_000, interval: 300,
-      timeoutMsg: `Search (${folder}) never rendered a row for "${subject}"`,
-    });
-    return (await rowFor(subject)).icon;
+    // The results are more rows than the list draws at once.
+    await showRow(subject);
+    return (await rowFor(subject)).state;
   }
 
   before(async function () {
@@ -146,12 +127,13 @@ describe('Search results carry their custody proof', function () {
     // Two messages nothing else in the suite has claimed: neither already in
     // the vault (`saveEmailLocally` fails outright on a message the vault has
     // cached) nor already proven by an earlier spec. Oldest first, the way the
-    // other custody specs pick, so the newest fixtures stay free.
-    const fresh = (await rows()).filter((r) =>
-      /Luke message \d+/.test(r.text) && !r.icon?.startsWith('archived') && !r.icon?.startsWith('local-only'));
+    // other custody specs pick, so the newest fixtures stay free. The gold one
+    // leaves the server for good, and connected-search-provenance looks for
+    // "Luke message 3" there.
+    const fresh = (await freshSubjects(/^Luke message \d+$/)).filter((subject) => subject !== 'Luke message 3');
     expect(fresh.length).toBeGreaterThan(1);
-    goldSubject = fresh[fresh.length - 1].text.match(/Luke message \d+/)[0];
-    plainSubject = fresh[fresh.length - 2].text.match(/Luke message \d+/)[0];
+    goldSubject = fresh[fresh.length - 1];
+    plainSubject = fresh[fresh.length - 2];
 
     await archiveAndDeleteFromServer(goldSubject);
     await archive(plainSubject);

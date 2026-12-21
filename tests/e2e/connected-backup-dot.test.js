@@ -290,8 +290,9 @@ describe('The backup-drive dot', function () {
   });
 
   it('leads the share line with the vault, not with a bare count', async function () {
+    // The line is the label of the button that opens "Message locations".
     const text = await browser.execute(() =>
-      document.querySelector('[data-testid="email-list-vault-share"]')?.textContent?.trim() ?? null);
+      document.querySelector('.mail-list .desk-storage')?.textContent?.trim() ?? null);
     expect(text).not.toBe(null, 'no vault share line rendered');
     // The "loaded" suffix is conditional — it only shows while the window is
     // short of the server total.

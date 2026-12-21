@@ -14,6 +14,7 @@ import {
   LEGACY_HEADER_UID, LEGACY_HEADER, LEGACY_HEADER_MAILBOX,
 } from './mockImap.js';
 import { clickSelectionAction } from './selectionBar.js';
+import { listRows, toggleRows } from './listRows.js';
 
 const LUKE = 'luke@mock.test';
 const VADER = 'vader@mock.test';
@@ -35,39 +36,27 @@ const readIndex = async (accountId, mailbox) => {
   return got.failed ? got : { entries: got.ok ? JSON.parse(got.ok) : null };
 };
 
+/** What the daemon stamps on a vault row it lists (src-core row_identity); every other field is the record's own. */
+const vaultStamp = (accountId, mailbox) => ({ accountId, mailbox });
+/** The stamp of a cached header row whose folder generation was never recorded: it waits for a live proof. */
+const cachedStamp = (accountId, mailbox) => ({
+  accountId, mailbox, _accountId: accountId, _mailbox: mailbox, identityPending: true, nativeIdentity: null,
+});
+
 const byUid = (entries) => [...(entries || [])].sort((a, b) => a.uid - b.uid);
 const retired = (dir, name) => (existsSync(dir) ? readdirSync(dir).filter((n) => n.startsWith(`${name}.pre-db-`)) : []);
 
-// ── Copied verbatim from connected-search-index.test.js ──────────────────
-const rows = () => browser.execute(() =>
-  [...document.querySelectorAll('[data-testid="email-row"]')].map((row) => ({
-    text: (row.innerText || '').replace(/\s*\n\s*/g, ' | ').trim(),
-    icon: row.querySelector('[data-testid="msg-state-icon"]')?.getAttribute('data-state') || null,
-  })));
-
-const rowFor = async (subject) => (await rows()).find((r) => r.text.includes(subject));
-
-const clickRowCheckbox = (subject) => browser.execute((needle) => {
-  for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-    if (!(row.innerText || '').includes(needle)) continue;
-    const box = row.querySelector('input[type="checkbox"]');
-    if (!box) return false;
-    box.click();
-    return true;
-  }
-  return false;
-}, subject);
-
+const rowFor = async (subject) => (await listRows()).find((row) => row.subject === subject);
+const firstRow = async (pattern) => (await listRows()).map((row) => row.subject).find((subject) => pattern.test(subject));
 
 async function archive(subject) {
-  expect(await clickRowCheckbox(subject)).toBe(true);
+  expect(await toggleRows(subject)).toBe(1);
   expect(await clickSelectionAction('archive')).toBe(true);
-  await browser.waitUntil(async () => !!(await rowFor(subject))?.icon?.startsWith('archived'), {
+  await browser.waitUntil(async () => !!(await rowFor(subject))?.state?.startsWith('archived'), {
     timeout: 60_000, interval: 300,
     timeoutMsg: `"${subject}" never became an archived row`,
   });
 }
-// ────────────────────────────────────────────────────────────────────────
 
 describe('Custody store: migration', function () {
   this.timeout(300_000);
@@ -102,9 +91,9 @@ describe('Custody store: migration', function () {
 
     const got = await readIndex(luke.id, 'INBOX');
     expect(got.failed).toBeUndefined();
-    expect(byUid(got.entries).find((e) => e.uid === LEGACY_CUSTODY_UID)).toEqual(LEGACY_CUSTODY_ENTRY);
+    expect(byUid(got.entries).find((e) => e.uid === LEGACY_CUSTODY_UID)).toEqual({ ...LEGACY_CUSTODY_ENTRY, ...vaultStamp(luke.id, 'INBOX') });
     const nestedRead = await readIndex(luke.id, 'Projects/2026');
-    expect(nestedRead.entries).toEqual([LEGACY_NESTED_ENTRY]);
+    expect(nestedRead.entries).toEqual([{ ...LEGACY_NESTED_ENTRY, messageId: null, ...vaultStamp(luke.id, 'Projects/2026') }]);
     const status = await invoke('daemon_rpc', { method: 'custody_status', params: {} });
     expect(status.ok.available).toBe(true);
   });
@@ -128,7 +117,7 @@ describe('Custody store: migration', function () {
       params: { accountId: luke.id, mailbox: LEGACY_HEADER_MAILBOX, uids: [LEGACY_HEADER_UID] },
     });
     expect(headers.failed).toBeUndefined();
-    expect(headers.ok).toEqual([LEGACY_HEADER]);
+    expect(headers.ok).toEqual([{ ...LEGACY_HEADER, ...cachedStamp(luke.id, LEGACY_HEADER_MAILBOX) }]);
   });
 
   it('removes a cached UID in SQL so it cannot return on the next mailbox read', async function () {
@@ -152,11 +141,11 @@ describe('Custody store: migration', function () {
     await switchToFolder(LUKE, 'INBOX');
     await browser.waitUntil(async () => !!(await rowFor('Recorded by the JSON index')), { timeout: 60_000, interval: 300, timeoutMsg: 'the seeded vault message never listed' });
     const row = await rowFor('Recorded by the JSON index');
-    expect(row.icon).toMatch(/^local-only/); // serverDeleted: true came through the import
+    expect(row.state).toMatch(/^local-only/); // serverDeleted: true came through the import
   });
 
   it('archiving records in the store, not in a file', async function () {
-    const subject = (await rows()).map((r) => r.text).find((t) => /Luke message \d+/.test(t) && !/Recorded/.test(t)).match(/Luke message \d+/)[0];
+    const subject = await firstRow(/^Luke message \d+$/);
     await archive(subject);
     await browser.waitUntil(async () => {
       const got = await readIndex(luke.id, 'INBOX');
@@ -167,7 +156,7 @@ describe('Custody store: migration', function () {
 
   it("vader's archive lands in vader's records only", async function () {
     await switchToFolder(VADER, 'INBOX');
-    const subject = (await rows()).map((r) => r.text).find((t) => /Vader message \d+/.test(t)).match(/Vader message \d+/)[0];
+    const subject = await firstRow(/^Vader message \d+$/);
     vaderSubject = subject;
     await archive(subject);
     await browser.waitUntil(async () => ((await readIndex(vader.id, 'INBOX')).entries || []).some((e) => e.subject === subject), { timeout: 60_000, interval: 300, timeoutMsg: `"${subject}" never got a custody entry` });

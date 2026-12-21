@@ -30,8 +30,12 @@
 import { ImapFlow } from 'imapflow';
 import { waitForApp, reloadApp, waitForEmails, switchToFolder } from './helpers.js';
 import { MOCK_PASSWORD } from './mockImap.js';
-import { clickSelectionAction, confirmSelectionDialog } from './selectionBar.js';
+import { CONFIRM_DIALOG, clickSelectionAction, confirmSelectionDialog } from './selectionBar.js';
+import { clearSelection, listRows, toggleRows } from './listRows.js';
 import { wakeRows } from './rowMenu.js';
+
+// Not 1 to 5: Luke's Sent folder holds other mail under the same Message-IDs.
+const LUKE_MAIL = /^Luke message (?![1-5]$)\d+$/;
 
 describe('Custody claims', function () {
   this.timeout(240000);
@@ -42,13 +46,33 @@ describe('Custody claims', function () {
   // is on the wire either.
   const YODA = 'yoda@mock.test';
 
-  const rows = () => browser.execute(() =>
-    [...document.querySelectorAll('[data-testid="email-row"]')].map((row) => ({
-      text: (row.innerText || '').replace(/\s*\n\s*/g, ' | ').trim(),
-      icon: row.querySelector('[data-testid="msg-state-icon"]')?.getAttribute('data-state') || null,
-    })));
+  const rowFor = async (subject) => (await listRows()).find((r) => r.subject === subject);
 
-  const rowFor = async (subject) => (await rows()).find((r) => r.text.includes(subject));
+  /** Whether the open mailbox still holds the message, drawn or not. */
+  const listHolds = (subject) => browser.execute((wanted) =>
+    window.__MAIL_STORE__.getState().sortedEmails.some((e) => e.subject === wanted), subject);
+
+  /**
+   * Scroll to the end of the list. It draws only the rows near its viewport and
+   * a folder opens at the top, while every message this file uses is among the
+   * oldest: yoda's three newest uids are the fault fixtures.
+   */
+  const showOldestRows = () => browser.waitUntil(() => browser.execute(() => {
+    const last = [...document.querySelectorAll('.mail-list [data-testid="email-row"]')].at(-1);
+    let box = last?.parentElement;
+    while (box && !(box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+    if (!box) return !!last; // every row fits
+    const end = box.scrollHeight - box.clientHeight;
+    const settled = end - box.scrollTop < 2;
+    box.scrollTop = end;
+    return settled && last.getBoundingClientRect().top < box.getBoundingClientRect().bottom
+      && last.getBoundingClientRect().bottom > box.getBoundingClientRect().top;
+  }), { timeout: 15_000, interval: 300, timeoutMsg: 'the list never drew its oldest rows' });
+
+  async function openOldest(account) {
+    await switchToFolder(account, 'INBOX');
+    await showOldestRows();
+  }
 
   const bandText = () => browser.execute(() =>
     document.querySelector('[data-testid="email-custody-band"]')?.innerText || null);
@@ -130,26 +154,44 @@ describe('Custody claims', function () {
     }
   }
 
-  const clickRowCheckbox = (subject) => browser.execute((needle) => {
-    for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-      if (!(row.innerText || '').includes(needle)) continue;
-      const box = row.querySelector('input[type="checkbox"]');
-      if (!box) return false;
-      box.click();
-      return true;
-    }
-    return false;
-  }, subject);
+  /** Pick this row alone, whatever an earlier bar action left picked. */
+  async function pickRow(subject) {
+    await clearSelection();
+    expect(await toggleRows(subject)).toBe(1);
+  }
 
-  const openRow = (subject) => browser.execute((needle) => {
-    for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-      if (!(row.innerText || '').includes(needle)) continue;
-      row.click();
-      return true;
-    }
-    return false;
-  }, subject);
+  /** The bar's confirmation, held to the label its confirm button must carry. */
+  async function confirmWith(label) {
+    await browser.waitUntil(() => browser.execute((sel, wanted) =>
+      [...document.querySelectorAll(`${sel} button`)].at(-1)?.textContent.trim() === wanted, CONFIRM_DIALOG, label), {
+      timeout: 15_000, interval: 200, timeoutMsg: `no confirmation offered "${label}"`,
+    });
+    expect(await confirmSelectionDialog()).toBe(true);
+  }
 
+  /** Open the row and wait until the reader shows this message: a click right after a folder opens can be lost. */
+  async function openRow(subject) {
+    await clearSelection(); // while selection is on, a click picks the row instead
+    const open = () => browser.execute((wanted) => {
+      const row = [...document.querySelectorAll('.mail-list [data-testid="email-row"]')]
+        .find((el) => (el.querySelector('[data-testid="row-subject"]')?.textContent || '').trim() === wanted);
+      // A click right after the folder opened can mark the row and still leave the reader empty.
+      if (row && (!row.dataset.current || document.querySelector('.reader-welcome'))) row.click();
+      return !!row?.dataset.current
+        && (document.querySelector('.email-reader h1')?.textContent || '').includes(wanted);
+    }, subject);
+    try { return await browser.waitUntil(open, { timeout: 30_000, interval: 500 }); }
+    catch {
+      const at = await browser.execute(() => {
+        const s = window.__MAIL_STORE__.getState();
+        return { selectedEmailId: s.selectedEmailId, picked: [...s.selectedEmailIds], loading: s.loadingEmail, error: s.error,
+          mailbox: s.activeMailbox, editing: !!document.querySelector('.desk-edit-bar'),
+          rows: [...document.querySelectorAll('.mail-list [data-testid="email-row"]')].map((r) => `${r.innerText.replace(/\s+/g, ' ')} ${r.dataset.current || ''}`),
+          reader: document.querySelector('.email-reader, .reader-thread-heading, .reader-welcome')?.innerText.slice(0, 200) };
+      });
+      throw new Error(`"${subject}" never opened in the reader: ${JSON.stringify(at, null, 1)}`);
+    }
+  }
 
   /**
    * Archive ONE row through its own hover button — a different workflow from
@@ -161,14 +203,14 @@ describe('Custody claims', function () {
    * rebuilds from the vault files. Only the second could drop the stamp, so
    * only the second proves anything about it.
    *
-   * The button lives in a `group-hover:visible` strip — `visibility: hidden`,
-   * so it has a box and takes a synthetic click without a real hover.
+   * A row draws its actions only while selection is off.
    */
   async function archiveRowButton(subject) {
+    await clearSelection();
     await wakeRows();
     const clicked = await browser.execute((needle) => {
       for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-        if (!(row.innerText || '').includes(needle)) continue;
+        if ((row.querySelector('[data-testid="row-subject"]')?.textContent || '').trim() !== needle) continue;
         const btn = row.querySelector('[data-quick-action="archive"]');
         if (!btn) return false;
         btn.click();
@@ -177,7 +219,7 @@ describe('Custody claims', function () {
       return false;
     }, subject);
     expect(clicked).toBe(true);
-    await browser.waitUntil(async () => !!(await rowFor(subject))?.icon?.startsWith('archived'), {
+    await browser.waitUntil(async () => !!(await rowFor(subject))?.state?.startsWith('archived'), {
       timeout: 60_000, interval: 300,
       timeoutMsg: `"${subject}" never became an archived row after the row's own Archive button`,
     });
@@ -185,9 +227,9 @@ describe('Custody claims', function () {
 
   /** Archive the named row through the selection bar, and wait for the vault glyph. */
   async function archive(subject) {
-    expect(await clickRowCheckbox(subject)).toBe(true);
+    await pickRow(subject);
     expect(await clickSelectionAction('archive')).toBe(true);
-    await browser.waitUntil(async () => !!(await rowFor(subject))?.icon?.startsWith('archived'), {
+    await browser.waitUntil(async () => !!(await rowFor(subject))?.state?.startsWith('archived'), {
       timeout: 60_000, interval: 300,
       timeoutMsg: `"${subject}" never became an archived row`,
     });
@@ -195,18 +237,16 @@ describe('Custody claims', function () {
 
   /** Move the named row to the Bin — still on the server, just not in INBOX. */
   async function moveToBin(subject) {
-    expect(await clickRowCheckbox(subject)).toBe(true);
+    await pickRow(subject);
     expect(await clickSelectionAction('move')).toBe(true);
     await browser.waitUntil(async () => browser.execute(() =>
       !!document.querySelector('[data-testid="move-to-folder-dropdown"]')), {
       timeout: 10_000, interval: 200, timeoutMsg: 'Move-to-folder dropdown never opened',
     });
     const picked = await browser.execute(() => {
-      const dd = document.querySelector('[data-testid="move-to-folder-dropdown"]');
-      for (const btn of dd.querySelectorAll('button')) {
-        if (/^(Trash|Bin)$/i.test((btn.textContent || '').trim())) { btn.click(); return true; }
-      }
-      return false;
+      const bin = document.querySelector('[data-testid="move-folder-option"][data-path="Trash"]');
+      bin?.click();
+      return !!bin;
     });
     expect(picked).toBe(true);
   }
@@ -237,23 +277,23 @@ describe('Custody claims', function () {
     while (Date.now() < until) {
       try {
         const r = await rowFor(subject);
-        if (r?.icon) seen.add(r.icon);
+        if (r?.state) seen.add(r.state);
       } catch { /* a sample taken mid-navigation loses the context; skip it */ }
     }
     return [...seen];
   }
 
-  for (const [account, subjectRe] of [[LUKE, /Luke message \d+/], [YODA, /Yoda message \d+/]]) {
+  for (const [account, subjectRe] of [[LUKE, LUKE_MAIL], [YODA, /^Yoda message \d+$/]]) {
     describe(`${account}`, function () {
       it('keeps a vault row quiet — row and viewer — when the message only left the mailbox', async function () {
-        await switchToFolder(account, 'INBOX');
+        await openOldest(account);
 
-        // The OLDEST rendered row, not the newest: yoda's three newest uids are
+        // The OLDEST row, not the newest: yoda's three newest uids are
         // the fault fixtures (907 refuses its body, 908 is unreachable, 909
         // answers "no such uid"), and this test is about a healthy message.
-        const candidates = (await rows()).filter((r) => subjectRe.test(r.text));
+        const candidates = (await listRows()).filter((r) => subjectRe.test(r.subject));
         expect(candidates.length).toBeGreaterThan(0);
-        const subject = candidates[candidates.length - 1].text.match(subjectRe)[0];
+        const subject = candidates[candidates.length - 1].subject;
 
         await archive(subject);
         await moveToBin(subject);
@@ -276,9 +316,9 @@ describe('Custody claims', function () {
         // in the list is gold.
         await reloadApp();
         await waitForEmails();
-        await switchToFolder(account, 'INBOX');
+        await openOldest(account);
         // The vault copy stays under INBOX and re-derives from the vault.
-        await browser.waitUntil(async () => !!(await rowFor(subject))?.icon, {
+        await browser.waitUntil(async () => !!(await rowFor(subject))?.state, {
           timeout: 60_000, interval: 300,
           timeoutMsg: `"${subject}" lost its vault row after the move`,
         });
@@ -310,28 +350,18 @@ describe('Custody claims', function () {
 
   describe('after this app deletes the server copy', function () {
     it('turns the row gold and has the viewer say so too', async function () {
-      await switchToFolder(LUKE, 'INBOX');
-      const candidates = (await rows()).filter((r) => /Luke message \d+/.test(r.text) && !r.icon?.startsWith('archived'));
+      await openOldest(LUKE);
+      const candidates = (await listRows()).filter((r) => LUKE_MAIL.test(r.subject) && !r.state?.startsWith('archived'));
       expect(candidates.length).toBeGreaterThan(0);
-      const subject = candidates[candidates.length - 1].text.match(/Luke message \d+/)[0];
+      const subject = candidates[candidates.length - 1].subject;
 
       await archive(subject);
 
-      expect(await clickRowCheckbox(subject)).toBe(true);
+      await pickRow(subject);
       expect(await clickSelectionAction('deleteServer')).toBe(true);
-      // The confirmation's own button, told apart from the bar's by the title
-      // the bar buttons carry and the popover's do not.
-      const confirmed = await browser.execute(() => {
-        for (const btn of document.querySelectorAll('button')) {
-          const label = (btn.textContent || '').trim();
-          const isConfirm = label === 'Delete' || label === 'Delete from server';
-          if (isConfirm && btn.offsetHeight > 0 && !btn.getAttribute('title')) { btn.click(); return true; }
-        }
-        return false;
-      });
-      expect(confirmed).toBe(true);
+      await confirmWith('Delete from server');
 
-      await browser.waitUntil(async () => !!(await rowFor(subject))?.icon?.startsWith('local-only'), {
+      await browser.waitUntil(async () => !!(await rowFor(subject))?.state?.startsWith('local-only'), {
         timeout: 60_000, interval: 500,
         timeoutMsg: `"${subject}" never became a local-only row after Delete from server`,
       });
@@ -384,10 +414,10 @@ describe('Custody claims', function () {
      * `local-only` is an archived state whose id does not begin with "archived".
      */
     async function binnedVaultRow(account, subjectRe) {
-      await switchToFolder(account, 'INBOX');
-      const row = (await rows()).find((r) => subjectRe.test(r.text) && r.icon?.startsWith('archived'));
-      expect(`${row?.text}`).toMatch(subjectRe);
-      return row.text.match(subjectRe)[0];
+      await openOldest(account);
+      const row = (await listRows()).find((r) => subjectRe.test(r.subject) && r.state?.startsWith('archived'));
+      expect(`${row?.subject}`).toMatch(subjectRe);
+      return row.subject;
     }
 
     /** Open the row, then run the sweep for it and hand back the verdict. */
@@ -400,7 +430,7 @@ describe('Custody claims', function () {
     }
 
     it('finds the copy the mailbox lost, in the folder that has it', async function () {
-      const subject = await binnedVaultRow(LUKE, /Luke message \d+/);
+      const subject = await binnedVaultRow(LUKE, LUKE_MAIL);
       const verdict = await openAndCheck(LUKE, subject);
 
       // The sweep visited the Bin. A probe scoped to the active mailbox — the
@@ -415,7 +445,7 @@ describe('Custody claims', function () {
     it('turns the row gold when someone else deleted the server copy', async function () {
       // A second account, because the claim is per-account and the first
       // version of this bug only appeared on a switch.
-      const subject = await binnedVaultRow(YODA, /Yoda message \d+/);
+      const subject = await binnedVaultRow(YODA, /^Yoda message \d+$/);
       sweptSubject = subject;
 
       // Now take it off the server without telling the app. No `serverDeleted`
@@ -429,7 +459,7 @@ describe('Custody claims', function () {
       // run is another nine minutes.
       expect(verdict).toMatchObject({ state: 'absent' });
 
-      await browser.waitUntil(async () => !!(await rowFor(subject))?.icon?.startsWith('local-only'), {
+      await browser.waitUntil(async () => !!(await rowFor(subject))?.state?.startsWith('local-only'), {
         timeout: 60_000, interval: 300,
         timeoutMsg: `"${subject}" never went gold after the sweep — the band said `
           + `${JSON.stringify(await bandText())}, the sweep said ${JSON.stringify(verdict)}`,
@@ -450,17 +480,17 @@ describe('Custody claims', function () {
       // is the same silence the original bug produced.
       await reloadApp();
       await waitForEmails();
-      await switchToFolder(YODA, 'INBOX');
+      await openOldest(YODA);
 
       expect(sweptSubject).toBeTruthy();
       const gold = await browser.waitUntil(async () => {
         const row = await rowFor(sweptSubject);
-        return row?.icon?.startsWith('local-only') ? row : false;
+        return row?.state?.startsWith('local-only') ? row : false;
       }, {
         timeout: 60_000, interval: 300,
         timeoutMsg: `"${sweptSubject}" did not come back gold after a reload`,
       });
-      expect(gold.icon).toMatch(/^local-only/);
+      expect(gold.state).toMatch(/^local-only/);
     });
 
     /**
@@ -485,16 +515,16 @@ describe('Custody claims', function () {
      */
     it('does not spend that verdict when the next message is archived', async function () {
       expect(sweptSubject).toBeTruthy();
-      await switchToFolder(YODA, 'INBOX');
+      await openOldest(YODA);
 
-      // The oldest rendered message that is neither the gold row nor already
+      // The oldest message that is neither the gold row nor already
       // in the vault — oldest for the same reason the first case in this file
       // takes the oldest, and not-yet-archived because `saveEmailLocally`
       // fails outright on a message the vault has already cached.
-      const subjectOf = (r) => r.text.match(/Yoda message \d+/)?.[0] || null;
-      const fresh = (await rows()).filter((r) => {
+      const subjectOf = (r) => r.subject.match(/^Yoda message \d+$/)?.[0] || null;
+      const fresh = (await listRows()).filter((r) => {
         const s = subjectOf(r);
-        return s && s !== sweptSubject && !r.icon?.startsWith('archived') && !r.icon?.startsWith('local-only');
+        return s && s !== sweptSubject && !r.state?.startsWith('archived') && !r.state?.startsWith('local-only');
       });
       expect(fresh.length).toBeGreaterThan(0);
       await archiveRowButton(subjectOf(fresh[fresh.length - 1]));
@@ -534,27 +564,27 @@ describe('Custody claims', function () {
      */
     it('does not spend that verdict when a different message leaves the vault', async function () {
       expect(sweptSubject).toBeTruthy();
-      await switchToFolder(YODA, 'INBOX');
+      await openOldest(YODA);
 
-      const subjectOf = (r) => r.text.match(/Yoda message \d+/)?.[0] || null;
+      const subjectOf = (r) => r.subject.match(/^Yoda message \d+$/)?.[0] || null;
       // Archived but NOT gold — unarchiving the proven row would destroy the
       // very thing under test, and `handleUnarchive` filters the selection to
       // archived uids, so a non-archived pick would make this a no-op that
       // passes against anything.
-      const victim = (await rows()).find((r) => {
+      const victim = (await listRows()).find((r) => {
         const t = subjectOf(r);
-        return t && t !== sweptSubject && r.icon?.startsWith('archived');
+        return t && t !== sweptSubject && r.state?.startsWith('archived');
       });
       expect(victim).toBeTruthy();
       const victimSubject = subjectOf(victim);
 
-      expect(await clickRowCheckbox(victimSubject)).toBe(true);
+      await pickRow(victimSubject);
       // Bulk unarchive asks first now — it removes the vault copy.
       expect(await clickSelectionAction('unarchive')).toBe(true);
-      expect(await confirmSelectionDialog()).toBe(true);
+      await confirmWith('Unarchive');
       await browser.waitUntil(async () => {
         const r = await rowFor(victimSubject);
-        return !!r && !r.icon?.startsWith('archived');
+        return !!r && !r.state?.startsWith('archived');
       }, {
         timeout: 60_000, interval: 300,
         timeoutMsg: `"${victimSubject}" never left the vault`,
@@ -584,21 +614,19 @@ describe('Custody claims', function () {
      * workflow where that claim matters most: the row it leaves alone really is
      * the only copy in existence.
      *
-     * Bar → "Delete everywhere" → the popover's own confirm. Two buttons carry
-     * that same label, so the confirm is matched as the one WITHOUT a `title`
-     * — every quick action carries a title, the popover's confirm has none.
+     * Bar → "Delete everywhere" → the confirmation sheet's own button.
      *
      * Runs last, and archives its own victim first: the cases above have spent
      * most of yoda's healthy messages, and 907/908/909 are the fault fixtures.
      */
     it('does not spend that verdict when another message is destroyed everywhere', async function () {
       expect(sweptSubject).toBeTruthy();
-      await switchToFolder(YODA, 'INBOX');
+      await openOldest(YODA);
 
-      const subjectOf = (r) => r.text.match(/Yoda message \d+/)?.[0] || null;
-      const candidates = (await rows()).filter((r) => {
+      const subjectOf = (r) => r.subject.match(/^Yoda message \d+$/)?.[0] || null;
+      const candidates = (await listRows()).filter((r) => {
         const t = subjectOf(r);
-        return t && t !== sweptSubject && !r.icon?.startsWith('local-only');
+        return t && t !== sweptSubject && !r.state?.startsWith('local-only');
       });
       expect(candidates.length).toBeGreaterThan(0);
       const victimSubject = subjectOf(candidates[candidates.length - 1]);
@@ -606,27 +634,15 @@ describe('Custody claims', function () {
       // Give it a vault copy first, so "everywhere" has all three places to
       // reach. A purge of a server-only row exercises the same rebuild, but it
       // would not be the case anyone means by this button.
-      if (!(await rowFor(victimSubject))?.icon?.startsWith('archived')) {
+      if (!(await rowFor(victimSubject))?.state?.startsWith('archived')) {
         await archiveRowButton(victimSubject);
       }
 
-      expect(await clickRowCheckbox(victimSubject)).toBe(true);
+      await pickRow(victimSubject);
       expect(await clickSelectionAction('deleteEverywhere')).toBe(true);
-      const confirmed = await browser.waitUntil(async () => browser.execute(() => {
-        for (const btn of document.querySelectorAll('button:not([title])')) {
-          if ((btn.textContent || '').trim() !== 'Delete everywhere') continue;
-          if (btn.offsetHeight === 0) continue;
-          btn.click();
-          return true;
-        }
-        return false;
-      }), {
-        timeout: 15_000, interval: 300,
-        timeoutMsg: 'Delete-everywhere confirmation never became clickable',
-      });
-      expect(confirmed).toBe(true);
+      await confirmWith('Delete everywhere');
 
-      await browser.waitUntil(async () => !(await rowFor(victimSubject)), {
+      await browser.waitUntil(async () => !(await rowFor(victimSubject)) && !(await listHolds(victimSubject)), {
         timeout: 60_000, interval: 300,
         timeoutMsg: `"${victimSubject}" was never destroyed`,
       });

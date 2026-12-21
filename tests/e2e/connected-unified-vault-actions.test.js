@@ -15,21 +15,14 @@
 
 import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { clickSelectionAction } from './selectionBar.js';
+import { listRows, toggleRows, clearSelection } from './listRows.js';
 
 describe('All inboxes — acting on a vault-only row', function () {
   this.timeout(240_000);
 
   const LUKE = 'luke@mock.test';
 
-  const rows = () => browser.execute(() =>
-    [...document.querySelectorAll('[data-testid="email-row"]')].map((row) => ({
-      text: (row.innerText || '').replace(/\s*\n\s*/g, ' | ').trim(),
-      // The unread marker EmailRow/ThreadRow put on the row root.
-      unread: row.classList.contains('bg-mail-surface'),
-      icon: row.querySelector('[data-testid="msg-state-icon"]')?.getAttribute('data-state') || null,
-    })));
-
-  const rowFor = async (subject) => (await rows()).find((r) => r.text.includes(subject));
+  const rowFor = async (subject) => (await listRows()).find((r) => r.subject === subject);
 
   /**
    * The row, hunted for through a virtualized list.
@@ -37,7 +30,8 @@ describe('All inboxes — acting on a vault-only row', function () {
    * The unified list merges both inboxes, so a message that was near the bottom
    * of one account's INBOX is far past the render window here — absent from the
    * DOM, which reads exactly like a row that was never merged in. Page down and
-   * wrap, the same way connected-backup-dot does.
+   * wrap, the same way connected-backup-dot does; vader's 700 newer messages
+   * are about a hundred screens, hence the short interval.
    */
   async function findRow(subject, timeoutMsg) {
     let found = null;
@@ -56,21 +50,9 @@ describe('All inboxes — acting on a vault-only row', function () {
         list.scrollTop = next >= list.scrollHeight - list.clientHeight ? 0 : next;
       });
       return false;
-    }, { timeout: 90_000, interval: 500, timeoutMsg });
+    }, { timeout: 90_000, interval: 200, timeoutMsg });
     return found;
   }
-
-  const clickRowCheckbox = (subject) => browser.execute((needle) => {
-    for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-      if (!(row.innerText || '').includes(needle)) continue;
-      const box = row.querySelector('input[type="checkbox"]');
-      if (!box) return false;
-      box.click();
-      return true;
-    }
-    return false;
-  }, subject);
-
 
   const clickAllInboxes = () => browser.execute(() => {
     const btn = document.querySelector('[data-testid="all-inboxes-btn"]');
@@ -153,17 +135,18 @@ describe('All inboxes — acting on a vault-only row', function () {
   it('puts a message in the vault', async function () {
     await switchToFolder(LUKE, 'INBOX');
 
-    const candidates = (await rows())
-      .filter((r) => /Luke message \d+/.test(r.text) && !r.icon?.startsWith('archived') && r.unread);
+    const candidates = (await listRows())
+      .filter((r) => /^Luke message \d+$/.test(r.subject) && !r.state?.startsWith('archived') && r.unread);
     expect(candidates.length).toBeGreaterThan(0);
-    vaultOnlySubject = candidates[candidates.length - 1].text.match(/Luke message \d+/)[0];
+    vaultOnlySubject = candidates[candidates.length - 1].subject;
 
-    expect(await clickRowCheckbox(vaultOnlySubject)).toBe(true);
+    expect(await toggleRows(vaultOnlySubject)).toBe(1);
     expect(await clickSelectionAction('archive')).toBe(true);
-    await browser.waitUntil(async () => !!(await rowFor(vaultOnlySubject))?.icon?.startsWith('archived'), {
+    await browser.waitUntil(async () => !!(await rowFor(vaultOnlySubject))?.state?.startsWith('archived'), {
       timeout: 60_000, interval: 300,
       timeoutMsg: `"${vaultOnlySubject}" never became an archived row`,
     });
+    await clearSelection();
   });
 
   it('marks that row read from the all-inboxes list', async function () {
@@ -175,14 +158,14 @@ describe('All inboxes — acting on a vault-only row', function () {
     // three the assertion below would pass against nothing.
     const before = await findRow(vaultOnlySubject,
       `"${vaultOnlySubject}" never appeared in the unified list`);
-    expect(before.icon?.startsWith('archived')).toBe(true);
+    expect(before.state?.startsWith('archived')).toBe(true);
     expect(before.unread).toBe(true);
     // It is in the vault half of the store, which is the array the mutation
     // used to skip. Without this the assertions below prove nothing about it.
     expect((await storeView()).localSubjects.some((s) => (s || '').includes(vaultOnlySubject))).toBe(true);
     expect(await localFlagsFor(vaultOnlySubject)).not.toContain('\\Seen');
 
-    expect(await clickRowCheckbox(vaultOnlySubject)).toBe(true);
+    expect(await toggleRows(vaultOnlySubject)).toBe(1);
     expect(await clickSelectionAction('markRead')).toBe(true);
 
     try {
@@ -192,6 +175,7 @@ describe('All inboxes — acting on a vault-only row', function () {
       throw new Error(`"${vaultOnlySubject}" stayed unread after Mark as read. State: ${
         await diagnose(vaultOnlySubject)}`);
     }
+    await clearSelection();
     // And the vault row itself carries the flag, not just the rendered copy.
     expect(await localFlagsFor(vaultOnlySubject)).toContain('\\Seen');
   });

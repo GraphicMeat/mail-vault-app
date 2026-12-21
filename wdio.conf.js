@@ -203,6 +203,10 @@ let MOCK_ACCOUNTS = [
     // INBOX or its Archive folder, the latter already permanently consumed
     // by connected-bulk-delete-everywhere.test.js).
     extraMailbox: { name: 'Matrix', count: 6, subjectPrefix: 'Vader matrix' },
+    // connected-migration-daemon (c) pauses a run between its folders. The mock
+    // answers an APPEND in about a millisecond, so all 502 messages landed
+    // before the pause did. Scoped to that case's own folders by name.
+    faults: [slowCommandWith('APPEND', 'MIGRATION DAEMON PAUSEB', 10)],
   },
   // Account 3 exists to carry faults. Faults are per-account with no
   // per-mailbox scoping (src-mock-imap/src/scenario.rs), so slowing a server
@@ -774,6 +778,22 @@ export const config = {
     browser.mockJmap = JSON.parse(process.env.E2E_MOCK_JMAP || 'null');
     browser.hasCredentials = true;
     browser.testDataDir = testDataDir;
+  },
+
+  // What the window showed when a case failed: a crashed page reads as "never appeared" otherwise.
+  afterTest: async function (test, _context, { passed }) {
+    if (passed) return;
+    const page = await browser.execute(() => (document.body?.innerText || '').replace(/\s*\n\s*/g, ' | ').slice(0, 1200)).catch((e) => `unreadable: ${e.message}`);
+    console.log(`[page after "${test.title}"] ${page}`);
+    // A production build's crash screen names no error: read it from the boundary itself.
+    const crash = await browser.execute(() => {
+      const el = document.querySelector('[role="alert"]');
+      let fiber = el && el[Object.keys(el).find((k) => k.startsWith('__reactFiber$'))];
+      while (fiber && !fiber.stateNode?.state?.hasError) fiber = fiber.return;
+      const error = fiber?.stateNode.state.error;
+      return error ? `${error} ${error.stack || ''}`.slice(0, 3000) : null;
+    }).catch(() => null);
+    if (crash) console.log(`[crash after "${test.title}"] ${crash}`);
   },
 
   port: TAURI_WD_PORT,

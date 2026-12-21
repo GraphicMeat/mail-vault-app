@@ -71,8 +71,9 @@ describe('Attachment search', function () {
     window.__TAURI_INTERNALS__.invoke('daemon_rpc', { method: 'search_index_status', params: {} }).then(done, (e) => done({ error: String(e) }));
   });
 
+  /// The test id is on the switch's label; the state is on the input inside it.
   const toggleChecked = () => browser.execute(() =>
-    document.querySelector('[data-testid="search-index-attachments"]')?.getAttribute('aria-checked') ?? null);
+    document.querySelector('[data-testid="search-index-attachments"] input')?.checked ?? null);
   // ──────────────────────────────────────────────────────────────────────────
 
   before(async function () {
@@ -94,7 +95,7 @@ describe('Attachment search', function () {
     await openSettings();
     expect(await clickSettingsNav('Storage')).toBe(true);
     await browser.waitUntil(async () => (await toggleChecked()) !== null, { timeout: 10_000, timeoutMsg: 'attachments toggle never rendered' });
-    expect(await toggleChecked()).toBe('true');
+    expect(await toggleChecked()).toBe(true);
     await closeSettings();
   });
 

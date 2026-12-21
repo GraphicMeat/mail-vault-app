@@ -67,8 +67,7 @@
  *   - The bulk modal's step-2 legend (BulkOperationsModal.jsx:568-575) reads
  *     "N on server · M archived here [· backup configured]" — no backup
  *     COUNT, by design.
- *   - EmailRow.jsx has exactly two source badges: title="Archived" and
- *     title^="Local only". Every row now carries a per-row state icon
+ *   - Every row carries a per-row state icon
  *     (`[data-testid="msg-state-icon"]`, `data-state="<id>"`) whose id encodes
  *     vault × server × mirror. This spec knows each row's disk truth, so it is
  *     the oracle for that icon: if the icon and the disk disagree, the icon is
@@ -85,6 +84,8 @@ import {
 import { appDataDir, INFO_SEP } from './mockImap.js';
 import { DatabaseSync } from 'node:sqlite';
 import { clickSelectionAction, confirmSelectionDialog } from './selectionBar.js';
+import { listRows, toggleRows, clearSelection } from './listRows.js';
+import { openBulkOperations } from './listTools.js';
 import { usePremiumPlan } from './premiumPlan.js';
 
 describe('Storage matrix diagnostics', function () {
@@ -305,70 +306,30 @@ describe('Storage matrix diagnostics', function () {
     }, cmd, args);
   }
 
-  // ── DOM helpers (same shapes as connected-bulk-delete-everywhere.test.js) ──
+  // ── DOM helpers ──
 
-  const rows = () => browser.execute(() => {
-    return [...document.querySelectorAll('[data-testid="email-row"]')].map((row) => {
-      // The per-row state icon's `data-state` id — see checkRow's `icon` key.
-      const icon = row.querySelector('[data-testid="msg-state-icon"]')?.getAttribute('data-state') || null;
-      // `archived`/`localOnly` used to read the row's own title="Archived" /
-      // title^="Local only" badges. The state-icon rollout (commit 8c2fe9f)
-      // replaced those badges with the icon above and carries no title
-      // attribute, so a selector-based read of them now silently finds
-      // nothing forever. Derive the same two booleans from `icon` instead —
-      // provably the same conditions the old badges rendered under: the old
-      // "Archived" title showed whenever `isArchived && source !== 'local-only'`,
-      // which is exactly every `archived*` id (including the `-server-unknown`
-      // variant, which the old badge had no concept of and rendered
-      // identically); the old "Local only" title showed whenever
-      // `source === 'local-only'`, which is exactly every `local-only*` id.
-      return {
-        subject: (row.innerText || '').split('\n')[0] || '',
-        text: row.innerText || '',
-        checked: !!row.querySelector('input[type="checkbox"]')?.checked,
-        archived: !!icon && icon.startsWith('archived'),
-        localOnly: !!icon && icon.startsWith('local-only'),
-        icon,
-      };
-    });
-  });
+  // `icon` is the row state icon's `data-state` id (checkRow's `icon` key);
+  // `archived` is every `archived*` id, the `-server-unknown` variant
+  // included, and `localOnly` every `local-only*` id.
+  const rows = async () => (await listRows()).map(({ subject, text, selected, state }) => ({
+    subject, text, selected, icon: state,
+    archived: !!state && state.startsWith('archived'),
+    localOnly: !!state && state.startsWith('local-only'),
+  }));
 
-  const rowFor = async (subject) => (await rows()).find((r) => r.text.includes(subject));
+  const rowFor = async (subject) => (await rows()).find((r) => r.subject === subject);
 
   const bodyIncludes = (needle) => browser.execute((t) => document.body.innerText.includes(t), needle);
 
-  function toggleRowExact(subject) {
-    return browser.execute((needle) => {
-      for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-        if (!(row.innerText || '').includes(needle)) continue;
-        const box = row.querySelector('input[type="checkbox"]');
-        if (!box) return false;
-        box.click();
-        return true;
-      }
-      return false;
-    }, subject);
-  }
-
-
-  /** Confirm popover shared by "Delete from server" and "Delete everywhere". */
-  function confirmDeletePopover() {
-    return browser.execute(() => {
-      for (const btn of document.querySelectorAll('button')) {
-        // The popover's confirm button names which delete it is — 'Delete from
-        // server' / 'Delete everywhere' — since the ui extraction; a naked
-        // 'Delete' beside 'Cancel' did not say which one. The bar's own buttons
-        // carry a title, so the title check still tells popover from bar.
-        const label = (btn.textContent || '').trim();
-        const isConfirm = label === 'Delete' || label === 'Delete from server' || label === 'Delete everywhere';
-        if (isConfirm && btn.offsetHeight > 0 && !btn.getAttribute('title')) {
-          btn.click();
-          return true;
-        }
-      }
-      return false;
-    });
-  }
+  /** Click the bulk modal's button whose text starts with `label`, if it is there and enabled. */
+  const clickInBulkModal = (label) => browser.execute((wanted) => {
+    const modal = [...document.querySelectorAll('[role="dialog"]')]
+      .find((el) => el.offsetHeight > 0 && /Bulk Email Operations|Choose Action for/.test(el.querySelector('h2')?.textContent || ''));
+    const button = [...(modal?.querySelectorAll('button') || [])]
+      .find((el) => (el.textContent || '').trim().startsWith(wanted) && el.offsetHeight > 0 && !el.disabled);
+    button?.click();
+    return !!button;
+  }, label);
 
   // clickSidebarItem / switchToFolder / churnAccounts now live in helpers.js —
   // they were written here, but the switching coverage below needs them in
@@ -479,40 +440,15 @@ describe('Storage matrix diagnostics', function () {
   describe('bulk modal legend never reports a backup count', function () {
     it('omits any backup mention when no backup location is configured', async function () {
       await switchToFolder(LUKE, 'Archive');
-      expect(await browser.execute(() => {
-        const btn = document.querySelector('.mail-list-toolbar button[aria-label="Select messages…"]');
-        if (!btn) return false;
-        btn.click();
-        return true;
-      })).toBe(true);
-      await waitForBodyText('Bulk Email Operations', 'Bulk modal never opened');
-      // Scoped away from the sidebar: it renders before the modal in the DOM
-      // and carries its own "All" button (the server/local/all View Mode
-      // toggle) — an unscoped search hits that one first and clicks it
-      // silently, so the range preset never registers and rows never check
-      // (see connected-bulk-delete-everywhere.test.js's clickByText comment).
-      await waitClick(() => browser.execute(() => {
-        const sidebar = document.querySelector('[data-testid="sidebar"]');
-        for (const el of document.querySelectorAll('button')) {
-          if (sidebar && sidebar.contains(el)) continue;
-          if ((el.textContent || '').trim().startsWith('All') && el.offsetHeight > 0) { el.click(); return true; }
-        }
-        return false;
-      }), 'The "All" preset never became clickable');
-      // "Next" stays disabled until selectedCount > 0 — wait for the range
-      // pick to actually check rows before trying to advance.
+      await openBulkOperations();
+      await waitClick(() => clickInBulkModal('All'), 'The "All" preset never became clickable');
+      // "Next" stays disabled until selectedCount > 0: wait for the range
+      // pick to actually select rows before trying to advance.
       await browser.waitUntil(
-        async () => (await rows()).some((r) => r.checked),
-        { timeout: 15_000, interval: 300, timeoutMsg: 'Rows never showed a checkmark after picking the "All" range' },
+        async () => (await rows()).some((r) => r.selected),
+        { timeout: 15_000, interval: 300, timeoutMsg: 'No row showed selected after picking the "All" range' },
       );
-      await waitClick(() => browser.execute(() => {
-        const sidebar = document.querySelector('[data-testid="sidebar"]');
-        for (const el of document.querySelectorAll('button')) {
-          if (sidebar && sidebar.contains(el)) continue;
-          if ((el.textContent || '').trim().startsWith('Next') && el.offsetHeight > 0 && !el.disabled) { el.click(); return true; }
-        }
-        return false;
-      }), 'Could not advance to step 2');
+      await waitClick(() => clickInBulkModal('Next'), 'Could not advance to step 2');
       await waitForBodyText('Choose Action for', 'Modal never advanced to the action step');
 
       const legend = await browser.execute(() => {
@@ -531,19 +467,10 @@ describe('Storage matrix diagnostics', function () {
       // a stale luke-Archive selection across the rest of the file, and a
       // later test's reload made one of its 4 rows vanish from the list —
       // a real bug in this spec, not in the app. Back to step 1, then Cancel.
-      expect(await browser.execute(() => {
-        for (const el of document.querySelectorAll('button')) {
-          if ((el.textContent || '').trim() === 'Back' && el.offsetHeight > 0) { el.click(); return true; }
-        }
-        return false;
-      })).toBe(true);
+      expect(await clickInBulkModal('Back')).toBe(true);
       await waitForBodyText('Bulk Email Operations', 'Back button did not return to step 1');
-      expect(await browser.execute(() => {
-        for (const el of document.querySelectorAll('button')) {
-          if ((el.textContent || '').trim() === 'Cancel' && el.offsetHeight > 0) { el.click(); return true; }
-        }
-        return false;
-      })).toBe(true);
+      expect(await clickInBulkModal('Cancel')).toBe(true);
+      await clearSelection();
     });
   });
 
@@ -608,7 +535,7 @@ describe('Storage matrix diagnostics', function () {
         timeout: 10_000, interval: 300, timeoutMsg: `"${subject}" was not archived by backup_run_account`,
       });
 
-      expect(await toggleRowExact(subject)).toBe(true);
+      expect(await toggleRows(subject)).toBe(1);
       // Bulk unarchive asks first now — it removes the vault copy.
       expect(await clickSelectionAction('unarchive')).toBe(true);
       expect(await confirmSelectionDialog()).toBe(true);
@@ -634,7 +561,7 @@ describe('Storage matrix diagnostics', function () {
         timeout: 10_000, interval: 300, timeoutMsg: `"${subject}" was not archived by backup_run_account`,
       });
 
-      expect(await toggleRowExact(subject)).toBe(true);
+      expect(await toggleRows(subject)).toBe(1);
       expect(await clickSelectionAction('deleteServer')).toBe(true);
       // Outside Trash the delete is a move to Trash (owner decision 1): the
       // confirmation says so and makes no permanence claim either way.
@@ -642,7 +569,7 @@ describe('Storage matrix diagnostics', function () {
         'goes to Trash on the server',
         'Delete-from-server confirmation never appeared',
       );
-      expect(await confirmDeletePopover()).toBe(true);
+      expect(await confirmSelectionDialog()).toBe(true);
 
       await browser.waitUntil(async () => (await rowFor(subject))?.localOnly === true, {
         timeout: 30_000, interval: 500, timeoutMsg: `"${subject}" never settled into Local-only`,
@@ -663,7 +590,7 @@ describe('Storage matrix diagnostics', function () {
         timeout: 10_000, interval: 300, timeoutMsg: `"${subject}" was not archived by backup_run_account`,
       });
 
-      expect(await toggleRowExact(subject)).toBe(true);
+      expect(await toggleRows(subject)).toBe(1);
       // Bulk unarchive asks first now — it removes the vault copy.
       expect(await clickSelectionAction('unarchive')).toBe(true);
       expect(await confirmSelectionDialog()).toBe(true);
@@ -672,12 +599,12 @@ describe('Storage matrix diagnostics', function () {
         return r && !r.archived;
       }, { timeout: 15_000, interval: 300, timeoutMsg: `"${subject}" still archived after Unarchive` });
 
-      expect(await toggleRowExact(subject)).toBe(true);
+      expect(await toggleRows(subject)).toBe(1);
       expect(await clickSelectionAction('deleteServer')).toBe(true);
       // A delete outside Trash moves the message to Trash (owner decision 1), and the
       // confirmation says so instead of "cannot be undone".
       await waitForBodyText('goes to Trash on the server', 'Delete-from-server confirmation never appeared');
-      expect(await confirmDeletePopover()).toBe(true);
+      expect(await confirmSelectionDialog()).toBe(true);
 
       await browser.waitUntil(async () => !(await rowFor(subject)), {
         timeout: 30_000, interval: 500,
@@ -709,7 +636,7 @@ describe('Storage matrix diagnostics', function () {
       await switchToFolder(LUKE, 'Archive');
       const subject = 'Luke archive 2';
 
-      expect(await toggleRowExact(subject)).toBe(true);
+      expect(await toggleRows(subject)).toBe(1);
       expect(await clickSelectionAction('archive')).toBe(true);
       // Same settle condition as row 1: `archived` is also true for the
       // `-server-unknown` variant this row shows until the uid set is proven.
@@ -741,13 +668,13 @@ describe('Storage matrix diagnostics', function () {
       await switchToFolder(LUKE, 'Archive');
       const subject = 'Luke archive 3';
 
-      expect(await toggleRowExact(subject)).toBe(true);
+      expect(await toggleRows(subject)).toBe(1);
       expect(await clickSelectionAction('archive')).toBe(true);
       await browser.waitUntil(async () => (await rowFor(subject))?.archived === true, {
         timeout: 20_000, interval: 500, timeoutMsg: `"${subject}" never showed the Archived badge`,
       });
 
-      expect(await toggleRowExact(subject)).toBe(true);
+      expect(await toggleRows(subject)).toBe(1);
       expect(await clickSelectionAction('deleteServer')).toBe(true);
       // Outside Trash the delete is a move to Trash (owner decision 1): the
       // confirmation says so and makes no permanence claim either way.
@@ -755,7 +682,7 @@ describe('Storage matrix diagnostics', function () {
         'goes to Trash on the server',
         'Delete-from-server confirmation never appeared',
       );
-      expect(await confirmDeletePopover()).toBe(true);
+      expect(await confirmSelectionDialog()).toBe(true);
 
       await browser.waitUntil(async () => (await rowFor(subject))?.localOnly === true, {
         timeout: 30_000, interval: 500, timeoutMsg: `"${subject}" never settled into Local-only`,
@@ -795,10 +722,10 @@ describe('Storage matrix diagnostics', function () {
         timeoutMsg: `vader/Matrix header cache never held uid ${uid}: ${JSON.stringify(cachedBefore)}`,
       });
 
-      expect(await toggleRowExact(subject)).toBe(true);
+      expect(await toggleRows(subject)).toBe(1);
       expect(await clickSelectionAction('deleteEverywhere')).toBe(true);
       await waitForBodyText('cannot be undone', 'Delete-everywhere confirmation never appeared');
-      expect(await confirmDeletePopover()).toBe(true);
+      expect(await confirmSelectionDialog()).toBe(true);
 
       await browser.waitUntil(async () => !(await rowFor(subject)), {
         timeout: 20_000, interval: 500, timeoutMsg: `"${subject}" never disappeared after Delete everywhere`,
@@ -855,10 +782,10 @@ describe('Storage matrix diagnostics', function () {
     it('delete on vader, churn all three accounts, delete on luke, churn again', async function () {
       await switchToFolder(VADER, 'Matrix');
       const vaderSubject = 'Vader matrix 6';
-      expect(await toggleRowExact(vaderSubject)).toBe(true);
+      expect(await toggleRows(vaderSubject)).toBe(1);
       expect(await clickSelectionAction('deleteServer')).toBe(true);
       await waitForBodyText('from the server?', 'Delete-from-server confirmation never appeared (vader)');
-      expect(await confirmDeletePopover()).toBe(true);
+      expect(await confirmSelectionDialog()).toBe(true);
 
       // Move the view immediately, three times, without waiting for vader's
       // delete to settle. This is the window in which a prune keyed to the
@@ -882,10 +809,10 @@ describe('Storage matrix diagnostics', function () {
         );
       }
 
-      expect(await toggleRowExact(lukeSubject)).toBe(true);
+      expect(await toggleRows(lukeSubject)).toBe(1);
       expect(await clickSelectionAction('deleteServer')).toBe(true);
       await waitForBodyText('from the server?', 'Delete-from-server confirmation never appeared (luke)');
-      expect(await confirmDeletePopover()).toBe(true);
+      expect(await confirmSelectionDialog()).toBe(true);
 
       await browser.waitUntil(async () => !(await rowFor(lukeSubject)), {
         timeout: 15_000, interval: 300, timeoutMsg: `"${lukeSubject}" never disappeared on luke's account`,
@@ -925,9 +852,9 @@ describe('Storage matrix diagnostics', function () {
       console.log('[cross-account] vader row settled state:', JSON.stringify(await rowFor(vaderSubject)));
 
       // No stray selection should have survived six account switches.
-      const strayChecked = (await rows()).filter((r) => r.checked);
-      console.log('[cross-account] rows still checked after both operations:', JSON.stringify(strayChecked));
-      expect(strayChecked.length).toBe(0);
+      const straySelected = (await rows()).filter((r) => r.selected);
+      console.log('[cross-account] rows still selected after both operations:', JSON.stringify(straySelected));
+      expect(straySelected.length).toBe(0);
     });
   });
 
@@ -999,10 +926,10 @@ describe('Storage matrix diagnostics', function () {
       const lukeBefore = before.find((s) => s.email === LUKE).subjects;
       const vaderBefore = before.find((s) => s.email === VADER).subjects;
 
-      expect(await toggleRowExact(subject)).toBe(true);
+      expect(await toggleRows(subject)).toBe(1);
       expect(await clickSelectionAction('deleteServer')).toBe(true);
       await waitForBodyText('from the server?', 'Delete-from-server confirmation never appeared (yoda)');
-      expect(await confirmDeletePopover()).toBe(true);
+      expect(await confirmSelectionDialog()).toBe(true);
 
       // No wait: the server is sitting on the MOVE for 4s. Move the view twice
       // inside that window.
@@ -1016,8 +943,13 @@ describe('Storage matrix diagnostics', function () {
 
       // Ground truth is the server, not the list: a delete out of INBOX is a
       // MOVE to Trash, so the message must be sitting there.
-      await switchToFolder(YODA, 'Trash', { requireRows: false });
-      await browser.waitUntil(async () => !!(await rowFor(subject)), {
+      // Opened again on every poll: the MOVE can still be stalled, and a folder
+      // already on screen does not re-fetch on its own.
+      await browser.waitUntil(async () => {
+        await switchToFolder(YODA, 'INBOX', { requireRows: false });
+        await switchToFolder(YODA, 'Trash', { requireRows: false });
+        return !!(await rowFor(subject));
+      }, {
         timeout: 30_000, interval: 500,
         timeoutMsg: `"${subject}" never reached yoda's Trash — the server delete did not survive the account churn`,
       });
@@ -1065,11 +997,10 @@ describe('Storage matrix diagnostics', function () {
       const subject = 'Yoda message 904';
       expect(await rowFor(subject)).toBeTruthy();
 
-
-      expect(await toggleRowExact(subject)).toBe(true);
+      expect(await toggleRows(subject)).toBe(1);
       expect(await clickSelectionAction('deleteServer')).toBe(true);
       await waitForBodyText('from the server?', 'Delete-from-server confirmation never appeared (yoda reload)');
-      expect(await confirmDeletePopover()).toBe(true);
+      expect(await confirmSelectionDialog()).toBe(true);
 
       // Wait for the row to disappear, then reload — that moment is the whole
       // contract. The row vanishing is the app telling the user the delete is
@@ -1170,10 +1101,10 @@ describe('Storage matrix diagnostics', function () {
           `suite, so it should be at the very top — unified mode is not merging this account.`,
       });
 
-      expect(await toggleRowExact(subject)).toBe(true);
+      expect(await toggleRows(subject)).toBe(1);
       expect(await clickSelectionAction('deleteServer')).toBe(true);
       await waitForBodyText('from the server?', 'Delete-from-server confirmation never appeared (unified)');
-      expect(await confirmDeletePopover()).toBe(true);
+      expect(await confirmSelectionDialog()).toBe(true);
 
       console.log('[unified] row right after confirming delete:', JSON.stringify(await rowFor(subject)));
 

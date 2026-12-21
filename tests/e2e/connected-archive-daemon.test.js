@@ -71,6 +71,8 @@ import { join } from 'node:path';
 import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { appDataDir, MOCK_PASSWORD, INFO_SEP } from './mockImap.js';
 import { clickSelectionAction } from './selectionBar.js';
+import { listRows, toggleRows } from './listRows.js';
+import { openBulkOperations } from './listTools.js';
 
 const YODA = 'yoda@mock.test';
 const YODA_SERVER = 2; // MOCK_ACCOUNTS order: luke, vader, yoda
@@ -265,19 +267,6 @@ describe('Archive and bulk delete through the daemon (Task 3.10)', function () {
   const storeSubjects = () => browser.execute(() =>
     (window.__MAIL_STORE__?.getState?.().sortedEmails || []).map((e) => e.subject));
 
-  function toggleRow(subject) {
-    return browser.execute((needle) => {
-      for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-        if (!(row.innerText || '').includes(needle)) continue;
-        const box = row.querySelector('input[type="checkbox"]');
-        if (!box) return false;
-        box.click();
-        return true;
-      }
-      return false;
-    }, subject);
-  }
-
   /** The scrollable list container, the same heuristic
    *  connected-unified-archive-thread.test.js's `clickThreadRow` uses.
    *
@@ -288,7 +277,7 @@ describe('Archive and bulk delete through the daemon (Task 3.10)', function () {
    *  satisfy the old "clientHeight>200, scrollHeight>clientHeight+200" test
    *  once it held one more row than fit its own viewport - so this helper
    *  started scrolling the SIDEBAR instead of the 52-row email list, and
-   *  `findAndToggleRow` could never reach rows past whatever the sidebar's own
+   *  `selectSubjects` could never reach rows past whatever the sidebar's own
    *  ~220px of scroll room happened to reveal underneath. The email list's
    *  scrollable range is always far bigger than a handful of sidebar rows, so
    *  taking the max range instead of the first match is robust to any future
@@ -311,23 +300,26 @@ describe('Archive and bulk delete through the daemon (Task 3.10)', function () {
     }, fraction);
   }
 
-  /** Scroll from the top of the list until `subject`'s row is found and
-   *  checked, or the list bottoms out. */
-  async function findAndToggleRow(subject) {
-    await scrollListBy(0); // reset to a known starting point
-    for (let step = 0; step < 80; step++) {
-      if (await toggleRow(subject)) return true;
-      const at = await scrollListBy(0.8);
-      if (!at || at.atEnd) return await toggleRow(subject);
-      await browser.pause(150); // let the virtualized window re-render
-    }
-    return false;
-  }
-
+  /** Select these rows in one pass down the list, picking what is drawn at
+   *  each stop. A retry starts from the top again and leaves alone a row that
+   *  is already selected, since a second click would take it back out. */
   async function selectSubjects(subjects) {
-    for (const s of subjects) {
-      await browser.waitUntil(() => findAndToggleRow(s), { timeout: 30_000, interval: 300, timeoutMsg: `could not find and check the row for "${s}"` });
-    }
+    const left = new Set(subjects);
+    await browser.waitUntil(async () => {
+      await scrollListBy(0); // reset to a known starting point
+      for (let step = 0; step < 80; step++) {
+        await browser.pause(150); // let the virtualized window re-render
+        for (const row of await listRows()) {
+          if (!left.has(row.subject)) continue;
+          if (row.selected || (await toggleRows(row.subject)) === 1) left.delete(row.subject);
+        }
+        if (left.size === 0) return true;
+        const at = await scrollListBy(0.8);
+        if (!at || at.atEnd) return false;
+      }
+      return false;
+    }, { timeout: 120_000, interval: 300, timeoutMsg: 'could not find and select every row of the batch' })
+      .catch((error) => { throw new Error(`${error.message} (left: ${[...left].join(', ')})`); });
   }
 
   const selectedCount = () => browser.execute(() => window.__MAIL_STORE__?.getState?.().selectedEmailIds?.size ?? 0);
@@ -356,27 +348,19 @@ describe('Archive and bulk delete through the daemon (Task 3.10)', function () {
     });
   }
 
-  /** `Select messages…` -> pick the "Yesterday" range -> Next -> Delete ->
+  /** Bulk Email Operations -> pick the "Yesterday" range -> Next -> Delete ->
    *  confirm -> confirm again.
    *
    *  BulkOperationsModal's `selectedCount` (and so its "Next" button) is
-   *  zero until `selectedRange` is set - a plain row checkbox click outside
+   *  zero until `selectedRange` is set - a row picked by hand outside
    *  the modal is not enough (`const selectedCount = selectedRange ?
    *  selectedEmailIds.size : 0`). Clicking a range preset is the only way
-   *  in; "Yesterday" is used instead of "All" or hand-picked checkboxes so
+   *  in; "Yesterday" is used instead of "All" or hand-picked rows so
    *  the derived selection is EXACTLY batch D (seeded dated yesterday) and
    *  never touches yoda's other fixtures or batches A/C, without needing to
    *  hand-deselect them afterward. */
   async function runBulkDeleteOnRange(presetLabel, subjects) {
-    await browser.waitUntil(() => browser.execute(() => {
-      const btn = document.querySelector('.mail-list-toolbar button[aria-label="Select messages…"]');
-      if (!btn) return false;
-      btn.click();
-      return true;
-    }), { timeout: 15_000, interval: 300, timeoutMsg: '"Select messages…" never became available' });
-    await browser.waitUntil(() => browser.execute(() => document.body.innerText.includes('Bulk Email Operations')), {
-      timeout: 15_000, interval: 300, timeoutMsg: 'Bulk modal never opened',
-    });
+    await openBulkOperations();
     await browser.waitUntil(() => clickByText('button', presetLabel), { timeout: 15_000, interval: 300, timeoutMsg: `"${presetLabel}" preset never became clickable` });
     // The range -> selection effect is async (it waits on the modal's own
     // email pool); confirm it actually landed on exactly this batch before
@@ -414,8 +398,8 @@ describe('Archive and bulk delete through the daemon (Task 3.10)', function () {
     batchC = await seedBatch(PREFIX_C, COUNT_C, new Date(), BODY_PAD_C);
     // Dated yesterday, not "now" like A/C: the bulk modal's date-range
     // presets are the only way to reach its selection at all (Next is gated
-    // on `selectedRange`, not on a plain row checkbox - see
-    // runBulkDeleteOnSelection), and "Yesterday" is a clean, exact way to
+    // on `selectedRange`, not on a row picked by hand - see
+    // runBulkDeleteOnRange), and "Yesterday" is a clean, exact way to
     // select precisely this batch without also picking up A, C or yoda's
     // other fixtures (all dated 2026-01-01 + offset, never "yesterday").
     batchD = await seedBatch(PREFIX_D, COUNT_D, noonYesterday());

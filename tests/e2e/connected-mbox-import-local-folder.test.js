@@ -302,7 +302,7 @@ describe('MBOX import as a separate folder: a folder kept on this computer', fun
     await browser.waitUntil(() => browser.execute(() => {
       const item = [...document.querySelectorAll('[data-testid="folder-context-menu"] [role="menuitem"]')]
         .find((b) => (b.textContent || '').includes('Delete folder'));
-      if (!item || item.disabled) return false;
+      if (!item || item.getAttribute('aria-disabled') === 'true') return false;
       item.click();
       return true;
     }), { timeout: 10_000, interval: 200, timeoutMsg: 'the folder menu never offered an enabled "Delete folder…"' });

@@ -6,7 +6,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { waitForApp, waitForEmails, switchToFolder, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
 import { appDataDir } from './mockImap.js';
-import { clickSelectionAction } from './selectionBar.js';
+import { CONFIRM_DIALOG, clickSelectionAction, confirmSelectionDialog } from './selectionBar.js';
+import { clearSelection, listRows, toggleRows, showRow, freshSubjects } from './listRows.js';
 
 const LUKE = 'luke@mock.test';
 
@@ -14,37 +15,24 @@ describe('Search index destroy', function () {
   this.timeout(300_000);
   let lukeSubject = null;
 
-  // Copied verbatim from tests/e2e/connected-search-index.test.js:
-  // `rows`, `rowFor`, `clickRowCheckbox`, `clickBarButton`, `archive`, `runLocalSearch`,
-  // `searchSettled`, `clearSearch`, `inboxOf`, `results`, `localSearch`, `pickFresh`.
-  // Copied unchanged; do NOT copy `indexStatus` (replaced by `status` below).
-  const rows = () => browser.execute(() =>
-    [...document.querySelectorAll('[data-testid="email-row"]')].map((row) => ({
-      text: (row.innerText || '').replace(/\s*\n\s*/g, ' | ').trim(),
-      icon: row.querySelector('[data-testid="msg-state-icon"]')?.getAttribute('data-state') || null,
-    })));
+  // Kept in step with connected-search-index.test.js: `rowFor`, `showRow`,
+  // `freshSubjects`, `archive`, `runLocalSearch`, `searchSettled`, `clearSearch`,
+  // `inboxOf`, `results`, `localSearch`, `pickFresh`. `status` below replaces
+  // its `indexStatus`.
+  const rowFor = async (subject) => (await listRows()).find((r) => r.subject === subject);
 
-  const rowFor = async (subject) => (await rows()).find((r) => r.text.includes(subject));
-
-  const clickRowCheckbox = (subject) => browser.execute((needle) => {
-    for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-      if (!(row.innerText || '').includes(needle)) continue;
-      const box = row.querySelector('input[type="checkbox"]');
-      if (!box) return false;
-      box.click();
-      return true;
-    }
-    return false;
-  }, subject);
 
 
   async function archive(subject) {
-    expect(await clickRowCheckbox(subject)).toBe(true);
+    await showRow(subject);
+    expect(await toggleRows(subject)).toBe(1);
     expect(await clickSelectionAction('archive')).toBe(true);
-    await browser.waitUntil(async () => !!(await rowFor(subject))?.icon?.startsWith('archived'), {
+    await browser.waitUntil(async () => !!(await rowFor(subject))?.state?.startsWith('archived'), {
       timeout: 60_000, interval: 300,
       timeoutMsg: `"${subject}" never became an archived row`,
     });
+    // The bar leaves the row picked, and the next click on it would unpick it.
+    await clearSelection();
   }
 
   const runLocalSearch = (query, folder) => browser.execute((q, f) => {
@@ -84,16 +72,14 @@ describe('Search index destroy', function () {
   }
 
   /**
-   * A message nothing else has archived. Third-oldest, because
-   * connected-search-custody claims the two oldest Luke rows. The phrase for
-   * "Luke message 1" is also a substring of "Luke message 12"'s body, so every
-   * assertion below matches the exact subject, never a count.
+   * A message nothing else has archived. The third newest: near the top, and not
+   * one of the oldest, which other specs take off the server. Every assertion
+   * below matches the exact subject, never a count.
    */
   async function pickFresh(pattern) {
-    const fresh = (await rows()).filter((r) =>
-      pattern.test(r.text) && !r.icon?.startsWith('archived') && !r.icon?.startsWith('local-only'));
+    const fresh = await freshSubjects(pattern);
     expect(fresh.length).toBeGreaterThan(2);
-    return fresh[fresh.length - 3].text.match(pattern)[0];
+    return fresh[2];
   }
   // ────────────────────────────────────────────────────────────────────────
 
@@ -111,7 +97,7 @@ describe('Search index destroy', function () {
     await browser.waitUntil(async () => !(await visible('search-index-chip')), { timeout: 10_000, timeoutMsg: 'progress chip stayed' });
     await waitForEmails();
     await switchToFolder(LUKE, 'INBOX');
-    lukeSubject = await pickFresh(/Luke message \d+/);
+    lukeSubject = await pickFresh(/^Luke message \d+$/);
     await archive(lukeSubject);
     expect(lukeSubject).toBeTruthy();
   });
@@ -126,9 +112,9 @@ describe('Search index destroy', function () {
     expect(await clickSettingsNav('Storage')).toBe(true);
     await browser.waitUntil(() => visible('search-index-delete'), { timeout: 10_000, timeoutMsg: 'Delete button never rendered' });
     await browser.execute(() => document.querySelector('[data-testid="search-index-delete"]').click());
-    await browser.waitUntil(() => browser.execute(() => !!document.querySelector('[role="alertdialog"]')), { timeout: 5_000, timeoutMsg: 'no confirm dialog' });
+    await browser.waitUntil(() => browser.execute((sel) => !!document.querySelector(sel), CONFIRM_DIALOG), { timeout: 5_000, timeoutMsg: 'no confirm dialog' });
     expect((await status()).state).not.toBe('off'); // nothing happens before Confirm
-    await browser.execute(() => { const b = document.querySelectorAll('[role="alertdialog"] button'); b[b.length - 1].click(); });
+    expect(await confirmSelectionDialog()).toBe(true);
     // Both status() "off" and Settings' off row (search-index-off/Build) read
     // the `searchIndexEnabled` store flag, which SearchIndexSettings.jsx flips
     // to false BEFORE it awaits destroy() — so neither proves the files are
@@ -138,7 +124,7 @@ describe('Search index destroy', function () {
     try {
       await browser.waitUntil(
         async () => indexFiles().length === 0
-          && !(await browser.execute(() => !!document.querySelector('[role="alertdialog"]')))
+          && !(await browser.execute((sel) => !!document.querySelector(sel), CONFIRM_DIALOG))
           && !(await visible('search-index-error')),
         { timeout: 10_000, interval: 250, timeoutMsg: 'index files never disappeared, or the confirm dialog/error never cleared' },
       );

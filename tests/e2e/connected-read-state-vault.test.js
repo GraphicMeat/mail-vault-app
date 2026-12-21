@@ -35,6 +35,7 @@ import { waitForApp, waitForEmails, switchToFolder, runBackupAndWait } from './h
 import { appDataDir, INFO_PREFIX, INFO_SEP } from './mockImap.js';
 import { serverFlags, storeFlag } from './rawImap.js';
 import { clickSelectionAction } from './selectionBar.js';
+import { clearSelection, listRows, toggleRows, showRow } from './listRows.js';
 import { usePremiumPlan } from './premiumPlan.js';
 
 const LUKE = 'luke@mock.test';
@@ -109,13 +110,6 @@ function invoke(cmd, args) {
 
 // ── The list ────────────────────────────────────────────────────────────────
 
-const rows = () => browser.execute(() =>
-  [...document.querySelectorAll('[data-testid="email-row"]')].map((row) => ({
-    text: (row.innerText || '').replace(/\s*\n\s*/g, ' | ').trim(),
-    subject: row.querySelector('[data-testid="row-subject"]')?.textContent.trim() || '',
-    // The unread marker EmailRow/ThreadRow put on the row root.
-    unread: row.classList.contains('bg-mail-surface'),
-  })));
 
 /** The vault's own answer for a message — read off its file, not the list. */
 async function vaultFlags(accountId, mailbox, uid) {
@@ -124,9 +118,8 @@ async function vaultFlags(accountId, mailbox, uid) {
   return light ? light.flags : null;
 }
 
-// Compare the subject itself: layout whitespace must not affect row identity,
-// and "Luke message 4" must not match "Luke message 41".
-const rowFor = async (subject) => (await rows()).find((r) => r.subject === subject);
+// The exact subject: "Luke message 4" must not match "Luke message 40".
+const rowFor = async (subject) => (await listRows()).find((r) => r.subject === subject);
 
 /** Plain single-message rows the store holds, with what it believes about them. */
 const storeRows = (prefix) => browser.execute((p) => {
@@ -145,6 +138,7 @@ const storeRows = (prefix) => browser.execute((p) => {
 // row woken earlier may no longer be live. Address the action by its id, not
 // its title, which is a translated label.
 const clickRowButton = async (subject, action) => {
+  await showRow(subject);
   let clicked = false;
   await browser.waitUntil(async () => {
     clicked = await browser.execute((needle, a) => {
@@ -163,17 +157,13 @@ const clickRowButton = async (subject, action) => {
   return clicked;
 };
 
-const clickRowCheckbox = (subject) => browser.execute((needle) => {
-  for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-    if (!(row.innerText || '').split(/\s*\n\s*/).includes(needle)) continue;
-    const box = row.querySelector('input[type="checkbox"]');
-    if (!box) return false;
-    box.click();
-    return true;
-  }
-  return false;
-}, subject);
-
+/** Pick this row alone and run a selection bar action on it. */
+async function runOnRow(subject, action) {
+  await clearSelection(); // an earlier action leaves its row picked, and a click would unpick it
+  await showRow(subject);
+  expect(await toggleRows(subject)).toBe(1);
+  expect(await clickSelectionAction(action)).toBe(true);
+}
 
 describe('Read state — what the app does reaches every copy the vault keeps', function () {
   this.timeout(300_000);
@@ -249,7 +239,9 @@ describe('Read state — what the app does reaches every copy the vault keeps', 
     expect(await indexFlags(account.id, 'INBOX', readUid)).toContain('\\Seen');
 
     // And the row did not change state just by being archived.
+    await showRow(unreadSubject);
     expect((await rowFor(unreadSubject)).unread).toBe(true);
+    await showRow(readSubject);
     expect((await rowFor(readSubject)).unread).toBe(false);
   });
 
@@ -261,8 +253,7 @@ describe('Read state — what the app does reaches every copy the vault keeps', 
     copyFileSync(join(cur, name), join(mirror, name.endsWith('.eml') ? name : `${name}.eml`));
     expect(isUnseenName(nameOf(mirror, unreadUid), unreadUid)).toBe(true);
 
-    expect(await clickRowCheckbox(unreadSubject)).toBe(true);
-    expect(await clickSelectionAction('markRead')).toBe(true);
+    await runOnRow(unreadSubject, 'markRead');
 
     await waitFor(async () => (await rowFor(unreadSubject))?.unread === false, `"${unreadSubject}" stayed unread on screen`);
     await waitFor(async () => (await serverFlags(account.imapPort, 'INBOX', unreadUid))?.includes('\\Seen'),
@@ -278,8 +269,7 @@ describe('Read state — what the app does reaches every copy the vault keeps', 
   });
 
   it('marking it unread takes it back off every copy', async function () {
-    expect(await clickRowCheckbox(unreadSubject)).toBe(true);
-    expect(await clickSelectionAction('markUnread')).toBe(true);
+    await runOnRow(unreadSubject, 'markUnread');
 
     await waitFor(async () => (await rowFor(unreadSubject))?.unread === true, `"${unreadSubject}" stayed read on screen`);
     await waitFor(async () => !(await serverFlags(account.imapPort, 'INBOX', unreadUid))?.includes('\\Seen'),
@@ -300,8 +290,7 @@ describe('Read state — what the app does reaches every copy the vault keeps', 
   it('shows the same state from every copy the vault keeps, before and after a switch away', async function () {
     // Read again. The vault's own file has to say so — that is the copy a
     // vault-only row, a restore and the mirror are built from.
-    expect(await clickRowCheckbox(unreadSubject)).toBe(true);
-    expect(await clickSelectionAction('markRead')).toBe(true);
+    await runOnRow(unreadSubject, 'markRead');
     await waitFor(async () => (await vaultFlags(account.id, 'INBOX', unreadUid) || []).includes('\\Seen'),
       'the vault file never said read');
     await waitFor(async () => ((await cacheFlags(account.id, 'INBOX', unreadUid)) || []).includes('\\Seen'),
@@ -313,8 +302,10 @@ describe('Read state — what the app does reaches every copy the vault keeps', 
     await switchToFolder(VADER, 'INBOX');
     await switchToFolder(LUKE, 'INBOX');
 
+    await showRow(unreadSubject);
     await waitFor(async () => (await rowFor(unreadSubject))?.unread === false,
       `"${unreadSubject}" came back unread after a switch away and back`);
+    await showRow(readSubject);
     expect((await rowFor(readSubject)).unread).toBe(false);
     expect(await vaultFlags(account.id, 'INBOX', unreadUid)).toContain('\\Seen');
   });

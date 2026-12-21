@@ -29,7 +29,8 @@ import { readdirSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { MOCK_PASSWORD, appDataDir } from './mockImap.js';
 import { waitForApp, reloadApp, waitForEmails } from './helpers.js';
-import { clickSelectionAction, selectionActionReady } from './selectionBar.js';
+import { clickSelectionAction, selectionActionReady, CONFIRM_DIALOG } from './selectionBar.js';
+import { listRows, toggleRows, clearSelection } from './listRows.js';
 import { GMAIL_ACCOUNT_ID, GMAIL_EMAIL, GMAIL_ALL_MAIL, GMAIL_TRASH, GMAIL_TARGETS, VIEW_TOKEN } from './gmailViewFixture.js';
 
 const VIEW_ID = 'e2e-view-komunaliniai';
@@ -115,15 +116,7 @@ describe('Delete everywhere from a view on a Gmail account', function () {
     return { uids: rows.map((r) => r.uid) };
   };
 
-  const domRows = () => browser.execute((token) =>
-    [...document.querySelectorAll('[data-testid="email-row"]')]
-      .filter((row) => !row.closest('[data-quick-actions-preview]'))
-      .map((row) => ({
-        uid: Number(row.getAttribute('data-uid')),
-        subject: (row.querySelector('[data-testid="row-subject"]')?.textContent || '').trim(),
-        checked: !!row.querySelector('input[type="checkbox"]')?.checked,
-        icon: row.querySelector('[data-testid="msg-state-icon"]')?.getAttribute('data-state') || null,
-      })).filter((r) => r.subject.startsWith(token)), VIEW_TOKEN);
+  const domRows = async () => (await listRows()).filter((r) => r.subject.startsWith(VIEW_TOKEN));
 
   const storeRows = () => browser.execute((token) =>
     (window.__SEARCH_STORE__?.getState().searchResults || [])
@@ -136,44 +129,24 @@ describe('Delete everywhere from a view on a Gmail account', function () {
   const same = (a, b) => a.subject === b.subject && Number(a.uid) === Number(b.uid);
   const inStore = (rows, copy) => rows.some((r) => same(r, copy) && r.mailbox === copy.mailbox);
 
-  const clearChecks = async () => {
-    await browser.execute(() => {
-      for (const box of document.querySelectorAll('[data-testid="email-row"] input[type="checkbox"]')) {
-        if (box.checked) box.click();
-      }
-    });
-    await browser.waitUntil(async () => browser.execute(() =>
-      [...document.querySelectorAll('[data-testid="email-row"] input[type="checkbox"]')].every((c) => !c.checked)),
-    { timeout: 10_000, interval: 200, timeoutMsg: 'rows stayed ticked after clearing the selection' });
-  };
-
-  /** Tick these rows of a folder list by their checkboxes (subject and uid). */
-  async function tickDom(copies, action) {
-    await clearChecks();
-    const clicked = await browser.execute((wanted) => {
-      let n = 0;
-      for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-        if (row.closest('[data-quick-actions-preview]')) continue;
-        const subject = (row.querySelector('[data-testid="row-subject"]')?.textContent || '').trim();
-        const uid = Number(row.getAttribute('data-uid'));
-        if (!wanted.some((w) => w.subject === subject && w.uid === uid)) continue;
-        row.querySelector('input[type="checkbox"]')?.click();
-        n += 1;
-      }
-      return n;
-    }, copies.map(({ subject, uid }) => ({ subject, uid })));
-    expect(clicked).toBe(copies.length);
+  /** Pick these rows of a folder list by clicking them (subject and uid). */
+  async function pickDom(copies, action) {
+    await clearSelection();
+    expect(await toggleRows(copies.map((c) => c.subject))).toBe(copies.length);
+    const picked = (await listRows()).filter((r) => r.selected);
+    expect(picked.length).toBe(copies.length);
+    expect(copies.every((c) => picked.some((r) => same(r, c)))).toBe(true);
     await browser.waitUntil(() => selectionActionReady(action),
       { timeout: 10_000, interval: 200, timeoutMsg: `the selection bar never offered "${action}"` });
   }
 
   /**
-   * Tick exactly these copies, by folder and uid, the way a row's checkbox
+   * Pick exactly these copies, by folder and uid, the way a click on a row
    * does (`setEmailsSelected` with the view's own row): the list may draw a
-   * Gmail message's label twins as one row, so not every copy has a box.
+   * Gmail message's label twins as one row, so not every copy has a row.
    */
-  async function tick(copies, action) {
-    await clearChecks();
+  async function pick(copies, action) {
+    await clearSelection();
     await browser.execute(() => window.__MAIL_STORE__.getState().clearSelection?.());
     const picked = await browser.execute((wanted) => {
       const rows = (window.__SEARCH_STORE__?.getState().searchResults || [])
@@ -188,15 +161,15 @@ describe('Delete everywhere from a view on a Gmail account', function () {
       { timeout: 10_000, interval: 200, timeoutMsg: `the selection bar never offered "${action}"` });
   }
 
-  const waitDialog = (why) => browser.waitUntil(async () => browser.execute(() => {
-    const dialog = document.querySelector('[role="alertdialog"]');
+  const waitDialog = (why) => browser.waitUntil(async () => browser.execute((sel) => {
+    const dialog = document.querySelector(sel);
     const buttons = dialog ? [...dialog.querySelectorAll('button')] : [];
     return buttons.length > 0 && buttons[buttons.length - 1].offsetHeight > 0;
-  }), { timeout: 10_000, interval: 100, timeoutMsg: why });
+  }, CONFIRM_DIALOG), { timeout: 10_000, interval: 100, timeoutMsg: why });
 
   /** Confirm and stamp, in the page, when the copies left the DOM and the view's rows. */
-  const confirmAndTime = (copies, label) => browser.executeAsync((wanted, wantedLabel, done) => {
-    const dialog = document.querySelector('[role="alertdialog"]');
+  const confirmAndTime = (copies, label) => browser.executeAsync((wanted, wantedLabel, sel, done) => {
+    const dialog = document.querySelector(sel);
     const buttons = dialog ? [...dialog.querySelectorAll('button')] : [];
     const confirm = buttons.find((b) => (b.textContent || '').trim() === wantedLabel) || null;
     if (!confirm) { done({ error: `no "${wantedLabel}" button; saw ${JSON.stringify(buttons.map((b) => (b.textContent || '').trim()))}` }); return; }
@@ -228,7 +201,7 @@ describe('Delete everywhere from a view on a Gmail account', function () {
     t0 = performance.now();
     confirm.click();
     check();
-  }, copies.map(({ subject, uid }) => ({ subject, uid })), label);
+  }, copies.map(({ subject, uid }) => ({ subject, uid })), label, CONFIRM_DIALOG);
 
   /** Every toast text the page showed since the last reset (window.__e2eToasts). */
   const toasts = () => browser.execute(() => [...(window.__e2eToasts || [])]);
@@ -264,6 +237,13 @@ describe('Delete everywhere from a view on a Gmail account', function () {
       await browser.pause(700);
       return isOpen();
     }, { timeout: 15_000, interval: 300, timeoutMsg: 'the view did not become the open one' });
+    // The row marks the view as open at its Inbox too; the title tells them apart.
+    const title = () => browser.execute(() => document.querySelector('[data-testid="mailbox-title"]')?.textContent.trim() || '');
+    if ((await title()) !== VIEW_TOKEN) {
+      await browser.execute((id) => document.querySelector(`[data-testid="view-row-${id}"]`)?.click(), VIEW_ID);
+    }
+    await browser.waitUntil(async () => (await title()) === VIEW_TOKEN,
+      { timeout: 15_000, interval: 300, timeoutMsg: 'the view never opened whole' });
   };
 
   /**
@@ -283,7 +263,7 @@ describe('Delete everywhere from a view on a Gmail account', function () {
     console.log(`[view-gmail] ${why}: rows before ${JSON.stringify(before.filter((r) => copies.some((c) => same(r, c) && r.mailbox === c.mailbox)))}`);
 
     await resetToasts();
-    await tick(copies, 'deleteEverywhere');
+    await pick(copies, 'deleteEverywhere');
     expect(await clickSelectionAction('deleteEverywhere')).toBe(true);
     await waitDialog(`${why}: the Delete everywhere confirmation never appeared`);
     const timed = await confirmAndTime(copies, 'Delete everywhere');
@@ -333,7 +313,7 @@ describe('Delete everywhere from a view on a Gmail account', function () {
       throw new Error(`${why}: the sidebar badge read ${await badge()} after, ${badgeBefore} before`);
     });
     console.log(`[view-gmail] ${why}: count ${countBefore} -> ${await daemonCount()}, badge ${badgeBefore} -> ${await badge()}`);
-    await clearChecks();
+    await clearSelection();
   }
 
   before(async function () {
@@ -366,13 +346,13 @@ describe('Delete everywhere from a view on a Gmail account', function () {
       const rows = await domRows();
       return inboxCopies.every((c) => rows.some((r) => same(r, c)));
     }, { timeout: 60_000, interval: 500, timeoutMsg: 'the Gmail INBOX never listed the targets' });
-    await tickDom(inboxCopies, 'archive');
+    await pickDom(inboxCopies, 'archive');
     expect(await clickSelectionAction('archive')).toBe(true);
     await browser.waitUntil(async () => {
       const rows = await domRows();
-      return inboxCopies.every((c) => rows.find((r) => same(r, c))?.icon?.startsWith('archived'));
+      return inboxCopies.every((c) => rows.find((r) => same(r, c))?.state?.startsWith('archived'));
     }, { timeout: 120_000, interval: 500, timeoutMsg: 'the INBOX targets never became archived rows' });
-    await clearChecks();
+    await clearSelection();
 
     // 2. All Mail opened once: its newest page is cached, the targets are not.
     await browser.execute((id, mailbox) => window.__MAIL_STORE__.getState().activateAccount(id, mailbox), GMAIL_ACCOUNT_ID, GMAIL_ALL_MAIL);

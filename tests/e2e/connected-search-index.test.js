@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { appDataDir } from './mockImap.js';
 import { clickSelectionAction } from './selectionBar.js';
+import { clearSelection, listRows, toggleRows, showRow, freshSubjects } from './listRows.js';
 
 const LUKE = 'luke@mock.test';
 const VADER = 'vader@mock.test';
@@ -28,34 +29,21 @@ describe('Search index', function () {
   let lukeSubject = null; // e.g. "Luke message 5"
   let vaderSubject = null;
 
-  // ── Copied verbatim from connected-search-custody.test.js ──────────────
-  const rows = () => browser.execute(() =>
-    [...document.querySelectorAll('[data-testid="email-row"]')].map((row) => ({
-      text: (row.innerText || '').replace(/\s*\n\s*/g, ' | ').trim(),
-      icon: row.querySelector('[data-testid="msg-state-icon"]')?.getAttribute('data-state') || null,
-    })));
+  // ── Kept in step with connected-search-custody.test.js ─────────────────
+  const rowFor = async (subject) => (await listRows()).find((r) => r.subject === subject);
 
-  const rowFor = async (subject) => (await rows()).find((r) => r.text.includes(subject));
-
-  const clickRowCheckbox = (subject) => browser.execute((needle) => {
-    for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-      if (!(row.innerText || '').includes(needle)) continue;
-      const box = row.querySelector('input[type="checkbox"]');
-      if (!box) return false;
-      box.click();
-      return true;
-    }
-    return false;
-  }, subject);
 
 
   async function archive(subject) {
-    expect(await clickRowCheckbox(subject)).toBe(true);
+    await showRow(subject);
+    expect(await toggleRows(subject)).toBe(1);
     expect(await clickSelectionAction('archive')).toBe(true);
-    await browser.waitUntil(async () => !!(await rowFor(subject))?.icon?.startsWith('archived'), {
+    await browser.waitUntil(async () => !!(await rowFor(subject))?.state?.startsWith('archived'), {
       timeout: 60_000, interval: 300,
       timeoutMsg: `"${subject}" never became an archived row`,
     });
+    // The bar leaves the row picked, and the next click on it would unpick it.
+    await clearSelection();
   }
 
   const runLocalSearch = (query, folder) => browser.execute((q, f) => {
@@ -140,30 +128,32 @@ describe('Search index', function () {
 
   const bodyPhrase = (subject) => `body of ${subject.toLowerCase()}`; // "body of luke message 5"
 
-  const toggleChecked = () => browser.execute(() =>
-    document.querySelector('[data-testid="search-index-bodies"]')?.getAttribute('aria-checked') ?? null);
+  // The switch itself, inside its label: a scripted click on the label does nothing.
+  const BODIES_SWITCH = '[data-testid="search-index-bodies"] input[role="switch"]';
+  const toggleChecked = () => browser.execute((sel) => {
+    const input = document.querySelector(sel);
+    return input ? String(input.checked) : null;
+  }, BODIES_SWITCH);
 
   /**
-   * A message nothing else has archived. Third-oldest, because
-   * connected-search-custody claims the two oldest Luke rows. The phrase for
-   * "Luke message 1" is also a substring of "Luke message 12"'s body, so every
-   * assertion below matches the exact subject, never a count.
+   * A message nothing else has archived. The third newest: near the top, and not
+   * one of the oldest, which other specs take off the server. Every assertion
+   * below matches the exact subject, never a count.
    */
   async function pickFresh(pattern) {
-    const fresh = (await rows()).filter((r) =>
-      pattern.test(r.text) && !r.icon?.startsWith('archived') && !r.icon?.startsWith('local-only'));
+    const fresh = await freshSubjects(pattern);
     expect(fresh.length).toBeGreaterThan(2);
-    return fresh[fresh.length - 3].text.match(pattern)[0];
+    return fresh[2];
   }
 
   before(async function () {
     await waitForApp();
     await waitForEmails();
     await switchToFolder(LUKE, 'INBOX');
-    lukeSubject = await pickFresh(/Luke message \d+/);
+    lukeSubject = await pickFresh(/^Luke message \d+$/);
     await archive(lukeSubject);
     await switchToFolder(VADER, 'INBOX');
-    vaderSubject = await pickFresh(/Vader message \d+/);
+    vaderSubject = await pickFresh(/^Vader message \d+$/);
     await archive(vaderSubject);
     await waitIndexed((s) => s.available === true && s.state === 'idle' && s.indexed >= 2, 'caught up with two archived messages');
   });
@@ -290,7 +280,7 @@ describe('Search index', function () {
     expect(await clickSettingsNav('Storage')).toBe(true);
     await browser.waitUntil(async () => (await toggleChecked()) !== null, { timeout: 10_000, timeoutMsg: 'bodies toggle never rendered' });
     expect(await toggleChecked()).toBe('true');
-    await browser.execute(() => document.querySelector('[data-testid="search-index-bodies"]').click());
+    await browser.execute((sel) => document.querySelector(sel).click(), BODIES_SWITCH);
     await browser.waitUntil(async () => (await toggleChecked()) === 'false', { timeout: 5_000, timeoutMsg: 'bodies toggle never switched off' });
     await closeSettings();
 

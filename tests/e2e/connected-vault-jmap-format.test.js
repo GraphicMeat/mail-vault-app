@@ -66,6 +66,7 @@ import {
 import { openTab } from './mockBilling.js';
 import { appDataDir, INFO_SEP } from './mockImap.js';
 import { usePremiumPlan } from './premiumPlan.js';
+import { CONFIRM_DIALOG, confirmSelectionDialog } from './selectionBar.js';
 
 const LUKE = 'luke@mock.test';
 const YODA = 'yoda@mock.test';
@@ -87,6 +88,7 @@ const EN = {
   convert: 'Convert', // settings.storage.convert
   convertTo: 'Convert to', // settings.storage.convertTitle
   start: 'Start conversion', // settings.storage.convertStart
+  oldFilesRetire: 'Keep old files aside', // settings.storage.oldFilesRetire
   resume: 'Resume', // common.resume
   convertBack: 'Convert back', // settings.storage.convertBack
   stoppedAt: 'Conversion stopped at', // settings.storage.convertStopped
@@ -263,7 +265,8 @@ const convertDialog = () => browser.execute(() => {
   const titleId = d.getAttribute('aria-labelledby');
   return {
     title: (titleId && document.getElementById(titleId)?.textContent.trim()) || '',
-    oldFiles: d.querySelector('input[name="storage-format-old-files"]:checked')?.value || null,
+    // By its words: the radio's own value is its place in the group.
+    oldFiles: d.querySelector('input[name="storage-format-old-files"]:checked')?.closest('label')?.textContent.trim() || null,
     alert: d.querySelector('[role="alert"]')?.textContent.trim() || null,
   };
 });
@@ -451,7 +454,7 @@ describe('Vault storage format: Maildir to JMAP and back, through the app', func
     const dialog = await convertDialog();
     expect(dialog.title).toBe(`${EN.convertTo} ${targetLabel}`);
     // Retire is what the dialog offers each time it opens: the old files kept aside.
-    expect(dialog.oldFiles).toBe('retire');
+    expect(dialog.oldFiles).toBe(EN.oldFilesRetire);
     expect(await clickInConvertDialog(EN.start)).toBe(true);
     await browser.waitUntil(async () => (await convertDialog()) === null, {
       timeout: 30_000, interval: 200,
@@ -878,6 +881,8 @@ describe('Vault storage format: Maildir to JMAP and back, through the app', func
     await openTimed(subjectOf(deletedSeed), tokenOf(deletedSeed));
     expect(await selectedSubject()).toBe(subjectOf(deletedSeed));
     await shortcut('#');
+    // The key asks first, as the reader's own Delete button does.
+    await browser.waitUntil(confirmSelectionDialog, { timeout: 10_000, interval: 200, timeoutMsg: 'the delete key never asked to confirm' });
     await browser.waitUntil(() => !uidSet(folderOf('local')).includes(uid), {
       timeout: 20_000, interval: 200, timeoutMsg: `seed ${pad(deletedSeed)} (uid ${uid}) never left the vault`,
     });
@@ -1129,13 +1134,13 @@ describe('Vault storage format: Maildir to JMAP and back, through the app', func
       timeout: 15_000, interval: 300,
     }).catch(() => { throw new Error(`Settings never offered the old files: ${JSON.stringify(ui)}`); });
     expect(await clickFormatButton(EN.retiredDelete)).toBe(true);
-    await browser.waitUntil(() => browser.execute((label) => {
-      const d = document.querySelector('[role="alertdialog"]');
+    await browser.waitUntil(() => browser.execute((label, sel) => {
+      const d = document.querySelector(sel);
       const b = [...(d?.querySelectorAll('button') || [])].find((x) => !x.disabled && (x.textContent || '').trim() === label);
       if (!b) return false;
       b.click();
       return true;
-    }, EN.deletePermanently), { timeout: 10_000, interval: 200, timeoutMsg: 'the delete confirmation never showed' });
+    }, EN.deletePermanently, CONFIRM_DIALOG), { timeout: 10_000, interval: 200, timeoutMsg: 'the delete confirmation never showed' });
     await browser.waitUntil(async () => { ui = await formatUi(); return ui && ui.retired === null; }, {
       timeout: 60_000, interval: 300,
     }).catch(() => { throw new Error(`the old files row never went: ${JSON.stringify(ui)}`); });

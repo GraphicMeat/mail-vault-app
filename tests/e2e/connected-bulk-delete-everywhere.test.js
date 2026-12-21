@@ -5,7 +5,7 @@
  * Three regressions in one spec:
  *  - the bulk modal used to compute its selection privately, so closing it
  *    (backdrop/X/Escape all minimize now, not cancel) threw the user's range
- *    away and the rows never showed a checkmark, and a session that survived
+ *    away and the rows never showed as selected, and a session that survived
  *    a minimize forgot the step/action it was left on;
  *  - "Delete from Server" on an archived message used to look like a no-op:
  *    the server copy went, the local vault copy stayed, and the row came
@@ -41,7 +41,9 @@
  */
 
 import { waitForApp, reloadApp, waitForEmails, switchToFolder } from './helpers.js';
-import { clickSelectionAction } from './selectionBar.js';
+import { clickSelectionAction, confirmSelectionDialog, CONFIRM_DIALOG } from './selectionBar.js';
+import { listRows, toggleRows, clearSelection } from './listRows.js';
+import { openBulkOperations } from './listTools.js';
 
 describe('Bulk delete everywhere', function () {
   this.timeout(180_000);
@@ -72,30 +74,18 @@ describe('Bulk delete everywhere', function () {
 
   // ── DOM helpers ─────────────────────────────────────────────────────────
 
-  const rows = () => browser.execute((re) => {
-    const pattern = new RegExp(re);
-    return [...document.querySelectorAll('[data-testid="email-row"]')].map(row => {
-      // Derived from the state icon's `data-state`, not from the row's old
-      // title="Archived" / title^="Local only" badges: the message-state-icon
-      // rollout (commit 8c2fe9f) removed those attributes, so selecting on them
-      // silently found nothing forever and every wait on these booleans timed
-      // out. Same derivation connected-storage-matrix already uses — the old
-      // "Archived" badge showed whenever `isArchived && source !== 'local-only'`,
-      // which is exactly every `archived*` id (the `-server-unknown` variant
-      // included: it means "archived, server copy unproven", which the old badge
-      // had no concept of and rendered identically), and the old "Local only"
-      // badge showed whenever `source === 'local-only'`, exactly every
-      // `local-only*` id.
-      const icon = row.querySelector('[data-testid="msg-state-icon"]')?.getAttribute('data-state') || null;
-      return {
-        subject: ((row.innerText || '').match(pattern) || [null])[0],
-        checked: !!row.querySelector('input[type="checkbox"]')?.checked,
-        archived: !!icon && icon.startsWith('archived'),
-        localOnly: !!icon && icon.startsWith('local-only'),
-        icon,
-      };
-    }).filter(r => r.subject);
-  }, SUBJECT_RE);
+  // `archived` is every `archived*` state, the `-server-unknown` variant
+  // included: it means "archived, server copy unproven". `localOnly` is every
+  // `local-only*` one.
+  const rows = async () => (await listRows())
+    .filter((r) => new RegExp(`^${SUBJECT_RE}$`).test(r.subject))
+    .map(({ subject, selected, state }) => ({
+      subject,
+      selected,
+      archived: !!state?.startsWith('archived'),
+      localOnly: !!state?.startsWith('local-only'),
+      icon: state,
+    }));
 
   // Bounded native-boundary diagnosis. Synthetic fixture identity only; never
   // log account configuration, body content, credentials or mirror paths.
@@ -143,40 +133,14 @@ describe('Bulk delete everywhere', function () {
     return m ? parseInt(m[1].replace(/,/g, ''), 10) : NaN;
   };
 
-  const folderHeaderText = () => browser.execute(() => document.querySelector('[data-testid="mailbox-title"]')?.textContent?.trim() || '');
-
-  /** Click the sidebar leaf (account email or folder name) matching exact text. */
-  function clickSidebarItem(text) {
-    return browser.execute((needle) => {
-      const sidebar = document.querySelector('[data-testid="sidebar"]');
-      if (!sidebar) return false;
-      for (const el of sidebar.querySelectorAll('*')) {
-        if (el.children.length === 0 && (el.textContent || '').trim() === needle) {
-          el.click();
-          return true;
-        }
-      }
-      return false;
-    }, text);
-  }
-
-  /** True once the sidebar's folder list has rendered past the INBOX placeholder. */
-  const sidebarHasArchive = () => browser.execute(() =>
-    (document.querySelector('[data-testid="sidebar"]')?.innerText || '').includes('Archive'));
-
   /**
-   * Click a visible, enabled button outside the sidebar whose text starts
-   * with `text`. Scoped away from the sidebar because it renders before the
-   * modal in the DOM and carries its own "All" button (the server/local/all
-   * View Mode toggle) — an unscoped search matches that one first and clicks
-   * it silently (setViewMode('all') on an already-'all' view is a no-op, so
-   * nothing visibly changes and the real failure only shows up as the range
-   * preset never registering).
+   * Click a visible, enabled button of the bulk modal whose text starts with
+   * `text`. Scoped to the modal: the list and the sidebar carry buttons of
+   * their own that can start with "All", and an unscoped search clicks one of
+   * those silently, so the range preset never registers.
    */
   const clickByText = (text) => browser.execute((needle) => {
-    const sidebar = document.querySelector('[data-testid="sidebar"]');
-    for (const el of document.querySelectorAll('button')) {
-      if (sidebar && sidebar.contains(el)) continue;
+    for (const el of document.querySelectorAll('[role="dialog"] button')) {
       if (el.offsetHeight > 0 && !el.disabled && (el.textContent || '').trim().startsWith(needle)) {
         el.click();
         return true;
@@ -192,21 +156,7 @@ describe('Bulk delete everywhere', function () {
     return true;
   }, testid);
 
-  /** SelectionActionBar button — same pattern as connected-selection-actions.test.js. */
-
-  function toggleRow(subject) {
-    return browser.execute((needle, re) => {
-      const pattern = new RegExp(re);
-      for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-        if (((row.innerText || '').match(pattern) || [null])[0] !== needle) continue;
-        const box = row.querySelector('input[type="checkbox"]');
-        if (!box) return false;
-        box.click();
-        return true;
-      }
-      return false;
-    }, subject, SUBJECT_RE);
-  }
+  const toggleRow = async (subject) => (await toggleRows(subject)) === 1;
 
   /**
    * BulkOperationsModal minimizes on Escape via its own `window` keydown
@@ -222,8 +172,8 @@ describe('Bulk delete everywhere', function () {
 
   const waitClick = (fn, msg) => browser.waitUntil(fn, { timeout: 15_000, interval: 300, timeoutMsg: msg });
 
-  const waitForCheckedRows = (msg) => browser.waitUntil(
-    async () => (await rows()).some(r => r.checked),
+  const waitForSelectedRows = (msg) => browser.waitUntil(
+    async () => (await rows()).some(r => r.selected),
     { timeout: 15_000, interval: 300, timeoutMsg: msg },
   );
 
@@ -238,54 +188,14 @@ describe('Bulk delete everywhere', function () {
     { timeout: 10_000, interval: 300, timeoutMsg: msg },
   );
 
-  /**
-   * Switch to vader@mock.test's Archive folder — the disposable fixture this
-   * spec purges.
-   *
-   * `expectEmails: false` for the post-reload check: by then this spec has
-   * purged two of the three fixtures and server-deleted the third, so the
-   * folder holds no server messages at all. The shared `waitForEmails()` helper
-   * requires at least one row and would time out on a folder this spec
-   * deliberately emptied — which is a pass, not a failure.
-   */
-  async function switchToVaderArchive({ expectEmails = true } = {}) {
-    const [, vaderEmail] = browser.mockAccounts.map(a => a.email);
-
-    await waitClick(() => clickSidebarItem(vaderEmail), 'Vader account did not appear in the sidebar after reload');
-    try {
-      await browser.waitUntil(sidebarHasArchive, { timeout: 8_000, interval: 300 });
-    } catch {
-      // The first folder fetch of a session can race credential loading and
-      // fail silently (see connected-selection-actions.test.js) — one retry
-      // covers it rather than the whole spec flaking on that race.
-      expect(await clickSidebarItem(vaderEmail)).toBe(true);
-      await browser.waitUntil(sidebarHasArchive, {
-        timeout: 15_000, interval: 300, timeoutMsg: `${vaderEmail} never listed an Archive folder`,
-      });
-    }
-    expect(await clickSidebarItem('Archive')).toBe(true);
-    if (expectEmails) {
-      await waitForEmails();
-    } else {
-      // Wait for the folder to actually be the one on screen, then let the list
-      // settle — zero rows is a legitimate outcome here.
-      await browser.waitUntil(async () => (await folderHeaderText()) === 'Archive', {
-        timeout: 15_000, interval: 300, timeoutMsg: 'Never landed on the Archive folder after reload',
-      });
-      await browser.pause(2000);
-    }
-  }
-
   before(async function () {
     await waitForApp();
     await waitForEmails();
-    // The shared helper for the opening switch, not the local one: this spec
-    // now starts from a genuinely cold app data dir (wdio.conf.js exports
-    // E2E_DATA_DIR, so beforeSession's resetAppState finally wipes the
+    // This spec starts from a genuinely cold app data dir (wdio.conf.js
+    // exports E2E_DATA_DIR, so beforeSession's resetAppState wipes the
     // directory the app actually uses), and a cold first fetch of vader's
     // Archive can land with zero rows. switchToFolder retries the whole
-    // sequence and waits for the store to settle on the pair it asked for;
-    // the local switchToVaderArchive only retries the sidebar listing.
+    // sequence and waits for the store to settle on the pair it asked for.
     const [, vaderEmail] = browser.mockAccounts.map(a => a.email);
     const wantedAccountId = browser.mockAccounts.find(account => account.email === vaderEmail)?.id;
     let settled;
@@ -331,33 +241,21 @@ describe('Bulk delete everywhere', function () {
   after(async function () {
     try {
       const [lukeEmail] = browser.mockAccounts.map(a => a.email);
-      await clickSidebarItem(lukeEmail);
-      await browser.waitUntil(
-        async () => (await folderHeaderText()) !== 'Archive',
-        { timeout: 8_000, interval: 300 },
-      ).catch(() => {});
-      await clickSidebarItem('INBOX');
-      await waitForEmails();
+      await switchToFolder(lukeEmail, 'INBOX');
     } catch (e) {
       console.warn('[bulk-delete-everywhere] cleanup could not restore INBOX:', e.message);
     }
   });
 
   it('checkmarks the rows a range selects', async function () {
-    // The list toolbar's selection button opens the bulk modal at step 1.
-    expect(await browser.execute(() => {
-      const btn = document.querySelector('.mail-list-toolbar button[aria-label="Select messages…"]');
-      if (!btn) return false;
-      btn.click();
-      return true;
-    })).toBe(true);
-    await waitForBodyText('Bulk Email Operations', 'Bulk modal never opened from the header select-all button');
+    // Select messages, By date, Bulk Email Operations: the modal at step 1.
+    await openBulkOperations();
 
     await waitClick(() => clickByText('All'), 'The "All" preset button never became clickable');
-    await waitForCheckedRows('Rows never showed a checkmark after picking the "All" range');
+    await waitForSelectedRows('Rows never showed as selected after picking the "All" range');
 
-    const checked = (await rows()).filter(r => r.checked);
-    expect(checked.length).toBeGreaterThan(0);
+    const selected = (await rows()).filter(r => r.selected);
+    expect(selected.length).toBeGreaterThan(0);
   });
 
   it('archives the fixtures so Delete Everywhere has a real local copy to purge', async function () {
@@ -381,32 +279,25 @@ describe('Bulk delete everywhere', function () {
     localOnlySubject = (await rows()).find(r => r.archived)?.subject;
     expect(localOnlySubject).toBeTruthy();
 
+    // The bulk run can end with its rows still selected: start from none, or
+    // the click would take this one out and delete the other two.
+    await clearSelection();
     expect(await toggleRow(localOnlySubject)).toBe(true);
+    expect((await rows()).filter(r => r.selected).map(r => r.subject)).toEqual([localOnlySubject]);
     expect(await clickSelectionAction('deleteServer')).toBe(true);
     // Outside Trash the delete is a move to Trash (owner decision 1): the
     // confirmation says so and makes no permanence claim. The custody wording
     // ("Your vault keeps the copy") is for a delete inside Trash.
-    await waitForBodyText(
-      'goes to Trash on the server',
-      'Delete-from-server confirmation never appeared',
+    await browser.waitUntil(
+      () => browser.execute((sel, text) => !!document.querySelector(sel)?.innerText.includes(text),
+        CONFIRM_DIALOG, 'goes to Trash on the server'),
+      { timeout: 15_000, interval: 300, timeoutMsg: 'Delete-from-server confirmation never appeared' },
     );
 
-    const confirmed = await browser.execute(() => {
-      for (const btn of document.querySelectorAll('button')) {
-        // The popover's confirm button names which delete it is — 'Delete from
-        // server' / 'Delete everywhere' — since the ui extraction; a naked
-        // 'Delete' beside 'Cancel' did not say which one. The bar's own buttons
-        // carry a title, so the title check still tells popover from bar.
-        const label = (btn.textContent || '').trim();
-        const isConfirm = label === 'Delete' || label === 'Delete from server' || label === 'Delete everywhere';
-        if (isConfirm && btn.offsetHeight > 0 && !btn.getAttribute('title')) {
-          btn.click();
-          return true;
-        }
-      }
-      return false;
-    });
-    expect(confirmed).toBe(true);
+    // The confirm button names which delete it is; a naked "Delete" would not.
+    expect(await browser.execute((sel) =>
+      [...document.querySelectorAll(`${sel} button`)].at(-1)?.textContent.trim(), CONFIRM_DIALOG)).toBe('Delete from server');
+    expect(await confirmSelectionDialog()).toBe(true);
 
     // Waits out the real reconcile round-trip: the row is optimistically kept
     // (it's still in `localEmails`/archivedEmailIds) but only flips from the
@@ -425,16 +316,10 @@ describe('Bulk delete everywhere', function () {
   });
 
   it('minimizes to a bubble naming the folder and count', async function () {
-    expect(await browser.execute(() => {
-      const btn = document.querySelector('.mail-list-toolbar button[aria-label="Select messages…"]');
-      if (!btn) return false;
-      btn.click();
-      return true;
-    })).toBe(true);
-    await waitForBodyText('Bulk Email Operations', 'Bulk modal never reopened from the header select-all button');
+    await openBulkOperations();
 
     await waitClick(() => clickByText('All'), 'The "All" preset button never became clickable');
-    await waitForCheckedRows('Rows never showed a checkmark after picking the "All" range');
+    await waitForSelectedRows('Rows never showed as selected after picking the "All" range');
 
     await waitClick(() => clickByText('Next'), 'Could not advance from step 1 to step 2');
     await waitForBodyText('Choose Action for', 'Modal never advanced to the action step');
@@ -476,17 +361,17 @@ describe('Bulk delete everywhere', function () {
     // Deselect the fixture the previous test already deleted from the server —
     // it has no server copy left for Delete Everywhere's server phase to act
     // on, and this spec already pinned its local-only behavior on its own.
-    // What's left checked is exactly the two still-archived, still-on-server
+    // What's left selected is exactly the two still-archived, still-on-server
     // messages Delete Everywhere is about to run against.
     expect(await toggleRow(localOnlySubject)).toBe(true);
 
     await browser.waitUntil(async () => (await bubbleCount()) === before - 1, {
       timeout: 10_000,
       interval: 300,
-      timeoutMsg: `Bubble count did not drop from ${before} after unchecking "${localOnlySubject}"`,
+      timeoutMsg: `Bubble count did not drop from ${before} after deselecting "${localOnlySubject}"`,
     });
 
-    deletedSubjects = (await rows()).filter(r => r.checked).map(r => r.subject);
+    deletedSubjects = (await rows()).filter(r => r.selected).map(r => r.subject);
     expect(deletedSubjects.length).toBe(2);
     expect(deletedSubjects).not.toContain(localOnlySubject);
   });
@@ -532,11 +417,11 @@ describe('Bulk delete everywhere', function () {
     requireSubjects(deletedSubjects, 'deletedSubjects', 'follows a hand-edited checkbox');
     await reloadApp();
 
-    // A fresh boot always lands on account 1's INBOX, not wherever this spec
-    // left off — navigate back to the folder that was purged to prove it.
+    // A fresh boot opens All Inboxes, not wherever this spec left off:
+    // navigate back to the folder that was purged to prove it.
     // Zero server rows is expected here: this spec purged two fixtures and
     // server-deleted the third, so only the local-only survivor can render.
-    await switchToVaderArchive({ expectEmails: false });
+    await switchToFolder(browser.mockAccounts[1].email, 'Archive', { requireRows: false });
 
     // Wait for the survivor BEFORE asserting anything about the deleted rows.
     //

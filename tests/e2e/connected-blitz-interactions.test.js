@@ -37,6 +37,7 @@ import {
   waitForApp, waitForEmails, switchToFolder, openSettings, closeSettings, clickSettingsNav, startBackup,
 } from './helpers.js';
 import { closeComposeHard, modalOpen, editorText, editorHtml } from './composeHelpers.js';
+import { onlyReaderActions } from './readerBar.js';
 
 const YODA = 'yoda@mock.test';
 const YODA_SERVER = 2; // MOCK_ACCOUNTS order: luke, vader, yoda
@@ -423,7 +424,8 @@ function installKit(title) {
     if (!menu) return null;
     const win = mode === 'web' ? c.win : window;
     const cs = win.getComputedStyle(menu);
-    const kids = [...menu.children];
+    // The app's menu is a React Aria one: its items sit inside a wrapper, between hidden dismiss buttons.
+    const kids = [...menu.querySelectorAll(mode === 'web' ? ':scope > *' : '[role="menuitem"]')];
     const ics = kids.length ? win.getComputedStyle(kids[0]) : null;
     const off = mode === 'web' ? { left: c.left, top: c.top } : { left: 0, top: 0 };
     const rectOf = (el) => { const q = el.getBoundingClientRect(); return { left: off.left + q.left, right: off.left + q.right, top: off.top + q.top, bottom: off.top + q.bottom }; };
@@ -441,7 +443,7 @@ function installKit(title) {
     const c = K.ctx(mode);
     const menu = mode === 'web' ? (c && c.doc.getElementById('mv-ctx-menu')) : document.querySelector('[data-testid="blitz-context-menu"]');
     if (!menu) return false;
-    const item = [...menu.children].find((k) => k.textContent.trim() === label);
+    const item = [...menu.querySelectorAll(mode === 'web' ? ':scope > *' : '[role="menuitem"]')].find((k) => k.textContent.trim() === label);
     if (!item) return false;
     item.click();
     return true;
@@ -713,10 +715,11 @@ const rpc = (method, params = {}) => browser.executeAsync((m, p, done) => {
 // ── Driving the app ─────────────────────────────────────────────────────────
 
 let currentMode = null;
+/** The testid is on the drawn switch; its state, and what a click has to land on, is the visually hidden checkbox inside. */
 async function setSettingToggle(testid, want) {
-  const toggle = await $(`[data-testid="${testid}"]`);
-  const on = (await toggle.getAttribute('aria-checked')) === 'true';
-  if (on !== want) await toggle.click();
+  const read = () => browser.execute((id) => document.querySelector(`[data-testid="${id}"] input`)?.checked ?? null, testid);
+  if ((await read()) !== want) await browser.execute((id) => document.querySelector(`[data-testid="${id}"] input`)?.click(), testid);
+  await browser.waitUntil(async () => (await read()) === want, { timeout: 5_000, interval: 100, timeoutMsg: `${testid} did not turn ${want ? 'on' : 'off'}` });
 }
 
 async function setRenderer(mode) {
@@ -743,11 +746,22 @@ async function setAppTheme(want) {
   await browser.pause(500);
 }
 
+/** Click the row until it is the open one: a click right after a folder opens can be lost. */
 async function openRow(subject) {
-  await browser.waitUntil(() => browser.execute((needle) => {
+  await browser.waitUntil(() => browser.executeAsync((needle, done) => {
     const find = () => [...document.querySelectorAll('[data-testid="email-row"]')].find((r) => r.offsetHeight > 0 && (r.innerText || '').includes(needle));
     const row = find();
-    if (row) { row.click(); return true; }
+    if (row) {
+      row.click();
+      const t0 = performance.now();
+      const poll = () => {
+        if (find()?.hasAttribute('data-current')) done(true);
+        else if (performance.now() - t0 > 1000) done(false);
+        else setTimeout(poll, 20);
+      };
+      poll();
+      return;
+    }
     // Not in the rendered window (a short window loads fewer rows): scroll the list that holds the rows to
     // its end, which also asks for the next page, then back to the top and again.
     const rows = [...document.querySelectorAll('[data-testid="email-row"]')].filter((r) => r.offsetHeight > 0);
@@ -759,8 +773,8 @@ async function openRow(subject) {
       const atEnd = list.scrollTop + list.clientHeight >= list.scrollHeight - 4;
       list.scrollTop = atEnd ? 0 : list.scrollHeight;
     }
-    return false;
-  }, subject), { timeout: 60_000, interval: 400, timeoutMsg: `no row for "${subject}" in ${YODA}'s INBOX` });
+    done(false);
+  }, subject), { timeout: 60_000, interval: 400, timeoutMsg: `the row for "${subject}" never opened in ${YODA}'s INBOX` });
 }
 
 const READY = { [SUBJECT_A]: 'Reply', [SUBJECT_B]: 'Lora.', [SUBJECT_C]: 'Merriweather.', [SUBJECT_D]: 'Paragraph 0', [SUBJECT_E]: 'Short', [SUBJECT_F]: 'Talltext', [SUBJECT_G]: 'Scrollbar reply' };
@@ -802,15 +816,22 @@ async function openFixture(mode, subject = SUBJECT_A, theme = 'light') {
   await browser.pause(300);
 }
 
+/** The theme the reader's own Light/Dark button switches to, by its label; null while it is not in the bar. */
+const themeButton = (click = false) => browser.execute((press) => {
+  const button = [...document.querySelectorAll('.email-action-bar [data-quick-action="theme"]')].find((b) => b.offsetHeight > 0 && !b.disabled);
+  const label = button?.getAttribute('aria-label') ?? null;
+  if (press) button?.click();
+  return label;
+}, click);
+
 async function setEmailTheme(mode, subject, want) {
   const before = mode === 'blitz' ? (await kit('blitz')).docId : null;
-  const clicked = await browser.execute((label) => {
-    for (const b of document.querySelectorAll('button')) {
-      if (b.offsetHeight > 0 && ((b.textContent || '').trim() === label || b.getAttribute('aria-label') === label)) { b.click(); return true; }
-    }
-    return false;
-  }, want === 'light' ? 'Light' : 'Dark');
-  if (!clicked) return false; // already in that theme (the button names the other)
+  // The before hook puts the button in the bar, so a missing one is a failure, not an answer.
+  await browser.waitUntil(async () => (await themeButton()) !== null, { timeout: 10_000, interval: 100, timeoutMsg: `${subject} (${mode}): the reader's action bar has no theme button` });
+  const offer = en[`emailActionBar.${want}`];
+  if ((await themeButton()) !== offer) return false; // already in that theme
+  await themeButton(true);
+  await browser.waitUntil(async () => ![null, offer].includes(await themeButton()), { timeout: 5_000, interval: 100, timeoutMsg: `${subject} (${mode}): the email never switched to ${want}` });
   await browser.pause(700);
   if (mode === 'blitz') {
     await browser.waitUntil(async () => (await kit('blitz')).docId !== before, { timeout: 20_000, interval: 300 }).catch(() => {});
@@ -933,6 +954,7 @@ describe('Blitz plan C: interactions, iframe vs Blitz', function () {
   this.timeout(900_000);
 
   let priorSettings = null;
+  let restoreActions = null;
   let clipboardWorks = false;
   const base = {}; // iframe baselines kept for later sections
   const fails = [];
@@ -966,6 +988,7 @@ describe('Blitz plan C: interactions, iframe vs Blitz', function () {
       const s = window.__SETTINGS_STORE__.getState();
       return { billingProfile: s.billingProfile ?? null, trackerBlockingEnabled: !!s.trackerBlockingEnabled, emailRenderer: s.emailRenderer };
     });
+    restoreActions = await onlyReaderActions('theme'); // else it sits behind More
     await switchToFolder(YODA, 'INBOX');
     await setAppTheme('light');
 
@@ -987,6 +1010,7 @@ describe('Blitz plan C: interactions, iframe vs Blitz', function () {
 
   after(async function () {
     try { await closeComposeHard(); } catch { /* app gone */ }
+    try { await restoreActions?.(); } catch { /* app gone */ }
     try {
       await browser.execute((prior) => {
         window.__SETTINGS_STORE__.setState({ billingProfile: prior.billingProfile, trackerBlockingEnabled: prior.trackerBlockingEnabled });

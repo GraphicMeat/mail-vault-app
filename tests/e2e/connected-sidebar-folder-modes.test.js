@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { appDataDir } from './mockImap.js';
 import {
   waitForApp, waitForEmails, reloadApp, switchToFolder, folderHeaderText, clickSidebarItem,
@@ -84,22 +85,24 @@ async function pickSidebarFolders(label) {
   await closeSettings();
 }
 
-async function folderMenu(path, itemText) {
-  const opened = await browser.execute(wanted => {
-    const row = [...document.querySelectorAll(`[data-testid="sidebar"] [data-testid="folder-row"][data-path="${CSS.escape(wanted)}"]`)].find(item => item.offsetHeight > 0);
-    if (!row) return false;
-    const box = row.getBoundingClientRect();
-    row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + 8, clientY: box.top + 8 }));
-    return true;
-  }, path);
-  assert.equal(opened, true, `No sidebar row for folder ${path}`);
-  await wait(() => browser.execute(text => {
-    const item = [...document.querySelectorAll('[data-testid="folder-context-menu"] [role="menuitem"]')]
-      .find(button => (button.textContent || '').trim() === text);
-    if (!item || item.disabled) return false;
-    item.click();
-    return true;
-  }, itemText), `The folder menu never offered "${itemText}"`);
+/** With an email, the folder in that account's tree block: All Inboxes draws a Sent of its own, with no menu. */
+async function folderMenu(path, itemText, email) {
+  let seen = null;
+  // A redraw of the sidebar under the menu closes it, so it is opened again until the item takes the click.
+  await wait(async () => {
+    seen = await browser.execute((wanted, text, id) => {
+      const items = [...document.querySelectorAll('[data-testid="folder-context-menu"] [role="menuitem"]')];
+      const item = items.find(button => (button.textContent || '').trim() === text);
+      if (item && !item.disabled && item.getAttribute('aria-disabled') !== 'true') { item.click(); return true; }
+      if (items.length) return items.map(button => button.textContent.trim());
+      const row = [...document.querySelectorAll(`[data-testid="sidebar"] ${id ? `[data-testid="account-tree-folders"][data-account="${id}"] ` : ''}[data-testid="folder-row"][data-path="${CSS.escape(wanted)}"]`)].find(el => el.offsetHeight > 0);
+      if (!row) return `no sidebar row for ${wanted}`;
+      const box = row.getBoundingClientRect();
+      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + 8, clientY: box.top + 8 }));
+      return 'opened';
+    }, path, itemText, email ? accountId(email) : null);
+    return seen === true;
+  }).catch(() => { throw new Error(`The folder menu never offered "${itemText}", last saw ${JSON.stringify(seen)}`); });
 }
 
 // The settings file the app reads back on reload; a reload before the write lands proves nothing.
@@ -149,7 +152,12 @@ describe('Sidebar folder modes and groups', function () {
     assert.equal(await foldState(VADER), false, 'Unfolding luke unfolded vader');
     assert.deepEqual(await folderPaths(VADER), [], 'Vader drew folders after luke unfolded');
 
-    await wait(() => diskSettings()?.foldedAccounts?.[accountId(LUKE)] === false, 'The unfold was not written to disk');
+    // The whole write, not luke's key alone: opening his Inbox above unfolded the shared layout's folder
+    // blocks, so an earlier write on disk already holds that key, next to the All Inboxes one.
+    await wait(() => {
+      const disk = diskSettings();
+      return disk?.sidebarFolders === 'tree' && isDeepStrictEqual(disk.foldedAccounts, { [accountId(LUKE)]: false });
+    }, 'The unfold was not written to disk');
     assert.equal(await reloadApp(), 'ready');
     await hydrated();
     assert.deepEqual(await settings(state => state.foldedAccounts), { [accountId(LUKE)]: false }, 'The unfold did not survive a reload');
@@ -165,7 +173,7 @@ describe('Sidebar folder modes and groups', function () {
     // luke is folded (previous case); unfold, pin from the menu, fold again.
     await clickFold(LUKE);
     await wait(async () => (await folderPaths(LUKE)).includes('Sent'), 'Unfolding did not bring the folders back');
-    await folderMenu('Sent', 'Pin folder');
+    await folderMenu('Sent', 'Pin folder', LUKE);
     await wait(async () => Object.hasOwn(await settings(state => state.pinnedFolders), accountId(LUKE)), 'Pin folder did not reach the settings store');
     assert.deepEqual(await settings((state, id) => state.pinnedFolders[id], accountId(LUKE)), ['Sent']);
     assert.equal(await browser.execute(() => !!document.querySelector('[data-testid="sidebar"] [data-testid="folder-row"][data-path="Sent"] [data-testid="folder-pin"]')), true, 'The pinned folder shows no pin');
@@ -176,7 +184,7 @@ describe('Sidebar folder modes and groups', function () {
 
     await clickFold(LUKE);
     await wait(async () => (await folderPaths(LUKE)).length > 2, 'Unfolding did not bring the other folders back');
-    await folderMenu('Sent', 'Unpin folder');
+    await folderMenu('Sent', 'Unpin folder', LUKE);
     await wait(async () => !(await settings((state, id) => state.pinnedFolders[id], accountId(LUKE)))?.length, 'Unpin folder did not clear the pin');
   });
 

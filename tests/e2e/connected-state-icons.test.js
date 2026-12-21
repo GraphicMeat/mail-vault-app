@@ -31,11 +31,10 @@
 
 import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { clickSelectionAction } from './selectionBar.js';
+import { listRows, toggleRows, clearSelection } from './listRows.js';
 
-// Mock subjects, matched whole. `visibleRowSubjects()` returns the WHOLE row
-// flattened ("Sender 1 | Luke message 40 | Jan 2"), which is not a handle you
-// can match against a row's innerText — pull the subject out of it instead.
-const SUBJECT_RE = /(?:Luke|Vader|Yoda) message \d+/;
+// Mock subjects, matched whole.
+const SUBJECT_RE = /^(?:Luke|Vader|Yoda) message \d+$/;
 
 describe('Message state icons', function () {
   this.timeout(180000);
@@ -44,20 +43,11 @@ describe('Message state icons', function () {
   const VADER = 'vader@mock.test';
 
   // Every rendered row's icon id, in list order. `null` for a row that has no
-  // icon yet — a real state during a paint, and one the samplers below must be
+  // icon yet: a real state during a paint, and one the samplers below must be
   // able to tell apart from "some icon".
-  //
-  // `text` is the whole row flattened the same way helpers.visibleRowSubjects
-  // does it, and rows are matched by substring against it: a row's innerText is
-  // sender / subject / date, so indexing into the split picks the SENDER, which
-  // silently matched nothing.
-  const icons = () => browser.execute(() =>
-    [...document.querySelectorAll('[data-testid="email-row"]')].map((row) => ({
-      text: (row.innerText || '').replace(/\s*\n\s*/g, ' | ').trim(),
-      icon: row.querySelector('[data-testid="msg-state-icon"]')?.getAttribute('data-state') || null,
-    })));
+  const icons = async () => (await listRows()).map(({ subject, state }) => ({ subject, icon: state }));
 
-  const rowFor = async (subject) => (await icons()).find((r) => r.text.includes(subject));
+  const rowFor = async (subject) => (await icons()).find((r) => r.subject === subject);
 
   /**
    * Run `action` while polling the rendered icons as fast as the bridge allows,
@@ -90,17 +80,47 @@ describe('Message state icons', function () {
     return [...seen];
   }
 
-  const focusIcon = (testId, index = 0) => browser.execute((sel, i) => {
-    const el = document.querySelectorAll(`[data-testid="${sel}"]`)[i];
+  /**
+   * Focus the first list row icon that matches `state` (a `data-state` prefix),
+   * the way the keyboard gets there: the row first, then the icon in it. The
+   * list gives focus back to its first row otherwise. The key press before it
+   * is what makes the focus visible, and only visible focus opens a tooltip.
+   */
+  const focusIcon = (state = '') => browser.execute((prefix) => {
+    const el = [...document.querySelectorAll('[data-testid="email-row"] [data-testid="msg-state-icon"]')]
+      .find((icon) => icon.dataset.state.startsWith(prefix));
     if (!el) return false;
-    el.focus();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    el.closest('[data-testid="email-row"]').focus({ preventScroll: true });
+    el.focus({ preventScroll: true });
     return document.activeElement === el;
-  }, testId, index);
+  }, state);
 
   const blurActive = () => browser.execute(() => document.activeElement?.blur());
 
   const tooltipText = () => browser.execute(() =>
-    document.querySelector('[data-testid="msg-state-tooltip"]')?.innerText || null);
+    document.querySelector('.ios-tooltip[role="tooltip"]')?.innerText || null);
+
+  /** The legend, the "Message locations" sheet behind the button under the list: its entries, or null when shut. */
+  const legend = () => browser.execute(() => {
+    const sheet = document.querySelector('dialog.desk-sheet[open][aria-label="Message locations"]');
+    return sheet && [...sheet.querySelectorAll('.desk-information')].map((entry) => {
+      const detail = entry.querySelector('small')?.innerText.trim() || '';
+      return { name: (entry.innerText || '').trim().split('\n')[0].trim(), detail };
+    });
+  });
+
+  const openLegend = () => browser.waitUntil(async () => {
+    if (await legend()) return true;
+    await browser.execute(() => document.querySelector('.desk-storage')?.click());
+    return !!(await legend());
+  }, { timeout: 10_000, interval: 300, timeoutMsg: 'the Message locations sheet never opened' });
+
+  const closeLegend = async () => {
+    await browser.execute(() => document.querySelector('dialog.desk-sheet[open] header button[aria-label="Close"]')?.click());
+    await browser.waitUntil(async () => (await legend()) === null,
+      { timeout: 5_000, interval: 100, timeoutMsg: 'the Message locations sheet did not close' });
+  };
 
   before(async function () {
     await waitForApp();
@@ -155,26 +175,15 @@ describe('Message state icons', function () {
       await switchToFolder(LUKE, 'INBOX');
       // Taken from the rendered list rather than hard-coded, so this does not
       // depend on fixture numbering.
-      const first = (await icons()).find((r) => SUBJECT_RE.test(r.text));
+      const first = (await icons()).find((r) => SUBJECT_RE.test(r.subject));
       // No message arg: this harness's expect takes one argument only.
       expect(first).toBeDefined();
-      const subject = first.text.match(SUBJECT_RE)[0];
+      const { subject } = first;
 
-      // Archive it so it has a vault copy — that is the only way to reach any
-      // `archived*` state at all. Both clicks are asserted: the action bar
-      // buttons are icon-only and carry their label in `title`, so a
-      // textContent match finds nothing and archives nothing, silently.
-      const toggled = await browser.execute((needle) => {
-        for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-          if (!(row.innerText || '').includes(needle)) continue;
-          const box = row.querySelector('input[type="checkbox"]');
-          if (!box) return false;
-          box.click();
-          return true;
-        }
-        return false;
-      }, subject);
-      expect(toggled).toBe(true);
+      // Archive it so it has a vault copy: that is the only way to reach any
+      // `archived*` state at all. Both steps are asserted, or a click that
+      // picked nothing would archive nothing, silently.
+      expect(await toggleRows(subject)).toBe(1);
 
       const clicked = await clickSelectionAction('archive');
       expect(clicked).toBe(true);
@@ -194,6 +203,7 @@ describe('Message state icons', function () {
         timeoutMsg: `"${subject}" never settled out of the server-unknown state — the uid set was never proven`,
       });
 
+      await clearSelection();
       const settled = await rowFor(subject);
       // Still on the server, so it is green-archived, never amber.
       expect(settled.icon.startsWith('archived')).toBe(true);
@@ -202,15 +212,15 @@ describe('Message state icons', function () {
   });
 
   describe('tooltips', function () {
-    // Focus, not hover: no spec in this repo drives hover, and StateTooltip
-    // opens on focus for exactly that reason (MessageStateIcon.jsx — onFocus).
+    // Focus, not hover: no spec in this repo drives hover, and the row icon's
+    // tooltip (MailGrid.jsx `Storage`) opens on keyboard focus too.
     afterEach(async function () {
       await blurActive();
     });
 
     it('opens a row icon tooltip on focus and closes it on blur', async function () {
       await switchToFolder(LUKE, 'INBOX');
-      expect(await focusIcon('msg-state-icon')).toBe(true);
+      expect(await focusIcon()).toBe(true);
 
       await browser.waitUntil(async () => !!(await tooltipText()), {
         timeout: 5_000, interval: 100, timeoutMsg: 'Row icon tooltip never opened on focus',
@@ -238,20 +248,14 @@ describe('Message state icons', function () {
       expect(idx).toBeGreaterThanOrEqual(0);
 
       // The archived row's own icon, found by its state: a row index drifts when the
-      // virtualized list redraws. The tooltip closes on any scroll, and `focus()` scrolls
-      // an out-of-view row into it AFTER the tooltip has opened, so the icon is brought
+      // virtualized list redraws. The tooltip closes on any scroll, so the icon is brought
       // into view and left to settle before it is focused in place.
-      const ARCHIVED_ICON = '[data-testid="email-row"] [data-testid="msg-state-icon"][data-state^="archived"]';
-      await browser.execute((sel) => document.querySelector(sel)?.scrollIntoView({ block: 'center' }), ARCHIVED_ICON);
+      await browser.execute(() => document.querySelector('[data-testid="email-row"] [data-testid="msg-state-icon"][data-state^="archived"]')
+        ?.scrollIntoView({ block: 'center' }));
       await browser.pause(300);
       await browser.waitUntil(async () => {
-        const focused = await browser.execute((sel) => {
-          const el = document.querySelector(sel);
-          el?.blur();
-          el?.focus({ preventScroll: true });
-          return !!el && document.activeElement === el;
-        }, ARCHIVED_ICON);
-        if (!focused) return false;
+        await blurActive();
+        if (!(await focusIcon('archived'))) return false;
         await browser.pause(200);
         return !!(await tooltipText());
       }, {
@@ -264,30 +268,27 @@ describe('Message state icons', function () {
       expect(text).not.toContain('Deleted from the server');
     });
 
-    it('opens each legend entry tooltip on focus', async function () {
+    // The legend is a sheet now, and it spells out what each entry's tooltip used to say.
+    it('explains each legend entry in the Message locations sheet', async function () {
       await switchToFolder(LUKE, 'INBOX');
-      const count = await browser.execute(() =>
-        document.querySelectorAll('[data-testid="legend-state-icon"]').length);
-      expect(count).toBeGreaterThan(0);
-
-      for (let i = 0; i < count; i++) {
-        expect(await focusIcon('legend-state-icon', i)).toBe(true);
-        await browser.waitUntil(async () => !!(await tooltipText()), {
-          timeout: 5_000, interval: 100, timeoutMsg: `Legend entry ${i} never opened a tooltip on focus`,
-        });
-        await blurActive();
-        await browser.waitUntil(async () => (await tooltipText()) === null, {
-          timeout: 5_000, interval: 100, timeoutMsg: `Legend entry ${i} tooltip never closed on blur`,
-        });
+      expect(await legend()).toBe(null);
+      await openLegend();
+      const entries = await legend();
+      expect(entries.length).toBeGreaterThan(0);
+      for (const { name, detail } of entries) {
+        expect(name.length).toBeGreaterThan(0);
+        expect(detail.length).toBeGreaterThan(0);
+        expect(detail).not.toBe(name);
       }
+      await closeLegend();
     });
 
     it('names the amber state in the legend, so the icon has a key', async function () {
       await switchToFolder(LUKE, 'INBOX');
-      const legend = await browser.execute(() =>
-        [...document.querySelectorAll('[data-testid="legend-state-icon"]')]
-          .map((el) => el.parentElement?.innerText || '').join(' | '));
-      expect(legend).toContain('Only copy');
+      await openLegend();
+      const names = (await legend()).map((entry) => entry.name);
+      await closeLegend();
+      expect(names).toContain('Only copy');
     });
   });
 });

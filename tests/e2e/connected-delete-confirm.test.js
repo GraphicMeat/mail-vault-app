@@ -16,6 +16,8 @@
 
 import { openRowMenu as openMenu, clickRowAction, rowMenuItems } from './rowMenu.js';
 import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
+import { listRows, showRow, freshSubjects } from './listRows.js';
+import { CONFIRM_DIALOG } from './selectionBar.js';
 
 const LUKE = 'luke@mock.test';
 
@@ -26,46 +28,43 @@ describe('Confirm before deleting', function () {
   let skipped = null;     // deleted with the confirm off
   let archived = null;    // the one Delete everywhere is offered for
 
-  const rows = () => browser.execute(() =>
-    [...document.querySelectorAll('[data-testid="email-row"]')].map((row) => ({
-      text: (row.innerText || '').replace(/\s*\n\s*/g, ' | ').trim(),
-      icon: row.querySelector('[data-testid="msg-state-icon"]')?.getAttribute('data-state') || null,
-    })));
+  const rowFor = async (subject) => (await listRows()).find((r) => r.subject === subject);
 
-  const rowFor = async (needle) => (await rows()).find((r) => r.text.includes(needle));
+  /** Whether the mailbox still holds the message, drawn or not. */
+  const listHolds = (subject) => browser.execute((wanted) =>
+    window.__MAIL_STORE__.getState().sortedEmails.some((e) => e.subject === wanted), subject);
+
+
 
   const setConfirm = (on) => browser.execute((value) => {
     window.__SETTINGS_STORE__?.getState?.().setConfirmBeforeDelete?.(value);
     return window.__SETTINGS_STORE__?.getState?.().confirmBeforeDelete;
   }, on);
 
-  const dialogOpen = () => browser.execute(() => {
-    const dialog = document.querySelector('[role="alertdialog"]');
+  const dialogOpen = () => browser.execute((sel) => {
+    const dialog = document.querySelector(sel);
     return dialog ? (dialog.innerText || '').replace(/\s*\n\s*/g, ' | ').trim() : null;
-  });
+  }, CONFIRM_DIALOG);
 
   /** Open the row's actions menu, whatever state it is in (tests/e2e/rowMenu.js). */
-  const openRowMenu = (needle) => openMenu({ text: needle }, `"${needle}"'s action menu did not open`);
+  async function openRowMenu(subject) {
+    await showRow(subject);
+    return openMenu({ text: subject }, `"${subject}"'s action menu did not open`);
+  }
 
-  const clickDialogButton = (label) => browser.execute((needle) => {
-    for (const btn of document.querySelectorAll('[role="alertdialog"] button')) {
+  const clickDialogButton = (label) => browser.execute((sel, needle) => {
+    for (const btn of document.querySelectorAll(`${sel} button`)) {
       if ((btn.textContent || '').trim() === needle) { btn.click(); return true; }
     }
     return false;
-  }, label);
+  }, CONFIRM_DIALOG, label);
 
   /**
    * Archive through the store, not through a control.
    *
-   * Deliberate: archiving is this spec's SETUP, not its subject, and every
-   * control that archives is currently addressed differently by every spec
-   * that uses one — the selection bar's verbs are a QuickActions set with an
-   * inline limit (so which of them are buttons at all depends on
-   * configuration), and a synthetic click on the row's own `title="Archive"`
-   * button does nothing from the harness. The same `saveEmailsLocally` call
-   * those controls make does archive: proven on the runner, `archived: 1`,
-   * icon `archived`. Driving it directly keeps this file failing only for the
-   * behaviour it is about.
+   * Deliberate: archiving is this spec's SETUP, not its subject. This is the
+   * same `saveEmailsLocally` call the selection bar makes, and driving it
+   * directly keeps this file failing only for the behaviour it is about.
    */
   async function archiveRow(needle) {
     const outcome = await browser.executeAsync((want, done) => {
@@ -76,7 +75,8 @@ describe('Confirm before deleting', function () {
         .then(() => done('ok'), (error) => done(String((error && error.message) || error)));
     }, needle);
     expect(outcome).toBe('ok');
-    await browser.waitUntil(async () => !!(await rowFor(needle))?.icon?.startsWith('archived'), {
+    await showRow(needle);
+    await browser.waitUntil(async () => !!(await rowFor(needle))?.state?.startsWith('archived'), {
       timeout: 60_000, interval: 500, timeoutMsg: `"${needle}" never became an archived row`,
     });
   }
@@ -86,14 +86,12 @@ describe('Confirm before deleting', function () {
     await waitForEmails();
     await switchToFolder(LUKE, 'INBOX');
 
-    const fresh = (await rows()).filter((r) =>
-      /Luke message \d+/.test(r.text)
-      && !r.icon?.startsWith('archived') && !r.icon?.startsWith('local-only'));
-    expect(fresh.length).toBeGreaterThan(2);
-    const pick = (i) => fresh[fresh.length - i].text.match(/Luke message \d+/)[0];
-    cancelled = pick(1);
-    skipped = pick(2);
-    archived = pick(3);
+    // From the store: the list draws fewer rows than this spec needs. Newest
+    // first, for the row menu finds its row by text and "Luke message 1" is in
+    // "Luke message 12" too; past the newest, which other specs open by name.
+    const fresh = await freshSubjects(/^Luke message \d\d$/);
+    expect(fresh.length).toBeGreaterThan(3);
+    [, cancelled, skipped, archived] = fresh;
 
     // Delete everywhere is offered for a message the vault holds a copy of.
     await archiveRow(archived);
@@ -132,7 +130,7 @@ describe('Confirm before deleting', function () {
     let sawDialog = false;
     await browser.waitUntil(async () => {
       if (await dialogOpen()) sawDialog = true;
-      return !(await rowFor(skipped));
+      return !(await rowFor(skipped)) && !(await listHolds(skipped));
     }, { timeout: 60_000, interval: 150, timeoutMsg: `"${skipped}" never left the list` });
     expect(sawDialog).toBe(false);
 

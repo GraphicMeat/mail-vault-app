@@ -42,6 +42,7 @@ import { ImapFlow } from 'imapflow';
 import { closeSettings, switchToFolder, visibleRowSubjects, waitForApp, waitForEmails } from './helpers.js';
 import { openTab } from './mockBilling.js';
 import { MOCK_PASSWORD, SLOW_APPEND_MARKER, trackMailbox } from './mockImap.js';
+import { readSelect, setSelect } from './selects.js';
 
 const LUKE = 'luke@mock.test';
 const LUKE_SERVER = 0; // MOCK_ACCOUNTS order: luke, vader, yoda
@@ -50,6 +51,7 @@ const ALERTS_KEY = 'mv-e2e-mbox-to-server-alerts';
 const CREATED = 'MboxRestored';
 const FALLBACK = 'Trash';
 const FILE_NAME = 'takeout-server.mbox';
+const FOLDER_FIELD = '[data-testid="mbox-import-folder"]';
 
 const FLAKY_MSG = { subject: 'Server upload for Flaky', messageId: 'server-upload-flaky@gmail.test', labels: 'Important,Flaky,Opened', home: 'Flaky' };
 const NEW_MSG = { subject: 'Server upload into a new folder', messageId: 'server-upload-new@gmail.test', labels: `${CREATED},Starred`, home: CREATED };
@@ -183,6 +185,16 @@ const dismissChip = (id) => browser.execute((jobId) => {
 }, id);
 
 /**
+ * How the dialog's account field names an account: its name over its address,
+ * or the address alone when it has no name of its own.
+ */
+const accountLabel = (id) => browser.execute((accountId) => {
+  const { email, name } = window.__MAIL_STORE__.getState().accounts.find((a) => a.id === accountId);
+  const own = window.__SETTINGS_STORE__.getState().displayNames?.[accountId] || name;
+  return own && own.toLowerCase() !== email.toLowerCase() ? `${own} · ${email}` : email;
+}, id);
+
+/**
  * Upload `sourcePath` through Settings > Backup & Restore > Import MBOX and
  * the options dialog, in "Import and restore to the server", on luke (the
  * account on screen, which the dialog preselects), with labels on and Trash
@@ -229,28 +241,21 @@ async function uploadThroughDialog(sourcePath) {
     const server = document.querySelector('[data-testid="mbox-import-mode-server"]');
     const enabled = !server.disabled;
     server.click();
-    const toggle = document.querySelector('[data-testid="mbox-import-use-labels"]');
+    const toggle = document.querySelector('[data-testid="mbox-import-use-labels"] input');
     return {
       enabled,
       account: document.querySelector('[data-testid="mbox-import-account"]').value,
-      folder: document.querySelector('[data-testid="mbox-import-folder"]').value,
-      labels: toggle ? toggle.getAttribute('aria-checked') : null,
+      labels: toggle ? toggle.checked : null,
     };
   });
+  offered.folder = (await readSelect(FOLDER_FIELD)).value;
   await browser.waitUntil(() => browser.execute(() =>
     document.querySelector('[data-testid="mbox-import-mode-server"]')?.getAttribute('aria-pressed') === 'true'), {
     timeout: 5_000, interval: 100, timeoutMsg: 'the dialog never switched to "Import and restore to the server"',
   });
 
-  // A WebDriver select never reaches React's onChange; the native setter plus
-  // a bubbling change does (clickSettingsNav drives its select this way).
-  await browser.execute((value) => {
-    const select = document.querySelector('[data-testid="mbox-import-folder"]');
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, value);
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  }, FALLBACK);
-  await browser.waitUntil(() => browser.execute((value) =>
-    document.querySelector('[data-testid="mbox-import-folder"]')?.value === value, FALLBACK), {
+  expect(await setSelect(FOLDER_FIELD, FALLBACK)).toBe(true);
+  await browser.waitUntil(async () => (await readSelect(FOLDER_FIELD))?.value === FALLBACK, {
     timeout: 5_000, interval: 100, timeoutMsg: `the dialog's folder picker never took "${FALLBACK}"`,
   });
   // A file this small is no "many hours" upload.
@@ -352,8 +357,8 @@ describe('MBOX import and restore to the server', function () {
     const run = await uploadThroughDialog(sourcePath);
     // luke is IMAP: the upload is offered, on the account on screen, with labels on.
     expect(run.enabled).toBe(true);
-    expect(run.account).toBe(lukeId);
-    expect(run.labels).toBe('true');
+    expect(run.account).toBe(await accountLabel(lukeId));
+    expect(run.labels).toBe(true);
     expect(run.longUploadWarning).toBe(false);
     expect(run.alerts).toEqual([]);
     expect(run.text).toContain(`Upload of ${FILE_NAME} finished`);

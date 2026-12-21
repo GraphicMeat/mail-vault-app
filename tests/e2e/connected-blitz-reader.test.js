@@ -54,6 +54,7 @@ import {
   waitForApp, waitForEmails, switchToFolder, openSettings, closeSettings, clickSettingsNav,
 } from './helpers.js';
 import { modalOpen, modalCount, fieldValue, closeComposeHard } from './composeHelpers.js';
+import { CONFIRM_DIALOG } from './selectionBar.js';
 
 const YODA = 'yoda@mock.test';
 const YODA_SERVER = 2; // MOCK_ACCOUNTS order: luke, vader, yoda
@@ -192,13 +193,15 @@ async function inInbox(fn) {
   }
 }
 
+/** Click the row until it is the open one: a click right after a folder opens can be lost. */
 async function openRow(subject) {
   await browser.waitUntil(() => browser.execute((needle) => {
     const row = [...document.querySelectorAll('[data-testid="email-row"]')]
       .find((r) => r.offsetHeight > 0 && (r.innerText || '').includes(needle));
+    if (row?.hasAttribute('data-current')) return true;
     row?.click();
-    return !!row;
-  }, subject), { timeout: 60_000, interval: 500, timeoutMsg: `no row for "${subject}" in ${YODA}'s INBOX` });
+    return false;
+  }, subject), { timeout: 60_000, interval: 500, timeoutMsg: `the row for "${subject}" never opened in ${YODA}'s INBOX` });
 }
 
 // ── What the page shows ─────────────────────────────────────────────────────
@@ -248,14 +251,16 @@ const readBlitz = () => browser.execute((bodySel) => {
 
 const tilesLoaded = (s) => s.body && s.tiles.length > 0 && s.tiles.every((t) => t.src && t.complete && t.naturalWidth > 0);
 
-/** The toggle's aria-checked in the open Settings page, or null if it is not there. */
+/** 'true' or 'false' as the switch in the open Settings page reads, or null if it is not there. */
 const toggleState = () => browser.execute(() => {
+  // The testid is on the drawn switch; its state is the visually hidden checkbox inside.
   const el = document.querySelector('[data-testid="setting-email-renderer"]');
-  return el && el.offsetHeight > 0 ? el.getAttribute('aria-checked') : null;
+  const input = el?.querySelector('input');
+  return input && el.offsetHeight > 0 ? String(input.checked) : null;
 });
 
 const clickToggle = () => browser.execute(() => {
-  const el = document.querySelector('[data-testid="setting-email-renderer"]');
+  const el = document.querySelector('[data-testid="setting-email-renderer"] input');
   if (!el) return false;
   el.click();
   return true;
@@ -346,17 +351,17 @@ const installRenderObserver = () => browser.execute(() => {
 });
 const renderCalls = () => browser.execute(() => window.__e2eRender || []);
 
-const safetyDialog = () => browser.execute(() => {
-  const d = [...document.querySelectorAll('[role="alertdialog"]')].find((el) => el.offsetHeight > 0);
+const safetyDialog = () => browser.execute((sel) => {
+  const d = [...document.querySelectorAll(sel)].find((el) => el.offsetHeight > 0);
   return d ? (d.innerText || '') : null;
-});
+}, CONFIRM_DIALOG);
 
-const closeSafetyDialog = () => browser.execute(() => {
-  const d = [...document.querySelectorAll('[role="alertdialog"]')].find((el) => el.offsetHeight > 0);
+const closeSafetyDialog = () => browser.execute((sel) => {
+  const d = [...document.querySelectorAll(sel)].find((el) => el.offsetHeight > 0);
   const cancel = d && [...d.querySelectorAll('button')].find((b) => /cancel/i.test(b.textContent || '') || /cancel/i.test(b.getAttribute('aria-label') || ''));
   cancel?.click();
   return !!cancel;
-});
+}, CONFIRM_DIALOG);
 
 const centre = (f, dpr, topCss = 0) => ({
   x: ((f.minX + f.maxX) / 2) / dpr,

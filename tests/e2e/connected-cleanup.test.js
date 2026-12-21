@@ -16,6 +16,10 @@ async function clickText(selector, text) {
 
 // Seed classification metadata in the isolated test HOME. Preview fetching
 // and archiving still use the real backend and mock IMAP server.
+// The daemon keys a classification by its message's Message-ID, and Cleanup acts
+// on uid 39 only while that message is still under it (mockImap.js `message`).
+const MESSAGE_ID = '<mock-39-luke@mock.test>';
+
 describe('Email Cleanup account reads', function () {
   this.timeout(120_000);
   before(async () => {
@@ -40,16 +44,16 @@ describe('Email Cleanup account reads', function () {
     try {
       db.exec('PRAGMA busy_timeout=5000');
       db.prepare('INSERT OR REPLACE INTO classifications(account_id, email_key, entry_json) VALUES (?, ?, ?)')
-        .run(accountId, 'cleanup-e2e', JSON.stringify(entry));
+        .run(accountId, MESSAGE_ID, JSON.stringify(entry));
     } finally {
       db.close();
     }
     // The daemon drops a row it cannot decode, silently: prove it reads this one
     // back, or a shape mismatch surfaces later as a "Missing cleanup control".
-    const seeded = await browser.executeAsync((id, done) => {
+    const seeded = await browser.executeAsync((id, messageId, done) => {
       window.__TAURI_INTERNALS__.invoke('daemon_rpc', { method: 'classification.results', params: { accountId: id } })
-        .then((rows) => done((rows || []).some(r => r.messageId === 'cleanup-e2e')), () => done(false));
-    }, accountId);
+        .then((rows) => done((rows || []).some(r => r.messageId === messageId)), () => done(false));
+    }, accountId, MESSAGE_ID);
     expect(seeded).toBe(true);
     await browser.execute(id => {
       window.__SETTINGS_STORE__.setState({ threadSortOrder: 'newest-first' });
@@ -62,17 +66,15 @@ describe('Email Cleanup account reads', function () {
         // `daemon_rpc` with the method inside `args`, not as a bare command.
         if (command === 'daemon_rpc' && args?.method === 'maildir_read_light' && args?.params?.accountId === id && args?.params?.uid === 39) return null;
         // Task 5.4a: imap_get_email_light moved to the daemon as well, so it
-        // arrives as `daemon_rpc` too; recorded normalized like archive_emails.
+        // arrives as `daemon_rpc` too; recorded normalized like bulk.start.
         if (command === 'daemon_rpc' && args?.method === 'imap_get_email_light') {
           window.__CLEANUP_TEST__.calls.push({ command: 'imap_get_email_light', args: args.params });
         }
-        // Task 3.5: archive_emails moved to the daemon too, so the real
-        // native call is `daemon_rpc` with the method inside `args`, same
-        // shape as maildir_read_light above. Recorded normalized (command:
-        // 'archive_emails', args: the inner params) so the assertions below
-        // that read call.args.accountId/.uids/.mailbox need no change.
-        if (command === 'daemon_rpc' && args?.method === 'archive_emails') {
-          window.__CLEANUP_TEST__.calls.push({ command: 'archive_emails', args: args.params });
+        // Cleanup's Archive is a daemon bulk run (`archive_and_delete`): a
+        // verified vault copy first, then the server copy goes. The daemon
+        // reads the account itself, so no account travels with the call.
+        if (command === 'daemon_rpc' && args?.method === 'bulk.start') {
+          window.__CLEANUP_TEST__.calls.push({ command: 'bulk.start', args: args.params });
         }
         return original.core.invoke(command, args);
       };
@@ -129,18 +131,31 @@ describe('Email Cleanup account reads', function () {
       [...heading.parentElement.querySelectorAll('button')].find(el => el.textContent.trim() === 'Archive').click();
     });
     await browser.waitUntil(() => browser.execute(() =>
-      window.__CLEANUP_TEST__.calls.some(c => c.command === 'archive_emails')
+      window.__CLEANUP_TEST__.calls.some(c => c.command === 'bulk.start')
     ), { timeout: 15_000, timeoutMsg: 'Cleanup never started archiving after confirmation' });
-    const call = await browser.execute(() => window.__CLEANUP_TEST__.calls.find(c => c.command === 'archive_emails'));
-    expect(call.args.accountId).toBe(browser.mockAccounts[0].id);
-    expect(JSON.parse(call.args.accountJson).id).toBe(browser.mockAccounts[0].id);
-    expect(call.args.uids).toEqual([39]);
-    expect(call.args.mailbox).toBe('INBOX');
+    const call = await browser.execute(() => window.__CLEANUP_TEST__.calls.find(c => c.command === 'bulk.start'));
+    expect(call.args.type).toBe('archive_and_delete');
+    expect(call.args.scope.accountId).toBe(browser.mockAccounts[0].id);
+    expect(call.args.scope.keys).toEqual([39]);
+    expect(call.args.scope.mailbox).toBe('INBOX');
     await browser.waitUntil(() => browser.execute(() =>
       ![...document.querySelectorAll('button')].some(el => el.textContent.trim() === 'Archive (1)')
     ), {
       timeout: 30_000, timeoutMsg: 'Cleanup did not finish the archive operation and clear selection',
     });
+    // A refused run clears the selection as well. Only a finished one leaves an
+    // archived vault copy and takes the message off Cleanup's list.
+    let archived;
+    await browser.waitUntil(async () => {
+      archived = await browser.executeAsync((accountId, done) => {
+        window.__CLEANUP_TEST__.original.core.invoke('daemon_rpc', { method: 'maildir_list', params: { accountId, mailbox: 'INBOX', requireFlag: 'archived' } })
+          .then((list) => done((list || []).map((m) => m.uid)), (error) => done([String(error)]));
+      }, browser.mockAccounts[0].id);
+      return archived.includes(39);
+    }, { timeout: 30_000, timeoutMsg: 'Cleanup cleared the selection, but the vault holds no archived copy of the message' });
+    await browser.waitUntil(() => browser.execute(() =>
+      ![...document.querySelectorAll('p')].some(el => el.textContent === 'Cleanup E2E result')
+    ), { timeout: 30_000, timeoutMsg: 'The archived message never left the Cleanup list' });
     const saved = await browser.executeAsync(async (accountId, done) => {
       try {
         done(await window.__CLEANUP_TEST__.original.core.invoke('daemon_rpc', { method: 'maildir_read_light', params: { accountId, mailbox: 'INBOX', uid: 39 } }));

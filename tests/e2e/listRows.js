@@ -72,3 +72,22 @@ export async function clearSelection() {
   await browser.waitUntil(async () => !(await selecting()) && (await listRows()).every((row) => !row.selected),
     { timeout: 10_000, interval: 200, timeoutMsg: 'the list never left selection' });
 }
+
+/** Scroll the list until the row with this exact subject is drawn, then centre it. The grid draws only the rows near the viewport. */
+export const showRow = (subject) => browser.waitUntil(() => browser.execute((wanted) => {
+  const rows = [...document.querySelectorAll('.mail-list [data-testid="email-row"]')];
+  const row = rows.find((el) => (el.querySelector('[data-testid="row-subject"]')?.textContent || '').trim() === wanted);
+  if (row) { row.scrollIntoView({ block: 'center' }); return true; }
+  let box = rows[0]?.parentElement;
+  while (box && !(box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+  if (box) box.scrollTop = box.scrollTop + box.clientHeight >= box.scrollHeight - 2 ? 0 : box.scrollTop + box.clientHeight;
+  return false;
+}, subject), { timeout: 30_000, interval: 250, timeoutMsg: `the list never drew "${subject}"` });
+
+/** Subjects in the open mailbox the vault has never held, newest first, drawn or not. */
+export const freshSubjects = (pattern) => browser.execute((source) => {
+  const re = new RegExp(source);
+  return (window.__MAIL_STORE__?.getState?.().sortedEmails || [])
+    .filter((e) => re.test(e.subject || '') && !e.isArchived && e.source !== 'local-only')
+    .map((e) => e.subject);
+}, pattern.source);

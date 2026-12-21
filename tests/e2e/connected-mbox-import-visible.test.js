@@ -28,6 +28,7 @@ import { join } from 'node:path';
 import { reloadApp, switchToFolder, visibleRowSubjects, waitForApp, waitForEmails } from './helpers.js';
 import { openTab } from './mockBilling.js';
 import { appDataDir, INFO_PREFIX, INFO_SEP } from './mockImap.js';
+import { readSelect, setSelect } from './selects.js';
 
 const LUKE = 'luke@mock.test';
 const IMPORT_UID_BASE = 0xC000_0000;
@@ -48,6 +49,7 @@ const daemonRpc = (method, params) => browser.executeAsync((m, p, done) => {
 // ── The import options dialog ────────────────────────────────────────────
 
 const ALERTS_KEY = 'mv-e2e-mbox-alerts';
+const FOLDER_FIELD = '[data-testid="mbox-import-folder"]';
 
 /** The import-range files in luke's `folder` whose content holds `messageId`. */
 const importedCopies = (lukeId, folder, messageId) => {
@@ -73,6 +75,16 @@ const takeoutMessage = ({ subject, messageId, labels }) => [
 ].join('\n');
 
 /**
+ * How the dialog's account field names an account: its name over its address,
+ * or the address alone when it has no name of its own.
+ */
+const accountLabel = (id) => browser.execute((accountId) => {
+  const { email, name } = window.__MAIL_STORE__.getState().accounts.find((a) => a.id === accountId);
+  const own = window.__SETTINGS_STORE__.getState().displayNames?.[accountId] || name;
+  return own && own.toLowerCase() !== email.toLowerCase() ? `${own} · ${email}` : email;
+}, id);
+
+/**
  * Import `sourcePath` through Settings > Backup & Restore > Import MBOX and
  * the options dialog, in "Import into my existing folders", on luke (the
  * account on screen, which the dialog preselects).
@@ -86,7 +98,7 @@ const takeoutMessage = ({ subject, messageId, labels }) => [
  */
 async function importThroughDialog(sourcePath, { pick } = {}) {
   await switchToFolder(LUKE, 'INBOX');
-  await openTab('Backup & Restore');
+  await openTab('Backup & Restore', 'Import & Export');
   // Read back what was installed, not `true`: a stub assignment on a locked
   // webview property fails silently on tauri-wd (core.invoke does), and a
   // real native alert would then sit over every later spec.
@@ -120,24 +132,17 @@ async function importThroughDialog(sourcePath, { pick } = {}) {
 
   const offered = await browser.execute(() => {
     document.querySelector('[data-testid="mbox-import-mode-local"]').click();
-    const toggle = document.querySelector('[data-testid="mbox-import-use-labels"]');
+    const toggle = document.querySelector('[data-testid="mbox-import-use-labels"] input');
     return {
       account: document.querySelector('[data-testid="mbox-import-account"]').value,
-      folder: document.querySelector('[data-testid="mbox-import-folder"]').value,
-      labels: toggle ? toggle.getAttribute('aria-checked') : null,
+      labels: toggle ? toggle.checked : null,
     };
   });
+  offered.folder = (await readSelect(FOLDER_FIELD)).value;
 
   if (pick) {
-    // A WebDriver select never reaches React's onChange; the native setter
-    // plus a bubbling change does (clickSettingsNav drives its select this way).
-    await browser.execute((value) => {
-      const select = document.querySelector('[data-testid="mbox-import-folder"]');
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, value);
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    }, pick);
-    await browser.waitUntil(() => browser.execute((value) =>
-      document.querySelector('[data-testid="mbox-import-folder"]')?.value === value, pick), {
+    expect(await setSelect(FOLDER_FIELD, pick)).toBe(true);
+    await browser.waitUntil(async () => (await readSelect(FOLDER_FIELD))?.value === pick, {
       timeout: 5_000, interval: 100, timeoutMsg: `the dialog's folder picker never took "${pick}"`,
     });
   }
@@ -331,8 +336,8 @@ describe('MBOX import shows the imported mail', function () {
       // Archive. Pointed at Trash, a folder neither label names, so a router
       // that sent everything to the fallback, or ignored the picked one, fails.
       const run = await importThroughDialog(takeoutPath, { pick: FALLBACK });
-      expect(run.account).toBe(lukeId);
-      expect(run.labels).toBe('true');
+      expect(run.account).toBe(await accountLabel(lukeId));
+      expect(run.labels).toBe(true);
       expect(run.folder).toBe('Archive');
 
       // The disk is the proof: exactly one import-range copy of each message,

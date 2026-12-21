@@ -73,7 +73,9 @@ const COUNT_PAUSE_A = 2;
 // poll-then-pause round trip (tens of milliseconds) that pause could land
 // after the whole run had already finished migrating everything, making
 // the non-vacuity check below (`toBeLessThan`) flaky. 10x50=500 messages
-// buys a much wider margin without materially slowing the spec.
+// was still not enough on a fast build (502 of 502 before the pause), so
+// vader's server also answers each APPEND to these folders 10ms late
+// (wdio.conf.js): five seconds of run, whatever the machine.
 const COUNT_PAUSE_B_EACH = 50;
 
 // ── Raw bridges ──────────────────────────────────────────────────────────
@@ -459,6 +461,11 @@ describe('Account migration through the daemon (Task 4.10)', function () {
       const state = await daemonRpc('get_migration_state', {});
       return state.ok ? state.v : null;
     };
+    // `pause_migration` flips a flag; the run halts at its next check and writes
+    // its checkpoint there. Read before that and the message in flight counts as progress.
+    await browser.waitUntil(async () => (await readState())?.status === 'paused', {
+      timeout: 15_000, interval: 100, timeoutMsg: 'the run never wrote its paused checkpoint',
+    });
     const frozen1 = await readState();
     expect(frozen1).not.toBeNull();
     expect(frozen1.migrated_emails).toBeLessThan(COUNT_PAUSE_A + FOLDERS_PAUSE_B.length * COUNT_PAUSE_B_EACH);

@@ -22,6 +22,7 @@
  */
 import { waitForApp, waitForEmails, switchToFolder, reloadApp } from './helpers.js';
 import { clickSelectionAction } from './selectionBar.js';
+import { listRows, toggleRows, clearSelection } from './listRows.js';
 
 const LUKE = 'luke@mock.test';
 const YODA = 'yoda@mock.test';
@@ -61,12 +62,6 @@ describe('Folders under an open view', function () {
   /// Exact subject: "Luke message 3" is a substring of "Luke message 38".
   const exact = (s) => new RegExp(`${s}(?!\\d)`);
 
-  const rows = () => browser.execute(() =>
-    [...document.querySelectorAll('[data-testid="email-row"]')].map((row) => ({
-      text: (row.innerText || '').replace(/\s*\n\s*/g, ' | ').trim(),
-      icon: row.querySelector('[data-testid="msg-state-icon"]')?.getAttribute('data-state') || null,
-    })));
-
   /// The subjects the open view put on screen (`views.evaluate` rows).
   const shown = () => browser.execute(() =>
     (window.__SEARCH_STORE__?.getState().searchResults || []).map((e) => e.subject || ''));
@@ -91,29 +86,16 @@ describe('Folders under an open view', function () {
   /// in the vault yet, and returns its subject.
   const archiveOne = async (email, folder, pattern) => {
     await switchToFolder(email, folder);
-    const fresh = (await rows()).filter((r) => pattern.test(r.text)
-      && !r.icon?.startsWith('archived') && !r.icon?.startsWith('local-only'));
-    if (!fresh.length) throw new Error(`no unarchived row matching ${pattern} in ${email} ${folder}: ${JSON.stringify(await rows())}`);
-    const subject = fresh[fresh.length - 1].text.match(pattern)[0];
-    const clicked = await browser.execute((source) => {
-      const re = new RegExp(source);
-      for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-        if (!re.test(row.innerText || '')) continue;
-        row.querySelector('input[type="checkbox"]')?.click();
-        return true;
-      }
-      return false;
-    }, exact(subject).source);
-    expect(clicked).toBe(true);
+    const fresh = (await listRows()).filter((r) => pattern.test(r.subject)
+      && !r.state?.startsWith('archived') && !r.state?.startsWith('local-only'));
+    if (!fresh.length) throw new Error(`no unarchived row matching ${pattern} in ${email} ${folder}: ${JSON.stringify(await listRows())}`);
+    const { subject } = fresh[fresh.length - 1];
+    expect(await toggleRows(subject)).toBe(1);
     expect(await clickSelectionAction('archive')).toBe(true);
-    await browser.waitUntil(async () => (await rows()).some((r) => exact(subject).test(r.text) && r.icon?.startsWith('archived')), {
+    await browser.waitUntil(async () => (await listRows()).some((r) => r.subject === subject && r.state?.startsWith('archived')), {
       timeout: 60_000, interval: 300, timeoutMsg: `"${subject}" in ${email} ${folder} never became an archived row`,
     });
-    await browser.execute(() => {
-      for (const box of document.querySelectorAll('[data-testid="email-row"] input[type="checkbox"]')) {
-        if (box.checked) box.click();
-      }
-    });
+    await clearSelection();
     return subject;
   };
 

@@ -2,40 +2,65 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { appDataDir } from './mockImap.js';
-import { waitForApp, reloadApp, waitForEmails } from './helpers.js';
+import { waitForApp, reloadApp, waitForEmails, switchToFolder } from './helpers.js';
+import { setListView, setListSwitch } from './listTools.js';
+import { readSelect, setSelect } from './selects.js';
+
+const LUKE = '11111111-1111-4111-8111-111111111111';
+const ROW = '[data-testid="explorer-view"] [data-testid="email-row"]';
+// Date detail's button carries no name of its own; its field is the second one behind More.
+const DATE_DETAIL = '.explorer-controls > label:nth-of-type(2) .review-field';
 
 const wait = (predicate, message) => browser.waitUntil(predicate, { timeout: 20000, interval: 150, timeoutMsg: message });
 function diskSettings() {
   try { return JSON.parse(readFileSync(join(appDataDir(browser.testDataDir), 'frontend-settings.json'), 'utf8'))['mailvault-settings']?.state; }
   catch { return null; }
 }
+// A checkbox is a drawn label over a hidden input: the label is what must be
+// reachable, and its input (`control`) takes the click.
+const reach = selector => browser.execute(sel => {
+  const node = document.querySelector(sel);
+  if (!node || node.disabled || node.closest('[hidden], [inert]')) return false;
+  node.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  const r = node.getBoundingClientRect();
+  if (!r.width || !r.height) return false;
+  const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+  if (hit !== node && !node.contains(hit)) return false;
+  const target = node.control || node;
+  target.focus(); target.click(); return true;
+}, selector);
 async function click(selector) {
-  assert.equal(await browser.execute(sel => {
-    const node = document.querySelector(sel);
-    if (!node || node.disabled || node.closest('[hidden], [inert]')) return false;
-    node.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-    const r = node.getBoundingClientRect();
-    if (!r.width || !r.height) return false;
-    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-    if (hit !== node && !node.contains(hit)) return false;
-    node.focus(); node.click(); return true;
-  }, selector), true, `Control is reachable: ${selector}`);
+  assert.equal(await reach(selector), true, `Control is reachable: ${selector}`);
+}
+/** Browse by and Date detail sit behind More, at the end of the path. */
+async function openOptions() {
+  const shown = () => browser.execute(() => !!document.querySelector('.explorer-controls:not([hidden])'));
+  if (!(await shown())) await click('[data-testid="explorer-options"]');
+  await wait(shown, 'More shows the Explorer options');
 }
 async function choose(value) {
-  assert.equal(await browser.execute(value => {
-    const select = document.querySelector('[data-testid="explorer-grouping"]');
-    if (!select) return false;
-    select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); return true;
-  }, value), true);
+  await openOptions();
+  assert.equal(await setSelect('[data-testid="explorer-grouping"]', value), true);
   await wait(() => browser.execute(value => document.querySelector('[data-testid="explorer-view"]')?.dataset.grouping === value, value), `Grouping ${value}`);
 }
 const groups = () => browser.execute(() => [...document.querySelectorAll('[data-testid="explorer-group-row"]')].map(e => ({ label: e.dataset.label, text: e.textContent })));
 async function openFirst() {
   await wait(async () => (await groups()).length > 0, 'Expected Explorer groups');
-  await click('[data-testid="explorer-group-open"]');
+  // A dropdown just answered covers the rows until it has closed.
+  await wait(() => reach('[data-testid="explorer-group-open"]'), 'The first group can be opened');
+}
+/** Open the first message row. A click right after the rows appear can be lost, so it is repeated until one takes. */
+async function openFirstRow(opened, message) {
+  const picked = () => browser.execute(() => !!window.__MAIL_STORE__.getState().selectedEmailId);
+  await wait(async () => {
+    if (await picked()) return true;
+    await click(ROW);
+    return picked();
+  }, 'A click on a message row opens it');
+  await wait(opened, message);
 }
 async function enter() {
-  await click('[data-testid="mail-view-explorer"]');
+  await setListView('Explorer');
   await wait(() => browser.execute(() => !!document.querySelector('[data-testid="explorer-view"]')), 'Explorer appears');
 }
 
@@ -43,7 +68,7 @@ describe('Explorer in the native mailbox', function () {
   this.timeout(90000);
   before(async () => { await waitForApp(); await waitForEmails(); });
   beforeEach(async () => {
-    await browser.execute(async () => {
+    await browser.execute(() => {
       const settings = window.__SETTINGS_STORE__.getState();
       settings.setEmailListView?.('list');
       settings.setExplorerGrouping?.('date');
@@ -53,12 +78,14 @@ describe('Explorer in the native mailbox', function () {
       settings.setThreadMode('flat');
       settings.setLayoutMode('three-column');
       const mail = window.__MAIL_STORE__.getState();
-      mail.clearSearch(); mail.clearSelection(); mail.closeEmail();
+      window.__SEARCH_STORE__.getState().clearSearch(); mail.clearSelection(); mail.closeEmail();
       if (mail.unreadOnly) mail.toggleUnreadOnly();
-      if (mail.activeAccountId !== '11111111-1111-4111-8111-111111111111' || mail.activeMailbox !== 'INBOX') {
-        await mail.activateAccount('11111111-1111-4111-8111-111111111111', 'INBOX');
-      }
     });
+    // The app opens in All Inboxes, and a case can leave another folder open.
+    if (!await browser.execute((luke) => {
+      const s = window.__MAIL_STORE__.getState();
+      return s.activeAccountId === luke && s.activeMailbox === 'INBOX' && !s.unifiedInbox;
+    }, LUKE)) await switchToFolder('luke@mock.test', 'INBOX');
     await waitForEmails();
   });
   after(async () => { await browser.execute(() => { const s=window.__SETTINGS_STORE__.getState(); s.setEmailListView?.('list'); s.setLayoutMode('three-column'); window.__MAIL_STORE__.getState().clearSelection(); }); });
@@ -67,7 +94,8 @@ describe('Explorer in the native mailbox', function () {
     await enter();
     assert.ok((await groups()).length > 0);
     assert.equal(await browser.execute(() => document.querySelector('[data-testid="thread-mode-toggle"]') !== null), false);
-    await click('[data-testid="mail-view-list"]');
+    await setListView('List');
+    assert.equal(await browser.execute(() => !!document.querySelector('[data-testid="explorer-view"]')), false);
     assert.equal(await browser.execute(() => window.__SETTINGS_STORE__.getState().threadMode), 'flat');
     assert.ok(await browser.execute(() => document.querySelectorAll('[data-testid="email-row"]').length > 0));
   });
@@ -109,10 +137,9 @@ describe('Explorer in the native mailbox', function () {
     await browser.execute(() => {
       const group = document.querySelector('[data-testid="explorer-group-open"]');
       group.focus();
+      // React Aria starts the press on key down and acts on key up.
       group.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      // This driver does not perform the default button activation for an
-      // untrusted key event. A detail-zero click is its keyboard equivalent.
-      group.click();
+      group.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }));
     });
     await wait(() => browser.execute(() => document.activeElement?.matches('[data-testid="explorer-back"]')), 'Keyboard navigation restores focus to Back');
     await browser.execute(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true })));
@@ -125,9 +152,8 @@ describe('Explorer in the native mailbox', function () {
     await enter(); await openFirst(); await openFirst();
     await wait(() => browser.execute(() => !!document.querySelector('[data-testid="explorer-view"] [data-testid="email-row"]')), 'Month has message rows');
     const uid = await browser.execute(() => Number(document.querySelector('[data-testid="explorer-view"] [data-testid="email-row"]').dataset.uid));
-    await click('[data-testid="explorer-view"] [data-testid="email-row"]');
-    await wait(() => browser.execute(uid => window.__MAIL_STORE__.getState().selectedEmail?.uid === uid, uid), 'Reader loads selected message');
-    assert.ok(await browser.execute(() => !!(document.querySelector('[data-testid="explorer-view"] [data-testid="email-row"] [data-testid="message-state-icon"]') || document.querySelector('[data-testid="explorer-view"] [data-testid="email-row"] svg'))));
+    await openFirstRow(() => browser.execute(uid => window.__MAIL_STORE__.getState().selectedEmail?.uid === uid, uid), 'Reader loads selected message');
+    assert.ok(await browser.execute(row => !!document.querySelector(`${row} [data-testid="msg-state-icon"]`), ROW));
     await click('[data-testid="explorer-back"]');
     assert.ok((await groups()).length > 0);
   });
@@ -137,22 +163,24 @@ describe('Explorer in the native mailbox', function () {
     const target = await browser.execute(() => {
       const row = document.querySelector('[data-testid="explorer-group-row"]');
       const address = row.dataset.detail;
-      const expected = window.__MAIL_STORE__.getState().sortedEmails.filter(e => e.from?.address?.trim().toLowerCase() === address).map(e => e.uid).sort((a,b)=>a-b);
+      const s = window.__MAIL_STORE__.getState();
+      // A selection key names the account and the folder too.
+      const expected = s.sortedEmails.filter(e => e.from?.address?.trim().toLowerCase() === address).map(e => `${e._accountId || s.activeAccountId}:${e._mailbox || s.activeMailbox}:${e.uid}`).sort();
       return { address, expected };
     });
     assert.ok(target.expected.length > 0);
-    await click('[data-testid="explorer-group-row"] input[type="checkbox"]');
-    assert.deepEqual(await browser.execute(() => [...window.__MAIL_STORE__.getState().selectedEmailIds].sort((a,b)=>a-b)), target.expected);
-    await click('[data-testid="explorer-group-row"] input[type="checkbox"]');
+    await click('[data-testid="explorer-group-row"] .review-check');
+    assert.deepEqual(await browser.execute(() => [...window.__MAIL_STORE__.getState().selectedEmailIds].sort()), target.expected);
+    await click('[data-testid="explorer-group-row"] .review-check');
     assert.equal(await browser.execute(() => window.__MAIL_STORE__.getState().selectedEmailIds.size), 0);
   });
 
   it('adds day groups only when requested', async () => {
     await enter();
-    await browser.execute(() => {
-      const select = document.querySelector('[aria-label="Date detail"]');
-      select.value = 'day'; select.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    await openOptions();
+    assert.deepEqual((await readSelect(DATE_DETAIL))?.options, ['month', 'day']);
+    assert.equal(await setSelect(DATE_DETAIL, 'day'), true);
+    await wait(() => browser.execute(() => window.__SETTINGS_STORE__.getState().explorerDateDepth === 'day'), 'Date detail is set to day');
     await openFirst(); await openFirst();
     assert.ok((await groups()).length > 0);
     await openFirst();
@@ -169,7 +197,8 @@ describe('Explorer in the native mailbox', function () {
   it('filters the current group and keeps the path while filtering unread', async () => {
     await enter(); await openFirst(); await openFirst();
     const path = await browser.execute(() => document.querySelector('[aria-label="Explorer path"]').textContent);
-    await click('[data-testid="unread-filter-toggle"]');
+    await setListSwitch('Unread', true);
+    assert.equal(await browser.execute(() => window.__MAIL_STORE__.getState().unreadOnly), true);
     assert.equal(await browser.execute(() => document.querySelector('[aria-label="Explorer path"]').textContent), path);
     await browser.execute(() => {
       const input = document.querySelector('[data-testid="explorer-search"]');
@@ -188,6 +217,9 @@ describe('Explorer in the native mailbox', function () {
     await reloadApp();
     await wait(() => browser.execute(() => window.__SETTINGS_STORE__?.persist.hasHydrated()), 'Settings hydrated after reload');
     await wait(() => browser.execute(() => document.querySelector('[data-testid="explorer-view"]')?.dataset.grouping === 'sender'), 'Explorer preference restored');
+    // Launch opens All Inboxes, and each mailbox remembers a path of its own.
+    await wait(() => browser.execute(() => window.__MAIL_STORE__.getState().activeMailbox === 'UNIFIED'), 'Launch opened All Inboxes');
+    await browser.execute(luke => window.__MAIL_STORE__.getState().activateAccount(luke, 'INBOX'), LUKE);
     await wait(() => browser.execute(path => document.querySelector('[aria-label="Explorer path"]')?.textContent === path, path), 'Explorer path restored after headers load');
   });
 
@@ -205,7 +237,7 @@ describe('Explorer in the native mailbox', function () {
       assert.ok(geometry.rowViewport >= 56, `Rows have usable height: ${JSON.stringify(geometry)}`);
       assert.ok(geometry.width > 0); assert.equal(geometry.overflow, false); assert.deepEqual(geometry.escaped, []);
       await openFirst(); await openFirst();
-      await click('[data-testid="explorer-view"] [data-testid="email-row"]');
+      await click(ROW);
       await click('[data-testid="explorer-back"]'); await click('[data-testid="explorer-back"]');
     }
     if (process.env.E2E_EXPLORER_SCREENSHOTS) {
@@ -236,7 +268,7 @@ describe('Explorer in the native mailbox', function () {
     });
     await wait(() => browser.execute(() => !!document.querySelector('[data-testid="explorer-view"] [data-testid="email-row"]')), 'Virtualized message results appear');
     await browser.execute(() => {
-      document.querySelector('[data-testid="mail-view-explorer"]').focus();
+      document.querySelector('.mail-list button[aria-label="Filters and view"]').focus();
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
     });
     let keyboardState;
@@ -272,7 +304,7 @@ describe('Explorer in the native mailbox', function () {
     });
     await wait(() => browser.execute(() => { const s=window.__MAIL_STORE__.getState(); return s.activeMailbox === 'UNIFIED' && new Set(s.sortedEmails.map(e=>e._accountId)).size === 3; }), 'All fixture accounts are present');
     const expected = await browser.execute(() => window.__MAIL_STORE__.getState().sortedEmails.map(e=>`${e._accountId}:${e._mailbox}:${e.uid}`).sort());
-    await click('[data-testid="explorer-view"] .explorer-summary input[type="checkbox"]');
+    await click('[data-testid="explorer-view"] .explorer-summary .review-check');
     assert.deepEqual(await browser.execute(() => [...window.__MAIL_STORE__.getState().selectedEmailIds].sort()), expected);
     await browser.execute(() => {
       window.__MAIL_STORE__.getState().clearSelection();
@@ -281,7 +313,6 @@ describe('Explorer in the native mailbox', function () {
       input.dispatchEvent(new Event('input',{bubbles:true}));
     });
     await wait(() => browser.execute(() => !!document.querySelector('[data-testid="explorer-view"] [data-testid="email-row"]')), 'Search shows account two mail');
-    await click('[data-testid="explorer-view"] [data-testid="email-row"]');
-    await wait(() => browser.execute(() => window.__MAIL_STORE__.getState().selectedEmail?._accountId === '22222222-2222-4222-8222-222222222222'), 'Reader opens the correct account');
+    await openFirstRow(() => browser.execute(() => window.__MAIL_STORE__.getState().selectedEmail?._accountId === '22222222-2222-4222-8222-222222222222'), 'Reader opens the correct account');
   });
 });

@@ -3,7 +3,7 @@
  *
  * Two archived Luke messages, A and B. Typed as `A && B` the view wants both
  * subjects in one message, which none has; the preview must name neither.
- * Then B is dragged onto the OR button, which makes it a group of its own:
+ * Then B is dragged by its word onto OR, which makes it a group of its own:
  * `A || B`, and the preview must name both. WebKit resolves the drop target
  * (`elementFromPoint`) and the daemon evaluates the saved notation.
  *
@@ -12,6 +12,7 @@
  * message N") and in no subject or sender, so only the body match finds it.
  */
 import { waitForApp, waitForEmails, switchToFolder, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
+import { clearSelection, listRows, toggleRows, showRow, freshSubjects } from './listRows.js';
 import { clickSelectionAction } from './selectionBar.js';
 
 const LUKE = 'luke@mock.test';
@@ -22,26 +23,17 @@ describe('View query OR groups', function () {
   let b = null;
   let billing = null;
 
-  const rows = () => browser.execute(() =>
-    [...document.querySelectorAll('[data-testid="email-row"]')].map((row) => ({
-      text: (row.innerText || '').replace(/\s*\n\s*/g, ' | ').trim(),
-      icon: row.querySelector('[data-testid="msg-state-icon"]')?.getAttribute('data-state') || null,
-    })));
+
 
   async function archive(subject) {
-    const clicked = await browser.execute((needle) => {
-      for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-        if (!(row.innerText || '').includes(needle)) continue;
-        row.querySelector('input[type="checkbox"]')?.click();
-        return true;
-      }
-      return false;
-    }, subject);
-    expect(clicked).toBe(true);
+    await showRow(subject);
+    expect(await toggleRows(subject)).toBe(1);
     expect(await clickSelectionAction('archive')).toBe(true);
-    await browser.waitUntil(async () => (await rows()).some((r) => r.text.includes(subject) && r.icon?.startsWith('archived')), {
+    await browser.waitUntil(async () => (await listRows()).some((r) => r.subject === subject && r.state?.startsWith('archived')), {
       timeout: 60_000, interval: 300, timeoutMsg: `"${subject}" never became an archived row`,
     });
+    // The bar leaves the row picked, and the next archive would take it along.
+    await clearSelection();
   }
 
   const previewSubjects = () => browser.execute(() => {
@@ -58,6 +50,20 @@ describe('View query OR groups', function () {
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   }, text);
 
+  /// A mouse press on OR. A bare `.click()` is what a screen reader sends, and
+  /// that also picks OR up for a keyboard drag (React Aria's useDrag).
+  const pressOr = () => browser.execute(() => {
+    const button = document.querySelector('[data-testid="view-query-or"] button');
+    const r = button.getBoundingClientRect();
+    const at = { bubbles: true, cancelable: true, button: 0, detail: 1, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+    const mouse = { ...at, pointerId: 1, pointerType: 'mouse', isPrimary: true, width: 1, height: 1 };
+    button.dispatchEvent(new PointerEvent('pointerdown', { ...mouse, buttons: 1, pressure: 0.5 }));
+    button.dispatchEvent(new MouseEvent('mousedown', { ...at, buttons: 1 }));
+    button.dispatchEvent(new PointerEvent('pointerup', mouse));
+    button.dispatchEvent(new MouseEvent('mouseup', at));
+    button.dispatchEvent(new MouseEvent('click', at));
+  });
+
   /// A builder left with edits asks before another opens; these tests discard.
   const newView = async () => {
     await browser.execute(() => document.querySelector('[data-testid="views-new"]').click());
@@ -70,10 +76,10 @@ describe('View query OR groups', function () {
     await waitForEmails();
     await switchToFolder(LUKE, 'INBOX');
     // Two-digit subjects: "Luke message 1" is a substring of "Luke message 12".
-    const fresh = (await rows()).filter((r) => /Luke message \d\d(?!\d)/.test(r.text)
-      && !r.icon?.startsWith('archived') && !r.icon?.startsWith('local-only'));
+    // From the store: the list draws fewer rows than this.
+    const fresh = await freshSubjects(/^Luke message \d\d$/);
     expect(fresh.length).toBeGreaterThan(3);
-    [a, b] = [fresh[fresh.length - 3], fresh[fresh.length - 4]].map((r) => r.text.match(/Luke message \d\d/)[0]);
+    [a, b] = [fresh[fresh.length - 3], fresh[fresh.length - 4]];
     await archive(a);
     await archive(b);
     // Three starters fill a free plan, and the + would refuse a fourth.
@@ -123,31 +129,52 @@ describe('View query OR groups', function () {
       return subjects !== null && !subjects.includes(a) && !subjects.includes(b);
     }, { timeout: 30_000, interval: 500, timeoutMsg: `"${a} && ${b}" should find neither message` });
 
-    // tauri-wd's performActions dispatches MouseEvents only (mousedown /
-    // mousemove / mouseup / click), never PointerEvents, so the driver cannot
-    // make this drag. The sequence below is what WebKit delivers for a real
-    // mouse drag with the chip holding pointer capture: every pointer event to
-    // the chip, then a click on it, at coordinates over the OR button.
-    const dragged = await browser.execute((word) => {
+    // tauri-wd's performActions dispatches MouseEvents only, and no driver
+    // starts a native drag, so the events below are what WebKit delivers for
+    // one: dragstart on the word, then enter, over and drop on whatever is
+    // under the pointer, all with one data transfer. WebKit reports a page's
+    // own drag as "copyMove" and lets go of it only where the target accepts
+    // it; a transfer made by a script keeps neither value, so both are set here.
+    const lifted = await browser.execute((word) => {
       const chip = [...document.querySelectorAll('.view-query-key')].find((n) => n.textContent.trim() === word);
-      const or = document.querySelector('[data-testid="view-query-or"]');
-      if (!chip || !or) return false;
+      const grip = chip?.querySelector('[draggable="true"]');
+      if (!grip) return false;
       chip.scrollIntoView({ block: 'center' });
-      const c = chip.getBoundingClientRect();
-      const o = or.getBoundingClientRect();
-      const from = { clientX: c.left + c.width / 3, clientY: c.top + c.height / 2 };
-      const to = { clientX: o.left + o.width / 2, clientY: o.top + o.height / 2 };
-      // The drop target is whatever WebKit puts under the release point.
-      if (document.elementFromPoint(to.clientX, to.clientY)?.closest('[data-drop]')?.dataset.drop !== 'new') return false;
-      const fire = (type, at) => chip.dispatchEvent(new PointerEvent(type,
-        { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: 0, isPrimary: true, ...at }));
-      fire('pointerdown', from);
-      fire('pointermove', to);
-      fire('pointerup', to);
-      chip.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...to }));
+      const data = new DataTransfer();
+      for (const [name, value] of [['effectAllowed', 'copyMove'], ['dropEffect', 'none']]) {
+        Object.defineProperty(data, name, { value, writable: true });
+      }
+      const fire = (el, type, x, y) => {
+        const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
+        Object.defineProperty(event, 'dataTransfer', { value: data });
+        el.dispatchEvent(event);
+      };
+      window.__e2eDrag = { data, fire, grip };
+      const r = grip.getBoundingClientRect();
+      fire(grip, 'dragstart', r.left + r.width / 3, r.top + r.height / 2);
       return true;
     }, b);
-    expect(dragged).toBe(true);
+    expect(lifted).toBe(true);
+    // The word is marked as carried a frame after the drag starts.
+    await browser.waitUntil(() => browser.execute(() => !!document.querySelector('.view-query-key.is-dragging')),
+      { timeout: 5_000, interval: 100, timeoutMsg: `"${b}" was never picked up` });
+    const accepted = await browser.execute(() => {
+      const { data, fire, grip } = window.__e2eDrag;
+      delete window.__e2eDrag;
+      const o = document.querySelector('[data-testid="view-query-or"]').getBoundingClientRect();
+      const x = o.left + o.width / 2;
+      const y = o.top + o.height / 2;
+      // The drop target is whatever WebKit puts under the release point.
+      const target = document.elementFromPoint(x, y);
+      if (!target?.closest('[data-testid="view-query-or"]')) return 'OR is not under the pointer';
+      fire(target, 'dragenter', x, y);
+      fire(target, 'dragover', x, y);
+      const effect = data.dropEffect;
+      if (effect !== 'none') fire(target, 'drop', x, y);
+      if (grip.isConnected) fire(grip, 'dragend', x, y);
+      return effect;
+    });
+    expect(accepted).toBe('move');
 
     const groups = await browser.execute(() => [...document.querySelectorAll('[data-testid^="view-query-group-"]')]
       .map((g) => [...g.querySelectorAll('.view-query-key')].map((n) => n.textContent.trim())));
@@ -159,10 +186,11 @@ describe('View query OR groups', function () {
     }, { timeout: 60_000, interval: 500, timeoutMsg: `"${a} || ${b}" should find both messages` });
 
     await browser.execute(() => document.querySelector('[data-testid="view-editor-form"]').requestSubmit());
+    // + stores a blank view first; Save then writes the query into it.
     const saved = await browser.waitUntil(async () => browser.executeAsync((done) => {
       window.__TAURI_INTERNALS__.invoke('daemon_rpc', { method: 'views.list', params: {} })
-        .then((views) => done((views || []).find((v) => !v.builtin) || false), () => done(false));
-    }), { timeout: 15_000, timeoutMsg: 'the new view was never stored' });
+        .then((views) => done((views || []).find((v) => !v.builtin && v.def.query) || false), () => done(false));
+    }), { timeout: 15_000, timeoutMsg: 'the new view was never stored with its query' });
     expect(saved.def.query).toBe(`${a} || ${b}`);
     expect(saved.name.length).toBeGreaterThan(0);
   });
@@ -189,7 +217,7 @@ describe('View query OR groups', function () {
     }, { timeout: 30_000, interval: 500, timeoutMsg: `"${a} && zq" should find nothing` });
 
     await browser.execute(() => [...document.querySelectorAll('.view-query-key')]
-      .find((n) => n.textContent.trim() === 'zq')?.querySelector('button')?.click());
+      .find((n) => n.textContent.trim() === 'zq')?.querySelector('.view-query-key-remove')?.click());
     await query('of');
     const groups = await browser.execute(() => [...document.querySelectorAll('[data-testid^="view-query-group-"]')]
       .map((g) => [...g.querySelectorAll('.view-query-key')].map((n) => n.textContent.trim())));
@@ -233,8 +261,8 @@ describe('View query OR groups', function () {
         words: [...g.querySelectorAll('.view-query-key')].map((n) => n.textContent.trim()),
         removable: !!g.querySelector('[data-testid^="view-query-remove-group-"]'),
       })));
-    await browser.execute(() => document.querySelector('[data-testid="view-query-or"]').click());
-    await browser.execute(() => document.querySelector('[data-testid="view-query-or"]').click());
+    await pressOr();
+    await pressOr();
     expect(await groups()).toEqual([{ words: [a], removable: false }, { words: [], removable: true }]);
 
     await browser.execute(() => document.querySelector('[data-testid="view-query-remove-group-1"]').click());
@@ -245,8 +273,8 @@ describe('View query OR groups', function () {
     await browser.execute(() => document.querySelector('[data-testid="view-editor-form"]').requestSubmit());
     const saved = await browser.waitUntil(async () => {
       const views = await listViews();
-      return (views || []).find((v) => !before.includes(v.id)) || false;
-    }, { timeout: 15_000, timeoutMsg: 'the view was never stored' });
+      return (views || []).find((v) => !before.includes(v.id) && v.def.query) || false;
+    }, { timeout: 15_000, timeoutMsg: 'the view was never stored with its query' });
     // One phrase alone is saved with a trailing `||`, or it would be read
     // back as separate AND words.
     expect(saved.def.query).toBe(`${a} ||`);

@@ -255,6 +255,11 @@ describe('Notes to Self', function () {
   });
 
   it('lists a note from an account whose folders this session never opened', async () => {
+    // A card is one note with every copy the index holds so far, and an action reaches only those.
+    for (const note of Object.values(NOTE)) {
+      await waitFor(async () => (await listed(note.subject)).copies?.length === note.boxes.length,
+        `the index never held every copy of ${note.subject}`, note.subject, 90_000);
+    }
     await openNotes();
     await waitForCards(Object.values(NOTE).map((note) => note.subject));
   });
