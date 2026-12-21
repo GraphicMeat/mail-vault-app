@@ -2826,7 +2826,8 @@ export async function flagTailsSettled() {
 async function _sendFlagGroups(groups) {
   const failed = [];
   for (const g of groups) {
-    if (!useConnectivityStore.getState().online) continue;
+    // The phone engine takes a change offline and queues it itself; there is no journal here to replay.
+    if (!import.meta.env.ARIA_PHONE && !useConnectivityStore.getState().online) continue;
     const { account, accountId, mailbox, uids, rows, arg } = g;
     if (g.graph) {
       const landedAt = new Set();

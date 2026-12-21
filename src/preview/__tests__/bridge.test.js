@@ -22,6 +22,9 @@ const cases = [
   ['tags.assign', { tagId: 't', items: [item] }, 'mobile.tags.assign', { tagId: 't', items: [engineItem] }, { ok: true }, { ok: true }],
   ['tags.unassign', { tagId: 't', items: [item] }, 'mobile.tags.unassign', { tagId: 't', items: [engineItem] }, { ok: true }, { ok: true }],
   ['tags.for_messages', { items: [item] }, 'mobile.tags.forMessages', { items: [engineItem] }, { a: 1 }, { a: 1 }],
+  // Flags: the engine's own actions, which it journals and sends for every account kind.
+  ['imap_set_flags', { account: { id: 'a' }, uid: 7, mailbox: 'INBOX', flags: ['\\Seen'], action: 'remove' }, 'mobile.actions.apply', { accountId: 'a', folder: 'INBOX', uids: [7], kind: 'unseen' }, { queued: 1, skipped: [] }, { success: true, done: [7], skipped: [] }],
+  ['imap_set_flags_batch', { account: { id: 'a' }, uids: [7, 8], mailbox: 'INBOX', flags: ['\\Flagged'], action: 'add' }, 'mobile.actions.apply', { accountId: 'a', folder: 'INBOX', uids: [7, 8], kind: 'flag' }, { queued: 1, skipped: [8] }, { success: true, done: [7], skipped: [] }],
   ['fields.list', { accountId: 'a' }, 'mobile.fields.list', { accountId: 'a' }, { fields: [{ id: 'f' }] }, [{ id: 'f' }]],
   ['fields.values', { items: [item] }, 'mobile.fields.values', { items: [engineItem] }, { v: 1 }, { v: 1 }],
   ['fields.set', { item, fieldId: 'f', value: 'x' }, 'mobile.fields.set', { item: engineItem, fieldId: 'f', value: 'x' }, { ok: true }, { ok: true }],
@@ -111,6 +114,16 @@ it.each(cases)('%s reaches the engine in its shape and answers in the desktop sh
   expect(await daemonCall(method, params)).toEqual(desktopReply);
   if (engineMethod) expect(rpc).toHaveBeenCalledWith(engineMethod, engineParams);
   else expect(rpc).not.toHaveBeenCalled();
+});
+
+it('imap_set_flags_batch splits at the engine\'s limit, and a flag it has no action for is refused', async () => {
+  rpc.mockResolvedValue({ queued: 1, skipped: [] });
+  const uids = Array.from({ length: 200 }, (_, i) => i + 1);
+  const set = flags => daemonCall('imap_set_flags_batch', { account: { id: 'a' }, uids, mailbox: 'INBOX', flags, action: 'add' });
+  expect((await set(['\\Seen'])).done).toEqual(uids);
+  expect(rpc.mock.calls.map(([, p]) => p.uids.length)).toEqual([199, 1]);
+  await expect(set(['\\Answered'])).rejects.toThrow('Unavailable on mobile');
+  expect(rpc).toHaveBeenCalledTimes(2);
 });
 
 it('people.create sends the name and addresses, then the rest as an update, and answers the card', async () => {

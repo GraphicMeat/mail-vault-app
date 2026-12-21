@@ -2,6 +2,7 @@ import { findSentMailboxPath } from '../utils/sentFolder';
 import { bareContentId } from '../utils/cidRefs';
 import { partUrl } from '../mobile/inlineImages';
 import { daemonCall as rpc, DaemonError, shareFile } from '../mobile/transport';
+import { MAX_APPLY } from '../mobile/store';
 import { SHELL, invoke as shellInvoke } from './shell';
 import { flushSafeStorage } from './storage';
 export { DaemonError };
@@ -313,7 +314,26 @@ async function exportVcf({jobId,ids}){
   await emit('attachment-export-progress',{jobId,finished:true,result:{file:file.name,count:file.count}});
   return {jobId};
 }
+// A flag change from the desktop's flag workflow (the reader's, a thread's and a bubble's buttons,
+// and their Undo) is an engine action, which the engine journals and sends for every account kind.
+// `skipped` stays empty: on desktop it means "nothing owed", and a uid the engine has no row for is
+// left out of `done` instead, so the workflow says it did not change.
+const FLAG_KINDS={'\\Seen':{add:'seen',remove:'unseen'},'\\Flagged':{add:'flag',remove:'unflag'}};
+async function setFlags({account,mailbox,uid,uids=[uid],flags=[],action='add'}){
+  const kinds=flags.map(f=>FLAG_KINDS[f]?.[action]);
+  if(!kinds.length||kinds.includes(undefined))throw unsupported(`flag ${flags} ${action}`);
+  const missing=new Set();
+  for(const kind of kinds)for(let i=0;i<uids.length;i+=MAX_APPLY){
+    const r=await rpc('mobile.actions.apply',{accountId:account.id,folder:mailbox,uids:uids.slice(i,i+MAX_APPLY),kind});
+    for(const u of r.skipped||[])missing.add(u);
+  }
+  const done=uids.filter(u=>!missing.has(u));
+  if(!done.length)throw new DaemonError('errors.flagNotConfirmed','GONE');
+  return {success:true,done,skipped:[]};
+}
 export const PHONE={
+  'imap_set_flags':setFlags,
+  'imap_set_flags_batch':setFlags,
   'views.list':{params:()=>({}),reply:field('views')},
   'views.save':{params:p=>({view:p.view}),reply:field('view')},
   'views.counts':async p=>{
