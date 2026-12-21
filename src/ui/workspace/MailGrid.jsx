@@ -16,13 +16,13 @@ import { MailCell } from '../../ui/aria/MailCell';
 import { ListItem } from '../../ui/aria/IOSListItem';
 import { AnimatePresence } from 'motion/react';
 import { rowWindow, rowPosition } from './rowWindow';
-import { ChevronDown, ChevronRight, Cloud, HardDrive } from 'lucide-react';
+import { ChevronDown, ChevronRight, Cloud } from 'lucide-react';
 import { threadRowMembers, getSenderName } from '../../utils/emailParser';
 import { cleanPreviewText } from '../../utils/previewText';
 import { formatEmailDate } from '../../utils/dateFormat';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { useT } from '../../i18n';
-import { describeMessageState, useBackedUp } from '../../components/email/MessageStateIcon';
+import { describeMessageState, StateGlyph, useBackedUp } from '../../components/email/MessageStateIcon';
 import { withArchivedState } from '../../utils/quickActionFacts';
 import { useMailStore } from '../../stores/mailStore';
 import { listRowHeight, useAskedPreview } from '../../components/EmailRow';
@@ -45,11 +45,10 @@ function Storage({ email }) {
     backedUp,
     serverKnown,
   });
-  const Icon = state.icon === 'cloud' ? Cloud : HardDrive;
   return (
     <TooltipTrigger delay={300}>
       <Button className="ios-storage" data-testid="msg-state-icon" data-state={state.id} data-tone={state.tone} aria-label={state.label}>
-        <Icon size={15} />
+        <StateGlyph state={state} size={15} />
       </Button>
       <Tooltip className="ios-tooltip">
         {state.label} · {state.detail}

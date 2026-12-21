@@ -96,6 +96,36 @@ it('names the copy state of each row on its custody icon', () => {
   expect(ids[1]).not.toMatch(/^server-only/);
 });
 
+// The legend's own marks: a last copy is not told from a vault copy by color alone, and the
+// dot says the backup drive holds the message too.
+it('draws a last copy with its own glyph, and the backup dot on a mirrored row', async () => {
+  const { useMailStore } = await import('../../stores/mailStore');
+  const before = useMailStore.getState();
+  useMailStore.setState({
+    activeAccountId: 'acc', activeMailbox: 'INBOX', unifiedInbox: false,
+    backupConfigured: true, backedUpScopes: new Set(['acc:INBOX']), backedUpKeys: new Set(['acc:INBOX:1']),
+  });
+  try {
+    const states = [
+      { type: 'email', email: { ...rows[0].email, source: 'server' } },
+      { type: 'email', email: { ...rows[1].email, source: 'local-only', isLocal: true, isArchived: true } },
+      { type: 'email', email: { ...rows[2].email, isLocal: true, isArchived: true } },
+    ];
+    render(
+      <MailGrid label="Inbox" rows={states} rowKey={(i) => 'mail-' + i} selKey={(e) => e.uid}
+        selected={new Set()} monthHeaders={new Set()} />,
+    );
+    const [server, last, vault] = screen.getAllByTestId('msg-state-icon');
+    expect(server.dataset.state).toBe('server-only-backed-up');
+    expect(server.querySelector('[data-dot]')?.dataset.dot).toBe('filled');
+    expect(last.querySelector('[data-dot]')).toBeNull();
+    expect(last.querySelector('.lucide-cloud-off')).toBeTruthy();
+    expect(vault.querySelector('.lucide-hard-drive')).toBeTruthy();
+  } finally {
+    useMailStore.setState(before, true);
+  }
+});
+
 it('opens the actual message from the grid without entering selection mode', () => {
   const open = vi.fn();
   render(<Inbox openEmail={open} />);

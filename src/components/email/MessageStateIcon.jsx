@@ -190,22 +190,29 @@ export function StateTooltip({ label, detail, children, testId = 'msg-state-icon
   );
 }
 
+/** What a state (`describeMessageState`) draws: its glyph and, riding on it, the backup dot. */
+export function StateGlyph({ state, size = 14 }) {
+  const Glyph = state.icon === 'cloud' ? Cloud : state.icon === 'cloud-off' ? CloudOff : HardDrive;
+  return (
+    <span className="custody-glyph">
+      <Glyph size={size} className={TONE_CLASS[state.tone]} />
+      {state.dot && (
+        <span
+          data-dot={state.dot}
+          className={`absolute -bottom-0.5 -right-0.5 w-[6px] h-[6px] rounded-full border ${DOT_CLASS[state.dot]}`}
+        />
+      )}
+    </span>
+  );
+}
+
 export function MessageStateIcon({ email, size = 14, backedUp = false, serverKnown = false }) {
   const state = describeMessageState(email, { backedUp, serverKnown });
-  const Glyph = state.icon === 'cloud' ? Cloud : state.icon === 'cloud-off' ? CloudOff : HardDrive;
 
   return (
     <StateTooltip label={state.label} detail={state.detail} state={state.id}>
       <span className="custody-chip" data-tone={state.tone}>
-        <span className="custody-glyph">
-          <Glyph size={size} className={TONE_CLASS[state.tone]} />
-          {state.dot && (
-            <span
-              data-dot={state.dot}
-              className={`absolute -bottom-0.5 -right-0.5 w-[6px] h-[6px] rounded-full border ${DOT_CLASS[state.dot]}`}
-            />
-          )}
-        </span>
+        <StateGlyph state={state} size={size} />
       </span>
     </StateTooltip>
   );
