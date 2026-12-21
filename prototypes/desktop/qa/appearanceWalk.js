@@ -63,9 +63,6 @@ export async function appearanceWalk({ phone = false, only = null } = {}) {
   // a view with a signed message, every account's mail with the pointer on a row.
   // A phone has its sidebar in a drawer, over the list or the message.
   const go = async (name) => {
-    // An open message covers a phone's list, and a view picked from the drawer leaves it open.
-    const back = phone && inApp('.compact-actions button[aria-label="Back"]')[0];
-    if (back) { press(back); await wait(700); }
     if (phone && !byText(name)) await openDrawer();
     press(await until(() => byText(name), name));
     await wait(700);
