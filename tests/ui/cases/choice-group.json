@@ -1,0 +1,49 @@
+{
+  "title": "Choose a length for a Focus session",
+  "covers": {
+    "src/ui/aria/elements.jsx": "11-a7f2cc1a18c86dbc12ae"
+  },
+  "desktop": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": "[data-testid=focus-button]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=focus-preset-15]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=focus-preset-15][data-selected]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": "button[aria-label=Folders]",
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
+      },
+      {
+        "selector": "[data-testid=focus-button]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=focus-preset-15]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=focus-preset-15][data-selected]",
+      "state": "visible"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "title": "Open an email from a row that names its copy state",
+  "covers": {
+    "src/ui/workspace/MailGrid.jsx": "5-2facc807926f5ff8ab1b"
+  },
+  "desktop": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": ".ios-row:has([data-testid=msg-state-icon][data-state]) [data-testid=row-subject] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-mail-reader] h1 >> nth=0",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": ".ios-row:has([data-testid=msg-state-icon][data-state]) [data-testid=row-subject] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-mail-reader] h1 >> nth=0",
+      "state": "visible"
+    }
+  }
+}
