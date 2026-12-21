@@ -98,6 +98,30 @@ describe('Settings window', function () {
     await waitForSettingsPage();
   });
 
+  it('fills its window edge to edge, like the main window', async () => {
+    await openFromMenu(null);
+    await browser.switchToWindow(await settingsHandle());
+    await waitForSettingsPage();
+    // Wider than the in-page card's 1128px, then the floor.
+    for (const [width, height] of [[1300, 860], [720, 420]]) {
+      await resizeSettings(width, height);
+      shot(`frame-${width}`);
+      const frame = await browser.execute(() => {
+        const panel = document.querySelector('[data-testid="settings-page"]');
+        const box = panel.getBoundingClientRect();
+        const root = document.documentElement;
+        const caption = root.classList.contains('platform-win') ? parseFloat(getComputedStyle(root).getPropertyValue('--window-caption-h')) : 0;
+        const heading = document.querySelector('.settings-sidebar-heading');
+        // WebKit lays out in 1/64px steps: a whole pixel is a gap, a fraction is not.
+        const gap = px => Math.abs(Math.round(px));
+        return { left: gap(box.left), top: gap(box.top - caption), right: gap(window.innerWidth - box.right), bottom: gap(window.innerHeight - box.bottom),
+          radius: getComputedStyle(panel).borderTopLeftRadius,
+          lightsClear: !root.classList.contains('platform-mac') || parseFloat(getComputedStyle(heading).paddingLeft) >= 88 };
+      });
+      expect(frame).toEqual({ left: 0, top: 0, right: 0, bottom: 0, radius: '0px', lightsClear: true });
+    }
+  });
+
   it('takes the open window to the page asked for instead of opening another', async () => {
     await openFromMenu(null);
     const handle = await settingsHandle();
@@ -142,7 +166,7 @@ describe('Settings window', function () {
     await resizeSettings(900, 560);
     const advanced = await browser.execute(() => {
       const toggle = document.querySelector('.settings-sidebar .settings-mode-toggle button, .settings-sidebar .settings-mode-toggle [role="switch"]');
-      if (toggle?.getAttribute('aria-checked') !== 'true' && toggle?.getAttribute('aria-pressed') !== 'true') toggle?.click();
+      if (!document.querySelector('.settings-nav-item .settings-adv-tag')) toggle?.click();
       return !!toggle;
     });
     expect(advanced).toBe(true);
@@ -189,7 +213,7 @@ describe('Settings window', function () {
     await resizeSettings(720, 420);
     await browser.execute(() => {
       const toggle = document.querySelector('.settings-sidebar .settings-mode-toggle button, .settings-sidebar .settings-mode-toggle [role="switch"]');
-      if (toggle?.getAttribute('aria-checked') !== 'true' && toggle?.getAttribute('aria-pressed') !== 'true') toggle?.click();
+      if (!document.querySelector('.settings-nav-item .settings-adv-tag')) toggle?.click();
     });
     const count = await browser.execute(() => document.querySelectorAll('.settings-sidebar .settings-nav-item').length);
     expect(count).toBeGreaterThan(10);

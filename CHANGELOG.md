@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: Settings floated as a small card on a black background inside its own window. It fills the window again, sidebar and title bar in line with the main window.
+
 - Fixed: in dark mode, HTML mail with white cards on a light grey page (such as Google Cloud notices) showed a patchwork of different dark boxes. Near-white backgrounds now share one dark shade, in the reader and in dark exports.
 
 - Fixed: Social export was greyed out when exporting a conversation (from its row or the Export thread button). It is offered there too and makes an image of the message open in the reader, or the newest one.

@@ -204,25 +204,27 @@ dialog.desk-sheet::backdrop {
   }
 }
 
-/* Keep the settings window inside the available workspace. */
-html[data-desk]:not([data-shell='mobile']) .fixed:has(> .settings-window:not(.settings-phone)) {
+/* Settings inside another window (the website demo): a card within the available workspace. In a
+   window of its own it fills that window, like the main one (settings-editors.css). */
+html[data-desk]:not([data-shell='mobile']) body:not([data-auxiliary-window]) .fixed:has(> .settings-window:not(.settings-phone)) {
   background: rgb(6 9 14 / 48%);
   pointer-events: auto;
 }
-html[data-desk][data-theme='light'] .fixed:has(> .settings-window:not(.settings-phone)) {
+html[data-desk][data-theme='light'] body:not([data-auxiliary-window]) .fixed:has(> .settings-window:not(.settings-phone)) {
   background: rgb(20 27 38 / 26%);
 }
-html[data-desk]:not([data-shell='mobile']) .settings-window:not(.settings-phone) {
+html[data-desk]:not([data-shell='mobile']) body:not([data-auxiliary-window]) .settings-window:not(.settings-phone) {
   max-width: min(1128px, 100%) !important;
   max-height: min(928px, 100%) !important;
   height: min(90dvh, 100%);
   border-radius: 17px;
   box-shadow: 0 20px 70px rgb(0 0 0 / 28%);
 }
-html[data-desk]:not([data-shell='mobile']) .settings-window:not(.settings-phone) .settings-sidebar-heading {
+html[data-desk]:not([data-shell='mobile']) body:not([data-auxiliary-window]) .settings-window:not(.settings-phone) .settings-sidebar-heading {
   padding-left: 24px;
 }
 html[data-desk]:not([data-shell='mobile'])
+  body:not([data-auxiliary-window])
   .settings-window:not(.settings-phone)
   .settings-sidebar-heading::before {
   display: none;
@@ -237,10 +239,10 @@ html[data-desk]:not([data-shell='mobile'])
   outline: none;
 }
 
-html[data-desk]:not([data-shell='mobile']) .fixed:has(> .settings-window[data-maximized]) {
+html[data-desk]:not([data-shell='mobile']) body:not([data-auxiliary-window]) .fixed:has(> .settings-window[data-maximized]) {
   padding: 0;
 }
-html[data-desk]:not([data-shell='mobile']) .settings-window[data-maximized]:not(.settings-phone) {
+html[data-desk]:not([data-shell='mobile']) body:not([data-auxiliary-window]) .settings-window[data-maximized]:not(.settings-phone) {
   max-width: 100% !important;
   max-height: 100% !important;
   height: 100%;
