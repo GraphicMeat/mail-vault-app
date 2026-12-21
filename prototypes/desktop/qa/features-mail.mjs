@@ -566,8 +566,13 @@ export function register({ test, mock }) {
     async ({ $ }) => {
       const win = $('.settings-window'),
         toggle = win.locator('.settings-mode-toggle:visible .toggle-switch').first();
-      for (let i = 0; i < 2 && !(await toggle.isVisible()); i++)
+      if (!(await toggle.isVisible())) {
+        // The phone's switch is on the list of settings. A link opened this page, so Back leaves
+        // Settings (it returns to where the link was) and the Settings button opens the list.
         await win.getByRole('button', { name: 'Back', exact: true }).first().click();
+        await win.waitFor({ state: 'hidden' });
+        await $('button[aria-label="Settings"]:visible').first().click();
+      }
       const diagnostic = win.getByText('Diagnostics', { exact: true }).first();
       await diagnostic.waitFor();
       await toggle.click();
