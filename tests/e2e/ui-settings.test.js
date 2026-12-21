@@ -10,6 +10,9 @@
  */
 
 import { waitForApp, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
+import { readSelect, setSelect } from './selects.js';
+
+const SEND_DELAY = '[data-testid="settings-undo-send"] button[aria-label="Send Delay"]';
 
 describe('Settings Page', function () {
   this.timeout(30000);
@@ -46,39 +49,19 @@ describe('Settings Page', function () {
     });
 
     it('should have the Undo Send section', async function () {
-      const found = await browser.execute(() => {
-        const section = document.querySelector('[data-testid="settings-undo-send"]');
-        return !!section && section.offsetHeight > 0
-          && !!section.querySelector('select[aria-label="Send Delay"]');
-      });
+      const found = await browser.execute((delay) => document.querySelector(delay)?.offsetHeight > 0, SEND_DELAY);
       expect(found).toBe(true);
     });
 
     it('should offer send delay options and warn when a delay is set', async function () {
       // Undo Send is a single "Send Delay" select now (0 = off) in the Sending
       // section — the old Enable toggle + delay dropdown pair is gone.
-      const setDelay = (value) => browser.execute((v) => {
-        const select = document.querySelector('[data-testid="settings-undo-send"] select');
-        if (!select) return false;
-        const setter = Object.getOwnPropertyDescriptor(
-          window.HTMLSelectElement.prototype, 'value'
-        ).set;
-        setter.call(select, v);
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-        return true;
-      }, value);
-
-      const options = await browser.execute(() => {
-        const section = document.querySelector('[data-testid="settings-undo-send"]');
-        const select = section && section.querySelector('select');
-        return select ? Array.from(select.options).map(o => o.value) : null;
-      });
-      expect(options).not.toBe(null);
+      const { options } = await readSelect(SEND_DELAY);
       expect(options).toContain('0');
       expect(options).toContain('30');
 
       // Selecting a delay surfaces the stay-awake warning
-      expect(await setDelay('30')).toBe(true);
+      expect(await setSelect(SEND_DELAY, '30')).toBe(true);
       await browser.pause(300);
       const hasWarning = await browser.execute(() => {
         const section = document.querySelector('[data-testid="settings-undo-send"]');
@@ -87,7 +70,7 @@ describe('Settings Page', function () {
       expect(hasWarning).toBe(true);
 
       // Restore Off
-      await setDelay('0');
+      expect(await setSelect(SEND_DELAY, '0')).toBe(true);
       await browser.pause(200);
     });
   });

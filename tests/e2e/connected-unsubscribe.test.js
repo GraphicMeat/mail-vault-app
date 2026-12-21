@@ -22,7 +22,8 @@ import { ImapFlow } from 'imapflow';
 import { MOCK_PASSWORD } from './mockImap.js';
 import { waitForApp, waitForEmails, switchToFolder, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
 import { modalOpen, fieldValue, closeComposeHard } from './composeHelpers.js';
-import { wakeRows } from './rowMenu.js';
+import { openRowMenu, rowMenuItems, closeRowMenu } from './rowMenu.js';
+import { CONFIRM_DIALOG } from './selectionBar.js';
 
 const YODA = 'yoda@mock.test';
 const LUKE = 'luke@mock.test';
@@ -92,13 +93,17 @@ describe('Unsubscribe', function () {
   const sendersListed = () => browser.execute(() =>
     [...document.querySelectorAll('[data-testid="unsubscribe-senders"] tr[data-sender]')].map((r) => r.getAttribute('data-sender')));
 
-  // The scope is a row of pills now, one per account; switching asks nothing.
-  const pickScope = (accountId) => browser.execute((id) =>
-    document.querySelector(`[data-testid="unsubscribe-scope"] [data-scope="${id}"]`)?.click(), accountId);
+  // The scope is a row of pills, one radio per account; switching asks nothing.
+  const pickScope = (accountId) => browser.waitUntil(() => browser.execute((id) => {
+    const radio = document.querySelector(`[data-testid="unsubscribe-scope"] [data-scope="${id}"] input[type="radio"]`);
+    if (!radio) return false;
+    if (!radio.checked) radio.click();
+    return radio.checked && !!radio.closest('[data-selected]');
+  }, accountId), { timeout: 10_000, interval: 200, timeoutMsg: `the scope ${accountId} never became the picked one` });
 
   const settled = () => browser.execute(() => {
     const page = document.querySelector('[data-testid="unsubscribe-settings"]');
-    return !!page && !page.querySelector('[aria-busy="true"]');
+    return !!page && !page.querySelector('[aria-busy="true"], [data-state="loading"]');
   });
 
   before(async function () {
@@ -150,28 +155,9 @@ describe('Unsubscribe', function () {
   });
 
   it("offers Unsubscribe in the row's default quick actions", async function () {
-    // The default row layout is the radial wheel: open it on the fixture's
-    // row and read its entries, then close it again.
-    await wakeRows();
-    const opened = await browser.execute((needle) => {
-      const row = [...document.querySelectorAll('[data-testid="email-row"]')]
-        .find((r) => r.offsetHeight > 0 && (r.innerText || '').includes(needle));
-      const trigger = row?.querySelector('.quick-actions[data-surface="row"] .quick-actions-trigger');
-      trigger?.click();
-      return !!trigger;
-    }, SUBJECT);
-    expect(opened).toBe(true);
-    const wheelActions = () => browser.execute(() =>
-      [...(document.querySelector('.quick-actions-radial[data-surface="row"]:not(.quick-actions-radial-preview)')
-        ?.querySelectorAll('[data-quick-action]') || [])].map((b) => b.dataset.quickAction));
-    await browser.waitUntil(async () => (await wheelActions()).length > 0, {
-      timeout: 5_000, interval: 100, timeoutMsg: "the fixture row's quick-action wheel never opened",
-    });
-    expect(await wheelActions()).toContain('unsubscribe');
-    await browser.execute(() => document.querySelector('.quick-actions-radial[data-surface="row"]')?.previousElementSibling?.click());
-    await browser.waitUntil(async () => (await wheelActions()).length === 0, {
-      timeout: 5_000, interval: 100, timeoutMsg: 'the row wheel did not close',
-    });
+    await openRowMenu({ text: SUBJECT });
+    expect((await rowMenuItems()).map((item) => item.action)).toContain('unsubscribe');
+    await closeRowMenu();
   });
 
   it('asks before acting, then opens a prefilled unsubscribe email for a mailto-only list', async function () {
@@ -183,15 +169,15 @@ describe('Unsubscribe', function () {
       return !!link;
     }), { timeout: 15_000, interval: 300, timeoutMsg: 'the reader never showed its Unsubscribe link for a List-Unsubscribe message' });
 
-    await browser.waitUntil(() => browser.execute(() => !!document.querySelector('[role="alertdialog"]')), {
+    await browser.waitUntil(() => browser.execute((sel) => !!document.querySelector(sel), CONFIRM_DIALOG), {
       timeout: 10_000, interval: 200, timeoutMsg: 'Unsubscribe did not ask for confirmation first',
     });
     expect(await modalOpen()).toBe(false);
 
-    await browser.execute(() => {
-      const dialog = document.querySelector('[role="alertdialog"]');
+    await browser.execute((sel) => {
+      const dialog = document.querySelector(sel);
       [...dialog.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Unsubscribe')?.click();
-    });
+    }, CONFIRM_DIALOG);
 
     await browser.waitUntil(modalOpen, { timeout: 20_000, interval: 300, timeoutMsg: 'confirming did not open Compose for the mailto fallback' });
     await browser.waitUntil(async () => (await fieldValue('compose-to')) === 'leave@unsub.test', {

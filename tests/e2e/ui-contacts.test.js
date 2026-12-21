@@ -10,7 +10,8 @@
 
 import assert from 'node:assert/strict';
 import { waitForApp } from './helpers.js';
-import { clickReachable, setControl } from './insightsHelpers.js';
+import { clickReachable } from './insightsHelpers.js';
+import { readSelect, setSelect } from './selects.js';
 
 const TAG = Date.now().toString(36);
 const ADA = { name: `E2E Ada ${TAG}`, email: `ada.${TAG}@e2e-contacts.test` };
@@ -109,7 +110,7 @@ async function searchList(text) {
 async function openPersonTab(index) {
   // The card renders a beat after its row is clicked: wait for the tab instead of failing on the first look.
   await waitFor(() => browser.execute((i) => {
-    const radio = document.querySelectorAll('[data-testid="person-card"] [role="radio"]')[i];
+    const radio = document.querySelectorAll('[data-testid="person-card"] .segmented-choice input[type="radio"]')[i];
     if (!radio) return false;
     radio.click();
     return true;
@@ -193,10 +194,10 @@ describe('Contacts', function () {
     await clickReachable(tid('person-merge'));
     await waitShown(tid('merge-search'), 10000);
     await fill(tid('merge-search'), BOB.name);
-    await waitFor(() => browser.execute((label) => [...document.querySelectorAll('[data-testid="merge-other"] option')].some((o) => o.textContent === label), BOB.name),
-      'Bob never appeared in the merge picker');
-    const bobId = await browser.execute((label) => [...document.querySelectorAll('[data-testid="merge-other"] option')].find((o) => o.textContent === label).value, BOB.name);
-    await setControl(tid('merge-other'), bobId);
+    const picker = () => readSelect(tid('merge-other'));
+    await waitFor(async () => (await picker())?.labels.includes(BOB.name), 'Bob never appeared in the merge picker');
+    const { options, labels } = await picker();
+    assert.equal(await setSelect(tid('merge-other'), options[labels.indexOf(BOB.name)]), true);
     await waitShown(tid('merge-preview'), 10000);
     const previewed = await browser.execute(() => [...document.querySelectorAll('[data-testid="merge-preview-email"]')].map((n) => n.textContent));
     assert.deepEqual(previewed.sort(), [ADA.email, BOB.email].sort(), 'Preview combines both addresses');

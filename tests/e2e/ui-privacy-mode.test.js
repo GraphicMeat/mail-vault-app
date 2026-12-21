@@ -13,7 +13,7 @@
  * with any dictionary, so present → masked → present is a real round trip.
  */
 
-import { waitForApp, waitForEmails, openSettings, closeSettings, clickSettingsNav, clickSidebarItem } from './helpers.js';
+import { waitForApp, waitForEmails, openSettings, closeSettings, clickSettingsNav, clickSidebarItem, sidebarHasFolder } from './helpers.js';
 import { installMockBilling, setBillingMode, setBillingEmail, settingsText, signInWithCode } from './mockBilling.js';
 import { HTML_QUOTED_SUBJECT } from './mockImap.js';
 
@@ -87,7 +87,8 @@ describe('Privacy mode', function () {
     await waitForEmails();
     await clickSidebarItem(LUKE);
     // The first INBOX after luke's row: another account's folders may be listed above it.
-    await browser.waitUntil(() => browser.execute((email) => {
+    // Opening an account folds its folders; sidebarHasFolder unfolds them.
+    await browser.waitUntil(async () => (await sidebarHasFolder('INBOX')) && browser.execute((email) => {
       let pastLuke = false;
       for (const el of document.querySelector('[data-testid="sidebar"]')?.querySelectorAll('*') || []) {
         if (el.children.length !== 0) continue;
@@ -101,11 +102,20 @@ describe('Privacy mode', function () {
       timeout: 60_000, interval: 500, timeoutMsg: `no "${HTML_QUOTED_SUBJECT}" row in ${LUKE}'s INBOX`,
     });
 
-    await browser.execute((subject) => {
-      [...document.querySelectorAll('[data-testid="email-row"]')]
-        .find((r) => r.offsetHeight > 0 && (r.innerText || '').includes(subject))?.click();
-    }, HTML_QUOTED_SUBJECT);
-    await browser.waitUntil(async () => (await frameText() || '').includes(FRAME_NEEDLE), {
+    // The folder is still opening when its rows are up, and closes the reader
+    // once it has: a click that came before that opens nothing, so click again.
+    let clickedAt = 0;
+    await browser.waitUntil(async () => {
+      const text = await frameText();
+      if (text == null && Date.now() - clickedAt > 3_000) {
+        clickedAt = Date.now();
+        await browser.execute((subject) => {
+          [...document.querySelectorAll('[data-testid="email-row"]')]
+            .find((r) => r.offsetHeight > 0 && (r.innerText || '').includes(subject))?.click();
+        }, HTML_QUOTED_SUBJECT);
+      }
+      return (text || '').includes(FRAME_NEEDLE);
+    }, {
       timeout: 30_000, interval: 300, timeoutMsg: `the reader frame never showed ${FRAME_NEEDLE}`,
     });
   });

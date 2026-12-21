@@ -39,14 +39,15 @@ export async function openLayoutSettings() {
 /** The Menu bar switch's state, or null when it is not rendered. */
 export const menuBarSwitch = () => browser.execute(() => {
   const toggle = document.querySelector('[data-testid="show-menu-bar"]');
-  return toggle && toggle.offsetHeight > 0 ? toggle.getAttribute('aria-checked') === 'true' : null;
+  return toggle && toggle.offsetHeight > 0 ? toggle.querySelector('input[role="switch"]').checked : null;
 });
 
 export async function clickMenuBarSwitch() {
   await browser.execute(() => {
     const toggle = document.querySelector('[data-testid="show-menu-bar"]');
     toggle.scrollIntoView({ behavior: 'instant', block: 'center' });
-    toggle.click();
+    // The switch inside the label: a scripted click on the label itself does nothing.
+    toggle.querySelector('input[role="switch"]').click();
   });
 }
 

@@ -1,7 +1,8 @@
 /**
- * E2E: the mail source switch (All mail / Server / Vault) lives in the message list's header in
- * every sidebar folder layout, and in the chat view's header. The sidebar, the account tree and
- * the Tabs "..." panel no longer draw it. (UI-only.)
+ * E2E: where the mail source (All mail / Server / Vault) is chosen. The message list picks it in
+ * its "Filters and view" sheet, under Location, in every sidebar folder layout; the chat view has
+ * a switch in its header. The sidebar, the account tree and the Tabs "..." panel draw neither.
+ * (UI-only.)
  *
  * Real controls only: ui-* specs run in CI's headless build, which has no VITE_E2E store seam.
  * Folder layout and mail view change through Settings > Appearance (Sidebar, Window), the way
@@ -24,6 +25,7 @@ const SETTINGS = '[data-testid="settings-page"]';
 const SWITCH = `${SETTINGS} nav.settings-navigation .settings-mode-toggle [role="switch"]`;
 const GROUP = `[role="toolbar"][aria-label="${L('sidebar.mailSource')}"]`;
 const HEADER = '[data-testid="email-list-header"]';
+const SHEET = 'dialog.desk-sheet[open]';
 const CHAT = '[data-testid="chat-view"]';
 const SIDEBAR = '[data-testid="sidebar"]';
 const SOURCES = { all: L('sidebar.allMail'), server: L('sidebar.viewServer'), local: L('sidebar.viewVault') };
@@ -143,17 +145,68 @@ async function pickMailView(label) {
   await closeSettings();
 }
 
-/** The switch is in the list header, once, and nowhere in the sidebar. */
-async function expectInListHeader(mode) {
-  await wait(async () => (await where()).header === 1, `${mode}: no source switch in the list header (${JSON.stringify(await where())})`);
-  const at = await where();
-  assert.equal(at.sidebar, 0, `${mode}: the sidebar still draws a source switch`);
-  assert.equal(at.legacy, 0, `${mode}: the sidebar still draws its source row`);
-  assert.equal(at.total, 1, `${mode}: expected one source switch on screen, saw ${at.total}`);
-  assert.deepEqual(await names(HEADER), SOURCES, `${mode}: the switch's buttons are not All mail, Server, Vault`);
+/** The buttons of the open sheet's body and footer: text, whether pressed. Null when no sheet is open. */
+const sheetButtons = () => browser.execute((sel) => {
+  const sheet = document.querySelector(sel);
+  return sheet ? [...sheet.querySelectorAll('.desk-sheet-body button, footer button')]
+    .map((button) => ({ text: button.textContent.trim(), pressed: button.getAttribute('aria-pressed') })) : null;
+}, SHEET);
+
+/** Click the open sheet's button whose text starts with `text`, once it is there. */
+const clickInSheet = (text) => wait(() => browser.execute((sel, wanted) => {
+  const button = [...document.querySelectorAll(`${sel} :is(.desk-sheet-body, footer) button`)]
+    .find((item) => item.textContent.trim().startsWith(wanted));
+  button?.click();
+  return !!button;
+}, SHEET, text), `The Filters and view sheet has no "${text}"`);
+
+/** Open "Filters and view" on its Location page, from the list's header. */
+async function openLocation() {
+  await clickButton('Filters and view', HEADER);
+  await clickInSheet('Location');
+  await wait(async () => (await sheetButtons())?.filter((button) => button.pressed !== null).length === 3,
+    `Location does not list three sources (${JSON.stringify(await sheetButtons())})`);
 }
 
-describe('Mail source switch in the list header', function () {
+/** Leave the sheet by its own button: "Show N emails" applies what is chosen. */
+async function applySheet() {
+  await clickInSheet('Show ');
+  await wait(async () => (await sheetButtons()) === null, 'Filters and view did not close');
+}
+
+/** The source chip over the list ("Vault", "Server"), or null for All mail, which has none. */
+const sourceChip = () => browser.execute((labels) => [...document.querySelectorAll('.desk-active button')]
+  .filter((button) => button.offsetHeight > 0).map((button) => button.textContent.trim())
+  .find((text) => labels.includes(text)) || null, Object.values(SOURCES));
+
+/** Pick a source in the list, and see the list say so. */
+async function pickListSource(source) {
+  await openLocation();
+  await clickInSheet(SOURCES[source]);
+  await applySheet();
+  const chip = source === 'all' ? null : SOURCES[source];
+  await wait(async () => (await sourceChip()) === chip,
+    `${SOURCES[source]} did not become the list's source (its chip reads ${JSON.stringify(await sourceChip())})`);
+}
+
+/** The list offers the source under Location, `current` marked, and nothing on screen draws a switch. */
+async function expectInFilters(mode, current = 'all') {
+  await openLocation();
+  const offered = (await sheetButtons()).filter((button) => button.pressed !== null);
+  for (const [id, label] of Object.entries(SOURCES)) {
+    const button = offered.find((item) => item.text.startsWith(label));
+    assert.ok(button, `${mode}: Location does not offer ${label} (${JSON.stringify(offered)})`);
+    assert.equal(button.pressed, String(id === current), `${mode}: ${label} is marked wrongly`);
+  }
+  await clickInSheet(SOURCES[current]);
+  await applySheet();
+  const at = await where();
+  assert.equal(at.sidebar, 0, `${mode}: the sidebar draws a source switch`);
+  assert.equal(at.legacy, 0, `${mode}: the sidebar still draws its source row`);
+  assert.equal(at.total, 0, `${mode}: a source switch is on screen beside the list, saw ${at.total}`);
+}
+
+describe('Mail source: Filters and view in the list, a switch in chat', function () {
   this.timeout(180_000);
   let ready = false;
   const initial = { advanced: null, folders: null, accounts: null, chat: false };
@@ -179,13 +232,19 @@ describe('Mail source switch in the list header', function () {
     await closeSettings();
     if (initial.chat) await pickMailView('Email');
     await wait(() => browser.execute((sel) => !!document.querySelector(sel), HEADER), 'The message list header never appeared');
+    // An account, not All Inboxes, so the Tabs row has its "..." panel.
+    await wait(() => browser.execute(() => {
+      const row = document.querySelector('[data-testid="sidebar-account-list"] .sidebar-account-open');
+      row?.click();
+      return !!row;
+    }), 'The sidebar listed no account');
   });
 
   after(async function () {
     if (!ready) return;
     try {
       if (await browser.execute((sel) => !!document.querySelector(sel), CHAT)) await pickMailView('Email');
-      if ((await where()).header) await pickSource(HEADER, 'all');
+      if (await sourceChip()) await pickListSource('all');
       await openAppearance('settings.appearance.section.sidebar');
       if (initial.accounts && (await pressedChoice(ACCOUNT_LAYOUTS)) !== initial.accounts) await pickLayout(initial.accounts);
       const folders = initial.folders || FOLDER_LAYOUTS.shared;
@@ -204,21 +263,22 @@ describe('Mail source switch in the list header', function () {
     }
   });
 
-  it('sits in the list header with the folders under the accounts (With accounts)', async function () {
+  it('is under Filters and view, Location, with the folders under the accounts (With accounts)', async function () {
     await pickSidebarFolders(FOLDER_LAYOUTS.shared);
-    await expectInListHeader('With accounts');
+    await expectInFilters('With accounts');
   });
 
   it('switches the source: Vault, then Server, then All mail', async function () {
-    await pickSource(HEADER, 'local');
-    await pickSource(HEADER, 'server');
-    await pickSource(HEADER, 'all');
+    await pickListSource('local');
+    await expectInFilters('Vault chosen', 'local');
+    await pickListSource('server');
+    await pickListSource('all');
   });
 
-  it('sits in the list header in Tabs mode, and the Tabs "..." panel has none', async function () {
+  it('is there in Tabs mode, and the Tabs "..." panel has none', async function () {
     await pickSidebarFolders(FOLDER_LAYOUTS.tabs);
     await wait(() => browser.execute(() => !!document.querySelector('[data-testid="folder-tabs"]')), 'Tabs mode drew no chip row');
-    await expectInListHeader('Tabs');
+    await expectInFilters('Tabs');
 
     await clickButton(L('sidebar.allFolders'), '[data-testid="folder-tabs"]');
     await wait(() => browser.execute(() => !!document.querySelector('.folder-tabs-panel [data-testid="folder-row"]')), 'The "..." panel did not list the folders');
@@ -226,17 +286,16 @@ describe('Mail source switch in the list header', function () {
       'The Tabs "..." panel still draws a source switch');
     await clickButton(L('sidebar.closeFolderList'), '.folder-tabs-panel');
     await wait(() => browser.execute(() => !document.querySelector('.folder-tabs-panel [data-testid="folder-row"]')), 'The "..." panel did not close');
-    await expectInListHeader('Tabs, panel closed');
   });
 
-  it('sits in the list header in the account tree, which has no source row any more', async function () {
+  it('is there in the account tree, which has no source row any more', async function () {
     await pickSidebarFolders(FOLDER_LAYOUTS.tree);
-    await expectInListHeader('Account tree');
-    await pickSource(HEADER, 'local');
-    await pickSource(HEADER, 'all');
+    await expectInFilters('Account tree');
+    await pickListSource('local');
+    await pickListSource('all');
   });
 
-  it('sits in the chat view\'s header, and switches the source there', async function () {
+  it('is a switch in the chat view\'s header, and switches the source there', async function () {
     await pickSidebarFolders(FOLDER_LAYOUTS.shared);
     await pickMailView('Chat');
     await wait(async () => (await where()).chat === 1, `Chat: no source switch in the chat view (${JSON.stringify(await where())})`);
@@ -247,6 +306,6 @@ describe('Mail source switch in the list header', function () {
     await pickSource(CHAT, 'server');
     await pickSource(CHAT, 'all');
     await pickMailView('Email');
-    await expectInListHeader('Back in Email');
+    await expectInFilters('Back in Email');
   });
 });

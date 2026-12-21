@@ -21,8 +21,9 @@
  * confirmation is opened, read, and cancelled.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { openRowMenu as openMenu, rowMenuItems, clickRowAction, closeRowMenu } from './rowMenu.js';
+import { CONFIRM_DIALOG } from './selectionBar.js';
 
 describe('Row menu delete scope', function () {
   this.timeout(120_000);
@@ -44,24 +45,21 @@ describe('Row menu delete scope', function () {
     { timeout: 30_000, interval: 500, timeoutMsg: `Row ${index} never reached state "${prefix}*"` },
   );
 
-  const confirmDialog = () => browser.execute(() => {
-    const heading = [...document.querySelectorAll('h3')]
-      .find(h => h.offsetHeight > 0 && /\?$/.test((h.textContent || '').trim()));
-    if (!heading) return null;
-    const panel = heading.closest('[role="alertdialog"]') || heading.parentElement.parentElement;
+  const confirmDialog = () => browser.execute((sel) => {
+    const panel = document.querySelector(sel);
+    if (!panel) return null;
     return {
-      title: (heading.textContent || '').trim(),
+      title: (panel.querySelector('h2, h3')?.textContent || '').trim(),
       body: (panel.innerText || '').trim(),
       buttons: [...panel.querySelectorAll('button')].map(b => (b.textContent || '').trim()),
     };
-  });
+  }, CONFIRM_DIALOG);
 
-  const clickDialogButton = (label) => browser.execute((needle) => {
-    for (const btn of document.querySelectorAll('[role="alertdialog"] button')) {
-      if ((btn.textContent || '').trim() === needle) { btn.click(); return true; }
-    }
-    return false;
-  }, label);
+  const clickDialogButton = (label) => browser.execute((sel, needle) => {
+    const btn = [...document.querySelectorAll(`${sel} button`)].find(b => (b.textContent || '').trim() === needle);
+    btn?.click();
+    return !!btn;
+  }, CONFIRM_DIALOG, label);
 
   const openRowMenu = async (index = 0) => {
     await openMenu({ index }, `Row ${index}'s action menu did not open`, 15_000);
@@ -73,6 +71,7 @@ describe('Row menu delete scope', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    await switchToFolder('luke@mock.test', 'INBOX');
     await waitForRowState('server-only');
   });
 

@@ -16,11 +16,12 @@
  *  - Only plain data crosses into `browser.execute` — the app's CSP has no
  *    `unsafe-eval`, so a rebuilt callback is refused.
  *  - `expect(value, 'message')` throws in this runner: one argument only.
- *  - Each spec file starts on a wiped data dir (wdio.conf.js beforeSession),
- *    so account 0's INBOX is what is on screen when `before` returns.
+ *  - Each spec file starts on a wiped data dir (wdio.conf.js beforeSession)
+ *    and, with several accounts, in All Inboxes: `before` opens account 0's
+ *    INBOX, whose fixtures the cases use.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { openRowMenu as openMenu, rowMenuItems, clickRowAction } from './rowMenu.js';
 import { CROSS_FOLDER_SUBJECT, CROSS_FOLDER_INBOX_BODY } from './mockImap.js';
 import {
@@ -171,7 +172,8 @@ async function openThread(subject) {
         return false;
       }, subject);
       const isThread = clicked
-        && await browser.execute(() => (document.body.textContent || '').includes('messages in thread'));
+        && await browser.execute((subj) =>
+          (document.querySelector('.reader-thread-heading h1')?.textContent || '').includes(subj), subject);
       return { clicked, isThread, rows: await visibleRows() };
     },
     (s) => s.isThread,
@@ -281,6 +283,7 @@ describe('Reply entry points — header, thread message, row menu', function () 
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    await switchToFolder('luke@mock.test', 'INBOX');
   });
 
   afterEach(async function () {

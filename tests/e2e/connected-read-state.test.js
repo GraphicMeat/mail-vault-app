@@ -14,36 +14,29 @@
  * Action-bar buttons are icon-only, so they are addressed by title.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { onlyReaderActions } from './readerBar.js';
+import { listRows } from './listRows.js';
 
 describe('Email read state', function () {
   this.timeout(120_000);
 
-  const SUBJECT_RE = String.raw`(?:Luke|Vader|Mock|Archived|Sent) message \d+`;
+  const SUBJECT_RE = /^Luke message \d+$/;
 
   // Rows are virtualized and recycled — the subject is the only stable handle.
-  // A bold subject is the unread marker. The row ground (`bg-mail-surface`)
-  // says it too, but not on the open row, which is painted as the selection.
-  const rows = () => browser.execute((re) => {
-    const pattern = new RegExp(re);
-    return [...document.querySelectorAll('[data-testid="email-row"]')].map(row => ({
-      subject: ((row.innerText || '').match(pattern) || [null])[0],
-      unread: !!row.querySelector('[data-testid="row-subject"]')?.classList.contains('font-semibold'),
-    })).filter(r => r.subject);
-  }, SUBJECT_RE);
+  // The dot is the unread marker, on the open row too.
+  const rows = async () => (await listRows()).filter((r) => SUBJECT_RE.test(r.subject));
 
   const rowFor = async (subject) => (await rows()).find(r => r.subject === subject);
 
-  const clickRow = (subject) => browser.execute((needle, re) => {
-    const pattern = new RegExp(re);
+  const clickRow = (subject) => browser.execute((needle) => {
     for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-      if (((row.innerText || '').match(pattern) || [null])[0] !== needle) continue;
+      if ((row.querySelector('[data-testid="row-subject"]')?.textContent || '').trim() !== needle) continue;
       row.click();
       return true;
     }
     return false;
-  }, subject, SUBJECT_RE);
+  }, subject);
 
   const clickButton = (title) => browser.execute((t) => {
     const btn = document.querySelector(`button[title="${t}"]`);
@@ -80,6 +73,7 @@ describe('Email read state', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    await switchToFolder('luke@mock.test', 'INBOX');
     restoreActions = await onlyReaderActions('reply', 'toggleRead');
 
     for (const candidate of (await rows()).map(r => r.subject).slice(0, 8)) {

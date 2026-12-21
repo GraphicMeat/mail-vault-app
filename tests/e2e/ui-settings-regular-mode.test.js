@@ -41,9 +41,10 @@ const settingsOpen = () => browser.execute((sel) => {
 
 /** The switch's state: true (Advanced), false (Regular), null when it is not on screen. */
 const advancedOn = () => browser.execute((sel) => {
+  // A visually hidden checkbox inside the drawn toggle: the toggle says whether it is on screen.
   const control = document.querySelector(sel);
-  if (!control || control.offsetHeight === 0) return null;
-  return control.getAttribute('aria-checked') === 'true';
+  if (!control || !(control.closest('.toggle-switch')?.offsetHeight > 0)) return null;
+  return control.checked;
 }, SWITCH);
 
 async function setAdvanced(on) {

@@ -18,6 +18,7 @@ import { FRAGMENTED_SUBJECT } from './mockImap.js';
 import { rowMenuIsOpen, clickRowAction, rowMenuItems } from './rowMenu.js';
 
 const LUKE = 'luke@mock.test';
+const VADER = 'vader@mock.test';
 const YODA = 'yoda@mock.test';
 
 const idOf = email => browser.mockAccounts.find(account => account.email === email).id;
@@ -41,6 +42,28 @@ const rowBadges = () => browser.execute(() => [...document.querySelectorAll('[da
     return { text: (r.textContent || '').trim().slice(0, 40), dot: dot ? { accountId: dot.dataset.accountId, initial: dot.textContent, title: dot.title } : null };
   }));
 
+/** `rowBadges` of the whole list, screen by screen: it draws only the rows near the viewport. */
+async function allRowBadges() {
+  const scroll = (to) => browser.execute((where) => {
+    let box = document.querySelector('.mail-list [data-testid="email-row"]')?.parentElement;
+    while (box && !(box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+    if (!box) return true;
+    const before = box.scrollTop;
+    box.scrollTop = where === 'top' ? 0 : before + box.clientHeight;
+    return box.scrollTop === before;
+  }, to);
+  await scroll('top');
+  const seen = [];
+  for (let screen = 0, end = false; !end && screen < 60; screen++) {
+    await browser.pause(150);
+    seen.push(...await rowBadges());
+    end = await scroll('down');
+  }
+  await scroll('top');
+  await browser.pause(150);
+  return seen;
+}
+
 /** Move the pointer onto / off the first visible row whose text holds `text`. */
 const pointAtRow = (text, on) => browser.execute((want, entering) => {
   const row = [...document.querySelectorAll('[data-testid="email-row"]')]
@@ -60,6 +83,9 @@ describe('Search from All inboxes: account badge, sidebar light, Go to mailbox',
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // Vader's 700 messages are newer than all of luke's: they would keep luke's
+    // rows, the conversations among them, hundreds of rows below the screen.
+    await browser.execute((id) => window.__SETTINGS_STORE__.getState().setAccountHidden(id, true), idOf(VADER));
     // All inboxes is built from each account's cached headers: visit both
     // first, yoda last, so yoda is the account All inboxes leaves behind.
     await switchToFolder(LUKE, 'INBOX');
@@ -77,6 +103,8 @@ describe('Search from All inboxes: account badge, sidebar light, Go to mailbox',
         && new Set(s.sortedEmails.map(e => e._accountId).filter(Boolean)).size >= 2;
     }), { timeout: 30_000, timeoutMsg: 'All inboxes never loaded two accounts' });
   });
+
+  after(() => browser.execute((id) => window.__SETTINGS_STORE__?.getState().setAccountHidden(id, false), idOf(VADER)));
 
   /** Search and wait until it has finished and `ready(hits)` holds. */
   async function searchUntil(query, ready, why) {
@@ -104,14 +132,15 @@ describe('Search from All inboxes: account badge, sidebar light, Go to mailbox',
     // The daemon stamps the id; the app gives the row the address.
     expect(found.filter(hit => !hit.accountEmail)).toEqual([]);
 
-    const rows = await rowBadges();
+    const rows = await allRowBadges();
     expect(rows.length).toBeGreaterThan(1);
     expect(rows.filter(row => !row.dot).map(row => row.text)).toEqual([]);
     for (const row of rows) {
       expect(row.dot.initial.length).toBeGreaterThan(0);
       expect(row.dot.title).toContain('@mock.test');
     }
-    expect(new Set(rows.map(row => row.dot.accountId)).size).toBeGreaterThan(1);
+    // Every account with a hit has a row that says so.
+    expect(new Set(rows.map(row => row.dot.accountId))).toEqual(new Set(found.map(hit => hit.accountId)));
   });
 
   it('lights the hit\'s account in the sidebar while the pointer is on the row', async function () {
@@ -125,7 +154,8 @@ describe('Search from All inboxes: account badge, sidebar light, Go to mailbox',
     });
     expect(row).toContain('@mock.test');
     const point = entering => browser.execute((on) => {
-      document.querySelector('[data-e2e-pointed]')
+      // On the badge, where a pointer would be: the row's own box is outside the part that listens.
+      document.querySelector('[data-e2e-pointed] [data-testid="account-dot"]')
         .dispatchEvent(new MouseEvent(on ? 'mouseover' : 'mouseout', { bubbles: true, relatedTarget: document.body }));
     }, entering);
     await point(true);

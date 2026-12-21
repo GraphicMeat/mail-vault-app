@@ -32,7 +32,8 @@
  * `[data-quick-actions-preview]` marker; those are never the list's rows.
  */
 
-const MENU = '[role="menu"][data-surface="row"]';
+// The list's sheet is the menu itself; the wheel wraps its menu in a box that names the surface.
+const MENU = ':is([role="menu"], .quick-actions-radial *)[data-surface="row"]';
 
 /** Hover every row on screen and wait until each has mounted its quick actions. */
 export async function wakeRows() {
@@ -148,9 +149,14 @@ export async function clickRowAction(action) {
   return clicked;
 }
 
-/** Shut the row menu through its backdrop, the one element wired to onClose. */
+/** Shut the row menu: by the Close button of the sheet it sits in; a wheel has none and takes Escape. */
 export async function closeRowMenu() {
-  await browser.execute((sel) => document.querySelector(sel)?.previousElementSibling?.click(), MENU);
+  await browser.execute((sel) => {
+    const menu = document.querySelector(sel);
+    const sheet = menu?.closest('dialog.desk-sheet');
+    if (sheet) sheet.querySelector('header button[aria-label="Close"]').click();
+    else if (menu) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  }, MENU);
   await browser.waitUntil(() => browser.execute((sel) => !document.querySelector(sel), MENU),
-    { timeout: 5_000, interval: 50 }).catch(() => {});
+    { timeout: 5_000, interval: 50, timeoutMsg: 'the row menu did not close' });
 }

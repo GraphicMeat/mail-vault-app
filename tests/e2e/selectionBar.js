@@ -87,17 +87,20 @@ export const selectionBarGone = () =>
   browser.execute(() => ![...document.querySelectorAll('[data-testid="selection-action-bar"]')]
     .some((el) => !el.closest('[data-quick-actions-preview]')));
 
+/** An open confirmation. A toast is an alertdialog as well, one that is not modal ("Undo" on it). */
+export const CONFIRM_DIALOG = '[role="alertdialog"]:not([aria-modal="false"])';
+
 /**
  * The bar's confirmation dialog. Bulk unarchive and every delete route through
  * it — unarchive included, since it removes the vault copy. `role`, not a
  * title: the confirm button's label changes with which action asked.
  */
 export const confirmSelectionDialog = () =>
-  browser.execute(() => {
-    const dialog = document.querySelector('[role="alertdialog"]');
+  browser.execute((sel) => {
+    const dialog = document.querySelector(sel);
     const buttons = dialog ? [...dialog.querySelectorAll('button')] : [];
     const confirm = buttons[buttons.length - 1];
     if (!confirm || confirm.offsetHeight === 0) return false;
     confirm.click();
     return true;
-  });
+  }, CONFIRM_DIALOG);

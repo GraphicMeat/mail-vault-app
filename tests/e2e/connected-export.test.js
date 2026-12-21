@@ -99,26 +99,35 @@ async function openThread(minMessages = 3) {
       return false;
     }, minMessages);
     if (!clicked) return false;
-    return browser.execute(() => (document.body.textContent || '').includes('messages in thread'));
+    return browser.execute(() => document.querySelector('.reader-thread-heading')?.offsetHeight > 0);
   }, { timeout: 45_000, interval: 1000, timeoutMsg: `no thread row with ${minMessages}+ messages` });
 }
 
 /**
- * Click one named Export entry point. Naming it matters: in a thread view both
- * the thread header's button and (once a message is open) the viewer's live at
- * once, and taking whichever matched first exported a single message from a
- * case that meant to export the whole thread — the layout radios then never
- * rendered, because a one-message export has no layout to choose.
+ * Open the export dialog from the open message's own bar, where Export sits
+ * behind More when the bar is too narrow for it.
  */
-async function clickExportEntry(title = 'Export') {
-  const clicked = await browser.execute((t) => {
-    const btn = [...document.querySelectorAll(`button[title="${t}"]`)].find(b => b.offsetHeight > 0);
-    if (!btn) return false;
-    btn.click();
-    return true;
-  }, title);
-  // The message's own Export sits behind More when the bar is too narrow for it.
-  expect(clicked || (title === 'Export' && await clickReaderAction('export'))).toBe(true);
+async function clickExportEntry() {
+  expect(await clickReaderAction('export')).toBe(true);
+  await browser.waitUntil(dialogOpen, { timeout: 10_000, timeoutMsg: 'the export dialog never opened' });
+}
+
+/**
+ * Open the export dialog for the whole conversation: the thread header's
+ * "Thread options" sheet. Naming it matters: a message opened inside the
+ * thread has an Export of its own, and a one-message export has no layout to
+ * choose.
+ */
+async function clickThreadExport() {
+  await browser.waitUntil(() => browser.execute(() => {
+    const row = [...document.querySelectorAll('dialog.desk-sheet[open] button.desk-row')]
+      .find((b) => (b.textContent || '').includes('Export thread'));
+    if (row) { row.click(); return true; }
+    if (!document.querySelector('dialog.desk-sheet[open]')) {
+      document.querySelector('.reader-thread-heading button[aria-label="Thread options"]')?.click();
+    }
+    return false;
+  }), { timeout: 10_000, interval: 250, timeoutMsg: 'Thread options never offered Export thread' });
   await browser.waitUntil(dialogOpen, { timeout: 10_000, timeoutMsg: 'the export dialog never opened' });
 }
 
@@ -254,6 +263,8 @@ describe('Export', function () {
     fs.mkdirSync(OUT, { recursive: true });
     await waitForApp();
     await waitForEmails();
+    // The fixtures below are this account's; with several the app opens in All Inboxes.
+    await switchToFolder(ACCOUNT_A, 'INBOX');
     await setPremium(true);
   });
 
@@ -285,7 +296,7 @@ describe('Export', function () {
   it('writes a thread as one HTML file that folds, reflows and lists itself', async function () {
     const dest = path.join(OUT, 'thread.html');
     await openThread(2);
-    await clickExportEntry('Export thread');
+    await clickThreadExport();
     await choose('HTML');
     await setMirror(false);
     await setDest(dest);
@@ -347,7 +358,7 @@ describe('Export', function () {
     const dir = path.join(OUT, 'thread-images');
     fs.mkdirSync(dir, { recursive: true });
     await openThread(2);
-    await clickExportEntry('Export thread');
+    await clickThreadExport();
     // Format first: the dialog deliberately remembers the last one, and the
     // layout row only exists for an IMAGE export of a thread.
     await choose('Image');

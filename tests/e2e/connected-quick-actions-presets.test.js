@@ -7,10 +7,12 @@
  * `before` reads which one it is and opens that account's INBOX in the list:
  * every check below compares the sample with the list's own rows.
  *
- * Sample rows sit inside a `[data-quick-actions-preview]` marker; the list's
- * rows are the ones outside Settings and outside any marker.
+ * Sample rows are `sample-email-row`, inside a `[data-quick-actions-preview]`
+ * marker; the list's rows are `email-row`, outside Settings and any marker.
  */
 import { waitForApp, waitForEmails, switchToFolder, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
+import { listRows } from './listRows.js';
+import { openRowMenu, clickRowAction } from './rowMenu.js';
 
 describe('Quick action samples and action sets', function () {
   this.timeout(300_000);
@@ -32,17 +34,13 @@ describe('Quick action samples and action sets', function () {
     return {
       account: frame.dataset.sampleAccount,
       marked: frame.hasAttribute('data-quick-actions-preview'),
-      rows: [...frame.querySelectorAll('[data-testid="email-row"]')].map((row) => {
-        const star = row.querySelector('[data-testid="star-toggle"]');
-        return {
-          uid: Number(row.dataset.uid),
-          subject: (row.querySelector('[data-testid="row-subject"]')?.textContent || '').trim(),
-          starred: star?.getAttribute('aria-pressed') === 'true',
-          filled: (star?.querySelector('svg')?.getAttribute('class') || '').includes('fill-amber-400'),
-          layout: row.querySelector('.quick-actions[data-surface="row"]')?.dataset.layout
-            || (row.querySelector('.quick-actions-radial-preview') ? 'radial' : null),
-        };
-      }),
+      rows: [...frame.querySelectorAll('[data-testid="sample-email-row"]')].map((row) => ({
+        uid: Number(row.dataset.uid),
+        subject: (row.querySelector('[data-testid="row-subject"]')?.textContent || '').trim(),
+        starred: !!row.querySelector('.ios-star'),
+        layout: row.querySelector('.quick-actions[data-surface="row"]')?.dataset.layout
+          || (row.querySelector('.quick-actions-radial-preview') ? 'radial' : null),
+      })),
     };
   });
   // Real mail, not the cast: the cast's uids are negative.
@@ -51,24 +49,6 @@ describe('Quick action samples and action sets', function () {
     return !!shown?.rows.length && shown.rows.every((row) => row.uid > 0);
   }, { timeout: 20_000, interval: 250, timeoutMsg: 'the quick actions sample never showed cached mail' })
     .catch(async (error) => { throw new Error(`${error.message}: ${JSON.stringify(await sample())}`); });
-
-  /** The list's own rows, never a sample's. A conversation row has no uid and no star. */
-  const listRows = () => browser.execute(() => [...document.querySelectorAll('[data-testid="email-row"]')]
-    .filter((row) => !row.closest('[data-testid="settings-page"], [data-quick-actions-preview]'))
-    .map((row) => ({
-      uid: Number(row.dataset.uid),
-      subject: (row.querySelector('[data-testid="row-subject"]')?.textContent || '').trim(),
-      star: !!row.querySelector('[data-testid="star-toggle"]'),
-      starred: row.querySelector('[data-testid="star-toggle"]')?.getAttribute('aria-pressed') === 'true',
-    })));
-  const clickListStar = (uid) => browser.execute((wanted) => {
-    const row = [...document.querySelectorAll(`[data-testid="email-row"][data-uid="${wanted}"]`)]
-      .find((el) => !el.closest('[data-testid="settings-page"], [data-quick-actions-preview]'));
-    const star = row?.querySelector('[data-testid="star-toggle"]');
-    if (!star) return false;
-    star.click();
-    return true;
-  }, uid);
 
   /**
    * What the mail store holds of these messages: a click that reached mail
@@ -136,19 +116,18 @@ describe('Quick action samples and action sets', function () {
     expect(before.messages.every((message) => message[1] !== 'gone')).toBe(true);
     const clicked = await browser.execute(() => {
       const frame = document.querySelector('[data-testid="settings-page"] .quick-actions-sample-frame');
-      const rows = [...frame.querySelectorAll('[data-testid="email-row"]')];
+      const rows = [...frame.querySelectorAll('[data-testid="sample-email-row"]')];
       const done = [];
       const click = (el, name) => { if (el) { el.click(); done.push(name); } };
       click(rows[0], 'row');
-      click(rows[1]?.querySelector('[data-testid="star-toggle"]'), 'star');
-      click(rows[2]?.querySelector('input[type="checkbox"]'), 'checkbox');
+      click(rows[2]?.querySelector('[data-testid="row-subject"]'), 'subject');
       // The row's own quick actions, drawn in place.
       for (const action of ['archive', 'toggleRead', 'star', 'deleteServer']) {
         click(rows[1]?.querySelector(`[data-quick-action="${action}"]:not(:disabled)`), action);
       }
       return done;
     });
-    expect(clicked).toEqual(expect.arrayContaining(['row', 'star', 'checkbox', 'archive']));
+    expect(clicked).toEqual(expect.arrayContaining(['row', 'subject', 'archive']));
     // Long enough for a write to have landed.
     await browser.pause(1500);
     expect(await mailState(uids)).toEqual(before);
@@ -158,31 +137,35 @@ describe('Quick action samples and action sets', function () {
     expect(selectionBar).toBe(false);
   });
 
-  it('shows a starred message\'s star filled, as the list does', async function () {
+  it('draws a starred message\'s star, as the list does', async function () {
+    // Star and Unstar behind the row's trigger, as the harness seeds it.
+    await browser.execute(() => window.__SETTINGS_STORE__.getState().setQuickActionStyle('row', null, { mode: 'favorite-menu' }));
     await openQuickActions();
     await waitForRealSample();
     const shown = (await sample()).rows;
     await closeSettings();
-    // A message the list draws as a row of its own, with its star.
+    // A message the list draws as a row of its own.
     const list = await listRows();
-    const target = shown.find((row) => list.some((item) => item.uid === row.uid && item.star));
+    const target = shown.find((row) => list.some((item) => item.uid === row.uid && item.threadCount === 1));
     expect(target).toBeTruthy();
     const star = async (on) => {
       if ((await listRows()).find((row) => row.uid === target.uid)?.starred === on) return;
-      expect(await clickListStar(target.uid)).toBe(true);
+      await openRowMenu({ text: target.subject });
+      expect(await clickRowAction(on ? 'star' : 'unstar')).toBe(true);
       await browser.waitUntil(async () => (await listRows()).find((row) => row.uid === target.uid)?.starred === on,
         { timeout: 10_000, interval: 200, timeoutMsg: `the list never showed uid ${target.uid} ${on ? '' : 'un'}starred` });
     };
     try {
       await star(true);
       await openQuickActions();
-      await browser.waitUntil(async () => {
-        const row = (await sample())?.rows.find((item) => item.uid === target.uid);
-        return !!row && row.starred && row.filled;
-      }, { timeout: 10_000, interval: 250, timeoutMsg: 'the sample did not draw the starred message\'s star filled' })
+      await browser.waitUntil(async () => (await sample())?.rows.find((item) => item.uid === target.uid)?.starred === true,
+        { timeout: 10_000, interval: 250, timeoutMsg: 'the sample did not draw the starred message\'s star' })
         .catch(async (error) => { throw new Error(`${error.message}: ${JSON.stringify(await sample())}`); });
-      const others = (await sample()).rows.filter((row) => row.uid !== target.uid && !row.starred);
-      for (const row of others) expect(row.filled).toBe(false);
+      await closeSettings();
+      await star(false);
+      await openQuickActions();
+      await browser.waitUntil(async () => (await sample())?.rows.find((item) => item.uid === target.uid)?.starred === false,
+        { timeout: 10_000, interval: 250, timeoutMsg: 'the sample kept the star after the message lost it' });
     } finally {
       await closeSettings().catch(() => {});
       await star(false).catch(() => {});
@@ -193,12 +176,12 @@ describe('Quick action samples and action sets', function () {
     await openQuickActions();
     await waitForRealSample();
     const cards = () => browser.execute(() => {
-      const group = document.querySelector('[data-testid="settings-page"] [role="group"][aria-label="Action sets"]');
+      const group = document.querySelector('[data-testid="settings-page"] [role="radiogroup"][aria-label="Action sets"]');
       return [...group.querySelectorAll('.choice-card')].map((card) => {
         const button = card.querySelector('.choice-card-button');
         return {
           name: button.textContent.trim(),
-          pressed: button.getAttribute('aria-pressed') === 'true',
+          pressed: button.getAttribute('aria-checked') === 'true',
           selected: card.hasAttribute('data-selected'),
           border: getComputedStyle(card).borderTopColor,
         };
@@ -216,10 +199,10 @@ describe('Quick action samples and action sets', function () {
           card: rect(card),
           picture: rect(card.querySelector('.quick-actions-card-sample')),
           wheel: rect(card.querySelector('.quick-actions-radial-preview')),
-          row: rect(card.querySelector('[data-testid="email-row"]')),
+          row: rect(card.querySelector('[data-testid="sample-email-row"]')),
         })),
         frame: rect(frame),
-        rows: [...frame.querySelectorAll('[data-testid="email-row"]')].map(rect),
+        rows: [...frame.querySelectorAll('[data-testid="sample-email-row"]')].map(rect),
         wheel: rect(frame.querySelector('.quick-actions-radial-preview')),
       };
     })));
@@ -229,7 +212,7 @@ describe('Quick action samples and action sets', function () {
     const plainBorder = initial.find((card) => card.name === 'Gmail').border;
 
     const clicked = await browser.execute(() => {
-      const group = document.querySelector('[data-testid="settings-page"] [role="group"][aria-label="Action sets"]');
+      const group = document.querySelector('[data-testid="settings-page"] [role="radiogroup"][aria-label="Action sets"]');
       const button = [...group.querySelectorAll('.choice-card-button')].find((el) => el.textContent.trim() === 'Gmail');
       button?.click();
       return !!button;

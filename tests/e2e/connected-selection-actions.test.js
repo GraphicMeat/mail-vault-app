@@ -13,8 +13,9 @@
  * paths (move, delete) really run.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder, sidebarHasFolder } from './helpers.js';
 import { clickSelectionAction, confirmSelectionDialog } from './selectionBar.js';
+import { listRows, toggleRows } from './listRows.js';
 
 describe('Selection Action Bar effects', function () {
   this.timeout(120_000);
@@ -22,6 +23,7 @@ describe('Selection Action Bar effects', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    await switchToFolder('luke@mock.test', 'INBOX');
   });
 
   /**
@@ -32,8 +34,8 @@ describe('Selection Action Bar effects', function () {
    * account did get a folder list.
    */
   async function ensureMoveTargets() {
-    const hasFolders = () => browser.execute(() =>
-      (document.querySelector('[data-testid="sidebar"]')?.innerText || '').includes('Archive'));
+    // Unfolds the folder block first: opening an account folds it.
+    const hasFolders = () => sidebarHasFolder('Archive');
     if (await hasFolders()) return;
 
     const clickAccount = (email) => browser.execute((needle) => {
@@ -61,34 +63,15 @@ describe('Selection Action Bar effects', function () {
   // ── row helpers ──────────────────────────────────────────────────────────
   // Rows are virtualized and recycled, so nothing may be held across a render.
   // The mock subject ("Luke message 7") is the stable handle — matched whole,
-  // since "Luke message 1" is a prefix of "Luke message 19". The unread marker
-  // is the `bg-mail-surface` class EmailRow/ThreadRow put on the row root.
+  // since "Luke message 1" is a prefix of "Luke message 19".
 
-  const SUBJECT_RE = String.raw`(?:Luke|Vader|Mock|Archived|Sent) message \d+`;
+  const SUBJECT_RE = /^(?:Luke|Vader|Mock|Archived|Sent) message \d+$/;
 
-  const rows = () => browser.execute((re) => {
-    const pattern = new RegExp(re);
-    return [...document.querySelectorAll('[data-testid="email-row"]')].map(row => {
-      // Derived from the state icon's `data-state`, not from the row's old
-      // title="Archived" / title^="Local only" badges: the message-state-icon
-      // rollout (commit 8c2fe9f) removed those attributes, so selecting on them
-      // silently found nothing forever and every wait on these booleans timed
-      // out. Same derivation connected-storage-matrix already uses — the old
-      // "Archived" badge showed whenever `isArchived && source !== 'local-only'`,
-      // which is exactly every `archived*` id (the `-server-unknown` variant
-      // included: it means "archived, server copy unproven", which the old badge
-      // had no concept of and rendered identically), and the old "Local only"
-      // badge showed whenever `source === 'local-only'`, exactly every
-      // `local-only*` id.
-      const icon = row.querySelector('[data-testid="msg-state-icon"]')?.getAttribute('data-state') || null;
-      return {
-        subject: ((row.innerText || '').match(pattern) || [null])[0],
-        unread: row.classList.contains('bg-mail-surface'),
-        archived: !!icon && icon.startsWith('archived'),
-        icon,
-      };
-    }).filter(r => r.subject);
-  }, SUBJECT_RE);
+  // `archived` is every `archived*` state, the `-server-unknown` variant
+  // included: it means "archived, server copy unproven".
+  const rows = async () => (await listRows())
+    .filter((r) => SUBJECT_RE.test(r.subject))
+    .map((r) => ({ ...r, archived: !!r.state?.startsWith('archived') }));
 
   /** Subjects of the first `count` rows matching a predicate. */
   async function pickSubjects(predicate, count = 1) {
@@ -97,21 +80,7 @@ describe('Selection Action Bar effects', function () {
 
   const rowFor = async (subject) => (await rows()).find(r => r.subject === subject);
 
-  function toggleRow(subject) {
-    return browser.execute((needle, re) => {
-      const pattern = new RegExp(re);
-      for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-        const found = ((row.innerText || '').match(pattern) || [null])[0];
-        if (found !== needle) continue;
-        const box = row.querySelector('input[type="checkbox"]');
-        if (!box) return false;
-        box.click();
-        return true;
-      }
-      return false;
-    }, subject, SUBJECT_RE);
-  }
-
+  const toggleRow = async (subject) => (await toggleRows(subject)) === 1;
 
   const waitForRow = (subject, predicate, msg) => browser.waitUntil(
     async () => {
@@ -127,19 +96,17 @@ describe('Selection Action Bar effects', function () {
   );
 
   /**
-   * Checked boxes, not the bar's presence: the bar leaves through a framer-motion
+   * The rows, not the bar's presence: the bar leaves through a framer-motion
    * exit animation, and on a runner whose window is occluded the rAF that drives
-   * it never fires, so the node lingers with stale text. The checkboxes are plain
+   * it never fires, so the node lingers with stale text. The rows are plain
    * React state and tell the truth about the selection either way.
    */
   const waitForNothingSelected = () => browser.waitUntil(
-    async () => browser.execute(() =>
-      [...document.querySelectorAll('[data-testid="email-row"] input[type="checkbox"]')]
-        .every(c => !c.checked)),
+    async () => (await listRows()).every((r) => !r.selected),
     {
       timeout: 10_000,
       interval: 200,
-      timeoutMsg: 'Rows still checked — the action did not clear the selection',
+      timeoutMsg: 'Rows still selected — the action did not clear the selection',
     },
   );
 
@@ -229,11 +196,17 @@ describe('Selection Action Bar effects', function () {
 
   it('moves a selected row to another folder and drops it from the list', async function () {
     await ensureMoveTargets();
+    // The archive above still says so for four seconds, in the panel the move uses.
+    await browser.waitUntil(() => browser.execute(() => !document.querySelector('[data-testid="bulk-save-progress"]')),
+      { timeout: 15_000, interval: 200, timeoutMsg: 'the panel of an earlier archive never went away' });
 
     const subjects = await pickSubjects(r => !r.archived, 2);
     expect(subjects.length).toBe(2);
 
     for (const s of subjects) expect(await toggleRow(s)).toBe(true);
+    // A conversation row brings all its messages, and the toast counts those.
+    const moving = await browser.execute(() => window.__MAIL_STORE__.getState().selectedEmailIds.size);
+    expect(moving).toBeGreaterThanOrEqual(2);
     expect(await clickSelectionAction('move')).toBe(true);
     await browser.waitUntil(
       async () => browser.execute(() =>
@@ -280,6 +253,19 @@ describe('Selection Action Bar effects', function () {
     });
     expect(hit).toBe('visible');
 
+    // A move is several round trips with the rows still in the list; the
+    // progress panel is the only thing that says it is happening. It goes the
+    // moment the move is done, sooner than a poll comes round, so watch for it.
+    await browser.execute(() => {
+      window.__e2eMovePanel = null;
+      const look = () => {
+        const el = document.querySelector('[data-testid="bulk-save-progress"][data-mode="move"]');
+        if (el) window.__e2eMovePanel = (el.textContent || '').trim();
+      };
+      window.__e2eMoveWatch = new MutationObserver(look);
+      window.__e2eMoveWatch.observe(document.body, { childList: true, subtree: true });
+    });
+
     const picked = await browser.execute(() => {
       const dropdown = document.querySelector('[data-testid="move-to-folder-dropdown"]');
       for (const btn of dropdown.querySelectorAll('button')) {
@@ -289,19 +275,22 @@ describe('Selection Action Bar effects', function () {
     });
     expect(picked).toBe('Archive');
 
-    // A move is several round trips with the rows already gone from the list;
-    // the toast is the only thing that says it is happening. It stays 4s after
-    // completion, so a 100ms poll cannot miss it.
+    // Then the undo toast names what moved and where, on screen and uncovered.
     await browser.waitUntil(
-      async () => browser.execute(() => {
-        const el = document.querySelector('[data-testid="bulk-save-progress"][data-mode="move"]');
-        if (!el || !(el.offsetHeight > 0)) return false;
+      async () => browser.execute((label) => {
+        const el = document.querySelector('[data-testid="undo-toast"]');
+        if (!el || !(el.offsetHeight > 0) || !(el.textContent || '').includes(label)) return false;
         const r = el.getBoundingClientRect();
         const at = document.elementFromPoint(Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
         return !!at && el.contains(at);
-      }),
-      { timeout: 10_000, interval: 100, timeoutMsg: 'The move never reported progress on screen' },
+      }, `Moved ${moving} messages to Archive`),
+      { timeout: 10_000, interval: 100, timeoutMsg: 'No toast on screen named the finished move' },
     );
+    const panel = await browser.execute(() => {
+      window.__e2eMoveWatch.disconnect();
+      return window.__e2eMovePanel;
+    });
+    expect(panel).toContain('Moving');
 
     for (const s of subjects) {
       await waitForRowGone(s, `Row "${s}" is still in the list after being moved`);

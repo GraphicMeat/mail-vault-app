@@ -29,7 +29,8 @@
 import { ImapFlow } from 'imapflow';
 import { MOCK_PASSWORD } from './mockImap.js';
 import { waitForApp, reloadApp, waitForEmails, switchToFolder } from './helpers.js';
-import { clickSelectionAction, selectionActionReady } from './selectionBar.js';
+import { clickSelectionAction, selectionActionReady, CONFIRM_DIALOG } from './selectionBar.js';
+import { listRows, toggleRows, clearSelection } from './listRows.js';
 
 const LUKE = 'luke@mock.test';
 const LUKE_SERVER = 0; // MOCK_ACCOUNTS order: luke, vader, yoda
@@ -132,18 +133,7 @@ describe('Bulk actions on a saved view', function () {
   }, method, params);
 
   /// The fixture rows on screen, by exact subject.
-  const domRows = () => browser.execute((token) =>
-    [...document.querySelectorAll('[data-testid="email-row"]')].map((row) => {
-      const subjectEl = row.querySelector('[data-testid="row-subject"]');
-      const subject = (subjectEl?.textContent || '').trim();
-      return {
-        subject,
-        unread: !!subjectEl && subjectEl.className.includes('font-semibold'),
-        starred: row.querySelector('[data-testid="star-toggle"]')?.getAttribute('aria-pressed') === 'true',
-        checked: !!row.querySelector('input[type="checkbox"]')?.checked,
-        icon: row.querySelector('[data-testid="msg-state-icon"]')?.getAttribute('data-state') || null,
-      };
-    }).filter((r) => r.subject.startsWith(token)), TOKEN);
+  const domRows = async () => (await listRows()).filter((r) => r.subject.startsWith(TOKEN));
 
   /// The fixture rows the view holds (searchStore), by exact subject.
   const storeRows = () => browser.execute((token) =>
@@ -154,45 +144,23 @@ describe('Bulk actions on a saved view', function () {
   const viewActive = () => browser.execute((id) =>
     document.querySelector(`[data-testid="view-row-${id}"]`)?.getAttribute('aria-current') === 'true', VIEW_ID);
 
-  const toggleRows = (subjects) => browser.execute((wanted) => {
-    let clicked = 0;
-    for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-      const subject = (row.querySelector('[data-testid="row-subject"]')?.textContent || '').trim();
-      if (!wanted.includes(subject)) continue;
-      row.querySelector('input[type="checkbox"]')?.click();
-      clicked += 1;
-    }
-    return clicked;
-  }, subjects);
-
-  const clearChecks = async () => {
-    await browser.execute(() => {
-      for (const box of document.querySelectorAll('[data-testid="email-row"] input[type="checkbox"]')) {
-        if (box.checked) box.click();
-      }
-    });
-    await browser.waitUntil(async () => browser.execute(() =>
-      [...document.querySelectorAll('[data-testid="email-row"] input[type="checkbox"]')].every((c) => !c.checked)),
-    { timeout: 10_000, interval: 200, timeoutMsg: 'rows stayed ticked after clearing the selection' });
-  };
-
-  /// Tick exactly these rows, and wait for the bar to offer `action`.
+  /// Select exactly these rows, and wait for the bar to offer `action`.
   async function select(subjects, action) {
-    await clearChecks();
+    await clearSelection();
     expect(await toggleRows(subjects)).toBe(subjects.length);
     await browser.waitUntil(async () => {
       const rows = await domRows();
-      return subjects.every((s) => rows.find((r) => r.subject === s)?.checked);
-    }, { timeout: 10_000, interval: 200, timeoutMsg: `${JSON.stringify(subjects)} never showed ticked` });
+      return subjects.every((s) => rows.find((r) => r.subject === s)?.selected);
+    }, { timeout: 10_000, interval: 200, timeoutMsg: `${JSON.stringify(subjects)} never showed selected` });
     await browser.waitUntil(() => selectionActionReady(action),
       { timeout: 10_000, interval: 200, timeoutMsg: `the selection bar never offered "${action}"` });
   }
 
-  const waitDialog = (why) => browser.waitUntil(async () => browser.execute(() => {
-    const dialog = document.querySelector('[role="alertdialog"]');
+  const waitDialog = (why) => browser.waitUntil(async () => browser.execute((sel) => {
+    const dialog = document.querySelector(sel);
     const buttons = dialog ? [...dialog.querySelectorAll('button')] : [];
     return buttons.length > 0 && buttons[buttons.length - 1].offsetHeight > 0;
-  }), { timeout: 10_000, interval: 100, timeoutMsg: why });
+  }, CONFIRM_DIALOG), { timeout: 10_000, interval: 100, timeoutMsg: why });
 
   /**
    * Click the confirmation's button and stamp, in the page, when the rows left
@@ -203,8 +171,8 @@ describe('Bulk actions on a saved view', function () {
    * so WebDriver round trips never count against the product. A 6 s timer is
    * only the give-up deadline.
    */
-  const confirmAndTime = (subjects, label) => browser.executeAsync((wanted, wantedLabel, done) => {
-    const dialog = document.querySelector('[role="alertdialog"]');
+  const confirmAndTime = (subjects, label) => browser.executeAsync((wanted, wantedLabel, sel, done) => {
+    const dialog = document.querySelector(sel);
     const buttons = dialog ? [...dialog.querySelectorAll('button')] : [];
     const confirm = buttons.find((b) => (b.textContent || '').trim() === wantedLabel) || null;
     if (!confirm) { done({ error: `no "${wantedLabel}" button; saw ${JSON.stringify(buttons.map((b) => (b.textContent || '').trim()))}` }); return; }
@@ -244,7 +212,7 @@ describe('Bulk actions on a saved view', function () {
     t0 = performance.now();
     confirm.click();
     check();
-  }, subjects, label);
+  }, subjects, label, CONFIRM_DIALOG);
 
   before(async function () {
     await waitForApp();
@@ -283,14 +251,14 @@ describe('Bulk actions on a saved view', function () {
     }, { timeout: 150_000, interval: 500, timeoutMsg: `Luke's INBOX never listed all ${ALL.length} appended messages` });
 
     // Into the vault, so the index (and with it the view) can find them.
-    await clearChecks();
+    await clearSelection();
     expect(await toggleRows(ALL)).toBe(ALL.length);
     expect(await clickSelectionAction('archive')).toBe(true);
     await browser.waitUntil(async () => {
       const rows = await domRows();
-      return ALL.every((s) => rows.find((r) => r.subject === s)?.icon?.startsWith('archived'));
+      return ALL.every((s) => rows.find((r) => r.subject === s)?.state?.startsWith('archived'));
     }, { timeout: 120_000, interval: 500, timeoutMsg: 'the appended messages never all became archived rows' });
-    await clearChecks();
+    await clearSelection();
 
     // One view over exactly these eight. The starters go: nothing else in the
     // sidebar, and no cap on a free plan to think about.
@@ -426,7 +394,7 @@ describe('Bulk actions on a saved view', function () {
       { timeout: 30_000, interval: 1000 }).catch(() => {
       throw new Error(`the server still held \\Seen after Mark unread: ${JSON.stringify(server)}`);
     });
-    await clearChecks();
+    await clearSelection();
   });
 
   it('stars a 2-row selection and the view shows them starred', async function () {
@@ -454,7 +422,7 @@ describe('Bulk actions on a saved view', function () {
       { timeout: 30_000, interval: 1000 }).catch(() => {
       throw new Error(`the server never held \\Flagged for both: server ${JSON.stringify(server)}, view ${JSON.stringify(viewRows)}`);
     });
-    await clearChecks();
+    await clearSelection();
   });
 
   it('moves a 2-row selection to Archive: the rows leave the view, the server holds them there', async function () {

@@ -16,6 +16,9 @@
  */
 
 import { waitForApp, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
+import { readSelect, setSelect } from './selects.js';
+
+const VIEW_GROUP = '[data-testid="view-group"]';
 
 describe('Saved views, tags and custom fields', function () {
   this.timeout(60000);
@@ -149,38 +152,24 @@ describe('Saved views, tags and custom fields', function () {
     await browser.waitUntil(async () => browser.execute(() => !!document.querySelector('[data-testid="view-group"]')),
       { timeout: 10000, timeoutMsg: 'the view builder never offered a grouping' });
 
-    const options = await browser.execute(() => Array.from(document.querySelectorAll('[data-testid="view-group"] option'))
-      .map(node => node.value));
+    const { options } = await readSelect(VIEW_GROUP);
     // The per-field options need a schema; these three never do.
     expect(options).toEqual(expect.arrayContaining(['', 'sender', 'date']));
 
-    await browser.execute(() => {
-      const select = document.querySelector('[data-testid="view-group"]');
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
-      setter.call(select, 'sender');
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-      document.querySelector('[data-testid="view-editor-form"]').requestSubmit();
-    });
+    expect(await setSelect(VIEW_GROUP, 'sender')).toBe(true);
+    await browser.execute(() => document.querySelector('[data-testid="view-editor-form"]').requestSubmit());
     await browser.waitUntil(async () => browser.execute(() => !document.querySelector('[data-testid="view-group"]')),
       { timeout: 10000, timeoutMsg: 'the builder never closed after saving' });
     await closeSettings();
 
     // Reopening reads the stored view, not the form that was just closed.
     await openViewBuilder('builtin-attachments');
-    const stored = await browser.waitUntil(async () => {
-      const value = await browser.execute(() => document.querySelector('[data-testid="view-group"]')?.value ?? null);
-      return value === null ? false : value;
-    }, { timeout: 10000, timeoutMsg: 'the builder never reopened' });
+    const { value: stored } = await browser.waitUntil(() => readSelect(VIEW_GROUP), { timeout: 10000, timeoutMsg: 'the builder never reopened' });
     expect(stored).toBe('sender');
 
     // Put it back: a starter groups by nothing.
-    await browser.execute(() => {
-      const select = document.querySelector('[data-testid="view-group"]');
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
-      setter.call(select, '');
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-      document.querySelector('[data-testid="view-editor-form"]').requestSubmit();
-    });
+    expect(await setSelect(VIEW_GROUP, '')).toBe(true);
+    await browser.execute(() => document.querySelector('[data-testid="view-editor-form"]').requestSubmit());
     await closeSettings();
   });
 

@@ -304,7 +304,8 @@ describe('Connected Attachments', function () {
     await openSettings();
     await clickSettingsNav('Behavior');
     expect(await browser.execute(() => {
-      const el = document.querySelector('[data-testid="toggle-auto-download-attachments"]');
+      // The switch itself, inside its label: a scripted click on the label does nothing.
+      const el = document.querySelector('[data-testid="toggle-auto-download-attachments"] input[role="switch"]');
       if (!el) return false;
       el.scrollIntoView({ block: 'center' });
       el.click();

@@ -1,14 +1,14 @@
 /**
  * E2E Test: Email List Bulk Selection & SelectionActionBar
  *
- * Tests checkbox selection of emails and the action bar that appears
+ * Tests selecting emails in the list and the action bar that appears
  * with Mark as read, Archive, Delete, and Clear selection buttons.
  * All tests are non-destructive (delete confirmation is cancelled).
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { clickSelectionAction, selectionActionReady, selectionBarGone } from './selectionBar.js';
-import { wakeRows } from './rowMenu.js';
+import { listRows, toggleRows } from './listRows.js';
 
 describe('Email List Selection & Action Bar', function () {
   this.timeout(60_000);
@@ -16,39 +16,24 @@ describe('Email List Selection & Action Bar', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // With several accounts the app opens in All Inboxes; this is one folder's list.
+    await switchToFolder('luke@mock.test', 'INBOX');
   });
 
-/**
- * Select the first row that is still unarchived. SelectionActionBar renders
- * Archive only when the selection holds an unarchived message, and background
- * sync archives rows as a run warms up — picking "the first row" made the
- * Archive assertion a race. A row's own hover Archive button is the marker:
- * EmailRow renders it only while `!email.isArchived`.
- */
+  /**
+   * Select the first row that is still unarchived. SelectionActionBar renders
+   * Archive only when the selection holds an unarchived message, and background
+   * sync archives rows as a run warms up: picking "the first row" made the
+   * Archive assertion a race. The row's custody icon is the marker.
+   */
   async function selectUnarchivedRow() {
-    await wakeRows();
-    return browser.execute(() => {
-      for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
-        if (!row.querySelector('[data-quick-action="archive"]')) continue;
-        const checkbox = row.querySelector('input[type="checkbox"], .custom-checkbox');
-        if (!checkbox) continue;
-        checkbox.click();
-        return true;
-      }
-      return false;
-    });
+    const row = (await listRows()).find((r) => r.state?.startsWith('server-only') && !r.selected);
+    return !!row && (await toggleRows(row.subject)) === 1;
   }
 
-  it('should select an unarchived email by clicking its checkbox', async function () {
+  it('should select an unarchived email by clicking it while selecting', async function () {
     expect(await selectUnarchivedRow()).toBe(true);
-    await browser.pause(300);
-
-    // Verify a checkbox is now checked
-    const isChecked = await browser.execute(() =>
-      [...document.querySelectorAll('[data-testid="email-row"] input[type="checkbox"]')]
-        .some(cb => cb.checked));
-
-    expect(isChecked).toBe(true);
+    expect((await listRows()).filter((r) => r.selected)).toHaveLength(1);
   });
 
   it('should show the SelectionActionBar with selection count', async function () {

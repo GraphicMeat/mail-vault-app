@@ -355,21 +355,13 @@ describe('Settings Page — Extended', function () {
       expect(found).toBe(true);
     });
 
-    it('should have avatar color picker with 5+ color buttons', async function () {
+    it('should have avatar color picker with 5+ colors', async function () {
       // The avatar palette moved under the account's Advanced sub-tab
       await clickSettingsNav('Advanced');
-      const colorCount = await browser.execute(() => {
-        const buttons = document.querySelectorAll('button');
-        let count = 0;
-        for (const btn of buttons) {
-          // Avatar color buttons have: rounded-full class, title="#hexcolor", and inline backgroundColor
-          const title = btn.getAttribute('title') || '';
-          if (btn.classList.contains('rounded-full') && title.startsWith('#')) {
-            count++;
-          }
-        }
-        return count;
-      });
+      // Swatches of the "Avatar Color" picker, one per tone.
+      const colorCount = await browser.execute(() =>
+        [...document.querySelectorAll('[data-testid="settings-page"] .review-swatches [role="option"][data-color^="#"]')]
+          .filter((swatch) => swatch.offsetHeight > 0).length);
       expect(colorCount).toBeGreaterThanOrEqual(5);
     });
   });
