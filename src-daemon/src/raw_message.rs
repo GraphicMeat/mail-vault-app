@@ -226,9 +226,11 @@ async fn fallback(state: &Arc<DaemonState>, stamp: &AccountStamp, key: &Key, loc
     if state.raw_messages.failed_recently(stamp, key) {
         return Err(missing(uid));
     }
+    let asked = Instant::now();
     let (raw, ids) = match from_server(state, account_id, mailbox, uid).await {
         Ok(Some(got)) => got,
         Ok(None) => {
+            info!("[raw] {account_id}/{mailbox} uid {uid}: no vault copy, and the server has no such message");
             state.raw_messages.note_failure(stamp, key);
             return Err(missing(uid));
         }
@@ -238,6 +240,7 @@ async fn fallback(state: &Arc<DaemonState>, stamp: &AccountStamp, key: &Key, loc
             return Err(missing(uid));
         }
     };
+    info!("[raw] {account_id}/{mailbox} uid {uid}: downloaded {} bytes in {:?}", raw.len(), asked.elapsed());
     #[cfg(test)]
     old_server_result_pause(&state.app_dir).await;
     verify(state, account_id, mailbox, uid, &raw).await?;

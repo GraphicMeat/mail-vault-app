@@ -734,8 +734,10 @@ export function AttachmentViewer({
               <p className="text-sm text-mail-danger p-6" data-testid="attachment-viewer-error">{shownError}</p>
             </div>
           ) : !ready ? (
-            <div className="h-full flex items-center justify-center">
+            <div className="h-full flex flex-col items-center justify-center gap-3">
               <div className="w-6 h-6 border-2 border-mail-accent border-t-transparent rounded-full animate-spin" />
+              {/* A message kept only on the server is fetched first, which a slow provider can stretch to half a minute. */}
+              {!cleanBase64 && <p className="text-sm text-mail-text-muted" role="status">{t('fonts.picker.downloading')}</p>}
             </div>
           ) : (
             <div className="flex min-w-full min-h-full w-max" style={{ padding: PAD }}>

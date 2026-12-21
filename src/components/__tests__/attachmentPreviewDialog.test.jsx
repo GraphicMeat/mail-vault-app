@@ -104,6 +104,22 @@ describe('AttachmentPreviewDialog', () => {
     expect(screen.getByTestId('attachment-preview-download')).toBeTruthy();
   });
 
+  // A server-only message downloads first, which a slow provider stretches to half a minute.
+  it('says it is downloading until the bytes arrive', async () => {
+    let arrive;
+    renderDialog({ loadContent: () => new Promise((resolve) => { arrive = resolve; }) });
+    expect((await screen.findByRole('status')).textContent).toBe('Downloading…');
+    await act(async () => arrive(PNG_B64));
+    await screen.findByTestId('attachment-preview-image');
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('says a file without bytes cannot be shown instead of spinning forever', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderDialog({ attachment: { filename: 'lease.pdf', contentType: 'application/pdf', size: 0 }, kind: 'pdf', loadContent: async () => '' });
+    expect((await screen.findByTestId('attachment-viewer-error')).textContent).toBe("Couldn't load a preview");
+  });
+
   it('offers neither for a file about to be sent (compose)', async () => {
     render(<AttachmentPreviewDialog attachment={PNG} kind="image" loadContent={loadContent} onClose={vi.fn()} />);
     await screen.findByTestId('attachment-preview-image');

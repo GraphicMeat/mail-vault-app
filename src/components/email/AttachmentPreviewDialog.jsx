@@ -61,7 +61,9 @@ export function AttachmentPreviewDialog({ attachment, kind, loadContent, onDownl
     setContent(null);
     setError(null);
     loadContent().then((b64) => {
-      if (!cancelled) setContent(getCleanBase64(b64));
+      const bytes = getCleanBase64(b64);
+      if (!bytes) throw new Error('Attachment has no content');
+      if (!cancelled) setContent(bytes);
     }).catch((err) => {
       console.error('[Attachment] Preview failed:', err);
       if (!cancelled) setError(t('email.attachments.failedPreview'));
