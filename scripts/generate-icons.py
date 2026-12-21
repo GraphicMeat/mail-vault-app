@@ -59,7 +59,12 @@ draw.ellipse((73, 81, 101, 109), outline=ink, width=6)
 outputs[ICONS / 'tray-icon.png'] = glyph.resize((32, 32), resample)
 for path, image in outputs.items():
     image.save(path, **({'lossless': True} if path.suffix == '.webp' else {}))
-resized(1024).save(ICONS / 'icon.icns', format='ICNS')
+# macOS 26+ puts a bundle icon that leaves Apple's grid (824px tile centred in
+# 1024px) on a black plate: the DMG and Finder then no longer match the Dock.
+tile = master.crop(master.getchannel('A').point(lambda a: 255 * (a > 127)).getbbox())
+mac_icon = Image.new('RGBA', (1024, 1024))
+mac_icon.paste(tile.resize((824, 824), resample), (100, 100))
+mac_icon.save(ICONS / 'icon.icns', format='ICNS')
 def save_ico(path, sizes):
     """An ICO of PNG entries in the order given. Pillow sorts the entries
     smallest first; Tauri uses the FIRST entry as the Windows window and tray
