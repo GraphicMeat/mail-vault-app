@@ -7,6 +7,7 @@
 - Fixed: in Settings, Quick actions, the chosen action set had no outline to show it was the chosen one.
 - Fixed: screen readers did not hear which folder in the sidebar is the open one, and read the empty choice of a list, such as the merge picker in Contacts, as "undefined".
 
+- Fixed: a backup now refreshes the read and starred marks of mail already in your vault before it downloads new mail, in small steps. A backup that was stopped early never got to them, and in a very large folder that step could itself look stuck and make marking a message wait.
 - Fixed: Settings floated as a small card on a black background inside its own window. It fills the window again, sidebar and title bar in line with the main window.
 
 - Fixed: with Action colors on, the open email showed a shorter set of buttons without colors. Your actions, or the defaults, now stay the same in every color style; the style only changes their colors.
