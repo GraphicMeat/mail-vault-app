@@ -31,7 +31,9 @@ afterEach(async () => {
   delete window.matchMedia;
   releases.forEach((r) => r());
   releases = [];
-  // A released layer takes its history entry back with a popstate; let it land before the next test.
+  // A released layer takes its history entry back with a popstate; one that lands late would be
+  // taken for the next test's Back. The entry carries `mvLayer`, so wait until it is gone.
+  await waitFor(() => expect(window.history.state?.mvLayer).toBeUndefined());
   await new Promise((r) => setTimeout(r, 40));
 });
 
@@ -39,6 +41,9 @@ const reduceMotion = () => { window.matchMedia = vi.fn(() => ({ matches: true })
 const down = (el, x, y = 300) => fireEvent.pointerDown(el, { pointerId: 1, clientX: x, clientY: y, button: 0, isPrimary: true });
 const move = (el, x, y = 300) => fireEvent.pointerMove(el, { pointerId: 1, clientX: x, clientY: y, isPrimary: true });
 const up = (el, x, y = 300) => fireEvent.pointerUp(el, { pointerId: 1, clientX: x, clientY: y, isPrimary: true });
+
+/** No time passes, so distance alone decides: on a busy machine two moves can measure as a flick. */
+const stopClock = () => vi.spyOn(Date, 'now').mockReturnValue(1000);
 
 // The edge swipe listens on the document (no strip over the page), so a touch is fired on the
 // page's own root. `pushed(layer)` registers the layer the way the app's `useBackLayer` does.
@@ -78,6 +83,7 @@ describe('edge swipe back', () => {
   });
 
   it('a short drag springs back and pops nothing', async () => {
+    stopClock();
     const close = vi.fn();
     const { zone, layer } = edge();
     releases.push(pushed(close, layer));
@@ -111,6 +117,7 @@ describe('edge swipe back', () => {
 
   it('the spring is not animated under reduced motion', () => {
     reduceMotion();
+    stopClock();
     const { zone, layer } = edge();
     releases.push(pushed(vi.fn(), layer));
     down(zone, 4); move(zone, 40); move(zone, 80); up(zone, 80);
