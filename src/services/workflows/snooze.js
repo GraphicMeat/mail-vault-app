@@ -116,7 +116,7 @@ export async function snoozeEmails(keys, wakeAt) {
         for (let i = 0; i < r.srcUids.length; i++) {
           try {
             created.push(await daemonCall('snooze.create', {
-              accountId: r.accountId, mailbox: r.from, snoozedMailbox: r.to,
+              accountId: r.accountId, mailbox: r.shownIn ?? r.from, snoozedMailbox: r.to,
               uid: r.dstUids?.[i] ?? null, messageId: r.messageIds[i], wakeAt,
             }));
           } catch (e) {

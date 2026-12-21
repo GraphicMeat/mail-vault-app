@@ -211,5 +211,46 @@ describe('Row menu — Move to folder', function () {
         return !rows.some(r => r.subject === want && r._mailbox === 'INBOX');
       }, CROSS_FOLDER_SUBJECT), 'the moved hit is still listed as an INBOX result');
     });
+
+    // Gmail said OK to moving a message INBOX no longer held, the app said
+    // "Moved", and the undo had nothing to bring back.
+    it('moves a message another client filed elsewhere from there, and undoes it back there', async function () {
+      const rootIn = async (mailbox) => {
+        const replies = await uidsWithSubject(port, mailbox, `Re: ${CROSS_FOLDER_SUBJECT}`);
+        return (await uidsWithSubject(port, mailbox, CROSS_FOLDER_SUBJECT)).filter(u => !replies.includes(u));
+      };
+      for (const uid of await rootIn(TARGET)) await imap(port, TARGET, `UID MOVE ${uid} "INBOX"`);
+      const [uid] = await rootIn('INBOX');
+      expect(uid).toBeDefined();
+      await browser.execute(async () => { await window.__SEARCH_STORE__.getState().performSearch(); });
+      await waitFor(async () => browser.execute((want, at) => {
+        const rows = window.__SEARCH_STORE__?.getState?.().searchResults || [];
+        return rows.some(r => r.subject === want && r._mailbox === 'INBOX' && r.uid === at);
+      }, CROSS_FOLDER_SUBJECT, uid), 'the message put back in INBOX was never found again', 60_000);
+
+      await openRowMenuWhere({ subject: CROSS_FOLDER_SUBJECT, sender: 'Partner' }, 'no result row for the message put back');
+      expect(await clickRowAction('move')).toBe(true);
+      await waitFor(async () => (await dropdownState())?.height > 0, 'the folder list never opened');
+      // The other client, with the folder list already open on the old place.
+      await imap(port, 'INBOX', `UID MOVE ${uid} "${TARGET}"`);
+      expect(await rootIn(TARGET)).toHaveLength(1);
+      expect(await pickTarget('Drafts')).toBe(true);
+
+      try {
+        await waitFor(async () => (await rootIn('Drafts')).length === 1, 'it never reached the folder picked');
+        expect(await rootIn(TARGET)).toEqual([]);
+
+        await waitFor(async () => browser.execute(() => {
+          const button = document.querySelector('[data-testid="undo-toast-button"]');
+          button?.click();
+          return !!button;
+        }), 'the move offered no undo');
+        await waitFor(async () => (await rootIn(TARGET)).length === 1, 'the undo did not put it back where it was');
+        expect(await rootIn('Drafts')).toEqual([]);
+        expect(await rootIn('INBOX')).toEqual([]);
+      } finally {
+        for (const left of await rootIn('Drafts')) await imap(port, 'Drafts', `UID MOVE ${left} "${TARGET}"`);
+      }
+    });
   });
 });

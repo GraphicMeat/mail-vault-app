@@ -9,7 +9,7 @@ mod common;
 
 use common::{eml, session};
 use mailvault_core::imap::*;
-use mock_imap::state::Mailbox;
+use mock_imap::state::{GmailMsg, Mailbox};
 use mock_imap::{Action, MockImap, Scenario, Trigger};
 use std::time::Duration;
 
@@ -570,6 +570,77 @@ async fn a_move_names_the_uids_the_source_did_not_hold() {
         let some = move_uids(&mut sess, "INBOX", "Archive", &[2, 9], has_move, true).await.expect("move");
         assert_eq!((some.moved, some.new_uids, some.missing), (1, Some(vec![1]), vec![9]), "has_move {has_move}");
     }
+}
+
+// ── move_missing ───────────────────────────────────────────────────────────
+
+fn with_id(mb: &str, ids: &[&str]) -> Mailbox {
+    let mut out = Mailbox::new(mb);
+    for (i, id) in ids.iter().enumerate() {
+        let raw = format!("From: a@example.com\r\nSubject: s\r\nMessage-ID: <{id}>\r\n\r\nbody\r\n");
+        out.add(mock_imap::Message::new(i as u32 + 1, raw.into_bytes()));
+    }
+    out
+}
+
+/// Archived in Gmail elsewhere, still listed in INBOX from the vault: Spam
+/// takes it out of All Mail, and the folder named is where an undo returns it.
+#[async_std::test]
+async fn a_message_gmail_archived_is_moved_out_of_all_mail() {
+    const ALL_MAIL: &str = "[Gmail]/All Mail";
+    const SPAM: &str = "[Gmail]/Spam";
+    let raw = b"From: a@example.com\r\nSubject: s\r\nMessage-ID: <gone@x>\r\n\r\nbody\r\n".to_vec();
+    let server = MockImap::start(Scenario::gmail().gmail_message(GmailMsg::new(raw).labels(&["Work"])));
+    let mut sess = session(&server).await;
+
+    let found = move_missing(&mut sess, "INBOX", SPAM, &[(47951, "<gone@x>".into())], true, true).await.expect("found");
+    assert_eq!(found, vec![FoundMove { uid: 47951, from: ALL_MAIL.into(), new_uid: Some(1) }]);
+    assert_eq!(server.state().find(SPAM).unwrap().messages.len(), 1);
+    assert!(server.state().find(ALL_MAIL).unwrap().messages.is_empty());
+
+    let back = move_uids(&mut sess, SPAM, ALL_MAIL, &[1], true, true).await.expect("undo");
+    assert_eq!((back.moved, back.missing), (1, vec![]));
+    assert_eq!(server.state().find(ALL_MAIL).unwrap().messages.len(), 1);
+}
+
+#[async_std::test]
+async fn a_missing_message_is_moved_from_the_one_folder_that_holds_it() {
+    let scenario = Scenario::new()
+        .mailbox(with_id("INBOX", &["back@x"]))
+        .mailbox(with_id("Work", &["one@x", "two@x", "xsub@x", "done@x", "twice@x", "twice@x"]))
+        .mailbox(with_id("Home", &["two@x"]))
+        .mailbox(with_id("Sent", &["sent@x"]).with_attrs(&["\\Sent"]))
+        .mailbox(with_id("Junk", &["there@x"]).with_attrs(&["\\Junk"]));
+    let server = MockImap::start(scenario);
+    let mut sess = session(&server).await;
+    let ask = |uid: u32, id: &str| (uid, id.to_string());
+    let asked = [
+        ask(90, "back@x"),  // in the folder itself, under a new uid
+        ask(91, "<one@x>"), // in one other folder
+        ask(92, "two@x"),   // in two
+        ask(93, "sub@x"),   // only inside another message's id
+        ask(94, "sent@x"),  // only the sent copy
+        ask(95, "there@x"), // already where it is going
+        ask(96, "none@x"),
+        ask(97, "done@x"),
+        ask(98, "a\r\nA1 LOGOUT"),
+        ask(99, ""),
+        ask(100, "twice@x"), // the sender picks the id: one of these may be a forgery
+    ];
+    let mut found = move_missing(&mut sess, "INBOX", "Junk", &asked, true, true).await.expect("found");
+    found.sort_by_key(|f| f.uid);
+    assert_eq!(
+        found,
+        vec![
+            FoundMove { uid: 90, from: "INBOX".into(), new_uid: Some(2) },
+            FoundMove { uid: 91, from: "Work".into(), new_uid: Some(3) },
+            FoundMove { uid: 95, from: "Junk".into(), new_uid: Some(1) },
+            FoundMove { uid: 97, from: "Work".into(), new_uid: Some(4) },
+        ]
+    );
+    assert_eq!(server.state().find("Work").unwrap().messages.len(), 4);
+    assert_eq!(server.state().find("Home").unwrap().messages.len(), 1);
+    assert_eq!(server.state().find("Sent").unwrap().messages.len(), 1);
 }
 
 /// A server that moved the message but sent no COPYUID did not lose it.

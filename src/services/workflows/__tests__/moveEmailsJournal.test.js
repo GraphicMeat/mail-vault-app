@@ -260,7 +260,7 @@ describe('moveEmails', () => {
     const result = await useMailStore.getState().moveEmails([7, _selKey(stamped)], 'Archive');
 
     expect(mockMoveEmails).toHaveBeenCalledTimes(1);
-    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [8], 'INBOX', 'Archive');
+    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [8], 'INBOX', 'Archive', expect.any(Array));
     expect(mockQueueOp).toHaveBeenCalledTimes(1);
     expect(result.moved.map(m => m.srcUids)).toEqual([[8]]);
     // The row nothing could place is still on screen and still ticked — it was
@@ -457,7 +457,7 @@ describe('moveEmails: import-range uids and partial failures', () => {
     const result = await useMailStore.getState().moveEmails([k(7), k(IMPORT)], 'Archive');
 
     expect(mockQueueOp).toHaveBeenCalledWith({ op: 'move', accountId: 'a1', mailbox: 'INBOX', uids: [7], arg: { target: 'Archive' } });
-    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [7], 'INBOX', 'Archive');
+    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [7], 'INBOX', 'Archive', expect.any(Array));
     expect(result.moved[0]).toMatchObject({ srcUids: [7], messageIds: ['m7@mock'] });
     expect(result.skippedImport).toBe(1);
     expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([IMPORT]);
@@ -501,6 +501,38 @@ describe('moveEmails: import-range uids and partial failures', () => {
     expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([7]);
     expect(result.moved).toMatchObject([{ srcUids: [8], dstUids: [41], messageIds: ['m8@mock'] }]);
     expect(useMailStore.getState().undo.labelParams.count).toBe(1);
+  });
+
+  it('an email found in another folder leaves the list, and Undo puts it back there and on screen', async () => {
+    mockMoveEmails.mockResolvedValue({ success: true, moved: 2, newUids: [41], missing: [], found: [{ uid: 7, from: '[Gmail]/All Mail', newUid: 42 }] });
+    primeStore({ emails: [row(7), row(8)] });
+
+    const result = await useMailStore.getState().moveEmails([k(7), k(8)], '[Gmail]/Spam');
+
+    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [7, 8], 'INBOX', '[Gmail]/Spam', ['m7@mock', 'm8@mock']);
+    expect(useMailStore.getState().emails).toEqual([]);
+    expect(useMailStore.getState().undo.labelParams.count).toBe(2);
+    expect(result.moved).toMatchObject([
+      { from: 'INBOX', srcUids: [8], dstUids: [41] },
+      { from: '[Gmail]/All Mail', shownIn: 'INBOX', srcUids: [7], dstUids: [42], messageIds: ['m7@mock'] },
+    ]);
+
+    await useMailStore.getState().runUndo();
+    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [41], '[Gmail]/Spam', 'INBOX');
+    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [42], '[Gmail]/Spam', '[Gmail]/All Mail');
+    expect(useMailStore.getState().deleteTombstones.has('a1|INBOX|7')).toBe(false);
+  });
+
+  it('an email already in the target leaves the list, with nothing to undo', async () => {
+    mockMoveEmails.mockResolvedValue({ success: true, moved: 1, newUids: null, missing: [], found: [{ uid: 7, from: '[Gmail]/Spam', newUid: 3 }] });
+    primeStore({ emails: [row(7)] });
+
+    const result = await useMailStore.getState().moveEmails([k(7)], '[Gmail]/Spam');
+
+    expect(useMailStore.getState().emails).toEqual([]);
+    expect(useMailStore.getState().undo).toBeNull();
+    expect(useMailStore.getState().error).toBeFalsy();
+    expect(result.moved).toEqual([]);
   });
 
   it('when the second folder fails, the first folder\'s rows still leave the list and get their undo', async () => {

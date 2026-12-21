@@ -222,6 +222,14 @@ describe('snoozeEmails', () => {
     expect(mockDaemon).toHaveBeenCalledWith('snooze.create', expect.objectContaining({ uid: null, messageId: '<1@x>' }));
   });
 
+  it('wakes a message found in another folder where it was shown', async () => {
+    mockMove.mockResolvedValue({
+      moved: [{ account, accountId: 'a1', from: '[Gmail]/All Mail', shownIn: 'INBOX', to: 'Snoozed', srcUids: [1], dstUids: [41], messageIds: ['<1@x>'] }],
+    });
+    await snoozeEmails([key(state.emails[0])], WAKE);
+    expect(mockDaemon).toHaveBeenCalledWith('snooze.create', expect.objectContaining({ mailbox: 'INBOX', uid: 41 }));
+  });
+
   it('moves the message back when its row could not be written', async () => {
     mockDaemon.mockImplementation(async (method) => {
       if (method === 'snooze.ensure_folder') return 'Snoozed';

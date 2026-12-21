@@ -1039,6 +1039,9 @@ async fn route_imap(state: &Arc<DaemonState>, method: &str, params: &Value, id: 
             // COPY that may have landed, is never re-sent.
             let pool_ref: &ImapPool = &state.imap_pool;
             let acct = &account;
+            // Parallel to `uids`: what a message the folder no longer holds is found by.
+            let message_ids: Vec<Option<String>> =
+                params.get("messageIds").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
             let (source_mailbox, target_mailbox, uids) = (&source_mailbox, &target_mailbox, &uids);
             let result = state.imap_pool.run_retrying_unsent(&account, true, |mut session| async move {
                 let has_move = pool_ref.has_capability(acct, "MOVE").await;
@@ -1051,10 +1054,40 @@ async fn route_imap(state: &Arc<DaemonState>, method: &str, params: &Value, id: 
                 // `newUids` is null on a server without UIDPLUS: it reported
                 // no COPYUID, and a guessed destination uid addresses the
                 // wrong message.
-                Ok(outcome) => RpcResponse::success(
-                    id,
-                    json!({"success": true, "moved": outcome.moved, "newUids": outcome.new_uids, "missing": outcome.missing}),
-                ),
+                Ok(outcome) => {
+                    let lost: Vec<(u32, String)> = uids
+                        .iter()
+                        .zip(message_ids)
+                        .filter(|(uid, _)| outcome.missing.contains(uid))
+                        .filter_map(|(uid, mid)| Some((*uid, mid?)))
+                        .collect();
+                    // Its own session: what the first command moved stays moved,
+                    // and is reported, whatever happens to this one.
+                    let found = if lost.is_empty() {
+                        Vec::new()
+                    } else {
+                        with_priority(pool_ref, acct, |mut session| async move {
+                            let has_move = pool_ref.has_capability(acct, "MOVE").await;
+                            let has_uidplus = pool_ref.has_capability(acct, "UIDPLUS").await;
+                            let found = imap::move_missing(&mut session, source_mailbox, target_mailbox, &lost, has_move, has_uidplus).await?;
+                            Ok((found, session, None))
+                        })
+                        .await
+                        .unwrap_or_else(|e| {
+                            warn!("[move] could not look for the messages {} no longer holds: {}", source_mailbox, e);
+                            Vec::new()
+                        })
+                    };
+                    let missing: Vec<u32> =
+                        outcome.missing.into_iter().filter(|uid| !found.iter().any(|f| f.uid == *uid)).collect();
+                    RpcResponse::success(
+                        id,
+                        json!({
+                            "success": true, "moved": outcome.moved + found.len() as u32,
+                            "newUids": outcome.new_uids, "missing": missing, "found": found,
+                        }),
+                    )
+                }
                 Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
             }
         }
@@ -1909,6 +1942,27 @@ mod tests {
         assert_eq!(result["success"], json!(true));
         assert_eq!(result["moved"], json!(1));
         assert!(server.state().find("Archive").unwrap().by_uid(1).is_some(), "message must have actually landed in Archive");
+    }
+
+    /// The folder shown no longer holds it: it is found by Message-ID and moved
+    /// from where it is. Without an id it is only reported missing.
+    #[tokio::test]
+    async fn move_emails_finds_a_message_that_left_the_folder() {
+        plaintext();
+        let mut elsewhere = Mailbox::new("Work");
+        elsewhere.add(mock_imap::Message::new(1, b"Subject: s\r\nMessage-ID: <gone@x>\r\n\r\nbody\r\n".to_vec()));
+        let server = MockImap::start(
+            Scenario::new().mailbox(synthetic_mailbox("INBOX", 2)).mailbox(elsewhere).mailbox(Mailbox::new("Junk")),
+        );
+        let s = st(true);
+        let ask = |ids: Value| json!({"account": account_json(&server), "uids": [1, 47, 48], "messageIds": ids, "sourceMailbox": "INBOX", "targetMailbox": "Junk"});
+
+        let r = call(&s, "imap_move_emails", ask(json!([null, "<gone@x>", null]))).await.result.expect("success");
+        assert_eq!(r["moved"], json!(2));
+        assert_eq!(r["newUids"], json!([1]));
+        assert_eq!(r["found"], json!([{"uid": 47, "from": "Work", "newUid": 2}]));
+        assert_eq!(r["missing"], json!([48]));
+        assert_eq!(server.state().find("Junk").unwrap().messages.len(), 2);
     }
 
     /// A Date header `dateparse` cannot read is unknown: INTERNALDATE, then

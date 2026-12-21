@@ -915,7 +915,8 @@ fn do_copy(cmd: &Command, state: &mut ServerState, sess: &Session, is_move: bool
     // Moving out of All Mail into a label folder adds the label; All Mail
     // keeps the message (a Gmail message cannot leave All Mail except for
     // Trash and Spam).
-    let keep_source = state.gmail && src_is_all_mail && !dest_is_trash;
+    let dest_is_spam = state.find(&dest_name).is_some_and(|d| d.is_spam());
+    let keep_source = state.gmail && src_is_all_mail && !dest_is_trash && !dest_is_spam;
     let bump = state.has_cap("QRESYNC");
 
     let dest = state.find_mut(&dest_name).unwrap();

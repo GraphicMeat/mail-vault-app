@@ -503,13 +503,15 @@ export async function disconnect(account) {
   });
 }
 
-export async function moveEmails(account, uids, sourceMailbox, targetMailbox) {
+// `messageIds`, parallel to `uids`, let the daemon move a message the source
+// folder no longer holds from where it is; the reply's `found` names it.
+export async function moveEmails(account, uids, sourceMailbox, targetMailbox, messageIds) {
   if (IS_TAURI) {
-    return tauriInvoke('imap_move_emails', { account, uids, sourceMailbox, targetMailbox });
+    return tauriInvoke('imap_move_emails', { account, uids, sourceMailbox, targetMailbox, messageIds });
   }
   return httpRequest('/move-emails', {
     method: 'POST',
-    body: JSON.stringify({ account, uids, sourceMailbox, targetMailbox }),
+    body: JSON.stringify({ account, uids, sourceMailbox, targetMailbox, messageIds }),
   });
 }
 

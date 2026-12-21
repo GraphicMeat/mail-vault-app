@@ -20,7 +20,7 @@
 - Fixed: on the phone, Settings, Appearance offered two choices that did nothing there, Smart folders and "Highlight the account in the sidebar". They show on the desktop only.
 - Fixed: after a launch into All Inboxes, Move said "No folders found" and Spam was missing until you opened the message's account. Both now have every account's folders, on the phone too.
 - Fixed: the M key in All Inboxes listed the first account's folders for a message from another account.
-- Fixed: moving an email to Spam or another folder when the server no longer had it in the folder shown said "Moved", and its Undo then failed. It now stays in the list, and MailVault says why.
+- Fixed: moving an email to Spam or another folder when the server no longer had it in the folder shown said "Moved", and its Undo then failed. MailVault now finds the email in the folder that has it and moves it from there, and Undo puts it back. If it cannot tell which one, the email stays in the list and MailVault says why.
 
 - Fixed: in dark mode, HTML mail with white cards on a light grey page (such as Google Cloud notices) showed a patchwork of different dark boxes. Near-white backgrounds now share one dark shade, in the reader and in dark exports.
 

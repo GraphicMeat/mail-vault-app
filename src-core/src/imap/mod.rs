@@ -2237,6 +2237,120 @@ pub async fn move_uids(
     Ok(out)
 }
 
+/// A message `move_uids` found missing from its folder, and moved from the one
+/// that really held it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FoundMove {
+    /// Its uid in the folder the move was asked for.
+    pub uid: u32,
+    /// The folder it was in: where an undo puts it back. The target itself when
+    /// it was there already.
+    pub from: String,
+    #[serde(rename = "newUid")]
+    pub new_uid: Option<u32>,
+}
+
+/// Move the messages `move_uids` did not find in `source` (uid, Message-ID)
+/// into `target` from where they are now: `source` itself under another uid,
+/// else All Mail (Gmail keeps every archived message there, and leaving a label
+/// folder instead would drop the label), else the one other folder holding it.
+///
+/// Left alone, and out of the answer: a message several folders hold, or one
+/// folder twice (the sender sets the id, so which one was meant is a guess),
+/// and a copy in Sent or Drafts, which is not the received message. Only an
+/// exact Message-ID counts.
+// shortcut: a SELECT and a SEARCH per folder and message, search once per folder if bulk moves of such mail get slow
+pub async fn move_missing(
+    session: &mut ImapSession,
+    source: &str,
+    target: &str,
+    missing: &[(u32, String)],
+    has_move: bool,
+    has_uidplus: bool,
+) -> Result<Vec<FoundMove>, String> {
+    // A sender writes the id: one that would end the SEARCH line is no handle.
+    let mut left: Vec<&(u32, String)> = missing
+        .iter()
+        .filter(|(_, id)| !message_id_search_term(id).is_empty() && !id.chars().any(char::is_control))
+        .collect();
+    if left.is_empty() {
+        return Ok(Vec::new());
+    }
+    let is_role = |mb: &MailboxInfo, role: &str| mb.special_use.as_deref().is_some_and(|r| r.eq_ignore_ascii_case(role));
+    let rank = |mb: &MailboxInfo| {
+        if mb.path == source {
+            0
+        } else if mb.path == target {
+            1
+        } else if has_attr(&mb.flags, "All") {
+            2
+        } else {
+            3
+        }
+    };
+    let mut folders = list_mailboxes(session).await?;
+    folders.retain(|mb| {
+        !mb.noselect && !mb.path.is_empty() && (mb.path == source || mb.path == target || !is_role(mb, "\\Sent") && !is_role(mb, "\\Drafts"))
+    });
+    folders.sort_by_key(rank);
+
+    let mut out = Vec::new();
+    // (asked uid, folder, uid there). A hit in one of the first three settles it.
+    let mut places: Vec<(u32, String, u32)> = Vec::new();
+    let mut elsewhere: Vec<(u32, String, u32)> = Vec::new();
+    for mb in &folders {
+        let settles = rank(mb) < 3;
+        let mut here: Vec<(u32, u32)> = Vec::new();
+        let mut twice: Vec<u32> = Vec::new();
+        for (uid, id) in &left {
+            match abd_cmds::uids_by_message_id(session, &mb.path, id).await {
+                Ok(hits) => match hits[..] {
+                    [] => {}
+                    [there] => here.push((*uid, there)),
+                    _ => twice.push(*uid),
+                },
+                // It may be the folder that holds them: a guess at the others is off.
+                Err(e) => return Err(format!("{} could not be searched: {e}", mb.path)),
+            }
+        }
+        left.retain(|(uid, _)| !twice.contains(uid) && !(settles && here.iter().any(|(asked, _)| asked == uid)));
+        let hits = here.into_iter().map(|(uid, there)| (uid, mb.path.clone(), there));
+        if mb.path == target {
+            out.extend(hits.map(|(uid, from, there)| FoundMove { uid, from, new_uid: Some(there) }));
+        } else if settles {
+            places.extend(hits);
+        } else {
+            elsewhere.extend(hits);
+        }
+        if left.is_empty() {
+            break;
+        }
+    }
+    for (uid, _) in left {
+        let mut hits = elsewhere.iter().filter(|(asked, _, _)| asked == uid);
+        if let (Some(only), None) = (hits.next(), hits.next()) {
+            places.push(only.clone());
+        }
+    }
+
+    // One command per message: each new uid is certain, and a failure keeps
+    // what already moved in the answer.
+    for (uid, from, there) in places {
+        match move_uids(session, &from, target, &[there], has_move, has_uidplus).await {
+            Ok(done) if done.missing.is_empty() => {
+                let new_uid = done.new_uids.and_then(|uids| uids.first().copied());
+                out.push(FoundMove { uid, from, new_uid });
+            }
+            Ok(_) => {}
+            Err(e) => {
+                warn!("[move] {} -> {}: {}", from, target, e);
+                break;
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Resolve or auto-create the Sent mailbox for this account.
 /// Order: IMAP SPECIAL-USE `\Sent` → common name candidates → CREATE "Sent"
 /// (`INBOX.Sent` where the server refuses a root-level folder).

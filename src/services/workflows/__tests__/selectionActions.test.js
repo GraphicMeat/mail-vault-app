@@ -1314,7 +1314,7 @@ describe('moveEmails', () => {
 
     await useMailStore.getState().moveEmails([k(1)], 'Archive');
 
-    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [1], 'INBOX', 'Archive');
+    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [1], 'INBOX', 'Archive', expect.any(Array));
     expect(useMailStore.getState().sortedEmails.map(e => e.uid)).toEqual([2]);
     expect(useMailStore.getState().selectedEmailIds.size).toBe(0);
     // The prune and the count, never the remaining rows.
@@ -1360,8 +1360,8 @@ describe('moveEmails', () => {
     await state.moveEmails(keys, 'Archive');
 
     expect(mockMoveEmails).toHaveBeenCalledTimes(2);
-    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [1], 'INBOX', 'Archive');
-    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [1], 'Sent', 'Archive');
+    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [1], 'INBOX', 'Archive', expect.any(Array));
+    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [1], 'Sent', 'Archive', expect.any(Array));
     onlyNumbersReachedTheWire();
     // Both rows leave the list; INBOX's uid 2 is untouched.
     expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([2]);
@@ -1382,7 +1382,7 @@ describe('moveEmails', () => {
     await state.moveEmails([key], 'INBOX.Technik.Hetzner Server');
 
     expect(mockMoveEmails).toHaveBeenCalledTimes(1);
-    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [34363], 'INBOX', 'INBOX.Technik.Hetzner Server');
+    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [34363], 'INBOX', 'INBOX.Technik.Hetzner Server', expect.any(Array));
     onlyNumbersReachedTheWire();
     expect(useMailStore.getState().emails).toEqual([]);
   });
@@ -1406,8 +1406,8 @@ describe('moveEmails', () => {
     await state.moveEmails(keys, 'Archive');
 
     expect(mockMoveEmails).toHaveBeenCalledTimes(2);
-    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [1], 'Kunden', 'Archive');
-    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [1], 'Kunden.Company XY', 'Archive');
+    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [1], 'Kunden', 'Archive', expect.any(Array));
+    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [1], 'Kunden.Company XY', 'Archive', expect.any(Array));
     onlyNumbersReachedTheWire();
     expect(useMailStore.getState().emails).toEqual([]);
   });
@@ -1485,7 +1485,7 @@ describe('moveEmails', () => {
 
     await state.moveEmails([key], 'Archive');
 
-    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [42], 'INBOX', 'Archive');
+    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [42], 'INBOX', 'Archive', expect.any(Array));
     expect(useSearchStore.getState().searchResults).toEqual([]);
     useSearchStore.setState({ searchActive: false, searchResults: [] });
   });
@@ -1598,7 +1598,7 @@ describe('moveEmails', () => {
     await state.moveEmails([k(1), 'no-such-account:INBOX:9'], 'Archive');
 
     expect(mockMoveEmails).toHaveBeenCalledTimes(1);
-    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [1], 'INBOX', 'Archive');
+    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [1], 'INBOX', 'Archive', expect.any(Array));
     onlyNumbersReachedTheWire();
   });
 

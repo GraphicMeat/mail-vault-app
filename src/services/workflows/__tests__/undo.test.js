@@ -885,7 +885,7 @@ describe('undo puts the row back first, then the server follows', () => {
     expect(useMailStore.getState().emails.find(e => e.uid === 41)?.flags).toContain('\\Seen');
 
     await useMailStore.getState().moveEmails([k(7)], 'Archive');
-    expect(mockMoveEmails).toHaveBeenLastCalledWith(ACCOUNT, [41], 'INBOX', 'Archive');
+    expect(mockMoveEmails).toHaveBeenLastCalledWith(ACCOUNT, [41], 'INBOX', 'Archive', expect.any(Array));
   });
 
   // Without COPYUID the copies are found by Message-ID, and a message the

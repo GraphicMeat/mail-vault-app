@@ -3849,6 +3849,8 @@ export async function purgeEverywhereReporting(keys, opts) {
 // Resolves `{ moved: [{ account, accountId, from, to, srcUids, dstUids,
 // messageIds, deferred? }] }` — one record per group that reached the server or
 // was journalled for one, carrying the destination uids (COPYUID) an undo needs.
+// `shownIn` is the folder a message was listed in when the server held it in
+// another, `from`.
 // `dstUids` is null when the server reported none; `deferred` marks a group the
 // journal is still holding because the app is offline. Graph groups get no
 // record: their move is addressed by a per-session id, not a uid.
@@ -3966,20 +3968,34 @@ export async function moveEmails(keys, targetMailbox) {
         paintMove(true);
         continue;
       }
-      const res = await api.moveEmails(account, group.uids, group.mailbox, targetMailbox);
+      const res = await api.moveEmails(account, group.uids, group.mailbox, targetMailbox, group.rows.map(r => r?.messageId || null));
       await db.clearOps({ id: journalId, op: 'move', accountId: group.accountId, mailbox: group.mailbox, uids: group.uids, arg: { target: targetMailbox } });
       // The server answers OK to moving a uid the folder does not hold, such as
-      // archived mail filed elsewhere since. Nothing moved, so its row stays.
+      // archived mail filed elsewhere since. The daemon moves it from where it
+      // is (`found`); one it could not place did not move, so its row stays.
       const missing = new Set(res?.missing || []);
-      const kept = list => list.filter((_, i) => !missing.has(group.uids[i]));
-      const landed = missing.size ? { ...group, uids: kept(group.uids), rows: kept(group.rows), keys: kept(group.keys) } : group;
+      const found = new Map((res?.found || []).map(f => [f.uid, f]));
+      const pick = (keep) => {
+        const only = list => list.filter((_, i) => keep(group.uids[i]));
+        return { ...group, uids: only(group.uids), rows: only(group.rows), keys: only(group.keys) };
+      };
+      const landed = pick(uid => !missing.has(uid));
       gone += missing.size;
       tally.total -= missing.size;
       if (landed.uids.length) {
         // Moved, so the uid a follow-up reminder pinned on it names nothing now.
         void dismissFollowUpsAt(landed.uids.map(uid => ({ accountId: group.accountId, mailbox: group.mailbox, uid }))).catch(() => {});
         // Null when the server reported no COPYUID (no UIDPLUS) — never a guess.
-        records.push(record(Array.isArray(res?.newUids) ? res.newUids : null, null, landed));
+        const direct = pick(uid => !missing.has(uid) && !found.has(uid));
+        if (direct.uids.length) records.push(record(Array.isArray(res?.newUids) ? res.newUids : null, null, direct));
+        // An undo returns a found one to the folder it was in, not the one shown.
+        // One that was in the target all along has nothing to undo.
+        for (const from of new Set([...found.values()].map(f => f.from))) {
+          if (from === targetMailbox) continue;
+          const here = pick(uid => found.get(uid)?.from === from);
+          const dst = here.uids.map(uid => found.get(uid).newUid);
+          records.push(record(dst.every(Boolean) ? dst : null, { from, shownIn: group.mailbox }, here));
+        }
         doneGroups.push(landed);
         tally.completed += landed.uids.length;
       }
@@ -4138,7 +4154,8 @@ async function _undoMove(records) {
       await api.moveEmails(r.account, dst, r.to, r.from);
       // A JMAP message keeps its id, so its uid, through a move: it is back
       // under the uid the move retired.
-      if (isJmapAccount(r.account)) _liftTombstones(useMailStore, r);
+      // So is the vault's copy of a message that was in another folder.
+      if (isJmapAccount(r.account) || r.shownIn) _liftTombstones(useMailStore, { ...r, from: r.shownIn ?? r.from });
     }
   } finally {
     await reloadListInView();

@@ -430,6 +430,6 @@ describe('a bulk action that destroys nothing skips the row it cannot place', ()
     await useMailStore.getState().moveEmails([7, _selKey(stamped)], 'Archive');
 
     expect(mockMoveEmails).toHaveBeenCalledTimes(1);
-    expect(mockMoveEmails).toHaveBeenCalledWith(ACCT_B, [8], 'INBOX', 'Archive');
+    expect(mockMoveEmails).toHaveBeenCalledWith(ACCT_B, [8], 'INBOX', 'Archive', expect.any(Array));
   });
 });
