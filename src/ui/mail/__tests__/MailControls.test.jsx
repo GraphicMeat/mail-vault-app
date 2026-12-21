@@ -160,6 +160,25 @@ it('recounts the filter preview when the hidden view mail changes', () => {
 });
 
 // A new list (entering or leaving search) starts fresh; refining the same list keeps its state.
+// The Settings window keeps its own list of views: one saved there while it is open is only on the daemon.
+it('asks for the views again when the sheet that hides their mail opens', async () => {
+  const { useViewStore } = await import('../../../stores/viewStore');
+  const before = useViewStore.getState();
+  const loadViews = vi.fn(async () => []);
+  useViewStore.setState({
+    views: [{ id: 'v1', name: 'Invoices' }], activeViewId: null, loadViews, loadPickerMembers: vi.fn(async () => null),
+  });
+  try {
+    render(<EmailList />);
+    loadViews.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Filters and view' }));
+    expect(loadViews).toHaveBeenCalledTimes(1);
+  } finally {
+    cleanup();
+    useViewStore.setState(before, true);
+  }
+});
+
 it('remounts the list on entering search, not on a new run or the Unread toggle', () => {
   // unreadOnly lives in the mail store; useUiStore is only a selector over it.
   const unreadOnly = useMailStore.getState().unreadOnly;

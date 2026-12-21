@@ -280,7 +280,11 @@ function FilterSheet(props) {
           ? viewLabel(hidden[0], t)
           : deskText('None');
   useEffect(() => {
-    if (canHide) useViewStore.getState().loadPickerMembers();
+    if (!canHide) return;
+    // A view made in the Settings window since this one loaded its list must be pickable. A failed
+    // ask keeps the list it has.
+    useViewStore.getState().loadViews().catch(() => {});
+    useViewStore.getState().loadPickerMembers();
   }, [canHide]);
   // One message can be in several selected views. Count it once per mailbox,
   // and resolve all overrides even if that mailbox isn't the current one.
