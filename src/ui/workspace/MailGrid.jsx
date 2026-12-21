@@ -48,7 +48,7 @@ function Storage({ email }) {
   const Icon = state.icon === 'cloud' ? Cloud : HardDrive;
   return (
     <TooltipTrigger delay={300}>
-      <Button className="ios-storage" data-tone={state.tone} aria-label={state.label}>
+      <Button className="ios-storage" data-testid="msg-state-icon" data-state={state.id} data-tone={state.tone} aria-label={state.label}>
         <Icon size={15} />
       </Button>
       <Tooltip className="ios-tooltip">

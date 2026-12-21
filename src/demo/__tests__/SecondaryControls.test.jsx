@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { FolderCollection } from '../../ui/workspace/Lists';
 import { CheckLabel } from '../../ui/aria/fields';
-import { segments as Segments } from '../../ui/aria/elements';
+import { radioGroup as RadioGroup, segments as Segments, select as Select } from '../../ui/aria/elements';
 import React, { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -133,6 +133,14 @@ it('allows expansion and selection of nested folder tree items', () => {
   expect(activate).toHaveBeenCalledWith('Clients/Work');
 });
 
+it('says which folder row is the open one', () => {
+  render(<FolderCollection label="Folders" activeMailbox="Archive"
+    nodes={['INBOX', 'Archive'].map((name) => ({ name, path: name, children: [] }))} expanded={new Set()}
+    contextMenu={() => undefined} unseenOf={() => 0} Icon={() => <svg />} Pin={() => null} />);
+  const current = screen.getAllByTestId('folder-row').filter((row) => row.getAttribute('aria-current') === 'true');
+  expect(current.map((row) => row.dataset.path)).toEqual(['Archive']);
+});
+
 it('anchors the active compact inbox count to its rail icon', () => {
   render(<FolderCollection compact label="Folders" activeMailbox="INBOX"
     nodes={[{ name: 'Inbox', path: 'INBOX', children: [] }]} expanded={new Set()}
@@ -141,6 +149,29 @@ it('anchors the active compact inbox count to its rail icon', () => {
   expect(icon.closest('[aria-current="true"]')).toBeTruthy();
   expect(icon.contains(screen.getByTestId('folder-unseen'))).toBe(true);
   expect(icon.textContent).toBe('99+');
+});
+
+it('keeps what a choice says about itself in its data attributes', () => {
+  const { container } = render(
+    <RadioGroup role="radiogroup" aria-label="Accounts">
+      <button type="button" role="radio" aria-checked data-scope="a" data-state="ready" onClick={() => {}}>A</button>
+      <button type="button" role="radio" aria-checked={false} data-scope="b" data-state="loading" onClick={() => {}}>B</button>
+    </RadioGroup>,
+  );
+  expect([...container.querySelectorAll('[data-scope]')].map((choice) => [choice.dataset.scope, choice.dataset.state]))
+    .toEqual([['a', 'ready'], ['b', 'loading']]);
+});
+
+it('leaves an empty option without a name', () => {
+  const { container } = render(
+    <Select aria-label="Contact" value="" onChange={() => {}}>
+      <option value="" />
+      <option value="b">Bob</option>
+    </Select>,
+  );
+  const names = [...container.querySelectorAll('option')].map((option) => option.textContent.trim());
+  expect(names).toContain('Bob');
+  expect(names).not.toContain('undefined');
 });
 
 it('gives a wrapping label a single checkbox and reports the changed value', () => {

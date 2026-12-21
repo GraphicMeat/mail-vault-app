@@ -167,7 +167,7 @@ export const radioGroup = function Options({ children, role, onKeyDown, ...props
               className={item.className}
               title={item.title}
               aria-label={item['aria-label']}
-              data-testid={item['data-testid']}
+              {...Object.fromEntries(Object.entries(item).filter(([name]) => name.startsWith('data-')))}
             >
               {item.children}
             </Radio>
@@ -249,7 +249,7 @@ export const select = function ReviewSelect({
                   id={o.key}
                   key={o.key}
                   isDisabled={o.disabled}
-                  textValue={String(o.children)}
+                  textValue={String(o.children ?? '')}
                 >
                   {o.children}
                 </ListBoxItem>

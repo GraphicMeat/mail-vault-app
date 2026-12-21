@@ -4,6 +4,9 @@
 
 - Fixed: on macOS 26 and later, the app icon in the installer window and Finder sat small on a black tile. It now looks like the one in the Dock, and the mounted installer disk shows it too.
 
+- Fixed: in Settings, Quick actions, the chosen action set had no outline to show it was the chosen one.
+- Fixed: screen readers did not hear which folder in the sidebar is the open one, and read the empty choice of a list, such as the merge picker in Contacts, as "undefined".
+
 - Fixed: Settings floated as a small card on a black background inside its own window. It fills the window again, sidebar and title bar in line with the main window.
 
 - Fixed: with Action colors on, the open email showed a shorter set of buttons without colors. Your actions, or the defaults, now stay the same in every color style; the style only changes their colors.

@@ -1020,8 +1020,8 @@
 .quick-actions-presets .choice-card { flex-direction: row; border-radius: 999px; border-color: var(--mail-border); }
 .quick-actions-presets .choice-card-button { min-height: 30px; padding: 4px 12px; font-size: 12px; gap: 6px; }
 .quick-actions-presets .choice-card-button > svg { display: none; }
-.quick-actions-presets .choice-card-button[aria-pressed="true"] { color: var(--mail-accent-text); }
-.quick-actions-presets .choice-card:has([aria-pressed="true"]) { border-color: var(--mail-accent); background: var(--mail-accent-tint); }
+.quick-actions-presets .choice-card[data-selected] .choice-card-button { color: var(--mail-accent-text); }
+.quick-actions-presets .choice-card[data-selected] { border-color: var(--mail-accent); background: var(--mail-accent-tint); }
 
 .quick-actions-mode-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .onboarding-appearance .quick-actions-mode-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }

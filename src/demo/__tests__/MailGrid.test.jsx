@@ -81,6 +81,21 @@ it('asks the daemon for the preview of a visible row that has none, and shows it
   }
 });
 
+// The state id is what end-to-end specs read: the drawing alone cannot tell server-only from archived.
+it('names the copy state of each row on its custody icon', () => {
+  const states = [
+    { type: 'email', email: { ...rows[0].email, source: 'server' } },
+    { type: 'email', email: { ...rows[1].email, source: 'local-only', isLocal: true, isArchived: true } },
+  ];
+  render(
+    <MailGrid label="Inbox" rows={states} rowKey={(i) => 'mail-' + i} selKey={(e) => e.uid}
+      selected={new Set()} monthHeaders={new Set()} />,
+  );
+  const ids = screen.getAllByTestId('msg-state-icon').map((icon) => icon.dataset.state);
+  expect(ids[0]).toMatch(/^server-only/);
+  expect(ids[1]).not.toMatch(/^server-only/);
+});
+
 it('opens the actual message from the grid without entering selection mode', () => {
   const open = vi.fn();
   render(<Inbox openEmail={open} />);

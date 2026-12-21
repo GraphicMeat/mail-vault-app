@@ -52,7 +52,8 @@ export const FolderCollection = function FolderCollection({
             data-path={node.path}
             data-testid={'folder-row'}
             data-depth={node.depth}
-            aria-current={active || undefined}
+            // TreeItem keeps only the props it knows, and aria-current is not one: set it on the row itself.
+            render={(dom) => <div {...dom} aria-current={(active && !compact) || undefined} />}
             onContextMenu={contextMenu(node)}
             className={
               'review-folder sidebar-folder-row ' +
