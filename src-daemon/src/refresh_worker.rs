@@ -789,6 +789,20 @@ fn target_paths(intent: &Intent, view: Option<&ContextView>, account_id: &str,
     }
 }
 
+/// `paths` as the server can answer them: it has none of the folders the app
+/// made on this computer, so the account's INBOX is checked in their place.
+async fn server_paths(state: &Arc<DaemonState>, account_id: &str, paths: Vec<String>) -> Vec<String> {
+    if paths.iter().all(|path| path == "INBOX") { return paths; }
+    let (state, id) = (Arc::clone(state), account_id.to_owned());
+    let local = tokio::task::spawn_blocking(move || crate::mbox::local_folder_names(&state, &id))
+        .await.unwrap_or_default();
+    let mut seen = HashSet::new();
+    paths.into_iter()
+        .map(|path| if local.contains(&path) { "INBOX".to_owned() } else { path })
+        .filter(|path| seen.insert(path.clone()))
+        .collect()
+}
+
 async fn complete_admission(state: &Arc<DaemonState>, intent: Intent) {
     #[cfg(test)]
     { *admission_counts().lock().unwrap().entry(state.app_dir.clone()).or_default() += 1; }
@@ -848,7 +862,7 @@ async fn complete_admission(state: &Arc<DaemonState>, intent: Intent) {
             Some(config) => {
                 let origin = Origin { original, hash: mailvault_core::bulk_worker::origin_hash(&config),
                     graph: config.uses_graph() };
-                let paths = target_paths(&intent, view.as_ref(), &id, requested);
+                let paths = server_paths(state, &id, target_paths(&intent, view.as_ref(), &id, requested)).await;
                 for mailbox in paths { prepared.push(Ok((origin.clone(), mailbox))); }
             }
             None => prepared.push(Err(AccountResult::failed(id, requested.into(), "errors.bulkIdentityUncertain"))),

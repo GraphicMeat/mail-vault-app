@@ -5192,6 +5192,52 @@ mod tests {
                 && refresh_status_selects(&server, "Projects/2026") > 0);
         }
 
+        /// No server has a folder the app made on this computer (an import): a refresh with one
+        /// open checks the account's INBOX instead, whether it names the folder or not.
+        #[tokio::test]
+        async fn a_refresh_with_a_folder_on_this_computer_open_checks_the_inbox() {
+            let _env_lock = crate::credentials::test_env_lock().lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let _env = CredentialsEnv::capture();
+            let dir = tempfile::tempdir().unwrap();
+            let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
+            let state = DaemonState::for_test(dir.path().to_path_buf(), dir.path().to_path_buf(), true);
+            let row = json!({"id":"acc1","email":"user@example.com","authType":"password",
+                "imapHost":server.host(),"imapPort":server.port(),"imapSecure":false});
+            std::fs::write(state.app_dir.join("accounts.json"), json!([row]).to_string()).unwrap();
+            state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(
+                &mailvault_core::accounts_doc::shared(&state.app_dir)).unwrap());
+            let credentials = state.app_dir.join("credentials.json");
+            std::fs::write(&credentials, json!({"acc1":json!({"id":"acc1","email":"user@example.com",
+                "authType":"password","password":"hunter2","imapHost":server.host(),
+                "imapPort":server.port(),"imapSecure":false}).to_string()}).to_string()).unwrap();
+            std::env::set_var("MAILVAULT_TEST_CREDENTIALS", credentials);
+            std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+            mailvault_core::settings_doc::SettingsDoc::shared(&state.app_dir).patch(&json!({
+                "mailvault-settings":{"state":{"refreshOnLaunch":false,"refreshInterval":0}},
+            }), None).unwrap();
+            let account_dir = mailvault_core::vault_files::account_dir(&dir.path().join("Maildir"), "acc1");
+            let (folder, _) = mailvault_core::local_folder::create_import_folder(
+                &account_dir, "2026-12-21", "old.mbox", 1).unwrap();
+            assert_eq!(boxed_request(&state, req("sync.context", json!({
+                "launchId":"local-folder-view","revision":1,"phase":"start",
+                "view":{"accountId":"acc1","mailbox":folder.name}})))
+                .await.result.unwrap()["accepted"], json!(true));
+
+            for (id, named) in [("local-open", None), ("local-named", Some(folder.name.as_str()))] {
+                let mut params = json!({"requestId":id,"accountId":"acc1","reason":"manual"});
+                if let Some(mailbox) = named { params["mailbox"] = json!(mailbox); }
+                assert!(boxed_request(&state, req("sync.refresh", params)).await.error.is_none());
+                let settled = terminal_refresh(&state, id).await;
+                assert_eq!(settled["status"], json!("complete"), "{settled}");
+                let rows = settled["accountResults"].as_array().unwrap();
+                assert_eq!(rows.len(), 1, "{settled}");
+                assert_eq!(rows[0]["mailbox"], json!("INBOX"), "{settled}");
+            }
+            assert!(server.commands().iter().all(|line| !line.contains(&folder.name)),
+                "the server was asked for a folder it does not have");
+        }
+
         #[tokio::test]
         async fn r7_premium_classification_source_replaced_after_initial_check_cannot_enqueue() {
             let _env_lock = crate::credentials::test_env_lock().lock()

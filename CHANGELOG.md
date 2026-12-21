@@ -7,6 +7,7 @@
 - Fixed: on the phone, Archive, Unarchive and Delete everywhere were offered but did nothing or failed. They now work in the list, the reader and a selection.
 - Changed: Put back on server is no longer offered on the phone, where it could not work.
 - Fixed: a search could replace the whole window with "Something went wrong". Removing a search tag that had others after it did it, and so did a new search with one of the same words at another place.
+- Fixed: refreshing with an imported folder open (On this computer) said "Some accounts could not be refreshed", and the account got no new mail while that folder stayed open. It now checks the account's Inbox.
 
 - Fixed: on the phone, marking an open email read or unread, or starring it, failed with "Could not update the flag on the server". It now works in the reader and in conversations, Undo included, and a change made offline is sent once you are back online.
 - Fixed: on a phone, scrolling the sidebar with a finger on an account opened Copy address. A scroll now always ends a long press, there and on mail rows, folders and attachments.

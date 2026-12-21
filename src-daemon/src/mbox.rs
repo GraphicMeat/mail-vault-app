@@ -890,6 +890,13 @@ pub fn list_local_folders(state: &Arc<DaemonState>, account_id: &str) -> Result<
     ))
 }
 
+/// The names of the account's vault-only folders. None when the vault cannot be read.
+pub(crate) fn local_folder_names(state: &Arc<DaemonState>, account_id: &str) -> std::collections::HashSet<String> {
+    common::vault_root(state).ok()
+        .and_then(|root| local_folder::list(&local_account_dir(&root, &common::sanitize_mailbox_name(account_id))).ok())
+        .unwrap_or_default().into_iter().map(|(_, marker)| marker.name).collect()
+}
+
 /// Delete a vault-only folder and every folder nested under it: each
 /// message into the deleted-mail bin the way a local-only message's delete
 /// puts it there (`maildir_delete` with `bin`: capture, then
