@@ -453,6 +453,8 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
   // alert map are both shared across accounts and folders.
   const scopeKey = selectedEmail ? emailScopeKey(selectedEmail, useMailStore.getState()) : null;
   const selectedLocation = selectedEmail ? resolveEmailLocation(selectedEmail, useMailStore.getState()) : null;
+  // The picker is for the message it was opened on, not the one a delete or a move opens next.
+  useEffect(() => setShowMoveDropdown(false), [scopeKey]);
   const isSentEmail = !!selectedEmail && (isOutgoingMailboxName(selectedLocation?.mailbox) || selectedEmail.flags?.includes('\\Sent'));
   // The same handoff the row plays, at reading-pane scale: archive the message
   // you are reading and the band above it hands over while you watch, instead

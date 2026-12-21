@@ -1,0 +1,73 @@
+{
+  "title": "Search the folders to move an email to; another action closes the picker",
+  "covers": {
+    "src/components/MoveToFolderDropdown.jsx": "6-06b83ed5a15dc440d189"
+  },
+  "desktop": {
+    "route": "thread=launch",
+    "steps": [
+      {
+        "selector": ".email-action-bar [data-quick-action=move] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": ".email-action-bar [data-quick-action=delete] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "dialog.desk-sheet button:has-text(\"Cancel\")",
+        "action": "click"
+      },
+      {
+        "selector": ".email-action-bar [data-quick-action=move] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=move-folder-search]",
+        "action": "fill",
+        "value": "a"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=move-to-folder-dropdown] [data-testid=move-folder-option] >> nth=0",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "thread=launch",
+    "steps": [
+      {
+        "selector": ".email-action-bar .quick-actions-trigger >> nth=0",
+        "action": "click",
+        "only": [
+          "ipad"
+        ]
+      },
+      {
+        "selector": "dialog.desk-sheet [data-quick-action=move]",
+        "action": "click",
+        "only": [
+          "ipad"
+        ]
+      },
+      {
+        "selector": ".email-action-bar [data-quick-action=move] >> nth=0",
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
+      },
+      {
+        "selector": "[data-testid=move-folder-search]",
+        "action": "fill",
+        "value": "a"
+      }
+    ],
+    "expect": {
+      "selector": "dialog.desk-sheet [data-testid=move-folder-option] >> nth=0",
+      "state": "visible"
+    }
+  }
+}

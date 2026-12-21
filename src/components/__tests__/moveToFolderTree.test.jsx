@@ -190,3 +190,54 @@ describe('Move to folder, on a nested server', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 });
+
+describe('Move to folder beside other buttons', () => {
+  // React Aria's buttons stop a press before it bubbles to the document, and a touch
+  // on one sends no `mousedown` at all.
+  const Bar = ({ onClose, moveRef }) => (
+    <>
+      <button data-quick-action="delete" onPointerDown={e => e.stopPropagation()}>Delete</button>
+      <button data-quick-action="move" ref={moveRef} onPointerDown={e => e.stopPropagation()}>Move</button>
+      <MoveToFolderDropdown uids={[1]} onClose={onClose} anchorRect={null} returnFocusRef={moveRef} />
+    </>
+  );
+  const settled = () => new Promise((done) => setTimeout(done, 20));
+
+  it('closes when another button is pressed, though that button stops the event', async () => {
+    const onClose = vi.fn();
+    render(<Bar onClose={onClose} moveRef={React.createRef()} />);
+    await settled();
+    fireEvent.pointerDown(document.querySelector('[data-quick-action="delete"]'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a press on its own Move button to that button, which toggles it', async () => {
+    const onClose = vi.fn();
+    render(<Bar onClose={onClose} moveRef={React.createRef()} />);
+    await settled();
+    fireEvent.pointerDown(document.querySelector('[data-quick-action="move"]'));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('Move to folder on a phone', () => {
+  afterEach(() => { delete document.documentElement.dataset.shell; });
+
+  it('is a modal sheet of folders that leaves the keyboard down until Search is tapped', async () => {
+    document.documentElement.dataset.shell = 'mobile';
+    const onClose = vi.fn();
+    const onMove = vi.fn(async () => {});
+    render(<MoveToFolderDropdown uids={[1]} onClose={onClose} onMove={onMove} anchorRect={{ top: 0, bottom: 20, left: 0 }} />);
+    const sheet = document.querySelector('dialog.desk-sheet[open]');
+    expect(sheet?.getAttribute('aria-label')).toBe('Move to folder');
+    await new Promise((done) => setTimeout(done, 80));
+    expect(document.activeElement).toBe(sheet);
+    fireEvent.pointerDown(sheet.querySelector('h2'));
+    expect(onClose).not.toHaveBeenCalled();
+    search('Privat');
+    expect(paths()).toEqual(['INBOX.Privat']);
+    fireEvent.click(options()[0]);
+    await waitFor(() => expect(onMove).toHaveBeenCalledWith('INBOX.Privat'));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+});

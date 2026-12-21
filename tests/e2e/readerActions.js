@@ -154,19 +154,23 @@ export async function assertReaderActions(browser, { shot = async () => {}, room
       const option = document.querySelector('[data-testid="move-folder-option"]');
       if (!option) return { drawn: document.querySelector('[data-testid="move-to-folder-dropdown"]')?.textContent ?? 'no picker' };
       const box = option.getBoundingClientRect();
-      const panel = option.closest('[data-testid="move-to-folder-dropdown"]').getBoundingClientRect();
+      // A sheet scrolls its folders: the window has to hold the sheet, not the whole list.
+      const panel = (option.closest('dialog.desk-sheet') || option.closest('[data-testid="move-to-folder-dropdown"]')).getBoundingClientRect();
       const trigger = [...document.querySelectorAll('.email-action-bar .quick-actions-trigger')]
         .find((el) => el.offsetHeight > 0).getBoundingClientRect();
       const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-      return { hit: option.contains(at), top: panel.top, bottom: panel.bottom, left: panel.left, right: panel.right,
+      return { hit: option.contains(at), sheet: !!option.closest('dialog.desk-sheet[open]'), phone: document.documentElement.dataset.shell === 'mobile', top: panel.top, bottom: panel.bottom, left: panel.left, right: panel.right,
         trigger: { top: trigger.top, bottom: trigger.bottom, left: trigger.left }, width: innerWidth, height: innerHeight };
     });
   }
   assert.ok(picker?.hit, `Move opened no folder picker a pointer can reach ${JSON.stringify(picker)}`);
   assert.ok(picker.left >= 0 && picker.right <= picker.width && picker.top >= 0 && picker.bottom <= picker.height,
     `the folder picker leaves the window ${JSON.stringify(picker)}`);
-  assert.ok(picker.left <= picker.trigger.left + 8 && picker.right >= picker.trigger.left,
-    `the folder picker is not beside More ${JSON.stringify(picker)}`);
+  assert.equal(picker.sheet, picker.phone, 'the folder picker is a sheet on a phone only');
+  if (!picker.phone) {
+    assert.ok(picker.left <= picker.trigger.left + 8 && picker.right >= picker.trigger.left,
+      `the folder picker is not beside More ${JSON.stringify(picker)}`);
+  }
   await shot('move-picker');
   await browser.execute(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
   await new Promise((resolve) => { setTimeout(resolve, 300); });

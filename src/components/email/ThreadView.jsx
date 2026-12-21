@@ -569,6 +569,7 @@ function ThreadEmailItem({ email, thread = null, threadEmails = [], bodiesMapRef
           />
           {showMoveDropdown && location && <MoveToFolderDropdown uids={[selectionKey(email, useMailStore.getState())]} accountId={location.accountId}
             currentMailbox={location.mailbox} anchorRect={moveButtonRef.current?.getBoundingClientRect()}
+            returnFocusRef={moveButtonRef}
             onClose={() => setShowMoveDropdown(false)} />}
         </div>
       )}

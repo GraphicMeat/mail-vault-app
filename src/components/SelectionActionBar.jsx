@@ -402,6 +402,7 @@ export function SelectionActionBar() {
                 uids={[...selectedEmailIds]}
                 accountId={facts.accountId ? locations[0]?.accountId : null}
                 currentMailbox={facts.mailbox ? locations[0]?.mailbox : null}
+                returnFocusRef={moveButtonRef}
                 onClose={() => setShowMoveDropdown(false)}
               />
             </div>

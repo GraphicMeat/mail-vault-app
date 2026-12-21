@@ -10,6 +10,7 @@ import { mailboxLabel, decodeImapUtf7 } from '../utils/imapUtf7';
 import { buildMailboxTree } from '../services/workflows/mailboxTree';
 import { useViewportShift } from '../hooks/useViewportShift';
 import { registerPopoverLayer } from '../hooks/useDialogA11y';
+import { Sheet } from '../ui/mail/Sheet.jsx';
 import { t as tr, useT  } from '../i18n/index.js';
 
 /**
@@ -33,8 +34,10 @@ export function selectableFolders(mailboxes) {
   return out;
 }
 
+/** The folder picker of a move: a panel by its button, on a phone the mail sheet. */
 export function MoveToFolderDropdown({ uids, onClose, anchorRect, accountId, currentMailbox, onMove, returnFocusRef }) {
   const t = useT();
+  const phone = document.documentElement.dataset.shell === 'mobile';
   const targetMailboxes = useAccountStore(s => savedMailboxes(s, accountId || s.activeAccountId));
   const activeAccountId = useAccountStore(s => s.activeAccountId);
   const activeMailbox = useAccountStore(s => s.activeMailbox);
@@ -64,27 +67,32 @@ export function MoveToFolderDropdown({ uids, onClose, anchorRect, accountId, cur
   // row, above the selection bar, under a toolbar button.
   useViewportShift(dropdownRef, true, [anchorRect?.top, anchorRect?.left]);
 
-  // Auto-focus search input
+  // Auto-focus search input; not in the phone's sheet, where it would raise the keyboard
   useEffect(() => {
+    if (phone) return;
     // Small delay so the dropdown renders first
     const t = setTimeout(() => inputRef.current?.focus(), 50);
     return () => clearTimeout(t);
-  }, []);
+  }, [phone]);
 
-  // Close on click outside
+  // Close on a press outside. Capture phase and `pointerdown`: a React Aria button stops the
+  // press before it bubbles here, and a touch on one sends no `mousedown`, so Delete ran with the
+  // picker still open. The picker's own Move button toggles it, so its press is left alone.
   useEffect(() => {
     const handleClickOutside = (e) => {
+      if (returnFocusRef?.current?.closest('[data-quick-action="move"]')?.contains(e.target)) return;
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
-        closePicker();
+        // Focus goes to what was pressed, not back to the trigger.
+        onClose?.();
       }
     };
     // Delay listener to avoid immediate close from the click that opened the dropdown
-    const t = setTimeout(() => document.addEventListener('mousedown', handleClickOutside), 0);
+    const t = setTimeout(() => document.addEventListener('pointerdown', handleClickOutside, true), 0);
     return () => {
       clearTimeout(t);
-      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('pointerdown', handleClickOutside, true);
     };
-  }, [closePicker]);
+  }, [onClose, returnFocusRef]);
 
   // Own Escape/Tab while open so a host dialog does not close or trap focus
   // before the folder picker gets to dismiss itself.
@@ -146,6 +154,34 @@ export function MoveToFolderDropdown({ uids, onClose, anchorRect, accountId, cur
     }
   };
 
+  const labelOf = (folder) => (searching ? folder.trail.slice(-2).join(' \u203a ') : mailboxLabel(folder.name));
+  const empty = t(unread && asking ? 'folderMove.loadingFolders' : 'moveTo.noFoldersFound');
+
+  if (phone) return (
+    <Sheet title={t('rowMenu.moveFolder')} onClose={closePicker}>
+      <div data-testid="move-to-folder-dropdown" aria-busy={moving}>
+        <label className="search-sheet-field">
+          <Search size={16} aria-hidden="true" />
+          <input type="search" data-testid="move-folder-search" value={filter} onChange={(e) => setFilter(e.target.value)}
+            placeholder={t('moveTo.searchFolders')} aria-label={t('moveTo.searchFolders')} />
+        </label>
+        {error && <p role="alert" className="px-3 pb-2 text-sm text-mail-danger">{error}</p>}
+        {folders.length === 0 ? <p className="px-3 py-3 text-sm text-mail-text-muted">{empty}</p> : (
+          <div className="desk-group">
+            {folders.map(folder => (
+              <button key={folder.path} type="button" className="desk-row" data-testid="move-folder-option" data-path={folder.path}
+                disabled={moving} onClick={() => handleMove(folder.path)}
+                style={{ paddingLeft: `${15 + (searching ? 0 : folder.depth * 16)}px` }}>
+                <FolderIcon node={folder} accountId={accountId || activeAccountId} size={20} aria-hidden="true" />
+                <span className="truncate">{labelOf(folder)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </Sheet>
+  );
+
   // Position the dropdown below the anchor
   const style = {};
   if (anchorRect) {
@@ -190,7 +226,7 @@ export function MoveToFolderDropdown({ uids, onClose, anchorRect, accountId, cur
       <div className="max-h-64 overflow-y-auto py-1">
         {folders.length === 0 ? (
           <div className="px-4 py-3 text-sm text-mail-text-muted text-center">
-            {t(unread && asking ? 'folderMove.loadingFolders' : 'moveTo.noFoldersFound')}
+            {empty}
           </div>
         ) : (
           folders.map((folder) => (
@@ -207,7 +243,7 @@ export function MoveToFolderDropdown({ uids, onClose, anchorRect, accountId, cur
             >
               <FolderIcon node={folder} accountId={accountId || activeAccountId} size={14} className="flex-shrink-0" aria-hidden="true" />
               <span className="truncate">
-                {searching ? folder.trail.slice(-2).join(' \u203a ') : mailboxLabel(folder.name)}
+                {labelOf(folder)}
               </span>
             </button>
           ))
