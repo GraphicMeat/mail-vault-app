@@ -15,7 +15,6 @@
   "59837e487644": "Leggi, rispondi, cerca e salva ogni account gratis, senza limite di tempo e senza account. Scegli Premium quando vuoi che backup e pulizia vadano avanti da soli.",
   "49d614d047e9": "senza limite di tempo, senza prova",
   "f407b5265c72": "Nessun account MailVault e nessuna carta",
-  "e4e3ac29a021": "Tutto ciò che c'è in Free, più queste 21 funzioni. Selezionane una per vedere come funziona.",
   "c25404894c38": "Modalità privacy",
   "d98fc431e2ff": "Archivia ed elimina",
   "cf08af13590d": "Il piano gratuito è l'intera app di posta, non una prova. Premium aggiunge le attività che girano da sole e qualche limite più alto.",
@@ -34,8 +33,6 @@
   "a898f59eafb1": "Qualsiasi data, ora e fuso orario",
   "a1172345e34b": "Backup programmati, secondo disco, Capsula del tempo",
   "c431bbffa908": "Pulizia, migrazione, esportazione, Hoarder e altro",
-  "2ee3ba8c9aa1": "Tutte le 21 funzioni Premium ↓",
-  "49d55544fc53": "Le stesse 21 funzioni che trovi nell'onboarding dell'app. Apri una funzione per esplorarla.",
   "77c992eb7a5a": "Un clic nasconde nomi, indirizzi email, numeri di telefono e indirizzi postali in tutta l'app, per condivisione dello schermo, registrazioni e screenshot.",
   "62bfb7f9abe8": "Archivia la posta ed eliminala dal server in un solo passaggio, per una selezione o per un intero account. Una copia sul server viene eliminata solo dopo aver verificato la copia salvata.",
   "aca17c28f003": "MailVault è gratis da usare, senza limite di tempo: lettura e scrittura delle email, ricerca, tutti i tuoi account e backup manuali illimitati. Premium, opzionale, aggiunge backup programmati, backup su un altro disco, migrazione, regole di pulizia, Capsula del tempo ed esportazione in immagine/HTML a $4/mese o $25/anno, con 14 giorni di prova gratuita sull'annuale.",
@@ -53,7 +50,6 @@
   "83c569ae4326": "Pubblico su GitHub",
   "001d13579edf": "Importa file PST",
   "de89923a5b4e": "Importa profili di Outlook o Thunderbird",
-  "1c4838fac2a4": "Non legge file PST, profili di Outlook o profili di Thunderbird. Se la tua vecchia posta esiste solo in quelli, deve prima estrarla MailStore Home o un altro convertitore.",
   "6ae658ef81e0": "Non apre direttamente i file di archivio di MailStore.",
   "8874a9441ff3": "Non ha un archivio condiviso per più persone, né criteri di conservazione, né blocco legale. Per un'azienda, guarda MailStore Server o un archivio di conformità.",
   "96163135e9f1": "La ricerca negli allegati, i backup programmati e le regole di pulizia sono Premium.",
@@ -165,5 +161,7 @@
   "af5cd88ef23b": "Se usi MailVault sul telefono, configuralo inquadrando il codice sul tuo computer. I tuoi gruppi ti seguono: ordine, account, colore, emoji e quali sono chiusi.",
   "a59b01f71503": "Tutto ciò che c'è in Free, più queste 22 funzioni. Selezionane una per vedere come funziona.",
   "ccb73661aa3d": "Tutte le 22 funzioni Premium ↓",
-  "d7c6667a0f51": "Le stesse 22 funzioni che trovi nell'onboarding dell'app. Apri una funzione per esplorarla."
+  "d7c6667a0f51": "Le stesse 22 funzioni che trovi nell'onboarding dell'app. Apri una funzione per esplorarla.",
+  "9c412fec1d22": "Importa da Outlook o Thunderbird",
+  "c7dc8d6e874c": "Porta la posta dei file PST e OLM e dei profili Thunderbird nelle tue cartelle o come cartelle a sé su questo computer."
 }

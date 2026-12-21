@@ -27,7 +27,6 @@
   "c46efedd4f0a": "在 Windows 经典 Outlook 中导出",
   "cf96aafb079d": "验证导出的文件",
   "575974e4d0f0": "何时选择独立的 .eml 文件",
-  "427e27d46726": "如果邮件仍在 Outlook 邮箱中，MailVault 可以将它们保存为独立 .eml 文件，以便在本地搜索和离线查看。MailVault 不支持导入 PST。如果 PST 是唯一的副本，请保留该文件并用 Outlook 打开。",
   "d06b56ce9e59": "在 Windows 新版或经典 Outlook 中将邮件导出为 PST 文件，核对副本，并选择以后能重新打开的格式。",
   "3b59de187d49": "2026 年 11 月 21 日",
   "7e9ada0ae1b8": "产品文档核对日期为<time datetime=\"2026-11-21\" data-article-reviewed=\"\">2026 年 11 月 21 日</time>。MailVault 发布本指南，也开发了下文介绍的其中一款应用。",

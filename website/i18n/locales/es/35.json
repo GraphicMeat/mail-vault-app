@@ -15,7 +15,6 @@
   "59837e487644": "Lee, responde, busca y respalda todas tus cuentas gratis, sin límite de tiempo y sin cuenta. Elige Premium cuando quieras que las copias y la limpieza se ejecuten solas.",
   "49d614d047e9": "sin límite de tiempo, sin prueba",
   "f407b5265c72": "Sin cuenta de MailVault y sin tarjeta",
-  "e4e3ac29a021": "Todo lo de Gratis, más estas 21 funciones. Selecciona una para ver cómo funciona.",
   "c25404894c38": "Modo privacidad",
   "d98fc431e2ff": "Archivar y eliminar",
   "cf08af13590d": "El plan gratis es la app de correo completa, no una prueba. Premium añade las tareas que se ejecutan solas y algunos límites más altos.",
@@ -34,8 +33,6 @@
   "a898f59eafb1": "Cualquier fecha, hora y zona horaria",
   "a1172345e34b": "Copias programadas, segundo disco, Cápsula del tiempo",
   "c431bbffa908": "Limpieza, migración, exportación, Hoarder y más",
-  "2ee3ba8c9aa1": "Las 21 funciones Premium ↓",
-  "49d55544fc53": "Las mismas 21 funciones que verás en la bienvenida de la app. Abre una función para explorarla.",
   "77c992eb7a5a": "Un clic oculta nombres, direcciones de correo, números de teléfono y direcciones postales en toda la app, para compartir pantalla, grabaciones y capturas.",
   "62bfb7f9abe8": "Archiva correo y elimínalo del servidor en un solo paso, para una selección o una cuenta entera. Una copia del servidor se elimina solo después de comprobar su copia guardada.",
   "aca17c28f003": "MailVault es gratis de usar, sin límite de tiempo: leer y redactar correo, búsqueda, todas tus cuentas y copias manuales ilimitadas. Premium, opcional, añade copias programadas, copia en otro disco, migración, reglas de limpieza, Cápsula del tiempo y exportación a imagen/HTML por $4/mes o $25/año, con 14 días de prueba gratis en el plan anual.",
@@ -53,7 +50,6 @@
   "83c569ae4326": "En vivo en GitHub",
   "001d13579edf": "Importar archivos PST",
   "de89923a5b4e": "Importar perfiles de Outlook o Thunderbird",
-  "1c4838fac2a4": "No puede leer archivos PST, perfiles de Outlook ni perfiles de Thunderbird. Si tu correo antiguo solo existe en esos formatos, MailStore Home u otro conversor tiene que sacarlo primero.",
   "6ae658ef81e0": "No puede abrir directamente los archivos de archivo de MailStore.",
   "8874a9441ff3": "No tiene un archivo compartido para varias personas, ni políticas de retención, ni bloqueo legal. Para una empresa, mira MailStore Server o un archivo de cumplimiento normativo.",
   "96163135e9f1": "La búsqueda en adjuntos, las copias programadas y las reglas de limpieza son Premium.",
@@ -165,5 +161,7 @@
   "af5cd88ef23b": "Si usas MailVault en el móvil, configúralo escaneando el código que aparece en tu ordenador. Tus grupos vienen contigo: el orden, las cuentas, el color, el emoji y cuáles están plegados.",
   "a59b01f71503": "Todo lo de Gratis, más estas 22 funciones. Selecciona una para ver cómo funciona.",
   "ccb73661aa3d": "Las 22 funciones Premium ↓",
-  "d7c6667a0f51": "Las mismas 22 funciones que verás en la bienvenida de la app. Abre una función para explorarla."
+  "d7c6667a0f51": "Las mismas 22 funciones que verás en la bienvenida de la app. Abre una función para explorarla.",
+  "9c412fec1d22": "Importar desde Outlook o Thunderbird",
+  "c7dc8d6e874c": "Trae el correo de archivos PST y OLM y de perfiles de Thunderbird, a tus carpetas o como carpetas propias en este equipo."
 }

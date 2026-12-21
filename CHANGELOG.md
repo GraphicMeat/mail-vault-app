@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.28.1] - 2026-12-21
+
 - Fixed: a backup of a very large folder (such as Gmail's All Mail) stopped after about 15 minutes with only part of the mail saved, although it was still downloading. Every saved message now counts as progress, so the backup keeps going. Backup status and the Stop button are also answered at once while a large folder is being worked through.
 - Changed: on macOS, the window can be moved from the whole header of the sidebar, the message list and the message, not only from the gaps between controls.
 
