@@ -57,6 +57,7 @@ let bridge;
 const methods = method => calls.filter(([name]) => name === method).map(([, params]) => params);
 
 beforeEach(async () => {
+  sessionStorage.clear();
   vi.resetModules();
   bridge = await import('../nativeSyncContext.js');
   calls.length = 0;
@@ -83,6 +84,21 @@ describe('native sync context and intent bridge', () => {
     expect(second).toMatchObject({ phase: 'resume', launchId: first.launchId,
       revision: first.revision + 1 });
     expect(methods('daemon_channel_notify')).toHaveLength(2);
+  });
+
+  // A reload keeps the shell and its socket, and the daemon lets only the launch that owns the socket
+  // go on, at a higher revision. A new identity was refused until the app restarted.
+  it('goes on as the same launch after the page reloads', async () => {
+    await bridge.connectNativeSync({ channelChanged: true });
+    await bridge.observeNativeView({ accountId: 'b', mailbox: 'INBOX' });
+    const before = methods('sync.context').at(-1);
+    vi.resetModules();
+    const reloaded = await import('../nativeSyncContext.js');
+    await reloaded.connectNativeSync({ channelChanged: true });
+    const owner = methods('daemon_channel_notify').at(-1).params;
+    expect(owner.launchId).toBe(before.launchId);
+    expect(owner.revision).toBeGreaterThan(before.revision);
+    expect(methods('sync.context').at(-1)).toMatchObject({ phase: 'resume', launchId: before.launchId });
   });
 
   it('sends strict unified and subtree view facts while preserving the launch ID', async () => {

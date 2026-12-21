@@ -37,6 +37,7 @@
 - Changed: Account tree is in the first row of Settings, Appearance, Sidebar, Sidebar folders. Trying the account switcher no longer drops it: going back to the account list brings the tree back.
 - Fixed: on the phone, Settings, Appearance offered two choices that did nothing there, Smart folders and "Highlight the account in the sidebar". They show on the desktop only.
 - Fixed: after a launch into All Inboxes, Move said "No folders found" and Spam was missing until you opened the message's account. Both now have every account's folders, on the phone too.
+- Fixed: after MailVault reloaded its window, for example to finish restoring a backup, refreshing mail failed until you restarted the app.
 - Fixed: when macOS refused access to a new mail storage folder, the move was reported as failed, but after the next restart MailVault worked in the copy it had left there. It now stays with the folder your mail is in.
 - Fixed: the M key in All Inboxes listed the first account's folders for a message from another account.
 - Fixed: moving an email to Spam or another folder when the server no longer had it in the folder shown said "Moved", and its Undo then failed. MailVault now finds the email in the folder that has it and moves it from there, and Undo puts it back. If it cannot tell which one, the email stays in the list and MailVault says why.

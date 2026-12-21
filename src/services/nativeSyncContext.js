@@ -8,10 +8,14 @@ import { adoptGraphFolderKeys, adoptGraphFolderKeysFromListing } from './workflo
 import { accountExpectedContext } from './db/accounts.js';
 import * as api from './api.js';
 
-// One launch identity belongs to the main window process, including hook remounts.
-const launchId = globalThis.crypto?.randomUUID?.() || `sync-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-let revision = 0;
-let started = false;
+// One launch identity belongs to the main window process, including hook remounts and page reloads:
+// the shell keeps its daemon socket across a reload, and the daemon takes only this launch on it, at a
+// higher revision. Session storage lives exactly that long.
+const SESSION_KEY = 'mailvault-native-sync';
+const resumed = readSession();
+const launchId = resumed?.launchId || globalThis.crypto?.randomUUID?.() || `sync-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+let revision = resumed?.revision || 0;
+let started = !!resumed;
 let ready = false;
 let instanceId = null;
 let view = null;
@@ -21,6 +25,19 @@ let serial = Promise.resolve();
 let ownerListener = null;
 const ownerWaiters = new Set();
 const terminal = new Set(['complete', 'failed']);
+
+function readSession() {
+  try {
+    const held = JSON.parse(globalThis.sessionStorage.getItem(SESSION_KEY));
+    return typeof held?.launchId === 'string' && Number.isSafeInteger(held.revision) ? held : null;
+  } catch { return null; }
+}
+
+function advanceRevision() {
+  revision += 1;
+  try { globalThis.sessionStorage.setItem(SESSION_KEY, JSON.stringify({ launchId, revision })); }
+  catch { /* a reload then starts a new launch */ }
+}
 
 function queued(work) {
   serial = serial.catch(() => {}).then(work);
@@ -138,7 +155,7 @@ export function connectNativeSync({ channelChanged = false } = {}) {
     instanceId = status.instanceId;
     try { await graphReady(); }
     catch (error) { console.warn('[sync] Graph readiness could not be confirmed:', error); }
-    revision += 1;
+    advanceRevision();
     const phase = started ? 'resume' : 'start';
     started = true;
     if (!hadOwner || channelChanged || changedInstance) await attachOwner(instanceId, revision);
@@ -156,7 +173,7 @@ export function observeNativeView(next = currentNativeView()) {
   view = next;
   if (!ready) return serial;
   return queued(async () => {
-    revision += 1;
+    advanceRevision();
     await sendContext('resume');
   });
 }
