@@ -19,6 +19,7 @@
 //! is that call plus the custody entry's flags, both under `WRITER` — the
 //! app's mark read/unread and the backup run's reconcile both go through it.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -314,17 +315,41 @@ fn apply_files(reg: &VaultRegistry, dirs: &Dirs, changes: &[FlagChange]) -> Appl
 /// `None` when it already said this. The vault's copy is re-filed through
 /// `message_store::set_flags_at`, by the same rule.
 fn rename_for(path: &Path, change: &FlagChange) -> Result<Option<String>, String> {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
-    let current = crate::maildir::mirror_flags(&name);
-    let new_name = crate::maildir::mirror_filename(change.uid, &merge_flags(&current, &change.over(&current)));
-    if new_name == name {
-        return Ok(None);
-    }
+    let Some(new_name) = mirror_name_under(path, change) else { return Ok(None) };
     fs::rename(path, path.with_file_name(&new_name)).map_err(|e| e.to_string())?;
     Ok(Some(new_name))
+}
+
+/// The name `change` gives the mirror file `path`, `None` when it has it.
+fn mirror_name_under(path: &Path, change: &FlagChange) -> Option<String> {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let current = crate::maildir::mirror_flags(&name);
+    let new_name = crate::maildir::mirror_filename(change.uid, &merge_flags(&current, &change.over(&current)));
+    (new_name != name).then_some(new_name)
+}
+
+/// The uids of `changes` whose vault or mirror file does not say so yet: one
+/// listing of each side, no lock, nothing written. What a whole folder's
+/// catch-up is cut down to before `apply_local` and `apply_mirror` see it;
+/// the custody half is `custody::entries::flags_behind`.
+pub fn files_behind(dirs: &Dirs, changes: &[FlagChange]) -> HashSet<u32> {
+    let vault = crate::message_store::flag_paths(&dirs.root, &dirs.account_id, &dirs.mailbox);
+    let mirror = match (&dirs.mirror_root, &dirs.mirror_cur) {
+        (Some(root), Some(cur)) => crate::mirror_mutation::MirrorRoot::resolve(root)
+            .and_then(|handle| handle.rebase(root, cur))
+            .map(|cur| mirror_file_map(&cur))
+            .unwrap_or_default(),
+        _ => Default::default(),
+    };
+    changes
+        .iter()
+        .filter(|c| {
+            vault.get(&c.uid).is_some_and(|path| {
+                crate::message_store::flags_differ_at(path, c.uid, |current| merge_flags(current, &c.over(current)))
+            }) || mirror.get(&c.uid).is_some_and(|path| mirror_name_under(path, c).is_some())
+        })
+        .map(|c| c.uid)
+        .collect()
 }
 
 /// One mailbox path change. The JS sends one pair per renamed folder AND one
@@ -915,6 +940,24 @@ mod tests {
         let applied = apply_in(&f.reg, d, &[change(9, &["\\Seen"]), change(10, &["\\Seen"])]);
 
         assert_eq!(applied, Applied::default());
+    }
+
+    /// Each side can be the one that is behind, and what is left out is
+    /// exactly what a write would not have changed.
+    #[test]
+    fn files_behind_names_only_the_copies_a_write_would_change() {
+        let f = fixture();
+        let d = &f.dirs;
+        let mirror = d.mirror_cur.as_ref().unwrap();
+        for (uid, vault, copy) in [(1, "AS", "AS"), (2, "A", "AS"), (3, "AS", "A"), (4, "AFS", "AFS")] {
+            fs::write(d.cur.join(format!("{uid}{INFO_PREFIX}{vault}.eml")), b"body").unwrap();
+            fs::write(mirror.join(format!("{uid}{INFO_PREFIX}{copy}.eml")), b"body").unwrap();
+        }
+        let changes: Vec<FlagChange> = (1..=5).map(|uid| change(uid, &["\\Seen", "archived"])).collect();
+
+        assert_eq!(files_behind(d, &changes), HashSet::from([2, 3, 4]), "1 matches, 5 is not held");
+        apply_in(&f.reg, d, &changes);
+        assert!(files_behind(d, &changes).is_empty(), "nothing is behind once written");
     }
 
     #[test]

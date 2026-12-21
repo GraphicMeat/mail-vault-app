@@ -391,7 +391,7 @@ pub(crate) fn pause(held: Duration) {
 
 /// `with_conn`, and how long `f` held the lock.
 #[track_caller]
-fn timed_page<T>(state: &DaemonState, f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<(T, Duration), String> {
+pub(crate) fn timed_page<T>(state: &DaemonState, f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<(T, Duration), String> {
     with_conn(state, |c| {
         let start = Instant::now();
         Ok((f(c)?, start.elapsed()))

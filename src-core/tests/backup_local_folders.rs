@@ -99,6 +99,7 @@ impl Run {
             }),
             pulse: Arc::new(|| {}),
             apply_flags: Arc::new(|_, _| Ok(Applied::default())),
+            custody_behind: Arc::new(|_, _| Ok(Default::default())),
             limit: None,
         }
     }

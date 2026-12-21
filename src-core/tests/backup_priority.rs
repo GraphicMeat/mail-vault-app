@@ -45,6 +45,7 @@ async fn full_backup_fetches_on_background_with_all_priority_leases_held() {
         on_progress: Arc::new(move |p| sink.lock().unwrap().push(p)),
         pulse: Arc::new(|| {}),
         apply_flags: Arc::new(|_, _| Ok(Default::default())),
+        custody_behind: Arc::new(|_, _| Ok(Default::default())),
         archive_ctx: Arc::new(ArchiveCtx {
             root: vault.path().into(),
             pool: pool.clone(),
