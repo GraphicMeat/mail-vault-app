@@ -355,10 +355,14 @@ export function register({ test, mock }) {
     27,
     launch,
     'Moved a message to Suppliers and checked destination feedback.',
-    async ({ btn, c, tid, see }) => {
+    async ({ btn, c, f, tid, see }) => {
       await tid('attachment-item').first().waitFor();
-      if (await btn('Actions for this email').isVisible()) await c('Actions for this email');
-      await c('Move');
+      const more = f.locator('.email-action-bar .quick-actions-trigger').first();
+      if (await btn('Move').isVisible()) await c('Move');
+      else {
+        await more.click();
+        await f.getByRole('menuitem', { name: 'Move', exact: true }).click();
+      }
       await tid('move-folder-option').filter({ hasText: 'Suppliers' }).click();
       await see(/Moved.*Suppliers|Moved to|Undo/);
     },

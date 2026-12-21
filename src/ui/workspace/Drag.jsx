@@ -52,7 +52,7 @@ export const ActionOrder = function ActionOrder({ entries, onReorder, onRemove, 
                   <GripVertical size={12} />
                 </Button>
                 <Text className="quick-actions-chip-name">{entry.label}</Text>
-                {palette === 'custom' && (
+                {palette === 'custom' && entry.editorColor && (
                   <Field
                     type="color"
                     className="quick-actions-chip-color"

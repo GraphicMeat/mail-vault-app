@@ -124,10 +124,10 @@ describe('folder mode cards', () => {
   const cards = () => within(screen.getByRole('group', { name: 'Sidebar folders' })).getAllByRole('button');
 
   it('offers every folder mode, Account tree included', () => {
-    expect(SIDEBAR_FOLDERS).toEqual(['shared', 'separate', 'nested', 'pinned', 'smart', 'tabs', 'tree']);
+    expect(SIDEBAR_FOLDERS).toEqual(['shared', 'tree', 'separate', 'nested', 'pinned', 'smart', 'tabs']);
     render(<WorkspaceView values={values} onChange={() => {}} rows={['sidebarFolders']} />);
     expect(cards().map(card => card.getAttribute('aria-label')))
-      .toEqual(['With accounts', 'Own section', 'Under the account', 'Pinned only', 'Smart', 'Tabs', 'Account tree']);
+      .toEqual(['With accounts', 'Account tree', 'Own section', 'Under the account', 'Pinned only', 'Smart', 'Tabs']);
   });
 
   it('folder mode cards render sample folder names', () => {
@@ -172,7 +172,7 @@ describe('folder mode cards', () => {
   it('turns off the two modes that need the account list while the switcher is chosen', () => {
     render(<WorkspaceView values={{ ...values, sidebarAccounts: 'switcher', sidebarFolders: 'tree' }} onChange={() => {}} rows={['sidebarFolders']} />);
     const disabled = cards().filter(card => card.disabled).map(card => card.getAttribute('aria-label'));
-    expect(disabled).toEqual(['Under the account', 'Account tree']);
+    expect(disabled).toEqual(['Account tree', 'Under the account']);
     expect(cards().find(card => card.getAttribute('aria-label') === 'Account tree').getAttribute('aria-pressed')).toBe('false');
     expect(cards().find(card => card.getAttribute('aria-label') === 'Own section').getAttribute('aria-pressed')).toBe('true');
   });

@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import { build, preview } from 'vite';
 import { phoneConfig } from '../../vite.mobile.config.js';
 import { assertSidebarFooter } from './sidebarFooter.js';
+import { assertReaderActions, pageExecutor, pageShots } from './readerActions.js';
 
 async function bounds(locator) {
   await locator.waitFor();
@@ -194,6 +195,11 @@ async function checkPhone(browser, url, width, height, layout) {
     assert.equal(request.accountId, 'a3');
     assert.equal(request.folder, 'Archive');
     await reader.waitFor();
+    await page.evaluate(async () => {
+      window.__SETTINGS_STORE__ = (await window.loadSettingsStore()).useSettingsStore;
+    });
+    console.log('Reader actions', layout, width,
+      await assertReaderActions(pageExecutor(page), pageShots(page, `phone-${layout}-${width}`)));
     if (duo) {
       await checkRail(page, true);
       await checkReaderActions(page, request);

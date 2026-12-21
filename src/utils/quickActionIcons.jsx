@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   AlarmClock, Archive, ArchiveRestore, BookmarkCheck, BookmarkPlus, Code, ExternalLink, FileText, FolderInput, FolderOpen, Forward, ImageDown,
-  Mail, MailOpen, MailPlus, MailX, Moon, Reply, ReplyAll, ShieldAlert, ShieldX, Star, Sun, Tag, Trash2, UploadCloud,
+  Mail, MailOpen, MailPlus, MailX, Moon, MoveHorizontal, Reply, ReplyAll, SeparatorVertical, ShieldAlert, ShieldX, Star, Sun, Tag, Trash2, UploadCloud,
 } from 'lucide-react';
 
 // The list row's own star draws a starred message this way too.
@@ -16,6 +16,7 @@ export const QUICK_ACTION_ICONS = {
   export: ImageDown, newMessage: MailPlus, open: ExternalLink, source: Code, theme: Moon,
   snooze: AlarmClock, unsubscribe: MailX, goToMailbox: FolderOpen,
   keep: BookmarkPlus, unkeep: BookmarkCheck, putBack: UploadCloud,
+  spacer: MoveHorizontal, divider: SeparatorVertical,
 };
 
 // The glyph for one action on a target in this state. A toggling star or

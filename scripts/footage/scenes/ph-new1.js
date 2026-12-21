@@ -193,7 +193,7 @@ async function openExport(take) {
   if (visible) {
     await take.click(inline, 'export');
   } else {
-    await take.click('.email-action-bar .email-action-main .quick-actions-trigger', 'actions-more');
+    await take.click('.email-action-bar .quick-actions-trigger', 'actions-more');
     await take.waitFor(() => !!document.querySelector('[role="menu"] [data-quick-action="export"]')?.offsetHeight, 'export in menu', 5000);
     await take.hold(500);
     await take.click('[role="menu"] [data-quick-action="export"]', 'export');

@@ -62,7 +62,6 @@
 .onboarding-sample-actions { margin-top: 8px; }
 .onboarding-sample-actions .email-action-button { max-width: 100%; padding: 5px 6px; min-height: 30px; gap: 4px; white-space: normal; overflow-wrap: anywhere; }
 .onboarding-sample-actions .email-action-button > span { min-width: 0; }
-.onboarding-sample-actions .email-action-tools { max-width: 100%; }
 .onboarding-sample-body { margin-top: 12px; padding: 16px 12px; border-radius: 6px; font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
 .onboarding-sample-panes[data-layout="two-column"] .onboarding-sample-list { width: auto; height: 40%; flex-shrink: 0; border-right: 0; border-bottom: 1px solid var(--mail-border); }
 .onboarding-sample-chat { flex: 1; min-height: 0; overflow-y: auto; }

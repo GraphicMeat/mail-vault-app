@@ -272,14 +272,14 @@ async function run(device, section) {
     if (section === 'sidebar') {
       await check(
         12,
-        'Applied all seven folder arrangements, checking the active layout each time.',
+        'Applied every folder arrangement, checking the active layout each time.',
         async () => {
           for (const [name, id] of Object.entries({
             'With accounts': 'shared',
             'Under the account': 'nested',
             'Account tree': 'tree',
             'Pinned only': 'pinned',
-            Smart: 'smart',
+            ...(device === 'desktop' && { Smart: 'smart' }),
             Tabs: 'tabs',
             'Own section': 'separate',
           }))
@@ -353,16 +353,16 @@ async function run(device, section) {
           if (n === 20) assert.notEqual(await liveGrid.getAttribute('data-dense'), null);
           return key;
         });
-      await check(22, 'Turned on row tint and the left bar. Turned off sidebar highlighting.', async () => {
+      await check(22, 'Changed row tint, the left bar and, on desktop, sidebar highlighting.', async () => {
         for (const label of [
           'Tint rows in the account color',
           'Color bar on the left edge',
-          'Highlight the account in the sidebar',
+          ...(device === 'desktop' ? ['Highlight the account in the sidebar'] : []),
         ])
           await toggle(label);
         await liveGrid.getByTestId('row-account-tint').first().waitFor({ state: 'attached' });
         await liveGrid.getByTestId('row-account-bar').first().waitFor({ state: 'attached' });
-        return ['accountRowMarks.tint', 'accountRowMarks.bar', 'accountRowMarks.sidebar'];
+        return ['accountRowMarks.tint', 'accountRowMarks.bar', ...(device === 'desktop' ? ['accountRowMarks.sidebar'] : [])];
       });
     }
     if (section === 'reading' || section === 'date-time') {

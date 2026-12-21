@@ -1,6 +1,6 @@
 // Run against a packaged MailVault preview on localhost. This script does
 // not rebuild the demo, overwrite manual ratings, or touch the live profile.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -22,10 +22,14 @@ function run(name, args = [], output) {
   if (result.error) throw result.error;
   if (result.status !== 0) failed = true;
 }
+// The option walk has no report to merge, so it runs beside the audits.
+const appearance = spawn(process.execPath, [join(here, 'appearance.mjs')], { env, stdio: 'inherit' });
+const walked = new Promise((done) => appearance.on('close', done).on('error', done));
 try {
   for (const name of ['preferences', 'accounts', 'system', 'features'])
     run(name, [], join(dir, 'df98-' + name + '.json'));
   run('report', [dest, dir]);
+  if ((await walked) !== 0) failed = true;
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

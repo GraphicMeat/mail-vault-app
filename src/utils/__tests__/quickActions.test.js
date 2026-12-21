@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_QUICK_ACTIONS,
+  QUICK_ACTION_MARKS,
   QUICK_ACTION_TYPES,
+  drawnQuickActions,
+  newQuickActionMark,
   QUICK_ACTION_ORDER,
   RADIAL_CATEGORIES,
   currentQuickActionScope,
@@ -534,5 +537,45 @@ describe('per-view overrides are sparse', () => {
       expect(outlook.overrides[key][surface].mode, surface).toBeUndefined();
       expect(outlook.overrides[key][surface].palette, surface).toBeUndefined();
     }
+  });
+});
+
+describe('spacers and dividers', () => {
+  const entries = (...actions) => actions.map((action, index) => ({ id: QUICK_ACTION_MARKS.includes(action) ? `${action}:${index}` : action, action }));
+  const actions = list => list.map(entry => entry.action);
+
+  it('keeps every spacer and divider of a saved list, in place, on every surface and in a view', () => {
+    const mine = entries('spacer', 'archive', 'divider', 'star', 'spacer', 'divider');
+    const saved = QUICK_ACTION_SURFACES.reduce((value, surface) => setQuickActionSurface(value, surface, null, { entries: mine }), normalizeQuickActions({}));
+    for (const surface of QUICK_ACTION_SURFACES) expect(saved.defaults[surface].entries).toEqual(mine);
+    expect(normalizeQuickActions(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+    const scope = { kind: 'mailbox', accountId: 'a', mailbox: 'INBOX', view: 'list', viewMode: 'all' };
+    const own = entries('divider', 'archive', 'spacer', 'spacer');
+    const scoped = setQuickActionSurface(saved, 'reader', scope, { ...saved.defaults.reader, entries: own });
+    expect(resolveQuickActions(scoped, 'reader', scope).config.entries).toEqual(own);
+  });
+
+  it('makes a new one each time, never one already there', () => {
+    let list = entries('archive');
+    for (let i = 0; i < 3; i++) list = insertQuickActionEntry(list, newQuickActionMark(list, 'spacer'));
+    list = list.filter(entry => entry.id !== 'spacer:2');
+    list = insertQuickActionEntry(list, newQuickActionMark(list, 'spacer'));
+    expect(actions(list)).toEqual(['archive', 'spacer', 'spacer', 'spacer']);
+    expect(new Set(list.map(entry => entry.id)).size).toBe(4);
+  });
+
+  it('is never the favorite, and does not move where a new action goes', () => {
+    const { defaults } = normalizeQuickActions({ defaults: { reader: { entries: entries('spacer', 'delete', 'star'), favoriteId: 'spacer:0' } } });
+    expect(defaults.reader.favoriteId).toBe('star');
+    expect(actions(insertQuickActionEntry(entries('reply', 'divider', 'archive', 'spacer', 'export'), { id: 'open', action: 'open' })))
+      .toEqual(['reply', 'divider', 'archive', 'spacer', 'open', 'export']);
+  });
+
+  it('draws what was placed, less the divider of a group with nothing to show', () => {
+    const drawn = (list, ...hidden) => actions(drawnQuickActions(entries(...list), entry => !hidden.includes(entry.action)));
+    expect(drawn(['reply', 'divider'])).toEqual(['reply', 'divider']);
+    expect(drawn(['spacer', 'reply', 'spacer', 'spacer', 'star'])).toEqual(['spacer', 'reply', 'spacer', 'spacer', 'star']);
+    expect(drawn(['reply', 'divider', 'archive', 'move', 'divider', 'star'], 'archive', 'move')).toEqual(['reply', 'divider', 'star']);
+    expect(drawn(['archive', 'divider', 'star'], 'archive')).toEqual(['star']);
   });
 });

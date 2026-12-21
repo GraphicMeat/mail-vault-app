@@ -3,6 +3,8 @@ import { useSettingsStore, normalizeListPreviewLines, getAccountColor } from '..
 import { PREVIEW_ACCOUNTS } from '../../data/previewMail';
 import { SampleConversation } from '../ui/SampleConversation';
 import { IS_LINUX } from '../../utils/menuBar';
+import { ACCOUNT_ROW_MARKS } from '../../utils/accountRowMarks';
+import { SIDEBAR_FOLDERS } from '../../utils/sidebarLayouts';
 import { WORKSPACE_ROWS, WorkspaceView } from './views/WorkspaceView';
 import { DesktopViewEnv } from './DesktopViewEnv';
 
@@ -12,6 +14,8 @@ const only = rows => rows.filter(key => {
   if (key === 'sidebarBackupStatusLocation') return !import.meta.env.ARIA_PHONE;
   return true;
 });
+// A phone has no pointer to light an account with, and its engine no folder dates for Smart (folderActivity.js).
+const offered = (options, not) => (import.meta.env.ARIA_PHONE ? options.filter(option => option !== not) : options);
 const setterOf = key => `set${key[0].toUpperCase()}${key.slice(1)}`;
 
 /** Desktop's container: the settings store over WorkspaceView; `rows`: the page's rows (all by default). */
@@ -21,7 +25,7 @@ export function WorkspaceSettings({ windowIsNarrow, rows = WORKSPACE_ROWS }) {
   return (
     <DesktopViewEnv>
       <WorkspaceView values={values} onChange={(key, value) => settings[setterOf(key)](value)} rows={only(rows)}
-        windowIsNarrow={windowIsNarrow}
+        windowIsNarrow={windowIsNarrow} folderModes={offered(SIDEBAR_FOLDERS, 'smart')} accountMarks={offered(ACCOUNT_ROW_MARKS, 'sidebar')}
         preview={{ accounts: PREVIEW_ACCOUNTS, accountColor: account => getAccountColor({}, account), chatSample: <SampleConversation compact /> }} />
     </DesktopViewEnv>
   );

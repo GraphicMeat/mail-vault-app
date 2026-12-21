@@ -5,7 +5,9 @@
 // apps draw one wheel from one stylesheet. The translator comes from views/viewContext.
 // `forceRadial` skips the window-size gate for a wheel (a phone is narrower than the 420px the
 // desktop wheel needs); `data-hot` on a wedge lights it as hover does, for a touch that slides
-// over wedges (a touch never hovers).
+// over wedges (a touch never hovers). `MenuSheet` (title, onClose, children) is the sheet the menu
+// trigger opens, handed in because it is the desktop's and reaches its i18n; without one the menu
+// is a popover, as it always is at the pointer.
 import React, {
   createContext,
   useCallback,
@@ -30,12 +32,16 @@ import {
 import { Popover } from "./ui/Popover";
 import { useT } from "./settings/views/viewContext";
 import { quickActionColorFor } from "../utils/quickActionColors";
-import { groupRadialEntries } from "../utils/quickActions";
+import { drawnQuickActions, groupRadialEntries, isQuickActionMark } from "../utils/quickActions";
 import "../styles/quick-actions.css";
 
 const DESTRUCTIVE = new Set(["delete", "deleteServer", "deleteEverywhere"]);
 const UNSAFE_FAVORITE = new Set([...DESTRUCTIVE, "unarchive"]);
 const PAGE_SIZE = 8;
+// A spacer's narrowest, and the menu trigger an overflowing bar ends in: 44px in a phone's
+// reader (responsive.css), 32px in the selection bar.
+const SPACER_WIDTH = 8;
+const TRIGGER_WIDTH = { reader: 44, selection: 32 };
 const CATEGORY_ICONS = {
   send: Send,
   mark: MailCheck,
@@ -305,6 +311,9 @@ export function QuickActionsConfigured({
   preview = false,
   openAt,
   forceRadial = false,
+  MenuSheet,
+  menuTitle,
+  menuHeader,
 }) {
   const t = useT();
   const triggerRef = useRef(null);
@@ -333,7 +342,7 @@ export function QuickActionsConfigured({
     () => new Map(descriptors.map((item) => [item.id, item])),
     [descriptors],
   );
-  const configured = entries.map((entry) => ({
+  const configured = entries.filter((entry) => !isQuickActionMark(entry)).map((entry) => ({
     entry,
     descriptor: available.get(entry.id),
   })).filter((item) => item.descriptor && !item.descriptor.hidden);
@@ -347,6 +356,7 @@ export function QuickActionsConfigured({
   const radialFits = forceRadial || typeof window !== "undefined" &&
     window.innerWidth >= 420 && window.innerHeight >= 430;
   const radial = mode === "radial" && (radialFits || preview);
+  const sheet = !!MenuSheet && !radial && !atPointer;
   const inPlace = useContext(QuickActionWheelInPlace) && preview && radial;
   const requestedInlineLimit = inlineLimit
     ? Math.max(1, Math.min(6, Number(inlineLimit)))
@@ -358,8 +368,8 @@ export function QuickActionsConfigured({
     0,
     Math.min(requestedInlineLimit, fittedInlineLimit),
   );
-  const inlineIdentity = configured.map((item) =>
-    `${item.entry.id}:${item.descriptor.label}`
+  const inlineIdentity = entries.map((entry) =>
+    `${entry.id}:${available.get(entry.id)?.hidden ? "" : available.get(entry.id)?.label}`
   ).join("|");
   const inlineOverflow = mode === "inline" && configured.length > maxInline;
   const remaining = atPointer
@@ -369,6 +379,30 @@ export function QuickActionsConfigured({
     : mode === "inline"
     ? configured.slice(maxInline)
     : configured;
+  const items = new Map(configured.map((item) => [item.entry.id, item]));
+  const drawn = drawnQuickActions(entries, (entry) => items.has(entry.id));
+  // The bar's run: up to the first action that does not fit, no mark left hanging before More.
+  const strip = inlineOverflow
+    ? drawn.slice(0, drawn.findIndex((entry) => entry.id === configured[maxInline].entry.id))
+    : drawn;
+  while (inlineOverflow && isQuickActionMark(strip.at(-1))) strip.pop();
+  // The menu's groups: the person's own marks split them; with none, deletes sit apart in the sheet.
+  const menuGroups = () => {
+    const rest = new Set(remaining);
+    const groups = [];
+    let group = null;
+    for (const entry of drawn) {
+      if (isQuickActionMark(entry)) group = null;
+      else if (rest.has(items.get(entry.id))) {
+        if (!group) groups.push(group = []);
+        group.push(items.get(entry.id));
+      }
+    }
+    if (!sheet || entries.some(isQuickActionMark)) return groups;
+    return [false, true].map((danger) =>
+      remaining.filter((item) => DESTRUCTIVE.has(item.entry.action) === danger)
+    ).filter((members) => members.length);
+  };
   const categories = radial && config?.radialLayout === "categories";
   const radialSize = categories ? CATEGORY_WHEEL_SIZE : WHEEL_SIZE;
   const paged = radial && !categories && config?.radialPagination;
@@ -412,6 +446,18 @@ export function QuickActionsConfigured({
   const shouldShowMenu = mode === "menu" || mode === "radial" ||
     mode === "favorite-menu" || inlineOverflow;
   const availableInlineWidth = inlineAvailableWidth ?? parentAvailableWidth;
+  // A reader's bar fills its row, so its own box is the room. A new width measures again
+  // from every action shown: a bubble's bar is only as wide as what it holds.
+  const [roomPass, setRoomPass] = useState(0);
+  const measuresBar = surface === "reader" && mode === "inline" && !inlineAvailableWidth;
+  const drawsBar = configured.length > 0;
+  useEffect(() => {
+    const bar = actionsRef.current?.parentElement;
+    if (!measuresBar || !drawsBar || !bar || typeof ResizeObserver !== "function") return undefined;
+    const observer = new ResizeObserver(() => setRoomPass((pass) => pass + 1));
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [measuresBar, drawsBar]);
 
   useEffect(() => {
     if (
@@ -446,35 +492,44 @@ export function QuickActionsConfigured({
     display,
     inlineIdentity,
     mode,
+    roomPass,
   ]);
   useLayoutEffect(() => {
+    const bar = actionsRef.current;
     if (
-      mode !== "inline" || !availableInlineWidth || !actionsRef.current ||
-      fittedInlineLimit !== requestedInlineLimit
-    ) {
-      return;
-    }
-    const buttons = [
-      ...actionsRef.current.querySelectorAll(".quick-action-button"),
-    ];
-    const widths = buttons.map((button) =>
-      button.getBoundingClientRect().width
-    );
-    const directWidth = widths.reduce(
-      (sum, width, index) => sum + width + (index ? 2 : 0),
-      0,
-    );
-    const needsOverflow = configured.length > requestedInlineLimit ||
-      directWidth > availableInlineWidth;
-    let used = needsOverflow ? 34 : 0;
+      mode !== "inline" || !bar || fittedInlineLimit !== requestedInlineLimit
+    ) return;
+    // Boxes are measured as painted, computed lengths are not: the text size zooms the page.
+    const zoom = bar.offsetWidth ? bar.getBoundingClientRect().width / bar.offsetWidth : 1;
+    const gap = (parseFloat(getComputedStyle(bar).columnGap) || 2) * zoom;
+    const outer = getComputedStyle(bar.parentElement);
+    const padding = ((parseFloat(outer.paddingLeft) || 0) + (parseFloat(outer.paddingRight) || 0)) * zoom;
+    const room = measuresBar
+      ? bar.parentElement.getBoundingClientRect().width - padding
+      : availableInlineWidth;
+    if (!room || room < 0) return;
+    const widths = [...bar.children].filter((element) =>
+      element.matches(".quick-action-button, [data-quick-action-mark]")
+    ).map((element) => ({
+      action: !element.dataset.quickActionMark,
+      width: element.dataset.quickActionMark === "spacer"
+        ? SPACER_WIDTH * zoom
+        : element.getBoundingClientRect().width,
+    }));
+    const total = widths.reduce((sum, { width }, index) => sum + width + (index ? gap : 0), 0);
+    const overflows = configured.length > requestedInlineLimit || total > room + 0.5;
+    let used = overflows ? (TRIGGER_WIDTH[surface] || 32) * zoom + gap : 0;
     let fit = 0;
-    for (const width of widths) {
-      if (used + width + (fit ? 2 : 0) > availableInlineWidth) break;
-      used += width + (fit ? 2 : 0);
-      fit++;
+    for (const [index, { action, width }] of widths.entries()) {
+      used += width + (index ? gap : 0);
+      if (used > room + 0.5) break;
+      if (action) fit++;
     }
     setFittedInlineLimit(Math.min(requestedInlineLimit, fit));
   }, [
+    roomPass,
+    measuresBar,
+    surface,
     availableInlineWidth,
     configured.length,
     display,
@@ -592,9 +647,14 @@ export function QuickActionsConfigured({
       ? triggerRef.current || event.currentTarget
       : event.currentTarget;
     onActionStart?.(event, confirmationTrigger, item.entry);
+    // What an action opens (a folder or time picker) hangs from the trigger, not from a row of
+    // the sheet that just closed.
+    const from = sheet && opened && triggerRef.current
+      ? Object.create(event, { currentTarget: { value: triggerRef.current } })
+      : event;
     close(item.descriptor.restoreFocus !== false);
     try {
-      Promise.resolve(item.descriptor.onActivate?.(event, item.entry)).catch(
+      Promise.resolve(item.descriptor.onActivate?.(from, item.entry)).catch(
         (error) =>
           console.error(`[QuickActions] ${item.entry.action} failed:`, error),
       );
@@ -604,7 +664,7 @@ export function QuickActionsConfigured({
   };
   const onMenuKeyDown = (event) => {
     if (event.key === "Tab") {
-      if (inPlace) return;
+      if (inPlace || sheet) return;
       event.preventDefault();
       event.stopPropagation();
       close(true);
@@ -654,25 +714,26 @@ export function QuickActionsConfigured({
       buttons[next].focus();
     }
   };
-  const regularButton = (item, menuEntry = false, index = 0) => {
+  const regularButton = (item, menuEntry = false) => {
     const { descriptor, entry: saved } = item;
     const Icon = descriptor.Icon;
     const color = quickActionColorFor(item.entry, config.palette);
     return (
       <button
         key={saved.id}
-        ref={descriptor.buttonRef}
+        ref={menuEntry && sheet ? undefined : descriptor.buttonRef}
         type="button"
         role={menuEntry ? "menuitem" : undefined}
         className={[
-          "quick-action-button",
-          buttonClassName,
+          menuEntry && sheet ? "desk-row" : "quick-action-button",
+          !(menuEntry && sheet) && buttonClassName,
           config.palette === "neutral" &&
             (descriptor.isDestructive || DESTRUCTIVE.has(saved.action))
             ? "quick-action-destructive"
             : "",
         ].filter(Boolean).join(" ")}
         data-quick-action={saved.action}
+        data-destructive={menuEntry && sheet ? DESTRUCTIVE.has(saved.action) : undefined}
         title={descriptor.titleLabel || descriptor.label}
         aria-label={descriptor.titleLabel || descriptor.label}
         aria-expanded={descriptor.expanded}
@@ -680,8 +741,8 @@ export function QuickActionsConfigured({
         style={color ? { "--quick-action-color": color } : undefined}
         onClick={(event) => activate(item, event)}
       >
-        {Icon && display !== "text-only" && (
-          <Icon size={15} aria-hidden="true" />
+        {Icon && (display !== "text-only" || menuEntry) && (
+          <Icon size={menuEntry && sheet ? 18 : 15} aria-hidden="true" />
         )}
         {(display !== "icon-only" || menuEntry) && (
           <span>{descriptor.label}</span>
@@ -877,13 +938,29 @@ export function QuickActionsConfigured({
           : undefined}
       >
         {mode === "inline" &&
-          configured.slice(0, maxInline).map((item, index) =>
-            regularButton(item, false, index)
+          strip.map((entry) => isQuickActionMark(entry)
+            ? (
+              <span
+                key={entry.id}
+                className={`quick-actions-${entry.action}`}
+                data-quick-action-mark={entry.action}
+                {...(entry.action === "divider"
+                  ? { role: "separator", "aria-orientation": "vertical" }
+                  : { "aria-hidden": true })}
+              />
+            )
+            : regularButton(items.get(entry.id))
           )}
         {mode === "favorite-menu" && favorite && regularButton(favorite)}
         {shouldShowMenu && (
           <button
-            ref={triggerRef}
+            ref={(element) => {
+              triggerRef.current = element;
+              // An action that opens a picker hangs it from here while it sits in the sheet.
+              if (sheet) remaining.forEach(({ descriptor }) => {
+                if (descriptor.buttonRef) descriptor.buttonRef.current = element;
+              });
+            }}
             type="button"
             className="quick-actions-trigger"
             aria-label={triggerText}
@@ -899,10 +976,31 @@ export function QuickActionsConfigured({
         )}
         {renderExtra}
       </div>
+      {sheet && opened && (
+        <MenuSheet title={menuTitle || triggerText} onClose={dismiss}>
+          {menuHeader}
+          {/* A section: the React Aria build turns a div with this role into its own flat menu. */}
+          <section
+            ref={panelRef}
+            id={id}
+            role="menu"
+            aria-label={triggerText}
+            onKeyDown={onMenuKeyDown}
+            data-surface={surface}
+            data-quick-actions-preview={preview || undefined}
+          >
+            {menuGroups().map((group) => (
+              <div key={group[0].entry.id} role="group" className="desk-group">
+                {group.map((item) => regularButton(item, true))}
+              </div>
+            ))}
+          </section>
+        </MenuSheet>
+      )}
       <Popover
-        ref={panelRef}
+        ref={sheet ? undefined : panelRef}
         id={id}
-        open={opened}
+        open={opened && !sheet}
         onClose={dismiss}
         handlesTab
         sheet={!radial}
@@ -919,7 +1017,10 @@ export function QuickActionsConfigured({
       >
         {radial
           ? wheel
-          : menuEntries.map((item, index) => regularButton(item, true, index))}
+          : opened && menuGroups().flatMap((group, index) => [
+            index > 0 && <div key={`divider:${group[0].entry.id}`} role="separator" className="quick-actions-rule" />,
+            ...group.map((item) => regularButton(item, true)),
+          ])}
       </Popover>
     </>
   );

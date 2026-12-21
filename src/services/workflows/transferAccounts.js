@@ -12,7 +12,7 @@ import * as keychainSession from '../keychainSession';
 import { collectSettings, applySettings } from '../transfer/settingsTransfer';
 import { useSettingsStore, getAccountColor } from '../../stores/settingsStore';
 import { useThemeStore } from '../../stores/themeStore';
-import { DEFAULT_QUICK_ACTIONS, normalizeQuickActions } from '../../utils/quickActions';
+import { DEFAULT_QUICK_ACTIONS, isQuickActionMark, normalizeQuickActions } from '../../utils/quickActions';
 import { allGroups, groupAccounts } from '../accountGroups';
 
 async function appVersion() {
@@ -174,7 +174,7 @@ function phoneGlobalSettings(s, theme, accounts = []) {
   // (no scopes, layouts or colors, which the phone has no use for and the code has no room for).
   // Only when the person changed it: the desktop's default would map to a set the phone already
   // has under another name, and the phone keeps its own default bar.
-  const reader = normalizeQuickActions(s.quickActions).defaults.reader.entries.map(e => e.action);
+  const reader = normalizeQuickActions(s.quickActions).defaults.reader.entries.filter(e => !isQuickActionMark(e)).map(e => e.action);
   const stock = DEFAULT_QUICK_ACTIONS.defaults.reader.entries.map(e => e.action);
   if (reader.join() !== stock.join()) out.quickActionsReader = reader;
   // The list row's wheel and the selection bar, in desktop's own shape: only a surface the person

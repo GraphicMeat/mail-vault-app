@@ -14,7 +14,7 @@ import { useSettingsStore } from '../../stores/settingsStore';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { previewNotificationSound } from '../../services/api';
 import { applyQuickActionPreset } from '../../utils/quickActionPresets';
-import { resolveQuickActions } from '../../utils/quickActions';
+import { isQuickActionMark, resolveQuickActions } from '../../utils/quickActions';
 import { getSenderName } from '../../utils/emailParser';
 import { displayText } from '../../utils/bidiText';
 import { CompactEmailRow, EmailRow } from '../EmailRow';
@@ -229,7 +229,7 @@ export function ButtonColoursSample({ data, ctx, palette: buttonStyle }) {
   const readerConfig = resolveQuickActions(quick, 'reader').config;
   const newest = data.emails[0];
   // A colour for each button the sample shows (the reader's own, less its tools: dark mode, more).
-  const entries = readerConfig.entries.filter((entry) => QUICK_ACTION_LABELS[entry.action] && !READER_TOOLS.has(entry.action));
+  const entries = readerConfig.entries.filter((entry) => !isQuickActionMark(entry) && QUICK_ACTION_LABELS[entry.action] && !READER_TOOLS.has(entry.action));
   return (
     <div data-testid="button-colours-sample" onClick={stop}>
       <div className="rounded-[10px] border border-mail-border bg-mail-bg overflow-hidden" inert="">

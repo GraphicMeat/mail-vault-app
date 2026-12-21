@@ -31,4 +31,5 @@ window.__TAURI__.core.invoke = async (command, args) => {
   }
   return reply;
 };
+window.loadSettingsStore = () => import('../../src/stores/settingsStore');
 void import('../../src/preview/phone.js');

@@ -279,7 +279,8 @@ describe('workspace action strip (fold slots)', () => {
     const marks = {
       strip: ui('mail/DuoBar.jsx'), edge: ui('mail/DuoBar.jsx'), lead: ui('mail/DuoBar.jsx'),
       'lead-bar': readFileSync(resolve(__dirname, '../../components/EmailList.jsx'), 'utf8'),
-      bar: ui('mail/Reader.jsx'), tools: ui('mail/Reader.jsx'),
+      bar: ui('mail/Reader.jsx'),
+      tools: readFileSync(resolve(__dirname, '../../components/email/EmailActionBar.jsx'), 'utf8'),
       pane: readFileSync(resolve(__dirname, '../../App.jsx'), 'utf8'),
       sheet: ui('mail/Sheet.jsx'),
     };

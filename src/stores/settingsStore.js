@@ -1670,7 +1670,9 @@ export const useSettingsStore = create(
       setSidebarStyle: (style) => set({ sidebarStyle: style === 'tagcloud' ? 'tagcloud' : 'list' }),
       setSidebarAccounts: (accounts) => {
         if (accounts !== 'list' && accounts !== 'switcher') return;
-        set(state => normalizeSidebarParts(accounts, state.sidebarFolders));
+        // The folder choice stays as picked: a switcher only draws the tree and nested as separate
+        // (normalizeSidebarParts), and going back to the list gives them back.
+        set({ sidebarAccounts: accounts });
       },
       // Folders under the account need the account list: refused while the switcher is chosen.
       setSidebarFolders: (folders) => set(state => {

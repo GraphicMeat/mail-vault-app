@@ -83,6 +83,8 @@ export const extraMessages = [
     from: { name: 'Northline Rail', address: 'tickets@northline.example' },
     subject: 'Your train tickets to Copenhagen',
     text: 'Your seats are together in coach 4. You can show the tickets on your phone.',
+    // The one signed message: Appearance > Reading > Signature Display has something to fold.
+    htmlContent: '<p>Your seats are together in coach 4. You can show the tickets on your phone.</p><div class="gmail_signature">Northline Rail<br>Ticket office</div>',
   },
   {
     accountId: travel.id,

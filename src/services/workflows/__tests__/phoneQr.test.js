@@ -94,7 +94,7 @@ it('sends the display, mail and notification settings the phone applies', async 
 it('sends the reader quick actions as their action ids only, not the whole quickActions object', async () => {
   const qa = useSettingsStore.getState().quickActions;
   useSettingsStore.setState({
-    quickActions: { ...qa, defaults: { ...qa.defaults, reader: { ...qa.defaults.reader, entries: [{ id: 'spam', action: 'spam' }, { id: 'reply', action: 'reply' }, { id: 'star', action: 'star' }] } } },
+    quickActions: { ...qa, defaults: { ...qa.defaults, reader: { ...qa.defaults.reader, entries: [{ id: 'spam', action: 'spam' }, { id: 'spacer:1', action: 'spacer' }, { id: 'reply', action: 'reply' }, { id: 'divider:1', action: 'divider' }, { id: 'star', action: 'star' }] } } },
   });
   await phoneQr({ password: 'correct horse battery' });
   const s = sent().settings;

@@ -24,7 +24,6 @@ import { withArchivedState } from '../../utils/quickActionFacts';
 import { displayText } from '../../utils/bidiText';
 import { Sheet } from './Sheet';
 import { listScope, useDeleteShortcut } from './VisibleMail';
-import { useFoldable } from '../workspace/useNarrow';
 
 function keyOf(row) {
   return selectionKey(row, useMailStore.getState());
@@ -402,94 +401,17 @@ export function ThreadPick({ email, picked, onPick, single = false }) {
   );
 }
 
-// The desktop app owns the action list, eligibility checks and execution. Only
-// the default inline layout changes. A custom menu or wheel keeps its own UI.
-export function MessageTools({ email, descriptors, onActionStart, moveButtonRef, display, keepsThread }) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  const button = useRef(null);
-  const main = useFoldable()
-    ? ['forward', 'star']
-    : ['reply', 'replyAll', 'forward', 'star'];
-  // Whole-thread bookmarks live with the thread header, outside "This email".
-  const extras = descriptors.filter(
-    (item) => !main.includes(item.action) && (!keepsThread || item.action !== 'keep'),
-  );
-  const invoke = async (event, item) => {
-    event.stopPropagation();
-    onActionStart?.(event, open ? button.current : event.currentTarget, item);
-    setOpen(false);
-    try {
-      await item.onActivate(event);
-    } catch (error) {
-      useMailStore.setState({ error: error?.message || String(error) });
-    }
-  };
-  const entry = (item, more) => (
-    <button
-      type="button"
-      key={item.id}
-      className={more ? 'desk-row' : 'reader-direct'}
-      data-quick-action={item.action}
-      data-destructive={!!item.isDestructive}
-      title={item.label}
-      aria-label={item.label}
-      disabled={item.disabled}
-      onClick={(e) => invoke(e, item)}
-    >
-      {(more || display !== 'text-only') && item.Icon && <item.Icon size={more ? 18 : 16} />}
-      {(more || display !== 'icon-only') && <span>{item.label}</span>}
-    </button>
-  );
+// Which message a sheet of actions is for.
+export function SheetMessage({ email }) {
   return (
-    <div className="reader-message-tools quick-actions" data-fold-slot="tools">
-      {descriptors.filter((item) => main.includes(item.action)).map((item) => entry(item, false))}
-      {extras.length > 0 && (
-        <button
-          type="button"
-          ref={(el) => {
-            button.current = el;
-            if (moveButtonRef) moveButtonRef.current = el;
-          }}
-          className="reader-direct"
-          title={deskText('Actions for this email')}
-          aria-label={deskText('Actions for this email')}
-          aria-haspopup="dialog"
-          aria-expanded={open || descriptors.some((item) => item.expanded)}
-          onClick={() => setOpen(true)}
-        >
-          <MoreHorizontal size={19} />
-        </button>
-      )}
-      {open && (
-        <Sheet
-          title={t('contacts.scope.email')}
-          onClose={() => {
-            setOpen(false);
-            button.current?.focus();
-          }}
-        >
-          <div className="reader-sheet-message">
-            <strong>
-              <Private kind="name">{getSenderName(email)}</Private>
-            </strong>
-            <time>{formatEmailDate(email.date)}</time>
-            <p>
-              <Private kind="text">{email.subject}</Private>
-            </p>
-          </div>
-          {[false, true].map((danger) => {
-            const group = extras.filter((item) => !!item.isDestructive === danger);
-            return (
-              group.length > 0 && (
-                <div className="desk-group" key={String(danger)}>
-                  {group.map((item) => entry(item, true))}
-                </div>
-              )
-            );
-          })}
-        </Sheet>
-      )}
+    <div className="reader-sheet-message">
+      <strong>
+        <Private kind="name">{getSenderName(email)}</Private>
+      </strong>
+      <time>{email.date && formatEmailDate(email.date)}</time>
+      <p>
+        <Private kind="text">{email.subject}</Private>
+      </p>
     </div>
   );
 }

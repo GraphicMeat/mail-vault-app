@@ -58,6 +58,7 @@ function renderBar(props = {}) {
       singleRecipient={props.singleRecipient ?? false}
       emailThemeDark={props.emailThemeDark ?? false}
       disabled={props.disabled ?? {}}
+      configOverride={props.configOverride}
       {...handlers}
     />
   );
@@ -356,20 +357,23 @@ describe('EmailActionBar — star', () => {
 
 
 describe('reader toolbar action placement', () => {
-  it('keeps common actions visible and focuses the menu with full keyboard navigation', async () => {
+  it('shows every action in its order, and moves through a menu with the keyboard', async () => {
     renderBar();
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Reply', 'Reply All', 'Forward', 'Archive', 'Delete', 'Move', 'Mark unread', 'Dark', 'More']);
+    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(
+      ['Reply', 'Reply All', 'Forward', 'Archive', 'Delete', 'Move', 'Mark unread', 'Open', 'Source', 'Dark']);
+    cleanup();
+    renderBar({ configOverride: { mode: 'menu', palette: 'semantic', favoriteId: null, entries: ['reply', 'open', 'source'].map(id => ({ id, action: id })) } });
     const more = screen.getByRole('button', { name: 'More' });
     fireEvent.click(more);
-    const open = screen.getByRole('menuitem', { name: 'Open' });
-    expect(document.activeElement).toBe(open);
-    fireEvent.keyDown(open, { key: 'End' });
+    const reply = screen.getByRole('menuitem', { name: 'Reply' });
+    expect(document.activeElement).toBe(reply);
+    fireEvent.keyDown(reply, { key: 'End' });
     expect(document.activeElement.textContent).toBe('Source');
     fireEvent.keyDown(document.activeElement, { key: 'Home' });
-    expect(document.activeElement).toBe(open);
-    fireEvent.keyDown(open, { key: 'ArrowDown' });
-    expect(document.activeElement.textContent).toBe('Source');
+    expect(document.activeElement).toBe(reply);
+    fireEvent.keyDown(reply, { key: 'ArrowDown' });
+    expect(document.activeElement.textContent).toBe('Open');
     fireEvent.keyDown(document.activeElement, { key: 'Escape' });
     expect(more.getAttribute('aria-expanded')).toBe('false');
     await waitFor(() => expect(document.activeElement).toBe(more));
@@ -386,8 +390,7 @@ describe('reader toolbar action placement', () => {
       expect(button.querySelector('svg') !== null).toBe(display !== 'text-only');
       expect(button.textContent).toBe(display === 'icon-only' ? '' : label);
     }
-    openMore();
-    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Open', 'Source']);
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
   });
 
   it('anchors the folder picker to Move and exposes its expanded state', () => {

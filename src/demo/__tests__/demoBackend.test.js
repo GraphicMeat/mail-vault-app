@@ -77,6 +77,10 @@ describe('demo mailbox backend', () => {
       .toEqual({ invalidated: true });
     expect(await call('folders.status', { op: 'refresh', accountId, activeMailbox: 'INBOX', mailboxes: [] }))
       .toBeNull();
+    // Smart folders: the newest date of each folder, none for one the demo does not have.
+    const { activity } = await call('folders.activity', { accountId, mailboxes: [{ path: 'INBOX' }, { path: 'Nowhere' }] });
+    expect(Object.keys(activity)).toEqual(['INBOX']);
+    expect(activity.INBOX).toBeGreaterThan(0);
     expect(await call('folders.status', { op: 'invalidate', accountId }))
       .toEqual({ invalidated: true });
   });

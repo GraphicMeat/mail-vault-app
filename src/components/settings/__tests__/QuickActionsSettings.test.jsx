@@ -189,6 +189,30 @@ describe('QuickActionsSettings', () => {
     expect(state.quickActions.defaults.row.entries[0].color).toBe('#ff9900');
   });
 
+  it('adds spacers and dividers like any action, as many as wanted, drawn at once and removable one by one', () => {
+    state.quickActions = {
+      defaults: { reader: { mode: 'inline', entries: [{ id: 'reply', action: 'reply' }, { id: 'star', action: 'star' }], favoriteId: 'reply', palette: 'custom' } },
+      overrides: {},
+    };
+    const view = render(<QuickActionsSettings />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Email reader' }));
+    for (const name of ['Divider', 'Spacer', 'Divider', 'Spacer']) {
+      fireEvent.click(screen.getByRole('button', { name: 'Add action' }));
+      const item = screen.getByRole('button', { name });
+      expect(item.disabled).toBe(false);
+      fireEvent.click(item);
+      view.rerender(<QuickActionsSettings />);
+    }
+    const saved = () => state.quickActions.defaults.reader.entries;
+    expect(saved().map(entry => entry.action)).toEqual(['reply', 'star', 'divider', 'spacer', 'divider', 'spacer']);
+    expect(new Set(saved().map(entry => entry.id)).size).toBe(6);
+    expect([...document.querySelectorAll('.quick-actions-chip-name')].map(chip => chip.textContent)).toEqual(['Reply', 'Star', 'Divider', 'Spacer', 'Divider', 'Spacer']);
+    expect(document.querySelectorAll('.quick-actions-chip-color')).toHaveLength(2);
+    expect([...sampleFrame().querySelectorAll('[data-quick-action-mark]')].map(mark => mark.dataset.quickActionMark)).toEqual(['divider', 'spacer', 'divider', 'spacer']);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove action Divider' })[0]);
+    expect(saved().map(entry => entry.action)).toEqual(['reply', 'star', 'spacer', 'divider', 'spacer']);
+  });
+
   it('uses keyboard-operable radio cards and colors editor rows only for action palettes', () => {
     state.quickActions = {
       defaults: { row: { mode: 'inline', entries: [{ id: 'archive', action: 'archive' }], favoriteId: 'archive', palette: 'semantic' } },

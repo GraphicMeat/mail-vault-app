@@ -24,7 +24,7 @@ it('shows accounts and folders as two rows, each choice with its own sample', ()
   const accounts = within(accountsGroup()).getAllByRole('button');
   const folders = within(foldersGroup()).getAllByRole('button');
   expect(accounts.map(button => button.getAttribute('aria-label'))).toEqual(['workspace.sidebarAccountsList', 'workspace.sidebarAccountsSwitcher']);
-  expect(folders.map(button => button.getAttribute('aria-label'))).toEqual(['workspace.sidebarFoldersShared', 'workspace.sidebarFoldersSeparate', 'workspace.sidebarFoldersNested', 'workspace.sidebarFoldersPinned', 'workspace.sidebarFoldersSmart', 'workspace.sidebarFoldersTabs', 'workspace.sidebarFoldersTree']);
+  expect(folders.map(button => button.getAttribute('aria-label'))).toEqual(['workspace.sidebarFoldersShared', 'workspace.sidebarFoldersTree', 'workspace.sidebarFoldersSeparate', 'workspace.sidebarFoldersNested', 'workspace.sidebarFoldersPinned', 'workspace.sidebarFoldersSmart', 'workspace.sidebarFoldersTabs']);
   for (const button of [...accounts, ...folders]) expect(sampleOf(button).querySelectorAll('.sidebar-layout-sample-row').length).toBeGreaterThan(3);
   expect(accounts[0].getAttribute('aria-pressed')).toBe('true');
   expect(folders[0].getAttribute('aria-pressed')).toBe('true');
@@ -35,7 +35,7 @@ it('draws each sample as the sidebar that choice would give with the other row a
   render(<WorkspaceSettings windowIsNarrow={false} />);
   const pair = button => [sampleOf(button).dataset.sidebarPreviewAccounts, sampleOf(button).dataset.sidebarPreviewFolders];
   expect(within(accountsGroup()).getAllByRole('button').map(pair)).toEqual([['list', 'separate'], ['switcher', 'separate']]);
-  expect(within(foldersGroup()).getAllByRole('button').slice(0, 2).map(pair)).toEqual([['switcher', 'shared'], ['switcher', 'separate']]);
+  expect(within(foldersGroup()).getAllByRole('button').slice(0, 3).map(pair)).toEqual([['switcher', 'shared'], ['list', 'tree'], ['switcher', 'separate']]);
 });
 
 it('changes one part and leaves the other, folder style and reading preferences alone', () => {
@@ -55,7 +55,8 @@ it('turns off the account tree with the switcher, as nested, and says why; the o
   useSettingsStore.setState({ sidebarFolders: 'tree' });
   render(<WorkspaceSettings windowIsNarrow={false} />);
   fireEvent.click(within(accountsGroup()).getByRole('button', { name: 'workspace.sidebarAccountsSwitcher' }));
-  expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
+  const pressed = () => within(foldersGroup()).getAllByRole('button').filter(button => button.getAttribute('aria-pressed') === 'true').map(button => button.getAttribute('aria-label'));
+  expect(pressed()).toEqual(['workspace.sidebarFoldersSeparate']);
   const tree = within(foldersGroup()).getByRole('button', { name: 'workspace.sidebarFoldersTree' });
   expect(tree.disabled).toBe(true);
   expect(document.getElementById(tree.getAttribute('aria-describedby'))?.textContent).toBe('workspace.sidebarFoldersNeedsList');
@@ -64,11 +65,18 @@ it('turns off the account tree with the switcher, as nested, and says why; the o
   expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'tabs' });
 });
 
+it('gives the account tree back when the account list returns', () => {
+  useSettingsStore.setState({ sidebarFolders: 'tree' });
+  render(<WorkspaceSettings windowIsNarrow={false} />);
+  fireEvent.click(within(accountsGroup()).getByRole('button', { name: 'workspace.sidebarAccountsSwitcher' }));
+  fireEvent.click(within(accountsGroup()).getByRole('button', { name: 'workspace.sidebarAccountsList' }));
+  expect(within(foldersGroup()).getByRole('button', { name: 'workspace.sidebarFoldersTree' }).getAttribute('aria-pressed')).toBe('true');
+});
+
 it('turns off folders under the account while the switcher is chosen, and says why', () => {
   useSettingsStore.setState({ sidebarFolders: 'nested' });
   render(<WorkspaceSettings windowIsNarrow={false} />);
   fireEvent.click(within(accountsGroup()).getByRole('button', { name: 'workspace.sidebarAccountsSwitcher' }));
-  expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
   const nested = within(foldersGroup()).getByRole('button', { name: 'workspace.sidebarFoldersNested' });
   expect(nested.disabled).toBe(true);
   expect(document.getElementById(nested.getAttribute('aria-describedby'))?.textContent).toBe('workspace.sidebarFoldersNeedsList');

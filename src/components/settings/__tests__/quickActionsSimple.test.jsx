@@ -140,7 +140,7 @@ describe('Quick actions, simplified', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }));
     const picker = screen.getByRole('dialog', { name: 'Add action' });
     expect(within(picker).getAllByRole('group').map(group => group.getAttribute('aria-label')))
-      .toEqual(['Send', 'Mark', 'Organize', 'Clean up', 'More']);
+      .toEqual(['Send', 'Mark', 'Organize', 'Clean up', 'More', 'Layout']);
     // An action already in the strip is shown, and cannot be added twice.
     expect(within(picker).getByRole('button', { name: /Archive/ }).disabled).toBe(true);
     fireEvent.change(within(picker).getByRole('searchbox'), { target: { value: 'forw' } });

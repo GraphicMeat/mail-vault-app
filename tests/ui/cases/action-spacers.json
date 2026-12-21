@@ -1,0 +1,65 @@
+{
+  "title": "Add a divider and a spacer between the quick actions",
+  "covers": {
+    "src/components/QuickActionsWheel.jsx": "11-2c98c72065f01f543be2"
+  },
+  "desktop": {
+    "route": "settings=appearance&section=quick-actions",
+    "steps": [
+      {
+        "selector": ".quick-actions-add-button",
+        "action": "click"
+      },
+      {
+        "selector": ".quick-actions-picker [data-action=divider]",
+        "action": "click"
+      },
+      {
+        "selector": ".quick-actions-add-button",
+        "action": "click"
+      },
+      {
+        "selector": ".quick-actions-picker [data-action=spacer]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-entry=\"spacer:1\"]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=appearance&section=quick-actions",
+    "steps": [
+      {
+        "selector": "button:has-text(\"Email reader\") >> nth=0",
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
+      },
+      {
+        "selector": ".quick-actions-add-button",
+        "action": "click"
+      },
+      {
+        "selector": ".quick-actions-picker [data-action=divider]",
+        "action": "click"
+      },
+      {
+        "selector": ".quick-actions-add-button",
+        "action": "click"
+      },
+      {
+        "selector": ".quick-actions-picker [data-action=spacer]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-entry=\"spacer:1\"]",
+      "state": "visible"
+    }
+  }
+}

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { assertReaderActions, pageExecutor, pageShots } from './readerActions.js';
 
 const fixture = await bundle({
   entryPoints: ['tests/e2e/desktopFixture.js'],
@@ -18,7 +19,24 @@ const outDir = process.env.MV_DESKTOP_DIST || (await mkdtemp(join(tmpdir(), 'mai
 let server, browser;
 try {
   if (!process.env.MV_DESKTOP_DIST)
-    await build({ configFile: 'vite.config.js', logLevel: 'error', build: { outDir } });
+    await build({
+      configFile: 'vite.config.js',
+      logLevel: 'error',
+      build: { outDir },
+      plugins: [
+        {
+          name: 'desktop-e2e',
+          transformIndexHtml: {
+            order: 'pre',
+            handler: (html) =>
+              html.replace(
+                '</body>',
+                '<script type="module">window.loadSettingsStore = () => import("/src/stores/settingsStore.js");</script></body>',
+              ),
+          },
+        },
+      ],
+    });
   server = await preview({ configFile: false, build: { outDir }, preview: { host: '127.0.0.1', port: 0 } });
   const url = new URL('app.html', server.resolvedUrls.local[0]);
   browser = await chromium.launch();
@@ -47,6 +65,31 @@ try {
     await booking.waitFor();
     await artwork.click();
     await page.locator('[data-mail-reader]').filter({ hasText: 'Ana Brandt' }).first().waitFor();
+    // A selection across the message never paints the body's frame; text inside it still selects.
+    await page.frameLocator('[data-mail-reader] iframe').first().locator('body :text("hero")').first().waitFor();
+    assert.deepEqual(await page.evaluate(() => {
+      const frame = document.querySelector('[data-mail-reader] iframe');
+      const inner = frame.contentDocument;
+      inner.getSelection().selectAllChildren(inner.body);
+      const text = inner.getSelection().toString().trim();
+      inner.getSelection().removeAllRanges();
+      return { frame: getComputedStyle(frame).userSelect, text: text.length > 0 };
+    }), { frame: 'none', text: true });
+    // A prebuilt app (MV_DESKTOP_DIST) has no way in to its settings.
+    if (!process.env.MV_DESKTOP_DIST) {
+      await page.evaluate(async () => {
+        window.__SETTINGS_STORE__ = (await window.loadSettingsStore()).useSettingsStore;
+      });
+      for (const width of [1440, 900]) {
+        await page.setViewportSize({ width, height: 960 });
+        console.log(
+          'Reader actions',
+          width,
+          await assertReaderActions(pageExecutor(page), { ...pageShots(page, `desktop-${width}`), roomy: width > 1000 }),
+        );
+      }
+      await page.setViewportSize({ width: 1440, height: 960 });
+    }
     await page.getByTestId('mail-search-toggle').click();
     await page.getByTestId('search-tags-button').click();
     const sheet = page.locator('dialog.desk-sheet');

@@ -6,6 +6,14 @@
   color: white;
 }
 
+/* WebKit paints a selected frame or picture as one solid block, so a mail body is left out
+   of a selection that runs past it. Text inside the body still selects. */
+iframe,
+[data-blitz-tiles] > img {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 /* Focus styles */
 input:focus,
 textarea:focus,

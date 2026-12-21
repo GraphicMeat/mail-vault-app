@@ -93,13 +93,6 @@ html[data-phone-preview][data-controls='aria'] [data-testid='lifecycle-message']
       flex: none;
       & [data-testid='mini-reader'] { flex: 1; }
     }
-    /* Actions in a live sample need their own line instead of the reader's scroll strip. */
-    & [data-testid='mini-workspace'] [data-testid='mini-reader'] :is(.email-action-bar, .email-action-group, .quick-actions) {
-      min-width: 0;
-      max-width: 100%;
-      flex-wrap: wrap;
-      flex-shrink: 1;
-    }
     & [data-testid='mini-reader'] .email-action-bar .email-action-button:has(> svg) {
       width: 36px;
       height: 36px;

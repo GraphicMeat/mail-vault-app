@@ -30,7 +30,6 @@ export const selectionText = {
   'Thread options': 'desk.threadOptions',
   'Select emails in thread': 'desk.selectEmailsInThread',
   'Cancel thread selection': 'desk.cancelThreadSelection',
-  'Actions for this email': 'desk.actionsForThisEmail',
   'Keep only this thread': 'desk.keepOnlyThisThread',
   'Outside this thread': 'desk.outsideThisThread',
   '{count} of {total} selected': 'desk.countOfTotalSelected',

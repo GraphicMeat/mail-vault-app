@@ -164,7 +164,9 @@ it('updates tint, bar and sidebar hover for a row spanning accounts', async () =
     expect(useAccountHoverStore.getState().accountId).toBe('work');
     fireEvent.mouseLeave(face);
     expect(useAccountHoverStore.getState().accountId).toBeNull();
+    fireEvent.mouseEnter(face);
     setMarks({ tint: false, bar: true });
+    expect(useAccountHoverStore.getState().accountId).toBeNull();
     expect(face.querySelector('.row-account-tint')).toBeNull();
     expect(face.querySelector('.row-account-bar')).toBeTruthy();
   } finally {

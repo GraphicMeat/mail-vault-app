@@ -319,8 +319,6 @@ html:where([data-compact-workspace]) {
     }
     & .email-action-bar {
       padding: 2px 0;
-      align-items: center;
-      gap: 2px;
     }
     & .email-action-bar .quick-actions {
       gap: 2px;
@@ -460,11 +458,8 @@ html[data-theme="dark"][data-palette="blue"] {
 }
 
 html[data-controls='aria'] .email-action-bar {
-  flex-wrap: nowrap;
-  align-items: center;
   overflow-x: auto;
   scrollbar-width: none;
-  & :is(.email-action-group, .quick-actions) { flex-wrap: nowrap; flex-shrink: 0; }
 }
 html:where([data-compact-workspace]) {
   &[data-controls='aria'] .email-reader .custody-band {

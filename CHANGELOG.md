@@ -4,6 +4,16 @@
 
 - Fixed: Settings floated as a small card on a black background inside its own window. It fills the window again, sidebar and title bar in line with the main window.
 
+- Fixed: with Action colors on, the open email showed a shorter set of buttons without colors. Your actions, or the defaults, now stay the same in every color style; the style only changes their colors.
+- Changed: the open email shows as many of your actions as fit, and a More button only when some do not. More opens the same sheet on desktop and phone, in your action colors. Row and selection menus open it too.
+- Added: spacers and dividers in Settings, Quick actions. Add as many as you like between your actions: a spacer pushes what follows to the far side, a divider draws a line, and both split the More sheet into groups.
+
+- Fixed: dragging to select text in an open email also painted the message's background and other empty areas. Only text is selected now.
+- Fixed: an attachment preview could turn forever when its file came back empty. It now says it could not load, and names the download while it runs.
+- Changed: Account tree is in the first row of Settings, Appearance, Sidebar, Sidebar folders. Trying the account switcher no longer drops it: going back to the account list brings the tree back.
+- Fixed: on the phone, Settings, Appearance offered two choices that did nothing there, Smart folders and "Highlight the account in the sidebar". They show on the desktop only.
+- Fixed: Move said "No folders found" and Spam was missing for messages of the first account after a launch into All Inboxes, until you opened that account. On the phone, Move also found no folders for a message from another account.
+
 - Fixed: in dark mode, HTML mail with white cards on a light grey page (such as Google Cloud notices) showed a patchwork of different dark boxes. Near-white backgrounds now share one dark shade, in the reader and in dark exports.
 
 - Fixed: Social export was greyed out when exporting a conversation (from its row or the Export thread button). It is offered there too and makes an image of the message open in the reader, or the newest one.

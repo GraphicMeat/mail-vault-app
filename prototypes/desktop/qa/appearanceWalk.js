@@ -1,0 +1,189 @@
+// Runs inside the demo page: chooses every option of the Appearance tab that is open and says what
+// each one changed in the app behind Settings. The controls are read from the page, so a new
+// setting is walked the day it is added. Self-contained: appearance.mjs hands it to the browser whole.
+export async function appearanceWalk({ phone = false, only = null } = {}) {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const settings = () => document.querySelector('[data-testid="settings-content"]');
+  const inApp = (selector) => [...document.querySelectorAll(selector)].filter((el) => !el.closest('.settings-window'));
+
+  // Everything drawn outside Settings: place, colours, type and words, an open message's too.
+  const drawn = () => {
+    const out = [];
+    const walk = (el) => {
+      if (el.matches('.settings-window, script, style')) return;
+      const style = el.ownerDocument.defaultView.getComputedStyle(el);
+      if (style.display === 'none') return;
+      const box = el.getBoundingClientRect();
+      if (box.width && box.height && style.visibility !== 'hidden') {
+        const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data.trim()).join('');
+        out.push([el.tagName, ...[box.x, box.y, box.width, box.height].map(Math.round), style.color, style.backgroundColor,
+          style.backgroundImage, style.borderColor, style.borderWidth, style.boxShadow, style.fontFamily, style.fontSize, style.fill, text].join('|'));
+      }
+      if (el.tagName === 'IFRAME' && el.contentDocument?.body) walk(el.contentDocument.body);
+      for (const child of el.children) walk(child);
+    };
+    walk(document.body);
+    return out.join('\n');
+  };
+  const settled = async () => {
+    let last = drawn();
+    for (let i = 0; i < 25; i += 1) {
+      await wait(120);
+      const now = drawn();
+      if (now === last) return now;
+      last = now;
+    }
+    return last;
+  };
+
+  const press = (el) => el.click();
+  const row = (text) => inApp('[data-testid="email-row"]').find((el) => el.textContent.includes(text));
+  const until = async (find, what) => {
+    for (let i = 0; i < 60; i += 1) {
+      const found = find();
+      if (found) return found;
+      await wait(100);
+    }
+    throw new Error(`${what} did not show`);
+  };
+  const byText = (text) => inApp('button, [role="button"], [role="option"], [role="treeitem"], a').find((el) => el.textContent.trim().startsWith(text));
+  // What a scene does again after each choice: open the folders, or bring the pointer back onto the
+  // first row (it reads the setting as the pointer enters).
+  let nudge = null;
+  const openFolders = () => {
+    const fold = inApp('.sidebar-find-row [data-testid="fold-toggle"][aria-expanded="false"]')[0];
+    if (fold) press(fold);
+  };
+  const point = () => {
+    const el = inApp('[data-testid="email-row"] [data-testid="row-subject"]')[0];
+    for (const type of ['mouseout', 'mouseover']) el.dispatchEvent(new MouseEvent(type, { bubbles: true, relatedTarget: document.body }));
+  };
+
+  // What a setting may need open to show itself: an account with its folders and a conversation,
+  // a view with a signed message, every account's mail with the pointer on a row.
+  // A phone has its sidebar in a drawer, over the list or the message.
+  const go = async (name) => {
+    // An open message covers a phone's list, and a view picked from the drawer leaves it open.
+    const back = phone && inApp('.compact-actions button[aria-label="Back"]')[0];
+    if (back) { press(back); await wait(700); }
+    if (phone && !byText(name)) await openDrawer();
+    press(await until(() => byText(name), name));
+    await wait(700);
+  };
+  const open = async (text) => {
+    const message = await until(() => row(text), text);
+    press(message.querySelector('[data-testid="row-subject"]') || message);
+    await wait(700);
+  };
+  const openDrawer = async () => {
+    press(await until(() => inApp('button[aria-label="Folders"]')[0], 'The folders button'));
+    await wait(700);
+  };
+  const scenes = {
+    ...(phone && {
+      async viewDrawer() {
+        await go('Travel plans');
+        await openDrawer();
+      },
+      async accountDrawer() {
+        await go('Prime Cut Studio');
+        await openDrawer();
+        nudge = openFolders;
+        nudge();
+      },
+    }),
+    async account() {
+      await go('Prime Cut Studio');
+      await open('Rack & Rind');
+      nudge = openFolders;
+      nudge();
+      await wait(400);
+    },
+    async view() {
+      await go('Travel plans');
+      await open('train tickets');
+    },
+    async all() {
+      await go('All Inboxes');
+      await until(() => inApp('[data-testid="email-row"]')[0], 'A row');
+      nudge = point;
+    },
+  };
+
+  const options = (group) => [...group.querySelectorAll('[role="radio"], [aria-pressed], input[type="radio"]')];
+  const isOn = (el) => el.checked === true || [el.getAttribute('aria-checked'), el.getAttribute('aria-pressed')].includes('true');
+  const nameOf = (el) => (el.getAttribute('aria-label') || el.textContent || el.closest('label')?.textContent || el.value || '').trim().slice(0, 40);
+  const labelOf = (el) => (el.getAttribute('aria-label') || document.getElementById(el.getAttribute('aria-labelledby'))?.textContent
+    || el.closest('.setting-row')?.querySelector('.setting-row-copy > :first-child')?.textContent || el.dataset.testid || el.tagName).trim();
+  const choices = (select) => [...select.options].filter((o) => o.value);
+  // Each control as its choices: `choose(i)` makes one and returns whether the control shows it.
+  const controls = () => {
+    const root = settings();
+    const groups = [...root.querySelectorAll('[role="radiogroup"], [role="group"], fieldset')]
+      .filter((el) => options(el).length > 1 && !el.querySelector('[role="radiogroup"], [role="group"], fieldset'));
+    const list = [];
+    groups.forEach((group, g) => list.push({
+      label: labelOf(group), names: options(group).map(nameOf), start: options(group).findIndex(isOn),
+      choose: (i) => { const el = () => options([...settings().querySelectorAll('[role="radiogroup"], [role="group"], fieldset')]
+        .filter((x) => options(x).length > 1 && !x.querySelector('[role="radiogroup"], [role="group"], fieldset'))[g])[i];
+      el().click(); return () => isOn(el()); },
+    }));
+    [...root.querySelectorAll('select')].forEach((select, s) => list.push({
+      label: labelOf(select), names: choices(select).map((o) => o.text), start: choices(select).findIndex((o) => o.selected),
+      choose: (i) => {
+        const el = () => settings().querySelectorAll('select')[s];
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el(), choices(el())[i].value);
+        el().dispatchEvent(new Event('change', { bubbles: true }));
+        return () => choices(el())[i].selected;
+      },
+    }));
+    [...root.querySelectorAll('[role="switch"]')].forEach((toggle, s) => list.push({
+      label: labelOf(toggle), names: ['off', 'on'], start: Number(isOn(toggle)),
+      choose: (i) => {
+        const el = () => settings().querySelectorAll('[role="switch"]')[s];
+        if (isOn(el()) !== Boolean(i)) el().click();
+        return () => isOn(el()) === Boolean(i);
+      },
+    }));
+    return list;
+  };
+
+  // Only Grouped opens a conversation whole, which the sort order needs. With folders under the
+  // accounts' list the arrow of a group row has a side to choose, and Pinned only and Smart differ.
+  for (const option of ['Grouped', 'With accounts']) {
+    const control = controls().find((c) => c.names.includes(option));
+    control?.choose(control.names.indexOf(option));
+  }
+
+  // Everything on: a switch can reveal a choice (where the download progress sits).
+  controls().filter((c) => c.names.join() === 'off,on').forEach((c) => c.choose(1));
+  await wait(400);
+
+  const results = [];
+  for (const scene of Object.keys(scenes)) {
+    nudge = null;
+    await scenes[scene]();
+    const list = controls();
+    for (let c = 0; c < list.length; c += 1) {
+      const control = list[c];
+      if (only && !control.label.includes(only)) continue;
+      const result = results[c] ||= { label: control.label, options: control.names, same: null, stuck: [] };
+      const pairs = result.same ?? control.names.flatMap((_, a) => control.names.map((__, b) => [a, b]).filter(([x, y]) => x < y));
+      if (!pairs.length) continue;
+      // Twice round: only what an option draws both times counts, so a clock, a toast or a late
+      // count never passes for the setting's work.
+      const looks = {};
+      const ids = [...new Set(pairs.flat())];
+      for (const i of [...ids, ...ids]) {
+        const shown = control.choose(i);
+        if (nudge) { await wait(120); nudge(); }
+        (looks[i] ||= []).push(new Set((await settled()).split('\n')));
+        if (!shown() && !result.stuck.includes(control.names[i])) result.stuck.push(control.names[i]);
+      }
+      const own = (a, b) => [...looks[a][0]].some((line) => looks[a][1].has(line) && !looks[b][0].has(line) && !looks[b][1].has(line));
+      result.same = pairs.filter(([a, b]) => !own(a, b) && !own(b, a));
+      if (control.start >= 0) { control.choose(control.start); await settled(); }
+    }
+  }
+  return results.filter(Boolean).map((r) => ({ ...r, same: r.same.map(([a, b]) => `${r.options[a]} = ${r.options[b]}`) }));
+}

@@ -1,0 +1,32 @@
+{
+  "title": "Open the reader actions that do not fit in the mail sheet",
+  "covers": {
+    "src/components/QuickActions.jsx": "1-e90e3c3bd9350c7b2092"
+  },
+  "desktop": {
+    "route": "thread=launch",
+    "steps": [
+      {
+        "selector": ".email-action-bar .quick-actions-trigger >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "dialog.desk-sheet [role=menu][data-surface=reader]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "thread=launch",
+    "steps": [
+      {
+        "selector": ".email-action-bar .quick-actions-trigger >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "dialog.desk-sheet [role=menu][data-surface=reader]",
+      "state": "visible"
+    }
+  }
+}

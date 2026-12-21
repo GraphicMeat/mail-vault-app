@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { createPortal } from 'react-dom';
 import { useAccountStore } from '../stores/accountStore';
 import { useSelectionStore } from '../stores/selectionStore';
-import { getAccountCacheMailboxes } from '../services/cacheManager';
+import { savedMailboxes } from '../utils/quickActionFacts';
 import { Search, Loader2 } from 'lucide-react';
 import { FolderIcon } from './FolderTree';
 import { motion } from 'framer-motion';
@@ -35,7 +35,7 @@ export function selectableFolders(mailboxes) {
 
 export function MoveToFolderDropdown({ uids, onClose, anchorRect, accountId, currentMailbox, onMove, returnFocusRef }) {
   const t = useT();
-  const mailboxes = useAccountStore(s => s.mailboxes);
+  const targetMailboxes = useAccountStore(s => savedMailboxes(s, accountId || s.activeAccountId));
   const activeAccountId = useAccountStore(s => s.activeAccountId);
   const activeMailbox = useAccountStore(s => s.activeMailbox);
   const moveEmails = useSelectionStore(s => s.moveEmails);
@@ -107,9 +107,6 @@ export function MoveToFolderDropdown({ uids, onClose, anchorRect, accountId, cur
     return () => document.removeEventListener('keydown', handleKeyDown, true);
   }, []);
 
-  const targetMailboxes = accountId && accountId !== activeAccountId
-    ? getAccountCacheMailboxes(accountId) || []
-    : mailboxes;
   const excludedMailbox = currentMailbox || (accountId === activeAccountId ? activeMailbox : null);
   const folders = useMemo(() => {
     // Filter out the current mailbox

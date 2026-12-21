@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { normalizeSidebarParts } from '../../utils/sidebarLayouts';
 
 // Mock safeStorage (localStorage substitute)
 vi.mock('../safeStorage', () => {
@@ -505,10 +506,14 @@ describe('sidebar accounts and folders', () => {
     useSettingsStore.getState().resetSettings();
   });
 
-  it('moves folders under the account to their own section when the switcher is picked', () => {
+  it('keeps folders under the account for when the account list returns, and refuses them while the switcher is picked', () => {
     useSettingsStore.getState().setSidebarFolders('nested');
     useSettingsStore.getState().setSidebarAccounts('switcher');
-    expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
+    expect(normalizeSidebarParts('switcher', useSettingsStore.getState().sidebarFolders).sidebarFolders).toBe('separate');
+    useSettingsStore.getState().setSidebarAccounts('list');
+    expect(useSettingsStore.getState()).toMatchObject({ sidebarAccounts: 'list', sidebarFolders: 'nested' });
+    useSettingsStore.getState().setSidebarAccounts('switcher');
+    useSettingsStore.getState().setSidebarFolders('separate');
     useSettingsStore.getState().setSidebarFolders('nested');
     expect(useSettingsStore.getState().sidebarFolders).toBe('separate');
     useSettingsStore.getState().resetSettings();

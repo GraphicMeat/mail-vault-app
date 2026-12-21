@@ -15,9 +15,13 @@ import { folderPath } from './quickActionAvailability';
 export const isLocalOnly = email => email?.source === 'local-only' || email?._origin === 'local-only';
 const insightsOnly = email => !!email?._insightsReadOnly || !!email?._insightsNoServerActions;
 
-/** The folders saved for `accountId`: the live list for the active account, the cache for any other. */
+const NONE = [];
+/** The folders saved for `accountId`: the live list for the active account, the cache for any other
+ * (a phone keeps every account's tree in the store and has no such cache). */
 export function savedMailboxes(state, accountId) {
-  return (accountId === state.activeAccountId ? state.mailboxes : getAccountCacheMailboxes(accountId)) || [];
+  if (accountId === state.activeAccountId) return state.mailboxes || NONE;
+  const cached = getAccountCacheMailboxes(accountId);
+  return (cached?.length ? cached : state.accountMailboxes?.[accountId]) || NONE;
 }
 
 /** The account's Junk folder path, or null when it has none saved. */

@@ -24,8 +24,11 @@ import { TomSelectField } from "../../ui/TomSelectField";
 import {
   DEFAULT_QUICK_ACTIONS,
   insertQuickActionEntry,
+  isQuickActionMark,
   isQuickActionStyleLinked,
+  newQuickActionMark,
   normalizeQuickActions,
+  QUICK_ACTION_MARKS,
   QUICK_ACTION_MODES,
   QUICK_ACTION_PALETTES,
   QUICK_ACTION_SURFACE_ACTIONS as SURFACE_ACTIONS,
@@ -66,6 +69,8 @@ const LABELS = {
   goToMailbox: "rowMenu.goToMailbox",
   keep: "keep.action",
   putBack: "rowMenu.putBackServer",
+  spacer: "quickActions.action.spacer",
+  divider: "quickActions.action.divider",
 };
 /** Each action's name in the editor (catalog keys), for whoever lists the actions the same way. */
 export { LABELS as QUICK_ACTION_ENTRY_LABELS };
@@ -141,7 +146,7 @@ function ActionStrip({ entries, palette, onReorder, onRemove, onColor, children 
               <GripVertical size={12} aria-hidden="true" />
             </button>
             <span className="quick-actions-chip-name">{entry.label}</span>
-            {palette === "custom" && (
+            {palette === "custom" && entry.editorColor && (
               <input type="color" className="quick-actions-chip-color" aria-label={`${t("quickActions.color")} ${entry.label}`}
                 value={entry.color || "#a0a0b6"} onChange={(event) => onColor(index, event.target.value)} />
             )}
@@ -160,7 +165,8 @@ function ActionStrip({ entries, palette, onReorder, onRemove, onColor, children 
 /**
  * Every action this surface can show, in one searchable list grouped the way
  * new actions are placed. An action that needs a folder, a label or a template
- * asks for it here, in place of the list, before it is added.
+ * asks for it here, in place of the list, before it is added. Spacers and dividers
+ * close the list and can be added again and again.
  */
 function AddActionPicker({ surface, present, labels, templates, folders, getActionLabel, onAdd, onCreateLabel }) {
   const t = useT();
@@ -192,9 +198,11 @@ function AddActionPicker({ surface, present, labels, templates, folders, getActi
   const add = (action, params) => { onAdd(action, params); close(); };
   const pick = (action) => (["move", "tag", "replyTemplate"].includes(action) ? setAsking(action) : add(action));
   const needle = query.trim().toLowerCase();
-  const groups = Object.entries(RADIAL_CATEGORIES).map(([category, actions]) => [category,
-    actions.filter((action) => SURFACE_ACTIONS[surface].includes(action))
-      .filter((action) => !needle || getActionLabel(action).toLowerCase().includes(needle))])
+  const groups = [
+    ...Object.entries(RADIAL_CATEGORIES).map(([category, actions]) => [`quickActions.category.${category}`,
+      actions.filter((action) => SURFACE_ACTIONS[surface].includes(action))]),
+    ["quickActions.layout", QUICK_ACTION_MARKS],
+  ].map(([label, actions]) => [label, actions.filter((action) => !needle || getActionLabel(action).toLowerCase().includes(needle))])
     .filter(([, actions]) => actions.length);
   const choice = (key, label, onClick, disabled = false) =>
     <button key={key} type="button" className="quick-actions-picker-item" disabled={disabled} onClick={onClick}>{label}</button>;
@@ -211,9 +219,9 @@ function AddActionPicker({ surface, present, labels, templates, folders, getActi
             <input type="search" autoFocus value={query} onChange={(event) => setQuery(event.target.value)}
               placeholder={t("quickActions.findAction")} aria-label={t("quickActions.findAction")} />
             <div className="quick-actions-picker-list">
-              {groups.map(([category, actions]) => (
-                <div key={category} role="group" aria-label={t(`quickActions.category.${category}`)}>
-                  <p className="quick-actions-picker-group">{t(`quickActions.category.${category}`)}</p>
+              {groups.map(([label, actions]) => (
+                <div key={label} role="group" aria-label={t(label)}>
+                  <p className="quick-actions-picker-group">{t(label)}</p>
                   {actions.map((action) => {
                     const Icon = ICONS[action];
                     const added = !["move", "tag", "replyTemplate"].includes(action) && present.has(action);
@@ -369,7 +377,7 @@ export function QuickActionsEditorView({
     persist({ ...config, entries: ids.map((id) => byId.get(id)).filter(Boolean) });
   };
   const addAction = (action, params = {}) => {
-    const item = newEntry(action, action === "move" && params.mailbox
+    const item = isQuickActionMark({ action }) ? newQuickActionMark(config.entries, action) : newEntry(action, action === "move" && params.mailbox
       ? { mailbox: params.mailbox, accountId: activeAccountId || "" }
       : params);
     if (config.entries.some((entry) => entry.id === item.id)) return;
@@ -394,7 +402,7 @@ export function QuickActionsEditorView({
   // list only changes when a label or an entry does.
   const favoriteKey = JSON.stringify([
     { value: "", label: t("quickActions.param.autoFavorite") },
-    ...config.entries.map((item) => ({ value: item.id, label: getLabel(item) })),
+    ...config.entries.filter((item) => !isQuickActionMark(item)).map((item) => ({ value: item.id, label: getLabel(item) })),
   ]);
   const favoriteOptions = useMemo(() => JSON.parse(favoriteKey), [favoriteKey]);
   // `move:<mailbox>` marks a folder already saved, whichever account it was saved from.

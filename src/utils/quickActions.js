@@ -26,6 +26,38 @@ export const QUICK_ACTION_TYPES = [
   'putBack',
 ];
 
+// Marks between the actions, as many as wanted: a spacer takes the free room (what follows moves to
+// the far end), a divider draws a line; in a menu both start a new group. Never in
+// QUICK_ACTION_TYPES: nothing runs on a message, so no surface describes, colors or favorites one.
+export const QUICK_ACTION_MARKS = ['spacer', 'divider'];
+export const isQuickActionMark = entry => QUICK_ACTION_MARKS.includes(entry?.action);
+export function newQuickActionMark(entries, action) {
+  const ids = new Set((entries || []).map(entry => entry.id));
+  let n = 1;
+  while (ids.has(`${action}:${n}`)) n++;
+  return { id: `${action}:${n}`, action };
+}
+
+// The list as a bar draws it: the entries `isShown` lets through and every mark, except the
+// divider of a group whose actions this message all lacks.
+export function drawnQuickActions(entries, isShown) {
+  const drawn = [];
+  let skipped = false;
+  let shown = false;
+  entries.forEach((entry, index) => {
+    if (!isQuickActionMark(entry)) {
+      if (isShown(entry)) { drawn.push(entry); shown = true; } else skipped = true;
+      return;
+    }
+    const rest = entries.slice(index + 1);
+    const end = rest.findIndex(isQuickActionMark);
+    const group = end < 0 ? rest : rest.slice(0, end);
+    const empty = (group.length > 0 && !group.some(isShown)) || (skipped && !shown);
+    if (entry.action !== 'divider' || !empty) drawn.push(entry);
+  });
+  return drawn;
+}
+
 // The actions each surface can offer: a row has no reader tools, the reader
 // no New message, and the selection bar only what acts on many at once.
 export const QUICK_ACTION_SURFACE_ACTIONS = {
@@ -80,12 +112,14 @@ export function groupRadialEntries(entries, visibility = {}) {
 // entries of its own category, before the first one that comes after it in
 // QUICK_ACTION_ORDER (after the last of them otherwise). With none of its
 // category configured, it goes before the first entry of a later category.
-// The person's own order of everything else is kept.
+// The person's own order of everything else is kept. A spacer or divider has no
+// designated place: it goes last.
 export function insertQuickActionEntry(entries, item) {
   const list = [...(entries || [])];
+  if (isQuickActionMark(item)) return [...list, item];
   const rank = action => QUICK_ACTION_ORDER.indexOf(action);
   const category = CATEGORY_IDS.indexOf(quickActionCategory(item.action));
-  const categoryOf = entry => CATEGORY_IDS.indexOf(quickActionCategory(entry.action));
+  const categoryOf = entry => (isQuickActionMark(entry) ? -1 : CATEGORY_IDS.indexOf(quickActionCategory(entry.action)));
   const same = list.map((entry, index) => ({ entry, index }))
     .filter(({ entry }) => categoryOf(entry) === category);
   let at;
@@ -144,6 +178,7 @@ const normalizeColor = value => {
 };
 
 function normalizeEntry(value) {
+  if (isQuickActionMark(value)) return { id: nonEmptyString(value.id) ? value.id.trim() : `${value.action}:0`, action: value.action };
   if (!object(value) || !QUICK_ACTION_TYPES.includes(value.action)) return null;
   const params = object(value.params) ? value.params : {};
   // Tags moved from the settings file into the daemon's store, so an entry
@@ -189,8 +224,9 @@ function normalizeSurface(input, fallback) {
   const value = object(input) ? input : {};
   const unique = normalizeEntries(Array.isArray(value.entries) ? value.entries : fallback.entries || []);
   const requestedFavorite = nonEmptyString(value.favoriteId) ? value.favoriteId.trim() : fallback.favoriteId;
-  const safeFallback = unique.find(item => !['delete', 'deleteServer', 'deleteEverywhere', 'unarchive'].includes(item.action))?.id;
-  const favoriteId = unique.some(item => item.id === requestedFavorite)
+  const actions = unique.filter(item => !isQuickActionMark(item));
+  const safeFallback = actions.find(item => !['delete', 'deleteServer', 'deleteEverywhere', 'unarchive'].includes(item.action))?.id;
+  const favoriteId = actions.some(item => item.id === requestedFavorite)
     ? requestedFavorite
     : safeFallback || null;
   return {

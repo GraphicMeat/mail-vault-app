@@ -7,7 +7,7 @@ const folders = vi.hoisted(() => ({
 vi.mock('../../services/cacheManager', () => ({ getAccountCacheMailboxes: accountId => folders[accountId] }));
 vi.mock('../../services/workflows/snooze', () => ({ canSnooze: email => !!email.messageId }));
 
-const { rowFacts, selectionFacts, archivedSelectionKeys, readerFacts, junkPathOf } = await import('../quickActionFacts');
+const { rowFacts, selectionFacts, archivedSelectionKeys, readerFacts, junkPathOf, savedMailboxes } = await import('../quickActionFacts');
 
 const STATE = {
   activeAccountId: 'acct-a', activeMailbox: 'INBOX', mailboxScope: null,
@@ -19,6 +19,16 @@ const k = uid => `acct-a:INBOX:${uid}`;
 const mail = (uid, overrides = {}) => ({
   uid, messageId: `<${uid}@x>`, date: `2026-01-0${uid}T00:00:00Z`, from: { address: `s${uid}@x.test`, name: `S${uid}` },
   flags: [], isArchived: false, source: 'server', _accountId: 'acct-a', _mailbox: 'INBOX', ...overrides,
+});
+
+describe('savedMailboxes', () => {
+  it('reads the tree a phone holds for an account the cache has nothing for', () => {
+    const held = { ...STATE, accountMailboxes: { 'acct-d': [{ path: 'INBOX' }, { path: 'Clients' }], 'acct-b': [{ path: 'INBOX' }], 'acct-e': null } };
+    expect(savedMailboxes(held, 'acct-d').map(f => f.path)).toEqual(['INBOX', 'Clients']);
+    expect(savedMailboxes(held, 'acct-b').map(f => f.path)).toEqual(['INBOX', 'Spam']);
+    expect(savedMailboxes(held, 'acct-e')).toEqual([]);
+    expect(savedMailboxes(held, 'acct-a')).toBe(STATE.mailboxes);
+  });
 });
 
 describe('junkPathOf', () => {

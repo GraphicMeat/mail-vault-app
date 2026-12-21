@@ -999,6 +999,11 @@ export function createDemoBackend({ interactiveLessons = false, initialSettings 
           if (op === 'invalidate') return { invalidated: true };
           throw new DemoUnsupportedError(`folders.status:${op}`);
         }
+        if (method === 'folders.activity') {
+          const { accountId: owner, mailboxes = [] } = args.params || {};
+          const newest = path => Math.max(...visible(owner, path).map(message => Date.parse(message.date)));
+          return { activity: Object.fromEntries(mailboxes.map(({ path }) => [path, newest(path)]).filter(([, ms]) => Number.isFinite(ms))) };
+        }
         // The demo's folder list is stamped at session start, as its
         // `load_mailbox_cache` has it: fresh unless a Refresh forces it.
         if (method === 'mailboxes.load') {

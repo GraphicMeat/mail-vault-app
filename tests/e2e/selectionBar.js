@@ -24,7 +24,7 @@ const attempt = (action) =>
     const bar = [...document.querySelectorAll('[data-testid="selection-action-bar"]')]
       .find((el) => !el.closest('[data-quick-actions-preview]'));
     if (!bar) return 'no-bar';
-    const menu = document.querySelector('[data-surface="selection"].quick-actions-menu');
+    const menu = document.querySelector('[role="menu"][data-surface="selection"]');
     const inline = bar.querySelector(`[data-quick-action="${wanted}"]`);
     const buried = menu && menu.querySelector(`[data-quick-action="${wanted}"]`);
     const target = usable(inline) ? inline : usable(buried) ? buried : null;
@@ -53,24 +53,20 @@ export async function clickSelectionAction(action) {
   let outcome = await attempt(action);
   if (outcome === 'opened') outcome = await attempt(action);
   if (outcome === 'clicked') {
-    // An action activated from inside the menu closes it, but AnimatePresence
-    // keeps the panel AND its full-screen backdrop mounted through the exit
-    // animation — and anything the action just opened (the move dropdown, a
-    // confirmation) sits under that backdrop until it goes. Hand the caller a
-    // settled page instead of a 200ms window where nothing takes a click.
+    // An action in the sheet closes it; hand the caller a page without it.
     await browser.waitUntil(
       () => browser.execute(() =>
-        !document.querySelector('[data-surface="selection"].quick-actions-menu')),
+        !document.querySelector('[role="menu"][data-surface="selection"]')),
       { timeout: 5_000, interval: 50 },
     ).catch(() => {});
     return true;
   }
   // Leaving the overflow menu open would swallow the next click on the list.
-  // The panel's own backdrop is the one element whose click is wired to
-  // onClose, and a retry has to find the menu shut or it can never reopen it.
+  // A retry has to find the sheet shut or it can never reopen it.
   await browser.execute(() => {
-    document.querySelector('[data-surface="selection"].quick-actions-menu')
-      ?.previousElementSibling?.click();
+    [...document.querySelectorAll('dialog.desk-sheet[open]')]
+      .find((sheet) => sheet.querySelector('[role="menu"][data-surface="selection"]'))
+      ?.querySelector('header button:last-of-type')?.click();
   });
   return false;
 }

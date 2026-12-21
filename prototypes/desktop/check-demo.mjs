@@ -102,7 +102,9 @@ async function blockers() {
     const c = color.match(/\d+/g).map(Number);
     assert(Math.max(...c) - Math.min(...c) <= 3, color);
   }
-  await click('Actions for this email');
+  const reader = p.locator('.email-action-bar');
+  if (!(await reader.locator('[data-quick-action=open]').first().isVisible()))
+    await reader.locator('.quick-actions-trigger').first().click();
   await click('Open');
   await p.locator('.lab-window').waitFor();
   await p.close();

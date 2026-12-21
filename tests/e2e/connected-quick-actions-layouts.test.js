@@ -17,7 +17,8 @@
  * Sample rows and bars (Settings, onboarding) sit inside a
  * `[data-quick-actions-preview]` marker and are skipped the same way.
  */
-import { waitForApp, waitForEmails, switchToFolder, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
+import { waitForApp, waitForEmails, reloadApp, switchToFolder, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
+import { assertReaderActions } from './readerActions.js';
 
 const LUKE = 'luke@mock.test';
 const SURFACES = ['row', 'selection', 'reader'];
@@ -41,8 +42,6 @@ describe('Quick action layouts', function () {
     const selector = wanted === 'reader' ? '.email-action-bar .quick-actions[data-surface="reader"]'
       : wanted === 'selection' ? '[data-testid="selection-action-bar"] .quick-actions[data-surface="selection"]'
         : '.quick-actions[data-surface="row"]';
-    // The reader's default inline set renders three groups; the first is the
-    // main one and the only one that follows the configured layout.
     const root = [...document.querySelectorAll(selector)].find(outside);
     if (!root) return null;
     const trigger = root.querySelector('.quick-actions-trigger');
@@ -75,10 +74,9 @@ describe('Quick action layouts', function () {
     }, surface);
     expect(opened).toBe(true);
     const wheel = (wanted) => browser.execute((s) =>
-      !!document.querySelector(`.quick-actions-radial[data-surface="${s}"]:not(.quick-actions-radial-preview)`), wanted);
+      !!document.querySelector(`.quick-actions-radial [data-surface="${s}"][aria-label]`), wanted);
     await browser.waitUntil(() => wheel(surface), { timeout: 5_000, interval: 100, timeoutMsg: `${surface} radial trigger did not open the wheel` });
-    // The backdrop is the one element whose click is wired to onClose.
-    await browser.execute((s) => document.querySelector(`.quick-actions-radial[data-surface="${s}"]`)?.previousElementSibling?.click(), surface);
+    await browser.execute(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     await browser.waitUntil(async () => !(await wheel(surface)), { timeout: 5_000, interval: 100, timeoutMsg: `${surface} wheel did not close` });
   }
 
@@ -111,24 +109,30 @@ describe('Quick action layouts', function () {
   // ── selection ─────────────────────────────────────────────────────────────
   // The list's own checkboxes and bar, never a sample's.
   const toggleFirstRow = () => browser.execute(() => {
-    const box = [...document.querySelectorAll('[data-testid="email-row"] input[type="checkbox"]')]
+    const row = [...document.querySelectorAll('[data-testid="email-row"]')]
       .find((el) => !el.closest('[data-quick-actions-preview]'));
-    if (!box) return false;
-    box.click();
-    return true;
+    row?.click();
+    return !!row;
   });
-  const rowChecked = () => browser.execute(() => [...document.querySelectorAll('[data-testid="email-row"] input[type="checkbox"]:checked')]
-    .some((el) => !el.closest('[data-quick-actions-preview]')));
+  const rowChecked = () => browser.execute(() => window.__MAIL_STORE__.getState().selectedEmailIds.size > 0);
   const selectionShown = () => browser.execute(() => [...document.querySelectorAll('[data-testid="selection-action-bar"]')]
     .some((el) => !el.closest('[data-quick-actions-preview]')));
   async function selectRow() {
     if (await rowChecked()) return;
+    // In selection mode a row's click picks it.
+    expect(await browser.execute(() => {
+      const button = document.querySelector('.desk-list-tools button[aria-label="Select messages"]');
+      button?.click();
+      return !!button;
+    })).toBe(true);
+    await browser.pause(300);
     expect(await toggleFirstRow()).toBe(true);
     await browser.waitUntil(selectionShown, { timeout: 10_000, interval: 200, timeoutMsg: 'selecting a row showed no selection bar' });
   }
   async function clearSelection() {
     if (!(await rowChecked())) return;
-    await toggleFirstRow();
+    await browser.execute(() => [...document.querySelectorAll('[data-testid="selection-action-bar"] button[aria-label="Clear selection"]')]
+      .find((el) => !el.closest('[data-quick-actions-preview]'))?.click());
     await browser.waitUntil(async () => !(await rowChecked()),
       { timeout: 10_000, interval: 200, timeoutMsg: 'the row stayed selected' });
   }
@@ -144,13 +148,14 @@ describe('Quick action layouts', function () {
   const checkedIn = (group) => browser.execute((name) => {
     const root = document.querySelector('[data-testid="settings-page"][role="dialog"]');
     const radiogroup = root && [...root.querySelectorAll('[role="radiogroup"]')].find((g) => g.getAttribute('aria-label') === name);
-    return radiogroup?.querySelector('[role="radio"][aria-checked="true"]')?.textContent.trim() || null;
+    // React Aria draws a choice as a toggle button or as a label over its radio.
+    return radiogroup?.querySelector('[role="radio"][aria-checked="true"], label[data-selected]')?.textContent.trim() || null;
   }, group);
   async function pick(group, label) {
     const clicked = await browser.execute((name, wanted) => {
       const root = document.querySelector('[data-testid="settings-page"][role="dialog"]');
       const radiogroup = root && [...root.querySelectorAll('[role="radiogroup"]')].find((g) => g.getAttribute('aria-label') === name);
-      const radio = radiogroup && [...radiogroup.querySelectorAll('[role="radio"]')].find((r) => r.textContent.trim() === wanted);
+      const radio = radiogroup && [...radiogroup.querySelectorAll('[role="radio"], label')].find((r) => r.textContent.trim() === wanted);
       if (!radio || radio.disabled) return false;
       radio.click();
       return true;
@@ -181,7 +186,7 @@ describe('Quick action layouts', function () {
       const toggle = root && [...root.querySelectorAll('[role="switch"]')]
         .find((el) => el.getAttribute('aria-label') === 'Same look on rows, selection bar and reader');
       if (!toggle) return false;
-      if ((toggle.getAttribute('aria-checked') === 'true') !== wanted) toggle.click();
+      if ((toggle.checked ?? toggle.getAttribute('aria-checked') === 'true') !== wanted) toggle.click();
       return true;
     }, on);
     expect(flipped).toBe(true);
@@ -331,70 +336,114 @@ describe('Quick action layouts', function () {
     }
   }
 
+  it('the reader keeps its actions in every color style and overflows into the sheet', async function () {
+    await assertReaderActions(browser);
+  });
+
+  it('spacers and dividers are added in Settings, more than one of each', async function () {
+    await browser.execute(() => window.__SETTINGS_STORE__.getState().setQuickActionSurface('reader', null, {
+      mode: 'inline', palette: 'semantic', favoriteId: null, entries: ['reply', 'star', 'source'].map((id) => ({ id, action: id })),
+    }));
+    await openQuickActions('reader');
+    const inSettings = (fn, arg) => browser.execute(fn, arg);
+    const add = async (action) => {
+      await inSettings(() => document.querySelector('[data-testid="settings-page"] .quick-actions-add-button')?.click());
+      await browser.waitUntil(() => inSettings((wanted) => {
+        const item = document.querySelector(`[data-testid="settings-page"] .quick-actions-picker-item[data-action="${wanted}"]`);
+        if (!item || item.disabled) return false;
+        item.click();
+        return true;
+      }, action), { timeout: 5_000, interval: 100, timeoutMsg: `Settings offers no ${action}` });
+    };
+    for (const action of ['divider', 'spacer', 'divider', 'spacer']) await add(action);
+    const saved = async () => (await quickActions()).defaults.reader.entries.map((item) => item.id);
+    await browser.waitUntil(async () => (await saved()).length === 7, { timeout: 5_000, interval: 100, timeoutMsg: 'the marks were not saved' });
+    expect(await saved()).toEqual(['reply', 'star', 'source', 'divider:1', 'spacer:1', 'divider:2', 'spacer:2']);
+    // Each is a chip of its own: removing one leaves its twin.
+    await inSettings(() => document.querySelector('[data-testid="settings-page"] [data-entry="divider:1"] .quick-actions-remove')?.click());
+    await browser.waitUntil(async () => !(await saved()).includes('divider:1'), { timeout: 5_000, interval: 100, timeoutMsg: 'the divider stayed' });
+    expect(await saved()).toEqual(['reply', 'star', 'source', 'spacer:1', 'divider:2', 'spacer:2']);
+    await closeSettings();
+    await waitForLayout('reader', 'inline');
+    const drawn = await browser.execute(() => [...document.querySelectorAll('.email-action-bar')]
+      .find((el) => el.offsetHeight > 0 && !el.closest('[data-testid="settings-page"], [data-quick-actions-preview]'))
+      ?.querySelectorAll('[data-quick-action-mark]').length);
+    expect(drawn).toBe(3);
+  });
+
   // The star shows the message's state, like the one beside the sender:
   // starred, the row's Unstar and the reader's Star are drawn filled; not
   // starred, the row's Star and the reader's Star are outlines. Filled and
   // outline stars share their paths; only the svg's fill tells them apart.
   it('a starred message shows the filled star, an unstarred one the outline', async function () {
+    // The first row and the message it opens. The reader's Star toggles both.
     const starState = () => browser.execute(() => {
       const real = (el) => !el.closest('[data-testid="settings-page"], [data-quick-actions-preview]');
-      const row = [...document.querySelectorAll('[data-testid="email-row"]')]
-        .find((el) => real(el) && el.querySelector('[data-testid="star-toggle"]'));
-      if (!row) return null;
-      row.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+      const row = [...document.querySelectorAll('[data-testid="email-row"]')].find(real);
+      row?.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
       const fill = (root, action) => root?.querySelector(`[data-quick-action="${action}"] svg`)?.getAttribute('fill') ?? null;
-      const rowActions = row.querySelector('.quick-actions[data-surface="row"]');
-      const reader = [...document.querySelectorAll('.email-action-bar')].find(real);
+      // The mail row's own: a lesson's row above it has quick actions too.
+      const rowActions = row?.querySelector('.quick-actions[data-surface="row"]');
       return {
-        starred: row.querySelector('[data-testid="star-toggle"]')?.getAttribute('aria-pressed') === 'true',
         rowStar: fill(rowActions, 'star'),
         rowUnstar: fill(rowActions, 'unstar'),
-        readerStar: fill(reader, 'star'),
+        readerStar: fill([...document.querySelectorAll('.email-action-bar')].find(real), 'star'),
       };
     });
     const clickStar = () => browser.execute(() => {
-      const row = [...document.querySelectorAll('[data-testid="email-row"]')]
-        .find((el) => !el.closest('[data-testid="settings-page"], [data-quick-actions-preview]')
-          && el.querySelector('[data-testid="star-toggle"]'));
-      const star = row?.querySelector('[data-testid="star-toggle"]');
-      if (!star) return false;
-      star.click();
-      return true;
+      const star = [...document.querySelectorAll('.email-action-bar [data-quick-action="star"]')]
+        .find((el) => !el.closest('[data-testid="settings-page"], [data-quick-actions-preview]'));
+      star?.click();
+      return !!star;
     });
     const waitForStar = (want, why) => browser.waitUntil(async () => {
       const state = await starState();
-      return !!state && Object.entries(want).every(([key, value]) => state[key] === value);
+      return Object.entries(want).every(([key, value]) => state[key] === value);
     }, { timeout: 10_000, interval: 200, timeoutMsg: why }).catch(async (error) => {
-      throw new Error(`${error.message}: ${JSON.stringify(await starState())}`);
+      const rows = await browser.execute(() => [...document.querySelectorAll('[data-testid="email-row"]')].slice(0, 3)
+        .map((row) => [row.innerText.slice(0, 60), !!row.closest('[data-testid="settings-page"], [data-quick-actions-preview]'), row.querySelector('.quick-actions')?.outerHTML.slice(0, 200)]));
+      throw new Error(`${error.message}: ${JSON.stringify([await starState(), rows])}`);
     });
 
-    // Every row action inline, so Star and Unstar are buttons on the row.
-    await browser.execute(() => window.__SETTINGS_STORE__.getState().setQuickActionStyle('row', null, { mode: 'inline' }));
-    // The reader shows the same message as the first single-message row (a
-    // conversation row has no star to toggle).
-    expect(await browser.execute(() => {
-      const row = [...document.querySelectorAll('[data-testid="email-row"]')]
-        .find((el) => !el.closest('[data-testid="settings-page"], [data-quick-actions-preview]')
-          && el.querySelector('[data-testid="star-toggle"]'));
-      row?.click();
-      return !!row;
-    })).toBe(true);
+    // Star alone in the bar, so no width hides it; both directions on the row. The selection tests
+    // leave the list picking rows, and a row being picked shows no actions.
+    await browser.execute(() => {
+      document.querySelector('.desk-edit-bar > button:last-child')?.click(); // Done
+      const { setQuickActionSurface } = window.__SETTINGS_STORE__.getState();
+      const own = (ids) => ({ mode: 'inline', palette: 'semantic', favoriteId: null, entries: ids.map((id) => ({ id, action: id })) });
+      setQuickActionSurface('row', null, own(['star', 'unstar']));
+      setQuickActionSurface('reader', null, own(['star']));
+    });
     await waitForLayout('reader', 'inline');
-    if ((await starState())?.starred) {
+    if ((await starState()).readerStar === 'currentColor') {
       expect(await clickStar()).toBe(true);
-      await waitForStar({ starred: false }, 'the first message never lost its star');
+      await waitForStar({ readerStar: 'none' }, 'the first message never lost its star');
     }
     try {
       await waitForStar({ rowStar: 'none', rowUnstar: null, readerStar: 'none' },
         'an unstarred message did not show outline stars');
       expect(await clickStar()).toBe(true);
-      await waitForStar({ starred: true, rowStar: null, rowUnstar: 'currentColor', readerStar: 'currentColor' },
+      // The row is a conversation: with one message starred it offers both, so Star stays too.
+      await waitForStar({ rowUnstar: 'currentColor', readerStar: 'currentColor' },
         'a starred message did not show filled stars');
     } finally {
-      if ((await starState())?.starred) {
+      if ((await starState()).readerStar === 'currentColor') {
         await clickStar();
-        await waitForStar({ starred: false }, 'the message kept the star this test gave it').catch(() => {});
+        await waitForStar({ readerStar: 'none' }, 'the message kept the star this test gave it').catch(() => {});
       }
     }
+  });
+
+  // Last: the reload closes the open message.
+  it('keeps spacers and dividers after a reload', async function () {
+    const ids = ['reply', 'divider:1', 'star', 'divider:2', 'spacer:1', 'source'];
+    await browser.execute((entries) => window.__SETTINGS_STORE__.getState().setQuickActionSurface('reader', null, {
+      mode: 'inline', palette: 'semantic', favoriteId: null, entries: entries.map((id) => ({ id, action: id.split(':')[0] })),
+    }), ids);
+    await browser.pause(1_500);
+    await reloadApp();
+    await waitForEmails();
+    expect((await quickActions()).defaults.reader.entries.map((item) => item.id)).toEqual(ids);
+    await resetQuickActions();
   });
 });

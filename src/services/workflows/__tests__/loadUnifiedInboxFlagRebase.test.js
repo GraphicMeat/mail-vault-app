@@ -122,6 +122,25 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+describe('launch in All Inboxes, with no account opened yet', () => {
+  it('has the folder list of the account behind the view, for Move and Spam', async () => {
+    primeUnified([30]);
+    useMailStore.setState({ mailboxes: [] });
+    mockGetEmailHeadersPartial.mockResolvedValue({ emails: [stamped(30)], totalEmails: 1 });
+    await useMailStore.getState().loadUnifiedInbox(null, 'INBOX');
+    expect(useMailStore.getState().mailboxes).toEqual([{ path: 'INBOX' }]);
+  });
+
+  it('leaves a list that is already there', async () => {
+    primeUnified([30]);
+    const held = [{ path: 'INBOX' }, { path: 'New' }];
+    useMailStore.setState({ mailboxes: held });
+    mockGetEmailHeadersPartial.mockResolvedValue({ emails: [stamped(30)], totalEmails: 1 });
+    await useMailStore.getState().loadUnifiedInbox(null, 'INBOX');
+    expect(useMailStore.getState().mailboxes).toBe(held);
+  });
+});
+
 describe('loadUnifiedInbox — a flag written while the disk read is on the wire survives its commit', () => {
   it('the first batch keeps \\Seen', async () => {
     const seed = [30, 29, 28];

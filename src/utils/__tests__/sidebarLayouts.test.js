@@ -4,7 +4,7 @@ import { SIDEBAR_ACCOUNTS, SIDEBAR_FOLDERS, legacySidebarLayout, normalizeSideba
 describe('sidebar accounts and folders', () => {
   it('lists the choices in the order Settings shows them', () => {
     expect(SIDEBAR_ACCOUNTS).toEqual(['list', 'switcher']);
-    expect(SIDEBAR_FOLDERS).toEqual(['shared', 'separate', 'nested', 'pinned', 'smart', 'tabs', 'tree']);
+    expect(SIDEBAR_FOLDERS).toEqual(['shared', 'tree', 'separate', 'nested', 'pinned', 'smart', 'tabs']);
   });
 
   // The old single choice maps to exactly the sidebar it drew: nobody's sidebar moves.

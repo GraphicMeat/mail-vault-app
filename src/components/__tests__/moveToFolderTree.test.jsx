@@ -130,6 +130,13 @@ describe('Move to folder, on a nested server', () => {
     expect(paths()).toContain('INBOX.Lieferanten.Technik.Telefonie.NFon AG.erledigt');
   });
 
+  it('lists the folders of a message from another account, from the tree a phone holds', () => {
+    accountState = { ...accountState, activeAccountId: 'a1', accountMailboxes: { a3: [box('INBOX'), box('INBOX.Receipts')] } };
+    render(<MoveToFolderDropdown uids={['a3:INBOX:1']} accountId="a3" currentMailbox="INBOX" onClose={() => {}} anchorRect={null} />);
+    expect(paths()).toEqual(['INBOX.Receipts']);
+    accountState = { mailboxes: MAILBOXES, activeMailbox: 'INBOX' };
+  });
+
   it('leaves out the folder the messages are already in', () => {
     accountState = { ...accountState, activeMailbox: 'INBOX.Lieferanten.Technik' };
     open();

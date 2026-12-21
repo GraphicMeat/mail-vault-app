@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useMailStore } from '../../../stores/mailStore';
 import { DuoBar } from '../DuoBar';
-import { MessageTools, ReaderReview, ThreadHeader, ThreadPick } from '../Reader';
+import { ReaderReview, ThreadHeader, ThreadPick } from '../Reader';
 
 const inbox = {
   _accountId: 'work',
@@ -133,20 +133,6 @@ it('leaves the list out of selection mode when no review takes the thread delete
   fireEvent.click(dialog.getByRole('button', { name: /Jack/ }));
   fireEvent.click(dialog.getByRole('button', { name: /Continue.*1/ }));
   expect(useMailStore.getState().selectedEmailIds.size).toBe(0);
-});
-
-it('moves the reply buttons when the device folds or unfolds after the reader opened', async () => {
-  const descriptors = ['reply', 'replyAll', 'forward', 'star'].map((action) => ({
-    id: action, action, label: action, onActivate: vi.fn(),
-  }));
-  render(<MessageTools email={inbox} descriptors={descriptors} />);
-  expect(document.querySelector('[data-quick-action="reply"]')).not.toBeNull();
-  try {
-    await act(async () => document.documentElement.setAttribute('data-fold', 'open'));
-    await waitFor(() => expect(document.querySelector('[data-quick-action="reply"]')).toBeNull());
-  } finally {
-    document.documentElement.removeAttribute('data-fold');
-  }
 });
 
 it('distinguishes selected messages from unchanged siblings and starts focus on Cancel', () => {

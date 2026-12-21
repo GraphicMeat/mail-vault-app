@@ -1,3 +1,5 @@
+import { isQuickActionMark } from "./quickActions";
+
 export const ACTION_COLORS = {
   archive: "var(--quick-action-archive)",
   unarchive: "var(--quick-action-unarchive)",
@@ -22,11 +24,16 @@ export const ACTION_COLORS = {
   source: "var(--quick-action-source)",
   theme: "var(--quick-action-theme)",
   snooze: "var(--quick-action-snooze)",
+  unsubscribe: "var(--quick-action-unsubscribe)",
+  goToMailbox: "var(--quick-action-go-to-mailbox)",
+  keep: "var(--quick-action-keep)",
+  putBack: "var(--quick-action-put-back)",
 };
 
 /** Returns the rendered action color for a palette, or undefined for neutral. */
 export function quickActionColorFor(entry, palette) {
   if (palette !== "semantic" && palette !== "custom") return undefined;
+  if (isQuickActionMark(entry)) return undefined;
   const fallback = ACTION_COLORS[entry?.action] || "var(--mail-accent)";
   return palette === "custom" ? entry?.color || fallback : fallback;
 }

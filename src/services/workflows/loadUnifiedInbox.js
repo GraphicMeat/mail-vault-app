@@ -193,6 +193,12 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
 
   if (signal.aborted) return;
 
+  // A launch opens this view without opening an account, so nothing else reads the list that Move
+  // and Spam take the active account's folders from.
+  const { activeAccountId, mailboxes: held } = get();
+  const saved = mailboxesByAccount.get(activeAccountId);
+  if (!held?.length && saved?.length) useMailStore.setState({ mailboxes: saved });
+
   const allEmails = [];
   // Three sources feed this list and they overlap: the restore descriptor's
   // 50-row window (the prewarm writes one per account from the same cache the

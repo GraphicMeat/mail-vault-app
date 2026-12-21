@@ -41,7 +41,8 @@ export function AccountBadge({ email, accountColors }) {
 export function useAccountHover(accountId, enabled) {
   const mine = useRef(false);
   const sidebar = useSettingsStore(s => normalizeAccountRowMarks(s.accountRowMarks).sidebar);
-  useEffect(() => () => { if (mine.current) clearHoveredAccount(accountId); }, [accountId]);
+  // Also when the mark is switched off: the handlers go with it, so no mouse-leave would come.
+  useEffect(() => () => { if (mine.current) clearHoveredAccount(accountId); }, [accountId, sidebar]);
   if (!enabled || !sidebar || !accountId) return {};
   return {
     onMouseEnter: () => { mine.current = true; setHoveredAccount(accountId); },
