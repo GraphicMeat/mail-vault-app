@@ -60,6 +60,27 @@ it('omits empty snippet elements until an indexed preview is available', () => {
   expect(container.querySelector('[data-testid="row-snippet"]')).toBeNull();
 });
 
+// The shared grid is the shipped list: a row on screen with no stored preview asks for one.
+it('asks the daemon for the preview of a visible row that has none, and shows it', async () => {
+  const { useMailStore } = await import('../../stores/mailStore');
+  const client = await import('../../services/daemonClient');
+  const call = vi.spyOn(client, 'daemonCall').mockImplementation(async (method, params) =>
+    method === 'body.previews'
+      ? { previews: params.items.map((i) => ({ ...i, text: 'Fetched preview ' + i.uid })) }
+      : {},
+  );
+  useMailStore.setState({ activeAccountId: 'acc', activeMailbox: 'INBOX', unifiedInbox: false });
+  try {
+    render(<Inbox />);
+    expect(await screen.findByText('Fetched preview 2')).toBeTruthy();
+    const asks = call.mock.calls.filter(([m]) => m === 'body.previews').flatMap(([, p]) => p.items);
+    expect(asks.map((i) => i.uid).sort()).toEqual([1, 2, 3, 4]);
+    expect(asks[0]).toMatchObject({ accountId: 'acc', mailbox: 'INBOX' });
+  } finally {
+    call.mockRestore();
+  }
+});
+
 it('opens the actual message from the grid without entering selection mode', () => {
   const open = vi.fn();
   render(<Inbox openEmail={open} />);

@@ -127,6 +127,22 @@ export function listRowHeight(compact, previewLines = 0, density = 'comfortable'
   return (compact ? base.compact : base.default) + previewLines * SNIPPET_LINE_PX;
 }
 
+/** The preview the daemon found for a row that came without one, asked for while `want` holds
+ *  (previewStore). Shared by the classic row and the workspace grid. */
+export function useAskedPreview(email, want) {
+  const { activeAccountId, activeMailbox, unifiedInbox } = useMailStore.getState();
+  const accountId = email?._accountId || activeAccountId;
+  // A merged list's row names its own folder; without one there is nothing to ask for.
+  const mailbox = email?._mailbox || (unifiedInbox ? null : activeMailbox);
+  const ask = !!want && !!email && email.uid != null;
+  const asked = usePreviewStore(s => (ask ? s.texts[previewKey(accountId, mailbox, email.uid)] : undefined));
+  // A row on screen without a preview line asks the daemon for one.
+  React.useEffect(() => {
+    if (ask) requestPreview(accountId, mailbox, email.uid, email.messageId);
+  }, [ask, accountId, mailbox, email?.uid, email?.messageId]);
+  return cleanPreviewText(asked);
+}
+
 /**
  * The start of the message's text under the row, clamped to the lines the
  * user asked for: `previewText`, which the daemon attaches from the offline
@@ -136,16 +152,8 @@ export function listRowHeight(compact, previewLines = 0, density = 'comfortable'
 export function RowSnippet({ email }) {
   const lines = useRowPreviewLines();
   const own = cleanPreviewText(email?.previewText || email?.snippet);
-  const { activeAccountId, activeMailbox, unifiedInbox } = useMailStore.getState();
-  const accountId = email?._accountId || activeAccountId;
-  // A merged list's row names its own folder; without one there is nothing to ask for.
-  const mailbox = email?._mailbox || (unifiedInbox ? null : activeMailbox);
-  const asked = usePreviewStore(s => (own || !email ? undefined : s.texts[previewKey(accountId, mailbox, email.uid)]));
-  // A row on screen without a preview line asks the daemon for one (previewStore).
-  React.useEffect(() => {
-    if (lines && !own && email && email.uid != null) requestPreview(accountId, mailbox, email.uid, email.messageId);
-  }, [lines, own, accountId, mailbox, email?.uid, email?.messageId]);
-  const text = own || cleanPreviewText(asked);
+  const asked = useAskedPreview(email, lines && !own);
+  const text = own || asked;
   if (!lines || !text) return null;
   return (
     <div data-testid="row-snippet" dir="auto" className="row-snippet" style={{ WebkitLineClamp: lines, maxHeight: lines * SNIPPET_LINE_PX }}>

@@ -25,7 +25,7 @@ import { useT } from '../../i18n';
 import { describeMessageState, useBackedUp } from '../../components/email/MessageStateIcon';
 import { withArchivedState } from '../../utils/quickActionFacts';
 import { useMailStore } from '../../stores/mailStore';
-import { listRowHeight } from '../../components/EmailRow';
+import { listRowHeight, useAskedPreview } from '../../components/EmailRow';
 import '../../ui/aria/mail-grid.css';
 
 export function EditButton({ active, onChange }) {
@@ -79,7 +79,11 @@ function Cell({
   position,
   sample = false,
 }) {
-  const { email, thread, members, sender, subject, preview, id } = row;
+  const { email, thread, members, sender, subject, id } = row;
+  // No stored preview: ask for one, as the classic row does.
+  const pa = usePrivateAttr();
+  const asked = useAskedPreview(sample ? null : email, lines > 0 && !row.preview);
+  const preview = row.preview || pa(asked);
   const senderAlert = getSenderAlertLevel(members);
   const linkLevel = getLinkAlertLevel(members);
   const t = useT();
