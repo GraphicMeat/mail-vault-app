@@ -386,4 +386,13 @@ describe('long press hook', () => {
     act(() => { vi.advanceTimersByTime(500); });
     expect(onFire).not.toHaveBeenCalled();
   });
+  it.each([['scroll', 'scroll'], ['pointercancel', 'pointerCancel']])('a %s that lands outside the element cancels it', (_, event) => {
+    vi.useFakeTimers();
+    const onFire = vi.fn();
+    const el = target(onFire);
+    down(el, 100, 100);
+    fireEvent[event](el.parentElement);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(onFire).not.toHaveBeenCalled();
+  });
 });

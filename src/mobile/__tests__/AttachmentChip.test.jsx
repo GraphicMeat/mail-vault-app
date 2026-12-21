@@ -215,6 +215,18 @@ describe('AttachmentChip', () => {
     expect(engine.shell).toEqual([]);
   });
 
+  it('a_scroll_around_the_chip_does_not_share', async () => {
+    engine.local = { path: PATH };
+    renderChip();
+    await waitFor(() => expect(chip().getAttribute('data-mv-attachment-state')).toBe('ready'));
+    vi.useFakeTimers();
+    fireEvent.pointerDown(chip(), { clientX: 10, clientY: 10 });
+    fireEvent.scroll(chip().parentElement);
+    await act(async () => { vi.advanceTimersByTime(LONG_PRESS_MS + 10); });
+    vi.useRealTimers();
+    expect(engine.shell).toEqual([]);
+  });
+
   it('no_app_keeps_the_chip_ready_and_says_why', async () => {
     engine.local = { path: PATH };
     renderChip();

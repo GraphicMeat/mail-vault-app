@@ -18,6 +18,7 @@ export const SHEET_FRACTION = 0.3;
 export const STEP_DISTANCE = 60;
 export const LONG_PRESS_MS = 350;
 export const LONG_PRESS_SLOP = 10;
+const ENDS_PRESS = ['scroll', 'pointerup', 'pointercancel'];
 
 /** Whether a touch starting at `x` is in the edge zone (the right edge in a right-to-left layout). */
 export function inEdgeZone(x, width, rtl = false) {
@@ -96,7 +97,9 @@ export function createAxisLock(slop = AXIS_SLOP) {
 /**
  * Fires `onFire({x, y})` once, `delay` ms after `down`, unless the finger lifts, moves more than
  * `slop` px in either axis (a swipe or a drag, so it never fights the row swipe) or a scroll
- * starts first. Exported for the quick action wheel.
+ * starts first. While it waits it listens on the window itself: a scroll fires on the scroller
+ * above the pressed element, and the pointercancel that goes with it can land on another element,
+ * so handlers on the pressed element alone let the timer fire in the middle of a scroll.
  */
 export function createLongPress({ onFire, delay = LONG_PRESS_MS, slop = LONG_PRESS_SLOP }) {
   let timer = null;
@@ -105,6 +108,7 @@ export function createLongPress({ onFire, delay = LONG_PRESS_MS, slop = LONG_PRE
   const cancel = () => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
+    for (const type of ENDS_PRESS) globalThis.removeEventListener?.(type, cancel, true);
   };
   return {
     down(x, y) {
@@ -112,9 +116,10 @@ export function createLongPress({ onFire, delay = LONG_PRESS_MS, slop = LONG_PRE
       x0 = x;
       y0 = y;
       timer = setTimeout(() => {
-        timer = null;
+        cancel();
         onFire({ x: x0, y: y0 });
       }, delay);
+      for (const type of ENDS_PRESS) globalThis.addEventListener?.(type, cancel, true);
     },
     move(x, y) {
       if (timer !== null && (Math.abs(x - x0) > slop || Math.abs(y - y0) > slop)) cancel();

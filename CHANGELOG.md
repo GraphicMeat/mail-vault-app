@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 - Fixed: on the phone, marking an open email read or unread, or starring it, failed with "Could not update the flag on the server". It now works in the reader and in conversations, Undo included, and a change made offline is sent once you are back online.
+- Fixed: on a phone, scrolling the sidebar with a finger on an account opened Copy address. A scroll now always ends a long press, there and on mail rows, folders and attachments.
+
 - Fixed: on macOS 26 and later, the app icon in the installer window and Finder sat small on a black tile. It now looks like the one in the Dock, and the mounted installer disk shows it too.
 
 - Fixed: in Settings, Quick actions, the chosen action set had no outline to show it was the chosen one.

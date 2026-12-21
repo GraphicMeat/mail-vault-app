@@ -15,13 +15,12 @@ import { displayText } from '../utils/bidiText.js';
 import { daemonCall, openFile, shareFile } from './transport.js';
 import { ensureAttachmentEvents, watchJob } from './attachmentJobs.js';
 import { formatPercent, formatSize } from './format.js';
+import { createLongPress } from './gestures/recognizers.js';
 import { useT } from './i18n.js';
 import { FileIcon, PaperclipIcon, RetryIcon } from './icons.jsx';
 
 /** Held this long, a press on a ready chip shares instead of opening. */
 export const LONG_PRESS_MS = 500;
-/** A press that moves this far is a scroll of the chip row, not a long press. */
-const MOVE_SLOP_PX = 10;
 
 // The engine's failure codes (accounts mapper codes plus GONE, CANCELLED, INVALID), each to a
 // short reason that fits a chip. Literal keys, so the catalog tests can see every one.
@@ -141,7 +140,7 @@ function FileChip({ accountId, folder, uid, attachment, autoFetch = false }) {
     return () => {
       live.current = false;
       endJob();
-      clearTimeout(press.current?.timer);
+      press.current?.cancel();
     };
   }, [key, endJob]);
 
@@ -238,27 +237,23 @@ function FileChip({ accountId, folder, uid, attachment, autoFetch = false }) {
   };
 
   const clearPress = () => {
-    clearTimeout(press.current?.timer);
+    press.current?.cancel();
     press.current = null;
   };
   const onPointerDown = (e) => {
     longFired.current = false;
     clearPress();
     if (state.phase !== 'ready') return;
-    press.current = {
-      x: e.clientX,
-      y: e.clientY,
-      timer: setTimeout(() => {
-        press.current = null;
+    press.current = createLongPress({
+      delay: LONG_PRESS_MS,
+      onFire: () => {
         longFired.current = true;
         handOut(true);
-      }, LONG_PRESS_MS),
-    };
+      },
+    });
+    press.current.down(e.clientX, e.clientY);
   };
-  const onPointerMove = (e) => {
-    const p = press.current;
-    if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > MOVE_SLOP_PX) clearPress();
-  };
+  const onPointerMove = (e) => press.current?.move(e.clientX, e.clientY);
 
   const name = displayText(filename, '') || t('mobile.viewer.attachment');
   const sizeText = formatSize(size);

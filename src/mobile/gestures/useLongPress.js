@@ -24,15 +24,12 @@ export function useLongPress(ref, { onFire, enabled = true }) {
     el.addEventListener('pointermove', move, opts);
     el.addEventListener('pointerup', stop, opts);
     el.addEventListener('pointercancel', stop, opts);
-    const scrollOpts = { passive: true, capture: true };
-    el.addEventListener('scroll', stop, scrollOpts);
     return () => {
       press.cancel();
       el.removeEventListener('pointerdown', down, opts);
       el.removeEventListener('pointermove', move, opts);
       el.removeEventListener('pointerup', stop, opts);
       el.removeEventListener('pointercancel', stop, opts);
-      el.removeEventListener('scroll', stop, scrollOpts);
     };
   }, [ref, enabled]);
 }

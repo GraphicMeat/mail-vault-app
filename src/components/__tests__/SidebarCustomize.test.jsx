@@ -181,6 +181,23 @@ describe('Sidebar customization', () => {
     }
   });
 
+  // Phone: a finger that lands on an account and scrolls the sidebar to see the folders. The scroll
+  // fires on the scroller above the row, and the row itself hears no move, lift or cancel.
+  it('does not open the copy menu when the press scrolls the sidebar', () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<Sidebar />);
+      const row = screen.getByRole('button', { name: /studio@example\.com/ });
+      fireEvent.pointerDown(row, { pointerId: 1, button: 0, isPrimary: true, clientX: 10, clientY: 10 });
+      act(() => { vi.advanceTimersByTime(100); });
+      fireEvent.scroll(container.querySelector('.sidebar-navigation-scroll'));
+      act(() => { vi.advanceTimersByTime(600); });
+      expect(screen.queryByTestId('account-row-menu')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('still shows a running focus session and privacy mode with the bottom bar hidden', () => {
     useSettingsStore.setState({ sidebarFooter: false });
     const { rerender } = render(<Sidebar />);
