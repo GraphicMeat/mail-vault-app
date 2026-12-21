@@ -2,8 +2,6 @@
 
 ## [Unreleased]
 
-- Fixed: a backup of a very large folder (such as Gmail's All Mail) stopped after about 15 minutes with only part of the mail saved, although it was still downloading. Every saved message now counts as progress, so the backup keeps going. Backup status and the Stop button are also answered at once while a large folder is being worked through.
-
 - Fixed: Settings floated as a small card on a black background inside its own window. It fills the window again, sidebar and title bar in line with the main window.
 
 - Fixed: in dark mode, HTML mail with white cards on a light grey page (such as Google Cloud notices) showed a patchwork of different dark boxes. Near-white backgrounds now share one dark shade, in the reader and in dark exports.
@@ -79,8 +77,12 @@
 - Changed: on the phone, a message's header shows the sender's name; tap the name to show the address.
 - Changed: on a narrow screen, Settings > Accounts no longer repeats the selected account's name and address under the list; the connection status stays.
 - Changed: on the phone, the "Your mail has a place to land" screen has no close button; Continue to MailVault (or Back) leaves it.
-- Changed: on macOS, the window can be moved from the whole header of the sidebar, the message list and the message, not only from the gaps between controls.
 - Changed: the installer disk image shows the MailVault icon.
+
+## [2.28.1] - 2026-12-21
+
+- Fixed: a backup of a very large folder (such as Gmail's All Mail) stopped after about 15 minutes with only part of the mail saved, although it was still downloading. Every saved message now counts as progress, so the backup keeps going. Backup status and the Stop button are also answered at once while a large folder is being worked through.
+- Changed: on macOS, the window can be moved from the whole header of the sidebar, the message list and the message, not only from the gaps between controls.
 
 ## [2.28.0] - 2026-12-17
 
