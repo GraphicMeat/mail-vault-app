@@ -449,7 +449,8 @@ test(
       assert.equal(await btn(/Show QR code/).count(), 0);
       await btn('Export…').waitFor();
       const search = win.locator('.settings-sidebar .settings-search input');
-      for (let i = 0; i < 3 && !(await search.isVisible()); i++) await click('Back', win);
+      // Back on a page a link opened leaves Settings: open the list as its button does.
+      if (!(await search.isVisible())) await scene('settings=index');
       await search.fill('scan QR');
       await click(/Import from computer/, win);
       const sheet = body.locator('dialog.desk-sheet');
@@ -707,9 +708,10 @@ test([133], 'billing&profile=limit', async ({ click, txt, until, mock, body, rel
     'Released the iPhone from the full sample plan and verified the remaining two seats included this Mac.',
   );
 });
-test([135], 'help', async ({ win, phone, read, until, record, click }) => {
+test([135], 'help', async ({ win, phone, read, until, record, scene }) => {
   const toggle = win.getByRole('switch', { name: 'Show advanced settings' }).first();
-  if (phone && !(await toggle.count())) await click('Back', win);
+  // Back on a page a link opened leaves Settings: open the list as its button does.
+  if (phone && !(await toggle.count())) await scene('settings=index');
   await toggle.waitFor({ state: 'attached' });
   const visiblePages = () => win.locator('.settings-nav-item:visible').count();
   const pages = await visiblePages();

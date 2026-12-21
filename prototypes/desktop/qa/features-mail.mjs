@@ -563,16 +563,12 @@ export function register({ test, mock }) {
     35,
     'settings=appearance&section=colors',
     'Turned advanced settings off and back on, checking that the diagnostic page disappeared and returned.',
-    async ({ $ }) => {
+    async ({ $, go }) => {
       const win = $('.settings-window'),
         toggle = win.locator('.settings-mode-toggle:visible .toggle-switch').first();
-      if (!(await toggle.isVisible())) {
-        // The phone's switch is on the list of settings. A link opened this page, so Back leaves
-        // Settings (it returns to where the link was) and the Settings button opens the list.
-        await win.getByRole('button', { name: 'Back', exact: true }).first().click();
-        await win.waitFor({ state: 'hidden' });
-        await $('button[aria-label="Settings"]:visible').first().click();
-      }
+      // The phone's switch is on the list of settings. Back on a page a link opened leaves
+      // Settings, so the list is opened the way its button opens it.
+      if (!(await toggle.isVisible())) await go('settings=index');
       const diagnostic = win.getByText('Diagnostics', { exact: true }).first();
       await diagnostic.waitFor();
       await toggle.click();

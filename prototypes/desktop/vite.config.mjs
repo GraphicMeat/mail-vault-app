@@ -44,7 +44,8 @@ const workspace = {
       `useReducer(transition, INITIAL_STATE, state => {
       const url = new URLSearchParams(location.search);
       const tab = url.get("settings");
-      return tab ? transition(state, {type:"open", tab, section:url.get("section"),labelKey:url.get("label"),sessionAdvanced:url.get('tier')!=='regular'}) : state;
+      // "index": Settings opened at its list of pages, as its button opens it.
+      return tab ? transition(state, {type:"open", tab: tab === "index" ? null : tab, section:url.get("section"),labelKey:url.get("label"),sessionAdvanced:url.get('tier')!=='regular'}) : state;
     })`,
     ]);
   },
