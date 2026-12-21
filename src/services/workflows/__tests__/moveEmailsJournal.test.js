@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { serverUids } from '../../../stores/slices/serverUids';
 import { _selKey } from '../../../stores/slices/unifiedHelpers';
+import { t } from '../../../i18n/index.js';
 
 if (!globalThis.window) {
   globalThis.window = { addEventListener: () => {}, removeEventListener: () => {} };
@@ -472,6 +473,34 @@ describe('moveEmails: import-range uids and partial failures', () => {
     expect(mockMoveEmails).not.toHaveBeenCalled();
     expect(result).toMatchObject({ moved: [], skippedImport: 1 });
     expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([IMPORT]);
+  });
+
+  // Archived mail filed elsewhere on the server since: it answers OK to moving nothing.
+  it('an email no longer in that folder on the server stays in the list, with no undo and a reason', async () => {
+    mockMoveEmails.mockResolvedValue({ success: true, moved: 0, newUids: null, missing: [7] });
+    primeStore({ emails: [row(7)], selected: [k(7)] });
+
+    const result = await useMailStore.getState().moveEmails([k(7)], '[Gmail]/Spam');
+
+    const state = useMailStore.getState();
+    expect(state.emails.map(e => e.uid)).toEqual([7]);
+    expect(state.undo).toBeNull();
+    expect(state.moveProgress).toBeNull();
+    expect(state.error).toBe(t('list.moveNotInFolder', { count: 1 }));
+    expect(state.error).toContain('no longer in this folder');
+    expect(mockClearOps).toHaveBeenCalledTimes(1);
+    expect(result.moved).toEqual([]);
+  });
+
+  it('moves the rest of the folder, and the undo covers only those', async () => {
+    mockMoveEmails.mockResolvedValue({ success: true, moved: 1, newUids: [41], missing: [7] });
+    primeStore({ emails: [row(7), row(8)] });
+
+    const result = await useMailStore.getState().moveEmails([k(7), k(8)], 'Archive');
+
+    expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([7]);
+    expect(result.moved).toMatchObject([{ srcUids: [8], dstUids: [41], messageIds: ['m8@mock'] }]);
+    expect(useMailStore.getState().undo.labelParams.count).toBe(1);
   });
 
   it('when the second folder fails, the first folder\'s rows still leave the list and get their undo', async () => {

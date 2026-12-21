@@ -555,6 +555,32 @@ async fn move_fallback_reads_copyuid_from_the_tagged_ok() {
     assert_eq!(server.count_commands("UID COPY"), 1);
 }
 
+/// An email kept in the vault whose server copy is gone still has a row, and a
+/// move of it is answered OK with nothing moved. Read as a success it left the
+/// list as "Moved to Spam", with an undo that could find nothing to move back.
+#[async_std::test]
+async fn a_move_names_the_uids_the_source_did_not_hold() {
+    for has_move in [true, false] {
+        let server = MockImap::start(inbox_and_archive(2));
+        let mut sess = session(&server).await;
+
+        let none = move_uids(&mut sess, "INBOX", "Archive", &[9], has_move, true).await.expect("an OK");
+        assert_eq!((none.moved, none.new_uids, none.missing), (0, None, vec![9]), "has_move {has_move}");
+
+        let some = move_uids(&mut sess, "INBOX", "Archive", &[2, 9], has_move, true).await.expect("move");
+        assert_eq!((some.moved, some.new_uids, some.missing), (1, Some(vec![1]), vec![9]), "has_move {has_move}");
+    }
+}
+
+/// A server that moved the message but sent no COPYUID did not lose it.
+#[async_std::test]
+async fn a_move_with_no_copyuid_is_not_called_missing() {
+    let server = MockImap::start(inbox_and_archive(2).without_cap("UIDPLUS"));
+    let mut sess = session(&server).await;
+    let out = move_uids(&mut sess, "INBOX", "Archive", &[1], true, true).await.expect("move");
+    assert_eq!((out.moved, out.missing), (1, vec![]), "the EXPUNGE says it left");
+}
+
 #[async_std::test]
 async fn move_without_uidplus_reports_no_destination_uids() {
     let server = MockImap::start(Scenario::new().mailbox(inbox_with(2)).mailbox(Mailbox::new("Archive")).without_cap("UIDPLUS"));

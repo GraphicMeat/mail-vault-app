@@ -941,7 +941,8 @@ fn do_copy(cmd: &Command, state: &mut ServerState, sess: &Session, is_move: bool
     //
     // Where it goes differs by command: RFC 4315 puts COPY's in the TAGGED OK,
     // RFC 6851 puts MOVE's in an untagged OK ahead of the EXPUNGEs.
-    let copyuid = state.has_cap("UIDPLUS").then(|| {
+    // Nothing copied: no COPYUID either, as Gmail answers.
+    let copyuid = (state.has_cap("UIDPLUS") && !targets.is_empty()).then(|| {
         format!(
             "COPYUID {} {} {}",
             dest_validity,

@@ -1286,6 +1286,8 @@
   "list.moveNotYet": "Ainda não movido: {{reason}}. O MailVault continua tentando.",
   "list.moveSkippedImported_one": "{{count}} e-mail está só no seu cofre, não no servidor, então ficou onde estava.",
   "list.moveSkippedImported_other": "{{count}} e-mails estão só no seu cofre, não no servidor, então ficaram onde estavam.",
+  "list.moveNotInFolder_one": "{{count}} e-mail não está mais nesta pasta no servidor, então não foi movido.",
+  "list.moveNotInFolder_other": "{{count}} e-mails não estão mais nesta pasta no servidor, então não foram movidos.",
   "list.spamFailed": "Não foi possível mover para spam: {{err}}",
   "list.unarchiveFailed": "Falha ao desarquivar: {{err}}",
   "list.deleteNotYet": "Ainda não excluído: {{reason}}. O MailVault continua tentando.",

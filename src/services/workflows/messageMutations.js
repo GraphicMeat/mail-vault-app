@@ -3874,6 +3874,7 @@ export async function moveEmails(keys, targetMailbox) {
   const emailMap = indexRows(resolvePool(state), e => selectionKey(e, state));
   const groups = new Map();
   let skippedImport = 0;
+  let gone = 0;
   for (const key of keys) {
     const ctx = _resolveKeyContext(key, state, emailMap, { require: false });
     if (!ctx) {
@@ -3923,9 +3924,9 @@ export async function moveEmails(keys, targetMailbox) {
   let notMoved = 0;
   for (const group of groups.values()) {
     const account = group.account;
-    const record = (dstUids, extra) => ({
+    const record = (dstUids, extra, from = group) => ({
       account, accountId: group.accountId, from: group.mailbox, to: targetMailbox,
-      srcUids: group.uids, dstUids, messageIds: group.rows.map(r => r?.messageId || null),
+      srcUids: from.uids, dstUids, messageIds: from.rows.map(r => r?.messageId || null),
       ...extra,
     });
     let journalled = false;
@@ -3967,12 +3968,21 @@ export async function moveEmails(keys, targetMailbox) {
       }
       const res = await api.moveEmails(account, group.uids, group.mailbox, targetMailbox);
       await db.clearOps({ id: journalId, op: 'move', accountId: group.accountId, mailbox: group.mailbox, uids: group.uids, arg: { target: targetMailbox } });
-      // Moved, so the uid a follow-up reminder pinned on it names nothing now.
-      void dismissFollowUpsAt(group.uids.map(uid => ({ accountId: group.accountId, mailbox: group.mailbox, uid }))).catch(() => {});
-      // Null when the server reported no COPYUID (no UIDPLUS) — never a guess.
-      records.push(record(Array.isArray(res?.newUids) ? res.newUids : null));
-      doneGroups.push(group);
-      tally.completed += group.uids.length;
+      // The server answers OK to moving a uid the folder does not hold, such as
+      // archived mail filed elsewhere since. Nothing moved, so its row stays.
+      const missing = new Set(res?.missing || []);
+      const kept = list => list.filter((_, i) => !missing.has(group.uids[i]));
+      const landed = missing.size ? { ...group, uids: kept(group.uids), rows: kept(group.rows), keys: kept(group.keys) } : group;
+      gone += missing.size;
+      tally.total -= missing.size;
+      if (landed.uids.length) {
+        // Moved, so the uid a follow-up reminder pinned on it names nothing now.
+        void dismissFollowUpsAt(landed.uids.map(uid => ({ accountId: group.accountId, mailbox: group.mailbox, uid }))).catch(() => {});
+        // Null when the server reported no COPYUID (no UIDPLUS) — never a guess.
+        records.push(record(Array.isArray(res?.newUids) ? res.newUids : null, null, landed));
+        doneGroups.push(landed);
+        tally.completed += landed.uids.length;
+      }
       paintMove(true);
     } catch (e) {
       console.error(`[moveEmails] ${group.accountId}/${group.mailbox} → ${targetMailbox} failed${journalled ? ', left in the journal' : ''}:`, e);
@@ -3989,7 +3999,7 @@ export async function moveEmails(keys, targetMailbox) {
   // claim a run that is not happening and has no way to be dismissed.
   // The undo banner already names a successful move. Keep the completion
   // toast for operations without undo (including Graph) and partial failures.
-  if (thrown || (records.length && !tally.errors)) useMailStore.setState({ moveProgress: null });
+  if (thrown || !tally.total || (records.length && !tally.errors)) useMailStore.setState({ moveProgress: null });
   else if (groups.size) paintMove(false);
 
   if (doneGroups.length) {
@@ -4090,6 +4100,10 @@ export async function moveEmails(keys, targetMailbox) {
   } else if (skippedImport) {
     const message = tr('list.moveSkippedImported', { count: skippedImport });
     useMailStore.setState({ error: message, errorType: 'warning', errorTypeFor: message });
+  } else if (gone) {
+    const message = tr('list.moveNotInFolder', { count: gone });
+    useMailStore.setState({ error: message, errorType: 'warning', errorTypeFor: message });
+    if (!doneGroups.length) reloadListInView();
   }
 
   return { moved: records, skippedImport, notMoved };

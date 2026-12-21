@@ -1286,6 +1286,8 @@
   "list.moveNotYet": "아직 이동되지 않았습니다: {{reason}}. MailVault가 계속 시도합니다.",
   "list.moveSkippedImported_one": "이메일 {{count}}개는 서버가 아닌 보관함에만 있어 그대로 두었습니다.",
   "list.moveSkippedImported_other": "이메일 {{count}}개는 서버가 아닌 보관함에만 있어 그대로 두었습니다.",
+  "list.moveNotInFolder_one": "이메일 {{count}}개는 서버의 이 폴더에 더 이상 없어 이동하지 않았습니다.",
+  "list.moveNotInFolder_other": "이메일 {{count}}개는 서버의 이 폴더에 더 이상 없어 이동하지 않았습니다.",
   "list.spamFailed": "스팸으로 이동하지 못했습니다: {{err}}",
   "list.unarchiveFailed": "보관 취소 실패: {{err}}",
   "list.deleteNotYet": "아직 삭제되지 않았습니다: {{reason}}. MailVault가 계속 시도합니다.",

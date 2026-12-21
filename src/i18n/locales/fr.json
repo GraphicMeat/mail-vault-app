@@ -1286,6 +1286,8 @@
   "list.moveNotYet": "Pas encore déplacé : {{reason}}. MailVault continue d'essayer.",
   "list.moveSkippedImported_one": "{{count}} e-mail n'est que dans votre coffre, pas sur le serveur : il est resté à sa place.",
   "list.moveSkippedImported_other": "{{count}} e-mails ne sont que dans votre coffre, pas sur le serveur : ils sont restés à leur place.",
+  "list.moveNotInFolder_one": "{{count}} e-mail n'est plus dans ce dossier sur le serveur : il n'a pas été déplacé.",
+  "list.moveNotInFolder_other": "{{count}} e-mails ne sont plus dans ce dossier sur le serveur : ils n'ont pas été déplacés.",
   "list.spamFailed": "Impossible de déplacer vers les indésirables : {{err}}",
   "list.unarchiveFailed": "Échec du désarchivage : {{err}}",
   "list.deleteNotYet": "Pas encore supprimé : {{reason}}. MailVault continue d'essayer.",

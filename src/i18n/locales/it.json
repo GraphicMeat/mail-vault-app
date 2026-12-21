@@ -1286,6 +1286,8 @@
   "list.moveNotYet": "Non ancora spostata: {{reason}}. MailVault continua a provare.",
   "list.moveSkippedImported_one": "{{count}} email è solo nel tuo archivio, non sul server, quindi è rimasta dov’era.",
   "list.moveSkippedImported_other": "{{count}} email sono solo nel tuo archivio, non sul server, quindi sono rimaste dov’erano.",
+  "list.moveNotInFolder_one": "{{count}} email non è più in questa cartella sul server, quindi non è stata spostata.",
+  "list.moveNotInFolder_other": "{{count}} email non sono più in questa cartella sul server, quindi non sono state spostate.",
   "list.spamFailed": "Impossibile spostare in Spam: {{err}}",
   "list.unarchiveFailed": "Rimozione dall'archivio non riuscita: {{err}}",
   "list.deleteNotYet": "Non ancora eliminata: {{reason}}. MailVault continua a provare.",

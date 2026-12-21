@@ -1053,7 +1053,7 @@ async fn route_imap(state: &Arc<DaemonState>, method: &str, params: &Value, id: 
                 // wrong message.
                 Ok(outcome) => RpcResponse::success(
                     id,
-                    json!({"success": true, "moved": outcome.moved, "newUids": outcome.new_uids}),
+                    json!({"success": true, "moved": outcome.moved, "newUids": outcome.new_uids, "missing": outcome.missing}),
                 ),
                 Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
             }

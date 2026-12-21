@@ -1859,6 +1859,9 @@ pub struct MoveOutcome {
     pub moved: u32,
     #[serde(rename = "newUids")]
     pub new_uids: Option<Vec<u32>>,
+    /// The asked uids the source folder did not hold: a server answers OK to
+    /// moving nothing. Empty when it gave no way to tell.
+    pub missing: Vec<u32>,
 }
 
 /// Where a delete put the message: the resolved Trash path and the uid it has
@@ -1879,16 +1882,24 @@ pub async fn run_collecting_copyuid(
     session: &mut ImapSession,
     command: String,
 ) -> Result<Option<Vec<u32>>, String> {
-    patient(collect_copyuid(session, command)).await
+    patient(collect_copyuid(session, command)).await.map(|landed| landed.copied.map(|(_, dst)| dst))
 }
 
-async fn collect_copyuid(session: &mut ImapSession, command: String) -> Result<Option<Vec<u32>>, String> {
+/// What a COPY/MOVE reply said: the COPYUID's source and destination uids, and
+/// whether any message left the source folder.
+#[derive(Default)]
+struct Landed {
+    copied: Option<(Vec<u32>, Vec<u32>)>,
+    expunged: bool,
+}
+
+async fn collect_copyuid(session: &mut ImapSession, command: String) -> Result<Landed, String> {
     use imap_proto::{Response, ResponseCode, Status};
     let id = session
         .run_command(&command)
         .await
         .map_err(|e| format!("{} failed: {}", command, e))?;
-    let mut dst: Option<Vec<u32>> = None;
+    let mut landed = Landed::default();
     loop {
         let rd = session
             .read_response()
@@ -1897,11 +1908,11 @@ async fn collect_copyuid(session: &mut ImapSession, command: String) -> Result<O
             .ok_or_else(|| format!("{} failed: connection lost", command))?;
         match rd.parsed() {
             Response::Done { tag, status, code, information } if *tag == id => {
-                if let Some(ResponseCode::CopyUid(_, _, d)) = code {
-                    dst = Some(uids_of(d));
+                if let Some(ResponseCode::CopyUid(_, s, d)) = code {
+                    landed.copied = Some((uids_of(s), uids_of(d)));
                 }
                 return match status {
-                    Status::Ok => Ok(dst),
+                    Status::Ok => Ok(landed),
                     _ => Err(format!(
                         "{} failed: {:?} {}",
                         command,
@@ -1910,10 +1921,11 @@ async fn collect_copyuid(session: &mut ImapSession, command: String) -> Result<O
                     )),
                 };
             }
-            Response::Data { code: Some(ResponseCode::CopyUid(_, _, d)), .. } => {
-                dst = Some(uids_of(d))
+            Response::Data { code: Some(ResponseCode::CopyUid(_, s, d)), .. } => {
+                landed.copied = Some((uids_of(s), uids_of(d)))
             }
-            _ => {} // EXPUNGE / EXISTS / keepalives between the command and its tag
+            Response::Expunge(_) | Response::Vanished { .. } => landed.expunged = true,
+            _ => {} // EXISTS / keepalives between the command and its tag
         }
     }
 }
@@ -2179,30 +2191,50 @@ pub async fn move_uids(
     }
     let _mbox = select_mailbox(session, source_mailbox).await?;
     let uid_set = compress_uid_ranges(uids);
-    let count = uids.len() as u32;
+    let outcome = |landed: Landed, held: Option<&[u32]>| {
+        let missing: Vec<u32> = held.map(|held| uids.iter().copied().filter(|uid| !held.contains(uid)).collect()).unwrap_or_default();
+        MoveOutcome { moved: (uids.len() - missing.len()) as u32, new_uids: landed.copied.map(|(_, dst)| dst), missing }
+    };
 
     if has_move {
         info!("[move] UID MOVE {} '{}' -> '{}'", uid_set, source_mailbox, target_mailbox);
-        let new_uids = run_collecting_copyuid(
+        let landed = patient(collect_copyuid(
             session,
             format!("UID MOVE {} {}", uid_set, quote_mailbox(target_mailbox)?),
-        )
+        ))
         .await?;
-        return Ok(MoveOutcome { moved: count, new_uids });
+        // COPYUID names the uids the folder held; a UIDPLUS server that sent
+        // none, and expunged nothing, held none of them.
+        let held = match &landed.copied {
+            Some((src, _)) => Some(src.clone()),
+            None if has_uidplus && !landed.expunged => Some(Vec::new()),
+            None => None,
+        };
+        return Ok(outcome(landed, held.as_deref()));
     }
 
     info!(
         "[move] COPY+DELETE fallback {} '{}' -> '{}' (uidplus={})",
         uid_set, source_mailbox, target_mailbox, has_uidplus
     );
-    let new_uids = run_collecting_copyuid(
+    let landed = patient(collect_copyuid(
         session,
         format!("UID COPY {} {}", uid_set, quote_mailbox(target_mailbox)?),
-    )
+    ))
     .await?;
+    // Nothing has left the source yet, so with no COPYUID the folder can still
+    // say which uids it holds. A refused search is "cannot tell".
+    let held = match &landed.copied {
+        Some((src, _)) => Some(src.clone()),
+        None => patient(uid_search_to_tag(session, &format!("UID {uid_set}"))).await.ok(),
+    };
+    let out = outcome(landed, held.as_deref());
+    if out.moved == 0 {
+        return Ok(out);
+    }
     run_checked(session, format!("UID STORE {} +FLAGS (\\Deleted)", uid_set), "STORE \\Deleted").await?;
     expunge_scoped(session, &uid_set, has_uidplus).await?;
-    Ok(MoveOutcome { moved: count, new_uids })
+    Ok(out)
 }
 
 /// Resolve or auto-create the Sent mailbox for this account.

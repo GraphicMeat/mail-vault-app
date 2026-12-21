@@ -1286,6 +1286,8 @@
   "list.moveNotYet": "Aún no movido: {{reason}}. MailVault lo sigue intentando.",
   "list.moveSkippedImported_one": "{{count}} correo solo está en tu bóveda, no en el servidor, así que se quedó donde estaba.",
   "list.moveSkippedImported_other": "{{count}} correos solo están en tu bóveda, no en el servidor, así que se quedaron donde estaban.",
+  "list.moveNotInFolder_one": "{{count}} correo ya no está en esta carpeta del servidor, así que no se movió.",
+  "list.moveNotInFolder_other": "{{count}} correos ya no están en esta carpeta del servidor, así que no se movieron.",
   "list.spamFailed": "No se pudo mover a Correo no deseado: {{err}}",
   "list.unarchiveFailed": "Error al desarchivar: {{err}}",
   "list.deleteNotYet": "Aún no eliminado: {{reason}}. MailVault lo sigue intentando.",

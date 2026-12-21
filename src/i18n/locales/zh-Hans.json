@@ -1286,6 +1286,8 @@
   "list.moveNotYet": "尚未移动：{{reason}}。MailVault 会继续尝试。",
   "list.moveSkippedImported_one": "{{count}} 封邮件只在你的保管库中、不在服务器上，因此留在原处。",
   "list.moveSkippedImported_other": "{{count}} 封邮件只在你的保管库中、不在服务器上，因此留在原处。",
+  "list.moveNotInFolder_one": "{{count}} 封邮件已不在服务器的此文件夹中，因此未移动。",
+  "list.moveNotInFolder_other": "{{count}} 封邮件已不在服务器的此文件夹中，因此未移动。",
   "list.spamFailed": "无法移至垃圾邮件：{{err}}",
   "list.unarchiveFailed": "取消归档失败：{{err}}",
   "list.deleteNotYet": "尚未删除：{{reason}}。MailVault 会继续尝试。",

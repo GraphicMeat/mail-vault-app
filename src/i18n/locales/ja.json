@@ -1286,6 +1286,8 @@
   "list.moveNotYet": "まだ移動されていません: {{reason}}。MailVault は再試行を続けます。",
   "list.moveSkippedImported_one": "{{count}} 件のメールはサーバーになく保管庫にのみあるため、そのままにしました。",
   "list.moveSkippedImported_other": "{{count}} 件のメールはサーバーになく保管庫にのみあるため、そのままにしました。",
+  "list.moveNotInFolder_one": "{{count}} 件のメールはサーバーのこのフォルダーにもうないため、移動しませんでした。",
+  "list.moveNotInFolder_other": "{{count}} 件のメールはサーバーのこのフォルダーにもうないため、移動しませんでした。",
   "list.spamFailed": "迷惑メールに移動できませんでした: {{err}}",
   "list.unarchiveFailed": "アーカイブから戻せませんでした: {{err}}",
   "list.deleteNotYet": "まだ削除されていません: {{reason}}。MailVault は再試行を続けます。",

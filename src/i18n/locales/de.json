@@ -1286,6 +1286,8 @@
   "list.moveNotYet": "Noch nicht verschoben: {{reason}}. MailVault versucht es weiter.",
   "list.moveSkippedImported_one": "{{count}} E-Mail liegt nur in deinem Tresor, nicht auf dem Server, und bleibt daher, wo sie ist.",
   "list.moveSkippedImported_other": "{{count}} E-Mails liegen nur in deinem Tresor, nicht auf dem Server, und bleiben daher, wo sie sind.",
+  "list.moveNotInFolder_one": "{{count}} E-Mail liegt auf dem Server nicht mehr in diesem Ordner und wurde daher nicht verschoben.",
+  "list.moveNotInFolder_other": "{{count}} E-Mails liegen auf dem Server nicht mehr in diesem Ordner und wurden daher nicht verschoben.",
   "list.spamFailed": "Verschieben in den Spam-Ordner fehlgeschlagen: {{err}}",
   "list.unarchiveFailed": "Aus dem Archiv holen fehlgeschlagen: {{err}}",
   "list.deleteNotYet": "Noch nicht gelöscht: {{reason}}. MailVault versucht es weiter.",
