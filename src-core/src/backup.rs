@@ -329,6 +329,9 @@ pub struct BackupRunContext {
     /// manual archive run would use.
     pub archive_ctx: Arc<ArchiveCtx>,
     pub on_progress: Arc<dyn Fn(BackupProgress) + Send + Sync>,
+    /// Called for every file the pre-sync copies: work the stall watchdog must
+    /// see, though no folder has finished and there is no frame to send.
+    pub pulse: Arc<dyn Fn() + Send + Sync>,
     /// Flag catch-up (`backup.rs:850-886`'s `vault_apply_flags` bridge, now
     /// in-process): mailbox + changes only. Account id/email, mirror root and
     /// `sidecars: false` are all already fixed for the whole run, so the
@@ -716,6 +719,7 @@ async fn backup_imap_folder(
             mailbox.clone(),
         );
         let mirror_root = ctx.mirror_root.clone();
+        let pulse = Arc::clone(&ctx.pulse);
         tokio::task::spawn_blocking(move || {
             vault_uids_after_presync_at(
                 &registry,
@@ -724,6 +728,7 @@ async fn backup_imap_folder(
                 &cur,
                 mirror_root.as_deref().map(Path::new),
                 mirror.as_deref(),
+                &*pulse,
             )
         })
         .await
@@ -942,7 +947,8 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
             let mirror_dir = mirror_dir.clone();
             let (registry, account, mailbox) = (Arc::clone(&ctx.archive_ctx.registry), account_id.clone(), mailbox_path.clone());
             let mirror_root = ctx.mirror_root.clone();
-            tokio::task::spawn_blocking(move || vault_uids_after_presync_at(&registry, &account, &mailbox, &vault_cur_dir, mirror_root.as_deref().map(Path::new), mirror_dir.as_deref()))
+            let pulse = Arc::clone(&ctx.pulse);
+            tokio::task::spawn_blocking(move || vault_uids_after_presync_at(&registry, &account, &mailbox, &vault_cur_dir, mirror_root.as_deref().map(Path::new), mirror_dir.as_deref(), &*pulse))
                 .await
                 .map_err(|e| format!("pre-sync panicked: {}", e))??
         };
@@ -1300,7 +1306,8 @@ async fn backup_graph_folder(
         let mirror = mirror_dir.clone();
         let (registry, account_id, mbox) = (Arc::clone(&ctx.archive_ctx.registry), ctx.account_id.clone(), mailbox.clone());
         let mirror_root = ctx.mirror_root.clone();
-        tokio::task::spawn_blocking(move || vault_uids_after_presync_at(&registry, &account_id, &mbox, &cur, mirror_root.as_deref().map(Path::new), mirror.as_deref()))
+        let pulse = Arc::clone(&ctx.pulse);
+        tokio::task::spawn_blocking(move || vault_uids_after_presync_at(&registry, &account_id, &mbox, &cur, mirror_root.as_deref().map(Path::new), mirror.as_deref(), &*pulse))
             .await.map_err(|e| format!("pre-sync panicked: {e}"))??
     };
     let (mut in_vault, mut in_mirror) = {
@@ -1629,7 +1636,8 @@ async fn run_jmap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
             let mirror_dir = mirror_dir.clone();
             let (registry, account, mailbox) = (Arc::clone(&ctx.archive_ctx.registry), account_id.clone(), mailbox_path.clone());
             let mirror_root = ctx.mirror_root.clone();
-            tokio::task::spawn_blocking(move || vault_uids_after_presync_at(&registry, &account, &mailbox, &vault_cur_dir, mirror_root.as_deref().map(Path::new), mirror_dir.as_deref()))
+            let pulse = Arc::clone(&ctx.pulse);
+            tokio::task::spawn_blocking(move || vault_uids_after_presync_at(&registry, &account, &mailbox, &vault_cur_dir, mirror_root.as_deref().map(Path::new), mirror_dir.as_deref(), &*pulse))
                 .await
                 .map_err(|e| format!("pre-sync panicked: {}", e))??
         };
@@ -2211,6 +2219,7 @@ fn vault_uids_after_presync_at(
     vault_cur_dir: &Path,
     mirror_root: Option<&Path>,
     mirror_dir: Option<&Path>,
+    copied: &dyn Fn(),
 ) -> Result<HashSet<u32>, String> {
     if let (Some(root), Some(mirror_dir)) = (mirror_root, mirror_dir) {
         // An old import the vault moved out of the server's uid range is
@@ -2220,7 +2229,7 @@ fn vault_uids_after_presync_at(
             (Some(vault), Some(mirror)) => crate::import_rehome::replay_at(vault, root, mirror),
             _ => false,
         };
-        let (synced, vault_touched) = sync_locations_at(root, vault_cur_dir, mirror_dir);
+        let (synced, vault_touched) = sync_locations_at(root, vault_cur_dir, mirror_dir, copied);
         if replayed || vault_touched {
             reg.invalidate(account_id, mailbox);
         }
@@ -2238,7 +2247,7 @@ fn vault_uids_after_presync_at(
 pub fn presync_folder(reg: &VaultRegistry, root: &Path, account_id: &str, email: &str, mailbox: &str, mirror_root: &Path) -> Result<(), String> {
     let cur = crate::message_store::maildir_messages_dir(&crate::message_store::mailbox_dir(root, account_id, mailbox));
     let mirror = crate::maildir::mirror_cur(mirror_root, email, mailbox)?;
-    vault_uids_after_presync_at(reg, account_id, mailbox, &cur, Some(mirror_root), Some(&mirror)).map(|_| ())
+    vault_uids_after_presync_at(reg, account_id, mailbox, &cur, Some(mirror_root), Some(&mirror), &|| {}).map(|_| ())
 }
 
 /// The folder's rehome ledger replayed onto its backup folder now, rather
@@ -2300,7 +2309,7 @@ pub fn scan_uids(mirror_root: Option<&Path>, email: &str, mailbox: &str) -> Opti
 ///   keeps its copy, the vault stays without it.
 /// Returns total files synced, and whether any copy INTO the vault was
 /// attempted (the caller's vault registry then lists the folder again).
-fn sync_locations_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path) -> (usize, bool) {
+fn sync_locations_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path, copied: &dyn Fn()) -> (usize, bool) {
     use std::fs;
     let mut vault_touched = false;
     let started = std::time::SystemTime::now();
@@ -2312,7 +2321,19 @@ fn sync_locations_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path) -> (u
         return (0, false); // Backup location not available — skip sync, backup to the vault only
     }
 
-    let mut synced = copy_to_backup_at(root, vault_cur_dir, backup_dir, &mut |_| true);
+    // Asked before each copy with the count so far, so the last one is
+    // reported after the loop.
+    let mut reported = 0;
+    let mut synced = copy_to_backup_at(root, vault_cur_dir, backup_dir, &mut |done| {
+        if done > reported {
+            reported = done;
+            copied();
+        }
+        true
+    });
+    if synced > reported {
+        copied();
+    }
 
     // Backup → Vault: copy backup .eml files that don't exist in the vault,
     // restoring flags from the backup filename (legacy `<uid>.eml` has none).
@@ -2353,6 +2374,7 @@ fn sync_locations_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path) -> (u
         vault_touched = true;
         if crate::message_store::copy_in(vault_cur_dir, uid, &flags, &path).is_ok() {
             synced += 1;
+            copied();
             in_vault.insert(uid);
         }
     }
@@ -2368,7 +2390,7 @@ fn sync_locations_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path) -> (u
 fn sync_locations(vault_cur_dir: &Path, backup_dir: &Path) -> (usize, bool) {
     // Test fixtures explicitly create their own mirror root.
     std::fs::create_dir_all(backup_dir).unwrap();
-    sync_locations_at(backup_dir, vault_cur_dir, backup_dir)
+    sync_locations_at(backup_dir, vault_cur_dir, backup_dir, &|| {})
 }
 
 /// Vault → backup, the first half of `sync_locations`: copies every vault file
@@ -3446,7 +3468,7 @@ mod tests {
             account: serde_json::from_value(account).unwrap(), app_dir: app.path().into(),
             mirror_root: Some(mirror.path().to_str().unwrap().into()), cancel: Arc::default(),
             skip_folders: 0, mailbox_concurrency: 1, limit: None,
-            on_progress: Arc::new(|_| {}), apply_flags: Arc::new(|_, _| Ok(Applied::default())),
+            on_progress: Arc::new(|_| {}), pulse: Arc::new(|| {}), apply_flags: Arc::new(|_, _| Ok(Applied::default())),
             archive_ctx: Arc::new(ArchiveCtx {
                 root: vault.path().into(), pool: Arc::new(crate::imap::ImapPool::new()),
                 gate: Arc::new(|work| work()), registry: Arc::new(VaultRegistry::open(app.path(), vault.path())),
@@ -3501,7 +3523,7 @@ mod tests {
             account: serde_json::from_value(account).unwrap(), app_dir: app.path().into(),
             mirror_root: Some(mirror.path().to_str().unwrap().into()), cancel: Arc::default(),
             skip_folders: 0, mailbox_concurrency: 1, limit: None,
-            on_progress: Arc::new(|_| {}), apply_flags: Arc::new(|_, _| Ok(Applied::default())),
+            on_progress: Arc::new(|_| {}), pulse: Arc::new(|| {}), apply_flags: Arc::new(|_, _| Ok(Applied::default())),
             archive_ctx: Arc::new(ArchiveCtx {
                 root: vault.path().into(), pool: Arc::new(crate::imap::ImapPool::new()),
                 gate: Arc::new(|work| work()), registry: Arc::new(VaultRegistry::open(app.path(), vault.path())),
@@ -3617,9 +3639,28 @@ mod tests {
         write_vault_file(mirror.path(), 42, &[]);
 
         let (_app, reg) = test_registry(vault.path());
-        let uids = vault_uids_after_presync_at(&reg, "acct", "INBOX", vault.path(), Some(mirror.path()), Some(mirror.path())).unwrap();
+        let uids = vault_uids_after_presync_at(&reg, "acct", "INBOX", vault.path(), Some(mirror.path()), Some(mirror.path()), &|| {}).unwrap();
 
         assert!(uids.contains(&42), "the pre-sync must restore the mirror-only uid into the vault before scanning");
+    }
+
+    /// A first pre-sync can copy for longer than the stall watchdog waits.
+    #[test]
+    fn the_presync_reports_every_file_it_copies_either_way() {
+        let vault = tempfile::tempdir().unwrap();
+        let mirror = tempfile::tempdir().unwrap();
+        write_vault_file(vault.path(), 1, &[]);
+        write_vault_file(vault.path(), 2, &[]);
+        write_vault_file(mirror.path(), 42, &[]);
+        let (_app, reg) = test_registry(vault.path());
+        let copied = std::cell::Cell::new(0);
+        let presync = || vault_uids_after_presync_at(&reg, "acct", "INBOX", vault.path(), Some(mirror.path()), Some(mirror.path()),
+            &|| copied.set(copied.get() + 1)).unwrap();
+
+        assert_eq!(presync().len(), 3);
+        assert_eq!(copied.get(), 3, "two to the backup folder, one back from it");
+        presync();
+        assert_eq!(copied.get(), 3, "nothing to copy reports nothing");
     }
 
     /// An old import the vault moved out of the server's uid range is still
@@ -3638,7 +3679,7 @@ mod tests {
         crate::import_rehome::apply(vault_cur.parent().unwrap(), &plan).unwrap();
 
         let (_app, reg) = test_registry(vault.path());
-        let uids = vault_uids_after_presync_at(&reg, "acct", "INBOX", &vault_cur, Some(mirror.path()), Some(&mirror_cur)).unwrap();
+        let uids = vault_uids_after_presync_at(&reg, "acct", "INBOX", &vault_cur, Some(mirror.path()), Some(&mirror_cur), &|| {}).unwrap();
 
         let b = crate::maildir::IMPORT_UID_BASE;
         assert_eq!(uids, HashSet::from([b]), "U stays free for the server's own message");
@@ -3667,7 +3708,7 @@ mod tests {
         assert_eq!(crate::import_rehome::apply(vault_cur.parent().unwrap(), &plan).unwrap().set_aside, vec![b]);
 
         let (_app, reg) = test_registry(vault.path());
-        let uids = vault_uids_after_presync_at(&reg, "acct", "INBOX", &vault_cur, Some(mirror.path()), Some(&mirror_cur)).unwrap();
+        let uids = vault_uids_after_presync_at(&reg, "acct", "INBOX", &vault_cur, Some(mirror.path()), Some(&mirror_cur), &|| {}).unwrap();
 
         assert_eq!(uids, HashSet::from([5]), "the import copy stays out of the vault");
         assert_eq!(crate::maildir::mirror_file_map(&mirror_cur).into_keys().collect::<HashSet<_>>(), HashSet::from([5]));
@@ -4832,11 +4873,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let app = tmp.path().join("INBOX").join("cur");
         let (_app, reg) = test_registry(tmp.path());
-        assert!(vault_uids_after_presync_at(&reg, "acct", "INBOX", &app, None, None).unwrap().is_empty());
+        assert!(vault_uids_after_presync_at(&reg, "acct", "INBOX", &app, None, None, &|| {}).unwrap().is_empty());
 
         std::fs::create_dir_all(&app).unwrap();
         std::fs::write(app.join(format!("5{}S.eml", crate::maildir::INFO_PREFIX)), eml("in-the-vault@mock.test")).unwrap();
-        assert_eq!(vault_uids_after_presync_at(&reg, "acct", "INBOX", &app, None, None).unwrap(), HashSet::from([5]));
+        assert_eq!(vault_uids_after_presync_at(&reg, "acct", "INBOX", &app, None, None, &|| {}).unwrap(), HashSet::from([5]));
     }
 
     /// A registry for the vault at `root`, its file in a tempdir of its own.
@@ -4861,12 +4902,12 @@ mod tests {
         write_vault_file(&mirror, 42, &[]);
         assert_eq!(reg.uid_sets(root, "acct", "INBOX"), Some((vec![], vec![])));
 
-        vault_uids_after_presync_at(&reg, "acct", "INBOX", &cur, Some(&root.join("mirror")), Some(&mirror)).unwrap();
+        vault_uids_after_presync_at(&reg, "acct", "INBOX", &cur, Some(&root.join("mirror")), Some(&mirror), &|| {}).unwrap();
         assert_eq!(reg.uid_sets(root, "acct", "INBOX"), Some((vec![42], vec![42])), "restored copies carry `A`");
         assert_eq!(reg.listing_count(), 2);
 
         crate::vault_files::store(&reg, root, "acct", "INBOX", 7, b"seven", &[], true).unwrap();
-        vault_uids_after_presync_at(&reg, "acct", "INBOX", &cur, Some(&root.join("mirror")), Some(&mirror)).unwrap();
+        vault_uids_after_presync_at(&reg, "acct", "INBOX", &cur, Some(&root.join("mirror")), Some(&mirror), &|| {}).unwrap();
         assert!(mirror.join(format!("7{}.eml", crate::maildir::INFO_PREFIX)).exists(), "the vault-only uid went to the mirror");
         assert_eq!(reg.uid_sets(root, "acct", "INBOX"), Some((vec![7, 42], vec![42])));
         assert_eq!(reg.listing_count(), 2, "a mirror-only copy leaves the folder verified");
@@ -5355,7 +5396,7 @@ mod tests {
         write_vault_file(&mirror, 42, &[]);
         crate::vault_files::store(&reg, root, "acct", "INBOX", 7, b"Subject: seven\r\n\r\nbody", &["seen".to_string()], true).unwrap();
 
-        let uids = vault_uids_after_presync_at(&reg, "acct", "INBOX", &cur, Some(&root.join("mirror")), Some(&mirror)).unwrap();
+        let uids = vault_uids_after_presync_at(&reg, "acct", "INBOX", &cur, Some(&root.join("mirror")), Some(&mirror), &|| {}).unwrap();
         assert_eq!(uids, HashSet::from([7, 42]));
         assert_eq!(std::fs::read(mirror.join(format!("7{}S.eml", crate::maildir::INFO_PREFIX))).unwrap(), b"Subject: seven\r\n\r\nbody");
         let restored = crate::message_store::find(root, "acct", "INBOX", 42).unwrap();

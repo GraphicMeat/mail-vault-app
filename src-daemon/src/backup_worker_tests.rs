@@ -60,6 +60,7 @@ fn rig_with_provider(resolve: Resolve, provider: Option<adapter::Provider>) -> R
                 })
             })
         }),
+        runs: None,
     };
     let (tx, rx) = unbounded_channel();
     state.backup_worker.tx.set(tx).ok().unwrap();
@@ -744,6 +745,83 @@ async fn backup_worker_progress_prevents_stall_and_stall_cancel_waits_for_join()
     wait(&r.state, |s| s["requests"]["stall"]["status"] == "failed").await;
     finish(r).await;
 }
+/// The worker has handled every command sent before this one.
+async fn settled(state: &Arc<DaemonState>) {
+    let (done, processed) = oneshot::channel();
+    state.backup_worker.tx.get().unwrap().send(Cmd::Probe { done }).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), processed)
+        .await
+        .expect("the control loop does not answer")
+        .unwrap();
+}
+/// One huge folder (Gmail's All Mail) sends no folder frame for hours: the
+/// messages it saves are the progress. A failed write is not.
+#[tokio::test]
+async fn backup_worker_saved_messages_hold_off_the_stall_inside_one_folder() {
+    let mut r = rig();
+    manual(&r.state, "one", "all-mail").await;
+    let c = call(&mut r).await;
+    let mut now = NOW;
+    for _ in 0..3 {
+        now += STALL_MS - 1;
+        r.state.clock.set(now);
+        (c.ctx.archive_ctx.gate)(&mut || Ok(())).unwrap();
+        wake(&r.state);
+        settled(&r.state).await;
+        settled(&r.state).await;
+        assert!(!c.ctx.cancel.load(SeqCst), "a run that saves mail was stopped as stalled");
+    }
+    now += STALL_MS - 1;
+    r.state.clock.set(now);
+    (c.ctx.pulse)();
+    r.state.clock.set(now + STALL_MS - 1);
+    wake(&r.state);
+    settled(&r.state).await;
+    assert!(!c.ctx.cancel.load(SeqCst), "a pre-sync that copies was stopped as stalled");
+    assert!((c.ctx.archive_ctx.gate)(&mut || Err("disk".into())).is_err());
+    r.state.clock.set(now + STALL_MS + 1);
+    wake(&r.state);
+    wait(&r.state, |s| s["active"]["stage"] == "stopping_stall").await;
+    assert!(c.ctx.cancel.load(SeqCst));
+    let mut out = result(0);
+    out.cancelled = true;
+    c.reply.send(Ok(out)).ok().unwrap();
+    wait(&r.state, |s| s["requests"]["all-mail"]["status"] == "failed").await;
+    finish(r).await;
+}
+/// A run parsing a 77k-message listing holds its thread: Stop, and the
+/// window's own reports, must still be answered.
+#[tokio::test]
+async fn backup_worker_answers_while_a_run_holds_its_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = DaemonState::for_test(dir.path().join("mail"), dir.path().into(), true);
+    SettingsDoc::shared(&state.app_dir).replace(&json!({STORE:{"version":3,"state":{}}}), None).unwrap();
+    std::fs::write(dir.path().join("accounts.json"), r#"[{"id":"one"}]"#).unwrap();
+    let (entered_tx, mut entered) = unbounded_channel();
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = Arc::new(Mutex::new(held));
+    start_with(state.clone(), Services {
+        resolve: Arc::new(|_, _, _| Box::pin(async {
+            Ok(serde_json::from_value(json!({"email":"one@test","imapHost":"127.0.0.1","imapPort":1})).unwrap())
+        })),
+        provider: Arc::new(move |_| {
+            let (entered, held) = (entered_tx.clone(), held.clone());
+            Box::pin(async move {
+                entered.send(()).unwrap();
+                // Bounded, so a red run ends.
+                let _ = held.lock().unwrap().recv_timeout(Duration::from_secs(20));
+                Ok(result(1))
+            })
+        }),
+        runs: None,
+    });
+    manual(&state, "one", "busy").await;
+    tokio::time::timeout(Duration::from_secs(5), entered.recv()).await.unwrap().unwrap();
+    settled(&state).await;
+    release.send(()).unwrap();
+    wait(&state, |s| s["requests"]["busy"]["status"] == "success").await;
+    state.backup_worker.tx.get().unwrap().send(Cmd::Shutdown).unwrap();
+}
 #[tokio::test]
 async fn backup_worker_unreadable_accounts_are_pending_and_removed_account_is_distinct() {
     let mut r = rig();
@@ -959,6 +1037,7 @@ async fn backup_worker_reopening_active_state_changes_execution_and_uses_zero_ch
                 rx.await.unwrap()
             })
         }),
+        runs: None,
     };
     let worker = tokio::spawn(worker_loop(state.clone(), rx, services));
     let resumed = tokio::time::timeout(Duration::from_secs(2), calls.recv())

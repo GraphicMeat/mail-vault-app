@@ -304,6 +304,8 @@ type Resolve = Arc<
 struct Services {
     resolve: Resolve,
     provider: adapter::Provider,
+    /// Where runs execute; `None` is the caller's runtime (tests).
+    runs: Option<tokio::runtime::Handle>,
 }
 enum RunExit {
     Pending(String),
@@ -341,6 +343,7 @@ impl Default for Services {
                 })
             }),
             provider: adapter::provider(),
+            runs: None,
         }
     }
 }
@@ -405,9 +408,31 @@ fn response(intent: &Intent) -> Value {
     json!({"runId":intent.run_id,"executionId":intent.execution_id,"accountId":intent.account_id,"status":intent.stage})
 }
 pub(crate) fn start(state: Arc<DaemonState>) {
+    start_with(state, Services::default());
+}
+/// A thread for the runs, apart from the control loop: a run parsing a huge
+/// folder listing held the shared one, and Stop and `backup.context` waited
+/// minutes for an answer.
+fn run_thread() -> std::io::Result<tokio::runtime::Handle> {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let handle = runtime.handle().clone();
+    std::thread::Builder::new()
+        .name("backup-run".into())
+        .stack_size(8 * 1024 * 1024)
+        .spawn(move || {
+            crate::job_support::background_qos();
+            runtime.block_on(std::future::pending::<()>());
+        })?;
+    Ok(handle)
+}
+fn start_with(state: Arc<DaemonState>, mut services: Services) {
     let (tx, rx) = unbounded_channel();
     if state.backup_worker.tx.set(tx).is_err() {
         return;
+    }
+    match run_thread() {
+        Ok(handle) => services.runs = Some(handle),
+        Err(e) => tracing::warn!("backup runs share the control thread: {e}"),
     }
     let spawned = std::thread::Builder::new()
         .name("backup-worker".into())
@@ -424,7 +449,7 @@ pub(crate) fn start(state: Arc<DaemonState>) {
                 rt.block_on(tokio::task::LocalSet::new().run_until(worker_loop(
                     state,
                     rx,
-                    Services::default(),
+                    services,
                 )));
             }
         });
@@ -1070,7 +1095,8 @@ async fn pump(state: &Arc<DaemonState>, ledger: &mut Ledger, services: &Services
     *state.backup_worker.execution.lock().unwrap() = Some(driver_intent.execution_id.clone());
     let st = state.clone();
     let services = services.clone();
-    tokio::spawn(async move {
+    let runs = services.runs.clone().unwrap_or_else(tokio::runtime::Handle::current);
+    runs.spawn(async move {
         let run = driver_intent.run_id.clone();
         let execution = driver_intent.execution_id.clone();
         let exit = run_intent(&st, &driver_intent, services).await;

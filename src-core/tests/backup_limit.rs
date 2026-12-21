@@ -67,6 +67,7 @@ async fn run(
         mailbox_concurrency: 1,
         archive_ctx,
         on_progress: Arc::new(move |p| sink.lock().unwrap().push(p)),
+        pulse: Arc::new(|| {}),
         apply_flags: Arc::new(|_, _| Ok(Default::default())),
         limit,
     };
