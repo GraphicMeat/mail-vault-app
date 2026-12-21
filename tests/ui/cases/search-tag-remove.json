@@ -1,0 +1,94 @@
+{
+  "title": "Remove the first search term while others follow it",
+  "covers": {
+    "src/ui/workspace/Search.jsx": "10-d88951eccb62b4ebda01"
+  },
+  "desktop": {
+    "route": "panel=search",
+    "steps": [
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "invoice"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "march"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "acme"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=search-tag-remove] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=search-tag-text] >> nth=0",
+      "state": "text",
+      "value": "march"
+    }
+  },
+  "mobile": {
+    "route": "panel=search",
+    "steps": [
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "invoice"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "march"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "acme"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=search-tag-remove] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=search-tag-text] >> nth=0",
+      "state": "text",
+      "value": "march"
+    }
+  }
+}
