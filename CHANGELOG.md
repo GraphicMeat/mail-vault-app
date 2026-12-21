@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: a backup of a very large folder (such as Gmail's All Mail) stopped after about 15 minutes with only part of the mail saved, although it was still downloading. Every saved message now counts as progress, so the backup keeps going. Backup status and the Stop button are also answered at once while a large folder is being worked through.
+
 - Fixed: Settings floated as a small card on a black background inside its own window. It fills the window again, sidebar and title bar in line with the main window.
 
 - Fixed: in dark mode, HTML mail with white cards on a light grey page (such as Google Cloud notices) showed a patchwork of different dark boxes. Near-white backgrounds now share one dark shade, in the reader and in dark exports.

@@ -59,6 +59,7 @@ impl Run {
                 registry: Arc::new(VaultRegistry::open(self._app.path(), &self.root)),
             }),
             on_progress: Arc::new(move |p: BackupProgress| frames.lock().unwrap().push(p)),
+            pulse: Arc::new(|| {}),
             apply_flags: Arc::new(|_, _| Ok(Applied::default())),
             limit: None,
         }

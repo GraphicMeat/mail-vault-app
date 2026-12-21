@@ -97,6 +97,7 @@ impl Run {
                 }
                 frames.lock().unwrap().push(p);
             }),
+            pulse: Arc::new(|| {}),
             apply_flags: Arc::new(|_, _| Ok(Applied::default())),
             limit: None,
         }

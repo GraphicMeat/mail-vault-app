@@ -182,6 +182,7 @@ fn run_context(
     mailbox_concurrency: usize,
     cancel: Arc<AtomicBool>,
     on_progress: Arc<dyn Fn(BackupProgress) + Send + Sync>,
+    pulse: Arc<dyn Fn() + Send + Sync>,
 ) -> Result<BackupRunContext, String> {
     // Core's two archive calls now consume this already-resolved typed config.
     let account_json = account_json.unwrap_or_default();
@@ -220,6 +221,13 @@ fn run_context(
         )
     });
 
+    // Every runner (IMAP, Graph, JMAP) saves each message under this gate.
+    let mut archive_ctx = crate::handlers::archive::archive_ctx(state, common::vault_root(state)?);
+    if let Some(ctx) = Arc::get_mut(&mut archive_ctx) {
+        let (gate, saved) = (ctx.gate.clone(), pulse.clone());
+        ctx.gate = Arc::new(move |work| gate(work).inspect(|_| saved()));
+    }
+
     Ok(BackupRunContext {
         account_id: account_id.clone(),
         account_json,
@@ -229,8 +237,9 @@ fn run_context(
         cancel: Arc::clone(&cancel),
         skip_folders,
         mailbox_concurrency,
-        archive_ctx: crate::handlers::archive::archive_ctx(state, common::vault_root(state)?),
+        archive_ctx,
         on_progress,
+        pulse,
         apply_flags,
         limit,
     })
@@ -292,6 +301,17 @@ pub(crate) async fn run_claimed(
     runner: Provider,
 ) -> JoinedBackup {
     let terminal = Arc::new(std::sync::Mutex::new(None));
+    // Saved mail is progress too: one huge folder (Gmail's All Mail) sends no
+    // folder frame for hours, and the stall watchdog stopped it as dead.
+    let pulse: Arc<dyn Fn() + Send + Sync> = {
+        let state = state.clone();
+        let execution = correlation.as_ref().map(|(_, execution)| execution.clone());
+        Arc::new(move || {
+            if let Some(execution) = &execution {
+                state.backup_worker.observe_execution(execution, state.clock.now_ms());
+            }
+        })
+    };
     let on_progress: Arc<dyn Fn(BackupProgress) + Send + Sync> = {
         let captured = terminal.clone();
         let state = state.clone();
@@ -330,6 +350,7 @@ pub(crate) async fn run_claimed(
         mailbox_concurrency,
         guard.cancel(),
         on_progress.clone(),
+        pulse,
     ) {
         Ok(ctx) => ctx,
         Err(error) => {
