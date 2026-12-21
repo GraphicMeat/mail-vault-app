@@ -55,7 +55,9 @@ pub(crate) async fn follow_imap(
     let wanted: Vec<(Place, String)> = blocking(move || {
         let Ok(root) = vault_root(&st) else { return Vec::new() };
         let copy = |(mailbox, uid): &Place| vault_files::read_resolved(&st.vault_registry, &root, &id, mailbox, *uid).ok().flatten();
-        unnamed.into_iter().filter_map(|from| copy(&from).and_then(|(_, raw)| import_rehome::head_of(&raw).id).map(|mid| (from, mid))).collect()
+        // A sender writes the id: one with a control character would end the SEARCH line.
+        let usable = |mid: &String| !mid.chars().any(char::is_control);
+        unnamed.into_iter().filter_map(|from| copy(&from).and_then(|(_, raw)| import_rehome::head_of(&raw).id).filter(usable).map(|mid| (from, mid))).collect()
     })
     .await
     .unwrap_or_default();
@@ -63,7 +65,7 @@ pub(crate) async fn follow_imap(
         let found = with_priority(&state.imap_pool, account, |mut session| async move {
             let mut found = Vec::new();
             for (from, mid) in wanted {
-                if let [uid] = imap::message_id_uids_in(&mut session, target, &mid).await?[..] {
+                if let [uid] = imap::abd_cmds::uids_by_message_id(&mut session, target, &mid).await?[..] {
                     found.push((from, (target.to_string(), uid)));
                 }
             }
@@ -89,9 +91,15 @@ fn refile(state: &Arc<DaemonState>, stamp: &Result<AccountStamp, LifecycleError>
     let _permit = state.account_lifecycle.try_commit(std::slice::from_ref(stamp)).map_err(|_| "errors.keychainBusy".to_owned())?;
     let (id, reg) = (stamp.id(), &state.vault_registry);
     let root = vault_root(state)?;
-    let Some(copy) = vault_files::read_moving(reg, &root, id, &from.0, from.1)? else { return Ok(()) };
-    with_mailbox_write(state, id, &to.0, |root| vault_files::store_moved(reg, root, id, &to.0, to.1, &copy))?;
-    with_mailbox_write(state, id, &from.0, |root| vault_files::delete(reg, root, id, &from.0, from.1))?;
+    // Two folders can share a directory ("A/B" and "A_B", or "Work" and "work"
+    // on a case-insensitive disk): under one uid the file is already in place,
+    // and storing it then deleting the source would lose it.
+    let dir = |mailbox: &str| vault_files::cur_path(&root, id, mailbox).to_string_lossy().to_lowercase();
+    if from.1 != to.1 || dir(&from.0) != dir(&to.0) {
+        let Some(copy) = vault_files::read_moving(reg, &root, id, &from.0, from.1)? else { return Ok(()) };
+        with_mailbox_write(state, id, &to.0, |root| vault_files::store_moved(reg, root, id, &to.0, to.1, &copy))?;
+        with_mailbox_write(state, id, &from.0, |root| vault_files::delete(reg, root, id, &from.0, from.1))?;
+    }
     crate::custody::with_conn(state, |c| entries::refile(c, id, (from.0.as_str(), from.1), (to.0.as_str(), to.1)))?;
     Ok(())
 }

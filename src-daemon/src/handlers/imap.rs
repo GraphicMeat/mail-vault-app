@@ -2071,6 +2071,35 @@ mod tests {
         assert_eq!(saved_copies(&s, "acc1", "INBOX"), copies(&[(2, "twice")]));
     }
 
+    /// With no UIDPLUS the copy is found by its Message-ID, matched whole: the
+    /// server's HEADER search matches "<xa@x>" for "a@x" too.
+    #[tokio::test]
+    async fn a_moved_copy_is_found_by_its_whole_message_id() {
+        plaintext();
+        let server = MockImap::start(
+            Scenario::new().without_cap("UIDPLUS").mailbox(folder("INBOX", &[(1, "a")])).mailbox(folder("Archive", &[(1, "xa")])),
+        );
+        let s = st(true);
+        save_copy(&s, "acc1", "INBOX", 1, "a");
+        call(&s, "imap_move_emails", json!({"account": own_account(&server), "uids": [1], "sourceMailbox": "INBOX", "targetMailbox": "Archive"}))
+            .await.result.expect("success");
+        assert_eq!(saved_copies(&s, "acc1", "Archive"), copies(&[(2, "a")]));
+        assert!(saved_copies(&s, "acc1", "INBOX").is_empty());
+    }
+
+    /// "A/B" and "A_B" share one vault directory: a move between them under
+    /// the same uid keeps the copy rather than storing it and deleting it.
+    #[tokio::test]
+    async fn a_move_between_folders_that_share_a_directory_keeps_the_copy() {
+        plaintext();
+        let server = MockImap::start(Scenario::new().mailbox(folder("A/B", &[(1, "a")])).mailbox(Mailbox::new("A_B")));
+        let s = st(true);
+        save_copy(&s, "acc1", "A/B", 1, "a");
+        call(&s, "imap_move_emails", json!({"account": own_account(&server), "uids": [1], "sourceMailbox": "A/B", "targetMailbox": "A_B"}))
+            .await.result.expect("success");
+        assert_eq!(saved_copies(&s, "acc1", "A_B"), copies(&[(1, "a")]));
+    }
+
     /// A message filed elsewhere by another client: its copy sits under the
     /// folder it was listed in. It follows, and Undo names where it was.
     #[tokio::test]
