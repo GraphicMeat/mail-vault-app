@@ -134,9 +134,11 @@ describe('Onboarding', () => {
 
   it('system Back goes to the previous step, and closes a running account flow first', async () => {
     const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
-    const systemBack = async () => {
-      await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
-      await settle();
+    // A real Back, waited for by its result: a layer the previous test's cleanup released still owes
+    // a popstate the back stack ignores, and a synthetic event could be the one it ignored.
+    const systemBack = async (arrived) => {
+      await act(async () => { window.history.back(); });
+      await waitFor(arrived, { timeout: 4000 });
     };
     renderTour();
     await settle();
@@ -145,16 +147,13 @@ describe('Onboarding', () => {
     fireEvent.click(screen.getByText(en['onboarding.skipAccount']));
     await settle();
     expect(screen.getByTestId('onboarding-free')).toBeTruthy();
-    await systemBack();
-    expect(screen.getByText(progress(2, 5))).toBeTruthy();
+    await systemBack(() => expect(screen.getByText(progress(2, 5))).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: en['mobile.import.entry'] }));
     await settle();
     expect(screen.getByTestId('import-stub')).toBeTruthy();
-    await systemBack();
-    expect(screen.queryByTestId('import-stub')).toBeNull();
+    await systemBack(() => expect(screen.queryByTestId('import-stub')).toBeNull());
     expect(screen.getByRole('button', { name: en['mobile.import.entry'] })).toBeTruthy();
-    await systemBack();
-    expect(screen.getByTestId('onboarding-language')).toBeTruthy();
+    await systemBack(() => expect(screen.getByTestId('onboarding-language')).toBeTruthy());
     expect(screen.getByText(progress(1, 5))).toBeTruthy();
   });
 
