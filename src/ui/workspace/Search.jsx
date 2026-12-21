@@ -185,15 +185,16 @@ export const SearchControls = function SearchControls({
             <TagGroup
               className="review-query-tags"
               aria-label={label}
-              onRemove={(ids) => remove(Number([...ids][0]))}
+              onRemove={(ids) => remove(keys.indexOf([...ids][0]))}
               ref={chipList}
             >
               <TagList>
+                {/* React Aria throws when a kept key gets another id, so a chip's id cannot be its place. */}
                 {tags.map((tag, i) =>
                   editing?.index === i ? null : (
                     <Tag
                       key={keys[i]}
-                      id={String(i)}
+                      id={keys[i]}
                       textValue={privateTag(tag)}
                       data-testid="search-tag"
                       className="review-tag"
