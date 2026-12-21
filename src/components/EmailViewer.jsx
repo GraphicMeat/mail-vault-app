@@ -724,11 +724,11 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
   return (
     <div className="email-reader flex-1 flex flex-col bg-mail-bg overflow-hidden min-h-0 min-w-0 h-full relative">
       <ReadDelayProgress />
-      {/* Drag region */}
+      {/* Drag region: this strip and the subject band under it (`deep`: its text too; its buttons stay buttons). */}
       <div data-tauri-drag-region className="h-2 border-b border-mail-border" />
 
       {/* Subject */}
-      <div key={scopeKey} className="viewer-swap px-5 py-4 border-b border-mail-border flex items-start gap-3">
+      <div key={scopeKey} data-tauri-drag-region="deep" className="viewer-swap px-5 py-4 border-b border-mail-border flex items-start gap-3">
         <h1 className="text-xl leading-snug font-semibold text-mail-text flex-1 min-w-0 flex items-center gap-2">
           <SenderAlertIcon level={selectedEmail._senderAlert} email={selectedEmail} size={18} />
           <ReplyToAlertIcon mismatch={selectedEmail._replyToMismatch} size={18} />

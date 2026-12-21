@@ -1180,7 +1180,7 @@ export function Sidebar({ onAddAccount, onCompose, onOpenSettings, onOpenBackup,
 
   return (
     <div className="mail-sidebar w-64 h-full bg-mail-surface border-r border-mail-border flex flex-col relative" data-sidebar-density={sidebarDensity}>
-      <div data-tauri-drag-region data-testid="sidebar-header" className="sidebar-header">
+      <div data-tauri-drag-region="deep" data-testid="sidebar-header" className="sidebar-header">
         <h1 className="sidebar-brand font-display font-bold">
           <span className="text-mail-accent-text">{t('sidebar.mail')}</span><span>{t('sidebar.vault')}</span>
         </h1>

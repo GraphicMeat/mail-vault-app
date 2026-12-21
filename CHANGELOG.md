@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Changed: on macOS, the window can be moved from the whole header of the sidebar, the message list and the message, not only from the gaps between controls.
+
 ## [2.28.0] - 2026-12-17
 
 - Changed: the MailVault onboarding thread unfolds in the inbox list like any email thread: its arrow shows every lesson under it, oldest first, each with when it came, and a click opens that lesson. Opening a lesson unfolds the thread at it. The reader shows the lesson alone, without the list of lessons above it; Previous and Next still step through them.

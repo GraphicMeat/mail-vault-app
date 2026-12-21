@@ -679,7 +679,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
 
   return (
     <div data-stacked={stacked || undefined} className="mail-list flex flex-col h-full min-h-0 overflow-hidden">
-      <div data-tauri-drag-region data-testid="email-list-header" className="mail-list-header">
+      <div data-tauri-drag-region="deep" data-testid="email-list-header" className="mail-list-header">
         <div className="flex items-start justify-between gap-3 min-w-0">
           <div className="min-w-0 flex-1">
             <h2 data-testid="mailbox-title" className="text-lg font-semibold text-mail-text truncate" title={unifiedGroup && activeMailbox === 'UNIFIED' ? pa(mailboxTitle, 'name') : mailboxTitle}>
