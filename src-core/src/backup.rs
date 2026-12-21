@@ -758,6 +758,10 @@ async fn backup_imap_folder(
         last_error: None,
         unlisted: None,
     };
+    // Before the download, not after it: by then the flags listed above are
+    // hours old on a huge folder, and a stopped run never got that far. New
+    // mail gets its flags as each message is saved.
+    catch_up_flags(&ctx, &mailbox, catch_up_changes(&server_flags, &local_uids)).await?;
     if !missing.is_empty() {
         let archived = archive::run_with_backup_config(
             Arc::clone(&ctx.archive_ctx),
@@ -786,21 +790,6 @@ async fn backup_imap_folder(
     }
     if ctx.cancel.load(Ordering::Relaxed) {
         return Ok(out);
-    }
-    let changes = catch_up_changes(&server_flags, &local_uids);
-    if !changes.is_empty() {
-        let apply = Arc::clone(&ctx.apply_flags);
-        let name = mailbox.clone();
-        let result = tokio::task::spawn_blocking(move || (apply)(&name, &changes))
-            .await
-            .map_err(|e| format!("flag catch-up panicked: {e}"))?;
-        let applied = map_flag_catchup_outcome(result, &ctx.account_id, &mailbox);
-        if applied.total() > 0 {
-            info!(
-                "backup: {}: flags caught up on {} vault, {} mirror, {} custody",
-                mailbox, applied.renamed, applied.mirrored, applied.index_patched
-            );
-        }
     }
     out.completed = true;
     Ok(out)
@@ -2606,6 +2595,40 @@ fn orphaned_message_ids(vault_cur_dir: &Path) -> HashSet<String> {
 }
 
 // ── Flag catch-up ─────────────────────────────────────────────────────────────
+
+/// Flag changes per call of `apply_flags`, which holds the flag writer and the
+/// mailbox's lock: a star or read toggle waits for one batch, not the folder.
+/// shortcut: every batch lists the folder again, so not much smaller; compare
+/// flags before batching if those listings ever show.
+pub const FLAG_BATCH: usize = 2000;
+
+/// `changes` applied batch by batch, each one progress for the stall watchdog.
+async fn catch_up_flags(ctx: &BackupRunContext, mailbox: &str, mut changes: Vec<FlagChange>) -> Result<(), String> {
+    let mut total = Applied::default();
+    while !changes.is_empty() && !ctx.cancel.load(Ordering::Relaxed) {
+        let batch: Vec<FlagChange> = changes.drain(..changes.len().min(FLAG_BATCH)).collect();
+        let (apply, name) = (Arc::clone(&ctx.apply_flags), mailbox.to_string());
+        let result = tokio::task::spawn_blocking(move || (apply)(&name, &batch))
+            .await
+            .map_err(|e| format!("flag catch-up panicked: {e}"))?;
+        let failed = result.is_err();
+        let applied = map_flag_catchup_outcome(result, &ctx.account_id, mailbox);
+        total.renamed += applied.renamed;
+        total.mirrored += applied.mirrored;
+        total.index_patched += applied.index_patched;
+        if failed {
+            break; // the next run heals the rest
+        }
+        (ctx.pulse)();
+    }
+    if total.total() > 0 {
+        info!(
+            "backup: {}: flags caught up on {} vault, {} mirror, {} custody",
+            mailbox, total.renamed, total.mirrored, total.index_patched
+        );
+    }
+    Ok(())
+}
 
 /// One flag change per server uid the vault holds, carrying the server's flags
 /// plus `archived`: every copy this run counted as backed up is a vault copy,
