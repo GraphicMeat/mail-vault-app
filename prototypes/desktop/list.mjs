@@ -12,11 +12,13 @@ export default {
       if (!code.includes(undo)) this.error('The move undo path changed.');
       return code.replace(
         undo,
-        `
+        // A block: the call can be the whole branch of an `else`.
+        `{
         const restored = await api.moveEmails(r.account, dst, r.to, r.from);
         if (restored?.simulated && restored.newUids?.length) {
           const srcUids = r.srcUids.filter(uid => restored.newUids.includes(uid));
           if (srcUids.length) _liftTombstones(useMailStore, { ...r, srcUids });
+        }
         }`,
       );
     }
@@ -44,7 +46,6 @@ export default {
           newUids.push(existingLocal.uid);
           continue;`,
         ],
-        ['const moved = { ...row,', 'const moved = { ...row, uid: nextUid,'],
         ['row.mailbox = args.targetMailbox;', 'row.uid = nextUid; row.mailbox = args.targetMailbox;'],
         ['${args.targetMailbox}-${row.uid}', '${args.targetMailbox}-${nextUid}', 'all'],
         ['newUids.push(row.uid);', 'newUids.push(nextUid);'],
