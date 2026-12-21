@@ -33,7 +33,9 @@ import {
   Lock, Loader, Trash2, Archive, Clock, Sparkles, ChevronLeft, Paperclip,
 } from 'lucide-react';
 import { formatEmailDate } from '../../utils/dateFormat';
-import { t as tr, t, useT   } from '../../i18n/index.js';
+import { t as tr, t, tErr, useT } from '../../i18n/index.js';
+import { captureSelectionSnapshot } from '../../services/headerIdentity';
+import { normalizeMessageId } from '../../utils/replyPolicy';
 import { Private } from '../privacy/Private';
 import { formatCount } from '../../utils/formatCount';
 
@@ -204,6 +206,18 @@ const CleanupRow = React.memo(function CleanupRow({
   );
 });
 
+/**
+ * The daemon runs a bulk operation only on messages it can name. A Cleanup row holds a Message-ID and
+ * the uid it had when it was classified, so take the cached header under that uid, and only where it
+ * is still the same message.
+ */
+async function proveMessages(accountId, mailbox, rows) {
+  const { getEmailHeadersByUids } = await import('../../services/db');
+  const headers = new Map((await getEmailHeadersByUids(accountId, mailbox, rows.map(r => r.uid))).map(h => [h.uid, h]));
+  return rows.map(r => captureSelectionSnapshot(headers.get(r.uid), accountId, mailbox))
+    .filter((hint, i) => hint?.messageId && normalizeMessageId(hint.messageId) === normalizeMessageId(rows[i].messageId));
+}
+
 // ── Exported Modal ────────────────────────────────────────────────────────
 
 export function CleanupView({ accountId, onDetailChange, onUpgrade, active = true }) {
@@ -233,6 +247,7 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
   const [bulkAction, setBulkAction] = useState(null); // 'delete' | 'archive' — confirmation pending
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkProgress, setBulkProgress] = useState(null);
+  const [bulkError, setBulkError] = useState(null);
   const listParentRef = useRef(null);
 
   const allCategories = [...DEFAULT_CATEGORIES, ...customCategories];
@@ -372,32 +387,35 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
 
   const handleBulkAction = async (action) => {
     if (!activeAccountId || bulkRunning) return;
-    const uids = mailboxResults
-      .filter(r => selectedIds.has(r.messageId) && r.uid)
-      .map(r => r.uid);
-    if (uids.length === 0) return;
-
-    const accounts = getAccounts();
-    const account = accounts.find(a => a.id === activeAccountId);
-    if (!account) return;
+    const picked = mailboxResults.filter(r => selectedIds.has(r.messageId) && r.uid);
+    if (picked.length === 0) return;
+    if (!getAccounts().some(a => a.id === activeAccountId)) return;
+    const mailbox = activeMailbox || 'INBOX';
 
     setBulkRunning(true);
     setBulkAction(null);
-    setBulkProgress({ total: uids.length, completed: 0, phase: action === 'delete' ? 'delete' : 'archive' });
+    setBulkError(null);
+    setBulkProgress({ total: picked.length, completed: 0, phase: action === 'delete' ? 'delete' : 'archive' });
+    const fail = (error) => {
+      setBulkRunning(false);
+      setBulkProgress(null);
+      setBulkError(tErr(error || 'errors.bulkOperationFailed'));
+    };
 
     try {
-      const freshAccount = account;
+      const targetHints = await proveMessages(activeAccountId, mailbox, picked);
+      if (targetHints.length === 0) { fail('errors.bulkIdentityUncertain'); return; }
       await bulkOperationManager.start({
         // Cleanup clears the server: Archive keeps a verified vault copy and
         // then deletes the server one, so the message leaves this list.
         type: action === 'archive' ? 'archive_and_delete' : action,
-        accountId: activeAccountId,
-        account: freshAccount,
-        mailbox: activeMailbox || 'INBOX',
-        uids,
+        scope: { accountId: activeAccountId, mailbox, spans: false, keys: targetHints.map(h => h.uid), targetHints },
         onProgress: (op) => {
           setBulkProgress({ total: op.total, completed: op.completed, phase: op.currentPhase });
-          if (op.status === 'complete' || op.status === 'error' || op.status === 'cancelled') {
+          // Nothing or not everything was done: the selection stays for another try.
+          if (op.status === 'error') fail(op.lastError);
+          else if (op.status === 'complete' || op.status === 'cancelled') {
+            if (targetHints.length < picked.length) setBulkError(tErr('errors.bulkIdentityUncertain'));
             setBulkRunning(false);
             setBulkProgress(null);
             setSelectedIds(new Set());
@@ -407,8 +425,7 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
       });
     } catch (e) {
       console.error('[Cleanup] Bulk action failed:', e);
-      setBulkRunning(false);
-      setBulkProgress(null);
+      fail(e);
     }
   };
 
@@ -683,6 +700,8 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
             <span className="text-xs text-mail-text-muted shrink-0">{bulkProgress.completed}/{bulkProgress.total}</span>
           </div>
         )}
+
+        {bulkError && <p role="alert" className="text-sm text-mail-danger">{bulkError}</p>}
 
         {/* Selection Bar */}
         <div className="flex items-center gap-3 p-3 rounded-lg bg-mail-surface border border-mail-border">

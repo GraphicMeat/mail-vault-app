@@ -38,6 +38,7 @@
 - Fixed: on the phone, Settings, Appearance offered two choices that did nothing there, Smart folders and "Highlight the account in the sidebar". They show on the desktop only.
 - Fixed: after a launch into All Inboxes, Move said "No folders found" and Spam was missing until you opened the message's account. Both now have every account's folders, on the phone too.
 - Fixed: after a launch into All Inboxes on a new install, the first account had no folder list until you opened it, so its Move, Spam and the star and delete on a note to self did nothing.
+- Fixed: Archive and Delete in Settings, Cleanup did nothing and cleared the selection without a word. They run again, only on messages MailVault can still identify, and say why when they cannot.
 - Fixed: after MailVault reloaded its window, for example to finish restoring a backup, refreshing mail failed until you restarted the app.
 - Fixed: when macOS refused access to a new mail storage folder, the move was reported as failed, but after the next restart MailVault worked in the copy it had left there. It now stays with the folder your mail is in.
 - Fixed: the M key in All Inboxes listed the first account's folders for a message from another account.

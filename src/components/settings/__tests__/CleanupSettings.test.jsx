@@ -17,7 +17,7 @@ vi.mock('../../../services/attachmentUtils', () => ({ getRealAttachments: () => 
 vi.mock('../../../services/api', async importOriginal => ({
   ...(await importOriginal()), fetchEmailLight: vi.fn(), graphGetMessage: vi.fn(), graphCacheMime: vi.fn(),
 }));
-vi.mock('../../../services/db', async importOriginal => ({ ...(await importOriginal()), getLocalEmailLight: vi.fn() }));
+vi.mock('../../../services/db', async importOriginal => ({ ...(await importOriginal()), getLocalEmailLight: vi.fn(), getEmailHeadersByUids: vi.fn() }));
 vi.mock('../../email/AttachmentBar', () => ({ AttachmentItem: () => null }));
 // db/keychain.js calls transportSend('get_app_data_dir', ..) eagerly at
 // module load, before this file's own top-level statements run (its own
@@ -42,7 +42,9 @@ import * as db from '../../../services/db';
 import '../../../services/workflows/bindStoreActions';
 
 const account = { id: 'cleanup-account', email: 'cleanup@example.test' };
-const item = { messageId: 'message-42', uid: 42, mailbox: 'INBOX', subject: 'Cleanup regression message', from: 'sender@example.test', classification: { category: 'newsletter', action: 'archive', confidence: 0.9 } };
+const item = { messageId: '<message-42>', uid: 42, mailbox: 'INBOX', subject: 'Cleanup regression message', from: 'sender@example.test', classification: { category: 'newsletter', action: 'archive', confidence: 0.9 } };
+const nativeIdentity = { transport: 'imap', accountId: account.id, mailbox: 'INBOX', uidValidity: 7, originHash: 'origin' };
+const header = { uid: 42, accountId: account.id, mailbox: 'INBOX', messageId: '<message-42>', nativeIdentity };
 const invoke = vi.fn();
 let mailState;
 let settingsState;
@@ -57,6 +59,7 @@ beforeEach(() => {
   classification.getStatus.mockResolvedValue({ status: 'Idle' });
   db.getLocalEmailLight.mockResolvedValue(undefined);
   api.fetchEmailLight.mockResolvedValue({ uid: 42, subject: item.subject, textBody: 'Fetched preview body' });
+  db.getEmailHeadersByUids.mockResolvedValue([header]);
   bulkOperationManager.start.mockResolvedValue(undefined);
   mockSend.mockImplementation(async command => {
     if (command === 'maildir_read_light') return null;
@@ -150,10 +153,41 @@ describe('Cleanup account reads', () => {
     expect(within(confirmation).getByText(says)).toBeTruthy();
     fireEvent.click(within(confirmation).getByRole('button', { name: action, exact: true }));
     await waitFor(() => expect(bulkOperationManager.start).toHaveBeenCalledWith({
-      type, accountId: account.id,
-      account,
-      mailbox: 'INBOX', uids: [42], onProgress: expect.any(Function),
+      type,
+      scope: {
+        accountId: account.id, mailbox: 'INBOX', spans: false, keys: [42],
+        targetHints: [expect.objectContaining({ accountId: account.id, mailbox: 'INBOX', uid: 42, messageId: '<message-42>', nativeIdentity: expect.objectContaining({ uidValidity: 7 }) })],
+      },
+      onProgress: expect.any(Function),
     }));
     expect(screen.getByText(phase)).toBeTruthy();
+  });
+
+  const archiveSelected = async () => {
+    render(<CleanupView />);
+    await screen.findByText(item.subject);
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive (1)' }));
+    const confirmation = screen.getByRole('heading', { name: 'Archive emails?' }).parentElement;
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Archive', exact: true }));
+  };
+  const uncertain = 'Message identity is uncertain. Refresh the folder before trying again.';
+
+  // The daemon refuses a uid it cannot tie to a message, and a folder the server
+  // rebuilt can hold another message under the uid Cleanup remembers.
+  it('starts nothing for a uid that now holds another message, and says so', async () => {
+    db.getEmailHeadersByUids.mockResolvedValue([{ ...header, messageId: '<someone-else>' }]);
+    await archiveSelected();
+    expect((await screen.findByRole('alert')).textContent).toBe(uncertain);
+    expect(bulkOperationManager.start).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Archive (1)' })).toBeTruthy();
+  });
+
+  it('says why a run was refused, and keeps the selection for another try', async () => {
+    bulkOperationManager.start.mockImplementation(async ({ onProgress }) =>
+      onProgress({ status: 'error', total: 1, completed: 0, lastError: 'errors.bulkIdentityUncertain' }));
+    await archiveSelected();
+    expect((await screen.findByRole('alert')).textContent).toBe(uncertain);
+    expect(screen.getByRole('button', { name: 'Archive (1)' })).toBeTruthy();
   });
 });
