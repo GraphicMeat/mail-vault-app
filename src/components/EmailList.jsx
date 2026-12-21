@@ -655,7 +655,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const selectionRows = useMemo(() => [...eligible.values()], [eligible]);
   const loaded = searchActive ? hits.length : loadedMessages.length;
   const total = searchActive ? (viewTotal ?? loaded) : Math.max(loaded, viewMode === 'local' ? 0 : shownTotal);
-  const mailboxSummary = viewLoading ? ''
+  const mailboxSummary = viewLoading || (loading && rowCount === 0) ? ''
     : ReviewMailList ? listCount(t, eligible.size, loaded, total, unreadOnly)
     // A view's rows are its own: the folder behind it has no say in the count.
     : activeView && searchActive ? formatListCount({ shown: displayEmails.length, loaded: searchResults.length, total: viewTotal ?? searchResults.length, unreadOnly })

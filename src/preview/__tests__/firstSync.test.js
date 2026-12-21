@@ -1,0 +1,79 @@
+// @vitest-environment jsdom
+import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { installMockEngine } from '../../mobile/__tests__/fixtures/mockEngine';
+import { useMobileStore as phone } from '../../mobile/store';
+import { useMailStore as mail } from '../../stores/mailStore';
+import { useViewStore } from '../../stores/viewStore';
+import { connectPhone, reloadAccounts } from '../workspace';
+
+// An account just added: the engine answers its pages from the phone's own table, empty until the
+// first pass has fetched the folder (`synced`). The list must not call that folder empty.
+let page;
+let refreshed;
+const report = (state, at = Date.now() + 1) =>
+  phone.setState(s => ({ syncState: { ...s.syncState, a1: { state, code: null, at } } }));
+const loading = () => mail.getState().loading;
+
+beforeAll(async () => {
+  installMockEngine();
+  const invoke = window.__TAURI__.core.invoke;
+  window.__TAURI__.core.invoke = async (command, args) => {
+    if (command === 'daemon_rpc') {
+      const { method, params } = args;
+      if (method === 'mobile.accounts.list') {
+        const reply = await invoke(command, args);
+        return { accounts: reply.accounts.filter(a => a.id === 'a1') };
+      }
+      if (method === 'mobile.messages.page') return { total: page.rows.length, nextCursor: null, ...page };
+      if (method === 'mobile.sync.refresh') refreshed.push(params);
+    }
+    return invoke(command, args);
+  };
+  phone.setState({ init: vi.fn(), appState: vi.fn() });
+  useViewStore.setState({ loadViews: async () => {}, refreshCounts: async () => {} });
+  page = { rows: [], synced: true };
+  refreshed = [];
+  await connectPhone();
+});
+
+beforeEach(async () => {
+  phone.setState({ syncState: {} });
+  page = { rows: [], synced: false };
+  refreshed = [];
+  await reloadAccounts('a1');
+});
+
+it('keeps loading until the first pass has fetched the folder', async () => {
+  expect(loading()).toBe(true);
+  report('syncing');
+  await vi.waitFor(() => expect(mail.getState().manualRefreshSpinning).toBe(true));
+  expect(loading()).toBe(true);
+
+  page = { rows: [{ accountId: 'a1', uid: 1, seen: false, dateMs: 1000, subject: 'first' }], synced: true };
+  report('idle');
+  await vi.waitFor(() => expect(mail.getState().emails).toHaveLength(1));
+  expect(loading()).toBe(false);
+});
+
+it('calls the folder empty once a pass found nothing in it, and on later checks', async () => {
+  expect(loading()).toBe(true);
+  page = { rows: [], synced: true };
+  report('idle');
+  await vi.waitFor(() => expect(loading()).toBe(false));
+
+  report('syncing');
+  await mail.getState().loadEmails();
+  expect(loading()).toBe(false);
+});
+
+it('stops loading when the first pass fails', async () => {
+  expect(loading()).toBe(true);
+  report('error');
+  await vi.waitFor(() => expect(loading()).toBe(false));
+});
+
+it('asks for a folder no pass has fetched, once', async () => {
+  await mail.getState().activateAccount('a1', 'Projects');
+  await mail.getState().loadEmails();
+  expect(refreshed.filter(p => p.folder === 'Projects')).toEqual([{ accountId: 'a1', folder: 'Projects' }]);
+});

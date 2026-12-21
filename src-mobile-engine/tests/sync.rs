@@ -234,6 +234,18 @@ fn first_sync_lists_folders_and_90_days() {
     assert!(!format!("{all:?}").contains("pw-sync-test"));
 }
 
+/// An empty page says whether a pass has ever fetched the folder: the list shows "loading" for a
+/// new account and "no emails" only for a folder that has none.
+#[test]
+fn a_page_says_whether_the_folder_was_ever_synced() {
+    let server = MockImap::start(Scenario::new().mailbox(inbox(vec![])));
+    let f = setup(&server);
+    assert_eq!(f.page(Value::Null, 50)["synced"], false, "no pass yet");
+    f.sync(None);
+    let p = f.page(Value::Null, 50);
+    assert_eq!((&p["total"], &p["synced"]), (&json!(0), &json!(true)), "{p}");
+}
+
 #[test]
 fn refresh_returns_before_network() {
     let server = MockImap::start(Scenario::new().mailbox(inbox(vec![msg(1, "a", 1)])));

@@ -5,6 +5,8 @@
 - Fixed: on the phone, marking an open email read or unread, or starring it, failed with "Could not update the flag on the server". It now works in the reader and in conversations, Undo included, and a change made offline is sent once you are back online.
 - Fixed: on a phone, scrolling the sidebar with a finger on an account opened Copy address. A scroll now always ends a long press, there and on mail rows, folders and attachments.
 - Fixed: on the phone, a swipe from the left edge now goes back wherever there is a Back button: an open email, settings pages, chats, Notes to Self, Insights, Contacts and steps in a sheet. It works over the email itself too. On Android, the system Back does the same instead of leaving the app.
+- Fixed: on the phone, a newly added account said "No emails in this folder" while its mail was still being fetched. The list now shows it is loading until the first check ends, and opening a folder that was never fetched fetches it.
+- Fixed: the page shown after signing in with Google or Microsoft was too small to read on the phone. It now fits the screen, with a clear "You're signed in!".
 
 - Fixed: on macOS 26 and later, the app icon in the installer window and Finder sat small on a black tile. It now looks like the one in the Dock, and the mounted installer disk shows it too.
 

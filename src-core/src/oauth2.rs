@@ -975,6 +975,18 @@ fn parse_callback_params(query: &str) -> Result<CallbackParams, &'static str> {
     }
 }
 
+/// The page the browser shows after the provider sends it back. `detail` is
+/// HTML: the caller escapes what it did not write.
+fn result_page(emoji: &str, title: &str, detail: &str) -> String {
+    format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+        <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title></head>\
+        <body style=\"font:18px/1.5 system-ui;display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0;padding:24px;box-sizing:border-box;background:#1a1a2e;color:#e0e0e0\">\
+        <div style=\"text-align:center;max-width:26em;overflow-wrap:anywhere\"><div aria-hidden=\"true\" style=\"font-size:72px;line-height:1.2\">{emoji}</div>\
+        <h1 style=\"font-size:30px;line-height:1.2;margin:16px 0 8px\">{title}</h1><p>{detail}</p></div></body></html>"
+    )
+}
+
 /// Answer one loopback request, noting its bytes and result in `ev`.
 async fn handle_callback(stream: &mut tokio::net::TcpStream, senders: &SenderMap, ev: &mut NetEvent) {
     let mut buf = vec![0u8; 4096];
@@ -1028,17 +1040,12 @@ async fn handle_callback(stream: &mut tokio::net::TcpStream, senders: &SenderMap
         // `desc` is attacker-controllable (any process/tab that can
         // reach `127.0.0.1:19876/callback` supplies the query string).
         // Escape before it enters the HTML body.
-        format!(
-            "<html><body style=\"font-family:system-ui;display:flex;justify-content:center;align-items:center;height:100vh;margin:0;background:#1a1a2e;color:#e0e0e0\">\
-            <div style=\"text-align:center\"><h2>Authentication Failed</h2><p>{}</p><p>You can close this window.</p></div></body></html>",
-            html_escape(desc)
-        )
+        result_page("⚠️", "Sign-in failed", &format!("{}</p><p>You can close this window.", html_escape(desc)))
     } else if let Some(code) = code {
         if let Some(tx) = senders.lock().await.remove(&state) {
             let _ = tx.send(Ok(code));
         }
-        "<html><body style=\"font-family:system-ui;display:flex;justify-content:center;align-items:center;height:100vh;margin:0;background:#1a1a2e;color:#e0e0e0\">\
-        <div style=\"text-align:center\"><h2>Sign-in Successful</h2><p>You can close this window and return to MailVault.</p></div></body></html>".to_string()
+        result_page("🎉", "You're signed in!", "You can close this window and return to MailVault.")
     } else {
         "<html><body>Invalid request</body></html>".to_string()
     };
@@ -1590,6 +1597,29 @@ mod tests {
         assert_eq!(e.bytes_up, reply.len() as u64);
         let json = serde_json::to_string(&e).unwrap();
         assert!(!json.contains("s3cret-code") && !json.contains("st4te-x"), "{json}");
+    }
+
+    /// The phone shows this page in its sign-in sheet: with no viewport it is
+    /// laid out 980px wide and shrunk until the text cannot be read.
+    #[tokio::test]
+    async fn the_sign_in_result_page_fits_a_phone() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(super::serve_callbacks(listener, Default::default()));
+
+        for (query, shown) in [
+            ("state=s&code=c", "🎉"),
+            ("state=s&error=access_denied&error_description=%3Cb%3ENo", "&lt;b&gt;No"),
+        ] {
+            let mut browser = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            browser.write_all(format!("GET /callback?{query} HTTP/1.1\r\nHost: localhost\r\n\r\n").as_bytes()).await.unwrap();
+            let mut reply = String::new();
+            browser.read_to_string(&mut reply).await.unwrap();
+            assert!(reply.contains("name=\"viewport\" content=\"width=device-width"), "{reply}");
+            assert!(reply.contains(shown), "{reply}");
+        }
     }
 
     /// Build a fake (unsigned) id_token: two base64url segments joined by

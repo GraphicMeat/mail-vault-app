@@ -2903,6 +2903,19 @@ describe('rows that join the list fade in', () => {
     expect(appearing(container)).toEqual([]);
   });
 
+  it('counts nothing while the first rows are on their way', async () => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    useMailStore.setState({ loading: true });
+    const { rerender } = await paint([]);
+    expect(screen.queryByTestId('email-list-skeleton')).not.toBeNull();
+    expect(screen.getByTestId('email-list-count').textContent).toBe('');
+    useMailStore.setState({ loading: false });
+    rerender(React.createElement((await import('../EmailList.jsx')).EmailList, { 'data-render': 'done' }));
+    await act(async () => {});
+    expect(screen.queryByTestId('email-list-skeleton')).toBeNull();
+    expect(screen.getByTestId('email-list-count').textContent).not.toBe('');
+  });
+
   it('rows arriving into an empty list (after the skeleton) fade in', async () => {
     const { container, rerender } = await paint([]);
     await paint([1, 2], rerender);

@@ -700,8 +700,9 @@ fn page_json(mut rows: Vec<(Cursor, Value)>, limit: i64, total: i64, list_gen: i
     json!({ "rows": rows, "nextCursor": next, "total": total, "listGen": list_gen })
 }
 
-/// `mobile.messages.page` -> `{rows, nextCursor, total, listGen}`. `listGen` is read before the
-/// rows, so it is never newer than them.
+/// `mobile.messages.page` -> `{rows, nextCursor, total, listGen, synced}`. `listGen` is read before
+/// the rows, so it is never newer than them. `synced` (one folder's page only): a full pass has
+/// fetched the folder, so no rows means it is empty.
 fn messages_page(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: CursorPageParams = parse(params)?;
     let limit = p.limit.min(MAX_PAGE) as i64;
@@ -726,7 +727,12 @@ fn messages_page(engine: &Engine, params: Value) -> Result<Value, RpcError> {
                 let total = count_listed(c, &account_id, &folder)? - hidden.map_or(0, |h| h.len() as i64);
                 (total.max(0), unhidden_page(c, &account_id, &folder, bound, limit + 1, hidden)?)
             };
-            Ok(page_json(rows, limit, total, list_gen))
+            let synced: bool = c
+                .prepare_cached("SELECT EXISTS(SELECT 1 FROM folders WHERE account_id = ?1 AND path = ?2 AND synced_ms IS NOT NULL)")?
+                .query_row((&account_id, &folder), |r| r.get(0))?;
+            let mut page = page_json(rows, limit, total, list_gen);
+            page["synced"] = json!(synced);
+            Ok(page)
         })
         .map_err(|e| RpcError::Internal(e.to_string()))
 }

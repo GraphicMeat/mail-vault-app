@@ -19,13 +19,21 @@ const fail=error=>set({error:error.message||String(error),loading:false,loadingM
 const keyOf=row=>selectionKey(row,current());
 const allRows=()=>[...current().emails,...current().sentEmails,...search.getState().searchResults];
 const lookup=key=>allRows().find(row=>keyOf(row)===String(key));
-let navigation=0,selection=0,query=0,pages=[];
+// `asked`: when the folders on screen that no pass has fetched yet were asked for; 0 = not asked.
+let navigation=0,selection=0,query=0,pages=[],asked=0;
 let readTimer;
 function cancel(){selection++;clearTimeout(readTimer)}
+/** A folder no pass has fetched (`synced`), and the pass asked for it has not ended: its mail is on
+ *  the way, so an empty list says loading, never "no emails". */
+function arriving(p){
+  if(p.synced!==false)return false;
+  const s=phone.getState().syncState?.[p.account.id];
+  return !s||s.state==='syncing'||s.at<asked;
+}
 function publish(emails){
   set({emails,loadedCount:emails.length,totalEmails:pages.reduce((n,p)=>n+p.total,0),
     hasMoreEmails:pages.some(p=>p.cursor),serverUids:serverUids(new Set(emails.map(e=>e.uid)),{complete:false}),
-    _sortedEmailsFingerprint:'',loading:false,loadingMore:false});
+    _sortedEmailsFingerprint:'',loading:!emails.length&&pages.some(arriving),loadingMore:false});
   current().updateSortedEmails();
 }
 async function loadMore(first=false){
@@ -36,10 +44,15 @@ async function loadMore(first=false){
     const next=await Promise.all(pages.map(async p=>{
       if(!first&&!p.cursor)return p;
       const result=await rpc('mobile.messages.page',{accountId:p.account.id,folder:p.folder,cursor:p.cursor,limit:100});
-      return {...p,total:result.total,cursor:result.nextCursor,rows:[...p.rows,...result.rows.map(row=>header(row,p.account,p.folder))]};
+      return {...p,total:result.total,synced:result.synced,cursor:result.nextCursor,rows:[...p.rows,...result.rows.map(row=>header(row,p.account,p.folder))]};
     }));
     if(token!==navigation)return;
     pages=next;
+    const unsynced=pages.filter(p=>p.synced===false);
+    if(!asked&&unsynced.length){
+      asked=Date.now();
+      Promise.all(unsynced.map(p=>rpc('mobile.sync.refresh',{accountId:p.account.id,folder:p.folder}))).catch(fail);
+    }
     publish(next.flatMap(p=>p.rows).sort((a,b)=>b.dateMs-a.dateMs));
   }catch(error){if(token===navigation)fail(error)}
 }
@@ -48,6 +61,7 @@ async function navigate(accountId,folder='INBOX',unified=false,group=null,refres
   const accounts=current().accounts;
   const scope=unified?accountsInScope(accounts,{...settings.getState(),group}):accounts.filter(a=>a.id===accountId);
   if(!refresh){
+    asked=0;
     current().closeEmail();
     current().clearSelection();
     search.getState().clearSearch();
@@ -238,6 +252,12 @@ export async function connectPhone(){
   // New mail can change what a view holds: its badge counts again, and the view
   // on screen runs again when its count moved (viewStore refreshCounts).
   listen('mobile.folder.changed',()=>{clearTimeout(timer);timer=setTimeout(refresh,150);scheduleViewCountsRefresh()});
+  // A pass that finds nothing changes no folder: its end is what tells an empty folder from one
+  // still on its way.
+  phone.subscribe((next,prev)=>{
+    if(next.syncState!==prev.syncState&&!current().emails.length&&
+      pages.some(p=>p.synced===false&&next.syncState[p.account.id]!==prev.syncState[p.account.id]))void refresh();
+  });
   async function resume(){
     await phone.getState().appState(!document.hidden,true);
     if(document.hidden)return;
