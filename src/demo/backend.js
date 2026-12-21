@@ -1756,10 +1756,6 @@ export function createDemoBackend({ interactiveLessons = false, initialSettings 
           if (existingLocal && !row.vaultPresent) {
             existingLocal.serverPresent = true; existingLocal.serverAbsent = false; existingLocal.serverDeleted = false;
             messages = messages.filter(item => item !== row);
-          } else if (row.vaultPresent && row.serverPresent) {
-            row.serverPresent = false; row.serverAbsent = true;
-            const moved = { ...row, id: `demo-${accountId}-${args.targetMailbox}-${row.uid}`, mailbox: args.targetMailbox, _mailbox: args.targetMailbox, localId: `${accountId}-${args.targetMailbox}-${row.uid}`, vaultPresent: false, _origin: null, source: 'server', serverPresent: true, serverAbsent: false, serverDeleted: false };
-            messages.push(moved);
           } else {
             row.mailbox = args.targetMailbox; row._mailbox = args.targetMailbox; row.localId = `${accountId}-${args.targetMailbox}-${row.uid}`; row.id = `demo-${accountId}-${args.targetMailbox}-${row.uid}`;
           }

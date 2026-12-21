@@ -1039,6 +1039,16 @@ async fn route_imap(state: &Arc<DaemonState>, method: &str, params: &Value, id: 
             // COPY that may have landed, is never re-sent.
             let pool_ref: &ImapPool = &state.imap_pool;
             let acct = &account;
+            let owner = params.get("account").and_then(|a| a.get("id")).and_then(Value::as_str).unwrap_or_default();
+            let stamp = state.account_lifecycle.capture(owner);
+            // Parallel to `uids`: where an undo puts the saved copies back, when
+            // the message was listed in another folder than the one it was in.
+            #[derive(serde::Deserialize)]
+            struct CopiesTo {
+                mailbox: String,
+                uids: Vec<u32>,
+            }
+            let copies_to: Option<CopiesTo> = params.get("copiesTo").and_then(|v| serde_json::from_value(v.clone()).ok());
             // Parallel to `uids`: what a message the folder no longer holds is found by.
             let message_ids: Vec<Option<String>> =
                 params.get("messageIds").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
@@ -1080,6 +1090,20 @@ async fn route_imap(state: &Arc<DaemonState>, method: &str, params: &Value, id: 
                     };
                     let missing: Vec<u32> =
                         outcome.missing.into_iter().filter(|uid| !found.iter().any(|f| f.uid == *uid)).collect();
+                    let new_uid: std::collections::HashMap<u32, u32> =
+                        outcome.pairs.into_iter().chain(found.iter().filter_map(|f| Some((f.uid, f.new_uid?)))).collect();
+                    let moved = uids.iter().enumerate().filter(|(_, uid)| !missing.contains(uid));
+                    let from = |uid: &u32| (source_mailbox.clone(), *uid);
+                    match copies_to.filter(|c| c.uids.len() == uids.len()) {
+                        Some(c) => {
+                            let back = moved.map(|(i, uid)| (from(uid), (c.mailbox.clone(), c.uids[i]))).collect();
+                            crate::copy_follow::follow(state, stamp, back).await;
+                        }
+                        None => {
+                            let moved = moved.map(|(_, uid)| (from(uid), new_uid.get(uid).copied())).collect();
+                            crate::copy_follow::follow_imap(state, acct, stamp, target_mailbox, moved).await;
+                        }
+                    }
                     RpcResponse::success(
                         id,
                         json!({
@@ -1963,6 +1987,126 @@ mod tests {
         assert_eq!(r["found"], json!([{"uid": 47, "from": "Work", "newUid": 2}]));
         assert_eq!(r["missing"], json!([48]));
         assert_eq!(server.state().find("Junk").unwrap().messages.len(), 2);
+    }
+
+    fn mail(uid: u32, id: &str) -> Message {
+        Message::new(uid, format!("Subject: {id}\r\nMessage-ID: <{id}@x>\r\n\r\n{id}\r\n").into_bytes())
+    }
+
+    fn folder(name: &str, mails: &[(u32, &str)]) -> Mailbox {
+        let mut m = Mailbox::new(name);
+        for (uid, id) in mails {
+            m.add(mail(*uid, id));
+        }
+        m
+    }
+
+    fn own_account(server: &MockImap) -> Value {
+        let mut account = account_json(server);
+        account["id"] = json!("acc1");
+        account
+    }
+
+    fn copies(list: &[(u32, &str)]) -> Vec<(u32, String)> {
+        list.iter().map(|(uid, id)| (*uid, id.to_string())).collect()
+    }
+
+    use crate::test_support::{save_copy, saved_copies};
+
+    /// The vault's copy goes to the folder its message went to, under the uid
+    /// it has there whatever order the uids were asked in, and back on Undo.
+    /// The backup drive's old copy does not bring it back to the source.
+    #[tokio::test]
+    async fn a_saved_copy_follows_a_move_and_its_undo() {
+        plaintext();
+        let server = MockImap::start(
+            Scenario::new().mailbox(folder("INBOX", &[(1, "a"), (2, "b"), (3, "c")])).mailbox(folder("Archive", &[(1, "old")])),
+        );
+        let s = st(true);
+        for (uid, id) in [(1, "a"), (2, "b"), (3, "c")] {
+            save_copy(&s, "acc1", "INBOX", uid, id);
+        }
+        let mirror = tempfile::tempdir().unwrap();
+        let drive = mirror.path().join("user@example.com").join("INBOX").join("cur");
+        std::fs::create_dir_all(&drive).unwrap();
+        for entry in std::fs::read_dir(mailvault_core::vault_files::cur_path(&s.data_dir, "acc1", "INBOX")).unwrap().flatten() {
+            std::fs::copy(entry.path(), drive.join(entry.file_name())).unwrap();
+        }
+
+        let r = call(&s, "imap_move_emails", json!({"account": own_account(&server), "uids": [2, 1], "sourceMailbox": "INBOX", "targetMailbox": "Archive"}))
+            .await.result.expect("success");
+        assert_eq!(r["newUids"], json!([2, 3]));
+        assert_eq!(saved_copies(&s, "acc1", "Archive"), copies(&[(2, "a"), (3, "b")]));
+        assert_eq!(saved_copies(&s, "acc1", "INBOX"), copies(&[(3, "c")]));
+        let entry = crate::custody::with_conn(&s, |c| mailvault_core::custody::entries::get(c, "acc1", "Archive", 2)).unwrap().unwrap();
+        assert_eq!(entry["serverAbsent"], json!(false), "the server has it, here");
+
+        mailvault_core::backup::presync_folder(&s.vault_registry, &s.data_dir, "acc1", "user@example.com", "INBOX", mirror.path()).unwrap();
+        assert_eq!(saved_copies(&s, "acc1", "INBOX"), copies(&[(3, "c")]), "the drive brought a moved copy back");
+
+        call(&s, "imap_move_emails", json!({"account": own_account(&server), "uids": [2, 3], "sourceMailbox": "Archive", "targetMailbox": "INBOX"}))
+            .await.result.expect("success");
+        assert_eq!(saved_copies(&s, "acc1", "INBOX"), copies(&[(3, "c"), (4, "a"), (5, "b")]));
+        assert!(saved_copies(&s, "acc1", "Archive").is_empty());
+    }
+
+    /// No UIDPLUS: the server names no destination uid, so the copy's own
+    /// Message-ID is looked for in the target. Two there: no telling which.
+    #[tokio::test]
+    async fn a_saved_copy_follows_a_move_the_server_gave_no_uids_for() {
+        plaintext();
+        let server = MockImap::start(
+            Scenario::new()
+                .without_cap("UIDPLUS")
+                .mailbox(folder("INBOX", &[(1, "a"), (2, "twice")]))
+                .mailbox(folder("Archive", &[(1, "old"), (2, "twice")])),
+        );
+        let s = st(true);
+        save_copy(&s, "acc1", "INBOX", 1, "a");
+        save_copy(&s, "acc1", "INBOX", 2, "twice");
+        let r = call(&s, "imap_move_emails", json!({"account": own_account(&server), "uids": [1, 2], "sourceMailbox": "INBOX", "targetMailbox": "Archive"}))
+            .await.result.expect("success");
+        assert_eq!(r["newUids"], Value::Null);
+        assert_eq!(saved_copies(&s, "acc1", "Archive"), copies(&[(3, "a")]));
+        assert_eq!(saved_copies(&s, "acc1", "INBOX"), copies(&[(2, "twice")]));
+    }
+
+    /// A message filed elsewhere by another client: its copy sits under the
+    /// folder it was listed in. It follows, and Undo names where it was.
+    #[tokio::test]
+    async fn a_saved_copy_follows_a_message_found_in_another_folder() {
+        plaintext();
+        let server = MockImap::start(
+            Scenario::new().mailbox(folder("INBOX", &[(1, "a")])).mailbox(folder("Work", &[(5, "gone")])).mailbox(Mailbox::new("Junk")),
+        );
+        let s = st(true);
+        save_copy(&s, "acc1", "INBOX", 47, "gone");
+        let r = call(&s, "imap_move_emails", json!({"account": own_account(&server), "uids": [47], "messageIds": ["<gone@x>"], "sourceMailbox": "INBOX", "targetMailbox": "Junk"}))
+            .await.result.expect("success");
+        assert_eq!(r["found"], json!([{"uid": 47, "from": "Work", "newUid": 1}]));
+        assert_eq!(saved_copies(&s, "acc1", "Junk"), copies(&[(1, "gone")]));
+        assert!(saved_copies(&s, "acc1", "INBOX").is_empty());
+
+        call(&s, "imap_move_emails", json!({"account": own_account(&server), "uids": [1], "sourceMailbox": "Junk", "targetMailbox": "Work", "copiesTo": {"mailbox": "INBOX", "uids": [47]}}))
+            .await.result.expect("success");
+        assert_eq!(saved_copies(&s, "acc1", "INBOX"), copies(&[(47, "gone")]));
+        assert!(saved_copies(&s, "acc1", "Junk").is_empty());
+        assert!(saved_copies(&s, "acc1", "Work").is_empty());
+    }
+
+    /// The message moved: a vault that cannot be written says nothing about that.
+    #[tokio::test]
+    async fn a_move_succeeds_while_the_vault_is_closed() {
+        plaintext();
+        let server = MockImap::start(Scenario::new().mailbox(folder("INBOX", &[(1, "a")])).mailbox(Mailbox::new("Archive")));
+        let s = st(true);
+        save_copy(&s, "acc1", "INBOX", 1, "a");
+        s.vault_closed.store(true, std::sync::atomic::Ordering::SeqCst);
+        let r = call(&s, "imap_move_emails", json!({"account": own_account(&server), "uids": [1], "sourceMailbox": "INBOX", "targetMailbox": "Archive"}))
+            .await.result.expect("success");
+        assert_eq!(r["newUids"], json!([1]));
+        s.vault_closed.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(saved_copies(&s, "acc1", "INBOX"), copies(&[(1, "a")]), "left where it was");
     }
 
     /// A Date header `dateparse` cannot read is unknown: INTERNALDATE, then

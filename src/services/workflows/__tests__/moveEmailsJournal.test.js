@@ -296,7 +296,7 @@ describe('moveEmails', () => {
 
       const result = await useMailStore.getState().moveEmails([k(7)], 'Archive');
 
-      expect(mockGraphMoveEmails).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1' }), ['gid'], 'gfolder');
+      expect(mockGraphMoveEmails).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1' }), ['gid'], 'gfolder', { uids: [7], sourceMailbox: 'INBOX', targetMailbox: 'Archive' });
       expect(mockQueueOp).toHaveBeenCalledWith({ op: 'move', accountId: 'a1', mailbox: 'INBOX', uids: [7], arg: graphArg({ 7: 'gid' }) });
       expect(mockClearOps).toHaveBeenCalledWith({ id: 5, op: 'move', accountId: 'a1', mailbox: 'INBOX', uids: [7], arg: graphArg({ 7: 'gid' }) });
       expect(callOrder).toEqual(['queueOp', 'graphMoveEmails', 'clearOps']);
@@ -316,7 +316,7 @@ describe('moveEmails', () => {
 
       // One call for the whole folder.
       expect(mockGraphMoveEmails).toHaveBeenCalledTimes(1);
-      expect(mockGraphMoveEmails).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1' }), ['g7', 'g8', 'g9'], 'gfolder');
+      expect(mockGraphMoveEmails).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1' }), ['g7', 'g8', 'g9'], 'gfolder', { uids: [7, 8, 9], sourceMailbox: 'INBOX', targetMailbox: 'Archive' });
       // Only what landed is cleared, by the entry's id.
       const arg = graphArg({ 7: 'g7', 8: 'g8', 9: 'g9' });
       expect(mockClearOps).toHaveBeenCalledTimes(1);
@@ -519,7 +519,7 @@ describe('moveEmails: import-range uids and partial failures', () => {
 
     await useMailStore.getState().runUndo();
     expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [41], '[Gmail]/Spam', 'INBOX');
-    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [42], '[Gmail]/Spam', '[Gmail]/All Mail');
+    expect(mockMoveEmails).toHaveBeenCalledWith(ACCOUNT, [42], '[Gmail]/Spam', '[Gmail]/All Mail', undefined, { mailbox: 'INBOX', uids: [7] });
     expect(useMailStore.getState().deleteTombstones.has('a1|INBOX|7')).toBe(false);
   });
 

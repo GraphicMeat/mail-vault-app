@@ -443,7 +443,7 @@ describe('replayOps', () => {
       const result = await replayOps();
 
       expect(mockGraphMoveEmails).toHaveBeenCalledTimes(1);
-      expect(mockGraphMoveEmails).toHaveBeenCalledWith(GRAPH, ['g3', 'g4', 'g5'], 'gf');
+      expect(mockGraphMoveEmails).toHaveBeenCalledWith(GRAPH, ['g3', 'g4', 'g5'], 'gf', { uids: [3, 4, 5], sourceMailbox: 'INBOX', targetMailbox: 'Archive' });
       expect(mockMoveEmails).not.toHaveBeenCalled();
       expect(mockClearOps).toHaveBeenCalledTimes(1);
       expect(mockClearOps).toHaveBeenCalledWith({ id: 8, op: 'move', accountId: 'acct1', mailbox: 'INBOX', uids: [3, 4], arg });
@@ -460,7 +460,7 @@ describe('replayOps', () => {
 
       await replayOps();
 
-      expect(mockGraphMoveEmails).toHaveBeenCalledWith(GRAPH, ['g3'], 'gf');
+      expect(mockGraphMoveEmails).toHaveBeenCalledWith(GRAPH, ['g3'], 'gf', { uids: [3], sourceMailbox: 'INBOX', targetMailbox: 'Archive' });
       expect(mockClearOps).toHaveBeenCalledWith({ id: 9, op: 'move', accountId: 'acct1', mailbox: 'INBOX', uids: [4, 3], arg });
       expect(mockShowQueued).toHaveBeenCalledWith(owed, [4]);
     });

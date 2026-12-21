@@ -703,6 +703,43 @@ pub fn delete(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str,
     Ok(false)
 }
 
+/// A copy on its way to another folder: its bytes, its flags and, of an
+/// encrypted message, its decrypted copy.
+pub struct Moving {
+    pub raw: Vec<u8>,
+    flags: Vec<String>,
+    decrypted: Option<Vec<u8>>,
+}
+
+/// `uid`'s copy, to be filed elsewhere with `store_moved`. `Ok(None)`: the
+/// folder holds none. Takes the registry's verifying read, so never under the
+/// mailbox's lock.
+pub fn read_moving(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, uid: u32) -> Result<Option<Moving>, String> {
+    let Some((name, raw)) = read_resolved(reg, root, account_id, mailbox, uid)? else { return Ok(None) };
+    let decrypted = crate::pgp::read_copy(&cur_path(root, account_id, mailbox), uid, &raw);
+    Ok(Some(Moving { flags: parse_flags_from_filename(&name), decrypted, raw }))
+}
+
+/// Files a copy that is moving here from another folder as `uid`. Never over
+/// another message: that is an error, and the caller keeps the copy where it
+/// was. The same message already here keeps the flags of both, so a cached
+/// copy becomes a saved one when the copy moving in is.
+pub fn store_moved(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, uid: u32, copy: &Moving) -> Result<(), String> {
+    if !store(reg, root, account_id, mailbox, uid, &copy.raw, &copy.flags, false)? {
+        let held = crate::message_store::read_raw(root, account_id, mailbox, uid).map_err(|e| e.to_string())?;
+        if held.as_ref() != Some(&copy.raw) {
+            return Err(format!("{mailbox} already holds another message as UID {uid}"));
+        }
+        let mut both = crate::message_store::find(root, account_id, mailbox, uid).map(|e| e.flags).unwrap_or_default();
+        both.extend(copy.flags.iter().filter(|f| !both.contains(f)).cloned().collect::<Vec<_>>());
+        set_flags(reg, root, account_id, mailbox, uid, &both)?;
+    }
+    match &copy.decrypted {
+        Some(plain) => crate::pgp::write_copy(&cur_path(root, account_id, mailbox), uid, plain),
+        None => Ok(()),
+    }
+}
+
 /// Rename the vault file for `uid` onto the filename `flags` builds. Returns
 /// whether a rename happened (the old and new names can already agree). A
 /// record is rewritten in place instead (`message_store::set_record_flags`),
@@ -1745,6 +1782,41 @@ mod tests {
             crate::message_store::set_vault_format(tmp.path(), format).unwrap();
             f(tmp.path(), format);
         }
+    }
+
+    /// A copy moved in is filed under its new uid, a cached copy of the same
+    /// message becomes a saved one, and another message is never replaced.
+    #[test]
+    fn store_moved_files_a_copy_and_never_over_another_message() {
+        run_both(|root, _| {
+            let (_app, reg) = registry(root);
+            let raw = b"Message-ID: <a@x.test>\r\nSubject: a\r\n\r\na\r\n";
+            let saved = ["archived".to_string(), "seen".to_string()];
+            store(&reg, root, "acct", "INBOX", 9, raw, &saved, true).unwrap();
+            crate::pgp::write_copy(&cur_path(root, "acct", "INBOX"), 9, b"X: y\r\n\r\nnot made from these bytes").unwrap();
+            let copy = read_moving(&reg, root, "acct", "INBOX", 9).unwrap().unwrap();
+            assert!(copy.decrypted.is_none(), "a decrypted copy of other bytes stays behind");
+            assert!(read_moving(&reg, root, "acct", "INBOX", 10).unwrap().is_none());
+            let flags = |uid| {
+                let mut f = crate::message_store::find(root, "acct", "Junk", uid).unwrap().flags;
+                f.retain(|f| !f.starts_with('\\')); // the IMAP echo readers add
+                f.sort();
+                f
+            };
+            store_moved(&reg, root, "acct", "Junk", 4, &copy).unwrap();
+            assert_eq!(crate::message_store::read_raw(root, "acct", "Junk", 4).unwrap().as_deref(), Some(&raw[..]));
+            assert_eq!(flags(4), ["archived", "seen"]);
+
+            store(&reg, root, "acct", "Junk", 5, raw, &["flagged".to_string()], true).unwrap();
+            store_moved(&reg, root, "acct", "Junk", 5, &Moving { decrypted: Some(b"plain".to_vec()), ..copy }).unwrap();
+            assert_eq!(flags(5), ["archived", "flagged", "seen"], "a cached copy in the way is now a saved one");
+            assert_eq!(fs::read(crate::pgp::copy_path(&cur_path(root, "acct", "Junk"), 5)).unwrap(), b"plain");
+
+            let other = b"Message-ID: <b@x.test>\r\nSubject: b\r\n\r\nb\r\n";
+            store(&reg, root, "acct", "Junk", 6, other, &[], true).unwrap();
+            assert!(store_moved(&reg, root, "acct", "Junk", 6, &read_moving(&reg, root, "acct", "INBOX", 9).unwrap().unwrap()).is_err());
+            assert_eq!(crate::message_store::read_raw(root, "acct", "Junk", 6).unwrap().as_deref(), Some(&other[..]));
+        });
     }
 
     /// `uid`'s bytes in the vault, whichever format holds them.

@@ -4152,7 +4152,10 @@ async function _undoMove(records) {
       // Bare: runUndo already says "Undo failed: {{err}}" around whatever this
       // throws, and saying it twice reads as a bug.
       if (!dst.length) throw new Error(r.to);
-      await api.moveEmails(r.account, dst, r.to, r.from);
+      // The saved copy of one that was listed elsewhere goes back to that listing.
+      if (r.shownIn && dst.length === r.srcUids.length) {
+        await api.moveEmails(r.account, dst, r.to, r.from, undefined, { mailbox: r.shownIn, uids: r.srcUids });
+      } else await api.moveEmails(r.account, dst, r.to, r.from);
       // A JMAP message keeps its id, so its uid, through a move: it is back
       // under the uid the move retired.
       // So is the vault's copy of a message that was in another folder.
@@ -4205,7 +4208,7 @@ async function _graphMoveGroup(state, account, group, targetMailbox, { online = 
   if (journalId != null) onJournalled?.();
   if (!online) return { deferred: true, journalId, arg, group, failed: [] };
 
-  const res = await api.graphMoveEmails(account, messageIds, targetFolderId);
+  const res = await api.graphMoveEmails(account, messageIds, targetFolderId, { uids, sourceMailbox: mailbox, targetMailbox });
   // A reply with no per-message lists (an older daemon) moved everything or threw.
   const failedById = new Map((Array.isArray(res?.failed) ? res.failed : []).map(f => [f.messageId, f.error]));
   const answered = Array.isArray(res?.done) || Array.isArray(res?.gone)

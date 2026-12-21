@@ -231,3 +231,43 @@ pub(crate) fn premium_plan_for_test(state: &DaemonState) {
         .patch(&serde_json::json!({STORE: {"state": {"billingProfile": {"hasSubscription": true, "status": "active"}}}}), None)
         .unwrap();
 }
+
+/// A saved copy (its `archived` flag, its custody entry) of the message
+/// `<id@x>` under `uid`, for a test of what a move does to it.
+pub(crate) fn save_copy(s: &std::sync::Arc<crate::state::DaemonState>, account: &str, mailbox: &str, uid: u32, id: &str) {
+    let raw = format!("Message-ID: <{id}@x>\r\nFrom: a@x.test\r\nSubject: {id}\r\n\r\n{id}\r\n");
+    let _ = crate::custody::open_into(s);
+    crate::handlers::common::with_mailbox_write(s, account, mailbox, |root| {
+        mailvault_core::vault_files::store(&s.vault_registry, root, account, mailbox, uid, raw.as_bytes(), &["archived".into()], true)
+    })
+    .unwrap();
+    let entry = serde_json::json!({"uid": uid, "message_id": format!("<{id}@x>"), "source": "local", "serverAbsent": true});
+    crate::custody::with_conn(s, |c| mailvault_core::custody::entries::upsert(c, account, mailbox, &[entry])).unwrap();
+}
+
+/// The saved copies a folder holds, as (uid, id), each with the custody entry
+/// that belongs to it; panics when the two disagree.
+pub(crate) fn saved_copies(s: &std::sync::Arc<crate::state::DaemonState>, account: &str, mailbox: &str) -> Vec<(u32, String)> {
+    use mailvault_core::{custody::entries, message_store};
+    let mut held: Vec<(u32, String)> = message_store::uid_message_ids(&s.data_dir, account, mailbox)
+        .unwrap()
+        .into_iter()
+        .map(|(uid, id)| (uid, id.unwrap_or_default().trim_matches(|c| c == '<' || c == '>').trim_end_matches("@x").to_string()))
+        .collect();
+    held.sort();
+    for (uid, _) in &held {
+        let flags = message_store::find(&s.data_dir, account, mailbox, *uid).unwrap().flags;
+        assert!(flags.contains(&"archived".to_string()), "{mailbox}/{uid} is no saved copy: {flags:?}");
+    }
+    let text = crate::custody::with_conn(s, |c| entries::read(c, account, mailbox)).unwrap().unwrap_or_else(|| "[]".into());
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
+    let named: Vec<(u32, String)> = rows
+        .iter()
+        .map(|e| {
+            assert_eq!(e["mailbox"], mailbox, "the entry names its folder");
+            (entries::uid_of(e).unwrap(), e["message_id"].as_str().unwrap().trim_matches(|c| c == '<' || c == '>').trim_end_matches("@x").to_string())
+        })
+        .collect();
+    assert_eq!(held, named, "{mailbox}: files and custody entries");
+    held
+}

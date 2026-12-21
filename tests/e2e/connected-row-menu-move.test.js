@@ -23,7 +23,7 @@
  *     both folders over raw IMAP, and puts the message back.
  */
 
-import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder, reloadApp } from './helpers.js';
 import { openRowMenu, rowMenuIsOpen, clickRowAction } from './rowMenu.js';
 import { CROSS_FOLDER_SUBJECT } from './mockImap.js';
 import { imap } from './rawImap.js';
@@ -251,6 +251,91 @@ describe('Row menu — Move to folder', function () {
       } finally {
         for (const left of await rootIn('Drafts')) await imap(port, 'Drafts', `UID MOVE ${left} "${TARGET}"`);
       }
+    });
+  });
+
+  // The saved copy stayed filed under INBOX, hidden for the session only: after
+  // a restart the moved email was back in the inbox, on this Mac alone.
+  describe('an email saved on this Mac', function () {
+    let subject = null;
+
+    const vaultUids = (mailbox) => browser.executeAsync((email, folder, done) => {
+      const { id } = window.__MAIL_STORE__.getState().accounts.find(a => a.email === email);
+      window.__TAURI_INTERNALS__.invoke('daemon_rpc', { method: 'vault_uid_sets', params: { accountId: id, mailbox: folder } })
+        .then(v => done((v?.result ?? v).archived), e => done([String(e?.message || e)]));
+    }, LUKE, mailbox);
+
+    const rowsShown = () => browser.execute((want) => {
+      const s = window.__MAIL_STORE__.getState();
+      return (s.sortedEmails || []).filter(r => r.subject === want).map(r => r.uid);
+    }, subject);
+
+    const undo = () => waitFor(async () => browser.execute(() => {
+      const button = document.querySelector('[data-testid="undo-toast-button"]');
+      button?.click();
+      return !!button;
+    }), 'the move offered no undo');
+
+    const moveIt = (uid, target) => browser.executeAsync((want, folder, done) => {
+      window.__MAIL_STORE__.getState().moveEmails([want], folder).then(() => done(null), e => done(String(e?.message || e)));
+    }, uid, target);
+
+    /** In INBOX on the server and in the vault, and listed: its uid. */
+    async function saved() {
+      const [root] = await uidsWithSubject(port, 'INBOX', subject);
+      await waitFor(async () => (await rowsShown()).includes(root), 'the message never reached the list', 60_000);
+      const error = await browser.executeAsync((want, done) => {
+        const s = window.__MAIL_STORE__.getState();
+        Promise.resolve(s.saveEmailsLocally([s.sortedEmails.find(r => r.uid === want)])).then(() => done(null), e => done(String(e?.message || e)));
+      }, root);
+      expect(error).toBeNull();
+      await waitFor(async () => (await vaultUids('INBOX')).includes(root), 'the copy was never saved', 60_000);
+      return root;
+    }
+
+    before(async function () {
+      await switchToFolder(LUKE, 'INBOX');
+      await waitForEmails();
+      const named = await browser.execute(() => [...new Set(window.__MAIL_STORE__.getState().sortedEmails.map(r => r.subject))]
+        .filter(s => /^Luke message \d+/.test(s || '')));
+      // SUBJECT search matches a substring: "message 1" is in "message 10" too.
+      for (const s of named) {
+        if ((await uidsWithSubject(port, 'INBOX', s)).length === 1 && !(await uidsWithSubject(port, TARGET, s)).length) { subject = s; break; }
+      }
+      expect(subject).not.toBeNull();
+    });
+
+    after(async function () {
+      for (const uid of await uidsWithSubject(port, TARGET, subject)) await imap(port, TARGET, `UID MOVE ${uid} "INBOX"`);
+    });
+
+    it('is not back in the inbox after a restart', async function () {
+      const uid = await saved();
+      expect(await moveIt(uid, TARGET)).toBeNull();
+      await reloadApp();
+      await waitForEmails();
+      await switchToFolder(LUKE, 'INBOX');
+      await waitForEmails();
+      await browser.pause(3000); // a stale vault row paints with the folder's own rows
+      expect(await rowsShown()).toEqual([]);
+    });
+
+    it('takes its copy along, and Undo brings both back', async function () {
+      for (const uid of await uidsWithSubject(port, TARGET, subject)) await imap(port, TARGET, `UID MOVE ${uid} "INBOX"`);
+      await browser.execute(() => window.__MAIL_STORE__.getState().loadEmails());
+      const uid = await saved();
+
+      expect(await moveIt(uid, TARGET)).toBeNull();
+      const [there] = await uidsWithSubject(port, TARGET, subject);
+      expect(await vaultUids(TARGET)).toContain(there);
+      expect(await vaultUids('INBOX')).not.toContain(uid);
+
+      await undo();
+      await waitFor(async () => (await uidsWithSubject(port, 'INBOX', subject)).length === 1, 'the undo did not put it back');
+      const [back] = await uidsWithSubject(port, 'INBOX', subject);
+      await waitFor(async () => (await vaultUids('INBOX')).includes(back), 'the copy did not come back with it');
+      expect(await vaultUids(TARGET)).not.toContain(there);
+      await waitFor(async () => (await rowsShown()).includes(back), 'the undone email is not in the list');
     });
   });
 });

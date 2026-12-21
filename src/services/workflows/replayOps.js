@@ -354,7 +354,8 @@ async function _replayGraphEntry(account, entry) {
     }
   } else if (owed.length) {
     try {
-      const res = await api.graphMoveEmails(account, owed.map((uid) => ids.get(uid)), arg?.targetFolderId);
+      const res = await api.graphMoveEmails(account, owed.map((uid) => ids.get(uid)), arg?.targetFolderId,
+        { uids: owed, sourceMailbox: mailbox, targetMailbox: arg?.target });
       const answered = new Set([...(res?.done || []), ...(res?.gone || [])]);
       const why = new Map((res?.failed || []).map((f) => [f.messageId, f.error]));
       for (const uid of owed) {

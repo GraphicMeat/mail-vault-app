@@ -1194,6 +1194,18 @@ async fn move_emails(state: &Arc<DaemonState>, params: &Value, acct: &AccountJma
     let moved: Vec<(u32, String)> =
         pairs.into_iter().filter_map(|(uid, id)| id.filter(|id| out.ok.contains(id)).map(|id| (uid, id))).collect();
     drop_header_rows(state, &account_id, &source, moved.iter().map(|(uid, _)| *uid).collect()).await;
+    let mut new_uids = None;
+    if !moved.is_empty() {
+        let ids: Vec<String> = moved.iter().map(|(_, id)| id.clone()).collect();
+        match acct.ids_to_uids(state, original.clone(), &account_id, &target, &ids).await {
+            Ok(new) => {
+                let placed = moved.iter().zip(&new).map(|((uid, _), to)| ((source.clone(), *uid), (target.clone(), *to))).collect();
+                crate::copy_follow::follow(state, Ok(original.clone()), placed).await;
+                new_uids = Some(new);
+            }
+            Err(e) => warn!("[jmap] move {} -> {}: no target uids: {}", source, target, e),
+        }
+    }
     if let Some((id, kind)) = out.failed.iter().find(|(_, kind)| kind != "notFound") {
         warn!("[jmap] move {} -> {}: {} refused ({})", source, target, id, kind);
         return Err(JmapError::Method {
@@ -1202,18 +1214,7 @@ async fn move_emails(state: &Arc<DaemonState>, params: &Value, acct: &AccountJma
         }
         .into());
     }
-    let new_uids = if moved.len() == uids.len() {
-        let ids: Vec<String> = moved.iter().map(|(_, id)| id.clone()).collect();
-        match acct.ids_to_uids(state, original.clone(), &account_id, &target, &ids).await {
-            Ok(new_uids) => Some(new_uids),
-            Err(e) => {
-                warn!("[jmap] move {} -> {}: no target uids: {}", source, target, e);
-                None
-            }
-        }
-    } else {
-        None
-    };
+    let new_uids = new_uids.filter(|_| moved.len() == uids.len());
     Ok(json!({"success": true, "moved": moved.len(), "newUids": new_uids}))
 }
 
@@ -2303,6 +2304,24 @@ second body";
         assert_eq!(back["newUids"], json!([e1]), "a label added back gets its old uid");
         let again = ok(call(&state, "imap_move_emails", json!({"account": a, "uids": [work_uid], "sourceMailbox": "Work", "targetMailbox": "INBOX"})).await);
         assert_eq!(again, json!({"success": true, "moved": 0, "newUids": null}), "a uid no longer in the source moves nothing");
+    }
+
+    #[tokio::test]
+    async fn a_saved_copy_follows_a_move_and_its_undo() {
+        use crate::test_support::{save_copy, saved_copies};
+        let (state, m) = test_state_with_mock(common_scenario()).await;
+        let a = jmap_account(&m);
+        let e1 = uid_in(&list(&state, &a, "INBOX").await, "<e1@x>");
+        save_copy(&state, "acct-1", "INBOX", e1, "e1");
+        // 99 names nothing, so `newUids` is null: the one that moved is still followed.
+        let r = ok(call(&state, "imap_move_emails", json!({"account": a, "uids": [e1, 99], "sourceMailbox": "INBOX", "targetMailbox": "Work"})).await);
+        assert_eq!(r["newUids"], Value::Null);
+        let work_uid = *ledger(&state, "Work").iter().find(|(_, id)| *id == "e1").expect("a Work uid").0;
+        assert_eq!(saved_copies(&state, "acct-1", "Work"), vec![(work_uid, "e1".to_string())]);
+        assert!(saved_copies(&state, "acct-1", "INBOX").is_empty());
+        ok(call(&state, "imap_move_emails", json!({"account": a, "uids": [work_uid], "sourceMailbox": "Work", "targetMailbox": "INBOX"})).await);
+        assert_eq!(saved_copies(&state, "acct-1", "INBOX"), vec![(e1, "e1".to_string())]);
+        assert!(saved_copies(&state, "acct-1", "Work").is_empty());
     }
 
     #[tokio::test]

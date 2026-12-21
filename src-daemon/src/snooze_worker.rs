@@ -184,6 +184,7 @@ where
 /// unsnooze the user asked for stays on the priority lane.
 pub(crate) async fn wake_row(state: &Arc<DaemonState>, row: &snooze::Snooze, background: bool) -> snooze::WakeOutcome {
     use snooze::WakeOutcome::*;
+    let stamp = state.account_lifecycle.capture(&row.account_id);
     let account = match crate::oauth_tokens::resolve(state, &row.account_id, crate::oauth_tokens::Read::Guarded).await {
         Ok(a) => a,
         Err(e) => {
@@ -195,7 +196,7 @@ pub(crate) async fn wake_row(state: &Arc<DaemonState>, row: &snooze::Snooze, bac
         local_source(state, row).await
     } else { None };
     if account.uses_jmap() {
-        return wake_row_jmap(state, account, row, local_evidence).await;
+        return wake_row_jmap(state, account, row, local_evidence, stamp).await;
     }
     let checkout = if background {
         state.imap_pool.get_background(&account).await
@@ -216,12 +217,14 @@ pub(crate) async fn wake_row(state: &Arc<DaemonState>, row: &snooze::Snooze, bac
     let holder = if local { &row.from_mailbox } else { &row.snoozed_mailbox };
     let moved = async {
         let found = imap::message_id_uids_in(&mut session, holder, &row.message_id).await?;
-        let Some(uid) = snooze::pick_uid(row.uid_in_snoozed, &found) else { return Ok(false) };
+        let Some(uid) = snooze::pick_uid(row.uid_in_snoozed, &found) else { return Ok(None) };
         imap::set_flags(&mut session, holder, uid, &["\\Seen".to_string()], "remove").await?;
+        let mut new_uid = None;
         if !local {
-            imap::move_uids(&mut session, holder, &row.from_mailbox, &[uid], has_move, has_uidplus).await?;
+            let out = imap::move_uids(&mut session, holder, &row.from_mailbox, &[uid], has_move, has_uidplus).await?;
+            new_uid = out.pairs.first().map(|(_, new)| *new);
         }
-        Ok::<bool, String>(true)
+        Ok::<_, String>(Some((uid, new_uid)))
     }
     .await;
     let moved = match moved {
@@ -238,9 +241,12 @@ pub(crate) async fn wake_row(state: &Arc<DaemonState>, row: &snooze::Snooze, bac
         // unread bytes on it.
         Err(e) => return if state.net.note_failure(&e).await { Transient(e) } else { Wait(e) },
     };
-    if !moved {
+    let Some((uid, new_uid)) = moved else {
         info!("[snooze] {} is no longer in {}; nothing to wake", row.id, holder);
         return NotFound;
+    };
+    if !local {
+        crate::copy_follow::follow_imap(state, &account, stamp, &row.from_mailbox, vec![((holder.clone(), uid), new_uid)]).await;
     }
     announce(state, account, row).await;
     if background && local { retain_local_wake(state, row, local_evidence).await; }
@@ -253,7 +259,8 @@ pub(crate) async fn wake_row(state: &Arc<DaemonState>, row: &snooze::Snooze, bac
 /// patch moving it back. No such email, or one the server no longer has:
 /// `NotFound`. Then the same sync and record as the IMAP wake.
 async fn wake_row_jmap(state: &Arc<DaemonState>, account: ImapConfig, row: &snooze::Snooze,
-    local_evidence: Option<crate::sync_observation::SourceKey>) -> snooze::WakeOutcome {
+    local_evidence: Option<crate::sync_observation::SourceKey>,
+    stamp: Result<crate::account_lifecycle::AccountStamp, crate::account_lifecycle::LifecycleError>) -> snooze::WakeOutcome {
     use snooze::WakeOutcome::*;
     let local = row.snoozed_mailbox.is_empty();
     let holder = if local { &row.from_mailbox } else { &row.snoozed_mailbox };
@@ -292,6 +299,15 @@ async fn wake_row_jmap(state: &Arc<DaemonState>, account: ImapConfig, row: &snoo
                 .map_err(|e| e.to_string())?;
             if !landed(&back, &email_id)? {
                 return Ok(false);
+            }
+            if let Ok(stamp) = &stamp {
+                let uid_in = async |mailbox: &str| {
+                    let uids = acct.ids_to_uids(state, stamp.clone(), &row.account_id, mailbox, std::slice::from_ref(&email_id)).await;
+                    uids.ok().and_then(|uids| uids.first().map(|uid| (mailbox.to_string(), *uid)))
+                };
+                if let (Some(from), Some(to)) = (uid_in(holder).await, uid_in(&row.from_mailbox).await) {
+                    crate::copy_follow::follow(state, Ok(stamp.clone()), vec![(from, to)]).await;
+                }
             }
         }
         Ok::<bool, String>(true)
@@ -447,8 +463,13 @@ mod tests {
         std::fs::write(&creds, serde_json::json!({ "acct": account }).to_string()).unwrap();
         std::env::set_var("MAILVAULT_TEST_CREDENTIALS", &creds);
 
+        std::fs::write(dir.join("accounts.json"), r#"[{"id":"acct"}]"#).unwrap();
+        state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&dir)).unwrap());
+        crate::test_support::save_copy(&state, "acct", "Snoozed", 1, "snz-1");
         app_db::with(&dir, |c| snooze::insert(c, "a", "acct", "INBOX", "Snoozed", Some(99), "<snz-1@example.com>", 1_000)).unwrap();
         let outcome = wake_row(&state, &row(&dir, "a"), true).await;
+        assert_eq!(crate::test_support::saved_copies(&state, "acct", "INBOX"), vec![(1, "snz-1".to_string())], "the saved copy came back too");
+        assert!(crate::test_support::saved_copies(&state, "acct", "Snoozed").is_empty());
 
         app_db::with(&dir, |c| snooze::insert(c, "b", "acct", "INBOX", "Snoozed", Some(1), "<gone@example.com>", 1_000)).unwrap();
         let gone = wake_row(&state, &row(&dir, "b"), true).await;
@@ -728,8 +749,16 @@ mod tests {
         std::fs::write(&creds, json!({ "acct1": support::account_json(&m, port).to_string() }).to_string()).unwrap();
         std::env::set_var("MAILVAULT_TEST_CREDENTIALS", &creds);
 
+        std::fs::write(dir.join("accounts.json"), r#"[{"id":"acct1"}]"#).unwrap();
+        state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&dir)).unwrap());
+        let ledger = crate::jmap_sessions::jmap_ledger_path(&dir, "acct1", "Snoozed");
+        std::fs::create_dir_all(ledger.parent().unwrap()).unwrap();
+        std::fs::write(&ledger, br#"{"1":"s1"}"#).unwrap();
+        crate::test_support::save_copy(&state, "acct1", "Snoozed", 1, "s1");
         app_db::with(&dir, |c| snooze::insert(c, "a", "acct1", "INBOX", "Snoozed", Some(99), "<s1@x>", 1_000)).unwrap();
         let outcome = wake_row(&state, &row(&dir, "a"), true).await;
+        assert_eq!(crate::test_support::saved_copies(&state, "acct1", "INBOX").len(), 1, "the saved copy came back too");
+        assert!(crate::test_support::saved_copies(&state, "acct1", "Snoozed").is_empty());
         app_db::with(&dir, |c| snooze::insert(c, "b", "acct1", "INBOX", "Snoozed", Some(1), "<gone@x>", 1_000)).unwrap();
         let gone = wake_row(&state, &row(&dir, "b"), true).await;
         std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");

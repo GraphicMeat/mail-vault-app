@@ -1862,6 +1862,10 @@ pub struct MoveOutcome {
     /// The asked uids the source folder did not hold: a server answers OK to
     /// moving nothing. Empty when it gave no way to tell.
     pub missing: Vec<u32>,
+    /// Source uid and destination uid of each message, as COPYUID pairs them:
+    /// `new_uids` is in the server's order, not the caller's. Empty without one.
+    #[serde(skip)]
+    pub pairs: Vec<(u32, u32)>,
 }
 
 /// Where a delete put the message: the resolved Trash path and the uid it has
@@ -2193,7 +2197,11 @@ pub async fn move_uids(
     let uid_set = compress_uid_ranges(uids);
     let outcome = |landed: Landed, held: Option<&[u32]>| {
         let missing: Vec<u32> = held.map(|held| uids.iter().copied().filter(|uid| !held.contains(uid)).collect()).unwrap_or_default();
-        MoveOutcome { moved: (uids.len() - missing.len()) as u32, new_uids: landed.copied.map(|(_, dst)| dst), missing }
+        let pairs = match &landed.copied {
+            Some((src, dst)) if src.len() == dst.len() => src.iter().copied().zip(dst.iter().copied()).collect(),
+            _ => Vec::new(),
+        };
+        MoveOutcome { moved: (uids.len() - missing.len()) as u32, new_uids: landed.copied.map(|(_, dst)| dst), missing, pairs }
     };
 
     if has_move {

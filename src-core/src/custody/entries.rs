@@ -229,6 +229,21 @@ pub fn remap(conn: &Connection, account_id: &str, mailbox: &str, rebound: &[(u32
     tx.commit().map_err(err)
 }
 
+/// The entry of a message moved to another folder goes with it, from
+/// (mailbox, uid) to (mailbox, uid), and stops saying the server lost it.
+/// Whether there was one to move.
+pub fn refile(conn: &Connection, account_id: &str, from: (&str, u32), to: (&str, u32)) -> Result<bool, String> {
+    let Some(mut entry) = get(conn, account_id, from.0, from.1)? else { return Ok(false) };
+    let Some(object) = entry.as_object_mut() else { return Ok(false) };
+    object.insert("uid".into(), to.1.into());
+    object.insert("serverDeleted".into(), false.into());
+    object.insert("serverAbsent".into(), false.into());
+    object.insert("serverAbsentAt".into(), Value::Null);
+    upsert(conn, account_id, to.0, &[entry])?;
+    remove(conn, account_id, from.0, &[from.1])?;
+    Ok(true)
+}
+
 /// A folder rename: the entries of `from` become entries of `to`. Exact path
 /// only: the caller sends one pair per descendant (the server renames a
 /// subtree in one command, the vault keeps a directory per full path). A row

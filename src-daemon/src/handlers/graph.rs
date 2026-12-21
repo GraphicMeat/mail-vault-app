@@ -303,6 +303,11 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let access_token = req!(str_arg(&id, params, "accessToken"));
             let message_ids = req!(vec_arg::<String>(&id, params, "messageIds"));
             let target_folder_id = req!(str_arg(&id, params, "targetFolderId"));
+            // Parallel to `messageIds`, with the two folders' names: what the
+            // vault files the saved copies under.
+            let uids: Vec<u32> = params.get("uids").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+            let uid_of: std::collections::HashMap<String, u32> = message_ids.iter().cloned().zip(uids).collect();
+            let stamp = state.account_lifecycle.capture(&opt_str_arg(params, "accountId").unwrap_or_default());
             let client = GraphClient::new(&access_token);
             let (client, target) = (&client, target_folder_id.as_str());
             // Every message is tried, `BATCH_CONCURRENCY` at a time, and
@@ -316,13 +321,19 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 (msg_id, outcome)
             })
             .await;
-            let (mut done, mut gone, mut failed) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut done, mut gone, mut failed, mut moved) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
             for (msg_id, outcome) in results {
                 match outcome {
-                    Ok(MoveOutcome::Moved(_)) => done.push(msg_id),
+                    Ok(MoveOutcome::Moved(new_id)) => {
+                        moved.extend(uid_of.get(&msg_id).map(|uid| (*uid, new_id)));
+                        done.push(msg_id)
+                    }
                     Ok(MoveOutcome::Gone) => gone.push(msg_id),
                     Err(error) => failed.push(json!({"messageId": msg_id, "error": error})),
                 }
+            }
+            if let (Some(source), Some(target)) = (opt_str_arg(params, "sourceMailbox"), opt_str_arg(params, "targetMailbox")) {
+                crate::copy_follow::follow_outlook(state, stamp, source, target, moved).await;
             }
             RpcResponse::success(
                 id,
@@ -1091,6 +1102,35 @@ mod tests {
         let result = resp.result.expect("success");
         assert_eq!(result["success"], json!(true));
         assert_eq!(result["moved"], json!(2));
+    }
+
+    /// Named by the call, the saved copy of each message that moved goes to the
+    /// uid the target's ledger gives its new id: the one a listing will show.
+    #[tokio::test]
+    async fn a_saved_copy_follows_an_outlook_move() {
+        use crate::test_support::{save_copy, saved_copies};
+        let _g = mock_graph(vec![(200, graph_message_json("m1-new").to_string()), not_found()]);
+        let s = st();
+        save_copy(&s, "acct1", "INBOX", 7, "a");
+        save_copy(&s, "acct1", "INBOX", 8, "b");
+        let r = call(
+            &s,
+            "graph_move_emails",
+            json!({
+                "accessToken": "tok", "accountId": "acct1", "messageIds": ["m1", "m2"], "targetFolderId": "fld-archive",
+                "uids": [7, 8], "sourceMailbox": "INBOX", "targetMailbox": "Archive",
+            }),
+        )
+        .await
+        .result
+        .expect("success");
+        assert_eq!(r["done"], json!(["m1"]));
+        assert_eq!(saved_copies(&s, "acct1", "INBOX"), vec![(8, "b".to_string())], "the one that did not move stays");
+        let uid = {
+            let path = s.data_dir.join("email_cache").join(mailvault_core::header_cache::cache_base_name("acct1", "Archive")).join(mailvault_core::graph_ledger::LEDGER_FILE);
+            *mailvault_core::graph_ledger::load(&path).unwrap().iter().find(|(_, id)| *id == "m1-new").expect("a ledger row").0
+        };
+        assert_eq!(saved_copies(&s, "acct1", "Archive"), vec![(uid, "a".to_string())]);
     }
 
     // ── Batched delete and move: per-message results ──

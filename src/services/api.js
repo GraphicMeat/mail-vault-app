@@ -505,9 +505,11 @@ export async function disconnect(account) {
 
 // `messageIds`, parallel to `uids`, let the daemon move a message the source
 // folder no longer holds from where it is; the reply's `found` names it.
-export async function moveEmails(account, uids, sourceMailbox, targetMailbox, messageIds) {
+// The vault's copies follow to the target, or to `copiesTo` ({ mailbox, uids },
+// parallel to `uids`): an undo puts them back where they were listed.
+export async function moveEmails(account, uids, sourceMailbox, targetMailbox, messageIds, copiesTo) {
   if (IS_TAURI) {
-    return tauriInvoke('imap_move_emails', { account, uids, sourceMailbox, targetMailbox, messageIds });
+    return tauriInvoke('imap_move_emails', { account, uids, sourceMailbox, targetMailbox, messageIds, ...(copiesTo ? { copiesTo } : {}) });
   }
   return httpRequest('/move-emails', {
     method: 'POST',
@@ -752,9 +754,10 @@ export async function graphDeleteMessages(account, { accountId, mailbox, items }
 
 // `{ success, moved, done: [messageId], gone: [messageId], failed: [{ messageId, error }] }`:
 // every message is tried, a failure never stops the rest. `gone`: no longer in
-// the source (an earlier move landed).
-export async function graphMoveEmails(account, messageIds, targetFolderId) {
-  return await tauriInvoke('graph_move_emails', { ...graphAccount(account), messageIds, targetFolderId });
+// the source (an earlier move landed). `filed` ({ uids, sourceMailbox,
+// targetMailbox }, uids parallel to `messageIds`) lets the saved copies follow.
+export async function graphMoveEmails(account, messageIds, targetFolderId, filed) {
+  return await tauriInvoke('graph_move_emails', { ...graphAccount(account), messageIds, targetFolderId, ...filed });
 }
 
 export async function graphCreateFolder(account, displayName, parentFolderId = null) {

@@ -29,6 +29,7 @@
 - Fixed: after a launch into All Inboxes, Move said "No folders found" and Spam was missing until you opened the message's account. Both now have every account's folders, on the phone too.
 - Fixed: the M key in All Inboxes listed the first account's folders for a message from another account.
 - Fixed: moving an email to Spam or another folder when the server no longer had it in the folder shown said "Moved", and its Undo then failed. MailVault now finds the email in the folder that has it and moves it from there, and Undo puts it back. If it cannot tell which one, the email stays in the list and MailVault says why.
+- Fixed: an email saved on your computer left its copy in the old folder when you moved it, marked it Spam or snoozed it, so it could show there again after a restart. The copy now goes with the email, and Undo brings it back.
 
 - Fixed: in dark mode, HTML mail with white cards on a light grey page (such as Google Cloud notices) showed a patchwork of different dark boxes. Near-white backgrounds now share one dark shade, in the reader and in dark exports.
 

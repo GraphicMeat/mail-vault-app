@@ -97,6 +97,7 @@ mod refresh_worker;
 mod sync_jmap;
 mod transport_switch;
 mod complete_fill;
+mod copy_follow;
 #[cfg(any(debug_assertions, test))]
 #[path = "../../src-core/src/test_keychain.rs"]
 mod test_keychain;

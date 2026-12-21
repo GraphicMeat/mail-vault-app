@@ -60,13 +60,14 @@ describe('browser demo workflow contracts', () => {
     expect(events).toContainEqual(expect.objectContaining({ ok: true, messageIdHeader: built.messageId }));
   });
 
-  it('moves the server copy while keeping the original vault copy, then supports Undo', async () => {
+  it('moves the vault copy with its message, then supports Undo', async () => {
     const backend = createDemoBackend();
     const account = backend.accounts[0];
     const original = backend.snapshot().messages.find(row => row.accountId === account.id && row.mailbox === 'INBOX' && row.serverPresent && row.vaultPresent);
     const result = await backend.invoke('imap_move_emails', { account, sourceMailbox: 'INBOX', targetMailbox: 'Archive', uids: [original.uid] });
     expect(result.newUids).toHaveLength(1);
-    expect(await backend.invoke('maildir_exists', { accountId: account.id, mailbox: 'INBOX', uid: original.uid })).toBe(true);
+    expect(await backend.invoke('maildir_exists', { accountId: account.id, mailbox: 'INBOX', uid: original.uid })).toBe(false);
+    expect(await backend.invoke('maildir_exists', { accountId: account.id, mailbox: 'Archive', uid: result.newUids[0] })).toBe(true);
     const moved = (await backend.invoke('imap_get_emails', { account, mailbox: 'Archive' })).emails.find(row => row.uid === result.newUids[0]);
     expect(moved.messageId).toBe(original.messageId);
     expect(moved._mailbox).toBe('Archive');
