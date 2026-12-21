@@ -804,7 +804,7 @@ impl Backend for GraphBackend<'_> {
             }
             // Graph has no answered flag (desktop sets none either): nothing to send.
             Kind::Answered => Ok(ApplyOutcome::Done { gone, moved: None, kept: Vec::new() }),
-            Kind::Delete => {
+            Kind::Delete | Kind::Purge => {
                 let permanent = match plan {
                     Some(p) => p.permanent,
                     None => self.plan_for(path)?.permanent,

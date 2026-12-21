@@ -122,7 +122,19 @@ fn run(engine: &Engine, account: &str, op: Op) -> Result<(), RpcError> {
         let mut backend = crate::backend::open(shared, account)?;
         match &op {
             Op::Create(path) => backend.create_folder(path)?,
-            Op::Rename(from, to) => backend.rename_folder(from, to)?,
+            Op::Rename(from, to) => {
+                backend.rename_folder(from, to)?;
+                // Its archived messages go with it, before the listing finds the old path gone.
+                let (d, subs) = shared.read(|c| {
+                    let d = delimiter(c, account)?;
+                    let subs = subfolders(c, account, from, &d)?;
+                    Ok((d, subs))
+                })?;
+                crate::archive::detach(shared, account, from, None, to, false)?;
+                for sub in subs {
+                    crate::archive::detach(shared, account, &sub, None, &format!("{to}{d}{}", &sub[from.len() + d.len()..]), false)?;
+                }
+            }
             Op::Delete(paths) => backend.delete_folders(paths)?,
         }
         crate::sync::sync_folder_list(shared, backend.as_mut(), account, &|| false)

@@ -4,6 +4,8 @@ import {useMailStore as mail} from '../stores/mailStore';
 import {useSettingsStore as settings} from '../stores/settingsStore';
 import {useSearchStore as search} from '../stores/searchStore';
 import {emailKey,selectionKey,_resolveMailboxPath} from '../stores/slices/unifiedHelpers';
+import {deriveArchivedUnion,setArchivedGroup} from '../stores/slices/messageListSlice';
+import {isImportUid} from '../utils/importUid';
 import {pruneSelectedThread} from '../stores/slices/readerThread';
 import {openAfterDelete} from '../services/workflows/messageMutations';
 import {serverUids} from '../stores/slices/serverUids';
@@ -17,7 +19,7 @@ const current=mail.getState;
 const set=mail.setState;
 const fail=error=>set({error:error.message||String(error),loading:false,loadingMore:false});
 const keyOf=row=>selectionKey(row,current());
-const allRows=()=>[...current().emails,...current().sentEmails,...search.getState().searchResults];
+const allRows=()=>[...current().emails,...current().localEmails,...current().sentEmails,...search.getState().searchResults];
 const lookup=key=>allRows().find(row=>keyOf(row)===String(key));
 // `asked`: when the folders on screen that no pass has fetched yet were asked for; 0 = not asked.
 let navigation=0,selection=0,query=0,pages=[],asked=0;
@@ -30,10 +32,31 @@ function arriving(p){
   const s=phone.getState().syncState?.[p.account.id];
   return !s||s.state==='syncing'||s.at<asked;
 }
-function publish(emails){
-  set({emails,loadedCount:emails.length,totalEmails:pages.reduce((n,p)=>n+p.total,0),
+// What the engine's archive holds of `pairs` ([accountId, folder]). A list that cannot be read
+// keeps the ids last known.
+async function loadArchived(pairs){
+  await Promise.all(pairs.map(async([accountId,folder])=>{
+    const uids=await rpc('mobile.archive.list',{accountId,folder}).then(r=>r.uids,()=>null);
+    setArchivedGroup(accountId,folder,uids&&new Set(uids));
+  }));
+}
+// The ids of the folders on screen: the list's, the Sent mail threaded with it, a search's or a view's.
+function archivedOnScreen(){
+  const pairs=new Map(pages.map(p=>[JSON.stringify([p.account.id,p.folder]),[p.account.id,p.folder]]));
+  for(const r of [...current().sentEmails,...search.getState().searchResults])pairs.set(JSON.stringify([r._accountId,r._mailbox]),[r._accountId,r._mailbox]);
+  return [...pairs.values()];
+}
+function showArchived(){
+  const ids=deriveArchivedUnion(current().archivedEmailIds,archivedOnScreen());
+  set({archivedEmailIds:ids,savedEmailIds:ids});
+}
+function publish(rows){
+  // A message only the archive holds is no server row: it is listed as the vault's.
+  const emails=rows.filter(r=>!isImportUid(r.uid));
+  showArchived();
+  set({emails,localEmails:rows.filter(r=>isImportUid(r.uid)),loadedCount:rows.length,totalEmails:pages.reduce((n,p)=>n+p.total,0),
     hasMoreEmails:pages.some(p=>p.cursor),serverUids:serverUids(new Set(emails.map(e=>e.uid)),{complete:false}),
-    _sortedEmailsFingerprint:'',loading:!emails.length&&pages.some(arriving),loadingMore:false});
+    _sortedEmailsFingerprint:'',loading:!rows.length&&pages.some(arriving),loadingMore:false});
   current().updateSortedEmails();
 }
 async function loadMore(first=false){
@@ -41,11 +64,13 @@ async function loadMore(first=false){
   const token=navigation;
   set({loadingMore:!first});
   try {
+    const archived=loadArchived(pages.map(p=>[p.account.id,p.folder]));
     const next=await Promise.all(pages.map(async p=>{
       if(!first&&!p.cursor)return p;
       const result=await rpc('mobile.messages.page',{accountId:p.account.id,folder:p.folder,cursor:p.cursor,limit:100});
       return {...p,total:result.total,synced:result.synced,cursor:result.nextCursor,rows:[...p.rows,...result.rows.map(row=>header(row,p.account,p.folder))]};
     }));
+    await archived;
     if(token!==navigation)return;
     pages=next;
     const unsynced=pages.filter(p=>p.synced===false);
@@ -76,8 +101,20 @@ async function navigate(accountId,folder='INBOX',unified=false,group=null,refres
   // INBOX threads with the Sent mail (getChatEmails); after the list, so it never waits on it.
   if(token===navigation){
     const sent=folder==='INBOX'?await sentHeaders(scope,current().accountMailboxes).catch(()=>[]):[];
-    if(token===navigation)set({sentEmails:sent});
+    if(token===navigation){
+      set({sentEmails:sent});
+      void showFound(sent);
+    }
   }
+}
+// Rows from outside the list (Sent, a search, a view): their folders' archived ids join it.
+async function showFound(rows){
+  const listed=new Set(pages.map(p=>JSON.stringify([p.account.id,p.folder])));
+  const more=[...new Set(rows.map(r=>JSON.stringify([r._accountId,r._mailbox])))].filter(k=>!listed.has(k));
+  if(!more.length)return;
+  await loadArchived(more.map(k=>JSON.parse(k)));
+  showArchived();
+  current().updateSortedEmails();
 }
 function refresh(){
   const {activeAccountId,activeMailbox,unifiedInbox,unifiedGroup}=current();
@@ -131,7 +168,7 @@ async function act(rows,kind,target,{clearSelection=true}={}){
         if(result.skipped?.length)throw new Error('Some messages could not be changed');
       }
     }
-    if(kind==='delete')afterDelete(rows);
+    if(kind==='delete'||kind==='purge')afterDelete(rows);
     if(kind==='move'&&rows.some(r=>keyOf(r)===current().selectedEmailId))current().closeEmail();
     if(clearSelection)current().clearSelection();
   }finally{await refresh()}
@@ -142,7 +179,7 @@ async function selectEmail(key,source,mailbox,location,clicked){
   cancel();
   const token=selection;
   set({selectedEmailId:keyOf(row),selectedEmail:row,selectedThread:null,loadingEmail:true,
-    lastSelectedAccountId:row._accountId,selectedEmailSource:'server'});
+    lastSelectedAccountId:row._accountId,selectedEmailSource:row.source||'server'});
   try{
     const message=await body(row._accountId,row._mailbox,row.uid);
     if(token!==selection)return;
@@ -155,6 +192,7 @@ async function selectEmail(key,source,mailbox,location,clicked){
   }catch(error){if(token===selection){set({loadingEmail:false});fail(error)}}
 }
 function bindSearch(){
+  search.subscribe((next,prev)=>{if(next.searchResults!==prev.searchResults)void showFound(next.searchResults)});
   const clear=search.getState().clearSearch;
   search.setState({clearSearch(){query++;clear()},async performSearch(){
     const token=++query;
@@ -202,7 +240,7 @@ export async function connectPhone(){
     loadUnifiedInbox:refresh,loadEmails:refresh,loadMoreEmails:()=>loadMore(),refreshCurrentView:refreshNow,refreshAllAccounts:sync,
     selectEmail,_cancelSelection:cancel,markSelectedAsRead:()=>act(selected(),'seen'),markSelectedAsUnread:()=>act(selected(),'unseen'),
     setSelectedFlagged:on=>act(selected(),on?'flag':'unflag'),toggleFlagged:key=>act([lookup(key)],lookup(key)?.flagged?'unflag':'flag'),
-    deleteSelectedFromServer:()=>act(selected(),'delete'),deleteMessages:targets=>act(targets.map(t=>lookup(t.key)),'delete'),
+    deleteSelectedFromServer:()=>act(selected(),'delete'),deleteMessages:(targets,opts)=>act(targets.map(t=>lookup(t.key)),opts?.everywhere?'purge':'delete'),
     moveEmails:(keys,to)=>act(Array.from(keys,lookup),'move',to),
     markEmailReadStatus:(key,read)=>act([lookup(key)],read?'seen':'unseen'),
     deleteEmailFromServer:(uid,opts={})=>act([lookup(uid)??allRows().find(r=>r.uid===uid&&r._accountId===(opts.accountId||active())&&r._mailbox===(opts.mailboxOverride||current().activeMailbox))],'delete'),

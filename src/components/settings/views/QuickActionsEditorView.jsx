@@ -69,6 +69,7 @@ const LABELS = {
   goToMailbox: "rowMenu.goToMailbox",
   keep: "keep.action",
   putBack: "rowMenu.putBackServer",
+  exportEml: "rowMenu.exportEml",
   spacer: "quickActions.action.spacer",
   divider: "quickActions.action.divider",
 };

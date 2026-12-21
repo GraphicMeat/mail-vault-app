@@ -29,7 +29,8 @@ const EMAIL = { uid: 1, subject: 'Quarterly notes', from: { name: 'Ann Lee', add
 const HANDLERS = ['onReply', 'onReplyAll', 'onForward', 'onArchive', 'onDelete', 'onMove', 'onToggleRead', 'onToggleFlag', 'onExport',
   'onOpenInWindow', 'onViewSource', 'onToggleEmailTheme', 'onKeep'];
 const DEFAULT = DEFAULT_QUICK_ACTIONS.defaults.reader;
-const DEFAULT_IDS = DEFAULT.entries.map(entry => entry.action);
+// Export .eml shows only on an archived message, which EMAIL is not (exportEmlAction.test.js).
+const DEFAULT_IDS = DEFAULT.entries.map(entry => entry.action).filter(action => action !== 'exportEml');
 const list = actions => actions.map((action, index) => ({ id: ['spacer', 'divider'].includes(action) ? `${action}:${index}` : action, action }));
 
 // The room the bar has, and what each thing in it takes: jsdom lays nothing out.

@@ -133,7 +133,7 @@ export default {
           'billingProfile: { ...settingsState.billingProfile,',
           'billingProfile: freshInstall.billingProfile || { ...settingsState.billingProfile,',
         ],
-        ['freshInstall ? 23', "freshInstall ? (globalThis.__MV_PROFILE__ === 'migrated' ? 18 : 23)"],
+        ['freshInstall ? 24', "freshInstall ? (globalThis.__MV_PROFILE__ === 'migrated' ? 18 : 24)"],
       );
     if (file === 'src/demo/billingApi.js')
       return patch(code, file, [

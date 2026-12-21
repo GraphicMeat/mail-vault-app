@@ -252,7 +252,8 @@ pub(crate) fn message_body(engine: &Engine, params: Value) -> Result<Value, RpcE
 
 /// `mobile.message.raw {accountId, folder, uid}` -> `{b64}`: the whole message as the server holds
 /// it (RFC 822, base64), for Read source; desktop's `maildir_read_raw_source`. Null when the server
-/// no longer has the uid. Asked of the server each time: the phone keeps the parts, not the file.
+/// no longer has the uid. An archived message's is the kept file (`archive.rs`); any other is asked of
+/// the server each time: the phone keeps the parts, not the file.
 pub(crate) fn message_raw(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     use base64::Engine as _;
     let p: BodyParams = parse(params)?;
@@ -263,7 +264,12 @@ pub(crate) fn message_raw(engine: &Engine, params: Value) -> Result<Value, RpcEr
     let Some(validity) = validity else {
         return Err(RpcError::Invalid("unknown folder".into()));
     };
-    let raw = backend::open(shared, &p.account_id).and_then(|mut b| b.raw(&FolderRow::new(&p.folder, validity), p.uid));
+    let raw = match crate::archive::read(shared, &p.account_id, &p.folder, p.uid) {
+        Err(f) => Err(f),
+        Ok(Some(raw)) => Ok(Some(raw)),
+        Ok(None) if p.uid >= crate::archive::BASE => Ok(None),
+        Ok(None) => backend::open(shared, &p.account_id).and_then(|mut b| b.raw(&FolderRow::new(&p.folder, validity), p.uid)),
+    };
     match raw {
         Ok(raw) => Ok(json!({ "b64": raw.map(|r| base64::engine::general_purpose::STANDARD.encode(r)) })),
         Err(Fail::Gone) => Err(RpcError::Invalid("unknown account".into())),
@@ -375,7 +381,10 @@ pub(crate) fn body_for(shared: &Shared, params: Value) -> Result<Value, RpcError
     };
     let (body, snippet) = match fetch(shared, &p, validity) {
         Ok(Some(b)) => b,
-        Ok(None) => return Ok(gone()),
+        Ok(None) => {
+            crate::archive::lost(shared, &p.account_id, &p.folder, p.uid);
+            return Ok(gone());
+        }
         Err(Fail::Gone) => return Err(RpcError::Invalid("unknown account".into())),
         Err(Fail::Closing) => return Err(RpcError::Internal("the engine is closing".into())),
         Err(Fail::Code(code, why)) => {
@@ -446,7 +455,7 @@ fn cached(shared: &Shared, p: &BodyParams) -> Result<Option<Body>, EngineError> 
 /// Signs in, lists the parts and fetches the body parts. `Ok(None)` when the uid is gone, or now
 /// names a different message (the folder's UIDVALIDITY moved; the next sync wipes the folder).
 fn fetch(shared: &Shared, p: &BodyParams, stored_validity: Option<i64>) -> Result<Option<(Body, String)>, Fail> {
-    let mut backend = backend::open(shared, &p.account_id)?;
+    let mut backend = crate::archive::open_for(shared, &p.account_id, &p.folder, p.uid)?;
     let folder = FolderRow::new(&p.folder, stored_validity);
     let out = backend.body(&folder, p.uid).map(|raw| {
         raw.map(|mut raw| {
@@ -490,7 +499,7 @@ pub(crate) fn prefetch(shared: &Shared, backend: &mut dyn backend::Backend, acco
             let mut st = c.prepare_cached(
                 "SELECT m.folder, f.uid_validity, m.uid FROM messages m
                  JOIN folders f ON f.account_id = m.account_id AND f.path = m.folder
-                 WHERE m.account_id = ?1 AND m.date_ms >= ?2 AND f.noselect = 0
+                 WHERE m.account_id = ?1 AND m.date_ms >= ?2 AND m.uid < 3221225472 AND f.noselect = 0
                    AND m.out_of_window_ms IS NULL AND m.local_deleted IS NULL
                    AND NOT EXISTS (SELECT 1 FROM bodies b WHERE b.account_id = m.account_id AND b.folder = m.folder AND b.uid = m.uid AND b.last_access_ms >= 0)
                    AND NOT EXISTS (SELECT 1 FROM body_retry r WHERE r.account_id = m.account_id AND r.folder = m.folder AND r.uid = m.uid AND r.next_ms > ?3)

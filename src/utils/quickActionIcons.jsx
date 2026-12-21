@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  AlarmClock, Archive, ArchiveRestore, BookmarkCheck, BookmarkPlus, Code, ExternalLink, FileText, FolderInput, FolderOpen, Forward, ImageDown,
+  AlarmClock, Archive, ArchiveRestore, BookmarkCheck, BookmarkPlus, Code, ExternalLink, FileDown, FileText, FolderInput, FolderOpen, Forward, ImageDown,
   Mail, MailOpen, MailPlus, MailX, Moon, MoveHorizontal, Reply, ReplyAll, SeparatorVertical, ShieldAlert, ShieldX, Star, Sun, Tag, Trash2, UploadCloud,
 } from 'lucide-react';
 
@@ -13,7 +13,7 @@ export const QUICK_ACTION_ICONS = {
   deleteEverywhere: ShieldX, toggleRead: Mail, markRead: Mail, markUnread: MailOpen,
   star: Star, unstar: FilledStar, tag: Tag, move: FolderInput, spam: ShieldAlert,
   reply: Reply, replyAll: ReplyAll, forward: Forward, replyTemplate: FileText,
-  export: ImageDown, newMessage: MailPlus, open: ExternalLink, source: Code, theme: Moon,
+  export: ImageDown, exportEml: FileDown, newMessage: MailPlus, open: ExternalLink, source: Code, theme: Moon,
   snooze: AlarmClock, unsubscribe: MailX, goToMailbox: FolderOpen,
   keep: BookmarkPlus, unkeep: BookmarkCheck, putBack: UploadCloud,
   spacer: MoveHorizontal, divider: SeparatorVertical,

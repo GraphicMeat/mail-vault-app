@@ -23,6 +23,7 @@ import { describeQuickAction } from '../utils/quickActionCatalog';
 import { runMessageAction } from '../utils/messageActions';
 import { QuickActions } from './QuickActions';
 import { useExportStore } from '../stores/exportStore';
+import { exportEml } from '../services/workflows/exportEml';
 import { useT, tErr } from '../i18n/index.js';
 import { captureBulkScope } from '../services/bulkSelection.js';
 import { captureSelectionSnapshot } from '../services/headerIdentity.js';
@@ -182,6 +183,7 @@ export function RowQuickActions({ emails, exportEmails = emails, actions, onRequ
     pickSnooze: event => setSnoozeRect(event.currentTarget.getBoundingClientRect()),
     spam: () => useMailStore.getState().moveEmails(keys, junkPath),
     export: () => useExportStore.getState().openExport({ messages: exportEmails }),
+    exportEml: () => exportEml(emails, state).catch(error => useMailStore.setState({ error: tErr(error) })),
     unsubscribe: () => useUnsubscribeStore.getState().request(unsubscribe),
     goToMailbox: () => goToMessage(facts.goTo.email),
     // Every message of the row whose server copy is gone, in one daemon call.

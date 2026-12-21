@@ -12,11 +12,14 @@ const E2E = Boolean(import.meta.env?.VITE_E2E);
 const injectedPath = () => (E2E ? (globalThis.window?.__MV_EXPORT_DEST__ ?? null) : null);
 const injectedDir = () => (E2E ? (globalThis.window?.__MV_EXPORT_DIR__ ?? null) : null);
 
+// A file's bytes, or the reader of them: many messages are read one at a time, as each is written.
+const bytesOf = file => (file.read ? file.read() : file.base64);
+
 async function writeFile(file, destPath) {
   const { invoke } = window.__TAURI__.core;
   return invoke('save_attachment_to', {
     filename: file.name,
-    contentBase64: file.base64,
+    contentBase64: await bytesOf(file),
     destPath,
   });
 }
@@ -48,9 +51,10 @@ async function writeSidecars(sidecars, destPath) {
 }
 
 // The phone has no save panel or Finder: each file goes to the share sheet (Save) or the system
-// viewer (Open) through the engine's export file, which takes the PNG and HTML exports. An
+// viewer (Open) through the engine's export file, which takes the PNG, HTML and .eml exports. An
 // attachment beside it cannot go that way and is reported unwritten.
-const handOut = async (file, share) => (await import('../../preview/shell')).shareExport(file, share);
+const handOut = async (file, share) => (await import('../../preview/shell'))
+  .shareExport({ name: file.name, base64: await bytesOf(file) }, share);
 
 export async function saveOneFile(file, title, sidecars = []) {
   if (import.meta.env.ARIA_PHONE) {

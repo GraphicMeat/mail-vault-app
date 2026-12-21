@@ -13,11 +13,11 @@
 // Row and selection share the table; what a surface cannot do at all (Reply over a selection)
 // is desktop's own rule (quickActionAvailability.js) and shows as disabled without the suffix.
 export const DECISIONS = Object.freeze({
-  archive: { decision: 'desktop', why: 'Archive copies mail into the vault, which lives on the desktop; the phone keeps a window of recent mail instead.' },
-  unarchive: { decision: 'desktop', why: 'Unarchive removes the vault copy; the phone has no vault.' },
+  archive: { decision: 'desktop', why: 'Archive keeps the whole message on the phone from the shared list and reader; this wheel has no handler for it.' },
+  unarchive: { decision: 'desktop', why: 'Unarchive drops that copy from the shared list and reader; this wheel has no handler for it.' },
   delete: { decision: 'run' },
   deleteServer: { decision: 'run' },
-  deleteEverywhere: { decision: 'desktop', why: 'Delete everywhere purges server, vault and backup copies; the phone holds only the server copy.' },
+  deleteEverywhere: { decision: 'desktop', why: 'Delete everywhere purges the server copy and the archived one from the shared list and reader; this wheel has no handler for it.' },
   toggleRead: { decision: 'run' },
   markRead: { decision: 'run' },
   markUnread: { decision: 'run' },
@@ -38,7 +38,8 @@ export const DECISIONS = Object.freeze({
   snooze: { decision: 'desktop', why: 'Snooze brings a message back later through the desktop\'s scheduler.' },
   unsubscribe: { decision: 'hidden', why: 'Shown on desktop only for a message with a List-Unsubscribe header; the phone\'s list rows do not carry one.' },
   keep: { decision: 'reader', why: 'Bookmark message is the phone viewer\'s own bookmark button, never on a row.' },
-  putBack: { decision: 'desktop', why: 'Put back on server uploads the vault copy, which lives on the desktop; the phone has no vault.' },
+  putBack: { decision: 'desktop', why: 'Put back on server uploads the vault copy through the desktop\'s daemon; the phone\'s engine has none.' },
+  exportEml: { decision: 'desktop', why: 'Export .eml shares an archived message from the shared list and reader; this wheel has no handler for it.' },
   goToMailbox: { decision: 'hidden', why: 'Shown on desktop only for a message seen out of place (a search hit); the phone\'s rows are always in their folder.' },
 });
 

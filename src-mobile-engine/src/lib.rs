@@ -8,6 +8,7 @@ mod actions;
 mod ai;
 mod alerts;
 mod aliases;
+mod archive;
 mod auto_tags;
 mod attachments;
 mod backend;

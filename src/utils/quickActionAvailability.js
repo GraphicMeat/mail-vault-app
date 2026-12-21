@@ -64,6 +64,8 @@ const GATES = {
   goTo: f => !!f.goTo,
   // A vault copy of the row whose server copy is gone (stores/slices/putBack.js).
   putBack: f => !!f.putBack?.length,
+  // Something here is archived: the vault holds its file.
+  archived: f => f.has.unarchive,
   notSent: f => !f.sent,
   multiRecipient: f => !f.singleRecipient,
 };
@@ -144,6 +146,7 @@ export const QUICK_ACTION_RULES = {
     reader: { disable: ['template', 'notSent'] },
   },
   export: { reader: { hide: ['handler'] } },
+  exportEml: { row: { hide: ['archived'] }, selection: { disable: ['archived'] }, reader: { hide: ['archived'] } },
   newMessage: { row: { disable: ['sender'] }, ...SELECTION_UNSUPPORTED, reader: { hide: ['never'] } },
   open: { ...SELECTION_UNSUPPORTED, reader: { hide: ['handler'] } },
   source: { ...SELECTION_UNSUPPORTED, reader: { hide: ['handler'] } },

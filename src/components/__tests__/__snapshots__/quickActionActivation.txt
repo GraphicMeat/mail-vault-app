@@ -339,6 +339,9 @@ row | single:archived | open
 row | single:archived | snooze
   picker:move [["acct-a:INBOX:5"],"acct-a","INBOX"]
   picker:snooze [["acct-a:INBOX:5"]]
+row | single:archived | exportEml
+  exportEml [["email:acct-a:INBOX:5"]]
+  row.onClose []
 row | single:archived | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:5","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
   row.onClose []
@@ -379,6 +382,8 @@ selection | single:archived | export
 selection | single:archived | snooze
   picker:move [["acct-a:INBOX:5"],"acct-a","INBOX"]
   picker:snooze [["acct-a:INBOX:5"]]
+selection | single:archived | exportEml
+  exportEml [["email:acct-a:INBOX:5"]]
 selection | single:archived | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:5","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
 selection | single:archived | move:existing
@@ -419,6 +424,8 @@ reader | single:archived | theme
   host.onToggleEmailTheme ["email:acct-a:INBOX:5"]
 reader | single:archived | snooze
   picker:snooze [["acct-a:INBOX:5"]]
+reader | single:archived | exportEml
+  exportEml [["email:acct-a:INBOX:5"]]
 reader | single:archived | tag:existing
   tag.applyTag ["email:acct-a:INBOX:5",{"accountId":"acct-a","mailbox":"INBOX"},"tag-1"]
 reader | single:archived | move:existing
@@ -477,6 +484,9 @@ row | single:localOnly | newMessage
 row | single:localOnly | open
   row.onClose []
   openEmailInWindow ["email:acct-a:INBOX:7"]
+row | single:localOnly | exportEml
+  exportEml [["email:acct-a:INBOX:7"]]
+  row.onClose []
 row | single:localOnly | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:7","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
   row.onClose []
@@ -498,6 +508,8 @@ selection | single:localOnly | star
   mail.setSelectedFlagged [true]
 selection | single:localOnly | export
   openExport [{"messages":["email:acct-a:INBOX:7"]}]
+selection | single:localOnly | exportEml
+  exportEml [["email:acct-a:INBOX:7"]]
 selection | single:localOnly | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:7","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
 reader | single:localOnly | unarchive
@@ -520,6 +532,8 @@ reader | single:localOnly | source
   host.onViewSource ["email:acct-a:INBOX:7"]
 reader | single:localOnly | theme
   host.onToggleEmailTheme ["email:acct-a:INBOX:7"]
+reader | single:localOnly | exportEml
+  exportEml [["email:acct-a:INBOX:7"]]
 reader | single:localOnly | tag:existing
   tag.applyTag ["email:acct-a:INBOX:7",{"accountId":"acct-a","mailbox":"INBOX"},"tag-1"]
 reader | single:localOnly | replyTemplate:existing
@@ -955,6 +969,9 @@ row | thread:archived+unarchived | open
 row | thread:archived+unarchived | snooze
   picker:move [["acct-a:INBOX:5","acct-a:INBOX:2"],"acct-a","INBOX"]
   picker:snooze [["acct-a:INBOX:5","acct-a:INBOX:2"]]
+row | thread:archived+unarchived | exportEml
+  exportEml [["email:acct-a:INBOX:5","email:acct-a:INBOX:2"]]
+  row.onClose []
 row | thread:archived+unarchived | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:5","location":{"accountId":"acct-a","mailbox":"INBOX"}},{"email":"email:acct-a:INBOX:2","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
   row.onClose []
@@ -997,6 +1014,8 @@ selection | thread:archived+unarchived | export
 selection | thread:archived+unarchived | snooze
   picker:move [["acct-a:INBOX:5","acct-a:INBOX:2"],"acct-a","INBOX"]
   picker:snooze [["acct-a:INBOX:5","acct-a:INBOX:2"]]
+selection | thread:archived+unarchived | exportEml
+  exportEml [["email:acct-a:INBOX:5","email:acct-a:INBOX:2"]]
 selection | thread:archived+unarchived | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:5","location":{"accountId":"acct-a","mailbox":"INBOX"}},{"email":"email:acct-a:INBOX:2","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
 selection | thread:archived+unarchived | move:existing
@@ -1056,6 +1075,9 @@ row | thread:server+localOnly | newMessage
 row | thread:server+localOnly | open
   row.onClose []
   openEmailInWindow ["email:acct-a:INBOX:7"]
+row | thread:server+localOnly | exportEml
+  exportEml [["email:acct-a:INBOX:2","email:acct-a:INBOX:7"]]
+  row.onClose []
 row | thread:server+localOnly | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:2","location":{"accountId":"acct-a","mailbox":"INBOX"}},{"email":"email:acct-a:INBOX:7","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]
   row.onClose []
@@ -1079,5 +1101,7 @@ selection | thread:server+localOnly | star
   mail.setSelectedFlagged [true]
 selection | thread:server+localOnly | export
   openExport [{"messages":["email:acct-a:INBOX:2","email:acct-a:INBOX:7"]}]
+selection | thread:server+localOnly | exportEml
+  exportEml [["email:acct-a:INBOX:2","email:acct-a:INBOX:7"]]
 selection | thread:server+localOnly | tag:existing
   tag.applyTagToRows [[{"email":"email:acct-a:INBOX:2","location":{"accountId":"acct-a","mailbox":"INBOX"}},{"email":"email:acct-a:INBOX:7","location":{"accountId":"acct-a","mailbox":"INBOX"}}],"tag-1"]

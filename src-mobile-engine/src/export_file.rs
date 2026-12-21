@@ -2,8 +2,9 @@
 //! phone (src/mobile/ExportMessage.jsx). The page renders the message as desktop does (an HTML page
 //! or a PNG, both drawn in the web view), and this writes the bytes as `<cache>/att/<sha-256>`, the
 //! one place the share sheet takes a file from (`mobile_share_file`), where the attachment cache's
-//! LRU ages it out like any other file. Premium, as on desktop (`PREMIUM_REQUIRED`); at most
-//! [`MAX_BYTES`] (`TOO_LARGE`); only the image and HTML types desktop exports (`INVALID`).
+//! LRU ages it out like any other file. An archived message's own `.eml` (`message/rfc822`) goes the
+//! same way and is free, as on desktop. The rest is Premium, as on desktop (`PREMIUM_REQUIRED`); at most
+//! [`MAX_BYTES`] (`TOO_LARGE`); only the types desktop exports (`INVALID`).
 use crate::db::Engine;
 use crate::rpc::{parse, RpcError};
 use base64::Engine as _;
@@ -13,7 +14,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub(crate) const MAX_BYTES: usize = 40 * 1024 * 1024;
-const TYPES: [&str; 2] = ["image/png", "text/html"];
+const EML: &str = "message/rfc822";
+const TYPES: [&str; 3] = ["image/png", "text/html", EML];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -42,13 +44,13 @@ pub(crate) fn write(dir: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
 pub(crate) fn file(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: Params = parse(params)?;
     if !TYPES.contains(&p.mime.as_str()) {
-        return Err(RpcError::Invalid("mime must be image/png or text/html".into()));
+        return Err(RpcError::Invalid("mime must be image/png, text/html or message/rfc822".into()));
     }
     let name = p.name.trim();
     if name.is_empty() || name.contains(['/', '\\']) {
         return Err(RpcError::Invalid("name must be a file name".into()));
     }
-    if !crate::premium::active(engine.shared()) {
+    if p.mime != EML && !crate::premium::active(engine.shared()) {
         return Err(RpcError::Premium("PREMIUM_REQUIRED"));
     }
     // Four base64 characters are three bytes: refused before decoding.

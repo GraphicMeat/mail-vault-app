@@ -70,7 +70,7 @@ const LABELS = {
     deleteEverywhere: 'rowMenu.deleteEverywhere', markRead: 'rowMenu.markRead', markUnread: 'rowMenu.markUnread',
     star: 'rowMenu.star', unstar: 'rowMenu.unstar', tag: tagLabel, move: moveLabel('quickActions.action.move', 'rowMenu.moveFolder'),
     spam: 'quickActions.action.spam', reply: 'emailActionBar.reply', replyAll: 'emailActionBar.replyAll',
-    forward: 'emailActionBar.forward', replyTemplate: 'quickActions.action.replyTemplate', export: 'common.export',
+    forward: 'emailActionBar.forward', replyTemplate: 'quickActions.action.replyTemplate', export: 'common.export', exportEml: 'rowMenu.exportEml',
     newMessage: 'quickActions.action.newMessage', snooze: 'snooze.action', unsubscribe: 'unsubscribe.action',
     goToMailbox: 'rowMenu.goToMailbox', open: 'chat.bubble.openNewWindow',
   },
@@ -78,7 +78,7 @@ const LABELS = {
     archive: 'common.archive', unarchive: 'selection.unarchive', delete: 'common.delete', deleteServer: 'common.delete',
     deleteEverywhere: 'selection.deleteEverywhere', markRead: 'selection.markRead', markUnread: 'selection.markUnread',
     star: 'rowMenu.star', unstar: 'rowMenu.unstar', tag: tagLabel, move: moveLabel('selection.move', 'selection.moveFolder'),
-    spam: 'quickActions.action.spam', export: 'selection.exportSelected', snooze: 'snooze.action',
+    spam: 'quickActions.action.spam', export: 'selection.exportSelected', exportEml: 'rowMenu.exportEml', snooze: 'snooze.action',
   },
 };
 

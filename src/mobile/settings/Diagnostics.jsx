@@ -24,6 +24,7 @@ const PENDING_MS = 4000;
 // The engine's action kinds as desktop's ops; literal keys, so the catalog tests see each one.
 const OPS = Object.freeze({
   delete: ['delete', 'settings.pendingActions.opDelete'],
+  purge: ['delete', 'settings.pendingActions.opDelete'],
   move: ['move', 'settings.pendingActions.opMove'],
   flag: ['flag', 'settings.pendingActions.opFlag'],
   unflag: ['flag', 'settings.pendingActions.opFlag'],

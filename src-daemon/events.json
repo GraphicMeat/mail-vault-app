@@ -102,6 +102,7 @@
     "tauri://drag-leave"
   ],
   "phone": [
+    "archive-progress",
     "attachment-export-progress",
     "insights-build-progress"
   ],

@@ -2,11 +2,12 @@
 //! Read only; what stays on the phone is chosen in Settings > Offline (`offline.rs`), and
 //! the page links there.
 //!
-//! `mobile.storage.get {}` -> `{accounts: [{accountId, messages, bodiesBytes, attachmentsBytes}],
+//! `mobile.storage.get {}` -> `{accounts: [{accountId, messages, bodiesBytes, attachmentsBytes,
+//! archiveBytes}],
 //! databaseBytes, searchBytes, logsBytes, cacheBytes, totalBytes}`:
 //! - per account (in the list's order): the messages the list holds (headers), the bytes of the
 //!   message bodies kept in `mobile.db`, and of its offline attachments
-//!   (`<data>/offline/att/<account hash>`);
+//!   (`<data>/offline/att/<account hash>`) and its archive (`archive.rs`);
 //! - `databaseBytes`: `mobile.db` with its WAL (headers, bodies, settings, the outbox);
 //! - `searchBytes`: the search index (`search.db`);
 //! - `logsBytes`: the log files (`logs.rs`);
@@ -65,7 +66,8 @@ pub(crate) fn get(engine: &Engine, _params: Value) -> Result<Value, RpcError> {
         .into_iter()
         .map(|(id, messages, bodies)| {
             let att = crate::offline::attachments_dir(shared, &id).map_or(0, |d| tree_bytes(&d));
-            json!({ "accountId": id, "messages": messages, "bodiesBytes": bodies, "attachmentsBytes": att })
+            let archive = crate::archive::dir(shared, &id).map_or(0, |d| tree_bytes(&d));
+            json!({ "accountId": id, "messages": messages, "bodiesBytes": bodies, "attachmentsBytes": att, "archiveBytes": archive })
         })
         .collect();
     let data = shared.data_dir();
@@ -73,14 +75,14 @@ pub(crate) fn get(engine: &Engine, _params: Value) -> Result<Value, RpcError> {
     let search = data.map_or(0, |d| files_bytes(d, "search.db"));
     let logs = shared.logs.bytes();
     let cache = tree_bytes(engine.cache_dir());
-    let offline: u64 = accounts.iter().map(|a| a["attachmentsBytes"].as_u64().unwrap_or(0)).sum();
+    let kept: u64 = accounts.iter().flat_map(|a| [&a["attachmentsBytes"], &a["archiveBytes"]]).filter_map(Value::as_u64).sum();
     Ok(json!({
         "accounts": accounts,
         "databaseBytes": database,
         "searchBytes": search,
         "logsBytes": logs,
         "cacheBytes": cache,
-        "totalBytes": database + search + logs + cache + offline,
+        "totalBytes": database + search + logs + cache + kept,
     }))
 }
 
@@ -131,7 +133,8 @@ mod tests {
         assert!(a["bodiesBytes"].as_u64().unwrap() > 0, "{got}");
         assert!(got["cacheBytes"].as_u64().unwrap() >= 1000, "{got}");
         let parts: u64 = ["databaseBytes", "searchBytes", "logsBytes", "cacheBytes"].iter().map(|k| got[*k].as_u64().unwrap()).sum::<u64>()
-            + a["attachmentsBytes"].as_u64().unwrap();
+            + a["attachmentsBytes"].as_u64().unwrap()
+            + a["archiveBytes"].as_u64().unwrap();
         assert_eq!(got["totalBytes"].as_u64().unwrap(), parts);
     }
 }

@@ -23,7 +23,7 @@ const settingsState = {
 export const coastDemo = (globalThis.mvDesign || new URLSearchParams(globalThis.location?.search).get('variant')) === 'b';
 
 // The fresh profile is a new installation, so it must skip legacy preference migrations.
-const settingsVersion = freshInstall ? 23 : coastDemo ? 22 : 5;
+const settingsVersion = freshInstall ? 24 : coastDemo ? 22 : 5;
 
 export function demoSettings() {
   if (freshInstall) {

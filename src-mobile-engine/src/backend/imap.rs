@@ -309,7 +309,7 @@ async fn apply_in(
                 }
             }
         }
-        Kind::Delete => {
+        Kind::Delete | Kind::Purge => {
             // The plan the bin captured for, else core's delete rule now (`delete_plan_in`).
             let DeletePlan { permanent, trash } = match plan {
                 Some(p) => p.clone(),

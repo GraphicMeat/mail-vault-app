@@ -986,7 +986,7 @@ impl Backend for JmapBackend<'_> {
                 }
                 Ok(ApplyOutcome::Done { gone, moved: None, kept: Vec::new() })
             }
-            Kind::Delete => {
+            Kind::Delete | Kind::Purge => {
                 let source = self.mailbox_id(path)?;
                 let DeletePlan { permanent, trash } = match plan {
                     Some(p) => p.clone(),

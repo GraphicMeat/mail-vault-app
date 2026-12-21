@@ -495,7 +495,7 @@ pub(crate) fn left(shared: &Shared, account: &str, now: i64) -> Result<Left, Eng
         )?;
         let bodies: i64 = c.query_row(
             "SELECT count(*) FROM messages m JOIN folders f ON f.account_id = m.account_id AND f.path = m.folder
-             WHERE m.account_id = ?1 AND m.date_ms >= ?2 AND m.out_of_window_ms IS NULL AND m.local_deleted IS NULL AND f.noselect = 0
+             WHERE m.account_id = ?1 AND m.date_ms >= ?2 AND m.uid < 3221225472 AND m.out_of_window_ms IS NULL AND m.local_deleted IS NULL AND f.noselect = 0
                AND NOT EXISTS (SELECT 1 FROM bodies b WHERE b.account_id = m.account_id AND b.folder = m.folder AND b.uid = m.uid AND b.last_access_ms >= 0)
                AND NOT EXISTS (SELECT 1 FROM body_retry r WHERE r.account_id = m.account_id AND r.folder = m.folder AND r.uid = m.uid AND r.next_ms > ?3)",
             (account, b.fetch_from, now),
@@ -506,7 +506,7 @@ pub(crate) fn left(shared: &Shared, account: &str, now: i64) -> Result<Left, Eng
 }
 
 /// Deletes `account`'s rows older than the window it keeps (a window the user shrank), with their
-/// bodies and attachments; a row a journaled action names stays, as does one a server search
+/// bodies and attachments; a row a journaled action names stays, as do an archived one and one a server search
 /// stored or the user opened in the last 30 days. Returns how many went.
 pub(crate) fn prune_aged(shared: &Shared, account: &str, now: i64) -> Result<usize, crate::sync::Fail> {
     let b = bounds(shared, account, now);
@@ -520,6 +520,7 @@ pub(crate) fn prune_aged(shared: &Shared, account: &str, now: i64) -> Result<usi
     let rows: Vec<(String, u32)> = shared.read(|c| {
         let mut st = c.prepare(
             "SELECT folder, uid FROM messages WHERE account_id = ?1 AND date_ms < ?2
+               AND NOT EXISTS (SELECT 1 FROM archived a WHERE a.account_id = ?1 AND a.folder = messages.folder AND a.uid = messages.uid)
                AND NOT (out_of_window_ms IS NOT NULL AND ?3 - out_of_window_ms <= ?4)",
         )?;
         let rows = st
@@ -774,7 +775,7 @@ fn account_json(engine: &Engine, account: &str) -> Result<Value, RpcError> {
                 "SELECT count(*), count(b.parts_json), count(b.uid)
                  FROM messages m JOIN folders f ON f.account_id = m.account_id AND f.path = m.folder
                  LEFT JOIN bodies b ON b.account_id = m.account_id AND b.folder = m.folder AND b.uid = m.uid
-                 WHERE m.account_id = ?1 AND m.date_ms >= ?2 AND m.out_of_window_ms IS NULL AND m.local_deleted IS NULL AND f.noselect = 0",
+                 WHERE m.account_id = ?1 AND m.date_ms >= ?2 AND m.uid < 3221225472 AND m.out_of_window_ms IS NULL AND m.local_deleted IS NULL AND f.noselect = 0",
                 (account, b.fetch_from),
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )?;

@@ -28,6 +28,7 @@ export const ACTION_COLORS = {
   goToMailbox: "var(--quick-action-go-to-mailbox)",
   keep: "var(--quick-action-keep)",
   putBack: "var(--quick-action-put-back)",
+  exportEml: "var(--quick-action-export-eml)",
 };
 
 /** Returns the rendered action color for a palette, or undefined for neutral. */

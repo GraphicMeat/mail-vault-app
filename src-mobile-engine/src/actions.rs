@@ -55,6 +55,9 @@ pub(crate) enum Kind {
     Unflag,
     Move,
     Delete,
+    /// Delete everywhere: off the server for good, never to Trash, and out of the phone's archive.
+    /// The deleted-mail bin keeps the message, as of any permanent delete.
+    Purge,
     /// The engine's own: `\Answered` (JMAP `$answered`) on the message a sent reply answers
     /// ([`journal_answered`]). Never taken from `mobile.actions.apply`. Graph has no such flag.
     Answered,
@@ -69,6 +72,7 @@ impl Kind {
             "unflag" => Kind::Unflag,
             "move" => Kind::Move,
             "delete" => Kind::Delete,
+            "purge" => Kind::Purge,
             "answered" => Kind::Answered,
             _ => return None,
         })
@@ -82,6 +86,7 @@ impl Kind {
             Kind::Unflag => "unflag",
             Kind::Move => "move",
             Kind::Delete => "delete",
+            Kind::Purge => "purge",
             Kind::Answered => "answered",
         }
     }
@@ -91,7 +96,7 @@ impl Kind {
         match self {
             Kind::Seen | Kind::Unseen => "local_seen",
             Kind::Flag | Kind::Unflag => "local_flagged",
-            Kind::Move | Kind::Delete => "local_deleted",
+            Kind::Move | Kind::Delete | Kind::Purge => "local_deleted",
             // No override: the column is the server's, which sync keeps at 1 while this is
             // journaled (`sync::write_flags`).
             Kind::Answered => "answered",
@@ -107,7 +112,12 @@ impl Kind {
 
     /// The row leaves the folder (it is hidden locally, and removed once the server agrees).
     fn hides(self) -> bool {
-        matches!(self, Kind::Move | Kind::Delete)
+        matches!(self, Kind::Move | Kind::Delete | Kind::Purge)
+    }
+
+    /// The message leaves the server or goes to Trash: the bin takes it first.
+    fn deletes(self) -> bool {
+        matches!(self, Kind::Delete | Kind::Purge)
     }
 
     /// The action sets a `local_*` override that a drop or a partial result withdraws.
@@ -258,9 +268,16 @@ pub(crate) fn apply(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let Some(folder) = sync::folder_path(shared, &p.account_id, &p.folder).map_err(internal)? else {
         return Err(RpcError::Invalid("unknown folder".into()));
     };
-    let gen = shared.list_gen(&p.account_id, &folder).map_err(internal)? + 1;
-    let list = sync::uid_list(&uids);
     let account = p.account_id;
+    // The messages only the phone holds are done here; the server's go on to the journal.
+    let own: Vec<u32> = uids.iter().copied().filter(|u| *u >= crate::archive::BASE).collect();
+    let own_skipped = if own.is_empty() { Vec::new() } else { crate::archive::act(shared, &account, &folder, &own, kind, target.as_deref())? };
+    uids.retain(|u| *u < crate::archive::BASE);
+    if uids.is_empty() {
+        return Ok(json!({ "queued": null, "skipped": own_skipped }));
+    }
+    let gen = shared.list_gen(&account, &folder).map_err(internal)? + 1;
+    let list = sync::uid_list(&uids);
     let out = shared
         .write(|c| -> rusqlite::Result<Result<Applied, RpcError>> {
             let exists = c.query_row("SELECT 1 FROM accounts WHERE id = ?1", [&account], |_| Ok(())).optional()?.is_some();
@@ -317,7 +334,8 @@ pub(crate) fn apply(engine: &Engine, params: Value) -> Result<Value, RpcError> {
             Ok(Ok((Some(seq), n, skipped)))
         })
         .map_err(internal)?;
-    let (seq, n, skipped) = out?;
+    let (seq, n, mut skipped) = out?;
+    skipped.extend(own_skipped);
     if n > 0 {
         let (removed, updated) = if kind.hides() { (n, 0) } else { (0, n) };
         emit_folder_changed(shared, &account, &folder, gen, removed, updated);
@@ -462,7 +480,7 @@ pub(crate) fn has_pending(shared: &Shared, account: Option<&str>) -> bool {
 /// any folder the phone holds) answered, locally at once (row and index) and on the server
 /// through the journal, one `answered` action per folder. Desktop's "Needs reply" view then
 /// stops listing them. A row already answered is left alone. `true` when something was journaled
-/// (the caller wakes the replay worker).
+/// (the caller wakes the replay worker). One only the phone's archive holds has no server to tell.
 ///
 /// Not for a Graph account: Graph has no answered flag, so its rows are never answered, as on
 /// desktop (marking one here would only last until the next flags pass took it back).
@@ -481,7 +499,7 @@ pub(crate) fn journal_answered(shared: &Shared, account: &str, in_reply_to: &str
     let rows: Vec<(String, u32)> = shared.read(|c| {
         let mut st = c.prepare_cached(
             "SELECT folder, uid FROM messages WHERE account_id = ?1 AND message_id IN (?2, ?3) AND answered = 0
-               AND COALESCE(local_deleted, 0) = 0 ORDER BY folder, uid",
+               AND uid < 3221225472 AND COALESCE(local_deleted, 0) = 0 ORDER BY folder, uid",
         )?;
         let rows = st.query_map((account, bare, &bracketed), |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u32)))?.collect();
         rows
@@ -559,7 +577,7 @@ pub(crate) fn drop_folder_actions(
             Ok(out)
         })?;
         for (seq, kind, arg) in chunk {
-            if dropped.contains(seq) && kind == Kind::Delete.as_str() {
+            if dropped.contains(seq) && [Kind::Delete, Kind::Purge].map(Kind::as_str).contains(&kind.as_str()) {
                 release_captures(shared, arg);
             }
         }
@@ -882,7 +900,7 @@ fn drain(shared: &Shared, backend: &mut dyn Backend, account: &str) -> Result<bo
         }
         // A delete that landed: its bin rows (the stored arg names them; the capture wrote them in
         // this attempt or an earlier one) count their retention from now.
-        let landed = if a.kind == Some(Kind::Delete) && matches!(outcome, Outcome::Done { .. }) {
+        let landed = if a.kind.is_some_and(Kind::deletes) && matches!(outcome, Outcome::Done { .. }) {
             sync::write_for(shared, account, |c| {
                 let text = c.query_row("SELECT arg FROM pending_actions WHERE seq = ?1", [a.seq], |r| r.get::<_, Option<String>>(0)).optional()?;
                 Ok(text.map(|t| Arg::read(t).bin).unwrap_or_default())
@@ -965,8 +983,8 @@ fn run_action(shared: &Shared, backend: &mut dyn Backend, account: &str, a: &Jou
     let folder = FolderRow::new(&a.folder, a.arg.uid_validity);
     let target = a.arg.target.as_deref();
     // A delete: into the bin first, then on the wire with the plan the bin captured for.
-    let (a, plan) = if kind == Kind::Delete {
-        let (a, plan) = match capture_delete(shared, backend, account, a, &folder)? {
+    let (a, plan) = if kind.deletes() {
+        let (a, plan) = match capture_delete(shared, backend, account, a, &folder, kind)? {
             Ok(ready) => ready,
             Err(outcome) => return Ok(outcome),
         };
@@ -1007,8 +1025,10 @@ fn run_action(shared: &Shared, backend: &mut dyn Backend, account: &str, a: &Jou
 /// failure, retried with backoff: a permanent delete never goes out without its copy. One the
 /// server (or the disk) refuses is [`Outcome::Refused`], counted toward dropping the delete; one
 /// the network may not make now is [`Outcome::Held`]. `Err(outcome)` answers the attempt.
-fn capture_delete(shared: &Shared, backend: &mut dyn Backend, account: &str, a: &Journaled, folder: &FolderRow) -> Result<Result<(Journaled, DeletePlan), Outcome>, Fail> {
-    let plan = backend.delete_plan(folder)?;
+fn capture_delete(shared: &Shared, backend: &mut dyn Backend, account: &str, a: &Journaled, folder: &FolderRow, kind: Kind) -> Result<Result<(Journaled, DeletePlan), Outcome>, Fail> {
+    let mut plan = backend.delete_plan(folder)?;
+    // Delete everywhere never leaves a copy in Trash.
+    plan.permanent |= kind == Kind::Purge;
     // Names one bin row in the stored arg (an earlier attempt may have recorded rows, and `sent`).
     let note = |id: Option<&str>| -> Result<Option<Arg>, Fail> {
         sync::write_for(shared, account, |c| {
@@ -1210,6 +1230,8 @@ fn record_partial(shared: &Shared, account: &str, a: &Journaled, done: &[u32], g
         remap_later(c, account, a, remap)
     })?;
     let left: Vec<u32> = done.iter().chain(gone).copied().collect();
+    crate::archive::follow(shared, account, &a.folder, &remap.target, remap.validity, &remap.pairs)?;
+    crate::archive::detach(shared, account, &a.folder, Some(done), &remap.target, true)?;
     remove_rows(shared, account, &a.folder, &left)
 }
 
@@ -1270,6 +1292,8 @@ fn record(shared: &Shared, account: &str, a: &Journaled, outcome: Outcome) -> Re
         Outcome::Held(code) => hold(shared, account, a, code),
         Outcome::Partial { done, gone, remap, .. } => record_partial(shared, account, a, &done, &gone, &remap),
         Outcome::Done { gone, remap, kept } => {
+            // What leaves the folder here.
+            let doomed: Vec<u32> = if kind.is_some_and(Kind::hides) { a.uids.iter().copied().filter(|u| !kept.contains(u)).collect() } else { gone.clone() };
             let gen = shared.list_gen(account, &a.folder)? + 1;
             let settled = sync::write_for(shared, account, |c| {
                 if c.execute("DELETE FROM pending_actions WHERE seq = ?1", [a.seq])? == 0 {
@@ -1279,6 +1303,7 @@ fn record(shared: &Shared, account: &str, a: &Journaled, outcome: Outcome) -> Re
                 if let Some(remap) = &remap {
                     remap_later(c, account, a, remap)?;
                 }
+                let files = if kind == Some(Kind::Purge) { crate::archive::drop_in(c, account, &a.folder, &doomed)? } else { Vec::new() };
                 // The uids the action was not done for show again: their override is withdrawn
                 // where no other pending action holds one.
                 let mut shown = 0;
@@ -1294,11 +1319,12 @@ fn record(shared: &Shared, account: &str, a: &Journaled, outcome: Outcome) -> Re
                         (account, &a.folder, gen),
                     )?;
                 }
-                Ok(Some(shown))
+                Ok(Some((shown, files)))
             })?;
-            let Some(shown) = settled else {
+            let Some((shown, files)) = settled else {
                 return Ok(());
             };
+            crate::archive::remove_files(shared, account, &files);
             if shown > 0 {
                 emit_folder_changed(shared, account, &a.folder, gen, 0, shown);
                 if !kind.is_some_and(Kind::hides) {
@@ -1308,12 +1334,21 @@ fn record(shared: &Shared, account: &str, a: &Journaled, outcome: Outcome) -> Re
             // A flag override stays until a later sync agrees (see sync.rs); a moved or deleted
             // row has left the folder on the server, and so leaves it here. The result goes out
             // after the rows, so a listener never sees a settled action with rows still to go.
-            let doomed = if kind.is_some_and(Kind::hides) { a.uids.iter().copied().filter(|u| !kept.contains(u)).collect() } else { gone };
-            let out = remove_rows(shared, account, &a.folder, &doomed);
+            // An archived message that moved goes with it to the target.
+            let moved = match (kind, a.arg.target.as_deref()) {
+                (Some(Kind::Move), Some(to)) => {
+                    let there: Vec<u32> = doomed.iter().copied().filter(|u| !gone.contains(u)).collect();
+                    let followed = remap.as_ref().map_or(Ok(()), |r| crate::archive::follow(shared, account, &a.folder, to, r.validity, &r.pairs));
+                    followed.and_then(|()| crate::archive::detach(shared, account, &a.folder, Some(&there), to, true))
+                }
+                _ => Ok(()),
+            };
+            let out = moved.and_then(|()| remove_rows(shared, account, &a.folder, &doomed));
             emit_result(shared, account, a.seq, "done", None);
             out
         }
         Outcome::Dropped { reason, uids_gone } => {
+            let purged = uids_gone && kind == Some(Kind::Purge);
             let gen = shared.list_gen(account, &a.folder)? + 1;
             let list = sync::uid_list(&a.uids);
             let changed = sync::write_for(shared, account, |c| {
@@ -1338,12 +1373,16 @@ fn record(shared: &Shared, account: &str, a: &Journaled, outcome: Outcome) -> Re
                         (account, &a.folder, gen),
                     )?;
                 }
-                Ok(Some((n, Arg::read(stored))))
+                // Delete everywhere of a message the server no longer has: the archive is what is left.
+                let files = if purged { crate::archive::drop_in(c, account, &a.folder, &a.uids)? } else { Vec::new() };
+                Ok(Some((n, Arg::read(stored), files)))
             })?;
-            let Some((n, stored)) = changed else {
+            let Some((n, stored, files)) = changed else {
                 return Ok(());
             };
-            if kind == Some(Kind::Delete) {
+            crate::archive::remove_files(shared, account, &files);
+            // A purge that took the archived copy keeps the bin's.
+            if kind.is_some_and(Kind::deletes) && !purged {
                 release_captures(shared, &stored);
             }
             let out = if uids_gone {
@@ -1407,7 +1446,7 @@ mod tests {
 
     #[test]
     fn kinds_round_trip() {
-        for k in [Kind::Seen, Kind::Unseen, Kind::Flag, Kind::Unflag, Kind::Move, Kind::Delete, Kind::Answered] {
+        for k in [Kind::Seen, Kind::Unseen, Kind::Flag, Kind::Unflag, Kind::Move, Kind::Delete, Kind::Purge, Kind::Answered] {
             assert_eq!(Kind::parse(k.as_str()), Some(k));
         }
         assert_eq!(Kind::parse("archive"), None);

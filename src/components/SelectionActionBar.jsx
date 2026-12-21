@@ -27,7 +27,8 @@ import { runMessageAction } from "../utils/messageActions";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
 import { useDeleteConfirmation } from "../hooks/useDeleteConfirmation";
 import { isBackedUp, useBackupScan } from "./email/MessageStateIcon";
-import { t, useT } from "../i18n/index.js";
+import { t, tErr, useT } from "../i18n/index.js";
+import { exportEml } from "../services/workflows/exportEml";
 import { accountsCanPutBack } from "../stores/slices/putBack";
 import { DockSlot } from "./ui/ToastDock";
 
@@ -319,6 +320,7 @@ export function SelectionActionBar() {
     deleteServer: () => handleDelete(),
     deleteEverywhere: handleDeleteEverywhere,
     export: exportSelected,
+    exportEml: () => exportEml(selectedRows, useMailStore.getState()).catch(error => useMailStore.setState({ error: tErr(error) })),
     moveTo: mailbox => handleAction(() => useMailStore.getState().moveEmails(selectionKeys, mailbox), { report: "list.moveFailed" }),
     pickFolder: toggleMoveDropdown,
     spam: () => handleAction(() => useMailStore.getState().moveEmails(selectionKeys, selectionJunkPath), { report: "list.spamFailed" }),

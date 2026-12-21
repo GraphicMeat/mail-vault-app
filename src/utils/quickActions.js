@@ -24,6 +24,9 @@ export const QUICK_ACTION_TYPES = [
   // list by settingsStore's v21 -> v22 migration, so a saved default list
   // still reads as the default.
   'putBack',
+  // Only over an archived message: its .eml file (services/workflows/exportEml.js). Last in every
+  // surface's defaults and appended to the saved lists by settingsStore's v23 -> v24 migration.
+  'exportEml',
 ];
 
 // Marks between the actions, as many as wanted: a spacer takes the free room (what follows moves to
@@ -65,7 +68,7 @@ export const QUICK_ACTION_SURFACE_ACTIONS = {
   row: QUICK_ACTION_TYPES.filter(action => !['source', 'theme', 'keep'].includes(action)),
   selection: [
     'archive', 'unarchive', 'delete', 'deleteServer', 'deleteEverywhere', 'toggleRead', 'markRead',
-    'markUnread', 'star', 'unstar', 'tag', 'move', 'spam', 'export', 'snooze',
+    'markUnread', 'star', 'unstar', 'tag', 'move', 'spam', 'export', 'snooze', 'exportEml',
   ],
   // The reader offers Put back on server in its custody band instead.
   reader: QUICK_ACTION_TYPES.filter(action => !['newMessage', 'goToMailbox', 'putBack'].includes(action)),
@@ -80,7 +83,7 @@ export const RADIAL_CATEGORIES = {
   mark: ['toggleRead', 'markRead', 'markUnread', 'star', 'unstar'],
   organize: ['archive', 'unarchive', 'putBack', 'move', 'tag', 'snooze', 'keep'],
   delete: ['delete', 'deleteServer', 'deleteEverywhere', 'spam', 'unsubscribe'],
-  more: ['open', 'source', 'theme', 'export', 'goToMailbox'],
+  more: ['open', 'source', 'theme', 'export', 'exportEml', 'goToMailbox'],
 };
 const CATEGORY_OF = new Map(Object.entries(RADIAL_CATEGORIES)
   .flatMap(([category, actions]) => actions.map(action => [action, category])));
@@ -143,20 +146,20 @@ export const DEFAULT_QUICK_ACTIONS = {
         entry('archive'), entry('unarchive'), entry('toggleRead'), entry('star'), entry('unstar'),
         entry('reply'), entry('replyAll'), entry('forward'), entry('newMessage'), entry('move'),
         entry('spam'), entry('deleteServer'), entry('deleteEverywhere'), entry('export'), entry('snooze'),
-        entry('unsubscribe'), entry('goToMailbox'), entry('putBack'),
+        entry('unsubscribe'), entry('goToMailbox'), entry('putBack'), entry('exportEml'),
       ],
       favoriteId: 'archive', palette: 'semantic', radialPagination: false, radialLayout: 'flat',
     },
     selection: {
       mode: 'inline',
-      entries: ['markRead', 'markUnread', 'archive', 'unarchive', 'move', 'deleteServer', 'deleteEverywhere', 'export', 'snooze']
+      entries: ['markRead', 'markUnread', 'archive', 'unarchive', 'move', 'deleteServer', 'deleteEverywhere', 'export', 'snooze', 'exportEml']
         .map(action => entry(action)),
       favoriteId: 'archive', palette: 'semantic', radialPagination: false, radialLayout: 'flat',
       selectionDisplay: 'icon-label', selectionActionLimit: 3,
     },
     reader: {
       mode: 'inline',
-      entries: ['reply', 'replyAll', 'forward', 'archive', 'delete', 'move', 'toggleRead', 'star', 'export', 'open', 'source', 'theme', 'keep']
+      entries: ['reply', 'replyAll', 'forward', 'archive', 'delete', 'move', 'toggleRead', 'star', 'export', 'open', 'source', 'theme', 'keep', 'exportEml']
         .map(action => entry(action)),
       favoriteId: 'reply', palette: 'semantic', radialPagination: false, radialLayout: 'flat',
     },

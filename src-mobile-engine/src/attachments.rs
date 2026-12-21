@@ -42,7 +42,7 @@
 use crate::db::{lock, Engine, Shared};
 use crate::events::{ATTACHMENT_DONE, ATTACHMENT_FAILED, ATTACHMENT_PROGRESS};
 use crate::rpc::{parse, RpcError};
-use crate::backend::{self, Backend, FolderRow};
+use crate::backend::{Backend, FolderRow};
 use crate::sync::{not_closing, Fail};
 use mailvault_core::mime_decode::StreamDecoder;
 use rusqlite::OptionalExtension;
@@ -430,7 +430,7 @@ fn run(state: &State, shared: &Shared, id: u64, key: &PartKey, name: &str, uid_v
             touch(&final_path)?;
             return Ok(());
         }
-        let mut backend = backend::open(shared, &key.account_id)?;
+        let mut backend = crate::archive::open_for(shared, &key.account_id, &key.folder, key.uid)?;
         let out = download(state, shared, backend.as_mut(), id, key, name, uid_validity, cancel);
         // Signs out.
         drop(backend);
@@ -444,6 +444,7 @@ fn run(state: &State, shared: &Shared, id: u64, key: &PartKey, name: &str, uid_v
         Err(Stop::Offline(path)) => End::Done(path),
         Err(Stop::Fail(Fail::Closing)) => End::Closing,
         Err(Stop::Fail(Fail::Gone)) | Err(Stop::Gone) => {
+            crate::archive::lost(shared, &key.account_id, &key.folder, key.uid);
             remove_partial(state, name);
             End::Failed("GONE")
         }
@@ -958,7 +959,7 @@ fn prefetch_rows(shared: &Shared, account: &str) -> Result<Vec<(String, Option<i
             "SELECT a.folder, f.uid_validity, a.uid, a.section FROM attachments a
              JOIN messages m ON m.account_id = a.account_id AND m.folder = a.folder AND m.uid = a.uid
              JOIN folders f ON f.account_id = a.account_id AND f.path = a.folder
-             WHERE a.account_id = ?1 AND m.date_ms >= ?2 AND m.out_of_window_ms IS NULL AND m.local_deleted IS NULL
+             WHERE a.account_id = ?1 AND m.date_ms >= ?2 AND m.uid < 3221225472 AND m.out_of_window_ms IS NULL AND m.local_deleted IS NULL
                AND f.noselect = 0 AND a.size <= ?3 AND (a.encoding IS NULL OR a.encoding != ?4)
              ORDER BY m.date_ms DESC, m.uid DESC, a.section",
         )?;

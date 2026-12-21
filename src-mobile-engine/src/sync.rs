@@ -917,8 +917,8 @@ fn quick_pass(
     let held: Option<(Option<i64>, Option<i64>, Option<i64>, Option<i64>)> = shared.read(|c| {
         c.query_row(
             "SELECT f.uid_validity, f.synced_ms,
-                    (SELECT MAX(uid) FROM messages m WHERE m.account_id = f.account_id AND m.folder = f.path AND m.out_of_window_ms IS NULL),
-                    (SELECT MAX(date_ms) FROM messages m WHERE m.account_id = f.account_id AND m.folder = f.path AND m.out_of_window_ms IS NULL)
+                    (SELECT MAX(uid) FROM messages m WHERE m.account_id = f.account_id AND m.folder = f.path AND m.out_of_window_ms IS NULL AND m.uid < 3221225472),
+                    (SELECT MAX(date_ms) FROM messages m WHERE m.account_id = f.account_id AND m.folder = f.path AND m.out_of_window_ms IS NULL AND m.uid < 3221225472)
              FROM folders f WHERE f.account_id = ?1 AND f.path = ?2",
             (account, &folder),
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
@@ -1007,6 +1007,7 @@ fn quick_pass(
         match wrote {
             Ok(n) => {
                 crate::search::index_uids(shared, account, &folder, &header_uids(&headers));
+                crate::archive::attach(shared, account, &folder)?;
                 added += n;
                 mark = top;
                 marked = true;
@@ -1080,8 +1081,14 @@ pub(crate) fn uid_list(uids: &[u32]) -> String {
 /// first (a crash then leaves a message without its cached body, never an orphan body), each
 /// table in transactions of at most [`BATCH`] rows however many attachments a message has.
 /// With `keep_pending`, a uid some journaled action names is kept, checked inside each transaction
-/// (an action applied mid-pass is seen). Returns the number of message rows removed.
+/// (an action applied mid-pass is seen). An archived message stays in the folder as the phone's
+/// own copy (`archive.rs`). Returns the number of message rows removed.
 pub(crate) fn delete_uids(shared: &Shared, account: &str, folder: &str, uids: &[u32], keep_pending: bool) -> Result<usize, Fail> {
+    // One the phone alone holds is no server's to take away.
+    let uids: Vec<u32> = uids.iter().copied().filter(|u| *u < crate::archive::BASE).collect();
+    for chunk in uids.chunks(BATCH) {
+        crate::archive::detach(shared, account, folder, Some(chunk), folder, keep_pending)?;
+    }
     let mut removed = 0;
     let guard = if keep_pending { format!(" AND uid NOT IN ({})", crate::actions::PENDING_UIDS) } else { String::new() };
     for chunk in uids.chunks(BATCH) {
@@ -1096,6 +1103,8 @@ pub(crate) fn delete_uids(shared: &Shared, account: &str, folder: &str, uids: &[
             ("remote_ids", "uid", "uid", false),
         ] {
             let limit = if counts { MESSAGE_ROWS } else { BATCH };
+            // One archived since the detach above keeps its row: the next pass detaches it.
+            let guard = if counts { format!("{guard} AND uid NOT IN (SELECT uid FROM archived WHERE account_id = ?1 AND folder = ?2)") } else { guard.clone() };
             let sql = format!(
                 "DELETE FROM {table} WHERE account_id = ?1 AND folder = ?2 AND {key} IN
                    (SELECT {cols} FROM {table} WHERE account_id = ?1 AND folder = ?2 AND uid IN ({list}){guard} LIMIT {limit})"
@@ -1202,7 +1211,8 @@ pub(crate) fn sync_folder_list(shared: &Shared, backend: &mut dyn Backend, accou
     for path in &gone {
         // Its journaled actions can never replay; they drop before the rows go.
         crate::actions::drop_folder_actions(shared, account, path, None, crate::actions::Reason::FolderGone)?;
-        delete_folder_rows(shared, account, path)?;
+        let inbox = folder_path(shared, account, "INBOX")?.unwrap_or_else(|| "INBOX".into());
+        delete_folder_rows(shared, account, path, &inbox)?;
         // Its remote ids too. Not in `delete_folder_rows`: a Graph or JMAP folder's first pass
         // (no stored generation yet) wipes through it, and must keep the uids a move into the
         // folder already gave.
@@ -1227,28 +1237,31 @@ pub(crate) fn sync_folder_list(shared: &Shared, backend: &mut dyn Backend, accou
 }
 
 /// Deletes every message, body and attachment row of a folder, at most [`BATCH`] rows per
-/// transaction ([`MESSAGE_ROWS`] message rows). Returns the number of message rows removed.
-fn delete_folder_rows(shared: &Shared, account: &str, folder: &str) -> Result<usize, Fail> {
+/// transaction ([`MESSAGE_ROWS`] message rows). The folder's archived messages stay, in `kept_in`,
+/// as the phone's own (`archive.rs`). Returns the number of message rows removed.
+fn delete_folder_rows(shared: &Shared, account: &str, folder: &str, kept_in: &str) -> Result<usize, Fail> {
+    crate::archive::detach(shared, account, folder, None, kept_in, false)?;
     let mut removed = 0;
     for (sql, counts) in [
         (
             "DELETE FROM messages WHERE account_id = ?1 AND folder = ?2 AND uid IN
-               (SELECT uid FROM messages WHERE account_id = ?1 AND folder = ?2 LIMIT 25)",
+               (SELECT uid FROM messages WHERE account_id = ?1 AND folder = ?2 AND uid < 3221225472
+                AND uid NOT IN (SELECT uid FROM archived WHERE account_id = ?1 AND folder = ?2) LIMIT 25)",
             true,
         ),
         (
             "DELETE FROM bodies WHERE account_id = ?1 AND folder = ?2 AND uid IN
-               (SELECT uid FROM bodies WHERE account_id = ?1 AND folder = ?2 LIMIT 200)",
+               (SELECT uid FROM bodies WHERE account_id = ?1 AND folder = ?2 AND uid < 3221225472 LIMIT 200)",
             false,
         ),
         (
             "DELETE FROM attachments WHERE account_id = ?1 AND folder = ?2 AND (uid, section) IN
-               (SELECT uid, section FROM attachments WHERE account_id = ?1 AND folder = ?2 LIMIT 200)",
+               (SELECT uid, section FROM attachments WHERE account_id = ?1 AND folder = ?2 AND uid < 3221225472 LIMIT 200)",
             false,
         ),
         (
             "DELETE FROM body_retry WHERE account_id = ?1 AND folder = ?2 AND uid IN
-               (SELECT uid FROM body_retry WHERE account_id = ?1 AND folder = ?2 LIMIT 200)",
+               (SELECT uid FROM body_retry WHERE account_id = ?1 AND folder = ?2 AND uid < 3221225472 LIMIT 200)",
             false,
         ),
     ] {
@@ -1262,7 +1275,12 @@ fn delete_folder_rows(shared: &Shared, account: &str, folder: &str) -> Result<us
             }
         }
     }
+    // One archived while the rows went: again, so none is left under the server's numbering.
+    if crate::archive::any_on_server(shared, account, folder)? {
+        return Ok(removed + delete_folder_rows(shared, account, folder, kept_in)?);
+    }
     crate::search::forget_folder(shared, account, folder);
+    crate::archive::index_own(shared, account, folder)?;
     Ok(removed)
 }
 
@@ -1337,7 +1355,7 @@ fn sync_folder_pass(
         // The folder's uids now name other messages: a journaled action applied under another
         // generation drops with GONE (it would hit someone else's message), then every row goes.
         crate::actions::drop_folder_actions(shared, account, folder, Some(validity), crate::actions::Reason::Gone)?;
-        pass.removed += delete_folder_rows(shared, account, folder)?;
+        pass.removed += delete_folder_rows(shared, account, folder, folder)?;
         write_for(shared, account, |c| {
             c.execute(
                 "UPDATE folders SET uid_validity = ?3, uid_next = NULL, full_from_ms = NULL WHERE account_id = ?1 AND path = ?2",
@@ -1356,8 +1374,9 @@ fn sync_folder_pass(
     let existing: HashMap<u32, Held> = shared.read(|c| {
         let mut st = c.prepare_cached(
             "SELECT uid, seen, flagged, local_seen IS NOT NULL OR local_flagged IS NOT NULL OR local_deleted IS NOT NULL,
-                    out_of_window_ms, date_ms, answered
-             FROM messages WHERE account_id = ?1 AND folder = ?2",
+                    out_of_window_ms, date_ms, answered,
+                    EXISTS (SELECT 1 FROM archived a WHERE a.account_id = ?1 AND a.folder = ?2 AND a.uid = messages.uid)
+             FROM messages WHERE account_id = ?1 AND folder = ?2 AND uid < 3221225472",
         )?;
         let rows = st
             .query_map((account, folder), |r| {
@@ -1370,6 +1389,7 @@ fn sync_folder_pass(
                         out_of_window_ms: r.get(4)?,
                         date_ms: r.get(5)?,
                         answered: r.get::<_, i64>(6)? != 0,
+                        archived: r.get(7)?,
                     },
                 ))
             })?
@@ -1406,7 +1426,7 @@ fn sync_folder_pass(
     let mut gone: Vec<u32> = existing
         .iter()
         .filter(|(u, h)| !in_window.contains(u) && !h.out_of_window_ms.is_some_and(|m| now - m <= OUT_OF_WINDOW_KEEP_MS))
-        .filter(|(_, h)| h.date_ms >= bounds.fetch_from || h.date_ms < bounds.keep_from)
+        .filter(|(_, h)| h.date_ms >= bounds.fetch_from || (h.date_ms < bounds.keep_from && !h.archived))
         .map(|(u, _)| *u)
         .collect();
     gone.sort_unstable();
@@ -1454,6 +1474,7 @@ fn sync_folder_pass(
             }
         }
         crate::search::index_uids(shared, account, folder, &header_uids(&headers[..written]));
+        crate::archive::attach(shared, account, folder)?;
         if let Some(f) = failed {
             return Err(f);
         }
@@ -1483,6 +1504,8 @@ struct Held {
     /// When a server search stored the row or the user last opened it, for a row outside the window.
     out_of_window_ms: Option<i64>,
     date_ms: i64,
+    /// Kept in the phone's archive: never aged out.
+    archived: bool,
 }
 
 /// Writes the server's flags of `chunk` (one write transaction) and settles local overrides: an
@@ -1623,6 +1646,7 @@ pub(crate) fn store_found(shared: &Shared, account: &str, folder: &str, headers:
         })?;
         crate::search::index_uids_soon(shared, account, folder, &header_uids(chunk));
     }
+    crate::archive::attach(shared, account, folder)?;
     Ok(header_uids(headers))
 }
 

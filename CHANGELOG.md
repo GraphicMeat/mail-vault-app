@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Added: Archive works on the phone. The whole message is downloaded into MailVault's own storage on the phone and stays readable there, attachments included, even offline or after it is deleted from the server. Unarchive removes it, and Settings, Storage counts it.
+- Added: Export .eml, for archived messages, on desktop and phone: in the row menu, the open email and the selection bar. The desktop saves the original message file where you choose, the phone opens the share sheet.
+- Fixed: on the phone, Archive, Unarchive and Delete everywhere were offered but did nothing or failed. They now work in the list, the reader and a selection.
+- Changed: Put back on server is no longer offered on the phone, where it could not work.
 - Fixed: on the phone, marking an open email read or unread, or starring it, failed with "Could not update the flag on the server". It now works in the reader and in conversations, Undo included, and a change made offline is sent once you are back online.
 - Fixed: on a phone, scrolling the sidebar with a finger on an account opened Copy address. A scroll now always ends a long press, there and on mail rows, folders and attachments.
 - Fixed: on the phone, a swipe from the left edge now goes back wherever there is a Back button: an open email, settings pages, chats, Notes to Self, Insights, Contacts and steps in a sheet. It works over the email itself too. On Android, the system Back does the same instead of leaving the app.

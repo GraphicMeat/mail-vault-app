@@ -386,7 +386,7 @@ export const FEATURES = Object.freeze({
       'FormatMigrationProgress.jsx', 'MboxUploadProgress.jsx', 'JobProgressChips.jsx', 'PendingActionsReminder.jsx', 'VaultAlertBanner.jsx',
       'email/MessageStateIcon.jsx', 'email/stateLegend.jsx', 'email/CustodyPutBack.jsx', 'sidebar/DownloadProgress.jsx', 'abd/', 'ShareUnlockModal.jsx',
       'scheduled/ScheduledFolderModal.jsx', 'onboarding/StorageStep.jsx'),
-    why: 'The vault and backups live on desktop; the phone keeps a window of recent mail. Put back on server sends a vault copy back, so it stays with the vault.',
+    why: 'Backups and vault jobs live on desktop. The phone keeps a window of recent mail and the messages archived on it (mobile.archive.*, from the shared list and reader); it has no Put back on server.',
   },
   mailImport: {
     status: 'platform', title: 'Import from Outlook (PST, OST, OLM) or Thunderbird',

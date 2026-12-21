@@ -216,7 +216,7 @@ export default function Storage() {
           <>
             {usage.accounts.map((a) => (
               <StorageUsageRow key={a.accountId} data-mv-storage={`account:${a.accountId}`} label={<span dir="auto">{labelOf(a.accountId)}</span>}
-                hint={t('common.messageCount', { count: a.messages })} value={formatSize((a.bodiesBytes || 0) + (a.attachmentsBytes || 0))} />
+                hint={t('common.messageCount', { count: a.messages })} value={formatSize((a.bodiesBytes || 0) + (a.attachmentsBytes || 0) + (a.archiveBytes || 0))} />
             ))}
             <StorageUsageRow data-mv-storage="database" label={t('mobile.storage.database')} value={formatSize(usage.databaseBytes || 0)} />
             <StorageUsageRow data-mv-storage="search" label={t('settings.searchIndex.title')} value={formatSize(usage.searchBytes || 0)} />

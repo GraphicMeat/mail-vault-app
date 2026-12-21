@@ -15,6 +15,7 @@ import { useQuickActionConfiguration } from '../../hooks/useQuickActionConfigura
 import { useT } from '../../i18n/index.js';
 import { readerFacts, savedMailboxes } from '../../utils/quickActionFacts';
 import { describeQuickAction } from '../../utils/quickActionCatalog';
+import { exportEml } from '../../services/workflows/exportEml';
 import { runMessageAction } from '../../utils/messageActions';
 
 const EMPTY_ARRAY = Object.freeze([]);
@@ -74,7 +75,7 @@ export const EmailActionBar = memo(function EmailActionBar({
     spam: onSpam ? () => onSpam(email) : facts.junkPath ? () => useMailStore.getState().moveEmails([selectionKey(email, state)], facts.junkPath) : undefined,
     pickSnooze: (event) => setSnoozeRect(event.currentTarget.getBoundingClientRect()),
     tag: tagId => (onApplyLocalLabel ? onApplyLocalLabel(email, tagId) : applyTag(email, location, tagId)),
-    export: call(onExport),
+    export: call(onExport), exportEml: () => exportEml([email], useMailStore.getState()),
     unsubscribe: () => useUnsubscribeStore.getState().request(unsubscribeTarget(email, accountId)),
     openInWindow: call(onOpenInWindow), viewSource: call(onViewSource), toggleTheme: call(onToggleEmailTheme),
     keep: call(onKeep),

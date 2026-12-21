@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render } from '@testing-library/react';
 import { create } from 'zustand';
 import {
-  AlarmClock, Archive, ArchiveRestore, BookmarkCheck, BookmarkPlus, Code, ExternalLink, FileText, FolderInput, FolderOpen, Forward, ImageDown,
+  AlarmClock, Archive, ArchiveRestore, BookmarkCheck, BookmarkPlus, Code, ExternalLink, FileDown, FileText, FolderInput, FolderOpen, Forward, ImageDown,
   Mail, MailOpen, MailPlus, MailX, Moon, Reply, ReplyAll, ShieldAlert, ShieldX, Star, Sun, Tag, Trash2, UploadCloud,
 } from 'lucide-react';
 
@@ -64,6 +64,7 @@ vi.mock('../../services/workflows/messageMutations', () => ({
 }));
 vi.mock('../../utils/composeOpener', () => ({ openCompose: options => mocks.note('openCompose', [options]) }));
 vi.mock('../../utils/replyTarget', () => ({ replyTarget: async email => ({ resolved: email?.uid }) }));
+vi.mock('../../services/workflows/exportEml', () => ({ exportEml: async emails => mocks.note('exportEml', [emails]) }));
 vi.mock('../../stores/exportStore', () => ({ useExportStore: { getState: () => ({ openExport: options => mocks.note('openExport', [options]) }) } }));
 
 const mailStore = create(() => ({}));
@@ -97,7 +98,7 @@ const { describePurge } = await import('../../utils/custodyCopy');
 const { isOutgoingMailboxName } = await import('../../utils/sentFolder');
 
 const ICONS = new Map(Object.entries({
-  AlarmClock, Archive, ArchiveRestore, BookmarkCheck, BookmarkPlus, Code, ExternalLink, FileText, FolderInput, FolderOpen, Forward, ImageDown,
+  AlarmClock, Archive, ArchiveRestore, BookmarkCheck, BookmarkPlus, Code, ExternalLink, FileDown, FileText, FolderInput, FolderOpen, Forward, ImageDown,
   Mail, MailOpen, MailPlus, MailX, Moon, Reply, ReplyAll, ShieldAlert, ShieldX, Star, Sun, Tag, Trash2, UploadCloud, FilledStar,
 }).map(([name, Icon]) => [Icon, name]));
 const iconName = Icon => (Icon === undefined ? undefined : ICONS.get(Icon) || `UNKNOWN:${Icon?.displayName || Icon?.name}`);

@@ -12,6 +12,8 @@
 // back over its JMAP session (the label back on an email that still exists,
 // else the vault's bytes imported into the folder).
 //
+// Off on the phone: its engine has no put back.
+//
 // A store helper, not a util: it reads custody and the row's place. Facts
 // builders in utils/ take its answer as an input (quickActionFacts' rowFacts).
 import { custodyProof } from './custody';
@@ -24,6 +26,7 @@ const graphAccount = (state, accountId) => isGraphAccount(state?.accounts?.find(
 
 /** Whether this row's vault copy can go back on the server. */
 export function canPutBack(email, state) {
+  if (import.meta.env.ARIA_PHONE) return false;
   if (!email?.isArchived || !SERVER_LOST.has(custodyProof(email))) return false;
   if (email._insightsReadOnly || email._insightsNoServerActions) return false;
   const location = resolveEmailLocation(email, state);
@@ -41,5 +44,5 @@ export function putBackTargets(emails, state) {
 
 /** Whether every account of `locations` can take a put back (none is Outlook). */
 export function accountsCanPutBack(locations, state) {
-  return !(locations || []).some(location => location && graphAccount(state, location.accountId));
+  return !import.meta.env.ARIA_PHONE && !(locations || []).some(location => location && graphAccount(state, location.accountId));
 }

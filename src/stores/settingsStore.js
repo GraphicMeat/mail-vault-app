@@ -417,6 +417,10 @@ export function migrateSettings(persisted, version) {
   // v22 -> v23: a new install tints a spanning list's rows in their account's colour. Settings
   // saved before keep what they had, the sidebar light alone; a saved choice is never touched.
   if (version < 23 && next.accountRowMarks === undefined) next = { ...next, accountRowMarks: LEGACY_ACCOUNT_ROW_MARKS };
+  // v23 -> v24: Export .eml joins every saved list, once and last. It only shows on an archived message.
+  if (version < 24 && next.quickActions) {
+    next = { ...next, quickActions: mapQuickActionSurfaces(next.quickActions, appendOnce(['row', 'selection', 'reader'], 'exportEml')) };
+  }
   return next;
 }
 
@@ -2056,7 +2060,7 @@ export const useSettingsStore = create(
     }),
     {
       name: 'mailvault-settings',
-      version: 23,
+      version: 24,
       storage: createJSONStorage(() => safeStorage),
       migrate: migrateSettings,
       // See _mergePersistedSettings above for why the shortcut map gets its

@@ -3,6 +3,7 @@ import { bareContentId } from '../utils/cidRefs';
 import { partUrl } from '../mobile/inlineImages';
 import { daemonCall as rpc, DaemonError, shareFile } from '../mobile/transport';
 import { MAX_APPLY } from '../mobile/store';
+import { isImportUid } from '../utils/importUid';
 import { SHELL, invoke as shellInvoke } from './shell';
 import { flushSafeStorage } from './storage';
 export { DaemonError };
@@ -32,7 +33,9 @@ export function header(row,account,folder){
   if(row.flagged)flags.push('\\Flagged');
   return {...row,_accountId:account.id,_accountEmail:account.email,_mailbox:folder,
     from:{name:row.fromName||'',address:row.fromAddress||''},date:new Date(row.dateMs).toISOString(),
-    has_attachments:!!row.hasAttachments,flags,source:'server',previewText:row.snippet};
+    has_attachments:!!row.hasAttachments,flags,previewText:row.snippet,
+    // The engine's uid for a message only its archive holds: the server's copy is gone.
+    ...(isImportUid(row.uid)?{source:'local-only',isArchived:true,serverDeleted:true}:{source:'server'})};
 }
 export async function body(accountId,folder,uid){
   const result=await rpc('mobile.message.body',{accountId,folder,uid:Number(uid)});
@@ -331,7 +334,36 @@ async function setFlags({account,mailbox,uid,uids=[uid],flags=[],action='add'}){
   if(!done.length)throw new DaemonError('errors.flagNotConfirmed','GONE');
   return {success:true,done,skipped:[]};
 }
+// Archive: the engine keeps the message's whole .eml in the app's own storage (`mobile.archive.*`),
+// the phone's vault. In steps, so the progress moves and Cancel stops between two.
+const ARCHIVE_STEP=10;
+let archiveRun=0;
+async function archiveEmails({accountId,mailbox,uids}){
+  const run=++archiveRun;
+  const {emit}=await import('@tauri-apps/api/event');
+  let completed=0,errors=0,lastError=null;
+  for(let i=0;i<uids.length&&run===archiveRun;i+=ARCHIVE_STEP){
+    const {archived,failed}=await rpc('mobile.archive.add',{accountId,folder:mailbox,uids:uids.slice(i,i+ARCHIVE_STEP)});
+    completed+=archived.length;
+    errors+=failed.length;
+    lastError=failed.at(-1)?.error??lastError;
+    await emit('archive-progress',{operation:'archive',accountId,mailbox,completed,errors,lastUid:archived.at(-1)??null}).catch(()=>{});
+  }
+  return {completed,errors,lastError};
+}
+const unarchive={to:'mobile.archive.remove',params:p=>({accountId:p.accountId,folder:p.mailbox,uids:(p.uids??[p.uid]).map(Number)})};
+// The phone's rows and their custody come with its lists (workspace.js): unknown here, so the
+// desktop's readers keep what the store holds.
+const heldByList=async()=>null;
 export const PHONE={
+  'archive_emails':archiveEmails,
+  'cancel_archive':async()=>{archiveRun++;return {success:true}},
+  'maildir_delete':unarchive,
+  'maildir_delete_many':unarchive,
+  'vault_uid_sets':{to:'mobile.archive.list',params:p=>({accountId:p.accountId,folder:p.mailbox}),reply:r=>({saved:r.uids,archived:r.uids})},
+  'vault_light_rows':heldByList,
+  'local_index_read':heldByList,
+  'maildir_repair_generation':heldByList,
   'imap_set_flags':setFlags,
   'imap_set_flags_batch':setFlags,
   'views.list':{params:()=>({}),reply:field('views')},
@@ -348,7 +380,7 @@ export const PHONE={
   'views.evaluate':evaluateView,
   // The phone holds no attachment text: `withAttachments` asks nothing more.
   'views.keywords':{params:p=>({accountId:p.accountId,folder:p.mailbox,uid:p.uid})},
-  // Read source: the server's copy (the phone keeps the parts, not the file).
+  // Read source and Export .eml: the archived file, or the server's copy of a message not archived.
   'maildir_read_raw_source':{to:'mobile.message.raw',params:item,reply:field('b64')},
   'views.keyword_detail':same,
   'views.delete':same,
@@ -460,7 +492,7 @@ export const PHONE={
   'folders.status':folderStatus,
   'counts.unread':unreadCounts,
   'deleted.list':deletedList,
-  // The phone recovers to the server only: it keeps no vault to recover into (DeletedEmailsSettings
+  // The phone recovers to the server only, never into its archive (DeletedEmailsSettings
   // offers no "Recover locally" there).
   'deleted.recover':async p=>{
     if(p.target==='local')throw unsupported('deleted.recover local');
@@ -537,14 +569,14 @@ export const PHONE={
 };
 
 // Desktop methods the phone has no counterpart for by design, by name prefix: the desktop's own
-// storage, archive and window machinery, which the engine replaces with its own.
+// storage and window machinery, which the engine replaces with its own.
 export const DESKTOP_ONLY=[
   /^abd\./,/^backup/,/^bulk/,/_bulk_delete$/,/^portable\./,/^render\./,/^snapshot\./,/^daemon\./,/^maildir_/,
   /^vault_/,/migration/,/^storage_format_/,/^storage_reclaim_space$/,/^custody/,/^(load|save|delete)_(email|mailbox)_cache/,
   /^load_email_cache/,/^clear_email_cache$/,/^list_cached_uids$/,/^local_index_/,/^graph_/,/^imap_/,/^smtp_/,/^oauth2_/,
   /^op_journal_/,/_pending_operation$/,/^folder_move\./,/^(export|import)_backup$/,/^mbox_/,/^import_mbox$/,
   /^export_mbox_all$/,/^mail_import_/,/^search_index_/,/^fonts\./,/^keychain\./,/^policy\./,/^pipeline\./,
-  /^start_restore$/,/^cancel_restore$/,/^archive_emails$/,/^cancel_archive$/,/^verify_archived_emails$/,
+  /^start_restore$/,/^cancel_restore$/,/^verify_archived_emails$/,
   /^header_cache_month_histogram$/,/^get_folder_mappings$/,/^(list|count|delete)_local_folder/,/^ping$/,
   // preview/workspace.js replaces performSearch; the desktop UI switches transport through the
   // shell command `accounts_switch_transport`, never this daemon method.

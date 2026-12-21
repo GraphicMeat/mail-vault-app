@@ -57,7 +57,7 @@ export const SHELL_DESKTOP_ONLY=[
   /^mailto_(default_status|make_default)$/,/^set_autostart$/,
   // The phone updates through its app store; no DMG, no update track.
   /^check_for_updates_now$/,/^set_update_track$/,/^install_pending_update$/,/^check_running_from_dmg$/,
-  // Desktop storage: no Maildir (initBasic and keychain.js skip it on the phone), no vault, no backup folder
+  // Desktop storage: no Maildir (initBasic and keychain.js skip it on the phone; the engine keeps the archive), no backup folder
   // (Backup is a desktop-notice page), no accounts.json fallback (the bridge's accounts.* answer).
   /^get_app_data_dir$/,/^vault_(inspect_folder|reset)$/,/^backup_/,/^list_mailboxes$/,/^accounts_fallback$/,
   // The engine keeps the secrets: the bridge answers credentials.get with none, so the shell's own
@@ -136,9 +136,9 @@ export async function shareTransfer({password,accountIds}){
   }
 }
 
-const EXPORT_TYPES={png:'image/png',html:'text/html'};
+const EXPORT_TYPES={png:'image/png',html:'text/html',eml:'message/rfc822'};
 /** A message export on the phone (exportSaver): the engine writes the file where the share sheet
- * (`share`) or the system viewer takes it from. PNG and HTML, the formats desktop exports. */
+ * (`share`) or the system viewer takes it from. PNG, HTML and an archived message's .eml, the formats desktop exports. */
 export async function shareExport(file,share){
   const mime=EXPORT_TYPES[String(file.name).split('.').pop().toLowerCase()];
   if(!mime)throw unsupported('export of '+file.name);

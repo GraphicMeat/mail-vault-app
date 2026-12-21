@@ -45,6 +45,7 @@ export const MESSAGE_ACTIONS = Object.freeze({
   snooze: { op: 'pickSnooze', picker: () => true },
   tag: { op: 'tag', args: (_ctx, entry) => [entry.params.tagId] },
   export: { op: 'export' },
+  exportEml: { op: 'exportEml' },
   unsubscribe: { op: 'unsubscribe', closesFirst: true },
   goToMailbox: { op: 'goToMailbox', closesFirst: true },
   // Closes first: the APPEND runs on, the menu never waits for the server.

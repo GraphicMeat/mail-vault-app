@@ -256,10 +256,15 @@ pub(crate) fn capture(
             Some(d) => (d.id, true),
             None => (store::new_id(), false),
         };
-        if downloads_held(shared, account) {
+        // The archive's copy needs no download.
+        let archived = match crate::archive::read(shared, account, &folder.path, *uid) {
+            Err(Fail::Code(_, why)) => return Ok(Captured::Refused(why)),
+            out => out?,
+        };
+        if archived.is_none() && downloads_held(shared, account) {
             return Ok(Captured::Held);
         }
-        let raw = match backend.raw(folder, *uid) {
+        let raw = match archived.map_or_else(|| backend.raw(folder, *uid), |raw| Ok(Some(raw))) {
             Ok(Some(raw)) => raw,
             Ok(None) => continue,
             // The server answered no (not the network, the sign-in or a timeout).
@@ -283,6 +288,20 @@ pub(crate) fn capture(
         record(&id)?;
     }
     Ok(Captured::Ready)
+}
+
+/// The bin's copy of a message only the phone holds (`archive.rs`), before it is dropped.
+pub(crate) fn keep(shared: &Shared, account: &str, folder: &str, uid: u32, raw: &[u8]) -> Result<(), String> {
+    let data = dir(shared).ok_or("no data directory")?;
+    let Local { message_id, flags, row } = local_rows(shared, account, folder, &[uid])
+        .map_err(|_| "reading the row")?
+        .remove(&uid)
+        .unwrap_or(Local { message_id: None, flags: Vec::new(), row: json!({}) });
+    let message_id = message_id.or_else(|| mailvault_core::maildir::message_id_key(raw));
+    let id = store::new_id();
+    store::write_eml_durable(&data, &id, raw)?;
+    let c = Capture { account_id: account, mailbox: folder, uid, message_id: message_id.as_deref(), flags: &flags, row: &row, deleted_at: now_ms() };
+    shared.app_db.with(|conn| store::insert_captured(conn, &id, &c, true)).inspect_err(|_| store::remove_eml(&data, &id))
 }
 
 /// Whether `found` (a message a Message-ID lookup turned up) is the message bin row `row` kept,
@@ -373,7 +392,7 @@ fn owed(shared: &Shared) -> Result<Vec<String>, String> {
     shared
         .read(|c| {
         let mut st = c.prepare_cached(
-            "SELECT j.value FROM pending_actions p, json_each(p.arg, '$.bin') j WHERE p.kind = 'delete' AND j.type = 'text'
+            "SELECT j.value FROM pending_actions p, json_each(p.arg, '$.bin') j WHERE p.kind IN ('delete', 'purge') AND j.type = 'text'
              UNION
              SELECT json_extract(arg, '$.binId') FROM pending_actions WHERE kind = ?1 AND json_extract(arg, '$.binId') IS NOT NULL",
         )?;
@@ -527,7 +546,7 @@ pub(crate) fn recover(engine: &Engine, params: Value) -> Result<Value, RpcError>
             .write(|c| {
                 // The delete that captured it is still owed: it would take the message again.
                 let owed: bool = c.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM pending_actions p, json_each(p.arg, '$.bin') j WHERE p.kind = 'delete' AND j.value = ?1)",
+                    "SELECT EXISTS(SELECT 1 FROM pending_actions p, json_each(p.arg, '$.bin') j WHERE p.kind IN ('delete', 'purge') AND j.value = ?1)",
                     [id],
                     |r| r.get(0),
                 )?;

@@ -177,7 +177,7 @@ pub(crate) fn cancel(engine: &Engine, params: Value) -> Result<Value, RpcError> 
         return Err(RpcError::Internal("the message is still being moved to Snoozed".into()));
     }
     let outcome = match backend::open(shared, &row.account_id) {
-        Ok(mut b) => wake_row(b.as_mut(), &row),
+        Ok(mut b) => wake_row(shared, b.as_mut(), &row),
         Err(Fail::Gone) => WakeOutcome::NotFound,
         Err(e) => WakeOutcome::Wait(fail_text(&e)),
     };
@@ -189,7 +189,7 @@ pub(crate) fn cancel(engine: &Engine, params: Value) -> Result<Value, RpcError> 
 }
 
 /// One due row's wake.
-fn wake_row(b: &mut dyn backend::Backend, row: &store::Snooze) -> WakeOutcome {
+fn wake_row(shared: &Shared, b: &mut dyn backend::Backend, row: &store::Snooze) -> WakeOutcome {
     let found = match b.find_message_id(&row.snoozed_mailbox, &row.message_id) {
         Ok(f) => f,
         Err(e) => return WakeOutcome::Transient(fail_text(&e)),
@@ -201,7 +201,13 @@ fn wake_row(b: &mut dyn backend::Backend, row: &store::Snooze) -> WakeOutcome {
         let _ = b.apply(&FolderRow::new(&row.snoozed_mailbox, None), Kind::Unseen, &[uid], None, None, &mut || Ok(()));
     }
     match b.move_found(&row.snoozed_mailbox, handle, &row.from_mailbox) {
-        Ok(()) => WakeOutcome::Woken,
+        Ok(()) => {
+            // An archived message's file goes back with it.
+            if crate::archive::moved_by_id(shared, &row.account_id, &row.snoozed_mailbox, &row.from_mailbox, &row.message_id).is_err() {
+                shared.log(&format!("[snooze] {}: the archive did not follow", row.account_id));
+            }
+            WakeOutcome::Woken
+        }
         Err(e) => WakeOutcome::Transient(fail_text(&e)),
     }
 }
@@ -378,7 +384,7 @@ pub(crate) fn wake_due(shared: &Shared, now: i64) -> usize {
         };
         for r in &rows {
             let Some(_claim) = still_due(shared, r) else { continue };
-            let outcome = wake_row(b.as_mut(), r);
+            let outcome = wake_row(shared, b.as_mut(), r);
             if matches!(outcome, WakeOutcome::Woken) {
                 woke += 1;
             }

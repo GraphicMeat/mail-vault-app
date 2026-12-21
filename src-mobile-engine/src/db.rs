@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub const DB_FILE: &str = "mobile.db";
-pub const SCHEMA_VERSION: u32 = 11;
+pub const SCHEMA_VERSION: u32 = 12;
 const READERS: usize = 2;
 /// The longest a bulk writer waits for waiting taps to go first ([`Shared::let_writers_in`]).
 const LET_IN_MAX: std::time::Duration = std::time::Duration::from_millis(20);
@@ -251,6 +251,7 @@ DELETE FROM sync_state WHERE folder <> '#limits' AND account_id IN (SELECT id FR
 
 /// Every table any schema version created; a rebuild drops them all (their indexes go with them).
 const ALL_TABLES: &[&str] = &[
+    "archived",
     "contacts",
     "message_addr",
     "body_retry",
@@ -274,6 +275,7 @@ const ALL_TABLES: &[&str] = &[
 /// The tables that hold one account's rows, keyed by `account_id`; removing the account empties
 /// them. `accounts` (keyed by `id`) and `settings` (global) are not in it.
 pub(crate) const PER_ACCOUNT_TABLES: &[&str] = &[
+    "archived",
     "pending_actions",
     "contacts",
     "message_addr",
@@ -822,6 +824,9 @@ fn try_open(path: &Path, rebuilt: bool) -> Result<Db, OpenFail> {
         }
         if found < 11 {
             tx.execute_batch(&crate::contacts::v10_to_v11())?;
+        }
+        if found < 12 {
+            tx.execute_batch(crate::archive::V11_TO_V12)?;
         }
         // In the same transaction, so a crash cannot leave a new store without it (a later open
         // would take it for one from before the setting). A new file (version 0) is a new install,

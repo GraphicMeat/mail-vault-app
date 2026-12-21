@@ -7,6 +7,7 @@
 //! attachment); its insides are not walked.
 
 use super::{patient, select_mailbox, uid_still_present, ImapSession};
+use mailparse::MailHeaderMap;
 use imap_proto::types::{AttributeValue, BodyContentCommon, BodyContentSinglePart, BodyStructure, ContentEncoding, SectionPath};
 
 /// One leaf part of a message.
@@ -91,6 +92,40 @@ fn push_leaf(bs: &BodyStructure, section: String, out: &mut Vec<PartInfo>) {
             .filter(|id| !id.is_empty()),
         disposition: disposition.map(|d| d.ty.to_ascii_lowercase()),
     });
+}
+
+/// The same parts read from the whole message (a kept `.eml`), each with its bytes already
+/// decoded: `encoding` is `binary` and `size` the decoded length.
+pub fn eml_parts(raw: &[u8]) -> Result<Vec<(PartInfo, Vec<u8>)>, String> {
+    let mail = mailparse::parse_mail(raw).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    eml_leaves(&mail, "", &mut out)?;
+    Ok(out)
+}
+
+fn eml_leaves(part: &mailparse::ParsedMail, section: &str, out: &mut Vec<(PartInfo, Vec<u8>)>) -> Result<(), String> {
+    // A forwarded message is a leaf, as in `parts_of`.
+    if part.ctype.mimetype.starts_with("multipart/") {
+        for (i, child) in part.subparts.iter().enumerate() {
+            let n = if section.is_empty() { (i + 1).to_string() } else { format!("{section}.{}", i + 1) };
+            eml_leaves(child, &n, out)?;
+        }
+        return Ok(());
+    }
+    let header = |name: &str| part.headers.as_slice().get_first_value(name);
+    let bytes = part.get_body_raw().map_err(|e| e.to_string())?;
+    let info = PartInfo {
+        section: if section.is_empty() { "1" } else { section }.to_string(),
+        mime: part.ctype.mimetype.to_ascii_lowercase(),
+        filename: crate::mime::attachment_filename(part).filter(|n| !n.trim().is_empty()),
+        size: bytes.len() as u32,
+        encoding: "binary".into(),
+        charset: part.ctype.params.get("charset").cloned(),
+        content_id: header("Content-ID").map(|id| id.trim().trim_start_matches('<').trim_end_matches('>').to_string()).filter(|id| !id.is_empty()),
+        disposition: header("Content-Disposition").map(|d| d.split(';').next().unwrap_or("").trim().to_ascii_lowercase()).filter(|d| !d.is_empty()),
+    };
+    out.push((info, bytes));
+    Ok(())
 }
 
 /// `1.2` -> `[1, 2]`; anything but dot-separated positive numbers is refused.
@@ -319,6 +354,28 @@ pub fn decode_text(bytes: &[u8], charset: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eml_parts_number_the_leaves_as_the_server_does() {
+        let raw = b"Subject: s\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n\
+Content-Type: multipart/alternative; boundary=c\r\n\r\n--c\r\nContent-Type: text/plain\r\n\r\nhi\r\n--c\r\n\
+Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\nPGI+\r\n--c--\r\n--b\r\n\
+Content-Type: message/rfc822\r\n\r\nSubject: inner\r\nContent-Type: text/plain\r\n\r\nx\r\n--b\r\n\
+Content-Type: image/png; name=\"p.png\"\r\nContent-ID: <pic@x>\r\nContent-Disposition: INLINE\r\n\
+Content-Transfer-Encoding: base64\r\n\r\nAAEC\r\n--b--\r\n";
+        let parts = eml_parts(raw).unwrap();
+        let named: Vec<_> = parts.iter().map(|(p, _)| (p.section.as_str(), p.mime.as_str())).collect();
+        assert_eq!(named, [("1.1", "text/plain"), ("1.2", "text/html"), ("2", "message/rfc822"), ("3", "image/png")]);
+        assert_eq!(parts[1].1, b"<b>");
+        assert_eq!(parts[1].0.charset.as_deref(), Some("UTF-8"));
+        assert!(parts[2].1.starts_with(b"Subject: inner"));
+        let (png, bytes) = &parts[3];
+        assert_eq!((png.filename.as_deref(), png.content_id.as_deref(), png.disposition.as_deref()), (Some("p.png"), Some("pic@x"), Some("inline")));
+        assert_eq!((bytes.as_slice(), png.size, png.encoding.as_str()), (&[0u8, 1, 2][..], 3, "binary"));
+        // A message with no parts is section 1.
+        let plain = eml_parts(b"Subject: s\r\n\r\nhello\r\n").unwrap();
+        assert_eq!((plain.len(), plain[0].0.section.as_str(), plain[0].0.mime.as_str()), (1, "1", "text/plain"));
+    }
 
     #[test]
     fn transfer_decoding() {

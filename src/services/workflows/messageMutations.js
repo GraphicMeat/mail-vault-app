@@ -621,6 +621,8 @@ function _removalContext(state, uidOrKey, location) {
 }
 
 export async function removeLocalEmail(uidOrKey, location = null) {
+  // The phone's account ids are not the uuids `deleteLocalEmail` reads out of a local id.
+  if (import.meta.env.ARIA_PHONE) return removeLocalEmails([{ uid: uidOrKey, location }]);
   const { useMailStore } = await import('./boundStore');
   const context = _removalContext(useMailStore.getState(), uidOrKey, location);
   if (!context) return;
@@ -661,6 +663,8 @@ export async function removeLocalEmails(targets) {
     try {
       await send('maildir_delete_many', { accountId: group.accountId, mailbox: group.mailbox, uids: group.uids.map(Number) });
     } catch (e) {
+      // The phone has no such read: its rows are the list's, so a refusal is the caller's to say.
+      if (import.meta.env.ARIA_PHONE) throw e;
       // The read below reports what the vault still holds either way.
       console.warn('[removeLocalEmails] vault delete failed:', group.accountId, group.mailbox, e);
     }
@@ -3301,8 +3305,16 @@ export async function deleteSelectedFromServer() {
 // reader row pass its captured Scope; a selection uses its retained companion.
 export function purgeEverywhere(keys, opts = {}) {
   const state = nativePurgeStore.getState();
+  if (import.meta.env.ARIA_PHONE) return _phonePurge(state, opts.scope?.keys ?? keys);
   const scope = opts.scope || captureBulkScope(keys, state, opts.rows);
   return _nativePurge(scope, opts);
+}
+
+// The phone's engine takes the server's copy and the archived file in one action, and retries it
+// from its own queue (preview/workspace.js act).
+async function _phonePurge(state, keys) {
+  await state.deleteMessages(keys.map(key => ({ key })), { everywhere: true });
+  return { deleted: keys.length, failed: 0, queuedBackup: 0, needsResync: 0 };
 }
 
 // The native manager runs one operation at a time and throws for a second.

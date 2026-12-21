@@ -544,12 +544,18 @@ fn switch_to_imap(engine: &Engine, id: &str, acct: &AccountRow, cred: &Credentia
     shared.secrets().set(id, &secret).map_err(|e| (Code::Invalid, format!("secret store: {}", scrub(&e, &[&secret]))))?;
     shared
         .write(|c| {
+            // What the phone archived stays, in the inbox, as its own copies (`archive.rs`). While the
+            // account is still Graph's: bodies under Graph's part names go.
+            crate::archive::rehome(c, id)?;
             c.execute(
                 "UPDATE accounts SET kind = 'imap', imap_host = ?2, imap_port = ?3, security = ?4, smtp_host = ?5, smtp_port = ?6,
                  smtp_security = ?7, needs_auth = 0 WHERE id = ?1",
                 rusqlite::params![id, row.imap_host, row.imap_port, row.security, row.smtp_host, row.smtp_port, row.smtp_security],
             )?;
-            for t in ["attachments", "bodies", "messages", "folders", "remote_ids", "uid_seq", "sync_state", "body_retry"] {
+            for t in ["attachments", "bodies", "messages", "body_retry"] {
+                c.execute(&format!("DELETE FROM {t} WHERE account_id = ?1 AND uid < 3221225472"), [id])?;
+            }
+            for t in ["folders", "remote_ids", "uid_seq", "sync_state"] {
                 c.execute(&format!("DELETE FROM {t} WHERE account_id = ?1"), [id])?;
             }
             crate::background::forget(c, id)?;
@@ -557,6 +563,7 @@ fn switch_to_imap(engine: &Engine, id: &str, acct: &AccountRow, cred: &Credentia
         })
         .map_err(|e| (Code::Invalid, e.to_string()))?;
     crate::search::forget_account(shared, id);
+    let _ = crate::archive::index_own(shared, id, "INBOX");
     crate::offline::forget_account(shared, id);
     shared.log(&format!("[oauth] {id}: switched from Graph to IMAP"));
     Ok(row)

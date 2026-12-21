@@ -630,6 +630,8 @@ pub(crate) fn remove(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     crate::oauth::forget(engine.shared(), &p.account_id);
     // Its offline attachments.
     crate::offline::forget_account(engine.shared(), &p.account_id);
+    // Its archive.
+    crate::archive::forget_account(engine.shared(), &p.account_id);
     // Its kept export assets, as its bodies went with its rows.
     crate::remote_asset::forget_account(engine.cache_dir(), &p.account_id);
     crate::outbox::release_dirs(engine.shared(), engine.cache_dir(), &dirs);

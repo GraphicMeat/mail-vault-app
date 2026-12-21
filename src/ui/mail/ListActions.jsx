@@ -130,7 +130,7 @@ export function ListToolbar({
       {/* Searching has already narrowed the list to the hits, so "select
             messages" means those hits — the bulk modal asks a different
             question (a date range over the whole mailbox) and cannot see the
-            search at all. */}
+            search at all. The phone has no bulk modal. */}
       {EditMessages && !isExplorer && emailListGrouping !== 'sender' ? (
         <EditMessages
           active={editingList || selectedEmailIds.size > 0}
@@ -147,7 +147,7 @@ export function ListToolbar({
           className="shrink-0"
           title={allSelected ? t('workspace.clearSelection') : t('workspace.selectMessages')}
           aria-label={allSelected ? t('workspace.clearSelection') : t('workspace.selectMessages')}
-          onClick={() => (allSelected ? clearSelection() : searchActive ? selectAllShown() : openBulkModal())}
+          onClick={() => (allSelected ? clearSelection() : searchActive || import.meta.env.ARIA_PHONE ? selectAllShown() : openBulkModal())}
         >
           {allSelected ? <CheckSquare size={18} className="text-mail-accent-text" /> : <Square size={18} />}
         </Button>

@@ -69,7 +69,7 @@ fn the_store_is_schema_11() {
     let tmp = tempfile::tempdir().unwrap();
     drop(open(tmp.path()));
     let v: i64 = raw(tmp.path()).query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(v, 11);
+    assert_eq!(v, 12);
 }
 
 /// A contact appears with the first message from the address, keeps the newest name and date,
