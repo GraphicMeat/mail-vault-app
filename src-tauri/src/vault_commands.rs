@@ -149,6 +149,7 @@ pub(crate) fn vault_move_finish(
     let move_id = copy_reply.get("moveId").and_then(|v| v.as_str()).unwrap_or_default().to_string();
 
     let data_dir = mailvault_core::paths::app_data_dir().map_err(|e| e.to_string());
+    let before = data_dir.as_ref().ok().map(|dir| (dir.clone(), external_location::snapshot(dir, external_location::SLOT_VAULT)));
     let bookmark_result = data_dir.and_then(|data_dir| match new_path {
         Some(p) => external_location::save_external_location(&data_dir, external_location::SLOT_VAULT, p).map(|_| ()),
         None => external_location::clear_external_location(&data_dir, external_location::SLOT_VAULT),
@@ -193,6 +194,15 @@ pub(crate) fn vault_move_finish(
         drop(suspended);
         Ok(merged)
     } else {
+        // The mail stayed where it was, so the saved location goes back too:
+        // the daemon reads it at its next start, and would otherwise open the
+        // copy this move left behind.
+        if let Some((dir, before)) = before {
+            if let Err(e) = external_location::restore(&dir, external_location::SLOT_VAULT, before) {
+                tracing::error!("the storage location before the failed move was not restored: {e}");
+            }
+            vault::resolve(app_handle);
+        }
         drop(suspended);
         daemon_vault_lifecycle_call(app_handle, "vault_reopen", std::time::Duration::from_secs(60));
         match new_status {

@@ -66,6 +66,27 @@ fn put_bookmark(app_data_dir: &std::path::Path, slot: &str, bytes: &[u8]) -> Res
     with_app_db(app_data_dir, |conn| locations::save_bookmark(conn, slot, bytes))
 }
 
+/// A slot as it stood before a change that may have to be taken back.
+pub struct SlotSnapshot {
+    meta: Option<locations::Saved>,
+    bookmark: Option<Vec<u8>>,
+}
+
+pub fn snapshot(app_data_dir: &std::path::Path, slot: &str) -> SlotSnapshot {
+    SlotSnapshot { meta: saved(app_data_dir, slot), bookmark: saved_bookmark(app_data_dir, slot) }
+}
+
+pub fn restore(app_data_dir: &std::path::Path, slot: &str, before: SlotSnapshot) -> Result<(), String> {
+    clear_external_location(app_data_dir, slot)?;
+    if let Some(bookmark) = before.bookmark {
+        put_bookmark(app_data_dir, slot, &bookmark)?;
+    }
+    if let Some(meta) = before.meta {
+        put_meta(app_data_dir, slot, &meta.display_path, &meta.platform, meta.legacy);
+    }
+    Ok(())
+}
+
 use mailvault_core::clock::now_ms_u64 as now_millis;
 
 fn needs_reauth_location(display_path: String, err: String) -> ExternalLocation {
@@ -340,6 +361,11 @@ pub fn save_external_location(app_data_dir: &std::path::Path, slot: &str, path: 
             }
             Err(e) => {
                 warn!("[external_location] Failed to create bookmark for {}: {}", path, e);
+                // The daemon takes the vault slot's path as its root at the next
+                // start, bookmark or not: a refused folder must leave no trace.
+                if slot == SLOT_VAULT {
+                    return Err(e);
+                }
                 // Save metadata anyway so user sees the path in UI
                 put_meta(app_data_dir, slot, path, "macos", false);
                 return Ok(needs_reauth_location(path.to_string(), e));
@@ -662,5 +688,43 @@ mod open_with_tests {
         }
         let _ = Command::new("pkill").args(["-x", "TextEdit"]).status();
         assert!(windows.contains(stem), "TextEdit windows: {windows:?}");
+    }
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use super::*;
+
+    fn vault_path(dir: &std::path::Path) -> Option<String> {
+        with_app_db(dir, |conn| Ok(locations::display_path(conn, SLOT_VAULT))).unwrap()
+    }
+
+    /// macOS refuses a bookmark to a folder that does not exist.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_refused_vault_folder_leaves_no_path_for_the_daemon() {
+        let dir = tempfile::tempdir().unwrap();
+        let gone = dir.path().join("not-here");
+        assert!(save_external_location(dir.path(), SLOT_VAULT, &gone.to_string_lossy()).is_err());
+        assert_eq!(vault_path(dir.path()), None);
+    }
+
+    #[test]
+    fn restore_puts_the_slot_back_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let empty = snapshot(dir.path(), SLOT_VAULT);
+        put_bookmark(dir.path(), SLOT_VAULT, b"old").unwrap();
+        put_meta(dir.path(), SLOT_VAULT, "/old", "macos", false);
+        let before = snapshot(dir.path(), SLOT_VAULT);
+        put_bookmark(dir.path(), SLOT_VAULT, b"new").unwrap();
+        put_meta(dir.path(), SLOT_VAULT, "/new", "macos", false);
+
+        restore(dir.path(), SLOT_VAULT, before).unwrap();
+        assert_eq!(vault_path(dir.path()).as_deref(), Some("/old"));
+        assert_eq!(saved_bookmark(dir.path(), SLOT_VAULT).as_deref(), Some(&b"old"[..]));
+
+        restore(dir.path(), SLOT_VAULT, empty).unwrap();
+        assert_eq!(vault_path(dir.path()), None);
+        assert_eq!(saved_bookmark(dir.path(), SLOT_VAULT), None);
     }
 }
