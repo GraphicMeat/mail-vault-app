@@ -394,6 +394,9 @@ export const Spin = function Spin({ value, label, onStep, onType, testId }) {
           <Group className="flex items-center gap-0.5">
             <Input
               data-testid={testId}
+              // With no minimum (a step below 00 borrows from the hours) React Aria asks an
+              // iPhone for letters, to have a minus sign.
+              inputMode="numeric"
               onFocus={(e) => e.target.select()}
               className="w-11 h-9 text-center text-lg tabular-nums text-mail-text bg-mail-bg border border-mail-border rounded-md"
             />

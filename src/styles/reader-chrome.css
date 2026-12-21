@@ -7,10 +7,16 @@
 .email-action-bar .quick-actions { flex: 1 0 auto; }
 .email-action-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 6px 9px; border-radius: 6px; font-size: 12px; line-height: 1.4; color: var(--quick-action-color, var(--mail-text-muted)); white-space: nowrap; }
 .email-action-button svg { flex-shrink: 0; }
-.email-action-button:hover:not(:disabled), .email-action-button[aria-expanded="true"] { background: var(--mail-surface-hover); color: var(--quick-action-color, var(--mail-text)); }
+.email-action-button[aria-expanded="true"] { background: var(--mail-surface-hover); color: var(--quick-action-color, var(--mail-text)); }
+/* iOS leaves :hover on the last thing tapped: only a real pointer lights a button. */
+@media (hover: hover) {
+  .email-action-button:hover:not(:disabled) { background: var(--mail-surface-hover); color: var(--quick-action-color, var(--mail-text)); }
+}
 .email-action-button:disabled { opacity: .5; }
 .email-action-primary { background: var(--mail-accent-tint); color: var(--mail-accent-text); }
-.email-action-danger:hover:not(:disabled) { color: var(--mail-danger); }
+@media (hover: hover) {
+  .email-action-danger:hover:not(:disabled) { color: var(--mail-danger); }
+}
 /* Two columns only where each holds a name beside its four buttons (21.5rem), else one. Never three. */
 .attachment-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(21.5rem, 50% - 4px)), 1fr)); }
 .email-plain-body { padding: 24px; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }

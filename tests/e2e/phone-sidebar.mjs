@@ -83,6 +83,48 @@ async function checkReaderActions(page, request) {
   await page.getByTestId('compose-modal').waitFor({ state: 'hidden' });
 }
 
+// iOS keeps the page's own size under the keyboard and shrinks the visual viewport alone.
+const setKeyboard = (page, height) => page.evaluate((keyboard) => {
+  const viewport = window.visualViewport;
+  Object.defineProperty(viewport, 'height', { configurable: true, get: () => window.innerHeight - keyboard });
+  viewport.dispatchEvent(new Event('resize'));
+}, height);
+
+async function checkAboveKeyboard(page, name, targets) {
+  const { height } = page.viewportSize();
+  const keyboard = 260;
+  await setKeyboard(page, keyboard);
+  await pageShots(page, 'phone-keyboard').shot(name);
+  for (const target of targets) {
+    const box = await bounds(target);
+    assert.ok(box.y >= 0 && box.bottom <= height - keyboard, name + ' under the keyboard ' + JSON.stringify(box));
+  }
+  await setKeyboard(page, 0);
+}
+
+async function checkSendLaterKeyboard(page) {
+  await page.getByTestId('compose-schedule-toggle').tap();
+  const hours = page.getByTestId('compose-later-hours');
+  await hours.waitFor();
+  assert.equal(await hours.getAttribute('inputmode'), 'numeric');
+  await checkAboveKeyboard(page, 'send-later', [
+    page.locator('.filter-dialog header'), hours, page.getByTestId('compose-later-minutes'),
+  ]);
+  await page.locator('.filter-dialog header').getByRole('button').tap();
+  await page.locator('.filter-dialog').waitFor({ state: 'hidden' });
+}
+
+async function checkNewFolderKeyboard(page) {
+  await page.evaluate(async () => (await window.loadFolderOpsStore()).useFolderOpsStore.getState().openNewFolder(null));
+  const field = page.getByTestId('folder-name-input');
+  await field.waitFor();
+  await field.fill('Receipts');
+  const dialog = page.locator('.mail-dialog').filter({ has: field });
+  await checkAboveKeyboard(page, 'new-folder', [field, dialog.getByRole('button', { name: 'Create' })]);
+  await dialog.getByRole('button', { name: 'Cancel' }).tap();
+  await field.waitFor({ state: 'hidden' });
+}
+
 async function checkFocus(page, drawer) {
   const button = drawer.getByTestId('focus-button');
   await button.tap();
@@ -213,12 +255,14 @@ async function checkPhone(browser, url, width, height, layout) {
     await page.getByTestId('compose-subject').waitFor();
     assert.equal(await page.getByTestId('compose-subject').inputValue(), '');
     if (duo) assert.equal(await page.locator('.duo-toolbar').isVisible(), false);
+    else await checkSendLaterKeyboard(page);
     await page.getByTestId('compose-close').tap();
     await page.getByTestId('compose-modal').waitFor({ state: 'hidden' });
 
     await menu.tap();
     const badge = drawer.getByTestId('view-count-v1');
     await badge.waitFor();
+    if (!duo) await checkNewFolderKeyboard(page);
     // The desktop footer assertion accepts a WebDriver-style script executor.
     await assertSidebarFooter({ execute: (script) => page.evaluate(script) }, 44);
     assert.equal(await drawer.locator('.sidebar-version').count(), 0);

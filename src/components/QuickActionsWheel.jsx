@@ -37,6 +37,8 @@ import "../styles/quick-actions.css";
 
 const DESTRUCTIVE = new Set(["delete", "deleteServer", "deleteEverywhere"]);
 const UNSAFE_FAVORITE = new Set([...DESTRUCTIVE, "unarchive"]);
+// Two sides of one state: a selection's sheet lists only a side some ticked message needs.
+const PAIRED = new Set(["archive", "unarchive", "markRead", "markUnread", "star", "unstar"]);
 const PAGE_SIZE = 8;
 // A spacer's narrowest, and the menu trigger an overflowing bar ends in: 44px in a phone's
 // reader (responsive.css), 32px in the selection bar.
@@ -372,13 +374,15 @@ export function QuickActionsConfigured({
     `${entry.id}:${available.get(entry.id)?.hidden ? "" : available.get(entry.id)?.label}`
   ).join("|");
   const inlineOverflow = mode === "inline" && configured.length > maxInline;
-  const remaining = atPointer
+  const remaining = (atPointer
     ? configured
     : mode === "favorite-menu"
     ? configured.filter((item) => item !== favorite)
     : mode === "inline"
     ? configured.slice(maxInline)
-    : configured;
+    : configured
+  ).filter((item) => !(sheet && surface === "selection" && !preview &&
+    item.descriptor.disabled && PAIRED.has(item.entry.action)));
   const items = new Map(configured.map((item) => [item.entry.id, item]));
   const drawn = drawnQuickActions(entries, (entry) => items.has(entry.id));
   // The bar's run: up to the first action that does not fit, no mark left hanging before More.
@@ -444,7 +448,7 @@ export function QuickActionsConfigured({
   const triggerText = triggerLabel ||
     (surface === "reader" ? t("email.sender.more") : t("quickActions.title"));
   const shouldShowMenu = mode === "menu" || mode === "radial" ||
-    mode === "favorite-menu" || inlineOverflow;
+    mode === "favorite-menu" || (inlineOverflow && remaining.length > 0);
   const availableInlineWidth = inlineAvailableWidth ?? parentAvailableWidth;
   // A reader's bar fills its row, so its own box is the room. A new width measures again
   // from every action shown: a bubble's bar is only as wide as what it holds.

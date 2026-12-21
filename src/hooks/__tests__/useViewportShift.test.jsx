@@ -90,6 +90,20 @@ describe('useViewportShift', () => {
     expect(getByTestId('panel').dataset.viewportShift).toBeUndefined();
   });
 
+  it('lifts a panel above the phone keyboard, which shrinks only the visual viewport', () => {
+    window.innerWidth = 400; window.innerHeight = 800;
+    const vv = Object.assign(new EventTarget(), { scale: 1, offsetTop: 0, height: 800 });
+    vi.stubGlobal('visualViewport', vv);
+    try {
+      stubGeometry(isPanel, { top: 400, left: 100, width: 160, height: 200 }, { width: 160, height: 200 });
+      const { getByTestId } = render(<Panel />);
+      expect(getByTestId('panel').dataset.viewportShift).toBeUndefined();
+      vv.height = 450;
+      vv.dispatchEvent(new Event('resize'));
+      expect(getByTestId('panel').dataset.viewportShift).toBe('0,-158');
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('does nothing while disabled', () => {
     window.innerWidth = 1200; window.innerHeight = 800;
     stubGeometry(isPanel, { top: 700, left: 100, width: 160, height: 200 }, { width: 160, height: 200 });

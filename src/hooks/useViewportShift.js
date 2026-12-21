@@ -55,8 +55,10 @@ export function useViewportShift(ref, enabled = true, deps = []) {
       const r = el.getBoundingClientRect();
       // The rect includes what is already applied; measure the box as placed.
       const base = { top: r.top - applied.y, left: r.left - applied.x, width: r.width, height: r.height };
+      // The phone's keyboard shrinks and pans only the visual viewport (a pinch zoom is no keyboard).
+      const vv = window.visualViewport?.scale === 1 ? window.visualViewport : null;
       const next = viewportShift(base, { width: el.offsetWidth, height: el.offsetHeight },
-        { width: window.innerWidth, height: window.innerHeight });
+        { top: vv?.offsetTop, width: window.innerWidth, height: vv?.height ?? window.innerHeight });
       if (next.x === applied.x && next.y === applied.y) return;
       applied = next;
       const on = next.x !== 0 || next.y !== 0;
@@ -68,9 +70,13 @@ export function useViewportShift(ref, enabled = true, deps = []) {
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(place) : null;
     ro?.observe(el);
     window.addEventListener('resize', place);
+    window.visualViewport?.addEventListener('resize', place);
+    window.visualViewport?.addEventListener('scroll', place);
     return () => {
       ro?.disconnect();
       window.removeEventListener('resize', place);
+      window.visualViewport?.removeEventListener('resize', place);
+      window.visualViewport?.removeEventListener('scroll', place);
       el.style.translate = '';
       delete el.dataset.viewportShift;
     };

@@ -97,6 +97,16 @@ html[data-shell=mobile][data-phone-keyboard] {
     height: var(--phone-height);
   }
   & .settings-window { max-height: var(--phone-height); }
+  /* A dialog or a bottom sheet outside #root: its scrim still covers the whole screen, and what
+     it holds sits in the visible part, above the keyboard. */
+  & :is(.filter-scrim, .fixed:has(> .mail-dialog:not(.settings-window))) {
+    padding-top: var(--phone-top, 0px);
+    padding-bottom: calc(100dvh - var(--phone-top, 0px) - var(--phone-height));
+  }
+  & .filter-dialog {
+    max-height: calc(var(--phone-height) - var(--safe-top, env(safe-area-inset-top)));
+    padding-bottom: 14px;
+  }
   & .compose-window .compose-footer { padding: 4px 8px; gap: 2px; }
   & .compose-window .compose-footer > div:last-child { display: flex; width: auto; gap: 4px; }
   & .compose-window .compose-footer > div:first-child { gap: 0; }

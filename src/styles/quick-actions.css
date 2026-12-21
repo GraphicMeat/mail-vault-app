@@ -63,10 +63,13 @@
   transition: background-color var(--mv-transition), color var(--mv-transition), border-color var(--mv-transition);
 }
 
-.quick-actions-trigger:hover,
-.quick-action-button:hover:not(:disabled) {
-  color: var(--quick-action-color, var(--mail-text));
-  background: var(--mail-surface-hover);
+/* iOS leaves :hover on the last thing tapped: only a real pointer lights a button. */
+@media (hover: hover) {
+  .quick-actions-trigger:hover,
+  .quick-action-button:hover:not(:disabled) {
+    color: var(--quick-action-color, var(--mail-text));
+    background: var(--mail-surface-hover);
+  }
 }
 
 .quick-action-button:disabled,
@@ -88,8 +91,10 @@
   color: var(--mail-danger);
 }
 
-.quick-action-destructive:hover:not(:disabled) {
-  color: var(--mail-danger);
+@media (hover: hover) {
+  .quick-action-destructive:hover:not(:disabled) {
+    color: var(--mail-danger);
+  }
 }
 
 .quick-action-positive {

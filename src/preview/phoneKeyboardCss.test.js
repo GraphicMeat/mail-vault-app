@@ -1,0 +1,48 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import postcss from 'postcss';
+
+const parse = file => postcss.parse(readFileSync(file, 'utf8'));
+const flat = selector => selector.replace(/\s+/g, ' ');
+
+// iOS keeps the layout viewport under the keyboard, so a fixed layer outside #root has to be told
+// where the visible part is (phoneViewport.js: --phone-top, --phone-height).
+it('keeps every layer with fields above the keyboard: dialogs, sheets and panels', () => {
+  const rules = {};
+  parse('src/preview/phone.css').walkRules(rule => {
+    if (!flat(rule.parent.selector || '').includes('[data-phone-keyboard]')) return;
+    rules[flat(rule.selector)] = Object.fromEntries(rule.nodes.filter(n => n.type === 'decl').map(d => [d.prop, d.value]));
+  });
+  const layers = Object.entries(rules).find(([selector]) => selector.includes('.filter-scrim'));
+  expect(layers).toBeTruthy();
+  const [selector, layer] = layers;
+  expect(selector).toContain('.fixed:has(> .mail-dialog');
+  expect(layer['padding-top']).toContain('var(--phone-top');
+  expect(layer['padding-bottom']).toMatch(/100dvh - var\(--phone-top, 0px\) - var\(--phone-height\)/);
+  // dvh does not shrink for the iOS keyboard: a sheet measured in it would run off the top.
+  const sheet = Object.entries(rules).find(([s]) => s.includes('.filter-dialog'))?.[1];
+  expect(sheet?.['max-height']).toContain('var(--phone-height)');
+});
+
+// iOS leaves :hover on the last thing tapped, so Archive stayed lit beside the open Move.
+it.each([
+  ['src/styles/reader-chrome.css', /\.email-action-/],
+  ['src/styles/quick-actions.css', /\.quick-action(s-trigger|-button|-destructive)/],
+])('lights an action on hover only where a pointer can hover: %s', (file, action) => {
+  let hovers = 0;
+  parse(file).walkRules(rule => {
+    if (!rule.selector.includes(':hover') || !action.test(rule.selector)) return;
+    hovers += 1;
+    expect(rule.parent.params, rule.selector).toBe('(hover: hover)');
+  });
+  expect(hovers).toBeGreaterThan(0);
+});
+
+it('still lights the open Move button on a phone', () => {
+  const lit = [];
+  parse('src/styles/reader-chrome.css').walkRules(rule => {
+    if (rule.selector.includes('.email-action-button[aria-expanded="true"]')) lit.push(rule.parent.type);
+  });
+  expect(lit).toEqual(['root']);
+});

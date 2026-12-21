@@ -190,7 +190,9 @@ describe('SelectionActionBar delete confirmation', () => {
   // re-derives the rows from them; the bar follows the rows.
   it('offers Unarchive once an archive lands on a selected row of the open folder', () => {
     render(<SelectionActionBar />);
-    expect(quickAction('Unarchive selected').disabled).toBe(true);
+    // Nothing ticked is archived: the menu does not list Unarchive at all.
+    expect(quickAction('Archive selected').disabled).toBe(false);
+    expect(screen.queryByTitle('Unarchive selected')).toBeNull();
     const archivedRows = selectionFixtureRows.map(row => ({ ...row, isArchived: row.uid === 1 }));
     act(() => {
       useMailStoreMock.setState({ archivedEmailIds: new Set(['acct-1:INBOX:1']) });
@@ -677,11 +679,12 @@ describe('SelectionActionBar in a folder kept on this computer', () => {
   });
   afterEach(() => cleanup());
 
-  it('disables move, snooze, unarchive and delete everywhere', () => {
+  it('disables move, snooze and delete everywhere, and lists no unarchive', () => {
     render(<SelectionActionBar />);
-    for (const title of ['Move to folder', 'Snooze', 'Unarchive selected', 'Delete everywhere']) {
+    for (const title of ['Move to folder', 'Snooze', 'Delete everywhere']) {
       expect(quickAction(title).disabled).toBe(true);
     }
+    expect(screen.queryByTitle('Unarchive selected')).toBeNull();
   });
 
   it('deletes into the deleted bin, and says so rather than "from the server"', async () => {

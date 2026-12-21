@@ -9,6 +9,9 @@
 - Fixed: the page shown after signing in with Google or Microsoft was too small to read on the phone. It now fits the screen, with a clear "You're signed in!".
 - Fixed: with the Move to folder list open, a tap on Delete or another action left the list open, over the next email. It now closes, and it never carries over to another email.
 - Changed: on the phone, Move to folder opens as a sheet from the bottom, with the folders in full-width rows.
+- Fixed: on the phone, the keyboard covered the hours and minutes in Send later and the buttons of New folder and other dialogs. They now sit above it, and hours and minutes open the number keyboard.
+- Fixed: on the phone, a button in the open email stayed lit after you tapped it.
+- Changed: the actions sheet for selected mail lists Unarchive, Mark as unread or Unstar only when a selected email needs it.
 
 - Fixed: on macOS 26 and later, the app icon in the installer window and Finder sat small on a black tile. It now looks like the one in the Dock, and the mounted installer disk shows it too.
 
