@@ -22,6 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
+import { clickReaderAction, readerBarReady } from './readerBar.js';
 import { setPremium } from './mockBilling.js';
 import {
   EXPORT_ATTACHMENT_SUBJECT, EXPORT_ATTACHMENT_PDF_NAME, EXPORT_ATTACHMENT_PDF_BASE64,
@@ -64,15 +65,7 @@ async function openFirstMessage() {
     return true;
   }), { timeout: 30_000, interval: 500, timeoutMsg: 'no single-message row to open' });
 
-  try {
-    await browser.waitUntil(async () => browser.execute(() =>
-      Boolean(document.querySelector('button[title="Export"]'))),
-    { timeout: 45_000, interval: 500, timeoutMsg: 'no export button' });
-  } catch (err) {
-    const titles = await browser.execute(() =>
-      [...document.querySelectorAll('button[title]')].map(b => b.getAttribute('title')));
-    throw new Error(`the viewer never showed an Export button; buttons present: ${JSON.stringify(titles)}`);
-  }
+  await browser.waitUntil(readerBarReady, { timeout: 45_000, interval: 500, timeoutMsg: 'the viewer never showed its actions' });
 }
 
 /** Open the one message with this subject, whatever row it landed on. */
@@ -85,9 +78,8 @@ async function openBySubject(subject) {
     return true;
   }, subject), { timeout: 30_000, interval: 500, timeoutMsg: `no row for "${subject}"` });
 
-  await browser.waitUntil(async () => browser.execute(() =>
-    Boolean(document.querySelector('button[title="Export"]'))),
-  { timeout: 45_000, interval: 500, timeoutMsg: `the viewer never showed an Export button for "${subject}"` });
+  await browser.waitUntil(readerBarReady,
+    { timeout: 45_000, interval: 500, timeoutMsg: `the viewer never showed its actions for "${subject}"` });
 }
 
 async function openThread(minMessages = 3) {
@@ -125,7 +117,8 @@ async function clickExportEntry(title = 'Export') {
     btn.click();
     return true;
   }, title);
-  expect(clicked).toBe(true);
+  // The message's own Export sits behind More when the bar is too narrow for it.
+  expect(clicked || (title === 'Export' && await clickReaderAction('export'))).toBe(true);
   await browser.waitUntil(dialogOpen, { timeout: 10_000, timeoutMsg: 'the export dialog never opened' });
 }
 

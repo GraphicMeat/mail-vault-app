@@ -15,6 +15,7 @@
  */
 
 import { waitForApp, waitForEmails } from './helpers.js';
+import { onlyReaderActions } from './readerBar.js';
 
 describe('Email read state', function () {
   this.timeout(120_000);
@@ -72,10 +73,14 @@ describe('Email read state', function () {
   // A thread row opens ThreadView, which has no toggle-read button. Walk the
   // list until a row opens the single-email viewer.
   let subject;
+  let restoreActions;
+
+  after(() => restoreActions?.());
 
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    restoreActions = await onlyReaderActions('reply', 'toggleRead');
 
     for (const candidate of (await rows()).map(r => r.subject).slice(0, 8)) {
       await clickRow(candidate);

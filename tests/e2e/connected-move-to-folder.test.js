@@ -19,6 +19,7 @@ import {
   waitForEmails,
   pressKey,
 } from './helpers.js';
+import { clickReaderAction } from './readerBar.js';
 
 describe('Move to Folder', function () {
   this.timeout(60_000);
@@ -189,34 +190,11 @@ describe('Move to Folder', function () {
   });
 
   it('should open the dropdown via the "Move to folder" toolbar button', async function () {
-    // Use data-testid for the toolbar button
-    const clicked = await browser.execute(() => {
-      const btn = document.querySelector('[data-testid="move-to-folder-btn"]');
-      if (btn && btn.offsetHeight > 0) {
-        btn.click();
-        return true;
-      }
-      // Fallback: the action bar is icon-only and its move button is titled "Move".
-      for (const b of document.querySelectorAll('button')) {
-        const title = (b.getAttribute('title') || '').toLowerCase();
-        if (title.startsWith('move') && b.offsetHeight > 0) {
-          b.click();
-          return true;
-        }
-      }
-      return false;
-    });
-
-    expect(clicked).toBe(true);
-    await browser.pause(500);
-
-    // Verify dropdown is open again
-    const dropdownVisible = await browser.execute(() => {
-      const text = document.body.innerText;
-      return text.includes('INBOX') || text.includes('Trash') || text.includes('Sent');
-    });
-
-    expect(dropdownVisible).toBe(true);
+    expect(await clickReaderAction('move')).toBe(true);
+    await browser.waitUntil(() => browser.execute(() =>
+      [...document.querySelectorAll('[data-testid="move-to-folder-dropdown"] [data-testid="move-folder-option"]')]
+        .some((option) => option.offsetHeight > 0)),
+    { timeout: 10_000, interval: 200, timeoutMsg: 'Move opened no folder list' });
   });
 
   it('should close the dropdown again with Escape', async function () {

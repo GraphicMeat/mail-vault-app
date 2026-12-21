@@ -23,6 +23,7 @@ import { MOCK_PASSWORD } from './mockImap.js';
 import { waitForApp, reloadApp, waitForEmails, switchToFolder } from './helpers.js';
 import { clickSelectionAction, selectionActionReady, confirmSelectionDialog } from './selectionBar.js';
 import { openRowMenu, clickRowAction } from './rowMenu.js';
+import { clickReaderAction } from './readerBar.js';
 
 const LUKE = 'luke@mock.test';
 const LUKE_SERVER = 0;
@@ -188,27 +189,6 @@ describe('Single-message and remaining bulk actions on a saved view', function (
       window.__MAIL_STORE__?.getState().selectedEmail?.subject === wanted
       && !!document.querySelector('.email-action-bar [data-quick-action]'), subject),
     { timeout: 20_000, interval: 200, timeoutMsg: `the reader never opened "${subject}" with its action bar` });
-  }
-
-  /** Click the reader bar's action (inline, or behind its overflow trigger). */
-  async function clickReaderAction(action) {
-    const direct = await browser.execute((wanted) => {
-      const btn = [...document.querySelectorAll(`.email-action-bar [data-quick-action="${wanted}"]`)].find((b) => b.offsetHeight > 0 && !b.disabled);
-      if (!btn) return false;
-      btn.click();
-      return true;
-    }, action);
-    if (direct) return true;
-    // Behind the overflow: open each trigger and look in its menu.
-    return browser.execute((wanted) => {
-      for (const trigger of document.querySelectorAll('.email-action-bar .quick-actions-trigger')) {
-        trigger.click();
-        const btn = document.querySelector(`[role="menu"][data-surface="reader"] [data-quick-action="${wanted}"]`);
-        if (btn && !btn.disabled) { btn.click(); return true; }
-        trigger.click();
-      }
-      return false;
-    }, action);
   }
 
   const confirmDialog = async (why) => {

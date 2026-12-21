@@ -25,6 +25,7 @@
  */
 
 import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
+import { onlyReaderActions } from './readerBar.js';
 import { HTML_COLLISION_SUBJECT } from './mockImap.js';
 import { serverFlags, storeFlag } from './rawImap.js';
 
@@ -73,9 +74,12 @@ describe('Read state — a Sent copy in the INBOX list is marked under Sent', fu
   // What matters is that it does not CHANGE.
   let inboxFlags = null;
 
+  let restoreActions;
+
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    restoreActions = await onlyReaderActions('reply', 'toggleRead');
     await switchToFolder(LUKE, 'INBOX');
     port = browser.mockAccounts.find((a) => a.email === LUKE).imapPort;
 
@@ -88,6 +92,7 @@ describe('Read state — a Sent copy in the INBOX list is marked under Sent', fu
   });
 
   after(async function () {
+    await restoreActions?.();
     // The specs after this one expect the fixture's read Sent copy.
     if (restore) {
       try { await storeFlag(port, 'Sent', uid, '+FLAGS'); } catch (e) { console.warn('[sent-row] restore failed:', e.message); }

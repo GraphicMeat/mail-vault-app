@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
+import { clickReaderAction } from './readerBar.js';
 import {
   HTML_QUOTED_SUBJECT,
   HTML_COLLISION_SUBJECT,
@@ -134,25 +135,9 @@ describe('Email Viewer', function () {
     await closeCompose();
   });
 
-  it('should have Forward button', async function () {
-    const hasForward = await browser.execute(() => {
-      const btn = document.querySelector('button[title="Forward"]');
-      return btn !== null && btn.offsetHeight > 0;
-    });
-
-    expect(hasForward).toBe(true);
-  });
-
   it('should open compose in Forward mode with Fwd: subject', async function () {
     // Click Forward button
-    const clicked = await browser.execute(() => {
-      const btn = document.querySelector('button[title="Forward"]');
-      if (!btn || btn.offsetHeight === 0) return false;
-      btn.click();
-      return true;
-    });
-
-    expect(clicked).toBe(true);
+    expect(await clickReaderAction('forward')).toBe(true);
     await browser.pause(500);
 
     // Verify compose modal is open
