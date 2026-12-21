@@ -3,7 +3,7 @@
 // rows) and the reader (one open message and the handlers its host wired).
 // quickActionAvailability.js and quickActionCatalog.js read only this shape;
 // each builder below says what its surface's facts mean.
-import { resolveEmailLocation, inLocalFolder, selectionKey, vaultHasSelection, spansMailboxes } from '../stores/slices/unifiedHelpers';
+import { _parseSelKey, resolveEmailLocation, inLocalFolder, selectionKey, vaultHasSelection, spansMailboxes } from '../stores/slices/unifiedHelpers';
 import { getAccountCacheMailboxes } from '../services/cacheManager';
 import { canSnooze } from '../services/workflows/snooze';
 import { actionVisibility } from './actionVisibility';
@@ -16,12 +16,20 @@ export const isLocalOnly = email => email?.source === 'local-only' || email?._or
 const insightsOnly = email => !!email?._insightsReadOnly || !!email?._insightsNoServerActions;
 
 const NONE = [];
-/** The folders saved for `accountId`: the live list for the active account, the cache for any other
+/** The folders saved for `accountId`: the live list for the active account, else the cache
  * (a phone keeps every account's tree in the store and has no such cache). */
 export function savedMailboxes(state, accountId) {
-  if (accountId === state.activeAccountId) return state.mailboxes || NONE;
+  if (accountId === state.activeAccountId && state.mailboxes?.length) return state.mailboxes;
   const cached = getAccountCacheMailboxes(accountId);
   return (cached?.length ? cached : state.accountMailboxes?.[accountId]) || NONE;
+}
+
+/** The account and folder every one of `keys` names; null where they differ or name none. */
+export function placeOfKeys(keys) {
+  const parsed = keys.map(_parseSelKey);
+  const shared = field => (new Set(parsed.map(key => key[field])).size === 1 ? parsed[0][field] : null);
+  const accountId = shared('accountId');
+  return { accountId, mailbox: accountId && shared('mailbox') };
 }
 
 /** The account's Junk folder path, or null when it has none saved. */

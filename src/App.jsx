@@ -8,6 +8,7 @@ import { initScheduledSend } from './stores/scheduledStore';
 import { initSnooze } from './stores/snoozeStore';
 import { initFollowUp } from './stores/followUpStore';
 import { initAutoTags } from './stores/autoTagStore';
+import { placeOfKeys } from './utils/quickActionFacts';
 import { useMailStore } from './stores/mailStore';
 import { useNetActivityStore } from './stores/netActivityStore';
 import { useAccountStore } from './stores/accountStore';
@@ -990,10 +991,13 @@ function App() {
         const { selectedEmailIds, selectedEmailId } = useMailStore.getState();
         const uids = selectedEmailIds.size > 0 ? [...selectedEmailIds] : selectedEmailId ? [selectedEmailId] : [];
         if (uids.length === 0) return null;
+        const place = placeOfKeys(uids);
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center">
             <MoveToFolderDropdown
               uids={uids}
+              accountId={place.accountId}
+              currentMailbox={place.mailbox}
               onClose={() => setShowMoveDropdown(false)}
             />
           </div>

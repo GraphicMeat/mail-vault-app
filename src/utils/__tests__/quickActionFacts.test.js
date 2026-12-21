@@ -7,7 +7,7 @@ const folders = vi.hoisted(() => ({
 vi.mock('../../services/cacheManager', () => ({ getAccountCacheMailboxes: accountId => folders[accountId] }));
 vi.mock('../../services/workflows/snooze', () => ({ canSnooze: email => !!email.messageId }));
 
-const { rowFacts, selectionFacts, archivedSelectionKeys, readerFacts, junkPathOf, savedMailboxes } = await import('../quickActionFacts');
+const { rowFacts, selectionFacts, archivedSelectionKeys, readerFacts, junkPathOf, savedMailboxes, placeOfKeys } = await import('../quickActionFacts');
 
 const STATE = {
   activeAccountId: 'acct-a', activeMailbox: 'INBOX', mailboxScope: null,
@@ -177,5 +177,14 @@ describe('readerFacts', () => {
 
   it('no message: not present, nothing placed', () => {
     expect(readerFacts(null, STATE, {})).toMatchObject({ present: false, resolved: false, snooze: false });
+  });
+});
+
+describe('placeOfKeys', () => {
+  it('names the account and folder all the keys share, and nothing they differ in', () => {
+    expect(placeOfKeys(['b:INBOX:7'])).toEqual({ accountId: 'b', mailbox: 'INBOX' });
+    expect(placeOfKeys(['b:INBOX:7', 'b:Sent:1'])).toEqual({ accountId: 'b', mailbox: null });
+    expect(placeOfKeys(['a:INBOX:7', 'b:INBOX:7'])).toEqual({ accountId: null, mailbox: null });
+    expect(placeOfKeys([7])).toEqual({ accountId: null, mailbox: null });
   });
 });

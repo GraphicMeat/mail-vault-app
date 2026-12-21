@@ -50,6 +50,16 @@ export function MoveToFolderDropdown({ uids, onClose, anchorRect, accountId, cur
     requestAnimationFrame(() => returnFocusRef?.current?.focus?.());
   }, [onClose, returnFocusRef]);
 
+  // A view or a search can open mail of an account whose folders nothing has read yet.
+  const unread = !targetMailboxes?.length && (accountId || activeAccountId);
+  const [asking, setAsking] = useState(!!unread);
+  useEffect(() => {
+    if (!unread) return;
+    setAsking(true);
+    import('../services/workflows/accountMailboxes').then(m => m.loadAccountMailboxes(unread, { ask: true }))
+      .catch(() => {}).finally(() => setAsking(false));
+  }, [unread]);
+
   // Inside the window wherever it opened: beside a menu item on the bottom
   // row, above the selection bar, under a toolbar button.
   useViewportShift(dropdownRef, true, [anchorRect?.top, anchorRect?.left]);
@@ -180,7 +190,7 @@ export function MoveToFolderDropdown({ uids, onClose, anchorRect, accountId, cur
       <div className="max-h-64 overflow-y-auto py-1">
         {folders.length === 0 ? (
           <div className="px-4 py-3 text-sm text-mail-text-muted text-center">
-            {t('moveTo.noFoldersFound')}
+            {t(unread && asking ? 'folderMove.loadingFolders' : 'moveTo.noFoldersFound')}
           </div>
         ) : (
           folders.map((folder) => (

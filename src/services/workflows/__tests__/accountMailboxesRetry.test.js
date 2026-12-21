@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const cache = vi.hoisted(() => ({ memory: {}, db: {}, reads: 0 }));
 vi.mock('../../cacheManager', () => ({ getAccountCacheMailboxes: id => cache.memory[id] ?? null }));
-vi.mock('../../db', () => ({ getCachedMailboxes: async id => { cache.reads += 1; return cache.db[id] ?? null; } }));
+vi.mock('../../db', () => ({
+  getCachedMailboxes: async id => { cache.reads += 1; return cache.db[id] ?? null; },
+  saveMailboxes: async (id, list) => { cache.db[id] = list; },
+}));
+const fetchAccountMailboxes = vi.hoisted(() => vi.fn());
+vi.mock('../activateAccount', () => ({ fetchAccountMailboxes }));
 let state;
 vi.mock('../boundStore', () => ({
   useMailStore: {
@@ -48,5 +53,31 @@ describe('loadAccountMailboxes when nothing is saved yet', () => {
     useSettingsStore.setState({ sidebarFolders: 'shared' });
     await vi.advanceTimersByTimeAsync(60000);
     expect(cache.reads).toBe(1);
+  });
+
+  // A first launch saves each account's list some seconds in; Move and Spam there read it from here.
+  it('keeps asking in All Inboxes, whatever the folder mode', async () => {
+    useSettingsStore.setState({ sidebarFolders: 'shared' });
+    state.unifiedInbox = true;
+    await loadAccountMailboxes('a');
+    cache.db.a = list;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(state.accountMailboxes).toEqual({ a: list });
+  });
+
+  it('asks the server for a user who is waiting, right after a miss, and saves the answer', async () => {
+    fetchAccountMailboxes.mockResolvedValue(list);
+    await loadAccountMailboxes('a');
+    expect(fetchAccountMailboxes).not.toHaveBeenCalled();
+    await loadAccountMailboxes('a', { ask: true });
+    expect(fetchAccountMailboxes).toHaveBeenCalledWith({ id: 'a' });
+    expect(state.accountMailboxes).toEqual({ a: list });
+    expect(cache.db.a).toEqual(list);
+  });
+
+  it('a server that cannot be reached leaves it at no folders', async () => {
+    fetchAccountMailboxes.mockRejectedValue(new Error('offline'));
+    await loadAccountMailboxes('a', { ask: true });
+    expect(state.accountMailboxes).toEqual({ a: null });
   });
 });

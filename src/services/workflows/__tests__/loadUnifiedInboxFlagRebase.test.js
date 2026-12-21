@@ -131,6 +131,14 @@ describe('launch in All Inboxes, with no account opened yet', () => {
     expect(useMailStore.getState().mailboxes).toEqual([{ path: 'INBOX' }]);
   });
 
+  it('has the folder list of every other account in the view', async () => {
+    primeUnified([30]);
+    useMailStore.setState({ accounts: [ACCOUNT, { ...ACCOUNT, id: 'acct-2', email: 'two@mock.test' }], accountMailboxes: {} });
+    mockGetEmailHeadersPartial.mockResolvedValue({ emails: [stamped(30)], totalEmails: 1 });
+    await useMailStore.getState().loadUnifiedInbox(null, 'INBOX');
+    await vi.waitFor(() => expect(useMailStore.getState().accountMailboxes).toEqual({ 'acct-2': [{ path: 'INBOX' }] }));
+  });
+
   it('leaves a list that is already there', async () => {
     primeUnified([30]);
     const held = [{ path: 'INBOX' }, { path: 'New' }];

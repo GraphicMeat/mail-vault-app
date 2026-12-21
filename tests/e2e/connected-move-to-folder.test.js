@@ -21,6 +21,12 @@ import {
 } from './helpers.js';
 import { clickReaderAction } from './readerBar.js';
 
+// The first message is another account's, in All Inboxes: its folders are that account's.
+const folderOptionsShown = () => browser.waitUntil(() => browser.execute(() =>
+  [...document.querySelectorAll('[data-testid="move-to-folder-dropdown"] [data-testid="move-folder-option"]')]
+    .some((option) => option.offsetHeight > 0)),
+{ timeout: 10_000, interval: 200, timeoutMsg: 'Move opened no folder list' });
+
 describe('Move to Folder', function () {
   this.timeout(60_000);
 
@@ -87,6 +93,7 @@ describe('Move to Folder', function () {
     });
 
     expect(dropdownVisible).toBe(true);
+    await folderOptionsShown();
   });
 
   it('should show folder list in the dropdown', async function () {
@@ -191,10 +198,7 @@ describe('Move to Folder', function () {
 
   it('should open the dropdown via the "Move to folder" toolbar button', async function () {
     expect(await clickReaderAction('move')).toBe(true);
-    await browser.waitUntil(() => browser.execute(() =>
-      [...document.querySelectorAll('[data-testid="move-to-folder-dropdown"] [data-testid="move-folder-option"]')]
-        .some((option) => option.offsetHeight > 0)),
-    { timeout: 10_000, interval: 200, timeoutMsg: 'Move opened no folder list' });
+    await folderOptionsShown();
   });
 
   it('should close the dropdown again with Escape', async function () {

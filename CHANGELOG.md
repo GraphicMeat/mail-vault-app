@@ -12,7 +12,9 @@
 - Fixed: an attachment preview could turn forever when its file came back empty. It now says it could not load, and names the download while it runs.
 - Changed: Account tree is in the first row of Settings, Appearance, Sidebar, Sidebar folders. Trying the account switcher no longer drops it: going back to the account list brings the tree back.
 - Fixed: on the phone, Settings, Appearance offered two choices that did nothing there, Smart folders and "Highlight the account in the sidebar". They show on the desktop only.
-- Fixed: Move said "No folders found" and Spam was missing for messages of the first account after a launch into All Inboxes, until you opened that account. On the phone, Move also found no folders for a message from another account.
+- Fixed: after a launch into All Inboxes, Move said "No folders found" and Spam was missing until you opened the message's account. Both now have every account's folders, on the phone too.
+- Fixed: the M key in All Inboxes listed the first account's folders for a message from another account.
+- Fixed: moving an email to Spam or another folder when the server no longer had it in the folder shown said "Moved", and its Undo then failed. It now stays in the list, and MailVault says why.
 
 - Fixed: in dark mode, HTML mail with white cards on a light grey page (such as Google Cloud notices) showed a patchwork of different dark boxes. Near-white backgrounds now share one dark shade, in the reader and in dark exports.
 

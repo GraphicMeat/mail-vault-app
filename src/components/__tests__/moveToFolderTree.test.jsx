@@ -7,7 +7,7 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import React from 'react';
-import { render, fireEvent, cleanup } from '@testing-library/react';
+import { render, fireEvent, cleanup, waitFor } from '@testing-library/react';
 
 vi.mock('lucide-react', () => {
   const icon = (name) => (props) => React.createElement('span', { 'data-icon': name, ...props });
@@ -55,6 +55,9 @@ vi.mock('../../stores/accountStore', () => ({
 vi.mock('../../stores/selectionStore', () => ({
   useSelectionStore: (selector) => selector({ moveEmails: vi.fn() }),
 }));
+
+const loadAccountMailboxes = vi.fn(async () => {});
+vi.mock('../../services/workflows/accountMailboxes', () => ({ loadAccountMailboxes: (...a) => loadAccountMailboxes(...a) }));
 
 import { MoveToFolderDropdown } from '../MoveToFolderDropdown';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -134,6 +137,19 @@ describe('Move to folder, on a nested server', () => {
     accountState = { ...accountState, activeAccountId: 'a1', accountMailboxes: { a3: [box('INBOX'), box('INBOX.Receipts')] } };
     render(<MoveToFolderDropdown uids={['a3:INBOX:1']} accountId="a3" currentMailbox="INBOX" onClose={() => {}} anchorRect={null} />);
     expect(paths()).toEqual(['INBOX.Receipts']);
+    accountState = { mailboxes: MAILBOXES, activeMailbox: 'INBOX' };
+  });
+
+  it('asks for the folders of an account whose list nobody holds yet, and says it is loading', async () => {
+    accountState = { ...accountState, activeAccountId: 'a1' };
+    render(<MoveToFolderDropdown uids={['a4:INBOX:1']} accountId="a4" currentMailbox="INBOX" onClose={() => {}} anchorRect={null} />);
+    expect(document.body.textContent).toContain('Loading folders');
+    await waitFor(() => expect(loadAccountMailboxes).toHaveBeenCalledWith('a4', { ask: true }));
+    await waitFor(() => expect(document.body.textContent).toContain('No folders found'));
+    loadAccountMailboxes.mockClear();
+    open();
+    await new Promise((done) => setTimeout(done, 20));
+    expect(loadAccountMailboxes).not.toHaveBeenCalled();
     accountState = { mailboxes: MAILBOXES, activeMailbox: 'INBOX' };
   });
 

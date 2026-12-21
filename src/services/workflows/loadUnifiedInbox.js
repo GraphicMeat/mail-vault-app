@@ -5,6 +5,7 @@ import * as db from '../db';
 import * as api from '../api';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { accountsInScope } from '../accountGroups';
+import { loadAccountMailboxes } from './accountMailboxes';
 import { abortActiveActivation } from './activateAccount';
 import { _buildRestoreDescriptor, _resolveMailboxPath, readerClearOnNavigation, rebaseFlags, emailScopeKey, vaultKey } from '../../stores/slices/unifiedHelpers';
 import { paintFlags } from '../../stores/messageRows';
@@ -193,11 +194,12 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
 
   if (signal.aborted) return;
 
-  // A launch opens this view without opening an account, so nothing else reads the list that Move
-  // and Spam take the active account's folders from.
+  // A launch opens this view without opening an account, so nothing else reads the lists that Move
+  // and Spam take their folders from.
   const { activeAccountId, mailboxes: held } = get();
   const saved = mailboxesByAccount.get(activeAccountId);
   if (!held?.length && saved?.length) useMailStore.setState({ mailboxes: saved });
+  for (const { id } of scoped) if (id !== activeAccountId) void loadAccountMailboxes(id);
 
   const allEmails = [];
   // Three sources feed this list and they overlap: the restore descriptor's
