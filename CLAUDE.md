@@ -77,6 +77,7 @@ This file is for local agent guidance and repo-specific working rules. Stable ar
 
 - `CHANGELOG.md` is for app changes, not website-only edits.
 - New changelog entries belong under `## [Unreleased]`.
+- Cut, test and build every release from its own branch, `release/vX.Y.Z`, never from `main` (`gh workflow run release.yml --ref release/vX.Y.Z`). Minor and major branch from main; a patch branches from the latest tag and takes only the named fixes. GitHub's `release` environment must list the branch: add it with Rokas's OK, remove it after publishing. Then carry the version and changelog section to main, which the website deploys from. Steps: the `release` skill.
 - Use the bump-version script for releases instead of hand-editing version files.
 - Website copy that only becomes true with the next release (a feature on main, not yet shipped) goes in `website/release-pending.json`, with its translations; `bump-version.sh` applies it in the release commit. A Premium feature not yet released gets `releasedAfter: '<current version>'` in `src/data/premiumFeatures.js`, so the pricing catalog adds it at release.
 - Keep root `index.html` in sync with `website/index.html` when homepage content changes.

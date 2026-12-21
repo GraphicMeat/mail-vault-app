@@ -11,8 +11,8 @@ on:
 
 jobs:
   build-windows:
-    # The `release` environment (main only) is what the Azure federated
-    # credential trusts, so this job can sign and a branch run cannot.
+    # The `release` environment (main, plus the release branch being shipped)
+    # is what the Azure federated credential trusts: other branches cannot sign.
     environment: release
     permissions:
       contents: read
