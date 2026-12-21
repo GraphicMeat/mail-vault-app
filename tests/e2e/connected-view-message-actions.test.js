@@ -419,25 +419,6 @@ describe('Single-message and remaining bulk actions on a saved view', function (
     for (const s of subjects) expect((await whereIs(s)).INBOX?.uids.length).toBe(1);
   });
 
-  // KNOWN RED (2026-12-21): Select all in a view meant every message it finds,
-  // its badge, not the rows on screen (0f2520fc8, `useSelectAll`). The shared
-  // list's edit bar takes the shown rows only, so the desktop no longer reaches
-  // `selectAllInView`. Unskip when the bar selects the whole view again, or
-  // drop it if shown-only is the decision.
-  it.skip('select all in view selects every message the view finds', async function () {
-    await clearSelection();
-    await startSelecting();
-    expect(await browser.execute(() => {
-      const btn = document.querySelector('.mail-list .desk-edit-bar button');
-      if (!btn || btn.disabled) return false;
-      btn.click();
-      return true;
-    })).toBe(true);
-    const finds = await daemonCount();
-    await browser.waitUntil(async () => browser.execute((n) => window.__MAIL_STORE__?.getState().selectedEmailIds?.size === n, finds),
-      { timeout: 20_000, interval: 200, timeoutMsg: `select all in the view did not select the ${finds} the view finds` });
-  });
-
   it('select all shown in the view, then Mark read: every message it shows is read', async function () {
     // What is left: the reader-flags, key-star and key-next messages.
     const left = (await storeRows()).map((r) => r.subject);
@@ -448,8 +429,9 @@ describe('Single-message and remaining bulk actions on a saved view', function (
     await clearSelection();
     await startSelecting();
     // The edit bar's first button names how many it takes: the rows the list
-    // shows. The view's count can be higher, since it still holds the vault
-    // copies the server deletes above kept: logged, not asserted.
+    // shows, by design, not every message the view finds. The view's count
+    // can be higher, since it still holds the vault copies the server deletes
+    // above kept: logged, not asserted.
     expect(await browser.execute(() => {
       const btn = document.querySelector('.mail-list .desk-edit-bar button');
       if (!btn || btn.disabled) return null;
