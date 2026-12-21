@@ -299,7 +299,15 @@ export const useViewStore = create((set, get) => ({
     // its filters behind would let a later restart run a search nobody typed.
     useSearchStore.getState().clearSearch();
     const sameView = get().activeViewId === id;
-    if (!sameView) foldersGeneration += 1;
+    if (!sameView) {
+      foldersGeneration += 1;
+      // Another view is a move, like another account: the open message and the
+      // ticked rows go with the list they came from. Left open, the message
+      // covered the view on a phone. A re-run of the same view keeps them.
+      const mail = useMailStore.getState();
+      mail.closeEmail();
+      mail.clearSelection();
+    }
     let folderKey = folder === undefined ? (sameView ? get().activeFolderKey : null) : folder;
     if (inbox && !sameView) {
       // The Inbox is the selection until the folders say otherwise: the view's

@@ -49,6 +49,8 @@ beforeEach(() => {
     backedUpKeys: new Set(),
     backedUpScopes: new Set(),
     backupConfigured: false,
+    closeEmail: vi.fn(),
+    clearSelection: vi.fn(),
   };
   useViewStore.setState({ views: [], counts: {}, activeViewId: null, unavailableReason: null, loading: false });
   useSearchStore.getState().clearSearch();

@@ -28,6 +28,7 @@
 - Fixed: swiping a message row back past where it started opened the other side's action at once. The row now rests with no action for a moment before the other side appears, as on the iPhone, and an open row pushed back closes instead of flipping.
 - Changed: with two or more accounts, MailVault on the desktop opens in All Inboxes.
 - Fixed: on the phone, the quick action wheel could stop following the finger when it moved, scrolling the list instead. The list stays still while the finger is on the wheel.
+- Fixed: on the phone, picking a view from the drawer with an email open kept that email on screen instead of the view's list. Opening another view now closes the open email and clears ticked messages, on desktop too, as switching accounts does.
 
 - Changed: on the phone, Settings is sized for fingers like the sidebar: larger rows, names and switches, and every button at least 44 points.
 - Changed: Billing, Diagnostics and Help & Support close the Settings list and scroll with it, instead of staying pinned under it.
