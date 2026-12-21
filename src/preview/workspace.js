@@ -69,7 +69,9 @@ async function navigate(accountId,folder='INBOX',unified=false,group=null,refres
       activeMailbox:folder,unifiedFolder:unified?folder:null,unifiedInbox:unified,unifiedGroup:group,mailboxes:current().accountMailboxes[accountId]||[]});
   }
   pages=scope.map(account=>({account,folder:unified?_resolveMailboxPath(current().accountMailboxes[account.id],folder):folder,
-    rows:[],cursor:null,total:0}));
+    rows:[],cursor:null,total:0,
+    // Kept while a refresh reads again: a pass that ends meanwhile still asks for one more read.
+    synced:refresh?pages.find(p=>p.account.id===account.id)?.synced:undefined}));
   if(token===navigation)await loadMore(true);
   // INBOX threads with the Sent mail (getChatEmails); after the list, so it never waits on it.
   if(token===navigation){
