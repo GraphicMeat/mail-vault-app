@@ -190,6 +190,37 @@ async function checkSwipeBack(page, list, reader, subject) {
   assert.ok(await list.isVisible());
 }
 
+// Closing Report a bug lands back in the drawer, scrolled where it was.
+async function checkReportBug(drawer) {
+  const button = drawer.getByRole('button', { name: 'Report a bug', exact: true });
+  const dialog = drawer.getByTestId('bug-report-dialog');
+  const scroll = () => drawer.evaluate((el) => [...el.querySelectorAll('*')].map((n) => n.scrollTop));
+  await drawer.evaluate((el) => {
+    for (const n of el.querySelectorAll('*')) if (n.scrollHeight > n.clientHeight) n.scrollTop = 40;
+  });
+  const before = await scroll();
+  await button.tap();
+  await dialog.getByRole('button', { name: 'Close' }).tap();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.ok(await button.isVisible(), 'Closing Report a bug should keep the drawer open');
+  assert.deepEqual(await scroll(), before);
+}
+
+// Upgrade in compose opens Billing; Back returns to the letter, not to the list of settings.
+async function checkUpgradeBack(page, compose) {
+  await compose.tap();
+  await page.getByTestId('compose-subject').fill('Half written');
+  await page.getByTestId('compose-remind-toggle').tap();
+  await page.getByTestId('compose-remind-upgrade').tap();
+  const settings = page.getByTestId('settings-page');
+  await settings.getByRole('button', { name: 'Back', exact: true }).tap();
+  await settings.waitFor({ state: 'hidden' });
+  assert.equal(await page.getByTestId('compose-subject').inputValue(), 'Half written');
+  await page.getByTestId('compose-subject').fill('');
+  await page.getByTestId('compose-close').tap();
+  await page.getByTestId('compose-modal').waitFor({ state: 'hidden' });
+}
+
 async function checkPhone(browser, url, width, height, layout) {
   const page = await browser.newPage({
     // Measure resting touch targets instead of the 140ms press scale.
@@ -259,6 +290,8 @@ async function checkPhone(browser, url, width, height, layout) {
     await page.getByTestId('compose-close').tap();
     await page.getByTestId('compose-modal').waitFor({ state: 'hidden' });
 
+    await checkUpgradeBack(page, compose);
+
     await menu.tap();
     const badge = drawer.getByTestId('view-count-v1');
     await badge.waitFor();
@@ -267,6 +300,7 @@ async function checkPhone(browser, url, width, height, layout) {
     await assertSidebarFooter({ execute: (script) => page.evaluate(script) }, 44);
     assert.equal(await drawer.locator('.sidebar-version').count(), 0);
     assert.equal(await badge.innerText(), '1');
+    await checkReportBug(drawer);
     assert.equal(await drawer.locator('[aria-label="Personal"] .sidebar-group-open').count(), 1);
     assert.equal(await drawer.locator('[aria-label="Personal"] .sidebar-account-open').count(), 0);
     await drawer.getByTestId('view-row-v1').tap();

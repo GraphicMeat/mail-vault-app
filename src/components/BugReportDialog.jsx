@@ -131,6 +131,7 @@ export function BugReportDialog({ open, onClose, onEmail }) {
       icon={<Bug size={20} className="text-mail-accent-text" />}
       description={t('bugReport.description')}
       size="lg"
+      portal
       data-testid="bug-report-dialog"
     >
       <div className="space-y-2">

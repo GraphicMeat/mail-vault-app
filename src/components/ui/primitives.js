@@ -1,4 +1,4 @@
-import { createElement } from 'react';
+import { createElement, Fragment } from 'react';
 // The review build substitutes React Aria at this boundary. Normal builds
 // keep the native elements and do not import the preview package.
 export const ControlToolbar = 'div';
@@ -38,8 +38,9 @@ export const NavigationList = 'ul';
 export const NavigationItem = 'li';
 
 // The review build's navigation takes the foldable's reply hand-off; a div must not.
-export function WorkspaceNavigation({ duoReply: _duoReply, ...props }) {
-  return createElement('div', props);
+// `overlay` is a dialog the sidebar opens: the phone draws it inside its drawer.
+export function WorkspaceNavigation({ duoReply: _duoReply, overlay, ...props }) {
+  return createElement(Fragment, null, createElement('div', props), overlay);
 }
 
 export const ReviewNotice = null;

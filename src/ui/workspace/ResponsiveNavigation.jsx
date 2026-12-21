@@ -13,7 +13,7 @@ import { PortalHost } from '../../components/ui/PortalHost';
 import { useLifecycleStore } from '../../stores/lifecycleStore';
 import './responsive.css';
 
-function MobileNavigation({ children, duoReply, ...props }) {
+function MobileNavigation({ children, duoReply, overlay, ...props }) {
   const duo = useFoldable();
   const chat = useSettingsStore(s => s.viewStyle === 'chat');
   const t = useT();
@@ -37,6 +37,8 @@ function MobileNavigation({ children, duoReply, ...props }) {
   const dismiss = () => setOpen(false);
   const actions = { onDismissDrawer: dismiss };
   for (const [name, fn] of Object.entries(children.props)) {
+    // Report a bug opens over the drawer (`overlay`), so closing it lands back in the same place.
+    if (overlay && name === 'onReportBug') continue;
     if (name.startsWith('on') && typeof fn === 'function') {
       actions[name] = (...args) => {
         dismiss();
@@ -100,10 +102,17 @@ function MobileNavigation({ children, duoReply, ...props }) {
       <ModalOverlay isOpen={open} onOpenChange={setOpen} isDismissable className="compact-scrim">
         <Modal className="compact-drawer">
           <Dialog ref={setDrawerBody} aria-label={t('sidebar.folderTabs')} className="compact-drawer-body">
-            <PortalHost.Provider value={drawerBody}>{cloneElement(children, actions)}</PortalHost.Provider>
+            <PortalHost.Provider value={drawerBody}>
+              {cloneElement(children, actions)}
+              {open && overlay && cloneElement(overlay, {
+                // The report goes on in compose, which the open drawer would cover.
+                onEmail: () => { dismiss(); overlay.props.onEmail(); },
+              })}
+            </PortalHost.Provider>
           </Dialog>
         </Modal>
       </ModalOverlay>
+      {!open && overlay}
     </div>
   );
 }
@@ -119,12 +128,12 @@ export function CopyFields({ hasRecipients, children }) {
   );
 }
 
-export function ResponsiveNavigation({ children, duoReply, ...props }) {
+export function ResponsiveNavigation({ children, duoReply, overlay, ...props }) {
   const narrow = useNarrow();
   return narrow ? (
-    <MobileNavigation {...props} duoReply={duoReply}>{children}</MobileNavigation>
+    <MobileNavigation {...props} duoReply={duoReply} overlay={overlay}>{children}</MobileNavigation>
   ) : (
-    <div {...props}>{children}</div>
+    <><div {...props}>{children}</div>{overlay}</>
   );
 }
 

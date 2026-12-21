@@ -108,6 +108,9 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
   const home = phone && showIndex;
   const [depth, setDepth] = useState(() => destinationDepth(knownInitialTab,
     languageWanted ? 'language' : initialPageSection || (initialAccountId && knownInitialTab === 'accounts' ? 'accounts' : null), advanced, hostOf[knownInitialTab]));
+  // Where a link from outside the list of settings landed (compose's Upgrade opens Billing). On the
+  // phone Back returns there, and from there closes Settings: the list was never on the way in.
+  const [entry] = useState(() => (showIndex ? null : { tab: activeTab, depth, peek }));
   const [sectionTitle, setSectionTitle] = useState('');
   const lastRow = useRef(null);
   const backRef = useRef(null);
@@ -417,16 +420,21 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
         footer={<MoreInAdvanced pageId="accounts" onEnable={enableAdvanced} />} />
     ) : null;
 
+  const inConfig = hasConfigSubView && subView === 'config';
+  const atEntry = !!entry && !inConfig && depth === entry.depth
+    && (hostOf[activeTab]?.id || activeTab) === (hostOf[entry.tab]?.id || entry.tab);
   const backButton = !home && (phone || (hasConfigSubView && subView === 'config')) && (
     <Button ref={backRef} variant="ghost" icon size="sm"
       onClick={() => {
         // The levels share one scroller: start the level above at its top, as push does. A long
         // page's offset left on a short one drew it blank in WebKit until the next scroll.
-        if (phone && depth) leave(() => {
+        if (phone && atEntry) requestClose();
+        else if (phone && depth) leave(() => {
           if (contentRef.current) contentRef.current.scrollTop = 0;
           setDepth(depth - 1);
         });
         else if (hasConfigSubView && subView === 'config') setSubView(null);
+        else if (entry) leave(() => { switchTab(entry.tab, entry.peek); setDepth(entry.depth); });
         else leave(() => { setShowIndex(true); setPeek(false); });
       }}
       aria-label={t('common.back')} data-fold-slot="rail-bottom-2" data-nav-back=""

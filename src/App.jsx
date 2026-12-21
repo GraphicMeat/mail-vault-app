@@ -712,7 +712,8 @@ function App() {
           With no scrollbar the offset sticks and the sidebar and list end up
           off-screen for good. `clip` cannot scroll at all. */}
       <div className="flex-1 flex min-w-0 min-h-0 overflow-clip">
-      <WorkspaceNavigation duoReply={target => setComposeState({ mode: 'reply', replyTo: target })} data-testid="sidebar" className="shrink-0 min-h-0">
+      <WorkspaceNavigation duoReply={target => setComposeState({ mode: 'reply', replyTo: target })} data-testid="sidebar" className="shrink-0 min-h-0"
+        overlay={<BugReportDialog open={showBugModal} onClose={() => setShowBugModal(false)} onEmail={composeBugEmail} />}>
         <Sidebar
           onAddAccount={() => setShowAccountModal(true)}
           onCompose={() => setComposeState({})}
@@ -1028,12 +1029,6 @@ function App() {
         </AnimatePresence>
       </Suspense>
       </ChunkErrorBoundary>
-
-      <BugReportDialog
-        open={showBugModal}
-        onClose={() => setShowBugModal(false)}
-        onEmail={composeBugEmail}
-      />
 
       <FocusLock />
       <PrivacyDictionaryHost />

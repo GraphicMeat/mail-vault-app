@@ -36,3 +36,45 @@ it('opens the level above at its top after Back from a scrolled page', async () 
   expect(await screen.findByRole('button', { name: /^Sidebar/ })).toBeTruthy();
   expect(screen.getByTestId('settings-content').scrollTop).toBe(0);
 });
+
+// A link into Settings (compose's Upgrade opens Billing) left the letter on Back for the list of
+// settings, which nobody had opened. Back on the page a link opened closes Settings.
+const back = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Back' })); });
+const page = () => screen.getByTestId('settings-content').dataset.page;
+
+it('closes Settings on Back from the page a link opened', async () => {
+  const onClose = vi.fn();
+  render(<SettingsPage onClose={onClose} initialTab="billing" />);
+  await back();
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('closes Settings on Back from a section a link opened', async () => {
+  const onClose = vi.fn();
+  render(<SettingsPage onClose={onClose} initialTab="appearance" initialSection="sidebar" />);
+  await back();
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('returns to the linked page before it closes Settings', async () => {
+  const onClose = vi.fn();
+  render(<SettingsPage onClose={onClose} initialTab="billing" />);
+  fireEvent.click(screen.getAllByRole('button', { name: /^Open/ })[0]);
+  expect(page()).toBe('backup');
+  await back(); // the Backup page itself, above its Schedule section
+  expect(page()).toBe('backup');
+  await back();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(page()).toBe('billing');
+  await back();
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('returns to the list of settings from a page opened there', async () => {
+  const onClose = vi.fn();
+  render(<SettingsPage onClose={onClose} />);
+  fireEvent.click(screen.getByRole('button', { name: /^Billing/ }));
+  await back();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: /^Appearance/ })).toBeTruthy();
+});

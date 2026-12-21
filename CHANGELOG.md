@@ -19,6 +19,8 @@
 - Fixed: on the phone, the keyboard covered the hours and minutes in Send later and the buttons of New folder and other dialogs. They now sit above it, and hours and minutes open the number keyboard.
 - Fixed: on the phone, a button in the open email stayed lit after you tapped it.
 - Changed: the actions sheet for selected mail lists Unarchive, Mark as unread or Unstar only when a selected email needs it.
+- Fixed: on the phone, Back after Upgrade in an email you were writing opened the list of settings. It returns to the email now, and Back from any settings page opened by a link returns to where you were.
+- Fixed: on the phone, closing Report a bug left you in the message list. The sidebar stays open where you left it.
 
 - Fixed: on macOS 26 and later, the app icon in the installer window and Finder sat small on a black tile. It now looks like the one in the Dock, and the mounted installer disk shows it too.
 
