@@ -163,7 +163,7 @@ export default function NotesBoard({ onClose, onComposeReply }) {
     }}>
     <header className="flex items-center justify-between gap-3 px-6 py-4 border-b border-mail-border">
       <div className="flex items-center gap-2 min-w-0">
-        <Button variant="ghost" icon size="sm" onClick={onClose} data-testid="notes-close" title={t('notes.back')} aria-label={t('notes.back')}>
+        <Button variant="ghost" icon size="sm" onClick={onClose} data-testid="notes-close" data-nav-back="" title={t('notes.back')} aria-label={t('notes.back')}>
           <ArrowLeft size={18} />
         </Button>
         <h1 className="text-xl font-semibold tracking-tight truncate">{t('notes.title')}</h1>

@@ -25,6 +25,8 @@ export function CloseViewerButton({ className = '', onClose }) {
     <Button
       data-testid="close-viewer"
       data-fold-slot="rail-bottom-2"
+      // Inside Notes or Insights the X is the way back one level; the main reader has its own Back.
+      data-nav-back={onClose ? '' : undefined}
       variant="ghost"
       icon
       size="sm"

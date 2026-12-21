@@ -777,7 +777,7 @@ export function AccountModal({ onClose, onSuccess }) {
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-mail-border">
           {step !== 1 && phone && (
-            <Button className="account-provider-back" variant="ghost" icon onClick={backToProviders} aria-label={t('common.back')}>
+            <Button data-nav-back="" className="account-provider-back" variant="ghost" icon onClick={backToProviders} aria-label={t('common.back')}>
               <ChevronLeft size={20} />
             </Button>
           )}
@@ -1355,7 +1355,7 @@ export function AccountModal({ onClose, onSuccess }) {
               {/* Actions */}
               <div className="flex gap-3 pt-2">
                 {!phone && (
-                  <button type="button" onClick={backToProviders}
+                  <button type="button" data-nav-back="" onClick={backToProviders}
                     className="px-4 py-2.5 text-mail-text-muted hover:text-mail-text transition-colors">
                     {t('common.back')}
                   </button>

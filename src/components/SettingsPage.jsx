@@ -429,14 +429,14 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
         else if (hasConfigSubView && subView === 'config') setSubView(null);
         else leave(() => { setShowIndex(true); setPeek(false); });
       }}
-      aria-label={t('common.back')} data-fold-slot="rail-bottom-2"
+      aria-label={t('common.back')} data-fold-slot="rail-bottom-2" data-nav-back=""
     >
       <ChevronLeft size={18} className="text-mail-text-muted" />
     </Button>
   );
   const closeButton = (
     <Button variant="ghost" icon size="md"
-      aria-label={t('common.close')} title={t('common.close')} data-fold-slot="rail-bottom" onClick={requestClose}
+      aria-label={t('common.close')} title={t('common.close')} data-fold-slot="rail-bottom" data-nav-back={home ? '' : undefined} onClick={requestClose}
     >
       <X size={20} className="text-mail-text-muted" />
     </Button>

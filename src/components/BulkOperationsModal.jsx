@@ -819,6 +819,7 @@ export function BulkOperationsModal({ isOpen, onClose, onConfirm, onUpgrade }) {
               {/* Footer */}
               <div className="flex justify-between pt-3 border-t border-mail-border">
                 <button
+                  data-nav-back=""
                   onClick={() => { setStep(1); setSelectedAction(null); }}
                   className="flex items-center gap-1.5 px-4 py-2 text-sm text-mail-text-muted
                             hover:bg-mail-border rounded-lg transition-colors"

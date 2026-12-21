@@ -11,6 +11,7 @@ import '../ui/mail/index.css';
 import { watchCameraSide, watchPhoneViewport } from './phoneViewport';
 import { setDeviceModel, watchDuo } from '../mobile/duo';
 import { watchTapHaptics } from '../mobile/haptics';
+import { watchSwipeBack, watchSystemBack } from './swipeBack';
 import { wrapGlobal } from './shell';
 
 // Before any desktop module reads it: desktop shell commands answer through the phone's bridge.
@@ -22,6 +23,8 @@ async function boot(){
   watchCameraSide(window, document.documentElement);
   watchPhoneViewport(window.visualViewport, document.documentElement);
   watchTapHaptics();
+  watchSwipeBack();
+  if (/Android/.test(navigator.userAgent)) watchSystemBack();
   if(!window.__TAURI__?.core?.invoke)throw new Error('MailVault could not connect to the mobile engine.');
   const log = payload => window.__TAURI__.core.invoke('mobile_log', {
     line: 'MV_MOBILE ' + JSON.stringify(payload),

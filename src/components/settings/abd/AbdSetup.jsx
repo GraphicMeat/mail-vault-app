@@ -165,7 +165,7 @@ export default function AbdSetup({ account, mode, onBack, onStarted }) {
     <div className="space-y-5" data-testid="abd-setup">
       <div className="flex items-center justify-between gap-3">
         <h4 className="font-semibold text-mail-text">{t('settings.backup.abd.setup.title')}</h4>
-        <Button variant="ghost" size="sm" data-testid="abd-back" onClick={onBack}>{t('common.back')}</Button>
+        <Button variant="ghost" size="sm" data-testid="abd-back" data-nav-back="" onClick={onBack}>{t('common.back')}</Button>
       </div>
       <p className="text-xs text-mail-text-muted"><Private kind="email">{account.email}</Private></p>
 

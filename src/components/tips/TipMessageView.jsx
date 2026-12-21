@@ -131,7 +131,7 @@ export function TipPeekView({ tip, onOpenSettings }) {
         <Eye size={14} aria-hidden="true" className="flex-none" />
         <span className="flex-1 min-w-0">{t('tips.peek.note')}</span>
         {from && (
-          <button type="button" data-testid="tip-peek-back" onClick={() => lifecycle().closePeek()} className={`flex-none font-medium ${LINK}`}>
+          <button type="button" data-testid="tip-peek-back" data-nav-back="" onClick={() => lifecycle().closePeek()} className={`flex-none font-medium ${LINK}`}>
             {t('common.back')}
           </button>
         )}

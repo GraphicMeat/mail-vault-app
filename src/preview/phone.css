@@ -216,3 +216,38 @@ html[data-shell=mobile] .ios-mail:not(.ios-sample) {
   & .ios-subject { font-size: 1.0625rem; }
   & .ios-preview, & .ios-date { font-size: 1rem; line-height: 1.3125rem; }
 }
+
+/* The chevron of the edge swipe (swipeBack.js): slides in with the finger, solid once letting go goes back. */
+.swipe-back-hint {
+  position: fixed;
+  inset: 0 auto auto 0;
+  top: calc(50% - 22px);
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  z-index: 2147483647;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--mail-surface);
+  color: var(--mail-text);
+  box-shadow: 0 2px 12px rgb(0 0 0 / .35);
+  opacity: calc(.3 + var(--pull, 0) * .7);
+  transform: translateX(calc(-44px + var(--pull, 0) * 60px));
+}
+.swipe-back-hint::before {
+  content: '';
+  width: 11px;
+  height: 11px;
+  margin-left: 4px;
+  border: solid currentColor;
+  border-width: 0 0 2.5px 2.5px;
+  transform: rotate(45deg);
+}
+.swipe-back-hint[data-side=right] { left: auto; right: 0; transform: translateX(calc(44px - var(--pull, 0) * 60px)); }
+.swipe-back-hint[data-side=right]::before { margin: 0 4px 0 0; transform: rotate(-135deg); }
+.swipe-back-hint[data-ready] { background: var(--mail-accent); color: #fff; }

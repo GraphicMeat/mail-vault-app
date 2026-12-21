@@ -778,7 +778,7 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
       {/* Sub-header for preview navigation */}
       {previewItem && (
         <div className="flex items-center gap-2 px-6 py-2 border-b border-mail-border shrink-0">
-          <Button variant="ghost" icon size="sm" onClick={() => closePreview()}>
+          <Button variant="ghost" icon size="sm" data-nav-back="" onClick={() => closePreview()}>
             <ChevronLeft size={18} className="text-mail-text-muted" />
           </Button>
           <span className="text-sm font-medium text-mail-text truncate"><Private kind="text">{previewItem.subject || t('settings.cleanup.emailFallback')}</Private></span>

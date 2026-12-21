@@ -236,7 +236,7 @@ function AddActionPicker({ surface, present, labels, templates, folders, getActi
               {!groups.length && <p className="quick-actions-picker-empty">{t("quickActions.noActionMatch")}</p>}
             </div>
           </>}
-          {asking && <button type="button" className="quick-actions-picker-back" onClick={() => setAsking(null)}>
+          {asking && <button type="button" className="quick-actions-picker-back" data-nav-back="" onClick={() => setAsking(null)}>
             <ArrowLeft size={13} aria-hidden="true" />{t("common.back")}
           </button>}
           {asking === "move" && <div className="quick-actions-picker-list" role="group" aria-label={t("quickActions.param.folder")}>

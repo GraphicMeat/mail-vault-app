@@ -254,7 +254,7 @@ export function TipsQuiz({ onClose }) {
     </div>
   ) : (
     <div data-testid="lifecycle-message-footer" className={FOOTER}>
-      <Button variant="secondary" size="md" data-testid="quiz-back" disabled={step === 0} onClick={() => setStep(step - 1)}>
+      <Button variant="secondary" size="md" data-testid="quiz-back" data-nav-back="" disabled={step === 0} onClick={() => setStep(step - 1)}>
         {t('common.back')}
       </Button>
       <Button variant="primary" size="md" data-testid="quiz-next" onClick={() => (step < total - 1 ? setStep(step + 1) : finish())}>

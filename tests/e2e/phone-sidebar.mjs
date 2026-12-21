@@ -108,6 +108,46 @@ async function checkFocus(page, drawer) {
   await page.getByTestId('focus-early').waitFor({ state: 'hidden' });
 }
 
+/** A finger from `x` to the middle of the screen, as the browser itself reports touches. */
+async function swipeBack(page, x, y, midway) {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, at) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at == null ? [] : [{ x: at, y }] });
+  await send('touchStart', x);
+  for (let at = x + 8; at < page.viewportSize().width * 0.6; at += 24) await send('touchMove', at);
+  await page.locator('.swipe-back-hint[data-ready]').waitFor();
+  await midway?.();
+  await send('touchEnd');
+  await cdp.detach();
+}
+
+async function checkSwipeBack(page, list, reader, subject) {
+  // Over the mail itself: its frame takes the touch, the page never sees it.
+  const frame = await bounds(reader.locator('iframe'));
+  assert.ok(frame.x < 19, 'The mail frame no longer reaches the edge zone: ' + frame.x);
+  assert.equal(await list.isVisible(), false);
+  const y = Math.min(frame.y + 40, page.viewportSize().height - 20);
+  assert.equal(await page.evaluate((at) => document.elementFromPoint(19, at)?.tagName, y), 'IFRAME');
+  await swipeBack(page, 19, y, () => pageShots(page, 'phone-swipe-back').shot('mail'));
+  await list.waitFor();
+  await reader.waitFor({ state: 'hidden' });
+  // Over the page around it.
+  await subject.tap();
+  await reader.waitFor();
+  await swipeBack(page, 3, 300);
+  await list.waitFor();
+  // Settings: one level at a time, then out.
+  await page.locator('.compact-actions').getByRole('button', { name: 'Settings' }).tap();
+  const settings = page.getByTestId('settings-page');
+  await settings.locator('.settings-navigation button', { hasText: 'Appearance' }).first().tap();
+  await settings.getByRole('button', { name: 'Back' }).waitFor();
+  await swipeBack(page, 3, 300);
+  await settings.locator('[data-home]').waitFor();
+  await swipeBack(page, 3, 300);
+  await settings.waitFor({ state: 'hidden' });
+  assert.ok(await list.isVisible());
+}
+
 async function checkPhone(browser, url, width, height, layout) {
   const page = await browser.newPage({
     // Measure resting touch targets instead of the 140ms press scale.
@@ -224,6 +264,7 @@ async function checkPhone(browser, url, width, height, layout) {
       }
       assert.equal(await subject.innerText(), 'Archived invoice');
     }
+    if (!duo) await checkSwipeBack(page, list, reader, subject);
     await menu.tap();
     await drawer.locator('[aria-label="Work"] .sidebar-group-open').tap();
     await drawer.waitFor({ state: 'hidden' });

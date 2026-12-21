@@ -214,7 +214,7 @@ export function ExplorerView({
       }
     }}>
     <nav className="explorer-breadcrumbs" aria-label={t('explorer.path')}>
-      {path.length > 0 && <button type="button" data-testid="explorer-back" className="mail-toolbar-button"
+      {path.length > 0 && <button type="button" data-testid="explorer-back" data-nav-back="" className="mail-toolbar-button"
         aria-label={t('explorer.back')} onClick={event => navigate(path.slice(0, -1), event.detail === 0)}><ArrowLeft size={16} /></button>}
       {breadcrumbs.map((group, index) => <React.Fragment key={group.id}>
         {index > 0 && <ChevronRight size={12} className="shrink-0 text-mail-text-muted" aria-hidden="true" />}

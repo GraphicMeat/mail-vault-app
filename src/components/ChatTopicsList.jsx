@@ -26,7 +26,7 @@ export function ChatTopicsList({ correspondent, topics, onBack, onSelectTopic })
       <div className="border-b border-mail-border bg-mail-surface">
       <div data-tauri-drag-region className="chat-content-column flex items-center gap-2.5 px-6 py-3">
         <Button variant="ghost" size="sm" className="shrink-0"
-          title={t('workspace.backConversations')} aria-label={t('workspace.backConversations')} onClick={onBack}
+          data-nav-back="" title={t('workspace.backConversations')} aria-label={t('workspace.backConversations')} onClick={onBack}
         >
           <ChevronLeft size={18} className="text-mail-text-muted" /><span>{t('workspace.conversations')}</span>
         </Button>

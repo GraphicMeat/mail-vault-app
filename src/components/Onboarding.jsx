@@ -58,6 +58,7 @@ export function Onboarding({ onComplete }) {
           onClick={back}
           disabled={busy}
           data-testid="onboarding-back"
+          data-nav-back=""
           aria-label={t('common.back')}
           className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs
                      text-mail-text-muted hover:text-mail-text hover:bg-mail-surface-hover transition-colors disabled:opacity-50"

@@ -63,7 +63,7 @@ function MobileNavigation({ children, duoReply, ...props }) {
       ) : (
         <Toolbar aria-label={t('workspace.messages')} className="compact-actions" data-fold-slot="corner">
           {showBack && (
-            <Button aria-label={t('common.back')} onPress={back}>
+            <Button data-nav-back="" aria-label={t('common.back')} onPress={back}>
               <ChevronLeft />
             </Button>
           )}

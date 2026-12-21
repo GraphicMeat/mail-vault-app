@@ -48,7 +48,7 @@ export function Sheet({ title, onClose, onBack, footer, children, role = 'dialog
       <div className="desk-sheet-page">
         <header>
           {onBack && (
-            <button aria-label={t('common.back')} onClick={onBack}>
+            <button data-nav-back="" aria-label={t('common.back')} onClick={onBack}>
               <ChevronLeft size={19} />
             </button>
           )}

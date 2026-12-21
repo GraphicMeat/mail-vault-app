@@ -50,7 +50,7 @@ export default function InsightsPage({onClose,onComposeReply}) {
       if(state.detailOpen){cancelInsightsSelection();state.setDetailOpen(false);}else if(selection)closeMessages();else onClose();
     }}>
     <header className="insights-header">
-      <div className="insights-heading"><Button variant="ghost" icon size="sm" onClick={onClose} data-testid="insights-close" title={t('insights.back')}><ArrowLeft size={18}/></Button>
+      <div className="insights-heading"><Button variant="ghost" icon size="sm" onClick={onClose} data-testid="insights-close" data-nav-back="" title={t('insights.back')}><ArrowLeft size={18}/></Button>
         <h1>{t('insights.title')}</h1></div>
       <Button variant="secondary" size="sm" onClick={()=>state.refresh()} loading={status==='loading'} data-testid="insights-refresh" title={t('insights.refresh')}><RefreshCw size={14}/>{t('insights.refresh')}</Button>
     </header>

@@ -58,7 +58,7 @@ export function ContactsView({ onClose, onOpenMail }) {
   return (
     <div data-testid="contacts-view" className="flex-1 flex flex-col min-w-0 bg-mail-bg">
       <header className="flex items-center gap-3 px-4 h-12 border-b border-mail-border">
-        <button type="button" data-testid="contacts-back" onClick={onClose} aria-label={t('contacts.back')}><ArrowLeft size={18} /></button>
+        <button type="button" data-testid="contacts-back" data-nav-back="" onClick={onClose} aria-label={t('contacts.back')}><ArrowLeft size={18} /></button>
         <h1 className="text-base font-semibold">{t('contacts.title')}</h1>
         <span className="text-sm text-mail-text-secondary">{t('contacts.count', { count: total })}</span>
         <div className="flex-1" />

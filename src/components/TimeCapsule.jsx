@@ -67,7 +67,7 @@ export function TimeCapsuleView({ accountId, onDetailChange, onUpgrade }) {
       {/* Sub-header for internal navigation */}
       {page !== 'list' && (
         <div className="flex items-center gap-2 px-6 py-2 border-b border-mail-border shrink-0">
-          <Button variant="ghost" icon size="sm" aria-label={t('common.back')}
+          <Button variant="ghost" icon size="sm" data-nav-back="" aria-label={t('common.back')}
             onClick={page === 'viewer' ? store.closeViewer : store.closeSnapshot}
           >
             <ChevronLeft size={18} className="text-mail-text-muted" />

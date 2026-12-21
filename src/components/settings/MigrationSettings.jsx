@@ -572,7 +572,7 @@ export default function MigrationSettings({ onUpgrade }) {
           {/* Navigation buttons */}
           <div className="flex items-center justify-between pt-4">
             {step > 1 ? (
-              <Button variant="secondary" className="bg-transparent"
+              <Button variant="secondary" className="bg-transparent" data-nav-back=""
                 onClick={() => setStep(s => s - 1)}
               >
                 {t('common.back')}

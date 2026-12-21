@@ -32,7 +32,7 @@ export default function InsightsMessages({messages=[],loading=false,onClose,onOp
   const dateText=value=>value?new Date(value).toLocaleString(getLocale()==='zh-Hans'?'zh-CN':getLocale(),{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):t('insights.chart.unknownDate');
   return <section ref={region} tabIndex={-1} className="insights-messages" data-testid="insights-matches" aria-label={t('insights.matches')}>
     <header><div><h2>{t('insights.matches')}</h2><p aria-live="polite">{t('insights.messageCount',{count:messages.length})}</p></div>
-      <Button icon variant="ghost" size="sm" data-testid="insights-close-matches" title={t('insights.closeMatches')} onClick={onClose}><X size={16}/></Button></header>
+      <Button icon variant="ghost" size="sm" data-testid="insights-close-matches" data-nav-back="" title={t('insights.closeMatches')} onClick={onClose}><X size={16}/></Button></header>
     {loading && <p role="status">{t('insights.querying')}</p>}
     {error && <p role="alert" className="insights-error">{error}</p>}
     <div className={`insights-message-panes ${detailOpen?'has-reader':''}`}>
