@@ -69,6 +69,7 @@ async fn run(
         on_progress: Arc::new(move |p| sink.lock().unwrap().push(p)),
         pulse: Arc::new(|| {}),
         apply_flags: Arc::new(|_, _| Ok(Default::default())),
+        custody_behind: Arc::new(|_, _| Ok(Default::default())),
         limit,
     };
     let result = backup::run_imap_account(ctx).await.expect("the run itself does not error");

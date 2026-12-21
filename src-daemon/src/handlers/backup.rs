@@ -208,6 +208,17 @@ fn run_context(
         })
     };
 
+    let custody_behind = {
+        let (state, account_id) = (Arc::clone(state), account_id.clone());
+        Arc::new(move |mailbox: &str, changes: &[FlagChange]| {
+            let (behind, held) = crate::custody::timed_page(&state, |c| {
+                mailvault_core::custody::entries::flags_behind(c, &account_id, mailbox, changes)
+            })?;
+            crate::custody::pause(held);
+            Ok(behind)
+        })
+    };
+
     // The user's daily download limit governs this run (backup is background
     // work). Graph and JMAP traffic is not wire-counted, so neither run has
     // a limit. A JMAP account is checked first: it never reaches the IMAP
@@ -241,6 +252,7 @@ fn run_context(
         on_progress,
         pulse,
         apply_flags,
+        custody_behind,
         limit,
     })
 }

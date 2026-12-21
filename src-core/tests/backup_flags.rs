@@ -1,14 +1,16 @@
 //! Read and starred marks of mail the vault already holds, refreshed by a
-//! backup run: before the download, in batches, each one counted as progress.
+//! backup run: before the download, only where a copy differs, in batches, each
+//! one counted as progress.
 
 mod common;
 
 use common::{config_for, pool};
 use mailvault_core::archive::{ArchiveCtx, ArchiveGate, ArchiveSinks};
-use mailvault_core::backup::{self, BackupRunContext, FLAG_BATCH};
+use mailvault_core::backup::{self, BackupRunContext, CUSTODY_PAGE, FLAG_BATCH};
 use mailvault_core::vault_registry::VaultRegistry;
 use mock_imap::state::synthetic_mailbox;
 use mock_imap::{MockImap, Scenario};
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -18,21 +20,34 @@ fn stored(root: &Path) -> usize {
     std::fs::read_dir(cur).map(|d| d.flatten().count()).unwrap_or(0)
 }
 
-/// The vault holds uids `1..=n` of INBOX already.
-fn seed(root: &Path, n: usize) {
+/// The vault holds uids `1..=n` of INBOX already, named with `letters`.
+fn seed(root: &Path, n: usize, letters: &str) {
     let cur = mailvault_core::vault_files::cur_path(root, "acct", "INBOX");
     std::fs::create_dir_all(&cur).unwrap();
     for uid in 1..=n {
-        std::fs::write(cur.join(format!("{uid}{}A.eml", mailvault_core::maildir::INFO_PREFIX)), b"Subject: held\r\n\r\nbody").unwrap();
+        std::fs::write(cur.join(format!("{uid}{}{letters}.eml", mailvault_core::maildir::INFO_PREFIX)), b"Subject: held\r\n\r\nbody").unwrap();
     }
 }
 
-/// `(batch size, files in the vault at that moment)` per flag call, and how
-/// often the run reported progress. `stop_after_one` cancels in the first call.
+/// `(batch size, files in the vault at that moment)` per flag call, how often
+/// the run reported progress, and the files in the vault after it. The held
+/// copies lack the `A` a backup gives them, so every one of them is behind.
+/// `stop_after_one` cancels in the first call.
 async fn run(server_count: u32, held: usize, stop_after_one: bool) -> (Vec<(usize, usize)>, usize, usize) {
+    let (calls, pulses, stored) = run_with(server_count, held, "", stop_after_one, Ok(HashSet::new())).await;
+    (calls.into_iter().map(|(uids, files)| (uids.len(), files)).collect(), pulses, stored)
+}
+
+async fn run_with(
+    server_count: u32,
+    held: usize,
+    letters: &str,
+    stop_after_one: bool,
+    entries_behind: Result<HashSet<u32>, String>,
+) -> (Vec<(Vec<u32>, usize)>, usize, usize) {
     let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", server_count)));
     let root = tempfile::tempdir().unwrap();
-    seed(root.path(), held);
+    seed(root.path(), held, letters);
     let app = tempfile::tempdir().unwrap();
     let config = config_for(&server);
     let gate: ArchiveGate = Arc::new(|work| work());
@@ -69,13 +84,14 @@ async fn run(server_count: u32, held: usize, stop_after_one: bool) -> (Vec<(usiz
         apply_flags: Arc::new({
             let (calls, root) = (calls.clone(), root.path().to_path_buf());
             move |_, changes| {
-                calls.lock().unwrap().push((changes.len(), stored(&root)));
+                calls.lock().unwrap().push((changes.iter().map(|c| c.uid).collect(), stored(&root)));
                 if stop_after_one {
                     cancel.store(true, Ordering::SeqCst);
                 }
                 Ok(Default::default())
             }
         }),
+        custody_behind: Arc::new(move |_, _| entries_behind.clone()),
         limit: None,
     };
     backup::run_imap_account(ctx).await.expect("the run itself does not error");
@@ -97,7 +113,7 @@ async fn flags_go_in_batches_and_each_batch_is_progress() {
     let held = FLAG_BATCH + 1;
     let (calls, pulses, _) = run(held as u32, held, false).await;
     assert_eq!(calls.iter().map(|c| c.0).collect::<Vec<_>>(), vec![FLAG_BATCH, 1]);
-    assert_eq!(pulses, 2);
+    assert_eq!(pulses, 1 + held.div_ceil(CUSTODY_PAGE) + 2, "the listing, each page compared, each batch written");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -106,4 +122,21 @@ async fn a_stopped_run_stops_between_batches() {
     let (calls, _, stored) = run(held as u32 + 1, held, true).await;
     assert_eq!(calls.len(), 1);
     assert_eq!(stored, held, "nothing is downloaded after the stop");
+}
+
+/// Every message of the folder was handed over on every run, whatever its
+/// copies said.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_messages_whose_marks_differ_are_written() {
+    let none = Ok(HashSet::new());
+    let letters = "A"; // unread and archived, which is what the server's plain messages come to
+    let (calls, pulses, _) = run_with(4, 4, letters, false, none).await;
+    assert!(calls.is_empty(), "every copy says what the server says: {calls:?}");
+    assert!(pulses > 0, "the comparison itself is progress");
+
+    let (calls, _, _) = run_with(4, 4, letters, false, Ok(HashSet::from([3]))).await;
+    assert_eq!(calls, vec![(vec![3], 4)], "a mail database entry left behind is still healed");
+
+    let (calls, _, _) = run_with(4, 4, letters, false, Err("closed".into())).await;
+    assert_eq!(calls, vec![(vec![1, 2, 3, 4], 4)], "not known is written, as before");
 }

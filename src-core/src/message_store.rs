@@ -2642,6 +2642,18 @@ pub(crate) fn set_flags_at(path: &Path, uid: u32, flags_for: impl FnOnce(&[Strin
     Ok(Some(new_name))
 }
 
+/// Whether `set_flags_at` would change the copy at `path`, from a read alone.
+/// A record that will not read counts as one that would, so the pass that
+/// writes it reports the error.
+pub(crate) fn flags_differ_at(path: &Path, uid: u32, flags_for: impl FnOnce(&[String]) -> Vec<String>) -> bool {
+    if is_record_path(path) {
+        let Ok(rec) = read_record(path) else { return true };
+        return record::with_flags(&rec, &flags_for(&record::flags_of(&rec))) != rec;
+    }
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    vault_files::build_maildir_filename(uid, &flags_for(&parse_flags_from_filename(&name))) != name
+}
+
 // ── Maildir message-directory passes, for the backup pre-sync ────────────────
 //
 // The pre-sync and the backup status read and fill a mailbox's Maildir message

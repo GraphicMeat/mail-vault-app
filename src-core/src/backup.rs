@@ -338,6 +338,9 @@ pub struct BackupRunContext {
     /// caller closes over them instead of threading five args through every
     /// call site.
     pub apply_flags: Arc<dyn Fn(&str, &[FlagChange]) -> Result<Applied, String> + Send + Sync>,
+    /// The uids of these changes whose custody entry says something else:
+    /// `custody::entries::flags_behind`, one hold of the store per call.
+    pub custody_behind: Arc<dyn Fn(&str, &[FlagChange]) -> Result<HashSet<u32>, String> + Send + Sync>,
     /// The user's daily download limit for this account, or `None` to run
     /// without one. A backup is background work: it looks at the allowance
     /// before it lists anything and every `check_every` messages after, and
@@ -2598,12 +2601,17 @@ fn orphaned_message_ids(vault_cur_dir: &Path) -> HashSet<String> {
 
 /// Flag changes per call of `apply_flags`, which holds the flag writer and the
 /// mailbox's lock: a star or read toggle waits for one batch, not the folder.
-/// shortcut: every batch lists the folder again, so not much smaller; compare
-/// flags before batching if those listings ever show.
 pub const FLAG_BATCH: usize = 2000;
 
-/// `changes` applied batch by batch, each one progress for the stall watchdog.
-async fn catch_up_flags(ctx: &BackupRunContext, mailbox: &str, mut changes: Vec<FlagChange>) -> Result<(), String> {
+/// Entries compared per hold of the custody store. Small: on a vault on an
+/// external drive 1,000 entries have cost 6 s, and a foreground read waits.
+pub const CUSTODY_PAGE: usize = 100;
+
+/// `changes` cut down to the messages a copy of which (vault file, mirror
+/// file, custody entry) says something else, then applied batch by batch.
+/// Every step is progress for the stall watchdog.
+async fn catch_up_flags(ctx: &BackupRunContext, mailbox: &str, changes: Vec<FlagChange>) -> Result<(), String> {
+    let mut changes = only_behind(ctx, mailbox, changes).await?;
     let mut total = Applied::default();
     while !changes.is_empty() && !ctx.cancel.load(Ordering::Relaxed) {
         let batch: Vec<FlagChange> = changes.drain(..changes.len().min(FLAG_BATCH)).collect();
@@ -2628,6 +2636,44 @@ async fn catch_up_flags(ctx: &BackupRunContext, mailbox: &str, mut changes: Vec<
         );
     }
     Ok(())
+}
+
+/// Those of `changes` some copy does not say yet. Reads only: nothing a star
+/// or read toggle waits on is held for longer than one page of entries.
+async fn only_behind(ctx: &BackupRunContext, mailbox: &str, changes: Vec<FlagChange>) -> Result<Vec<FlagChange>, String> {
+    if changes.is_empty() {
+        return Ok(changes);
+    }
+    let dirs = crate::vault_flags::dirs_for(
+        &ctx.archive_ctx.root,
+        &ctx.account_id,
+        mailbox,
+        Some(&ctx.account.email),
+        ctx.mirror_root.as_deref(),
+    );
+    let (custody_behind, pulse, cancel) = (Arc::clone(&ctx.custody_behind), Arc::clone(&ctx.pulse), Arc::clone(&ctx.cancel));
+    let name = mailbox.to_string();
+    tokio::task::spawn_blocking(move || {
+        let mut behind = crate::vault_flags::files_behind(&dirs, &changes);
+        pulse();
+        for page in changes.chunks(CUSTODY_PAGE) {
+            if cancel.load(Ordering::Relaxed) {
+                break; // the caller stops before its first batch
+            }
+            match custody_behind(&name, page) {
+                Ok(uids) => behind.extend(uids),
+                // Not known is not the same: written as before.
+                Err(e) => {
+                    warn!("backup: {}: entry flags not compared: {}", name, e);
+                    behind.extend(page.iter().map(|c| c.uid));
+                }
+            }
+            pulse();
+        }
+        changes.into_iter().filter(|c| behind.contains(&c.uid)).collect()
+    })
+    .await
+    .map_err(|e| format!("flag comparison panicked: {e}"))
 }
 
 /// One flag change per server uid the vault holds, carrying the server's flags
@@ -3491,7 +3537,7 @@ mod tests {
             account: serde_json::from_value(account).unwrap(), app_dir: app.path().into(),
             mirror_root: Some(mirror.path().to_str().unwrap().into()), cancel: Arc::default(),
             skip_folders: 0, mailbox_concurrency: 1, limit: None,
-            on_progress: Arc::new(|_| {}), pulse: Arc::new(|| {}), apply_flags: Arc::new(|_, _| Ok(Applied::default())),
+            on_progress: Arc::new(|_| {}), pulse: Arc::new(|| {}), apply_flags: Arc::new(|_, _| Ok(Applied::default())), custody_behind: Arc::new(|_, _| Ok(Default::default())),
             archive_ctx: Arc::new(ArchiveCtx {
                 root: vault.path().into(), pool: Arc::new(crate::imap::ImapPool::new()),
                 gate: Arc::new(|work| work()), registry: Arc::new(VaultRegistry::open(app.path(), vault.path())),
@@ -3546,7 +3592,7 @@ mod tests {
             account: serde_json::from_value(account).unwrap(), app_dir: app.path().into(),
             mirror_root: Some(mirror.path().to_str().unwrap().into()), cancel: Arc::default(),
             skip_folders: 0, mailbox_concurrency: 1, limit: None,
-            on_progress: Arc::new(|_| {}), pulse: Arc::new(|| {}), apply_flags: Arc::new(|_, _| Ok(Applied::default())),
+            on_progress: Arc::new(|_| {}), pulse: Arc::new(|| {}), apply_flags: Arc::new(|_, _| Ok(Applied::default())), custody_behind: Arc::new(|_, _| Ok(Default::default())),
             archive_ctx: Arc::new(ArchiveCtx {
                 root: vault.path().into(), pool: Arc::new(crate::imap::ImapPool::new()),
                 gate: Arc::new(|work| work()), registry: Arc::new(VaultRegistry::open(app.path(), vault.path())),

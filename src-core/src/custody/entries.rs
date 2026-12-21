@@ -128,6 +128,25 @@ pub fn patch_flags_many(conn: &Connection, account_id: &str, mailbox: &str, chan
     Ok(n)
 }
 
+/// The uids of `changes` (full lists, no deltas) whose entry
+/// `patch_flags_many` would change, from a read alone.
+pub fn flags_behind(conn: &Connection, account_id: &str, mailbox: &str, changes: &[FlagChange]) -> Result<HashSet<u32>, String> {
+    let mut stmt = conn
+        .prepare_cached(
+            "SELECT 1 FROM vault_entries WHERE account_id = ?1 AND mailbox_path = ?2 AND uid = ?3 \
+               AND (json_extract(entry_json, '$.flags') IS NULL OR json_extract(entry_json, '$.flags') != json(?4))",
+        )
+        .map_err(err)?;
+    let mut behind = HashSet::new();
+    for change in changes {
+        let flags_json = serde_json::to_string(&change.flags).map_err(|e| e.to_string())?;
+        if stmt.exists(params![account_id, mailbox, change.uid, flags_json]).map_err(err)? {
+            behind.insert(change.uid);
+        }
+    }
+    Ok(behind)
+}
+
 /// Uids of messages composed here (`local_sent`, `local_draft`): a UID
 /// reissue on the server says nothing about them.
 pub fn local_uids(conn: &Connection, account_id: &str, mailbox: &str) -> Result<HashSet<u32>, String> {
@@ -365,7 +384,9 @@ mod tests {
         let entries: Vec<Value> = (1..=500).map(|uid| json!({"uid": uid, "flags": if uid % 2 == 0 { json!(["\\Seen"]) } else { json!([]) }})).collect();
         upsert(&c, "a", "INBOX", &entries).unwrap();
         let changes: Vec<FlagChange> = (1..=500).map(|uid| change(uid, &["\\Seen"], None)).collect();
+        assert_eq!(flags_behind(&c, "a", "INBOX", &changes).unwrap(), (1..=500).filter(|uid| uid % 2 == 1).collect());
         assert_eq!(patch_flags_many(&c, "a", "INBOX", &changes).unwrap(), 250);
+        assert!(flags_behind(&c, "a", "INBOX", &changes).unwrap().is_empty());
         let rows = parsed(&c, "a", "INBOX");
         assert!(rows.iter().all(|e| e["flags"] == json!(["\\Seen"])));
         assert_eq!(patch_flags_many(&c, "a", "INBOX", &changes).unwrap(), 0, "already says this");
@@ -381,6 +402,7 @@ mod tests {
     fn patch_flags_adds_a_flags_field_an_entry_never_had_and_keeps_the_rest() {
         let (_t, c) = store();
         upsert(&c, "a", "INBOX", &[json!({"uid": 7, "subject": "s", "source": "local_draft"})]).unwrap();
+        assert_eq!(flags_behind(&c, "a", "INBOX", &[change(7, &[], None), change(8, &[], None)]).unwrap(), HashSet::from([7]), "no flags field is behind, no entry is not");
         assert_eq!(patch_flags_many(&c, "a", "INBOX", &[change(7, &["\\Seen", "\\Flagged"], None)]).unwrap(), 1);
         assert_eq!(parsed(&c, "a", "INBOX")[0], stored(&json!({"uid": 7, "subject": "s", "source": "local_draft", "flags": ["\\Seen", "\\Flagged"]}), "a", "INBOX"));
     }
