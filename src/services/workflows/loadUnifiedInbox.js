@@ -156,6 +156,16 @@ export async function switchUnifiedFolder(mailbox) {
 
 // ── loadUnifiedInbox workflow ──
 
+// The pipelines behind this view list every account but the active one, whose list comes from
+// opening it. After a launch into All Inboxes nobody has, so ask its server when none was saved.
+async function listFirstAccount(accountId, useMailStore) {
+  await loadAccountMailboxes(accountId, { ask: true });
+  useMailStore.setState(state => {
+    const list = state.accountMailboxes?.[accountId];
+    return list?.length && state.activeAccountId === accountId && !state.mailboxes?.length ? { mailboxes: list } : state;
+  });
+}
+
 export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null) {
   const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
@@ -199,6 +209,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   const { activeAccountId, mailboxes: held } = get();
   const saved = mailboxesByAccount.get(activeAccountId);
   if (!held?.length && saved?.length) useMailStore.setState({ mailboxes: saved });
+  else if (!held?.length && activeAccountId) void listFirstAccount(activeAccountId, useMailStore);
   for (const { id } of scoped) if (id !== activeAccountId) void loadAccountMailboxes(id);
 
   const allEmails = [];

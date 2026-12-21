@@ -28,6 +28,7 @@ vi.mock('../../db', () => ({
   saveEmailHeaders: vi.fn().mockResolvedValue(undefined),
   listCachedUids: vi.fn(),
   getEmailHeadersByUids: vi.fn(),
+  saveMailboxes: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../../api', () => ({
   vaultApplyFlags: vi.fn().mockResolvedValue({}),
@@ -81,6 +82,10 @@ const { useMailStore } = await import('../../../stores/mailStore');
 await import('../bindStoreActions');
 const { useSearchStore } = await import('../../../stores/searchStore');
 const { applySeenLocally } = await import('../messageMutations');
+const { getCachedMailboxes, saveMailboxes } = await import('../../db');
+const { fetchMailboxes } = await import('../../api');
+const { getAccountCacheMailboxes } = await import('../../cacheManager');
+const { _resetAccountMailboxes } = await import('../accountMailboxes');
 
 const ACCOUNT = { id: 'acct-1', email: 'me@mock.test', password: 'pw' };
 const stamped = (uid, flags = []) => ({
@@ -120,6 +125,10 @@ const storeRow = (uid) => useMailStore.getState().emails.find(e => e.uid === uid
 
 beforeEach(() => {
   vi.clearAllMocks();
+  _resetAccountMailboxes();
+  getCachedMailboxes.mockResolvedValue([{ path: 'INBOX' }]);
+  getAccountCacheMailboxes.mockReturnValue([{ path: 'INBOX' }]);
+  fetchMailboxes.mockResolvedValue([]);
 });
 
 describe('launch in All Inboxes, with no account opened yet', () => {
@@ -137,6 +146,35 @@ describe('launch in All Inboxes, with no account opened yet', () => {
     mockGetEmailHeadersPartial.mockResolvedValue({ emails: [stamped(30)], totalEmails: 1 });
     await useMailStore.getState().loadUnifiedInbox(null, 'INBOX');
     await vi.waitFor(() => expect(useMailStore.getState().accountMailboxes).toEqual({ 'acct-2': [{ path: 'INBOX' }] }));
+  });
+
+  it('asks the server for the first account when nothing ever saved its list', async () => {
+    primeUnified([30]);
+    useMailStore.setState({ mailboxes: [], accountMailboxes: {} });
+    getCachedMailboxes.mockResolvedValue(null);
+    getAccountCacheMailboxes.mockReturnValue(null);
+    const listed = [{ path: 'INBOX' }, { path: 'Archive' }];
+    fetchMailboxes.mockResolvedValue(listed);
+    mockGetEmailHeadersPartial.mockResolvedValue({ emails: [stamped(30)], totalEmails: 1 });
+    await useMailStore.getState().loadUnifiedInbox(null, 'INBOX');
+    await vi.waitFor(() => expect(useMailStore.getState().mailboxes).toEqual(listed));
+    expect(saveMailboxes).toHaveBeenCalledWith(ACCOUNT.id, listed);
+  });
+
+  it('does not put that late list over another account opened meanwhile', async () => {
+    primeUnified([30]);
+    useMailStore.setState({ mailboxes: [], accountMailboxes: {} });
+    getCachedMailboxes.mockResolvedValue(null);
+    getAccountCacheMailboxes.mockReturnValue(null);
+    const answer = parked();
+    fetchMailboxes.mockReturnValue(answer.promise);
+    mockGetEmailHeadersPartial.mockResolvedValue({ emails: [stamped(30)], totalEmails: 1 });
+    await useMailStore.getState().loadUnifiedInbox(null, 'INBOX');
+    await vi.waitFor(() => expect(fetchMailboxes).toHaveBeenCalled());
+    useMailStore.setState({ activeAccountId: 'acct-2' });
+    answer.resolve([{ path: 'INBOX' }]);
+    await vi.waitFor(() => expect(useMailStore.getState().accountMailboxes[ACCOUNT.id]).toEqual([{ path: 'INBOX' }]));
+    expect(useMailStore.getState().mailboxes).toEqual([]);
   });
 
   it('leaves a list that is already there', async () => {
