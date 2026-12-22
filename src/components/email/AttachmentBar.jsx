@@ -321,7 +321,7 @@ export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountI
       const fname = attachment.filename || 'attachment';
 
       const destPath = await save({
-        defaultPath: fname,
+        defaultPath: safeLeaf(fname),
         title: t('email.attachments.saveAttachment'),
       });
       if (!destPath) return; // user cancelled
@@ -447,7 +447,7 @@ export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountI
   const handleRowClick = kind ? openPreview : (downloadedPath && isTauri ? handleOpen : handleDownload);
 
   const formatSize = (bytes) => {
-    if (!bytes) return t('email.attachments.unknownSize');
+    if (bytes == null) return t('email.attachments.unknownSize');
     if (bytes < 1024) return t('settings.backup.account.b', { bytes });
     if (bytes < 1024 * 1024) return t('settings.backup.account.kb', { bytes: (bytes / 1024).toFixed(1) });
     return t('settings.backup.account.mb', { bytes: (bytes / (1024 * 1024)).toFixed(1) });

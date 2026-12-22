@@ -387,6 +387,23 @@ describe('AttachmentItem save as', () => {
     expect(call[1].destPath).toBe('/Users/test/Desktop/invoice.pdf');
   });
 
+  it('proposes a plain file name when the mail names a path', async () => {
+    const { save } = await import('@tauri-apps/plugin-dialog');
+    save.mockClear().mockResolvedValue(null);
+    renderItem({ ...PDF, filename: '../../../escape.txt' });
+    fireEvent.click(screen.getByTestId('attachment-save-as'));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0][0].defaultPath).toBe('escape.txt');
+  });
+
+  it('shows an empty file as 0 B, and only a missing size as unknown', () => {
+    renderItem({ ...PDF, size: 0 });
+    expect(document.body.textContent).toContain('0 B');
+    cleanup();
+    renderItem({ ...PDF, size: undefined });
+    expect(document.body.textContent).toContain('Unknown size');
+  });
+
   // A fourth icon button crushes the filename in the compact row.
   it('keeps the compact row to its three buttons', () => {
     renderItem(PDF, { compact: true });
