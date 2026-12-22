@@ -241,13 +241,14 @@ html:where([data-compact-workspace]) {
       height: 36%;
       width: 100% !important;
       min-width: 0 !important;
+      max-width: none;
       border-top: 1px solid var(--mail-border);
+      /* 50/50 and 75/25 split two columns; here it is stacked. */
+      & .review-segments { display: none !important; }
     }
     &
       :is(
         [data-testid='compose-resize'],
-        [data-testid='compose-split-half'],
-        [data-testid='compose-split-quarter'],
         [data-testid='compose-window-resize'],
         [data-testid='settings-detach'],
         [data-testid='compose-detach'],

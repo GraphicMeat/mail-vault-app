@@ -129,7 +129,8 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   const spellcheckEnabled = useSettingsStore(s => s.spellcheckEnabled ?? true);
   const addEmailTemplate = useSettingsStore(s => s.addEmailTemplate);
   const getOrderedAccounts = useSettingsStore(s => s.getOrderedAccounts);
-  const composeContextVisible = useSettingsStore(s => s.composeContextVisible ?? true);
+  // On the phone the original takes the room to write in: it opens when asked, for that message.
+  const composeContextVisible = useSettingsStore(s => s.composeContextVisible ?? true) && !import.meta.env.ARIA_PHONE;
   const setComposeContextVisible = useSettingsStore(s => s.setComposeContextVisible);
   const composeContextSplit = useSettingsStore(s => s.composeContextSplit ?? null);
   const setComposeContextSplit = useSettingsStore(s => s.setComposeContextSplit);
@@ -428,7 +429,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       ? replyTemplateApplied.current ? replyTemplateCurrentBody.current : replyTemplateHtml(templateBody, templateFieldsFor(repliedToPerson(replyTo))) + signatureHtml
       : signatureHtml;
     initForm({ ...formData, body: replyBody });
-    setShowContext(mode === 'forward' || composeContextVisible);
+    setShowContext((mode === 'forward' && !import.meta.env.ARIA_PHONE) || composeContextVisible);
     if (templateBody != null && !replyTemplateApplied.current) {
       replyTemplateCurrentBody.current = replyBody;
       replyTemplateApplied.current = true;

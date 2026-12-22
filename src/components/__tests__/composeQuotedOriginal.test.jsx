@@ -76,6 +76,11 @@ vi.mock('../email/ThreadView', () => ({
     'data-subjects': thread.emails.map(e => e.subject).join('|'),
   }),
 }));
+// Only the phone build prepares here (composePrep, ARIA_PHONE).
+vi.mock('../../preview/compose', () => ({
+  prepareMessage: async () => ({ accountId: 'acct-1', bodyAvailable: true, to: 'ann@example.test', cc: '', bcc: '', subject: 'Re: x',
+    inReplyTo: '', references: '', quotedHtml: '<blockquote>Hi</blockquote>', contextHtml: '<p>Hi</p>' }),
+}));
 vi.mock('../../services/localDrafts', () => ({
   resolveDraftsMailbox: vi.fn().mockResolvedValue('Drafts'),
   saveLocalDraft,
@@ -641,19 +646,19 @@ describe('the quoted original in a reply', () => {
     }
   });
 
-  // The phone stacks the original under the message (responsive.css). Taken for a window too narrow
-  // for two columns, it kept an empty 48px strip beside the form and showed no original.
-  it('shows the original on a phone-wide compose, not an empty strip', async () => {
+  // The phone stacks the original under the message (responsive.css), and only when asked: together
+  // they leave one line to write in. Taken for a window too narrow for two columns, it kept an
+  // empty 48px strip beside the form and showed no original.
+  it('shows the original on a phone when asked, and no empty strip before', async () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function () {
       return this.dataset.testid === 'compose-content' ? 402 : 0;
     });
     try {
       openReply(original);
-      await screen.findByTestId('compose-context');
-      // The preparation itself is mocked for the desktop bridge: only the layout is the phone's.
-      vi.stubEnv('ARIA_PHONE', 'true');
-      fireEvent.click(screen.getByTestId('compose-context-toggle'));
-      fireEvent.click(screen.getByTestId('compose-context-toggle'));
+      const toggle = await screen.findByTestId('compose-context-toggle');
+      expect(screen.queryByTestId('compose-context')).toBeNull();
+      fireEvent.click(toggle);
       const context = screen.getByTestId('compose-context');
       expect(context.className).toContain('compose-context-aside');
       expect(within(context).getByTestId('compose-quoted')).toBeTruthy();
