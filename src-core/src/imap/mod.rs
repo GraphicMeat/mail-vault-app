@@ -442,6 +442,17 @@ async fn resolve_addrs(config: &ImapConfig) -> Result<Vec<std::net::SocketAddr>,
     resolved
 }
 
+/// The TCP connection every IMAP session runs on, with Nagle's algorithm off. async-imap writes a
+/// command in four pieces (tag, space, command, CRLF): with Nagle on, the pieces after the first
+/// wait for its ACK, a round trip more per command, and up to 40 ms on Linux (delayed ACK).
+async fn dial(addrs: &[std::net::SocketAddr]) -> std::io::Result<TcpStream> {
+    let tcp = async_std::io::timeout(TCP_CONNECT_TIMEOUT, TcpStream::connect(addrs)).await?;
+    if let Err(e) = tcp.set_nodelay(true) {
+        debug!("[IMAP] TCP_NODELAY not set: {e}");
+    }
+    Ok(tcp)
+}
+
 /// TCP connect + TLS wrap, returning a type-erased transport.
 ///
 /// `MAILVAULT_IMAP_PLAINTEXT=1` skips the TLS wrap so tests can point the client
@@ -465,7 +476,7 @@ async fn connect_transport(
     let mut ev = NetEvent::out(Protocol::Imap, &config.host, config.effective_port(), crate::net_activity::purpose());
     ev.account = Some(config.email.clone());
     let mut conn = crate::net_activity::Pending::new(ev);
-    let tcp = match async_std::io::timeout(TCP_CONNECT_TIMEOUT, TcpStream::connect(addrs)).await {
+    let tcp = match dial(addrs).await {
         Ok(tcp) => tcp,
         Err(e) => {
             conn.ev.result = format!("TCP connect to {}:{} failed: {}", config.host, config.effective_port(), e);
@@ -4167,6 +4178,13 @@ mod tests {
     // a colon: "Reply-To:" sat inside it, and the unanchored search read the
     // rest of the signature as the Reply-To address.
     const DKIM_FIRST: &str = "DKIM-Signature: v=1; a=rsa-sha256; d=txn-email.playstation.com;\r\n\th=From:To:Subject:Reply-To:Message-ID:Content-Type; i=reply@txn-email.playstation.com;\r\n\tbh=IBQYScc4uCe8+gwSZGtxzwAjW=; b=o3x8y3/MLvodV6zcK+5eH=\r\nFrom: PlayStation <reply@txn-email.playstation.com>\r\nIn-Reply-To: <parent@a.test>\r\nSubject: Thanks\r\n";
+
+    #[test]
+    fn an_imap_socket_sends_a_command_without_waiting_for_an_ack() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let tcp = async_std::task::block_on(dial(&[listener.local_addr().unwrap()])).unwrap();
+        assert!(tcp.nodelay().unwrap());
+    }
 
     #[test]
     fn a_header_named_inside_a_dkim_signature_is_not_that_header() {
