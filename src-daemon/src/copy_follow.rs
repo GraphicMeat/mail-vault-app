@@ -94,7 +94,7 @@ fn refile(state: &Arc<DaemonState>, stamp: &Result<AccountStamp, LifecycleError>
     // Two folders can share a directory ("A/B" and "A_B", or "Work" and "work"
     // on a case-insensitive disk): under one uid the file is already in place,
     // and storing it then deleting the source would lose it.
-    let dir = |mailbox: &str| vault_files::cur_path(&root, id, mailbox).to_string_lossy().to_lowercase();
+    let dir = |mailbox: &str| mailvault_core::message_store::mailbox_dir(&root, id, mailbox).to_string_lossy().to_lowercase();
     if from.1 != to.1 || dir(&from.0) != dir(&to.0) {
         let Some(copy) = vault_files::read_moving(reg, &root, id, &from.0, from.1)? else { return Ok(()) };
         with_mailbox_write(state, id, &to.0, |root| vault_files::store_moved(reg, root, id, &to.0, to.1, &copy))?;
