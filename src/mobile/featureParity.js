@@ -105,7 +105,7 @@ export const FEATURES = Object.freeze({
   undo: {
     status: 'on', title: 'Undo and undo send toasts',
     desktop: C('Toast.jsx', 'UndoToast.jsx', 'UndoSendToast.jsx'),
-    phone: ['src/mobile/Toasts.jsx', 'src/preview/workspace.js'],
+    phone: ['src/mobile/Toasts.jsx'],
   },
   search: {
     status: 'on', title: 'Search with filter tags',
