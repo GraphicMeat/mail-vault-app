@@ -20,6 +20,7 @@ import { daemonCall } from '../../services/daemonClient';
 import { useMailStore } from '../../stores/mailStore';
 import { accountEmailOf } from '../../stores/slices/unifiedHelpers';
 import { getSenderName, hasDistinctSenderName } from '../../utils/emailParser';
+import { registerPopoverLayer } from '../../hooks/useDialogA11y';
 import { useViewportShift } from '../../hooks/useViewportShift';
 import { t, useT  } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
@@ -97,6 +98,11 @@ export function AuthDetailPopover({ email, verdict: given = null, onClose, ancho
     document.addEventListener('mousedown', handleClick);
     return () => document.removeEventListener('mousedown', handleClick);
   }, [onClose]);
+  // A capture draws it inline, unanchored: there is nothing to close.
+  const anchored = !!anchorRect;
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => (anchored ? registerPopoverLayer(() => close.current()) : undefined), [anchored]);
 
   const StatusDot = ({ result }) => {
     if (result === 'pass' || result === 'bestguesspass') return <span className="inline-block w-2 h-2 rounded-full bg-mail-success" />;

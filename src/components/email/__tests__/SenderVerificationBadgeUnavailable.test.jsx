@@ -3,7 +3,7 @@
 // drawing nothing (which reads as "nothing to flag").
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, cleanup, waitFor } from '@testing-library/react';
+import { render, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import '../../../services/workflows/bindStoreActions';
 
 const daemonCall = vi.fn();
@@ -44,5 +44,19 @@ describe('SenderVerificationBadge with the daemon down', () => {
     daemonCall.mockResolvedValueOnce({ status: 'danger', tooltip: [], issues: [], auth: { spf: 'fail', dkim: 'fail', dmarc: null }, dkim: null });
     const second = render(<SenderVerificationBadge email={email} />);
     await waitFor(() => expect(second.container.querySelector('[data-status="danger"]')).not.toBeNull());
+  });
+
+  // Escape used to pass the open popover by and act on whatever was behind it.
+  it('closes its details on Escape, before anything behind them', async () => {
+    daemonCall.mockResolvedValue({ status: 'danger', tooltip: [], issues: [], auth: { spf: 'fail', dkim: 'fail', dmarc: null }, dkim: null });
+    render(<SenderVerificationBadge email={email} />);
+    fireEvent.click(await screen.findByTestId('sender-verification'));
+    const open = document.body.textContent;
+    const behind = vi.fn();
+    document.addEventListener('keydown', behind);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    document.removeEventListener('keydown', behind);
+    expect(document.body.textContent).not.toBe(open);
+    expect(behind).not.toHaveBeenCalled();
   });
 });
