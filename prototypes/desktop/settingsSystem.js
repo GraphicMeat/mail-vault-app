@@ -20,7 +20,7 @@ function connections(accounts) {
     [6, 0, 'smtp', 465, 'send', 'DE', 21821, 344],
     [12, 1, 'https', 443, 'backup', 'IE', 420167, 6235],
     [23, 1, 'dns', 53, 'sign-in', 'local', 92, 126],
-    [59, 2, 'imap', 993, 'sync', 'US', 128, 0, 'Timed out'],
+    [45, 2, 'imap', 993, 'sync', 'US', 128, 0, 'Timed out'],
     [75, 2, 'https', 443, 'open message', 'US', 356, 65026],
     [96, 3, 'imap', 993, 'sync', 'SE', 4842, 186723],
     [196, 4, 'https', 443, 'unsubscribe', 'NL', 1126, 765],

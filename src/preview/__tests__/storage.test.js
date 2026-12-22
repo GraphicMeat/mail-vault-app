@@ -18,7 +18,7 @@ it('resolves system appearance without overwriting the engine preference on star
     store.state.customPalette = {};
     safeStorage.setItem(key, JSON.stringify(store));
     await flushSafeStorage();
-    expect(daemonCall.mock.calls.filter(([method]) => method === 'mobile.prefs.set')).toEqual([['mobile.prefs.set', { palette: 'custom' }]]);
+    expect(daemonCall.mock.calls.filter(([method]) => method === 'mobile.prefs.set')).toEqual([['mobile.prefs.set', { palette: 'custom', customPalette: {} }]]);
   } finally {
     vi.unstubAllGlobals();
   }
@@ -102,4 +102,20 @@ it('hands the AI settings to the engine preferences, and the review it recorded 
   safeStorage.setItem('mailvault-settings', JSON.stringify({ state: { ...state, aiSettings: { ...state.aiSettings, enabled: false, endpointUrl: 'https://other.x/v1' } } }));
   await flushSafeStorage();
   expect(daemonCall).toHaveBeenCalledWith('mobile.prefs.set', { aiEnabled: false, aiEndpointUrl: 'https://other.x/v1' });
+});
+
+it('writes the first change of a preference the engine never stored, and no untouched default', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  daemonCall.mockReset().mockImplementation(async method => (method === 'mobile.accounts.list' ? { accounts: [] } : {}));
+  await hydratePhone();
+  const key = 'mailvault-settings';
+  const saved = JSON.parse(safeStorage.getItem(key));
+  // zustand writes the whole state: the changed field and every default beside it.
+  safeStorage.setItem(key, JSON.stringify({ ...saved, state: { ...saved.state, attachmentReminder: false, markAsReadMode: 'delay' } }));
+  await flushSafeStorage();
+  const written = daemonCall.mock.calls.filter(([method]) => method === 'mobile.prefs.set').map(([, params]) => params);
+  expect(written).toHaveLength(1);
+  expect(written[0]).toMatchObject({ attachmentReminder: false });
+  expect(written[0]).not.toHaveProperty('markAsReadMode');
+  vi.unstubAllGlobals();
 });

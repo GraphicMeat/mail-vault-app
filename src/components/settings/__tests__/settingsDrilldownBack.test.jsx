@@ -11,6 +11,13 @@ import { SettingsPage } from '../../SettingsPage';
 import '../../../services/workflows/bindStoreActions';
 
 vi.mock('../../../services/db', () => ({ getCachedMailboxes: async () => [], saveAccount: async () => {} }));
+// Opening Billing asks for prices: no test here may reach the billing service.
+vi.mock('../../../services/billingApi', async (importOriginal) => ({
+  ...(await importOriginal()),
+  fetchPricing: () => new Promise(() => {}),
+  fetchSubscriptionStatus: () => new Promise(() => {}),
+  getClientInfo: () => new Promise(() => {}),
+}));
 // The phone build's controls (src/ui/aria/resolve.js), on a phone.
 vi.mock('../../ui/SettingsPickers', async () => ({ ...(await import('../../../ui/aria/SettingsPickers.jsx')), usePhone: () => true }));
 vi.mock('../../ui/SettingsTabs', async () => await import('../../../ui/aria/sharedControls'));

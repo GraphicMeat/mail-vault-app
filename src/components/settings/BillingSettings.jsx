@@ -249,13 +249,20 @@ export function BillingSettings({ onNavigate, onReportBug }) {
   // Load client info once
   useEffect(() => { getClientInfo().then(info => { clientInfoRef.current = info; }); }, []);
 
+  // A pricing answer can land after the screen is gone.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
   // Pass email/customerId so server can check trial eligibility
   const loadPricing = useCallback(async (email) => {
     setPricingLoading(true);
     setPricingError(null);
     try {
       const res = await fetchPricing({ email: email || billingEmail, customerId });
-      setPricing(res);
+      if (mountedRef.current) setPricing(res);
       // Share the resolved currency with the feature overlays — they must never
       // quote a different one than the plan cards right here.
       const record = pricingRecord(res);
@@ -263,9 +270,9 @@ export function BillingSettings({ onNavigate, onReportBug }) {
     } catch (e) {
       // The API answers 503 with a bare code (`pricing_unavailable`) and no prose.
       const msg = e.message || '';
-      setPricingError(/\s/.test(msg) ? msg : t('settings.billing.billingServiceTemporarilyUnavailable'));
+      if (mountedRef.current) setPricingError(/\s/.test(msg) ? msg : t('settings.billing.billingServiceTemporarilyUnavailable'));
     } finally {
-      setPricingLoading(false);
+      if (mountedRef.current) setPricingLoading(false);
     }
   }, [billingEmail, customerId]);
 

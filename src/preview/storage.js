@@ -204,9 +204,17 @@ async function commit(name,rawBefore,rawAfter) {
       delta.importantSenders=importantSenders;
     }
   }
+  // A preference never saved is missing from `before`: compare it with the store's own default, so
+  // the first change of it is written and a default nobody touched is not.
+  const store=name===themeKey
+    ? (await import('../stores/themeStore')).useThemeStore
+    : (await import('../stores/settingsStore')).useSettingsStore;
+  const initial=store.getInitialState?.()??{};
   for(const key of Object.keys(PREF_DEFAULTS)){
     if(themeFields.includes(key)!==(name===themeKey)||!(key in after))continue;
-    if((key in before || key === 'previewTextRecognition') && JSON.stringify(before[key])!==JSON.stringify(after[key]))delta[key]=after[key];
+    const known=key in before||key in initial;
+    const old=key in before?before[key]:initial[key];
+    if(known&&JSON.stringify(old)!==JSON.stringify(after[key]))delta[key]=after[key];
   }
   const trimSearches = delta.searchHistoryLimit < before.searchHistoryLimit;
   if (name === settingsKey && ('searchHistory' in delta || 'filterUsageHistory' in delta || trimSearches)) {
