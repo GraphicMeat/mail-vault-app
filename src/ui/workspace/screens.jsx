@@ -105,8 +105,8 @@ export const DateTimePicker = function DateTimePicker({ value, onChange, tz, ari
       );
     };
 
-// The keyboard may scroll the picker into view. React Aria closes
-// anchored popovers on scroll, so finish opening at the new position.
+// Focusing a picker may scroll it into view (the keyboard, a deep link). React
+// Aria closes anchored popovers on scroll, so open once the view is still.
 function PickerInput(props) {
   const combo = React.useRef();
   combo.current = React.useContext(ComboBoxStateContext);
@@ -114,8 +114,10 @@ function PickerInput(props) {
   React.useEffect(() => () => pending.current?.(), []);
   return <Input {...props} onFocus={event => {
     props.onFocus?.(event);
+    // Picking a row hands React Aria's virtual focus back to a box that never
+    // lost focus: not a new visit, so the list stays closed.
+    if (combo.current.isFocused) return;
     const node = event.currentTarget;
-    if (!import.meta.env.ARIA_PHONE) return;
     pending.current?.();
     const doc = node.ownerDocument;
     const viewport = doc.defaultView.visualViewport;
@@ -193,7 +195,7 @@ export const Combobox = function Combobox({
           className={'review-combo ' + className}
           aria-label={ariaLabel}
           isDisabled={disabled}
-          menuTrigger={import.meta.env.ARIA_PHONE ? 'input' : 'focus'}
+          menuTrigger="input"
           selectedKey={current < 0 ? null : String(current)}
           inputValue={query ?? active}
           onInputChange={setQuery}
