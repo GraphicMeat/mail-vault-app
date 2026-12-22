@@ -295,7 +295,10 @@ export function deriveDisplayRows({
       const key = vaultKeyOf(e);
       e.isLocal = key !== null && savedEmailIds.has(key);
       e.isArchived = key !== null && archivedEmailIds.has(key);
-      e.source = 'server';
+      // Rows saved before a delete landed (header memo, restore window) still
+      // hold it as a server row. This app's own record that it deleted the
+      // server copy wins over where the row came from.
+      e.source = e.serverDeleted === true ? custodySource(e) : 'server';
     }
     result = [...emails];
 

@@ -13,6 +13,7 @@ if (!globalThis.window) {
 }
 
 const { deriveDisplayRows } = await import('../slices/messageListSlice');
+const { vaultKey } = await import('../slices/unifiedHelpers');
 
 const row = (uid, mailbox, accountId = 'a1') => ({
   uid, flags: [], date: '2026-09-01T00:00:00Z', _accountId: accountId, _mailbox: mailbox,
@@ -50,5 +51,18 @@ describe('delete tombstones in a folder-branch view', () => {
       emails: unified, deleteTombstones: new Set(['a2|INBOX|5']), unifiedInbox: true,
       activeAccountId: 'a1', activeMailbox: 'UNIFIED',
     }).map(e => e._accountId)).toEqual(['a1']);
+  });
+});
+
+describe('a server row the app already deleted', () => {
+  const vault = new Set([vaultKey('a1', 'Projects', 8), vaultKey('a1', 'Projects', 9)]);
+  const sources = (emails) => deriveDisplayRows({
+    emails, activeAccountId: 'a1', activeMailbox: 'Projects', archivedEmailIds: vault,
+  }).map(e => e.source);
+
+  // Rows saved on the way out of a folder still sit in the list as server rows
+  // after its delete lands: they must not read as "still on the server".
+  it('reads as only on this computer when the vault kept a copy', () => {
+    expect(sources([{ ...row(8, 'Projects'), serverDeleted: true }, row(9, 'Projects')])).toEqual(['local-only', 'server']);
   });
 });
