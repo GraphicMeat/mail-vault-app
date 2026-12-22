@@ -66,6 +66,13 @@
   max-height: 3.66em;
   overflow-y: auto;
 }
+/* Not `center`: past three lines it hides the subject's start above the scroll. */
+[data-mail-reader] .email-reader h1 {
+  align-items: flex-start;
+}
+[data-mail-reader] .email-reader h1 > * {
+  margin-block: auto;
+}
 .reader-thread-heading > p,
 .reader-extra-selection {
   margin-top: 6px;
