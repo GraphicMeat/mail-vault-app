@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { usePrivacyStore, isPrivacyMasking } from '../../stores/privacyStore';
+import { setWindowTitle } from '../../utils/setWindowTitle';
 
 // A detached compose window carries its subject as the native title, so the
 // Window menu and Mission Control tell several drafts apart. Privacy mode
@@ -12,7 +13,7 @@ export function useDetachedWindowTitle(detached, subject, fallback) {
   useEffect(() => {
     if (!detached || !title) return;
     try {
-      void Promise.resolve(getCurrentWebviewWindow()?.setTitle?.(title)).catch(() => {});
+      void setWindowTitle(getCurrentWebviewWindow(), title).catch(() => {});
     } catch { /* outside Tauri: no native window to title */ }
   }, [detached, title]);
 }

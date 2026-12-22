@@ -9,6 +9,7 @@ import { usePrivacySourceBlocked } from '../hooks/usePrivacy';
 import { SourceBlocked } from './privacy/SourceBlocked';
 import { Private } from './privacy/Private';
 import { usePrivacyStore, isPrivacyMasking } from '../stores/privacyStore';
+import { setWindowTitle } from '../utils/setWindowTitle';
 
 const token = new URLSearchParams(window.location.search).get('original');
 
@@ -45,7 +46,7 @@ export function OriginalMessageWindow() {
       // is off (the in-window heading masks itself). The check also covers a
       // mode switched on between the click and this payload.
       if (subject && popout && !isPrivacyMasking(usePrivacyStore.getState())) {
-        void Promise.resolve(getCurrentWebviewWindow().setTitle(subject)).catch(() => {});
+        void setWindowTitle(getCurrentWebviewWindow(), subject).catch(() => {});
       }
     }).then(stop => {
       if (disposed) stop();

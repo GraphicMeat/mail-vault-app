@@ -70,6 +70,38 @@ fn frameless_window<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
     builder
 }
 
+/// macOS puts the traffic lights back at their default place when a window's
+/// title changes, and the webview's views move them again only when they draw
+/// (a resize did it). Called after a title is set (utils/setWindowTitle.js).
+#[tauri::command]
+pub(crate) fn redraw_titlebar(window: tauri::WebviewWindow) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let target = window.clone();
+        window
+            .run_on_main_thread(move || {
+                use objc2::msg_send;
+                use objc2::runtime::AnyObject;
+                let Ok(ns_window) = target.ns_window() else { return };
+                let ns_window = ns_window.cast::<AnyObject>();
+                // SAFETY: the window is alive (`target` holds it) and this is the main thread.
+                unsafe {
+                    let content: *mut AnyObject = msg_send![ns_window, contentView];
+                    let views: *mut AnyObject = msg_send![content, subviews];
+                    let count: usize = msg_send![views, count];
+                    let _: () = msg_send![content, setNeedsDisplay: true];
+                    for i in 0..count {
+                        let view: *mut AnyObject = msg_send![views, objectAtIndex: i];
+                        let _: () = msg_send![view, setNeedsDisplay: true];
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    let _ = window;
+    Ok(())
+}
+
 // Compose is application UI, not untrusted email HTML. It gets its own
 // webview so native resize and close behaviour remain owned by the platform.
 #[tauri::command]

@@ -42,6 +42,7 @@ const REGISTERED_COMMANDS: &[&str] = &[
     "daemon_rpc",
     "e2e_queue_activation",
     "e2e_queue_mailto",
+    "e2e_zoom_levels",
     "get_app_data_dir",
     "get_client_info",
     "get_credentials",
@@ -68,14 +69,17 @@ const REGISTERED_COMMANDS: &[&str] = &[
     "read_file_base64",
     "read_logs",
     "read_settings_json",
+    "redraw_titlebar",
     "save_attachment_to",
     "send_notification",
     "set_app_icon",
     "set_autostart",
     "set_badge_count",
     "set_menu_bar_visible",
+    "set_text_scale",
     "set_tray_accounts",
     "set_update_track",
+    "set_zoom_capture",
     "show_in_folder",
     "spellcheck_status",
     "take_notification_deletes",
@@ -92,10 +96,11 @@ const REGISTERED_COMMANDS: &[&str] = &[
     "vault_rename_mailbox",
     "vault_reset",
     "write_settings_json",
+    "zoom_window",
 ];
 
 /// Upper bound for `main.rs`. It was 5508 lines. Lower this when it shrinks.
-const MAIN_RS_MAX_LINES: usize = 560;
+const MAIN_RS_MAX_LINES: usize = 463;
 
 #[test]
 fn main_rs_stays_small() {

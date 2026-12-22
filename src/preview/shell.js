@@ -51,7 +51,7 @@ export const SHELL_DESKTOP_ONLY=[
   // Windows, menus, tray, dock, zoom, quitting and the login item: one full-screen web view.
   // Behavior, the viewers, compose and Export show no pop-out on the phone.
   /^open_(auxiliary|compose|email)_window$/,/^apply_menu_labels$/,/^set_menu_bar_visible$/,/^quit_app$/,
-  /^set_zoom_capture$/,/^zoom_window$/,/^set_text_scale$/,/^autostart_state$/,/^daemon_channel_notify$/,
+  /^set_zoom_capture$/,/^zoom_window$/,/^redraw_titlebar$/,/^set_text_scale$/,/^autostart_state$/,/^daemon_channel_notify$/,
   // The default mail app is the phone's system setting, and there is no login item: Behavior
   // and Daemon show neither on the phone.
   /^mailto_(default_status|make_default)$/,/^set_autostart$/,

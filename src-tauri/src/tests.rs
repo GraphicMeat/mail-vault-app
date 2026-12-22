@@ -905,3 +905,139 @@ fn the_suspension_clears_when_the_guard_drops_during_a_panic() {
 // confirmed the copy, so a failure never leaves it wondering which root
 // is current. See src-daemon/src/handlers/vault.rs and the phase 6 plan
 // doc's "Restart-ordering fix".
+
+mod verify_copies_tests {
+    use std::collections::HashMap;
+
+    // The verify_copies cases live with it in mailvault_core::maildir.
+    #[test]
+    fn expected_ids_cross_the_ipc_boundary_as_string_keys() {
+        // The engine builds `{ [uid]: messageId }`, and JSON object keys are
+        // strings. The command declares HashMap<u32, String>; if serde stopped
+        // parsing "12" into 12u32 the whole Message-ID check would be skipped
+        // silently and every present file would verify again.
+        let value = serde_json::json!({ "12": "<a@host.test>", "7": "b@host.test" });
+        let map: Option<HashMap<u32, String>> = serde_json::from_value(value).unwrap();
+        let map = map.unwrap();
+        assert_eq!(map.get(&12).map(String::as_str), Some("<a@host.test>"));
+        assert_eq!(map.get(&7).map(String::as_str), Some("b@host.test"));
+    }
+}
+
+#[test]
+fn reply_timeout_bounds_account_workflows() {
+    for method in ["accounts.add", "accounts.update"] {
+        assert_eq!(
+            crate::reply_timeout(method),
+            Some(std::time::Duration::from_secs(305))
+        );
+    }
+    assert_eq!(
+        crate::reply_timeout("accounts.save"),
+        Some(std::time::Duration::from_secs(95))
+    );
+}
+
+mod accounts_fallback_tests {
+    #[test]
+    fn retired_public_account_remove_has_no_reply_budget() {
+        assert_eq!(crate::reply_timeout("accounts.remove"), None);
+    }
+    #[test]
+    fn account_save_has_its_own_whole_attempt_budget() {
+        assert_eq!(
+            crate::reply_timeout("accounts.save"),
+            Some(std::time::Duration::from_secs(95))
+        );
+    }
+    #[tokio::test]
+    async fn production_account_fallback_refuses_mutations_before_any_file_access() {
+        assert_eq!(
+            crate::accounts_fallback_at(
+                None,
+                "accounts.put".into(),
+                serde_json::json!({"entries":[]})
+            )
+            .await,
+            Err("errors.daemonOutdated".into())
+        );
+    }
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn reply_timeout_bounds_the_account_rpcs() {
+        for (method, seconds) in [
+            ("accounts.list", 30),
+            ("accounts.get", 30),
+            ("accounts.put", 50),
+            ("accounts.remove_local", 185),
+            ("accounts.reorder", 50),
+            ("accounts.replace_all", 50),
+        ] {
+            assert_eq!(
+                reply_timeout(method),
+                Some(std::time::Duration::from_secs(seconds))
+            );
+        }
+    }
+    #[tokio::test]
+    async fn actual_delegate_retains_live_secrets_and_cleans_new_backups() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("accounts.json");
+        fs::write(
+            &path,
+            json!([{"id":"a", "password":"legacy-only"}]).to_string(),
+        )
+        .unwrap();
+        let credentials = dir.path().join("credentials.json");
+        fs::write(&credentials, "synthetic-unreadable").unwrap();
+        let call = |method: &str, params| {
+            accounts_fallback_at(Some(dir.path().to_path_buf()), method.to_owned(), params)
+        };
+        let list = call("accounts.list", json!({})).await.unwrap();
+        let base = list["version"].as_u64().unwrap();
+        assert_eq!(
+            call("accounts.get", json!({"id":"a"})).await.unwrap()["account"]["password"],
+            "legacy-only"
+        );
+        call(
+            "accounts.put",
+            json!({"entry":{"id":"b", "password":"incoming"}}),
+        )
+        .await
+        .unwrap();
+        assert!(fs::read_to_string(&path).unwrap().contains("legacy-only"));
+        assert!(!fs::read_to_string(dir.path().join("accounts.json.bak1"))
+            .unwrap()
+            .contains("legacy-only"));
+        assert!(!fs::read_to_string(&path).unwrap().contains("incoming"));
+        assert_eq!(
+            call("accounts.remove", json!({"id":"a", "baseVersion":base}))
+                .await
+                .unwrap_err(),
+            "errors.accountsConflict"
+        );
+        call("accounts.reorder", json!({"ids":["b","a"]}))
+            .await
+            .unwrap();
+        call("accounts.remove", json!({"id":"b"})).await.unwrap();
+        call(
+            "accounts.replace_all",
+            json!({"entries":[{"id":"c", "password":"incoming"}]}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            call("accounts.list", json!({})).await.unwrap()["accounts"],
+            json!([{"id":"c"}])
+        );
+        assert_eq!(
+            call("accounts.put", json!({"entry":{}})).await.unwrap_err(),
+            "errors.accountsInvalid"
+        );
+        assert_eq!(
+            fs::read_to_string(credentials).unwrap(),
+            "synthetic-unreadable"
+        );
+    }
+}

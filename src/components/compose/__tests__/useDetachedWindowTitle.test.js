@@ -4,6 +4,8 @@ import { act } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const setTitle = vi.hoisted(() => vi.fn(async () => {}));
+const invoke = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 vi.mock('@tauri-apps/api/webviewWindow', () => ({ getCurrentWebviewWindow: () => ({ setTitle }) }));
 const { usePrivacyStore } = await import('../../../stores/privacyStore');
 const { useDetachedWindowTitle } = await import('../useDetachedWindowTitle');
@@ -19,6 +21,14 @@ it('titles a detached compose window with its subject, following edits', () => {
   expect(setTitle).toHaveBeenLastCalledWith('Invoice');
   rerender({ subject: '  Invoice October  ' });
   expect(setTitle).toHaveBeenLastCalledWith('Invoice October');
+});
+
+// macOS puts the traffic lights back at its default place when the title
+// changes; they move again only on a redraw.
+it('redraws the title bar once the new title is set', async () => {
+  renderHook(() => useDetachedWindowTitle(true, 'Invoice', 'New Message'));
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('redraw_titlebar'));
+  expect(invoke.mock.invocationCallOrder.at(-1)).toBeGreaterThan(setTitle.mock.invocationCallOrder.at(-1));
 });
 
 it('falls back to the mode title while the subject is empty', () => {
