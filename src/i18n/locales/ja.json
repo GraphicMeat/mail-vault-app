@@ -4533,6 +4533,8 @@
   "mobile.folder.junk": "迷惑メール",
   "mobile.folder.trash": "ゴミ箱",
   "mobile.list.empty": "このフォルダにはメッセージがありません。",
+  "mobile.list.older": "このフォルダのメールは、この電話に保存する期間より前のものです。",
+  "mobile.list.keepMore": "保存する期間を延ばす",
   "mobile.list.refreshing": "更新中…",
   "mobile.viewer.loading": "メッセージを読み込み中…",
   "mobile.viewer.gone": "このメッセージはサーバー上にありません。",

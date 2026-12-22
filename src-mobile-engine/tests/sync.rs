@@ -246,6 +246,18 @@ fn a_page_says_whether_the_folder_was_ever_synced() {
     assert_eq!((&p["total"], &p["synced"]), (&json!(0), &json!(true)), "{p}");
 }
 
+/// Mail older than the phone keeps is still on the server: a page says how much, so an empty list is
+/// not called an empty folder.
+#[test]
+fn a_page_counts_the_mail_older_than_the_phone_keeps() {
+    let server = MockImap::start(Scenario::new().mailbox(inbox(vec![msg(1, "old", 400), msg(2, "older", 500)])));
+    let f = setup(&server);
+    assert_eq!(f.page(Value::Null, 50)["older"], 0, "not known before a pass");
+    f.sync(None);
+    let p = f.page(Value::Null, 50);
+    assert_eq!((&p["total"], &p["older"]), (&json!(0), &json!(2)), "{p}");
+}
+
 #[test]
 fn refresh_returns_before_network() {
     let server = MockImap::start(Scenario::new().mailbox(inbox(vec![msg(1, "a", 1)])));

@@ -310,6 +310,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   // Same signal the sidebar's ConnectionErrorCard reads, so the empty
   // state and the account row can never disagree about reachability.
   const connectionStatus = useMailStore(s => s.connectionStatus);
+  // Phone only (preview/workspace.js): mail of this folder older than the phone keeps.
+  const olderOnServer = useMailStore(s => s.olderOnServer);
   const bulkModalOpen = useMailStore(s => s.bulkModalOpen);
   const openBulkModal = useMailStore(s => s.openBulkModal);
   const minimizeBulkModal = useMailStore(s => s.minimizeBulkModal);
@@ -864,6 +866,18 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                     <p className="text-sm mt-2">{t('list.anythingAlreadyArchivedStillVault')}</p>
                   </>
                 )}
+              </>
+            ) : olderOnServer ? (
+              <>
+                <Layers size={48} className="mb-4 opacity-50" />
+                <p>{t('mobile.list.older')}</p>
+                <button
+                  onClick={() => useMailStore.getState().requestSettingsTab('storage')}
+                  className="mt-4 px-4 py-2 bg-mail-surface border border-mail-border rounded-lg
+                            text-sm hover:border-mail-accent transition-colors"
+                >
+                  {t('mobile.list.keepMore')}
+                </button>
               </>
             ) : (
               <>

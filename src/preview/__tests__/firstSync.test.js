@@ -68,6 +68,12 @@ it('calls the folder empty once a pass found nothing in it, and on later checks'
   expect(loading()).toBe(false);
 });
 
+it('knows of mail older than the phone keeps, so the list does not call the folder empty', async () => {
+  page = { rows: [], synced: true, older: 21 };
+  report('idle');
+  await vi.waitFor(() => expect(mail.getState().olderOnServer).toBe(21));
+});
+
 it('stops loading when the first pass fails', async () => {
   expect(loading()).toBe(true);
   report('error');

@@ -4533,6 +4533,8 @@
   "mobile.folder.junk": "Spam",
   "mobile.folder.trash": "Cestino",
   "mobile.list.empty": "Nessun messaggio in questa cartella.",
+  "mobile.list.older": "La posta in questa cartella è più vecchia di quella conservata su questo telefono.",
+  "mobile.list.keepMore": "Conserva più posta",
   "mobile.list.refreshing": "Aggiornamento…",
   "mobile.viewer.loading": "Caricamento del messaggio…",
   "mobile.viewer.gone": "Questo messaggio non è più sul server.",

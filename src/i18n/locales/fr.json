@@ -4533,6 +4533,8 @@
   "mobile.folder.junk": "Indésirables",
   "mobile.folder.trash": "Corbeille",
   "mobile.list.empty": "Aucun message dans ce dossier.",
+  "mobile.list.older": "Les messages de ce dossier sont plus anciens que ceux que ce téléphone conserve.",
+  "mobile.list.keepMore": "Conserver plus de messages",
   "mobile.list.refreshing": "Actualisation…",
   "mobile.viewer.loading": "Chargement du message…",
   "mobile.viewer.gone": "Ce message n'est plus sur le serveur.",

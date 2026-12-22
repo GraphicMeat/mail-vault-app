@@ -3,6 +3,7 @@
 
 use crate::db::{Engine, SCHEMA_VERSION};
 use mailvault_core::send::schedule::ScheduleRefusal;
+use rusqlite::OptionalExtension;
 use serde::de::DeserializeOwned;
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
@@ -708,9 +709,10 @@ fn page_json(mut rows: Vec<(Cursor, Value)>, limit: i64, total: i64, list_gen: i
     json!({ "rows": rows, "nextCursor": next, "total": total, "listGen": list_gen })
 }
 
-/// `mobile.messages.page` -> `{rows, nextCursor, total, listGen, synced}`. `listGen` is read before
+/// `mobile.messages.page` -> `{rows, nextCursor, total, listGen, synced, older}`. `listGen` is read before
 /// the rows, so it is never newer than them. `synced` (one folder's page only): a full pass has
-/// fetched the folder, so no rows means it is empty.
+/// fetched the folder, so no rows means it is empty, unless `older` (one folder's page only) counts
+/// server mail this phone does not list, being older than the account keeps.
 fn messages_page(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: CursorPageParams = parse(params)?;
     let limit = p.limit.min(MAX_PAGE) as i64;
@@ -735,11 +737,18 @@ fn messages_page(engine: &Engine, params: Value) -> Result<Value, RpcError> {
                 let total = count_listed(c, &account_id, &folder)? - hidden.map_or(0, |h| h.len() as i64);
                 (total.max(0), unhidden_page(c, &account_id, &folder, bound, limit + 1, hidden)?)
             };
-            let synced: bool = c
-                .prepare_cached("SELECT EXISTS(SELECT 1 FROM folders WHERE account_id = ?1 AND path = ?2 AND synced_ms IS NOT NULL)")?
-                .query_row((&account_id, &folder), |r| r.get(0))?;
+            // What the server's last pass counted beyond the rows held (the archive's own uids aside).
+            let (synced, older): (bool, i64) = c
+                .prepare_cached(
+                    "SELECT 1, MAX(0, f.total - (SELECT count(*) FROM messages m WHERE m.account_id = f.account_id AND m.folder = f.path AND m.uid < 3221225472))
+                     FROM folders f WHERE f.account_id = ?1 AND f.path = ?2 AND f.synced_ms IS NOT NULL",
+                )?
+                .query_row((&account_id, &folder), |r| Ok((r.get(0)?, r.get(1)?)))
+                .optional()?
+                .unwrap_or((false, 0));
             let mut page = page_json(rows, limit, total, list_gen);
             page["synced"] = json!(synced);
+            page["older"] = json!(older);
             Ok(page)
         })
         .map_err(|e| RpcError::Internal(e.to_string()))

@@ -67,7 +67,7 @@ function publish(rows){
   // A message only the archive holds is no server row: it is listed as the vault's.
   const emails=rows.filter(r=>!isImportUid(r.uid));
   showArchived();
-  set({emails,localEmails:rows.filter(r=>isImportUid(r.uid)),loadedCount:rows.length,totalEmails:pages.reduce((n,p)=>n+p.total,0),
+  set({emails,localEmails:rows.filter(r=>isImportUid(r.uid)),loadedCount:rows.length,totalEmails:pages.reduce((n,p)=>n+p.total,0),olderOnServer:pages.reduce((n,p)=>n+(p.older||0),0),
     hasMoreEmails:pages.some(p=>p.cursor),serverUids:serverUids(new Set(emails.map(e=>e.uid)),{complete:false}),
     _sortedEmailsFingerprint:'',loading:!rows.length&&pages.some(arriving),loadingMore:false});
   current().updateSortedEmails();
@@ -81,7 +81,7 @@ async function loadMore(first=false){
     const next=await Promise.all(pages.map(async p=>{
       if(!first&&!p.cursor)return p;
       const result=await rpc('mobile.messages.page',{accountId:p.account.id,folder:p.folder,cursor:p.cursor,limit:100});
-      return {...p,total:result.total,synced:result.synced,cursor:result.nextCursor,rows:[...p.rows,...result.rows.map(row=>header(row,p.account,p.folder))]};
+      return {...p,total:result.total,synced:result.synced,older:result.older||0,cursor:result.nextCursor,rows:[...p.rows,...result.rows.map(row=>header(row,p.account,p.folder))]};
     }));
     await archived;
     if(token!==navigation)return;

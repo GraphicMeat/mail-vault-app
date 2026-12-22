@@ -4533,6 +4533,8 @@
   "mobile.folder.junk": "스팸",
   "mobile.folder.trash": "휴지통",
   "mobile.list.empty": "이 폴더에 메시지가 없습니다.",
+  "mobile.list.older": "이 폴더의 메일은 이 휴대폰에 보관하는 기간보다 오래되었습니다.",
+  "mobile.list.keepMore": "더 많은 메일 보관",
   "mobile.list.refreshing": "새로 고치는 중…",
   "mobile.viewer.loading": "메시지 불러오는 중…",
   "mobile.viewer.gone": "이 메시지는 더 이상 서버에 없습니다.",

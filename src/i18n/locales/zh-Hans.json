@@ -4533,6 +4533,8 @@
   "mobile.folder.junk": "垃圾邮件",
   "mobile.folder.trash": "已删除",
   "mobile.list.empty": "此文件夹中没有邮件。",
+  "mobile.list.older": "此文件夹中的邮件早于此手机保留的时间范围。",
+  "mobile.list.keepMore": "保留更多邮件",
   "mobile.list.refreshing": "正在刷新…",
   "mobile.viewer.loading": "正在加载邮件…",
   "mobile.viewer.gone": "此邮件已不在服务器上。",
