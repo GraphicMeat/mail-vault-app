@@ -34,6 +34,19 @@ export function selectableFolders(mailboxes) {
   return out;
 }
 
+/**
+ * What a row of `folders` is called. Indentation names the parent, unless that is no row itself (a
+ * search, a container the server will not open, the open folder): then a name another row shares
+ * too says whose it is.
+ */
+export function folderRowLabel(folder, folders, searching) {
+  const above = folder.trail.slice(0, -1).join('\0');
+  const name = folder.trail.at(-1);
+  const orphan = above && !folders.some(f => f.trail.join('\0') === above)
+    && folders.some(f => f !== folder && f.trail.at(-1) === name);
+  return searching || orphan ? folder.trail.slice(-2).join(' \u203a ') : name;
+}
+
 /** The folder picker of a move: a panel by its button, on a phone the mail sheet. */
 export function MoveToFolderDropdown({ uids, onClose, anchorRect, accountId, currentMailbox, onMove, returnFocusRef }) {
   const t = useT();
@@ -154,7 +167,7 @@ export function MoveToFolderDropdown({ uids, onClose, anchorRect, accountId, cur
     }
   };
 
-  const labelOf = (folder) => (searching ? folder.trail.slice(-2).join(' \u203a ') : mailboxLabel(folder.name));
+  const labelOf = (folder) => folderRowLabel(folder, folders, searching);
   const empty = t(unread && asking ? 'folderMove.loadingFolders' : 'moveTo.noFoldersFound');
 
   if (phone) return (

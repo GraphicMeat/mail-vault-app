@@ -241,3 +241,27 @@ describe('Move to folder on a phone', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 });
+
+// A container the server will not open is no row of the list, so its child sat under the row
+// above it: two "Invoices" side by side, and no way to tell whose the second one was.
+describe('Move to folder, under a container that is not listed', () => {
+  afterEach(() => { accountState = { mailboxes: MAILBOXES, activeMailbox: 'INBOX' }; });
+
+  it('names the parent of a folder that shares its name with another', () => {
+    accountState = { activeMailbox: 'INBOX', mailboxes: [
+      box('Work'), box('Work.Project A'), box('Work.Project A.Invoices'), box('Work.Project B.Invoices'),
+      box('Shared', { noselect: true }), box('Shared.Plans'),
+    ] };
+    open();
+    expect(labelOf('Work.Project A.Invoices')).toBe('Invoices');
+    expect(labelOf('Work.Project B.Invoices')).toBe('Project B › Invoices');
+    expect(labelOf('Shared.Plans')).toBe('Plans');
+  });
+
+  it('names the open folder too, which the list leaves out', () => {
+    accountState = { activeMailbox: 'B', mailboxes: [box('A'), box('A.Done'), box('B'), box('B.Done')] };
+    open();
+    expect(labelOf('A.Done')).toBe('Done');
+    expect(labelOf('B.Done')).toBe('B › Done');
+  });
+});

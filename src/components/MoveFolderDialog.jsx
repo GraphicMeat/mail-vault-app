@@ -10,7 +10,7 @@ import { usePrivateAttr } from '../hooks/usePrivacy';
 import { useT } from '../i18n/index.js';
 import { mailboxLabel, decodeImapUtf7 } from '../utils/imapUtf7';
 import { IS_APPSTORE_BUILD } from '../utils/buildFlags';
-import { selectableFolders } from './MoveToFolderDropdown';
+import { folderRowLabel, selectableFolders } from './MoveToFolderDropdown';
 import * as move from '../services/folderMove';
 
 // The row that makes the moved folder a new top-level folder.
@@ -212,7 +212,7 @@ export function MoveFolderDialog({ node, accountId, mailboxes, onClose, onUpgrad
             ) : (
               <>
                 {row(null, t('folderMove.topLevel', { name }))}
-                {folders.map(f => row(f.path, searching ? f.trail.slice(-2).join(' › ') : mailboxLabel(f.name), {
+                {folders.map(f => row(f.path, folderRowLabel(f, folders, searching), {
                   depth: searching ? 0 : f.depth,
                   folderId: f._graphFolderId,
                   disabled: insideSource(f.path),
