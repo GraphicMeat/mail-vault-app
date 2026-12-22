@@ -15,6 +15,8 @@ import {useMobileStore as phone,MAX_APPLY} from '../mobile/store';
 import {daemonCall as rpc,listen,takeNotificationTap} from '../mobile/transport';
 import {body,connection,deskAccount,header,phoneAccount,refusal,sentHeaders} from './transport';
 import {createManualRefreshThrottle} from '../utils/manualRefreshThrottle';
+import {UNDO_TOAST_MS} from '../stores/slices/undoSlice';
+import {mailboxLabel} from '../utils/imapUtf7';
 import {errorKey} from '../mobile/errors';
 import {t} from '../i18n';
 
@@ -65,11 +67,12 @@ function thenShowArchived(action){
     }
   };
 }
-function publish(rows){
+function publish(all){
+  const rows=all.filter(notWaiting);
   // A message only the archive holds is no server row: it is listed as the vault's.
   const emails=rows.filter(r=>!isImportUid(r.uid));
   showArchived();
-  set({emails,localEmails:rows.filter(r=>isImportUid(r.uid)),loadedCount:rows.length,totalEmails:pages.reduce((n,p)=>n+p.total,0),olderOnServer:pages.reduce((n,p)=>n+(p.older||0),0),
+  set({emails,localEmails:rows.filter(r=>isImportUid(r.uid)),loadedCount:rows.length,totalEmails:pages.reduce((n,p)=>n+p.total,0)-(all.length-rows.length),olderOnServer:pages.reduce((n,p)=>n+(p.older||0),0),
     hasMoreEmails:pages.some(p=>p.cursor),serverUids:serverUids(new Set(emails.map(e=>e.uid)),{complete:false}),
     _sortedEmailsFingerprint:'',loading:!rows.length&&pages.some(arriving),loadingMore:false});
   current().updateSortedEmails();
@@ -115,7 +118,7 @@ async function navigate(accountId,folder='INBOX',unified=false,group=null,refres
   if(token===navigation)await loadMore(true);
   // INBOX threads with the Sent mail (getChatEmails); after the list, so it never waits on it.
   if(token===navigation){
-    const sent=folder==='INBOX'?await sentHeaders(scope,current().accountMailboxes).catch(()=>[]):[];
+    const sent=folder==='INBOX'?(await sentHeaders(scope,current().accountMailboxes).catch(()=>[])).filter(notWaiting):[];
     if(token===navigation){
       set({sentEmails:sent});
       void showFound(sent);
@@ -167,6 +170,49 @@ function afterDelete(rows){
   }
   if(search.getState().searchActive)search.getState().removeSearchResults(rows.map(emailKey));
 }
+const rowId=(accountId,folder,uid)=>JSON.stringify([accountId,folder,Number(uid)]);
+async function apply(groups,kind,target){
+  for(const {accountId,folder,uids} of groups){
+    for(let i=0;i<uids.length;i+=MAX_APPLY){
+      const result=await rpc('mobile.actions.apply',{accountId,folder,uids:uids.slice(i,i+MAX_APPLY),kind,...(target?{target}:{})});
+      if(result.skipped?.length)throw new Error('Some messages could not be changed');
+    }
+  }
+}
+// A delete or move waits here while its Undo toast shows, its rows (`hidden`) already off the list:
+// in the other folder a message has another uid, so once sent there is nothing to take back. One at
+// a time; the next one, leaving the app or removing an account sends it at once.
+let waiting=null;
+const hidden=new Set();
+const notWaiting=r=>!hidden.has(rowId(r._accountId,r._mailbox,r.uid));
+function hold(groups,kind,target,count){
+  const ids=groups.flatMap(g=>g.uids.map(uid=>rowId(g.accountId,g.folder,uid)));
+  ids.forEach(id=>hidden.add(id));
+  const mine=waiting={groups,kind,target,ids,timer:setTimeout(()=>void sendWaiting(),UNDO_TOAST_MS)};
+  current().setUndo({labelKey:kind==='move'?'undo.moved':'undo.deleted',
+    labelParams:{count,...(kind==='move'&&{folder:mailboxLabel(target.split(/[./]/).pop())})},
+    run:async()=>{
+      if(waiting!==mine)return;
+      waiting=null;
+      clearTimeout(mine.timer);
+      ids.forEach(id=>hidden.delete(id));
+      await refresh();
+    }});
+  mine.undoId=current().undo?.id;
+}
+async function sendWaiting(){
+  const held=waiting;
+  if(!held)return;
+  waiting=null;
+  clearTimeout(held.timer);
+  if(current().undo?.id===held.undoId)current().clearUndo();
+  let refused;
+  try{await apply(held.groups,held.kind,held.target)}catch(error){refused=error}
+  held.ids.forEach(id=>hidden.delete(id));
+  await refresh();
+  if(refused)fail(refused);
+}
+const inTrash=({accountId,folder})=>current().accountMailboxes[accountId]?.find(f=>f.path===folder)?.specialUse?.toLowerCase()==='\\trash';
 async function act(rows,kind,target,{clearSelection=true}={}){
   const groups=new Map();
   for(const row of rows){
@@ -176,13 +222,11 @@ async function act(rows,kind,target,{clearSelection=true}={}){
     if(!groups.has(id))groups.set(id,{accountId,folder,uids:[]});
     groups.get(id).uids.push(uid);
   }
+  const places=[...groups.values()];
   try{
-    for(const {accountId,folder,uids} of groups.values()){
-      for(let i=0;i<uids.length;i+=MAX_APPLY){
-        const result=await rpc('mobile.actions.apply',{accountId,folder,uids:uids.slice(i,i+MAX_APPLY),kind,...(target?{target}:{})});
-        if(result.skipped?.length)throw new Error('Some messages could not be changed');
-      }
-    }
+    if(kind==='delete'||kind==='move')await sendWaiting();
+    if(rows.length&&(kind==='move'||kind==='delete'&&!places.some(inTrash)))hold(places,kind,target,rows.length);
+    else await apply(places,kind,target);
     if(kind==='delete'||kind==='purge')afterDelete(rows);
     if(kind==='move'&&rows.some(r=>keyOf(r)===current().selectedEmailId))current().closeEmail();
     if(clearSelection)current().clearSelection();
@@ -309,6 +353,7 @@ export async function connectPhone(){
       return phoneAccount(reply.account);
     },
     async removeAccount(accountId){
+      await sendWaiting();
       const result = await rpc('mobile.accounts.remove',{accountId});
       await reloadAccounts();
       if (!result?.removed) throw new Error('Account removal failed');
@@ -344,6 +389,8 @@ export async function connectPhone(){
       pages.some(p=>p.synced===false&&next.syncState[p.account.id]!==prev.syncState[p.account.id]))void refresh();
   });
   async function resume(){
+    // First: the system suspends the app soon after.
+    if(document.hidden)await sendWaiting();
     await phone.getState().appState(!document.hidden,true);
     if(document.hidden)return;
     const tap=await takeNotificationTap();

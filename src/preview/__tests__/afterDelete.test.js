@@ -21,6 +21,7 @@ const row = (uid, seen, accountId = 'a1') => ({
 let rows = [];
 let release;
 let fail;
+let applied = [];
 
 // Use the production phone bindings, including the native refresh that follows
 // a delete. Only the engine controls which rows come back on the next page.
@@ -38,7 +39,8 @@ beforeAll(async () => {
         const page = rows.filter(r => params.folder === 'INBOX' && params.accountId === r.accountId);
         return { rows: page, total: page.length, nextCursor: null };
       }
-      if (method === 'mobile.actions.apply' && params.kind === 'delete') {
+      if (method === 'mobile.actions.apply') applied.push([params.kind, params.folder, params.uids]);
+      if (method === 'mobile.actions.apply' && ['delete', 'move'].includes(params.kind)) {
         if (fail) return { skipped: params.uids };
         rows = rows.filter(r => params.accountId !== r.accountId || !params.uids.includes(r.uid));
         return { queued: params.uids.length, skipped: [] };
@@ -57,6 +59,10 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   fail = false;
+  // Nothing of the test before still waits.
+  await current().runUndo();
+  current().clearUndo();
+  applied = [];
   rows = [row(5, false), row(4, true), row(3, true), row(2, true), row(1, false)];
   settings.setState({ markAsReadMode: 'manual', afterDeleteSelect: 'next', afterDeleteSameAccount: false });
   await reloadAccounts();
@@ -123,12 +129,67 @@ it('keeps the remaining thread open instead of switching to the neighbouring mes
   expect(current().selectedEmailId).toBe(key(1));
 });
 
-it('leaves the reader alone when another message is removed or the engine refuses a delete', async () => {
+it('leaves the reader alone when another message is removed', async () => {
   await current().deleteEmailFromServer(key(2));
   expect(current().selectedEmailId).toBe(key(3));
+});
+
+// ── Undo ── A move gives a message a new uid in the other folder, so there is no way back from the
+// engine's side: the change waits for the toast to end instead, with its rows already gone.
+const uids = () => current().emails.map(e => e.uid);
+const toastEnds = async () => { await vi.advanceTimersByTimeAsync(8000); };
+
+it.each([
+  ['delete', () => current().deleteEmailFromServer(key(2)), 'undo.deleted', { count: 1 }],
+  ['move', () => current().moveEmails([key(2)], 'Work/Clients'), 'undo.moved', { count: 1, folder: 'Clients' }],
+])('offers Undo for a %s, which never reaches the server if it is taken', async (kind, run, labelKey, labelParams) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  await run();
+  expect(uids()).toEqual([5, 4, 3, 1]);
+  expect(current().totalEmails).toBe(4);
+  expect(current().undo).toMatchObject({ canUndo: true, labelKey, labelParams });
+  await current().runUndo();
+  expect(uids()).toEqual([5, 4, 3, 2, 1]);
+  await toastEnds();
+  expect(applied).toEqual([]);
+
+  await run();
+  await toastEnds();
+  expect(applied).toEqual([[kind, 'INBOX', [2]]]);
+  expect(uids()).toEqual([5, 4, 3, 1]);
+  expect(current().undo).toBeNull();
+});
+
+it('sends what waits when the next delete comes, the app is left or the account goes', async () => {
+  await current().deleteEmailFromServer(key(2));
+  await current().deleteEmailFromServer(key(1));
+  expect(applied).toEqual([['delete', 'INBOX', [2]]]);
+  expect(uids()).toEqual([5, 4, 3]);
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  document.dispatchEvent(new Event('visibilitychange'));
+  await vi.waitFor(() => expect(applied).toHaveLength(2));
+  hidden.mockRestore();
+  await current().deleteEmailFromServer(key(5));
+  await current().removeAccount('nobody').catch(() => {});
+  expect(applied).toHaveLength(3);
+});
+
+it('brings the message back and says so when the engine refuses the delete', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   fail = true;
-  await expect(current().deleteEmailFromServer(key(3))).rejects.toThrow();
-  expect(current().selectedEmailId).toBe(key(3));
+  mail.setState({ error: null });
+  await current().deleteEmailFromServer(key(2));
+  expect(uids()).not.toContain(2);
+  await toastEnds();
+  expect(uids()).toContain(2);
+  expect(current().error).toBeTruthy();
+});
+
+it('deletes from Trash at once: nothing there can be taken back', async () => {
+  mail.setState({ accountMailboxes: { ...current().accountMailboxes, a1: [{ path: 'INBOX', specialUse: '\\Trash' }] } });
+  await current().deleteEmailFromServer(key(2));
+  expect(applied).toEqual([['delete', 'INBOX', [2]]]);
+  expect(current().undo).toBeNull();
 });
 
 // The reader swaps a `cid:` image for its part's bytes (replaceCidUrls), so they have to be there.
