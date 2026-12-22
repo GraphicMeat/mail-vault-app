@@ -206,6 +206,22 @@ describe('All Inboxes and groups list the generic folders', () => {
     const group = screen.getByRole('group', { name: 'Work' });
     for (const label of labels()) expect(group.textContent).toContain(label);
   });
+  it('tree: an expanded group lists them without being selected, and opens its own folder', async () => {
+    useSettingsStore.setState({ accountGroups: { studio: 'Work', personal: 'Work' }, sidebarFolders: 'tree' });
+    const setUnifiedInbox = vi.fn();
+    useMailStore.setState({ setUnifiedInbox });
+    render(<Sidebar />);
+    const group = screen.getByRole('group', { name: 'Work' });
+    for (const label of labels()) expect(block('__group:Work')?.textContent).toContain(label);
+    fireEvent.click(within(group).getByText(t('list.sent')));
+    await waitFor(() => expect(setUnifiedInbox).toHaveBeenCalledWith(true, 'Work'));
+  });
+  it('tree: a collapsed group draws no folders, selected or not', () => {
+    groupSetup();
+    useSettingsStore.setState({ sidebarFolders: 'tree', collapsedAccountGroups: { Work: true } });
+    render(<Sidebar />);
+    expect(block('__group:Work')).toBeNull();
+  });
   it('tree: All Inboxes keeps the all-account unread count while a group is open', () => {
     useMailStore.setState({ accounts: [...accounts, { id: 'solo', name: 'Solo', email: 'solo@example.com', authType: 'password' }] });
     useSettingsStore.setState({ sidebarFolders: 'tree', unreadPerAccount: { personal: 3, solo: 4 } });

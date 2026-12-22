@@ -58,8 +58,8 @@ export function UnifiedFolderList({ tagCloud = false, compact = false, onOpenMai
     if (useViewStore.getState().activeViewId) useViewStore.getState().closeView();
     onOpenMail?.();
     if (!active) {
-      await setUnifiedInbox(true);
-      // All Inboxes opens on its Inbox.
+      await (group ? setUnifiedInbox(true, group) : setUnifiedInbox(true));
+      // All Inboxes (and a group's) opens on its Inbox.
       if (folder === 'INBOX') return undefined;
     }
     return activateUnifiedFolder(folder);

@@ -1107,11 +1107,11 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
         flash={live ? unreadFlash : undefined} onFlashEnd={live ? clearUnreadFlash : undefined} />
     </div>;
   };
-  // Account tree, under a group header: the generic folders while that group is open (never folded,
-  // whatever All Inboxes' fold says). A collapsed group draws nothing under its header.
-  const renderTreeGroupBody = name => unifiedInbox && unifiedGroup === name
+  // Account tree, under a group header: the generic folders, shown and hidden with the group's account
+  // rows by its chevron (never by selecting it). A click opens the group inbox first, then the folder.
+  const renderTreeGroupBody = name => !(Object.hasOwn(groupNav.collapsed || {}, name) && groupNav.collapsed[name])
     && <div className="sidebar-account-tree" data-testid="account-tree-folders" data-account={`__group:${name}`}>
-      <UnifiedFolderList tagCloud={tagCloud} onOpenMail={onOpenMail} mailHidden={mailHidden} active group={name} />
+      <UnifiedFolderList tagCloud={tagCloud} onOpenMail={onOpenMail} mailHidden={mailHidden} active={unifiedInbox && unifiedGroup === name} group={name} />
     </div>;
   // Keyed by account: switching accounts must swap the notice, not collapse it.
   // Without the key React keeps the same AnimatePresence and the outgoing
