@@ -179,7 +179,11 @@ fn plan(state: &DaemonState, account_id: &str, now_ms: i64) -> Result<Plan, Unkn
         after = Some(mailbox.clone());
         mailboxes.insert(mailbox);
     }
-    if mailboxes.is_empty() && !crate::custody::with_conn(state, |c| cache::knows_account(c, account_id)).map_err(Unknown::Cache)? {
+    // A backup can fill the vault of an account that was never opened.
+    if mailboxes.is_empty()
+        && !crate::custody::with_conn(state, |c| cache::knows_account(c, account_id)).map_err(Unknown::Cache)?
+        && !vault_files::account_dir(&state.data_dir.join("Maildir"), account_id).is_dir()
+    {
         return Err(Unknown::Account);
     }
     // An undated message is promised by every mode that keeps anything at
@@ -1151,6 +1155,16 @@ mod tests {
         let got = ok(handle_request_for_test(&r.s, "vault_gap_count", json!({"accountId": "listed"})).await);
         assert_eq!(got["count"], json!(0));
         assert_eq!(got["partial"], json!(false));
+    }
+
+    /// Backed up, never opened: no header row yet, but its mail is here. The
+    /// row said "no mail on this computer yet" over "Backed up 28 emails".
+    #[tokio::test]
+    async fn an_account_with_only_vault_copies_is_known() {
+        let r = rig();
+        in_vault(&r.s, "INBOX", &[1, 2]);
+        let got = ok(handle_request_for_test(&r.s, "vault_gap_count", json!({"accountId": ACCT})).await);
+        assert_eq!(got["count"], json!(0));
     }
 
     /// A large folder read in pages of every size, edges included (a last
