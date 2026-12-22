@@ -66,7 +66,7 @@ export function FolderSelector({
   const body = <>
     {(fold || !folded) && <div className="sidebar-find-row">
       {fold}
-      {folded ? <span className="sidebar-find-folded">{t('sidebar.folders')}</span> : <label className="sidebar-find-field">
+      {folded ? <span className="sidebar-find-folded" onClick={fold?.props.onToggle}>{t('sidebar.folders')}</span> : <label className="sidebar-find-field">
         <Search size={14} aria-hidden="true" />
         <input type="search" value={query} onChange={event => setQuery(event.target.value)}
           aria-label={t('sidebar.findFolder')} placeholder={t('sidebar.findFolder')} />

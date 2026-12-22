@@ -8,6 +8,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { FolderSelector, MailSourceFilter } from '../FolderSelector';
+import { FoldChevron } from '../AccountRows';
 import { useMailStore } from '../../../stores/mailStore';
 import '../../../services/workflows/bindStoreActions';
 import { useSettingsStore } from '../../../stores/settingsStore';
@@ -47,6 +48,14 @@ describe('FolderSelector', () => {
     expect(useMailStore.getState().viewMode).toBe('server');
     expect(base.onOpenMail).toHaveBeenCalled();
     expect(within(group).getByRole('button', { name: t('sidebar.viewServer') }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  // The chevron alone is a 24pt target on a phone, and the word beside it looked like the control.
+  it('opens the folded block from the word Folders too', () => {
+    const onToggle = vi.fn();
+    render(<FolderSelector {...base} folded fold={<FoldChevron name="Studio" folded onToggle={onToggle} />} />);
+    fireEvent.click(screen.getByText(t('sidebar.folders')));
+    expect(onToggle).toHaveBeenCalledTimes(1);
   });
 
   it('filters folders by the search and clears the search when the account changes', () => {
