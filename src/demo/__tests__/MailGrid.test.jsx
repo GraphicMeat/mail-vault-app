@@ -313,3 +313,24 @@ it('mounts only the scroll window, reuses overlapping rows and opens the correct
   fireEvent.click(visible[15]);
   expect(openEmail).toHaveBeenCalledWith(7575, messages[7574].email);
 });
+
+it('dates a mail without a Date line by when it arrived', () => {
+  rows[0].email.internalDate = '2025-08-01T10:00:00Z';
+  try {
+    render(<Inbox />);
+    expect(screen.getAllByTestId('email-row')[0].textContent).toContain('2025');
+  } finally { delete rows[0].email.internalDate; }
+});
+
+// The daemon's rows say hasAttachments; the grid read has_attachments only, so
+// no desktop row ever showed the paperclip.
+it.each(['hasAttachments', 'has_attachments'])('marks a mail with attachments (%s)', (field) => {
+  render(<Inbox />);
+  const plain = screen.getAllByTestId('email-row')[0].querySelectorAll('svg').length;
+  cleanup();
+  rows[0].email[field] = true;
+  try {
+    render(<Inbox />);
+    expect(screen.getAllByTestId('email-row')[0].querySelectorAll('svg').length).toBe(plain + 1);
+  } finally { delete rows[0].email[field]; }
+});

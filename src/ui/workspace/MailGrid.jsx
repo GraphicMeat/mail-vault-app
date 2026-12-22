@@ -207,8 +207,8 @@ function Cell({
         subject={subject}
         count={thread?.messageCount}
         picked={editing && thread ? row.picked : null}
-        attachment={members.some((m) => m.has_attachments)}
-        date={row.time ?? (email.date && (showTime ? formatRowDateTime : formatEmailDate)(new Date(email.date)))}
+        attachment={members.some((m) => m.hasAttachments || m.has_attachments)}
+        date={row.time ?? ((email.date || email.internalDate) && (showTime ? formatRowDateTime : formatEmailDate)(new Date(email.date || email.internalDate)))}
         disclosure={
           expandable && thread && !editing ? (
             <Button

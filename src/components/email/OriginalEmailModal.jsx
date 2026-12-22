@@ -55,7 +55,7 @@ export function OriginalEmailModal({ email, onClose }) {
             <div className="flex gap-2">
               <span className="text-mail-text-muted w-16 shrink-0">{t('email.original.date')}</span>
               <span className="text-mail-text min-w-0 break-words">
-                {formatDateTime(email?.date)}
+                {formatDateTime(email?.date || email?.internalDate)}
               </span>
             </div>
           </div>

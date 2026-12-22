@@ -1053,7 +1053,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                       >
                         {GroupCell ? <GroupCell title={item.email._fromSentFolder ? t('list.you') : pa(getSenderName(item.email), 'name')}
                           detail={pa(cleanPreviewText(item.email.previewText || item.email.snippet || item.email.subject || ''))}
-                          date={item.email.date} messages={[item.email]} actions={<ConnectedStateIcon email={item.email} size={14} />} /> : <>
+                          date={item.email.date || item.email.internalDate} messages={[item.email]} actions={<ConnectedStateIcon email={item.email} size={14} />} /> : <>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2">
                             {item.email._accountId && (
@@ -1064,7 +1064,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                               />
                             )}
                             <span className="text-xs text-mail-text-muted">
-                              {item.email.date ? formatEmailDate(new Date(item.email.date)) : ''}
+                              {item.email.date || item.email.internalDate ? formatEmailDate(new Date(item.email.date || item.email.internalDate)) : ''}
                             </span>
                             <span className={`text-xs ${!item.email.flags?.includes('\\Seen') ? 'font-semibold text-mail-text' : 'text-mail-text-muted'}`}>
                               {item.email._fromSentFolder ? t('list.you') : <Private kind="name">{getSenderName(item.email)}</Private>}
@@ -1080,7 +1080,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                           <TagChips email={item.email} />
                         </div>
                         <div className="flex items-center gap-1.5 flex-shrink-0">
-                          {item.email.has_attachments && <Paperclip size={12} className="text-mail-text-muted" />}
+                          {(item.email.hasAttachments || item.email.has_attachments) && <Paperclip size={12} className="text-mail-text-muted" />}
                           <ConnectedStateIcon email={item.email} size={13} />
                         </div>
                         </>}

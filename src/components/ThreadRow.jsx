@@ -180,7 +180,7 @@ export const ThreadRow = React.memo(function ThreadRow({ rowId, thread, isSelect
           <Paperclip size={14} className="text-mail-text-muted flex-shrink-0" />
         )}
         <span className="ml-auto text-xs text-mail-text-muted whitespace-nowrap flex-shrink-0">
-          {formatEmailDate(latestEmail.date)}
+          {formatEmailDate(latestEmail.date || latestEmail.internalDate)}
         </span>
       </div>
       </WithSnippet>
@@ -294,7 +294,7 @@ export const CompactThreadRow = React.memo(function CompactThreadRow({ rowId, th
           <LinkAlertIcon level={getLinkAlertLevel(thread.emails)} size={12} alerts={getAlertsForEmails(thread.emails, useMailStore.getState())} />
           <TrackerAlertIcon info={getThreadTrackerInfo(thread.emails)} blocked={trackerBlocking} size={12} />
           <span className="text-xs text-mail-text-muted whitespace-nowrap ml-auto">
-            {formatEmailDate(latestEmail.date)}
+            {formatEmailDate(latestEmail.date || latestEmail.internalDate)}
           </span>
         </div>
         {/* Line 2: Subject + attachment. Nothing before the subject, so its
