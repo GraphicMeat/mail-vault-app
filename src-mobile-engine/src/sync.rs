@@ -638,6 +638,12 @@ fn sync_session(shared: &Shared, backend: &mut dyn Backend, job: &Job, gave_way:
     if list_after && out.is_ok() && !gave_way.get() {
         sync_folder_list(shared, backend, &job.account, &|| crate::offline::page_waiting(shared, &job.account))?;
     }
+    // Kept files a lost `mobile.db` no longer names, once their folders are known.
+    if out.is_ok() && !gave_way.get() {
+        if let Err(Fail::Code(_, why)) = crate::archive::adopt(shared, &job.account, &|| crate::offline::page_waiting(shared, &job.account)) {
+            shared.log(&format!("[archive] {}: listing kept files: {why}", job.account));
+        }
+    }
     out
 }
 
@@ -1565,7 +1571,7 @@ fn write_flags(
     Ok(n)
 }
 
-fn insert_headers(c: &Connection, account: &str, folder: &str, headers: &[Header], gen: i64) -> rusqlite::Result<usize> {
+pub(crate) fn insert_headers(c: &Connection, account: &str, folder: &str, headers: &[Header], gen: i64) -> rusqlite::Result<usize> {
     let mut st = c.prepare_cached(
         "INSERT INTO messages
            (account_id, folder, uid, subject, from_name, from_address, date_ms, snippet, seen, flagged,

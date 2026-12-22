@@ -113,6 +113,7 @@ struct Fixture {
     engine: Arc<Engine>,
     events: Arc<Events>,
     account: String,
+    secrets: Arc<MemorySecrets>,
 }
 
 fn open(dir: &Path, secrets: &Arc<MemorySecrets>) -> (Arc<Engine>, Arc<Events>) {
@@ -127,12 +128,7 @@ fn open(dir: &Path, secrets: &Arc<MemorySecrets>) -> (Arc<Engine>, Arc<Events>) 
     (engine, events)
 }
 
-fn setup(server: &MockImap) -> Fixture {
-    std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
-    std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
-    let tmp = tempfile::tempdir().unwrap();
-    let secrets = Arc::new(MemorySecrets::default());
-    let (engine, events) = open(tmp.path(), &secrets);
+fn add_account(engine: &Engine, server: &MockImap) -> String {
     let added = engine
         .rpc(
             "mobile.accounts.add",
@@ -140,8 +136,17 @@ fn setup(server: &MockImap) -> Fixture {
         )
         .unwrap();
     assert_eq!(added["ok"], true, "{added}");
-    let account = added["account"]["id"].as_str().unwrap().to_string();
-    Fixture { tmp, engine, events, account }
+    added["account"]["id"].as_str().unwrap().to_string()
+}
+
+fn setup(server: &MockImap) -> Fixture {
+    std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+    std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
+    let tmp = tempfile::tempdir().unwrap();
+    let secrets = Arc::new(MemorySecrets::default());
+    let (engine, events) = open(tmp.path(), &secrets);
+    let account = add_account(&engine, server);
+    Fixture { tmp, engine, events, account, secrets }
 }
 
 impl Fixture {
@@ -198,11 +203,47 @@ impl Fixture {
     }
 
     fn files(&self) -> Vec<PathBuf> {
-        let mut out = Vec::new();
-        for dir in std::fs::read_dir(self.tmp.path().join("archive")).into_iter().flatten().flatten() {
-            out.extend(std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.path()));
+        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+            for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                if e.path().is_dir() && e.path().extension().is_none_or(|x| x != "eml") {
+                    walk(&e.path(), out);
+                } else {
+                    out.push(e.path());
+                }
+            }
         }
+        let mut out = Vec::new();
+        walk(&self.tmp.path().join("archive"), &mut out);
         out
+    }
+
+    /// The kept files as `<folder dir>/<name>` under the account's address.
+    fn tree(&self) -> Vec<PathBuf> {
+        let root = self.tmp.path().join("archive").join("u@example.test");
+        let mut out: Vec<PathBuf> = self.files().iter().map(|p| p.strip_prefix(&root).unwrap_or(p).to_path_buf()).collect();
+        out.sort();
+        out
+    }
+
+    /// The engine closes, `between` runs on its data directory, and it opens again.
+    fn reopen(self, between: impl FnOnce(&Path)) -> Fixture {
+        let Fixture { tmp, engine, events, account, secrets } = self;
+        drop(engine);
+        drop(events);
+        between(tmp.path());
+        let (engine, events) = open(tmp.path(), &secrets);
+        Fixture { tmp, engine, events, account, secrets }
+    }
+
+    /// `mobile.db` is lost: the app opens an empty one and the user adds the account again.
+    fn lose_db(self, server: &MockImap) -> Fixture {
+        let mut f = self.reopen(|dir| {
+            for name in ["mobile.db", "mobile.db-wal", "mobile.db-shm"] {
+                let _ = std::fs::remove_file(dir.join(name));
+            }
+        });
+        f.account = add_account(&f.engine, server);
+        f
     }
 
     fn bin(&self) -> Vec<Value> {
@@ -475,4 +516,178 @@ fn a_snoozed_archived_message_comes_back_with_its_archive() {
     assert_eq!(uids.len(), 1, "{uids:?}");
     assert!(uids[0] < LOCAL, "{uids:?}");
     assert_eq!(f.archived("INBOX"), uids);
+}
+
+// ── The files alone bring the archive back ──────────────────────────────────
+
+/// `<folder>/cur/<n>` named as the desktop names a message.
+fn filed(folder: &str, n: u32, flags: &[&str]) -> PathBuf {
+    let flags: Vec<String> = flags.iter().map(|f| f.to_string()).collect();
+    Path::new(folder).join("cur").join(mailvault_core::maildir::build_maildir_filename(n, &flags))
+}
+
+fn row<'a>(rows: &'a [Value], subject: &str) -> &'a Value {
+    rows.iter().find(|r| r["subject"] == subject).unwrap_or_else(|| panic!("no {subject} in {rows:?}"))
+}
+
+#[test]
+fn a_kept_file_is_named_and_placed_as_a_maildir() {
+    let server = MockImap::start(scenario(&[1]));
+    let f = setup(&server);
+    f.sync(None);
+    f.sync(Some("Work"));
+    f.archive(&[1]);
+    assert_eq!(f.tree(), vec![filed("INBOX", 1, &[])]);
+    f.apply("INBOX", &[1], "delete", None);
+    let uid = f.uids("INBOX")[0];
+    f.apply("INBOX", &[uid], "seen", None);
+    assert_eq!(f.tree(), vec![filed("INBOX", 1, &["seen"])]);
+    f.apply("INBOX", &[uid], "move", Some("Work"));
+    assert_eq!(f.tree(), vec![filed("Work", 1, &["seen"])]);
+}
+
+#[test]
+fn a_lost_database_lists_the_kept_mail_again_from_its_files() {
+    let server = MockImap::start(scenario(&[1, 2]));
+    let f = setup(&server);
+    f.sync(None);
+    f.archive(&[1, 2]);
+    f.apply("INBOX", &[1], "flag", None);
+    server.mutate(|s| s.find_mut("INBOX").unwrap().expunge(&[2], false));
+    f.sync(None);
+    let before = f.rows("INBOX");
+    let f = f.lose_db(&server);
+    f.sync(None);
+    for _ in 0..2 {
+        let rows = f.rows("INBOX");
+        assert_eq!(rows.len(), 2, "no second row: {rows:?}");
+        let (live, own) = (row(&rows, "m1"), row(&rows, "m2"));
+        assert_eq!(live["uid"], 1, "bound to the server's copy: {rows:?}");
+        assert_eq!(live["flagged"], true);
+        assert!(own["uid"].as_u64().unwrap() >= LOCAL, "{rows:?}");
+        assert_eq!(own["fromAddress"], row(&before, "m2")["fromAddress"]);
+        assert_eq!(own["dateMs"], row(&before, "m2")["dateMs"]);
+        let mut kept = f.archived("INBOX");
+        kept.sort_unstable();
+        assert_eq!(kept, vec![1, own["uid"].as_u64().unwrap()]);
+        assert_eq!(f.files().len(), 2);
+        f.sync(None);
+    }
+    // Deleting the restored only copy asks nothing of the server.
+    let own = row(&f.rows("INBOX"), "m2")["uid"].as_u64().unwrap();
+    let body = f.call("mobile.message.body", json!({ "accountId": f.account, "folder": "INBOX", "uid": own }));
+    assert!(body["html"].as_str().unwrap_or("").contains("Html 2."), "{body}");
+    f.apply("INBOX", &[own], "delete", None);
+    assert_eq!(server.state().find("INBOX").unwrap().messages.len(), 1);
+    // And it does not come back.
+    let f = f.reopen(|_| {});
+    f.sync(None);
+    assert_eq!(f.uids("INBOX"), vec![1]);
+    assert_eq!(f.files().len(), 1);
+}
+
+#[test]
+fn a_moved_and_read_only_copy_comes_back_where_and_as_it_was() {
+    let server = MockImap::start(scenario(&[1]));
+    let f = setup(&server);
+    f.sync(None);
+    f.sync(Some("Work"));
+    f.archive(&[1]);
+    f.apply("INBOX", &[1], "delete", None);
+    let uid = f.uids("INBOX")[0];
+    f.apply("INBOX", &[uid], "seen", None);
+    f.apply("INBOX", &[uid], "move", Some("Work"));
+    let f = f.lose_db(&server);
+    f.sync(None);
+    assert!(f.uids("INBOX").is_empty());
+    let uid = f.assert_only_copy("Work", 1);
+    assert_eq!(f.rows("Work")[0]["seen"], true, "{uid}");
+}
+
+/// A kept file in a folder the server no longer lists is listed in the inbox.
+#[test]
+fn a_kept_file_of_an_unknown_folder_comes_back_in_the_inbox() {
+    let server = MockImap::start(scenario(&[]));
+    let f = setup(&server);
+    f.sync(None);
+    let dir = f.tmp.path().join("archive").join("u@example.test").join("Gone").join("cur");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(mailvault_core::maildir::build_maildir_filename(7, &[])), raw(7)).unwrap();
+    f.sync(None);
+    f.assert_only_copy("INBOX", 7);
+    assert_eq!(f.tree(), vec![filed("INBOX", 7, &[])]);
+}
+
+#[test]
+fn a_damaged_action_journal_rebuilds_the_database() {
+    let server = MockImap::start(scenario(&[1]));
+    let f = setup(&server);
+    f.sync(None);
+    f.archive(&[1]);
+    let f = f.reopen(|dir| {
+        let path = dir.join("mobile.db");
+        let (page, size): (u64, u64) = {
+            let c = rusqlite::Connection::open(&path).unwrap();
+            c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).unwrap();
+            let page = c.query_row("SELECT rootpage FROM sqlite_master WHERE name = 'pending_actions'", [], |r| r.get::<_, i64>(0)).unwrap();
+            let size = c.query_row("PRAGMA page_size", [], |r| r.get::<_, i64>(0)).unwrap();
+            (page as u64, size as u64)
+        };
+        let mut bytes = std::fs::read(&path).unwrap();
+        let at = ((page - 1) * size) as usize;
+        bytes[at..at + size as usize].fill(0xFF);
+        std::fs::write(&path, bytes).unwrap();
+    });
+    // Opened empty: the account is added again, and its archive is found.
+    let mut f = f;
+    f.account = add_account(&f.engine, &server);
+    f.sync(None);
+    assert_eq!(f.archived("INBOX"), vec![1]);
+}
+
+/// Real mail is not all `m1`: what the server's list says of a message and what its file says must
+/// still be one message.
+#[test]
+fn restored_mail_with_awkward_headers_binds_to_the_servers_copy() {
+    let plain = raw(1);
+    let subject = "Subject: =?UTF-8?B?U8SFc2thaXRhIHXFviA=?=\r\n =?UTF-8?Q?lapkrit=C4=AF_=C5=A1iais_metais?=\r\n";
+    let folded = plain.replace("Subject: m1\r\n", subject);
+    let no_subject = raw(2).replace("Subject: m2\r\n", "");
+    let no_from = raw(3).replace("From: Sender 3 <sender3@example.com>\r\n", "");
+    let cased = raw(4).replace("sender4@example.com", "Sender4@Example.COM");
+    let mut mb = Mailbox::new("INBOX");
+    for (uid, raw) in [(1, folded), (2, no_subject), (3, no_from), (4, cased)] {
+        mb.add(Message::new(uid, raw).with_internal_ms((now_ms() / DAY - 2) * DAY + uid as i64 * 1000));
+    }
+    let server = MockImap::start(Scenario::new().mailbox(mb));
+    let f = setup(&server);
+    f.sync(None);
+    f.archive(&[1, 2, 3, 4]);
+    let f = f.lose_db(&server);
+    f.sync(None);
+    let mut uids = f.uids("INBOX");
+    uids.sort_unstable();
+    assert_eq!(uids, vec![1, 2, 3, 4], "{:?}", f.rows("INBOX"));
+    let mut kept = f.archived("INBOX");
+    kept.sort_unstable();
+    assert_eq!(kept, vec![1, 2, 3, 4]);
+}
+
+/// Opening lists the unnamed files of an account already stored, with no sync asked.
+#[test]
+fn opening_lists_a_kept_file_no_row_names() {
+    let server = MockImap::start(scenario(&[]));
+    let f = setup(&server);
+    f.sync(None);
+    let f = f.reopen(|dir| {
+        let cur = dir.join("archive").join("u@example.test").join("INBOX").join("cur");
+        std::fs::create_dir_all(&cur).unwrap();
+        std::fs::write(cur.join(mailvault_core::maildir::build_maildir_filename(7, &[])), raw(7)).unwrap();
+    });
+    let until = Instant::now() + WAIT;
+    while f.rows("INBOX").is_empty() {
+        assert!(Instant::now() < until, "never listed");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    f.assert_only_copy("INBOX", 7);
 }

@@ -1295,6 +1295,9 @@ fn record(shared: &Shared, account: &str, a: &Journaled, outcome: Outcome) -> Re
             // What leaves the folder here.
             let doomed: Vec<u32> = if kind.is_some_and(Kind::hides) { a.uids.iter().copied().filter(|u| !kept.contains(u)).collect() } else { gone.clone() };
             let gen = shared.list_gen(account, &a.folder)? + 1;
+            if kind == Some(Kind::Purge) {
+                crate::archive::unfile(shared, account, &a.folder, &doomed, a.seq)?;
+            }
             let settled = sync::write_for(shared, account, |c| {
                 if c.execute("DELETE FROM pending_actions WHERE seq = ?1", [a.seq])? == 0 {
                     return Ok(None);
@@ -1303,7 +1306,9 @@ fn record(shared: &Shared, account: &str, a: &Journaled, outcome: Outcome) -> Re
                 if let Some(remap) = &remap {
                     remap_later(c, account, a, remap)?;
                 }
-                let files = if kind == Some(Kind::Purge) { crate::archive::drop_in(c, account, &a.folder, &doomed)? } else { Vec::new() };
+                if kind == Some(Kind::Purge) {
+                    crate::archive::drop_in(c, account, &a.folder, &doomed)?;
+                }
                 // The uids the action was not done for show again: their override is withdrawn
                 // where no other pending action holds one.
                 let mut shown = 0;
@@ -1319,12 +1324,11 @@ fn record(shared: &Shared, account: &str, a: &Journaled, outcome: Outcome) -> Re
                         (account, &a.folder, gen),
                     )?;
                 }
-                Ok(Some((shown, files)))
+                Ok(Some(shown))
             })?;
-            let Some((shown, files)) = settled else {
+            let Some(shown) = settled else {
                 return Ok(());
             };
-            crate::archive::remove_files(shared, account, &files);
             if shown > 0 {
                 emit_folder_changed(shared, account, &a.folder, gen, 0, shown);
                 if !kind.is_some_and(Kind::hides) {
@@ -1351,6 +1355,9 @@ fn record(shared: &Shared, account: &str, a: &Journaled, outcome: Outcome) -> Re
             let purged = uids_gone && kind == Some(Kind::Purge);
             let gen = shared.list_gen(account, &a.folder)? + 1;
             let list = sync::uid_list(&a.uids);
+            if purged {
+                crate::archive::unfile(shared, account, &a.folder, &a.uids, a.seq)?;
+            }
             let changed = sync::write_for(shared, account, |c| {
                 // The stored arg, for the bin: `sent` may have been written in this attempt.
                 let stored: Option<Option<String>> =
@@ -1374,13 +1381,14 @@ fn record(shared: &Shared, account: &str, a: &Journaled, outcome: Outcome) -> Re
                     )?;
                 }
                 // Delete everywhere of a message the server no longer has: the archive is what is left.
-                let files = if purged { crate::archive::drop_in(c, account, &a.folder, &a.uids)? } else { Vec::new() };
-                Ok(Some((n, Arg::read(stored), files)))
+                if purged {
+                    crate::archive::drop_in(c, account, &a.folder, &a.uids)?;
+                }
+                Ok(Some((n, Arg::read(stored))))
             })?;
-            let Some((n, stored, files)) = changed else {
+            let Some((n, stored)) = changed else {
                 return Ok(());
             };
-            crate::archive::remove_files(shared, account, &files);
             // A purge that took the archived copy keeps the bin's.
             if kind.is_some_and(Kind::deletes) && !purged {
                 release_captures(shared, &stored);

@@ -608,6 +608,8 @@ pub(crate) fn remove(engine: &Engine, params: Value) -> Result<Value, RpcError> 
         .iter()
         .flat_map(|j| crate::compose::Fields::read(j).dirs())
         .collect();
+    // Its archive: ahead of the rows, which name the address its files are under.
+    crate::archive::forget_account(engine.shared(), &p.account_id);
     let existed = engine
         .write(|c| {
             for t in PER_ACCOUNT_TABLES {
@@ -630,8 +632,6 @@ pub(crate) fn remove(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     crate::oauth::forget(engine.shared(), &p.account_id);
     // Its offline attachments.
     crate::offline::forget_account(engine.shared(), &p.account_id);
-    // Its archive.
-    crate::archive::forget_account(engine.shared(), &p.account_id);
     // Its kept export assets, as its bodies went with its rows.
     crate::remote_asset::forget_account(engine.cache_dir(), &p.account_id);
     crate::outbox::release_dirs(engine.shared(), engine.cache_dir(), &dirs);

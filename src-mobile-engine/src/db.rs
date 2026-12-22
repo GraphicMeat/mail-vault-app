@@ -334,6 +334,8 @@ pub struct Engine {
     /// `open` found a journal or queued sends: replay starts once the shell can hear its results, when the event
     /// sink is installed or the first RPC arrives, whichever is first.
     startup_replay: AtomicBool,
+    /// Lists kept mail no row names (`archive::start`).
+    adopter: Option<std::thread::JoinHandle<()>>,
 }
 
 /// The WAL's checkpoints, on their own background thread (`mv-engine-ckpt`): the writer has
@@ -758,6 +760,19 @@ struct Db {
     readers: Vec<Connection>,
 }
 
+/// [`try_open`], then what the last run left: whether its journal holds actions and its outbox
+/// queued sends. Corruption found by either rebuilds like any other.
+fn open_store(path: &Path, rebuilt: bool) -> Result<(Db, bool, bool), OpenFail> {
+    let db = try_open(path, rebuilt)?;
+    // A journal left by the last run replays without waiting for the first action. Asked on the
+    // writer: a pooled reader that has read keeps a shared lock on the WAL index, which stops
+    // the last close from checkpointing.
+    let journal: bool = db.writer.query_row("SELECT EXISTS(SELECT 1 FROM pending_actions)", [], |r| r.get(0))?;
+    // A send that was on the wire when the engine died may have gone out: `uncertain`.
+    let queued = crate::outbox::on_open(&db.writer, crate::compose::now_ms())?;
+    Ok((db, journal, queued))
+}
+
 /// `rebuilt`: the file was just removed because it was corrupt, so the store being created belongs
 /// to an existing install, not a new one (see `seed_settings_advanced`).
 fn try_open(path: &Path, rebuilt: bool) -> Result<Db, OpenFail> {
@@ -886,27 +901,20 @@ impl Engine {
         std::fs::create_dir_all(data_dir).map_err(|e| EngineError::Io(e.to_string()))?;
         std::fs::create_dir_all(cache_dir).map_err(|e| EngineError::Io(e.to_string()))?;
         let path = data_dir.join(DB_FILE);
-        let db = match try_open(&path, false) {
-            Ok(db) => db,
+        let mut rebuilt = false;
+        let (db, journal, queued) = match open_store(&path, false) {
+            Ok(store) => store,
             Err(OpenFail::Fatal(e)) => return Err(e),
             Err(OpenFail::Corrupt) => {
                 remove_db_files(&path)?;
-                match try_open(&path, true) {
-                    Ok(db) => db,
+                rebuilt = true;
+                match open_store(&path, true) {
+                    Ok(store) => store,
                     Err(OpenFail::Fatal(e)) => return Err(e),
                     Err(OpenFail::Corrupt) => return Err(EngineError::Db("mobile.db is corrupt after a rebuild".into())),
                 }
             }
         };
-        // A journal left by the last run replays without waiting for the first action. Asked on the
-        // writer: a pooled reader that has read keeps a shared lock on the WAL index, which stops
-        // the last close from checkpointing.
-        let journal: bool = db
-            .writer
-            .query_row("SELECT EXISTS(SELECT 1 FROM pending_actions)", [], |r| r.get(0))
-            .map_err(|e| EngineError::Db(e.to_string()))?;
-        // A send that was on the wire when the engine died may have gone out: `uncertain`.
-        let queued = crate::outbox::on_open(&db.writer, crate::compose::now_ms()).map_err(|e| EngineError::Db(e.to_string()))?;
         let ckpt = Checkpointer::new();
         let engine = Engine {
             shared: Arc::new(Shared {
@@ -954,13 +962,18 @@ impl Engine {
             live: crate::live::Live::default(),
             downloader: crate::offline::Downloader::default(),
             startup_replay: AtomicBool::new(journal || queued),
+            adopter: None,
         };
+        let mut engine = engine;
         if setup.0 != rusqlite::ffi::SQLITE_OK {
             engine.shared.log(&format!("[db] SQLite kept its memory statistics on (code {}): it had started before the engine", setup.0));
         }
         Checkpointer::start(&engine.shared);
         let verbose = crate::logs::is_verbose(engine.setting(crate::logs::VERBOSITY).ok().flatten().as_deref());
         engine.shared.logs.open(data_dir, verbose);
+        if rebuilt {
+            engine.shared.log("[db] mobile.db was corrupt: deleted and rebuilt empty");
+        }
         engine.shared.offline.set_data_dir(data_dir);
         crate::offline::sweep_orphans(&engine.shared);
         crate::transfer_export::sweep(&engine);
@@ -981,6 +994,7 @@ impl Engine {
         crate::auto_tags::start(&engine.shared);
         // Snooze's wake worker (`snooze.rs`).
         crate::snooze::start(&engine.shared);
+        engine.adopter = crate::archive::start(&engine.shared);
         Ok(engine)
     }
 
@@ -1150,6 +1164,10 @@ impl Drop for Engine {
         // The worker stops at its next batch (a network call in flight is bounded by core's
         // timeouts) and exits; nothing waits for it.
         self.shared.closing.store(true, Ordering::SeqCst);
+        // Stops at its next file.
+        if let Some(adopter) = self.adopter.take() {
+            let _ = adopter.join();
+        }
         self.shared.ckpt.stop_and_join();
         self.sync.stop();
         self.shared.replay.stop();

@@ -1,7 +1,8 @@
 //! The phone's archive (desktop's Archive): a message's whole `.eml` kept in the app's own storage,
-//! `<data_dir>/archive/<account hash>/<id>.eml`, named by a row of `archived` (`mobile.db`, schema
-//! 12). Never aged out: it goes when it is unarchived, purged (Delete everywhere), or its account
-//! is removed. Not Premium, as on desktop.
+//! as a Maildir like the desktop's, `<data_dir>/archive/<email>/<folder>/cur/<n>:2,<FLAGS>.eml`,
+//! and named by a row of `archived` (`mobile.db`, schema 12; its `file` is relative to
+//! `<data_dir>/archive`). Never aged out: it goes when it is unarchived, purged (Delete
+//! everywhere), or its account is removed. Not Premium, as on desktop.
 //!
 //! While the server has the message, its list row is the server's and `archived.uid` names it. When
 //! the server's copy leaves (deleted, moved, expunged, its folder dropped or renumbered), [`detach`]
@@ -10,6 +11,12 @@
 //! same message turns up in that folder again (a move that landed, a new UIDVALIDITY, an undo),
 //! [`attach`] gives the archive to the server's row and drops the other.
 //!
+//! The files alone say what is kept: the address, the folder, the flags, and (the file's mtime)
+//! when the message arrived. [`adopt`] lists any file no row names, so a `mobile.db` that was
+//! lost or rebuilt empty gets its kept mail back once the account is added again. [`restow`] keeps
+//! names and folders in step with the rows, and a file goes before its row, so a deleted message
+//! is never found again. [`FILES`] is held over every change of a file and its row.
+//!
 //! - `mobile.archive.add {accountId, folder, uids}` -> `{archived: [uid], failed: [{uid, error}]}`:
 //!   downloads each message and keeps it. One kept already counts as archived. A failure of the
 //!   connection fails the rest with it.
@@ -17,22 +24,23 @@
 //!   deleted-mail bin first, and stays when the bin cannot take it.
 //! - `mobile.archive.list {accountId, folder}` -> `{uids}`.
 //!
-//! ponytail: a corrupt `mobile.db` is rebuilt empty, and the files it named are then listed nowhere;
-//! write each file's account and folder beside it and read them back in if that ever bites.
-//!
 //! Export .eml is `mobile.message.raw` (the kept file, no server asked) and `mobile.export.file`.
 
 use crate::actions::Kind;
 use crate::backend::{self, ApplyOutcome, Backend, BeforeWire, DeletePlan, Flags, FolderInfo, FolderRow, Header, RawBody, Selected, Window};
-use crate::db::{Engine, Shared};
+use crate::db::{lock, Engine, Shared};
 use crate::events::FOLDER_CHANGED;
 use crate::rpc::{parse, RpcError};
 use crate::sync::{self, Fail};
-use mailvault_core::imap::PartInfo;
+use mailvault_core::imap::{EmailAddress, PartInfo};
+use mailvault_core::maildir::{build_maildir_filename, mirror_cur, parse_flags_from_filename, vault_filename_uid};
 use rusqlite::{Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Weak};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Uids from here up name a message only the phone holds (desktop's `importUid.js` range). SQL
 /// that must see the server's rows alone says `uid < 3221225472`.
@@ -40,6 +48,11 @@ pub(crate) const BASE: u32 = 0xC000_0000;
 /// Rows one write transaction moves.
 const UNIT: usize = 25;
 const DAY_MS: i64 = 86_400_000;
+/// The longest file or directory name (bytes) the phone's filesystems take.
+const NAME_MAX: usize = 255;
+/// Held over every change of a kept file and its row, taken before the database's writer. One for
+/// the process: every live engine of a data directory changes the same files.
+static FILES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub(crate) const V11_TO_V12: &str = "
 CREATE TABLE IF NOT EXISTS archived (
@@ -79,10 +92,64 @@ fn failed(f: Fail) -> RpcError {
     }
 }
 
+// ── The files ───────────────────────────────────────────────────────────────
+
+/// Stands in for a name the filesystem cannot take.
+fn hashed(name: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let hash: String = Sha256::digest(name.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect();
+    format!("~{hash}")
+}
+
+/// The directory of `email`'s kept mail: the address, lower case.
+fn account_name(email: &str) -> String {
+    let e = email.to_lowercase();
+    if e.len() <= NAME_MAX && mirror_cur(Path::new("r"), &e, "INBOX").is_ok() { e } else { hashed(&e) }
+}
+
+/// Where `folder`'s kept files go, relative to `<data_dir>/archive`: the folder's own path, as the
+/// desktop's external mirror names it. One that would leave the tree or is too long is hashed
+/// ([`adopt`] finds it again from the folder list).
+fn folder_dir(email: &str, folder: &str) -> String {
+    let account = account_name(email);
+    let plain = mirror_cur(Path::new("r"), &account, folder).is_ok() && folder.split(['/', '\\']).all(|c| c.len() <= NAME_MAX);
+    let folder = if plain { folder.to_string() } else { hashed(folder) };
+    format!("{account}/{folder}/cur")
+}
+
+fn root(shared: &Shared) -> Option<PathBuf> {
+    Some(shared.data_dir()?.join("archive"))
+}
+
+fn email_of(shared: &Shared, account: &str) -> Result<Option<String>, Fail> {
+    Ok(shared.read(|c| c.query_row("SELECT email FROM accounts WHERE id = ?1", [account], |r| r.get(0)).optional())?)
+}
+
 /// `account`'s kept files.
 pub(crate) fn dir(shared: &Shared, account: &str) -> Option<PathBuf> {
-    let hash = crate::offline::attachments_dir(shared, account)?;
-    Some(shared.data_dir()?.join("archive").join(hash.file_name()?))
+    let email = email_of(shared, account).ok()??;
+    Some(root(shared)?.join(account_name(&email)))
+}
+
+/// The number a kept file's name carries.
+fn number(file: &str) -> Option<u32> {
+    vault_filename_uid(file.rsplit('/').next()?)
+}
+
+/// The first number from `wanted` up that no file of `dir` but `own` carries.
+fn free_number(dir: &Path, wanted: u32, own: Option<&Path>) -> u32 {
+    let used: HashSet<u32> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| own != Some(e.path().as_path()))
+        .filter_map(|e| vault_filename_uid(&e.file_name().to_string_lossy()))
+        .collect();
+    (wanted..=u32::MAX).find(|n| !used.contains(n)).unwrap_or(wanted)
+}
+
+fn flag_words(seen: bool, flagged: bool, answered: bool) -> Vec<String> {
+    [(seen, "seen"), (flagged, "flagged"), (answered, "replied")].iter().filter(|f| f.0).map(|f| f.1.to_string()).collect()
 }
 
 /// The kept file of `uid`: `None` when it is not archived.
@@ -90,21 +157,89 @@ fn file_of(shared: &Shared, account: &str, folder: &str, uid: u32) -> Result<Opt
     let name: Option<String> = shared.read(|c| {
         c.query_row("SELECT file FROM archived WHERE account_id = ?1 AND folder = ?2 AND uid = ?3", (account, folder, uid as i64), |r| r.get(0)).optional()
     })?;
-    Ok(name.and_then(|n| dir(shared, account).map(|d| d.join(n))))
+    Ok(name.and_then(|n| root(shared).map(|d| d.join(n))))
+}
+
+/// `path`'s bytes, `None` when there is no such file.
+fn load(path: &Path) -> Result<Option<Vec<u8>>, Fail> {
+    match std::fs::read(path) {
+        Ok(raw) => Ok(Some(raw)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(Fail::Code(crate::accounts::Code::Invalid, format!("reading the kept message: {e}"))),
+    }
 }
 
 /// The kept bytes of `uid`: `None` when it is not archived or its file is gone. A file that is
 /// there and does not read is a failure, never "nothing kept": the caller may be about to drop it.
 pub(crate) fn read(shared: &Shared, account: &str, folder: &str, uid: u32) -> Result<Option<Vec<u8>>, Fail> {
     let Some(path) = file_of(shared, account, folder, uid)? else { return Ok(None) };
-    match std::fs::read(&path) {
-        Ok(raw) => Ok(Some(raw)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            shared.log(&format!("[archive] {account} {folder} {uid}: its file is gone"));
-            Ok(None)
-        }
-        Err(e) => Err(Fail::Code(crate::accounts::Code::Invalid, format!("reading the kept message: {e}"))),
+    if let Some(raw) = load(&path)? {
+        return Ok(Some(raw));
     }
+    // It may be moving under [`restow`]: looked up again once that is done.
+    let _files = lock(&FILES);
+    let Some(path) = file_of(shared, account, folder, uid)? else { return Ok(None) };
+    let raw = load(&path)?;
+    if raw.is_none() {
+        shared.log(&format!("[archive] {account} {folder} {uid}: its file is gone"));
+    }
+    Ok(raw)
+}
+
+/// Renames the kept files of `folder`'s `uids` (the whole account without them) to what their rows
+/// say now: the folder's directory, the flags, and the server's uid as the number when it is free.
+/// Best effort: a file that cannot move stays where its row names it.
+fn restow(shared: &Shared, account: &str, folder: Option<&str>, uids: Option<&[u32]>) {
+    if let Err(f) = restow_rows(shared, account, folder, uids) {
+        shared.log(&format!("[archive] {account}: renaming kept files: {:?}", failed(f)));
+    }
+}
+
+fn restow_rows(shared: &Shared, account: &str, folder: Option<&str>, uids: Option<&[u32]>) -> Result<(), Fail> {
+    let (Some(email), Some(root)) = (email_of(shared, account)?, root(shared)) else { return Ok(()) };
+    let only = uids.map(|u| format!(" AND a.uid IN ({})", sync::uid_list(u))).unwrap_or_default();
+    let sql = format!(
+        "SELECT a.id, a.folder, a.uid, a.file, COALESCE(m.local_seen, m.seen), COALESCE(m.local_flagged, m.flagged), m.answered
+         FROM archived a JOIN messages m ON m.account_id = a.account_id AND m.folder = a.folder AND m.uid = a.uid
+         WHERE a.account_id = ?1 AND (?2 IS NULL OR a.folder = ?2){only}"
+    );
+    let rows: Vec<(i64, String, i64, String, bool, bool, bool)> = shared.read(|c| {
+        let mut st = c.prepare(&sql)?;
+        let rows = st.query_map((account, folder), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?.collect();
+        rows
+    })?;
+    for (id, folder, uid, file, seen, flagged, answered) in rows {
+        // A name that is not the archive's own is left alone.
+        let Some(number) = number(&file) else { continue };
+        let dir = folder_dir(&email, &folder);
+        let wanted = if uid < i64::from(BASE) { uid as u32 } else { number };
+        let flags = flag_words(seen, flagged, answered);
+        let name = |n: u32| format!("{dir}/{}", build_maildir_filename(n, &flags));
+        if file == name(wanted) {
+            continue;
+        }
+        let _files = lock(&FILES);
+        let held: Option<String> = shared.read(|c| c.query_row("SELECT file FROM archived WHERE id = ?1", [id], |r| r.get(0)).optional())?;
+        let from = root.join(&file);
+        if held.as_deref() != Some(file.as_str()) || !from.is_file() {
+            continue;
+        }
+        // Only its flags changed: its number is its own already, no need to read the directory.
+        let own_number = number == wanted && file.rsplit_once('/').is_some_and(|(d, _)| d == dir);
+        let to = name(if own_number { number } else { free_number(&root.join(&dir), wanted, Some(&from)) });
+        if to == file {
+            continue;
+        }
+        if let Err(e) = std::fs::create_dir_all(root.join(&dir)).and_then(|()| std::fs::rename(&from, root.join(&to))) {
+            shared.log(&format!("[archive] {account} {folder} {uid}: renaming its file: {e}"));
+            continue;
+        }
+        if let Err(f) = sync::write_for(shared, account, |c| c.execute("UPDATE archived SET file = ?2 WHERE id = ?1", (id, &to))) {
+            let _ = std::fs::rename(root.join(&to), &from);
+            return Err(f);
+        }
+    }
+    Ok(())
 }
 
 // ── RPCs ────────────────────────────────────────────────────────────────────
@@ -162,11 +297,32 @@ fn keep<'a>(shared: &'a Shared, backend: &mut Option<Box<dyn Backend + 'a>>, acc
         return Ok(false);
     };
     let disk = |e: String| Fail::Code(crate::accounts::Code::Invalid, format!("keeping the message: {e}"));
-    let dir = dir(shared, account).ok_or_else(|| disk("no data directory".into()))?;
-    std::fs::create_dir_all(&dir).map_err(|e| disk(e.to_string()))?;
-    let name = format!("{}.eml", mailvault_core::app_db::deleted::new_id());
-    let path = dir.join(&name);
+    let row: Option<(i64, bool, bool, bool)> = shared.read(|c| {
+        c.query_row(
+            "SELECT date_ms, COALESCE(local_seen, seen), COALESCE(local_flagged, flagged), answered FROM messages
+             WHERE account_id = ?1 AND folder = ?2 AND uid = ?3",
+            (account, &folder.path, uid as i64),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()
+    })?;
+    let Some((date_ms, seen, flagged, answered)) = row else { return Ok(false) };
+    let root = root(shared).ok_or_else(|| disk("no data directory".into()))?;
+    let dir = folder_dir(&email_of(shared, account)?.ok_or(Fail::Gone)?, &folder.path);
+    let _files = lock(&FILES);
+    if file_of(shared, account, &folder.path, uid)?.is_some() {
+        return Ok(true);
+    }
+    std::fs::create_dir_all(root.join(&dir)).map_err(|e| disk(e.to_string()))?;
+    let n = free_number(&root.join(&dir), uid, None);
+    let name = format!("{dir}/{}", build_maildir_filename(n, &flag_words(seen, flagged, answered)));
+    let path = root.join(&name);
     mailvault_core::fsx::write_durable(&path, &raw).map_err(|e| disk(e.to_string()))?;
+    // When it arrived, for a list rebuilt from the files ([`adopt`]).
+    let arrived = UNIX_EPOCH + Duration::from_millis(date_ms.max(0) as u64);
+    if let Err(e) = std::fs::File::options().write(true).open(&path).and_then(|f| f.set_modified(arrived)) {
+        shared.log(&format!("[archive] {account} {} {uid}: dating its file: {e}", folder.path));
+    }
     // The row it was asked for is still there, under the generation the bytes were read in.
     let made = sync::write_for(shared, account, |c| {
         c.execute(
@@ -180,7 +336,7 @@ fn keep<'a>(shared: &'a Shared, backend: &mut Option<Box<dyn Backend + 'a>>, acc
     if !matches!(made, Ok(1)) {
         let _ = std::fs::remove_file(&path);
     }
-    Ok(made? == 1 || file_of(shared, account, &folder.path, uid)?.is_some())
+    Ok(made? == 1)
 }
 
 /// `mobile.archive.remove`; see the module.
@@ -210,14 +366,22 @@ fn drop_kept(shared: &Shared, account: &str, folder: &str, uids: &[u32]) -> Resu
     let (mut removed, mut left) = (0, 0);
     let mut out = Ok(());
     for &uid in uids {
+        let _files = lock(&FILES);
         let Some(path) = file_of(shared, account, folder, uid)? else { continue };
         if uid >= BASE {
-            let binned = read(shared, account, folder, uid).and_then(|raw| {
+            let binned = load(&path).and_then(|raw| {
                 let Some(raw) = raw else { return Ok(()) };
                 crate::bin::keep(shared, account, folder, uid, &raw).map_err(|e| Fail::Code(crate::accounts::Code::Invalid, format!("deleted bin: {e}")))
             });
             if binned.is_err() {
                 out = binned;
+                break;
+            }
+        }
+        // The file first: one left without its row would be found and listed again.
+        if let Err(e) = std::fs::remove_file(&path) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                out = Err(Fail::Code(crate::accounts::Code::Invalid, format!("dropping the kept message: {e}")));
                 break;
             }
         }
@@ -228,7 +392,6 @@ fn drop_kept(shared: &Shared, account: &str, folder: &str, uids: &[u32]) -> Resu
             }
             Ok(())
         })?;
-        let _ = std::fs::remove_file(path);
         removed += 1;
     }
     if left > 0 {
@@ -238,24 +401,31 @@ fn drop_kept(shared: &Shared, account: &str, folder: &str, uids: &[u32]) -> Resu
     out.map(|()| removed)
 }
 
-/// The archive rows of `uids` go, inside the caller's transaction (a purge that landed); their
-/// files, for [`remove_files`] once it commits.
-pub(crate) fn drop_in(c: &Connection, account: &str, folder: &str, uids: &[u32]) -> rusqlite::Result<Vec<String>> {
-    let list = sync::uid_list(uids);
-    let mut st = c.prepare(&format!("DELETE FROM archived WHERE account_id = ?1 AND folder = ?2 AND uid IN ({list}) RETURNING file"))?;
-    let rows = st.query_map((account, folder), |r| r.get(0))?.collect();
-    rows
-}
-
-pub(crate) fn remove_files(shared: &Shared, account: &str, files: &[String]) {
-    let Some(dir) = dir(shared, account) else { return };
-    for f in files {
-        let _ = std::fs::remove_file(dir.join(f));
+/// The files of `uids` go, ahead of [`drop_in`]'s rows (a purge that landed, journal row `seq`):
+/// one left behind would be found and listed again.
+pub(crate) fn unfile(shared: &Shared, account: &str, folder: &str, uids: &[u32], seq: i64) -> Result<(), Fail> {
+    let _files = lock(&FILES);
+    let journaled = shared.read(|c| c.query_row("SELECT 1 FROM pending_actions WHERE seq = ?1", [seq], |_| Ok(())).optional())?;
+    if journaled.is_none() {
+        return Ok(());
     }
+    for &uid in uids {
+        if let Some(path) = file_of(shared, account, folder, uid)? {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    Ok(())
 }
 
-/// The account is being removed: its kept files go (its rows went with its other rows).
+/// The archive rows of `uids` go, inside the caller's transaction.
+pub(crate) fn drop_in(c: &Connection, account: &str, folder: &str, uids: &[u32]) -> rusqlite::Result<usize> {
+    let list = sync::uid_list(uids);
+    c.execute(&format!("DELETE FROM archived WHERE account_id = ?1 AND folder = ?2 AND uid IN ({list})"), (account, folder))
+}
+
+/// The account is being removed: its kept files go. Before its rows do, which name the address.
 pub(crate) fn forget_account(shared: &Shared, account: &str) {
+    let _files = lock(&FILES);
     if let Some(dir) = dir(shared, account) {
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -292,6 +462,7 @@ pub(crate) fn act(shared: &Shared, account: &str, folder: &str, uids: &[u32], ki
                 )
             })
             .and_then(|n| {
+                restow(shared, account, Some(folder), Some(&held));
                 crate::search::reflag_soon(shared, account, folder, &held);
                 changed(shared, account, folder, 0, 0, n)
             })
@@ -371,6 +542,8 @@ pub(crate) fn detach(shared: &Shared, account: &str, folder: &str, uids: Option<
             return Ok(());
         }
         let old: Vec<u32> = rows.iter().map(|(_, uid)| *uid as u32).collect();
+        let own: Vec<u32> = rows.iter().map(|(id, _)| (i64::from(BASE) + id) as u32).collect();
+        restow(shared, account, Some(to), Some(&own));
         crate::search::forget_gone(shared, account, folder, &old);
         index_own(shared, account, to)?;
         if folder != to {
@@ -415,6 +588,7 @@ pub(crate) fn follow(shared: &Shared, account: &str, folder: &str, to: &str, val
     if new.is_empty() {
         return Ok(());
     }
+    restow(shared, account, Some(to), Some(&new));
     crate::search::forget_gone(shared, account, folder, &old);
     crate::search::index_uids(shared, account, to, &new);
     changed(shared, account, folder, 0, old.len(), 0)?;
@@ -458,6 +632,11 @@ pub(crate) fn index_own(shared: &Shared, account: &str, folder: &str) -> Result<
     Ok(())
 }
 
+/// Every kept file of `account` follows its row (after [`rehome`] committed).
+pub(crate) fn rehomed(shared: &Shared, account: &str) {
+    restow(shared, account, None, None);
+}
+
 /// Every archived message of `account` moves to INBOX as the phone's own, inside the transaction
 /// that drops the account's server rows (its transport changed).
 pub(crate) fn rehome(c: &Connection, account: &str) -> rusqlite::Result<()> {
@@ -471,14 +650,17 @@ pub(crate) fn rehome(c: &Connection, account: &str) -> rusqlite::Result<()> {
 
 /// The server's rows just written to `folder` may hold a message the phone kept as its own: found
 /// by Message-ID, sender, subject and arrival (within a day), it takes the archive over, and the
-/// phone's own row goes.
+/// phone's own row goes. A row listed from a file ([`adopt`]) was decoded by another parser than
+/// the server's, so spacing, a missing subject and the address's case do not tell two apart.
 pub(crate) fn attach(shared: &Shared, account: &str, folder: &str) -> Result<(), Fail> {
     let pairs: Vec<(i64, i64, i64)> = shared.read(|c| {
         let mut st = c.prepare_cached(
             "SELECT a.id, a.uid,
                     (SELECT s.uid FROM messages s
                      WHERE s.account_id = a.account_id AND s.folder = a.folder AND s.date_ms BETWEEN m.date_ms - ?3 AND m.date_ms + ?3
-                       AND s.uid < 3221225472 AND s.message_id = m.message_id AND s.from_address = m.from_address AND s.subject = m.subject
+                       AND s.uid < 3221225472 AND trim(s.message_id, '<>') = trim(m.message_id, '<>')
+                       AND replace(replace(s.subject, ' ', ''), '(NoSubject)', '') = replace(replace(m.subject, ' ', ''), '(NoSubject)', '')
+                       AND (lower(s.from_address) = lower(m.from_address) OR (m.from_address = '' AND s.from_address = 'unknown@unknown.com'))
                        AND s.local_deleted IS NULL
                        AND NOT EXISTS (SELECT 1 FROM archived t WHERE t.account_id = s.account_id AND t.folder = s.folder AND t.uid = s.uid)
                      LIMIT 1) AS live
@@ -491,7 +673,7 @@ pub(crate) fn attach(shared: &Shared, account: &str, folder: &str) -> Result<(),
     if pairs.is_empty() {
         return Ok(());
     }
-    let mut gone = Vec::new();
+    let (mut gone, mut kept) = (Vec::new(), Vec::new());
     for (id, own, live) in pairs {
         let bound = sync::write_for(shared, account, |c| {
             // Two copies of one message kept: the second stays the phone's own.
@@ -507,10 +689,224 @@ pub(crate) fn attach(shared: &Shared, account: &str, folder: &str) -> Result<(),
         })?;
         if bound {
             gone.push(own as u32);
+            kept.push(live as u32);
         }
     }
+    // The server's flags are the message's now.
+    restow(shared, account, Some(folder), Some(&kept));
     crate::search::forget_gone(shared, account, folder, &gone);
     changed(shared, account, folder, 0, gone.len(), 0)
+}
+
+// ── Kept files no row names ─────────────────────────────────────────────────
+
+/// The `.eml` files in the `cur` directories under `dir`, as `rel/...` names.
+fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) {
+    let in_cur = rel.rsplit('/').next() == Some("cur");
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        match e.file_type() {
+            Ok(t) if t.is_dir() => walk(&e.path(), &format!("{rel}/{name}"), out),
+            Ok(t) if t.is_file() && in_cur && name.ends_with(".eml") && vault_filename_uid(&name).is_some() => out.push(format!("{rel}/{name}")),
+            _ => {}
+        }
+    }
+}
+
+/// A kept file read back: what its list row needs.
+struct Found {
+    file: String,
+    folder: String,
+    header: Header,
+    date_ms: i64,
+    snippet: String,
+}
+
+/// The list row of the file `file`, `None` when it does not read as mail.
+fn found(path: &Path, file: String, folder: String) -> Option<Found> {
+    let raw = std::fs::read(path).ok()?;
+    let date_ms = std::fs::metadata(path).and_then(|m| m.modified()).ok().and_then(|t: SystemTime| t.duration_since(UNIX_EPOCH).ok())?.as_millis() as i64;
+    let flags = parse_flags_from_filename(file.rsplit('/').next()?);
+    let mail = mailvault_core::vault_eml::parse_eml_bytes_light(&raw, 0, flags).ok()?;
+    // The parser's stand-in for no `From:`.
+    let from = match mail.from.address.as_str() {
+        "unknown@unknown.com" => EmailAddress { name: None, address: String::new() },
+        _ => EmailAddress { name: mail.from.name, address: mail.from.address },
+    };
+    let people = |l: Vec<mailvault_core::vault_eml::MaildirAddress>| l.into_iter().map(|a| EmailAddress { name: a.name, address: a.address }).collect::<Vec<_>>();
+    let snippet = mailvault_core::vault_eml::preview_snippet(mail.text.as_deref(), mail.html.as_deref());
+    let header = Header {
+        jmap_id: None,
+        uid: 0,
+        seq: 0,
+        display_index: None,
+        message_id: mail.message_id,
+        in_reply_to: None,
+        references: None,
+        subject: mail.subject,
+        from,
+        to: people(mail.to),
+        cc: people(mail.cc),
+        bcc: people(mail.bcc),
+        message_date: mail.date.clone(),
+        received_at: None,
+        sent_at: mail.date.clone(),
+        date: mail.date,
+        internal_date: None,
+        flags: mail.flags,
+        size: u32::try_from(raw.len()).ok(),
+        has_attachments: mail.has_attachments,
+        source: None,
+        reply_to: people(mail.reply_to).into_iter().next(),
+        return_path: mail.meta.return_path,
+        authentication_results: mail.meta.authentication_results,
+        dkim_signature: mail.meta.dkim_signature,
+        list_unsubscribe: mail.meta.list_unsubscribe,
+        list_unsubscribe_post: mail.meta.list_unsubscribe_post,
+        list_id: mail.meta.list_id,
+        precedence: mail.meta.precedence,
+        auto_reply: None,
+        snippet: None,
+    };
+    Some(Found { file, folder, header, date_ms, snippet })
+}
+
+/// Lists every kept file of `account` that no row names (`mobile.db` was lost: see the module), as
+/// a message only the phone holds, which [`attach`] then gives to the server's copy. A folder the
+/// list does not have puts its files in INBOX, as a dropped folder does; with no INBOX listed yet
+/// nothing is done. Safe to repeat; `stop` leaves the rest for the next run.
+pub(crate) fn adopt(shared: &Shared, account: &str, stop: &dyn Fn() -> bool) -> Result<(), Fail> {
+    let (Some(email), Some(root)) = (email_of(shared, account)?, root(shared)) else { return Ok(()) };
+    let folders: Vec<String> = shared.read(|c| {
+        let mut st = c.prepare_cached("SELECT path FROM folders WHERE account_id = ?1")?;
+        let rows = st.query_map([account], |r| r.get(0))?.collect();
+        rows
+    })?;
+    let Some(inbox) = folders.iter().find(|f| sync::is_inbox(f)).cloned() else { return Ok(()) };
+    let name = account_name(&email);
+    let mut files = Vec::new();
+    walk(&root.join(&name), &name, &mut files);
+    let rows: Vec<(i64, String, String)> = shared.read(|c| {
+        let mut st = c.prepare_cached("SELECT id, folder, file FROM archived WHERE account_id = ?1")?;
+        let rows = st.query_map([account], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect();
+        rows
+    })?;
+    let named: HashSet<&str> = rows.iter().map(|r| r.2.as_str()).collect();
+    let unnamed: Vec<&String> = files.iter().filter(|f| !named.contains(f.as_str())).collect();
+    // Rows whose file is not where they say, looked for only when there is a file to give one.
+    let mut missing: Vec<&(i64, String, String)> = rows.iter().filter(|r| !unnamed.is_empty() && !root.join(&r.2).exists()).collect();
+    let by_dir: HashMap<String, &String> = folders.iter().map(|f| (folder_dir(&email, f), f)).collect();
+    let mut batch = Vec::new();
+    for file in unnamed {
+        if stop() || shared.is_closing() {
+            break;
+        }
+        let Some((dir, _)) = file.rsplit_once('/') else { continue };
+        // A rename cut before its row learned the new name: the row takes it back.
+        let cut = missing.iter().position(|r| {
+            number(&r.2) == number(file) && (r.2.rsplit_once('/').is_some_and(|(d, _)| d == dir) || folder_dir(&email, &r.1) == dir)
+        });
+        if let Some(i) = cut {
+            let id = missing.remove(i).0;
+            let _files = lock(&FILES);
+            if root.join(file).is_file() {
+                sync::write_for(shared, account, |c| {
+                    c.execute(
+                        "UPDATE archived SET file = ?2 WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM archived WHERE account_id = ?3 AND file = ?2)",
+                        (id, file, account),
+                    )
+                })?;
+            }
+            continue;
+        }
+        let folder = by_dir.get(dir).map_or_else(|| inbox.clone(), |f| f.to_string());
+        match found(&root.join(file), file.clone(), folder) {
+            Some(f) => batch.push(f),
+            None => shared.log(&format!("[archive] {account}: a kept file does not read as mail")),
+        }
+        if batch.len() == UNIT {
+            list_found(shared, account, &root, std::mem::take(&mut batch))?;
+        }
+    }
+    list_found(shared, account, &root, batch)?;
+    // Names a cut run or the server's flags left behind.
+    restow(shared, account, None, None);
+    Ok(())
+}
+
+/// The rows of one batch of [`adopt`]'s files.
+fn list_found(shared: &Shared, account: &str, root: &Path, batch: Vec<Found>) -> Result<(), Fail> {
+    if batch.is_empty() {
+        return Ok(());
+    }
+    shared.bulk_gate();
+    let mut gens = HashMap::new();
+    for f in &batch {
+        gens.insert(f.folder.clone(), shared.list_gen(account, &f.folder)? + 1);
+    }
+    let mut added: HashMap<String, usize> = HashMap::new();
+    {
+        let _files = lock(&FILES);
+        let listed = sync::write_for(shared, account, |c| {
+            let mut listed = Vec::new();
+            for f in &batch {
+                let named: Option<i64> =
+                    c.query_row("SELECT id FROM archived WHERE account_id = ?1 AND file = ?2", (account, &f.file), |r| r.get(0)).optional()?;
+                if named.is_some() || !root.join(&f.file).is_file() {
+                    continue;
+                }
+                // A uid no other row has until the row's id is known.
+                c.execute("INSERT INTO archived (account_id, folder, uid, file) VALUES (?1, ?2, -1, ?3)", (account, &f.folder, &f.file))?;
+                let id = c.last_insert_rowid();
+                let uid = i64::from(BASE) + id;
+                c.execute("UPDATE archived SET uid = ?2 WHERE id = ?1", (id, uid))?;
+                let mut header = f.header.clone();
+                header.uid = uid as u32;
+                sync::insert_headers(c, account, &f.folder, std::slice::from_ref(&header), gens[&f.folder])?;
+                c.execute(
+                    "UPDATE messages SET date_ms = ?4, snippet = ?5 WHERE account_id = ?1 AND folder = ?2 AND uid = ?3",
+                    (account, &f.folder, uid, f.date_ms, &f.snippet),
+                )?;
+                listed.push(f.folder.clone());
+            }
+            Ok(listed)
+        })?;
+        for folder in listed {
+            *added.entry(folder).or_default() += 1;
+        }
+    }
+    for (folder, n) in added {
+        index_own(shared, account, &folder)?;
+        changed(shared, account, &folder, n, 0, 0)?;
+        attach(shared, account, &folder)?;
+    }
+    Ok(())
+}
+
+/// At open: the accounts already stored get their unlisted files back without waiting for a sync.
+/// The engine joins the thread when it drops.
+pub(crate) fn start(shared: &Arc<Shared>) -> Option<std::thread::JoinHandle<()>> {
+    let accounts: Vec<String> = shared
+        .read(|c| {
+            let mut st = c.prepare("SELECT id FROM accounts")?;
+            let rows = st.query_map([], |r| r.get(0))?.collect();
+            rows
+        })
+        .unwrap_or_default();
+    if accounts.is_empty() {
+        return None;
+    }
+    let weak: Weak<Shared> = Arc::downgrade(shared);
+    let spawned = std::thread::Builder::new().name("mv-engine-adopt".into()).spawn(move || {
+        crate::sync::background_qos();
+        for account in accounts {
+            let Some(shared) = weak.upgrade().filter(|s| !s.is_closing()) else { return };
+            if let Err(f) = adopt(&shared, &account, &|| false) {
+                shared.log(&format!("[archive] {account}: listing kept files: {:?}", failed(f)));
+            }
+        }
+    });
+    spawned.map_err(|e| shared.log(&format!("[archive] adopt thread: {e}"))).ok()
 }
 
 // ── Reading a kept message ──────────────────────────────────────────────────
@@ -608,5 +1004,21 @@ impl Backend for Kept {
     }
     fn wait_for_change(&mut self, _: &FolderRow, _: &backend::Watch) -> Result<backend::Change, Fail> {
         no()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::folder_dir;
+
+    #[test]
+    fn a_folder_dir_is_readable_and_never_leaves_the_accounts_tree() {
+        assert_eq!(folder_dir("A@Example.test", "Work/Sub"), "a@example.test/Work/Sub/cur");
+        assert_eq!(folder_dir("a@example.test", "INBOX.Sent"), "a@example.test/INBOX.Sent/cur");
+        for folder in ["../x", "a//b", "/etc", &"x".repeat(256)] {
+            let dir = folder_dir("a@example.test", folder);
+            assert!(dir.starts_with("a@example.test/~") && dir.ends_with("/cur") && dir.len() < 60, "{dir}");
+        }
+        assert!(folder_dir("../@x", "INBOX").starts_with('~'));
     }
 }

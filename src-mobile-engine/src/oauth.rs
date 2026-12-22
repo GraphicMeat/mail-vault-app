@@ -564,6 +564,7 @@ fn switch_to_imap(engine: &Engine, id: &str, acct: &AccountRow, cred: &Credentia
         .map_err(|e| (Code::Invalid, e.to_string()))?;
     crate::search::forget_account(shared, id);
     let _ = crate::archive::index_own(shared, id, "INBOX");
+    crate::archive::rehomed(shared, id);
     crate::offline::forget_account(shared, id);
     shared.log(&format!("[oauth] {id}: switched from Graph to IMAP"));
     Ok(row)
