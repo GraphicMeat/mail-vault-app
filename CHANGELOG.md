@@ -8,6 +8,7 @@
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
 - New: use a font already installed on your computer as the app font. Settings > Appearance > Text > Fonts on this computer lists them all, each previewed as an email in the message list, with search. Nothing is downloaded.
 - Fixed: a drop-down list, such as the account picker, could open again right after you picked from it.
+- Fixed: the quick actions wheel opened by itself on a message that had been right-clicked earlier, after leaving select mode.
 - Fixed: a double click on Compose, Settings or another button that opens a window closed that window again, and dragging a text selection out of a dialog closed the dialog.
 - Fixed: New subfolder, Rename and Move folder from the All folders panel needed a second click on their button, because the panel stayed open and took the first.
 - Fixed: a folder the server would not create or rename showed the raw server reply. It now says the name is taken, or that the server refused.

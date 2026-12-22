@@ -95,6 +95,8 @@ function Cell({
   const deletable = members.filter((m) => m.source !== 'local-only' && !m.serverDeleted && !m.serverAbsent);
   const faceRef = React.useRef(null);
   const [point, setPoint] = useState(null);
+  // Select mode unmounts the actions: the old point would open the wheel again on the way out.
+  if (editing && point) setPoint(null);
   // The finger that opened the wheel, followed until it lifts.
   const finger = React.useRef(null);
   const interactive = !sample && !editing && !!renderActions;

@@ -350,3 +350,22 @@ it('names the recipients of a sent mail', () => {
     expect(screen.getAllByTestId('email-row')[0].textContent).not.toContain('To:');
   } finally { delete rows[0].email._mailbox; delete rows[0].email.to; }
 });
+
+// Select mode unmounts the row's actions. Mounted again with the old point,
+// the wheel opened by itself over the list.
+it('forgets where a row was right-clicked once select mode starts', () => {
+  const points = [];
+  const grid = (editing) => (
+    <MailGrid label="Inbox" rows={rows} rowKey={(i) => 'mail-' + i} selKey={(e) => e.uid} selected={new Set()}
+      editing={editing} monthHeaders={new Set()}
+      renderActions={([mail], id, point) => { if (mail.uid === 1) points.push(point); return null; }} />
+  );
+  const { rerender } = render(grid(false));
+  fireEvent.contextMenu(screen.getByText('Message 1'), { clientX: 40, clientY: 50 });
+  expect(points.at(-1)).toEqual({ x: 40, y: 50 });
+  rerender(grid(true));
+  points.length = 0;
+  rerender(grid(false));
+  expect(points.length).toBeGreaterThan(0);
+  expect(points.every((point) => !point)).toBe(true);
+});
