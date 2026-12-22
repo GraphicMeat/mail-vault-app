@@ -94,6 +94,22 @@ it('says an account is already added, not that its server cannot be reached', as
   expect(describeConnectionError(error).message).toMatch(/already on this device/);
 });
 
+// A folder fetched once was shown as it was then: a message just sent was not in Sent.
+it('checks the server for a folder each time it is opened, and not when its list is read again', async () => {
+  refreshed = [];
+  page = { rows: [], synced: true };
+  await mail.getState().activateAccount('a1', 'Sent');
+  expect(refreshed).toEqual([{ accountId: 'a1', folder: 'Sent' }]);
+  await mail.getState().loadEmails();
+  expect(refreshed).toHaveLength(1);
+});
+
+it('asks once for a folder no pass has fetched', async () => {
+  refreshed = [];
+  await mail.getState().activateAccount('a1', 'Sent');
+  expect(refreshed).toEqual([{ accountId: 'a1', folder: 'Sent' }]);
+});
+
 // The connection notice's Retry (Sidebar retryConnection).
 it('asks the server again when a failed connection is retried', async () => {
   page = { rows: [], synced: true };

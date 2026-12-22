@@ -24,7 +24,7 @@ const fail=error=>set({error:error.message||String(error),loading:false,loadingM
 const keyOf=row=>selectionKey(row,current());
 const allRows=()=>[...current().emails,...current().localEmails,...current().sentEmails,...search.getState().searchResults];
 const lookup=key=>allRows().find(row=>keyOf(row)===String(key));
-// `asked`: when the folders on screen that no pass has fetched yet were asked for; 0 = not asked.
+// `asked`: when the server was asked for the folders on screen; 0 = not yet (they were just opened).
 let navigation=0,selection=0,query=0,pages=[],asked=0;
 let readTimer;
 function cancel(){selection++;clearTimeout(readTimer)}
@@ -88,10 +88,10 @@ async function loadMore(first=false){
     await archived;
     if(token!==navigation)return;
     pages=next;
-    const unsynced=pages.filter(p=>p.synced===false);
-    if(!asked&&unsynced.length){
+    // A folder is checked each time it is opened, and one no pass has fetched until one does.
+    if(!asked){
       asked=Date.now();
-      Promise.all(unsynced.map(p=>rpc('mobile.sync.refresh',{accountId:p.account.id,folder:p.folder}))).catch(fail);
+      Promise.all(pages.map(p=>rpc('mobile.sync.refresh',{accountId:p.account.id,folder:p.folder}))).catch(fail);
     }
     publish(next.flatMap(p=>p.rows).sort((a,b)=>b.dateMs-a.dateMs));
   }catch(error){if(token===navigation)fail(error)}
