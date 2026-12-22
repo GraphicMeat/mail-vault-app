@@ -253,10 +253,10 @@ async function rowAt({accountId,mailbox,uid}){
   return header(row,account,mailbox);
 }
 /** `location` {accountId,mailbox,uid}: a message in any folder (Insights, Notes to Self), whose opener
- *  shows a failure itself and hears false when another message was opened meanwhile. A bare uid with
- *  its `mailbox` (goToMessage) is one of the open account. */
+ *  shows a failure itself and hears false when another message was opened meanwhile. A bare uid
+ *  (goToMessage, a contact's mail) is one of the open account, in `mailbox` or the open folder. */
 async function selectEmail(key,source,mailbox,location,clicked){
-  const at=location||(mailbox&&Number.isInteger(key)?{accountId:current().activeAccountId,mailbox,uid:key}:null);
+  const at=location||(Number.isInteger(key)?{accountId:current().activeAccountId,mailbox:mailbox||current().activeMailbox,uid:key}:null);
   let row=clicked||(at?null:lookup(key));
   if(!row&&!at)return;
   cancel();

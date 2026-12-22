@@ -216,6 +216,9 @@ it('opens a message by its place, in a folder that is not on screen', async () =
 it('opens a message of the open folder by its uid alone', async () => {
   await current().selectEmail(4, 'server', 'INBOX');
   expect(current().selectedEmailId).toBe(key(4));
+  // A contact's mail and a notification (openNotificationTarget) name no folder.
+  await current().selectEmail(5);
+  expect(current().selectedEmailId).toBe(key(5));
 });
 
 it('says so when the message a place names is gone', async () => {
