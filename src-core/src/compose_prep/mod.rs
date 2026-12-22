@@ -196,7 +196,7 @@ enum ReplyMode {
     Forward,
 }
 fn addr(a: Option<&Address>) -> &str {
-    a.and_then(|a| a.address.as_deref()).unwrap_or("")
+    a.and_then(|a| a.address.as_deref()).filter(|a| *a != crate::imap::NO_SENDER).unwrap_or("")
 }
 fn addresses(list: &Option<Vec<Address>>) -> Vec<String> {
     list.iter()
@@ -351,9 +351,13 @@ fn original_html(m: &Original, label: &str, date_label: &str) -> String {
                 m.text.as_deref().unwrap_or("")
             })
         });
+    let from = match addr(h.from.as_ref()) {
+        "" if h.from.as_ref().is_some_and(|a| a.address.as_deref() == Some(crate::imap::NO_SENDER)) => String::new(),
+        address => format!(" &lt;{}&gt;", escape(address)),
+    };
     // The catalog label is inserted verbatim in the source. Bodies remain untrusted
     // HTML for the restricted original pane, never privileged DOM/editor markup.
-    format!("<p><strong>{label}</strong><br>From: {} &lt;{}&gt;<br>Date: {}<br>Subject: {}<br>To: {}</p>{body}",escape(name),escape(addr(h.from.as_ref())),escape(date),escape(&h.subject),escape(&to))
+    format!("<p><strong>{label}</strong><br>From: {}{}<br>Date: {}<br>Subject: {}<br>To: {}</p>{body}",escape(name),from,escape(date),escape(&h.subject),escape(&to))
 }
 pub fn reply_context(params: &Value, ctx: &Context) -> Result<Value> {
     if params.get("kind").and_then(Value::as_str) != Some("message") {

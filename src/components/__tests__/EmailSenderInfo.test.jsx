@@ -313,3 +313,10 @@ describe('EmailSenderInfo on a narrow screen', () => {
     expect(screen.getByTestId('sender-address').textContent).toContain('auksinepaslauga@swedbank.lt');
   });
 });
+
+// The parsers fill a missing From: with a stand-in address on somebody's domain.
+it('shows a mail without a From line as Unknown, with no address', () => {
+  render(<EmailSenderInfo email={{ ...EMAIL, from: { name: 'Unknown', address: 'unknown@unknown.com' } }} variant="single" />);
+  expect(screen.getByText('Unknown')).toBeTruthy();
+  expect(document.body.textContent).not.toContain('unknown@unknown.com');
+});

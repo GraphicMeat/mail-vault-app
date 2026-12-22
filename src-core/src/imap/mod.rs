@@ -282,11 +282,14 @@ pub struct EmailAddress {
     pub address: String,
 }
 
+/// Stands in for a missing `From:`. Never somebody to write to.
+pub const NO_SENDER: &str = "unknown@unknown.com";
+
 impl Default for EmailAddress {
     fn default() -> Self {
         Self {
             name: Some("Unknown".to_string()),
-            address: "unknown@unknown.com".to_string(),
+            address: NO_SENDER.to_string(),
         }
     }
 }

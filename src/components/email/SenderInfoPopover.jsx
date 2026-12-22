@@ -6,7 +6,7 @@ import { SenderVerificationBadge } from './EmailHeaderComponent';
 import { ConnectedStateIcon } from './MessageStateIcon';
 import { useMailStore } from '../../stores/mailStore';
 import { isRowArchived } from '../../utils/quickActionFacts';
-import { getSenderName } from '../../utils/emailParser';
+import { getSenderName, hasDistinctSenderName } from '../../utils/emailParser';
 import { useT } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
@@ -30,7 +30,7 @@ export const SenderInfoPopover = memo(function SenderInfoPopover({
   const previousFocusRef = useRef(null);
 
   const senderName = getSenderName(email);
-  const hasDistinctName = email?.from?.name && email.from.name !== email.from.address;
+  const hasDistinctName = hasDistinctSenderName(email);
   // The address prints here too, so it composes here too — same rule as the
   // header it was opened from. Surfaces that pass no `onReply` (chat view)
   // keep the plain text.

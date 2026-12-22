@@ -146,6 +146,12 @@ export function getSenderName(email) {
   return addressDisplayName(email?.from);
 }
 
+/** A sender whose address is worth showing beside the name. The second address is the parsers' stand-in for a missing From (`NO_SENDER` in src-core). */
+export function hasDistinctSenderName(email) {
+  const { name, address } = email?.from || {};
+  return !!name && name !== address && address !== 'unknown@unknown.com';
+}
+
 /**
  * Every address a list row names: all recipients (To, then Cc) in an outgoing
  * folder, the sender everywhere else. A message with no recipient at all falls

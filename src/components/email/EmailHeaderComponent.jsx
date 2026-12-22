@@ -19,7 +19,7 @@ import { useSenderVerdict } from '../../hooks/useSenderVerdict';
 import { daemonCall } from '../../services/daemonClient';
 import { useMailStore } from '../../stores/mailStore';
 import { accountEmailOf } from '../../stores/slices/unifiedHelpers';
-import { getSenderName } from '../../utils/emailParser';
+import { getSenderName, hasDistinctSenderName } from '../../utils/emailParser';
 import { useViewportShift } from '../../hooks/useViewportShift';
 import { t, useT  } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
@@ -269,7 +269,7 @@ export function EmailHeader({ email, expanded, onToggle, showRaw, onToggleRaw, l
               <Private kind="name">{displayText(getSenderName(email))}</Private>
             </span>
             <SenderVerificationBadge email={email} />
-            {email.from?.name && (
+            {hasDistinctSenderName(email) && (
               <span className="text-sm text-mail-text-muted">
                 &lt;<Private kind="email">{email.from.address}</Private>&gt;
               </span>

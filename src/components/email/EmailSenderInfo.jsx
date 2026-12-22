@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { SenderVerificationBadge } from './EmailHeaderComponent';
 import { SenderInfoPopover } from './SenderInfoPopover';
-import { getSenderName } from '../../utils/emailParser';
+import { getSenderName, hasDistinctSenderName } from '../../utils/emailParser';
 import { t, useT  } from '../../i18n/index.js';
 import { useNarrow } from '../../ui/workspace/useNarrow';
 import { Private } from '../privacy/Private';
@@ -88,7 +88,7 @@ export const EmailSenderInfo = memo(function EmailSenderInfo({
   };
 
   const senderName = getSenderName(email);
-  const hasDistinctName = email?.from?.name && email.from.name !== email.from.address;
+  const hasDistinctName = hasDistinctSenderName(email);
   // A phone-width reader names the sender and keeps the address behind a tap on the name, as
   // Apple Mail does: a long name and address side by side do not fit. Each message opens folded.
   const narrow = useNarrow();

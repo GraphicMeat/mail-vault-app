@@ -246,7 +246,7 @@ pub fn parse_eml_bytes_light(raw: &[u8], uid: u32, flags: Vec<String>) -> Result
     let from_addrs = address_header(headers, "From");
     let from = from_addrs.into_iter().next().unwrap_or(MaildirAddress {
         name: Some("Unknown".to_string()),
-        address: "unknown@unknown.com".to_string(),
+        address: crate::imap::NO_SENDER.to_string(),
     });
 
     let to = address_header(headers, "To");
@@ -446,7 +446,7 @@ pub fn parse_eml_bytes(raw: &[u8], uid: u32, flags: Vec<String>) -> Result<Parse
     let from_addrs = address_header(headers, "From");
     let from = from_addrs.into_iter().next().unwrap_or(MaildirAddress {
         name: Some("Unknown".to_string()),
-        address: "unknown@unknown.com".to_string(),
+        address: crate::imap::NO_SENDER.to_string(),
     });
 
     let to = address_header(headers, "To");

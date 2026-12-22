@@ -87,3 +87,14 @@ fn the_text_quote_carries_the_fields_of_the_html_quote_in_the_same_order() {
     assert!(t.windows(2).all(|w| w[0] < w[1]) && h.windows(2).all(|w| w[0] < w[1]), "{t:?} {h:?}");
     assert!(text.ends_with("> line one\n> line two\n"), "{text}");
 }
+
+#[test]
+fn a_mail_without_a_from_line_is_not_answered_to_the_stand_in_address() {
+    // The parsers fill a missing `From:` with a stand-in on a domain somebody owns.
+    let from = json!({"name": "Unknown", "address": mailvault_core::imap::NO_SENDER});
+    for (mode, to) in [("reply", ""), ("replyAll", "bob@x.test"), ("forward", "")] {
+        let out = reply_context(&request(mode, "x", "Re: x", json!({"from": from})), &ctx()).unwrap();
+        assert_eq!(out["to"], to, "{mode}");
+        assert!(!out.to_string().contains(mailvault_core::imap::NO_SENDER), "{mode}: {out}");
+    }
+}
