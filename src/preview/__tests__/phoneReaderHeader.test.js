@@ -24,3 +24,9 @@ it('gives a split thread rows as tall as their content where the reader scrolls 
   const start = phone.indexOf(':is(.email-reader, .thread-reader) {');
   expect(phone.slice(start, phone.indexOf('\n}', start))).toMatch(/& > \.thread-reader-split \{ grid-template-rows: auto; \}/);
 });
+
+// Side by side, the board and the note it opened were 200px each on a phone.
+it('gives an open note the whole screen, and a lone column of notes the whole width', () => {
+  expect(responsive).toMatch(/\[data-testid='notes-columns'\]:has\(\+ \[data-testid='notes-reader'\]\)\s*\{\s*display:\s*none/);
+  expect(responsive).toMatch(/\[data-testid='notes-columns'\] > \[data-testid='notes-column'\]:only-child\s*\{\s*width:\s*100%/);
+});

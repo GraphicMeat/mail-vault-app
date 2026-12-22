@@ -25,7 +25,8 @@ const set=mail.setState;
 const fail=error=>set({error:error.message||String(error),loading:false,loadingMore:false});
 const keyOf=row=>selectionKey(row,current());
 const allRows=()=>[...current().emails,...current().localEmails,...current().sentEmails,...search.getState().searchResults];
-const lookup=key=>allRows().find(row=>keyOf(row)===String(key));
+// The open message too: one opened by its place (Insights, Notes to Self) is in no list.
+const lookup=key=>[...allRows(),current().selectedEmail].find(row=>row&&keyOf(row)===String(key));
 // `asked`: when the server was asked for the folders on screen; 0 = not yet (they were just opened).
 let navigation=0,selection=0,query=0,pages=[],asked=0;
 let readTimer;
@@ -232,16 +233,34 @@ async function act(rows,kind,target,{clearSelection=true}={}){
     if(clearSelection)current().clearSelection();
   }finally{await refresh()}
 }
+/** The row a place names, whatever folder is on screen: a list's, else the engine's. */
+async function rowAt({accountId,mailbox,uid}){
+  const shown=allRows().find(r=>r.uid===Number(uid)&&r._accountId===accountId&&r._mailbox===mailbox);
+  if(shown)return shown;
+  const account=current().accounts.find(a=>a.id===accountId);
+  const {rows=[]}=account?await rpc('mobile.messages.thread',{accountId,folder:mailbox,uid:Number(uid)}):{};
+  const row=rows.find(r=>r.uid===Number(uid));
+  if(!row)throw new Error(t('insights.messageUnavailable'));
+  return header(row,account,mailbox);
+}
+/** `location` {accountId,mailbox,uid}: a message in any folder (Insights, Notes to Self), whose opener
+ *  shows a failure itself and hears false when another message was opened meanwhile. A bare uid with
+ *  its `mailbox` (goToMessage) is one of the open account. */
 async function selectEmail(key,source,mailbox,location,clicked){
-  const row=clicked||lookup(key);
-  if(!row)return;
+  const at=location||(mailbox&&Number.isInteger(key)?{accountId:current().activeAccountId,mailbox,uid:key}:null);
+  let row=clicked||(at?null:lookup(key));
+  if(!row&&!at)return;
   cancel();
   const token=selection;
+  if(!row){
+    try{row=await rowAt(at)}catch(error){if(location)throw error;return fail(error)}
+    if(token!==selection)return false;
+  }
   set({selectedEmailId:keyOf(row),selectedEmail:row,selectedThread:null,loadingEmail:true,
     lastSelectedAccountId:row._accountId,selectedEmailSource:row.source||'server'});
   try{
     const message=await body(row._accountId,row._mailbox,row.uid);
-    if(token!==selection)return;
+    if(token!==selection)return false;
     set({selectedEmail:{...row,...message},loadingEmail:false});
     // Its embedded pictures (`cid:`) come after the text: one not on the phone yet is a download.
     void hydrateInlineImages(message,row._accountId,row._mailbox).then(full=>{
@@ -252,7 +271,12 @@ async function selectEmail(key,source,mailbox,location,clicked){
     // in the list while the timer was running.
     if(!row.seen&&['auto','delay'].includes(markAsReadMode))
       readTimer=setTimeout(()=>act([row],'seen',null,{clearSelection:false}).catch(fail),markAsReadMode==='delay'?1000*markAsReadDelay:0);
-  }catch(error){if(token===selection){set({loadingEmail:false});fail(error)}}
+  }catch(error){
+    if(token!==selection)return false;
+    set({loadingEmail:false});
+    if(location)throw error;
+    fail(error);
+  }
 }
 function bindSearch(){
   search.subscribe((next,prev)=>{if(next.searchResults!==prev.searchResults)void showFound(next.searchResults)});

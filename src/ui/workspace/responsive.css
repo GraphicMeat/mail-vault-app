@@ -389,6 +389,16 @@ html:where([data-compact-workspace]) {
     & [data-testid='notes-accounts'] > button {
       flex: none;
     }
+    /* No room for the board beside the note it opened. */
+    & [data-testid='notes-columns']:has(+ [data-testid='notes-reader']) {
+      display: none;
+    }
+    & [data-testid='notes-reader'] {
+      border-left: 0;
+    }
+    & [data-testid='notes-columns'] > [data-testid='notes-column']:only-child {
+      width: 100%;
+    }
     & [data-testid='contacts-view'] > div:has(> section.w-80) {
       flex-direction: column;
       min-height: 260px;

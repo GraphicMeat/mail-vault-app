@@ -43,6 +43,10 @@ const cases = [
   ['follow_up.list', {}, 'mobile.followup.list', {}, { items: [{ id: 'f' }] }, [{ id: 'f' }]],
   ['follow_up.dismiss', { id: 'f' }, 'mobile.followup.dismiss', { id: 'f' }, { id: 'f' }, { id: 'f' }],
   ['follow_up.mark_seen', { id: 'f', seen: true }, 'mobile.followup.seen', { id: 'f' }, { id: 'f' }, { id: 'f' }],
+  // A note card in the daemon's words: the board opens, stars and deletes a copy by its `mailbox`.
+  ['notes.list', { accounts: [] }, 'mobile.notes.list', {},
+    { cards: [{ key: 'k', subject: 's', dateMs: 1700000000500, starred: true, copies: [engineItem], row: { uid: 7, folder: 'INBOX' } }] },
+    { cards: [{ key: 'k', subject: 's', date: 1700000000, starred: true, copies: [{ accountId: 'a', mailbox: 'INBOX', uid: 7 }] }] }],
   ['notes.set_done', { copies: [engineItem], done: true }, 'mobile.notes.setDone', { items: [engineItem], done: true }, { ok: true }, { ok: true }],
   ['net.activity', { sinceMs: 5, account: 'a' }, 'mobile.netActivity.list', { sinceMs: 5, account: 'a' }, { events: [1], countries: [2], summary: { n: 3 }, retention: 'week' }, { events: [1] }],
   ['net.geo', { sinceMs: 5 }, 'mobile.netActivity.list', { sinceMs: 5 }, { events: [1], countries: [2], summary: { n: 3 }, retention: 'week' }, { countries: [2] }],

@@ -393,7 +393,9 @@ export const PHONE={
   'views.suggest_senders':{params:p=>({...p}),reply:field('senders')},
   'views.suggest_terms':{params:p=>({...p}),reply:field('terms')},
   'message.verify_sender':{params:p=>({...p})},
-  'notes.list':{params:()=>({})},
+  // A card in the daemon's words: a copy names its `mailbox`, the date is Unix seconds.
+  'notes.list':{params:()=>({}),reply:r=>({cards:(r?.cards||[]).map(({row,dateMs,copies=[],...card})=>
+    ({...card,date:Math.floor(dateMs/1000),copies:copies.map(({folder,...copy})=>({...copy,mailbox:folder}))}))})},
   'notes.set_done':{params:p=>({items:p.copies.map(item),done:p.done})},
   'people.list':async p=>{
     const {people,total}=await rpc('mobile.people.list',{query:p.query||undefined,vipOnly:!!p.vipOnly,limit:p.limit,offset:p.offset||0});

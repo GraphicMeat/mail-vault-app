@@ -39,6 +39,7 @@ beforeAll(async () => {
         const page = rows.filter(r => params.folder === 'INBOX' && params.accountId === r.accountId);
         return { rows: page, total: page.length, nextCursor: null };
       }
+      if (method === 'mobile.messages.thread') return { rows: rows.filter(r => r.uid === params.uid && params.folder === 'Sent').map(r => ({ ...r, folder: 'Sent' })) };
       if (method === 'mobile.actions.apply') applied.push([params.kind, params.folder, params.uids]);
       if (method === 'mobile.actions.apply' && ['delete', 'move'].includes(params.kind)) {
         if (fail) return { skipped: params.uids };
@@ -197,4 +198,26 @@ it('opens a message with the images its body embeds', async () => {
   await current().selectEmail(key(4));
   await vi.waitFor(() => expect(current().selectedEmail.attachments[0].content).toBe('UE5H'));
   expect(current().selectedEmail.uid).toBe(4);
+});
+
+// ── Open by place ── Insights, Notes to Self and Go to name a message by its account, folder and uid,
+// in a folder that is not the one on screen.
+it('opens a message by its place, in a folder that is not on screen', async () => {
+  const at = { accountId: 'a1', mailbox: 'Sent', uid: 2 };
+  await current().selectEmail(2, 'local-only', 'Sent', { ...at, header: at });
+  expect(current().selectedEmail).toMatchObject({ uid: 2, _accountId: 'a1', _mailbox: 'Sent', subject: 'a1 2' });
+  expect(current().loadingEmail).toBe(false);
+  // Its reader acts on it though no list holds it.
+  await current().markEmailReadStatus(current().selectedEmailId, true);
+  expect(applied).toEqual([['seen', 'Sent', [2]]]);
+});
+
+it('opens a message of the open folder by its uid alone', async () => {
+  await current().selectEmail(4, 'server', 'INBOX');
+  expect(current().selectedEmailId).toBe(key(4));
+});
+
+it('says so when the message a place names is gone', async () => {
+  const at = { accountId: 'a1', mailbox: 'Sent', uid: 99 };
+  await expect(current().selectEmail(99, 'server', 'Sent', { ...at, header: at })).rejects.toThrow();
 });
