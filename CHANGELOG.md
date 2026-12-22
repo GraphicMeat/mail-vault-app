@@ -137,6 +137,7 @@
 - Changed: on a narrow screen, Settings > Accounts no longer repeats the selected account's name and address under the list; the connection status stays.
 - Changed: on the phone, the "Your mail has a place to land" screen has no close button; Continue to MailVault (or Back) leaves it.
 - Changed: the installer disk image shows the MailVault icon.
+- IMAP commands no longer wait on the network between their pieces (`TCP_NODELAY`), so mail downloads faster, most on Linux and Android. The phone's background download also pauses less while you act on messages.
 
 ## [2.28.1] - 2026-12-21
 
