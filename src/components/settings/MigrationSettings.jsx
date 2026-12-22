@@ -22,6 +22,7 @@ import { SettingsPageLayout } from '../ui/SettingsForm';
 import { formatCount } from '../../utils/formatCount';
 import { useAccountImage } from '../../hooks/useAccountImages';
 import { AccountAvatar } from '../ui/AccountAvatar';
+import { isJmapAccount } from '../../services/providerKind.js';
 
 function formatDuration(secs) {
   if (!secs || secs < 1) return '< 1s';
@@ -43,7 +44,7 @@ const stepAnimation = {
   transition: { duration: 0.15 },
 };
 
-const STEP_LABELS = ['Source', 'Destination', 'Folders', 'Confirm'];
+const STEP_LABELS = ['settings.migration.source', 'settings.migration.destination', 'settings.migration.folders', 'settings.storage.confirm'];
 
 function StepIndicator({ step }) {
   return (
@@ -65,7 +66,7 @@ function StepIndicator({ step }) {
                 {isCompleted ? <Check size={14} /> : stepNum}
               </div>
               <span className={`text-xs mt-1 ${isCurrent ? 'text-mail-text font-medium' : 'text-mail-text-muted'}`}>
-                {label}
+                {t(label)}
               </span>
             </div>
             {i < STEP_LABELS.length - 1 && (
@@ -108,7 +109,7 @@ function AccountRow({ account, selected, disabled, disabledLabel, accountColors,
         <span className="text-xs text-mail-text-muted">{disabledLabel}</span>
       )}
       <span className="text-xs px-1.5 py-0.5 rounded bg-mail-border text-mail-text-muted">
-        {transport === 'graph' ? t('settings.migration.graph') : 'IMAP'}
+        {transport === 'graph' ? t('settings.migration.graph') : t(isJmapAccount(account) ? 'account.protocolJmap' : 'account.protocolImap')}
       </span>
     </button>
   );
@@ -431,7 +432,7 @@ export default function MigrationSettings({ onUpgrade }) {
                       account={account}
                       selected={destAccount?.id === account.id}
                       disabled={sourceAccount?.id === account.id}
-                      disabledLabel={sourceAccount?.id === account.id ? '(source)' : null}
+                      disabledLabel={sourceAccount?.id === account.id ? `(${t('settings.migration.source')})` : null}
                       accountColors={accountColors}
                       onClick={() => setDestAccount(account)}
                     />

@@ -1,0 +1,40 @@
+{
+  "title": "Pick Gmail in Add Account",
+  "covers": {
+    "src/components/AccountModal.jsx": "47-b8959cfbdc2804912edb"
+  },
+  "desktop": {
+    "route": "settings=accounts",
+    "steps": [
+      {
+        "selector": "button:has-text(\"Add Account\") >> visible=true",
+        "action": "click"
+      },
+      {
+        "selector": "button:has-text(\"Gmail\") >> visible=true",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "input[name=email][placeholder=\"you@example.com\"]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=accounts",
+    "steps": [
+      {
+        "selector": "button:has-text(\"Add Account\") >> visible=true",
+        "action": "click"
+      },
+      {
+        "selector": "button:has-text(\"Gmail\") >> visible=true",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "input[name=email][placeholder=\"you@example.com\"]",
+      "state": "visible"
+    }
+  }
+}

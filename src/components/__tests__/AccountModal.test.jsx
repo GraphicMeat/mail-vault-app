@@ -756,3 +756,17 @@ it('keeps a single Back action beside the phone title and returns to the provide
     phoneLayout.mockReturnValue(false);
   }
 });
+
+describe('AccountModal on the welcome screen', () => {
+  afterEach(cleanup);
+
+  // The welcome screen centres its text, and the dialog renders inside it.
+  it('keeps its labels left-aligned inside a centred parent', () => {
+    render(<AccountModal onClose={vi.fn()} onSuccess={vi.fn()} />);
+    expect(document.querySelector('.account-setup-window').className).toContain('text-left');
+  });
+
+  it('does not suggest an Outlook address for Gmail', async () => {
+    expect((await openGmailStep2()).placeholder).toBe('you@example.com');
+  });
+});

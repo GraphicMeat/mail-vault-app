@@ -38,7 +38,7 @@ function ToolbarButton({ onClick, active, disabled, title, children }) {
       type="button"
       onMouseDown={(e) => { e.preventDefault(); onClick(); }}
       disabled={disabled}
-      title={title}
+      title={keyHint(title)}
       className={`p-1.5 rounded transition-colors ${
         active
           ? 'bg-mail-accent/20 text-mail-accent-text'
@@ -55,8 +55,7 @@ function ToolbarDivider() {
 }
 
 function Toolbar({ editor, onLink, onImage, sticky = false }) {
-  const translate = useT();
-  const t = (key) => keyHint(translate(key));
+  const t = useT();
   const spellcheckEnabled = useSettingsStore((s) => s.spellcheckEnabled ?? true);
   const setSpellcheckEnabled = useSettingsStore((s) => s.setSpellcheckEnabled);
   const spellcheckStatus = useSpellcheckStatus();

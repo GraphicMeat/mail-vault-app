@@ -772,7 +772,7 @@ export function AccountModal({ onClose, onSuccess }) {
       padded={false}
       panelBg="bg-mail-surface"
       aria-labelledby={titleId}
-      panelClassName="account-setup-window overflow-hidden max-h-[90vh] flex flex-col"
+      panelClassName="account-setup-window text-left overflow-hidden max-h-[90vh] flex flex-col"
     >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-mail-border">
@@ -898,7 +898,7 @@ export function AccountModal({ onClose, onSuccess }) {
                       autoFocus
                       value={formData.email}
                       onChange={handleInputChange}
-                      placeholder={t('account.outlookCom')}
+                      placeholder={t(providerConfig?.oauth2Provider === 'google' ? 'settings.sendAs.exampleCom' : 'account.outlookCom')}
                       required
                       className={`${privateInput} w-full pl-10 pr-4 py-2.5 bg-mail-bg border border-mail-border rounded-lg
                                 text-mail-text placeholder-mail-text-muted

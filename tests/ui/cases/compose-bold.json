@@ -1,0 +1,32 @@
+{
+  "title": "Turn on bold from the compose toolbar",
+  "covers": {
+    "src/components/RichTextEditor.jsx": "32-9e2a493e157333714a4f"
+  },
+  "desktop": {
+    "route": "action=compose",
+    "steps": [
+      {
+        "selector": "button[title^=Bold]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "button[title^=Bold].text-mail-accent-text",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "action=compose",
+    "steps": [
+      {
+        "selector": "button[title^=Bold]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "button[title^=Bold].text-mail-accent-text",
+      "state": "visible"
+    }
+  }
+}
