@@ -8,6 +8,7 @@
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
 - New: use a font already installed on your computer as the app font. Settings > Appearance > Text > Fonts on this computer lists them all, each previewed as an email in the message list, with search. Nothing is downloaded.
 - Fixed: a drop-down list, such as the account picker, could open again right after you picked from it.
+- Fixed: on the phone, folders inside other folders were listed flat, so two with the same name could not be told apart.
 - Fixed: on the phone, a folder whose mail is older than the phone keeps said it had no emails. It now says so and leads to the setting.
 - Fixed: on the phone, forwarding an email with attachments failed, and a reply or forward of a formatted email left out its text.
 - Fixed: on the phone, pictures embedded in an email showed as broken.

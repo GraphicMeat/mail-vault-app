@@ -221,6 +221,7 @@ fn first_sync_lists_folders_and_90_days() {
     let child = list.iter().find(|x| x["path"] == "Alpha/Child").unwrap();
     assert_eq!(child["depth"], 1);
     assert_eq!(child["name"], "Child");
+    assert_eq!(child["delimiter"], "/", "the page nests a folder by it");
 
     let all = f.events.all();
     let names: Vec<&str> = all[from..].iter().map(|(n, _)| n.as_str()).collect();

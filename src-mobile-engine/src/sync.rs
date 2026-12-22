@@ -1833,7 +1833,7 @@ fn rank(f: &ListedFolder) -> u8 {
     }
 }
 
-/// `mobile.folders.list {accountId}` -> `{folders: [{path, name, specialUse, unseen, total, depth,
+/// `mobile.folders.list {accountId}` -> `{folders: [{path, name, specialUse, delimiter, unseen, total, depth,
 /// noselect}]}`: the folder tree flattened depth first, each level sorted by [`rank`] and then by
 /// name. A folder sits under its parent when the parent is listed; a special-use folder is never
 /// hoisted out of its parent.
@@ -1890,7 +1890,7 @@ pub(crate) fn folders_list(engine: &Engine, params: Value) -> Result<Value, RpcE
     while let Some((i, depth)) = stack.pop() {
         let f = &folders[i];
         out.push(json!({
-            "path": f.path, "name": f.name, "specialUse": f.special_use,
+            "path": f.path, "name": f.name, "specialUse": f.special_use, "delimiter": f.delimiter,
             "unseen": f.unseen, "total": f.total, "depth": depth, "noselect": f.noselect,
         }));
         stack.extend(children[i].iter().rev().map(|&c| (c, depth + 1)));
