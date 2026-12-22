@@ -452,7 +452,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
             content: att.content,
             isFromOriginal: true,
             ...(htmlReferencesCid(replyTo.html, att.contentId) && { cid: bareContentId(att.contentId) }),
-            ...(att.content == null && loc && replyTo.uid != null
+            ...((att.content == null || import.meta.env.ARIA_PHONE) && loc && replyTo.uid != null
               ? { _source: { ...loc, uid: replyTo.uid, attachmentIndex: att._originalIndex ?? i } } : {}),
           };
         });

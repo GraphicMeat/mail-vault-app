@@ -869,6 +869,26 @@ describe('the quoted original in a reply', () => {
     readAttachments.mockReset();
   });
 
+  // The phone sends files, not bytes: a picture the reader already loaded still has to say where it
+  // is from, or the forward asks for it to be attached again.
+  it('names the source of every forwarded file on the phone, loaded or not', async () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
+    try {
+      const attachments = [
+        { filename: 'logo.png', contentType: 'image/png', contentId: 'logo', size: 3, content: 'UE5H' },
+        { filename: 'invoice.pdf', contentType: 'application/pdf', size: 9 },
+      ];
+      render(<ComposeModal mode="forward" replyTo={{ ...original, attachments }} onClose={() => {}} onMinimize={() => {}} onSaveState={() => {}} />);
+      await waitFor(() => expect(screen.getByTestId('compose-send').closest('form').dataset.preparationReady).toBe('true'));
+      fireEvent.change(screen.getByTestId('compose-subject'), { target: { value: 'Fwd: here' } });
+      await waitFor(() => expect(saveLocalDraft).toHaveBeenCalled());
+      const saved = saveLocalDraft.mock.calls.at(-1)[0].payload.attachments;
+      expect(saved.map(a => a.source?.attachmentIndex)).toEqual([0, 1]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('keeps reading context available while forwarding without adding a second outgoing quote', async () => {
     render(<ComposeModal mode="forward" replyTo={original} onClose={() => {}} onMinimize={() => {}} onSaveState={() => {}} />);
     expect(await screen.findByTestId('compose-context-panel')).not.toBeNull();
