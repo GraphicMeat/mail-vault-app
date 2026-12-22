@@ -8,6 +8,7 @@
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
 - New: use a font already installed on your computer as the app font. Settings > Appearance > Text > Fonts on this computer lists them all, each previewed as an email in the message list, with search. Nothing is downloaded.
 - Fixed: a drop-down list, such as the account picker, could open again right after you picked from it.
+- Fixed: on the phone, the Split view of a conversation drew its message list over the open message.
 - Fixed: on the phone, a deleted or moved email could not be taken back. The Undo message now shows for 8 seconds, as on the desktop.
 - Fixed: on the phone, a folder other than the inbox showed its mail as of the last refresh, so a message just sent was missing from Sent.
 - Fixed: on the phone, every account looked like it was still connecting, and a server that was down or refused the password was never named. The account now says so, with Retry.

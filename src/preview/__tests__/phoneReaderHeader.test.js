@@ -16,3 +16,11 @@ it('packs the phone\'s reader actions from the start, bigger, without a wide gap
   expect(actions).toMatch(/svg\s*\{\s*width:\s*22px;\s*height:\s*22px/);
   expect(responsive).toMatch(/\.email-reader \[data-testid='sender-header'\]\s*\{\s*padding-bottom:\s*4px/);
 });
+
+// The split's rows are shares of the pane's height. On the phone the reader is as tall as its mail
+// and scrolls as one, so a share cut the message list short and it ran over the open message.
+it('gives a split thread rows as tall as their content where the reader scrolls as one', () => {
+  const phone = readFileSync('src/preview/phone.css', 'utf8');
+  const start = phone.indexOf(':is(.email-reader, .thread-reader) {');
+  expect(phone.slice(start, phone.indexOf('\n}', start))).toMatch(/& > \.thread-reader-split \{ grid-template-rows: auto; \}/);
+});

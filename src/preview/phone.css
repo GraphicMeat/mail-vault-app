@@ -170,6 +170,7 @@ html[data-shell=mobile][data-compact-workspace] #root:has([data-mail-pane]:not([
 html[data-shell=mobile][data-compact-workspace] :is(.email-reader, .thread-reader) {
   overflow-y: auto;
   & > :is(.overflow-y-auto, .thread-reader-content), & > .thread-reader-content > .overflow-y-auto { flex: none; min-height: auto; overflow: visible; }
+  & > .thread-reader-split { grid-template-rows: auto; }
 }
 
 /* The drawer is a portal, outside the main workspace. */
