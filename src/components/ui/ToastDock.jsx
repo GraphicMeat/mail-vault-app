@@ -1,4 +1,4 @@
-import React, { useSyncExternalStore } from 'react';
+import React, { useEffect, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { Z } from './layers';
 
@@ -56,6 +56,19 @@ const getVersion = () => version;
 
 /** Mount once, in the app root: the two stacks every slot portals into. */
 export function ToastDockHost() {
+  // `--toast-dock-height`: the room the bottom stack takes, its gap included, for what sits over it
+  // (the phone's minimized windows).
+  useEffect(() => {
+    const host = hosts.bottom;
+    if (!host || typeof ResizeObserver === 'undefined') return undefined;
+    const root = document.documentElement.style;
+    const observer = new ResizeObserver(() => {
+      const height = host.offsetHeight;
+      root.setProperty('--toast-dock-height', `${height && height + 8}px`);
+    });
+    observer.observe(host);
+    return () => { observer.disconnect(); root.removeProperty('--toast-dock-height'); };
+  }, []);
   return (
     <>
       {['bottom', 'top'].map((edge) => (

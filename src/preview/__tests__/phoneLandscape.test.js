@@ -98,7 +98,9 @@ it('puts compose close and minimize in the Duo rail, and minimized bubbles clear
   expect(fold).toMatch(/\[data-fold-slot\^=rail-top\] \{[^}]*top: calc\(var\(--safe-top, env\(safe-area-inset-top\)\) \+ var\(--mv-rail-top\)\)/);
   expect(css).not.toMatch(/\[data-rail\][^{]*(compose-close|compose-minimize|close-viewer|compact-compose)/);
   expect(readFileSync(resolve('src/preview/phone.js'), 'utf8')).toMatch(/styles\/fold\.css/);
-  expect(css).toMatch(/\[data-minimized-stack\][^{]*\{[^}]*right:\s*calc\(var\(--phone-right\)/);
+  // At the bottom, over whatever toasts are up: at the top right they lay over the list's and the
+  // email's own buttons (search, select, filters).
+  expect(css).toMatch(/\[data-minimized-stack\] \{\s*top: auto;\s*right: calc\(var\(--phone-right\) \+ 12px\);\s*bottom: calc\(var\(--phone-bottom\) \+ 12px \+ var\(--toast-dock-height, 0px\)\);/);
   const modal = readFileSync(resolve('src/components/ComposeModal.jsx'), 'utf8');
   expect(modal).toMatch(/data-testid="compose-minimize" data-fold-slot="rail-top-2"/);
   expect(modal).toMatch(/data-testid="compose-close" data-fold-slot="rail-top"/);
@@ -107,6 +109,12 @@ it('puts compose close and minimize in the Duo rail, and minimized bubbles clear
   expect(nav).toMatch(/className="compact-compose"\s+data-fold-slot="rail-bottom"/);
   expect(nav).toMatch(/className="compact-actions" data-fold-slot="corner"/);
   expect(readFileSync(resolve('src/App.jsx'), 'utf8')).toMatch(/data-minimized-stack/);
+});
+
+// A finger never hovers: Discard on a minimized draft was there to hit, and not to see.
+it('shows on a touch screen the buttons that only a mouse over them brings out', () => {
+  const chrome = readFileSync(resolve('src/styles/app-chrome.css'), 'utf8');
+  expect(chrome).toMatch(/@media \(hover: none\) \{\s*\.opacity-0\.group-hover\\:opacity-100 \{ opacity: 1; \}/);
 });
 
 it('keeps phone navigation on a regular iPhone on its side, with the list beside the email', () => {

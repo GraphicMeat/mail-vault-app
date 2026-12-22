@@ -134,10 +134,12 @@ html[data-shell=mobile][data-fold] .compact-drawer .sidebar-header {
   padding-top: 16px;
   padding-inline-start: 22px;
 }
-/* Minimized windows (a compose, Settings) stack at the top right, clear of the rail. */
+/* Minimized windows (a compose, Settings) stack at the bottom, over the toasts and clear of the
+   rail: the top right is the list's and the email's own buttons. */
 html[data-shell=mobile] [data-minimized-stack] {
+  top: auto;
   right: calc(var(--phone-right) + 12px);
-  top: calc(var(--safe-top, env(safe-area-inset-top)) + 64px);
+  bottom: calc(var(--phone-bottom) + 12px + var(--toast-dock-height, 0px));
 }
 
 /* The dock lives inside the visual viewport frame, including during editing. */

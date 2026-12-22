@@ -100,3 +100,21 @@ describe('no banner pins itself to the bottom', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+// The phone stacks its minimized windows on top of the toasts (preview/phone.css).
+it('says how much room the bottom toasts take', () => {
+  let resized;
+  vi.stubGlobal('ResizeObserver', class { constructor(fn) { resized = fn; } observe() {} disconnect() {} });
+  const { container, unmount } = render(<ToastDockHost />);
+  const host = container.querySelector('[data-toast-dock="bottom"]');
+  const height = () => document.documentElement.style.getPropertyValue('--toast-dock-height');
+  Object.defineProperty(host, 'offsetHeight', { configurable: true, value: 60 });
+  resized();
+  expect(height()).toBe('68px');
+  Object.defineProperty(host, 'offsetHeight', { configurable: true, value: 0 });
+  resized();
+  expect(height()).toBe('0px');
+  unmount();
+  expect(height()).toBe('');
+  vi.unstubAllGlobals();
+});

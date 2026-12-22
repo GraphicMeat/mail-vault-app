@@ -1,6 +1,12 @@
 /* Scrollbars, the document, colour utilities, email content, chat and custody. Part of
    index.css, in its order. */
 
+/* Buttons that show when the mouse is over their row. A finger never is: on a touch screen they
+   would be there to hit and not to see (Discard on a minimized draft). */
+@media (hover: none) {
+  .opacity-0.group-hover\:opacity-100 { opacity: 1; }
+}
+
 /* Non-macOS: thin styled scrollbars */
 html:not(.platform-mac) * {
   scrollbar-width: thin;
