@@ -15,6 +15,8 @@ import {useMobileStore as phone,MAX_APPLY} from '../mobile/store';
 import {daemonCall as rpc,listen,takeNotificationTap} from '../mobile/transport';
 import {body,connection,deskAccount,header,phoneAccount,refusal,sentHeaders} from './transport';
 import {createManualRefreshThrottle} from '../utils/manualRefreshThrottle';
+import {errorKey} from '../mobile/errors';
+import {t} from '../i18n';
 
 const current=mail.getState;
 const set=mail.setState;
@@ -237,6 +239,30 @@ export function syncSpinner(engine=phone){
   engine.subscribe((next,prev)=>{if(next.syncState!==prev.syncState)paint()});
   return on=>{tap=on;paint()};
 }
+// A failed pass's code as the desktop's connectionErrorType and connectionErrorCode (Sidebar's notice).
+const FAILURES={AUTH_FAILED:['serverError','auth'],TLS_FAILED:['serverError','tls'],NEEDS_AUTH:['oauthExpired',null],TIMEOUT:['timeout',null]};
+/** Keeps the open account's connection fields, which the account row, its notice and Settings read,
+ *  in step with the engine's sync reports. Returns a stop. */
+export function watchConnection(engine=phone){
+  const paint=(opened=false)=>{
+    const id=current().activeAccountId;
+    const account=engine.getState().accounts?.find(a=>a.id===id);
+    const sync=engine.getState().syncState?.[id];
+    // Refused before the app closed: the engine holds the account and may report nothing.
+    const code=account?.needsAuth?'NEEDS_AUTH':account?.authRefused?'AUTH_FAILED':sync?.state==='error'?sync.code||'INTERNAL':null;
+    if(code){
+      const [type,errorCode]=navigator.onLine===false?['offline',null]:FAILURES[code]||['serverError',null];
+      set({connectionStatus:'error',connectionErrorType:type,connectionErrorCode:errorCode,connectionError:t(errorKey(code))});
+    // A pass running after a failure keeps the notice until it ends.
+    }else if(opened||sync?.state!=='syncing'||current().connectionStatus!=='error')set({connectionStatus:'connected',connectionErrorType:null,connectionErrorCode:null,connectionError:null});
+  };
+  const stops=[
+    engine.subscribe((next,prev)=>{if(next.syncState!==prev.syncState||next.accounts!==prev.accounts)paint()}),
+    mail.subscribe((next,prev)=>{if(next.activeAccountId!==prev.activeAccountId)paint(true)}),
+  ];
+  paint();
+  return ()=>stops.forEach(stop=>stop());
+}
 export async function connectPhone(){
   const selected=()=>Array.from(current().selectedEmailIds,lookup);
   const active=()=>current().activeAccountId;
@@ -252,7 +278,7 @@ export async function connectPhone(){
   // The engine queues the pass and answers at once: the icon follows its sync reports.
   const refreshNow=createManualRefreshThrottle(sync,syncSpinner());
   for(const name of ['saveEmailsLocally','removeLocalEmail','removeLocalEmails'])set({[name]:thenShowArchived(current()[name])});
-  set({init:async()=>{},activateAccount:(id,path)=>navigate(id,path||'INBOX'),setActiveAccount:id=>navigate(id),
+  set({init:async()=>{},activateAccount:(id,path,{_backgroundRefresh:retry}={})=>retry?sync():navigate(id,path||'INBOX'),setActiveAccount:id=>navigate(id),
     setUnifiedInbox:(enabled,group)=>navigate(active(),'INBOX',enabled,group),
     switchUnifiedFolder:path=>navigate(active(),path,true,current().unifiedGroup),
     loadUnifiedInbox:refresh,loadEmails:refresh,loadMoreEmails:()=>loadMore(),refreshCurrentView:refreshNow,refreshAllAccounts:sync,
@@ -289,6 +315,7 @@ export async function connectPhone(){
     }
   });
   bindSearch();
+  watchConnection();
   window.addEventListener('aria-phone-error',e=>fail(new Error(e.detail)));
   await phone.getState().init();
   await reloadAccounts();

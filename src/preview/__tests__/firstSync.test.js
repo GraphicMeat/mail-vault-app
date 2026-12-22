@@ -93,3 +93,12 @@ it('says an account is already added, not that its server cannot be reached', as
   expect(error.code).toBe('DUPLICATE');
   expect(describeConnectionError(error).message).toMatch(/already on this device/);
 });
+
+// The connection notice's Retry (Sidebar retryConnection).
+it('asks the server again when a failed connection is retried', async () => {
+  page = { rows: [], synced: true };
+  await reloadAccounts('a1');
+  refreshed = [];
+  await mail.getState().activateAccount('a1', 'INBOX', { _backgroundRefresh: true });
+  expect(refreshed).toEqual([{ accountId: 'a1', folder: 'INBOX' }]);
+});
