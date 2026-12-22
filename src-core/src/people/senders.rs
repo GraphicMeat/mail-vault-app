@@ -33,8 +33,9 @@ pub(crate) fn aggregate_sql(own_ph: &str, filter: &str, having: &str, after_n: u
              AND f.mailbox_path=m.mailbox_path AND f.uid=m.uid AND f.role='from' AND f.address IN ({own_ph})) THEN {key} END), \
            MAX(m.sort_ms) \
          FROM message_addr m \
-         WHERE m.counted=1 AND m.address > ?{after_n} {filter} \
-         GROUP BY m.address {having} ORDER BY m.address LIMIT ?{lim}"
+         WHERE m.counted=1 AND m.address <> '{}' AND m.address > ?{after_n} {filter} \
+         GROUP BY m.address {having} ORDER BY m.address LIMIT ?{lim}",
+        crate::imap::NO_SENDER
     )
 }
 
@@ -193,6 +194,14 @@ mod tests {
         put(&c, "Trash", 2, 1_000, "tr@x.io", "Tr", "me@h.io");
         put(&c, "INBOX.Junk", 3, 1_000, "sp@x.io", "Sp", "me@h.io");
         put(&c, "INBOX", 4, 1_000, "ok@x.io", "Ok", "me@h.io");
+        assert_eq!(addrs(&all(&c)), ["ok@x.io"]);
+    }
+
+    #[test]
+    fn mail_without_a_from_line_has_no_sender() {
+        let (_t, c) = conn();
+        put(&c, "INBOX", 1, 1_000, crate::imap::NO_SENDER, "Unknown", "me@h.io");
+        put(&c, "INBOX", 2, 1_000, "ok@x.io", "Ok", "me@h.io");
         assert_eq!(addrs(&all(&c)), ["ok@x.io"]);
     }
 
