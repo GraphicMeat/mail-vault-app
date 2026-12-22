@@ -1,0 +1,56 @@
+{
+  "title": "Hide quoted text in a social card",
+  "covers": {
+    "src/components/export/SocialExportPanel.jsx": "41-a6beba33b35d7e3b2ec3"
+  },
+  "desktop": {
+    "route": "thread=launch",
+    "steps": [
+      {
+        "selector": "[aria-label=\"Thread options\"] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "button:has-text(\"Export thread\"), [role=menuitem]:has-text(\"Export thread\") >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "text=Social >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "label:has(input[aria-label=\"Hide quoted text\"]), [role=switch][aria-label=\"Hide quoted text\"] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[aria-label=\"Hide quoted text\"] >> nth=0",
+      "state": "checked"
+    }
+  },
+  "mobile": {
+    "route": "thread=launch",
+    "steps": [
+      {
+        "selector": "[aria-label=\"Thread options\"] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "button:has-text(\"Export thread\"), [role=menuitem]:has-text(\"Export thread\") >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "text=Social >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "label:has(input[aria-label=\"Hide quoted text\"]), [role=switch][aria-label=\"Hide quoted text\"] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[aria-label=\"Hide quoted text\"] >> nth=0",
+      "state": "checked"
+    }
+  }
+}
