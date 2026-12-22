@@ -307,7 +307,7 @@ async function accountWorkflow(method, params, requestedId) {
   try { reply = await accountsCall(method, params); }
   catch (error) {
     invalidateCredentialsCache();
-    if (['errors.duplicateAccount', 'errors.accountNotFound'].includes(error.message)) throw new Error(t(error.message));
+    if (['errors.duplicateAccount', 'errors.accountNotFound'].includes(error.message)) throw Object.assign(new Error(t(error.message)), { errorCode: error.message });
     throw accountsWriteError(error);
   }
   invalidateCredentialsCache();

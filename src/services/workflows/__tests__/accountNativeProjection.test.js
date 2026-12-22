@@ -86,7 +86,7 @@ it('mismatched native identity latches uncertainty before another add', async ()
 
 it('known pre-effect refusal permits corrected intent without an uncertainty latch', async () => {
   h.responder=async()=>{throw new Error('errors.duplicateAccount');};
-  await expect(addAccount({id:'a',email:'a@example.test'})).rejects.toThrow();expect(()=>keychain.assertAccountCreateOutcomeKnown()).not.toThrow();
+  await expect(addAccount({id:'a',email:'a@example.test'})).rejects.toMatchObject({errorCode:'errors.duplicateAccount'});expect(()=>keychain.assertAccountCreateOutcomeKnown()).not.toThrow();
   h.responder=null;await expect(addAccount({id:'a',email:'a@example.test'})).resolves.toMatchObject({id:'a'});
 });
 it('independent native additions dispatch concurrently without uncertain outcome', async () => {

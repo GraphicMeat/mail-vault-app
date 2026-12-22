@@ -19,6 +19,15 @@ const RAW = {
 };
 
 describe('describeConnectionError', () => {
+  // The daemon refused the account itself; the server was never the problem.
+  it.each([
+    [Object.assign(new Error(t('errors.duplicateAccount')), { errorCode: 'errors.duplicateAccount' }), 'errors.duplicateAccount'],
+    [new Error('E_KEYCHAIN_WRITE: errors.accountsInvalid'), 'errors.accountsInvalid'],
+    [new Error('E_KEYCHAIN_WRITE: errors.accountsConflict'), 'errors.accountsConflict'],
+  ])('names a refused account, not a connection problem (%s)', (err, key) => {
+    expect(describeConnectionError(err).message).toBe(t(key));
+  });
+
   it('never returns the raw backend string as the message', () => {
     for (const raw of Object.values(RAW)) {
       const { message } = describeConnectionError(raw);

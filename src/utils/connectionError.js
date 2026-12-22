@@ -153,6 +153,10 @@ export function connectionFailureStatus(code, account) {
 export function describeConnectionError(err) {
   const raw = (typeof err === 'string' ? err : err?.message || String(err ?? '')).trim();
 
+  // The daemon refused the account itself: nothing was wrong with the server.
+  const refused = /errors\.(accounts\w+|duplicateAccount|accountNotFound)$/.exec(err?.errorCode || raw);
+  if (refused) return { message: t(refused[0]) };
+
   // A JMAP account's failure (jmapErrors.js JMAP_BY_CODE), by its code or the
   // code its message starts with. Before RULES: "E_JMAP_AUTH: authentication
   // failed" would read as the IMAP app-password problem there.
