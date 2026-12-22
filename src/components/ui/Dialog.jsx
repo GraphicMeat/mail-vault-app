@@ -4,6 +4,7 @@ import { PortalHost } from './PortalHost';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useDialogA11y } from '../../hooks/useDialogA11y';
+import { useBackdropDismiss } from '../../hooks/useBackdropDismiss';
 import { Z } from './layers';
 import { useT } from '../../i18n';
 
@@ -91,6 +92,7 @@ export function Dialog({
   const descId = useId();
   const dismiss = dismissable ? onClose : undefined;
   const panelRef = useDialogA11y(open, dismiss, { preventScroll: keepMounted });
+  const backdrop = useBackdropDismiss(dismiss);
 
   if (!open && !keepMounted) return null;
 
@@ -110,13 +112,14 @@ export function Dialog({
         style={open ? undefined : { visibility: 'hidden', pointerEvents: 'none' }}
         inert={open ? undefined : ''}
         aria-hidden={open ? undefined : true}
-        onClick={dismiss}
+        {...backdrop}
       >
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           aria-hidden="true"
+          data-backdrop=""
           className="absolute inset-0 bg-black/50 backdrop-blur-sm"
         />
 

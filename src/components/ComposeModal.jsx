@@ -1,6 +1,7 @@
 import { AttachmentDrop, PanelSheet, RecipientCopies } from './ui/primitives.js';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, lazy, Suspense, memo } from 'react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
+import { useBackdropDismiss } from '../hooks/useBackdropDismiss';
 import { useOriginalPictures } from '../hooks/useOriginalPictures';
 import { Dialog } from './ui/Dialog';
 import { EmailSelector, useAccountSections } from './ui/EmailSelector';
@@ -879,15 +880,6 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     return () => document.removeEventListener('keydown', handleKey);
   }, [detaching, showDiscardDialog, hasUserContent, onClose, onMinimize]);
 
-  // Did the gesture that produced this click START on the backdrop?
-  //
-  // `click` is dispatched on the nearest common ancestor of the mousedown and
-  // mouseup targets, so sweeping a text selection from the editor out past the
-  // window edge fires `click` ON THE BACKDROP — the modal's own stopPropagation
-  // is never in that event's path. Selecting text was therefore minimizing the
-  // compose. A dismissal has to be pressed and released outside.
-  const pressedOnBackdrop = useRef(false);
-
   // Backdrop click: minimize if has content, close if empty
   const handleBackdropClick = () => {
     if (terminalIntentRef.current) return;
@@ -898,6 +890,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       closeDiscarding();
     }
   };
+  const backdrop = useBackdropDismiss(handleBackdropClick);
 
   const getTitle = () => {
     switch (mode) {
@@ -1022,12 +1015,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       style={autoDetach ? { visibility: 'hidden' } : undefined}
       data-auto-detach={autoDetach ? 'true' : undefined}
       className={detached ? 'h-screen w-screen bg-mail-bg' : 'fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4'}
-      onMouseDown={(e) => { if (!detaching) pressedOnBackdrop.current = e.target === e.currentTarget; }}
-      onClick={(e) => {
-        if (detaching) return;
-        if (e.target !== e.currentTarget || !pressedOnBackdrop.current) return;
-        handleBackdropClick();
-      }}
+      {...backdrop}
     >
       <motion.div
         initial={{ scale: 0.95, opacity: 0 }}

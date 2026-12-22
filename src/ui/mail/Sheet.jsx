@@ -1,5 +1,6 @@
 import React, { useContext, useLayoutEffect, useRef } from 'react';
 import { PortalHost } from '../../components/ui/PortalHost';
+import { useBackdropDismiss } from '../../hooks/useBackdropDismiss';
 import { useT } from '../../i18n/index.js';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, X } from 'lucide-react';
@@ -9,6 +10,7 @@ export function Sheet({ title, onClose, onBack, footer, children, role = 'dialog
   const host = useContext(PortalHost);
   const ref = useRef(null);
   const body = useRef(null);
+  const backdrop = useBackdropDismiss(onClose);
   useLayoutEffect(() => {
     const el = ref.current;
     if (typeof el.showModal === 'function') el.showModal();
@@ -40,9 +42,10 @@ export function Sheet({ title, onClose, onBack, footer, children, role = 'dialog
         e.preventDefault();
         (onBack || onClose)();
       }}
+      onMouseDown={backdrop.onMouseDown}
       onClick={(e) => {
         e.stopPropagation();
-        if (e.target === e.currentTarget) onClose();
+        backdrop.onClick(e);
       }}
     >
       <div className="desk-sheet-page">

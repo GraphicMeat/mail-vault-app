@@ -1,7 +1,8 @@
 {
   "title": "Open every reader action in the mail sheet",
   "covers": {
-    "src/components/QuickActions.jsx": "1-e90e3c3bd9350c7b2092"
+    "src/components/QuickActions.jsx": "1-e90e3c3bd9350c7b2092",
+    "src/ui/mail/Sheet.jsx": "3-42a13e2d164e9543803e"
   },
   "desktop": {
     "route": "thread=launch",
