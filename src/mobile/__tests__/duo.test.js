@@ -292,6 +292,21 @@ describe('workspace action strip (fold slots)', () => {
     expect(fold).toMatch(/\[data-fold-slot\^=toasts\]/);
   });
 
+  // The status cluster lies over the right end of whatever covers the screen, folded or open.
+  it('every layer over the page marks itself a sheet, and one rule keeps them all clear of the clock', () => {
+    const root = resolve(__dirname, '../..');
+    for (const [file, layers] of [
+      ['ui/mail/Sheet.jsx', 1], ['ui/workspace/ResponsiveNavigation.jsx', 1], ['ui/aria/SettingsPickers.jsx', 1],
+      ['ui/aria/panels.jsx', 1], ['components/ui/Dialog.jsx', 1],
+    ]) expect(readFileSync(resolve(root, file), 'utf8').match(/data-fold-slot=("sheet"|\{(sheet \? 'sheet'|foldSlot))/g), file).toHaveLength(layers);
+    // A new bottom sheet built on the shared class cannot forget it.
+    for (const file of readdirSync(root, { recursive: true }).filter((f) => /\.jsx$/.test(f) && !f.includes('__tests__'))) {
+      for (const tag of readFileSync(resolve(root, file), 'utf8').match(/<\w+[^>]*className="filter-sheet"[^>]*>/g) || []) expect(tag, file).toContain('data-fold-slot="sheet"');
+    }
+    expect(fold).toMatch(/:root\[data-rail\] \{[^}]*--fold-clear: max\(var\(--mv-rail\), var\(--safe-right, 0px\)\)/);
+    expect(fold).toMatch(/:root\[data-rail\] \[data-fold-slot=sheet\] \{[^}]*padding-right: var\(--fold-clear\)/);
+  });
+
   it('sizes the strip from the device profile and gates it on the fold, not on the desk build', () => {
     expect(fold).toMatch(/:root\[data-fold\] \{[^}]*--fold-edge: max\(var\(--mv-edge\), var\(--safe-right, 0px\)\)/);
     expect(fold).toMatch(/:root\[data-fold\]\[data-rail\] \[data-fold-slot=edge\] \{[^}]*top: var\(--mv-edge-top\)/);

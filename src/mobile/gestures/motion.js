@@ -12,14 +12,15 @@ export function isRtl() {
     && getComputedStyle(document.documentElement).direction === 'rtl';
 }
 
-/** Puts `el` at `transform` (`''` is home) the way a finger let go: eased over `ms`, or at once. `done` runs once. */
+/** Puts `el` at `transform` (`''` is home) the way a finger let go: eased over `ms`, or at once. `done` runs once.
+ *  Returns a function that lets go of `el` where it is headed, without `done` (a finger caught it). */
 export function settle(el, transform, done, ms = SETTLE_MS) {
-  if (!el) { done?.(); return; }
+  if (!el) { done?.(); return undefined; }
   if (reducedMotion()) {
     el.style.transition = 'none';
     el.style.transform = transform;
     done?.();
-    return;
+    return undefined;
   }
   let finished = false;
   const end = () => {
@@ -35,4 +36,9 @@ export function settle(el, transform, done, ms = SETTLE_MS) {
   el.addEventListener('transitionend', onEnd);
   el.style.transition = `transform ${ms}ms cubic-bezier(0.2, 0.8, 0.2, 1)`;
   el.style.transform = transform;
+  return () => {
+    finished = true;
+    clearTimeout(timer);
+    el.removeEventListener('transitionend', onEnd);
+  };
 }

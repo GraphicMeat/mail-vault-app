@@ -34,7 +34,7 @@ function Picker({ title, label, icon: Icon, children, kind }) {
         isDismissable
         onOpenChange={setOpen}
       >
-        <Modal className="filter-sheet">
+        <Modal className="filter-sheet" data-fold-slot="sheet">
           <Dialog className="filter-dialog settings-sheet" aria-label={title}>
             <header>
               <h2>{title}</h2>

@@ -288,6 +288,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
       open={Boolean(email)}
       onClose={close}
       size="full"
+      foldSlot="sheet"
       panelBg="bg-mail-surface"
       aria-label={t('email.fullView.fullMessage')}
       className="p-4"

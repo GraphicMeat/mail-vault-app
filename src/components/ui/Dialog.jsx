@@ -45,6 +45,8 @@ import { useT } from '../../i18n';
  *                                     raised from inside a clipped or
  *                                     transformed subtree
  * @param {string}   [z]                a level from `./layers`, not a number
+ * @param {string}   [foldSlot]         on a foldable, keeps the panel clear of the status cluster
+ *                                     (styles/fold.css); a full-screen surface insets its own content
  */
 
 const SIZES = {
@@ -76,6 +78,7 @@ export function Dialog({
   panelBg = 'bg-mail-bg',
   panelBorder = 'border-mail-border',
   closeLabel,
+  foldSlot = size === 'full' ? undefined : 'sheet',
   z = Z.dialog,
   className = '',
   panelClassName = '',
@@ -100,6 +103,7 @@ export function Dialog({
   const dialog = (
     <AnimatePresence>
       <div
+        data-fold-slot={foldSlot}
         className={`fixed inset-0 ${z} flex items-center justify-center ${isFull ? '' : 'p-4'} ${className}`}
         /* Retain layout as well as React state: display:none can discard
            nested scroll positions. The inactive surface cannot receive input. */

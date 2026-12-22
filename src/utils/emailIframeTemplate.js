@@ -238,6 +238,8 @@ export function buildEmailIframeHtml({ bodyHtml, themeTag = 'light', extraHead =
         padding: 0;
         background: #ffffff;
         color: #333333;
+        /* Nothing here pans sideways: that move is the phone's swipe back. */
+        touch-action: pan-y pinch-zoom;
       }
       body {
         padding: 24px;

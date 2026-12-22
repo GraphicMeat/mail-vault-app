@@ -181,6 +181,11 @@
 .review-panel-content {
   outline: none;
 }
+/* The wheel's menu is as large as the wheel, so its centre is the menu too. */
+.quick-actions-radial :is(.review-panel-content, .review-panel-content > div) {
+  position: absolute;
+  inset: 0;
+}
 /* A phone's menu (panels.jsx Popover): a bottom sheet, its rows sized for a finger. */
 .review-sheet-scrim {
   background: rgb(0 0 0 / 0.45);

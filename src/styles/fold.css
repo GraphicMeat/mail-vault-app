@@ -21,7 +21,11 @@
      bar            a reader bar that lines up with lead-bar          (the thread toolbar)
      tools          the reader's message tools, finger sized
      pane           the panes beside the strip, which keep clear of it
-     toasts-top, toasts-bottom, sheet   the toast docks and a sheet, which stop short of it
+     glass          a group of buttons drawn as the strip's           (the drawer header's)
+     toasts-top, toasts-bottom          the toast docks, which stop short of it
+   Over the page, wherever the rail is:
+     sheet          a layer (bottom sheet, menu, dialog) whose content stays clear of the status
+                    cluster: every such layer carries it; its surface still reaches the edge
 
    Rail slots apply while the rail is there (data-rail: open, and folded upright), corner in every
    posture, and on any phone on its side (../preview/phone.css). A rail button is a 48pt muted circle at the top and a 56pt raised one at the bottom;
@@ -55,6 +59,29 @@
 :root[data-fold] [data-fold-slot=corner] {
   padding-top: calc(var(--mv-corner) - 2px);
   padding-inline-start: calc(var(--mv-corner) + 4px);
+}
+
+/* One look for the round buttons of a foldable: the strip's (ui/mail/duo.css), the drawer
+   header's (slot glass) and Settings' Back and Close. */
+:root[data-fold] {
+  --nav-button-radius: 50%;
+  --nav-button-symbol: 23px;
+  --fold-glass: color-mix(in srgb, var(--mail-text) 7%, var(--desk-list, var(--mail-bg)));
+  --fold-outline: color-mix(in srgb, var(--mail-text) 15%, transparent);
+  --fold-glass-edge: inset 0 0 0 1px var(--fold-outline), inset 0 1px 2px #ffffff18, 0 2px 6px #0000000c;
+}
+:root[data-fold][data-theme='dark'] {
+  --fold-glass: var(--desk-group, var(--mail-surface-hover));
+  --fold-outline: color-mix(in srgb, var(--mail-text) 12.5%, transparent);
+}
+:root[data-fold] [data-fold-slot=glass] { gap: 6px; }
+:root[data-fold][data-shell=mobile] :is([data-fold-slot=glass] button:not(.is-active), .settings-phone [data-fold-slot^=rail]) {
+  --fold-size: 48px;
+  border-radius: 50%;
+  color: var(--mail-text);
+  background: var(--fold-glass);
+  box-shadow: var(--fold-glass-edge);
+  & svg { width: var(--nav-button-symbol); height: var(--nav-button-symbol); color: inherit; }
 }
 
 /* The workspace's action strip (ui/mail/DuoBar.jsx): its buttons stand in a strip at the right
@@ -162,7 +189,7 @@
   > .h-screen {
   background: var(--desk-list);
 }
-/* Toasts and sheets stop short of the strip. */
+/* Toasts stop short of the strip. */
 :root[data-fold] [data-fold-slot^=toasts] {
   right: var(--fold-edge);
   left: 10px;
@@ -170,14 +197,13 @@
 :root[data-fold] [data-fold-slot=toasts-bottom] {
   bottom: max(16px, var(--phone-bottom, 0px));
 }
-:root[data-fold] [data-fold-slot=sheet] {
-  padding-right: var(--safe-right, 0px);
+/* A layer over the page. The clock can be there without an OS right inset, so the rail's own
+   width is the least. Popovers at their button step aside too (hooks/useViewportShift.js). */
+:root[data-rail] {
+  --fold-clear: max(var(--mv-rail), var(--safe-right, 0px));
 }
-/* The portrait clock can be present without an OS right inset. Keep the sheet title and
-   dismissal affordance outside of it. */
-:root[data-fold='open'][data-rail] [data-fold-slot=sheet] {
-  width: min(100vw, calc(408px + var(--fold-edge)));
-  padding-right: var(--fold-edge);
+:root[data-rail] [data-fold-slot=sheet] {
+  padding-right: var(--fold-clear);
 }
 @media (max-width: 740px) {
   :root[data-fold='open'] [data-mail-reader] {

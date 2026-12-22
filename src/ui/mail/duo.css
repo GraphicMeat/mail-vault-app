@@ -4,12 +4,6 @@
 .duo-toolbar {
   color: var(--mail-text);
   --duo-button: 48px;
-  --duo-glass: color-mix(in srgb, var(--mail-text) 7%, var(--desk-list, var(--mail-bg)));
-  --duo-outline: color-mix(in srgb, var(--mail-text) 15%, transparent);
-}
-[data-theme='dark'] .duo-toolbar {
-  --duo-glass: var(--desk-group, var(--mail-surface-hover));
-  --duo-outline: color-mix(in srgb, var(--mail-text) 12.5%, transparent);
 }
 .duo-lower {
   margin-top: auto;
@@ -39,12 +33,9 @@
 .duo-rail > button,
 .duo-group,
 .duo-lower > button {
-  background: var(--duo-glass);
+  background: var(--fold-glass);
   border-radius: 999px;
-  box-shadow:
-    inset 0 0 0 1px var(--duo-outline),
-    inset 0 1px 2px #ffffff18,
-    0 2px 6px #0000000c;
+  box-shadow: var(--fold-glass-edge);
 }
 .duo-toolbar .duo-folders {
   --duo-button: 44px;
@@ -66,7 +57,7 @@
 }
 @media (hover: hover) {
   .duo-toolbar button:hover:enabled {
-    background: color-mix(in srgb, var(--mail-text) 11%, var(--duo-glass));
+    background: color-mix(in srgb, var(--mail-text) 11%, var(--fold-glass));
   }
 }
 @media (prefers-reduced-motion: reduce) {

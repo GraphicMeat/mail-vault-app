@@ -33,6 +33,11 @@ describe('outcomes', () => {
     expect(backOutcome({ dx: 3, width: 400, velocity: 2 })).toBe('cancel');
     expect(backOutcome({ dx: -200, width: 400, velocity: -1 })).toBe('cancel');
   });
+  it('a back swipe goes by where the finger was heading', () => {
+    expect(backOutcome({ dx: 70, width: 400, velocity: 0.4 })).toBe('commit');
+    expect(backOutcome({ dx: 300, width: 400, velocity: -0.6 })).toBe('cancel');
+    expect(backOutcome({ dx: 150, width: 400, velocity: -0.2 })).toBe('cancel');
+  });
   it('a sheet dismisses past 30% of its height, or on a downward flick', () => {
     expect(sheetOutcome({ dy: 91, height: 300, velocity: 0 })).toBe('commit');
     expect(sheetOutcome({ dy: 80, height: 300, velocity: 0 })).toBe('cancel');

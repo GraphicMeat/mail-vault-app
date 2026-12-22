@@ -1,11 +1,12 @@
-import { DuoBar, SidebarIcon } from '../mail/DuoBar.jsx';
+import { DuoBar } from '../mail/DuoBar.jsx';
+import { FoldersIcon } from '../mail/FoldersIcon.jsx';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { registerPopoverLayer } from '../../hooks/useDialogA11y';
 const brand = 'MailVault';
 import { useNarrow, useFoldSplit, useFoldable } from './useNarrow';
 import React, { cloneElement, useEffect, useRef, useState } from 'react';
 import { Button, ToggleButton, Dialog, Modal, ModalOverlay, Toolbar } from 'react-aria-components';
-import { Check, ChevronLeft, Menu, Settings, Edit } from 'lucide-react';
+import { Check, ChevronLeft, Settings, Edit } from 'lucide-react';
 import { useT } from '../../i18n';
 import { useMailStore } from '../../stores/mailStore';
 import { RefreshIcon } from '../../components/RefreshIcon';
@@ -75,7 +76,7 @@ function MobileNavigation({ children, duoReply, overlay, ...props }) {
             aria-expanded={open}
             onPress={() => setOpen(true)}
           >
-            {duo ? <SidebarIcon /> : <Menu />}
+            <FoldersIcon />
           </Button>
           <span className="compact-brand">
             <span>{brand.slice(0, 4)}</span>{brand.slice(4)}
@@ -144,7 +145,7 @@ function SearchSheet({title, confirm, onClose, onConfirm, children}) {
   closeRef.current = onClose;
   useEffect(() => registerPopoverLayer(() => closeRef.current(), { handlesTab: true }), []);
   return <ModalOverlay isOpen isDismissable onOpenChange={open=>{if(!open)onClose()}} className="filter-scrim">
-    <Modal className="filter-sheet">
+    <Modal className="filter-sheet" data-fold-slot="sheet">
       <Dialog data-filter-sheet="" aria-label={title} className="filter-dialog">
         <header><h2>{title}</h2><Button onPress={onClose}>{t('common.close')}</Button></header>
         <div className="filter-fields">{children}</div>

@@ -147,7 +147,7 @@
 .review-actions [role^='menuitem'] {
   cursor: pointer;
 }
-.review-actions [data-focused] {
+.review-actions [data-focused]:not(.quick-action-radial-item) {
   background: var(--mail-surface-hover);
 }
 .review-check {
@@ -207,7 +207,7 @@
 .review-actions .quick-action-radial-item[data-disabled] {
   opacity: 0.4;
 }
-.review-actions .quick-action-radial-item[data-focused] {
+.review-actions .quick-action-radial-item[data-focused]:not([data-hot], [data-pointer] *) {
   background: var(--mail-surface-hover);
 }
 .ios-content {

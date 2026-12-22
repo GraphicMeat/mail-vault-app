@@ -7,7 +7,9 @@
 //
 // Lifting on a wedge runs it. Once the finger has moved off the press point, lifting anywhere but
 // a wedge (back on the centre, or past the rim) picks nothing and closes the wheel (`onDismiss`).
-// A lift that never moved leaves the wheel open for taps. Shared by the desktop UI's rows
+// A lift that never moved leaves the wheel open for taps, and runs nothing even where the wheel,
+// held off the screen's edge, already has a wedge under the finger (it is lit). A finger put on the
+// open wheel later is followed the same way (`tap`, QuickActionsWheel.jsx). Shared by the desktop UI's rows
 // (ui/workspace/MailGrid.jsx) and the phone's own lists (mobile/quickActions/RowWheel.jsx).
 
 /** How far the finger travels before a lift off the wedges means "nothing". */
@@ -15,10 +17,20 @@ const STRAY_PX = 24;
 /** How long after the lift the click the browser follows it with is still the hold's. */
 export const CLICK_SHADOW_MS = 700;
 
-/** The wedge (or arc item) under a point, or null. A wedge's clip-path is its hit area. */
-export function wedgeAt(x, y, doc = document) {
-  const el = doc.elementFromPoint ? doc.elementFromPoint(x, y) : null;
-  return el && el.closest ? el.closest('.quick-action-radial-item') : null;
+/** Reach (px) over the hairline gaps between wedges and rings, so no spot on a ring lights nothing. */
+const GAP_PX = 6;
+const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]];
+
+/** The wedge (or arc item) under a point, or null. A wedge's clip-path is its hit area; in a gap
+ *  it is the one beside it, `current` before another. */
+export function wedgeAt(x, y, doc = document, current = null) {
+  if (!doc.elementFromPoint) return null;
+  const hit = (dx, dy) => doc.elementFromPoint(x + dx, y + dy);
+  const el = hit(0, 0);
+  const wedge = el?.closest?.('.quick-action-radial-item');
+  if (wedge || !el?.closest?.('.quick-actions-radial')) return wedge || null;
+  const near = AROUND.map(([dx, dy]) => hit(dx * GAP_PX, dy * GAP_PX)?.closest?.('.quick-action-radial-item')).filter(Boolean);
+  return near.includes(current) ? current : near[0] || null;
 }
 
 /** Moves the hot wedge from `prev` to `next` (either may be null); returns `next`. */
@@ -36,8 +48,8 @@ export function hotWedge(prev, next) {
 
 /**
  * Swallows the click that follows the finger lifting (the browser sends it to the row, which
- * would open the message), once, for `CLICK_SHADOW_MS`. The lifted-on wedge's own click goes
- * through.
+ * would open the message, or to the wedge under it by then), once, for `CLICK_SHADOW_MS`. The
+ * click that runs the lifted-on wedge is a script's, and goes through.
  */
 export function shadowNextClick(win = window, ms = CLICK_SHADOW_MS) {
   const done = () => {
@@ -45,7 +57,7 @@ export function shadowNextClick(win = window, ms = CLICK_SHADOW_MS) {
     clearTimeout(timer);
   };
   const onClick = (e) => {
-    if (e.target?.closest?.('.quick-action-radial-item')) return;
+    if (!e.isTrusted && e.target?.closest?.('.quick-action-radial-item')) return;
     e.stopPropagation();
     e.preventDefault();
     done();
@@ -58,34 +70,48 @@ export function shadowNextClick(win = window, ms = CLICK_SHADOW_MS) {
 // A touch's scroll is decided when it lands: with no blocking touchmove listener then, the
 // browser sends the rest of that touch uncancelable, scrolls the list under the wheel and cancels
 // the pointer, so the finger stops following. One listener, in place before any finger lands,
-// blocks only while a wheel follows one.
+// blocks only while a wheel follows one. In capture, so the list's own handlers (pull to refresh)
+// see that the touch is taken.
 // ponytail: page-wide, so every touch scroll waits on this one-line handler; scope it to the list scrollers if scroll start ever lags.
 let following = 0;
 if (typeof document !== 'undefined') {
-  document.addEventListener('touchmove', (e) => { if (following && e.cancelable) e.preventDefault(); }, { passive: false });
+  document.addEventListener('touchmove', (e) => { if (following && e.cancelable) e.preventDefault(); }, { passive: false, capture: true });
 }
 
 /**
  * Follows the primary pointer, still down at `{x, y}`, until it lifts. `onHot(wedge)` on each new
  * wedge under it (a haptic tick); `onDismiss()` when it lifts off the wedges after moving. While it
- * is down nothing under the wheel scrolls or swipes. Returns a stop function.
+ * is down nothing under the wheel scrolls or swipes. `tap`: what a finger put on the open wheel
+ * landed on; its lift always counts, and following ends with it. Returns a stop function.
  */
-export function followFinger({ x, y, onDismiss, onHot, win = window }) {
+export function followFinger({ x, y, onDismiss, onHot, tap = null, win = window }) {
   const doc = win.document;
   let hot = null;
   let down = true;
-  let strayed = false;
+  let strayed = !!tap;
+  let at = [x, y];
+  let frame = 0;
   const root = doc.documentElement;
   root.classList.add('mv-wheel-open');
+  /** Lights the wedge under the finger; true when that is another one. */
+  const look = () => {
+    const next = wedgeAt(...at, doc, hot);
+    if (next === hot) return false;
+    hot = hotWedge(hot, next);
+    return !!hot;
+  };
   const move = (e) => {
     if (!down || !e.isPrimary) return;
     e.stopPropagation();
     if (Math.hypot(e.clientX - x, e.clientY - y) > STRAY_PX) strayed = true;
-    const next = wedgeAt(e.clientX, e.clientY, doc);
-    if (next !== hot) {
-      hot = hotWedge(hot, next);
-      if (hot) onHot?.(hot);
-    }
+    at = [e.clientX, e.clientY];
+    if (look()) onHot?.(hot);
+  };
+  // The wheel is drawn after the press that opens it: light what is already under the finger then.
+  const first = (tries) => {
+    if (!down) return;
+    if (tries && !doc.querySelector('.quick-actions-radial')) frame = win.requestAnimationFrame(() => first(tries - 1));
+    else look();
   };
   const release = () => {
     if (down) following--;
@@ -95,11 +121,13 @@ export function followFinger({ x, y, onDismiss, onHot, win = window }) {
     if (!down || !e.isPrimary) return;
     release();
     e.stopPropagation();
-    shadowNextClick(win);
+    if (!tap) shadowNextClick(win);
     const el = hot;
     hot = hotWedge(hot, null);
+    if (tap) stop();
+    if (!strayed) return;
     if (run && el) el.click();
-    else if (strayed) onDismiss?.();
+    else onDismiss?.();
   };
   const up = (e) => lift(e, true);
   const cancel = (e) => lift(e, false);
@@ -107,12 +135,18 @@ export function followFinger({ x, y, onDismiss, onHot, win = window }) {
   win.addEventListener('pointerup', up, true);
   win.addEventListener('pointercancel', cancel, true);
   following++;
-  return () => {
+  // The lift runs the wedge itself: the browser's own click after it would be a second one.
+  tap?.addEventListener('touchend', (e) => { if (e.cancelable) e.preventDefault(); }, { once: true, passive: false });
+  function stop() {
     release();
+    win.cancelAnimationFrame?.(frame);
     win.removeEventListener('pointermove', move, true);
     win.removeEventListener('pointerup', up, true);
     win.removeEventListener('pointercancel', cancel, true);
     root.classList.remove('mv-wheel-open');
     hot = hotWedge(hot, null);
-  };
+  }
+  if (tap) look();
+  else frame = win.requestAnimationFrame(() => first(10));
+  return stop;
 }

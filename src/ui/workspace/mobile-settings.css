@@ -48,12 +48,13 @@ html:where([data-compact-workspace], :has(.settings-phone)) {
       flex: 0 0 44px;
       width: 44px;
       height: 44px;
-      padding: 11px;
+      padding: 10px;
       margin: 0;
       border: 0;
-      border-radius: 12px;
-      color: var(--mail-accent-text);
-      & svg { width: 22px; height: 22px; color: inherit; }
+      /* The look of the home bar's buttons (responsive.css .compact-actions; duo.css on a foldable). */
+      border-radius: var(--nav-button-radius, 12px);
+      color: var(--mail-text);
+      & svg { width: var(--nav-button-symbol, 20px); height: var(--nav-button-symbol, 20px); color: inherit; }
     }
     & .settings-header-title h3 { font-size: 18px; }
     & .settings-content { background: var(--mail-bg); }
@@ -223,7 +224,11 @@ html:where([data-compact-workspace], :has(.settings-phone)) {
         }
       }
     }
-    & .fixed:has(> :is(.account-setup-window,.account-transfer-window)) { padding: 0; }
+    & .fixed:has(> :is(.account-setup-window,.account-transfer-window)) {
+      padding: 0;
+      background: var(--mail-bg);
+      & > [aria-hidden] { display: none; }
+    }
     & :is(.account-setup-window,.account-transfer-window) {
       width: 100%; height: 100%; max-height: 100%; max-width: none; border: 0;
       border-radius: 0; background: var(--mail-bg); overflow-wrap: anywhere;

@@ -20,6 +20,12 @@ export function usePullToRefresh({ scrollContainerRef }) {
 
   const handleTouchMove = useCallback((e) => {
     if (!isPulling.current || pullStartY.current === null) return;
+    // Something else has this touch (the quick action wheel, a swipe back).
+    if (e.defaultPrevented) {
+      isPulling.current = false;
+      setPullDistance(0);
+      return;
+    }
     const y = e.touches[0].clientY;
     const distance = Math.max(0, (y - pullStartY.current) * 0.5);
     if (distance > 0 && scrollContainerRef.current?.scrollTop === 0) {

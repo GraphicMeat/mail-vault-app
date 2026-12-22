@@ -175,6 +175,7 @@ describe('edge swipe on the list', () => {
   });
   it('a short drag takes the drawer back', () => {
     reduceMotion();
+    vi.spyOn(Date, 'now').mockReturnValue(1000); // no speed: a slow machine made this a flick
     const { zone, layer, onCloseDrawer } = edge({ onOpenDrawer: mountDrawer() });
     layer.remove();
     down(zone, 4); move(zone, 30); move(zone, 50); up(zone, 50);

@@ -35,6 +35,15 @@ export function viewportShift(rect, size, viewport, margin = VIEWPORT_MARGIN) {
   return { x, y };
 }
 
+/** The width free for a box whose top is at `top`: on a foldable, a box beside the status cluster
+ *  stops short of it (mobile/duo.js writes its size on the root). */
+function freeWidth(top) {
+  const root = document.documentElement;
+  if (!root.hasAttribute('data-rail')) return window.innerWidth;
+  const size = (name) => parseFloat(root.style.getPropertyValue(name)) || 0;
+  return window.innerWidth - (top < size('--mv-rail-top') ? size('--mv-rail') : 0);
+}
+
 /**
  * Keeps the element behind `ref` inside the window, however it was placed.
  *
@@ -58,7 +67,7 @@ export function useViewportShift(ref, enabled = true, deps = []) {
       // The phone's keyboard shrinks and pans only the visual viewport (a pinch zoom is no keyboard).
       const vv = window.visualViewport?.scale === 1 ? window.visualViewport : null;
       const next = viewportShift(base, { width: el.offsetWidth, height: el.offsetHeight },
-        { top: vv?.offsetTop, width: window.innerWidth, height: vv?.height ?? window.innerHeight });
+        { top: vv?.offsetTop, width: freeWidth(base.top), height: vv?.height ?? window.innerHeight });
       if (next.x === applied.x && next.y === applied.y) return;
       applied = next;
       const on = next.x !== 0 || next.y !== 0;

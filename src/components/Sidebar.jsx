@@ -60,6 +60,7 @@ import { sidebarSelection, showAllInboxesRow } from '../utils/sidebarSelection';
 
 import { isFoldedAccount, visibleFolderPaths } from '../utils/folderModes';
 import { OverlayScrollArea } from './ui/OverlayScrollArea';
+import { FoldersIcon } from '../ui/mail/FoldersIcon.jsx';
 import { FolderSectionResizer } from './sidebar/FolderSectionResizer';
 import { moveVisibleAccount, normalizeSidebarHidden, reorderVisibleAccounts } from '../utils/sidebarCustomize';
 import {
@@ -1181,14 +1182,14 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
           <img src={appIcon} width="28" height="28" alt="" />
           <span className="text-mail-accent-text">{t('sidebar.mail')}</span><span>{t('sidebar.vault')}</span>
         </h1>
-        <div className="sidebar-header-tools">
+        <div className="sidebar-header-tools" data-fold-slot="glass">
           {(!footerShown || editing) && refreshButton}
           {moreButton(16)}
           <Button variant="ghost" icon size="sm" onClick={onOpenSettings} title={t('sidebar.settings')} aria-label={t('sidebar.settings')} data-testid="open-settings">
             <Settings size={16} />
           </Button>
           <Button variant="ghost" icon size="sm" className="sidebar-collapse-toggle" onClick={onDismissDrawer || toggleSidebarCollapsed} title={t('sidebar.collapseSidebar')}>
-            <PanelLeftClose size={16} />
+            {onDismissDrawer ? <FoldersIcon /> : <PanelLeftClose size={16} />}
           </Button>
         </div>
       </div>

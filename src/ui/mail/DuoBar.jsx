@@ -21,6 +21,7 @@ import { selectionKey, resolveEmailLocation, inLocalFolder } from '../../stores/
 import { replyTarget } from '../../utils/replyTarget';
 import { selectableFolders } from '../../components/MoveToFolderDropdown';
 import { RefreshIcon } from '../../components/RefreshIcon';
+import { SidebarIcon } from './FoldersIcon.jsx';
 import { Sheet } from './Sheet';
 import { ThreadPick } from './Reader.jsx';
 import { deskText } from './translate.js';
@@ -36,22 +37,6 @@ const canMove = (row) =>
   row._origin !== 'local-only' &&
   !row.serverDeleted &&
   !row.serverAbsent;
-
-export function SidebarIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      aria-hidden
-    >
-      <rect x="2" y="4" width="20" height="16" rx="3.5" />
-      <path d="M9 4v16M5 8h1.3M5 11h1.3M5 14h1.3" />
-    </svg>
-  );
-}
 
 function Action({ label, icon: Icon, children, ...props }) {
   return (

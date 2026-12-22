@@ -258,7 +258,8 @@ body.is-resizing-columns { cursor: col-resize; user-select: none; }
 /* A narrow desktop window swaps the sidebar for a page picker. Scoped to the window: the phone's
    Settings (src/mobile/Settings.jsx) shows the sidebar as its first screen at any width. */
 @media (max-width: 700px) {
-  .settings-window .settings-sidebar { display: none; }
+  /* data-home: the drill-down's first screen, which is this sidebar. */
+  .settings-window .settings-sidebar:not([data-home]) { display: none; }
   .settings-window { height: calc(100dvh - 32px); }
   .settings-window .settings-header { min-height: 64px; padding: 12px 16px; }
   .settings-mobile-navigation { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--mail-border); font-size: 13px; }

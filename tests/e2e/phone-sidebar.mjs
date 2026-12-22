@@ -151,16 +151,61 @@ async function checkFocus(page, drawer) {
 }
 
 /** A finger from `x` to the middle of the screen, as the browser itself reports touches. */
-async function swipeBack(page, x, y, midway) {
+// `mail`: the open mail follows the finger itself, elsewhere a chevron does.
+async function swipeBack(page, x, y, { midway, mail = false, reach = 0.6 } = {}) {
   const cdp = await page.context().newCDPSession(page);
   const send = (type, at) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at == null ? [] : [{ x: at, y }] });
   await send('touchStart', x);
-  for (let at = x + 8; at < page.viewportSize().width * 0.6; at += 24) await send('touchMove', at);
-  await page.locator('.swipe-back-hint[data-ready]').waitFor();
+  let last = x;
+  for (let at = x + 8; at < x + page.viewportSize().width * reach; at += 24) await send('touchMove', last = at);
+  if (mail) {
+    await page.locator('[data-swiping]').waitFor();
+    const left = (await bounds(page.locator('[data-mail-reader]'))).x;
+    assert.ok(Math.abs(left - (last - x - 10)) <= 2, `The mail is at ${left}, the finger moved ${last - x}`);
+    // The list under it is drawn, not only shown.
+    await page.locator('[data-mail-list] [data-testid="email-row"]').first().waitFor();
+  } else await page.locator('.swipe-back-hint[data-ready]').waitFor();
   await midway?.();
   await send('touchEnd');
   await cdp.detach();
+}
+
+// On a foldable nothing a layer holds runs under the status cluster at the right edge.
+async function checkClear(page, name, layer) {
+  await layer.waitFor();
+  await page.waitForTimeout(350);
+  await pageShots(page, `phone-clear-${page.viewportSize().width}`).shot(name);
+  const under = await layer.evaluate((el) => [...el.querySelectorAll('button, a, input, h1, h2, h3, [role^=menuitem], [role=switch]')]
+    .filter((node) => node.getClientRects().length && node.getBoundingClientRect().right > window.innerWidth - 84 + 1)
+    .map((node) => `${node.getAttribute('aria-label') || node.textContent}: ${node.getBoundingClientRect().right}`));
+  assert.deepEqual(under, [], name + ' runs under the clock');
+}
+
+async function checkLayersClear(page, menu, drawer) {
+  await page.locator('[data-mail-list]').getByRole('button', { name: 'Filters and view' }).tap();
+  await checkClear(page, 'filters', page.locator('.desk-sheet'));
+  await page.locator('.desk-sheet header').getByRole('button', { name: 'Close' }).tap();
+  await page.locator('.desk-sheet').waitFor({ state: 'hidden' });
+  await menu.tap();
+  await drawer.locator('.sidebar-header-tools').getByRole('button', { name: 'More' }).tap();
+  await checkClear(page, 'more', page.locator('.desk-sheet'));
+  await page.locator('.desk-sheet header').getByRole('button', { name: 'Close' }).tap();
+  await page.locator('.desk-sheet').waitFor({ state: 'hidden' });
+  await page.evaluate(async () => (await window.loadFolderOpsStore()).useFolderOpsStore.getState().openNewFolder(null));
+  const dialog = page.locator('.mail-dialog').filter({ has: page.getByTestId('folder-name-input') });
+  await checkClear(page, 'dialog', dialog);
+  await dialog.getByRole('button', { name: 'Cancel' }).tap();
+  await dialog.waitFor({ state: 'hidden' });
+  await drawer.locator('.sidebar-collapse-toggle').tap();
+  await drawer.waitFor({ state: 'hidden' });
+  await page.getByTestId('duo-compose').tap();
+  await page.getByTestId('compose-schedule-toggle').tap();
+  await checkClear(page, 'send-later', page.locator('.filter-sheet'));
+  await page.locator('.filter-dialog header').getByRole('button').tap();
+  await page.locator('.filter-dialog').waitFor({ state: 'hidden' });
+  await page.getByTestId('compose-close').tap();
+  await page.getByTestId('compose-modal').waitFor({ state: 'hidden' });
 }
 
 async function checkSwipeBack(page, list, reader, subject) {
@@ -170,13 +215,28 @@ async function checkSwipeBack(page, list, reader, subject) {
   assert.equal(await list.isVisible(), false);
   const y = Math.min(frame.y + 40, page.viewportSize().height - 20);
   assert.equal(await page.evaluate((at) => document.elementFromPoint(19, at)?.tagName, y), 'IFRAME');
-  await swipeBack(page, 19, y, () => pageShots(page, 'phone-swipe-back').shot('mail'));
+  // Short of a third it comes home, and the mail stays open.
+  await swipeBack(page, 120, y, { mail: true, reach: 0.2 });
+  await page.locator('[data-swiping]').waitFor({ state: 'detached' });
+  // Reduced motion still gives a transition one frame (app-main.css).
+  await page.waitForTimeout(50);
+  assert.equal((await bounds(reader)).x, 0);
+  assert.equal(await list.isVisible(), false);
+  // From the middle of the mail as from its edge.
+  await swipeBack(page, 120, y, { mail: true, midway: () => pageShots(page, 'phone-swipe-back').shot('mail') });
+  await list.waitFor();
+  await reader.waitFor({ state: 'hidden' });
+  await page.locator('[data-swiping]').waitFor({ state: 'detached' });
+  await subject.tap();
+  await reader.waitFor();
+  assert.equal((await bounds(reader)).x, 0, 'The next mail opens in place');
+  await swipeBack(page, 19, y, { mail: true });
   await list.waitFor();
   await reader.waitFor({ state: 'hidden' });
   // Over the page around it.
   await subject.tap();
   await reader.waitFor();
-  await swipeBack(page, 3, 300);
+  await swipeBack(page, 3, 300, { mail: true });
   await list.waitFor();
   // Settings: one level at a time, then out.
   await page.locator('.compact-actions').getByRole('button', { name: 'Settings' }).tap();
@@ -188,6 +248,87 @@ async function checkSwipeBack(page, list, reader, subject) {
   await swipeBack(page, 3, 300);
   await settings.waitFor({ state: 'hidden' });
   assert.ok(await list.isVisible());
+}
+
+// The wheel a held row opens lights what is under the finger, from the hold to a later tap.
+async function checkWheel(page, subject) {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, x, y) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x == null ? [] : [{ x, y }] });
+  const wheel = page.locator('.quick-actions-radial');
+  const hot = wheel.locator('[data-hot]');
+  const row = await bounds(subject);
+  await send('touchStart', row.x + 20, row.y + 5);
+  await wheel.waitFor();
+  await page.waitForTimeout(300);
+  const box = await bounds(wheel);
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  // Once around the ring: always one wedge lit, and it is the one under the finger.
+  const around = async () => {
+    for (let deg = 0; deg < 360; deg += 9) {
+      const [x, y] = [cx + Math.cos(deg * Math.PI / 180) * box.width * 0.36, cy + Math.sin(deg * Math.PI / 180) * box.width * 0.36];
+      await send('touchMove', x, y);
+      assert.equal(await hot.count(), 1, 'Lit wedges at ' + deg);
+      assert.ok(await page.evaluate(([px, py]) => {
+        const under = document.elementFromPoint(px, py)?.closest('.quick-action-radial-item');
+        return !under || under.hasAttribute('data-hot');
+      }, [x, y]), 'Another wedge is lit at ' + deg);
+    }
+  };
+  await around();
+  await pageShots(page, 'phone-wheel').shot('lit');
+  // The list under the wheel stays: no row swiped along, no pull to refresh.
+  const under = await bounds(subject);
+  assert.deepEqual([under.x, under.y], [row.x, row.y]);
+  await send('touchMove', cx, cy);
+  assert.equal(await hot.count(), 0);
+  await send('touchEnd');
+  await wheel.waitFor({ state: 'hidden' });
+  // Held and let go in place it stays open; the next finger is followed too.
+  await send('touchStart', row.x + 20, row.y + 5);
+  await wheel.waitFor();
+  await page.waitForTimeout(300);
+  await send('touchEnd');
+  await page.waitForTimeout(400);
+  assert.ok(await wheel.isVisible());
+  await send('touchStart', cx, cy - box.width * 0.36);
+  assert.equal(await hot.count(), 1);
+  await around();
+  await send('touchMove', cx, cy);
+  assert.equal(await hot.count(), 0);
+  await send('touchEnd');
+  await wheel.waitFor({ state: 'hidden' });
+  await cdp.detach();
+}
+
+// The same button looks the same wherever it is: the glyph, its colour and the shape behind it.
+const look = (locator) => locator.evaluate((el) => {
+  const { color, backgroundColor, boxShadow, borderRadius } = getComputedStyle(el);
+  const icon = el.querySelector('svg');
+  return { color, backgroundColor, boxShadow, round: parseFloat(borderRadius) >= 24 || borderRadius === '50%',
+    icon: icon.getBoundingClientRect().width, iconColor: getComputedStyle(icon).color };
+});
+async function checkButtons(page, menu, drawer, duo) {
+  const home = await look(duo ? page.getByTestId('duo-compose') : page.locator('.compact-actions').getByRole('button', { name: 'Settings' }));
+  const glyph = (locator) => locator.locator('svg').evaluate((el) => el.innerHTML);
+  const folders = await glyph(menu);
+  await menu.tap();
+  const hide = drawer.locator('.sidebar-collapse-toggle');
+  assert.equal(await glyph(hide), folders);
+  await page.waitForTimeout(200);
+  assert.deepEqual(await look(hide), home);
+  assert.deepEqual(await look(drawer.getByTestId('open-settings')), home);
+  await pageShots(page, `phone-buttons-${duo}`).shot('sidebar');
+  await drawer.getByTestId('open-settings').tap();
+  const settings = page.getByTestId('settings-page');
+  assert.deepEqual(await look(settings.getByRole('button', { name: 'Close', exact: true })), home);
+  await settings.locator('.settings-navigation button', { hasText: 'Appearance' }).first().tap();
+  const back = settings.getByRole('button', { name: 'Back', exact: true });
+  await back.waitFor();
+  assert.deepEqual(await look(back), home);
+  await pageShots(page, `phone-buttons-${duo}`).shot('settings');
+  await settings.getByRole('button', { name: 'Close', exact: true }).tap();
+  await settings.waitFor({ state: 'hidden' });
 }
 
 // Closing Report a bug lands back in the drawer, scrolled where it was.
@@ -291,6 +432,10 @@ async function checkPhone(browser, url, width, height, layout) {
     await page.getByTestId('compose-modal').waitFor({ state: 'hidden' });
 
     await checkUpgradeBack(page, compose);
+    await checkButtons(page, menu, drawer, duo && layout);
+    // A narrower phone gets a menu instead (QuickActionsWheel.jsx radialFits).
+    if (duo && await page.locator('html[data-rail]').count()) await checkLayersClear(page, menu, drawer);
+    if (layout === 'closed') await checkWheel(page, subject.first());
 
     await menu.tap();
     const badge = drawer.getByTestId('view-count-v1');

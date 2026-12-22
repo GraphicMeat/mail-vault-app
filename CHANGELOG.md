@@ -24,7 +24,12 @@
 
 - Fixed: on the phone, marking an open email read or unread, or starring it, failed with "Could not update the flag on the server". It now works in the reader and in conversations, Undo included, and a change made offline is sent once you are back online.
 - Fixed: on a phone, scrolling the sidebar with a finger on an account opened Copy address. A scroll now always ends a long press, there and on mail rows, folders and attachments.
-- Fixed: on the phone, a swipe from the left edge now goes back wherever there is a Back button: an open email, settings pages, chats, Notes to Self, Insights, Contacts and steps in a sheet. It works over the email itself too. On Android, the system Back does the same instead of leaving the app.
+- Changed: on the phone, an open email now follows your finger when you swipe back, with the list underneath. The swipe can start anywhere in the email, not only at the edge, and a quick flick counts.
+- Fixed: the radial menu always highlights the action under your finger, also when you touch it again after opening it. The center highlights nothing, and tapping it closes the menu. The email under the menu no longer slides along with your finger.
+- Fixed: on the iPhone Duo, Filters and view, menus, dialogs and other sheets no longer run under the clock at the right edge.
+- Fixed: on the open iPhone Duo held upright, Settings opened as an empty page.
+- Changed: on the phone, the buttons at the top of the sidebar and the Back and Close buttons in Settings look like the ones on the mail screen.
+- Fixed: on the phone, a swipe from the left edge now goes back wherever there is a Back button: settings pages, chats, Notes to Self, Insights, Contacts and steps in a sheet. On Android, the system Back does the same instead of leaving the app.
 - Fixed: on the phone, a newly added account said "No emails in this folder" while its mail was still being fetched. The list now shows it is loading until the first check ends, and opening a folder that was never fetched fetches it.
 - Fixed: the page shown after signing in with Google or Microsoft was too small to read on the phone. It now fits the screen, with a clear "You're signed in!".
 - Fixed: with the Move to folder list open, a tap on Delete or another action left the list open, over the next email. It now closes, and it never carries over to another email.

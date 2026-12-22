@@ -33,9 +33,13 @@ function dismiss(distance, size, velocity, fraction) {
   return 'cancel';
 }
 
+/** How far ahead (ms) a back swipe is judged: where the finger was heading, not only where it is. */
+const BACK_LOOKAHEAD = 200;
+
 /** `dx` and `velocity` are signed toward the committing side (the layer leaving). */
 export function backOutcome({ dx, width, velocity = 0 }) {
-  return dismiss(dx, width, velocity, BACK_FRACTION);
+  if (velocity <= -FLICK_VELOCITY) return 'cancel';
+  return dismiss(dx >= FLICK_MIN ? dx + velocity * BACK_LOOKAHEAD : dx, width, velocity, BACK_FRACTION);
 }
 
 /** Dragging a sheet down (`dy` positive) or the drawer to its edge (`dx` as its closing distance). */

@@ -104,6 +104,25 @@ describe('useViewportShift', () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
+  it('keeps a panel out from under the status cluster of a foldable, and only beside it', () => {
+    window.innerWidth = 466; window.innerHeight = 678;
+    const root = document.documentElement;
+    root.toggleAttribute('data-rail', true);
+    root.style.setProperty('--mv-rail', '84px');
+    root.style.setProperty('--mv-rail-top', '230px');
+    try {
+      stubGeometry(isPanel, { top: 100, left: 250, width: 200, height: 200 }, { width: 200, height: 200 });
+      const { getByTestId, unmount } = render(<Panel />);
+      expect(getByTestId('panel').dataset.viewportShift).toBe('-76,0');
+      unmount();
+      stubGeometry(isPanel, { top: 300, left: 250, width: 200, height: 200 }, { width: 200, height: 200 });
+      expect(render(<Panel />).getByTestId('panel').dataset.viewportShift).toBeUndefined();
+    } finally {
+      root.removeAttribute('data-rail');
+      root.removeAttribute('style');
+    }
+  });
+
   it('does nothing while disabled', () => {
     window.innerWidth = 1200; window.innerHeight = 800;
     stubGeometry(isPanel, { top: 700, left: 100, width: 160, height: 200 }, { width: 160, height: 200 });

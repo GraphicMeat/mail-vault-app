@@ -180,14 +180,14 @@ html[data-shell=mobile] .compact-drawer {
     min-width: 44px;
     min-height: 44px;
   }
+  /* The look of the home bar's buttons (responsive.css .compact-actions; duo.css on a foldable). */
   & .sidebar-header button {
-    border-radius: 50%;
+    border-radius: 12px;
     padding: 0;
+    color: var(--mail-text);
   }
-  & .sidebar-collapse-toggle {
-    background: var(--mail-surface-hover);
-  }
-  & :is(.sidebar-header, .sidebar-footer-actions, .sidebar-view-row, .sidebar-unified-icon) svg {
+  & .sidebar-header-tools { --nav-symbol: 20px; }
+  & :is(.sidebar-footer-actions, .sidebar-view-row, .sidebar-unified-icon) svg {
     width: 22px;
     height: 22px;
   }

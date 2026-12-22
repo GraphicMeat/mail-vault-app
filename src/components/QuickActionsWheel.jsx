@@ -30,6 +30,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { Popover } from "./ui/Popover";
+import { followFinger } from "./quickActionsFinger";
+import { haptic } from "../mobile/haptics";
 import { useT } from "./settings/views/viewContext";
 import { quickActionColorFor } from "../utils/quickActionColors";
 import { drawnQuickActions, groupRadialEntries, isQuickActionMark } from "../utils/quickActions";
@@ -65,6 +67,8 @@ const ARC_SLOT = 34;
 // it. A straight path from a category to its far arc items crosses its
 // neighbours' wedges.
 const ARC_SWAP_DELAY = 100;
+// The flat wheel's one ring.
+const RING = { outer: 50, inner: 24 };
 const WHEEL_SIZE = 304;
 const CATEGORY_WHEEL_SIZE = 400;
 export const CATEGORY_WHEEL = {
@@ -87,8 +91,8 @@ export function wedgeClip(index, count, ring = null) {
   const clip = ringClip(
     -90 + index * 360 / count + gap,
     -90 + (index + 1) * 360 / count - gap,
-    ring ? ring.outer : 50,
-    ring ? ring.inner : 24,
+    (ring || RING).outer,
+    (ring || RING).inner,
   );
   wedgeClipCache.set(key, clip);
   return clip;
@@ -543,6 +547,9 @@ export function QuickActionsConfigured({
     requestedInlineLimit,
   ]);
 
+  const byPointerRef = useRef(false);
+  const stopFingerRef = useRef(null);
+  useEffect(() => () => stopFingerRef.current?.(), []);
   const close = useCallback((restoreFocus = true) => {
     setAnchor(null);
     setAtPointer(false);
@@ -568,6 +575,11 @@ export function QuickActionsConfigured({
   }, [close]);
   useEffect(() => {
     if (opened) {
+      // The first wedge has the focus, for the arrow keys, but only a key shows it: the pointer
+      // that opened the wheel is somewhere else.
+      const panel = panelRef.current;
+      panel?.toggleAttribute("data-pointer", atPointer || byPointerRef.current);
+      panel?.addEventListener("keydown", () => panel.removeAttribute("data-pointer"), { once: true, capture: true });
       openingFocusRef.current = true;
       panelRef.current?.querySelector("button:not(:disabled)")?.focus();
       openingFocusRef.current = false;
@@ -618,6 +630,7 @@ export function QuickActionsConfigured({
   }, [openAt]);
   const open = (event) => {
     event.stopPropagation();
+    byPointerRef.current = event.detail > 0;
     setAtPointer(false);
     onOpenChange?.(true);
     const rect = event.currentTarget.getBoundingClientRect();
@@ -901,19 +914,46 @@ export function QuickActionsConfigured({
   );
   // Leaving a categorized wheel folds its arc away.
   const foldArc = categories ? () => radialArcRef.current?.open(null) : undefined;
-  // The see-through band between the inner ring and the wheel's edge is still
-  // the panel, so a click there would land nowhere: close the menu, as a
-  // click outside would. A click inside the inner disc (the center, a gap
-  // between wedges) stays a miss.
-  const panelClick = (event) => {
-    event.stopPropagation();
-    if (event.target !== event.currentTarget) return;
+  // How far from the center the pointer is, in % of the wheel, on the panel itself (else null).
+  const panelDistance = (event) => {
+    if (event.target !== event.currentTarget) return null;
     const rect = event.currentTarget.getBoundingClientRect();
-    const distance = Math.hypot(
+    return Math.hypot(
       event.clientX - (rect.left + rect.width / 2),
       event.clientY - (rect.top + rect.height / 2),
-    );
-    if (distance > rect.width * INNER_RING.outer / 100) close();
+    ) / rect.width * 100;
+  };
+  // The center closes the wheel, and so does the see-through band between a
+  // categorized wheel's inner ring and its edge, as a click outside would.
+  // A click in a gap between wedges stays a miss.
+  const ring = categories ? INNER_RING : RING;
+  const panelClick = (event) => {
+    event.stopPropagation();
+    const distance = panelDistance(event);
+    if (distance !== null && (distance < ring.inner || (categories && distance > ring.outer))) close();
+  };
+  const wheelProps = {
+    onClick: panelClick,
+    // The center lights nothing: no category stays open around it.
+    onMouseMove: categories ? (event) => {
+      const distance = panelDistance(event);
+      if (distance !== null && distance < ring.inner) foldArc();
+    } : undefined,
+    // A touch stays with what it landed on: follow the finger over the wedges. The wedge does not
+    // see the press: the lift runs it, and a menu item of the phone's would run it again.
+    onPointerDownCapture: (event) => {
+      if (event.pointerType !== "touch" || !event.isPrimary) return;
+      if (event.target.closest(".quick-action-radial-pages")) return;
+      event.stopPropagation();
+      stopFingerRef.current?.();
+      stopFingerRef.current = followFinger({
+        x: event.clientX,
+        y: event.clientY,
+        tap: event.target,
+        onHot: () => haptic.selection(),
+        onDismiss: () => close(),
+      });
+    },
   };
   if (inPlace) {
     return (
@@ -1012,7 +1052,7 @@ export function QuickActionsConfigured({
         aria-label={triggerText}
         onKeyDown={onMenuKeyDown}
         onMouseLeave={foldArc}
-        {...(categories ? { onClick: panelClick } : {})}
+        {...(radial ? wheelProps : {})}
         data-surface={surface}
         data-radial-layout={categories ? "categories" : undefined}
         data-quick-actions-preview={preview || undefined}

@@ -638,15 +638,18 @@ describe("QuickActions radial categories", () => {
     expect(centerLabel()).toBe("Archive");
   });
 
-  it("closes on a click in the empty band around the ring, not on one inside the disc", () => {
+  it("closes on a click in the center or in the empty band around the ring, not on one in a gap between wedges", () => {
     const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
       width: 360, height: 360, top: 0, left: 0, right: 360, bottom: 360, x: 0, y: 0, toJSON() {},
     });
     try {
       const menu = openWheel(actions());
-      fireEvent.click(menu, { clientX: 180, clientY: 180 });
+      fireEvent.click(menu, { clientX: 180, clientY: 90 });
       expect(trigger().getAttribute("aria-expanded")).toBe("true");
       fireEvent.click(menu, { clientX: 180, clientY: 6 });
+      expect(trigger().getAttribute("aria-expanded")).toBe("false");
+      fireEvent.click(trigger());
+      fireEvent.click(screen.getByRole("menu"), { clientX: 180, clientY: 180 });
       expect(trigger().getAttribute("aria-expanded")).toBe("false");
     } finally {
       rect.mockRestore();

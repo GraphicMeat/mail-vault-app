@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { followFinger } from '../quickActionsFinger';
+import { followFinger, shadowNextClick } from '../quickActionsFinger';
 
 // The finger that opened the wheel with a long press is still down: it slides over the wedges,
 // lifting on one runs it, and coming back to the centre (or lifting anywhere but a wedge) after
@@ -79,4 +79,43 @@ it('blocks touch scrolling with a listener that is in place before the finger la
   stop();
   stop = null;
   expect(touchmove()).toBe(false);
+});
+
+// Near the screen's edge the wheel cannot centre on the finger, which then starts on a wedge.
+it('lights the wedge the finger is already on, but a lift that never moved runs nothing', async () => {
+  const onDismiss = vi.fn();
+  under = wedge;
+  stop = followFinger({ x: 100, y: 100, onDismiss });
+  await vi.waitFor(() => expect(wedge.hasAttribute('data-hot')).toBe(true));
+  pointer('pointermove', 103, 102);
+  pointer('pointerup', 103, 102);
+  expect(wedge.onclick).not.toHaveBeenCalled();
+  expect(onDismiss).not.toHaveBeenCalled();
+});
+
+it('keeps the wedge lit over the hairline gap beside it', () => {
+  const wheel = document.createElement('div');
+  wheel.className = 'quick-actions-radial';
+  document.body.append(wheel);
+  document.elementFromPoint = (x) => (x >= 160 ? wedge : wheel);
+  stop = followFinger({ x: 100, y: 100 });
+  pointer('pointermove', 157, 100);
+  expect(wedge.hasAttribute('data-hot')).toBe(true);
+  pointer('pointermove', 130, 100);
+  expect(wedge.hasAttribute('data-hot')).toBe(false);
+  wheel.remove();
+});
+
+// The browser follows the hold's lift with a click of its own, on the wedge that is under it by then.
+it('swallows the click the browser makes of the lift, and lets the wheel run a wedge itself', () => {
+  let click;
+  const done = shadowNextClick({ addEventListener: (_, fn) => { click = fn; }, removeEventListener() {} });
+  const made = (isTrusted) => {
+    const e = { isTrusted, target: wedge, stopPropagation() {}, preventDefault: vi.fn() };
+    click(e);
+    return e.preventDefault.mock.calls.length;
+  };
+  expect(made(false)).toBe(0);
+  expect(made(true)).toBe(1);
+  done();
 });

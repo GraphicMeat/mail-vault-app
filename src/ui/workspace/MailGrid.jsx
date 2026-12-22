@@ -104,7 +104,8 @@ function Cell({
         onFire: (position) => {
           const face = faceRef.current;
           if (!face) return;
-          face.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerType: 'touch' }));
+          // Primary, or the row's own drag (motion ignores the rest) goes on under the wheel.
+          face.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerType: 'touch', isPrimary: true }));
           setPoint(position);
           // The finger is still down: it picks a wedge by sliding to it, or nothing by coming back
           // to the centre (quickActionsFinger.js), which closes the wheel as Escape does.

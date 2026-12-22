@@ -116,7 +116,7 @@ html:where([data-compact-workspace]) {
       width: 100% !important;
       min-height: 0 !important;
     }
-    & [data-mail-pane='reading']:not([data-split-mail]) > [data-mail-list],
+    & [data-mail-pane='reading']:not([data-split-mail], [data-swiping]) > [data-mail-list],
     & [data-mail-pane] > .mail-pane-divider {
       display: none;
     }
@@ -126,6 +126,27 @@ html:where([data-compact-workspace]) {
     & [data-mail-pane] > [data-mail-reader] {
       min-height: 0 !important;
       min-width: 0 !important;
+    }
+    /* A swipe back drags the open mail off the list (src/preview/swipeBack.js). */
+    & [data-mail-pane][data-swiping]:not([data-split-mail]) {
+      position: relative;
+      overflow: clip;
+      & > [data-mail-list] {
+        position: absolute;
+        inset: 0;
+      }
+      & > [data-mail-reader] {
+        position: relative;
+        z-index: 1;
+        background: var(--reader-paper, var(--mail-bg));
+        box-shadow: 0 0 24px #0003;
+      }
+    }
+    /* Sideways moves over an open mail are the swipe's; the browser keeps up and down. A box
+       that scrolls starts afresh, so each one says so. */
+    & [data-mail-pane='reading']:not([data-split-mail]) > [data-mail-reader],
+    & [data-mail-pane='reading']:not([data-split-mail]) > [data-mail-reader] :is(.email-reader, .thread-reader, .overflow-y-auto) {
+      touch-action: pan-y pinch-zoom;
     }
     & [data-split-mail] {
       flex-direction: row;

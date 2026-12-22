@@ -95,6 +95,7 @@ export const Popover = forwardRef(function Panel(
             ref={node}
             className={'review-panel border border-mail-border ' + (sheet ? 'review-sheet' : classes) + ' ' + className}
             style={sheet ? undefined : style}
+            data-fold-slot={sheet ? 'sheet' : undefined}
             data-capture-exclude=""
           >
             <Dialog
@@ -166,7 +167,7 @@ function flatten(children, prefix = '') {
 }
 
 // Keep non-menu content (palette, date picker, headings) outside the menu.
-const Actions = forwardRef(function Actions({ children, role, onKeyDown, ...props }, ref) {
+const Actions = forwardRef(function Actions({ children, role, onKeyDown, onClick, ...props }, ref) {
   const items = flatten(children);
   const isAction = (i) => i.type === MenuItem || i.props?.role?.startsWith('menuitem');
   const actions = items.filter(isAction);
@@ -235,7 +236,14 @@ const Actions = forwardRef(function Actions({ children, role, onKeyDown, ...prop
     </Menu>
   );
   return (
-    <div {...props} ref={ref} onClick={(e) => e.stopPropagation()}>
+    <div
+      {...props}
+      ref={ref}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick?.(e);
+      }}
+    >
       {first > 0 && controls.slice(0, first)}
       {actions.length > 0 && menu}
       {controls.slice(Math.max(first, 0))}

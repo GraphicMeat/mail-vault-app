@@ -270,7 +270,7 @@ html[data-shell='mobile'] .desk-sheet {
   --desk-height: var(--phone-height, 100dvh);
   padding-block-end: var(--phone-bottom);
   padding-inline-end: var(--safe-right, 0px);
-  width: min(100vw, calc(408px + var(--safe-right, 0px)));
+  width: min(100vw, calc(408px + var(--fold-clear, var(--safe-right, 0px))));
 }
 html[data-shell='mobile'] .desk-sheet-page > header {
   padding-top: max(18px, var(--safe-top, 0px));
