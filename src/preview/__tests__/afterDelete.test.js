@@ -5,6 +5,7 @@ import { useMobileStore } from '../../mobile/store';
 import { useMailStore as mail } from '../../stores/mailStore';
 import { useSearchStore } from '../../stores/searchStore';
 import { useSettingsStore as settings } from '../../stores/settingsStore';
+import { useNotesStore } from '../../stores/notesStore';
 import { useViewStore } from '../../stores/viewStore';
 import { publishVisibleMail } from '../../utils/visibleMail';
 import { connectPhone, reloadAccounts } from '../workspace';
@@ -220,4 +221,30 @@ it('opens a message of the open folder by its uid alone', async () => {
 it('says so when the message a place names is gone', async () => {
   const at = { accountId: 'a1', mailbox: 'Sent', uid: 99 };
   await expect(current().selectEmail(99, 'server', 'Sent', { ...at, header: at })).rejects.toThrow();
+});
+
+it('sends both of two deletes made at the same moment', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  await Promise.all([current().deleteEmailFromServer(key(1)), current().deleteEmailFromServer(key(2))]);
+  await toastEnds();
+  expect(applied.flatMap(([, , sent]) => sent).sort()).toEqual([1, 2]);
+});
+
+// A note is every copy of it, in Sent and in the Inbox, and no list need hold them: one delete, one Undo.
+it('deletes every copy of a note, and Undo keeps them all', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const card = { key: 'n', accountId: 'a1', copies: [{ accountId: 'a1', mailbox: 'INBOX', uid: 2 }, { accountId: 'a1', mailbox: 'Sent', uid: 9 }] };
+  const board = () => useNotesStore.setState({ isOpen: false, cards: [card], accounts: [{ accountId: 'a1', knownMailboxes: ['INBOX', 'Sent'] }] });
+  board();
+  await useNotesStore.getState().deleteCard(card);
+  expect(useNotesStore.getState().cards).toEqual([]);
+  expect(current().undo).toMatchObject({ canUndo: true, labelParams: { count: 2 } });
+  await current().runUndo();
+  await toastEnds();
+  expect(applied).toEqual([]);
+
+  board();
+  await useNotesStore.getState().deleteCard(card);
+  await toastEnds();
+  expect(applied).toEqual([['delete', 'INBOX', [2]], ['delete', 'Sent', [9]]]);
 });

@@ -15,6 +15,7 @@ import {useMobileStore as phone,MAX_APPLY} from '../mobile/store';
 import {daemonCall as rpc,listen,takeNotificationTap} from '../mobile/transport';
 import {body,connection,deskAccount,header,phoneAccount,refusal,sentHeaders} from './transport';
 import {createManualRefreshThrottle} from '../utils/manualRefreshThrottle';
+import {bindWorkflowPorts} from '../stores/workflowPorts';
 import {UNDO_TOAST_MS} from '../stores/slices/undoSlice';
 import {mailboxLabel} from '../utils/imapUtf7';
 import {errorKey} from '../mobile/errors';
@@ -198,6 +199,7 @@ function hold(groups,kind,target,count){
       clearTimeout(mine.timer);
       ids.forEach(id=>hidden.delete(id));
       await refresh();
+      await mine.after?.();
     }});
   mine.undoId=current().undo?.id;
 }
@@ -225,13 +227,20 @@ async function act(rows,kind,target,{clearSelection=true}={}){
   }
   const places=[...groups.values()];
   try{
-    if(kind==='delete'||kind==='move')await sendWaiting();
+    if(kind==='delete'||kind==='move')while(waiting)await sendWaiting();
     if(rows.length&&(kind==='move'||kind==='delete'&&!places.some(inTrash)))hold(places,kind,target,rows.length);
     else await apply(places,kind,target);
     if(kind==='delete'||kind==='purge')afterDelete(rows);
     if(kind==='move'&&rows.some(r=>keyOf(r)===current().selectedEmailId))current().closeEmail();
     if(clearSelection)current().clearSelection();
   }finally{await refresh()}
+}
+// The Notes board deletes each copy of a note by its place, all in one go: one delete, one Undo.
+let copies=null;
+function deleteCopy(uid,{accountId,mailboxOverride}){
+  copies??={rows:[],done:Promise.resolve().then(()=>{const {rows}=copies;copies=null;return act(rows,'delete',null,{clearSelection:false})})};
+  copies.rows.push({uid,_accountId:accountId,_mailbox:mailboxOverride});
+  return copies.done;
 }
 /** The row a place names, whatever folder is on screen: a list's, else the engine's. */
 async function rowAt({accountId,mailbox,uid}){
@@ -345,6 +354,9 @@ export async function connectPhone(){
   }
   // The engine queues the pass and answers at once: the icon follows its sync reports.
   const refreshNow=createManualRefreshThrottle(sync,syncSpinner());
+  bindWorkflowPorts({deleteEmailFromServer:deleteCopy,reloadListInView:refresh,
+    // `hold` made the offer; the board adds what else its Undo puts back.
+    setDeleteUndo:(_,{afterRestore})=>{if(waiting)waiting.after=afterRestore}});
   for(const name of ['saveEmailsLocally','removeLocalEmail','removeLocalEmails'])set({[name]:thenShowArchived(current()[name])});
   set({init:async()=>{},activateAccount:(id,path,{_backgroundRefresh:retry}={})=>retry?sync():navigate(id,path||'INBOX'),setActiveAccount:id=>navigate(id),
     setUnifiedInbox:(enabled,group)=>navigate(active(),'INBOX',enabled,group),
