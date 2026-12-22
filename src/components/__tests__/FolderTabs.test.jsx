@@ -199,6 +199,19 @@ describe('FolderTabs', () => {
     expect(within(menu).getByRole('menuitem', { name: t('sidebar.renameFolder') })).toBeTruthy();
   });
 
+  // Left open under the dialog, the panel took the first click on Create or
+  // Rename, and the first Escape.
+  it.each([
+    ['newSubfolder', 'nameDialog'], ['renameFolder', 'nameDialog'], ['moveFolder', 'moveDialog'],
+  ])('the panel closes when its folder menu opens a dialog (%s)', async (item, dialog) => {
+    render(<><FolderTabs /><FolderOps /></>);
+    fireEvent.click(overflow());
+    fireEvent.contextMenu(screen.getByRole('dialog', { name: t('sidebar.allFolders') }).querySelector('[data-path="Invoices"]'), { clientX: 5, clientY: 5 });
+    fireEvent.click(within(screen.getByTestId('folder-context-menu')).getByRole('menuitem', { name: t(`sidebar.${item}`) }));
+    expect(useFolderOpsStore.getState()[dialog]).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: t('sidebar.allFolders') })).toBeNull());
+  });
+
   it('the all folders panel has a New folder button', async () => {
     render(<><FolderTabs /><FolderOps /></>);
     fireEvent.click(overflow());

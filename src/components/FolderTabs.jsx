@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MoreHorizontal, Pin, X } from 'lucide-react';
 import '../styles/folder-tabs.css';
 import { useAccountStore } from '../stores/accountStore';
@@ -140,6 +140,10 @@ function FolderTabsRow({ onOpenMail }) {
     setPanel({ top: rect.bottom + 6, left: Math.max(8, Math.min(rect.right - PANEL_WIDTH, window.innerWidth - PANEL_WIDTH - 8)) });
   };
   const closePanel = () => setPanel(null);
+  // A dialog from the panel's folder menu takes its place: left open, the panel
+  // swallows the dialog's first click and first Escape.
+  const asking = useFolderOpsStore(s => !!(s.nameDialog || s.moveDialog || s.confirmDelete));
+  useEffect(() => { if (asking) setPanel(null); }, [asking]);
   const unseen = path => counts?.[path]?.unseen || 0;
   const openMenu = (node, at) => useFolderOpsStore.getState().openFolderMenu({ node, ...at, accountId });
   const chipMenu = box => event => {
