@@ -89,3 +89,32 @@ describe('ContactsAutocomplete', () => {
     expect(daemonCall).not.toHaveBeenCalled();
   });
 });
+
+// Compose minimizes on an Escape nobody took: an open list must take it.
+describe('Escape', () => {
+  it('closes the contacts list and goes no further', async () => {
+    vi.mocked(daemonCall).mockResolvedValue({ latest: [ANNA], popular: [] });
+    const behind = vi.fn();
+    document.addEventListener('keydown', behind);
+    render(<ContactsPickerButton value="" onChange={vi.fn()} fieldName="To:" />);
+    await act(async () => { fireEvent.click(screen.getByRole('button')); });
+    fireEvent.keyDown(screen.getByText('Anna Smith'), { key: 'Escape' });
+    expect(screen.queryByText('Anna Smith')).toBeNull();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(behind).toHaveBeenCalledTimes(1);
+    document.removeEventListener('keydown', behind);
+  });
+  it('closes the suggestions, which come back once the text changes', async () => {
+    vi.mocked(daemonCall).mockResolvedValue([ANNA]);
+    const behind = vi.fn();
+    document.addEventListener('keydown', behind);
+    const { rerender } = render(<Field value="an" onChange={vi.fn()} />);
+    await act(async () => { screen.getByTestId('to').focus(); });
+    fireEvent.keyDown(screen.getByTestId('to'), { key: 'Escape' });
+    expect(screen.queryByText('Anna Smith')).toBeNull();
+    expect(behind).not.toHaveBeenCalled();
+    await act(async () => { rerender(<Field value="ann" onChange={vi.fn()} />); });
+    expect(screen.getByText('Anna Smith')).toBeTruthy();
+    document.removeEventListener('keydown', behind);
+  });
+});

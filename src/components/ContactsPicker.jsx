@@ -12,6 +12,7 @@ import { Private } from './privacy/Private';
 import { usePrivateAttr } from '../hooks/usePrivacy';
 import { AccountAvatar } from './ui/AccountAvatar';
 import { useAccountImages } from '../hooks/useAccountImages';
+import { registerPopoverLayer } from '../hooks/useDialogA11y';
 import { firstLetter } from '../utils/firstLetter';
 
 const NO_LISTS = { latest: [], popular: [] };
@@ -103,7 +104,8 @@ export function ContactsPickerButton({ value, onChange, fieldName, boostAccountI
       if (popoverRef.current && !popoverRef.current.contains(e.target)) setOpen(false);
     };
     document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
+    const release = registerPopoverLayer(() => setOpen(false));
+    return () => { document.removeEventListener('mousedown', handler); release(); };
   }, [open]);
 
   const filtered = useDaemonAnswer(
@@ -241,6 +243,7 @@ export function ContactsAutocomplete({ value, onChange, inputRef, boostAccountId
   const activeAccountId = useMailStore(s => s.activeAccountId);
   const [highlight, setHighlight] = useState(0);
   const [focused, setFocused] = useState(false);
+  const [dismissed, setDismissed] = useState(null); // the token Escape closed the list for
 
   const effectiveBoost = boostAccountId || activeAccountId;
   const partial = getTrailingToken(value);
@@ -257,7 +260,10 @@ export function ContactsAutocomplete({ value, onChange, inputRef, boostAccountId
     [found, exclude],
   );
 
+  const listed = focused && matches.length > 0 && dismissed !== partial;
+
   useEffect(() => { setHighlight(0); }, [partial]);
+  useEffect(() => (listed ? registerPopoverLayer(() => setDismissed(partial)) : undefined), [listed, partial]);
 
   useEffect(() => {
     if (!inputRef?.current) return;
@@ -276,7 +282,7 @@ export function ContactsAutocomplete({ value, onChange, inputRef, boostAccountId
     if (!inputRef?.current) return;
     const el = inputRef.current;
     const onKey = (e) => {
-      if (!focused || matches.length === 0) return;
+      if (!listed) return;
       if (e.key === 'ArrowDown') { e.preventDefault(); setHighlight(h => Math.min(matches.length - 1, h + 1)); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlight(h => Math.max(0, h - 1)); }
       else if (e.key === 'Enter' || e.key === 'Tab') {
@@ -289,9 +295,9 @@ export function ContactsAutocomplete({ value, onChange, inputRef, boostAccountId
     };
     el.addEventListener('keydown', onKey);
     return () => el.removeEventListener('keydown', onKey);
-  }, [inputRef, focused, matches, highlight, value, onChange]);
+  }, [inputRef, listed, matches, highlight, value, onChange]);
 
-  if (!focused || matches.length === 0) return null;
+  if (!listed) return null;
 
   return (
     <div className="absolute left-12 top-full mt-1 w-[min(22rem,calc(100%-3rem))] bg-mail-surface
