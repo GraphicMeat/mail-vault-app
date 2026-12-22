@@ -66,7 +66,7 @@ export const Field = forwardRef(function Field(props, ref) {
     'aria-labelledby': props['aria-labelledby'],
   };
   const change = (next) => {
-    const target = { name, value: next == null ? '' : String(next), valueAsNumber: Number(next) };
+    const target = { name, type, value: next == null ? '' : String(next), valueAsNumber: Number(next) };
     onChange?.({ target, currentTarget: target });
   };
   if (type === 'search' && className === 'mv-search__input') {
