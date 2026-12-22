@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Popover, MenuItem } from '../ui/Popover';
 import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useAccountStore, getAccounts } from '../../stores/accountStore';
 import { useSettingsStore, hasPremiumAccess } from '../../stores/settingsStore';
@@ -28,7 +29,6 @@ async function loadAttachmentDeps() {
     _AttachmentItem = bar.AttachmentItem;
   }
 }
-import { motion, AnimatePresence } from 'framer-motion';
 import {
   Lock, Loader, Trash2, Archive, Clock, Sparkles, ChevronLeft, Paperclip,
 } from 'lucide-react';
@@ -809,50 +809,18 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
         {content}
       </div>
 
-      {/* Bulk Action Confirmation */}
-      <AnimatePresence>
-        {bulkAction && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="absolute inset-0 bg-black/40 flex items-center justify-center z-50 rounded-xl"
-            onClick={() => setBulkAction(null)}
-          >
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              onClick={e => e.stopPropagation()}
-              className="bg-mail-surface border border-mail-border rounded-xl p-6 max-w-sm mx-4"
-            >
-              <h3 className="text-lg font-semibold text-mail-text mb-2">
-                {bulkAction === 'delete' ? t('settings.cleanup.deleteEmails') : t('settings.cleanup.archiveEmails')}
-              </h3>
-              <p className="text-sm text-mail-text-muted mb-4">
-                {bulkAction === 'delete'
-                  ? t('settings.cleanup.willDeleteFromServer', { count: selectedIds.size })
-                  : t('settings.cleanup.willArchiveThenDelete', { count: selectedIds.size })}
-              </p>
-              <div className="flex justify-end gap-2">
-                <Button variant="secondary" className="bg-mail-bg"
-                  onClick={() => setBulkAction(null)}
-                >
-                  {t('common.cancel')}
-                </Button>
-                <button
-                  onClick={() => handleBulkAction(bulkAction)}
-                  className={`px-4 py-2 text-sm text-white rounded-lg transition-colors ${
-                    bulkAction === 'delete' ? 'bg-mail-danger-fill hover:bg-mail-danger' : 'bg-mail-accent-fill hover:bg-mail-accent-hover'
-                  }`}
-                >
-                  {bulkAction === 'delete' ? t('common.delete') : t('common.archive')}
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <ConfirmDialog
+        isOpen={bulkAction !== null}
+        onClose={() => setBulkAction(null)}
+        onConfirm={() => handleBulkAction(bulkAction)}
+        destructive={bulkAction === 'delete'}
+        title={bulkAction === 'delete' ? t('settings.cleanup.deleteEmails') : t('settings.cleanup.archiveEmails')}
+        description={bulkAction === 'delete'
+          ? t('settings.cleanup.willDeleteFromServer', { count: selectedIds.size })
+          : t('settings.cleanup.willArchiveThenDelete', { count: selectedIds.size })}
+        confirmLabel={bulkAction === 'delete' ? t('common.delete') : t('common.archive')}
+        cancelLabel={t('common.cancel')}
+      />
     </div>
   );
 }

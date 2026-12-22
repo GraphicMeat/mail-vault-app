@@ -502,7 +502,7 @@
     "src/components/settings/BehaviorSettings.jsx": "5-d2b8d8a14c14724acacf",
     "src/components/settings/BillingIssuesDialog.jsx": "7-73e08f153fa4a5cecb6c",
     "src/components/settings/BillingSettings.jsx": "26-74bbc64a894a478c159d",
-    "src/components/settings/CleanupSettings.jsx": "28-09047c8ab02194385aa0",
+    "src/components/settings/CleanupSettings.jsx": "25-5fa5e9fd80e913a9f27c",
     "src/components/settings/ColorSchemeSettings.jsx": "1-51153ee30c8faec15144",
     "src/components/settings/ComposeOpenMode.jsx": "3-905a3299cca34dc57bde",
     "src/components/settings/DaemonAlwaysOn.jsx": "2-bb8e5810f2a113525823",

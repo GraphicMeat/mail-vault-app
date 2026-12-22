@@ -33,6 +33,7 @@ vi.mock('@tanstack/react-virtual', () => ({
 }));
 
 import { CleanupView } from '../CleanupSettings';
+import { Dialog } from '../../ui/Dialog';
 import { useMailStore } from '../../../stores/mailStore';
 import { useSettingsStore } from '../../../stores/settingsStore';
 import * as classification from '../../../services/classificationService';
@@ -74,6 +75,22 @@ afterEach(() => {
   useMailStore.setState(mailState, true);
   useSettingsStore.setState(settingsState, true);
   vi.unstubAllGlobals();
+});
+
+// Its own overlay was no layer of the Settings dialog: Escape closed all of Settings.
+it('Escape on the bulk question closes the question only', async () => {
+  const onClose = vi.fn();
+  render(<Dialog open onClose={onClose} aria-label="Settings"><CleanupView /></Dialog>);
+  await screen.findByText(item.subject);
+  fireEvent.click(screen.getByText(/^Select All/));
+  fireEvent.click(await screen.findByText(/^Archive \(1\)/));
+  const question = await screen.findByRole('alertdialog');
+  expect(question.textContent).toContain('Archive emails?');
+  expect(question.contains(document.activeElement)).toBe(true);
+  fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(onClose).not.toHaveBeenCalled();
+  expect(bulkOperationManager.start).not.toHaveBeenCalled();
 });
 
 describe('Cleanup account reads', () => {
@@ -149,7 +166,7 @@ describe('Cleanup account reads', () => {
     await screen.findByText(item.subject);
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: `${action} (1)` }));
-    const confirmation = screen.getByRole('heading', { name: `${action} emails?` }).parentElement;
+    const confirmation = screen.getByRole('alertdialog', { name: `${action} emails?` });
     expect(within(confirmation).getByText(says)).toBeTruthy();
     fireEvent.click(within(confirmation).getByRole('button', { name: action, exact: true }));
     await waitFor(() => expect(bulkOperationManager.start).toHaveBeenCalledWith({
@@ -168,7 +185,7 @@ describe('Cleanup account reads', () => {
     await screen.findByText(item.subject);
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: 'Archive (1)' }));
-    const confirmation = screen.getByRole('heading', { name: 'Archive emails?' }).parentElement;
+    const confirmation = screen.getByRole('alertdialog', { name: 'Archive emails?' });
     fireEvent.click(within(confirmation).getByRole('button', { name: 'Archive', exact: true }));
   };
   const uncertain = 'Message identity is uncertain. Refresh the folder before trying again.';
