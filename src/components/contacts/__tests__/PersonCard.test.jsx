@@ -57,6 +57,17 @@ beforeEach(() => h.s.setState(h.fresh(), true));
 afterEach(cleanup);
 
 describe('PersonCard', () => {
+  // lucide's own `none` gives way to any `fill` prop, `undefined` too: the svg then has none and draws solid black.
+  it('draws a toggle that is off as an outline', async () => {
+    const { Star } = await vi.importActual('lucide-react');
+    select({ ...CARD, vip: true });
+    render(<PersonCard onOpenMail={() => {}} />);
+    const fills = ['vip', 'pinned', 'blocked'].map(key => screen.getByTestId(`toggle-${key}`).querySelector('svg')?.dataset.fill);
+    expect(fills).toEqual(['currentColor', 'none', 'none']);
+    cleanup();
+    expect(render(<Star fill={undefined} />).container.firstChild.getAttribute('fill')).toBeNull();
+  });
+
   it('shows the name, the received/sent/cc breakdown and first and last dates', () => {
     select(CARD, { stats: { p1: { received: 3, sentTo: 1, cc: 2, firstMs: 1000, lastMs: 2000 } } });
     render(<PersonCard />);
@@ -165,7 +176,7 @@ describe('PersonCard', () => {
     select({ ...CARD, vip: true, pinned: false });
     render(<PersonCard />);
     expect(screen.getByTestId('toggle-vip').querySelector('svg')?.getAttribute('data-fill')).toBe('currentColor');
-    expect(screen.getByTestId('toggle-pinned').querySelector('svg')).toBeNull();
+    expect(screen.getByTestId('toggle-pinned').querySelector('svg')?.getAttribute('data-fill')).toBe('none');
   });
 
   it('a new card object for the same contact keeps unsaved edits', () => {

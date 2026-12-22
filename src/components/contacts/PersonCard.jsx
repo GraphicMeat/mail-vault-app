@@ -22,7 +22,7 @@ function Header({ card }) {
   const toggle = (key, Icon, label, fillable = true) => (
     <button type="button" data-testid={`toggle-${key}`} aria-pressed={!!card[key]} title={label} aria-label={label}
       onClick={() => update(card.id, { [key]: !card[key] })}>
-      <Icon size={16} fill={fillable && card[key] ? 'currentColor' : undefined} />
+      <Icon size={16} fill={fillable && card[key] ? 'currentColor' : 'none'} />
     </button>
   );
   return (
