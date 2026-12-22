@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- Fixed: in the account tree, clicking a group's name no longer unfolds its folders. A group's folders now open and close with its accounts.
+- Fixed: on macOS, the close and zoom buttons of the compose window sat too high until the window was resized.
+- Fixed: some emails, such as shop order confirmations, showed a table column squeezed to one letter per line.
+- Changed: the phone's archive is kept as ordinary files in folders named after the account and mail folder, so if MailVault's database is ever damaged and rebuilt, archived mail is listed again once the account is added back.
+- Fixed: on the phone, a database damaged in its list of pending actions stopped MailVault from opening it. It is now rebuilt.
+- Fixed: Delete everywhere counted emails as failed while MailVault was still going to delete them. A folder that could not be read for a moment is read again, the delete is retried on its own, and only what still fails after that is reported.
+- Fixed: a message deleted from the server could show as still on the server when you went back to its folder, if your vault had kept a copy.
+- Fixed: on the phone, a setting changed for the first time, such as Attachment reminder, was back to its old value after a restart.
+- Fixed: the Review all button in the delete sheet had square corners.
+- Changed: updated the OpenPGP library, which fixes a published weakness in one of its parts.
+- Added: Not spam, on mail in the spam folder, desktop and phone: one click in the list, the open email or a selection moves it back to the Inbox.
 - Added: Archive works on the phone. The whole message is downloaded into MailVault's own storage on the phone and stays readable there, attachments included, even offline or after it is deleted from the server. Unarchive removes it, and Settings, Storage counts it.
 - Added: Export .eml, for archived messages, on desktop and phone: in the row menu, the open email and the selection bar. The desktop saves the original message file where you choose, the phone opens the share sheet.
 - Fixed: on the phone, Archive, Unarchive and Delete everywhere were offered but did nothing or failed. They now work in the list, the reader and a selection.
