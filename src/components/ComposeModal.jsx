@@ -978,7 +978,8 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     handleDetach().then(ok => { if (!ok && aliveRef.current) setAutoDetach(false); });
   }, [autoDetachTick, autoDetach, preparationReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const contextCollapsed = Boolean(contextHtml && showContext && contentWidth < 564);
+  // The phone never needs the two columns: it stacks the original under the message (responsive.css).
+  const contextCollapsed = Boolean(contextHtml && showContext && contentWidth < 564) && !import.meta.env.ARIA_PHONE;
   const layoutWidth = Number.isFinite(contentWidth) ? contentWidth : 896;
   // Neither side of the split may go below 10% of the layout.
   const clampSplit = ratio => Math.min(0.9, Math.max(0.1, ratio));

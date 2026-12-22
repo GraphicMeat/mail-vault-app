@@ -10,7 +10,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { savedDraftReply } from '../../test/draftReply';
 import React from 'react';
-import { act, render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, cleanup, waitFor, fireEvent, within } from '@testing-library/react';
 import { pickEmail } from '../../test/pickEmail';
 
 const { stageOutgoing, saveLocalDraft, readAttachments } = vi.hoisted(() => ({
@@ -638,6 +638,28 @@ describe('the quoted original in a reply', () => {
       expect(screen.getByTestId('compose-split-quarter').getAttribute('aria-pressed')).toBe('false');
     } finally {
       width.mockRestore();
+    }
+  });
+
+  // The phone stacks the original under the message (responsive.css). Taken for a window too narrow
+  // for two columns, it kept an empty 48px strip beside the form and showed no original.
+  it('shows the original on a phone-wide compose, not an empty strip', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function () {
+      return this.dataset.testid === 'compose-content' ? 402 : 0;
+    });
+    try {
+      openReply(original);
+      await screen.findByTestId('compose-context');
+      // The preparation itself is mocked for the desktop bridge: only the layout is the phone's.
+      vi.stubEnv('ARIA_PHONE', 'true');
+      fireEvent.click(screen.getByTestId('compose-context-toggle'));
+      fireEvent.click(screen.getByTestId('compose-context-toggle'));
+      const context = screen.getByTestId('compose-context');
+      expect(context.className).toContain('compose-context-aside');
+      expect(within(context).getByTestId('compose-quoted')).toBeTruthy();
+    } finally {
+      width.mockRestore();
+      vi.unstubAllEnvs();
     }
   });
 

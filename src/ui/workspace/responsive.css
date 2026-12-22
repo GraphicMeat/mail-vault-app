@@ -246,6 +246,8 @@ html:where([data-compact-workspace]) {
     &
       :is(
         [data-testid='compose-resize'],
+        [data-testid='compose-split-half'],
+        [data-testid='compose-split-quarter'],
         [data-testid='compose-window-resize'],
         [data-testid='settings-detach'],
         [data-testid='compose-detach'],

@@ -107,6 +107,8 @@ html[data-shell=mobile][data-phone-keyboard] {
     max-height: calc(var(--phone-height) - var(--safe-top, env(safe-area-inset-top)));
     padding-bottom: 14px;
   }
+  /* Typing needs the height: the original is back when the keyboard goes. */
+  & .compose-context-aside { display: none; }
   & .compose-window .compose-footer { padding: 4px 8px; gap: 2px; }
   & .compose-window .compose-footer > div:last-child { display: flex; width: auto; gap: 4px; }
   & .compose-window .compose-footer > div:first-child { gap: 0; }
