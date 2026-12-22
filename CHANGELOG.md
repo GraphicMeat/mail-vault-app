@@ -8,6 +8,7 @@
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
 - New: use a font already installed on your computer as the app font. Settings > Appearance > Text > Fonts on this computer lists them all, each previewed as an email in the message list, with search. Nothing is downloaded.
 - Fixed: a drop-down list, such as the account picker, could open again right after you picked from it.
+- Fixed: mail without a sender no longer adds "Unknown" to the contacts you can write to.
 - Fixed: Escape on the Email Cleanup delete or archive question closed all of Settings. It now closes only the question.
 - Fixed: Backup Schedule said an account had no mail on this computer when it had been backed up but never opened.
 - Fixed: Back up all accounts now said Backup complete after the first account, with only that account's count. It now waits for the last one and counts them all.

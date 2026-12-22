@@ -43,7 +43,7 @@ pub fn merge(per_account: &[(String, Vec<Entry>)], own: &[String]) -> Vec<Contac
     for (account, entries) in per_account {
         for e in entries {
             let address = e.address.trim().to_lowercase();
-            if !address.contains('@') || own.contains(&normalize_identity(&address)) {
+            if !address.contains('@') || address == crate::imap::NO_SENDER || own.contains(&normalize_identity(&address)) {
                 continue;
             }
             let name = e.name.trim();
@@ -272,5 +272,12 @@ mod tests {
         }
         assert_eq!(n.iter().filter(|x| *x == "Ann Lee").count(), 1);
         assert!(!n.iter().any(|x| x.trim().is_empty()));
+    }
+
+    #[test]
+    fn mail_without_a_from_line_makes_no_contact() {
+        let per = [("a1".to_string(), vec![e(crate::imap::NO_SENDER, "Unknown", 3, 9), e("ann@x.io", "Ann", 1, 5)])];
+        let all = merge(&per, &[]);
+        assert_eq!(all.iter().map(|c| c.address.as_str()).collect::<Vec<_>>(), ["ann@x.io"]);
     }
 }
