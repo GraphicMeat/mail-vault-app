@@ -72,7 +72,8 @@ export async function submit(snapshot,account){
   if(/<img\b/i.test(snapshot.body||''))throw new Error('Attach pictures as files on mobile.');
   const {htmlToText}=await import('../utils/editorHtml');
   const text=htmlToText(snapshot.body||'')+(snapshot._quotedHtml?'\n\n'+htmlToText(snapshot._quotedHtml):'');
-  const draft=snapshot._scheduleDraft;
+  // The snapshot always holds the picker's draft; only an armed plan makes it a time to send at.
+  const draft=snapshot._sendPlan?snapshot._scheduleDraft:null;
   const sendAtMs=draft?(draft.minutes?Date.now()+draft.minutes*60000:zonedTimeToEpoch(draft.localTime,draft.tz)):undefined;
   if(draft&&!(sendAtMs>Date.now()))throw new Error('scheduled.picker.pastTime');
   const result=await daemonCall('mobile.compose.send',{accountId:account.id,from:snapshot._fromAddress||account.email,
