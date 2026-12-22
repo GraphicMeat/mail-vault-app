@@ -208,9 +208,9 @@ export function buildEmailIframeHtml({ bodyHtml, themeTag = 'light', extraHead =
   // The mail's own dark variant is suppressed in BOTH themes: rendered light it
   // paints black on black, rendered dark it leaves Dark Reader nothing light to
   // invert.
-  const body = keepImageProportions(neutralizeEmailDarkScheme(
+  const body = keepWordsWhole(keepImageProportions(neutralizeEmailDarkScheme(
     themeTag === 'dark' ? flattenNearWhiteBackgrounds(stripInlineColorImportant(bodyHtml)) : bodyHtml
-  ));
+  )));
 
   // The CSP <meta> is the FIRST element in <head> so it governs everything that
   // follows — the mail's inline handlers and any <script> it carries in the
@@ -281,6 +281,20 @@ export function getContextMenuColors() {
     itemColor: '#333333',
     itemHoverBg: '#f3f4f6',
   };
+}
+
+// Order and invoice templates set `word-break: break-word` (or `break-all`,
+// `overflow-wrap: anywhere`) on cells. Each lets a column shrink to one letter,
+// and our shrink-to-fit tables then do it ("453,00 €" printed downwards).
+// Without them a column is at least as wide as its longest word. A mail with a
+// very long word (a bare URL) keeps its rules, or that word would widen the
+// table past the pane.
+const SQUEEZE_RE = /(word-break\s*:\s*break-(?:word|all)|overflow-wrap\s*:\s*anywhere)(\s*!important)?/gi;
+export function keepWordsWhole(html) {
+  if (!html || !/break-(?:word|all)|anywhere/i.test(html)) return html;
+  const text = html.replace(/<(style|script)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>|&nbsp;/g, ' ');
+  if (/\S{40}/.test(text)) return html;
+  return html.replace(SQUEEZE_RE, (rule) => (/^word-break/i.test(rule) ? 'word-break:normal' : 'overflow-wrap:break-word'));
 }
 
 // CSS lengths an aspect ratio can be built from. A relative width (%, em) has
