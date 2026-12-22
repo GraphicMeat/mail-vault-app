@@ -45,6 +45,14 @@ describe('the first-run steps', () => {
     expect(onboardingSteps(0)).toEqual(['splash', 'storage', 'account']);
   });
 
+  // The phone keeps its mail in the app: it has no mail or backup folder to pick, and its Download
+  // mode is the desktop's.
+  it('leave out where the mail lives on the phone', () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
+    expect(onboardingSteps(0)).toEqual(['splash', 'account']);
+    vi.unstubAllEnvs();
+  });
+
   it('are the splash alone on a replay with accounts', () => {
     expect(onboardingSteps(2)).toEqual(['splash']);
   });

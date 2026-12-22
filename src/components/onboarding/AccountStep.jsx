@@ -67,7 +67,7 @@ export function AccountStep({ onAdded, onSkip }) {
   const [showModal, setShowModal] = useState(false);
 
   return (
-    <OnboardingScreen className="onboarding-account" title={t('onboarding.privacyTitle')} subtitle={t('onboarding.privacySubtitle')}
+    <OnboardingScreen className="onboarding-account" title={t('onboarding.privacyTitle')} subtitle={t(import.meta.env.ARIA_PHONE ? 'mobile.onboarding.trustLine' : 'onboarding.privacySubtitle')}
       secondary={<Button variant="ghost" size="sm" onClick={onSkip} data-testid="onboarding-skip-account">
         {t('onboarding.skipAccount')}
       </Button>}
@@ -95,7 +95,8 @@ export function AccountStep({ onAdded, onSkip }) {
         })}
       </div>
 
-      <div data-testid="onboarding-keychain-notice"
+      {/* iOS and Android ask nothing for the app's own secrets. */}
+      {!import.meta.env.ARIA_PHONE && <div data-testid="onboarding-keychain-notice"
            className="bg-mail-warning/10 border border-mail-warning/20 rounded-lg p-3">
         <div className="flex items-start gap-2">
           <Key size={14} className="text-mail-warning flex-shrink-0 mt-0.5" />
@@ -104,7 +105,7 @@ export function AccountStep({ onAdded, onSkip }) {
             <p className="text-xs text-mail-text-on-tint">{t('onboarding.chooseAlwaysAllow')}</p>
           </div>
         </div>
-      </div>
+      </div>}
 
      </div>
 

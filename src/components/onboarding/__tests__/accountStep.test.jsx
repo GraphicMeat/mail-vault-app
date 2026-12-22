@@ -83,3 +83,15 @@ describe('onboarding account step', () => {
     expect(src).toMatch(/onSuccess=\{/);
   });
 });
+
+// The phone has no keychain prompt and is no computer.
+describe('onboarding account step on the phone', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it('talks about this phone and warns of no keychain prompt', () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
+    render(<AccountStep onAdded={() => {}} />);
+    expect(screen.queryByTestId('onboarding-keychain-notice')).toBeNull();
+    expect(screen.getByText('Your mail goes straight from your provider to this phone.')).toBeTruthy();
+    expect(screen.queryByText(/this computer/)).toBeNull();
+  });
+});

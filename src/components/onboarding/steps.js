@@ -8,5 +8,7 @@
  * its default and stays in Settings.
  */
 export function onboardingSteps(accountCount) {
-  return accountCount > 0 ? ['splash'] : ['splash', 'storage', 'account'];
+  if (accountCount > 0) return ['splash'];
+  // The phone keeps its mail in the app: there is no folder to pick.
+  return import.meta.env.ARIA_PHONE ? ['splash', 'account'] : ['splash', 'storage', 'account'];
 }
