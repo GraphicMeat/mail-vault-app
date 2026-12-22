@@ -91,12 +91,13 @@ const mustRedact = (redact) => !!redact || usePrivacyStore.getState().enabled;
  * message's real popover, in the app window); `links` adds the links list
  * (card only). `width` is the card's email column in CSS px (card only).
  * `hideTo` leaves the To row off the header (card) or out of the shot (app window).
+ * `foldQuotes` leaves the quoted earlier emails out, as the reader folds them (card only).
  * `marks` are the user's clicks on the image, `{ [wordKey]: 'show' | 'hide' }`:
  * show leaves a word readable that the detector masks, hide masks one it missed
  * (even with `redact` off). `hitMap` (default on) puts `mvWords` on the content: every
  * word's rects and whether it is masked, for the next click.
  */
-export async function buildSocialContent(message, { content, redact, dict, theme, mailTheme, revealSender, senderDetails, links, width, hideTo, marks, hitMap = true } = {}) {
+export async function buildSocialContent(message, { content, redact, dict, theme, mailTheme, revealSender, senderDetails, links, width, hideTo, foldQuotes, marks, hitMap = true } = {}) {
   const dated = { ...message, date: asDate(message.date) };
   const red = mustRedact(redact);
   const base = red ? dictionaryWithReveal(dict ?? await socialDictionary(dated), dated, { redact: red, revealSender }) : null;
@@ -119,7 +120,7 @@ export async function buildSocialContent(message, { content, redact, dict, theme
   const masks = [];
   const hooks = hitMap ? { onText: (span, original) => { span.setAttribute('data-mv-i', String(masks.push(original) - 1)); } } : undefined;
   const prepared = await prepareSocialMessage(dated, {
-    mirror: true, redact: active ? { dict: d, format: 'image', hooks } : null, details: !!senderDetails, links: !!links,
+    mirror: true, redact: active ? { dict: d, format: 'image', hooks } : null, details: !!senderDetails, links: !!links, foldQuotes: !!foldQuotes,
   });
   const extrasHtml = [
     prepared.details && senderDetailsHtml(prepared.details),
@@ -217,7 +218,7 @@ export async function buildSocialExport({ message, options }) {
     const content = await buildSocialContent(dated, {
       content: options.content, redact, dict, theme, mailTheme: options.mailTheme ?? theme,
       revealSender: options.revealSender, senderDetails: options.senderDetails, links: options.links,
-      width: options.width, hideTo: options.hideTo, marks: options.marks, hitMap: false,
+      width: options.width, hideTo: options.hideTo, foldQuotes: options.foldQuotes, marks: options.marks, hitMap: false,
     });
     lap('social-content');
     const watermark = await loadBrand(options);

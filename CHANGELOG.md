@@ -148,6 +148,7 @@
 - Changed: on the phone, the "Your mail has a place to land" screen has no close button; Continue to MailVault (or Back) leaves it.
 - Changed: the installer disk image shows the MailVault icon.
 - IMAP commands no longer wait on the network between their pieces (`TCP_NODELAY`), so mail downloads faster, most on Linux and Android. The phone's background download also pauses less while you act on messages.
+- Added: Hide quoted text in the Social export. The image leaves out the earlier emails quoted in a reply, the way the open email does.
 
 ## [2.28.1] - 2026-12-21
 

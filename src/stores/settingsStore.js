@@ -96,6 +96,7 @@ export const DEFAULT_SOCIAL_EXPORT = Object.freeze({
   mailTheme: null, // the mail body (card, or the app window's reader): 'light' | 'dark', null follows the Appearance
   width: EMAIL_WIDTH.default, // the card's email column, CSS px
   hideTo: false, // leaves the To row off the card's header
+  foldQuotes: false, // the card without the quoted earlier emails, as the reader folds them
   brand: 'default', // the maker's lockup under the card: 'default' | 'none' | 'image' (brandImage in its place)
   brandImage: null, // an own picture as an image data URL; kept while another brand is picked
 });
@@ -110,6 +111,7 @@ export const normalizeSocialExport = (value) => {
   out.links = out.links === true;
   out.width = normalizeEmailWidth(out.width);
   out.hideTo = out.hideTo === true;
+  out.foldQuotes = out.foldQuotes === true;
   if (!/^data:image\/(png|jpeg|webp|gif);base64,/i.test(out.brandImage ?? '')) out.brandImage = null;
   if (out.brand !== 'none' && !(out.brand === 'image' && out.brandImage)) out.brand = 'default';
   return out;

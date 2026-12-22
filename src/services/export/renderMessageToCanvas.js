@@ -5,7 +5,8 @@ import { getActiveBodyRenderer } from '../../components/email/bodyRendererRegist
 import { collectWords } from './social/wordHits';
 
 // The export frame gets no allow-scripts unless the caller asks (`sandbox`).
-// Quotes and signatures are expanded by building the document that way, so
+// Quotes and signatures are expanded, or already left out of the body (a
+// social card's Hide quoted text), by building the document that way, so
 // there is nothing left for a script to do, and an email's own script must
 // not run just because we are rendering it. The one asker is a dark social
 // card, which pins a nonce-only CSP so just Dark Reader's own tags can run.

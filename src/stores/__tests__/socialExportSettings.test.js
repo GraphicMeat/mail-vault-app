@@ -127,6 +127,12 @@ describe('social export branding and To row', () => {
     expect(merge({ hideTo: true }).hideTo).toBe(true);
     for (const junk of ['true', 1, {}, null, undefined]) expect(merge({ hideTo: junk }).hideTo).toBe(false);
   });
+
+  it('foldQuotes is a boolean, off unless true', () => {
+    expect(DEFAULT_SOCIAL_EXPORT.foldQuotes).toBe(false);
+    expect(merge({ foldQuotes: true }).foldQuotes).toBe(true);
+    expect(merge({ foldQuotes: 1 }).foldQuotes).toBe(false);
+  });
 });
 
 describe('social export radius migration (v15 -> v16)', () => {

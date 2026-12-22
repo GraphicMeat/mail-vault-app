@@ -13,6 +13,9 @@ import { getEmailBodyContent } from '../../utils/emailIframeTemplate';
 import { stripGoogleFontImports } from '../../utils/mailFonts';
 import { trace } from './exportTrace';
 import { plainTextBodyHtml } from '../../utils/mailto';
+import { splitQuotedContent } from '../../utils/quoteFolding';
+import { quoteFoldTargets, signatureFoldTargets, styleQuoteToggle, SIGNATURE_TOGGLE_CSS } from '../../utils/foldDetection';
+import { t } from '../../i18n/index.js';
 import { send } from '../transport';
 import { redactMessageForExport, redactBodyForExport, redactLabel, barText } from './exportRedact';
 import { senderDetailsModel, maskSenderDetails } from './social/senderDetails';
@@ -90,10 +93,40 @@ function rawBodyHtml(message) {
   return stripGoogleFontImports(getEmailBodyContent(replaceCidUrls(source, message.attachments)));
 }
 
+// The raw body folded as the reader shows it: its own detection, fold marks and
+// signature setting. What is folded comes out, not hidden: nothing of it is
+// fetched, listed, masked or drawn.
+function foldedBodyHtml(message) {
+  let raw;
+  if (message.html) raw = rawBodyHtml(message);
+  else {
+    // Plain text has no quote element to find, so the thread view's splitter names one.
+    const { newContent, quotedContent } = splitQuotedContent(message.text || message.textBody);
+    raw = plainTextBodyHtml(newContent) + (quotedContent ? `<blockquote>${plainTextBodyHtml(quotedContent)}</blockquote>` : '');
+  }
+  const doc = new DOMParser().parseFromString(`<body>${raw}</body>`, 'text/html');
+  quoteFoldTargets(doc).forEach((el) => {
+    const mark = doc.createElement('div');
+    styleQuoteToggle(mark, false); // light: a dark card's Dark Reader recolors it with the mail
+    mark.textContent = '⋯';
+    el.replaceWith(mark);
+  });
+  const { signatureDisplay } = useSettingsStore.getState();
+  if (signatureDisplay !== 'always-show') {
+    signatureFoldTargets(doc).forEach((el) => {
+      if (signatureDisplay === 'always-hide') { el.remove(); return; }
+      const mark = doc.createElement('div');
+      mark.style.cssText = SIGNATURE_TOGGLE_CSS;
+      mark.textContent = `▸ ${t('util.iframeQuoteFolding.showSignature')}`;
+      el.replaceWith(mark);
+    });
+  }
+  return doc.body.innerHTML;
+}
+
 // The body a message contributes to an export: CID images resolved, executable
 // content stripped, remote content mirrored when the user asked for it.
-async function prepareBody(message, mirror, fetchAsset, totals) {
-  const raw = rawBodyHtml(message);
+async function prepareBody(raw, mirror, fetchAsset, totals) {
   const safe = sanitizeForExport(raw);
   if (!mirror) return safe;
   const { html, stats } = await mirrorRemoteAssets(safe, { fetchAsset, caps: DEFAULT_CAPS });
@@ -174,15 +207,17 @@ const stemOf = (fileName) => fileName.replace(/\.[^.]+$/, '');
  * dictionary, as in buildExport. `details` and `links` ask for the card's
  * sender-details model and links list, both worked out from the unredacted
  * message and body (the verdicts need the real text; redaction strips every
- * href) and masked afterwards when redacting.
+ * href) and masked afterwards when redacting. `foldQuotes` leaves the quoted
+ * earlier emails out, as the reader does.
  */
-export async function prepareSocialMessage(message, { mirror = true, redact = null, fetchAsset = fetchAssetViaTauri, details = false, links = false } = {}) {
+export async function prepareSocialMessage(message, { mirror = true, redact = null, fetchAsset = fetchAssetViaTauri, details = false, links = false, foldQuotes = false } = {}) {
   const dated = message.date instanceof Date ? message : { ...message, date: asDate(message.date) };
   const location = resolveEmailLocation(dated, useMailStore.getState());
   const full = await hydrateInlineImages(await hydrate(dated), location?.accountId, location?.mailbox);
   const accountEmail = accountEmailOf(dated, useMailStore.getState());
   const totals = { mirrored: 0, failed: 0, pixelsRemoved: 0, bytes: 0 };
-  const body = await prepareBody(full, mirror, url => fetchAsset(url, accountEmail), totals);
+  const rawBody = foldQuotes ? foldedBodyHtml(full) : rawBodyHtml(full);
+  const body = await prepareBody(rawBody, mirror, url => fetchAsset(url, accountEmail), totals);
   // The reader's header fields: a body read may not carry what the row did.
   const sender = {
     ...full,
@@ -192,7 +227,6 @@ export async function prepareSocialMessage(message, { mirror = true, redact = nu
     authenticationResults: full.authenticationResults ?? dated.authenticationResults,
   };
   const model = details ? senderDetailsModel(sender, await verifySender(sender)) : null;
-  const rawBody = links ? rawBodyHtml(full) : '';
   if (!redact) return { message: full, plainMessage: full, body, details: model, links: links ? await collectSocialLinks(rawBody) : null };
   const dict = unionDictionaries(redact.dict, buildNameDictionary({ names: collectPrivacyNames({ emails: [full] }) }));
   return {
@@ -255,7 +289,7 @@ export async function buildExport({
         : url => fetchAsset(url, accountEmail);
       prepared.push({
         message: full,
-        body: await prepareBody(full, mirror, fetcher, stats),
+        body: await prepareBody(rawBodyHtml(full), mirror, fetcher, stats),
         attachments: attachments ? await loadAttachments(location, full, readAttachment, attachmentFailures) : [],
       });
       if (redact) {

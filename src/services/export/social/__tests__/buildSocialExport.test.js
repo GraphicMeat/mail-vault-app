@@ -188,6 +188,19 @@ describe('buildSocialExport', () => {
     expect(renderSocialCard.mock.calls[0][0].hideTo).toBeFalsy();
   });
 
+  it('foldQuotes leaves the quote out of the saved card, and is off otherwise', async () => {
+    const reply = { ...message, html: '<p>Fresh words</p><blockquote>Old words</blockquote>' };
+    const savedBody = async (extra) => {
+      renderSocialCard.mockClear();
+      await buildSocialExport({ message: reply, options: { ...options, redact: false, ...extra } });
+      return renderSocialCard.mock.calls[0][0].bodyHtml;
+    };
+    expect(await savedBody({})).toContain('Old words');
+    const folded = await savedBody({ foldQuotes: true });
+    expect(folded).toContain('Fresh words');
+    expect(folded).not.toContain('Old words');
+  });
+
   describe('word marks: a click on the image', () => {
     const plain = { ...options, redact: false };
 

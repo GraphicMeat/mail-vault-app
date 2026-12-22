@@ -7,6 +7,8 @@ vi.mock('../../bodyScan', async (orig) => (await import('../../../test/bodyScan'
   'http://claim.example/c/rokas%40example.lt?t=SECRET': 'red',
   'javascript:run()': 'red',
 }));
+// A mail with no HTML goes through the body loader, as a list row does.
+vi.mock('../bodyResolver', () => ({ resolveMessageBody: async (email) => ({ ok: true, email }) }));
 vi.mock('../../../stores/settingsStore', () => ({
   hasPremiumAccess: () => true,
   useSettingsStore: { getState: () => ({ billingProfile: { hasSubscription: true } }) },
@@ -92,6 +94,62 @@ describe('prepareSocialMessage: details and links', () => {
     const r = await prepare(spam, { redact: { dict: cold, format: 'image' } });
     expect(r.message.from.address).toBe('win@prize.example');
     expect(r.message.to[0].address).toBe('xxxxx@xxxxxxx.xx');
+  });
+});
+
+describe('prepareSocialMessage: quoted text folded as in the reader', () => {
+  const reply = {
+    ...spam,
+    html: '<div>Fresh words</div><div class="gmail_quote"><div class="gmail_attr">On Monday Ann wrote:</div>'
+      + '<blockquote class="gmail_quote">Old words of Rokas Ambrazevičius <a href="https://old.example/x">old</a></blockquote></div>',
+  };
+
+  it('leaves the quote out for the reader\'s fold mark, and its links off the list', async () => {
+    const r = await prepare(reply, { foldQuotes: true, links: true });
+    expect(r.body).toContain('Fresh words');
+    expect(r.body).toContain('On Monday Ann wrote:');
+    expect(r.body).toContain('⋯');
+    expect(r.body).not.toContain('Old words');
+    expect(r.links.links).toEqual([]);
+  });
+
+  it('keeps the whole mail unless asked', async () => {
+    const r = await prepare(reply, { links: true });
+    expect(r.body).toContain('Old words');
+    expect(r.body).not.toContain('⋯');
+    expect(r.links.links).toHaveLength(1);
+  });
+
+  it('redacted: a folded word never reaches the hit map', async () => {
+    const seen = [];
+    await prepare(reply, { foldQuotes: true, redact: { dict, format: 'image', hooks: { onText: (_, original) => seen.push(original) } } });
+    expect(seen.join(' ')).not.toContain('Ambrazevi');
+  });
+
+  it('folds what follows an Outlook header', async () => {
+    const r = await prepare({ ...spam, html: '<div>Fresh words</div><div>From: Ann Sent: Monday</div><div>Old words</div>' }, { foldQuotes: true });
+    expect(r.body).toContain('Fresh words');
+    expect(r.body).not.toContain('Old words');
+    expect(r.body.match(/⋯/g)).toHaveLength(1);
+  });
+
+  it('folds a plain-text reply too', async () => {
+    const r = await prepare({ ...spam, html: '', text: 'Fresh words\n\n> Old words\n> more' }, { foldQuotes: true });
+    expect(r.body).toContain('Fresh words');
+    expect(r.body).toContain('⋯');
+    expect(r.body).not.toContain('Old words');
+  });
+
+  it('folds the signature under one mark, as the reader does by default', async () => {
+    const r = await prepare({ ...spam, html: '<div>Fresh words</div><div class="gmail_signature">Ann, Head of Prizes</div>' }, { foldQuotes: true });
+    expect(r.body).not.toContain('Head of Prizes');
+    expect(r.body.match(/Show signature/g)).toHaveLength(1);
+  });
+
+  it('shows a mail that is all quote whole', async () => {
+    const r = await prepare({ ...spam, html: '<blockquote>Old words</blockquote>' }, { foldQuotes: true });
+    expect(r.body).toContain('Old words');
+    expect(r.body).not.toContain('⋯');
   });
 });
 

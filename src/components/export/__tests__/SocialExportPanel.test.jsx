@@ -449,6 +449,24 @@ describe('SocialExportPanel', () => {
       expect(buildSocialExport.mock.calls[0][0].options.hideTo).toBe(true);
     });
 
+    it('Hide quoted text: off by default, a different render, carried to Save, and for the card only', async () => {
+      renderPanel();
+      await waitFor(() => expect(composeSocialImage).toHaveBeenCalled());
+      expect(toggle('Hide quoted text')).not.toBeChecked();
+      expect(lastOptions()).not.toHaveProperty('foldQuotes');
+      fireEvent.click(toggle('Hide quoted text'));
+      await waitFor(() => expect(lastOptions()).toMatchObject({ foldQuotes: true }));
+      const save = screen.getByRole('button', { name: /save png/i });
+      await waitFor(() => expect(save.disabled).toBe(false));
+      fireEvent.click(save);
+      await waitFor(() => expect(buildSocialExport).toHaveBeenCalled());
+      expect(buildSocialExport.mock.calls[0][0].options.foldQuotes).toBe(true);
+      fireEvent.click(screen.getByRole('button', { name: /app window/i }));
+      await waitFor(() => expect(lastOptions().content).toBe('app'));
+      expect(lastOptions()).not.toHaveProperty('foldQuotes');
+      expect(screen.queryByRole('switch', { name: 'Hide quoted text' })).toBeNull();
+    });
+
     it('Hide To row is offered for the app window too', async () => {
       renderPanel();
       fireEvent.click(screen.getByRole('button', { name: /app window/i }));

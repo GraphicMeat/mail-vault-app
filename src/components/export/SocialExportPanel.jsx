@@ -288,9 +288,10 @@ export function SocialExportPanel({ message, onDone, source, detached = false, i
   const details = prefs.senderDetails === true;
   const withLinks = isCard && prefs.links === true;
   const hideTo = prefs.hideTo === true;
+  const foldQuotes = isCard && prefs.foldQuotes === true;
 
   useEffect(() => {
-    const base = `${prefs.content}|${redacting}|${theme}|${mailTheme}|rv${reveal ? 1 : 0}|sd${details ? 1 : 0}|ln${withLinks ? 1 : 0}|ht${hideTo ? 1 : 0}|w${cardWidth ?? ''}`;
+    const base = `${prefs.content}|${redacting}|${theme}|${mailTheme}|rv${reveal ? 1 : 0}|sd${details ? 1 : 0}|ln${withLinks ? 1 : 0}|ht${hideTo ? 1 : 0}|fq${foldQuotes ? 1 : 0}|w${cardWidth ?? ''}`;
     const key = `${base}|mk${markKey}`;
     const sameBase = baseKey.current === base;
     baseKey.current = base;
@@ -311,6 +312,7 @@ export function SocialExportPanel({ message, onDone, source, detached = false, i
       ...(details ? { senderDetails: true } : {}),
       ...(withLinks ? { links: true } : {}),
       ...(hideTo ? { hideTo: true } : {}),
+      ...(foldQuotes ? { foldQuotes: true } : {}),
       ...(wordMarks ? { marks: wordMarks } : {}),
     })
       .then((canvas) => {
@@ -323,7 +325,7 @@ export function SocialExportPanel({ message, onDone, source, detached = false, i
         setNotice(err?.code === 'not-open' ? t('export.social.openInApp') : t('export.dialog.messageCouldExported'));
       })
       .finally(() => { if (request.current === id) setLoading(false); });
-  }, [src, prefs.content, redacting, theme, mailTheme, reveal, details, withLinks, hideTo, cardWidth, markKey]);
+  }, [src, prefs.content, redacting, theme, mailTheme, reveal, details, withLinks, hideTo, foldQuotes, cardWidth, markKey]);
 
   // Fit never enlarges past actual pixels: a small image would only blur.
   const full = content ? fullSize(content, prefs) : null;
@@ -593,6 +595,13 @@ export function SocialExportPanel({ message, onDone, source, detached = false, i
             <span className="text-sm text-mail-text">{t('export.social.hideTo')}</span>
             <ToggleSwitch active={hideTo} label={t('export.social.hideTo')} onClick={() => update({ hideTo: !hideTo })} />
           </div>
+          {/* The app window shows the reader, folds and all. */}
+          {isCard && (
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-mail-text">{t('util.iframeQuoteFolding.hideQuotedText')}</span>
+              <ToggleSwitch active={foldQuotes} label={t('util.iframeQuoteFolding.hideQuotedText')} onClick={() => update({ foldQuotes: !foldQuotes })} />
+            </div>
+          )}
           {/* The reader already marks a risky link in the body, so the app window has no list. */}
           {isCard && (
             <div className="flex items-center justify-between">
