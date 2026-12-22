@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest';
-import { daemonCall as rpc } from '../../mobile/transport';
-import { submit } from '../compose';
+import { daemonCall as rpc, listen } from '../../mobile/transport';
+import { prepareMessage, saveDraft, submit } from '../compose';
 
-vi.mock('../../mobile/transport', () => ({ daemonCall: vi.fn(async () => ({ id: 1 })), pickFiles: vi.fn(), openFile: vi.fn(), shareFile: vi.fn() }));
-beforeEach(() => rpc.mockClear());
+vi.mock('../../mobile/transport', () => ({ daemonCall: vi.fn(async () => ({ id: 1 })), pickFiles: vi.fn(), openFile: vi.fn(), shareFile: vi.fn(), listen: vi.fn() }));
+beforeEach(() => { rpc.mockReset(); rpc.mockResolvedValue({ id: 1 }); });
 
 // What ComposeModal hands over (captureSnapshot): `_scheduleDraft` is always there, the picker's
 // empty state until a time is picked. `_sendPlan` says whether the user armed one.
@@ -33,4 +33,79 @@ it('sends after the picked delay', async () => {
   const before = Date.now();
   await submit({ ...snapshot, _sendPlan: { kind: 'in', minutes: 5 }, _scheduleDraft: { minutes: 5 } }, account);
   expect(sent().sendAtMs).toBeGreaterThanOrEqual(before + 300000);
+});
+
+// ── The quoted original ──
+const html = '<p><strong>Original message</strong><br>From: Ann &lt;ann@x.test&gt;<br>Subject: Plans</p><p>Lunch?</p><ul><li>noon</li></ul>';
+const prepared = { to: 'ann@x.test', cc: '', subject: 'Re: Plans', quote: html, quoteText: 'Original message\nFrom: Ann', quotePending: false, inReplyTo: '', references: '', attachments: [], pending: [] };
+const replyTo = { _accountId: 'a', _mailbox: 'INBOX', uid: 7 };
+
+it('quotes the body of an HTML-only mail, line by line', async () => {
+  rpc.mockResolvedValueOnce(prepared);
+  const { quotedHtml } = await prepareMessage({ replyTo, mode: 'reply', accountId: 'a' });
+  await submit({ ...snapshot, _quotedHtml: quotedHtml }, account);
+  expect(sent().text).toBe('Thanks\n\n> Original message\n> From: Ann <ann@x.test>\n> Subject: Plans\n> Lunch?\n> - noon');
+});
+
+it('forwards the original as it is, not as a quote', async () => {
+  rpc.mockResolvedValueOnce(prepared);
+  const { quotedHtml } = await prepareMessage({ replyTo, mode: 'forward', accountId: 'a' });
+  expect(quotedHtml).toBe(html);
+});
+
+// The engine answers in 3 s whatever the network does: the text may still be on its way.
+it('waits for a body still downloading, and never forwards a mail without it', async () => {
+  rpc.mockResolvedValueOnce({ ...prepared, quote: '', quotePending: true }).mockResolvedValueOnce(prepared);
+  expect((await prepareMessage({ replyTo, mode: 'forward', accountId: 'a' })).quotedHtml).toBe(html);
+  rpc.mockResolvedValue({ ...prepared, quote: '', quotePending: true });
+  await expect(prepareMessage({ replyTo, mode: 'forward', accountId: 'a' })).rejects.toThrow('compose.preparationUnavailable');
+});
+
+// ── Forwarded files ──
+// ComposeModal lists the original's parts by where they came from (`_source`), with no file: the
+// engine copies each into the phone's outgoing files, once it is downloaded.
+const part = { filename: 'invoice.pdf', contentType: 'application/pdf', size: 9, isFromOriginal: true,
+  _source: { accountId: 'a', mailbox: 'INBOX', uid: 7, attachmentIndex: 1 } };
+// One subscription for the page's life (attachmentJobs).
+const events = {};
+function engine({ downloads = true } = {}) {
+  let here = false;
+  listen.mockImplementation((name, fn) => { events[name] = fn; });
+  rpc.mockImplementation(async (method) => {
+    if (method === 'mobile.message.body') return { attachments: [{ section: '2' }, { section: '3' }] };
+    if (method === 'mobile.compose.prepare') return here
+      ? { ...prepared, attachments: [{ handle: 'out/ab/invoice.pdf', name: 'invoice.pdf', size: 6, mime: 'application/pdf', section: '3' }] }
+      : { ...prepared, pending: [{ section: '2', filename: 'logo.png' }, { section: '3', filename: 'invoice.pdf' }] };
+    if (method === 'mobile.attachment.fetch') {
+      here = downloads;
+      setTimeout(() => events[`mobile.attachment.${downloads ? 'done' : 'failed'}`]({ jobId: 'j', code: 'TIMEOUT' }));
+      return { jobId: 'j' };
+    }
+    return { id: 'drf_1' };
+  });
+}
+
+it('sends a forwarded file, downloading it first', async () => {
+  engine();
+  await submit({ ...snapshot, _draftId: 'd1', attachments: [part] }, account);
+  expect(rpc.mock.calls.filter(([m]) => m === 'mobile.attachment.fetch')).toEqual([
+    ['mobile.attachment.fetch', { accountId: 'a', folder: 'INBOX', uid: 7, section: '3' }]]);
+  expect(sent().attachments).toEqual([{ handle: 'out/ab/invoice.pdf', name: 'invoice.pdf', size: 6, mime: 'application/pdf' }]);
+});
+
+it('does not send a forward whose file cannot be had, and names it', async () => {
+  engine({ downloads: false });
+  await expect(submit({ ...snapshot, _draftId: 'd2', attachments: [part] }, account)).rejects.toThrow(/invoice\.pdf/);
+  expect(rpc.mock.calls.some(([m]) => m === 'mobile.compose.send')).toBe(false);
+});
+
+it('saves the draft of a forward, with the file once per compose', async () => {
+  engine();
+  const save = () => saveDraft({ draftId: 'd3', revision: 1, accountId: 'a', fromAddress: 'luke@mock.test', snapshot: { to: '', text: 'x', attachments: [part] } });
+  await save();
+  await save();
+  const saves = rpc.mock.calls.filter(([m]) => m === 'mobile.drafts.save');
+  expect(saves).toHaveLength(2);
+  expect(saves[1][1].attachments[0].handle).toBe('out/ab/invoice.pdf');
+  expect(rpc.mock.calls.filter(([m]) => m === 'mobile.compose.prepare')).toHaveLength(2);
 });

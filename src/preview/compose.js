@@ -2,6 +2,7 @@ import {daemonCall,pickFiles,openFile,shareFile} from '../mobile/transport';
 import {ensureAttachmentEvents,watchJob} from '../mobile/attachmentJobs';
 import {zonedTimeToEpoch} from '../utils/scheduledTime';
 import {flushSafeStorage} from './storage';
+import {t} from '../i18n';
 
 export async function pickAttachments(){
   const files=await pickFiles('files');
@@ -9,36 +10,84 @@ export async function pickAttachments(){
   return files.map(f=>({...f,filename:f.name,contentType:f.mime}));
 }
 
-export async function handOff({accountId,mailbox,uid},attachment,share){
+/** Downloads the part `key` names and waits for its end. */
+async function fetchPart(key){
   ensureAttachmentEvents();
+  const {jobId}=await daemonCall('mobile.attachment.fetch',key);
+  await new Promise((resolve,reject)=>{
+    let stop;
+    const timer=setTimeout(()=>{stop?.();reject(new Error('Attachment download timed out'))},90000);
+    stop=watchJob(jobId,(kind,data)=>{
+      if(kind==='progress')return;
+      clearTimeout(timer);
+      queueMicrotask(()=>stop?.());
+      if(kind==='done')resolve();else reject(new Error(data.code||'Attachment unavailable'));
+    });
+  });
+}
+export async function handOff({accountId,mailbox,uid},attachment,share){
   const key={accountId,folder:mailbox,uid,section:attachment.section};
   let file=await daemonCall('mobile.attachment.local',key);
   if(!file?.path){
-    const {jobId}=await daemonCall('mobile.attachment.fetch',key);
-    await new Promise((resolve,reject)=>{
-      let stop;
-      const timer=setTimeout(()=>{stop?.();reject(new Error('Attachment download timed out'))},90000);
-      stop=watchJob(jobId,(kind,data)=>{
-        if(kind==='progress')return;
-        clearTimeout(timer);
-        queueMicrotask(()=>stop?.());
-        if(kind==='done')resolve();else reject(new Error(data.code||'Attachment unavailable'));
-      });
-    });
+    await fetchPart(key);
     file=await daemonCall('mobile.attachment.local',key);
   }
   if(!file?.path)throw new Error('Attachment unavailable');
   return (share?shareFile:openFile)({path:file.path,name:attachment.filename||'',mime:attachment.mime||''});
 }
 
+// The engine answers a prepare within 3 s; `quotePending` says the original's text was not there yet.
+const PREPARE_TRIES=5;
 export async function prepareMessage({replyTo,mode,accountId},{isCurrent=()=>true}={}){
-  const original=await daemonCall('mobile.compose.prepare',{accountId,mode,folder:replyTo._mailbox||replyTo.folder,uid:replyTo.uid});
-  if(!isCurrent())throw new Error('compose.preparationUnavailable');
-  const quote=document.createElement('blockquote');
-  quote.textContent=original.quoteText||'';
-  const quotedHtml=quote.textContent?quote.outerHTML:'';
-  return {...original,accountId,bodyAvailable:true,quotedHtml,contextHtml:quotedHtml,bcc:'',
+  let original;
+  for(let i=0;i<PREPARE_TRIES&&(!original||original.quotePending);i++){
+    original=await daemonCall('mobile.compose.prepare',{accountId,mode,folder:replyTo._mailbox||replyTo.folder,uid:replyTo.uid});
+    if(!isCurrent())throw new Error('compose.preparationUnavailable');
+  }
+  // A reply can go without the quote; a forward without the original's text would say nothing.
+  if(original.quotePending&&mode==='forward')throw new Error('compose.preparationUnavailable');
+  const html=original.quotePending?'':original.quote||'';
+  const quotedHtml=html&&mode!=='forward'?`<blockquote>${html}</blockquote>`:html;
+  return {...original,accountId,bodyAvailable:!original.quotePending,quotedHtml,contextHtml:html,bcc:'',
     to:original.to||'',cc:original.cc||'',inReplyTo:original.inReplyTo||'',references:original.references||''};
+}
+
+// A forwarded part is listed by where it came from (`_source`), with no phone file. The engine
+// copies the original's downloaded parts into outgoing files (prepare, forward); asked once per
+// compose, since each answer is a new copy.
+const forwarded=new Map();
+async function partFile(draftId,{accountId,mailbox,uid,attachmentIndex}){
+  const at={accountId,folder:mailbox,uid:Number(uid)};
+  const key=JSON.stringify([draftId,at]);
+  const known=forwarded.get(key)||{};
+  forwarded.set(key,known);
+  const section=(await daemonCall('mobile.message.body',at)).attachments?.[attachmentIndex]?.section;
+  if(!section)return null;
+  if(known[section])return known[section];
+  const prepare=async()=>{
+    const reply=await daemonCall('mobile.compose.prepare',{...at,mode:'forward'});
+    for(const file of reply.attachments||[])known[file.section]??=file;
+    return reply;
+  };
+  const {pending=[]}=await prepare();
+  if(!known[section]&&pending.some(p=>p.section===section)){
+    await fetchPart({...at,section});
+    await prepare();
+  }
+  return known[section]||null;
+}
+/** `snapshot` with a phone file for each forwarded part. One that cannot be had is named and stops
+ *  a send; a draft is saved without it. */
+async function withFiles(snapshot,draftId,{required}){
+  const attachments=[];
+  for(const a of snapshot.attachments||[]){
+    const source=a.source||a._source;
+    if(a.handle||!source){attachments.push(a);continue}
+    const file=await partFile(draftId,source).catch(()=>null);
+    if(file)attachments.push({...a,handle:file.handle,size:file.size});
+    else if(required)throw new Error(t('errors.composeAttachmentUnavailable',{filename:a.filename||''}));
+  }
+  return {...snapshot,attachments};
 }
 
 export async function checkCompose(input,{isCurrent=()=>true}={}){
@@ -77,14 +126,14 @@ export async function submit(snapshot,account){
   const sendAtMs=draft?(draft.minutes?Date.now()+draft.minutes*60000:zonedTimeToEpoch(draft.localTime,draft.tz)):undefined;
   if(draft&&!(sendAtMs>Date.now()))throw new Error('scheduled.picker.pastTime');
   const result=await daemonCall('mobile.compose.send',{accountId:account.id,from:snapshot._fromAddress||account.email,
-    ...fields(snapshot,text),sendAtMs,remindAfterDays:snapshot._remindDays||undefined,
+    ...fields(await withFiles(snapshot,snapshot._draftId,{required:true}),text),sendAtMs,remindAfterDays:snapshot._remindDays||undefined,
     draftId:ids.get(snapshot._draftId)});
   ids.delete(snapshot._draftId);
   return result;
 }
 const ids=new Map();
 export async function saveDraft({draftId,revision,accountId,fromAddress,snapshot}){
-  const result=await daemonCall('mobile.drafts.save',{id:ids.get(draftId),accountId,from:fromAddress,...fields(snapshot,snapshot.text)});
+  const result=await daemonCall('mobile.drafts.save',{id:ids.get(draftId),accountId,from:fromAddress,...fields(await withFiles(snapshot,draftId,{required:false}),snapshot.text)});
   ids.set(draftId,result.id);
   return {draftId,revision,disposition:'saved',accountId};
 }
