@@ -236,8 +236,13 @@ html:where([data-compact-workspace], :has(.settings-phone)) {
       & input:not([type=checkbox]) { min-width: 0; font-size: 16px; }
       & :is(form, .space-y-4) { min-width: 0; }
     }
+    /* Full screen, so clear of the status bar, a camera and the Duo's rail (phone.css). */
+    & .account-setup-window {
+      padding: var(--safe-top, env(safe-area-inset-top)) max(var(--phone-right, 0px), var(--mv-rail, 0px)) 0 var(--phone-left, 0px);
+    }
     & .account-transfer-window {
-      padding: 14px 14px max(16px, var(--safe-bottom, env(safe-area-inset-bottom)));
+      padding: calc(var(--safe-top, env(safe-area-inset-top)) + 14px) calc(max(var(--phone-right, 0px), var(--mv-rail, 0px)) + 14px)
+        max(16px, var(--safe-bottom, env(safe-area-inset-bottom))) calc(var(--phone-left, 0px) + 14px);
       & > .space-y-4 { padding: 14px; background: var(--mail-surface); border: 1px solid var(--mail-border); border-radius: 14px; }
       & > .flex.mt-6 { margin-top: 14px; flex-wrap: wrap; & button { flex: 1 1 110px; } }
       & img { max-width: 100%; height: auto; }

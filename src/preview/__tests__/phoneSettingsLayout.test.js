@@ -19,3 +19,18 @@ it('keeps phone Settings clear of the Duo status rail, with no window border', (
   expect(rule).toMatch(/var\(--phone-right\)/);
   expect(rule).toMatch(/border:\s*0/);
 });
+
+// The account windows fill the phone's screen: their title, Close and Back sat under the clock.
+it.each(['account-setup-window', 'account-transfer-window'])('keeps .%s clear of the status bar and the rail', (name) => {
+  const css = read('src/ui/workspace/mobile-settings.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const padding = [...css.matchAll(new RegExp(`& \\.${name}\\s*\\{([^{}]*)`, 'g'))]
+    .map(([, body]) => body.match(/padding:[^;]*/)?.[0]).find(Boolean) || '';
+  expect(padding).toMatch(/^padding:\s*\S*var\(--safe-top|^padding:\s*calc\(var\(--safe-top/);
+  expect(padding).toMatch(/var\(--mv-rail/);
+});
+
+// Outside Settings a `.setting-row` gives its control 46% of the row: a lone switch sat mid-row.
+it('puts the lessons sheet switch at the end of its row', () => {
+  const rule = read('src/ui/mail/mobileLearning.css').match(/\.mobile-lessons \.setting-row\s*\{([^}]*)\}/)?.[1] || '';
+  expect(rule).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) auto/);
+});

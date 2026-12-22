@@ -11,6 +11,9 @@
 .mobile-sample span:not(:first-of-type) {
   color: var(--mail-text-muted);
 }
+.mobile-lessons .setting-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
 .mobile-lesson-link,
 .mobile-inbox-tip button {
   display: flex;
