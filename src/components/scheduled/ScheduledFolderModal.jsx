@@ -3,6 +3,7 @@ import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
 import { Clock, X, Send, RotateCcw, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { useT, tErr, getLocale } from '../../i18n/index.js';
+import { recipientsText } from '../../utils/recipientLine';
 import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { useScheduledStore } from '../../stores/scheduledStore';
@@ -229,10 +230,10 @@ export function ScheduledFolderModal({ onClose, onOpenSettings }) {
       ) : (
         <ul className="divide-y divide-mail-border">
           {visible.map(row => {
-            const envelope = parseEnvelope(row);
+            const recipient = recipientsText(parseEnvelope(row).to);
             const summary = (
               <>
-                <div className="text-sm text-mail-text truncate">{envelope.to ? <Private kind="name">{envelope.to}</Private> : t('scheduled.row.noRecipient')}</div>
+                <div className="text-sm text-mail-text truncate">{recipient ? <Private kind="name">{recipient}</Private> : t('scheduled.row.noRecipient')}</div>
                 <div className="text-xs text-mail-text-muted">
                   {pa(accountEmail(row.accountId), 'email')}, {formatWallClock(row.localTime, getLocale())} ({row.tz})
                 </div>

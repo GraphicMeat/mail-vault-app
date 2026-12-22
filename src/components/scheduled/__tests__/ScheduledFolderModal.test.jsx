@@ -80,6 +80,12 @@ describe('Scheduled folder rows', () => {
     await waitFor(() => expect(cancel).toHaveBeenCalledWith('u1'));
   });
 
+  it('names the recipient without the comma the To field ends in', () => {
+    state.rows = [row('q1', 'queued', { envelope: JSON.stringify({ to: 'ann@example.com, ' }) })];
+    render(<ScheduledFolderModal onClose={vi.fn()} />);
+    expect(screen.getByTestId('scheduled-row-open-q1').firstChild.textContent).toBe('ann@example.com');
+  });
+
   it('opens a queued row for editing from the vault copy, and leaves the schedule in place', async () => {
     state.rows = [row('q1', 'queued')];
     getLocalEmailFull.mockResolvedValue({ subject: 'Later' });
