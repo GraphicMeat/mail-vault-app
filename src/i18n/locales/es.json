@@ -897,6 +897,8 @@
   "errors.jmapServerFault": "El servidor JMAP dio una respuesta inesperada. Inténtalo de nuevo en un momento.",
   "errors.folderLocked": "La bandeja de entrada y las carpetas especiales no se pueden renombrar ni eliminar.",
   "errors.localFolderDeleteFailed": "No se pudo eliminar esta carpeta. Inténtalo de nuevo.",
+  "errors.folderExists": "Ya existe una carpeta con este nombre.",
+  "errors.folderRefused": "El servidor de correo rechazó el cambio en esta carpeta.",
   "errors.folderNameInvalid": "Los nombres de carpeta no pueden estar vacíos ni contener «{{delimiter}}».",
   "errors.formatBusy": "Ya hay una conversión en curso.",
   "errors.formatNoSpace": "No hay espacio libre suficiente para apartar los archivos antiguos. Libera {{size}} o elige borrarlos tras la verificación.",

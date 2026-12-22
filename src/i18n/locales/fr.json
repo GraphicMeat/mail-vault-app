@@ -897,6 +897,8 @@
   "errors.jmapServerFault": "Le serveur JMAP a donné une réponse inattendue. Réessayez dans un instant.",
   "errors.folderLocked": "La boîte de réception et les dossiers spéciaux ne peuvent pas être renommés ni supprimés.",
   "errors.localFolderDeleteFailed": "Impossible de supprimer ce dossier. Réessayez.",
+  "errors.folderExists": "Un dossier portant ce nom existe déjà.",
+  "errors.folderRefused": "Le serveur de messagerie a refusé la modification de ce dossier.",
   "errors.folderNameInvalid": "Un nom de dossier ne peut pas être vide ni contenir « {{delimiter}} ».",
   "errors.formatBusy": "Une conversion est déjà en cours.",
   "errors.formatNoSpace": "Pas assez d'espace libre pour mettre les anciens fichiers de côté. Libérez {{size}} ou choisissez de les supprimer après vérification.",

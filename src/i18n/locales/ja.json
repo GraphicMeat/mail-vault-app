@@ -897,6 +897,8 @@
   "errors.jmapServerFault": "JMAPサーバーから想定外の応答がありました。しばらくしてからもう一度お試しください。",
   "errors.folderLocked": "受信トレイと特殊フォルダは名前の変更や削除ができません。",
   "errors.localFolderDeleteFailed": "このフォルダを削除できませんでした。もう一度お試しください。",
+  "errors.folderExists": "この名前のフォルダはすでに存在します。",
+  "errors.folderRefused": "メールサーバーがこのフォルダの変更を拒否しました。",
   "errors.folderNameInvalid": "フォルダ名を空にすることはできません。「{{delimiter}}」も使用できません。",
   "errors.formatBusy": "変換はすでに実行中です。",
   "errors.formatNoSpace": "古いファイルを別に残すための空き容量が足りません。{{size}} を空けるか、確認後に削除する方法を選んでください。",

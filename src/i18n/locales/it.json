@@ -897,6 +897,8 @@
   "errors.jmapServerFault": "Il server JMAP ha dato una risposta inattesa. Riprova tra un momento.",
   "errors.folderLocked": "La posta in arrivo e le cartelle speciali non possono essere rinominate né eliminate.",
   "errors.localFolderDeleteFailed": "Impossibile eliminare questa cartella. Riprova.",
+  "errors.folderExists": "Esiste già una cartella con questo nome.",
+  "errors.folderRefused": "Il server di posta ha rifiutato la modifica di questa cartella.",
   "errors.folderNameInvalid": "I nomi delle cartelle non possono essere vuoti né contenere «{{delimiter}}».",
   "errors.formatBusy": "Una conversione è già in corso.",
   "errors.formatNoSpace": "Non c'è abbastanza spazio libero per mettere da parte i file vecchi. Libera {{size}} o scegli di eliminarli dopo la verifica.",

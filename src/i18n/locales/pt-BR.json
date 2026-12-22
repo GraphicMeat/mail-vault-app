@@ -897,6 +897,8 @@
   "errors.jmapServerFault": "O servidor JMAP deu uma resposta inesperada. Tente novamente em instantes.",
   "errors.folderLocked": "A Caixa de Entrada e as pastas especiais não podem ser renomeadas nem excluídas.",
   "errors.localFolderDeleteFailed": "Não foi possível excluir esta pasta. Tente de novo.",
+  "errors.folderExists": "Já existe uma pasta com este nome.",
+  "errors.folderRefused": "O servidor de e-mail recusou a alteração desta pasta.",
   "errors.folderNameInvalid": "Nomes de pasta não podem ficar vazios nem conter \"{{delimiter}}\".",
   "errors.formatBusy": "Já há uma conversão em andamento.",
   "errors.formatNoSpace": "Não há espaço livre suficiente para guardar os arquivos antigos à parte. Libere {{size}} ou escolha excluí-los depois da verificação.",

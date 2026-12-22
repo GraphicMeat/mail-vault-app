@@ -5,6 +5,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { t as tr } from '../../../i18n/index.js';
 
+import { describeConnectionError } from '../../../utils/connectionError';
+
 const api = {
   createMailbox: vi.fn(),
   renameMailbox: vi.fn(),
@@ -278,5 +280,38 @@ describe('helpers', () => {
     expect(specialOrInbox({ path: 'INBOX' })).toBe(true);
     expect(specialOrInbox({ path: 'Trash', specialUse: '\\Trash' })).toBe(true);
     expect(specialOrInbox({ path: 'Projects' })).toBe(false);
+  });
+});
+
+// The user saw: RENAME QA &AQUBfg- -> sent failed: no response: code: None, info: Some("...")
+describe('a refusal from the server', () => {
+  const EXISTS = 'RENAME a -> b failed: no response: code: None, info: Some("[ALREADYEXISTS] Mailbox already exists")';
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    store([...SLASHED, box('Work')]);
+  });
+
+  it('says a taken name is taken', async () => {
+    api.renameMailbox.mockRejectedValueOnce(new Error(EXISTS));
+    await expect(renameFolder('a1', 'Work', 'Sent')).rejects.toThrow(tr('errors.folderExists'));
+    api.createMailbox.mockRejectedValueOnce(EXISTS);
+    await expect(createFolder('a1', null, 'Work')).rejects.toThrow(tr('errors.folderExists'));
+  });
+
+  it('never shows the protocol text of any other refusal', async () => {
+    api.createMailbox.mockRejectedValueOnce(new Error('CREATE x failed: no response: code: None, info: Some("nope")'));
+    await expect(createFolder('a1', null, 'x')).rejects.toThrow(tr('errors.folderRefused'));
+    api.renameMailbox.mockRejectedValueOnce(new Error('RENAME Work -> Trash/Work failed: bad response'));
+    await expect(deleteFolder('a1', 'Work')).rejects.toThrow(tr('errors.folderRefused'));
+  });
+
+  it('names a lost connection as one', async () => {
+    api.createMailbox.mockRejectedValueOnce(new Error('CREATE x failed: io: Connection refused (os error 61)'));
+    await expect(createFolder('a1', null, 'x')).rejects.toThrow(describeConnectionError('Connection refused (os error 61)').message);
+  });
+
+  it('keeps an error that is about something else', async () => {
+    api.createMailbox.mockRejectedValueOnce(new Error('offline'));
+    await expect(createFolder('a1', null, 'x')).rejects.toThrow('offline');
   });
 });

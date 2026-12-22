@@ -897,6 +897,8 @@
   "errors.jmapServerFault": "Der JMAP-Server hat unerwartet geantwortet. Versuche es gleich noch einmal.",
   "errors.folderLocked": "Der Posteingang und besondere Ordner können nicht umbenannt oder gelöscht werden.",
   "errors.localFolderDeleteFailed": "Der Ordner konnte nicht gelöscht werden. Versuch es noch einmal.",
+  "errors.folderExists": "Ein Ordner mit diesem Namen ist bereits vorhanden.",
+  "errors.folderRefused": "Der Mailserver hat die Änderung an diesem Ordner abgelehnt.",
   "errors.folderNameInvalid": "Ordnernamen dürfen nicht leer sein und kein „{{delimiter}}“ enthalten.",
   "errors.formatBusy": "Es läuft bereits eine Konvertierung.",
   "errors.formatNoSpace": "Nicht genug freier Speicher, um die alten Dateien beiseitezulegen. Gib {{size}} frei oder lösche sie nach der Prüfung.",

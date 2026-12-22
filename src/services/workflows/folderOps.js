@@ -7,6 +7,7 @@
 // new name. One pair per descendant: two of the four local locations are flat
 // per full path (sanitized), not nested, so a child that gets no pair of its
 // own never moves.
+import { describeConnectionError } from '../../utils/connectionError';
 import * as api from '../api';
 import { isGraphAccount } from '../graphConfig';
 import { forceMailboxRefetch } from './helpers/mailboxRefetch';
@@ -67,6 +68,20 @@ async function _moveVaultDirs(accountId, email, pairs) {
     return null;
   } catch (e) {
     return e;
+  }
+}
+
+// A refusal arrives as the protocol's own words (`RENAME a -> b failed: no
+// response: code: None, ...`): the log keeps them, the user gets a sentence.
+async function serverOp(run) {
+  try {
+    return await run;
+  } catch (e) {
+    const message = String(e?.message ?? e);
+    if (!/^(CREATE|RENAME|DELETE) .* failed: /s.test(message)) throw e;
+    console.warn('[folderOps] refused:', message);
+    if (!/ failed: (no|bad) response/.test(message)) throw new Error(describeConnectionError(message).message);
+    throw new Error(tr(/ALREADYEXISTS|already exists/i.test(message) ? 'errors.folderExists' : 'errors.folderRefused'));
   }
 }
 
@@ -161,7 +176,7 @@ export async function createFolder(accountId, parentPath, displayName) {
   if (graph) {
     await api.graphCreateFolder(account, displayName.trim(), parentPath ? graphIdOf(mailboxes, parentPath) || null : null);
   } else {
-    await api.createMailbox(account, path);
+    await serverOp(api.createMailbox(account, path));
   }
   await _settle(s, accountId, s.activeMailbox);
   return path;
@@ -182,7 +197,7 @@ export async function renameFolder(accountId, path, displayName) {
   if (graph) {
     await api.graphRenameFolder(account, graphIdOf(mailboxes, path), displayName.trim());
   } else {
-    await api.renameMailbox(account, path, to);
+    await serverOp(api.renameMailbox(account, path, to));
   }
   const vaultError = await _moveVaultDirs(accountId, email, renamePairs(mailboxes, path, to, d));
   const active = s.activeMailbox;
@@ -209,7 +224,7 @@ export async function deleteFolder(accountId, path) {
         await api.graphDeleteFolder(account, graphIdOf(mailboxes, p));
       }
     } else {
-      await api.deleteMailbox(account, paths);
+      await serverOp(api.deleteMailbox(account, paths));
     }
     await _settle(s, accountId, next);
     return { deleted: paths.length };
@@ -226,7 +241,7 @@ export async function deleteFolder(accountId, path) {
   }
 
   const to = `${trash}${d}${path.split(d).pop()}`;
-  await api.renameMailbox(account, path, to);
+  await serverOp(api.renameMailbox(account, path, to));
   const vaultError = await _moveVaultDirs(accountId, email, renamePairs(mailboxes, path, to, d));
   await _settle(s, accountId, next);
   if (vaultError) throw vaultError;

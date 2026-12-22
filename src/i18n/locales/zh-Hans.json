@@ -897,6 +897,8 @@
   "errors.jmapServerFault": "JMAP 服务器返回了意外的响应。请稍后重试。",
   "errors.folderLocked": "收件箱和特殊文件夹无法重命名或删除。",
   "errors.localFolderDeleteFailed": "无法删除此文件夹。请重试。",
+  "errors.folderExists": "已存在同名文件夹。",
+  "errors.folderRefused": "邮件服务器拒绝更改此文件夹。",
   "errors.folderNameInvalid": "文件夹名称不能为空，也不能包含“{{delimiter}}”。",
   "errors.formatBusy": "已有一个转换正在进行。",
   "errors.formatNoSpace": "可用空间不足，无法另行保留旧文件。请释放 {{size}}，或选择在验证后删除它们。",
