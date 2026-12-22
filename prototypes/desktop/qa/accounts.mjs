@@ -34,7 +34,7 @@ async function run(device, { ids, route, steps }) {
     locale: 'en-US',
     reducedMotion: 'reduce',
   });
-  page.setDefaultTimeout(6200);
+  page.setDefaultTimeout(15000);
   const errors = [];
   const assetFailures = monitorWorkspace(page, errors);
   page.on('pageerror', (e) => errors.push(message(e)));

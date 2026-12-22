@@ -45,7 +45,8 @@ async function run(device, section) {
     locale: 'en-US',
     colorScheme: 'dark',
   });
-  p.setDefaultTimeout(4800);
+  // A shared CI runner takes over 5 s for a first control; 4.8 s timed out there.
+  p.setDefaultTimeout(15000);
   const main = ['behavior', 'notifications', 'fields', 'shortcuts'].includes(section)
     ? 'mail-preferences'
     : 'appearance';
