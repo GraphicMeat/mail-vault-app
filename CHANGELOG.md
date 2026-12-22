@@ -8,6 +8,7 @@
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
 - New: use a font already installed on your computer as the app font. Settings > Appearance > Text > Fonts on this computer lists them all, each previewed as an email in the message list, with search. Nothing is downloaded.
 - Fixed: a drop-down list, such as the account picker, could open again right after you picked from it.
+- Fixed: Remove This Account looked dead, because its confirmation opened below the visible part of the page. It now scrolls into view.
 - Fixed: adding an account that is already in the app said it could not connect to the server. It now says the account is already added.
 - Fixed: Migration called a JMAP account IMAP and kept its step names in English, the Gmail form suggested an Outlook address, and its labels were centered on the welcome screen.
 - Changed: the backup card no longer offers "Folders to back up". The choice did nothing: a backup always covers every folder.

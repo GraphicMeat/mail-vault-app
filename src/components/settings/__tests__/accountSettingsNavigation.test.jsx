@@ -234,3 +234,18 @@ it('says removal ends the Google grant for an own-client grant only, with no che
     useMailStore.setState({ accounts, removeAccount: original });
   }
 });
+
+// The question opens under the last button of a scrolled page: out of sight, the
+// button looked dead.
+it('brings the remove question into view', async () => {
+  const seen = [];
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function () { seen.push(this.dataset.testid); };
+  try {
+    render(<AccountSettings accounts={accounts} initialAccountId="personal" initialSection="advanced" />);
+    fireEvent.click(screen.getByRole('button', { name: t('settings.accounts.removeAccount2') }));
+    await waitFor(() => expect(seen).toContain('account-remove-confirm'), { timeout: 3000 });
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
+});

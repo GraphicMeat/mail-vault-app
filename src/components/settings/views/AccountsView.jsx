@@ -684,6 +684,9 @@ function AccountPictureControl({ picture }) {
 
 export function AccountAdvancedView({ colors, color, onColor, onResetColor, picture = null, downloadMode = null, hidden, onHidden, onEyeClick, remove, copy = {} }) {
   const t = useT();
+  const question = useRef(null);
+  // It opens under the last button of a scrolled page.
+  useEffect(() => { if (remove.confirming) question.current?.scrollIntoView?.({ block: 'nearest' }); }, [remove.confirming]);
   return (
     <>
       {picture && <AccountPictureControl picture={picture} />}
@@ -760,12 +763,12 @@ export function AccountAdvancedView({ colors, color, onColor, onResetColor, pict
         <AnimatePresence>
           {remove.confirming && (
             <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              className="overflow-hidden mt-4"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="mt-4"
             >
-              <div className="bg-mail-danger/5 border border-mail-danger/30 rounded-lg p-4" data-testid="account-remove-confirm">
+              <div ref={question} className="bg-mail-danger/5 border border-mail-danger/30 rounded-lg p-4" data-testid="account-remove-confirm">
                 <p className="text-sm text-mail-text mb-1 font-medium">
                   {remove.question}
                 </p>
