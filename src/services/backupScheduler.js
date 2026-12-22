@@ -33,12 +33,16 @@ const stableKeyOf = o => `${o.intent?.runId}/${o.intent?.executionId}/${o.at}`;
 const keyOf = o => `${current?.accessIncarnation}/${o.intent?.runId}/${o.intent?.executionId}/${o.at}`;
 const remember = o => { presented.add(keyOf(o)); presentedRuns.add(stableKeyOf(o)); };
 const hasHost = () => [...observers].some(o => o.present);
-// One "Backup complete" per round: successes wait until nothing is active or queued.
+// One "Backup complete" per round, notification and modal alike: successes wait
+// until nothing is active or queued.
 let successBatch = [];
 function flushSuccesses() {
   const v = current;
   if (!successBatch.length || !v || v.active || v.queue?.length || v.pendingAccess?.length) return;
-  const batch = successBatch; successBatch = [];
+  const round = successBatch; successBatch = [];
+  offerAfterBackup(round);
+  const batch = round.filter(b => b.notify);
+  if (!batch.length) return;
   const count = batch.reduce((sum, b) => sum + b.count, 0);
   const title = batch.length === 1 ? t('svc.backupScheduler.completedTitle', { account: batch[0].account })
     : t('svc.backupScheduler.completedTitleMany', { count: batch.length });
@@ -71,20 +75,29 @@ function present(outcome) {
   const partial = result.status === 'degraded';
   const account = useMailStore.getState().accounts.find(a => a.id === outcome.intent.accountId);
   const count = outcome.result?.emails_backed_up || 0;
-  if (success && settings.backupNotifyOnSuccess && !result.message) {
-    successBatch.push({ account: account?.email || outcome.intent.accountId, count });
-  } else if ((success && settings.backupNotifyOnSuccess) || (!success && settings.backupNotifyOnFailure)) {
+  const batched = success && !result.message;
+  if (success) {
+    successBatch.push({
+      account: account?.email || outcome.intent.accountId, count,
+      manual: outcome.intent.manual, notify: batched && settings.backupNotifyOnSuccess,
+    });
+  }
+  if ((success && !batched && settings.backupNotifyOnSuccess) || (!success && settings.backupNotifyOnFailure)) {
     const descriptor = outcome.presentation || {};
     const title = descriptor.titleKey || (success ? 'svc.backupScheduler.completedTitle' : partial ? 'svc.backupScheduler.partialTitle' : 'svc.backupScheduler.failedTitle');
     ignoreFailure(() => notify(t(title, { account: account?.email || outcome.intent.accountId }), result.message || t('svc.backupScheduler.completedCount', { count })));
   }
-  if (IS_APPSTORE_BUILD || !success || hasPremiumAccess(settings.billingProfile)) return;
+}
+function offerAfterBackup(round) {
+  const settings = useSettingsStore.getState();
+  if (IS_APPSTORE_BUILD || hasPremiumAccess(settings.billingProfile)) return;
+  const emailsBackedUp = round.reduce((sum, b) => sum + b.count, 0);
   ignoreFailure(async () => {
     const store = useBackupStore.getState();
-    if (outcome.intent.manual && !settings.upsellBackupShown) {
-      await settings.markUpsellBackupShown(); await store.setBackupUpsell({ emailsBackedUp: count });
+    if (round.some(b => b.manual) && !settings.upsellBackupShown) {
+      await settings.markUpsellBackupShown(); await store.setBackupUpsell({ emailsBackedUp });
     } else if (!(settings.shareGrant?.expiresAt > Date.now()) && Date.now() - (settings.shareUnlockLastShownAt || 0) > 7 * 86400000) {
-      await settings.markShareUnlockShown(); await store.setShareUnlock({ emailsBackedUp: count });
+      await settings.markShareUnlockShown(); await store.setShareUnlock({ emailsBackedUp });
     }
   });
 }
