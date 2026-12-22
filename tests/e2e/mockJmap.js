@@ -213,6 +213,7 @@ export function startMockJmap(scenario) {
       clearTimeout(timer);
       const { port, downloadPort } = JSON.parse(line);
       res({
+        pid: proc.pid,
         origin: `http://127.0.0.1:${port}`,
         port,
         downloadPort,

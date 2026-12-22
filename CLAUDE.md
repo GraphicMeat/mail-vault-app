@@ -49,6 +49,7 @@ This file is for local agent guidance and repo-specific working rules. Stable ar
 - `npm run test:integration` for the JS integration suite against the mock IMAP server (hermetic; replaced the old live-provider suite).
 - `npm run test:dmg` for the post-build smoke test of the signed macOS bundle.
 - `npm run test:e2e` for end-to-end coverage.
+- `node scripts/qa-app.mjs start` runs the built debug app (`npm run build:e2e`) on mock IMAP, SMTP, Graph and JMAP servers with an isolated home, for hand or scripted QA; `deliver`, `fault` and `drop` change the mocks while it runs, `start --no-app` runs only the mocks for a simulator build, `stop` ends what it started. `wdio run` reaps the same binaries by name, so stop it first.
 - `bash scripts/bump-version.sh <patch|minor|major>` for version bumps.
 - CI on main runs once a night (21:17 UTC, `ci.yml` schedule), and only when a tested path changed since the last scheduled or manual run; pushes to main do not trigger it, PRs do. Run it now with `gh workflow run ci.yml --ref main` (`-f force=true` skips the change gate), then `node scripts/ci-watch.mjs [sha]` to watch the run that covers a commit; never watch a run id by hand.
 

@@ -71,6 +71,7 @@ export function startMockImap(scenario, { logCommands = false } = {}) {
       clearTimeout(timer);
       const { port, smtpPort } = JSON.parse(line);
       res({
+        pid: proc.pid,
         host: '127.0.0.1',
         port,
         smtpPort,
