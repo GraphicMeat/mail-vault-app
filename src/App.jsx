@@ -111,6 +111,7 @@ import { tErr, t as tr, useT, setLocale } from './i18n/index.js';
 import { emitTo, listen } from '@tauri-apps/api/event';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getAccountCacheMailboxes } from './services/cacheManager';
+import { firstLetter } from './utils/firstLetter';
 // Surfaces that only exist once the user asks for them. Keeping them in the
 // startup chunk cost ~1.1 MB of JavaScript that has to parse before the first
 // message list can paint — ComposeModal alone drags in TipTap and ProseMirror.
@@ -889,7 +890,7 @@ function App() {
               >
                 <div className="w-7 h-7 rounded-full bg-mail-accent/20 flex items-center justify-center flex-shrink-0">
                   <span className="text-xs font-semibold text-mail-accent-text">
-                    {(recipient || 'N')[0].toUpperCase()}
+                    {firstLetter(recipient, 'N')}
                   </span>
                 </div>
                 <div className="flex-1 min-w-0">

@@ -1,3 +1,4 @@
+import { firstLetter } from './firstLetter.js';
 // An account's avatar: its initial(s) on its colour. Kept out of the store so
 // pure UI modules (and tests that mock the store) can draw an account too.
 
@@ -49,10 +50,10 @@ export function getAccountInitial(account, displayName) {
   const name = displayName || account.name;
   if (name) {
     const parts = name.trim().split(/\s+/);
-    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-    return name[0].toUpperCase();
+    if (parts.length >= 2) return firstLetter(parts[0]) + firstLetter(parts[1]);
+    return firstLetter(name);
   }
-  return (account.email || '?')[0].toUpperCase();
+  return firstLetter(account.email);
 }
 
 // Get avatar color for an account (user override or deterministic)

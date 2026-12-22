@@ -14,6 +14,7 @@ import { Check, ChevronDown, Search } from 'lucide-react';
 import { AccountAvatar } from '../../components/ui/AccountAvatar';
 import { Popover } from './Popover';
 import './sender.css';
+import { firstLetter } from '../../utils/firstLetter';
 
 function Identity({ sender }) {
   const { name, address, image, color, initial } = sender;
@@ -25,7 +26,7 @@ function Identity({ sender }) {
         className="sender-icon"
         image={image}
         color={color}
-        initial={initial || title[0]?.toUpperCase()}
+        initial={initial || firstLetter(title)}
       />
       <span className="sender-copy">
         <strong dir="auto">{title}</strong>

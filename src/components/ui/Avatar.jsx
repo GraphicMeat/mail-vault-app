@@ -1,6 +1,7 @@
 import React from 'react';
+import { firstLetter } from '../../utils/firstLetter';
 export function Avatar({ name = '', size = 36, tint = true, className = '' }) {
-  const initial = (name || '?').trim().charAt(0).toUpperCase() || '?';
+  const initial = firstLetter(name);
   const tone = tint ? 'bg-mail-accent-tint text-mail-accent-text' : 'bg-mail-accent text-white';
   return (
     <div

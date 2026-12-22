@@ -29,6 +29,7 @@ import { ActionsPlayground, BackupSample, ButtonColoursSample, MarkReadSample, N
 import { CustomPaletteEditor } from '../settings/views/CustomPaletteEditor';
 import { GroupRowsPreview } from './GroupsSample';
 import { useAccountImages } from '../../hooks/useAccountImages';
+import { firstLetter } from '../../utils/firstLetter';
 
 // System folders by their special use, as the samples name and draw them.
 const ROLES = { '\\Sent': ['sent', 'list.sent'], '\\Drafts': ['drafts', 'sidebar.drafts'], '\\Archive': ['archive', 'common.archive'] };
@@ -91,7 +92,7 @@ export function useOwnPreviewData() {
       return {
         id: account.id,
         name: <Private kind="name">{name}</Private>,
-        initial: getAccountInitial(account, displayNames?.[account.id]).slice(0, 1),
+        initial: firstLetter(getAccountInitial(account, displayNames?.[account.id])),
         color: getAccountColor(accountColors || {}, account),
         image: accountImages[account.id] || null,
       };

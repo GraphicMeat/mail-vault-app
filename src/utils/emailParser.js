@@ -13,6 +13,7 @@ import { formatTime, formatDateOnly, formatDateLong, formatWeekdayShort } from '
 import { t as tr } from '../i18n/index.js';
 import { ownAddressSet, isOwnAddress } from './ownAddresses.js';
 import { textPartText } from './previewText.js';
+import { firstLetter } from './firstLetter.js';
 
 /**
  * Normalize the caller's identity argument to a Set of identities.
@@ -1071,13 +1072,13 @@ export function getInitials(name, email) {
   if (name && !name.includes('@')) {
     const parts = name.trim().split(/\s+/);
     if (parts.length >= 2) {
-      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+      return firstLetter(parts[0]) + firstLetter(parts[parts.length - 1]);
     }
-    return name[0].toUpperCase();
+    return firstLetter(name);
   }
 
   if (email) {
-    return email[0].toUpperCase();
+    return firstLetter(email);
   }
 
   return '?';

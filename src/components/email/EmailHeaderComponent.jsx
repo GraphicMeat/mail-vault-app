@@ -27,6 +27,7 @@ import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { useCaptureSenderDetails } from '../../hooks/useCaptureSenderDetails';
 import { usePrivacyStore } from '../../stores/privacyStore';
 import { formatRecipientLine } from '../../utils/recipientLine';
+import { firstLetter } from '../../utils/firstLetter';
 
 // ── Auth Detail Popover ────────────────────────────────────────────────
 
@@ -258,7 +259,7 @@ export function EmailHeader({ email, expanded, onToggle, showRaw, onToggleRaw, l
         {/* Avatar */}
         <div className="w-10 h-10 bg-mail-accent rounded-full flex items-center justify-center flex-shrink-0">
           <span className="text-white font-semibold text-sm">
-            {getSenderName(email)[0].toUpperCase()}
+            {firstLetter(getSenderName(email))}
           </span>
         </div>
 

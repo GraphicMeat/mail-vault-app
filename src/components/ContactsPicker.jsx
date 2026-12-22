@@ -12,6 +12,7 @@ import { Private } from './privacy/Private';
 import { usePrivateAttr } from '../hooks/usePrivacy';
 import { AccountAvatar } from './ui/AccountAvatar';
 import { useAccountImages } from '../hooks/useAccountImages';
+import { firstLetter } from '../utils/firstLetter';
 
 const NO_LISTS = { latest: [], popular: [] };
 const NO_MATCHES = [];
@@ -210,7 +211,7 @@ export function ContactsPickerButton({ value, onChange, fieldName, boostAccountI
                 >
                   <div className="w-6 h-6 rounded-full bg-mail-accent/20 flex items-center justify-center flex-shrink-0">
                     <span className="text-[10px] font-semibold text-mail-accent-text">
-                      {((c.name || c.address)[0] || '?').toUpperCase()}
+                      {firstLetter(c.name || c.address)}
                     </span>
                   </div>
                   <div className="flex-1 min-w-0">

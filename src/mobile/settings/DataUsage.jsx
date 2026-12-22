@@ -14,6 +14,7 @@ import { useT } from '../i18n.js';
 import { accountColor } from '../accountColor.js';
 import { MobileViewEnv } from './MobileViewEnv.jsx';
 import { useAccountImages } from '../accountImages.js';
+import { firstLetter } from '../../utils/firstLetter';
 
 const REFRESH_MS = 30_000;
 const MB = 1024 * 1024;
@@ -99,7 +100,7 @@ export default function DataUsage() {
               <DataUsageAccountCardView
                 account={{ name: account?.displayName || '', email: account?.email || entry.accountId }}
                 avatarColor={account ? accountColor(account) : undefined}
-                avatarInitial={(account?.displayName || account?.email || '?').charAt(0).toUpperCase()}
+                avatarInitial={firstLetter(account?.displayName || account?.email)}
                 avatarImage={images[entry.accountId] || null}
                 stats={entry} unavailable={!entry.measured}
                 downLimit={down} upLimit={up} defaultSuffix={` (${t('mobile.dataUsage.providerDefault')})`}

@@ -8,6 +8,7 @@ import { useAccountHoverStore } from '../../stores/accountHoverStore';
 import { getGroupColor, groupColorKey } from '../../utils/accountAvatar';
 import { normalizeGroupStyle } from '../../services/accountGroups';
 import { GroupMark } from '../settings/views/GroupMark';
+import { firstLetter } from '../../utils/firstLetter';
 
 /** The group's emoji, none in privacy mode (a name is masked, so is what stands for it). */
 function useGroupIcon(name) {
@@ -58,7 +59,7 @@ export function CollapsedGroupChip({ name, selected, unread, onOpen }) {
   const label = pa(t('sidebar.groupInbox', { name }), 'name');
   return <button type="button" className="sidebar-collapsed-group" aria-current={selected ? 'true' : undefined}
     title={label} aria-label={label} onClick={() => onOpen(name)} style={{ backgroundColor: color }}>
-    {icon ? <span className="sidebar-group-emoji" aria-hidden="true">{icon}</span> : <Private kind="name">{name.slice(0, 1)}</Private>}
+    {icon ? <span className="sidebar-group-emoji" aria-hidden="true">{icon}</span> : <Private kind="name">{firstLetter(name)}</Private>}
     {unread > 0 && <span className="sidebar-collapsed-group-count">{unread > 99 ? '99+' : unread}</span>}
   </button>;
 }
