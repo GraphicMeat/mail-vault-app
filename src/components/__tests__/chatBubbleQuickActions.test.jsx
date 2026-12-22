@@ -143,6 +143,7 @@ describe('chat bubble configurable actions', () => {
     const container = screen.getByRole('group').parentElement.parentElement;
     fireEvent.pointerDown(container, { pointerType: 'touch' });
     fireEvent.mouseEnter(container);
+    fireEvent.focus(screen.getByRole('group'));
     expect(screen.queryByTestId('chat-action-archive')).toBeNull();
     fireEvent.click(container);
     expect(screen.getByTestId('chat-action-archive')).toBeTruthy();
