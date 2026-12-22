@@ -38,6 +38,22 @@ function scopePreflight() {
 }
 scopePreflight.postcss = true;
 
+// "Text size" sets the root font size on the phone (src/preview/phone.js): the phone has no window
+// zoom to scale the px sizes the shared components carry, so the phone's build gives them in rem.
+// At 100% (16px) every size is what it was.
+function textInRem() {
+  return {
+    postcssPlugin: 'mv-text-in-rem',
+    OnceExit(root) {
+      root.walkDecls(/^(font-size|line-height)$/, (decl) => {
+        if (/(^|,)\s*(html|:root)\s*(,|$)/.test(decl.parent.selector || '')) return;
+        decl.value = decl.value.replace(/(\d*\.?\d+)px/g, (_, px) => `${px / 16}rem`);
+      });
+    },
+  };
+}
+textInRem.postcss = true;
+
 // The mobile shell's frontend (src-tauri-mobile). Mirrors vite.config.js with the mobile entry
 // and its own output dir, so a mobile build never touches the desktop `dist`.
 export const deviceConfig = defineConfig({
@@ -106,6 +122,7 @@ export const phoneConfig = defineConfig({
   define: { ...deviceConfig.define, 'import.meta.env.ARIA_PHONE': 'true' },
   css: { postcss: { plugins: [
     tailwindcss({ ...tailwindConfig, future: { ...tailwindConfig.future, hoverOnlyWhenSupported: true } }),
+    textInRem(),
     autoprefixer(),
   ] } },
   plugins: [

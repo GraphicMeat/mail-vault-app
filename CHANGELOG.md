@@ -8,6 +8,7 @@
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
 - New: use a font already installed on your computer as the app font. Settings > Appearance > Text > Fonts on this computer lists them all, each previewed as an email in the message list, with search. Nothing is downloaded.
 - Fixed: a drop-down list, such as the account picker, could open again right after you picked from it.
+- On the phone, Text size changes all of the app's text. Many labels kept their size.
 - Fixed: on the phone, the To, Cc and Bcc fields capitalized and corrected what you typed like words. They now use the email keyboard.
 - Fixed: on the phone, a minimized draft lay over the search, select and filter buttons, with an invisible Discard on it. It now sits at the bottom, and buttons that only showed under a mouse are visible on touch screens.
 - Fixed: a subject longer than three lines showed its middle, and its start could not be scrolled to.
