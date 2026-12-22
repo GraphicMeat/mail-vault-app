@@ -96,9 +96,9 @@ describe('watchDuo', () => {
     expect(root.style.getPropertyValue('--mv-rail-top')).toBe('230px');
     expect(root.style.getPropertyValue('--mv-corner')).toBe('16px');
     // The workspace's action strip (fold.css `edge`): narrower than the status rail, its first
-    // button just under the clock.
+    // button (an open email's Back) under the whole cluster too.
     expect(root.style.getPropertyValue('--mv-edge')).toBe('72px');
-    expect(root.style.getPropertyValue('--mv-edge-top')).toBe('114px');
+    expect(root.style.getPropertyValue('--mv-edge-top')).toBe('230px');
     win.resize(393, 852);
     expect(root.hasAttribute('data-fold')).toBe(false);
     expect(root.hasAttribute('data-rail')).toBe(false);

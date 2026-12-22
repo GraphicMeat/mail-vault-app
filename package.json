@@ -14,7 +14,7 @@
     "preview:phone": "node scripts/build-native-aria.mjs mobile",
     "check:ui": "node tests/ui/check.mjs && node --test tests/ui/guard.check.mjs && npm run check:aria-sharing",
     "ui:sync": "node tests/ui/check.mjs --sync",
-    "test:ui": "npm run check:ui && node tests/e2e/desktop-workspace.mjs && node tests/e2e/phone-storage.mjs && node tests/e2e/phone-sidebar.mjs && node tests/ui/run.mjs",
+    "test:ui": "npm run check:ui && node tests/e2e/desktop-workspace.mjs && node tests/e2e/phone-storage.mjs && node tests/e2e/phone-sidebar.mjs && node tests/e2e/social-card.mjs && node tests/ui/run.mjs",
     "check:aria-sharing": "node scripts/check-aria-sharing.mjs",
     "demo:device:aria": "vite --config vite.mobile.aria.config.js --mode device --open /mobile.html",
     "demo:mobile:aria": "vite --config vite.mobile.aria.config.js --open /mobile.html",

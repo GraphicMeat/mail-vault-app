@@ -50,6 +50,18 @@ function showArchived(){
   const ids=deriveArchivedUnion(current().archivedEmailIds,archivedOnScreen());
   set({archivedEmailIds:ids,savedEmailIds:ids});
 }
+// Archive and Unarchive are the desktop's, which place a message by the desktop's view names: here
+// All Inboxes, a search or a view is none of those, so what the screen shows is read again after.
+function thenShowArchived(action){
+  return async(...args)=>{
+    try{return await action(...args)}
+    finally{
+      await loadArchived(archivedOnScreen());
+      showArchived();
+      current().updateSortedEmails();
+    }
+  };
+}
 function publish(rows){
   // A message only the archive holds is no server row: it is listed as the vault's.
   const emails=rows.filter(r=>!isImportUid(r.uid));
@@ -234,6 +246,7 @@ export async function connectPhone(){
   }
   // The engine queues the pass and answers at once: the icon follows its sync reports.
   const refreshNow=createManualRefreshThrottle(sync,syncSpinner());
+  for(const name of ['saveEmailsLocally','removeLocalEmail','removeLocalEmails'])set({[name]:thenShowArchived(current()[name])});
   set({init:async()=>{},activateAccount:(id,path)=>navigate(id,path||'INBOX'),setActiveAccount:id=>navigate(id),
     setUnifiedInbox:(enabled,group)=>navigate(active(),'INBOX',enabled,group),
     switchUnifiedFolder:path=>navigate(active(),path,true,current().unifiedGroup),

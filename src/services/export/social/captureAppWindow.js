@@ -154,7 +154,7 @@ async function compositeFrames(canvas, root, onCloneNode, redact) {
     const vis = visibleRect(iframe, root);
     if (vis.width <= 0 || vis.height <= 0) continue;
 
-    const body = await domToCanvas(doc.body, { ...RASTER, onCloneNode });
+    const body = await domToCanvas(doc.body, { ...RASTER, style: { margin: '0' }, onCloneNode }); // see renderMessageToCanvas
     // Where the body's box sits on the app: frame content origin + the body's
     // offset inside the frame (its margin, minus the frame's own scroll).
     const frameRect = iframe.getBoundingClientRect();

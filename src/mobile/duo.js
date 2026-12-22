@@ -19,11 +19,12 @@
 const CLOSED_SHORT = 466;
 const OPEN = [669, 951];
 // 84pt rail (the simulator's right safe area, both postures). Its buttons start 230pt down: with a
-// live activity (Now Playing) the cluster reaches about 227pt on the folded phone (device, 12-16).
+// live activity (Now Playing) the cluster reaches about 227pt on the folded phone (device, 12-16),
+// and so does the strip's first one, an open email's Back.
 // ponytail: one foldable, one set; key it by model when a second one exists.
 const LAYOUT = {
   '--mv-rail': '84px', '--mv-rail-top': '230px', '--mv-corner': '16px',
-  '--mv-edge': '72px', '--mv-edge-top': '114px',
+  '--mv-edge': '72px', '--mv-edge-top': '230px',
 };
 const near = (a, b) => Math.abs(a - b) <= 2;
 const sides = ({ width, height }) => [Math.min(width, height), Math.max(width, height)];

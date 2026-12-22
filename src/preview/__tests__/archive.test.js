@@ -13,7 +13,7 @@ const LOCAL = 0xC0000000;
 const at = { accountId: 'a1', folder: 'INBOX' };
 const key = uid => `a1:INBOX:${uid}`;
 const row = uid => ({ accountId: 'a1', uid, seen: true, dateMs: 10000 + (uid % 1000), subject: 's' + uid, fromName: 'Ann', fromAddress: 'ann@example.test' });
-let mail, workflow, canPutBack, reloadAccounts, calls, rows, kept, failing, refuse;
+let mail, workflow, canPutBack, isRowArchived, others = [], reloadAccounts, calls, rows, kept, failing, refuse;
 
 beforeAll(async () => {
   vi.stubEnv('ARIA_PHONE', 'true');
@@ -25,7 +25,7 @@ beforeAll(async () => {
     const { method, params } = args;
     const own = params?.accountId === 'a1' && params.folder === 'INBOX';
     if (method === 'mobile.messages.page') return { rows: own ? rows : [], total: own ? rows.length : 0, nextCursor: null };
-    if (method === 'mobile.archive.list') return { uids: own ? kept : [] };
+    if (method === 'mobile.archive.list') return { uids: own ? kept : params.accountId === 'a3' && params.folder === 'INBOX' ? others : [] };
     if (method === 'mobile.archive.add') {
       calls.push([method, params]);
       const ok = params.uids.filter(u => !failing.includes(u));
@@ -48,9 +48,11 @@ beforeAll(async () => {
   };
   mail = (await import('../../stores/mailStore')).useMailStore;
   workflow = await import('../../services/workflows/messageMutations');
+  ({ isRowArchived } = await import('../../utils/quickActionFacts'));
   ({ canPutBack } = await import('../../stores/slices/putBack'));
   (await import('../../mobile/store')).useMobileStore.setState({ init: vi.fn(), appState: vi.fn() });
   (await import('../../stores/viewStore')).useViewStore.setState({ loadViews: async () => {}, refreshCounts: async () => {} });
+  await import('../../services/workflows/bindStoreActions');
   const workspace = await import('../workspace');
   reloadAccounts = workspace.reloadAccounts;
   await workspace.connectPhone();
@@ -60,6 +62,7 @@ beforeEach(async () => {
   kept = [2, LOCAL + 1];
   failing = [];
   refuse = false;
+  others = [];
   rows = [row(1), row(2), row(LOCAL + 1)];
   await reloadAccounts('a1');
   calls = [];
@@ -84,6 +87,39 @@ it('Archive keeps the message through the engine', async () => {
   expect(calls).toEqual([['mobile.archive.add', { ...at, uids: [1] }]]);
   expect(shown(1).isArchived).toBe(true);
   expect(mail.getState().bulkSaveProgress).toMatchObject({ completed: 1, errors: 0, active: false });
+});
+
+// The phone's All Inboxes names a folder, not 'UNIFIED', and the message need not be the active
+// account's: the open mail, its row and the other accounts' marks all follow.
+const marks = () => [...mail.getState().archivedEmailIds].sort();
+const opened = async uid => { await mail.getState().selectEmail(key(uid), null, null, null, shown(uid)); return mail.getState().selectedEmail; };
+it.each(['a1', 'a3'])('marks a message archived and back in All Inboxes, with %s active', async active => {
+  others = [7];
+  await reloadAccounts(active);
+  await mail.getState().setUnifiedInbox(true, null);
+  const before = marks();
+  expect(before).toContain('a3:INBOX:7');
+  const email = await opened(1);
+  await mail.getState().saveEmailsLocally([email]);
+  expect(marks()).toEqual([...before, key(1)].sort());
+  expect(shown(1).isArchived).toBe(true);
+  expect(isRowArchived(mail.getState().selectedEmail, mail.getState())).toBe(true);
+  const again = await opened(1);
+  await mail.getState().removeLocalEmail(1, { accountId: again._accountId, mailbox: again._mailbox });
+  expect(marks()).toEqual(before);
+  expect(shown(1).isArchived).toBeFalsy();
+  expect(isRowArchived(await opened(1), mail.getState())).toBe(false);
+});
+
+it('marks a message archived in a search, whatever folder is behind it', async () => {
+  const found = { ...shown(1) };
+  await reloadAccounts('a3');
+  const { useSearchStore } = await import('../../stores/searchStore');
+  useSearchStore.setState({ searchActive: true, searchResults: [found] });
+  await vi.waitFor(() => expect(marks()).toContain(key(2)));
+  await mail.getState().saveEmailsLocally([found]);
+  expect(marks()).toContain(key(1));
+  useSearchStore.setState({ searchActive: false, searchResults: [] });
 });
 
 it('Archive counts the message the engine could not keep, and keeps the rest', async () => {

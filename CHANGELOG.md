@@ -26,6 +26,9 @@
 - Fixed: on a phone, scrolling the sidebar with a finger on an account opened Copy address. A scroll now always ends a long press, there and on mail rows, folders and attachments.
 - Changed: on the phone, an open email now follows your finger when you swipe back, with the list underneath. The swipe can start anywhere in the email, not only at the edge, and a quick flick counts.
 - Fixed: the radial menu always highlights the action under your finger, also when you touch it again after opening it. The center highlights nothing, and tapping it closes the menu. The email under the menu no longer slides along with your finger.
+- Fixed: an exported image of a dark email had a white strip on its left side on macOS, and every exported email was cut by a few pixels at the right and bottom.
+- Fixed: on the iPhone Duo, the Back button of an open email sat behind the clock at the right edge. It now stands below it.
+- Fixed: on the phone, archiving or unarchiving an email in All Inboxes, a group, a view or a search did not change its icons.
 - Changed: More (…) in an open email and in a selection lists every action, also the ones the bar already shows.
 - Fixed: in sheets, the frame around the selected row follows the round corners of its card, and opening one with a tap no longer frames the first row.
 - Fixed: on the iPhone Duo, Filters and view, menus, dialogs and other sheets no longer run under the clock at the right edge.

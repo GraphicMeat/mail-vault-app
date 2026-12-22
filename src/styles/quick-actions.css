@@ -85,6 +85,10 @@
   outline: 2px solid var(--mail-accent);
   outline-offset: 2px;
 }
+/* The reader's bar cuts off what stands out of it. */
+.email-action-bar :is(.quick-action-button, .quick-actions-trigger):is(:focus-visible, [data-focus-visible]) {
+  outline-offset: -2px;
+}
 
 .quick-action-danger,
 .quick-action-button.quick-action-danger {

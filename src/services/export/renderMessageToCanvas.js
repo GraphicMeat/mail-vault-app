@@ -158,6 +158,9 @@ export async function renderMessageToCanvas({
       scale: EXPORT_SCALE, backgroundColor,
       width: columnWidth, height: frame.height,
       font: false, timeout: 3000,
+      // The rasterizer drops the root's own margin, and a <body> without one gets the browser's 8px:
+      // the mail sat 8px in, cut at the far edges, beside a strip nothing painted (WebKit).
+      style: { margin: '0' },
       ...(onCloneNode ? { onCloneNode } : {}),
     };
     trace('dom-to-canvas', { visibility: document.visibilityState });

@@ -30,6 +30,8 @@ async function checkRail(page, reading) {
     assert.ok(target.x >= box.x && target.right <= box.right);
     assert.ok(target.y >= (index ? targets[index - 1].bottom : box.y) && target.bottom <= box.bottom);
   }
+  // The clock, battery and a live activity reach 227pt down (a real Duo): nothing sits behind them.
+  if (await page.locator('html[data-rail]').count()) assert.ok(targets[0].y >= 227, 'First button behind the clock: ' + targets[0].y);
   if (reading) {
     for (const name of ['expand', 'delete', 'move', 'reply']) {
       const action = rail.getByTestId('duo-' + name);
