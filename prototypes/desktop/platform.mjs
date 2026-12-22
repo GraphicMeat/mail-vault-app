@@ -62,6 +62,13 @@ export default {
           `<select aria-label={t('ai.settings.endpointKey')} className="settings-input" value={keyInput} onChange={event=>onKeyInput(event.target.value)}><option value="">Choose sample key</option><option value="demo">Demo key</option></select>`,
         ],
       );
+    // The simulated system decides, not the one the browser runs on: a Linux browser previewing
+    // Windows or an iPhone has text recognition.
+    if (file === 'src/services/previewOcr.js')
+      return patch(code, file, [
+        "return /Macintosh|Mac OS X|Windows/i.test(ua || '');",
+        "return ['ios', 'mac', 'windows'].includes(globalThis.__MV_MOBILE_OS__ || globalThis.__MV_PLATFORM__);",
+      ]);
     if (file === 'src/components/settings/WorkspaceSettings.jsx')
       code = patch(code, file, ['&& IS_LINUX', "&& globalThis.__MV_PLATFORM__==='linux'"]);
     if (file === 'src/components/settings/BehaviorSettings.jsx')
