@@ -5,6 +5,7 @@ import { useMobileStore as phone } from '../../mobile/store';
 import { useMailStore as mail } from '../../stores/mailStore';
 import { useViewStore } from '../../stores/viewStore';
 import { connectPhone, reloadAccounts } from '../workspace';
+import { describeConnectionError } from '../../utils/connectionError';
 
 // An account just added: the engine answers its pages from the phone's own table, empty until the
 // first pass has fetched the folder (`synced`). The list must not call that folder empty.
@@ -25,6 +26,7 @@ beforeAll(async () => {
         return { accounts: reply.accounts.filter(a => a.id === 'a1') };
       }
       if (method === 'mobile.messages.page') return { total: page.rows.length, nextCursor: null, ...page };
+      if (method === 'mobile.accounts.add') return { ok: false, code: 'DUPLICATE', message: 'this account is already added' };
       if (method === 'mobile.sync.refresh') refreshed.push(params);
     }
     return invoke(command, args);
@@ -76,4 +78,12 @@ it('asks for a folder no pass has fetched, once', async () => {
   await mail.getState().activateAccount('a1', 'Projects');
   await mail.getState().loadEmails();
   expect(refreshed.filter(p => p.folder === 'Projects')).toEqual([{ accountId: 'a1', folder: 'Projects' }]);
+});
+
+// The Add Account form shows what this throws (describeConnectionError): the account is here
+// already, and no server refused anything.
+it('says an account is already added, not that its server cannot be reached', async () => {
+  const error = await mail.getState().addAccount({ email: 'a@example.test', password: 'pw', imapHost: 'mail.example.test' }).catch(e => e);
+  expect(error.code).toBe('DUPLICATE');
+  expect(describeConnectionError(error).message).toMatch(/already on this device/);
 });

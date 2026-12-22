@@ -9,6 +9,10 @@ import { useViewStore } from '../../stores/viewStore';
 import { publishVisibleMail } from '../../utils/visibleMail';
 import { connectPhone, reloadAccounts } from '../workspace';
 
+// The phone build ports these two modules (vite.mobile.config.js).
+vi.mock('../../services/transport', () => import('../transport'));
+vi.mock('../../services/daemonClient', () => import('../transport'));
+
 const current = mail.getState;
 const key = (uid, account = 'a1') => account + ':INBOX:' + uid;
 const row = (uid, seen, accountId = 'a1') => ({
@@ -26,6 +30,10 @@ beforeAll(async () => {
   window.__TAURI__.core.invoke = async (command, args) => {
     if (command === 'daemon_rpc') {
       const { method, params } = args;
+      if (method === 'mobile.message.body' && params.uid === 4) return {
+        html: '<img src="cid:logo@x">', attachments: [{ section: '2', mime: 'image/png', contentId: '<logo@x>', size: 3 }],
+      };
+      if (method === 'mobile.message.inlineImages') return { images: { 'logo@x': 'data:image/png;base64,UE5H' }, pending: {}, missing: [] };
       if (method === 'mobile.messages.page') {
         const page = rows.filter(r => params.folder === 'INBOX' && params.accountId === r.accountId);
         return { rows: page, total: page.length, nextCursor: null };
@@ -121,4 +129,11 @@ it('leaves the reader alone when another message is removed or the engine refuse
   fail = true;
   await expect(current().deleteEmailFromServer(key(3))).rejects.toThrow();
   expect(current().selectedEmailId).toBe(key(3));
+});
+
+// The reader swaps a `cid:` image for its part's bytes (replaceCidUrls), so they have to be there.
+it('opens a message with the images its body embeds', async () => {
+  await current().selectEmail(key(4));
+  await vi.waitFor(() => expect(current().selectedEmail.attachments[0].content).toBe('UE5H'));
+  expect(current().selectedEmail.uid).toBe(4);
 });

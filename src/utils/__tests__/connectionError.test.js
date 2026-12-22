@@ -227,3 +227,12 @@ describe('describeConnectionError: Outlook.com with IMAP turned off', () => {
     expect(describeConnectionError(RAW.auth).outlookImap).toBeUndefined();
   });
 });
+
+// The phone's engine answers a code, which the phone bridge turns into its catalog key.
+describe('a phone engine refusal', () => {
+  it('says what the catalog says for its key', () => {
+    const { message } = describeConnectionError(new Error('mobile.error.DUPLICATE'));
+    expect(message).toBe(t('mobile.error.DUPLICATE'));
+    expect(message).toMatch(/already/);
+  });
+});

@@ -2,6 +2,7 @@ import { findSentMailboxPath } from '../utils/sentFolder';
 import { bareContentId } from '../utils/cidRefs';
 import { partUrl } from '../mobile/inlineImages';
 import { daemonCall as rpc, DaemonError, shareFile } from '../mobile/transport';
+import { errorKey } from '../mobile/errors';
 import { MAX_APPLY } from '../mobile/store';
 import { isImportUid } from '../utils/importUid';
 import { SHELL, invoke as shellInvoke } from './shell';
@@ -24,9 +25,12 @@ export function connection(a){
   return {email:a.email,displayName:a.name||a.displayName,password:a.password,
     imapHost:a.imapHost||a.imap?.host,imapPort:Number(a.imapPort||a.imap?.port||993),
     smtpHost:a.smtpHost||a.smtp?.host,smtpPort:Number(a.smtpPort||a.smtp?.port||587),
-    security:a.security||((a.imapSecure??a.imap?.secure)===false?'starttls':'ssl'),
+    security:a.security||a.imapSecurity||((a.imapSecure??a.imap?.secure)===false?'starttls':'ssl'),
     smtpSecurity:a.smtpSecurity||((a.smtpSecure??a.smtp?.secure)?'ssl':'starttls')};
 }
+// An account the engine did not take: its message is the code's catalog key, which
+// describeConnectionError puts in words.
+export const refusal=reply=>new DaemonError(errorKey(reply.code),reply.code);
 export function header(row,account,folder){
   const flags=[];
   if(row.seen)flags.push('\\Seen');
@@ -134,7 +138,7 @@ async function readBody(p){
 }
 async function testAccount(p){
   const result=await rpc('mobile.accounts.test',connection(p.account));
-  if(!result.ok)throw new DaemonError(result.code,result.code);
+  if(!result.ok)throw refusal(result);
   return {success:true};
 }
 async function mailboxes(p){

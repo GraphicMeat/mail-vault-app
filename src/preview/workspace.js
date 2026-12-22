@@ -5,6 +5,7 @@ import {useSettingsStore as settings} from '../stores/settingsStore';
 import {useSearchStore as search} from '../stores/searchStore';
 import {emailKey,selectionKey,_resolveMailboxPath} from '../stores/slices/unifiedHelpers';
 import {deriveArchivedUnion,setArchivedGroup} from '../stores/slices/messageListSlice';
+import {hydrateInlineImages} from '../services/attachmentUtils';
 import {isImportUid} from '../utils/importUid';
 import {pruneSelectedThread} from '../stores/slices/readerThread';
 import {openAfterDelete} from '../services/workflows/messageMutations';
@@ -12,7 +13,7 @@ import {serverUids} from '../stores/slices/serverUids';
 import {accountsInScope} from '../services/accountGroups';
 import {useMobileStore as phone,MAX_APPLY} from '../mobile/store';
 import {daemonCall as rpc,listen,takeNotificationTap} from '../mobile/transport';
-import {body,connection,deskAccount,header,phoneAccount,sentHeaders} from './transport';
+import {body,connection,deskAccount,header,phoneAccount,refusal,sentHeaders} from './transport';
 import {createManualRefreshThrottle} from '../utils/manualRefreshThrottle';
 
 const current=mail.getState;
@@ -196,6 +197,10 @@ async function selectEmail(key,source,mailbox,location,clicked){
     const message=await body(row._accountId,row._mailbox,row.uid);
     if(token!==selection)return;
     set({selectedEmail:{...row,...message},loadingEmail:false});
+    // Its embedded pictures (`cid:`) come after the text: one not on the phone yet is a download.
+    void hydrateInlineImages(message,row._accountId,row._mailbox).then(full=>{
+      if(full!==message&&token===selection)set({selectedEmail:{...current().selectedEmail,attachments:full.attachments}});
+    });
     const {markAsReadMode,markAsReadDelay}=settings.getState();
     // The automatic read belongs to the reader, even if a selection started
     // in the list while the timer was running.
@@ -272,7 +277,7 @@ export async function connectPhone(){
     },
     async addAccount(data){
       const reply=await rpc('mobile.accounts.add',connection(data));
-      if(!reply.ok)throw new Error(reply.code);
+      if(!reply.ok)throw refusal(reply);
       await reloadAccounts(reply.account.id);
       await sync();
       return phoneAccount(reply.account);
