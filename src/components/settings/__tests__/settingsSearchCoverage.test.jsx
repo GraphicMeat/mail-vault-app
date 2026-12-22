@@ -75,7 +75,7 @@ const ALLOWLIST = new Set([
   'settings.language.title', 'settings.logs.applicationLogs', 'settings.templates.emailTemplates',
   // duplicate labels for a setting already indexed under a different key
   'settings.accounts.signatureContent', 'settings.accounts.newPassword', 'settings.accounts.sentFolder2',
-  'settings.backup.account.whatBackUp', 'settings.backup.account.foldersBackUp',
+  'settings.backup.account.whatBackUp',
   'email.original.attachments', 'account.emailAddress', 'common.premium', 'settings.billing.monthly', 'settings.billing.yearly',
   'settings.behavior.afterDeleting', 'notifyPolicy.allowlist.placeholder', 'settings.sendAs.sendTest',
   'settings.storage.account', 'settings.storage.action', 'settings.storage.olderThan',

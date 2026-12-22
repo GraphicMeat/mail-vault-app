@@ -492,7 +492,7 @@
     "src/components/settings/AppIconSettings.jsx": "1-5294d441f2df5341cee5",
     "src/components/settings/AppearanceSettings.jsx": "3-af64bd91fbe05b2d1ab4",
     "src/components/settings/AutoTagSettings.jsx": "3-645f25262c99191937c0",
-    "src/components/settings/BackupAccountCard.jsx": "14-2402ab25386dcd679e63",
+    "src/components/settings/BackupAccountCard.jsx": "11-db90ece83d00f8c7b8db",
     "src/components/settings/BackupConfig.jsx": "9-34b63cdefabb306ea797",
     "src/components/settings/BackupLocationPicker.jsx": "5-2078260e4d0122d59407",
     "src/components/settings/BackupRestore.jsx": "11-8d029e84dcbdbf3a8860",

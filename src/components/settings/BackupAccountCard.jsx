@@ -100,8 +100,6 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   // What the vault holds for this account: its archived copies, the ones a
   // backup saved, never what the download mode only cached.
   const [vault, setVault] = useState(null);
-  const [accountFolders, setAccountFolders] = useState([]);
-  const [showFolderPicker, setShowFolderPicker] = useState(false);
   const [archiveProgress, setArchiveProgress] = useState(null);
   const [backupStatusData, setBackupStatusData] = useState(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
@@ -122,14 +120,6 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   const barPercent = live && live.totalFolders > 0
     ? Math.round((live.completedFolders / live.totalFolders) * 100)
     : null;
-
-  useEffect(() => {
-    const invoke = window.__TAURI__?.core?.invoke;
-    if (!invoke) return;
-    invoke('list_mailboxes', { accountJson: JSON.stringify(account) })
-      .then(folders => setAccountFolders((folders || []).filter(f => !f.noselect).map(f => f.name || f.path)))
-      .catch(() => {});
-  }, [account.id]);
 
   // Read again whenever a run ends (or its outcome lands): a run that saved
   // mail and then failed still put it in the vault.
@@ -298,48 +288,6 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
                   <option value="archived">{t('settings.backup.account.archivedEmailsOnly')}</option>
                   <option value="all">{t('settings.backup.account.allEmailsDownloadFromServer')}</option>
                 </select>
-              </div>
-
-              <div className="pt-3 border-t border-mail-border">
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-xs text-mail-text-muted">{t('settings.backup.account.foldersBackUp')}</label>
-                  <Button variant="link" size="xs" className="p-0 text-xs"
-                    onClick={() => setShowFolderPicker(!showFolderPicker)}
-                  >
-                    {showFolderPicker ? tr('settings.backup.verify.hide') : (config.folders ? tr('settings.backup.account.selected', { config: config.folders.length }) : tr('search.allFolders'))}
-                  </Button>
-                </div>
-                {showFolderPicker && accountFolders.length > 0 && (
-                  <div className="space-y-1 max-h-32 overflow-y-auto bg-mail-bg rounded-lg p-2 border border-mail-border">
-                    <label className="flex items-center gap-2 text-xs text-mail-text py-0.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={!config.folders}
-                        onChange={() => handleConfigChange('folders', config.folders ? null : accountFolders.slice())}
-                        className="accent-mail-accent"
-                      />
-                      <span className="font-medium">{t('settings.backup.account.allFolders')}</span>
-                    </label>
-                    {accountFolders.map(folder => (
-                      <label key={folder} className="flex items-center gap-2 text-xs text-mail-text py-0.5 cursor-pointer pl-4">
-                        <input
-                          type="checkbox"
-                          checked={!config.folders || config.folders.includes(folder)}
-                          disabled={!config.folders}
-                          onChange={() => {
-                            const current = config.folders || accountFolders.slice();
-                            const updated = current.includes(folder)
-                              ? current.filter(f => f !== folder)
-                              : [...current, folder];
-                            handleConfigChange('folders', updated.length === accountFolders.length ? null : updated);
-                          }}
-                          className="accent-mail-accent"
-                        />
-                        {decodeImapUtf7(folder)}
-                      </label>
-                    ))}
-                  </div>
-                )}
               </div>
             </div>
           </motion.div>

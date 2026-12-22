@@ -324,3 +324,14 @@ describe('BackupAccountCard - a coverage check that fails', () => {
     await waitFor(() => expect(screen.getByText('The server did not open the folder Outbox, so no coverage figure can be given. Try again.')).toBeTruthy());
   });
 });
+
+// Every run backs up every folder: a picker here chose nothing, and the command
+// that filled it is gone.
+it('offers no folder choice and asks the shell for no folder list', () => {
+  const invoke = vi.fn().mockResolvedValue(null);
+  window.__TAURI__ = { core: { invoke } };
+  try {
+    renderCard();
+    expect(invoke.mock.calls.map(([command]) => command)).not.toContain('list_mailboxes');
+  } finally { delete window.__TAURI__; }
+});
