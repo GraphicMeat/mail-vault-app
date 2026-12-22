@@ -134,6 +134,11 @@ html[data-shell=mobile][data-fold] .compact-drawer .sidebar-header {
   padding-top: 16px;
   padding-inline-start: 22px;
 }
+/* A dialog that fills the screen stops at the clock and the home bar. */
+html[data-shell=mobile]:not([data-phone-keyboard]) .fixed.p-4:has(> .mail-dialog) {
+  padding-top: max(1rem, var(--safe-top, env(safe-area-inset-top)));
+  padding-bottom: max(1rem, var(--phone-bottom));
+}
 /* Minimized windows (a compose, Settings) stack at the bottom, over the toasts and clear of the
    rail: the top right is the list's and the email's own buttons. */
 html[data-shell=mobile] [data-minimized-stack] {

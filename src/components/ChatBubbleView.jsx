@@ -380,6 +380,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
   const [quotesExpanded, setQuotesExpanded] = useState(false);
   const [sigExpanded, setSigExpanded] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const touched = useRef(false);
   const [focused, setFocused] = useState(false);
   const menuOpenRef = useRef(false);
   const setQuickActionMenuOpen = useCallback(open => { menuOpenRef.current = open; }, []);
@@ -698,7 +699,11 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       className={`flex gap-2 ${fromUser ? 'flex-row-reverse' : 'flex-row'}`}
-      onMouseEnter={() => setHovered(true)}
+      /* A tap sends mouseenter before its click: opening the bar then moves what is under the
+         finger, and iOS drops the click. A tap opens it by its click instead. */
+      onPointerDownCapture={event => { touched.current = event.pointerType === 'touch'; }}
+      onMouseEnter={() => { if (!touched.current) setHovered(true); }}
+      onClick={event => { if (touched.current && event.currentTarget.contains(event.target)) setHovered(true); }}
       onMouseLeave={() => setHovered(false)}
       onFocusCapture={() => setFocused(true)}
       onBlurCapture={event => {

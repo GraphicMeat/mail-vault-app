@@ -557,8 +557,8 @@ export default function MigrationSettings({ onUpgrade }) {
                     <div key={i} className="grid grid-cols-[1fr_auto_1fr] gap-2 items-center text-sm px-2 py-1.5 rounded hover:bg-mail-surface-hover">
                       <span className="text-mail-text truncate">{decodeImapUtf7(mapping.source_path)}</span>
                       <ArrowRight size={14} className="text-mail-text-muted flex-shrink-0" />
-                      <span className="text-mail-text truncate flex items-center gap-1">
-                        {mapping.dest_path}
+                      <span className="min-w-0 text-mail-text flex items-center gap-1">
+                        <span className="truncate">{mapping.dest_path}</span>
                         {mapping.auto_create && (
                           <span className="text-mail-success text-xs">{t('settings.migration.plusNew')}</span>
                         )}

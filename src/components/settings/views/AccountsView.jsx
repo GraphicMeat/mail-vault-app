@@ -78,8 +78,8 @@ export function AccountListView({ accounts, drilldown = false, selectedId, onSel
         color={account.color} initial={account.initial} image={account.image}
       />
       <div className="flex-1 min-w-0">
-        <div className="text-sm font-medium text-mail-text truncate flex items-center gap-1.5">
-          <Private kind="name">{account.name}</Private>
+        <div className="text-sm font-medium text-mail-text flex items-center gap-1.5">
+          <span className="truncate"><Private kind="name">{account.name}</Private></span>
           {account.oauth && (
             <Shield size={12} className="text-mail-accent-text flex-shrink-0" />
           )}

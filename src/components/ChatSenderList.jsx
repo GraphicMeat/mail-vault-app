@@ -122,7 +122,7 @@ export function ChatSenderList({ onSelectSender, onOpenMail }) {
       <div data-tauri-drag-region className="border-b border-mail-border bg-mail-surface">
         <div className="chat-content-column px-6 py-5">
           {/* The chat view has no message list: its header carries the mail source switch. */}
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <h2 className="text-lg font-semibold text-mail-text">{t('workspace.conversations')}</h2>
             <MailSourceFilter onOpenMail={onOpenMail} />
           </div>
@@ -197,10 +197,10 @@ const SenderRow = memo(function SenderRow({ correspondent, onClick }) {
         </div>
 
         <div className="flex items-center justify-between gap-2 mt-0.5">
-          <span className="text-sm text-mail-text-muted truncate flex items-center gap-1">
+          <span className="min-w-0 text-sm text-mail-text-muted flex items-center gap-1">
             {(() => { const sa = getSenderAlertLevel(correspondent.emails); return sa ? <SenderAlertIcon level={sa.level} email={sa.email} size={12} /> : null; })()}
             <LinkAlertIcon level={getLinkAlertLevel(correspondent.emails)} size={12} alerts={getAlertsForEmails(correspondent.emails, useMailStore.getState())} />
-            <Private kind="text">{correspondent.lastMessage?.subject || 'No messages'}</Private>
+            <span className="truncate"><Private kind="text">{correspondent.lastMessage?.subject || 'No messages'}</Private></span>
           </span>
 
           {correspondent.unreadCount > 0 && (

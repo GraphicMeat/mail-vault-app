@@ -46,8 +46,8 @@ export function RestoreTray() {
             {failed && <AlertTriangle size={14} className="text-mail-danger" />}
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-xs font-medium text-mail-text truncate flex items-center gap-1.5">
-              <UploadCloud size={12} className="flex-shrink-0" /> <T k="restore.tray.restoreEmail" vars={{ email: activeRestore.email }} parts={[(txt) => <Private kind="email">{txt}</Private>]} />
+            <p className="text-xs font-medium text-mail-text flex items-center gap-1.5">
+              <UploadCloud size={12} className="flex-shrink-0" /> <span className="truncate"><T k="restore.tray.restoreEmail" vars={{ email: activeRestore.email }} parts={[(txt) => <Private kind="email">{txt}</Private>]} /></span>
             </p>
             <p className="text-[11px] mt-0.5 text-mail-text-muted truncate">
               {running && (

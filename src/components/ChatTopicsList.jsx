@@ -28,7 +28,7 @@ export function ChatTopicsList({ correspondent, topics, onBack, onSelectTopic })
         <Button variant="ghost" size="sm" className="shrink-0"
           data-nav-back="" title={t('workspace.backConversations')} aria-label={t('workspace.backConversations')} onClick={onBack}
         >
-          <ChevronLeft size={18} className="text-mail-text-muted" /><span>{t('workspace.conversations')}</span>
+          <ChevronLeft size={18} className="text-mail-text-muted" /><span className="hidden sm:inline">{t('workspace.conversations')}</span>
         </Button>
 
         <div
@@ -47,7 +47,7 @@ export function ChatTopicsList({ correspondent, topics, onBack, onSelectTopic })
           </p>
         </div>
 
-        <div className="text-right text-[11px] text-mail-text-muted">
+        <div className="text-right whitespace-nowrap text-[11px] text-mail-text-muted">
           <p>{t('common.messageCount', { count: correspondent.emails.length })}</p>
           <p>{t('chat.topicsCount', { count: topics.length })}</p>
         </div>

@@ -135,6 +135,21 @@ beforeEach(async () => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('chat bubble configurable actions', () => {
+  // A tap also sends mouseenter, before its click. The bar it opened pushed the bubble down, and
+  // iOS drops a click whose hover changed the page: every small button took two taps.
+  it('opens its actions after the tap, not under it', () => {
+    setActions(action('archive'));
+    renderChat(email({ uid: 71 }));
+    const container = screen.getByRole('group').parentElement.parentElement;
+    fireEvent.pointerDown(container, { pointerType: 'touch' });
+    fireEvent.mouseEnter(container);
+    expect(screen.queryByTestId('chat-action-archive')).toBeNull();
+    fireEvent.click(container);
+    expect(screen.getByTestId('chat-action-archive')).toBeTruthy();
+    fireEvent.mouseLeave(container);
+    expect(screen.queryByTestId('chat-action-archive')).toBeNull();
+  });
+
   it('confirms a scoped server delete and keeps the keyboard toolbar mounted during the portal', async () => {
     setActions(action('delete'));
     const target = email({ uid: 73 });

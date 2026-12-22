@@ -174,3 +174,8 @@ it('re-reads the visible area when the app comes back from the background', () =
   stop();
   host.remove();
 });
+
+it('keeps a full height dialog clear of the clock and the home bar', () => {
+  // The chat's full message ran from 16px: its title and Close sat under the camera.
+  expect(css).toMatch(/\.fixed\.p-4:has\(> \.mail-dialog\) \{\s*padding-top: max\(1rem, var\(--safe-top, env\(safe-area-inset-top\)\)\);\s*padding-bottom: max\(1rem, var\(--phone-bottom\)\)/);
+});
