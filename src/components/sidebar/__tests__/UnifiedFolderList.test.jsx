@@ -10,7 +10,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { UnifiedFolderList } from '../UnifiedFolderList';
 import { useMailStore } from '../../../stores/mailStore';
 import { useViewStore } from '../../../stores/viewStore';
-import { t } from '../../../i18n';
+import { setLocale, t } from '../../../i18n';
 
 const switchUnifiedFolder = vi.fn();
 const closeView = vi.fn(() => useViewStore.setState({ activeViewId: null }));
@@ -55,4 +55,17 @@ describe('UnifiedFolderList with a view open', () => {
     fireEvent.click(screen.getByRole('button', { name: t('list.sent') }));
     expect(closeView).not.toHaveBeenCalled();
   });
+});
+
+// The store resolves these ids to each account's folder by role (SPECIAL_USE_MAP), in any language.
+describe('UnifiedFolderList in another language', () => {
+  afterEach(() => setLocale('en'));
+
+  it.each([['list.sent', 'Sent'], ['sidebar.drafts', 'Drafts'], ['settings.storage.trash', 'Trash'], ['common.archive', 'Archive']])(
+    '%s opens the folder by its canonical id', async (key, id) => {
+      await setLocale('de');
+      render(<UnifiedFolderList />);
+      fireEvent.click(screen.getByRole('button', { name: t(key) }));
+      expect(switchUnifiedFolder).toHaveBeenCalledWith(id);
+    });
 });

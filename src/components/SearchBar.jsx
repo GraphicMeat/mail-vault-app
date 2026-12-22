@@ -17,6 +17,7 @@ import { decodeImapUtf7 } from '../utils/imapUtf7';
 import { SEARCH_OPERATORS } from '../utils/searchQuery';
 import { addTags, commitText, serializeTags, tokenizeQuery } from '../utils/searchTags';
 import { SearchTagInput } from './SearchTagInput';
+import { unifiedFolderName } from './sidebar/UnifiedFolderList';
 import { SearchFilterFields } from './SearchFilterFields';
 import { formatCount } from '../utils/formatCount';
 import { useSearchSuggestions } from '../hooks/useSearchSuggestions';
@@ -332,9 +333,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
 
   // The folder a `current` search reads, by the name the sidebar gives it: in
   // the unified view that is the unified folder, never the internal mailbox.
-  const currentFolderName = unifiedInbox
-    ? (unifiedFolder === 'INBOX' ? t('sidebar.inbox') : unifiedFolder)
-    : decodeImapUtf7(activeMailbox);
+  const currentFolderName = unifiedInbox ? unifiedFolderName(unifiedFolder) : decodeImapUtf7(activeMailbox);
 
   const handleFilterChange = (key, value) => {
     setSearchFilters({ [key]: value });

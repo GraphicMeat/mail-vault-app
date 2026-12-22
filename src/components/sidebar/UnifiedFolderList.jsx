@@ -8,15 +8,18 @@ import { folderIconColor } from '../../utils/folderIconColor';
 import { groupUnread } from '../../services/accountGroups';
 import { t as tr } from '../../i18n/index.js';
 
+// Ids are canonical, never translated: SPECIAL_USE_MAP resolves them to each account's folder by role.
 export const UNIFIED_FOLDERS = () => ([
   { id: 'INBOX', name: tr('sidebar.inbox'), icon: Inbox, path: 'INBOX' },
-  { id: tr('list.sent'), name: tr('list.sent'), icon: Send, specialUse: '\\Sent' },
-  { id: tr('sidebar.drafts'), name: tr('sidebar.drafts'), icon: File, specialUse: '\\Drafts' },
-  // The canonical id: unifiedHelpers' SPECIAL_USE_MAP resolves it to each account's \\Junk folder.
+  { id: 'Sent', name: tr('list.sent'), icon: Send, specialUse: '\\Sent' },
+  { id: 'Drafts', name: tr('sidebar.drafts'), icon: File, specialUse: '\\Drafts' },
   { id: 'Junk', name: tr('mobile.folder.junk'), icon: ShieldAlert, specialUse: '\\Junk' },
-  { id: tr('settings.storage.trash'), name: tr('settings.storage.trash'), icon: Trash2, specialUse: '\\Trash' },
-  { id: tr('common.archive'), name: tr('common.archive'), icon: Archive, specialUse: '\\Archive' },
+  { id: 'Trash', name: tr('settings.storage.trash'), icon: Trash2, specialUse: '\\Trash' },
+  { id: 'Archive', name: tr('common.archive'), icon: Archive, specialUse: '\\Archive' },
 ]);
+
+/** The shown name of a store's `unifiedFolder`. */
+export const unifiedFolderName = id => UNIFIED_FOLDERS().find(folder => folder.id === id)?.name ?? id;
 
 /** Same role colours as an account's tree; per-account picks don't apply across accounts. */
 export function UnifiedIcon({ folder, ...props }) {

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: with MailVault in a language other than English, Sent, Drafts, Trash and Archive in All Inboxes or a group could miss the folder on accounts that name it differently.
 - Fixed: in the account tree, clicking a group's name no longer unfolds its folders. A group's folders now open and close with its accounts.
 - Fixed: on macOS, the close and zoom buttons of the compose window sat too high until the window was resized.
 - Fixed: some emails, such as shop order confirmations, showed a table column squeezed to one letter per line.
