@@ -1,5 +1,5 @@
 {
-  "title": "Open the reader actions that do not fit in the mail sheet",
+  "title": "Open every reader action in the mail sheet",
   "covers": {
     "src/components/QuickActions.jsx": "1-e90e3c3bd9350c7b2092"
   },

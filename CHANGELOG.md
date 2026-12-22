@@ -26,6 +26,8 @@
 - Fixed: on a phone, scrolling the sidebar with a finger on an account opened Copy address. A scroll now always ends a long press, there and on mail rows, folders and attachments.
 - Changed: on the phone, an open email now follows your finger when you swipe back, with the list underneath. The swipe can start anywhere in the email, not only at the edge, and a quick flick counts.
 - Fixed: the radial menu always highlights the action under your finger, also when you touch it again after opening it. The center highlights nothing, and tapping it closes the menu. The email under the menu no longer slides along with your finger.
+- Changed: More (…) in an open email and in a selection lists every action, also the ones the bar already shows.
+- Fixed: in sheets, the frame around the selected row follows the round corners of its card, and opening one with a tap no longer frames the first row.
 - Fixed: on the iPhone Duo, Filters and view, menus, dialogs and other sheets no longer run under the clock at the right edge.
 - Fixed: on the open iPhone Duo held upright, Settings opened as an empty page.
 - Changed: on the phone, the buttons at the top of the sidebar and the Back and Close buttons in Settings look like the ones on the mail screen.

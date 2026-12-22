@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // One action bar for every reader, on the desktop and the phone: the person's actions in their
-// order, whatever the color style, as many as fit, the rest in the "This email" sheet.
+// order, whatever the color style, as many as fit, and every one of them in the "This email" sheet.
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -102,7 +103,7 @@ describe('the reader shows the same actions in every color style', () => {
   });
 });
 
-describe('More only holds what does not fit', () => {
+describe('More opens every action', () => {
   it('is absent while everything fits', () => {
     room = DEFAULT_IDS.length * (BUTTON + 2);
     bar();
@@ -110,7 +111,7 @@ describe('More only holds what does not fit', () => {
     expect(more()).toBeNull();
   });
 
-  it.each(QUICK_ACTION_PALETTES)('keeps every action reachable once: bar, then sheet, in %s', palette => {
+  it.each(QUICK_ACTION_PALETTES)('lists them all, those the bar already shows too, in %s', palette => {
     room = 300;
     bar({ palette });
     const direct = shown();
@@ -118,7 +119,8 @@ describe('More only holds what does not fit', () => {
     expect(direct).toEqual(DEFAULT_IDS.slice(0, direct.length));
     fireEvent.click(more());
     const rest = inSheet().map(row => row.dataset.quickAction);
-    expect([...direct, ...rest].sort()).toEqual([...DEFAULT_IDS].sort());
+    expect(rest).toHaveLength(DEFAULT_IDS.length);
+    expect([...rest].sort()).toEqual([...DEFAULT_IDS].sort());
   });
 
   it('gives a wider bar back its actions, and a narrower one fewer', async () => {
@@ -167,7 +169,7 @@ describe('the More sheet', () => {
       fireEvent.click(more());
       const direct = mode === 'menu' ? [] : ['reply'];
       expect(shown()).toEqual(direct);
-      expect(inSheet().map(row => row.dataset.quickAction).sort()).toEqual(DEFAULT_IDS.filter(id => !direct.includes(id)).sort());
+      expect(inSheet().map(row => row.dataset.quickAction).sort()).toEqual([...DEFAULT_IDS].sort());
       unmount();
     }
   });
@@ -195,6 +197,26 @@ describe('the More sheet', () => {
     expect(moveButtonRef.current).toBe(more());
   });
 
+  it('keeps the folder picker on Move while the bar shows it', () => {
+    room = 300;
+    const moveButtonRef = React.createRef();
+    bar({ entries: list(['move', ...DEFAULT_IDS.filter(id => id !== 'move')]) }, { moveButtonRef });
+    expect(more()).toBeTruthy();
+    expect(moveButtonRef.current).toBe(inBar()[0]);
+  });
+
+  it('shows no focus ring for a tap, only for a key', () => {
+    room = 300;
+    bar();
+    fireEvent.click(more(), { detail: 1 });
+    const menu = sheet().querySelector('[role="menu"]');
+    expect(menu.hasAttribute('data-pointer')).toBe(true);
+    const row = inSheet()[0];
+    expect(document.activeElement).toBe(row);
+    fireEvent.keyDown(row, { key: 'ArrowDown' });
+    expect(menu.hasAttribute('data-pointer')).toBe(false);
+  });
+
   it('says why an action failed', async () => {
     bar({}, { onExport: vi.fn(async () => { throw new Error('Disk full'); }) });
     fireEvent.click(screen.getByRole('button', { name: 'Export' }));
@@ -217,7 +239,7 @@ describe('spacers and dividers', () => {
     bar({ mode: 'favorite-menu', favoriteId: null, entries: list(['spacer', 'divider', 'reply', 'star']) });
     expect(shown()).toEqual(['reply']);
     fireEvent.click(more());
-    expect(inSheet().map(row => row.dataset.quickAction)).toEqual(['star']);
+    expect(inSheet().map(row => row.dataset.quickAction)).toEqual(['reply', 'star']);
   });
 
   it('drops the divider of a group this message has none of', () => {
@@ -251,4 +273,27 @@ it('leaves Reply to the foldable\'s own strip, folding or unfolding after the re
   expect(shown()).toContain('reply');
   await React.act(async () => document.documentElement.setAttribute('data-fold', 'open'));
   await waitFor(() => expect(shown()).toEqual(DEFAULT_IDS.filter(id => id !== 'reply')));
+});
+
+it('still lists Reply in the sheet of a foldable, whose strip has it', async () => {
+  document.documentElement.setAttribute('data-fold', 'open');
+  room = 300;
+  bar();
+  expect(shown()).not.toContain('reply');
+  fireEvent.click(more());
+  expect(inSheet().map(row => row.dataset.quickAction).sort()).toEqual([...DEFAULT_IDS].sort());
+});
+
+it('rounds the first and last row of a card like the card, so the focus ring follows it', () => {
+  const style = document.head.appendChild(document.createElement('style'));
+  style.textContent = readFileSync('src/ui/mail/workspace.css', 'utf8');
+  try {
+    bar({ mode: 'menu', entries: list(['reply', 'star', 'source', 'divider', 'theme']) });
+    fireEvent.click(more());
+    const corners = inSheet().map(row => {
+      const css = getComputedStyle(row);
+      return [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomRightRadius, css.borderBottomLeftRadius].map(value => parseFloat(value) || 0);
+    });
+    expect(corners).toEqual([[16, 16, 0, 0], [0, 0, 0, 0], [0, 0, 16, 16], [16, 16, 16, 16]]);
+  } finally { style.remove(); }
 });

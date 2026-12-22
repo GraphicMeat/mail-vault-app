@@ -93,7 +93,9 @@ export async function assertReaderActions(browser, { shot = async () => {}, room
         assert.ok(rows.every(colored), `${name}/${palette}: sheet colors ${JSON.stringify(rows)}`);
         await shot(`${name}-${palette}-sheet`);
         await closeSheet();
-        all = [...all, ...rows];
+        const listed = rows.map((item) => item.id);
+        assert.ok(all.every((item) => listed.includes(item.id)), `${name}/${palette}: the sheet lacks what the bar shows ${JSON.stringify(rows)}`);
+        all = rows;
       } else await shot(`${name}-${palette}`);
       const drawn = all.map((item) => item.id).sort();
       expected ??= { drawn, layout: bar.layout };

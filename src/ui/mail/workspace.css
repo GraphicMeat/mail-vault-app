@@ -140,6 +140,15 @@ dialog.desk-sheet::backdrop {
   position: relative;
   cursor: pointer;
 }
+/* The card's own corners, or it cuts them off a row's focus ring. */
+.desk-group > .desk-row:first-child {
+  border-top-left-radius: 16px;
+  border-top-right-radius: 16px;
+}
+.desk-group > .desk-row:last-child {
+  border-bottom-left-radius: 16px;
+  border-bottom-right-radius: 16px;
+}
 .desk-group > .desk-row + .desk-row::before {
   content: '';
   position: absolute;
@@ -158,10 +167,14 @@ dialog.desk-sheet::backdrop {
   opacity: 0.55;
   cursor: default;
 }
-.desk-sheet button:focus-visible,
+.desk-sheet button:is(:focus-visible, [data-focus-visible]),
 .desk-icon:focus-visible {
   outline: 2px solid var(--mail-accent-text);
   outline-offset: -3px;
+}
+/* A tap opened it: the first row has the focus for the keys, but shows it only once one is used. */
+.desk-sheet [data-pointer] .desk-row:is(:focus-visible, [data-focus-visible]) {
+  outline: none;
 }
 .desk-sheet-page > footer {
   display: flex;

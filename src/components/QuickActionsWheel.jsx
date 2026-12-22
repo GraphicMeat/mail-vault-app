@@ -348,10 +348,12 @@ export function QuickActionsConfigured({
     () => new Map(descriptors.map((item) => [item.id, item])),
     [descriptors],
   );
-  const configured = entries.filter((entry) => !isQuickActionMark(entry)).map((entry) => ({
+  const offered = entries.filter((entry) => !isQuickActionMark(entry)).map((entry) => ({
     entry,
     descriptor: available.get(entry.id),
   })).filter((item) => item.descriptor && !item.descriptor.hidden);
+  // `sheetOnly`: a control beside the bar already carries it.
+  const configured = offered.filter((item) => !item.descriptor.sheetOnly);
   const requestedFavorite = configured.find((item) =>
     item.entry.id === config.favoriteId
   );
@@ -378,21 +380,22 @@ export function QuickActionsConfigured({
     `${entry.id}:${available.get(entry.id)?.hidden ? "" : available.get(entry.id)?.label}`
   ).join("|");
   const inlineOverflow = mode === "inline" && configured.length > maxInline;
-  const remaining = (atPointer
-    ? configured
-    : mode === "favorite-menu"
+  // What the bar does not show itself; the sheet lists every action all the same.
+  const leftover = mode === "favorite-menu"
     ? configured.filter((item) => item !== favorite)
     : mode === "inline"
     ? configured.slice(maxInline)
-    : configured
-  ).filter((item) => !(sheet && surface === "selection" && !preview &&
-    item.descriptor.disabled && PAIRED.has(item.entry.action)));
-  const items = new Map(configured.map((item) => [item.entry.id, item]));
+    : configured;
+  const remaining = (sheet ? offered : atPointer ? configured : leftover)
+    .filter((item) => !(sheet && surface === "selection" && !preview &&
+      item.descriptor.disabled && PAIRED.has(item.entry.action)));
+  const items = new Map(offered.map((item) => [item.entry.id, item]));
   const drawn = drawnQuickActions(entries, (entry) => items.has(entry.id));
   // The bar's run: up to the first action that does not fit, no mark left hanging before More.
+  const run = drawnQuickActions(entries, (entry) => configured.includes(items.get(entry.id)));
   const strip = inlineOverflow
-    ? drawn.slice(0, drawn.findIndex((entry) => entry.id === configured[maxInline].entry.id))
-    : drawn;
+    ? run.slice(0, run.findIndex((entry) => entry.id === configured[maxInline].entry.id))
+    : run;
   while (inlineOverflow && isQuickActionMark(strip.at(-1))) strip.pop();
   // The menu's groups: the person's own marks split them; with none, deletes sit apart in the sheet.
   const menuGroups = () => {
@@ -1000,8 +1003,8 @@ export function QuickActionsConfigured({
           <button
             ref={(element) => {
               triggerRef.current = element;
-              // An action that opens a picker hangs it from here while it sits in the sheet.
-              if (sheet) remaining.forEach(({ descriptor }) => {
+              // An action that opens a picker hangs it from here while only the sheet has it.
+              if (sheet) leftover.forEach(({ descriptor }) => {
                 if (descriptor.buttonRef) descriptor.buttonRef.current = element;
               });
             }}

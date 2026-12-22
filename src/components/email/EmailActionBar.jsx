@@ -23,7 +23,7 @@ import { NotSpamButton } from '../NotSpamButton';
 const EMPTY_ARRAY = Object.freeze([]);
 
 // A message's actions, in every reader on every platform: the person's own list, in their order,
-// as many as fit and the rest in the sheet. The color style only colors them.
+// as many as fit and all of them in the sheet. The color style only colors them.
 export const EmailActionBar = memo(function EmailActionBar({
   email, variant = 'single', onReply, onReplyAll, onForward, onArchive, onDelete,
   onDeleteEverywhere, onMove, onToggleRead, onToggleFlag, onSpam, onApplyLocalLabel,
@@ -85,11 +85,12 @@ export const EmailActionBar = memo(function EmailActionBar({
       .catch(error => useMailStore.setState({ error: t('list.moveFailed', { err: error?.message || error }) })),
   };
 
-  // A foldable's own strip (DuoBar) carries Reply for the open message.
+  // A foldable's own strip (DuoBar) carries Reply for the open message: the bar leaves it to the sheet.
   const foldable = useFoldable() && variant !== 'chat' && !preview;
   const shownConfig = withNotSpam(config, facts.inSpam);
   const descriptors = shownConfig.entries.map(entry => ({
     ...describeQuickAction('reader', entry, facts, ctx),
+    ...(foldable && entry.action === 'reply' && { sheetOnly: true }),
     buttonRef: entry.action === 'move' ? moveButtonRef : undefined,
     expanded: entry.action === 'move' ? moveDropdownOpen : undefined,
     onActivate: async (event) => {
@@ -99,7 +100,7 @@ export const EmailActionBar = memo(function EmailActionBar({
         useMailStore.setState({ error: error?.message || String(error) });
       }
     },
-  })).filter(descriptor => !descriptor.hidden && !(foldable && descriptor.action === 'reply'));
+  })).filter(descriptor => !descriptor.hidden);
 
   const snoozePicker = snoozeRect && email && (
     <SnoozePicker keys={[selectionKey(email, useMailStore.getState())]} anchorRect={snoozeRect} onClose={() => setSnoozeRect(null)} />

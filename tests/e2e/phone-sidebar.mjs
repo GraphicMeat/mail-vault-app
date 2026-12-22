@@ -45,6 +45,40 @@ async function checkRail(page, reading) {
   return box;
 }
 
+// "…" with a finger: every action, Reply too, and no row framed until a key is used. The frame then
+// has the round corners of the card.
+async function checkMoreSheet(page) {
+  const bar = page.locator('[data-mail-reader] .email-action-bar');
+  await bar.locator('[data-quick-action]').first().waitFor();
+  await page.waitForTimeout(100);
+  const more = bar.locator('.quick-actions-trigger');
+  // A wide bar holds them all and has no "…".
+  if (!await more.count()) return assert.ok(page.viewportSize().width > 600, 'No More in the reader');
+  await more.tap();
+  const menu = page.locator('.desk-sheet [role=menu][data-surface=reader]');
+  await menu.waitFor();
+  await page.waitForTimeout(350);
+  const look = () => menu.evaluate((el) => {
+    const css = getComputedStyle(document.activeElement);
+    return { rows: [...el.querySelectorAll('[data-quick-action]')].map((row) => row.dataset.quickAction),
+      focused: document.activeElement.dataset.quickAction, outline: css.outlineStyle, corners: css.borderRadius };
+  });
+  const shots = pageShots(page, `phone-more-${page.viewportSize().width}`);
+  await shots.shot('tapped');
+  const tapped = await look();
+  for (const id of ['reply', 'forward', 'archive', 'star', 'source']) assert.ok(tapped.rows.includes(id), id + ' missing: ' + tapped.rows);
+  assert.equal(new Set(tapped.rows).size, tapped.rows.length);
+  assert.equal(tapped.focused, tapped.rows[0]);
+  assert.equal(tapped.outline, 'none', JSON.stringify(tapped));
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowUp');
+  await shots.shot('keyed');
+  const keyed = await look();
+  assert.deepEqual([keyed.focused, keyed.outline, keyed.corners], [tapped.rows[0], 'solid', '16px 16px 0px 0px']);
+  await page.locator('.desk-sheet header').getByRole('button', { name: 'Close' }).tap();
+  await page.locator('.desk-sheet').waitFor({ state: 'hidden' });
+}
+
 async function checkReaderActions(page, request) {
   // The shared phone fixture has folders and messages but no reply-preparation
   // endpoint. Extend only this page's engine, recording the actual mail identity.
@@ -458,6 +492,7 @@ async function checkPhone(browser, url, width, height, layout) {
     assert.equal(request.accountId, 'a3');
     assert.equal(request.folder, 'Archive');
     await reader.waitFor();
+    await checkMoreSheet(page);
     await page.evaluate(async () => {
       window.__SETTINGS_STORE__ = (await window.loadSettingsStore()).useSettingsStore;
     });
