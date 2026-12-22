@@ -14,7 +14,7 @@
     "express-rate-limit": "^7.1.5",
     "helmet": "^7.1.0",
     "meatlytics": "github:GraphicMeat/meatlytics",
-    "mysql2": "^3.11.0",
+    "mysql2": "^3.27.0",
     "stripe": "^17.0.0"
   },
   "overrides": {

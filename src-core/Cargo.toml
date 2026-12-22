@@ -57,7 +57,7 @@ zeroize = "1"
 flate2 = "1"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 # OpenPGP decryption (src/pgp.rs): pure Rust, no gpg, so the sandboxed builds can use it.
-pgp = "0.20"
+pgp = "0.23"
 # Network Activity's map (src/geo_ip.rs): reads the bundled DB-IP country database.
 maxminddb = "0.32"
 # Insights day buckets in the viewer's IANA time zone (src/insights_model.rs).
@@ -109,5 +109,5 @@ rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 futures-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 # Log output for examples/ms_imap_probe.rs.
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-# pgp 0.20 takes rand 0.8 RNGs; tests use it to make keys and encrypt fixtures.
-rand08 = { package = "rand", version = "0.8" }
+# pgp 0.23 takes rand 0.10 RNGs; tests use it to make keys and encrypt fixtures.
+rand10 = { package = "rand", version = "0.10" }
