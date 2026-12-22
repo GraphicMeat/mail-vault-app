@@ -17,7 +17,8 @@ import { ListItem } from '../../ui/aria/IOSListItem';
 import { AnimatePresence } from 'motion/react';
 import { rowWindow, rowPosition } from './rowWindow';
 import { ChevronDown, ChevronRight, Cloud } from 'lucide-react';
-import { threadRowMembers, getSenderName } from '../../utils/emailParser';
+import { threadRowMembers, getRowParties, getSenderName, partyNames } from '../../utils/emailParser';
+import { isOutgoingRow } from '../../utils/sentFolder';
 import { cleanPreviewText } from '../../utils/previewText';
 import { formatEmailDate, formatRowDateTime } from '../../utils/dateFormat';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
@@ -320,6 +321,7 @@ export function MailGrid({
   tipBandsAt,
   ...actions
 }) {
+  const t = useT();
   const pa = usePrivateAttr();
   // formatEmailDate reads the current preferences at call time.
   useSettingsStore((s) => s.timeFormat);
@@ -340,7 +342,13 @@ export function MailGrid({
         : threadRowMembers(thread.emails)
       : [item.email];
     const email = members.at(-1) ?? thread?.lastEmail;
-    const sender = pa(getSenderName(email), 'name');
+    // In an outgoing folder the sender is always you: name who it went to, when
+    // the row carries it (the phone's list rows do not).
+    const sent = !!email.to?.length && isOutgoingRow(email, useMailStore.getState());
+    const names = sent ? partyNames((thread?.emails ?? [email]).flatMap((m) => getRowParties(m, { outgoing: true }))) : [];
+    const sender = sent
+      ? `${t('email.original.to')} ${pa(names.slice(0, 2).join(', '), 'name')}${names.length > 2 ? ` +${names.length - 2}` : ''}`
+      : pa(getSenderName(email), 'name');
     const subject = pa(thread?.subject || email.subject || '—');
     const preview = pa(cleanPreviewText(email.previewText || email.snippet || email.text || ''));
     return {

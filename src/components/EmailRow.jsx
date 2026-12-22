@@ -5,7 +5,7 @@ import { cleanPreviewText } from '../utils/previewText';
 import { BimiLogo } from './email/BimiLogo';
 import { useSettingsStore, isTrackerBlockingActive, normalizeListPreviewLines } from '../stores/settingsStore';
 import { AccountBadge, AccountRowMarks, useAccountHover } from './AccountBadge';
-import { getRowParties, partyDisplayName } from '../utils/emailParser';
+import { getRowParties, partyNames } from '../utils/emailParser';
 import { isOutgoingRow } from '../utils/sentFolder';
 import { listRowGround } from '../utils/listRowGround';
 import { getCachedAlerts } from '../services/bodyScan';
@@ -195,14 +195,7 @@ export function WithSnippet({ email, children }) {
 // counted. Each name masks on its own, so privacy mode keeps the separators and
 // the count.
 export function PartyNames({ parties }) {
-  const seen = new Set();
-  const names = [];
-  for (const party of parties || []) {
-    const key = party?.address?.toLowerCase() || party?.name || '';
-    if (seen.has(key)) continue;
-    seen.add(key);
-    names.push(partyDisplayName(party));
-  }
+  const names = partyNames(parties);
   const shown = names.slice(0, 2).map((name, i) => (
     <React.Fragment key={i}>{i ? ', ' : ''}<Private kind="name">{displayText(name)}</Private></React.Fragment>
   ));

@@ -185,6 +185,16 @@ export function partyDisplayName(addr) {
   return addressDisplayName(addr);
 }
 
+/** The distinct names of `parties`, one per address. */
+export function partyNames(parties) {
+  const byKey = new Map();
+  for (const party of parties || []) {
+    const key = party?.address?.toLowerCase() || party?.name || '';
+    if (!byKey.has(key)) byKey.set(key, partyDisplayName(party));
+  }
+  return [...byKey.values()];
+}
+
 const stampPart = v => (v == null || v === false ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
 /**

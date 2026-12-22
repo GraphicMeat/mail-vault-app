@@ -334,3 +334,19 @@ it.each(['hasAttachments', 'has_attachments'])('marks a mail with attachments (%
     expect(screen.getAllByTestId('email-row')[0].querySelectorAll('svg').length).toBe(plain + 1);
   } finally { delete rows[0].email[field]; }
 });
+
+// In Sent the sender is always you, so a row names who the mail went to.
+it('names the recipients of a sent mail', () => {
+  Object.assign(rows[0].email, { _mailbox: 'Sent', to: [{ name: 'Yoda', address: 'yoda@example.com' }, { address: 'leia@example.com' }] });
+  try {
+    render(<Inbox />);
+    const [sent, received] = screen.getAllByTestId('email-row');
+    expect(sent.textContent).toContain('To: Yoda, leia@example.com');
+    expect(sent.textContent).not.toContain('Sender');
+    expect(received.textContent).toContain('Sender');
+    cleanup();
+    delete rows[0].email.to;
+    render(<Inbox />);
+    expect(screen.getAllByTestId('email-row')[0].textContent).not.toContain('To:');
+  } finally { delete rows[0].email._mailbox; delete rows[0].email.to; }
+});
