@@ -6,6 +6,7 @@ import { useT, tErr } from '../i18n/index.js';
 import { Private } from './privacy/Private';
 import { usePrivateAttr } from '../hooks/usePrivacy';
 import { findSentMailboxPath } from '../utils/sentFolder';
+import { recipientsText } from '../utils/recipientLine';
 import { DockSlot } from './ui/ToastDock';
 
 /** Open the Sent folder of the account a send went out from. */
@@ -41,8 +42,8 @@ export function OutboxTray({ onRestoreDraft }) {
     <div className="pointer-events-auto flex flex-col gap-2">
       <AnimatePresence>
         {items.map(item => {
-          const subject = item.composeState?.initialData?.subject || 'New Message';
-          const recipient = item.composeState?.initialData?.to || '';
+          const subject = item.composeState?.initialData?.subject || t('compose.newMessage');
+          const recipient = recipientsText(item.composeState?.initialData?.to);
           // `uncertain`: the daemon said `mayHaveSent` (the connection broke
           // after the server may have taken it). Never resent on its own: the
           // user checks Sent, then retries or discards.

@@ -95,7 +95,7 @@ import { useStartupLoad } from './hooks/app/useStartupLoad';
 import { useComposePrefills } from './hooks/app/useComposePrefills';
 import { useDmgWarning } from './hooks/app/useDmgWarning';
 import { motion, AnimatePresence } from 'framer-motion';
-import { RefreshCw, X } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { BulkPendingOperationBanner } from './components/BulkPendingOperationBanner';
 import { resolveErrorToastProps } from './utils/errorToast';
 import { shouldStartFullInit } from './utils/shouldStartFullInit';
@@ -106,12 +106,11 @@ import { useAbdStore } from './stores/abdStore';
 import { restoreManager } from './services/restoreManager.js';
 import { retryMailtoCompose } from './utils/mailto';
 import { openNotificationTarget } from './utils/notificationOpen';
-import { isTerminalCompose, composeSessionData } from './services/composeSession';
 import { tErr, t as tr, useT, setLocale } from './i18n/index.js';
 import { emitTo, listen } from '@tauri-apps/api/event';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getAccountCacheMailboxes } from './services/cacheManager';
-import { firstLetter } from './utils/firstLetter';
+import { ComposeBubble } from './components/compose/ComposeBubble';
 // Surfaces that only exist once the user asks for them. Keeping them in the
 // startup chunk cost ~1.1 MB of JavaScript that has to parse before the first
 // message list can paint — ComposeModal alone drags in TipTap and ProseMirror.
@@ -862,54 +861,11 @@ function App() {
           <AbdPill />
           {settingsMinimized && <SettingsBubble location={settingsLocation} onRestore={() => openSettingsHere()}
             onClose={() => useUnsavedStore.getState().leave(closeSettings)} />}
-          {composeWindows.filter(w => w.minimized).map(w => {
-            const data = composeSessionData(w);
-            const terminal = isTerminalCompose(data);
-            const cleanupStateLabel = data?._draftTerminal === 'sent' ? tr('compose.sentCleanupPending')
-              : data?._draftTerminal === 'scheduled' ? tr('compose.scheduledCleanupPending')
-              : data?._draftCleanupState === 'pending' ? tr('compose.draftCleanupPending') : tr('compose.draftCleanupUnknown');
-            const cleanupLabel = data?._draftCleanupPersistError ? `${cleanupStateLabel} ${tr('compose.draftCleanupStorageFailed')}` : cleanupStateLabel;
-            const subject = data?.subject || w.replyTo?.subject || '';
-            const displaySubject = w.mode === 'reply' || w.mode === 'replyAll'
-              ? (subject.startsWith('Re:') ? subject : tr('app.re', { subject }))
-              : w.mode === 'forward'
-              ? (subject.startsWith('Fwd:') ? subject : tr('app.fwd', { subject }))
-              : subject || 'New Message';
-            const recipient = data?.to || w.replyTo?.from?.address || '';
-            return (
-              <motion.div
-                key={w.id}
-                data-testid="compose-bubble"
-                initial={{ x: 100, opacity: 0 }}
-                animate={{ x: 0, opacity: 1 }}
-                exit={{ x: 100, opacity: 0 }}
-                className="flex items-center gap-2 bg-mail-surface border border-mail-strong
-                           rounded-lg px-3 py-2 cursor-pointer hover:bg-mail-surface-hover
-                           transition-colors max-w-[280px] group"
-                onClick={() => { if (terminal) void retryComposeCleanup(w.id); else restoreCompose(w.id); }}
-              >
-                <div className="w-7 h-7 rounded-full bg-mail-accent/20 flex items-center justify-center flex-shrink-0">
-                  <span className="text-xs font-semibold text-mail-accent-text">
-                    {firstLetter(recipient, 'N')}
-                  </span>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-medium text-mail-text truncate">{displaySubject}</p>
-                  {terminal ? <p data-testid="compose-cleanup-status" className="text-[10px] text-mail-text-muted">{cleanupLabel}</p> : recipient && <p className="text-[10px] text-mail-text-muted truncate">{recipient}</p>}
-                </div>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (terminal) void retryComposeCleanup(w.id);
-                    else void cleanupComposeDraft(w.snapshot || w.initialData, 'discard', w.id);
-                  }}
-                  className="p-0.5 hover:bg-mail-border rounded opacity-0 group-hover:opacity-100 transition-opacity"
-                >
-                  {terminal ? <span className="text-xs">{tr('common.retry')}</span> : <X size={12} className="text-mail-text-muted" />}
-                </button>
-              </motion.div>
-            );
-          })}
+          {composeWindows.filter(w => w.minimized).map(w => (
+            <ComposeBubble key={w.id} window={w} onRestore={() => restoreCompose(w.id)}
+              onRetryCleanup={() => void retryComposeCleanup(w.id)}
+              onDiscard={() => void cleanupComposeDraft(w.snapshot || w.initialData, 'discard', w.id)} />
+          ))}
         </div>
       )}
 

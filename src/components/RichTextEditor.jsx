@@ -29,6 +29,9 @@ import { editorExtensions, padEmptyLines } from '../utils/editorHtml';
 export { editorExtensions, padEmptyLines, isPaddingBreak } from '../utils/editorHtml';
 import { loadFontFacesForHtml } from '../services/fontService';
 
+// The catalog says Ctrl; a Mac presses Command.
+const keyHint = text => (/^Mac/.test(navigator.platform) ? text.replace(/(Ctrl|Strg)\+/, '\u2318') : text);
+
 function ToolbarButton({ onClick, active, disabled, title, children }) {
   return (
     <button
@@ -52,7 +55,8 @@ function ToolbarDivider() {
 }
 
 function Toolbar({ editor, onLink, onImage, sticky = false }) {
-  const t = useT();
+  const translate = useT();
+  const t = (key) => keyHint(translate(key));
   const spellcheckEnabled = useSettingsStore((s) => s.spellcheckEnabled ?? true);
   const setSpellcheckEnabled = useSettingsStore((s) => s.setSpellcheckEnabled);
   const spellcheckStatus = useSpellcheckStatus();

@@ -297,7 +297,7 @@
     "setting/workspace.sidebarItems"
   ],
   "controls": {
-    "src/App.jsx": "49-c9ef95df1d0da181cc5d",
+    "src/App.jsx": "48-67922c06fa6f29f75646",
     "src/components/AccountModal.jsx": "47-1f2e3bb4a86a9305172d",
     "src/components/AppErrorBoundary.jsx": "1-3abfd03f509faa14436f",
     "src/components/BackupToast.jsx": "1-21cd99afe19f21324c80",

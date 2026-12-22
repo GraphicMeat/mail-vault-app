@@ -1,0 +1,60 @@
+{
+  "title": "Restore a minimized compose from the keyboard",
+  "covers": {
+    "src/components/compose/ComposeBubble.jsx": "3-6f94ee14215b0facab1c"
+  },
+  "desktop": {
+    "route": "action=compose",
+    "steps": [
+      {
+        "selector": "[data-testid=compose-subject]",
+        "action": "fill",
+        "value": "Bubble check"
+      },
+      {
+        "selector": "[data-testid=compose-minimize]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=compose-bubble]:has-text(\"Bubble check\") [role=button]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=compose-minimize]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=compose-bubble]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "action=compose",
+    "steps": [
+      {
+        "selector": "[data-testid=compose-subject]",
+        "action": "fill",
+        "value": "Bubble check"
+      },
+      {
+        "selector": "[data-testid=compose-minimize]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=compose-bubble]:has-text(\"Bubble check\") [role=button]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=compose-minimize]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=compose-bubble]",
+      "state": "visible"
+    }
+  }
+}

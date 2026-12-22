@@ -85,3 +85,12 @@ it('words a JMAP refusal in the catalog, not the daemon code', () => {
   expect(screen.getByText(t('errors.jmapNoIdentity'))).toBeTruthy();
   expect(screen.queryByText(/E_JMAP_NO_IDENTITY/)).toBeNull();
 });
+
+it('names the recipient without the comma the To field ends with', () => {
+  const failed = item('550');
+  failed.composeState.initialData.to = 'them@example.test, ';
+  useMailStore.setState({ outboxItems: [failed] });
+  render(<OutboxTray onRestoreDraft={vi.fn()} />);
+  expect(document.body.textContent).toContain('them@example.test');
+  expect(document.body.textContent).not.toContain('them@example.test,');
+});

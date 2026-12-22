@@ -8,6 +8,9 @@
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
 - New: use a font already installed on your computer as the app font. Settings > Appearance > Text > Fonts on this computer lists them all, each previewed as an email in the message list, with search. Nothing is downloaded.
 - Fixed: a drop-down list, such as the account picker, could open again right after you picked from it.
+- Fixed: a minimized message can be reopened from the keyboard, recipients in the sending notes no longer end in a comma, and on a Mac the formatting hints name the Command key.
+- Fixed: an empty attachment said "Unknown size", and Save As proposed a path when the sender had put one in the file name.
+- Fixed: Escape with the contact list or suggestions open in compose now closes only that list. It minimized the whole message.
 - Fixed: a sender or account whose name starts with an emoji showed a broken character in its avatar.
 - Fixed: Add Account failed with "Could not connect to the mail server" when you typed a server port yourself.
 - Changed: with a folder other than the Inbox open in All Inboxes or a group, the title above the list names it, such as "All Inboxes - Sent" or "Work - Trash".

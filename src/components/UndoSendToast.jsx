@@ -7,6 +7,7 @@ import { Undo2, Mail } from 'lucide-react';
 import { t as tr, useT  } from '../i18n/index.js';
 import { Private } from './privacy/Private';
 import { usePrivateAttr } from '../hooks/usePrivacy';
+import { recipientsText } from '../utils/recipientLine';
 
 /** The time left as the toast counts it: "15 seconds", or "1:00" from a minute up. Also tip 9's sample. */
 export function formatCountdown(seconds) {
@@ -47,7 +48,7 @@ export function UndoSendToast({ onUndo }) {
 
   const visible = !!pendingSend;
   const subject = pendingSend?.composeState?.initialData?.subject;
-  const recipient = pendingSend?.composeState?.initialData?.to;
+  const recipient = recipientsText(pendingSend?.composeState?.initialData?.to);
 
   return (
     <AnimatePresence>

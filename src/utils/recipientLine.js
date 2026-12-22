@@ -10,3 +10,6 @@ export function formatRecipientLine(list, pa = identity) {
     return `${pa(name, 'name')} <${pa(address, 'email')}>`;
   }).filter(Boolean).join(', ');
 }
+
+// A To field's own text for display: it ends in ", " once every recipient is a chip.
+export const recipientsText = text => (text || '').replace(/[,;\s]+$/, '');
