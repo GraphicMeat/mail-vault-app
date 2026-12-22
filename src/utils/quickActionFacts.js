@@ -37,6 +37,29 @@ export function junkPathOf(state, accountId) {
   return folderPath(savedMailboxes(state, accountId).find(folder => String(folder.specialUse || '').toLowerCase() === '\\junk'));
 }
 
+// Servers name the folder anything ("Junk E-mail", "Bulk Mail"); only the last
+// path segment counts, so "INBOX.Spam" and "[Gmail]/Spam" both match.
+const SPAM_NAME = /^(spam|junk|junk ?e-?mail|bulk ?mail)$/i;
+
+/**
+ * Whether a message sits in its account's spam folder: the folder the server
+ * marks \Junk, else one named like it. `state` is the mail store state, which
+ * places the message (resolveEmailLocation) and lists the account's folders.
+ */
+export function isSpamMessage(message, state) {
+  const location = resolveEmailLocation(message, state);
+  if (!location) return false;
+  if (junkPathOf(state, location.accountId) === location.mailbox) return true;
+  const last = String(location.mailbox).split(/[/.]/).pop().trim();
+  return SPAM_NAME.test(last);
+}
+
+// The keys of the messages Not spam can move: in a spam folder, with a server
+// copy to move (a move refuses local folders and vault-only copies).
+const spamKeysOf = (emails, state) => emails.filter(email => !isLocalOnly(email) && !insightsOnly(email)
+  && !email.serverDeleted && !email.serverAbsent && !inLocalFolder(email, state) && isSpamMessage(email, state))
+  .map(email => selectionKey(email, state));
+
 // The fields every builder fills. `has` is actionVisibility's shape: which
 // side of each read/star/archive pair applies to some target.
 const BASE = {
@@ -45,7 +68,7 @@ const BASE = {
   resolved: false, fullyResolved: true, accountId: null, mailbox: null, locations: [],
   localFolder: false, localOnly: false, readOnly: false, serverBacked: false, serverActions: false,
   junkPath: null, snooze: false, unsubscribe: null, goTo: null, purge: null, putBack: [], sender: '', senderName: '',
-  sent: false, singleRecipient: false, dark: false,
+  sent: false, singleRecipient: false, dark: false, inSpam: false, spamKeys: NONE,
   explicit: { star: false, archive: false }, can: {}, busy: {},
 };
 
@@ -96,9 +119,11 @@ export function rowFacts(emails, state, { backedUp = false, canConfirm = false, 
   const listIndex = emails.reduce((best, email, index) => email.listUnsubscribe
     && (best < 0 || new Date(email.date) > new Date(emails[best].date)) ? index : best, -1);
   const confirm = !!canConfirm;
+  const spamKeys = spamKeysOf(emails, state);
   return {
     ...BASE,
     count: emails.length, primary, has, resolved, locations,
+    inSpam: spamKeys.length > 0, spamKeys,
     accountId: oneAccount ? locations[0].accountId : null,
     mailbox: oneMailbox ? locations[0]?.mailbox : null,
     localFolder,
@@ -175,8 +200,10 @@ export function selectionFacts(keys, rows, pool, archivedIds, state, { backedUp 
   const junkPaths = [...new Set(locations.map(location => location ? junkPathOf(state, location.accountId) : null))];
   const { markRead, markUnread, star, unstar } = actionVisibility(rows);
   const serverBacked = rows.some(email => email.source !== 'local-only');
+  const spamKeys = fullyResolved && keys.size && spamKeysOf(rows, state).length === keys.size ? [...keys] : NONE;
   return {
     ...BASE,
+    inSpam: spamKeys.length > 0, spamKeys,
     count: keys.size,
     has: { markRead, markUnread, star, unstar, archive: unarchived > 0, unarchive: archived > 0 },
     resolved: fullyResolved && locations.length > 0 && locations.every(Boolean),
@@ -232,10 +259,12 @@ export function readerFacts(email, state, host, entries = [], { canTag = false }
   can.tag = can.tag || canTag;
   const configured = action => entries.some(item => item.action === action);
   const localFolder = inLocalFolder(email, state);
+  const spamKeys = email && !host.isLocalOnly ? spamKeysOf([email], state) : NONE;
   return {
     ...BASE,
     present: !!email,
     count: email ? 1 : 0,
+    inSpam: spamKeys.length > 0, spamKeys,
     primary: email || null,
     has,
     resolved: !!location,

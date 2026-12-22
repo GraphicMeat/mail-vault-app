@@ -24,6 +24,8 @@ import { isRowArchived, savedMailboxes, selectionFacts } from "../utils/quickAct
 import { resolveSelection } from "../stores/selectionRows";
 import { describeQuickAction } from "../utils/quickActionCatalog";
 import { runMessageAction } from "../utils/messageActions";
+import { withNotSpam } from "../utils/quickActions";
+import { NotSpamButton } from "./NotSpamButton";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
 import { useDeleteConfirmation } from "../hooks/useDeleteConfirmation";
 import { isBackedUp, useBackupScan } from "./email/MessageStateIcon";
@@ -324,6 +326,7 @@ export function SelectionActionBar() {
     moveTo: mailbox => handleAction(() => useMailStore.getState().moveEmails(selectionKeys, mailbox), { report: "list.moveFailed" }),
     pickFolder: toggleMoveDropdown,
     spam: () => handleAction(() => useMailStore.getState().moveEmails(selectionKeys, selectionJunkPath), { report: "list.spamFailed" }),
+    notSpam: () => handleAction(() => useMailStore.getState().moveEmails(facts.spamKeys, "INBOX"), { report: "list.moveFailed" }),
     setFlagged: flagged => handleAction(() => useMailStore.getState().setSelectedFlagged(flagged)),
     tag: tagSelected,
   };
@@ -481,7 +484,8 @@ export function SelectionActionBarView({
     templates: EMPTY_ARRAY,
     folders: (accountId) => savedMailboxes(state, accountId),
   };
-  const selectionDescriptors = config.entries.map((entry) => ({
+  const shownConfig = withNotSpam(config, targetFacts.inSpam);
+  const selectionDescriptors = shownConfig.entries.map((entry) => ({
     ...describeQuickAction("selection", entry, targetFacts, ctx),
     buttonRef: entry.action === "move" ? moveButtonRef : undefined,
     expanded: entry.action === "move" ? showMoveDropdown : undefined,
@@ -496,9 +500,10 @@ export function SelectionActionBarView({
       clearTitle={t("selection.clearSelection")}
       onClear={onClear}
     >
+      <NotSpamButton config={shownConfig} descriptors={selectionDescriptors} labelled onActionStart={onActionStart} />
       <QuickActions
         surface="selection"
-        config={config}
+        config={shownConfig}
         descriptors={selectionDescriptors}
         display={config.selectionDisplay || "icon-label"}
         inlineLimit={config.selectionDisplay === "icon-only"

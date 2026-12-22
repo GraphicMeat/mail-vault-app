@@ -41,6 +41,13 @@ export function newQuickActionMark(entries, action) {
   return { id: `${action}:${n}`, action };
 }
 
+// Over mail in a spam folder a bar leads with Not spam and drops Move to Junk.
+// Added when drawn, never configured: not one of QUICK_ACTION_TYPES, never saved.
+export function withNotSpam(config, inSpam) {
+  if (!inSpam) return config;
+  return { ...config, entries: [{ id: 'notSpam', action: 'notSpam' }, ...config.entries.filter(item => item.action !== 'spam')] };
+}
+
 // The list as a bar draws it: the entries `isShown` lets through and every mark, except the
 // divider of a group whose actions this message all lacks.
 export function drawnQuickActions(entries, isShown) {
@@ -92,7 +99,7 @@ const CATEGORY_IDS = Object.keys(RADIAL_CATEGORIES);
 // lists them. A newly added action joins its category here (see
 // insertQuickActionEntry), and Settings shows it as the reference list.
 export const QUICK_ACTION_ORDER = Object.values(RADIAL_CATEGORIES).flat();
-export const quickActionCategory = action => CATEGORY_OF.get(action) || 'more';
+export const quickActionCategory = action => CATEGORY_OF.get(action) || (action === 'notSpam' ? 'delete' : 'more');
 
 // The inner ring of a categorized wheel: one wedge per category in
 // RADIAL_CATEGORIES order, each holding its entries in their configured order.

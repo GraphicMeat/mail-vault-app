@@ -1,0 +1,40 @@
+{
+  "title": "Move spam back to the Inbox from the open email",
+  "covers": {
+    "src/components/email/EmailActionBar.jsx": "3-3147c4540a8997fc600a"
+  },
+  "desktop": {
+    "route": "spam=1",
+    "steps": [
+      {
+        "selector": ".ios-row:has-text(\"Your access is one step away\") [data-testid=row-subject] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": ".email-action-bar [data-quick-action=notSpam] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".ios-row:has-text(\"Your access is one step away\") >> nth=0",
+      "state": "hidden"
+    }
+  },
+  "mobile": {
+    "route": "spam=1",
+    "steps": [
+      {
+        "selector": ".ios-row:has-text(\"Your access is one step away\") [data-testid=row-subject] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": ".email-action-bar [data-quick-action=notSpam] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".ios-row:has-text(\"Your access is one step away\") >> nth=0",
+      "state": "hidden"
+    }
+  }
+}

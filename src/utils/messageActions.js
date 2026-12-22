@@ -42,6 +42,7 @@ export const MESSAGE_ACTIONS = Object.freeze({
     picker: entry => !entry.params?.mailbox,
   },
   spam: { op: 'spam' },
+  notSpam: { op: 'notSpam' },
   snooze: { op: 'pickSnooze', picker: () => true },
   tag: { op: 'tag', args: (_ctx, entry) => [entry.params.tagId] },
   export: { op: 'export' },

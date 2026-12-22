@@ -1,0 +1,33 @@
+{
+  "title": "Move spam back to the Inbox from its row",
+  "covers": {
+    "src/components/RowQuickActions.jsx": "4-6353f51050c37cef1cbe",
+    "src/components/NotSpamButton.jsx": "1-49e90e8766616cf98e4e"
+  },
+  "desktop": {
+    "route": "spam=1",
+    "steps": [
+      {
+        "selector": "[data-testid=not-spam-button] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".ios-row:has-text(\"Your access is one step away\") >> nth=0",
+      "state": "hidden"
+    }
+  },
+  "mobile": {
+    "route": "spam=1",
+    "steps": [
+      {
+        "selector": "[data-testid=not-spam-button] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".ios-row:has-text(\"Your access is one step away\") >> nth=0",
+      "state": "hidden"
+    }
+  }
+}

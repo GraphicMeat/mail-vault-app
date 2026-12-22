@@ -17,6 +17,8 @@ import { readerFacts, savedMailboxes } from '../../utils/quickActionFacts';
 import { describeQuickAction } from '../../utils/quickActionCatalog';
 import { exportEml } from '../../services/workflows/exportEml';
 import { runMessageAction } from '../../utils/messageActions';
+import { withNotSpam } from '../../utils/quickActions';
+import { NotSpamButton } from '../NotSpamButton';
 
 const EMPTY_ARRAY = Object.freeze([]);
 
@@ -79,11 +81,14 @@ export const EmailActionBar = memo(function EmailActionBar({
     unsubscribe: () => useUnsubscribeStore.getState().request(unsubscribeTarget(email, accountId)),
     openInWindow: call(onOpenInWindow), viewSource: call(onViewSource), toggleTheme: call(onToggleEmailTheme),
     keep: call(onKeep),
+    notSpam: () => useMailStore.getState().moveEmails(facts.spamKeys, 'INBOX')
+      .catch(error => useMailStore.setState({ error: t('list.moveFailed', { err: error?.message || error }) })),
   };
 
   // A foldable's own strip (DuoBar) carries Reply for the open message.
   const foldable = useFoldable() && variant !== 'chat' && !preview;
-  const descriptors = config.entries.map(entry => ({
+  const shownConfig = withNotSpam(config, facts.inSpam);
+  const descriptors = shownConfig.entries.map(entry => ({
     ...describeQuickAction('reader', entry, facts, ctx),
     buttonRef: entry.action === 'move' ? moveButtonRef : undefined,
     expanded: entry.action === 'move' ? moveDropdownOpen : undefined,
@@ -101,7 +106,8 @@ export const EmailActionBar = memo(function EmailActionBar({
   );
   const identity = `${email?._accountId}:${email?._mailbox}:${email?.uid}`;
   const actions = <>
-    <QuickActions surface="reader" config={config} descriptors={descriptors} display={display} preview={preview}
+    <NotSpamButton config={shownConfig} descriptors={descriptors} labelled onActionStart={onActionStart} />
+    <QuickActions surface="reader" config={shownConfig} descriptors={descriptors} display={display} preview={preview}
       buttonClassName="email-action-button" identity={identity} onOpenChange={onMenuOpenChange} onActionStart={onActionStart}
       menuTitle={t('contacts.scope.email')} menuHeader={email && <SheetMessage email={email} />} />
     {snoozePicker}

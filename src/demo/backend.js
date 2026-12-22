@@ -329,11 +329,18 @@ const reviveMessage = stored => {
   return row;
 };
 
-export function createDemoBackend({ interactiveLessons = false, initialSettings = {}, initialPendingOperation = null, now = () => Date.now() } = {}) {
+// Preview route `?spam=1`: a Junk folder holding one message.
+function seedSpam(sessionNow) {
+  return makeMessage({ accountId: ACCOUNT_IDS[0], mailbox: 'Junk', uid: 901, from: plain({ name: 'Ledger Sync', address: 'offers@ledger-sync.example' }), subject: 'Your access is one step away', text: 'Confirm now to keep your access.', daysAgo: 0, vault: false }, sessionNow);
+}
+
+export function createDemoBackend({ spam = false, interactiveLessons = false, initialSettings = {}, initialPendingOperation = null, now = () => Date.now() } = {}) {
   const sessionNow = now();
   const lessons = new Map();
-  let messages = seedMessages(sessionNow);
-  let mailboxList = clone(MAILBOXES);
+  const seeded = () => (spam ? [...seedMessages(sessionNow), seedSpam(sessionNow)] : seedMessages(sessionNow));
+  const seededMailboxes = () => [...clone(MAILBOXES), ...(spam ? [{ path: 'Junk', name: 'Junk', delimiter: '/', flags: ['\\HasNoChildren', '\\Junk'], specialUse: '\\Junk' }] : [])];
+  let messages = seeded();
+  let mailboxList = seededMailboxes();
   const accountMailboxAdds = new Map();
   // Vault-only folders an MBOX import made ("Import as a separate folder"), per
   // account, as the daemon lists them. Their messages sit in `messages` under
@@ -2320,7 +2327,7 @@ export function createDemoBackend({ interactiveLessons = false, initialSettings 
     restoreState,
     invoke,
     on: (event, callback) => { if (!listeners.has(event)) listeners.set(event, new Set()); listeners.get(event).add(callback); return () => listeners.get(event)?.delete(callback); },
-    reset: () => { lessons.clear(); uploads.forEach(stopUpload); uploads.clear(); folderMoves.forEach(stopFolderMove); folderMoves.clear(); messages = seedMessages(sessionNow); mailboxList = clone(MAILBOXES); accountMailboxAdds.clear(); localFolders.clear(); settings = clone(initialSettings); journal.length = 0; pendingOperation = null; activeBulk = null; bulkAdmissions.clear(); migrationState = null; snapshots.clear(); draftRecords.clear(); insightsModels.clear(); timeCapsules.clear(); capsuleInitialized.clear(); builtMimes.clear(); learning.clear(); classificationOverrides.clear(); externalBackupPath = null; accountList = seedAccountList(); syncTickets.clear(); syncTicket = 0; emit('demo:state', { type: 'reset' }); },
+    reset: () => { lessons.clear(); uploads.forEach(stopUpload); uploads.clear(); folderMoves.forEach(stopFolderMove); folderMoves.clear(); messages = seeded(); mailboxList = seededMailboxes(); accountMailboxAdds.clear(); localFolders.clear(); settings = clone(initialSettings); journal.length = 0; pendingOperation = null; activeBulk = null; bulkAdmissions.clear(); migrationState = null; snapshots.clear(); draftRecords.clear(); insightsModels.clear(); timeCapsules.clear(); capsuleInitialized.clear(); builtMimes.clear(); learning.clear(); classificationOverrides.clear(); externalBackupPath = null; accountList = seedAccountList(); syncTickets.clear(); syncTicket = 0; emit('demo:state', { type: 'reset' }); },
     DemoUnsupportedError,
   };
 }

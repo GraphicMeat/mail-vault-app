@@ -97,6 +97,14 @@ export function DemoShell({ children }) {
     if (theme === 'light' || theme === 'dark') useThemeStore.getState().setTheme(theme);
     if (query.has('palette')) useThemeStore.getState().setPalette(query.get('palette'));
     const start = (s) => {
+      // `?spam=1` opens the Junk folder of the account holding the sample spam.
+      if (query.get('spam') === '1') {
+        const account = s.accounts.find((a) => a.demo && a.password);
+        if (started.current || !account || !s.sortedEmails.length) return;
+        started.current = true;
+        s.activateAccount(account.id, 'Junk').catch((error) => console.warn('Sample spam unavailable', error));
+        return;
+      }
       if (started.current || !s.unifiedInbox || !s.sortedEmails.length || s.activeMailbox !== 'UNIFIED')
         return;
       if (!s.accounts.some((a) => a.id === s.activeAccountId && a.demo && a.password)) return;

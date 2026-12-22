@@ -53,7 +53,7 @@ export const QUICK_ACTION_LABELS = {
     // The purge names the places it reaches.
     deleteEverywhere: facts => facts.purge?.label || t('rowMenu.deleteEverywhere'),
     markRead: 'rowMenu.markRead', markUnread: 'rowMenu.markUnread', star: 'rowMenu.star', unstar: 'rowMenu.unstar',
-    tag: tagLabel, move: moveLabel('quickActions.action.move', 'rowMenu.moveFolder'), spam: 'quickActions.action.spam',
+    tag: tagLabel, move: moveLabel('quickActions.action.move', 'rowMenu.moveFolder'), spam: 'quickActions.action.spam', notSpam: 'quickActions.action.notSpam',
     reply: 'emailActionBar.reply', replyAll: 'emailActionBar.replyAll', forward: 'emailActionBar.forward',
     replyTemplate: templateLabel, export: 'common.export', exportEml: 'rowMenu.exportEml',
     newMessage: facts => t('rowMenu.newMessageTo', { name: facts.senderName }),
@@ -64,7 +64,7 @@ export const QUICK_ACTION_LABELS = {
     archive: 'common.archive', unarchive: 'selection.unarchive', delete: 'common.delete', deleteServer: deleteServerLabel,
     deleteEverywhere: 'selection.deleteEverywhere',
     markRead: 'selection.markRead', markUnread: 'selection.markUnread', star: 'rowMenu.star', unstar: 'rowMenu.unstar',
-    tag: tagLabel, move: moveLabel('selection.move', 'selection.moveFolder'), spam: 'quickActions.action.spam',
+    tag: tagLabel, move: moveLabel('selection.move', 'selection.moveFolder'), spam: 'quickActions.action.spam', notSpam: 'quickActions.action.notSpam',
     export: 'selection.exportSelected', exportEml: 'rowMenu.exportEml', snooze: 'snooze.action',
   },
   reader: {
@@ -74,7 +74,7 @@ export const QUICK_ACTION_LABELS = {
     deleteServer: facts => t(facts.localOnly ? 'rowMenu.unarchive' : 'common.delete'),
     deleteEverywhere: 'rowMenu.deleteEverywhere',
     markRead: 'emailActionBar.markRead', markUnread: 'emailActionBar.markUnread', star: 'emailActionBar.star', unstar: 'emailActionBar.unstar',
-    tag: tagLabel, move: moveLabel('emailActionBar.move', 'emailActionBar.move'), spam: 'quickActions.action.spam',
+    tag: tagLabel, move: moveLabel('emailActionBar.move', 'emailActionBar.move'), spam: 'quickActions.action.spam', notSpam: 'quickActions.action.notSpam',
     reply: 'emailActionBar.reply', replyAll: 'emailActionBar.replyAll', forward: 'emailActionBar.forward',
     replyTemplate: templateLabel, export: 'common.export', exportEml: 'rowMenu.exportEml', newMessage: 'quickActions.action.newMessage',
     snooze: 'snooze.action', unsubscribe: 'unsubscribe.action',

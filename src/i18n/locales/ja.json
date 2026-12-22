@@ -1666,6 +1666,7 @@
   "quickActions.action.newMessage": "送信者に新規メッセージ",
   "quickActions.action.replyTemplate": "テンプレートで返信",
   "quickActions.action.spacer": "スペース",
+  "quickActions.action.notSpam": "迷惑メールではない",
   "quickActions.action.spam": "迷惑メールに移動",
   "quickActions.action.tag": "ローカルラベルを適用",
   "quickActions.action.toggleRead": "既読または未読にする",

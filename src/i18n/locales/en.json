@@ -1666,6 +1666,7 @@
   "quickActions.action.newMessage": "New message to sender",
   "quickActions.action.replyTemplate": "Reply with template",
   "quickActions.action.spacer": "Spacer",
+  "quickActions.action.notSpam": "Not spam",
   "quickActions.action.spam": "Move to Junk",
   "quickActions.action.tag": "Apply local label",
   "quickActions.action.toggleRead": "Mark read or unread",

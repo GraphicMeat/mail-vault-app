@@ -21,6 +21,8 @@ import { registerRowActions } from '../utils/rowActionRegistry';
 import { rowFacts, savedMailboxes, isLocalOnly, isRowArchived, withArchivedState } from '../utils/quickActionFacts';
 import { describeQuickAction } from '../utils/quickActionCatalog';
 import { runMessageAction } from '../utils/messageActions';
+import { withNotSpam } from '../utils/quickActions';
+import { NotSpamButton } from './NotSpamButton';
 import { QuickActions } from './QuickActions';
 import { useExportStore } from '../stores/exportStore';
 import { exportEml } from '../services/workflows/exportEml';
@@ -182,6 +184,9 @@ export function RowQuickActions({ emails, exportEmails = emails, actions, onRequ
     pickFolder: event => setMoveRect(event.currentTarget.getBoundingClientRect()),
     pickSnooze: event => setSnoozeRect(event.currentTarget.getBoundingClientRect()),
     spam: () => useMailStore.getState().moveEmails(keys, junkPath),
+    // Only the members that are in spam: a thread can span folders.
+    notSpam: () => useMailStore.getState().moveEmails(facts.spamKeys, 'INBOX')
+      .catch(error => useMailStore.setState({ error: t('list.moveFailed', { err: error?.message || error }) })),
     export: () => useExportStore.getState().openExport({ messages: exportEmails }),
     exportEml: () => exportEml(emails, state).catch(error => useMailStore.setState({ error: tErr(error) })),
     unsubscribe: () => useUnsubscribeStore.getState().request(unsubscribe),
@@ -198,17 +203,19 @@ export function RowQuickActions({ emails, exportEmails = emails, actions, onRequ
   });
   // A thread's toggle offers both directions, as two entries of their own.
   // Only the menu's copy: describe() keeps toggleRead for the swipe registry.
+  const shownConfig = withNotSpam(config, facts.inSpam);
   const menuConfig = emails.length > 1 && config.entries.some(entry => entry.action === 'toggleRead')
-    ? { ...config, entries: config.entries.flatMap(entry => entry.action !== 'toggleRead' ? [entry] : [
+    ? { ...shownConfig, entries: shownConfig.entries.flatMap(entry => entry.action !== 'toggleRead' ? [entry] : [
       { ...entry, id: `${entry.id}:markRead`, action: 'markRead', thread: true },
       { ...entry, id: `${entry.id}:markUnread`, action: 'markUnread', thread: true },
     ]) }
-    : config;
+    : shownConfig;
   const descriptors = menuConfig.entries.filter(entry => !['source', 'theme'].includes(entry.action)).map(describe);
   describeRef.current = describe;
 
   return <>
     <span hidden data-row-actions ref={registerMarker} />
+    <NotSpamButton config={menuConfig} descriptors={descriptors} onActionStart={onActionStart} />
     <QuickActions surface="row" config={menuConfig} descriptors={descriptors} identity={identity || keys.join('|')} onActionStart={onActionStart} openAt={openAt} onOpenChange={setMenuOpen} preview={preview} />
     {moveRect && <MoveToFolderDropdown uids={keys} anchorRect={moveRect} accountId={locs[0]?.accountId}
       currentMailbox={facts.mailbox}

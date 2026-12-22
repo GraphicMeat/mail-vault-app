@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   AlarmClock, Archive, ArchiveRestore, BookmarkCheck, BookmarkPlus, Code, ExternalLink, FileDown, FileText, FolderInput, FolderOpen, Forward, ImageDown,
-  Mail, MailOpen, MailPlus, MailX, Moon, MoveHorizontal, Reply, ReplyAll, SeparatorVertical, ShieldAlert, ShieldX, Star, Sun, Tag, Trash2, UploadCloud,
+  Mail, MailOpen, MailPlus, MailX, Moon, MoveHorizontal, Reply, ReplyAll, SeparatorVertical, ShieldAlert, ShieldCheck, ShieldX, Star, Sun, Tag, Trash2, UploadCloud,
 } from 'lucide-react';
 
 // The list row's own star draws a starred message this way too.
@@ -11,7 +11,7 @@ export const FilledStar = props => <Star {...props} fill="currentColor" />;
 export const QUICK_ACTION_ICONS = {
   archive: Archive, unarchive: ArchiveRestore, delete: Trash2, deleteServer: Trash2,
   deleteEverywhere: ShieldX, toggleRead: Mail, markRead: Mail, markUnread: MailOpen,
-  star: Star, unstar: FilledStar, tag: Tag, move: FolderInput, spam: ShieldAlert,
+  star: Star, unstar: FilledStar, tag: Tag, move: FolderInput, spam: ShieldAlert, notSpam: ShieldCheck,
   reply: Reply, replyAll: ReplyAll, forward: Forward, replyTemplate: FileText,
   export: ImageDown, exportEml: FileDown, newMessage: MailPlus, open: ExternalLink, source: Code, theme: Moon,
   snooze: AlarmClock, unsubscribe: MailX, goToMailbox: FolderOpen,

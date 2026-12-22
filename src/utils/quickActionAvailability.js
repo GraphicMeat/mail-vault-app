@@ -12,7 +12,7 @@ export const folderPath = folder => folder?.path || folder?.name || null;
 const BUSY_GROUP = {
   archive: 'archive', unarchive: 'archive',
   delete: 'delete', deleteServer: 'delete', deleteEverywhere: 'delete',
-  move: 'move', toggleRead: 'toggleRead', markRead: 'toggleRead', markUnread: 'toggleRead',
+  move: 'move', notSpam: 'move', toggleRead: 'toggleRead', markRead: 'toggleRead', markUnread: 'toggleRead',
   star: 'toggleFlag', unstar: 'toggleFlag', reply: 'compose', replyAll: 'compose', forward: 'compose',
 };
 const PAIR = { star: 'star', unstar: 'star', archive: 'archive', unarchive: 'archive' };
@@ -47,6 +47,7 @@ const GATES = {
   vaultOnlyOrDeletable: f => !f.serverBacked || deletable(f),
   purge: f => !!f.purge,
   junk: f => !!f.junkPath,
+  inSpam: f => f.inSpam,
   spamRoute: f => !!f.can.spam || !!f.junkPath,
   // A saved move needs the targets' one account, and a folder of it that
   // can hold messages (a \Noselect folder is only a parent in the tree).
@@ -136,6 +137,11 @@ export const QUICK_ACTION_RULES = {
     row: { disable: ['junk', 'oneAccount', 'serverActions'] },
     selection: { disable: ['serverActions', 'junk'] },
     reader: { hide: ['writable', 'spamRoute', 'notLocalOnly', 'notLocalFolder'] },
+  },
+  notSpam: {
+    row: { hide: ['inSpam'] },
+    selection: { disable: ['inSpam'] },
+    reader: { hide: ['inSpam'], disable: ['idle'] },
   },
   reply: { ...SELECTION_UNSUPPORTED, reader: { hide: ['handler'], disable: ['idle'] } },
   replyAll: { ...SELECTION_UNSUPPORTED, reader: { hide: ['handler', 'multiRecipient'], disable: ['idle'] } },

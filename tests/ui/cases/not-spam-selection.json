@@ -1,0 +1,48 @@
+{
+  "title": "Move a selected spam email back to the Inbox",
+  "covers": {
+    "src/components/SelectionActionBar.jsx": "7-a090058724ef16e1158b"
+  },
+  "desktop": {
+    "route": "spam=1",
+    "steps": [
+      {
+        "selector": ".desk-list-tools button[aria-label=\"Select messages\"]",
+        "action": "click"
+      },
+      {
+        "selector": ".ios-row:has-text(\"Your access is one step away\") [data-testid=row-subject] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=selection-action-bar] [data-quick-action=notSpam] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".ios-row:has-text(\"Your access is one step away\") >> nth=0",
+      "state": "hidden"
+    }
+  },
+  "mobile": {
+    "route": "spam=1",
+    "steps": [
+      {
+        "selector": ".desk-list-tools button[aria-label=\"Select messages\"]",
+        "action": "click"
+      },
+      {
+        "selector": ".ios-row:has-text(\"Your access is one step away\") [data-testid=row-subject] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=selection-action-bar] [data-quick-action=notSpam] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".ios-row:has-text(\"Your access is one step away\") >> nth=0",
+      "state": "hidden"
+    }
+  }
+}

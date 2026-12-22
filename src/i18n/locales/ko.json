@@ -1666,6 +1666,7 @@
   "quickActions.action.newMessage": "보낸 사람에게 새 메시지",
   "quickActions.action.replyTemplate": "템플릿으로 답장",
   "quickActions.action.spacer": "간격",
+  "quickActions.action.notSpam": "스팸 아님",
   "quickActions.action.spam": "스팸으로 이동",
   "quickActions.action.tag": "로컬 레이블 적용",
   "quickActions.action.toggleRead": "읽음 또는 읽지 않음으로 표시",

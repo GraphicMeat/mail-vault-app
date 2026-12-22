@@ -139,7 +139,7 @@ export const FEATURES = Object.freeze({
   },
   quickActions: {
     status: 'on', title: 'Quick actions wheel',
-    desktop: C('QuickActions.jsx', 'QuickActionsWheel.jsx', 'RowQuickActions.jsx'),
+    desktop: C('QuickActions.jsx', 'QuickActionsWheel.jsx', 'RowQuickActions.jsx', 'NotSpamButton.jsx'),
     phone: ['src/mobile/quickActions/RowWheel.jsx'],
   },
   swipe: {

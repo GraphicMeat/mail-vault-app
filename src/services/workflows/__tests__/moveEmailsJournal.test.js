@@ -306,6 +306,19 @@ describe('moveEmails', () => {
       expect(useMailStore.getState().emails).toEqual([]);
     });
 
+    it('finds the target folder in the account the mail is in, not the active one', async () => {
+      graphId = 'gid';
+      primeStore({ emails: [row(7, { _accountId: 'g2', _mailbox: 'Junk' })], account: graphAccount, mailboxes: [], activeMailbox: 'UNIFIED', unified: true });
+      useMailStore.setState({
+        accounts: [graphAccount, { ...graphAccount, id: 'g2' }],
+        accountMailboxes: { g2: [{ name: 'Inbox', path: 'INBOX', _graphFolderId: 'g2-inbox', children: [] }] },
+      });
+
+      await useMailStore.getState().moveEmails(['g2:Junk:7'], 'INBOX');
+
+      expect(mockGraphMoveEmails).toHaveBeenCalledWith(expect.objectContaining({ id: 'g2' }), ['gid'], 'g2-inbox', { uids: [7], sourceMailbox: 'Junk', targetMailbox: 'INBOX' });
+    });
+
     it('a partial failure: moved and already-gone rows leave, the failed one stays on screen and journalled', async () => {
       mockGraphMoveEmails.mockResolvedValue({
         success: true, moved: 1, done: ['g7'], gone: ['g8'], failed: [{ messageId: 'g9', error: 'ErrorQuotaExceeded' }],

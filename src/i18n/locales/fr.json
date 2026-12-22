@@ -1666,6 +1666,7 @@
   "quickActions.action.newMessage": "Nouveau message à l'expéditeur",
   "quickActions.action.replyTemplate": "Répondre avec un modèle",
   "quickActions.action.spacer": "Espace",
+  "quickActions.action.notSpam": "Non spam",
   "quickActions.action.spam": "Déplacer vers les indésirables",
   "quickActions.action.tag": "Appliquer un libellé local",
   "quickActions.action.toggleRead": "Marquer comme lu ou non lu",

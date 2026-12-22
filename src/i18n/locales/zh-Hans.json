@@ -1666,6 +1666,7 @@
   "quickActions.action.newMessage": "向发件人发送新邮件",
   "quickActions.action.replyTemplate": "使用模板回复",
   "quickActions.action.spacer": "间距",
+  "quickActions.action.notSpam": "不是垃圾邮件",
   "quickActions.action.spam": "移至垃圾邮件",
   "quickActions.action.tag": "应用本地标签",
   "quickActions.action.toggleRead": "标记为已读或未读",

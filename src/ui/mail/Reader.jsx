@@ -146,16 +146,18 @@ export function ReaderReview({ pending, onClose, confirm }) {
         ))}
       </div>
       {rows.length > 5 && (
-        <button
-          type="button"
-          className="desk-row"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {expanded
-            ? deskText('Show fewer')
-            : deskText('Review all') + ' · ' + t('common.emailCount', { count: rows.length })}
-        </button>
+        <div className="desk-group">
+          <button
+            type="button"
+            className="desk-row"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded
+              ? deskText('Show fewer')
+              : deskText('Review all') + ' · ' + t('common.emailCount', { count: rows.length })}
+          </button>
+        </div>
       )}
     </Sheet>
   );

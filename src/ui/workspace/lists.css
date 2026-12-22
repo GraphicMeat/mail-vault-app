@@ -193,6 +193,13 @@
   width: 22px;
   padding: 0;
 }
+.ios-line .not-spam-button {
+  height: 20px;
+  min-height: 20px;
+  width: 22px;
+  padding: 0;
+  flex-shrink: 0;
+}
 .ios-line .quick-actions {
   max-width: 45%;
   flex-shrink: 0;

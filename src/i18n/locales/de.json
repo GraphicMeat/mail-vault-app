@@ -1666,6 +1666,7 @@
   "quickActions.action.newMessage": "Neue Nachricht an Absender",
   "quickActions.action.replyTemplate": "Mit Vorlage antworten",
   "quickActions.action.spacer": "Abstand",
+  "quickActions.action.notSpam": "Kein Spam",
   "quickActions.action.spam": "In den Spam-Ordner verschieben",
   "quickActions.action.tag": "Lokales Label anwenden",
   "quickActions.action.toggleRead": "Als gelesen oder ungelesen markieren",

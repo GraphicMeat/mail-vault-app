@@ -115,7 +115,7 @@ function upwardPairs(edges) {
 const BASELINE = {
   'base -> platform': 23,
   'base -> services': 9,
-  'base -> stores': 16,
+  'base -> stores': 15,
   'base -> workflows': 1,
   'platform -> stores': 1,
   'services -> stores': 85,
