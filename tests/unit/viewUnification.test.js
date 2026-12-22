@@ -34,7 +34,8 @@ vi.mock('../../src/services/senderVerdict', async (importOriginal) => ({
   verifySender: async () => ({ status: 'none', tooltip: [], issues: [], auth: { spf: null, dkim: null, dmarc: null }, dkim: null }),
 }));
 
-vi.mock('../../src/utils/emailParser', () => ({
+vi.mock('../../src/utils/emailParser', async (importOriginal) => ({
+  ...(await importOriginal()),
   getSenderName: (email) => email?.from?.name || email?.from?.address || 'Unknown',
 }));
 
