@@ -472,8 +472,8 @@ impl Checkpointer {
         // When the catch-up in progress began.
         let mut since: Option<std::time::Instant> = None;
         // The log size that starts the next catch-up: one that gave up waits for the log to
-        // grow by as much again, so a writer that never lets it start over cannot hold the
-        // downloader back for more than one wait per CATCH_UP_FRAMES.
+        // double. Taps that never let it start over also fill it (back to back, CATCH_UP_FRAMES
+        // in a second): a wait per CATCH_UP_FRAMES held the downloader 30 s of a 52 s download.
         let mut arm_at = CATCH_UP_FRAMES;
         loop {
             let catching = {
@@ -524,10 +524,10 @@ impl Checkpointer {
             } else if since.is_some_and(|t| t.elapsed() >= BULK_WAIT_MAX) {
                 // Taps or reads keep the log from starting over (each checkpoint ends with their
                 // newest pages still ahead of it): bulk writers stopped waiting by now and the
-                // downloader goes on; the next catch-up comes after another CATCH_UP_FRAMES.
+                // downloader goes on; the next catch-up comes once the log has doubled.
                 self.set_catching_up(false);
                 since = None;
-                arm_at = log + CATCH_UP_FRAMES;
+                arm_at = log * 2;
             }
             // Copied in full but not started over yet: once SQLite can, the next commit restarts
             // the log, and `journal_size_limit` cuts the file.
