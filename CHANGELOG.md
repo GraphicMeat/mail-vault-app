@@ -8,6 +8,8 @@
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
 - New: use a font already installed on your computer as the app font. Settings > Appearance > Text > Fonts on this computer lists them all, each previewed as an email in the message list, with search. Nothing is downloaded.
 - Fixed: a drop-down list, such as the account picker, could open again right after you picked from it.
+- Fixed: on the phone, pictures embedded in an email showed as broken.
+- Fixed: on the phone, adding an account that is already there, or with a wrong outgoing server, said the mail server could not be reached. It now names the problem.
 - Fixed: on the phone, the title, Close and Back of Add Account were under the clock.
 - Fixed: on the phone, choosing STARTTLS or no encryption for the incoming server was ignored, and SSL was used.
 - Fixed: on the phone, the first-run steps asked where to store mail, which only the desktop can choose, and warned about a keychain prompt that never comes.
