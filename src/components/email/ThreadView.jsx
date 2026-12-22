@@ -472,7 +472,7 @@ function ThreadEmailItem({ email, thread = null, threadEmails = [], bodiesMapRef
             className="w-full text-left px-3 py-2 flex items-center gap-3 hover:bg-mail-surface-hover">
             <ConnectedStateIcon email={email} size={14} />
             <span className="flex-1 min-w-0">
-              <span className="flex justify-between gap-2"><span className="truncate text-sm font-semibold"><Private kind="name">{getSenderName(email)}</Private><span className="ml-2 text-xs font-normal text-mail-text-muted">{t('email.header.to', { to: formatRecipientLine(email.to, pa) || t('settings.cleanup.unknown') })}</span></span><span className="text-xs text-mail-text-muted shrink-0">{formatEmailDate(email.date)}</span></span>
+              <span className="flex justify-between gap-2"><span className="truncate text-sm font-semibold"><Private kind="name">{getSenderName(email)}</Private><span className="ml-2 text-xs font-normal text-mail-text-muted">{t('email.header.to', { to: formatRecipientLine(email.to, pa) || t('settings.cleanup.unknown') })}</span></span><span className="text-xs text-mail-text-muted shrink-0">{formatEmailDate(email.date || email.internalDate)}</span></span>
               <span className="block truncate text-xs text-mail-text-muted"><Private kind="text">{loadedEmail?.text?.substring(0, 200) || email.subject}</Private></span>
             </span>
           </button>
@@ -1016,7 +1016,7 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
                     className={`w-full h-14 text-left px-3 flex items-center gap-2 border-b border-mail-border ${emailKey(selectedEmail) === emailKey(email) ? 'bg-mail-accent-tint' : 'hover:bg-mail-surface-hover'}`}>
                     <ConnectedStateIcon email={email} size={14} />
                     <span className="flex-1 min-w-0"><span className="block truncate text-sm font-semibold"><Private kind="name">{getSenderName(email)}</Private></span><span className="block truncate text-xs text-mail-text-muted"><Private kind="text">{email.subject}</Private></span></span>
-                    <span className="text-xs text-mail-text-muted shrink-0">{formatEmailDate(email.date)}</span>
+                    <span className="text-xs text-mail-text-muted shrink-0">{formatEmailDate(email.date || email.internalDate)}</span>
                   </button>
                 ) : <ThreadEmailItem
                   thread={thread}

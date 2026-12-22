@@ -331,7 +331,7 @@ export function EmailHeader({ email, expanded, onToggle, showRaw, onToggleRaw, l
         </div>
 
         <div className="flex items-center gap-2 text-sm text-mail-text-muted">
-          <span>{formatDateTime(email.date)}</span>
+          <span>{formatDateTime(email.date || email.internalDate)}</span>
           {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
         </div>
       </div>

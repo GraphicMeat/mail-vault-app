@@ -131,3 +131,8 @@ describe.each([['EmailRow', EmailRow], ['CompactEmailRow', CompactEmailRow]])('%
     expect(screen.queryByTestId('row-account-bar')).toBeNull();
   });
 });
+
+it.each([['EmailRow', EmailRow], ['CompactEmailRow', CompactEmailRow]])('%s dates a mail without a Date line by when it arrived', (_name, Row) => {
+  render(<Row {...props({ email: email({ date: null, internalDate: '2026-08-01T10:00:00Z' }) })} />);
+  expect(screen.getByTestId('email-row').textContent).toMatch(/Aug 1/);
+});

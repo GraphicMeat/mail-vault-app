@@ -138,7 +138,7 @@ export function ReaderReview({ pending, onClose, confirm }) {
             <strong>
               <Private kind="name">{getSenderName(email)}</Private>
             </strong>
-            <time>{email.date && formatEmailDate(email.date)}</time>
+            <time>{(email.date || email.internalDate) && formatEmailDate(email.date || email.internalDate)}</time>
             <p>
               {folder(email)} · <Private kind="text">{email.snippet || email.subject}</Private>
             </p>
@@ -384,7 +384,7 @@ export function ThreadPick({ email, picked, onPick, single = false }) {
           <strong>
             <Private kind="name">{getSenderName(email)}</Private>
           </strong>
-          <time>{formatEmailDate(email.date)}</time>
+          <time>{formatEmailDate(email.date || email.internalDate)}</time>
         </span>
         <span>
           <Private kind="text">{email.snippet || email.previewText || email.subject}</Private>
@@ -410,7 +410,7 @@ export function SheetMessage({ email }) {
       <strong>
         <Private kind="name">{getSenderName(email)}</Private>
       </strong>
-      <time>{email.date && formatEmailDate(email.date)}</time>
+      <time>{(email.date || email.internalDate) && formatEmailDate(email.date || email.internalDate)}</time>
       <p>
         <Private kind="text">{email.subject}</Private>
       </p>

@@ -1101,6 +1101,7 @@ export function formatRelativeTime(dateStr) {
   const diffHours = Math.floor(diffMs / 3600000);
   const diffDays = Math.floor(diffMs / 86400000);
 
+  if (diffMins < -5) return formatDateOnly(date);
   if (diffMins < 1) return tr('util.emailParser.justNow');
   if (diffMins < 60) return tr('util.emailParser.mAgo', { diffMins });
   if (diffHours < 24) return tr('util.emailParser.hAgo', { diffHours });

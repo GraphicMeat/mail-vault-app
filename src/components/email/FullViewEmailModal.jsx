@@ -323,7 +323,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
           <div className="flex gap-2">
             <span className="text-mail-text-muted w-14 flex-shrink-0">{t('email.fullView.date')}</span>
             <span className="text-mail-text">
-              {email.date ? formatDateTime(email.date) : ''}
+              {email.date || email.internalDate ? formatDateTime(email.date || email.internalDate) : ''}
             </span>
           </div>
         </div>

@@ -8,6 +8,7 @@
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
 - New: use a font already installed on your computer as the app font. Settings > Appearance > Text > Fonts on this computer lists them all, each previewed as an email in the message list, with search. Nothing is downloaded.
 - Fixed: a drop-down list, such as the account picker, could open again right after you picked from it.
+- Fixed: an email with no date line showed Jan 1, 1970. It now shows when it arrived, and in Chat view a date in the future is no longer "Just now".
 - Fixed: replying to an email that has no sender line addressed the reply to unknown@unknown.com, a real domain. The To field now starts empty.
 - Fixed: a minimized message can be reopened from the keyboard, recipients in the sending notes no longer end in a comma, and on a Mac the formatting hints name the Command key.
 - Fixed: an empty attachment said "Unknown size", and Save As proposed a path when the sender had put one in the file name.

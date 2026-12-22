@@ -234,7 +234,7 @@ function RowDate({ email, showTime }) {
   const t = useT();
   const timeFormat = useSettingsStore(s => s.timeFormat);
   const wakeAt = useSnoozeStore(s => wakeAtFor(s.rows, email._accountId || useMailStore.getState().activeAccountId, email.messageId));
-  if (wakeAt == null) return showTime ? formatRowDateTime(email.date) : formatEmailDate(email.date);
+  if (wakeAt == null) { const d = email.date || email.internalDate; return showTime ? formatRowDateTime(d) : formatEmailDate(d); }
   const when = new Intl.DateTimeFormat(intlLocale(), { weekday: 'short', hour: 'numeric', minute: '2-digit', hour12: hour12For(timeFormat) }).format(wakeAt);
   return (
     <span data-testid="row-snoozed-until" title={t('snooze.until', { time: when })} className="inline-flex items-center gap-1">

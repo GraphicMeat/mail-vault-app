@@ -181,8 +181,9 @@ export function ChatBubbleView({ correspondent, threadId, threadsMap, userEmail,
     const items = [];
     topic.emails.forEach((email, index) => {
       const prevEmail = index > 0 ? topic.emails[index - 1] : null;
-      if (!prevEmail || isDifferentDay(prevEmail.date, email.date)) {
-        items.push({ type: 'date-separator', date: email.date, key: `sep-${email.date}` });
+      const date = email.date || email.internalDate;
+      if (!prevEmail || isDifferentDay(prevEmail.date || prevEmail.internalDate, date)) {
+        items.push({ type: 'date-separator', date, key: `sep-${date}` });
       }
       items.push({ type: 'message', email, key: emailKey(email) });
     });
@@ -946,7 +947,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
         {/* Meta row */}
         <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 px-1 ${fromUser ? 'justify-end' : 'justify-start'}`}>
           <span className="text-[10px] text-mail-text-muted">
-            {formatMessageTime(email.date)}
+            {formatMessageTime(email.date || email.internalDate)}
           </span>
           <TagChips email={email} />
 

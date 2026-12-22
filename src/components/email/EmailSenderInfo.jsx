@@ -238,7 +238,7 @@ export const EmailSenderInfo = memo(function EmailSenderInfo({
           {/* Timestamp + expand chevron */}
           <div className="flex items-center gap-1.5 flex-shrink-0">
             <span className="text-xs text-mail-text-muted">
-              {email.date ? formatDateTime(email.date) : ''}
+              {email.date || email.internalDate ? formatDateTime(email.date || email.internalDate) : ''}
             </span>
             <button
               type="button"
