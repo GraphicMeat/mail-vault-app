@@ -138,3 +138,11 @@ describe('native failure explanations', () => {
     expect(screen.getByText(tErr('errors.bulkOperationFailed'))).toBeTruthy();
   });
 });
+
+// Delete failures are retried after the run; the chip reports none of them.
+describe('BulkOperationProgress, a delete', () => {
+  it.each(['delete', 'delete_everywhere'])('shows no failed count for %s', (type) => {
+    paint({ type, errors: 112, status: 'deleting', total: 310, completed: 97 });
+    expect(screen.queryByText(/failed/)).toBeNull();
+  });
+});

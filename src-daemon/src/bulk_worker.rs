@@ -271,6 +271,26 @@ struct PurgeReads {
     /// failed read is never an absent uid.
     live:HashMap<(String,String),Result<LiveFolder,String>>,
 }
+const READ_RETRY_WAITS:[std::time::Duration;2]=[std::time::Duration::from_secs(1),std::time::Duration::from_secs(4)];
+/// A failure of the connection rather than of the account or the request.
+fn read_may_pass(error:&str)->bool {
+    use crate::imap::pool::{is_connection_lost,is_retryable_connect_error};
+    let lower=error.to_ascii_lowercase();
+    is_connection_lost(&lower) || is_retryable_connect_error(&lower) || lower.contains("timed out") || lower.contains("timeout")
+}
+#[cfg(test)]
+mod read_retry_tests {
+    use super::read_may_pass;
+    #[test]
+    fn only_a_connection_failure_is_read_again() {
+        for error in ["connection lost","TCP connect failed: refused","timed out after 45s","TLS handshake failed"] {
+            assert!(read_may_pass(error),"{error}");
+        }
+        for error in ["LOGIN failed: [AUTHENTICATIONFAILED] Invalid credentials","errors.bulkIdentityChanged","No such mailbox"] {
+            assert!(!read_may_pass(error),"{error}");
+        }
+    }
+}
 struct LocalInventory {
     root:std::path::PathBuf,
     fences:HashMap<u32,mailvault_core::vault_registry::TargetFence>,
@@ -335,7 +355,14 @@ impl MailPorts {
         if g.uids.iter().any(|uid|!uids.contains(uid)) { return None; }
         if !self.reads.live.contains_key(&key) {
             let uids=uids.clone();
-            let read=read_live_imap(&self.state,config,&g.mailbox,&uids).await;
+            // One failed read refuses every target of the folder: try again
+            // before believing it. A read deletes nothing, so it may repeat.
+            let mut read=read_live_imap(&self.state,config,&g.mailbox,&uids).await;
+            for wait in READ_RETRY_WAITS {
+                if !read.as_ref().is_err_and(|error|read_may_pass(error)) { break; }
+                tokio::time::sleep(wait).await;
+                read=read_live_imap(&self.state,config,&g.mailbox,&uids).await;
+            }
             if let Err(error)=&read { tracing::warn!("bulk purge: live read of {} uids in {} failed: {error}",uids.len(),g.mailbox); }
             self.reads.live.insert(key.clone(),read);
         }

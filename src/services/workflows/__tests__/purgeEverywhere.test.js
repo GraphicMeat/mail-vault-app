@@ -912,3 +912,21 @@ it('hides a view hit without native identity although its folder row has one', a
     unregisterRows('testViewHits');
   }
 });
+
+// A read that failed for a moment (dropped connection, throttling) refuses its
+// whole folder. That is not an answer about the message: it goes again.
+it('quietly retries a target refused because a read failed, and deletes it', async () => {
+  let tries = 0;
+  native.start.mockImplementation(async ({ scope }) => {
+    tries++;
+    if (tries > 1) return partly(scope, () => false);
+    return {
+      status: 'complete',
+      result: { deleted: 0, failed: scope.targetHints.length, queuedBackup: 0, needsResync: 0 },
+      outcomes: scope.targetHints.map((hint) => ({ hint, target: { ...refused(hint), lastError: 'errors.bulkOperationFailed' } })),
+    };
+  });
+  const result = await purgeEverywhere([k(1)]);
+  expect(native.start).toHaveBeenCalledTimes(2);
+  expect(result).toMatchObject({ deleted: 1, failed: 0 });
+});

@@ -7,6 +7,7 @@ import {
 import { t as tr, t, tErr, useT   } from '../i18n/index.js';
 import { DockSlot } from './ui/ToastDock';
 import { formatCount } from '../utils/formatCount';
+import { isDeleteBulkType } from '../services/BulkOperationManager';
 
 export const PHASE_LABELS = () => ({
   archive: tr('bulk.progress.downloading'),
@@ -39,8 +40,12 @@ export function BulkOperationProgress({ operation, onCancel, onDismiss }) {
   const currentPhase = operation?.currentPhase;
   const total = operation?.total ?? 0;
   const completed = operation?.completed ?? 0;
-  const errors = operation?.errors ?? 0;
   const type = operation?.type;
+  // A delete's failures are retried after the run and stay queued: the chip
+  // never counts them. What is still failing after that is reported by the
+  // delete itself.
+  const isDelete = isDeleteBulkType(type);
+  const errors = isDelete ? 0 : operation?.errors ?? 0;
   const percentage = total > 0 ? Math.round((completed / total) * 100) : 0;
   const isComplete = status === 'complete';
   const isCancelled = status === 'cancelled';
@@ -50,11 +55,11 @@ export function BulkOperationProgress({ operation, onCancel, onDismiss }) {
 
   // Auto-dismiss after 4s on success
   useEffect(() => {
-    if (isComplete && errors === 0) {
+    if (isDelete ? isComplete || isError : isComplete && errors === 0) {
       const timer = setTimeout(handleDismiss, 4000);
       return () => clearTimeout(timer);
     }
-  }, [isComplete, errors, handleDismiss]);
+  }, [isComplete, isError, isDelete, errors, handleDismiss]);
 
   if (!operation) return null;
 
@@ -232,7 +237,7 @@ export function BulkOperationProgress({ operation, onCancel, onDismiss }) {
               />
             </div>
 
-            {(errors > 0 || (isError && operation?.lastError)) && (
+            {(errors > 0 || (!isDelete && isError && operation?.lastError)) && (
               <div className="mt-2 text-xs text-mail-danger">
                 {operation?.lastError ? tErr(operation.lastError) : `${errors} email(s) failed`}
               </div>

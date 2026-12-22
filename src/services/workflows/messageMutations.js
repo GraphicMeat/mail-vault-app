@@ -3426,7 +3426,7 @@ async function _nativePurge(originalScope, { onProgress, panel = originalScope.k
     } catch (error) { failure = error; }
     for (const outcome of operation?.outcomes || []) outcomes.set(originalTargetId(outcome.hint), outcome.target);
     const again = failure ? runScope.targetHints
-      : runScope.targetHints.filter(hint => _purgeRetriable(outcomes.get(originalTargetId(hint))));
+      : runScope.targetHints.filter(hint => _purgeGoesAgain(outcomes.get(originalTargetId(hint))));
     if (operation?.result) result = _mergePurgeResult(result, operation.result, retry ? runScope.targetHints.length : 0);
     if (!again.length || retry >= QUIET_RETRY.retries) break;
     await _wait(quietRetryDelay(retry));
@@ -3665,6 +3665,13 @@ export async function replayPurge({ accountId, mailbox, uids, arg }) {
 const _purgeQueueable = (target, hint) => _purgeRetriable(target)
   || (!!target?.refused && !target.skipped && !target.alreadyGone
     && target.lastError !== 'errors.bulkIdentityChanged' && !!(hint?.nativeIdentity || hint?.messageId));
+
+// What the quick tries send again: an unfinished target, and one refused only
+// because a read or the keychain failed at that moment (a dropped connection,
+// a throttling server). A refusal about the message itself is final.
+const PASSING_REFUSALS = new Set(['errors.bulkOperationFailed', 'errors.keychainBusy']);
+const _purgeGoesAgain = target => _purgeRetriable(target)
+  || (!!target?.refused && !target.skipped && !target.alreadyGone && PASSING_REFUSALS.has(target.lastError));
 
 // A target the daemon removed: deleted now, or by an earlier delete everywhere.
 const _purgeLanded = target => !!target && (target.alreadyGone
@@ -4208,7 +4215,10 @@ async function _graphMoveGroup(state, account, group, targetMailbox, { online = 
   if (messageIds.some(id => !id)) {
     throw new Error(tr('errors.noGraphIdMove'));
   }
-  const targetFolder = state.mailboxes.find(m => m.path === targetMailbox || m.name === targetMailbox);
+  // The group's own account: a unified view or a search moves another account's mail.
+  // Imported here: quickActionFacts reaches snooze, which imports this module.
+  const { savedMailboxes } = await import('../../utils/quickActionFacts');
+  const targetFolder = savedMailboxes(state, accountId).find(m => m.path === targetMailbox || m.name === targetMailbox);
   if (!targetFolder || !targetFolder._graphFolderId) {
     throw new Error(tr('errors.moveTargetNotFound', { folder: targetMailbox }));
   }
