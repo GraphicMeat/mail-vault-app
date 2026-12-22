@@ -20,6 +20,7 @@ import { ChevronDown, ChevronRight, Cloud } from 'lucide-react';
 import { threadRowMembers, getRowParties, getSenderName, partyNames } from '../../utils/emailParser';
 import { isOutgoingRow } from '../../utils/sentFolder';
 import { cleanPreviewText } from '../../utils/previewText';
+import { TagChips } from '../../components/TagChips';
 import { formatEmailDate, formatRowDateTime } from '../../utils/dateFormat';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { useT } from '../../i18n';
@@ -228,6 +229,7 @@ function Cell({
         starred={starred}
         actions={
           <>
+            {!sample && <TagChips email={members} />}
             {senderAlert && <SenderAlertIcon {...senderAlert} />}
             {linkLevel && (
               <LinkAlertIcon

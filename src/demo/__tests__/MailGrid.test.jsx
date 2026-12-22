@@ -81,6 +81,21 @@ it('asks the daemon for the preview of a visible row that has none, and shows it
   }
 });
 
+// The reader showed a message's tags, its row in the shipped list did not.
+it('shows the tags of a row', async () => {
+  const { useMailStore } = await import('../../stores/mailStore');
+  const { useTagStore, tagRowKey } = await import('../../stores/tagStore');
+  const before = useTagStore.getState();
+  useMailStore.setState({ activeAccountId: 'acc', activeMailbox: 'INBOX', unifiedInbox: false });
+  useTagStore.setState({ tags: [{ id: 't1', name: 'Receipts' }], byRow: { [tagRowKey('acc', 'INBOX', 2)]: ['t1'] } });
+  try {
+    render(<Inbox />);
+    expect(screen.getAllByTestId('email-row').map((row) => /Receipts/.test(row.textContent))).toEqual([false, true, false, false]);
+  } finally {
+    useTagStore.setState(before, true);
+  }
+});
+
 // The state id is what end-to-end specs read: the drawing alone cannot tell server-only from archived.
 it('names the copy state of each row on its custody icon', () => {
   const states = [
