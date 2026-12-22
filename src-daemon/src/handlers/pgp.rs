@@ -199,7 +199,7 @@ mod tests {
 
     /// A TEST-ONLY keypair: Ed25519 primary, Curve25519 encryption subkey.
     fn keypair(passphrase: Option<&str>) -> SignedSecretKey {
-        let mut rng = rand08::thread_rng();
+        let mut rng = rand10::rng();
         let sub = SubkeyParamsBuilder::default()
             .key_type(KeyType::ECDH(ECCCurve::Curve25519Legacy))
             .can_encrypt(EncryptionCaps::All)
@@ -224,7 +224,7 @@ mod tests {
     }
 
     fn encrypted_eml(to: &SignedSecretKey) -> Vec<u8> {
-        let mut rng = rand08::thread_rng();
+        let mut rng = rand10::rng();
         let inner = b"Content-Type: text/html; charset=utf-8\r\n\r\n<p>The code is <b>4242</b></p>\r\n".to_vec();
         let mut builder = MessageBuilder::from_bytes("", inner).seipd_v1(&mut rng, SymmetricKeyAlgorithm::AES256);
         builder.encrypt_to_key(&mut rng, to.secret_subkeys[0].key.public_key()).unwrap();

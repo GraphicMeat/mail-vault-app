@@ -60,9 +60,9 @@ mock-imap = { path = "../src-mock-imap" }
 # The JMAP bridge's tests (handlers::jmap_bridge) run against the in-process mock.
 mock-jmap = { path = "../src-mock-jmap" }
 tempfile = "3"
-# OpenPGP handler tests make a key and encrypt a message (pgp 0.20 takes rand 0.8 RNGs).
-pgp = "0.20"
-rand08 = { package = "rand", version = "0.8" }
+# OpenPGP handler tests make a key and encrypt a message (pgp 0.23 takes rand 0.10 RNGs).
+pgp = "0.23"
+rand10 = { package = "rand", version = "0.10" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 candle-core = { version = "0.11", features = ["metal"] }

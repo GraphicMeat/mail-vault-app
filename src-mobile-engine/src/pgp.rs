@@ -290,7 +290,7 @@ pub(crate) mod tests {
 
     /// A TEST-ONLY keypair: Ed25519 primary, Curve25519 encryption subkey.
     pub(crate) fn keypair(passphrase: Option<&str>) -> SignedSecretKey {
-        let mut rng = rand08::thread_rng();
+        let mut rng = rand10::rng();
         let sub = SubkeyParamsBuilder::default()
             .key_type(KeyType::ECDH(ECCCurve::Curve25519Legacy))
             .can_encrypt(EncryptionCaps::All)
@@ -315,7 +315,7 @@ pub(crate) mod tests {
     }
 
     fn sealed(to: &SignedSecretKey, inner: &[u8]) -> String {
-        let mut rng = rand08::thread_rng();
+        let mut rng = rand10::rng();
         let mut builder = MessageBuilder::from_bytes("", inner.to_vec()).seipd_v1(&mut rng, SymmetricKeyAlgorithm::AES256);
         builder.encrypt_to_key(&mut rng, to.secret_subkeys[0].key.public_key()).unwrap();
         builder.to_armored_string(&mut rng, ArmorOptions::default()).unwrap()
