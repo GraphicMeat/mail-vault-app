@@ -28,15 +28,17 @@ vi.mock('../../services/db', async importOriginal => ({
   getCachedMailboxes: async () => null,
 }));
 
-const { t } = await import('../../i18n');
+const { setLocale, t } = await import('../../i18n');
 const { useMailStore } = await import('../../stores/mailStore');
 const { useSettingsStore } = await import('../../stores/settingsStore');
 const { useSearchStore } = await import('../../stores/searchStore');
 const { useViewStore } = await import('../../stores/viewStore');
+const { usePrivacyStore } = await import('../../stores/privacyStore');
 const { EmailList } = await import('../EmailList');
 const { ChatSenderList } = await import('../ChatSenderList');
 const { Sidebar } = await import('../Sidebar');
 const { FolderTabs } = await import('../FolderTabs');
+const { SearchBar } = await import('../SearchBar');
 
 const accounts = [{ id: 'studio', name: 'Studio', email: 'studio@example.com', authType: 'password' }];
 const mailboxes = ['INBOX', 'Sent', 'Drafts', 'Archive', 'Clients'].map(path => ({ name: path, path, delimiter: '/' }));
@@ -115,5 +117,58 @@ describe('the mail source switch', () => {
     await act(async () => { fireEvent.click(within(group).getByRole('button', { name: t('sidebar.viewServer') })); });
     expect(onOpenMail).toHaveBeenCalledTimes(1);
     expect(useMailStore.getState().viewMode).toBe('server');
+  });
+});
+
+describe('the list title across accounts', () => {
+  const title = () => screen.getByTestId('mailbox-title');
+  const open = (unifiedGroup, unifiedFolder, activeMailbox = 'UNIFIED') =>
+    useMailStore.setState({ unifiedInbox: true, activeMailbox, unifiedGroup, unifiedFolder });
+  afterEach(() => usePrivacyStore.setState({ enabled: false }));
+
+  it.each([
+    [null, 'INBOX', 'All Inboxes'],
+    [null, 'Sent', 'All Inboxes - Sent'],
+    [null, 'Junk', `All Inboxes - ${t('mobile.folder.junk')}`],
+    ['Work', 'INBOX', 'Work'],
+    ['Work', 'Trash', 'Work - Trash'],
+  ])('group %s, folder %s: %s', (group, folder, expected) => {
+    open(group, folder);
+    render(<EmailList />);
+    expect(title().textContent).toBe(expected);
+    expect(title().getAttribute('title')).toBe(expected);
+  });
+
+  // The phone keeps the folder itself in activeMailbox (src/preview/workspace.js).
+  it.each([['INBOX', 'Work'], ['Trash', 'Work - Trash']])('reads the same on the phone in %s', (folder, expected) => {
+    open('Work', folder, folder);
+    render(<EmailList />);
+    expect(title().textContent).toBe(expected);
+  });
+
+  it('privacy mode masks the group name and keeps the folder', () => {
+    usePrivacyStore.setState({ enabled: true });
+    open('Work', 'Trash');
+    render(<EmailList />);
+    for (const text of [title().textContent, title().getAttribute('title')]) {
+      expect(text).not.toContain('Work');
+      expect(text).toMatch(/ - Trash$/);
+    }
+  });
+
+  it('the title and the search summary name the folder in the reader language', async () => {
+    await setLocale('de');
+    try {
+      open(null, 'Sent');
+      render(<EmailList />);
+      expect(title().textContent).toBe(`${t('sidebar.allInboxes')} - Gesendet`);
+      cleanup();
+      useSearchStore.setState({ searchActive: true, isSearching: false, searchResults: [{ uid: 1 }] });
+      render(<SearchBar />);
+      expect(screen.getByTestId('search-summary').textContent).toContain('Gesendet');
+    } finally {
+      useSearchStore.setState({ searchResults: [] });
+      await setLocale('en');
+    }
   });
 });

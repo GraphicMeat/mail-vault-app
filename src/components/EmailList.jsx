@@ -71,6 +71,7 @@ import { t, useT } from '../i18n/index.js';
 import { formatPurgeEverywhereOutcome } from '../utils/purgeOutcome';
 import { cleanPreviewText } from '../utils/previewText';
 import { Private } from './privacy/Private';
+import { unifiedFolderName } from './sidebar/UnifiedFolderList';
 import { usePrivateAttr } from '../hooks/usePrivacy';
 import { useDeferredThreads } from '../hooks/emailList/useDeferredThreads';
 import { useThreadedDisplay } from '../hooks/emailList/useThreadedDisplay';
@@ -227,6 +228,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const toggleFlagged = useAccountStore(s => s.toggleFlagged);
   const unifiedInbox = useAccountStore(s => s.unifiedInbox);
   const unifiedGroup = useAccountStore(s => s.unifiedGroup);
+  const unifiedFolder = useAccountStore(s => s.unifiedFolder);
   const accountColors = useSettingsStore(s => s.accountColors);
   // Stable actions ref — object identity doesn't change unless actions change (they don't)
   const rowActions = useMemo(() => ({ saveEmailLocally, removeLocalEmail, removeLocalEmails, deleteEmailFromServer, saveEmailsLocally, toggleFlagged }), [saveEmailLocally, removeLocalEmail, removeLocalEmails, deleteEmailFromServer, saveEmailsLocally, toggleFlagged]);
@@ -636,11 +638,17 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
 
   const { pullDistance, isRefreshing, handleTouchStart, handleTouchMove, handleTouchEnd, PULL_THRESHOLD } = usePullToRefresh({ scrollContainerRef });
 
+  // The phone keeps the open folder itself in activeMailbox, so `unifiedInbox` counts too.
+  const spansAccounts = unifiedInbox || activeMailbox === 'UNIFIED';
+  const unifiedSuffix = unifiedFolder && unifiedFolder !== 'INBOX' ? ` - ${unifiedFolderName(unifiedFolder)}` : '';
   const mailboxTitle = activeView ? (activeViewFolder ? `${viewLabel(activeView, t)} - ${viewFolderLabel(activeViewFolder, t)}` : viewLabel(activeView, t))
     : searchActive ? t('list.searchResults')
-    : activeMailbox === 'UNIFIED' ? (unifiedGroup || t('sidebar.allInboxes'))
+    : spansAccounts ? `${unifiedGroup || t('sidebar.allInboxes')}${unifiedSuffix}`
       : activeMailbox === 'INBOX' ? t('sidebar.inbox')
         : localTitle ?? decodeImapUtf7(activeMailbox.includes('.') ? activeMailbox.split('.').pop() : activeMailbox.includes('/') ? activeMailbox.split('/').pop() : activeMailbox);
+  // Privacy mode masks a group's name, not the folder after it.
+  const groupTitle = !activeView && !searchActive && spansAccounts && !!unifiedGroup;
+  const shownTitle = groupTitle ? `${pa(unifiedGroup, 'name')}${unifiedSuffix}` : mailboxTitle;
 
   const [branch, setBranch] = useState(null);
   const shown = isExplorer && branch ? branch.rows : displayEmails;
@@ -685,7 +693,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
             select={setEmailsSelected} openEmail={selectEmailRow} openThread={openThread}
             expandable={threadMode === 'expandable'} expanded={expandedThreads}
             expand={toggleThreadExpanded} toggleStar={toggleFlagged}
-            monthHeaders={itemProps ? new Set() : monthHeaders} monthHeaderAt={monthHeaderAt} label={mailboxTitle} />
+            monthHeaders={itemProps ? new Set() : monthHeaders} monthHeaderAt={monthHeaderAt} label={shownTitle} />
   ));
 
   const skeletonRows = <EmailListSkeleton rowHeight={ROW_HEIGHT} />;
@@ -697,8 +705,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
       <div data-tauri-drag-region="deep" data-testid="email-list-header" className="mail-list-header" data-fold-slot="lead-bar">
         <div className="flex items-start justify-between gap-3 min-w-0">
           <div className="min-w-0 flex-1">
-            <h2 data-testid="mailbox-title" className="text-lg font-semibold text-mail-text truncate" title={unifiedGroup && activeMailbox === 'UNIFIED' ? pa(mailboxTitle, 'name') : mailboxTitle}>
-              {unifiedGroup && activeMailbox === 'UNIFIED' ? <Private kind="name">{mailboxTitle}</Private> : mailboxTitle}
+            <h2 data-testid="mailbox-title" className="text-lg font-semibold text-mail-text truncate" title={shownTitle}>
+              {groupTitle ? <><Private kind="name">{unifiedGroup}</Private>{unifiedSuffix}</> : mailboxTitle}
             </h2>
             <MailboxHeaderSummary summary={mailboxSummary} scope={mailboxScopeLabel} dateRange={dateRange} searchActive={searchActive || viewLoading} />
           </div>
@@ -712,7 +720,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
       {!ReviewMailList && <ListToolbar {...listActions} {...{ allSelected, selectAllShown, openBulkModal }} />}
       {editingList && <ListEditBar {...{ selectionRows, setEmailsSelected, selectedEmailIds, selKey, datesOpen, setDatesOpen, clearSelection, setEditingList }} />}
       {datesOpen && <DateSelection rows={selectionRows} selected={selectedEmailIds} selKey={selKey}
-        scope={unifiedGroup && activeMailbox === 'UNIFIED' ? pa(mailboxTitle, 'name') : mailboxTitle}
+        scope={shownTitle}
         loaded={loaded} total={total}
         onLoadMore={!searchActive && !isExplorer && viewMode !== 'local' && hasMoreEmails ? loadMoreEmails : null}
         loadingMore={loadingMore}
@@ -784,7 +792,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
         ) : isExplorer ? (
           <ExplorerView onShown={setBranch} renderMailGrid={renderMailGrid} emails={searchActive ? searchResults : sortedEmails}
             conversationEmails={mergedEmails || (searchActive ? searchResults : sortedEmails)}
-            context={explorerContext} rootLabel={activeViewId ? mailboxTitle : searchActive ? t('list.searchResults') : activeMailbox === 'UNIFIED' ? (unifiedGroup ? pa(unifiedGroup, 'name') : t('sidebar.allInboxes')) : activeMailbox === 'INBOX' ? t('sidebar.inbox') : decodeImapUtf7(activeMailbox)}
+            context={explorerContext} rootLabel={activeViewId || searchActive || spansAccounts || activeMailbox === 'INBOX' ? shownTitle : decodeImapUtf7(activeMailbox)}
             unreadOnly={unreadOnly} selectedEmailId={selectedEmailId} unreadKeep={unreadKeep}
             selectedEmailIds={selectedEmailIds} getSelectionKey={selKey}
             onSetSelection={setEmailsSelected} onOpenThread={selectThread} rowHeight={ROW_HEIGHT}

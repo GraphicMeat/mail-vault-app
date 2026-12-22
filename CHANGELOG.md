@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Changed: with a folder other than the Inbox open in All Inboxes or a group, the title above the list names it, such as "All Inboxes - Sent" or "Work - Trash".
 - Fixed: with MailVault in a language other than English, Sent, Drafts, Trash and Archive in All Inboxes or a group could miss the folder on accounts that name it differently.
 - Fixed: in the account tree, clicking a group's name no longer unfolds its folders. A group's folders now open and close with its accounts.
 - Fixed: on macOS, the close and zoom buttons of the compose window sat too high until the window was resized.
