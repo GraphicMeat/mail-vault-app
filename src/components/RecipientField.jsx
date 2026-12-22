@@ -19,6 +19,9 @@ const DRAG_PX = 6;
 
 const fieldAt = event => document.elementFromPoint(event.clientX, event.clientY)?.closest?.('[data-recipient-field]');
 
+// A phone's keyboard capitalizes and corrects words, and an address is not one.
+const ADDRESS_KEYBOARD = { inputMode: 'email', autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false };
+
 /**
  * To / Cc / Bcc row: every committed address is a chip with an x, the input
  * after them takes the next one, like the search box's tags.
@@ -254,6 +257,7 @@ export function RecipientField({ name, label, placeholder, value, setValue, test
                     aria-label={t('search.tags.editing')}
                     autoFocus
                     autoComplete="off"
+                    {...ADDRESS_KEYBOARD}
                     value={editing.text}
                     size={Math.max(8, editing.text.length + 1)}
                     onChange={event => editText(event.target.value)}
@@ -325,6 +329,7 @@ export function RecipientField({ name, label, placeholder, value, setValue, test
             data-value={value}
             data-autofocus={autoFocus ? true : undefined}
             autoComplete="off"
+            {...ADDRESS_KEYBOARD}
             value={draft}
             onChange={onChange}
             onKeyDown={onKeyDown}

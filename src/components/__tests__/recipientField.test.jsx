@@ -398,3 +398,14 @@ describe('RecipientField draft input marker', () => {
     expect(screen.getByTestId('compose-to').hasAttribute('data-recipient-input')).toBe(true);
   });
 });
+
+// A phone's keyboard made "Bounce@refused.test" of an address and offered words for it.
+describe('RecipientField on a phone keyboard', () => {
+  const plain = el => ['autocapitalize', 'autocorrect', 'spellcheck', 'inputmode'].map(name => el.getAttribute(name));
+  it('asks for an address keyboard, no capitals, no corrections', () => {
+    render(<Harness initial="a@x.com, " />);
+    expect(plain(screen.getByTestId('compose-to'))).toEqual(['none', 'off', 'false', 'email']);
+    fireEvent.click(screen.getByTestId('recipient-chip-text'));
+    expect(plain(screen.getByTestId('recipient-chip-edit'))).toEqual(['none', 'off', 'false', 'email']);
+  });
+});
