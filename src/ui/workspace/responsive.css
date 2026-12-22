@@ -217,7 +217,7 @@ html:where([data-compact-workspace]) {
       padding: 8px 12px;
     }
     & .compose-addresses label {
-      width: 55px;
+      width: 3.4375rem;
     }
     & .compose-footer {
       flex-wrap: wrap;
@@ -330,7 +330,7 @@ html:where([data-compact-workspace]) {
       font-size: 13px;
       font-weight: 600;
       min-height: 32px;
-      margin-inline-start: 61px;
+      margin-inline-start: 3.8125rem;
       color: var(--mail-accent-text);
     }
     & [data-testid='editor-toolbar'] {

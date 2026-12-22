@@ -409,3 +409,15 @@ describe('RecipientField on a phone keyboard', () => {
     expect(plain(screen.getByTestId('recipient-chip-edit'))).toEqual(['none', 'off', 'false', 'email']);
   });
 });
+
+describe('RecipientField with a very long address', () => {
+  // The chip ran past the screen's edge on a phone, with its Remove button.
+  it('keeps the chip and its Remove inside the field', () => {
+    const long = `${'long'.repeat(20)}@mock.test`;
+    render(<RecipientField name="to" label="To" testid="compose-to" value={`${long}, `} setValue={() => {}} />);
+    const text = document.querySelector('.truncate');
+    expect(text.className).toContain('min-w-0');
+    expect(text.parentElement.className).toMatch(/\bmax-w-full\b/);
+    expect(text.nextElementSibling.className).toContain('shrink-0');
+  });
+});

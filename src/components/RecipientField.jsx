@@ -13,7 +13,7 @@ import {
 /// Enter while composing: that key belongs to it, not to the chips.
 const composing = event => event.nativeEvent?.isComposing || event.keyCode === 229;
 
-const CHIP = 'group flex items-center gap-1 px-2 py-0.5 bg-mail-surface border rounded-lg text-sm text-mail-text select-none';
+const CHIP = 'group flex max-w-full items-center gap-1 px-2 py-0.5 bg-mail-surface border rounded-lg text-sm text-mail-text select-none';
 // How far the pointer travels before a press on a chip is a drag, not a click.
 const DRAG_PX = 6;
 
@@ -298,7 +298,7 @@ export function RecipientField({ name, label, placeholder, value, setValue, test
                   onKeyDown={event => onChipKeyDown(event, index)}
                   onFocus={() => { focusedChip.current = index; }}
                   onBlur={() => { focusedChip.current = null; }}
-                  className="max-w-[16rem] truncate rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent"
+                  className="min-w-0 max-w-[16rem] truncate rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-mail-accent"
                 >
                   <Private kind={address && shown !== address ? 'name' : 'email'}>{shown}</Private>
                 </button>
@@ -311,7 +311,7 @@ export function RecipientField({ name, label, placeholder, value, setValue, test
                     removeAt([index]);
                     focusInput();
                   }}
-                  className="p-0.5 rounded hover:bg-mail-border transition-colors"
+                  className="shrink-0 p-0.5 rounded hover:bg-mail-border transition-colors"
                 >
                   <X size={12} className="text-mail-text-muted" />
                 </button>

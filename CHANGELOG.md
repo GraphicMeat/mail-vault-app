@@ -8,6 +8,7 @@
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
 - New: use a font already installed on your computer as the app font. Settings > Appearance > Text > Fonts on this computer lists them all, each previewed as an email in the message list, with search. Nothing is downloaded.
 - Fixed: a drop-down list, such as the account picker, could open again right after you picked from it.
+- A very long recipient address stays inside its field, with its Remove button.
 - In the phone's chat view, small buttons work on the first tap, a full message stays clear of the camera, and the person's name keeps its place.
 - On the phone, Text size changes all of the app's text. Many labels kept their size.
 - Fixed: on the phone, the To, Cc and Bcc fields capitalized and corrected what you typed like words. They now use the email keyboard.
