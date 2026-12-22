@@ -609,7 +609,7 @@ pub(crate) fn remove(engine: &Engine, params: Value) -> Result<Value, RpcError> 
         .flat_map(|j| crate::compose::Fields::read(j).dirs())
         .collect();
     // Its archive: ahead of the rows, which name the address its files are under.
-    crate::archive::forget_account(engine.shared(), &p.account_id);
+    let files = crate::archive::forget_account(engine.shared(), &p.account_id);
     let existed = engine
         .write(|c| {
             for t in PER_ACCOUNT_TABLES {
@@ -620,6 +620,7 @@ pub(crate) fn remove(engine: &Engine, params: Value) -> Result<Value, RpcError> 
             Ok(c.execute("DELETE FROM accounts WHERE id = ?1", [&p.account_id])? > 0)
         })
         .map_err(internal)?;
+    drop(files);
     // Its messages leave the index too (rows first: search shows only rows mobile.db holds).
     crate::search::forget_account(engine.shared(), &p.account_id);
     // And its tags come off its mail (the tags themselves stay).

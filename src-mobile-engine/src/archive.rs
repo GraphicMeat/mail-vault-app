@@ -424,11 +424,18 @@ pub(crate) fn drop_in(c: &Connection, account: &str, folder: &str, uids: &[u32])
 }
 
 /// The account is being removed: its kept files go. Before its rows do, which name the address.
-pub(crate) fn forget_account(shared: &Shared, account: &str) {
-    let _files = lock(&FILES);
+/// The caller holds the returned lock until the rows are gone, so no download lands a file in
+/// between that adding the account again would list.
+#[must_use]
+pub(crate) fn forget_account(shared: &Shared, account: &str) -> std::sync::MutexGuard<'static, ()> {
+    let files = lock(&FILES);
     if let Some(dir) = dir(shared, account) {
-        let _ = std::fs::remove_dir_all(dir);
+        match std::fs::remove_dir_all(dir) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => shared.log(&format!("[archive] {account}: removing its kept files: {e}")),
+            _ => {}
+        }
     }
+    files
 }
 
 // ── Actions on an only copy ─────────────────────────────────────────────────
