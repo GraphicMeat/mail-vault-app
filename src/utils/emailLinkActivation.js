@@ -23,5 +23,9 @@ export function activateEmailLink(link, { accountId, linkSafetyEnabled, linkSafe
 }
 
 export function openExternalUrl(url) {
-  import('@tauri-apps/plugin-shell').then(({ open }) => open(url)).catch(() => window.open(url, '_blank'));
+  import('@tauri-apps/plugin-shell').then(({ open }) => open(url)).catch((err) => {
+    // The reason only: a link's address can carry the reader's tokens.
+    console.warn('[links] could not open a link:', String(err?.message || err).replaceAll(url, '(link)'));
+    window.open(url, '_blank');
+  });
 }

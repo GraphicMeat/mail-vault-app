@@ -155,6 +155,25 @@ async fn mobile_default_mail_settings(app: tauri::AppHandle) -> Result<(), Nativ
     .map_err(|e| NativeError::new("INTERNAL", e.to_string()))?
 }
 
+/// Opens a web or mail link in the system browser or mail app: the desktop UI's links, which the
+/// page opens itself instead of navigating. The same rule as a navigation (`links::decide`);
+/// rejects with `INVALID` for anything it does not let out.
+#[tauri::command]
+async fn mobile_open_url(app: tauri::AppHandle, url: String) -> Result<(), NativeError> {
+    use tauri_plugin_mv_native::links::{decide_str, AppOrigin, Nav};
+    let Nav::External(target) = decide_str(&url, AppOrigin::current()) else {
+        return Err(NativeError::new("INVALID", "not a link the system may open"));
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let native = app
+            .try_state::<MvNative<tauri::Wry>>()
+            .ok_or_else(|| NativeError::new("INTERNAL", "the native plugin is not loaded"))?;
+        native.open_url(&target)
+    })
+    .await
+    .map_err(|e| NativeError::new("INTERNAL", e.to_string()))?
+}
+
 /// Hold the URLs until the compose bridge has mounted, including cold starts.
 /// The wake-up event never contains the message or its recipients.
 #[derive(Default)]
@@ -700,6 +719,7 @@ pub fn run() {
             mobile_notifications_permission,
             mobile_app_icon,
             mobile_default_mail_settings,
+            mobile_open_url,
             mobile_mailto_take,
             mobile_device_model,
             store::mobile_store_products,

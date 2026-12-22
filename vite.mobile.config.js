@@ -117,6 +117,7 @@ export const phoneConfig = defineConfig({
         // Desktop code's shell commands go through the phone's shell bridge (preview/shell.js),
         // which itself imports the real module.
         if (source === '@tauri-apps/api/core' && importer?.startsWith(resolve('src')) && importer !== SHELL_BRIDGE) return SHELL_BRIDGE;
+        if (source === '@tauri-apps/plugin-shell' && importer?.startsWith(resolve('src'))) return SHELL_BRIDGE;
         if (!importer || !source.startsWith('.')) return;
         return ports.get(resolve(dirname(importer), source.replace(/\.js$/, '')));
       },

@@ -5,7 +5,12 @@ installMockEngine();
 const invoke = window.__TAURI__.core.invoke;
 window.__TAURI_INTERNALS__ = {
   metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
-  invoke: async () => {}, transformCallback: () => 1, unregisterCallback() {},
+  // As the phone shell: it has no shell plugin.
+  invoke: async (command, args) => {
+    if (command.startsWith('plugin:shell|')) throw new Error('plugin shell not found');
+    if (command === 'mobile_open_url') (window.openedUrls ||= []).push(args.url);
+  },
+  transformCallback: () => 1, unregisterCallback() {},
 };
 window.__TAURI__.core.invoke = async (command, args) => {
   const reply = await invoke(command, args);
@@ -27,6 +32,7 @@ window.__TAURI__.core.invoke = async (command, args) => {
       break;
     case 'mobile.message.body':
       window.lastBodyRequest = args.params;
+      reply.html += '<p><a href="https://example.com/page">Open the page</a></p>';
       break;
   }
   return reply;

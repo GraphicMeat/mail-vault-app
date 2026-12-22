@@ -494,6 +494,10 @@ async function checkPhone(browser, url, width, height, layout) {
     assert.equal(request.accountId, 'a3');
     assert.equal(request.folder, 'Archive');
     await reader.waitFor();
+    // A link in the mail leaves for the browser.
+    await reader.frameLocator('iframe').getByRole('link', { name: 'Open the page' }).tap();
+    await page.waitForFunction(() => window.openedUrls?.length, null, { timeout: 5000 });
+    assert.deepEqual(await page.evaluate(() => window.openedUrls), ['https://example.com/page']);
     await checkMoreSheet(page);
     await page.evaluate(async () => {
       window.__SETTINGS_STORE__ = (await window.loadSettingsStore()).useSettingsStore;

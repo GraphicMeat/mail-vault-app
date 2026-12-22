@@ -55,7 +55,7 @@ import { replyTarget } from '../../utils/replyTarget';
 import { altBodyQuote, replySelection } from '../../utils/replySelection';
 import { useAltBodyRenderer, useActiveBodyRenderer } from './bodyRendererRegistry';
 import { useSearchStore } from '../../stores/searchStore';
-import { useEmailLinks } from '../../hooks/useEmailLinks';
+import { useEmailLinks, useFrameLinks } from '../../hooks/useEmailLinks';
 import { registerActiveReply, openCompose } from '../../utils/composeOpener';
 import { QuickReplyChips } from './QuickReplyChips';
 import { AiComposeActions } from '../ai/AiComposeActions';
@@ -183,19 +183,18 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
     }
   }, [threadScanAlert, scopeKey, readOnly]);
 
-  // Auto-resize iframe and intercept links
+  useFrameLinks(iframeRef, iframeContent, onFrameClick);
+
+  // Auto-resize iframe
   useEffect(() => {
     if (!iframeRef.current || !loadedEmail?.html) return;
 
     const iframe = iframeRef.current;
     const detachAutoSize = attachEmailIframeAutoSize(iframe, { minHeight: 100 });
 
-    const handleClick = onFrameClick;
-
     const onLoad = () => {
       try {
         const doc = iframe.contentDocument || iframe.contentWindow?.document;
-        if (doc) doc.addEventListener('click', handleClick);
         if (doc) attachImageGestures(doc, () => loadedEmail?.attachments);
         // Dark Reader is inlined into the iframe HTML (see useMemo above);
         // runs during load, so no post-load injection is needed here.

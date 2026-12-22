@@ -3,6 +3,7 @@ import { useSettingsStore, isTrackerBlockingActive } from '../stores/settingsSto
 import { useBodyScan } from '../services/bodyScan';
 import { activateEmailLink, openExternalUrl } from '../utils/emailLinkActivation';
 import { openMailtoCompose } from '../utils/mailto';
+import { useFrameEffect } from './useFrameEffect';
 
 const noCompose = () => {};
 
@@ -15,8 +16,8 @@ const noCompose = () => {};
  *   marked whenever link safety is on;
  * - `onLink(link)`: what the alternative renderer calls with a clicked link;
  * - `onFrameClick(event)`: the iframe document's click listener, one stable
- *   function: a reader adds it once per frame load, and it applies the
- *   settings as they are at the click, not as they were at the load;
+ *   function for `useFrameLinks`: it applies the settings as they are at the
+ *   click, not as they were at the load;
  * - `linkSafetyModal`: the props for this reader's <LinkSafetyModal>.
  * `composeDisabled` (a read-only copy in the compose pane) makes a mailto:
  * link do nothing instead of opening a second compose.
@@ -56,4 +57,20 @@ export function useEmailLinks(body, { key = null, accountId, composeDisabled = f
   };
 
   return { scan, trackerBlocking, onLink, onFrameClick, linkSafetyModal };
+}
+
+/**
+ * Listens for link clicks in the mail frame showing `srcDoc`. From the moment its document is
+ * there: `load` waits for every image, and until then a click on a link would do nothing.
+ */
+export function useFrameLinks(iframeRef, srcDoc, onFrameClick) {
+  useFrameEffect(iframeRef, (iframe) => {
+    // The same function on the same document is added once.
+    const attach = () => iframe.contentDocument?.addEventListener('click', onFrameClick);
+    // ponytail: a poll until the load; nothing in the parent says when a frame's document has been created.
+    const early = setInterval(attach, 100);
+    const loaded = () => { clearInterval(early); attach(); };
+    iframe.addEventListener('load', loaded);
+    return () => { clearInterval(early); iframe.removeEventListener('load', loaded); };
+  }, [srcDoc, onFrameClick]);
 }

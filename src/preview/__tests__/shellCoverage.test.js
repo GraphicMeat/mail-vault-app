@@ -49,6 +49,10 @@ describe('the phone answers every desktop shell command', () => {
     expect(Object.keys(SHELL).length).toBeGreaterThan(0);
   });
 
+  it('has the command the bridge opens links with', () => {
+    expect(handlers).toContain('mobile_open_url');
+  });
+
   it('lists each missing command once, as an invoked command with no other path', () => {
     expect(new Set(SHELL_MISSING).size).toBe(SHELL_MISSING.length);
     expect(SHELL_MISSING.filter(n => !names.includes(n))).toEqual([]);

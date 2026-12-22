@@ -43,7 +43,7 @@ import { useExportStore } from '../stores/exportStore';
 import { useViewBuilderStore } from '../stores/viewBuilderStore';
 import { AttachmentItem, DownloadAllButton } from './email/AttachmentBar';
 import { ReaderHeaderTools } from './email/ReaderHeaderTools';
-import { useEmailLinks } from '../hooks/useEmailLinks';
+import { useEmailLinks, useFrameLinks } from '../hooks/useEmailLinks';
 import { LinkSafetyModal } from './LinkSafetyModal';
 import { LinkAlertIcon } from './LinkAlertIcon';
 import { SenderAlertIcon } from './SenderAlertIcon';
@@ -526,12 +526,11 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
     recordTrackerSummary(scopeKey, trackerSummary);
   }, [trackerSummary, scopeKey]);
 
+  useFrameLinks(iframeRef, iframeContent, onFrameClick);
+
   // Auto-resize iframe and apply dark mode overrides
   useFrameEffect(iframeRef, (iframe) => {
     const detachAutoSize = attachEmailIframeAutoSize(iframe, { minHeight: 300 });
-
-    // Named handlers so we can remove them in cleanup
-    const handleClick = onFrameClick;
 
     // Inline images open in the system viewer and save like an attachment.
     // Read at event time: the inline parts' bytes can arrive after the body.
@@ -632,20 +631,18 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
         if (!doc) return;
         // Remove listeners from previous document if any
         if (currentDoc && currentDoc !== doc) {
-          currentDoc.removeEventListener('click', handleClick);
           currentDoc.removeEventListener('contextmenu', handleContextMenu);
           currentDoc.removeEventListener('mousedown', handleMouseDown, true);
         }
         detachImageGestures();
         currentDoc = doc;
-        doc.addEventListener('click', handleClick);
         doc.addEventListener('contextmenu', handleContextMenu);
         doc.addEventListener('mousedown', handleMouseDown, true);
         detachImageGestures = attachImageGestures(doc, inlineAttachments);
         // Dark Reader is inlined into the iframe HTML (see useMemo above);
         // it runs during load, so no post-load injection is needed here.
       } catch (e) {
-        console.error('Failed to intercept iframe links:', e);
+        console.error('Failed to attach the mail frame handlers:', e);
       }
     };
 
@@ -656,7 +653,6 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
       detachAutoSize();
       if (currentDoc) {
         try {
-          currentDoc.removeEventListener('click', handleClick);
           currentDoc.removeEventListener('contextmenu', handleContextMenu);
           currentDoc.removeEventListener('mousedown', handleMouseDown, true);
           detachImageGestures();

@@ -44,7 +44,7 @@ import { replyTarget } from '../../utils/replyTarget';
 import { altBodyQuote, replySelection } from '../../utils/replySelection';
 import { useAltBodyRenderer } from './bodyRendererRegistry';
 import { useSearchStore } from '../../stores/searchStore';
-import { useEmailLinks } from '../../hooks/useEmailLinks';
+import { useEmailLinks, useFrameLinks } from '../../hooks/useEmailLinks';
 import { isOutgoingMailboxName } from '../../utils/sentFolder';
 import { isBackedUp as isEmailBackedUp } from './MessageStateIcon';
 import { applyFlagToKeys, purgeEverywhereReporting } from '../../services/workflows/messageMutations';
@@ -257,13 +257,14 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
   // so the handler effect below never re-attaches to a document that did not reload.
   }, [email, frameBodyHtml, fullScan, theme, palette, customKey, privacyOn, !!Alt]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Intercept links and prevent native context menu in full-view iframe
+  // Prevent native context menu in full-view iframe
   // The full-view window is a third reader of the same body — the highlight
   // follows the message, not the pane it is drawn in. Privacy masking first:
   // it must run on `load` before the highlight.
   useBodyPrivacy(iframeRef, iframeContent, { message: email });
   useSearchHighlight(iframeRef, iframeContent);
   useMailFonts(iframeRef);
+  useFrameLinks(iframeRef, iframeContent, onFrameClick);
 
   useFrameEffect(iframeRef, (iframe) => {
     const setup = () => {
@@ -272,7 +273,6 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
         if (!doc) return;
         doc.addEventListener('contextmenu', (e) => e.preventDefault());
         attachImageGestures(doc, () => email?.attachments);
-        doc.addEventListener('click', onFrameClick);
       } catch (e) { /* iframe access error */ }
     };
     iframe.addEventListener('load', setup);

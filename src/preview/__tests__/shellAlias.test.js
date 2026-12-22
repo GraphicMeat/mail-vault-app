@@ -13,3 +13,7 @@ it('desktop code reaches the shell bridge; the bridge and node_modules reach the
   expect(ports.resolveId('@tauri-apps/api/core', bridge)).toBeUndefined();
   expect(ports.resolveId('@tauri-apps/api/core', resolve('node_modules/@tauri-apps/api/event.js'))).toBeUndefined();
 });
+
+it('a link desktop code opens goes to the bridge: the phone shell has no shell plugin', () => {
+  expect(ports.resolveId('@tauri-apps/plugin-shell', resolve('src/utils/emailLinkActivation.js'))).toBe(bridge);
+});

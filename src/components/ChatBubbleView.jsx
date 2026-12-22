@@ -48,7 +48,7 @@ import { getEmailColors, getChatLinkColors } from '../utils/mailChrome';
 import { neutralizeEmailDarkScheme, keepImageProportions, emailScriptNonce, PRIVACY_FRAME_HEAD, PRIVACY_HTML_ATTR } from '../utils/emailIframeTemplate';
 import { attachImageGestures } from '../utils/emailImageGestures';
 import { useAltBodyRenderer } from './email/bodyRendererRegistry';
-import { useEmailLinks } from '../hooks/useEmailLinks';
+import { useEmailLinks, useFrameLinks } from '../hooks/useEmailLinks';
 import { AddressText } from './email/AddressText';
 import { TagChips } from './TagChips';
 import { MoveToFolderDropdown } from './MoveToFolderDropdown';
@@ -646,6 +646,8 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
     return () => window.removeEventListener('message', handleMessage);
   }, []);
 
+  useFrameLinks(iframeRef, iframeHtmlContent, onFrameClick);
+
   // The frame element is tracked by useFrameEffect: View Original and the
   // alternative body both mount a fresh iframe on the same html, and it needs
   // its handlers.
@@ -669,13 +671,12 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
     iframe.onload = () => {
       resizeIframe();
       setTimeout(resizeIframe, 200);
-      // Prevent native context menu, intercept links, and apply dark mode overrides
+      // Prevent native context menu and apply dark mode overrides
       try {
         const doc = iframe.contentDocument || iframe.contentWindow?.document;
         if (doc) {
           doc.addEventListener('contextmenu', (e) => e.preventDefault());
           attachImageGestures(doc, () => mergedEmail?.attachments);
-          doc.addEventListener('click', onFrameClick);
         }
       } catch (e) { /* iframe access error */ }
     };

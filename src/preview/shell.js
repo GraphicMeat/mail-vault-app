@@ -10,6 +10,7 @@
 // - the transport's `send` (services/transport.js is ported to preview/transport.js),
 // - the live `window.__TAURI__.core.invoke` (`wrapGlobal`, from phone.js),
 // - `import { invoke } from '@tauri-apps/api/core'` (the phone build points it at this module).
+// `@tauri-apps/plugin-shell` is pointed here too, for its `open`.
 // A command the registry does not answer goes to the shell unchanged: the phone's own
 // (`daemon_rpc`, `mobile_*`, plugins) never touch it.
 //
@@ -111,6 +112,10 @@ export async function shellCall(command,args,native){
 }
 
 export const invoke=(command,args,options)=>shellCall(command,args,(c,a)=>coreInvoke(c,a,options));
+
+/** `open` of `@tauri-apps/plugin-shell`, which the phone build points here: every link desktop code
+ * opens leaves for the system browser through the phone shell, which has no shell plugin. */
+export const open=url=>coreInvoke('mobile_open_url',{url});
 
 /** Route the live `window.__TAURI__.core.invoke` through the registry. Its namespace is frozen:
  * the object is replaced, keeping the rest of core. */

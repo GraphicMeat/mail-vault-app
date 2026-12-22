@@ -96,3 +96,11 @@ it('Contacts > Export hands the engine\'s vCard file to the share sheet', async 
   expect(shareFile).toHaveBeenCalledWith({ path: '/cache/att/h', name: 'contacts.vcf', mime: 'text/vcard' });
   expect(native).not.toHaveBeenCalled();
 });
+
+it('opens a link through the phone shell, and says when it was refused', async () => {
+  const { open } = await import('../shell');
+  await open('https://example.com/a');
+  expect(args(coreInvoke)).toEqual([['mobile_open_url', { url: 'https://example.com/a' }]]);
+  coreInvoke.mockRejectedValueOnce(new Error('INVALID'));
+  await expect(open('file:///etc/passwd')).rejects.toThrow('INVALID');
+});
