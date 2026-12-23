@@ -154,6 +154,19 @@ describe('DataUsageAccountCard placeholders', () => {
     renderCard(GMAIL);
     expect(downInput().value).toBe('1500');
   });
+
+  it('takes no negative limit: the field goes back to the one in force', () => {
+    useSettingsStore.setState({ transferLimits: { [GMAIL.id]: { capEnabled: true, dailyDownLimitBytes: 1500 * 1024 * 1024 } } });
+    answers[GMAIL.id] = transfer({ gmail: true, cap: true, down: 1500 * MB });
+    renderCard(GMAIL);
+    fireEvent.change(downInput(), { target: { value: '-20' } });
+    fireEvent.blur(downInput());
+    expect(downInput().value).toBe('1500');
+    expect(useSettingsStore.getState().transferLimits[GMAIL.id].dailyDownLimitBytes).toBe(1500 * 1024 * 1024);
+    fireEvent.change(downInput(), { target: { value: '' } });
+    fireEvent.blur(downInput());
+    expect(useSettingsStore.getState().transferLimits[GMAIL.id].dailyDownLimitBytes).toBeNull();
+  });
 });
 
 describe('DataUsageAccountCard usage bar on a Gmail account', () => {

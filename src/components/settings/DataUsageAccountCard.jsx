@@ -48,8 +48,9 @@ const DataUsageAccountCard = forwardRef(function DataUsageAccountCard({ account,
   const handleLimitBlur = (field) => (e) => {
     const trimmed = e.target.value.trim();
     const mb = trimmed === '' ? null : Number(trimmed);
-    const bytes = mb == null ? null : Math.round(mb * 1024 * 1024);
-    setTransferLimit(account.id, { [field]: Number.isFinite(bytes) ? bytes : null });
+    // Not a size (a minus sign, a letter): the field goes back to the limit in force.
+    if (mb != null && !(mb >= 0 && Number.isFinite(mb))) { e.target.value = bytesToMbInput(config[field]); return; }
+    setTransferLimit(account.id, { [field]: mb == null ? null : Math.round(mb * 1024 * 1024) });
   };
 
   return (

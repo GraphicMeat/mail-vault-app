@@ -29,7 +29,7 @@ const commitLimit = (typed, onCommit) => (e) => {
   const shown = mbOf(typed);
   if (raw === '' ? shown === '' : shown !== '' && Number(raw) === Number(shown)) return;
   const mb = raw === '' ? null : Number(raw);
-  if (mb !== null && !(Number.isFinite(mb) && mb >= 0)) return;
+  if (mb !== null && !(Number.isFinite(mb) && mb >= 0)) { e.target.value = shown; return; }
   const bytes = mb === null ? null : Math.round(mb * MB);
   if (bytes !== (typed ?? null)) onCommit(bytes);
 };
