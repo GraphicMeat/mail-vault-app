@@ -2048,6 +2048,58 @@ mod tests {
         assert_eq!(read["total"], json!(0), "{read}");
     }
 
+    /// One message in two folders is one row of the list, so it is one in the
+    /// badge, the total, the members and the Unread filter too: the copy the
+    /// vault holds, the Inbox's of two. That copy says whether it is read. A
+    /// folder counts its own copy, and messages with no Message-ID are each one.
+    #[tokio::test]
+    async fn a_message_in_two_folders_counts_once() {
+        let s = st();
+        let conn = index_db::open(&s.data_dir).unwrap();
+        let p = mailvault_core::maildir::INFO_PREFIX;
+        let put = |uid: u32, folder: &str, flags: &str, id: &str| {
+            seed(&conn, uid, &format!("{uid}{p}{flags}.eml"), &format!("Message {uid}"), false, id);
+            conn.execute("UPDATE messages SET vault_dir = ?1, date_utc = date_utc + uid WHERE uid = ?2 AND vault_dir = 'INBOX'", rusqlite::params![folder, uid]).unwrap();
+        };
+        // The Inbox copy read, the newer Projects copy not; and the reverse.
+        put(20, "Projects", "", "<one@x.test>");
+        put(21, "Projects", "S", "<two@x.test>");
+        put(22, "Projects", "", "");
+        put(23, "Projects", "", "");
+        put(1, "INBOX", "S", "<one@x.test>");
+        put(2, "INBOX", "", "<two@x.test>");
+        index_db::meta_set(&conn, index_db::FIRST_PASS_DONE, "1").unwrap();
+        *lock(&s.search_index.db) = Some(conn);
+        let accounts = json!([{ "accountId": "a", "address": "me@x.test", "knownMailboxes": ["INBOX", "Projects"] }]);
+        call(&s, "views.save", json!({ "view": { "id": "all", "name": "All", "icon": "tag", "position": 9, "builtin": null, "def": {} } })).await;
+        let uids = |rows: &Value| {
+            let mut uids: Vec<u64> = rows.as_array().unwrap().iter().map(|r| r["uid"].as_u64().unwrap()).collect();
+            uids.sort();
+            uids
+        };
+        let ask = |more: Value| {
+            let (s, mut params) = (s.clone(), json!({ "viewId": "all", "accounts": accounts }));
+            params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            async move { call(&s, "views.evaluate", params).await }
+        };
+
+        let list = ask(json!({})).await;
+        assert_eq!((uids(&list["rows"]), list["total"].clone()), (vec![1, 2, 22, 23], json!(4)), "{list}");
+        let unread = ask(json!({ "onlyUnread": true })).await;
+        assert_eq!((uids(&unread["rows"]), unread["total"].clone()), (vec![2, 22, 23], json!(3)), "{unread}");
+        let counts = call(&s, "views.counts", json!({ "accounts": accounts, "unread": true })).await;
+        assert_eq!(counts["all"], json!({ "total": 4, "unread": 3 }));
+        assert_eq!(call(&s, "views.counts", json!({ "accounts": accounts })).await["all"], 4);
+        let members = ask(json!({ "members": true })).await;
+        assert_eq!(uids(&members["members"]), vec![1, 2, 22, 23], "{members}");
+
+        let folder = ask(json!({ "folder": { "a": "Projects" } })).await;
+        assert_eq!(uids(&folder["rows"]), vec![20, 21, 22, 23], "{folder}");
+        let folders = call(&s, "views.folders", json!({ "viewId": "all", "accounts": accounts, "unread": true })).await;
+        let counted: Vec<(u64, u64)> = folders["folders"].as_array().unwrap().iter().map(|f| (f["count"].as_u64().unwrap(), f["unread"].as_u64().unwrap())).collect();
+        assert_eq!(counted, vec![(2, 1), (4, 3)], "{folders}");
+    }
+
     /// A count of zero is a claim about the mail. While the index cannot
     /// answer, the honest reply is no counts at all.
     #[tokio::test]

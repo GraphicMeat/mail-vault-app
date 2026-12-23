@@ -186,6 +186,8 @@ pub fn request_for(def: &ViewDef, account: &ViewAccount, keys: &HashMap<String, 
         // A tag or field filter with no identities behind it matches nothing,
         // which is the correct answer for a tag nobody has used.
         msg_keys: narrows_by_metadata(def).then(|| keys.get(&account.account_id).cloned().unwrap_or_default()),
+        // The list shows one row per message, however many folders hold it.
+        one_per_message: true,
         limit: None,
         offset: 0,
     }

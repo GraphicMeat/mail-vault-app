@@ -96,6 +96,13 @@ pub struct SearchRequest {
     /// from `app.db`, the rows from here. `Some(empty)` matches nothing, which
     /// is what a tag nobody has used means.
     pub msg_keys: Option<Vec<String>>,
+    /// A message in several folders is found once per account: the copy that
+    /// was downloaded, of those the Inbox's, then the newest. What `unread`
+    /// asks is asked of that copy. For a caller that lists one row per message
+    /// (`view_eval`). `member_keys` names every copy all the same.
+    /// Daemon-side only: never read off an RPC's params.
+    #[serde(skip)]
+    pub one_per_message: bool,
     /// Default 500, max 2000. `Some(0)` counts and reads no page.
     pub limit: Option<usize>,
     /// Hits to skip, for a caller that walks past the cap one page at a time.
@@ -674,6 +681,27 @@ fn where_clause(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<(Str
     Ok((clauses.join(" AND "), args, plan))
 }
 
+/// [`where_clause`], with one copy per message when `one_per_message` asks for
+/// it: per account, or per folder of it (`per_folder`).
+fn message_clause(conn: &rusqlite::Connection, req: &SearchRequest, per_folder: bool) -> Result<(String, Vec<Value>, MatchPlan), String> {
+    if !req.one_per_message {
+        return where_clause(conn, req);
+    }
+    let (copies, args, plan) = where_clause(conn, &SearchRequest { unread: None, ..req.clone() })?;
+    let folder = if per_folder { "m.vault_dir, " } else { "" };
+    let mut clause = format!(
+        "m.id IN (SELECT id FROM (SELECT m.id AS id, ROW_NUMBER() OVER (PARTITION BY m.account_id, {folder}{MSG_KEY_SQL} \
+         ORDER BY (m.size = 0 AND m.mtime_ns = {}), upper(m.vault_dir) <> 'INBOX', m.date_utc DESC, m.id DESC) AS copy \
+         FROM messages m WHERE {copies}) WHERE copy = 1)",
+        super::reconcile::EVICTED
+    );
+    if let Some(unread) = req.unread {
+        conn.execute_batch(HEADER_SEEN_TABLE).map_err(|e| e.to_string())?;
+        clause.push_str(&format!(" AND {SEEN_SQL} = {}", if unread { 0 } else { 1 }));
+    }
+    Ok((clause, args, plan))
+}
+
 /// Whether a message `m` is read: the header cache's state where it has a row
 /// (`install_header_seen`), the file name's where it has none. Needs
 /// `HEADER_SEEN_TABLE`.
@@ -685,7 +713,7 @@ const SEEN_SQL: &str = "COALESCE((SELECT hs.seen FROM temp.header_seen hs WHERE 
 /// statement: a view's sidebar badge. Same filters as `search`, no page.
 pub fn count_with_unread(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<(u64, u64), String> {
     conn.execute_batch(HEADER_SEEN_TABLE).map_err(|e| e.to_string())?;
-    let (where_sql, args, _) = where_clause(conn, req)?;
+    let (where_sql, args, _) = message_clause(conn, req, false)?;
     let (total, unread): (i64, i64) = conn
         .query_row(
             &format!("SELECT count(*), COALESCE(SUM({SEEN_SQL} = 0), 0) FROM messages m WHERE {where_sql}"),
@@ -697,7 +725,7 @@ pub fn count_with_unread(conn: &rusqlite::Connection, req: &SearchRequest) -> Re
 }
 
 pub fn search(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<SearchPage, String> {
-    let (where_sql, args, plan) = where_clause(conn, req)?;
+    let (where_sql, args, plan) = message_clause(conn, req, false)?;
     let total: i64 = conn
         .query_row(
             &format!("SELECT count(*) FROM messages m WHERE {where_sql}"),
@@ -924,7 +952,7 @@ pub fn folder_counts(conn: &rusqlite::Connection, req: &SearchRequest, with_unre
     if with_unread {
         conn.execute_batch(HEADER_SEEN_TABLE).map_err(|e| e.to_string())?;
     }
-    let (where_sql, args, _) = where_clause(conn, req)?;
+    let (where_sql, args, _) = message_clause(conn, req, true)?;
     let unread_sql = if with_unread { format!("COALESCE(SUM({SEEN_SQL} = 0), 0)") } else { "0".to_string() };
     let mut st = conn
         .prepare(&format!(
@@ -945,7 +973,7 @@ pub fn folder_counts(conn: &rusqlite::Connection, req: &SearchRequest, with_unre
 /// person who wants to keep some of them out of a view. Same filters as
 /// `search`, no page cap. `limit` is clamped to `MAX_LIMIT`.
 pub fn sender_counts(conn: &rusqlite::Connection, req: &SearchRequest, limit: usize) -> Result<Vec<SenderSuggestion>, String> {
-    let (where_sql, args, _) = where_clause(conn, req)?;
+    let (where_sql, args, _) = message_clause(conn, req, false)?;
     let limit = limit.clamp(1, MAX_LIMIT);
     // The display name lives only in `row_json`; one row that is not JSON must
     // not fail the lot.

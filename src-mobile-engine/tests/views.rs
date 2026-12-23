@@ -443,3 +443,60 @@ fn a_message_deleted_here_leaves_the_view_and_its_badge_at_once() {
     assert_eq!(after["total"], badge);
     assert_eq!(uids(&after).len() + 1, uids(&before).len());
 }
+
+/// A message in two folders is one row of the list, so the badge, the total and the Unread filter
+/// count it once, by the copy the list shows (the Inbox's); each folder counts its own copy.
+#[test]
+fn a_message_in_two_folders_counts_once() {
+    let (_tmp, e) = seeded(
+        &[("acc_a", "imap")],
+        &[("acc_a", "INBOX", None), ("acc_a", "Projects", None)],
+        &[
+            ("acc_a", "INBOX", 1, "one", "ann@friends.test", 2, true, false, false, "<one@x>"),
+            ("acc_a", "Projects", 11, "one", "ann@friends.test", 1, false, false, false, "<one@x>"),
+            ("acc_a", "INBOX", 2, "two", "ann@friends.test", 2, false, false, false, "<two@x>"),
+            ("acc_a", "Projects", 12, "two", "ann@friends.test", 1, true, false, false, "<two@x>"),
+            ("acc_a", "Projects", 13, "none", "ann@friends.test", 3, false, false, false, ""),
+            ("acc_a", "Projects", 14, "none", "ann@friends.test", 3, false, false, false, ""),
+        ],
+    );
+    e.rpc("mobile.views.save", json!({ "view": { "id": "v", "name": "V", "icon": "tag", "position": 9, "builtin": null, "def": {} } })).unwrap();
+    let found = |params: Value| {
+        let r = eval(&e, params);
+        let mut u: Vec<u64> = uids(&r).into_iter().map(|(_, u)| u).collect();
+        u.sort();
+        assert_eq!(r["total"], u.len(), "{r}");
+        u
+    };
+    assert_eq!(found(json!({ "viewId": "v" })), vec![1, 2, 13, 14]);
+    assert_eq!(found(json!({ "viewId": "v", "onlyUnread": true })), vec![2, 13, 14]);
+    assert_eq!(found(json!({ "viewId": "v", "folder": { "acc_a": "Projects" } })), vec![11, 12, 13, 14]);
+    let counts = e.rpc("mobile.views.counts", json!({})).unwrap();
+    assert_eq!((&counts["counts"]["v"], &counts["unread"]["v"]), (&json!(4), &json!(3)), "{counts}");
+}
+
+/// A mail the phone holds from beyond the synced window (found by a search, or aged out) counts off
+/// its folder at once when it is read, like any other.
+#[test]
+fn an_unread_mail_older_than_the_window_counts_off_its_folder_when_read() {
+    let (_tmp, e) = seeded_then(
+        &[("acc_a", "imap")],
+        &[("acc_a", "INBOX", None)],
+        &[
+            ("acc_a", "INBOX", 1, "new", "ann@friends.test", 1, false, false, false, "<one@x>"),
+            ("acc_a", "INBOX", 2, "found by search", "ann@friends.test", 400, false, false, false, "<two@x>"),
+            ("acc_a", "INBOX", 3, "aged out", "ann@friends.test", 100, false, false, false, "<three@x>"),
+        ],
+        |c| {
+            c.execute("UPDATE folders SET unseen = 9, total = 9, full_from_ms = ?1", [now_ms() - 90 * DAY]).unwrap();
+            c.execute("UPDATE messages SET out_of_window_ms = ?1 WHERE uid = 2", [now_ms()]).unwrap();
+        },
+    );
+    let unread = || e.rpc("mobile.folders.list", json!({ "accountId": "acc_a" })).unwrap()["folders"][0]["unseen"].clone();
+    assert_eq!(unread(), 9);
+    for (uid, want) in [(1, 8), (2, 7), (3, 6)] {
+        // No server to reach: the read mark stays queued.
+        e.rpc("mobile.actions.apply", json!({ "accountId": "acc_a", "folder": "INBOX", "uids": [uid], "kind": "seen" })).unwrap();
+        assert_eq!(unread(), want, "uid {uid}");
+    }
+}
