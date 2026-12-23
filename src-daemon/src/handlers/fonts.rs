@@ -11,6 +11,8 @@
 //!   weight and unicode-range, for the webview's `FontFace`: no URL is ever
 //!   handed to the page, so the CSP needs no font host.
 //! - `fonts.remove {family}` deletes an installed family.
+//! - `fonts.installed` answers the names of the families installed on this
+//!   computer (`crate::installed_fonts`); the webview draws those by name.
 //!
 //! Only catalogue families, only `fonts.gstatic.com` files, never a redirect
 //! (`mailvault_core::google_fonts`). Files live under `<app_dir>/fonts/`,
@@ -34,6 +36,12 @@ const USER_AGENT: &str =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
 pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {
+    if method == "fonts.installed" {
+        return Some(match tokio::task::spawn_blocking(crate::installed_fonts::families).await {
+            Ok(families) => RpcResponse::success(id, json!({ "families": families })),
+            Err(_) => RpcResponse::error(id, ipc::INTERNAL_ERROR, "fonts.installed did not finish"),
+        });
+    }
     if !matches!(method, "fonts.list" | "fonts.download" | "fonts.read" | "fonts.remove") {
         return None;
     }
@@ -307,6 +315,16 @@ mod tests {
                 assert_eq!(v["error"]["message"], json!("E_FONT_UNKNOWN"), "{method} {family}");
             }
         }
+        assert!(!dir.join("fonts").exists(), "nothing was written");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn answers_the_families_installed_on_this_computer() {
+        let (dir, state) = scratch("installed");
+        let v = serde_json::to_value(handle_request_for_test(&state, "fonts.installed", json!({})).await).unwrap();
+        let families = v["result"]["families"].as_array().unwrap_or_else(|| panic!("{v}"));
+        assert!(families.iter().all(Value::is_string));
         assert!(!dir.join("fonts").exists(), "nothing was written");
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -147,6 +147,7 @@ export const RPC_METHODS = Object.freeze([
   "follow_up.mark_announced",
   "follow_up.mark_seen",
   "fonts.download",
+  "fonts.installed",
   "fonts.list",
   "fonts.read",
   "fonts.remove",

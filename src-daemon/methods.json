@@ -146,6 +146,7 @@
   {"name": "follow_up.mark_announced", "replySecs": null},
   {"name": "follow_up.mark_seen", "replySecs": null},
   {"name": "fonts.download", "replySecs": null},
+  {"name": "fonts.installed", "replySecs": null},
   {"name": "fonts.list", "replySecs": null},
   {"name": "fonts.read", "replySecs": null},
   {"name": "fonts.remove", "replySecs": null},

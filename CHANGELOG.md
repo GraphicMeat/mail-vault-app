@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- New: use a font already installed on your computer as the app font. Settings > Appearance > Text > Fonts on this computer lists them all, each previewed as an email in the message list, with search. Nothing is downloaded.
 - Fixed: a drop-down list, such as the account picker, could open again right after you picked from it.
 - Changed: with a folder other than the Inbox open in All Inboxes or a group, the title above the list names it, such as "All Inboxes - Sent" or "Work - Trash".
 - Fixed: with MailVault in a language other than English, Sent, Drafts, Trash and Archive in All Inboxes or a group could miss the folder on accounts that name it differently.

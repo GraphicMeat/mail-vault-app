@@ -51,6 +51,7 @@ mod handlers;
 mod idle_watch;
 mod inference;
 mod insights;
+mod installed_fonts;
 mod ipc;
 mod job_support;
 mod mail_import_job;

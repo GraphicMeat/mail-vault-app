@@ -151,7 +151,7 @@ export const settingSearchGroups = [
   ] },
   { id: 'appearance', section: 'text', sectionKey: 'settings.appearance.section.text', settings: [
     ['settings.text.size', 'text size font size zoom bigger larger smaller scale accessibility'],
-    ['settings.text.font', 'font typeface family monospace coding developer dyslexia legibility'],
+    ['settings.text.font', 'font typeface family monospace coding developer dyslexia legibility installed'],
   ] },
   { id: 'appearance', section: 'window', sectionKey: 'settings.appearance.section.window', settings: [
     ['workspace.mailExperience', 'mail view email chat'],

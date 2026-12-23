@@ -6,6 +6,10 @@
 // `appFont` may also be `google:<Family>`, a catalogue family the daemon
 // downloads once (utils/googleFonts.js, services/fontService.js). Until its
 // faces are loaded in a window, that window draws the stack's fallback.
+//
+// Or `local:<Family>`, a family installed on this computer
+// (components/settings/LocalFontPicker.jsx), drawn by its name. It is kept
+// unchecked: on a computer without it the stack's fallback draws.
 
 import { findGoogleFont, googleFamilyOf, uiFontStack } from './googleFonts';
 import { loadFontFaces } from '../services/fontService';
@@ -26,11 +30,22 @@ export const TEXT_SCALES = [0.9, 1, 1.1, 1.25, 1.5];
 
 const SYSTEM_STACK = "system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif";
 
-export const normalizeAppFont = id => (APP_FONTS.some(font => font.id === id) || findGoogleFont(googleFamilyOf(id))
+const LOCAL_PREFIX = 'local:';
+export const localFontId = family => `${LOCAL_PREFIX}${family}`;
+/** The family a `local:` id names; `null` for any other id or a name no font has. */
+export function localFamilyOf(id) {
+  if (typeof id !== 'string' || !id.startsWith(LOCAL_PREFIX)) return null;
+  const family = id.slice(LOCAL_PREFIX.length);
+  return family.trim() && family.length <= 200 && !/\p{Cc}/u.test(family) ? family : null;
+}
+
+export const normalizeAppFont = id => (localFamilyOf(id) || APP_FONTS.some(font => font.id === id) || findGoogleFont(googleFamilyOf(id))
   ? id : DEFAULT_APP_FONT);
 export const normalizeTextScale = value => TEXT_SCALES.includes(Number(value)) ? Number(value) : 1;
 
 export function fontStack(id) {
+  const local = localFamilyOf(id);
+  if (local) return `'${local.replace(/['\\]/g, '\\$&')}', system-ui, sans-serif`;
   const google = googleFamilyOf(normalizeAppFont(id));
   if (google) return uiFontStack(google);
   const font = APP_FONTS.find(entry => entry.id === normalizeAppFont(id));

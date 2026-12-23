@@ -459,6 +459,7 @@ pub(crate) const METHODS: &[Method] = &[
     row("follow_up.mark_announced", Domain::FollowUp, LEGACY),
     row("follow_up.mark_seen", Domain::FollowUp, LEGACY),
     row("fonts.download", Domain::Fonts, LEGACY),
+    row("fonts.installed", Domain::Fonts, LEGACY),
     row("fonts.list", Domain::Fonts, LEGACY),
     row("fonts.read", Domain::Fonts, LEGACY),
     row("fonts.remove", Domain::Fonts, LEGACY),

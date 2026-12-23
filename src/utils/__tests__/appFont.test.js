@@ -61,6 +61,27 @@ describe('a downloaded Google font as the app font', () => {
   });
 });
 
+describe('a font installed on this computer as the app font', () => {
+  it('is kept by its name alone: another computer may not have it, and the list is not read here', () => {
+    expect(normalizeAppFont('local:Avenir Next')).toBe('local:Avenir Next');
+    expect(normalizeAppFont('local:ヒラギノ角ゴシック')).toBe('local:ヒラギノ角ゴシック');
+    for (const bad of ['local:', 'local:   ', 'local:a\nb', `local:${'x'.repeat(201)}`]) {
+      expect(normalizeAppFont(bad), JSON.stringify(bad)).toBe(DEFAULT_APP_FONT);
+    }
+  });
+
+  it('stacks the family over the system font, and a name cannot end its own quotes', () => {
+    expect(fontStack('local:Avenir Next')).toBe("'Avenir Next', system-ui, sans-serif");
+    expect(fontStack("local:Bob's \\ Font")).toBe("'Bob\\'s \\\\ Font', system-ui, sans-serif");
+  });
+
+  it('is drawn by name: nothing is downloaded or registered', () => {
+    applyAppFont('local:Avenir Next');
+    expect(appliedFont()).toBe("'Avenir Next', system-ui, sans-serif");
+    expect(loadFontFaces).not.toHaveBeenCalled();
+  });
+});
+
 describe('text scale', () => {
   it('hands the size to the shell, which zooms every window from it', async () => {
     window.__TAURI__ = {};

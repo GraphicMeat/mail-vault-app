@@ -69,6 +69,9 @@ candle-core = { version = "0.11", features = ["metal"] }
 embed_plist = "1.2.2"
 objc2 = "0.6"
 objc2-foundation = "0.3"
+# installed_fonts.rs: the font families installed on this Mac.
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFString"] }
+objc2-core-text = { version = "0.3", default-features = false, features = ["std", "CTFontManager"] }
 objc2-pdf-kit = "0.3"
 objc2-vision = "0.3"
 # Task 5.1: resolve_account_credentials reads the same keychain entry the app
@@ -81,6 +84,8 @@ objc2-user-notifications = "0.3"
 block2 = "0.6"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
+# installed_fonts.rs: the font families installed here. The version parley (src-render) uses.
+fontique = "0.12"
 pdf-extract = "0.12"
 
 [target.'cfg(target_os = "linux")'.dependencies]

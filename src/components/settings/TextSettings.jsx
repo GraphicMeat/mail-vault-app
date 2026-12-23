@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2, Type } from 'lucide-react';
+import { Loader2, Monitor, Type } from 'lucide-react';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { Button } from '../ui/Button';
-import { APP_FONTS, DEFAULT_APP_FONT, TEXT_SCALES, fontStack } from '../../utils/appFont';
+import { APP_FONTS, DEFAULT_APP_FONT, TEXT_SCALES, fontStack, localFamilyOf, localFontId } from '../../utils/appFont';
 import { googleFamilyOf, googleFontId } from '../../utils/googleFonts';
 import { refreshFonts, useFontStore } from '../../services/fontService';
 import { GoogleFontPicker, GoogleFontsTrackingNote, fontErrorText, useGoogleFontChoice } from './GoogleFontPicker';
+import { LocalFontPicker } from './LocalFontPicker';
 import { useT } from '../../i18n';
 import { DesktopViewEnv } from './DesktopViewEnv';
 import { FontOptionsView, TextSettingsView, TextSizeChoiceView } from './views/TextSettingsView';
@@ -33,6 +34,8 @@ export function TextSettings() {
   const textScale = useSettingsStore(s => s.textScale);
   const setTextScale = useSettingsStore(s => s.setTextScale);
   const [picking, setPicking] = useState(false);
+  const [pickingLocal, setPickingLocal] = useState(false);
+  const local = localFamilyOf(appFont);
   // The family last chosen in the picker: its download may outlive the
   // picker, so its progress or failure shows here too.
   const [chosen, setChosen] = useState(null);
@@ -56,9 +59,13 @@ export function TextSettings() {
     <DesktopViewEnv>
       <TextSettingsView textScale={textScale} onTextScale={setTextScale} scales={TEXT_SCALES}
         fontOptions={{ fonts: APP_FONTS, fontStack, value: appFont, onChange: setAppFont,
-          downloaded: downloaded.map(family => ({ id: googleFontId(family), family })) }}
+          downloaded: downloaded.map(family => ({ id: googleFontId(family), family })),
+          local: local ? [{ id: appFont, family: local }] : [] }}
         moreFonts={<>
           <div className="mt-3 flex flex-col items-start gap-1">
+            <Button variant="secondary" size="sm" onClick={() => setPickingLocal(true)}>
+              <Monitor size={14} aria-hidden="true" />{t('settings.text.localFonts')}
+            </Button>
             <Button variant="secondary" size="sm" onClick={() => setPicking(true)}>
               <Type size={14} aria-hidden="true" />{t('settings.text.moreFonts')}
             </Button>
@@ -73,6 +80,8 @@ export function TextSettings() {
               </p>
             )}
           </div>
+          <LocalFontPicker open={pickingLocal} current={local} onClose={() => setPickingLocal(false)}
+            onPick={family => { setAppFont(localFontId(family)); setPickingLocal(false); }} />
           <GoogleFontPicker open={picking} onClose={() => setPicking(false)} onRemoved={removed} onChoose={setChosen}
             onPick={family => { setAppFont(googleFontId(family)); setPicking(false); setChosen(null); }} />
         </>} />
