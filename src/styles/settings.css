@@ -27,7 +27,7 @@
 /* A search-type field (the phone's) draws no clear cross of its own: the field's X clears it. */
 .settings-search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
 .settings-search > svg { flex-shrink: 0; }
-.settings-navigation { flex: 1; overflow-y: auto; min-height: 0; padding: 0 12px 20px; }
+.settings-navigation { flex: 1; scrollbar-gutter: stable; overflow-y: auto; min-height: 0; padding: 0 12px 20px; }
 .settings-nav-heading { font-size: 12px; font-weight: 600; color: var(--mail-text-muted); padding: 20px 12px 8px; }
 .settings-nav-item {
   display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
@@ -315,12 +315,15 @@ body.is-resizing-columns { cursor: col-resize; user-select: none; }
 :is(.mv-shared-ui, .settings-phone) .net-activity-filters select { width: 100%; min-width: 0; min-height: 44px; padding: 0 10px; font-size: 0.875rem; border-radius: 8px; }
 :is(.mv-shared-ui, .settings-phone) .net-activity-filters > label > select { flex: 1; width: auto; }
 :is(.mv-shared-ui, .settings-phone) .net-map-tooltip { display: none; }
-@media (max-width: 700px) {
-  :is(.mv-shared-ui, .settings-phone) .net-activity-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  :is(.mv-shared-ui, .settings-phone) .net-activity-table, :is(.mv-shared-ui, .settings-phone) .net-activity-table tbody { display: block; }
-  :is(.mv-shared-ui, .settings-phone) .net-activity-table tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; padding: 8px 4px; }
-  :is(.mv-shared-ui, .settings-phone) .net-activity-table td { padding: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-  :is(.mv-shared-ui, .settings-phone) .net-activity-table td.net-activity-host { order: -1; flex: 1 1 100%; max-width: 100%; white-space: normal; overflow-wrap: anywhere; font-weight: 500; font-size: 0.8125rem; }
+/* The table is as wide as its box: the host and the account share what the other columns leave.
+   Where that is too little for a name each connection is a card. */
+.net-activity-table td.net-activity-give { width: 40%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 700px) {
+  .net-activity-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .net-activity-table, .net-activity-table tbody { display: block; }
+  .net-activity-table tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; padding: 8px 4px; }
+  .net-activity-table td, .net-activity-table td.net-activity-give { padding: 0; width: auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .net-activity-table td.net-activity-host { order: -1; flex: 1 1 100%; max-width: 100%; white-space: normal; overflow-wrap: anywhere; font-weight: 500; font-size: 0.8125rem; }
 }
 /* The sender's column gives way, never a word: a heading or a button keeps its line. */
 .unsubscribe-table :is(th, td:last-child button) { white-space: nowrap; }

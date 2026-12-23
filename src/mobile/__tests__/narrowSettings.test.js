@@ -28,9 +28,9 @@ const PHONE = ':is(.mv-shared-ui, .settings-phone)';
 
 describe('shared settings views at phone width', () => {
   it('Network Activity: the log is one card per connection, its host wrapping anywhere', () => {
-    expect(rule(desktop, `${PHONE} .net-activity-table, ${PHONE} .net-activity-table tbody`)).toMatch(/display: block/);
-    expect(rule(desktop, `${PHONE} .net-activity-table tr`)).toMatch(/flex-wrap: wrap/);
-    expect(rule(desktop, `${PHONE} .net-activity-table td.net-activity-host`)).toMatch(/overflow-wrap: anywhere/);
+    expect(rule(desktop, `.net-activity-table, .net-activity-table tbody`)).toMatch(/display: block/);
+    expect(rule(desktop, `.net-activity-table tr`)).toMatch(/flex-wrap: wrap/);
+    expect(rule(desktop, `.net-activity-table td.net-activity-host`)).toMatch(/overflow-wrap: anywhere/);
     expect(view('NetworkActivityView.jsx')).toMatch(/className="net-activity-table /);
     expect(view('NetworkActivityView.jsx')).toMatch(/net-activity-host/);
   });

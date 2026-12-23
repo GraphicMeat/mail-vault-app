@@ -79,18 +79,18 @@ const Row = React.memo(function Row({ e }) {
       </td>
       <td className={CELL}>{PROTOCOL_LABELS[e.protocol] || e.protocol}</td>
       {/* A lookup is a name and its answer, not a connection to port 53. */}
-      <td className={`${CELL} net-activity-host max-w-[16rem] truncate`} title={!dns && e.ip ? e.ip : undefined}>
+      <td className={`${CELL} net-activity-host net-activity-give`} title={dns ? target(e, '\u2192') : [e.host, e.ip].filter(Boolean).join(' ')}>
         {dns ? target(e, '\u2192') : e.host}
       </td>
       <td className={`${CELL} tabular-nums`} data-testid="net-port">{dns ? '' : e.port}</td>
       <td className={CELL}>{purposeLabel(t, e.purpose)}</td>
-      <td className={`${CELL} ${e.account ? 'text-mail-text-muted' : 'text-mail-text-muted/70 italic'}`} data-testid="net-account">
+      <td className={`${CELL} net-activity-give ${e.account ? 'text-mail-text-muted' : 'text-mail-text-muted/70 italic'}`} data-testid="net-account">
         {e.account ? <Private kind="email">{e.account}</Private> : t('netActivity.noAccount')}
       </td>
       <td className={`${CELL} tabular-nums text-right`}>{formatBytes(e.bytesUp)}</td>
       <td className={`${CELL} tabular-nums text-right`}>{formatBytes(e.bytesDown)}</td>
       <td className={`${CELL} tabular-nums text-right`}>{formatDuration(e.durationMs, locale)}</td>
-      <td className={`${CELL} max-w-[14rem] truncate ${RESULT_KEYS[e.result] ? '' : 'text-mail-danger'}`} title={e.result}>
+      <td className={`${CELL} max-w-[8rem] truncate ${RESULT_KEYS[e.result] ? '' : 'text-mail-danger'}`} title={e.result}>
         {RESULT_KEYS[e.result] ? t(RESULT_KEYS[e.result]) : e.result}
       </td>
     </tr>

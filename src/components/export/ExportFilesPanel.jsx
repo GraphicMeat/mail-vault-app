@@ -101,7 +101,7 @@ export function ExportFilesPanel({ opts, format, messages, account, mailbox, bui
       {headerSlot && windowButton && createPortal(windowButton, headerSlot)}
       <div className="flex-1 min-h-80 flex gap-5">
         <ExportPreview preview={preview} />
-        <div className="w-80 shrink-0 space-y-4 min-w-0 overflow-y-auto pr-1">
+        <div className="relative w-80 shrink-0 space-y-4 min-w-0 overflow-y-auto pr-1">
           {showLayout && (
             <div className="grid grid-cols-2 gap-2">
               <Choice name="mv-export-layout" value="single" checked={layout === 'single'} onChange={opts.setLayout}

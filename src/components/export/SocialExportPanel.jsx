@@ -471,7 +471,7 @@ export function SocialExportPanel({ message, onDone, source, detached = false, i
         : 'grid grid-cols-1 sm:grid-cols-[minmax(0,360px)_minmax(0,1fr)] gap-5'}>
         {preview}
 
-        <div className={`space-y-3 min-w-0 ${filled ? 'w-80 shrink-0 overflow-y-auto px-1' : ''}`}>
+        <div className={`space-y-3 min-w-0 ${filled ? 'relative w-80 shrink-0 overflow-y-auto px-1' : ''}`}>
           <Field label={t('export.social.content')}>
             <Chips label={t('export.social.content')} value={prefs.content} onChange={v => update({ content: v })}
               options={[{ value: 'card', label: t('export.social.contentCard') }, { value: 'app', label: t('export.social.contentApp') }]} />

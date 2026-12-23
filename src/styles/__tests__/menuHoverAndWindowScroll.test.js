@@ -37,3 +37,26 @@ describe('message grid row', () => {
     expect(rule(css, '.ios-face')).toMatch(/position:\s*relative/);
   });
 });
+
+describe('boxes that scroll', () => {
+  const css = readFileSync('src/styles/settings.css', 'utf8');
+
+  it('keeps the Settings menu its width with and without a scrollbar', () => {
+    expect(rule(css, '.settings-navigation')).toMatch(/scrollbar-gutter:\s*stable/);
+  });
+
+  // Measured in the running app (1200 wide): the table was 904px in a 751px box, Duration and Result out of sight.
+  it('fits the network log in its box: the host and the account give way', () => {
+    expect(rule(css, '.net-activity-table td.net-activity-give')).toMatch(/max-width:\s*0/);
+    expect(css).toMatch(/@container \(max-width: 700px\) \{\n {2}\.net-activity-table thead/);
+  });
+
+  // The visually hidden inputs inside are absolute: in a scroller that does not hold them they made the
+  // whole export dialog scroll as well, a second bar beside the first.
+  it('holds the export options in one scroller', () => {
+    for (const file of ['SocialExportPanel', 'ExportFilesPanel']) {
+      const classes = readFileSync(`src/components/export/${file}.jsx`, 'utf8').match(/[^'"`]*w-80 shrink-0[^'"`]*overflow-y-auto[^'"`]*/)[0];
+      expect(classes, file).toMatch(/(^|\s)relative(\s|$)/);
+    }
+  });
+});
