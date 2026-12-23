@@ -1,0 +1,72 @@
+{
+  "title": "Open the full message from a chat bubble",
+  "covers": {
+    "src/components/ChatBubbleView.jsx": "19-b30dbcce930e1272b02e"
+  },
+  "desktop": {
+    "route": "settings=appearance&section=window",
+    "steps": [
+      {
+        "selector": "[role=radio]:has-text(\"Chat\") >> visible=true",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=settings-page] button[aria-label=Close] >> nth=0 >> visible=true",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=sender-row] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": ".chat-content-column [role=row]:not([data-testid=sender-row]) >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=chat-view] button:has-text(\"View original\") >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "button[title=\"Open in new window\"] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[role=dialog][aria-label=\"Full message\"]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=appearance&section=window",
+    "steps": [
+      {
+        "selector": "[role=radio]:has-text(\"Chat\") >> visible=true",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=settings-page] button[aria-label=Close] >> nth=0 >> visible=true",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=sender-row] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": ".chat-content-column [role=row]:not([data-testid=sender-row]) >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=chat-view] button:has-text(\"View original\") >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "button[title=\"Open in new window\"] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[role=dialog][aria-label=\"Full message\"]",
+      "state": "visible"
+    }
+  }
+}

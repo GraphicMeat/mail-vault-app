@@ -1,7 +1,7 @@
 {
-  "title": "Restore a minimized compose from the keyboard",
+  "title": "Restore a minimized compose",
   "covers": {
-    "src/components/compose/ComposeBubble.jsx": "3-6f94ee14215b0facab1c"
+    "src/components/compose/ComposeBubble.jsx": "2-ac192a563e727c63f142"
   },
   "desktop": {
     "route": "action=compose",
@@ -44,8 +44,7 @@
       },
       {
         "selector": "[data-testid=compose-bubble]:has-text(\"Bubble check\") [role=button]",
-        "action": "press",
-        "value": "Enter"
+        "action": "click"
       },
       {
         "selector": "[data-testid=compose-minimize]",

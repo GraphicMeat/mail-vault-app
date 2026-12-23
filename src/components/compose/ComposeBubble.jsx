@@ -30,11 +30,11 @@ export function ComposeBubble({ window: w, onRestore, onRetryCleanup, onDiscard 
       animate={{ x: 0, opacity: 1 }}
       exit={{ x: 100, opacity: 0 }}
       className="flex items-center gap-2 bg-mail-surface border border-mail-strong
-                 rounded-lg px-3 py-2 cursor-pointer hover:bg-mail-surface-hover
+                 rounded-lg pr-3 cursor-pointer hover:bg-mail-surface-hover
                  transition-colors max-w-[280px] group"
-      onClick={open}
     >
-      <div role="button" tabIndex={0} className="flex items-center gap-2 flex-1 min-w-0"
+      {/* Its own handler: the build's React Aria button keeps a click from the box around it. */}
+      <div role="button" tabIndex={0} onClick={open} className="flex items-center gap-2 flex-1 min-w-0 pl-3 py-2"
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }}>
         <div className="w-7 h-7 rounded-full bg-mail-accent/20 flex items-center justify-center flex-shrink-0">
           <span className="text-xs font-semibold text-mail-accent-text" aria-hidden="true">{firstLetter(recipient, 'N')}</span>

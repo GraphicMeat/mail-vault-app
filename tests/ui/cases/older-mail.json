@@ -1,0 +1,32 @@
+{
+  "title": "Keep more mail from an empty folder",
+  "covers": {
+    "src/components/EmailList.jsx": "18-671a4caf644d19f21f1e"
+  },
+  "desktop": {
+    "route": "older=1&thread=none",
+    "steps": [
+      {
+        "selector": "button:has-text(\"Keep more mail\") >> visible=true",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=settings-page]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "older=1&thread=none",
+    "steps": [
+      {
+        "selector": "button:has-text(\"Keep more mail\") >> visible=true",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=settings-page]",
+      "state": "visible"
+    }
+  }
+}

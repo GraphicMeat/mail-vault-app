@@ -105,6 +105,12 @@ export function DemoShell({ children }) {
         s.activateAccount(account.id, 'Junk').catch((error) => console.warn('Sample spam unavailable', error));
         return;
       }
+      // `?older=1`: a folder whose mail is all older than a phone keeps (preview/workspace.js).
+      if (query.get('older') === '1') {
+        // Every load refills the list, so it is emptied each time.
+        if (s.sortedEmails.length) useMailStore.setState({ emails: [], sortedEmails: [], olderOnServer: true });
+        return;
+      }
       if (started.current || !s.unifiedInbox || !s.sortedEmails.length || s.activeMailbox !== 'UNIFIED')
         return;
       if (!s.accounts.some((a) => a.id === s.activeAccountId && a.demo && a.password)) return;

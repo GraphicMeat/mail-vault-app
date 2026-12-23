@@ -1,0 +1,81 @@
+{
+  "title": "Open the folder block from its word",
+  "covers": {
+    "src/components/sidebar/FolderSelector.jsx": "8-f28736f8edfb1cd201f6"
+  },
+  "desktop": {
+    "route": "settings=appearance&section=sidebar&thread=none",
+    "steps": [
+      {
+        "selector": "[aria-label=\"Own section\"] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=settings-page] button[aria-label=Close] >> nth=0 >> visible=true",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=all-inboxes-btn]",
+        "action": "click"
+      },
+      {
+        "selector": ".sidebar-find-folded",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".sidebar-find-field",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=appearance&section=sidebar&thread=none",
+    "steps": [
+      {
+        "selector": "[aria-label=\"Own section\"] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=settings-page] button[aria-label=Close] >> nth=0 >> visible=true",
+        "action": "click"
+      },
+      {
+        "selector": "[title=\"Expand sidebar\"]",
+        "action": "click",
+        "only": [
+          "ipad"
+        ]
+      },
+      {
+        "selector": "button[aria-label=Folders]",
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
+      },
+      {
+        "selector": "[data-testid=all-inboxes-btn]",
+        "action": "click"
+      },
+      {
+        "selector": "button[aria-label=Folders]",
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
+      },
+      {
+        "selector": ".sidebar-find-folded",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".sidebar-find-field",
+      "state": "visible"
+    }
+  }
+}
