@@ -624,6 +624,37 @@ fn a_terminal_smtp_refusal_fails_without_retrying() {
     assert!(f.outbox().is_empty());
 }
 
+/// "Edit" on a message that was not sent (`mobile.outbox.toDraft`): it leaves the outbox and is a
+/// draft again with everything it had, files included. One that may have gone out stays.
+#[test]
+fn a_refused_message_goes_back_to_a_draft_whole() {
+    let server = MockImap::start(scenario().smtp_refuse("reject"));
+    let f = setup(&server);
+    let handle = f.pick("abababababababab", "plan.pdf", b"%PDF-1.4 kept");
+    let from = f.events.len();
+    let id = f
+        .send(json!({ "to": "nobody-reject@example.test", "subject": "Refused", "text": "Words", "attachments": [{ "handle": handle }] }))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    f.events.send_result(from, &id, "failed");
+    assert_eq!(f.outbox()[0]["to"], "nobody-reject@example.test", "the list says who it was for");
+    f.db().execute("UPDATE outbox SET state = 'uncertain' WHERE id = ?1", [&id]).unwrap();
+    assert_eq!(code(f.engine.rpc("mobile.outbox.toDraft", json!({ "id": id }))), "INVALID");
+    f.db().execute("UPDATE outbox SET state = 'failed' WHERE id = ?1", [&id]).unwrap();
+
+    let draft = f.engine.rpc("mobile.outbox.toDraft", json!({ "id": id })).unwrap()["id"].as_str().unwrap().to_string();
+    assert!(f.outbox().is_empty());
+    let d = f.engine.rpc("mobile.drafts.get", json!({ "id": draft })).unwrap();
+    assert_eq!(d["accountId"], f.account.as_str());
+    assert_eq!(d["to"], "nobody-reject@example.test");
+    assert_eq!(d["text"], "Words");
+    assert_eq!(d["attachments"][0]["handle"], handle.as_str(), "{d}");
+    assert!(f.cache().join(&handle).is_file(), "the draft holds the file now");
+    assert_eq!(code(f.engine.rpc("mobile.outbox.toDraft", json!({ "id": id }))), "INVALID", "only once");
+}
+
 #[test]
 fn drafts_save_and_reload_with_handles() {
     let server = MockImap::start(scenario());

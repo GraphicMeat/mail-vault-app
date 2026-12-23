@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
+import { zonedTimeToEpoch } from '../../utils/scheduledTime';
 import { daemonCall as rpc } from '../../mobile/transport';
 import { emit } from '@tauri-apps/api/event';
 import { daemonCall, phonePath } from '../transport';
@@ -264,15 +265,44 @@ it('drafts.list answers no managed drafts: the phone keeps its drafts in preview
   expect(rpc).not.toHaveBeenCalled();
 });
 
+// The Scheduled folder and its launch pass read a wall clock, a zone and an envelope.
+const outboxRow = { id: 's', accountId: 'a', to: 'Ann <ann@x.test>', subject: 'Later', state: 'queued', lastError: null, scheduledMs: 1792800061234, notBeforeMs: 1792800061234 };
+const here = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+it('scheduled.list answers rows the Scheduled folder can draw, and every message that did not go', async () => {
+  const waiting = { ...outboxRow, id: 'w', scheduledMs: null, lastError: 'HOST_UNREACHABLE' };
+  const failed = { ...outboxRow, id: 'f', scheduledMs: null, state: 'failed', lastError: 'SMTP_FAILED' };
+  const fresh = { ...outboxRow, id: 'n', scheduledMs: null };
+  rpc.mockResolvedValueOnce([outboxRow, waiting, failed, fresh]);
+  const rows = await daemonCall('scheduled.list', {});
+  expect(rows.map(r => [r.id, r.status])).toEqual([['s', 'queued'], ['w', 'queued'], ['f', 'failed']]);
+  for (const r of rows) {
+    expect(r.localTime).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+    expect(r.tz).toBe(here());
+    expect(JSON.parse(r.envelope).to).toBe('Ann <ann@x.test>');
+    // Equal, or the launch pass (recomputeFireAt) reschedules it every time.
+    expect(zonedTimeToEpoch(r.localTime, r.tz)).toBe(r.fireAt);
+  }
+  expect(rows[2].lastError).toBe('Not sent');
+});
+
+it('scheduled.update answers the whole row, not only its new time', async () => {
+  rpc.mockResolvedValueOnce({ id: 's', state: 'queued', scheduledMs: 1792900000000 })
+    .mockResolvedValueOnce([{ ...outboxRow, scheduledMs: 1792900000000 }]);
+  const row = await daemonCall('scheduled.update', { id: 's', localTime: 'x', tz: 'y', fireAt: 1792900000000 });
+  expect(rpc).toHaveBeenNthCalledWith(1, 'mobile.outbox.reschedule', { id: 's', sendAtMs: 1792900000000 });
+  expect(row).toMatchObject({ id: 's', accountId: 'a', status: 'queued', tz: here() });
+  expect(row.localTime).toMatch(/T/);
+});
+
 it('scheduled.send_now retries the outbox row and answers it re-read', async () => {
-  const before = [{ id: 's', state: 'queued', scheduledMs: 9 }];
-  rpc.mockResolvedValueOnce(before).mockResolvedValueOnce({ id: 's', state: 'queued' }).mockResolvedValueOnce([{ id: 's', state: 'queued', scheduledMs: null }, { id: 't', state: 'queued', scheduledMs: 9 }]);
-  expect(await daemonCall('scheduled.send_now', { id: 's' })).toEqual({ id: 's', state: 'queued', scheduledMs: null, fireAt: null, status: 'queued' });
+  rpc.mockResolvedValueOnce([outboxRow]).mockResolvedValueOnce({ id: 's', state: 'queued' }).mockResolvedValueOnce([{ ...outboxRow, scheduledMs: null }]);
+  expect(await daemonCall('scheduled.send_now', { id: 's' })).toMatchObject({ id: 's', scheduledMs: null, status: 'queued', localTime: expect.stringMatching(/T/) });
   expect(rpc).toHaveBeenCalledWith('mobile.outbox.retry', { id: 's' });
   expect(rpc).toHaveBeenLastCalledWith('mobile.outbox.list');
   // Sent before the re-read: the row as it was, sending, never null.
-  rpc.mockResolvedValueOnce(before).mockResolvedValueOnce({ id: 's', state: 'queued' }).mockResolvedValueOnce([]);
-  expect(await daemonCall('scheduled.send_now', { id: 's' })).toEqual({ id: 's', state: 'queued', scheduledMs: 9, fireAt: 9, status: 'sending' });
+  rpc.mockResolvedValueOnce([outboxRow]).mockResolvedValueOnce({ id: 's', state: 'queued' }).mockResolvedValueOnce([]);
+  expect(await daemonCall('scheduled.send_now', { id: 's' })).toMatchObject({ id: 's', status: 'sending', localTime: expect.stringMatching(/T/) });
 });
 
 it('folders.status refresh answers each folder\'s counts from the folder list', async () => {

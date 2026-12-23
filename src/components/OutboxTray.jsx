@@ -138,6 +138,8 @@ export function OutboxTray({ onRestoreDraft }) {
                   ) : (
                   <button
                     onClick={() => {
+                      // The phone's outbox opens its own message, whole.
+                      if (item.edit) { void item.edit(); return; }
                       dismissOutbox(item.id);
                       if (onRestoreDraft && item.composeState) onRestoreDraft(item.composeState);
                     }}

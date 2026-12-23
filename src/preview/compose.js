@@ -127,19 +127,39 @@ export async function submit(snapshot,account){
   if(draft&&!(sendAtMs>Date.now()))throw new Error('scheduled.picker.pastTime');
   const result=await daemonCall('mobile.compose.send',{accountId:account.id,from:snapshot._fromAddress||account.email,
     ...fields(await withFiles(snapshot,snapshot._draftId,{required:true}),text),sendAtMs,remindAfterDays:snapshot._remindDays||undefined,
-    draftId:ids.get(snapshot._draftId)});
+    draftId:engineId(snapshot._draftId)});
   ids.delete(snapshot._draftId);
+  composeChanged();
   return result;
 }
 const ids=new Map();
+// The phone's Drafts folder and its outbox are read again (workspace.js).
+const composeChanged=()=>window.dispatchEvent(new Event('aria-phone-compose'));
+// The engine's id for a compose's draft: one reopened from Drafts has it already.
+const engineId=id=>ids.get(id)??(String(id).startsWith('drf_')?id:undefined);
+const escapeHtml=text=>text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+/** A saved draft as Compose opens it. */
+export async function draftData(id){
+  const d=await daemonCall('mobile.drafts.get',{id});
+  // The compose it was written in, when that is still open: it comes forward.
+  const draftId=[...ids].find(([,saved])=>saved===id)?.[0]??id;
+  const revision=d.updatedMs||1;
+  return {to:d.to,cc:d.cc,bcc:d.bcc,subject:d.subject,body:escapeHtml(d.text||'').replace(/\r?\n/g,'<br>'),
+    inReplyTo:d.inReplyTo,references:d.references,
+    attachments:(d.attachments||[]).map(a=>({...a,filename:a.name,contentType:a.mime})),
+    _accountId:d.accountId,_fromAddress:d.from||'',_draftId:draftId,_draftAccountId:d.accountId,
+    _draftRevision:revision,_draftAcceptedRevision:revision};
+}
 export async function saveDraft({draftId,revision,accountId,fromAddress,snapshot}){
-  const result=await daemonCall('mobile.drafts.save',{id:ids.get(draftId),accountId,from:fromAddress,...fields(await withFiles(snapshot,draftId,{required:false}),snapshot.text)});
+  const result=await daemonCall('mobile.drafts.save',{id:engineId(draftId),accountId,from:fromAddress,...fields(await withFiles(snapshot,draftId,{required:false}),snapshot.text)});
   ids.set(draftId,result.id);
+  composeChanged();
   return {draftId,revision,disposition:'saved',accountId};
 }
 export async function discardDraft({draftId}){
-  const id=ids.get(draftId);
+  const id=engineId(draftId);
   if(id)await daemonCall('mobile.drafts.delete',{id});
   ids.delete(draftId);
+  if(id)composeChanged();
   return {draftId,discarded:true,cleanup:'complete'};
 }

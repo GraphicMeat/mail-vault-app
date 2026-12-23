@@ -5,6 +5,7 @@ import { daemonCall as rpc, DaemonError, shareFile } from '../mobile/transport';
 import { errorKey } from '../mobile/errors';
 import { MAX_APPLY } from '../mobile/store';
 import { isImportUid } from '../utils/importUid';
+import { wallClockAt, zonedTimeToEpoch } from '../utils/scheduledTime';
 import { SHELL, invoke as shellInvoke } from './shell';
 import { flushSafeStorage } from './storage';
 export { DaemonError };
@@ -122,6 +123,20 @@ async function evaluateView({accounts=[],viewId,def,limit,members,folder}){
 // objects; `{to, params, reply}` reshapes the call (each optional); a function answers it itself.
 // A row is {accountId, mailbox, uid} on desktop and {accountId, folder, uid} in the engine.
 const strip=({accounts,account,ownAddresses,...data})=>data;
+const unsent=async id=>(await rpc('mobile.outbox.list')).find(r=>r.id===id);
+// An outbox row as the daemon's `scheduled.list` rows: the time as a wall clock and its zone, the
+// recipients in an envelope. `fireAt` is what that clock says, or the launch pass moves it.
+async function scheduledRow(r){
+  // Not at the top: the catalog's settings store reads through this module.
+  const {t}=await import('../i18n');
+  const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const localTime=wallClockAt(r.scheduledMs||r.notBeforeMs||Date.now(),tz);
+  return {...r,status:r.state,tz,localTime,fireAt:zonedTimeToEpoch(localTime,tz),envelope:JSON.stringify({to:r.to||''}),
+    lastError:r.lastError&&t(notSent(r))};
+}
+/** Why an outbox row is still here, as a catalog key. Its code says more only when the server refused the sign-in or
+ *  was not reached. */
+export const notSent=r=>['AUTH_FAILED','NEEDS_AUTH','HOST_UNREACHABLE','TLS_FAILED','TIMEOUT'].includes(r.lastError)?errorKey(r.lastError):'mobile.outbox.state.failed';
 const item=i=>({accountId:i.accountId,folder:i.folder??i.mailbox,uid:i.uid});
 const field=k=>r=>r?.[k];
 const net=reply=>({to:'mobile.netActivity.list',params:p=>({...p}),reply});
@@ -424,10 +439,10 @@ export const PHONE={
   'people.undo':same,
   'scheduled.list':async()=>{
     const rows=await rpc('mobile.outbox.list');
-    return rows.filter(r=>r.scheduledMs).map(r=>({...r,fireAt:r.scheduledMs,status:r.state}));
+    // Not one on its way at once: it leaves in a moment. One an attempt has failed is still here.
+    return Promise.all(rows.filter(r=>r.scheduledMs||r.lastError||r.state==='failed'||r.state==='uncertain').map(scheduledRow));
   },
   'scheduled.cancel':{to:'mobile.outbox.discard',params:p=>({id:p.id})},
-  'scheduled.update':{to:'mobile.outbox.reschedule',params:p=>({id:p.id,sendAtMs:p.fireAt})},
   'tags.list':{reply:field('tags')},
   'tags.delete':same,
   'tags.assign':{params:p=>({tagId:p.tagId,items:p.items.map(item)})},
@@ -485,15 +500,19 @@ export const PHONE={
   'aliases.remove':removeAlias,
   // The phone's drafts are not desktop-managed records: preview/compose saves and discards them.
   'drafts.list':async()=>({drafts:[],managed:[],missingBody:false}),
+  // The engine answers the new time alone; the row in the folder is replaced by this reply.
+  'scheduled.update':async p=>{
+    const moved=await rpc('mobile.outbox.reschedule',{id:p.id,sendAtMs:p.fireAt});
+    return scheduledRow(await unsent(p.id)||{...moved,scheduledMs:p.fireAt});
+  },
   'scheduled.send_now':async p=>{
-    const find=async()=>(await rpc('mobile.outbox.list')).find(r=>r.id===p.id);
-    const before=await find();
+    const before=await unsent(p.id);
     if(!before)throw new DaemonError('No scheduled send '+p.id,'INVALID');
     await rpc('mobile.outbox.retry',{id:p.id});
     // Retried, it leaves the schedule (scheduledMs null): read it from the whole outbox. Gone
     // already (sent before the re-read), it answers as it was, sending.
-    const row=await find();
-    return row?{...row,fireAt:row.scheduledMs,status:row.state}:{...before,fireAt:before.scheduledMs,status:'sending'};
+    const row=await unsent(p.id);
+    return scheduledRow(row||{...before,state:'sending'});
   },
   'folders.status':folderStatus,
   'counts.unread':unreadCounts,

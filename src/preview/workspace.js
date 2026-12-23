@@ -3,7 +3,7 @@ import { oauthSignIn, cancelOAuth } from '../mobile/oauth';
 import {useMailStore as mail} from '../stores/mailStore';
 import {useSettingsStore as settings} from '../stores/settingsStore';
 import {useSearchStore as search} from '../stores/searchStore';
-import {emailKey,selectionKey,_resolveMailboxPath} from '../stores/slices/unifiedHelpers';
+import {emailKey,selectionKey,vaultKey,_resolveMailboxPath} from '../stores/slices/unifiedHelpers';
 import {deriveArchivedUnion,setArchivedGroup} from '../stores/slices/messageListSlice';
 import {hydrateInlineImages} from '../services/attachmentUtils';
 import {isImportUid} from '../utils/importUid';
@@ -13,12 +13,15 @@ import {serverUids} from '../stores/slices/serverUids';
 import {accountsInScope} from '../services/accountGroups';
 import {useMobileStore as phone,MAX_APPLY} from '../mobile/store';
 import {daemonCall as rpc,listen,takeNotificationTap} from '../mobile/transport';
-import {body,connection,deskAccount,header,phoneAccount,refusal,sentHeaders} from './transport';
+import {body,connection,deskAccount,header,notSent,phoneAccount,refusal,sentHeaders} from './transport';
 import {createManualRefreshThrottle} from '../utils/manualRefreshThrottle';
 import {bindWorkflowPorts} from '../stores/workflowPorts';
+import {useScheduledStore} from '../stores/scheduledStore';
 import {UNDO_TOAST_MS} from '../stores/slices/undoSlice';
 import {mailboxLabel} from '../utils/imapUtf7';
 import {errorKey} from '../mobile/errors';
+import {openCompose} from '../utils/composeOpener';
+import {discardDraft,draftData} from './compose';
 import {t} from '../i18n';
 
 const current=mail.getState;
@@ -55,6 +58,7 @@ function archivedOnScreen(){
 }
 function showArchived(){
   const ids=deriveArchivedUnion(current().archivedEmailIds,archivedOnScreen());
+  for(const p of pages)for(const r of p.rows)if(r.draftId)ids.add(vaultKey(r._accountId,r._mailbox,r.uid));
   set({archivedEmailIds:ids,savedEmailIds:ids});
 }
 // Archive and Unarchive are the desktop's, which place a message by the desktop's view names: here
@@ -71,13 +75,47 @@ function thenShowArchived(action){
 }
 function publish(all){
   const rows=all.filter(notWaiting);
-  // A message only the archive holds is no server row: it is listed as the vault's.
-  const emails=rows.filter(r=>!isImportUid(r.uid));
+  // A message only the archive holds, or a draft written here, is no server row: it is listed as
+  // the vault's.
+  const here=r=>isImportUid(r.uid)||!!r.draftId;
+  const emails=rows.filter(r=>!here(r));
   showArchived();
-  set({emails,localEmails:rows.filter(r=>isImportUid(r.uid)),loadedCount:rows.length,totalEmails:pages.reduce((n,p)=>n+p.total,0)-(all.length-rows.length),olderOnServer:pages.reduce((n,p)=>n+(p.older||0),0),
+  set({emails,localEmails:rows.filter(here),loadedCount:rows.length,totalEmails:pages.reduce((n,p)=>n+p.total,0)-(all.length-rows.length),olderOnServer:pages.reduce((n,p)=>n+(p.older||0),0),
     hasMoreEmails:pages.some(p=>p.cursor),serverUids:serverUids(new Set(emails.map(e=>e.uid)),{complete:false}),
     _sortedEmailsFingerprint:'',loading:!rows.length&&pages.some(arriving),loadingMore:false});
   current().updateSortedEmails();
+}
+// The drafts written on this phone, as rows of their account's Drafts folder. The server has none of
+// them, so their uid is this page's own, below zero; `draftId` is the engine's.
+const isDrafts=({account,folder})=>current().accountMailboxes[account.id]?.find(f=>f.path===folder)?.specialUse?.toLowerCase()==='\\drafts';
+const draftUid=id=>-parseInt(id.slice(4,16),16)-1;
+async function draftRows(places){
+  const drafts=places.some(isDrafts)?await rpc('mobile.drafts.list').catch(()=>[]):[];
+  return p=>!isDrafts(p)?[]:drafts.filter(d=>d.accountId===p.account.id).map(d=>({...header({uid:draftUid(d.id),dateMs:d.updatedMs,
+    subject:d.subject,to:d.to,fromAddress:p.account.email,seen:true},p.account,p.folder),_origin:'local_draft',draftId:d.id}));
+}
+async function openDraft(id){openCompose({initialData:await draftData(id)})}
+/** A message the engine could not send, or may have: said in the desktop's outbox bubbles until the
+ *  user sends it again, edits it or drops it. */
+function showUnsent(){
+  const paint=rows=>set({outboxItems:rows.filter(r=>r.state==='failed'||r.state==='uncertain').map(r=>({
+    id:r.id,status:r.state==='failed'?'error':'uncertain',error:t(notSent(r)),
+    composeState:{initialData:{subject:r.subject,to:r.to,_accountId:r.accountId}},
+    async edit(){
+      try{
+        const {id}=await rpc('mobile.outbox.toDraft',{id:r.id});
+        void phone.getState().loadOutbox();
+        await openDraft(id);
+      }catch(error){fail(error)}
+    }}))});
+  set({retryOutbox:id=>phone.getState().retryOutbox(id),dismissOutbox:id=>phone.getState().discardOutbox(id)});
+  phone.subscribe((next,prev)=>{
+    if(next.outbox===prev.outbox)return;
+    paint(next.outbox);
+    // The Scheduled folder and its badge are the same rows.
+    void useScheduledStore.getState().loadRows().catch(()=>{});
+  });
+  paint(phone.getState().outbox);
 }
 async function loadMore(first=false){
   if(!first && (current().loadingMore||current().loading))return;
@@ -85,10 +123,12 @@ async function loadMore(first=false){
   set({loadingMore:!first});
   try {
     const archived=loadArchived(pages.map(p=>[p.account.id,p.folder]));
+    const drafts=first?await draftRows(pages):()=>[];
     const next=await Promise.all(pages.map(async p=>{
       if(!first&&!p.cursor)return p;
+      const mine=drafts(p);
       const result=await rpc('mobile.messages.page',{accountId:p.account.id,folder:p.folder,cursor:p.cursor,limit:100});
-      return {...p,total:result.total,synced:result.synced,older:result.older||0,cursor:result.nextCursor,rows:[...p.rows,...result.rows.map(row=>header(row,p.account,p.folder))]};
+      return {...p,total:result.total+(first?mine.length:p.drafts),drafts:first?mine.length:p.drafts,synced:result.synced,older:result.older||0,cursor:result.nextCursor,rows:[...p.rows,...mine,...result.rows.map(row=>header(row,p.account,p.folder))]};
     }));
     await archived;
     if(token!==navigation)return;
@@ -168,13 +208,15 @@ function afterDelete(rows){
     const isOpen=row=>keyOf(row)===live.selectedEmailId;
     const next=openAfterDelete(live,isOpen,gone)??openAfterDelete(live,gone,gone);
     live.closeEmail();
-    if(next)void selectEmail(keyOf(next),null,null,null,next);
+    // A draft opens Compose: never on its own.
+    if(next&&!next.draftId)void selectEmail(keyOf(next),null,null,null,next);
   }
   if(search.getState().searchActive)search.getState().removeSearchResults(rows.map(emailKey));
 }
 const rowId=(accountId,folder,uid)=>JSON.stringify([accountId,folder,Number(uid)]);
 async function apply(groups,kind,target){
-  for(const {accountId,folder,uids} of groups){
+  for(const {accountId,folder,uids,drafts} of groups){
+    for(const draftId of drafts)await discardDraft({draftId});
     for(let i=0;i<uids.length;i+=MAX_APPLY){
       const result=await rpc('mobile.actions.apply',{accountId,folder,uids:uids.slice(i,i+MAX_APPLY),kind,...(target?{target}:{})});
       if(result.skipped?.length)throw new Error('Some messages could not be changed');
@@ -188,7 +230,7 @@ let waiting=null;
 const hidden=new Set();
 const notWaiting=r=>!hidden.has(rowId(r._accountId,r._mailbox,r.uid));
 function hold(groups,kind,target,count){
-  const ids=groups.flatMap(g=>g.uids.map(uid=>rowId(g.accountId,g.folder,uid)));
+  const ids=groups.flatMap(g=>[...g.uids,...g.drafts.map(draftUid)].map(uid=>rowId(g.accountId,g.folder,uid)));
   ids.forEach(id=>hidden.add(id));
   const mine=waiting={groups,kind,target,ids,timer:setTimeout(()=>void sendWaiting(),UNDO_TOAST_MS)};
   current().setUndo({labelKey:kind==='move'?'undo.moved':'undo.deleted',
@@ -218,12 +260,16 @@ async function sendWaiting(){
 const inTrash=({accountId,folder})=>current().accountMailboxes[accountId]?.find(f=>f.path===folder)?.specialUse?.toLowerCase()==='\\trash';
 async function act(rows,kind,target,{clearSelection=true}={}){
   const groups=new Map();
+  // A draft of this phone's is on no server: it can only be deleted.
+  const deleting=kind==='delete'||kind==='purge';
+  if(kind==='move'&&rows.some(r=>r?.draftId))throw new Error('Some messages could not be changed');
   for(const row of rows){
     if(!row)throw new Error('Message is no longer in the list');
+    if(row.draftId&&!deleting)continue;
     const { _accountId:accountId,_mailbox:folder,uid}=row;
     const id=JSON.stringify([accountId,folder]);
-    if(!groups.has(id))groups.set(id,{accountId,folder,uids:[]});
-    groups.get(id).uids.push(uid);
+    if(!groups.has(id))groups.set(id,{accountId,folder,uids:[],drafts:[]});
+    if(row.draftId)groups.get(id).drafts.push(row.draftId);else groups.get(id).uids.push(uid);
   }
   const places=[...groups.values()];
   try{
@@ -259,6 +305,7 @@ async function selectEmail(key,source,mailbox,location,clicked){
   const at=location||(Number.isInteger(key)?{accountId:current().activeAccountId,mailbox:mailbox||current().activeMailbox,uid:key}:null);
   let row=clicked||(at?null:lookup(key));
   if(!row&&!at)return;
+  if(row?.draftId)return openDraft(row.draftId).catch(fail);
   cancel();
   const token=selection;
   if(!row){
@@ -397,6 +444,8 @@ export async function connectPhone(){
   });
   bindSearch();
   watchConnection();
+  showUnsent();
+  window.addEventListener('aria-phone-compose',()=>{if(pages.some(isDrafts))void refresh();void phone.getState().loadOutbox()});
   window.addEventListener('aria-phone-error',e=>fail(new Error(e.detail)));
   await phone.getState().init();
   await reloadAccounts();

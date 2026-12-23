@@ -221,7 +221,7 @@ export function ScheduledFolderModal({ onClose, onOpenSettings }) {
 
   return (
     <Dialog open onClose={onClose} title={t('scheduled.folder.title')} size="lg" data-testid="scheduled-folder-modal">
-      <BackgroundHelperCard onOpenSettings={onOpenSettings} />
+      {!import.meta.env.ARIA_PHONE && <BackgroundHelperCard onOpenSettings={onOpenSettings} />}
       {error && <p role="alert" className="text-xs text-mail-danger mb-2">{error}</p>}
       {visible.length === 0 ? (
         <p data-testid="scheduled-empty" className="text-sm text-mail-text-muted py-6 text-center">
@@ -243,8 +243,9 @@ export function ScheduledFolderModal({ onClose, onOpenSettings }) {
               <li key={row.id} data-testid={`scheduled-row-${row.id}`} className="py-2.5 flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-3">
                   {/* The row itself opens the email for editing. A sending
-                      row is not a button: the message is already on its way. */}
-                  {row.status === 'queued' || row.status === 'failed' ? (
+                      row is not a button: the message is already on its way.
+                      Nor is one with no vault copy (the phone's outbox). */}
+                  {row.uid != null && (row.status === 'queued' || row.status === 'failed') ? (
                     <button type="button" data-testid={`scheduled-row-open-${row.id}`} title={t('scheduled.row.edit')}
                       className="min-w-0 flex-1 text-left -mx-2 px-2 py-1 rounded-md hover:bg-mail-surface-hover transition-colors"
                       onClick={() => handleEdit(row)}>

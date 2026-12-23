@@ -227,3 +227,18 @@ describe('Scheduled folder background card', () => {
     expect(screen.getByTestId('scheduled-background-settings')).toBeTruthy();
   });
 });
+
+// The phone keeps a scheduled message in its outbox: no vault copy to open, so nothing offers to.
+it('does not offer to edit a row that has no vault copy', () => {
+  state.rows = [row('phone', 'queued', { mailbox: undefined, uid: undefined })];
+  render(<ScheduledFolderModal />);
+  expect(screen.getByText('phone@example.com')).toBeTruthy();
+  expect(screen.queryByTestId('scheduled-row-open-phone')).toBeNull();
+});
+
+it('says nothing of the background helper on the phone, which has none', () => {
+  vi.stubEnv('ARIA_PHONE', true);
+  render(<ScheduledFolderModal />);
+  expect(screen.queryByTestId('scheduled-background-card')).toBeNull();
+  vi.unstubAllEnvs();
+});

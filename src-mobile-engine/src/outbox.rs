@@ -223,7 +223,7 @@ fn logged<T>(shared: &Shared, what: &str, r: Result<T, EngineError>, default: T)
 
 // ── RPCs ────────────────────────────────────────────────────────────────────
 
-/// `mobile.outbox.list` -> `[{id, accountId, subject, state, lastError, scheduledMs, notBeforeMs}]`,
+/// `mobile.outbox.list` -> `[{id, accountId, to, subject, state, lastError, scheduledMs, notBeforeMs}]`,
 /// oldest first: every row not sent yet (`queued`, `sending`, `failed`, `uncertain`).
 /// `scheduledMs` is the send time the user picked (null when not scheduled), `notBeforeMs` the
 /// earliest time the worker takes the row (0: at once). A row is scheduled while `queued` with
@@ -237,10 +237,12 @@ pub(crate) fn list(engine: &Engine, _: Value) -> Result<Value, RpcError> {
             )?;
             let rows = st
                 .query_map([], |r| {
+                    let f = Fields::read(&r.get::<_, String>(2)?);
                     Ok(json!({
                         "id": r.get::<_, String>(0)?,
                         "accountId": r.get::<_, String>(1)?,
-                        "subject": Fields::read(&r.get::<_, String>(2)?).subject,
+                        "to": f.to,
+                        "subject": f.subject,
                         "state": r.get::<_, String>(3)?,
                         "lastError": r.get::<_, Option<String>>(4)?,
                         "scheduledMs": r.get::<_, Option<i64>>(5)?,
@@ -391,6 +393,34 @@ pub(crate) fn undo(engine: &Engine, params: Value) -> Result<Value, RpcError> {
         release_dirs(shared, engine.cache_dir(), &Fields::read(&json).dirs());
     }
     Ok(json!({ "undone": undone, "state": state }))
+}
+
+/// `mobile.outbox.toDraft {id}` -> `{id}`: a message the server refused (`failed`) leaves the
+/// outbox and is a draft again, its files with it, to be corrected and sent anew. `INVALID` for
+/// any other row: one of unknown fate may have gone out ([`undo`]).
+pub(crate) fn to_draft(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: IdParams = parse(params)?;
+    let failed = OutboxState::Failed.as_str();
+    let draft = compose::new_draft_id();
+    let moved = engine
+        .shared()
+        .write(|c| {
+            let row: Option<(String, String)> = c
+                .query_row("SELECT account_id, draft_json FROM outbox WHERE id = ?1 AND state = ?2", (&p.id, failed), |r| Ok((r.get(0)?, r.get(1)?)))
+                .optional()?;
+            let Some((account, json)) = row else { return Ok(false) };
+            let mut fields = Fields::read(&json);
+            fields.remind_after_days = None;
+            let json = serde_json::to_string(&fields).unwrap_or(json);
+            c.execute("INSERT INTO drafts (id, account_id, json, updated_ms) VALUES (?1, ?2, ?3, ?4)", (&draft, &account, &json, compose::now_ms()))?;
+            c.execute("DELETE FROM outbox WHERE id = ?1", [&p.id])?;
+            Ok(true)
+        })
+        .map_err(internal)?;
+    if !moved {
+        return Err(RpcError::Invalid("the message is not one that failed".into()));
+    }
+    Ok(json!({ "id": draft }))
 }
 
 // ── The worker ──────────────────────────────────────────────────────────────

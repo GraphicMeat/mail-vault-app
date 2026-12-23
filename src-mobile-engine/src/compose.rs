@@ -575,6 +575,10 @@ pub(crate) fn prepare(engine: &Engine, params: Value) -> Result<Value, RpcError>
 
 // ── Drafts ──────────────────────────────────────────────────────────────────
 
+pub(crate) fn new_draft_id() -> String {
+    format!("drf_{}", random_hex())
+}
+
 fn valid_draft_id(id: &str) -> bool {
     id.strip_prefix("drf_").is_some_and(|h| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
 }
@@ -600,7 +604,7 @@ pub(crate) fn drafts_save(engine: &Engine, params: Value) -> Result<Value, RpcEr
     let id = match p.id {
         Some(id) if valid_draft_id(&id) => id,
         Some(_) => return Err(RpcError::Invalid("not a draft id".into())),
-        None => format!("drf_{}", random_hex()),
+        None => new_draft_id(),
     };
     let mut fields = p.fields;
     fields.remind_after_days = None;
