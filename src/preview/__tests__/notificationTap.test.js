@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { beforeAll, expect, it, vi } from 'vitest';
+// Before the phone connects, as in phone.js.
+import '../../services/workflows/bindStoreActions';
 import { act, renderHook } from '@testing-library/react';
 import { useOverlayPages } from '../../hooks/app/useOverlayPages';
 import { useNotesStore } from '../../stores/notesStore';
