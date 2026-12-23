@@ -7,11 +7,10 @@ html[data-shell=mobile] {
 }
 /* On its side (phoneViewport.js watchCameraSide; the open Duo reports a rotation too) a phone
    runs full screen: the camera, the rounded corners and the Duo's rail sit over the content. The
-   top bar's end buttons clear the corners, and on the Duo the clock. */
+   top bar's end buttons clear the corners. */
 html[data-shell=mobile][data-camera] {
   --phone-left: 0px; --phone-right: 0px;
   & [data-fold-slot=corner] { padding-inline: 24px; }
-  &[data-rail] [data-fold-slot=corner] { padding-inline-end: var(--mv-rail); }
 }
 html[data-shell=mobile][data-rail]:not([data-camera]) {
   /* The status cluster sits in a rail on the right (duo.js: data-rail, --mv-rail), folded upright
@@ -33,8 +32,9 @@ html[data-shell=mobile] #root {
   background: linear-gradient(var(--mail-surface), var(--mail-surface)) top / 100% var(--safe-top, env(safe-area-inset-top)) no-repeat var(--mail-bg);
 }
 /* A foldable's top bar (the corner slot, ../styles/fold.css) runs on under the clock: the rail
-   takes its surface and its rule. */
-html[data-shell=mobile][data-rail] #root {
+   takes its surface and its rule. The page under the bar stops short of the clock, on its side too. */
+html[data-shell=mobile][data-rail] #root:has([data-fold-slot=corner]) {
+  padding-right: max(var(--phone-right), var(--mv-rail));
   background:
     linear-gradient(var(--mail-border), var(--mail-border)) right calc(var(--mv-corner) + 44px) / var(--mv-rail) 1px no-repeat,
     linear-gradient(var(--mail-surface), var(--mail-surface)) top right / var(--mv-rail) calc(var(--mv-corner) + 44px) no-repeat,

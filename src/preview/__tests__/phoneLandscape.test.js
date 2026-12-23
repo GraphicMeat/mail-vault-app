@@ -46,10 +46,10 @@ it('runs a phone on its side full screen, its top bar clear of the corners, and 
   // Settings and toasts follow the same sides, not the raw safe area.
   expect(css).toMatch(/\.settings-window \{\s*padding:[^;]*var\(--phone-left\)/);
   expect(css).not.toMatch(/left: calc\(var\(--safe-left/);
-  // The Duo open reports a rotation too (the real device, 12-19): its content runs under the rail,
-  // and only the top bar's end keeps clear of the clock.
+  // The Duo open reports a rotation too (the real device, 12-19): a page with a top bar keeps clear
+  // of the clock there as it does upright (its Refresh sat behind it); the mail has the strip.
   expect(css).toMatch(/\[data-rail\]:not\(\[data-camera\]\)\s*\{[^}]*--phone-right:\s*max\(var\(--mv-rail\)/);
-  expect(css).toMatch(/\[data-camera\] \{[\s\S]*?&\[data-rail\] \[data-fold-slot=corner\] \{ padding-inline-end: var\(--mv-rail\)/);
+  expect(css).toMatch(/\[data-rail\] #root:has\(\[data-fold-slot=corner\]\) \{\s*padding-right: max\(var\(--phone-right\), var\(--mv-rail\)\)/);
   expect(css).not.toMatch(/\[data-fold\]\s*\{[^}]*--phone-right/);
 });
 
