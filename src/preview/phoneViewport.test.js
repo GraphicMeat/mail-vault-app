@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useNarrow, useFoldSplit } from '../ui/workspace/useNarrow';
 import { watchPhoneViewport } from './phoneViewport';
@@ -77,4 +77,46 @@ it('ends editing on a Duo fold without clearing the draft or blurring on keyboar
   expect(input.value).toBe('Draft');
   stop();
   root.remove();
+});
+
+// iOS draws a bar (arrows, check) over the page while a hardware keyboard types, and tells the page
+// nothing: the visual viewport stays full. Send and Discard were under it.
+it('keeps the page above the bar iOS shows with a hardware keyboard', () => {
+  vi.useFakeTimers();
+  const viewport = Object.assign(new EventTarget(), { height: 874, offsetTop: 0, scale: 1 });
+  const root = document.createElement('div');
+  root.innerHTML = '<input id="to"><input id="tick" type="checkbox"><button>x</button>';
+  document.body.append(root);
+  Object.defineProperty(root, 'clientHeight', { value: 874 });
+  const stop = watchPhoneViewport(viewport, root);
+  const height = () => root.style.getPropertyValue('--phone-height');
+  root.querySelector('#to').focus();
+  expect(height()).toBe('874px');
+  vi.advanceTimersByTime(700);
+  expect(height()).toBe('812px');
+  expect(root.hasAttribute('data-phone-keyboard')).toBe(true);
+  expect(root.hasAttribute('data-key-bar')).toBe(true);
+  // The screen keyboard says its own height, bar included.
+  viewport.height = 540;
+  viewport.dispatchEvent(new Event('resize'));
+  expect(height()).toBe('540px');
+  expect(root.hasAttribute('data-key-bar')).toBe(false);
+  viewport.height = 874;
+  viewport.dispatchEvent(new Event('resize'));
+  expect(height()).toBe('812px');
+  root.querySelector('#to').blur();
+  vi.advanceTimersByTime(700);
+  expect(height()).toBe('874px');
+  expect(root.hasAttribute('data-phone-keyboard')).toBe(false);
+  root.querySelector('#tick').focus();
+  vi.advanceTimersByTime(700);
+  expect(height()).toBe('874px');
+  stop();
+  const android = watchPhoneViewport(viewport, root, { keyBar: 0 });
+  root.querySelector('#to').focus();
+  vi.advanceTimersByTime(700);
+  expect(height()).toBe('874px');
+  android();
+  root.remove();
+  vi.useRealTimers();
 });

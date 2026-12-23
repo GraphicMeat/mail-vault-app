@@ -120,7 +120,7 @@ html[data-shell=mobile][data-phone-keyboard] {
     padding-bottom: 14px;
   }
   /* Typing needs the height: the original is back when the keyboard goes. */
-  & .compose-context-aside { display: none; }
+  &:not([data-key-bar]) .compose-context-aside { display: none; }
   & .compose-window .compose-footer { padding: 4px 8px; gap: 2px; }
   & .compose-window .compose-footer > div:last-child { display: flex; width: auto; gap: 4px; }
   & .compose-window .compose-footer > div:first-child { gap: 0; }
@@ -130,7 +130,7 @@ html[data-shell=mobile][data-phone-keyboard] {
 /* A phone on its side has about 110pt over the keyboard: the text gets it. Send and the formatting
    bar are back when the keyboard goes. */
 @media (orientation: landscape) and (max-height: 480px) {
-  html[data-shell=mobile][data-phone-keyboard] .compose-window :is(.compose-footer, [data-testid='editor-toolbar']) { display: none; }
+  html[data-shell=mobile][data-phone-keyboard]:not([data-key-bar]) .compose-window :is(.compose-footer, [data-testid='editor-toolbar']) { display: none; }
 }
 
 #splash {

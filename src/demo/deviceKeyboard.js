@@ -43,5 +43,5 @@ export function installDeviceKeyboard(root = document.documentElement) {
   // After the next field has taken focus, so moving between two fields keeps the keyboard up.
   doc.addEventListener('focusout', () => setTimeout(layout));
   window.addEventListener('resize', layout);
-  watchPhoneViewport(viewport, root);
+  watchPhoneViewport(viewport, root, { keyBar: 0 });
 }

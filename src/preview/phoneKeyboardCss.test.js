@@ -35,7 +35,7 @@ it('leaves the height to the text while typing on a phone on its side', () => {
       if (rule.selector.includes('[data-phone-keyboard]') && rule.nodes.some(d => d.prop === 'display' && d.value === 'none')) hidden.push(flat(rule.selector));
     });
   });
-  expect(hidden).toEqual(["html[data-shell=mobile][data-phone-keyboard] .compose-window :is(.compose-footer, [data-testid='editor-toolbar'])"]);
+  expect(hidden).toEqual(["html[data-shell=mobile][data-phone-keyboard]:not([data-key-bar]) .compose-window :is(.compose-footer, [data-testid='editor-toolbar'])"]);
 });
 
 // iOS leaves :hover on the last thing tapped, so Archive stayed lit beside the open Move.
