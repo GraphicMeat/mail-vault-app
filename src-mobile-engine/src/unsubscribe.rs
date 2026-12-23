@@ -6,7 +6,8 @@
 //! JMAP list them, Graph's list does not, so a Graph account lists no senders). A message synced
 //! before this column has none until it is fetched again.
 //!
-//! `list {}`: `{senders: [{accountId, address, name, folder, lastMs, count, method}], history}`.
+//! `list {}`: `{senders: [{accountId, address, name, folder, lastMs, count, method,
+//! listUnsubscribe, listUnsubscribePost}], history}`.
 //! One sender per account and From address (case folded), described by its newest such message;
 //! `count` counts messages once however many folders hold them. `method` is core's
 //! [`plan`](mailvault_core::unsubscribe::plan), the one desktop uses: `one-click` only with a DKIM
@@ -110,6 +111,7 @@ pub(crate) fn list(engine: &Engine, _: Value) -> Result<Value, RpcError> {
         senders.push(json!({
             "accountId": account, "address": address, "name": name.trim(), "folder": folder,
             "lastMs": last, "count": count, "method": method,
+            "listUnsubscribe": h.list_unsubscribe, "listUnsubscribePost": h.post,
         }));
     }
     senders.sort_by(|a, b| b["lastMs"].as_i64().cmp(&a["lastMs"].as_i64()));

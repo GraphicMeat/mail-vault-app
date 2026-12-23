@@ -118,6 +118,9 @@ fn senders_with_an_unsubscribe_link_are_listed_once_with_their_method() {
     assert!(news["lastMs"].as_i64().unwrap() > now_ms() - 3 * DAY);
     assert_eq!(sender(&list, "letters@letters.test").unwrap()["method"], "mailto");
     assert!(sender(&list, "friend@example.com").is_none(), "no link, not listed");
+    // The shared Settings > Unsubscribe asks to unsubscribe only a sender with its header.
+    assert_eq!(news["listUnsubscribe"], "<mailto:leave@news.test>, <https://127.0.0.1:9/u/abc>");
+    assert_eq!(news["listUnsubscribePost"], "List-Unsubscribe=One-Click");
     assert_eq!(list["history"], json!([]));
 }
 
