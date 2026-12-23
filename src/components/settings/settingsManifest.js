@@ -788,7 +788,11 @@ export function findSettingRow(root, label) {
  */
 export function landOnSetting(root, label) {
   const land = () => {
-    const row = findSettingRow(root, label);
+    // A setting can be a tab inside its page (Quick actions' surfaces): it opens. The page's own
+    // tabs, outside any panel, are navigation.
+    const tab = [...root.querySelectorAll('[role="tabpanel"] [role="tab"]')].find(el => settingText(el.textContent) === label);
+    if (tab && tab.getAttribute('aria-selected') !== 'true') tab.click();
+    const row = tab || findSettingRow(root, label);
     if (!row) return false;
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     row.scrollIntoView?.({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });

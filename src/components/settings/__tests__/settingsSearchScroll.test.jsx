@@ -157,6 +157,18 @@ describe('settings search lands on the setting', () => {
     }
   });
 
+  // Quick actions' surfaces are tabs inside their page: each is a setting of the index.
+  it('opens the surface of Quick actions that was searched for, and marks it', async () => {
+    render(<SettingsPage onClose={() => {}} />);
+    for (const labelKey of ['quickActions.surface.reader', 'quickActions.surface.selection']) {
+      const label = openFromSearch(labelKey);
+      await waitFor(() => expect(screen.getByRole('tab', { name: label }).getAttribute('aria-selected')).toBe('true'));
+      const tab = screen.getByRole('tab', { name: label });
+      expect(tab.classList.contains('settings-search-target')).toBe(true);
+      expect(document.activeElement).toBe(tab);
+    }
+  });
+
   it('returns to the searched Backup sub-tab after the user picked another one', async () => {
     render(<SettingsPage onClose={() => {}} />);
     openFromSearch('settings.backup.schedule.backupFrequency');
