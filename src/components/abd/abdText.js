@@ -5,6 +5,7 @@
 // a reader can both see them.
 import { formatDateTime, formatTime } from '../../utils/dateFormat';
 import { mailboxLabel } from '../../utils/imapUtf7';
+import { folderPickerLabels } from '../../utils/folderPickerLabels';
 import { t } from '../../i18n/index.js';
 
 export const WAIT_KEYS = {
@@ -65,4 +66,10 @@ export function statusText(frame) {
 /** The label of a folder row: Gmail's All Mail says what it stands for in this job. */
 export function folderLabel(folder) {
   return folder.role === 'all_mail' ? t('settings.backup.abd.setup.allMailGmail') : mailboxLabel(folder.name || folder.path);
+}
+
+/** The labels of a list of folder rows, by path: names that repeat say whose each one is. */
+export function folderLabels(folders) {
+  const names = folderPickerLabels(folders);
+  return new Map(folders.map(f => [f.path, f.role === 'all_mail' ? folderLabel(f) : names.get(f.path)]));
 }

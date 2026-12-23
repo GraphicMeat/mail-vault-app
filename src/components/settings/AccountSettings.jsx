@@ -31,6 +31,7 @@ import { Toast } from '../Toast';
 import { Loader } from 'lucide-react';
 import { t, useT  } from '../../i18n/index.js';
 import { mailboxLabel } from '../../utils/imapUtf7';
+import { folderPickerLabels } from '../../utils/folderPickerLabels';
 import { DesktopViewEnv } from './DesktopViewEnv';
 import { useNarrow } from '../../ui/workspace/useNarrow';
 import { AccountListView, AccountDetailView, AccountProfileView, AccountConnectionView, AccountAdvancedView, ACCOUNT_SECTIONS } from './views/AccountsView';
@@ -272,14 +273,15 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
 
   const flattenedMailboxes = React.useMemo(() => {
     const out = [];
-    const walk = (boxes, depth = 0) => {
+    const walk = (boxes) => {
       for (const b of boxes || []) {
-        if (!b.noselect) out.push({ path: b.path, label: `${'\u2003'.repeat(depth)}${b.name || b.path}` });
-        if (b.children?.length) walk(b.children, depth + 1);
+        if (!b.noselect) out.push(b);
+        if (b.children?.length) walk(b.children);
       }
     };
     walk(accountMailboxes);
-    return out;
+    const names = folderPickerLabels(out);
+    return out.map(b => ({ path: b.path, label: names.get(b.path) }));
   }, [accountMailboxes]);
 
   const autoDetectedSentPath = React.useMemo(

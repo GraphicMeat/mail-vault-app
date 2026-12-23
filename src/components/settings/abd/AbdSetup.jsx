@@ -3,7 +3,7 @@ import { Loader, Folder } from 'lucide-react';
 import { Button } from '../../ui/Button';
 import { SegmentedChoice } from '../../ui/SegmentedChoice';
 import AbdSummary from './AbdSummary';
-import { folderLabel } from '../../abd/abdText';
+import { folderLabel, folderLabels } from '../../abd/abdText';
 import { useAbdStore } from '../../../stores/abdStore';
 import * as abd from '../../../services/abd';
 import { dateScopeFor, olderCutoffDate, yearBounds } from '../../../utils/abdScope';
@@ -156,6 +156,7 @@ export default function AbdSetup({ account, mode, onBack, onStarted }) {
   };
 
   const failed = preview?.state === 'failed';
+  const names = folderLabels(summary?.folders || []);
   const listing = !failed && !summary;
   const canEmpty = summary ? summary.canEmpty !== false : true;
   const cutoff = formatDateLong(olderCutoffDate(now));
@@ -202,7 +203,7 @@ export default function AbdSetup({ account, mode, onBack, onStarted }) {
                   <input type="checkbox" data-testid={`abd-folder-${f.path}`} checked={!!ticked?.has(f.path)} onChange={() => toggleFolder(f.path)}
                     className="w-4 h-4 rounded border-mail-border accent-[var(--mail-accent)]" />
                   <Folder size={16} className="flex-shrink-0 text-mail-text-muted" aria-hidden="true" />
-                  <span className="flex-1 truncate">{folderLabel(f)}</span>
+                  <span className="flex-1 truncate">{names.get(f.path)}</span>
                   <span className="text-xs text-mail-text-muted bg-mail-border px-1.5 py-0.5 rounded tabular-nums">{formatCount(f.count)}</span>
                 </label>
               ))}

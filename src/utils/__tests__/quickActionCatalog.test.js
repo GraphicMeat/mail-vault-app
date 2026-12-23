@@ -27,6 +27,10 @@ describe('describeQuickAction', () => {
     expect(describeOn('reader', 'toggleRead')).toMatchObject({ label: 'emailActionBar.markRead', Icon: Mail });
   });
 
+  it('names the folder of a saved move in readable letters', () => {
+    expect(describeOn('row', 'move', {}, { mailbox: 'Work/Entw&APw-rfe' }).label).toBe('quickActions.action.move: Work/Entwürfe');
+  });
+
   it('the reader toggles a lone star and archive; rows keep them one-sided', () => {
     const starred = { has: { ...facts().has, star: false, unstar: true, archive: false, unarchive: true } };
     expect(describeOn('reader', 'star', starred)).toMatchObject({ label: 'emailActionBar.unstar', Icon: FilledStar });

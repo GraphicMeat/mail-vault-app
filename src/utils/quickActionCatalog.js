@@ -5,6 +5,7 @@
 // descriptor QuickActions renders; the component adds `onActivate`.
 import { quickActionIcon } from './quickActionIcons';
 import { quickActionAvailability } from './quickActionAvailability';
+import { decodeImapUtf7 } from './imapUtf7';
 import { t } from '../i18n/index.js';
 
 export const DESTRUCTIVE_QUICK_ACTIONS = ['delete', 'deleteServer', 'deleteEverywhere'];
@@ -43,7 +44,7 @@ export const QUICK_ACTION_TOGGLES = {
 const tagLabel = (facts, entry, ctx) => ctx.tags.find(tag => tag.id === entry.params?.tagId)?.name || t('quickActions.action.tag');
 const templateLabel = (facts, entry, ctx) => ctx.templates.find(template => template.id === entry.params?.templateId)?.name
   || t('quickActions.action.replyTemplate');
-const moveLabel = (savedKey, pickerKey) => (facts, entry) => (entry.params?.mailbox ? `${t(savedKey)}: ${entry.params.mailbox}` : t(pickerKey));
+const moveLabel = (savedKey, pickerKey) => (facts, entry) => (entry.params?.mailbox ? `${t(savedKey)}: ${decodeImapUtf7(entry.params.mailbox)}` : t(pickerKey));
 // A vault-only folder has no server: its delete is the plain one.
 const deleteServerLabel = facts => t(facts.localFolder ? 'common.delete' : 'rowMenu.deleteServer');
 

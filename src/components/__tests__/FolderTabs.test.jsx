@@ -96,6 +96,13 @@ describe('FolderTabs', () => {
     expect(chips().filter(button => button.getAttribute('aria-current') === 'true')).toHaveLength(1);
   });
 
+  it('names the parent of chips that would read the same', () => {
+    useSettingsStore.setState({ pinnedFolders: { studio: ['A/Done', 'B/Done'] } });
+    useMailStore.setState({ activeMailbox: 'INBOX', mailboxes: [...mailboxes, { name: 'Done', path: 'A/Done', delimiter: '/' }, { name: 'Done', path: 'B/Done', delimiter: '/' }] });
+    render(<FolderTabs />);
+    expect(chipNames().slice(1, 3)).toEqual(['A › Done', 'B › Done']);
+  });
+
   it('click switches folder', () => {
     render(<FolderTabs />);
     fireEvent.click(chips()[1]);

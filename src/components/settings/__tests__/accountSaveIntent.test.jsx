@@ -133,3 +133,8 @@ for(const kind of ['missing','overlap','unknown accepted','unknown skipped'])it(
   expect(failure?.message).toContain('E_KEYCHAIN_WRITE');
   expect(()=>keychain.assertAccountCreateOutcomeKnown()).toThrow('errors.accountsWriteFailed');
 });
+it('the Sent folder list names the parent of folders that share a name',async()=>{
+  h.boxes=['Work/Sent','Home/Sent','Plans'].map(path=>({path,name:path.split('/').pop(),delimiter:'/'}));
+  await settings();
+  await waitFor(()=>expect([...screen.getByRole('combobox',{name:t('settings.accounts.sentFolder2')}).options].map(o=>o.textContent).slice(1)).toEqual(['Work › Sent','Home › Sent','Plans']));
+});

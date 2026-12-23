@@ -8,6 +8,7 @@ import { useTagStore } from "../../stores/tagStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useQuickActionConfiguration } from "../../hooks/useQuickActionConfiguration";
 import { useQuickActionSamples } from "../../hooks/useQuickActionSamples";
+import { folderPickerLabels } from "../../utils/folderPickerLabels";
 import { QUICK_ACTION_SURFACES } from "../../utils/quickActions";
 import { DesktopViewEnv } from "./DesktopViewEnv";
 import { QuickActionsView } from "./views/QuickActionsView";
@@ -34,7 +35,11 @@ export function QuickActionsSettings() {
     account.id === scope.accountId || account.id === activeAccountId
   )?.email || "";
   const folders = useMemo(
-    () => mailboxes.filter((item) => !item.noselect && item.path && item.path !== activeMailbox),
+    () => {
+      const names = folderPickerLabels(mailboxes.filter((item) => !item.noselect && item.path));
+      return mailboxes.filter((item) => names.has(item.path) && item.path !== activeMailbox)
+        .map((item) => ({ ...item, label: names.get(item.path) }));
+    },
     [mailboxes, activeMailbox],
   );
   const store = useMemo(() => ({ setSurface, setStyle, setStyleLink, resetScope }), [setSurface, setStyle, setStyleLink, resetScope]);

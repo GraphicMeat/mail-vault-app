@@ -4,7 +4,7 @@ import { Button } from '../../ui/Button';
 import { formatBytes } from '../../../utils/formatBytes';
 import { formatCount } from '../../../utils/formatCount';
 import { MODE_BACKUP } from '../../../utils/abdFrame';
-import { folderLabel } from '../../abd/abdText';
+import { folderLabels } from '../../abd/abdText';
 import { useT } from '../../../i18n/index.js';
 
 /**
@@ -19,6 +19,7 @@ export default function AbdSummary({
   const total = summary.total || {};
   const count = total.uniqueMessages ?? total.count ?? 0;
   const estimate = summary.estimate;
+  const names = folderLabels(summary.folders || []);
   const ticked = (summary.folders || []).filter(f => folders.has(f.path) && f.count > 0);
   const backup = mode === MODE_BACKUP;
   const sum = (key) => ticked.reduce((n, f) => n + (f[key] || 0), 0);
@@ -39,7 +40,7 @@ export default function AbdSummary({
           <ul className="space-y-0.5 text-xs text-mail-text" data-testid="abd-summary-folders">
             {ticked.map(f => (
               <li key={f.path} className="flex justify-between gap-3">
-                <span className="truncate">{folderLabel(f)}</span>
+                <span className="truncate">{names.get(f.path)}</span>
                 <span className="text-mail-text-muted tabular-nums">
                   {t('settings.backup.abd.setup.summaryTotal', { count: f.count, size: formatBytes(f.bytes || 0) })}
                 </span>

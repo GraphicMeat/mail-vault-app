@@ -14,7 +14,7 @@ import { useFolderOpsStore } from '../stores/folderOpsStore';
 import { UNIFIED_FOLDERS, UnifiedIcon, useUnifiedInboxUnread } from './sidebar/UnifiedFolderList';
 import { mailboxAncestors, buildMailboxTree, withLocalFolders } from '../services/workflows/mailboxTree';
 import { openFolder } from '../services/workflows/loadSubtree';
-import { mailboxLabel } from '../utils/imapUtf7';
+import { folderPickerLabels } from '../utils/folderPickerLabels';
 import { normalizeSidebarParts } from '../utils/sidebarLayouts';
 import { tabFolders } from '../utils/folderModes';
 
@@ -73,9 +73,6 @@ export function FolderPanelBody({ accountId, mailboxes, activeMailbox, expanded,
   );
 }
 
-/** A chip's name: Inbox in the reader's language, as the list header names it; any other folder as its tree row does. */
-const chipLabel = (box, inboxName) => (String(box.path).toUpperCase() === 'INBOX' ? inboxName : mailboxLabel(box.name));
-
 /** An open view's folders as chips: the ones it finds mail in, each opening that folder of the view. */
 function ViewFolderTabsRow({ onOpenMail }) {
   const t = useT();
@@ -119,6 +116,10 @@ function FolderTabsRow({ onOpenMail }) {
     const open = activeMailbox && !base.some(box => box.path === activeMailbox) ? all.find(box => box.path === activeMailbox) : null;
     return open ? [...base, open] : base;
   }, [server, pinned, all, activeMailbox]);
+  // A chip's name: Inbox in the reader's language, as the list header names it; any other folder as its tree row does,
+  // with its parent where two chips would read the same.
+  const names = useMemo(() => folderPickerLabels(chips), [chips]);
+  const chipLabel = (box, inboxName) => (String(box.path).toUpperCase() === 'INBOX' ? inboxName : names.get(box.path));
   const pinnedSet = useMemo(() => new Set(pinned), [pinned]);
   const tree = useMemo(() => buildMailboxTree(all), [all]);
   const localTree = useMemo(() => buildMailboxTree(all, { local: true }), [all]);

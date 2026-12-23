@@ -138,6 +138,22 @@ describe('folders', () => {
   });
 });
 
+describe('folders that share a name', () => {
+  it('names the parent of each, in the list and in the summary', async () => {
+    svc.summarize.mockImplementation(async () => ({ ...SUMMARY, folders: [
+      folder({}), folder({ path: 'Work/A/Invoices', name: 'Invoices' }), folder({ path: 'Work/B/Invoices', name: 'Invoices' }), folder({ path: 'Work/Plans', name: 'Plans' }),
+    ] }));
+    ready();
+    renderSetup();
+    await settled();
+    const row = path => screen.getByTestId(`abd-folder-${path}`).closest('label').textContent;
+    expect(row('Work/A/Invoices')).toContain('A › Invoices');
+    expect(row('Work/B/Invoices')).toContain('B › Invoices');
+    expect(row('Work/Plans')).not.toContain('›');
+    expect(screen.getByTestId('abd-summary-folders').textContent).toContain('A › Invoices');
+  });
+});
+
 describe('dates', () => {
   it('starts on All dates and sends every year\'s local bounds', async () => {
     ready();

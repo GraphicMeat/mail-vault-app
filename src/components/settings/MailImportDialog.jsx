@@ -5,6 +5,7 @@ import { Button } from '../ui/Button';
 import { EmailSelector, useAccountSections } from '../ui/EmailSelector';
 import { useT } from '../../i18n/index.js';
 import { getCachedMailboxEntry } from '../../services/db';
+import { decodeImapUtf7 } from '../../utils/imapUtf7';
 import { formatCount } from '../../utils/formatCount';
 import * as mailImport from '../../services/mailImport';
 
@@ -245,7 +246,7 @@ export default function MailImportDialog({ accounts, defaultAccountId, onCancel,
               <label htmlFor={`${id}-fallback`} className="block mb-1 text-sm text-mail-text-muted">{t('mailImport.fallback')}</label>
               <select id={`${id}-fallback`} value={fallback} onChange={(e) => setFallback(e.target.value)} data-testid="mail-import-fallback"
                 className="w-full px-3 py-2 bg-mail-bg border border-mail-border rounded-lg text-sm text-mail-text focus:border-mail-accent">
-                {options.map((path) => <option key={path} value={path}>{path}</option>)}
+                {options.map((path) => <option key={path} value={path}>{decodeImapUtf7(path)}</option>)}
               </select>
             </div>
           )}

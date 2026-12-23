@@ -243,7 +243,7 @@ function AddActionPicker({ surface, present, labels, templates, folders, getActi
           {asking === "move" && <div className="quick-actions-picker-list" role="group" aria-label={t("quickActions.param.folder")}>
             <p className="quick-actions-picker-group">{t("quickActions.param.folder")}</p>
             {choice("each", t("quickActions.param.folderPicker"), () => add("move"), present.has("move"))}
-            {folders.map((item) => choice(item.path, item.name || item.path, () => add("move", { mailbox: item.path }), present.has(`move:${item.path}`)))}
+            {folders.map((item) => choice(item.path, item.label || item.name || item.path, () => add("move", { mailbox: item.path }), present.has(`move:${item.path}`)))}
           </div>}
           {asking === "tag" && <div className="quick-actions-picker-list" role="group" aria-label={t("quickActions.param.label")}>
             <p className="quick-actions-picker-group">{t("quickActions.param.label")}</p>

@@ -168,6 +168,14 @@ it('disables "Import and restore to the server" with its reason on a Graph accou
   await waitFor(() => expect(sendMock).toHaveBeenCalledWith('mbox_probe', { sourcePath: SOURCE, accountId: GRAPH.id }));
 });
 
+it('writes the folders as the sidebar does, not as the server encodes them', async () => {
+  const list = listings[GMAIL.id];
+  listings[GMAIL.id] = [...list, { name: 'Entw&APw-rfe', path: 'Work/Entw&APw-rfe', specialUse: null, flags: [], delimiter: '/', noselect: false, children: [] }];
+  const picker = await folderPicker(await openDialog(), FALLBACK);
+  listings[GMAIL.id] = list;
+  expect([...picker.options].at(-1).textContent).toBe('Work/Entwürfe');
+});
+
 it('for a Takeout file shows the labels toggle, on, and a fallback picker defaulting to All Mail on Gmail, else Archive', async () => {
   const dialog = await openDialog();
   const picker = await folderPicker(dialog, FALLBACK);

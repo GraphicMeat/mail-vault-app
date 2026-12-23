@@ -171,6 +171,18 @@ describe('Quick actions, simplified', () => {
     expect(order()).toEqual(['archive', 'move:acct-1:Archive']);
   });
 
+  it('names the parent of folders that share a name', () => {
+    const before = mailState.mailboxes;
+    mailState.mailboxes = ['A/Done', 'B/Done', 'Plans'].map(path => ({ path, name: path.split('/').pop(), delimiter: '/' }));
+    state.quickActions = row(['archive']);
+    render(<QuickActionsSettings />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add action' }));
+    const picker = screen.getByRole('dialog', { name: 'Add action' });
+    fireEvent.click(within(picker).getByRole('button', { name: 'Move to folder' }));
+    for (const name of ['A › Done', 'B › Done', 'Plans']) expect(within(picker).getByRole('button', { name })).toBeTruthy();
+    mailState.mailboxes = before;
+  });
+
   it('draws the layouts and color styles as light tiles, not as copies of the list', () => {
     state.quickActions = row(['archive']);
     render(<QuickActionsSettings />);

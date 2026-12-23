@@ -6,6 +6,7 @@ import { ToggleSwitch } from '../ui/ToggleSwitch';
 import { useT } from '../../i18n/index.js';
 import { send } from '../../services/transport';
 import { getCachedMailboxEntry } from '../../services/db';
+import { decodeImapUtf7 } from '../../utils/imapUtf7';
 import { isGraphAccount } from '../../services/graphConfig';
 
 // Names verbatim from the reply the customer was sent (plan ruling R8).
@@ -170,7 +171,7 @@ export default function MboxImportDialog({ sourcePath, accounts, defaultAccountI
             </label>
             <select id={`${id}-folder`} value={folder} onChange={(e) => setFolder(e.target.value)} data-testid="mbox-import-folder"
               className="w-full px-3 py-2 bg-mail-bg border border-mail-border rounded-lg text-sm text-mail-text focus:border-mail-accent">
-              {options.map((path) => <option key={path} value={path}>{path}</option>)}
+              {options.map((path) => <option key={path} value={path}>{decodeImapUtf7(path)}</option>)}
             </select>
           </div>
         </>
