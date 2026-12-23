@@ -415,20 +415,12 @@ html:where([data-compact-workspace]) {
     & [data-testid='notes-columns'] > [data-testid='notes-column']:only-child {
       width: 100%;
     }
-    & [data-testid='contacts-view'] > div:has(> section.w-80) {
-      flex-direction: column;
-      min-height: 260px;
+    & [data-testid='contacts-view'] {
+      container: contacts / inline-size;
     }
-    & [data-testid='contacts-view'] section.w-80 {
-      width: 100%;
-      flex: 1;
-    }
-    & [data-testid='contacts-view'] section.w-80 + div:empty {
-      display: none;
-    }
-    & [data-testid='contacts-view'] section.w-80:has(+ section) {
-      flex: 0 0 38%;
-      border-bottom: 1px solid var(--mail-border);
+    & [data-testid='contacts-view'] section.w-80 > div:first-child:has(> input) {
+      flex-flow: row wrap;
+      & > input { flex: 1 1 10rem; width: auto; }
     }
     & .insights-toolbar {
       display: flex;
@@ -526,7 +518,7 @@ html:where([data-compact-workspace]) {
     gap: 6px;
     & .review-search { padding: 0 4px 0 8px; min-height: 42px; }
     & .review-search > div:last-child { margin: 0; gap: 0; }
-    & .review-search > svg { display: none; }
+    & .review-search-lead { display: none; }
     & .review-search-box { min-width: min(100%, 7rem); }
     & .review-search-box input { height: 38px; min-width: 0; }
     & :is([data-testid='search-filters-toggle'], button[type='submit']) {
@@ -541,6 +533,35 @@ html:where([data-compact-workspace]) {
     & span { grid-column: 1; color: var(--mail-text-muted); font-size: 13px; }
     & svg { grid-area: 1 / 2 / 3; color: var(--mail-accent-text); }
     &[data-selected] { background: var(--mail-accent-tint); }
+  }
+}
+
+/* The people beside the card while the pane has room for both, else over it. */
+@container contacts (max-width: 600px) {
+  html:where([data-compact-workspace]) [data-testid='contacts-view'] {
+    & > div:has(> section.w-80) {
+      flex-direction: column;
+      min-height: 260px;
+    }
+    & section.w-80 {
+      width: 100%;
+      flex: 1;
+    }
+    & section.w-80 + div:empty {
+      display: none;
+    }
+    & section.w-80:has(+ section) {
+      flex: 0 0 45%;
+      border-bottom: 1px solid var(--mail-border);
+    }
+    /* Back, the title and both buttons on one line: the icons say import and export. */
+    & > header button > span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
   }
 }
 

@@ -20,7 +20,7 @@ export function ExportButton() {
   };
   return (
     <>
-      <Button size="sm" data-testid="contacts-export" loading={busy} onClick={run}><Download size={16} /> {t('contacts.export')}</Button>
+      <Button size="sm" data-testid="contacts-export" loading={busy} onClick={run}><Download size={16} /> <span>{t('contacts.export')}</span></Button>
       {errorKey && <span role="alert" data-testid="contacts-export-error" className="text-xs text-red-600">{t(errorKey)}</span>}
     </>
   );

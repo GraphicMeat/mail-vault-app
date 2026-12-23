@@ -62,7 +62,7 @@ export function ContactsView({ onClose, onOpenMail }) {
         <h1 className="text-base font-semibold">{t('contacts.title')}</h1>
         <span className="text-sm text-mail-text-secondary">{t('contacts.count', { count: total })}</span>
         <div className="flex-1" />
-        <Button size="sm" data-testid="contacts-import" onClick={() => fileRef.current?.click()}><Upload size={16} /> {t('contacts.import')}</Button>
+        <Button size="sm" data-testid="contacts-import" onClick={() => fileRef.current?.click()}><Upload size={16} /> <span>{t('contacts.import')}</span></Button>
         <input ref={fileRef} type="file" accept=".vcf,text/vcard,text/x-vcard" hidden onChange={onFile} data-testid="contacts-import-input" />
         <ExportButton />
       </header>
