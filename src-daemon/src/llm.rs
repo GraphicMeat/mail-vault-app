@@ -581,6 +581,21 @@ async fn apple_fm_status() -> mailvault_core::ai::ProviderStatus {
 /// the frontend currently has typed into the endpoint URL setting, if
 /// anything — the daemon does not persist it, so a caller that wants an
 /// accurate `endpoint` entry passes it every time.
+/// How long a "Check status" waits for the typed address.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Settings' "Check status" on an endpoint: asks the address for its models, without the stored key.
+pub async fn probe_endpoint(url: &str) -> mailvault_core::ai::ProviderStatus {
+    let client = mailvault_core::net_activity::http_client("AI model", Some(PROBE_TIMEOUT));
+    let asked = async {
+        let resp = client.send(client.get(mailvault_core::ai::models_url(url))).await.ok()?;
+        let status = resp.status().as_u16();
+        Some((status, resp.bytes().await.ok()?))
+    };
+    let answer = tokio::time::timeout(PROBE_TIMEOUT, asked).await.ok().flatten();
+    mailvault_core::ai::probed_endpoint_status(answer.as_ref().map(|a| a.0), answer.as_ref().map_or(&[], |a| &a.1))
+}
+
 pub async fn providers_status(state: &LlmState, endpoint_url: Option<&str>) -> Vec<mailvault_core::ai::ProviderStatus> {
     let active = state.active_model_id.lock().await.clone();
     let any_downloaded = list_models(&state.data_dir, active.as_deref()).iter().any(|m| m.downloaded);

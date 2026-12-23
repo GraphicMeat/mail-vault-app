@@ -77,10 +77,14 @@ describe('AI preferences', () => {
 });
 
 describe('Settings > AI', () => {
-  it('shows only the switch while off; turning it on writes aiEnabled', async () => {
+  // The endpoint stays while AI features are off: Auto Tags rules run on it all the same.
+  it('keeps the endpoint while off, without the review switch; turning it on writes aiEnabled', async () => {
     render(<AiSettings />);
     await flush();
-    expect(controls()).toEqual([t('ai.settings.enable')]);
+    expect(controls()).toEqual([
+      t('ai.settings.enable'), t('ai.settings.endpointUrl'), t('ai.settings.endpointModel'), t('ai.settings.endpointKey'),
+    ]);
+    expect(screen.getByText(t('ai.settings.dataEndpointUnset'))).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole('switch', { name: t('ai.settings.enable') })); });
     await flush();
     expect(called('mobile.prefs.set')).toEqual([{ aiEnabled: true }]);

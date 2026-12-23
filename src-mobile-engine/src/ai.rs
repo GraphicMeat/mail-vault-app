@@ -27,7 +27,7 @@ use crate::db::{Engine, Shared};
 use crate::net::block_on;
 use crate::rpc::{parse, RpcError};
 use crate::settings::{get_in, put_in};
-use mailvault_core::ai::{chat_request_body, endpoint_is_on_device, parse_chat_response, provider_allowed_for_google_mail};
+use mailvault_core::ai::{chat_request_body, endpoint_is_on_device, models_url, parse_chat_response, probed_endpoint_status, provider_allowed_for_google_mail};
 use mailvault_core::net_activity;
 use mailvault_core::provider::Provider;
 use serde::Deserialize;
@@ -464,6 +464,25 @@ pub(crate) fn set_key(engine: &Engine, params: Value) -> Result<Value, RpcError>
     let stored = if key.is_empty() { engine.secrets().delete(KEY_ID) } else { engine.secrets().set(KEY_ID, key) };
     stored.map_err(|_| RpcError::Internal("the secret store refused the key".into()))?;
     Ok(json!({ "hasKey": !key.is_empty() }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProbeParams {
+    url: String,
+}
+
+/// `mobile.ai.probe {url}` -> core's `ProviderStatus` for that address (`probed_endpoint_status`):
+/// Settings' "Check status". The stored key is not sent.
+pub(crate) fn probe(_: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: ProbeParams = parse(params)?;
+    let answer = block_on(async {
+        let client = net_activity::http_client_with("AI model", reqwest::Client::builder().timeout(Duration::from_secs(10)).redirect(reqwest::redirect::Policy::none()));
+        let resp = client.send(client.get(models_url(&p.url))).await.ok()?;
+        let status = resp.status().as_u16();
+        Some((status, resp.bytes().await.ok()?))
+    });
+    serde_json::to_value(probed_endpoint_status(answer.as_ref().map(|a| a.0), answer.as_ref().map_or(&[], |a| &a.1))).map_err(internal)
 }
 
 /// `mobile.ai.status {}` -> `{hasKey, reviewed}`: a key is stored; the current endpoint URL was

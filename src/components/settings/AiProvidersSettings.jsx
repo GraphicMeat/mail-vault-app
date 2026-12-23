@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useSettingsStore } from '../../stores/settingsStore';
 
 // See aiClient.js's FALLBACK_AI_SETTINGS.
@@ -14,6 +14,13 @@ const PROVIDERS = [
   { value: 'endpoint', labelKey: 'ai.settings.providerEndpoint' },
   { value: 'appleFm', labelKey: 'ai.settings.providerAppleFm' },
 ];
+// The daemon's reasons (src-core ai.rs), in the user's words. Apple's own reason is shown as it came.
+const REASONS = {
+  E_AI_ENDPOINT_UNREACHABLE: 'ai.settings.status.unreachable',
+  E_AI_ENDPOINT_NOT_AI: 'ai.settings.status.notAi',
+  'not configured': 'ai.settings.status.notConfigured',
+  'no model downloaded': 'ai.settings.status.noModel',
+};
 const TEST_PROMPT = 'Reply with exactly one short sentence confirming you received this.';
 
 /**
@@ -36,14 +43,19 @@ export function AiProvidersSettings() {
   const [testBusy, setTestBusy] = useState(false);
   const [testResult, setTestResult] = useState(null); // { ok, text } | null
 
+  // The check whose answer still counts: a later edit or check drops an earlier one's.
+  const asked = useRef(0);
+
   const checkStatus = async () => {
+    const mine = ++asked.current;
     setChecking(true);
     setStatus(null);
     try {
-      const list = await listProviders(aiSettings.endpointUrl);
-      setStatus(list.find(p => p.provider === provider.type) || null);
+      const list = await listProviders(aiSettings.endpointUrl, { probe: provider.type === 'endpoint' });
+      const found = list.find(p => p.provider === provider.type);
+      if (mine === asked.current) setStatus(found ? { ...found, reason: REASONS[found.reason] ? t(REASONS[found.reason]) : found.reason } : null);
     } catch {
-      setStatus({ available: false, reason: t('ai.settings.checkFailed') });
+      if (mine === asked.current) setStatus({ available: false, reason: t('ai.settings.checkFailed') });
     } finally {
       setChecking(false);
     }
@@ -76,9 +88,12 @@ export function AiProvidersSettings() {
     }
   };
 
+  // What a check or a test said was about the provider and address it was asked of.
+  const change = patch => { asked.current++; setStatus(null); setTestResult(null); setAiSettings(patch); };
+
   return (
     <DesktopViewEnv>
-      <AiProvidersView values={aiSettings} onChange={setAiSettings}
+      <AiProvidersView values={aiSettings} onChange={change}
         // The phone has no on-device model.
         providers={import.meta.env.ARIA_PHONE ? PROVIDERS.filter(p => p.value === 'endpoint') : PROVIDERS}
         googleNote={t(import.meta.env.ARIA_PHONE ? 'mobile.ai.googleNote' : 'ai.settings.googleOnDevice')}

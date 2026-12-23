@@ -56,4 +56,49 @@ describe('AiProvidersSettings', () => {
       await screen.findByText("Couldn't generate a suggestion");
     } finally { vi.unstubAllEnvs(); }
   });
+
+  it('Check status asks the address itself, and says in words what it found', async () => {
+    daemonCall.mockResolvedValue([{ provider: 'endpoint', available: false, reason: 'E_AI_ENDPOINT_UNREACHABLE' }]);
+    render(<AiProvidersSettings />);
+    fireEvent.click(screen.getByText('Check status'));
+    await screen.findByText('No answer from this address');
+    expect(daemonCall).toHaveBeenCalledWith('ai.providers', { endpointUrl: 'https://api.openai.com/v1', probe: true });
+    daemonCall.mockResolvedValue([{ provider: 'endpoint', available: false, reason: 'not configured' }]);
+    fireEvent.click(screen.getByText('Check status'));
+    await screen.findByText('Enter the endpoint URL first');
+    // Another address is another question.
+    fireEvent.change(screen.getByLabelText('Endpoint URL'), { target: { value: 'https://other.example/v1' } });
+    expect(screen.queryByText('Enter the endpoint URL first')).toBeNull();
+  });
+
+  it('drops the answer of a check whose address was edited meanwhile', async () => {
+    let answer;
+    daemonCall.mockReturnValue(new Promise((r) => { answer = r; }));
+    render(<AiProvidersSettings />);
+    fireEvent.click(screen.getByText('Check status'));
+    fireEvent.change(screen.getByLabelText('Endpoint URL'), { target: { value: 'https://other.example/v1' } });
+    answer([{ provider: 'endpoint', available: true, reason: '' }]);
+    await waitFor(() => expect(screen.getByText('Check status').closest('button').disabled).toBe(false));
+    expect(screen.queryByText('Available')).toBeNull();
+  });
+
+  it.each([
+    ['https://api.openai.com/v1', 'endpoint', 'What you send to AI goes to api.openai.com.'],
+    ['http://localhost:11434/v1', 'endpoint', 'What you send to AI stays on this device: the endpoint runs on it.'],
+    ['', 'endpoint', 'What you send to AI goes to the server you enter below.'],
+    ['https://api.openai.com/v1', 'localGguf', 'What you send to AI stays on this device.'],
+  ])('says where text goes with %s (%s)', (endpointUrl, provider, words) => {
+    useSettingsStore.setState({ aiSettings: { ...SETTINGS, endpointUrl, provider } });
+    render(<AiProvidersSettings />);
+    expect(screen.getByText(words)).toBeTruthy();
+  });
+
+  // Auto Tags rules run with AI features off, on the endpoint set here.
+  it('keeps the provider and its endpoint on the page while AI features are off', () => {
+    useSettingsStore.setState({ aiSettings: { ...SETTINGS, enabled: false } });
+    render(<AiProvidersSettings />);
+    expect(screen.getByLabelText('Endpoint URL').value).toBe('https://api.openai.com/v1');
+    expect(screen.getByText('Auto Tags rules use this provider even while AI features are off.')).toBeTruthy();
+    expect(screen.queryByTestId('ai-settings-skip-preview')).toBeNull();
+  });
 });

@@ -424,6 +424,12 @@ it('ai.providers answers the endpoint status the way desktop does, from the URL 
   expect(rpc).not.toHaveBeenCalled();
 });
 
+it('ai.providers with a probe asks the engine to try the address', async () => {
+  rpc.mockResolvedValueOnce({ provider: 'endpoint', available: false, reason: 'E_AI_ENDPOINT_UNREACHABLE' });
+  expect(await daemonCall('ai.providers', { endpointUrl: 'https://ai.x', probe: true })).toEqual([{ provider: 'endpoint', available: false, reason: 'E_AI_ENDPOINT_UNREACHABLE' }]);
+  expect(rpc).toHaveBeenCalledWith('mobile.ai.probe', { url: 'https://ai.x' });
+});
+
 it('net.probe answers the webview\'s online state', async () => {
   expect(await daemonCall('net.probe')).toEqual({ online: navigator.onLine });
 });

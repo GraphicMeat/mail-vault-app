@@ -560,6 +560,7 @@ export const PHONE={
   // Desktop answers the endpoint from the URL it is asked about; the phone has no local model.
   'ai.providers':async p=>{
     const available=!!p.endpointUrl?.trim();
+    if(p.probe&&available)return [await rpc('mobile.ai.probe',{url:p.endpointUrl})];
     return [{provider:'endpoint',available,reason:available?'':'not configured'}];
   },
   'ai.set_endpoint_key':{to:'mobile.ai.setKey',params:p=>({key:p.key}),reply:()=>({stored:true})},

@@ -442,3 +442,18 @@ fn a_confirmed_free_prompt_records_the_review() {
     assert_eq!(e.rpc("mobile.ai.status", json!({})).unwrap()["reviewed"], true);
     assert_eq!(e.rpc("mobile.ai.generate", mail).unwrap()["ok"], true);
 }
+
+/// "Check status": the typed address is asked for its models, without the stored key.
+#[test]
+fn a_probe_asks_the_address_and_sends_no_key() {
+    let (_tmp, e) = engine();
+    e.rpc("mobile.ai.setKey", json!({ "key": KEY })).unwrap();
+    let probe = |url: &str| e.rpc("mobile.ai.probe", json!({ "url": url })).unwrap();
+    let ai = fake(200, |_| json!({ "data": [{ "id": "llama3" }] }).to_string());
+    assert_eq!(probe(&ai.url), json!({ "provider": "endpoint", "available": true, "reason": "" }));
+    assert_eq!(ai.seen().len(), 1);
+    assert_eq!(ai.seen()[0].auth, None);
+    let web = fake(404, |_| "not found".into());
+    assert_eq!(probe(&web.url)["reason"], "E_AI_ENDPOINT_NOT_AI");
+    assert_eq!(probe("http://127.0.0.1:9/v1")["reason"], "E_AI_ENDPOINT_UNREACHABLE");
+}

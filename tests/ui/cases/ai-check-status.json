@@ -1,0 +1,58 @@
+{
+  "title": "Check status says when a typed AI address does not answer",
+  "covers": {
+    "src/components/settings/AiProvidersSettings.jsx": "2-2b71e449dee1da6a885f"
+  },
+  "desktop": {
+    "route": "settings=ai-providers",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-content] button[aria-haspopup=listbox] >> visible=true",
+        "action": "click"
+      },
+      {
+        "selector": "[role=option]:has-text(\"Custom endpoint\")",
+        "action": "click"
+      },
+      {
+        "selector": "[aria-label=\"Endpoint URL\"]",
+        "action": "fill",
+        "value": "https://offline.example/v1"
+      },
+      {
+        "selector": "button:has-text(\"Check status\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=settings-content]:has-text(\"What you send to AI goes to offline.example.\") >> text=No answer from this address",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=ai-providers",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-content] button[aria-haspopup=listbox] >> visible=true",
+        "action": "click"
+      },
+      {
+        "selector": "[role=option]:has-text(\"Custom endpoint\")",
+        "action": "click"
+      },
+      {
+        "selector": "[aria-label=\"Endpoint URL\"]",
+        "action": "fill",
+        "value": "https://offline.example/v1"
+      },
+      {
+        "selector": "button:has-text(\"Check status\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=settings-content]:has-text(\"What you send to AI goes to offline.example.\") >> text=No answer from this address",
+      "state": "visible"
+    }
+  }
+}

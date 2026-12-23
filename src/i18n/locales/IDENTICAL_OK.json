@@ -129,6 +129,8 @@
   "onboarding.graphicMeat",
   "onboarding.mail",
   "onboarding.vault",
+  "quickActions.localLabels",
+  "quickActions.param.label",
   "quickActions.preset.gmail",
   "quickActions.preset.mailvault",
   "quickActions.preset.outlook",

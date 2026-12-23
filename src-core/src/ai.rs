@@ -164,6 +164,28 @@ pub fn endpoint_status(url: Option<&str>) -> ProviderStatus {
     }
 }
 
+/// Reasons a probed endpoint is not available. The app maps them to catalog keys.
+pub const ENDPOINT_UNREACHABLE: &str = "E_AI_ENDPOINT_UNREACHABLE";
+pub const ENDPOINT_NOT_AI: &str = "E_AI_ENDPOINT_NOT_AI";
+
+/// Where an OpenAI-compatible server (Ollama's `/v1` too) lists its models.
+pub fn models_url(url: &str) -> String {
+    format!("{}/models", url.trim().trim_end_matches('/'))
+}
+
+/// What asking [`models_url`] says of the endpoint: `status` is the HTTP status, `None` for no
+/// answer. The probe sends no key (the address may not be the one the key is for), so a server
+/// that asks for one (401, 403) counts as there.
+pub fn probed_endpoint_status(status: Option<u16>, body: &[u8]) -> ProviderStatus {
+    let reason = match status {
+        None => ENDPOINT_UNREACHABLE,
+        Some(401 | 403) => "",
+        Some(200..=299) if serde_json::from_slice::<Value>(body).is_ok_and(|v| v["data"].is_array()) => "",
+        Some(_) => ENDPOINT_NOT_AI,
+    };
+    ProviderStatus { provider: "endpoint".to_string(), available: reason.is_empty(), reason: reason.to_string() }
+}
+
 /// `helper_found` is whether the sidecar binary exists on disk at all;
 /// `availability` is what it answered to an `{"op":"availability"}` request,
 /// when it was asked (`None` when it wasn't reachable or timed out).
@@ -288,6 +310,22 @@ mod tests {
         let available = apple_fm_status(true, Some(&FmResponse { ok: true, available: Some(true), ..Default::default() }));
         assert!(available.available);
         assert_eq!(available.reason, "");
+    }
+
+    /// Settings' "Check status": the address was asked for its models. A typed URL is no answer.
+    #[test]
+    fn a_probed_endpoint_is_available_only_when_an_ai_server_answers() {
+        let models = br#"{"object":"list","data":[]}"#;
+        let said = |status, body: &[u8]| { let s = probed_endpoint_status(status, body); (s.available, s.reason) };
+        assert_eq!(said(Some(200), models), (true, String::new()));
+        // It asks for a key, which the check does not send: something is there to take one.
+        assert_eq!(said(Some(401), b""), (true, String::new()));
+        assert_eq!(said(Some(403), b""), (true, String::new()));
+        assert_eq!(said(None, b""), (false, ENDPOINT_UNREACHABLE.to_string()));
+        for (status, body) in [(404, &b"not found"[..]), (500, b""), (200, b"<html>A web page</html>"), (200, b"{}")] {
+            assert_eq!(said(Some(status), body), (false, ENDPOINT_NOT_AI.to_string()), "{status}");
+        }
+        assert_eq!(models_url(" http://localhost:11434/v1/ "), "http://localhost:11434/v1/models");
     }
 
     #[test]

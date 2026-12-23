@@ -29,7 +29,13 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
     Some(match method {
         "ai.providers" => {
             let endpoint_url = params.get("endpointUrl").and_then(Value::as_str);
-            let statuses = llm::providers_status(&state.llm, endpoint_url).await;
+            let mut statuses = llm::providers_status(&state.llm, endpoint_url).await;
+            // `probe`: the user asked (Settings' "Check status"). Without it the answer is only
+            // whether a URL is set: AI features read this as they open, and must not wait on a server.
+            if let (true, Some(url)) = (params["probe"] == true, endpoint_url.filter(|u| !u.trim().is_empty())) {
+                let probed = llm::probe_endpoint(url).await;
+                statuses.iter_mut().filter(|s| s.provider == probed.provider).for_each(|s| *s = probed.clone());
+            }
             match serde_json::to_value(statuses) {
                 Ok(v) => RpcResponse::success(id, v),
                 Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e.to_string()),
@@ -123,6 +129,34 @@ mod tests {
         let list = resp.result.unwrap();
         let endpoint = list.as_array().unwrap().iter().find(|v| v["provider"] == "endpoint").unwrap();
         assert_eq!(endpoint["available"], true);
+    }
+
+    /// "Check status" asks the address itself, and without the stored key: it is not known to be this
+    /// server's. The list AI features read as they open (no `probe`) asks nobody.
+    #[tokio::test]
+    async fn a_probe_asks_the_endpoint_and_sends_no_key() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let served = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let n = socket.read(&mut buf).await.unwrap();
+            let body = r#"{"object":"list","data":[{"id":"llama3"}]}"#;
+            socket.write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+            String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase()
+        });
+        let s = st();
+        let endpoint = |resp: RpcResponse| resp.result.unwrap().as_array().unwrap().iter().find(|v| v["provider"] == "endpoint").unwrap().clone();
+        let up = endpoint(call(&s, "ai.providers", json!({"endpointUrl": url, "probe": true})).await);
+        assert_eq!(up["available"], true, "{up}");
+        let request = served.await.unwrap();
+        assert!(request.starts_with("get /v1/models "), "{request}");
+        assert!(!request.contains("authorization"), "{request}");
+        // The listener is gone: the same address no longer answers.
+        let down = endpoint(call(&s, "ai.providers", json!({"endpointUrl": url, "probe": true})).await);
+        assert_eq!((&down["available"], &down["reason"]), (&json!(false), &json!("E_AI_ENDPOINT_UNREACHABLE")));
+        assert_eq!(endpoint(call(&s, "ai.providers", json!({"endpointUrl": "", "probe": true})).await)["reason"], "not configured");
     }
 
     #[tokio::test]

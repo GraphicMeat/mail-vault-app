@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- - **AI: Check status is a real check.** Settings > AI > Check status asks the address you typed and says when nothing answers or it is not an AI server. The page names where your text goes, and keeps the provider while AI features are off, because Auto Tags rules use it.
 - - **A refused folder name stays in the dialog.** New folder and Rename say why under the name you typed, instead of closing and losing it.
 - Sidebar: with All Inboxes open, an account that could not be reached shows its connection problem on its own row, and on the closed account switcher
 - iPhone and Android: Unsubscribe is in the reader and on list rows, and a scheduled email can be opened and edited. A draft opened again keeps its formatting, its quoted original and its Reply or Forward title

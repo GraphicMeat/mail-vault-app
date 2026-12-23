@@ -13,6 +13,9 @@
 import { daemonCall } from './daemonClient';
 import { useSettingsStore } from '../stores/settingsStore';
 import { getAccounts } from '../stores/accountStore';
+import { endpointIsOnDevice } from '../utils/aiEndpoint';
+
+export { endpointIsOnDevice };
 
 // A handful of existing ComposeModal/EmailViewer specs stub the whole
 // settingsStore module with a hand-built object that predates aiSettings —
@@ -49,18 +52,6 @@ export function isGoogleAccount(account) {
   const host = text(account?.imapHost).replace(/\.$/, '');
   return (text(account?.authType) === 'oauth2' && text(account?.oauth2Provider) === 'google')
     || host === 'imap.gmail.com' || host === 'imap.googlemail.com';
-}
-
-/** Mirror of src-core `ai::endpoint_is_on_device`: the host is localhost, 127.0.0.0/8 or ::1. */
-export function endpointIsOnDevice(url) {
-  let parsed;
-  try { parsed = new URL(String(url || '').trim()); } catch { return false; }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-  const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
-  return host === 'localhost'
-    || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
-    || host === '[::1]'
-    || /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(host);
 }
 
 /** Whether Gmail mail may be given to this provider. */
@@ -158,9 +149,10 @@ export function aiErrorText(error, t, fallback) {
 // Revisit with real invalidation (on provider/URL change, not a timer) if a
 // helper spawn under load ever shows up as a real cost.
 
-/** `[{ provider, available, reason }]` for localGguf, endpoint and appleFm. */
-export async function listProviders(endpointUrl = useSettingsStore.getState().aiSettings?.endpointUrl) {
-  const reply = await daemonCall('ai.providers', endpointUrl ? { endpointUrl } : {});
+/** `[{ provider, available, reason }]` for localGguf, endpoint and appleFm. The endpoint is only asked
+ *  whether it answers with `probe` (the user's Check status); otherwise a URL is enough. */
+export async function listProviders(endpointUrl = useSettingsStore.getState().aiSettings?.endpointUrl, { probe = false } = {}) {
+  const reply = await daemonCall('ai.providers', { ...(endpointUrl && { endpointUrl }), ...(probe && { probe }) });
   return Array.isArray(reply) ? reply : [];
 }
 

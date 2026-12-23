@@ -61,9 +61,7 @@ export function createDemoBackend(options) {
           {
             provider: 'endpoint',
             available: !!params.endpointUrl && !/offline/i.test(params.endpointUrl),
-            reason: params.endpointUrl
-              ? 'Sample provider offline'
-              : 'Enter a sample URL to test this provider.',
+            reason: params.endpointUrl ? 'E_AI_ENDPOINT_UNREACHABLE' : 'not configured',
           },
         ];
       if (method === 'ai.has_demo_key') return hasDemoKey;
