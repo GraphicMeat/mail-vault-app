@@ -14,6 +14,8 @@
 - Fixed: the progress of Delete everywhere stood at 100% while it was still removing emails from your vault, and went on offering Cancel when it was done.
 - Fixed: on a phone, reading an old email found by search lowers its folder's unread count at once.
 - Fixed: with an email, a dialog or a panel open over the mail list, a single key such as A, E or # acted on the email behind it.
+- Fixed: on iPhone, a field that got the cursor without a tap left an empty strip at the foot of the screen.
+- An iPad with a hardware keyboard shows the keys that step through mail in the empty reader.
 - New: use a font already installed on your computer as the app font. Settings > Appearance > Text > Fonts on this computer lists them all, each previewed as an email in the message list, with search. Nothing is downloaded.
 - Fixed: a drop-down list, such as the account picker, could open again right after you picked from it.
 - Fixed: an email made with a very long run of blank space or unfinished tags could freeze the app when opened.

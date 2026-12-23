@@ -1,8 +1,10 @@
 // WKWebView pans the visual viewport as well as shrinking it for the keyboard.
 // Keep the application frame attached to the visible area without fighting zoom.
 // While a hardware keyboard types, iOS draws its own bar (previous, next, done) over the foot of the
-// page and reports nothing: the viewport stays full. So a text field in focus with no keyboard after
-// KEYBOARD_MS means the bar. Android draws none.
+// page and reports nothing: the viewport stays full. So a text field with no keyboard KEYBOARD_MS
+// after a tap in it means the bar, and so does one in focus once a key was pressed with no keyboard
+// on screen (`data-hardware-keys`). A field only a script focused brings neither keyboard nor bar.
+// Android draws none.
 const KEY_BAR = 62;
 const KEYBOARD_MS = 600;
 // How long a keyboard may take to go once no field has the focus. Later WebKit's numbers are left
@@ -29,6 +31,7 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
   if (!viewport) return;
   let frame, settle, gone, rest, strand;
   let typing = false;
+  let tapped = null; // where the last finger went down, or what the screen keyboard typed in
   // Watches for the field to leave the page while it types: no event says so.
   let left;
   // The last text field let go, and the keyboard had its time to leave.
@@ -125,7 +128,14 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     const height = idle && full ? full : viewport.height;
     if (viewport.scale !== 1 || height <= 0) return;
     const keyboard = full - height > 100;
-    const bar = !keyboard && typing ? keyBar : 0;
+    const field = root.ownerDocument.activeElement;
+    if (keyboard) {
+      // The field types: should a hardware keyboard take over, its bar follows.
+      tapped = field;
+      root.removeAttribute('data-hardware-keys');
+    }
+    const session = root.hasAttribute('data-hardware-keys') || (!!tapped && (field.contains(tapped) || [...(field.labels ?? [])].some((l) => l.contains(tapped))));
+    const bar = !keyboard && typing && session ? keyBar : 0;
     root.toggleAttribute('data-phone-keyboard', keyboard || bar > 0);
     root.toggleAttribute('data-key-bar', bar > 0);
     // WebKit reports the bar at times: it is counted once.
@@ -156,12 +166,26 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
   // right after one lets go, unless the next field has it by then.
   const focusMoved = (event) => {
     clearTimeout(settle);
+    if (event.type === 'focusout' && event.target.contains(tapped)) tapped = null;
     if (event.type === 'focusin' && writes(event.target)) {
       idle = false;
       clearTimeout(gone);
       gone = 0;
     }
     settle = setTimeout(settled, event.type === 'focusin' ? KEYBOARD_MS : 50);
+  };
+  // The field may have the focus already, from a script.
+  const touched = (event) => {
+    tapped = event.target;
+    if (!writes(root.ownerDocument.activeElement)) return;
+    clearTimeout(settle);
+    settle = setTimeout(settled, KEYBOARD_MS);
+  };
+  const pressed = (event) => {
+    if (root.hasAttribute('data-hardware-keys') || event.isComposing || /^(Unidentified|Process|Escape)$/.test(event.key)
+      || root.clientHeight - viewport.height > 100) return;
+    root.setAttribute('data-hardware-keys', '');
+    settled();
   };
   // Back from the background: the keyboard went and a pan ended while the page was
   // suspended, often with no viewport event after it. A stale pan or height
@@ -174,6 +198,8 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
   root.addEventListener('focusin', revealFocus);
   root.addEventListener('focusin', focusMoved);
   root.addEventListener('focusout', focusMoved);
+  root.addEventListener('pointerdown', touched, true);
+  root.addEventListener('keydown', pressed, true);
   // Each typed line too: WebKit scrolls the caret into the layout viewport, which the
   // keyboard does not shrink, so a new line can go on under the keyboard.
   root.addEventListener('input', revealFocus);
@@ -192,6 +218,8 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     root.removeEventListener('focusin', revealFocus);
     root.removeEventListener('focusin', focusMoved);
     root.removeEventListener('focusout', focusMoved);
+    root.removeEventListener('pointerdown', touched, true);
+    root.removeEventListener('keydown', pressed, true);
     root.removeEventListener('input', revealFocus);
     root.removeAttribute('data-phone-keyboard');
     root.removeAttribute('data-key-bar');

@@ -81,6 +81,61 @@ it('ends editing on a Duo fold without clearing the draft or blurring on keyboar
 
 // iOS draws a bar (arrows, check) over the page while a hardware keyboard types, and tells the page
 // nothing: the visual viewport stays full. Send and Discard were under it.
+/** A finger on `field`, then the focus it brings. */
+function tap(field) {
+  field.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  field.focus();
+}
+
+// A field a script focuses (Search, a dialog) brings no keyboard, so no bar either: 62pt at the
+// foot of the page stood empty. A key pressed with no keyboard on screen says there is one.
+it('leaves no room for a bar before a tap or a key says a hardware keyboard types', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const page = typingPage();
+  const bar = () => page.root.hasAttribute('data-key-bar');
+  const press = (key) => page.field('to').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+  page.field('to').focus();
+  vi.advanceTimersByTime(700);
+  expect([bar(), page.frame()[0]]).toEqual([false, '669px']);
+  // A tap in the field that has the focus already.
+  tap(page.field('to'));
+  vi.advanceTimersByTime(700);
+  expect(bar()).toBe(true);
+  page.field('to').blur();
+  vi.advanceTimersByTime(60);
+  page.field('host').focus();
+  vi.advanceTimersByTime(700);
+  expect(bar()).toBe(false);
+  // A software key types with its keyboard up; Android names none.
+  page.set({ height: 340 });
+  press('a');
+  expect(page.root.hasAttribute('data-hardware-keys')).toBe(false);
+  page.set({ height: 669 });
+  page.field('host').blur();
+  vi.advanceTimersByTime(60);
+  page.field('host').focus();
+  vi.advanceTimersByTime(700);
+  press('Unidentified');
+  expect(bar()).toBe(false);
+  press('b');
+  expect([bar(), page.root.hasAttribute('data-hardware-keys')]).toEqual([true, true]);
+  // From then on a script's focus types with it too, until a keyboard comes up on screen.
+  page.field('host').blur();
+  vi.advanceTimersByTime(60);
+  page.field('to').focus();
+  vi.advanceTimersByTime(700);
+  expect(bar()).toBe(true);
+  page.set({ height: 340 });
+  expect(page.root.hasAttribute('data-hardware-keys')).toBe(false);
+  page.set({ height: 669 });
+  page.field('to').blur();
+  vi.advanceTimersByTime(60);
+  page.field('host').focus();
+  vi.advanceTimersByTime(700);
+  expect(bar()).toBe(false);
+  page.stop();
+});
+
 it('keeps the page above the bar iOS shows with a hardware keyboard', () => {
   vi.useFakeTimers();
   const viewport = Object.assign(new EventTarget(), { height: 874, offsetTop: 0, scale: 1 });
@@ -90,7 +145,7 @@ it('keeps the page above the bar iOS shows with a hardware keyboard', () => {
   Object.defineProperty(root, 'clientHeight', { value: 874 });
   const stop = watchPhoneViewport(viewport, root);
   const height = () => root.style.getPropertyValue('--phone-height');
-  root.querySelector('#to').focus();
+  tap(root.querySelector('#to'));
   expect(height()).toBe('874px');
   vi.advanceTimersByTime(700);
   expect(height()).toBe('812px');
@@ -113,7 +168,7 @@ it('keeps the page above the bar iOS shows with a hardware keyboard', () => {
   expect(height()).toBe('874px');
   stop();
   const android = watchPhoneViewport(viewport, root, { keyBar: 0 });
-  root.querySelector('#to').focus();
+  tap(root.querySelector('#to'));
   vi.advanceTimersByTime(700);
   expect(height()).toBe('874px');
   android();
@@ -127,7 +182,7 @@ it('gives the room of the bar back when the field goes with its letter', async (
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const page = typingPage();
   const bar = () => page.root.hasAttribute('data-key-bar');
-  page.field('to').focus();
+  tap(page.field('to'));
   vi.advanceTimersByTime(700);
   expect(bar()).toBe(true);
   // Something else on the page changes: still typing.
@@ -142,7 +197,7 @@ it('gives the room of the bar back when the field goes with its letter', async (
   expect(page.root.hasAttribute('data-phone-keyboard')).toBe(false);
   expect(page.frame()).toEqual(['669px', '0px']);
   // The next one brings it again.
-  page.field('host').focus();
+  tap(page.field('host'));
   vi.advanceTimersByTime(700);
   expect(bar()).toBe(true);
   page.stop();
@@ -151,7 +206,7 @@ it('gives the room of the bar back when the field goes with its letter', async (
 it('gives the room of the bar back at any change once no text field has the focus', () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const page = typingPage();
-  page.field('host').focus();
+  tap(page.field('host'));
   vi.advanceTimersByTime(700);
   page.field('host').remove();
   page.set({});
@@ -237,7 +292,7 @@ it('fills the screen once typing ended when WebKit reports no height at all', ()
 it('counts the bar of a hardware keyboard once when WebKit reports it', () => {
   vi.useFakeTimers();
   const page = typingPage();
-  page.field('to').focus();
+  tap(page.field('to'));
   vi.advanceTimersByTime(700);
   expect(page.frame()[0]).toBe('607px');
   page.set({ height: 601 });
@@ -399,7 +454,7 @@ it('puts away the bar iOS strands when a turn ends the typing', () => {
   root.addEventListener('focusin', (e) => seen.push(e.target.id));
   const turn = () => { width = width === 951 ? 669 : 951; window.dispatchEvent(new Event('resize')); };
   try {
-    to.focus();
+    tap(to);
     vi.advanceTimersByTime(700);
     expect(root.hasAttribute('data-key-bar')).toBe(true);
     turn();
@@ -409,7 +464,7 @@ it('puts away the bar iOS strands when a turn ends the typing', () => {
     expect(seen).toEqual(['to', 'to']);
     expect(document.activeElement).toBe(document.body);
     // Its letter closed before that: the bar goes all the same, and nothing is left behind.
-    to.focus();
+    tap(to);
     vi.advanceTimersByTime(700);
     turn();
     to.remove();
@@ -420,7 +475,7 @@ it('puts away the bar iOS strands when a turn ends the typing', () => {
     expect(document.querySelectorAll('input')).toHaveLength(1);
     root.prepend(to);
     // A field taken meanwhile keeps the focus.
-    to.focus();
+    tap(to);
     vi.advanceTimersByTime(700);
     turn();
     other.focus();
