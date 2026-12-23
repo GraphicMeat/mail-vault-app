@@ -176,6 +176,8 @@ async function loadGroupValues(def, rows) {
 }
 /// Rows a `views.evaluate` answers when it is not told how many.
 const PAGE = 500;
+/// `messagesLeft` took a number off the open view's total since it was last run.
+let totalGuessed = false;
 /// The latest re-run of the open view (`refreshOpenView`); an older answer is dropped.
 let refreshRun = 0;
 
@@ -371,7 +373,7 @@ export const useViewStore = create((set, get) => ({
           // on a change, so the count its own run asks for does not run it again.
           const open = get().activeViewId;
           const moved = (then, now) => open in then && open in now && then[open] !== now[open];
-          if (open && (moved(before, counts) || (unreadOnly() && moved(beforeUnread, unreadCounts)))) void get().refreshOpenView();
+          if (open && (totalGuessed || moved(before, counts) || (unreadOnly() && moved(beforeUnread, unreadCounts)))) void get().refreshOpenView();
         }
         // Whatever changed what a view counts changed what it holds. Not on
         // the early return above: an index mid-build would answer "unknown"
@@ -469,6 +471,7 @@ export const useViewStore = create((set, get) => ({
     const rows = reply.rows || [];
     await loadGroupValues((typeof view === 'object' && view?.def) || get().views.find(saved => saved.id === id)?.def, rows);
     if (mine !== runGeneration) return false;
+    totalGuessed = false;
     set(state => ({
       loading: false,
       stale: !!reply.stale,
@@ -525,6 +528,7 @@ export const useViewStore = create((set, get) => ({
       await loadGroupValues(get().views.find(saved => saved.id === id)?.def, rows);
       if (!current()) return false;
       if (useSearchStore.getState().searchQuery?.trim()) return false;
+      totalGuessed = false;
       set({ foundTotal: reply.total ?? rows.length, moreCursor: reply.cursor ?? null, activeFolderKey });
       useSearchStore.getState().showRows(rows);
       return true;
@@ -565,9 +569,12 @@ export const useViewStore = create((set, get) => ({
   },
 
   /// `count` messages of the open view were just deleted or moved: its total
-  /// drops with its rows, not when the view is next run.
+  /// drops with its rows, not when the view is next run. A guess (a copy in
+  /// another folder may stand in for a message): the next count proves it.
   messagesLeft: (count) => {
-    if (get().activeViewId && count > 0) set(state => ({ foundTotal: Math.max(0, state.foundTotal - count) }));
+    if (!get().activeViewId || !(count > 0)) return;
+    totalGuessed = true;
+    set(state => ({ foundTotal: Math.max(0, state.foundTotal - count) }));
   },
 
   /// Select every message the open view finds: what its badge counts, not

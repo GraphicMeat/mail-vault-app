@@ -131,6 +131,30 @@ it('counts a deleted message off at once, listed or not', async () => {
   await vi.waitFor(() => expect([uids().length, views().foundTotal]).toEqual([0, 534]));
 });
 
+it('counts a message once however many of its copies go', async () => {
+  const at = (mailbox, uid, messageId) => ({ accountId: 'a', mailbox, uid, messageId });
+  await pruneSearchResults([
+    // Listed, with its copy in All Mail; not listed, two copies; not listed, no Message-ID.
+    at('INBOX', 1234, '<1234@x>'), at('All Mail', 9, '1234@x'),
+    at('INBOX', 5, '<5@x>'), at('All Mail', 10, '<5@x>'), at('INBOX', 6, null),
+  ]);
+  await vi.waitFor(() => expect(views().foundTotal).toBe(1231));
+});
+
+it('has the daemon\'s own number again when the message it counted off is still in the view', async () => {
+  // Its copy in another folder stands in for it: the view holds as many as before.
+  daemonCall.mockImplementation((answer => async (method, p) => answer(method, { ...p, accounts: [] }))(daemonCall.getMockImplementation()));
+  await vi.waitFor(() => expect(views().counts).toEqual({ v1: 1234 }));
+  await pruneSearchResults([{ accountId: 'a', mailbox: 'INBOX', uid: 1234, messageId: '<1234@x>' }]);
+  await vi.waitFor(() => expect(views().foundTotal).toBe(1233));
+  await views().refreshCounts();
+  await vi.waitFor(() => expect(views().foundTotal).toBe(1234));
+  // Once: the next count of the same number runs nothing again.
+  const runs = asked().length;
+  await views().refreshCounts();
+  expect(asked()).toHaveLength(runs);
+});
+
 it('names the copies a message has in other folders', async () => {
   daemonCall.mockResolvedValue({ copies: [{ accountId: 'a', mailbox: '[Gmail]/All Mail', uid: 9, messageId: '<1@x>', source: 'local', identityPending: true, copyOf: { mailbox: 'INBOX', uid: 1 } },
     { accountId: 'a', mailbox: 'Work', uid: 4, jmapId: 'e1', nativeIdentity: { uidValidity: 7 }, copyOf: { mailbox: 'INBOX', uid: 1 } }], unproved: 2 });

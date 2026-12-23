@@ -1088,7 +1088,8 @@ export async function deleteMessages(targets, opts = {}) {
     hidden = _hideDeleted(useMailStore, ctxs.map(_where),
       how.resolve === 'selection' ? { keys: ctxs.map(c => c.key) } : {});
     // The result list is not `emails` — it needs telling separately.
-    await pruneSearchResults(ctxs.map(_where));
+    await pruneSearchResults(ctxs.map(c => ({ ..._where(c),
+      messageId: c.row?.messageId ?? state.selectedEmailSnapshots?.get(c.key)?.messageId ?? null })));
 
     sent = await _sendDeletes(useMailStore, ctxs, { how, hidden, waitsOffline, isUnified, batch, answers: await answers });
   } catch (error) {
@@ -2320,6 +2321,12 @@ function viewCountsStale() {
 
 const _resultKey = ({ accountId, mailbox, uid }) => emailKey({ _accountId: accountId, _mailbox: mailbox, uid });
 
+const _messageOf = copy => {
+  const id = copy.messageId && normalizeMessageId(copy.messageId);
+  return id ? `${copy.accountId}|${id}` : _resultKey(copy);
+};
+
+// `copies`: `{ accountId, mailbox, uid, messageId? }`.
 export async function pruneSearchResults(copies) {
   if (!copies.length) return;
   const { useSearchStore } = await import('../../stores/searchStore');
@@ -2331,8 +2338,9 @@ export async function pruneSearchResults(copies) {
   // The open view's total goes with them. Not waited for: a delete's journal is next.
   void _viewStore().then(({ useViewStore }) => {
     const { moreCursor, messagesLeft } = useViewStore.getState();
-    // A view not listed to its end loses unlisted messages too (select all).
-    messagesLeft?.(moreCursor ? copies.length : left);
+    // A view not listed to its end loses unlisted messages too (select all). It counts
+    // messages: the copies of one, by its Message-ID where the caller gave it, are one.
+    messagesLeft?.(moreCursor ? new Set(copies.map(_messageOf)).size : left);
   }).catch(() => {});
 }
 
@@ -3420,7 +3428,7 @@ async function _nativePurge(originalScope, { onProgress, panel = originalScope.k
   // never dropped. Graph and vault-only folders are not journalled: replayOps
   // cannot act on either, so those keep the restore-on-failure contract below.
   const hidden = _hideDeleted(store, targets, { keys: consumedKeys });
-  await pruneSearchResults(targets.map(({ accountId, mailbox, uid }) => ({ accountId, mailbox, uid })));
+  await pruneSearchResults(targets.map(({ accountId, mailbox, uid, messageId }) => ({ accountId, mailbox, uid, messageId })));
   const journal = [];
   // Each entry's id names it to its own clear (another purge can share its arg).
   const journalIds = [];
@@ -3864,7 +3872,7 @@ export async function bulkDeleteFromServer(scope) {
     });
   // The rows, and a view's hits, leave at the click; then the journal.
   _hideDeleted(store, targets, { keys: scope.keys });
-  await pruneSearchResults(targets);
+  await pruneSearchResults(targets.map(target => ({ ...target, messageId: hintsById.get(_targetId(target))?.messageId })));
   // Each entry's id names it to its own clear (another purge can share its arg).
   const journalIds = await Promise.all(journal.map(entry => db.queueOp(entry)));
   let operation;
@@ -4146,10 +4154,11 @@ export async function moveEmails(keys, targetMailbox) {
 
     // A hit moved out of the results list stays gone: the results are not
     // `emails`, and loadEmails() reloads the folder, not the search.
-    await pruneSearchResults(doneGroups.flatMap(group => group.uids.map(uid => ({
+    await pruneSearchResults(doneGroups.flatMap(group => group.uids.map((uid, i) => ({
       accountId: group.accountId,
       mailbox: group.mailbox,
       uid,
+      messageId: group.rows?.[i]?.messageId ?? null,
     }))));
 
     const { invalidateRestoreDescriptors: _invalidateRestore } = await import('../cacheManager');
