@@ -292,14 +292,15 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
 
   const { draftIdRef, draftUidRef, draftMailboxRef, draftAccountRef, acceptedRevisionRef, acceptanceUnknownRef, issuedDraftRef, initialNativeContentRef, recoveredContentRef, recoveryUiBaselineRef, recoveredKnownRef, acceptedContentRef, saveChainRef, queuedDraftRef, terminalIntentRef, terminalOperationRef, terminalState, setTerminalState, draftSaveError, setDraftSaveError, draftRetry, setDraftRetry, draftOmitted, setDraftOmitted, draftFailuresRef, draftRetryTimerRef, wordsIssuedHereRef } = useDraftState({ initialData });
 
+  // A letter brought back has its fields from the first paint, not one effect later.
   const [formData, setFormData] = useSendState({
-    to: '',
-    cc: '',
-    bcc: '',
-    subject: '',
+    to: initialData?.to || '',
+    cc: initialData?.cc || '',
+    bcc: initialData?.bcc || '',
+    subject: initialData?.subject || '',
     body: '',      // HTML content from the editor
-    inReplyTo: '',
-    references: ''
+    inReplyTo: initialData?.inReplyTo || '',
+    references: initialData?.references || ''
   }, invalidate);
   
   // Baseline for the dirty check (hasUserContent). Recorded by the init effect

@@ -138,6 +138,16 @@ const initialData = {
 };
 
 beforeEach(() => { window.__TAURI__ = { core: { invoke } }; });
+
+it('a letter brought back shows its subject from the first paint', () => {
+  const seen = [];
+  function Probe() {
+    React.useLayoutEffect(() => { seen.push(document.querySelector('[data-testid="compose-subject"]')?.value); }, []);
+    return null;
+  }
+  render(<><ComposeModal initialData={initialData} onClose={vi.fn()} /><Probe /></>);
+  expect(seen).toEqual(['Later']);
+});
 afterEach(() => { cleanup(); delete window.__TAURI__; });
 
 describe('compose editing a scheduled email', () => {
