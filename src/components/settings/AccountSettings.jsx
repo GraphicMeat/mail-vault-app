@@ -14,6 +14,7 @@ import {
   loadGoogleClients,
 } from '../../services/googleClient';
 import { findSentMailboxPath } from '../../utils/sentFolder';
+import { isConnectionErrorKey } from '../../utils/connectionError';
 import { isFastmailAccount } from '../AccountModal.jsx';
 import { isJmapAccount } from '../../services/providerKind';
 import { AliasesSection } from './AliasesSection';
@@ -478,7 +479,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
       console.error('Failed to update password:', error);
       const key = error?.message;
       // The mail server refused or did not answer: the keychain was never asked.
-      if (typeof key === 'string' && key.startsWith('errors.conn.')) {
+      if (isConnectionErrorKey(key)) {
         alert(t(key));
         return;
       }

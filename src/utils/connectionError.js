@@ -15,6 +15,9 @@ import { jmapErrorKey } from './jmapErrors.js';
 // Order matters: auth is checked before the generic network branches because
 // an IMAP refusal often carries both a status word and a socket error.
 
+/** Whether a refusal arrived already worded: the catalog key of a mail server's answer. */
+export const isConnectionErrorKey = value => typeof value === 'string' && /^errors\.conn\./.test(value);
+
 const RULES = () => ([
   // Before the password rule: the reply rides on "XOAUTH2 auth failed", yet
   // the sign-in succeeded and Outlook.com only refuses the mailbox while
