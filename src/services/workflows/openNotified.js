@@ -35,8 +35,11 @@ export async function openNotified(target) {
   if (!current()) return;
   // The folder is behind whatever view is open.
   if (useViewStore.getState().activeViewId) useViewStore.getState().closeView();
-  await openNotificationTarget(target, useMailStore.getState, current);
-  if (asked && !settled(reply) && current()) void followLater(target, asked, current);
+  const searching = useSearchStore.getState().searchActive;
+  await openNotificationTarget(target, useMailStore.getState, () => current() && inFolder(target));
+  if (useSearchStore.getState().searchActive && !searching) return;
+  // The mail can take seconds to load: one the person left meanwhile is not followed.
+  if (asked && !settled(reply) && current() && inFolder(target) && isOpen(target)) void followLater(target, asked, current);
 }
 
 /** Nothing more to learn: the daemon answered, or its index is turned off. */
@@ -54,8 +57,21 @@ async function followLater(target, asked, current) {
   if (!reply?.viewIds?.length || !current() || place() !== opened) return;
   if (!await openInView(target, reply, current) && current()) {
     useViewStore.getState().closeView();
-    await openNotificationTarget(target, useMailStore.getState, current);
+    await openNotificationTarget(target, useMailStore.getState, () => current() && inFolder(target));
   }
+}
+
+/** The target's own folder is on screen: no view, no list of several folders. */
+function inFolder({ accountId, mailbox }) {
+  const { activeAccountId, activeMailbox, unifiedInbox, mailboxScope } = useMailStore.getState();
+  return activeAccountId === accountId && activeMailbox === mailbox && !unifiedInbox && !mailboxScope
+    && !useViewStore.getState().activeViewId;
+}
+
+/** The target is the open message, under the bare uid or the key its row has. */
+function isOpen({ accountId, mailbox, uid }) {
+  const state = useMailStore.getState();
+  return [uid, selectionKey({ uid, _accountId: accountId, _mailbox: mailbox }, state)].includes(state.selectedEmailId);
 }
 
 /** What is on screen: folder, view, search and open message. */

@@ -129,6 +129,15 @@ describe('openNotified', () => {
     expect(useSettingsStore.getState().viewsSectionCollapsed).toBe(false);
   });
 
+  it('opens the message over a search of its own folder', async () => {
+    holding = [{ available: true, viewIds: [], messageId: '<7@x>' }];
+    useMailStore.setState({ activeAccountId: 'a1' });
+    useSearchStore.setState({ searchActive: true, searchQuery: 'x' });
+    await openNotified(target);
+    expect(mail().selectEmail).toHaveBeenCalledWith(7);
+    useSearchStore.getState().clearSearch();
+  });
+
   it('opens only the folder when the banner named no message', async () => {
     await openNotified({ accountId: 'a1', mailbox: 'INBOX' });
     expect(mail().activateAccount).toHaveBeenCalledWith('a1', 'INBOX');
@@ -164,6 +173,33 @@ describe('openNotified', () => {
       await vi.advanceTimersByTimeAsync(10_000);
       expect(useViewStore.getState().activeViewId).toBe(null);
       expect(mail().selectedEmailId).toBe(9);
+    });
+
+    // The mail's body can take seconds to arrive; `selectEmail` answers when it has.
+    it('stays put when the person moved on while the mail itself was still loading', async () => {
+      let arrive;
+      useMailStore.setState({ selectEmail: vi.fn(key => { useMailStore.setState({ selectedEmailId: key }); return new Promise(resolve => { arrive = resolve; }); }) });
+      const open = openNotified(target);
+      await vi.advanceTimersByTimeAsync(100);
+      useMailStore.setState({ activeMailbox: 'Work', selectedEmailId: null });
+      arrive();
+      await open;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(useViewStore.getState().activeViewId).toBe(null);
+      expect(mail()).toMatchObject({ activeMailbox: 'Work', selectedEmailId: null });
+    });
+
+    it('opens nothing in the folder the person went to while the mail\'s own was loading', async () => {
+      let arrive;
+      useMailStore.setState({ activateAccount: vi.fn(() => new Promise(resolve => { arrive = resolve; })) });
+      const open = openNotified(target);
+      await vi.advanceTimersByTimeAsync(100);
+      useMailStore.setState({ activeAccountId: 'a2', activeMailbox: 'Work' });
+      arrive();
+      await open;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(mail().selectEmail).not.toHaveBeenCalled();
+      expect(useViewStore.getState().activeViewId).toBe(null);
     });
 
     it('asks no more once the index is turned off', async () => {
