@@ -158,6 +158,15 @@ describe('snapDock', () => {
   });
 });
 
+describe('where the dock starts', () => {
+  // At 40 % of a phone's height it lay on the open mail's action row.
+  it('starts below the head and the action row of an open mail, also for a dock nobody moved', () => {
+    expect(DEFAULT_DOCK.top).toBeGreaterThanOrEqual(0.6);
+    expect(restoreKeep({ items: [], dock: { side: 'right', top: 0.4 } }).dock).toEqual(DEFAULT_DOCK);
+    expect(restoreKeep({ items: [], dock: { side: 'left', top: 0.4 } }).dock).toEqual({ side: 'left', top: 0.4 });
+  });
+});
+
 describe('nudgeDock', () => {
   it('moves 5 % and switches side with arrows', () => {
     const dock = { side: 'right', top: 0.4 };

@@ -36,7 +36,7 @@ import { OnboardingResumePrompt } from './components/onboarding/OnboardingResume
 import { ChatViewWrapper } from './components/ChatViewWrapper';
 import { UndoSendToast } from './components/UndoSendToast';
 import { UndoToast } from './components/UndoToast';
-import { ToastDockHost } from './components/ui/ToastDock';
+import { publishMinimizedHeight, ToastDockHost } from './components/ui/ToastDock';
 import { UnsubscribeHost } from './components/UnsubscribeHost';
 import { OutboxTray } from './components/OutboxTray';
 import { RestoreTray } from './components/RestoreTray';
@@ -857,7 +857,7 @@ function App() {
 
       {/* Minimized windows share one stack so their restore buttons never overlap. */}
       {(settingsMinimized || abdMinimized || codeBubblesShown || composeWindows.some(w => w.minimized)) && (
-        <div data-minimized-stack="" data-fold-slot="bubbles" className="fixed top-16 right-4 z-40 flex flex-col gap-2">
+        <div data-minimized-stack="" data-fold-slot="bubbles" ref={publishMinimizedHeight} className="fixed z-40 flex flex-col gap-2">
           <CodeBubbles
             onOpen={(target) => openNotificationTarget(target, useMailStore.getState)}
             onDelete={({ uid, accountId, mailbox }) => useMailStore.getState().deleteEmailFromServer(uid, { accountId, mailboxOverride: mailbox })}

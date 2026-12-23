@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- - **Nothing lies over an open email's buttons.** Minimized windows sit at the bottom right, bookmarks start lower, and with messages selected the open email ends above the selection bar, so its attachments stay in reach.
 - - **A double click no longer closes what it opened.** Menus, pickers and the search filters stay open when their button is clicked twice in a row, on the desktop and on the phone.
 - - **A narrow compose window gives its whole width to the message.** The empty strip where the original message would be is gone.
 - - **Daily limits take no negative number.** In Settings > Data Usage the field goes back to the limit in force.

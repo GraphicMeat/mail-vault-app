@@ -2,7 +2,8 @@
 // no storage, no clock (callers pass `now`).
 
 export const MAX_KEPT = 20;
-export const DEFAULT_DOCK = Object.freeze({ side: 'right', top: 0.4 });
+// Below the head and the action row of an open mail, on a phone too.
+export const DEFAULT_DOCK = Object.freeze({ side: 'right', top: 0.6 });
 
 const MIN_TOP = 0.04;
 const MAX_NUDGE_TOP = 0.85;
@@ -46,6 +47,8 @@ function restoreDock(raw) {
   const valid = raw && typeof raw === 'object'
     && (raw.side === 'left' || raw.side === 'right')
     && Number.isFinite(raw.top) && raw.top >= 0 && raw.top <= 1;
+  // Where it started before: a dock there was never moved.
+  if (valid && raw.side === 'right' && raw.top === 0.4) return DEFAULT_DOCK;
   return valid ? { side: raw.side, top: raw.top } : DEFAULT_DOCK;
 }
 

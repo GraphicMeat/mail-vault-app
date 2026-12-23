@@ -60,3 +60,19 @@ describe('boxes that scroll', () => {
     }
   });
 });
+
+// Minimized windows sat on the open mail's header buttons, and the selection bar on its attachments.
+describe('what floats over an open mail', () => {
+  const css = readFileSync('src/ui/mail/workspace.css', 'utf8');
+
+  it('sits at the bottom, minimized windows over the toasts', () => {
+    const stack = readFileSync('src/App.jsx', 'utf8').match(/data-minimized-stack=""[^>]*className="([^"]*)"/)[1];
+    expect(stack).not.toMatch(/\btop-/);
+    expect(css).toMatch(/\n[^\n]*\[data-minimized-stack\] \{\s*right: 1\.5rem;\s*bottom: calc\(1\.5rem \+ var\(--toast-dock-height, 0px\)\)/);
+  });
+
+  it('takes its room from the reader, not from what the mail holds', () => {
+    expect(css).toMatch(/:has\(\[data-testid='selection-action-bar'\]\) \[data-mail-reader\] \{\s*padding-bottom: calc\(var\(--toast-dock-height, 0px\) \+ 1\.5rem\)/);
+    expect(css).toMatch(/:has\(\[data-minimized-stack\]\) \[data-mail-reader\] \{\s*padding-bottom: calc\(var\(--toast-dock-height, 0px\) \+ var\(--minimized-height, 0px\) \+ 1\.5rem\)/);
+  });
+});

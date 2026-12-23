@@ -369,3 +369,17 @@ html[data-shell='mobile'] .attachment-preview-header > div:last-child {
   gap: 0;
   margin: 0;
 }
+
+/* What floats over the bottom of the window takes its room from the open mail: laid over it, it hid the
+   attachments and the replies pinned there. The phone's reader fills the screen and scrolls under. */
+/* Minimized windows stack over the toasts: the top right is the open mail's own buttons (the phone's: preview/phone.css). */
+html:not([data-shell='mobile']) [data-minimized-stack] {
+  right: 1.5rem;
+  bottom: calc(1.5rem + var(--toast-dock-height, 0px));
+}
+html:not([data-shell='mobile']) body:has([data-testid='selection-action-bar']) [data-mail-reader] {
+  padding-bottom: calc(var(--toast-dock-height, 0px) + 1.5rem);
+}
+html:not([data-shell='mobile']) body:has([data-minimized-stack]) [data-mail-reader] {
+  padding-bottom: calc(var(--toast-dock-height, 0px) + var(--minimized-height, 0px) + 1.5rem);
+}

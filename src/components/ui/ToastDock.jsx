@@ -54,21 +54,30 @@ function setHost(edge, el) {
 const subscribe = (l) => { listeners.add(l); return () => listeners.delete(l); };
 const getVersion = () => version;
 
+/** Keeps `name` on the root at the element's height plus its 8px gap, 0px while it is empty. Returns the undo. */
+export function publishHeight(el, name) {
+  if (!el || typeof ResizeObserver === 'undefined') return undefined;
+  const root = document.documentElement.style;
+  const observer = new ResizeObserver(() => {
+    const height = el.offsetHeight;
+    root.setProperty(name, `${height && height + 8}px`);
+  });
+  observer.observe(el);
+  return () => { observer.disconnect(); root.removeProperty(name); };
+}
+
+/** Ref of the minimized windows' stack (App.jsx): the open mail ends above it. */
+let undoMinimized;
+export const publishMinimizedHeight = (el) => {
+  undoMinimized?.();
+  undoMinimized = el ? publishHeight(el, '--minimized-height') : undefined;
+};
+
 /** Mount once, in the app root: the two stacks every slot portals into. */
 export function ToastDockHost() {
   // `--toast-dock-height`: the room the bottom stack takes, its gap included, for what sits over it
   // (the phone's minimized windows).
-  useEffect(() => {
-    const host = hosts.bottom;
-    if (!host || typeof ResizeObserver === 'undefined') return undefined;
-    const root = document.documentElement.style;
-    const observer = new ResizeObserver(() => {
-      const height = host.offsetHeight;
-      root.setProperty('--toast-dock-height', `${height && height + 8}px`);
-    });
-    observer.observe(host);
-    return () => { observer.disconnect(); root.removeProperty('--toast-dock-height'); };
-  }, []);
+  useEffect(() => publishHeight(hosts.bottom, '--toast-dock-height'), []);
   return (
     <>
       {['bottom', 'top'].map((edge) => (
