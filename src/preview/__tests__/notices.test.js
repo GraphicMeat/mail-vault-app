@@ -24,6 +24,16 @@ it('says that the server refused a change, each time', () => {
   expect(mail.getState().error).toBe("A change couldn't be made: the server refused it.");
 });
 
+it('tells of copies a delete everywhere kept for want of proof', () => {
+  emit('mobile.action.result', { outcome: 'done' });
+  expect(mail.getState().error).toBeNull();
+  emit('mobile.action.result', { outcome: 'done', copiesKept: 1 });
+  expect(mail.getState().error).toBe('1 possible copy in another folder was kept: it could not be proved to be the same email.');
+  // The next folder of the same delete: told together.
+  emit('mobile.action.result', { outcome: 'done', copiesKept: 2 });
+  expect(mail.getState().error).toMatch(/^3 possible copies in other folders were kept/);
+});
+
 it('warns of a daily limit near, as a warning', () => {
   const { id, email } = mail.getState().accounts[0];
   emit('mobile.usage.warning', { accountId: id, direction: 'download', percent: 81 });

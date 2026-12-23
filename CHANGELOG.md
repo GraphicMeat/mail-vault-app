@@ -18,6 +18,10 @@
 - Fixed: a saved view counted an email once for every folder that holds it, so its badge and header showed more than its list. Badge, header, list and the Unread filter now count each email once.
 - Fixed: a saved view stopped at its newest 500 emails. Scrolling now loads the rest.
 - Fixed: Delete everywhere left the copies an email had in other folders, so a view showed them right after the delete. Every copy that is proved to be the same email goes now, and the view and its count update without switching away.
+- Delete everywhere now tells you when it kept an email in another folder because it could not be proved to be a copy, and its confirmation says that only proved copies go. On Gmail and JMAP the provider's own message ID decides; an email with the same sender, subject and date but another ID is never deleted or hidden with it.
+- Fixed: rows in the message list show the tracker and Reply-To warnings again.
+- Fixed: on a phone, Try again was ignored for a few seconds when the last attempt was still failing.
+- Fixed: a Google Font chosen on another device is downloaded when its settings come over, instead of a stand-in font staying.
 - Fixed: after deleting a Gmail email from a saved view, its copy in All Mail or another label no longer takes its place in the list.
 - Fixed: the progress of Delete everywhere stood at 100% while it was still removing emails from your vault, and went on offering Cancel when it was done.
 - Fixed: on a phone, reading an old email found by search lowers its folder's unread count at once.

@@ -229,7 +229,7 @@ describe('SelectionActionBar delete confirmation', () => {
     render(<SelectionActionBar />);
     fireEvent.click(quickAction('Delete everywhere'));
 
-    const copy = screen.getByText(/No copy will be left anywhere/);
+    const copy = screen.getByText(/Every copy that can be proved goes too/);
     expect(copy.textContent).toMatch(/server, your vault, and your backup drive/);
   });
 

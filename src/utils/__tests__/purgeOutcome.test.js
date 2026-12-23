@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { splitChangedOutcome } from '../purgeOutcome.js';
+import { formatPurgeEverywhereOutcome, splitChangedOutcome } from '../purgeOutcome.js';
 
 const CHANGED = 'errors.bulkIdentityChanged';
 const UNCERTAIN = 'errors.bulkIdentityUncertain';
@@ -53,4 +53,11 @@ it('keeps a mailbox that holds a changed target and an unproved uncertain one in
   ];
   expect(splitChangedOutcome({ deleted: 0, failed: 2, queuedBackup: 0, needsResync: 1 }, finals))
     .toEqual({ deleted: 0, failed: 0, changed: 1, queuedBackup: 0, needsResync: 1 });
+});
+
+it('tells of possible copies that stayed, on a run that otherwise went clean', () => {
+  expect(formatPurgeEverywhereOutcome({ deleted: 2, copiesKept: 1 }))
+    .toBe('2 removed. 1 possible copy in another folder was kept: it could not be proved to be the same email.');
+  expect(formatPurgeEverywhereOutcome({ deleted: 2, copiesKept: 3 }))
+    .toBe('2 removed. 3 possible copies in other folders were kept: they could not be proved to be the same emails.');
 });

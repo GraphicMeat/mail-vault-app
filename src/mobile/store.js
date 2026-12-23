@@ -287,10 +287,13 @@ export function createMobileStore() {
       return sendGroups(d.kind, d.target, d.groups);
     }
 
+    let copiesKept = 0;
     function onActionResult(p) {
       if (!p) return;
       if (p.outcome === 'dropped') notice(DROP_REASONS.has(p.reason) ? `mobile.actions.dropped.${p.reason}` : 'mobile.actions.failed');
-      loadPending();
+      // One delete everywhere settles as an action per folder: their count is told as one.
+      else if (p.copiesKept) notice('list.copiesKept', { count: (copiesKept += p.copiesKept) });
+      loadPending().then(() => { if (!get().pending) copiesKept = 0; });
     }
 
     async function loadFolders(accountId) {

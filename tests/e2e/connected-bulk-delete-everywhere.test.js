@@ -387,7 +387,7 @@ describe('Bulk delete everywhere', function () {
     await waitClick(() => clickTestId('bulk-step2-confirm'), 'Step 2 confirm button never became clickable');
     await waitForBodyText('Delete everywhere?', 'Delete everywhere confirmation dialog never appeared');
     expect(await bodyIncludes('the server, your vault, and your backup drive')).toBe(true);
-    expect(await bodyIncludes('No copy will be left anywhere')).toBe(true);
+    expect(await bodyIncludes('Every copy that can be proved goes too')).toBe(true);
 
     console.log('F_PURGE_BEFORE=' + JSON.stringify(await nativeDiagnosis()));
     await waitClick(() => clickTestId('bulk-delete-confirm'), 'Could not confirm Delete Everywhere');

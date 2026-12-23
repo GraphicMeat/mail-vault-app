@@ -188,20 +188,22 @@ const memberRows = members => (members || [])
     ...(m.nativeIdentity ? { nativeIdentity: m.nativeIdentity } : {}),
     ...(m.identityPending === true ? { identityPending: true } : {}),
     ...(m.localIdentity ? { localIdentity: m.localIdentity } : {}),
+    ...(m.jmapId ? { _jmapId: m.jmapId } : {}),
     ...(m.copyOf ? { copyOf: m.copyOf } : {}),
   }));
 
 /// The proved copies these messages (`{ accountId, mailbox, uid, messageId,
 /// nativeIdentity }`) have in the other folders of their accounts, as
 /// `memberRows` with the message each is a copy of (`copyOf`): what a delete
-/// everywhere takes with them. Empty when the daemon cannot say.
+/// everywhere takes with them, and how many possible copies nothing proved
+/// (`unproved`): those stay. Empty when the daemon cannot say.
 export async function otherCopies(messages) {
   try {
     const reply = await daemonCall('views.copies', { accounts: accountsPayload(), messages });
-    return memberRows(reply?.copies);
+    return { rows: memberRows(reply?.copies), unproved: reply?.unproved || 0 };
   } catch (error) {
     console.warn('[views] could not look up the other copies:', error?.message || error);
-    return [];
+    return { rows: [], unproved: 0 };
   }
 }
 

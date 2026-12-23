@@ -118,8 +118,8 @@ describe('describePurge', () => {
   });
 
   it('agrees in number with the set it acts on', () => {
-    expect(describePurge(scope(true, true, false), 1).description).toMatch(/^This email will be gone\./);
-    expect(describePurge(scope(true, true, false), 4).description).toMatch(/^These 4 emails will be gone\./);
+    expect(describePurge(scope(true, true, false), 1).description).toMatch(/^This email will be gone, with every copy of it that can be proved\./);
+    expect(describePurge(scope(true, true, false), 4).description).toMatch(/^These 4 emails will be gone, with every copy of them that can be proved\./);
   });
 
   it('asks one question for every scope, since the button already names the places', () => {

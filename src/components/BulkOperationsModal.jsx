@@ -91,7 +91,7 @@ const CONFIRM_COPY = () => ({
   delete_everywhere: {
     title: tr('rowMenu.deleteEverywhere2'),
     lead: (n) => `Remove ${formatCount(n)} emails from the server, your vault, and your backup drive.`,
-    detail: () => 'No copy will be left anywhere. This cannot be undone.',
+    detail: () => tr('bulk.ops.deleteEverywhereDetail'),
     confirmLabel: tr('rowMenu.deleteEverywhere'),
   },
 });

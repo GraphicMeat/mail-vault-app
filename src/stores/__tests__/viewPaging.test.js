@@ -78,11 +78,16 @@ it('counts a deleted message off at once, listed or not', async () => {
 });
 
 it('names the copies a message has in other folders', async () => {
-  daemonCall.mockResolvedValue({ copies: [{ accountId: 'a', mailbox: '[Gmail]/All Mail', uid: 9, messageId: '<1@x>', source: 'local', identityPending: true, copyOf: { mailbox: 'INBOX', uid: 1 } }] });
-  expect(await otherCopies([{ accountId: 'a', mailbox: 'INBOX', uid: 1 }])).toEqual([
+  daemonCall.mockResolvedValue({ copies: [{ accountId: 'a', mailbox: '[Gmail]/All Mail', uid: 9, messageId: '<1@x>', source: 'local', identityPending: true, copyOf: { mailbox: 'INBOX', uid: 1 } },
+    { accountId: 'a', mailbox: 'Work', uid: 4, jmapId: 'e1', nativeIdentity: { uidValidity: 7 }, copyOf: { mailbox: 'INBOX', uid: 1 } }], unproved: 2 });
+  const { rows, unproved } = await otherCopies([{ accountId: 'a', mailbox: 'INBOX', uid: 1 }]);
+  expect(unproved).toBe(2);
+  expect(rows).toEqual([
     expect.objectContaining({ _accountId: 'a', _mailbox: '[Gmail]/All Mail', uid: 9, messageId: '<1@x>', identityPending: true, copyOf: { mailbox: 'INBOX', uid: 1 } }),
+    // What the copy was proved by goes with it: the delete is bound to it.
+    expect.objectContaining({ uid: 4, _jmapId: 'e1', nativeIdentity: { uidValidity: 7 } }),
   ]);
   expect(daemonCall).toHaveBeenLastCalledWith('views.copies', expect.objectContaining({ messages: [{ accountId: 'a', mailbox: 'INBOX', uid: 1 }] }));
   daemonCall.mockRejectedValue(new Error('down'));
-  expect(await otherCopies([{ accountId: 'a', mailbox: 'INBOX', uid: 1 }])).toEqual([]);
+  expect(await otherCopies([{ accountId: 'a', mailbox: 'INBOX', uid: 1 }])).toEqual({ rows: [], unproved: 0 });
 });

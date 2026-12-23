@@ -720,7 +720,7 @@ describe('BulkOperationsModal', () => {
       expect(screen.getByText('Delete everywhere?')).toBeTruthy();
       expect(screen.queryByText('Delete from server?')).toBeNull();
       expect(screen.getByText(/Remove 3 emails from the server, your vault, and your backup drive\./)).toBeTruthy();
-      expect(screen.getByText('No copy will be left anywhere. This cannot be undone.')).toBeTruthy();
+      expect(screen.getByText('Every copy that can be proved goes too. This cannot be undone.')).toBeTruthy();
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete everywhere' }));
       expect(onConfirm).toHaveBeenCalledWith({ action: 'delete_everywhere', uids: K(5, 4, 1) });
@@ -739,7 +739,7 @@ describe('BulkOperationsModal', () => {
       expect(screen.getByText(/Remove 3 emails from the server\./)).toBeTruthy();
       // None of the three fixtures is archived, so the vault clause is the permanent one.
       expect(screen.getByText('No copy is in your vault, so this cannot be undone.')).toBeTruthy();
-      expect(screen.queryByText(/no copy will be left anywhere/i)).toBeNull();
+      expect(screen.queryByText(/every copy that can be proved/i)).toBeNull();
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete from server' }));
       expect(onConfirm).toHaveBeenCalledWith({ action: 'delete', uids: K(5, 4, 1) });

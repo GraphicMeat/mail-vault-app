@@ -94,7 +94,7 @@ function outcome(scope, fail = false) {
 // A proved copy of row `uid` in the folder All, as `otherCopies` names it.
 const copyOf = (uid) => ({ uid: 39 + uid, _accountId: ACCOUNT.id, _mailbox: 'All', accountId: ACCOUNT.id, mailbox: 'All', messageId: `m${uid}@mock`, source: 'local', identityPending: true, copyOf: { mailbox: 'INBOX.Spam', uid } });
 beforeEach(() => {
-  views.otherCopies.mockReset().mockResolvedValue([]);
+  views.otherCopies.mockReset().mockResolvedValue({ rows: [], unproved: 0 });
   views.refreshOpenView.mockReset();
   native.start
     .mockReset()
@@ -124,10 +124,10 @@ it('starts once with original hints and leaves all mail decisions native', async
   expect(mockBackupPurgeUids).not.toHaveBeenCalled();
   expect(mockSaveEmailHeaders).not.toHaveBeenCalled();
 });
-// "No copy will be left anywhere": a view lists a message once, by one of its
+// "Every copy that can be proved": a view lists a message once, by one of its
 // copies, and only that one was deleted. The others took its place in the list.
 it('takes the copies in other folders too, hidden at once and told as one message', async () => {
-  views.otherCopies.mockResolvedValue([copyOf(1)]);
+  views.otherCopies.mockResolvedValue({ rows: [copyOf(1)], unproved: 0 });
   const hidden = [];
   native.start.mockImplementation(async ({ scope }) => {
     hidden.push([...useMailStore.getState().deleteTombstones].sort());
@@ -146,7 +146,7 @@ it('takes the copies in other folders too, hidden at once and told as one messag
   await vi.waitFor(() => expect(views.refreshOpenView).toHaveBeenCalled());
 });
 it('leaves a copy alone when the message it is of was not proved', async () => {
-  views.otherCopies.mockResolvedValue([copyOf(1)]);
+  views.otherCopies.mockResolvedValue({ rows: [copyOf(1)], unproved: 0 });
   native.start.mockImplementation(async ({ scope }) => outcome(scope, true));
   await purgeEverywhere([k(1)]);
   expect(native.start).toHaveBeenCalledTimes(1);
@@ -154,15 +154,19 @@ it('leaves a copy alone when the message it is of was not proved', async () => {
   expect(useMailStore.getState().deleteTombstones.size).toBe(0);
 });
 it('never takes a copy that names another message, or no message of the purge', async () => {
-  views.otherCopies.mockResolvedValue([
+  views.otherCopies.mockResolvedValue({ unproved: 0, rows: [
     { ...copyOf(1), messageId: 'other@mock' },
     { ...copyOf(1), uid: 41, messageId: null },
     { ...copyOf(1), uid: 42, copyOf: undefined },
     { ...copyOf(1), uid: 43, copyOf: { mailbox: 'INBOX.Spam', uid: 2 } },
-  ]);
+  ] });
   await purgeEverywhere([k(1)]);
   expect(native.start).toHaveBeenCalledTimes(1);
   expect(native.start.mock.calls[0][0].scope.keys).toEqual([k(1)]);
+});
+it('tells how many possible copies stayed because nothing proved them', async () => {
+  views.otherCopies.mockResolvedValue({ rows: [copyOf(1)], unproved: 3 });
+  expect(await purgeEverywhere([k(1)])).toMatchObject({ deleted: 1, failed: 0, copiesKept: 3 });
 });
 it('looks up copies only of the messages the purge acts on', async () => {
   // Row 2 is another message now than the one captured: it is not a target.

@@ -3335,19 +3335,21 @@ function _purgeInTurn(run) {
 }
 
 // The proved copies (`views.copies`) the messages a purge names have in other
-// folders, `{ hint, of }`: `of` is the hint each is a copy of. The daemon is
+// folders, `{ hint, of }`: `of` is the hint each is a copy of; `unproved`
+// counts the possible ones nothing proved, which stay. The daemon is
 // told which message was read under each uid, and a copy that does not carry
 // that message's id is not one.
 async function _otherCopies(hints) {
   const named = new Map(hints.map(hint => [_targetId(hint), hint]));
   const messageId = hint => (hint?.messageId ? normalizeMessageId(hint.messageId) : '');
   const asked = hints.filter(messageId);
-  if (!asked.length) return [];
+  if (!asked.length) return { copies: [], unproved: 0 };
   const { otherCopies } = await _viewStore();
-  const rows = await otherCopies(asked.map(({ accountId, mailbox, uid, messageId, nativeIdentity }) => ({ accountId, mailbox, uid, messageId, nativeIdentity })));
-  return rows.map(row => ({ hint: captureSelectionSnapshot(row, row.accountId, row.mailbox),
+  const { rows, unproved } = await otherCopies(asked.map(({ accountId, mailbox, uid, messageId, nativeIdentity }) => ({ accountId, mailbox, uid, messageId, nativeIdentity })));
+  const copies = rows.map(row => ({ hint: captureSelectionSnapshot(row, row.accountId, row.mailbox),
     of: row.copyOf && named.get(_targetId({ accountId: row.accountId, ...row.copyOf })) }))
     .filter(({ hint, of }) => hint && of && !named.has(_targetId(hint)) && messageId(hint) === messageId(of));
+  return { copies, unproved };
 }
 
 async function _nativePurge(originalScope, { onProgress, panel = originalScope.keys.length > 1 } = {}) {
@@ -3428,11 +3430,11 @@ async function _nativePurge(originalScope, { onProgress, panel = originalScope.k
     journalIds.push(...await Promise.all(entries.map(entry => db.queueOp(entry))));
   };
   const owed = owe(targets.map(target => hintsById.get(_targetId(target))));
-  // No copy is left anywhere: the ones in other folders are looked up while
+  // The copies go too: the ones in other folders are looked up while
   // there is a message to compare them with, and hide with it (a view lists the
   // next copy of a message whose listed one went).
   const messages = scope.keys.length;
-  const copies = await _otherCopies(targets.map(target => hintsById.get(_targetId(target))));
+  const { copies, unproved } = await _otherCopies(targets.map(target => hintsById.get(_targetId(target))));
   if (copies.length) {
     const more = copies.map(({ hint }) => ({ ...hint, tombstone: _targetId(hint) }));
     for (const { hint } of copies) hintsById.set(_targetId(hint), hint);
@@ -3624,8 +3626,8 @@ async function _nativePurge(originalScope, { onProgress, panel = originalScope.k
   void _viewStore().then(({ useViewStore }) => useViewStore.getState().refreshOpenView?.()).catch(() => {});
   viewCountsStale();
   if (failure && !queued.size) throw failure;
-  const settled = splitChangedOutcome(result || { deleted: 0, failed: messages, queuedBackup: 0, needsResync: messages },
-    originals.map(hint => outcomes.get(originalTargetId(hint))));
+  const settled = { ...splitChangedOutcome(result || { deleted: 0, failed: messages, queuedBackup: 0, needsResync: messages },
+    originals.map(hint => outcomes.get(originalTargetId(hint)))), ...(unproved ? { copiesKept: unproved } : {}) };
   if (!queued.size) return settled;
   // A queued target is owed, not failed, and its resync is the queue's to
   // wait for: the toast counts both only over the targets that came back.
