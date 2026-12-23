@@ -112,6 +112,39 @@ pub struct SearchRequest {
     pub limit: Option<usize>,
     /// Hits to skip, for a caller that walks past the cap one page at a time.
     pub offset: usize,
+    /// Only the hits after this one, in the order a page is in. `total` counts
+    /// the hits before it too. Daemon-side only: never read off an RPC's params.
+    #[serde(skip)]
+    pub after: Option<PageKey>,
+}
+
+/// Where a list page ended: its last hit's place in the order (`date_utc`,
+/// then the row id, both newest first). Unlike a count of hits, it stays put
+/// when mail before it is read, deleted or comes in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PageKey {
+    pub date: i64,
+    pub row_id: i64,
+}
+
+impl PageKey {
+    /// The `cursor` of a call. None, for the first page, when it is absent or
+    /// of a shape an older version kept.
+    pub fn from_param(params: &serde_json::Value) -> Option<Self> {
+        params.get("cursor").and_then(|cursor| serde_json::from_value(cursor.clone()).ok())
+    }
+}
+
+/// The newest `limit` of the hits several requests found (each asked for one
+/// more than `limit`, with the request it came from), and where they end:
+/// None when there is nothing after them.
+pub fn newest_page(mut hits: Vec<(usize, SearchHit)>, limit: usize) -> (Vec<(usize, SearchHit)>, Option<PageKey>) {
+    hits.sort_by(|(_, a), (_, b)| b.date_utc.cmp(&a.date_utc).then(b.row_id.cmp(&a.row_id)));
+    let more = hits.len() > limit;
+    hits.truncate(limit);
+    let end = hits.last().filter(|_| more).map(|(_, hit)| PageKey { date: hit.date_utc, row_id: hit.row_id });
+    (hits, end)
 }
 
 /// The `msg_key` of a row, in SQL: the `Message-ID` without its angle
@@ -771,9 +804,16 @@ pub fn search(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<Search
         .map(|(_, query)| Value::Text(query.clone()))
         .collect();
     select_args.extend(args.iter().cloned());
+    let after = match req.after {
+        Some(PageKey { date, row_id }) => {
+            select_args.extend([Value::Integer(date), Value::Integer(row_id)]);
+            " AND (m.date_utc, m.id) < (?, ?)"
+        }
+        None => "",
+    };
     let mut st = conn
         .prepare(&format!(
-            "SELECT m.vault_dir, m.uid, m.filename, m.message_id, m.row_json, ({body_match_sql}), ({attach_match_sql}), m.date_utc, m.id, m.snippet, m.flags, m.account_id FROM messages m WHERE {where_sql} ORDER BY m.date_utc DESC, m.id DESC LIMIT {limit} OFFSET {offset}"
+            "SELECT m.vault_dir, m.uid, m.filename, m.message_id, m.row_json, ({body_match_sql}), ({attach_match_sql}), m.date_utc, m.id, m.snippet, m.flags, m.account_id FROM messages m WHERE {where_sql}{after} ORDER BY m.date_utc DESC, m.id DESC LIMIT {limit} OFFSET {offset}"
         ))
         .map_err(|e| e.to_string())?;
     let hits = st

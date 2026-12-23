@@ -13,7 +13,7 @@ use serde_json::Value;
 use std::sync::Arc;
 
 use app_db::views::{self, View, ViewDef};
-use mailvault_core::search_index::query::SearchRequest;
+use mailvault_core::search_index::query::{newest_page, PageKey, SearchRequest, MAX_LIMIT};
 // What a view asks the index, worked out in core so the phone engine asks the same.
 use mailvault_core::view_eval::{definition, filter_keys, own_addresses, request_for, ViewAccount as Account};
 use std::collections::HashMap;
@@ -263,8 +263,7 @@ fn answer(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Valu
                 };
             }
             // `cursor`: the last reply's, for the page after it.
-            let cursor: Vec<usize> = optional_param(params, "cursor")?;
-            evaluate(state, &def, &accounts, &keys, limit, folder.as_ref(), &cursor)
+            evaluate(state, &def, &accounts, &keys, limit, folder.as_ref(), PageKey::from_param(params))
         }
         // The other folder copies of these messages, for a delete that leaves
         // none: `{ copies: [Member + copyOf: { mailbox, uid }], unproved }`, the
@@ -370,7 +369,7 @@ fn answer(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Valu
                     counts.insert(view.id.clone(), serde_json::json!({ "total": total, "unread": unread }));
                     continue;
                 }
-                let reply = evaluate(state, &view.def, &accounts, per_view, 0, None, &[])?;
+                let reply = evaluate(state, &view.def, &accounts, per_view, 0, None, None)?;
                 // Zero is a claim about the mail. An index that cannot answer
                 // has not made it, so the whole reply is empty rather than a
                 // column of confident noughts.
@@ -819,7 +818,6 @@ fn members_of(
     keys: &HashMap<String, Vec<String>>,
     folder: Option<&Folder>,
 ) -> Result<Result<Vec<Member>, String>, String> {
-    use mailvault_core::search_index::query::MAX_LIMIT;
     let now = mailvault_core::clock::now_secs();
     let mut out = Vec::new();
     // Mail indexed mid-walk shifts later pages by a row; the same message
@@ -1719,9 +1717,9 @@ fn folders(
     Ok(serde_json::json!({ "available": true, "folders": folders }))
 }
 
-/// One page of a view, newest first across its requests. `cursor`: how many
-/// hits of each request the pages before took (a stale one starts over); the
-/// reply's is null once every hit was listed.
+/// One page of a view, newest first across its requests. `after`: where the
+/// page before ended; the reply's `cursor` is where this one does, null once
+/// every hit was listed.
 fn evaluate(
     state: &DaemonState,
     def: &ViewDef,
@@ -1729,18 +1727,20 @@ fn evaluate(
     keys: &HashMap<String, Vec<String>>,
     limit: usize,
     folder: Option<&Folder>,
-    cursor: &[usize],
+    after: Option<PageKey>,
 ) -> Result<Value, String> {
     let now = mailvault_core::clock::now_secs();
     let batches = view_batches(def, accounts, keys, now, folder);
-    let mut offsets = if cursor.len() == batches.len() { cursor.to_vec() } else { vec![0; batches.len()] };
+    // One hit more than the page is asked for, so a page knows it is the last.
+    let limit = limit.min(MAX_LIMIT - 1);
+    let asked = if limit == 0 { 0 } else { limit + 1 };
     let mut totals: Vec<u64> = Vec::with_capacity(batches.len());
     let mut hits: Vec<(usize, mailvault_core::search_index::query::SearchHit)> = Vec::new();
     let mut needles: Vec<Vec<String>> = Vec::with_capacity(batches.len());
     for (at, (request, _)) in batches.iter().enumerate() {
         // `views.counts` wants the totals and nothing else: no page, no row
         // JSON per view per account only to throw it away.
-        let request = SearchRequest { limit: Some(limit), offset: offsets[at], ..request.clone() };
+        let request = SearchRequest { limit: Some(asked), after, ..request.clone() };
         let page = match crate::search_index::search_page(&state.search_index, &request)? {
             // An index that cannot answer says so. An empty list would read as
             // "nothing matches this view", which is a different statement.
@@ -1752,11 +1752,7 @@ fn evaluate(
         hits.extend(page.hits.into_iter().map(|hit| (at, hit)));
     }
     // Newest first across every account, the way the list already reads.
-    hits.sort_by(|(_, a), (_, b)| b.date_utc.cmp(&a.date_utc).then(b.row_id.cmp(&a.row_id)));
-    hits.truncate(limit);
-    for (at, _) in &hits {
-        offsets[*at] += 1;
-    }
+    let (hits, end) = newest_page(hits, limit);
     let order: HashMap<(String, String, u32), usize> =
         hits.iter().enumerate().map(|(n, (_, hit))| ((hit.account_id.clone(), hit.vault_dir.clone(), hit.uid), n)).collect();
     let mut rows: Vec<Value> = Vec::new();
@@ -1798,11 +1794,8 @@ fn evaluate(
         let uid = row.get("uid").and_then(Value::as_u64).and_then(|uid| u32::try_from(uid).ok()).unwrap_or(0);
         order.get(&(text(row, "_accountId"), text(row, "vaultDir"), uid)).copied().unwrap_or(usize::MAX)
     });
-    // An empty page never points on, whatever the count says: the walk ends.
-    let more = !rows.is_empty() && offsets.iter().zip(&totals).any(|(taken, total)| (*taken as u64) < *total);
     let total: u64 = totals.iter().sum();
-    let cursor = if more { serde_json::json!(offsets) } else { Value::Null };
-    Ok(serde_json::json!({ "available": true, "rows": rows, "total": total, "cursor": cursor }))
+    Ok(serde_json::json!({ "available": true, "rows": rows, "total": total, "cursor": end }))
 }
 
 /// `views.senders`: the senders of what the view finds with its sender rules
@@ -2125,7 +2118,7 @@ mod tests {
 
     fn evaluate_def(s: &Arc<DaemonState>, def: &ViewDef, accounts: &Value) -> u64 {
         let accounts: Vec<Account> = serde_json::from_value(accounts.clone()).unwrap();
-        super::evaluate(s, def, &accounts, &HashMap::new(), 0, None, &[]).unwrap()["total"].as_u64().unwrap()
+        super::evaluate(s, def, &accounts, &HashMap::new(), 0, None, None).unwrap()["total"].as_u64().unwrap()
     }
 
     async fn evaluate(s: &Arc<DaemonState>, def: Value) -> Value {
@@ -2962,6 +2955,45 @@ mod tests {
             if cursor.is_null() || pages > 5 { break; }
         }
         assert_eq!((pages, uids), (3, (1..=1234).rev().collect::<Vec<u64>>()));
+    }
+
+    /// The page after a row starts after that row, whatever left the view since:
+    /// mail read under the Unread filter, or deleted. An offset skipped as many
+    /// unread messages as had been read. A page that is exactly the last one
+    /// points no further, and a cursor of another shape starts from the top.
+    #[tokio::test]
+    async fn the_next_page_skips_nothing_when_listed_mail_left_the_view() {
+        let s = st();
+        let conn = index_db::open(&s.data_dir).unwrap();
+        let p = mailvault_core::maildir::INFO_PREFIX;
+        for uid in 1..=30u32 {
+            seed(&conn, uid, &format!("{uid}{p}.eml"), "Bulk", false, &format!("<m{uid}@x.test>"));
+            // Three messages a second, so a page ends between equal dates.
+            conn.execute("UPDATE messages SET date_utc = ?2 WHERE uid = ?1", rusqlite::params![uid, uid / 3]).unwrap();
+        }
+        index_db::meta_set(&conn, index_db::FIRST_PASS_DONE, "1").unwrap();
+        *lock(&s.search_index.db) = Some(conn);
+        let accounts = json!([{ "accountId": "a", "address": "me@x.test", "knownMailboxes": ["INBOX"] }]);
+        let ask = |cursor: Value| {
+            let mut params = json!({ "def": {}, "accounts": accounts, "onlyUnread": true, "limit": 10 });
+            if !cursor.is_null() { params["cursor"] = cursor; }
+            call(&s, "views.evaluate", params)
+        };
+        let uids = |page: &Value| page["rows"].as_array().unwrap().iter().map(|r| r["uid"].as_u64().unwrap()).collect::<Vec<_>>();
+        let first = ask(Value::Null).await;
+        assert_eq!(uids(&first), (21..=30).rev().collect::<Vec<u64>>());
+        {
+            let guard = lock(&s.search_index.db);
+            let conn = guard.as_ref().unwrap();
+            conn.execute("UPDATE messages SET flags = 'S', filename = uid || ?1 WHERE uid > 26", [format!("{p}S.eml")]).unwrap();
+            conn.execute("DELETE FROM messages WHERE uid = 25", []).unwrap();
+        }
+        let second = ask(first["cursor"].clone()).await;
+        assert_eq!(uids(&second), (11..=20).rev().collect::<Vec<u64>>());
+        assert_eq!(second["total"], 25, "the whole view's, not what is left of it");
+        let third = ask(second["cursor"].clone()).await;
+        assert_eq!((uids(&third), &third["cursor"]), ((1..=10).rev().collect::<Vec<u64>>(), &Value::Null));
+        assert_eq!(uids(&ask(json!([10])).await)[0], 26, "an offset kept by an older version");
     }
 
     /// A count of zero is a claim about the mail. While the index cannot

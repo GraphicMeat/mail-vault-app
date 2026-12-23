@@ -550,3 +550,25 @@ fn an_unread_mail_older_than_the_window_counts_off_its_folder_when_read() {
         assert_eq!(unread(), want, "uid {uid}");
     }
 }
+
+/// Mail read or gone since the page before never makes the next page skip a message.
+#[test]
+fn the_next_page_starts_after_the_last_row_whatever_left_the_view() {
+    let ids: Vec<String> = (1..=120).map(|uid| format!("<{uid}@x>")).collect();
+    let mail: Vec<Mail> = (1..=120).map(|uid| ("acc_a", "INBOX", uid, "bulk", "ann@x.test", 121 - uid, false, false, false, ids[uid as usize - 1].as_str())).collect();
+    let (_tmp, e) = seeded(&[("acc_a", "imap")], &[("acc_a", "INBOX", None)], &mail);
+    let of = |v: &Value| uids(v).into_iter().map(|(_, uid)| uid).collect::<Vec<_>>();
+    let first = eval(&e, json!({ "def": {}, "onlyUnread": true }));
+    assert_eq!(of(&first), (71..=120).rev().collect::<Vec<u64>>());
+    e.rpc("mobile.actions.apply", json!({ "accountId": "acc_a", "folder": "INBOX", "uids": [118, 119, 120], "kind": "seen" })).unwrap();
+    e.rpc("mobile.actions.apply", json!({ "accountId": "acc_a", "folder": "INBOX", "uids": [117], "kind": "delete" })).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while eval(&e, json!({ "def": {}, "onlyUnread": true }))["total"] != 116 {
+        assert!(Instant::now() < deadline, "the changes never reached the view");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let second = eval(&e, json!({ "def": {}, "onlyUnread": true, "cursor": first["cursor"] }));
+    assert_eq!((of(&second), &second["total"]), ((21..=70).rev().collect::<Vec<u64>>(), &json!(116)));
+    let third = eval(&e, json!({ "def": {}, "onlyUnread": true, "cursor": second["cursor"] }));
+    assert_eq!((of(&third), &third["cursor"]), ((1..=20).rev().collect::<Vec<u64>>(), &Value::Null));
+}

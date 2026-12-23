@@ -191,6 +191,7 @@ pub fn request_for(def: &ViewDef, account: &ViewAccount, keys: &HashMap<String, 
         one_per_message: true,
         limit: None,
         offset: 0,
+        after: None,
     }
 }
 

@@ -35,7 +35,7 @@
 //! - `mobile.views.evaluate {viewId | def, cursor?, folder?}` -> `{available, rows, total, cursor}`
 //!   (`folder`: a `views.folders` row's targets, `{accountId: path}`, narrows the view to it): list
 //!   rows (plus `accountId` and `folder`), newest first across accounts, [`PAGE`] index hits a page;
-//!   `cursor` is null at the end. `available: false` (with `reason: "unavailable"`, no rows) when
+//!   `cursor` is where the page ended (core `PageKey`), null at the end. `available: false` (with `reason: "unavailable"`, no rows) when
 //!   the phone has no search index this run.
 //! - `mobile.views.setHidden {viewIds: [id] | null}` -> `{available, members: {accountId: {folder:
 //!   {uids, unread}}}}`: desktop's Hide view mail (`views.hidden_members`). Every message the
@@ -333,33 +333,21 @@ pub(crate) fn evaluate(engine: &Engine, params: Value) -> Result<Value, RpcError
         requests_all.extend(requests(engine, &def, &on, &keys)?);
     }
     let requests = requests_all;
-    // Where each request's hits stand: a page takes the newest hits across requests, so each
-    // request moves on by the hits of its own the page took.
-    let mut offsets: Vec<usize> = params
-        .get("cursor")
-        .and_then(Value::as_array)
-        .map(|o| o.iter().map(|v| v.as_u64().unwrap_or(0) as usize).collect())
-        .filter(|o: &Vec<usize>| o.len() == requests.len())
-        .unwrap_or_else(|| vec![0; requests.len()]);
+    let after = query::PageKey::from_param(&params);
     let mut hits: Vec<(usize, query::SearchHit)> = Vec::new();
     let mut totals: Vec<usize> = Vec::with_capacity(requests.len());
     for (i, request) in requests.iter().enumerate() {
-        let request = query::SearchRequest { limit: Some(PAGE), offset: offsets[i], ..request.clone() };
+        let request = query::SearchRequest { limit: Some(PAGE + 1), after, ..request.clone() };
         let Some(page) = page_of(shared, &request)? else { return Ok(unavailable()) };
         totals.push(page.total as usize);
         hits.extend(page.hits.into_iter().map(|h| (i, h)));
     }
-    hits.sort_by(|(_, a), (_, b)| b.date_utc.cmp(&a.date_utc).then(b.row_id.cmp(&a.row_id)));
-    hits.truncate(PAGE);
-    for (i, _) in &hits {
-        offsets[*i] += 1;
-    }
-    let more = offsets.iter().zip(&totals).any(|(o, t)| o < t);
+    let (hits, end) = query::newest_page(hits, PAGE);
     let page: Vec<query::SearchHit> = hits.into_iter().map(|(_, h)| h).collect();
     let folders = crate::search::folder_paths(engine)?;
     let rows = crate::search::join_back(engine, &folders, &page)?;
     let total: usize = totals.iter().sum();
-    Ok(json!({ "available": true, "rows": rows, "total": total, "cursor": if more { json!(offsets) } else { Value::Null } }))
+    Ok(json!({ "available": true, "rows": rows, "total": total, "cursor": end }))
 }
 
 pub(crate) fn counts(engine: &Engine, _: Value) -> Result<Value, RpcError> {
