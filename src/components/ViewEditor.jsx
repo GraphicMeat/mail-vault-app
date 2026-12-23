@@ -44,14 +44,15 @@ export function ViewEditor({ view, onClose, onSaved, onDiscard, showPreview = tr
   }).then(found => (Array.isArray(found) ? found : []).map(sender => ({
     value: sender.address,
     label: sender.name ? pa(sender.name, 'name') : pa(sender.address, 'email'),
-    detail: [sender.name ? pa(sender.address, 'email') : '', sender.count].filter(Boolean).join(' · '),
+    detail: sender.name ? pa(sender.address, 'email') : undefined,
+    count: sender.count,
   }))).catch(() => []), [pa]);
   /// Words and phrases from the subjects and attachment names of the mail the
   /// view reads, most messages first, a page at a time.
   const suggestTerms = useCallback((prefix, offset, chosen) => daemonCall('views.suggest_terms', {
     prefix, accounts: chosen, offset, limit: TERM_PAGE,
   }).then(found => (Array.isArray(found) ? found : []).map(term => ({
-    value: term.term, label: term.term, detail: String(term.count),
+    value: term.term, label: term.term, count: term.count,
   }))).catch(() => []), []);
 
   const onGuard = useCallback(guard => useUnsavedStore.getState().setGuard(guard), []);

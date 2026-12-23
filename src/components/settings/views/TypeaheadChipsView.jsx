@@ -23,7 +23,7 @@ import { useT, useViewEnv } from './viewContext';
  * ArrowDown is pressed on its last option (a keyboard cannot scroll it).
  *
  * @param {Array<{key: string, label: string, color?: string, testId?: string}>} chips
- * @param {Array<{value: string, label: string, detail?: string, color?: string, testId?: string}>} options
+ * @param {Array<{value: string, label: string, detail?: string, count?: number, color?: string, testId?: string}>} options
  */
 export function TypeaheadChipsView({
   id, testId, label, placeholder, describedBy, value, onChange, options, onPick,
@@ -113,6 +113,7 @@ export function TypeaheadChipsView({
           {option.color && <span className="typeahead-dot" style={{ background: option.color }} aria-hidden="true" />}
           <span className="typeahead-label">{option.label}</span>
           {option.detail && <span className="typeahead-detail">{option.detail}</span>}
+          {option.count != null && <span className="typeahead-count">{option.count}</span>}
         </li>)}
       </ul>}
     </span>

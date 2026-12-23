@@ -238,11 +238,12 @@ export default function Views({ startNew = false, onStarted, onLeaveGuard }) {
     .then((reply) => (Array.isArray(reply?.senders) ? reply.senders : []).map((sender) => ({
       value: sender.address,
       label: sender.name || sender.address,
-      detail: [sender.name ? sender.address : '', sender.count].filter(Boolean).join(' · '),
+      detail: sender.name ? sender.address : undefined,
+      count: sender.count,
     })))
     .catch(() => []), []);
   const suggestTerms = useCallback((prefix, offset, accounts) => daemonCall('mobile.views.suggestTerms', { prefix, accounts, offset, limit: TERM_PAGE })
-    .then((reply) => (Array.isArray(reply?.terms) ? reply.terms : []).map((term) => ({ value: term.term, label: term.term, detail: String(term.count) })))
+    .then((reply) => (Array.isArray(reply?.terms) ? reply.terms : []).map((term) => ({ value: term.term, label: term.term, count: term.count })))
     .catch(() => []), []);
   /// The preview: the definition run over the phone's index, its first page (`limit` rows).
   const preview = useCallback(async (def, limit) => {

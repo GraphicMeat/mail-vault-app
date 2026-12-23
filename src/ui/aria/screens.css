@@ -34,6 +34,33 @@
   width: clamp(240px, var(--trigger-width), min(500px, 90vw));
   max-height: 320px;
 }
+/* A long address wraps or ends in an ellipsis; the list never scrolls sideways. */
+.review-options [role='option'] {
+  gap: 12px;
+}
+.review-options [role='option'] > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A word box's suggestions: as wide as their text, up to the room there is. */
+.review-typeahead.review-options.review-popover {
+  width: max-content;
+  min-width: min(var(--trigger-width), 90vw);
+  max-width: min(500px, 90vw);
+}
+.review-typeahead-text > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-typeahead-count {
+  flex: none;
+  white-space: nowrap;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--mail-text-muted);
+}
 .review-detail {
   display: block;
   font-size: 12px;

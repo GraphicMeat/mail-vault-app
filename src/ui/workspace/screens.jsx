@@ -372,7 +372,7 @@ export const TypeaheadChipsView = function TypeaheadChipsView({
             />
             <Popover
               boundaryElement={import.meta.env.ARIA_PHONE ? document.getElementById('root') : undefined}
-            className="review-popover review-options"
+            className="review-popover review-options review-typeahead"
               onScroll={(e) => {
                 const el = e.currentTarget;
                 if (el.scrollTop + el.clientHeight >= el.scrollHeight - 4) onLoadMore?.();
@@ -381,8 +381,11 @@ export const TypeaheadChipsView = function TypeaheadChipsView({
               <ListBox>
                 {(o) => (
                   <ListBoxItem id={o.value} textValue={o.label} data-testid={o.testId}>
-                    {o.label}
-                    {o.detail && <Text className="review-detail">{o.detail}</Text>}
+                    <Text className="review-typeahead-text">
+                      <Text>{o.label}</Text>
+                      {o.detail && <Text className="review-detail">{o.detail}</Text>}
+                    </Text>
+                    {o.count != null && <Text className="review-typeahead-count">{o.count}</Text>}
                   </ListBoxItem>
                 )}
               </ListBox>

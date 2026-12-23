@@ -126,6 +126,7 @@
 .typeahead-list [role="option"][data-active="true"] { background: var(--mail-surface-hover); }
 .typeahead-label, .typeahead-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .typeahead-detail { color: var(--mail-text-muted); font-size: 12px; }
+.typeahead-count { flex: none; margin-left: auto; color: var(--mail-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 @media (max-width: 680px) { :is(.settings-window, .mv-shared-ui) .views-settings { padding: 16px; } }
 .mail-list-with-timeline { padding-left: 46px; }
 body[data-auxiliary-window="settings"] .fixed:has(.settings-window) { padding: 0; }
