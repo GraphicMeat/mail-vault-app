@@ -1,0 +1,50 @@
+{
+  "title": "Make a tag in the search box's Tags sheet",
+  "covers": {
+    "src/components/SearchBar.jsx": "26-430f3993f59fee26348a"
+  },
+  "desktop": {
+    "route": "panel=search",
+    "steps": [
+      {
+        "selector": "[data-testid=search-tags-button]",
+        "action": "click"
+      },
+      {
+        "selector": ".search-new-tag input",
+        "action": "fill",
+        "value": "Zebra"
+      },
+      {
+        "selector": ".search-new-tag button",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "dialog.desk-sheet .desk-pick-tag:has-text(\"Zebra\")",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "panel=search",
+    "steps": [
+      {
+        "selector": "[data-testid=search-tags-button]",
+        "action": "click"
+      },
+      {
+        "selector": ".search-new-tag input",
+        "action": "fill",
+        "value": "Zebra"
+      },
+      {
+        "selector": ".search-new-tag button",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "dialog.desk-sheet .desk-pick-tag:has-text(\"Zebra\")",
+      "state": "visible"
+    }
+  }
+}

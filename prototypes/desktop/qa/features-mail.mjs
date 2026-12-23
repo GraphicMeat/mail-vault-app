@@ -259,7 +259,7 @@ export function register({ test, mock }) {
     launch,
     'Removed Proofs from one message and checked the other tagged message stayed tagged.',
     async ({ f, wait }) => {
-      const labels = f.getByRole('button', { name: 'Remove label Proofs' });
+      const labels = f.getByRole('button', { name: 'Remove tag Proofs' });
       await labels.first().waitFor();
       assert.equal(await labels.count(), 2);
       await labels.first().click();

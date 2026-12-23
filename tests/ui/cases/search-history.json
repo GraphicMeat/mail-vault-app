@@ -1,7 +1,7 @@
 {
   "title": "Find and reuse a recent search",
   "covers": {
-    "src/ui/mail/SearchTools.jsx": "17-115b2556ee5d27f0721c"
+    "src/ui/mail/SearchTools.jsx": "21-b9cb10f3ff6d4b437dee"
   },
   "desktop": {
     "route": "panel=search",

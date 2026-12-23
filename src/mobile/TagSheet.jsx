@@ -1,4 +1,4 @@
-// The viewer's local labels (desktop's tags): More > Apply local label opens this sheet over the
+// The viewer's local labels (desktop's tags): More > Apply tag opens this sheet over the
 // message. The labels it carries are desktop's chips, each removable; every other label is a tap
 // to apply; a name typed below makes a label (or finds the one of that name) and applies it. All
 // through the phone's tag cache (tags.js), so the list row and the chips follow at once.

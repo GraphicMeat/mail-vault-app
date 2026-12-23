@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Local labels (desktop's tags) on the phone: desktop's chips on a list row and in the viewer,
-// More > Apply local label's sheet (apply, make, remove), and desktop's label list on the Quick
+// More > Apply tag's sheet (apply, make, remove), and desktop's label list on the Quick
 // actions page, all over `mobile.tags.*` (engine tags.rs). With no label at all, no row asks.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import React from 'react';

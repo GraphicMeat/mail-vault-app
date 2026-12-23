@@ -147,7 +147,7 @@ describe('QuickActionsSettings', () => {
     const rows = frame.getAllByTestId('email-row');
     expect(rows.map(row => row.dataset.uid)).toEqual(['7', '8', '9']);
 
-    fireEvent.click(frame.getByRole('button', { name: 'Remove label Follow up' }));
+    fireEvent.click(frame.getByRole('button', { name: 'Remove tag Follow up' }));
     fireEvent.click(within(rows[1]).getByTestId('star-toggle'));
     fireEvent.click(within(rows[2]).getByRole('checkbox'));
     fireEvent.click(rows[0]);

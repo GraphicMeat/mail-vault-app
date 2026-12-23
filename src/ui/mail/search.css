@@ -270,6 +270,29 @@ html[data-shell='mobile'] #mail-search-panel .desk-search-links button {
 .search-sheet-field:focus-within {
   outline: 2px solid var(--mail-accent-text);
 }
+.search-new-tag {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+.search-new-tag input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 9px 14px;
+  background: var(--desk-group);
+  border-radius: 12px;
+}
+.search-new-tag button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--mail-border);
+  border-radius: 12px;
+  font-weight: 600;
+}
+.search-new-tag button:disabled {
+  opacity: 0.5;
+}
 .desk-group[data-testid='search-operators-panel'] small {
   color: var(--mail-text-muted);
   display: block;

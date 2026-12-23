@@ -45,6 +45,43 @@ function TagName({ tag }) {
   );
 }
 
+function NewTag({ onCreate }) {
+  const t = useT();
+  const [name, setName] = useState('');
+  const [state, setState] = useState(null); // 'busy' | 'failed'
+  const create = async (event) => {
+    event.preventDefault();
+    const typed = name.trim();
+    if (!typed || state === 'busy') return;
+    setState('busy');
+    try {
+      await onCreate(typed);
+      setName('');
+      setState(null);
+    } catch {
+      setState('failed');
+    }
+  };
+  return (
+    <>
+      <form className="search-new-tag" onSubmit={create}>
+        <input
+          type="text"
+          maxLength={80}
+          aria-label={t('autoTag.newTagPlaceholder')}
+          placeholder={t('autoTag.newTagPlaceholder')}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <button type="submit" disabled={!name.trim() || state === 'busy'}>
+          {t('autoTag.newTag')}
+        </button>
+      </form>
+      {state === 'failed' && <p role="alert">{t('autoTag.newTagFailed')}</p>}
+    </>
+  );
+}
+
 export function SearchShortcuts({
   draft,
   tags,
@@ -61,6 +98,7 @@ export function SearchShortcuts({
   inputRef,
   popular,
   labels,
+  onCreateTag,
 }) {
   const [sheet, setSheet] = useState(null);
   const [pending, setPending] = useState(tags);
@@ -241,6 +279,7 @@ export function SearchShortcuts({
                 })}
           </div>
           {!choices.length && <p>{filter ? deskText('No matches') : emptyLabel}</p>}
+          {!fromHistory && <NewTag onCreate={onCreateTag} />}
           {fromHistory && !filter && popular && (
             <div
               className="desk-popular-filters"

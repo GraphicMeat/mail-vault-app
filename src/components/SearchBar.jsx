@@ -169,6 +169,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
   const suggestMailboxes = useMemo(() => (suggestScopeKey ? suggestScopeKey.split('\n') : []), [suggestScopeKey]);
   const indexSuggestions = useSearchSuggestions(suggestAccounts.length ? draft : '', suggestAccounts, suggestMailboxes);
   const labels = useTagStore(s => s.tags);
+  const createTag = useTagStore(s => s.createTag);
   const suggestions = useTagChoices(draft, tags, indexSuggestions, labels);
   const [helpAnchor, setHelpAnchor] = useState(null);
   const [hintVisible, setHintVisible] = useState(false);
@@ -580,6 +581,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
           <SearchShortcuts {...{ draft, tags, setDraft, searchActive, searchFilters,
               searchHistory, handleHistorySelect, removeSearchFromHistory, clearSearchHistory,
               handleTagsChange, locationPicker, inputRef, labels }}
+              onCreateTag={createTag}
               removeFilters={patch => { setSearchFilters(patch); performSearch(); }}
               popular={popularFilters.length > 0 && popularFiltersSection} />
             {helpAnchor && <SearchOperators onClose={closeHelp} apply={insertExample}
