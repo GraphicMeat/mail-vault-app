@@ -131,8 +131,15 @@ export const SearchableChoice = function SearchableChoice({ label, value, option
       const key = String(value ?? '');
       const choices = options.filter((o) => String(o.value) !== '');
       if (key && !choices.some((o) => String(o.value) === key)) choices.push({ value: key, label: key });
+      // React Aria looks a just-typed value up before its option exists and empties the field; the
+      // next blur would then drop the value.
+      const shown = String(choices.find((o) => String(o.value) === key)?.label ?? '');
+      const [text, setText] = React.useState(shown);
+      React.useEffect(() => setText(shown), [shown]);
       return (
         <ComboBox
+          inputValue={text}
+          onInputChange={setText}
           className="review-combo"
           aria-label={label}
           selectedKey={key || null}

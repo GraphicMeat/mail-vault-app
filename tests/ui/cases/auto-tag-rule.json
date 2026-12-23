@@ -1,0 +1,69 @@
+{
+  "title": "Picking a rule's tag, and typing its sender domain on a phone",
+  "covers": {
+    "src/ui/workspace/controls.jsx": "9-690d699509087f6a4cca"
+  },
+  "desktop": {
+    "route": "settings=auto-tags&thread=none",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-auto-tags] button:has-text(\"New rule\")",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=settings-auto-tags] .settings-editor-field input[type=text] >> nth=0",
+        "action": "fill",
+        "value": "Boarding passes"
+      },
+      {
+        "selector": "[data-testid=settings-auto-tags] textarea >> nth=0",
+        "action": "fill",
+        "value": "Boarding passes from airlines"
+      },
+      {
+        "selector": "[data-testid=settings-auto-tags] .review-combo button >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[role=option] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=settings-auto-tags] button:has-text(\"Save\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=settings-auto-tags] .auto-tag-rule:has-text(\"Boarding passes\")",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=auto-tags&thread=none",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-auto-tags] button:has-text(\"New rule\")",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=settings-auto-tags] button:has-text(\"Narrow it down\")",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=settings-auto-tags] input[placeholder=\"From domain\"]",
+        "action": "fill",
+        "value": "airline.test"
+      },
+      {
+        "selector": "[data-testid=settings-auto-tags] textarea >> nth=0",
+        "action": "fill",
+        "value": "Boarding passes"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=settings-auto-tags] input[placeholder=\"From domain\"]",
+      "state": "value",
+      "value": "airline.test"
+    }
+  }
+}

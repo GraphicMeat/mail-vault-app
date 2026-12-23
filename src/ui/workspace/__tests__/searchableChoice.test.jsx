@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React, { useState } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 globalThis.CSS ??= {};
@@ -39,4 +39,33 @@ it.each([
   fireEvent.click(input);
   await settle();
   expect(screen.queryByRole('listbox')).not.toBeNull();
+});
+
+// Auto Tags > From domain: a typed sender was dropped as the field lost focus.
+describe.each(['', 'true'])('a typed value (ARIA_PHONE=%j)', (phone) => {
+  it('stays when the field is left', async () => {
+    vi.stubEnv('ARIA_PHONE', phone);
+    const seen = [];
+    function Form() {
+      const [value, setValue] = React.useState('');
+      return <><SearchableChoice label="From domain" placeholder="From domain" value={value} options={[{ value: 'a.test', label: 'a.test' }]} create
+        onChange={(next) => { seen.push(next); setValue(next); }} /><textarea /></>;
+    }
+    const { container } = render(<Form />);
+    const input = container.querySelector('input');
+    await act(async () => { input.focus(); });
+    await act(async () => { fireEvent.change(input, { target: { value: 'airline.test' } }); });
+    await act(async () => { container.querySelector('textarea').focus(); });
+    expect(seen).toEqual(['airline.test']);
+    expect(input.value).toBe('airline.test');
+    // Leaving it again keeps it; emptying it clears it.
+    await act(async () => { input.focus(); });
+    await act(async () => { container.querySelector('textarea').focus(); });
+    expect(seen).toEqual(['airline.test']);
+    await act(async () => { input.focus(); });
+    await act(async () => { fireEvent.change(input, { target: { value: '' } }); });
+    await act(async () => { container.querySelector('textarea').focus(); });
+    expect([seen.at(-1), input.value]).toEqual(['', '']);
+    vi.unstubAllEnvs();
+  });
 });

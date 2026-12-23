@@ -3,7 +3,7 @@
   "covers": {
     "src/components/settings/FieldsSettings.jsx": "1-48547cefee15a56051fa",
     "src/components/settings/views/FieldsView.jsx": "24-4b4c238a1c7295f74bd7",
-    "src/ui/workspace/screens.jsx": "23-5e829872fe9f62c6aed1"
+    "src/ui/workspace/screens.jsx": "23-50ab1303960abeb47764"
   },
   "desktop": {
     "route": "settings=mail-preferences&section=fields",
