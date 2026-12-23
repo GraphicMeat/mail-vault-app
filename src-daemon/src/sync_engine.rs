@@ -627,8 +627,9 @@ impl SyncEngine {
     /// their headers are cached, before the flag step and the reconcile — on
     /// a 4000-message INBOX whose counts disagree, the reconcile alone took
     /// 51 s, and the new message waited behind it. The IDLE watcher's sync:
-    /// the app's own `sync.now` reports through its result, and publishing
-    /// there too would be a second banner for one message.
+    /// the app's own `sync.now` reports through its result, and counting them
+    /// there too would be a second banner for one message. It still tells the
+    /// lists to repaint, with a record that counts none.
     pub async fn sync_account_announcing(&self, account: &SyncAccount, mailbox: &str) -> SyncResult {
         self.sync_account_with(account, mailbox, true).await
     }
@@ -1102,8 +1103,12 @@ impl SyncEngine {
         // below — see `sync_account_announcing`. The headers go in first, so
         // the app's repaint finds the rows; the meta waits for the end as
         // before, so a sync that fails later is retried from the same place.
+        // A folder just opened (`sync.now`) and a refresh report the arrivals
+        // when they end, so this record counts none: the lists read the cache
+        // again, no banner.
         let mut announced = false;
-        if announce && arrivals > 0 {
+        let written = arrivals > 0;
+        if written {
             let headers = new_headers.clone();
             let seed = seed.clone();
             cache_io(&io, move |io| io.write_bound_headers(&headers, &seed, fetched_validity)).await?;
@@ -1111,14 +1116,15 @@ impl SyncEngine {
                 if let Some(state) = self.daemon.get().and_then(|weak| weak.upgrade()) {
                     if let Some(source) = crate::sync_observation::complete_ticket_in_mailbox(
                         &state, evidence, mailbox).await {
+                        let counted = if announce { arrival_uids.clone() } else { Vec::new() };
                         announced = crate::sync_observation::publish_sources(&state, evidence,
-                            vec![(source, arrival_uids.clone(), 0)]).await.is_ok();
+                            vec![(source, counted, 0)]).await.is_ok() && announce;
                     }
                 }
             } else {
                 // Standalone engine callers keep the original unqualified API.
-                self.note_change(account_id, mailbox, arrivals, 0);
-                announced = true;
+                self.note_change(account_id, mailbox, if announce { arrivals } else { 0 }, 0);
+                announced = announce;
             }
         }
 
@@ -1256,7 +1262,7 @@ impl SyncEngine {
 
         let new_count = new_headers.len();
         cache_io(&io, move |io| {
-            if !new_headers.is_empty() && !announced {
+            if !new_headers.is_empty() && !written {
                 io.write_bound_headers(&new_headers, &seed, fetched_validity)?;
             }
             let identity = imap::NativeHeaderIdentity { uid_validity: fetched_validity, ..seed.identity };

@@ -1069,6 +1069,40 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The same stall behind a folder the user just opened (`sync.now`): the
+    /// newest rows are cached and the lists told to read them again at once.
+    /// No banner is counted: the user is looking at the folder.
+    #[tokio::test]
+    async fn an_opened_folder_shows_its_newest_mail_before_a_slow_reconcile_finishes() {
+        let dir = scratch_dir("open_early");
+        let server = MockImap::start(
+            Scenario::new()
+                .mailbox(synthetic_mailbox("INBOX", 2))
+                .fault(Trigger::with("FETCH", "1:* (UID FLAGS)"), Action::Delay(Duration::from_secs(3))),
+        );
+        let engine = Arc::new(engine_for(&dir));
+        let account = account_for(&server);
+        engine.sync_account(&account, "INBOX").await;
+        add_message(&server, "Subject: newest\r\n\r\nx");
+
+        let g0 = engine.change_gen();
+        let ticket = engine.begin("acc1", "INBOX");
+        let (e2, a2) = (Arc::clone(&engine), account.clone());
+        let sync = tokio::spawn(async move { e2.run_ticket(ticket, &a2, "INBOX").await });
+
+        let (g, recs) = engine.wait_changes(g0, 2_000).await;
+        assert!(g > g0, "the lists hear of the new row while the UID listing is still stalled");
+        assert_eq!((recs[0].new_emails, recs[0].arrival_uids.len()), (0, 0), "a repaint, not a banner");
+        assert_eq!(cached(&engine), 3, "and the row is there to read");
+        assert!(!sync.is_finished(), "the sync itself is still reconciling");
+
+        let result = sync.await.unwrap();
+        assert!(result.success && !result.announced, "the caller still hears of the arrival");
+        assert_eq!(result.arrival_uids.len(), 1);
+        assert_eq!(engine.change_gen(), g, "told once");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// "Downloaded the moment they are received": the body lands in the vault
     /// as the cache copy an opened message gets (`<uid>:2,.eml`, no `A`), and
     /// the search index finds it by its text.

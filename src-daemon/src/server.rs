@@ -3575,6 +3575,47 @@ mod tests {
                 "a retained old-source record cannot recount or notify after replacement: {stale:?}");
         }
 
+        /// A launch refresh of a large mailbox lists every uid for most of a
+        /// minute: its newest rows reach the lists first, and its banner is
+        /// still raised once.
+        #[tokio::test]
+        async fn a_refresh_shows_its_newest_mail_before_a_slow_reconcile_finishes() {
+            let _env_lock = crate::credentials::test_env_lock().lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let _env = CredentialsEnv::capture();
+            let dir = tempfile::tempdir().unwrap();
+            let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1))
+                .fault(mock_imap::Trigger::with("FETCH", "1:* (UID FLAGS)"),
+                    mock_imap::Action::Delay(std::time::Duration::from_secs(3))));
+            let state = DaemonState::for_test(dir.path().to_path_buf(), dir.path().to_path_buf(), true);
+            let account = bind_account(&state, &server);
+            seed_refresh_imap(&state, account).await;
+            let since = state.sync_engine.change_gen();
+            append_refresh_imap(&server, "Newest");
+            let accepted = boxed_request(&state, req("sync.refresh", json!({
+                "requestId":"newest-first","accountId":"acc1","mailbox":"INBOX","reason":"manual",
+            }))).await;
+            assert!(accepted.error.is_none());
+            let early = boxed_request(&state, req("sync.events", json!({
+                "since":since,"timeoutMs":2000,
+            }))).await.result.unwrap();
+            assert_eq!(early["changes"].as_array().unwrap().len(), 1,
+                "the lists hear of the row while the listing is stalled: {early:?}");
+            assert_eq!(early["changes"][0]["newEmails"], json!(0));
+            assert!(early["changes"][0]["sourceRef"].is_string(), "bound to its source: {early:?}");
+            assert_eq!(refresh_cached_headers(&state, "acc1", "INBOX").unwrap()["totalCached"], json!(2));
+            let status = boxed_request(&state, req("sync.refresh_status", json!({
+                "requestId":"newest-first",
+            }))).await.result.unwrap();
+            assert_eq!(status["receipts"][0]["status"], json!("running"));
+            assert_eq!(terminal_refresh(&state, "newest-first").await["status"], json!("complete"));
+            let done = boxed_request(&state, req("sync.events", json!({
+                "since":early["gen"],"timeoutMs":0,
+            }))).await.result.unwrap();
+            assert_eq!(done["changes"][0]["arrivalUids"], json!([2]));
+            assert_eq!(done["notifications"].as_array().unwrap().len(), 1, "one banner: {done:?}");
+        }
+
         #[tokio::test]
         async fn s4_proved_uid_without_exact_header_uses_generic_folder_notice() {
             let _env_lock = crate::credentials::test_env_lock().lock()
@@ -3936,7 +3977,8 @@ mod tests {
                 "since":since,"timeoutMs":1000,
             }))).await.result.unwrap();
             let change = reply["changes"].as_array().unwrap().iter()
-                .find(|row| row["accountId"] == json!("acc1") && row["mailbox"] == json!("INBOX"))
+                .find(|row| row["accountId"] == json!("acc1") && row["mailbox"] == json!("INBOX")
+                    && row["newEmails"] != json!(0))
                 .expect("the real batch must publish its INBOX change");
             assert_eq!(change["newEmails"], json!(2));
             let sorted_uids = |value: &Value| {
@@ -4780,7 +4822,6 @@ mod tests {
             let account = bind_account(&state, &server);
             seed_refresh_imap(&state, account).await;
             append_refresh_imap(&server, "held before publication");
-            let before = state.sync_engine.change_gen();
             let (entered, release) = crate::refresh_worker::test_hold_before_publication(&state);
             let accepted = boxed_request(&state, req("sync.refresh", json!({
                 "requestId":"imap-stale-publication", "accountId":"acc1",
@@ -4790,6 +4831,7 @@ mod tests {
             tokio::time::timeout(std::time::Duration::from_secs(10), entered)
                 .await.expect("real native write must reach final publication gate")
                 .expect("publication gate must signal");
+            let before = state.sync_engine.change_gen();
             let written = refresh_cached_headers(&state, "acc1", "INBOX").unwrap();
             assert_eq!(written["totalCached"], json!(2),
                 "the provider header must be saved before the final source gate");
@@ -5050,7 +5092,6 @@ mod tests {
             seed_refresh_imap(&state, account).await;
             let _ = state.auto_tag_worker.notify.notified().now_or_never();
             append_refresh_imap(&server, "held after effect read");
-            let before_gen = state.sync_engine.change_gen();
             let (entered, release) = crate::refresh_worker::test_hold_after_effect_read(&state);
             let request_id = format!("r3-late-{mode}");
             let accepted = boxed_request(&state, req("sync.refresh", json!({
@@ -5060,6 +5101,7 @@ mod tests {
             tokio::time::timeout(std::time::Duration::from_secs(10), entered).await
                 .expect("actual refresh must finish effect read before test mutation")
                 .expect("post-effect gate signal");
+            let before_gen = state.sync_engine.change_gen();
             let written = refresh_cached_headers(&state, "acc1", "INBOX").unwrap();
             assert_eq!(written["totalCached"], json!(2), "real provider write must precede race gate");
             match mode {
