@@ -114,7 +114,22 @@ class MvNativePlugin: Plugin, QLPreviewControllerDataSource, QLPreviewController
   /// (the shell registers the plugin at the end of its setup): Store.swift.
   public override func load(webview: WKWebView) {
     if #available(iOS 16.0, *) { MvStore.start() }
+    keyBarObserver = NotificationCenter.default.addObserver(
+      forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main
+    ) { [weak webview] note in
+      guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+        end.height < MvNativePlugin.screenKeyboard
+      else { return }
+      webview?.evaluateJavaScript("window.dispatchEvent(new Event('mv-key-bar'))", completionHandler: nil)
+    }
   }
+
+  /// A hardware keyboard types: iOS shows only its bar (previous, next, done), over the foot of
+  /// the page, and WebKit tells the page nothing. The page hears it here, as `mv-key-bar`
+  /// (src/preview/phoneViewport.js): the keyboard "shown" then has no height, or on an iPad that
+  /// of its bar. Anything this high is a screen keyboard.
+  private static let screenKeyboard: CGFloat = 150
+  private var keyBarObserver: NSObjectProtocol?
 
   /// The controller to present from: the root's topmost presented controller. Nil while anything
   /// is still animating in or out, since UIKit then refuses a presentation with only a console

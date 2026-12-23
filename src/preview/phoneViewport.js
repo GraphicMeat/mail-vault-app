@@ -3,7 +3,9 @@
 // While a hardware keyboard types, iOS draws its own bar (previous, next, done) over the foot of the
 // page and reports nothing: the viewport stays full. So a text field with no keyboard KEYBOARD_MS
 // after a tap in it means the bar, and so does one in focus once a key was pressed with no keyboard
-// on screen (`data-hardware-keys`). A field only a script focused brings neither keyboard nor bar.
+// on screen (`data-hardware-keys`), or the shell saw the bar itself (`mv-key-bar`,
+// MvNativePlugin.swift): with such a keyboard a field only a script focused brings the bar too,
+// without one it brings nothing.
 // Android draws none.
 const KEY_BAR = 62;
 const KEYBOARD_MS = 600;
@@ -181,11 +183,13 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     clearTimeout(settle);
     settle = setTimeout(settled, KEYBOARD_MS);
   };
-  const pressed = (event) => {
-    if (root.hasAttribute('data-hardware-keys') || event.isComposing || /^(Unidentified|Process|Escape)$/.test(event.key)
-      || root.clientHeight - viewport.height > 100) return;
+  const hardware = () => {
+    if (root.hasAttribute('data-hardware-keys') || root.clientHeight - viewport.height > 100) return;
     root.setAttribute('data-hardware-keys', '');
     settled();
+  };
+  const pressed = (event) => {
+    if (!event.isComposing && !/^(Unidentified|Process|Escape)$/.test(event.key)) hardware();
   };
   // Back from the background: the keyboard went and a pan ended while the page was
   // suspended, often with no viewport event after it. A stale pan or height
@@ -195,6 +199,7 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
   root.ownerDocument.addEventListener('visibilitychange', visible);
   window.addEventListener('pageshow', update);
   window.addEventListener('resize', resize);
+  window.addEventListener('mv-key-bar', hardware);
   root.addEventListener('focusin', revealFocus);
   root.addEventListener('focusin', focusMoved);
   root.addEventListener('focusout', focusMoved);
@@ -210,6 +215,7 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     root.ownerDocument.removeEventListener('visibilitychange', visible);
     window.removeEventListener('pageshow', update);
     window.removeEventListener('resize', resize);
+    window.removeEventListener('mv-key-bar', hardware);
     clearTimeout(settle);
     clearTimeout(gone);
     clearTimeout(rest);

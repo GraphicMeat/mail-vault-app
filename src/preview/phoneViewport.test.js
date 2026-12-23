@@ -136,6 +136,31 @@ it('leaves no room for a bar before a tap or a key says a hardware keyboard type
   page.stop();
 });
 
+// Forward opens a letter with To in focus: with a hardware keyboard iOS shows the bar at once, over
+// Send, and before any key. The shell says so (MvNativePlugin.swift).
+it('leaves room for the bar the shell reports, before a tap or a key', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const page = typingPage();
+  const bar = () => page.root.hasAttribute('data-key-bar');
+  const shown = () => window.dispatchEvent(new Event('mv-key-bar'));
+  page.field('to').focus();
+  shown();
+  vi.advanceTimersByTime(700);
+  expect([bar(), page.frame()[0]]).toEqual([true, '607px']);
+  page.field('to').blur();
+  vi.advanceTimersByTime(60);
+  expect(bar()).toBe(false);
+  // A late report leaves a screen keyboard alone, and none is heard once stopped.
+  page.field('to').focus();
+  page.set({ height: 340 });
+  shown();
+  expect(page.root.hasAttribute('data-hardware-keys')).toBe(false);
+  page.set({ height: 669 });
+  page.stop();
+  shown();
+  expect(page.root.hasAttribute('data-hardware-keys')).toBe(false);
+});
+
 it('keeps the page above the bar iOS shows with a hardware keyboard', () => {
   vi.useFakeTimers();
   const viewport = Object.assign(new EventTarget(), { height: 874, offsetTop: 0, scale: 1 });
