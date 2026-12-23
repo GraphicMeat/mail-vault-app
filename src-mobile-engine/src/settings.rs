@@ -41,6 +41,8 @@ pub(crate) const DESKTOP_SETTINGS_APPLIED_AT: &str = "desktopSettingsAppliedAt";
 pub(crate) enum Kind {
     Bool,
     OneOf(&'static [&'static str]),
+    /// One of [`APP_FONTS`], or `google:` and a catalogue family.
+    AppFont,
     Int(i64, i64),
     /// A string of at most this many characters.
     Text(usize),
@@ -104,8 +106,8 @@ pub(crate) const ACCOUNT_GROUPS_MAX_BYTES: usize = 32 * 1024;
 pub(crate) const SWIPES: &[&str] = &["toggleRead", "delete", "flag", "move", "none", "star", "archive"];
 /// Desktop's `TEXT_SCALES` (`src/utils/appFont.js`).
 pub(crate) const TEXT_SCALES: &[f64] = &[0.9, 1.0, 1.1, 1.25, 1.5];
-/// Desktop's bundled `APP_FONTS` ids (`src/utils/appFont.js`): every one ships with the app. A
-/// downloaded Google font (`google:<Family>`) is not one: the phone fetches no fonts.
+/// Desktop's bundled `APP_FONTS` ids (`src/utils/appFont.js`): every one ships with the app.
+/// `google:<Family>` is one the user downloaded (`fonts.rs`).
 pub(crate) const APP_FONTS: &[&str] =
     &["system", "instrument-sans", "inter", "atkinson", "ibm-plex-sans", "source-sans", "jetbrains-mono", "fira-code", "ibm-plex-mono"];
 
@@ -199,7 +201,7 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     // Appearance: the page's text size and font (applyLook), list rows (MessageRow.jsx), the
     // signature fold (mailFrame.js) and the viewer toolbar's labels (Viewer.jsx).
     ("textScale", Kind::Num(TEXT_SCALES), "1"),
-    ("appFont", Kind::OneOf(APP_FONTS), "\"instrument-sans\""),
+    ("appFont", Kind::AppFont, "\"instrument-sans\""),
     ("listDensity", Kind::OneOf(&["comfortable", "compact"]), "\"comfortable\""),
     // The phone's rows always had one line of the message's text.
     ("listPreviewLines", Kind::Int(0, 3), "2"),
@@ -330,6 +332,10 @@ pub(crate) fn encode(kind: Kind, value: &Value) -> Option<String> {
     match kind {
         Kind::Bool => value.as_bool().map(|b| b.to_string()),
         Kind::OneOf(allowed) => value.as_str().filter(|s| allowed.contains(s)).map(str::to_string),
+        Kind::AppFont => value
+            .as_str()
+            .filter(|s| APP_FONTS.contains(s) || s.strip_prefix("google:").is_some_and(|f| mailvault_core::google_fonts::find(f).is_some()))
+            .map(str::to_string),
         Kind::Int(lo, hi) => value.as_i64().filter(|n| (lo..=hi).contains(n)).map(|n| n.to_string()),
         Kind::Text(max) => value.as_str().filter(|s| s.chars().count() <= max && !s.contains(['\n', '\r'])).map(str::to_string),
         Kind::SearchHistory | Kind::FilterUsageHistory => {
@@ -359,7 +365,7 @@ pub(crate) fn decode(kind: Kind, stored: Option<String>, default: &str) -> Value
             "false" => Some(json!(false)),
             _ => None,
         },
-        Kind::OneOf(_) | Kind::Text(_) => Some(json!(s)),
+        Kind::OneOf(_) | Kind::AppFont | Kind::Text(_) => Some(json!(s)),
         Kind::Int(..) => s.parse::<i64>().ok().map(|n| json!(n)),
         Kind::SearchHistory | Kind::FilterUsageHistory if s.len() > HISTORY_BYTES => None,
         Kind::SearchHistory | Kind::FilterUsageHistory | Kind::List(_) | Kind::ListOrNull(_) | Kind::Object(_) | Kind::CustomPalette => serde_json::from_str::<Value>(&s).ok(),

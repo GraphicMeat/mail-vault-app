@@ -114,6 +114,7 @@ pub mod net_log;
 pub mod geo_ip;
 pub mod guarded_http;
 pub mod google_fonts;
+pub mod google_fonts_job;
 pub mod daemon_ipc;
 pub mod transport;
 pub mod paths;

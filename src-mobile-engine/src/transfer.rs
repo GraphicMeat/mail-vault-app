@@ -645,7 +645,7 @@ fn apply_global(c: &Connection, s: &PhoneSettings) -> rusqlite::Result<()> {
     text("emailViewerTheme", &s.email_viewer_theme);
     text("threadMode", &s.thread_mode);
     text("threadSortOrder", &s.thread_sort_order);
-    // A Google font (`google:<Family>`) is no phone font: the check leaves it out.
+    // A Google font not downloaded here draws in the fallback; a font of that computer is left out.
     text("appFont", &s.app_font);
     text("listDensity", &s.list_density);
     text("folderIconStyle", &s.folder_icon_style);

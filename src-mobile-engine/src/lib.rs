@@ -47,6 +47,7 @@ mod contacts;
 mod bimi;
 mod gravatar;
 mod folder_ops;
+mod fonts;
 mod snooze;
 pub mod secrets;
 mod settings;

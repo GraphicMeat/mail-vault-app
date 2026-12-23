@@ -1,7 +1,7 @@
 import { findSentMailboxPath } from '../utils/sentFolder';
 import { bareContentId } from '../utils/cidRefs';
 import { partUrl } from '../mobile/inlineImages';
-import { daemonCall as rpc, DaemonError, shareFile } from '../mobile/transport';
+import { daemonCall as rpc, DaemonError, listen, shareFile } from '../mobile/transport';
 import { errorKey } from '../mobile/errors';
 import { MAX_APPLY } from '../mobile/store';
 import { isImportUid } from '../utils/importUid';
@@ -336,6 +336,16 @@ async function insightsBuild({buildId}){
   await emit('insights-build-progress',{buildId,finished:true,ok:true,loaded:0,coverage:insightsCoverage()});
   return {ok:true,buildId};
 }
+// Google fonts: the engine downloads them, and its frames reach the page as the daemon's.
+let fontFrames=false;
+async function fontDownload({family}){
+  if(!fontFrames){
+    fontFrames=true;
+    const {emit}=await import('@tauri-apps/api/event');
+    listen('mobile.fonts.download',frame=>{void emit('font-download',frame)});
+  }
+  return rpc('mobile.fonts.download',{family});
+}
 async function unsubscribeList(key,accountId){
   const rows=(await rpc('mobile.unsubscribe.list',{}))[key];
   return accountId?rows.filter(r=>r.accountId===accountId):rows;
@@ -591,6 +601,10 @@ export const PHONE={
   'pgp.import_key':{to:'mobile.pgp.importKey'},
   'pgp.remove_key':{to:'mobile.pgp.removeKey'},
   // Thin engine handlers answering the daemon's shapes.
+  'fonts.list':same,
+  'fonts.read':same,
+  'fonts.remove':same,
+  'fonts.download':fontDownload,
   'body.scan':same,
   'body.classify_links':same,
   'body.verdicts':same,
@@ -628,7 +642,7 @@ export const DESKTOP_ONLY=[
   /^vault_/,/migration/,/^storage_format_/,/^storage_reclaim_space$/,/^custody/,/^(load|save|delete)_(email|mailbox)_cache/,
   /^load_email_cache/,/^clear_email_cache$/,/^list_cached_uids$/,/^local_index_/,/^graph_/,/^imap_/,/^smtp_/,/^oauth2_/,
   /^op_journal_/,/_pending_operation$/,/^folder_move\./,/^(export|import)_backup$/,/^mbox_/,/^import_mbox$/,
-  /^export_mbox_all$/,/^mail_import_/,/^search_index_/,/^fonts\./,/^keychain\./,/^policy\.vault_mailboxes$/,/^pipeline\./,
+  /^export_mbox_all$/,/^mail_import_/,/^search_index_/,/^fonts\.installed$/,/^keychain\./,/^policy\.vault_mailboxes$/,/^pipeline\./,
   /^start_restore$/,/^cancel_restore$/,/^verify_archived_emails$/,
   /^header_cache_month_histogram$/,/^get_folder_mappings$/,/^(list|count|delete)_local_folder/,/^ping$/,
   // `mobile.actions.apply` takes a purged message's other copies itself.

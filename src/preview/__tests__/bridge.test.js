@@ -1,12 +1,12 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { zonedTimeToEpoch } from '../../utils/scheduledTime';
-import { daemonCall as rpc } from '../../mobile/transport';
+import { daemonCall as rpc, listen } from '../../mobile/transport';
 import { emit } from '@tauri-apps/api/event';
 import { daemonCall, phonePath } from '../transport';
 
 // As vite.mobile.config.js ports it.
 vi.mock('../../services/transport.js', () => import('../transport'));
-vi.mock('../../mobile/transport', () => ({ daemonCall: vi.fn(), DaemonError: Error }));
+vi.mock('../../mobile/transport', () => ({ daemonCall: vi.fn(), listen: vi.fn(), DaemonError: Error }));
 vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => {}) }));
 // The desktop UI's record of the user's AI review (aiSettings.endpointConsented).
 const aiSettings = { endpointConsented: false };
@@ -445,6 +445,21 @@ it('unsubscribe.senders and .history answer one account\'s rows from the engine 
   rpc.mockResolvedValueOnce({ senders: [{ accountId: 'a', address: 'n@x', folder: 'INBOX', lastMs: null }], history: [] });
   expect((await daemonCall('unsubscribe.senders', { accountId: 'a' }))[0].lastAt).toBeNull();
   expect(rpc).toHaveBeenCalledWith('mobile.unsubscribe.list', {});
+});
+
+// "More fonts" said a font downloads and nothing came: no phone path, and no frame of its progress.
+it('downloads a Google font in the engine and passes its frames on as the daemon sends them', async () => {
+  rpc.mockResolvedValue({ family: 'Lato', state: 'downloading' });
+  expect(await daemonCall('fonts.download', { family: 'Lato' })).toEqual({ family: 'Lato', state: 'downloading' });
+  await daemonCall('fonts.download', { family: 'Lato' });
+  expect(rpc).toHaveBeenCalledWith('mobile.fonts.download', { family: 'Lato' });
+  const heard = listen.mock.calls.filter(([name]) => name === 'mobile.fonts.download');
+  expect(heard).toHaveLength(1);
+  heard[0][1]({ family: 'Lato', state: 'ready' });
+  expect(emit).toHaveBeenCalledWith('font-download', { family: 'Lato', state: 'ready' });
+  for (const method of ['fonts.list', 'fonts.read', 'fonts.remove']) expect(phonePath(method)).toBe('phone');
+  // The names of the fonts installed on a computer: that button is not on the phone.
+  expect(phonePath('fonts.installed')).toBe('desktopOnly');
 });
 
 it('bimi_logo and gravatar find the account by its address', async () => {

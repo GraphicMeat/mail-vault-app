@@ -66,6 +66,10 @@ pub const AUTO_TAGS_PROGRESS: &str = "mobile.autoTags.progress";
 /// auto-tag rule), so the rows on screen show it.
 pub const TAGS_ASSIGNED: &str = "mobile.tags.assigned";
 
+/// `{family, state: "downloading"|"ready"|"failed", done?, total?, bytes?, errorCode?}`: a Google
+/// font's download moved on (`fonts.rs`).
+pub const FONTS_DOWNLOAD: &str = "mobile.fonts.download";
+
 /// Every event name the engine emits: the one list `events.json` must match (a test checks it) and
 /// the page's `listen('…')` names are checked against.
 pub const EVENTS: &[&str] = &[
@@ -77,6 +81,7 @@ pub const EVENTS: &[&str] = &[
     FOLDER_CHANGED,
     FOLDERS_CHANGED,
     FOLLOWUP_DUE,
+    FONTS_DOWNLOAD,
     NOTIFICATION_OPEN,
     PREMIUM_CHANGED,
     PREMIUM_SIGNIN_CODE,
