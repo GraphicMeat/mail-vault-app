@@ -144,20 +144,21 @@ export async function submit(snapshot,account){
   ids.delete(snapshot._draftId);
   // The Undo offer ends when the message is due, however long handing it over took.
   if(delay)useMailStore.getState().holdSend({composeState:{initialData:snapshot},delay:Math.max(0,(sendAtMs-Date.now())/1000),
-    takeBack:()=>takeBack(result.id,message)});
+    takeBack:()=>takeBack(result.id,message,snapshot._remindDays)});
   composeChanged();
   return result;
 }
 /** Undo send: what Compose reopens, or null (said). The draft is saved first: the outbox lets go
- *  of the message's files with it, and a message nothing kept would be lost. */
-async function takeBack(id,message){
+ *  of the message's files with it, and a message nothing kept would be lost. `remindDays`: a draft
+ *  holds no reminder, so Compose gets it from here. */
+async function takeBack(id,message,remindDays){
   const say=key=>{window.dispatchEvent(new CustomEvent('aria-phone-error',{detail:t(key)}));return null};
   const draft=await daemonCall('mobile.drafts.save',message).catch(()=>null);
   if(!draft?.id)return say('mobile.undoSend.saveFailed');
   const {undone}=await daemonCall('mobile.outbox.undo',{id}).catch(()=>({undone:false}));
   if(!undone)await daemonCall('mobile.drafts.delete',{id:draft.id}).catch(()=>{});
   composeChanged();
-  return undone?{initialData:await draftData(draft.id)}:say('mobile.undoSend.tooLate');
+  return undone?{initialData:{...await draftData(draft.id),...(remindDays&&{_remindDays:remindDays})}}:say('mobile.undoSend.tooLate');
 }
 const ids=new Map();
 // The phone's Drafts folder and its outbox are read again (workspace.js).

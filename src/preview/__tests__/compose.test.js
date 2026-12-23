@@ -166,6 +166,12 @@ describe('the send delay', () => {
     expect(pending()).toEqual([]);
   });
 
+  it('keeps the reminder the message was sent with', async () => {
+    await submit({ ...snapshot, _remindDays: 3 }, account);
+    expect(sent().remindAfterDays).toBe(3);
+    expect((await useMailStore.getState().cancelPendingSend()).initialData._remindDays).toBe(3);
+  });
+
   it('says so when the message has already gone, and leaves no second copy', async () => {
     undone = false;
     const said = vi.fn();
