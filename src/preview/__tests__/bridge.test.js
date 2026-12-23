@@ -164,7 +164,7 @@ it('follow_up.mark_announced asks nothing: the engine marks what it lists', asyn
 
 // Function entries: an answer composed of several engine calls, or none.
 const rawAccount = { id: 'a', email: 'me@x', displayName: 'Me', imapHost: 'imap.x', imapPort: 993, security: 'ssl', smtpHost: 'smtp.x', smtpPort: 465, smtpSecurity: 'ssl' };
-const deskAccount = { ...rawAccount, name: 'Me', imap: { host: 'imap.x', port: 993, secure: true }, smtp: { host: 'smtp.x', port: 465, secure: true } };
+const deskAccount = { ...rawAccount, name: 'Me', credentialStored: true, imap: { host: 'imap.x', port: 993, secure: true }, smtp: { host: 'smtp.x', port: 465, secure: true } };
 const accountList = () => rpc.mockResolvedValueOnce({ accounts: [rawAccount] });
 // The account's own settings: `sentFolder` is the desktop record's `sentFolderOverride`.
 const accountSettings = (sentFolder = null) => rpc.mockResolvedValueOnce({ accountId: 'a', sentFolder, aliases: [] });

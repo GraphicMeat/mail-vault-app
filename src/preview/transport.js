@@ -14,8 +14,9 @@ export const isDaemonAvailable = async () => false;
 export const getDaemonStatus = async () => ({running:false});
 export const getDaemonHealth = () => ({alive:false});
 
+// The engine keeps the secret and only says whether it has one (`needsAuth`: it does not).
 export function phoneAccount(a){
-  return {...a,name:a.displayName||a.email,imap:{host:a.imapHost,port:a.imapPort,secure:a.security==='ssl'},
+  return {...a,credentialStored:!a.needsAuth,name:a.displayName||a.email,imap:{host:a.imapHost,port:a.imapPort,secure:a.security==='ssl'},
     smtp:{host:a.smtpHost,port:a.smtpPort,secure:a.smtpSecurity==='ssl'}};
 }
 export function connection(a){

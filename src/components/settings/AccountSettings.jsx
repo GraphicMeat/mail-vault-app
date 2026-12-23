@@ -669,7 +669,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
       auth={{
         oauth: selectedAccount.authType === 'oauth2',
         provider: selectedAccount.oauth2Provider === 'google' ? 'Google' : 'Microsoft',
-        token: jmapToken, jmap: selectedIsJmap, stored: !!selectedAccount.password,
+        token: jmapToken, jmap: selectedIsJmap, stored: !!(selectedAccount.password || selectedAccount.credentialStored),
       }}
       onReconnect={() => handleOAuth2Reconnect()} reconnecting={oauthReconnecting}
       oauthExtra={<>

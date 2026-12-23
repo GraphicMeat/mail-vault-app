@@ -98,3 +98,16 @@ it('leaves an IMAP account as it was', () => {
   expect(screen.getByText('imap.imap.test:993')).toBeTruthy();
   expect(screen.queryByRole('button', { name: t('account.jmapReplaceSecret') })).toBeNull();
 });
+
+// The phone's engine keeps every secret and hands the page none, so a working account read "Not configured".
+it('says the phone engine holds the password', async () => {
+  const { phoneAccount } = await import('../../../preview/transport');
+  const row = { id: 'p', email: 'p@example.org', displayName: '', imapHost: 'i.example.org', imapPort: 993, security: 'ssl', needsAuth: false };
+  const show = account => render(<AccountSettings accounts={[account]} initialAccountId="p" initialSection="connection" />);
+  show(phoneAccount(row));
+  expect(screen.getByText(t('settings.accounts.storedSecurelySystemKeychain'))).toBeTruthy();
+  expect(screen.getByRole('button', { name: t('settings.accounts.update') })).toBeTruthy();
+  cleanup();
+  show(phoneAccount({ ...row, needsAuth: true }));
+  expect(screen.getByText(t('settings.accounts.configured'))).toBeTruthy();
+});
