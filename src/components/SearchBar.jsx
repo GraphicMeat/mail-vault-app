@@ -3,7 +3,7 @@ import { SearchDateRange } from '../ui/mail/SearchDateRange.jsx';
 import { SearchControls, useCompactReview } from './ui/primitives.js';
 import { Button } from './ui/Button';
 import { Popover } from './ui/Popover';
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react';
 import { useAccountStore } from '../stores/accountStore';
 import { SaveSearchAsView } from './SaveSearchAsView';
 import { useViewStore } from '../stores/viewStore';
@@ -177,6 +177,8 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
   const helpButtonRef = useRef(null);
   const filterRef = useRef(null);
   const searchContextRef = useRef(null);
+  // Within the tap that opened the panel: iOS shows its keyboard for no later focus.
+  useLayoutEffect(() => { if (autoFocus) inputRef.current?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Get popular filters
   const popularFilters = getPopularFilters();
@@ -433,7 +435,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
           inputRef={inputRef}
           autoFocus={autoFocus}
           label={t('search.searchEmails')}
-          placeholder={t('search.searchEmails')}
+          placeholder={compact ? t('workspace.search') : t('search.searchEmails')}
           suggestions={suggestions}
           {...(!SearchControls && {
             recent: searchHistory,

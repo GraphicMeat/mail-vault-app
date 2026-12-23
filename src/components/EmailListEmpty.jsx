@@ -17,6 +17,7 @@ export function EmailListEmpty({ unreadOnly, toggleUnreadOnly, searchActive, onC
   const inView = useViewStore(s => !!s.activeViewId);
   const typed = useSearchStore(s => !!s.searchQuery?.trim());
   const found = useSearchStore(s => s.searchResults.length);
+  const searching = useSearchStore(s => s.isSearching);
   const searched = searchActive && (typed || !inView);
   return (
     <div
@@ -45,8 +46,10 @@ export function EmailListEmpty({ unreadOnly, toggleUnreadOnly, searchActive, onC
       ) : searched ? (
         <>
           <Search size={48} className="mb-4 opacity-50" />
-          <p>{t('list.noResultsFound')}</p>
-          <p className="text-sm mt-2">{t('list.tryDifferentKeywordsAdjustFilters')}</p>
+          {searching ? <p role="status">{t('search.searchingLocalCacheArchivedEmails')}</p> : <>
+            <p>{t('list.noResultsFound')}</p>
+            <p className="text-sm mt-2">{t('list.tryDifferentKeywordsAdjustFilters')}</p>
+          </>}
           <button
             onClick={onClearSearch}
             className="mt-4 px-4 py-2 bg-mail-surface border border-mail-border rounded-lg

@@ -712,7 +712,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                   ...(extra.attachments && { hasAttachments: true }),
                   ...(unreadOnly && { unread: true }),
                 }}
-                autoFocus={showSearch && document.documentElement.dataset.shell !== 'mobile'} />
+                autoFocus={showSearch} />
             </div>
           </motion.div>
         )}

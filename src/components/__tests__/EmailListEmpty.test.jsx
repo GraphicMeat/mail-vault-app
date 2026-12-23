@@ -14,7 +14,7 @@ const toggleUnreadOnly = vi.fn();
 const onClearSearch = vi.fn();
 const draw = (props) => render(<EmailListEmpty {...{ unreadOnly: false, toggleUnreadOnly, searchActive: false, onClearSearch, viewMode: 'all', loadedCount: 0, ...props }} />);
 
-beforeEach(() => { vi.clearAllMocks(); useSearchStore.setState({ searchQuery: '', searchResults: [] }); useViewStore.setState({ activeViewId: null }); });
+beforeEach(() => { vi.clearAllMocks(); useSearchStore.setState({ searchQuery: '', searchResults: [], isSearching: false }); useViewStore.setState({ activeViewId: null }); });
 afterEach(cleanup);
 
 it('a view with no unread mail says so and clears the filter', () => {
@@ -41,6 +41,15 @@ it('a search that found only read mail blames the filter, one that found nothing
   useSearchStore.setState({ searchResults: [] });
   draw({ unreadOnly: true, searchActive: true });
   expect(screen.getByText('No results found')).toBeTruthy();
+  fireEvent.click(screen.getByText('Clear search'));
+  expect(onClearSearch).toHaveBeenCalled();
+});
+
+it('a search still running says so, not that it found nothing', () => {
+  useSearchStore.setState({ searchQuery: 'invoice', isSearching: true });
+  draw({ searchActive: true });
+  expect(screen.getByRole('status').textContent).toContain('Searching');
+  expect(screen.queryByText('No results found')).toBeNull();
   fireEvent.click(screen.getByText('Clear search'));
   expect(onClearSearch).toHaveBeenCalled();
 });

@@ -69,7 +69,7 @@ export const SearchControls = function SearchControls({
   return (
     <>
       <Group aria-label={label} className="review-search">
-        {leading}
+        <span className="review-search-lead">{leading}</span>
         <div className="review-search-row">
           <ComboBox
             className="review-search-box"

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -97,6 +98,23 @@ it('keeps filters in a draft on dismiss, and applies the date preset and starred
   const { starred, dateFrom, dateTo } = useSearchStore.getState().searchFilters;
   expect(starred).toBe(true);
   expect(Date.parse(dateTo) - Date.parse(dateFrom)).toBe(6 * 86400000);
+});
+
+it('puts the cursor in the search field as it opens, on a phone too', () => {
+  document.documentElement.dataset.shell = 'mobile';
+  try {
+    render(<EmailList />);
+    fireEvent.click(screen.getByTestId('mail-search-toggle'));
+    expect(document.activeElement).toBe(screen.getByTestId('mail-search-input'));
+  } finally { delete document.documentElement.dataset.shell; }
+});
+
+it('marks the leading icon, so the narrow field drops its spinner too and stays one line', () => {
+  useSearchStore.setState({ isSearching: true });
+  const { container } = render(<SearchBar />);
+  const field = container.querySelector('.review-search');
+  expect(field.firstElementChild.className).toBe('review-search-lead');
+  expect(readFileSync('src/ui/workspace/responsive.css', 'utf8')).toMatch(/& \.review-search-lead \{ display: none; \}/);
 });
 
 const messages = [
