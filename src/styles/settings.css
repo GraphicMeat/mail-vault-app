@@ -299,25 +299,46 @@ body.is-resizing-columns { cursor: col-resize; user-select: none; }
   :is(.mv-shared-ui, .settings-phone) .view-query-key-remove { position: relative; }
 }
 
+/* A button beside a field keeps its label on one line; the field gives way. */
+:is(.mv-shared-ui, .settings-phone) .settings-editor-field-control .flex > input { flex: 1 1 auto; min-width: 0; }
+:is(.mv-shared-ui, .settings-phone) .settings-editor-field-control .flex > button { flex: none; white-space: nowrap; }
+/* Auto Tags: a rule's name and notes across the row, its switch and buttons under them. */
+:is(.mv-shared-ui, .settings-phone) .auto-tag-rule { flex-wrap: wrap; row-gap: 8px; }
+:is(.mv-shared-ui, .settings-phone) .auto-tag-rule-copy { flex: 1 1 100%; margin-right: 0; }
+:is(.mv-shared-ui, .settings-phone) .auto-tag-rule-copy > .truncate { white-space: normal; overflow-wrap: anywhere; }
+:is(.mv-shared-ui, .settings-phone) .auto-tag-rule-actions { margin-inline-start: auto; }
+/* Privacy > Network Activity: the filters share the width, the log is one card per connection,
+   and the map's hover card (a pointer's) is left out; the country list under it has the counts. */
+:is(.mv-shared-ui, .settings-phone) .net-activity-filters > :is(select, label) { flex: 1 1 140px; min-width: 0; max-width: 100%; }
+:is(.mv-shared-ui, .settings-phone) .net-activity-filters select { width: 100%; min-width: 0; min-height: 44px; padding: 0 10px; font-size: 0.875rem; border-radius: 8px; }
+:is(.mv-shared-ui, .settings-phone) .net-activity-filters > label > select { flex: 1; width: auto; }
+:is(.mv-shared-ui, .settings-phone) .net-map-tooltip { display: none; }
+@media (max-width: 600px) {
+  :is(.mv-shared-ui, .settings-phone) .net-activity-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  :is(.mv-shared-ui, .settings-phone) .net-activity-table, :is(.mv-shared-ui, .settings-phone) .net-activity-table tbody { display: block; }
+  :is(.mv-shared-ui, .settings-phone) .net-activity-table tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; padding: 8px 4px; }
+  :is(.mv-shared-ui, .settings-phone) .net-activity-table td { padding: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  :is(.mv-shared-ui, .settings-phone) .net-activity-table td.net-activity-host { order: -1; flex: 1 1 100%; max-width: 100%; white-space: normal; overflow-wrap: anywhere; font-weight: 500; font-size: 0.8125rem; }
+}
 /* Settings > Unsubscribe (views/UnsubscribeView.jsx), on the phone's narrow screen: each row wraps
    under its sender instead of five columns side by side. Desktop keeps its table. */
 @media (max-width: 600px) {
-  .mv-shared-ui .unsubscribe-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .mv-shared-ui .unsubscribe-table, .mv-shared-ui .unsubscribe-table tbody { display: block; }
-  .mv-shared-ui .unsubscribe-table tr { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; padding: 6px 0; }
-  .mv-shared-ui .unsubscribe-table td:first-child { flex: 1 1 100%; width: auto; max-width: 100%; }
-  .mv-shared-ui .unsubscribe-table td:last-child:not(:first-child) { margin-left: auto; }
-  .mv-shared-ui .unsubscribe-table .unsubscribe-confirm td { flex: 1 1 100%; }
+  :is(.mv-shared-ui, .settings-phone) .unsubscribe-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  :is(.mv-shared-ui, .settings-phone) .unsubscribe-table, :is(.mv-shared-ui, .settings-phone) .unsubscribe-table tbody { display: block; }
+  :is(.mv-shared-ui, .settings-phone) .unsubscribe-table tr { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; padding: 6px 0; }
+  :is(.mv-shared-ui, .settings-phone) .unsubscribe-table td:first-child { flex: 1 1 100%; width: auto; max-width: 100%; }
+  :is(.mv-shared-ui, .settings-phone) .unsubscribe-table td:last-child:not(:first-child) { margin-left: auto; }
+  :is(.mv-shared-ui, .settings-phone) .unsubscribe-table .unsubscribe-confirm td { flex: 1 1 100%; }
 }
 /* Settings > Storage > Deleted emails (views/DeletedEmailsView.jsx): the same on the phone, each
    row's account, dates and buttons wrapping under its subject. */
 @media (max-width: 600px) {
-  .mv-shared-ui .deleted-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .mv-shared-ui .deleted-table, .mv-shared-ui .deleted-table tbody { display: block; }
-  .mv-shared-ui .deleted-table tr { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; padding: 6px 0; }
-  .mv-shared-ui .deleted-table td:first-child { flex: 1 1 100%; width: auto; max-width: 100%; }
-  .mv-shared-ui .deleted-table td:nth-child(2) { max-width: 100%; }
-  .mv-shared-ui .deleted-table td:last-child { flex: 1 1 100%; }
+  :is(.mv-shared-ui, .settings-phone) .deleted-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  :is(.mv-shared-ui, .settings-phone) .deleted-table, :is(.mv-shared-ui, .settings-phone) .deleted-table tbody { display: block; }
+  :is(.mv-shared-ui, .settings-phone) .deleted-table tr { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; padding: 6px 0; }
+  :is(.mv-shared-ui, .settings-phone) .deleted-table td:first-child { flex: 1 1 100%; width: auto; max-width: 100%; }
+  :is(.mv-shared-ui, .settings-phone) .deleted-table td:nth-child(2) { max-width: 100%; }
+  :is(.mv-shared-ui, .settings-phone) .deleted-table td:last-child { flex: 1 1 100%; }
 }
 
 /* Custom palette editor (views/CustomPaletteEditor.jsx), under the palette choices on desktop and

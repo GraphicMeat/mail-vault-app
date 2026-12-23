@@ -22,11 +22,15 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** The declarations of the first rule whose selector list is exactly `selector`. */
 const rule = (css, selector) => css.match(new RegExp(`(?:^|[\\n}])\\s*${esc(selector)}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
 
+// Both phone shells: src/mobile/Settings.jsx, and the desktop Settings the iPhone app runs
+// (`.settings-phone`), whose tables ran off the screen with their buttons.
+const PHONE = ':is(.mv-shared-ui, .settings-phone)';
+
 describe('shared settings views at phone width', () => {
   it('Network Activity: the log is one card per connection, its host wrapping anywhere', () => {
-    expect(rule(phone, '.mv-shared-ui .net-activity-table, .mv-shared-ui .net-activity-table tbody')).toMatch(/display: block/);
-    expect(rule(phone, '.mv-shared-ui .net-activity-table tr')).toMatch(/flex-wrap: wrap/);
-    expect(rule(phone, '.mv-shared-ui .net-activity-table td.net-activity-host')).toMatch(/overflow-wrap: anywhere/);
+    expect(rule(desktop, `${PHONE} .net-activity-table, ${PHONE} .net-activity-table tbody`)).toMatch(/display: block/);
+    expect(rule(desktop, `${PHONE} .net-activity-table tr`)).toMatch(/flex-wrap: wrap/);
+    expect(rule(desktop, `${PHONE} .net-activity-table td.net-activity-host`)).toMatch(/overflow-wrap: anywhere/);
     expect(view('NetworkActivityView.jsx')).toMatch(/className="net-activity-table /);
     expect(view('NetworkActivityView.jsx')).toMatch(/net-activity-host/);
   });
@@ -36,7 +40,7 @@ describe('shared settings views at phone width', () => {
   });
 
   it('Network Activity: a filter shrinks with the screen instead of pushing past it', () => {
-    expect(rule(phone, '.mv-shared-ui .net-activity-filters > :is(select, label)')).toMatch(/min-width: 0;[^}]*max-width: 100%/);
+    expect(rule(desktop, `${PHONE} .net-activity-filters > :is(select, label)`)).toMatch(/min-width: 0;[^}]*max-width: 100%/);
   });
 
   it('Move to another computer: a long address truncates inside its row', () => {
@@ -54,9 +58,13 @@ describe('shared settings views at phone width', () => {
 
   it('Unsubscribe and Deleted emails: each row wraps under its first cell on the phone only', () => {
     for (const table of ['unsubscribe-table', 'deleted-table']) {
-      expect(rule(phone, `.mv-shared-ui .${table} tr`)).toMatch(/flex-wrap: wrap/);
+      expect(rule(desktop, `${PHONE} .${table} tr`)).toMatch(/flex-wrap: wrap/);
       expect(desktop).not.toMatch(new RegExp(`(^|[\\n}])\\s*\\.${table} tr\\s*\\{`));
     }
+  });
+
+  it('Auto Tags: a rule keeps its switch and buttons under its name', () => {
+    expect(rule(desktop, `${PHONE} .auto-tag-rule`)).toMatch(/flex-wrap: wrap/);
   });
 
   it('touch sizes apply to the phone only, and leave the tab bar\'s pills their own height', () => {

@@ -1531,25 +1531,6 @@ body {
 .mv-shared-ui .app-icon-preview { display: none; }
 /* An editor inside a card (Auto Tags) is that card's next part, not a third box inside it. */
 .mv-shared-ui .settings-section .settings-editor-section { margin: 12px 0 0; padding: 16px 0 0; border: 0; border-top: 1px solid var(--mail-border); border-radius: 0; background: none; }
-/* A button beside a field keeps its label on one line; the field gives way. */
-.mv-shared-ui .settings-editor-field-control .flex > input { flex: 1 1 auto; min-width: 0; }
-.mv-shared-ui .settings-editor-field-control .flex > button { flex: none; white-space: nowrap; }
-/* Auto Tags: a rule's name and notes across the row, its switch and buttons under them. */
-.mv-shared-ui .auto-tag-rule { flex-wrap: wrap; row-gap: 8px; }
-.mv-shared-ui .auto-tag-rule-copy { flex: 1 1 100%; margin-right: 0; }
-.mv-shared-ui .auto-tag-rule-copy > .truncate { white-space: normal; overflow-wrap: anywhere; }
-.mv-shared-ui .auto-tag-rule-actions { margin-inline-start: auto; }
-/* Privacy > Network Activity: the filters share the width, the log is one card per connection,
-   and the map's hover card (a pointer's) is left out; the country list under it has the counts. */
-.mv-shared-ui .net-activity-filters > :is(select, label) { flex: 1 1 140px; min-width: 0; max-width: 100%; }
-.mv-shared-ui .net-activity-filters select { width: 100%; min-width: 0; min-height: 44px; padding: 0 10px; font-size: 0.875rem; border-radius: 8px; }
-.mv-shared-ui .net-activity-filters > label > select { flex: 1; width: auto; }
-.mv-shared-ui .net-map-tooltip { display: none; }
-.mv-shared-ui .net-activity-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.mv-shared-ui .net-activity-table, .mv-shared-ui .net-activity-table tbody { display: block; }
-.mv-shared-ui .net-activity-table tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; padding: 8px 4px; }
-.mv-shared-ui .net-activity-table td { padding: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.mv-shared-ui .net-activity-table td.net-activity-host { order: -1; flex: 1 1 100%; max-width: 100%; white-space: normal; overflow-wrap: anywhere; font-weight: 500; font-size: 0.8125rem; }
 /* Mail preferences > Fields: each field a row that wraps, its choices under it, every control a
    settings field or button at a finger's size. */
 .mv-shared-ui .fields-settings { padding: 20px 16px; }
