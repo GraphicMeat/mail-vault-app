@@ -12,6 +12,8 @@ const HANDLE = '.mv-sheet__grip, .mv-sheet__title, [data-mv-sheet-handle]';
 const HANDLE_STRIP = 48;
 /** How long after a drag a click is still the drag's, not a tap. */
 const CLICK_SWALLOW_MS = 350;
+/** How long a panel dragged away has to be gone after `onClose`; one still open comes back. */
+const CLOSED_MS = 120;
 
 /** `when`, asked at each touch: whether the panel is a bottom sheet now (one that is a side panel
  *  on a wide screen answers no). */
@@ -27,6 +29,7 @@ export function useSheetDrag(panelRef, { kind, onClose, when }) {
     const drawer = kind === 'drawer';
     const rtl = isRtl();
     let g = null;
+    let back = 0;
     let swallowUntil = 0; // the click a drag leaves behind can come late on iOS: a window of time, not a tick
 
     const place = (d) => {
@@ -85,7 +88,16 @@ export function useSheetDrag(panelRef, { kind, onClose, when }) {
         return;
       }
       const away = drawer ? `translate3d(${(rtl ? 1 : -1) * s.size}px, 0, 0)` : `translate3d(0, ${s.size}px, 0)`;
-      settle(panel, away, () => close.current());
+      settle(panel, away, () => {
+        close.current();
+        // Busy, or a question came up instead: off the screen it would still hold every tap.
+        clearTimeout(back);
+        back = setTimeout(() => {
+          if (g || !panel.isConnected || panel.hasAttribute('data-exiting')) return;
+          if (backdrop) backdrop.style.opacity = '';
+          settle(panel, '');
+        }, CLOSED_MS);
+      });
     };
 
     const click = (e) => {
@@ -103,6 +115,7 @@ export function useSheetDrag(panelRef, { kind, onClose, when }) {
     panel.addEventListener('pointercancel', cancel, opts);
     panel.addEventListener('click', click, true);
     return () => {
+      clearTimeout(back);
       panel.removeEventListener('pointerdown', down, opts);
       panel.removeEventListener('pointermove', move, opts);
       panel.removeEventListener('pointerup', up, opts);
