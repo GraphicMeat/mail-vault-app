@@ -40,14 +40,16 @@
         "selector": ".email-action-bar .quick-actions-trigger >> nth=0",
         "action": "click",
         "only": [
-          "ipad"
+          "ipad",
+          "fold-open"
         ]
       },
       {
         "selector": "dialog.desk-sheet [data-quick-action=move]",
         "action": "click",
         "only": [
-          "ipad"
+          "ipad",
+          "fold-open"
         ]
       },
       {
@@ -55,8 +57,7 @@
         "action": "click",
         "only": [
           "iphone",
-          "fold-closed",
-          "fold-open"
+          "fold-closed"
         ]
       },
       {

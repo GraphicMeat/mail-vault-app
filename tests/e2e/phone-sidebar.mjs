@@ -132,8 +132,14 @@ async function checkAboveKeyboard(page, name, targets) {
   await setKeyboard(page, keyboard);
   await pageShots(page, 'phone-keyboard').shot(name);
   for (const target of targets) {
-    const box = await bounds(target);
-    assert.ok(box.y >= 0 && box.bottom <= height - keyboard, name + ' under the keyboard ' + JSON.stringify(box));
+    // The sheet moves up with the keyboard: judged where it comes to rest.
+    const clear = (box) => box.y >= 0 && box.bottom <= height - keyboard;
+    let box = await bounds(target);
+    for (let i = 0; i < 20 && !clear(box); i++) {
+      await page.waitForTimeout(50);
+      box = await bounds(target);
+    }
+    assert.ok(clear(box), name + ' under the keyboard ' + JSON.stringify(box));
   }
   await setKeyboard(page, 0);
 }
