@@ -178,6 +178,15 @@
 :root[data-fold] [data-fold-slot=lead-bar] > div {
   gap: 4px;
 }
+/* Three buttons leave the list's count little room: it takes a second line, out of the padding. */
+:root[data-fold] [data-fold-slot=lead-bar] [data-testid=email-list-count] {
+  white-space: normal;
+  text-wrap: balance;
+  line-height: 1.2;
+}
+:root[data-fold] [data-fold-slot=lead-bar] :has(> .mail-list-summary) {
+  margin-block: -6px;
+}
 :root[data-fold] [data-fold-slot=lead-bar] .desk-list-tools {
   gap: 0;
 }

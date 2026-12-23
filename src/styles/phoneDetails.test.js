@@ -43,7 +43,9 @@ it('keeps the letter in reach with the original shown', () => {
 
 it('gives a long list count a second line, in a header no higher for it', () => {
   // "302 of 673 loaded" ended in "load..." over the list of an open foldable.
-  const phone = read('preview/phone.css');
-  expect(phone).toMatch(/\.mail-list-summary > \[data-testid=email-list-count\] \{ white-space: normal; text-wrap: balance; line-height: 1\.2; \}/);
-  expect(phone).toMatch(/\.mail-list-header :has\(> \.mail-list-summary\) \{ margin-block: -6px; \}/);
+  const fold = read('styles/fold.css');
+  expect(fold).toMatch(/:root\[data-fold\] \[data-fold-slot=lead-bar\] \[data-testid=email-list-count\] \{\s*white-space: normal;\s*text-wrap: balance;\s*line-height: 1\.2;/);
+  expect(fold).toMatch(/:root\[data-fold\] \[data-fold-slot=lead-bar\] :has\(> \.mail-list-summary\) \{\s*margin-block: -6px;/);
+  // A plain phone has the width: its header stays as it was.
+  expect(read('preview/phone.css')).not.toContain('email-list-count');
 });
