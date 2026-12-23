@@ -70,6 +70,20 @@ fn frameless_window<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
     builder
 }
 
+/// WebDriver runs only: puts this window in the system's dark look, or back in
+/// the system's own, so a mail's `prefers-color-scheme` can be tested on a
+/// computer set to light.
+#[tauri::command]
+pub(crate) fn e2e_system_dark(window: tauri::WebviewWindow, dark: bool) -> Result<(), String> {
+    #[cfg(feature = "webdriver")]
+    return window.set_theme(dark.then_some(tauri::Theme::Dark)).map_err(|error| error.to_string());
+    #[cfg(not(feature = "webdriver"))]
+    {
+        let _ = (window, dark);
+        Ok(())
+    }
+}
+
 /// macOS puts the traffic lights back at their default place when a window's
 /// title changes, and the webview's views move them again only when they draw
 /// (a resize did it). Called after a title is set (utils/setWindowTitle.js).

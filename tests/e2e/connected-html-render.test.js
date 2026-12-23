@@ -30,6 +30,7 @@
  * `htmlQuotedMessage` in mockImap.js). It carries both quote shapes.
  */
 
+import { clickReaderAction } from './readerBar.js';
 import { waitForApp, waitForEmails, switchToFolder, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
 import {
   HTML_QUOTED_SUBJECT, DARK_HEADING_ID, DARK_BRAND_LINK_ID,
@@ -117,18 +118,15 @@ async function readFrame() {
   }, DARK_HEADING_ID, DARK_BRAND_LINK_ID, OWN_DARK_CARD_ID, OWN_DARK_TEXT_ID);
 }
 
-/** Click the reading pane's Light/Dark toggle and wait for the reload. */
+/** The system's dark look for this window, as a dark Mac gives it, or its own again. */
+const systemDark = (dark) => browser.executeAsync((on, done) => {
+  window.__TAURI__.core.invoke('e2e_system_dark', { dark: on }).then(() => done(null), e => done(String(e)));
+}, dark);
+
+/** Press the reading pane's Light/Dark action and wait for the reload. */
 async function toggleEmailTheme(want) {
-  const clicked = await browser.execute((label) => {
-    for (const b of document.querySelectorAll('button')) {
-      if ((b.textContent || '').trim() === label || b.getAttribute('aria-label') === label) {
-        b.click();
-        return true;
-      }
-    }
-    return false;
-  }, want === 'light' ? 'Light' : 'Dark');
-  if (!clicked) return false;
+  expect((await readFrame()).themeTag).not.toBe(want); // it is a toggle
+  if (!(await clickReaderAction('theme'))) return false;
   // srcDoc differs per theme, so the frame reloads; wait for the new document.
   await browser.waitUntil(async () => {
     const f = await readFrame();
@@ -198,6 +196,8 @@ describe('HTML email rendering', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A dark Mac: the reports were made on one, and the runner's may be set to light.
+    expect(await systemDark(true)).toBe(null);
     // Every colour below is about the dark theme; the app follows the system's until one is picked.
     await openSettings();
     expect(await clickSettingsNav('Appearance')).toBe(true);
@@ -239,6 +239,8 @@ describe('HTML email rendering', function () {
     // Colour assertions must read DR's per-element pass, not its fallback.
     await forceDarkReaderPass();
   });
+
+  after(async function () { await systemDark(false); });
 
   it('renders the HTML body in an iframe with the quote folded away', async function () {
     // Positive control: without a folded quote every height assertion below
@@ -339,8 +341,8 @@ describe('HTML email rendering', function () {
     // stayed #0d0d0d, and Dark Reader had no light design left to invert.
     const frame = await readFrame();
     expect(frame.ownDarkFound).toBe(true);
-    // The OS is what that query reads, and this runner is on a dark Mac — so
-    // the block would match if it still said `prefers-color-scheme`.
+    // The system is what that query reads, and `before` made it dark — so the
+    // block would match if it still said `prefers-color-scheme`.
     expect(frame.framePrefersDark).toBe(true);
     // Positive control: the block is still in the mail, declarations intact.
     expect(frame.mailOwnCss).toContain('#171717');

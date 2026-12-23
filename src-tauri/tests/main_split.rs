@@ -42,6 +42,7 @@ const REGISTERED_COMMANDS: &[&str] = &[
     "daemon_rpc",
     "e2e_queue_activation",
     "e2e_queue_mailto",
+    "e2e_system_dark",
     "e2e_zoom_levels",
     "get_app_data_dir",
     "get_client_info",

@@ -318,6 +318,7 @@ fn main() {
             app_windows::open_compose_window,
             app_windows::open_auxiliary_window,
             app_windows::redraw_titlebar,
+            app_windows::e2e_system_dark,
             zoom::set_text_scale,
             zoom::zoom_window,
             zoom::set_zoom_capture,
