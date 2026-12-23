@@ -563,6 +563,8 @@ export const PHONE={
     return [{provider:'endpoint',available,reason:available?'':'not configured'}];
   },
   'ai.set_endpoint_key':{to:'mobile.ai.setKey',params:p=>({key:p.key}),reply:()=>({stored:true})},
+  // Data Usage's limits as the engine applies them. The phone has no download mode (`fetch`).
+  'policy.accounts':{to:'mobile.dataUsage.get',params:()=>({}),reply:r=>({accounts:Object.fromEntries(r.accounts.map(a=>[a.accountId,{fetch:null,transfer:a.limits}]))})},
   'net.probe':async()=>({online:navigator.onLine}),
   // The engine finds the sender's newest list message itself.
   'unsubscribe':{to:'mobile.unsubscribe.run',params:p=>({accountId:p.accountId,address:p.sender})},
@@ -621,7 +623,7 @@ export const DESKTOP_ONLY=[
   /^vault_/,/migration/,/^storage_format_/,/^storage_reclaim_space$/,/^custody/,/^(load|save|delete)_(email|mailbox)_cache/,
   /^load_email_cache/,/^clear_email_cache$/,/^list_cached_uids$/,/^local_index_/,/^graph_/,/^imap_/,/^smtp_/,/^oauth2_/,
   /^op_journal_/,/_pending_operation$/,/^folder_move\./,/^(export|import)_backup$/,/^mbox_/,/^import_mbox$/,
-  /^export_mbox_all$/,/^mail_import_/,/^search_index_/,/^fonts\./,/^keychain\./,/^policy\./,/^pipeline\./,
+  /^export_mbox_all$/,/^mail_import_/,/^search_index_/,/^fonts\./,/^keychain\./,/^policy\.vault_mailboxes$/,/^pipeline\./,
   /^start_restore$/,/^cancel_restore$/,/^verify_archived_emails$/,
   /^header_cache_month_histogram$/,/^get_folder_mappings$/,/^(list|count|delete)_local_folder/,/^ping$/,
   // preview/workspace.js replaces performSearch; the desktop UI switches transport through the

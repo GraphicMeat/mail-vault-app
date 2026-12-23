@@ -29,6 +29,9 @@ export const SHELL={
   'preview_notification_sound': async ({sound}) => (await import('../utils/mailChime')).playChime(sound),
   'read_logs':{to:'mobile.logs.get',params:p=>({lines:p.lines}),reply:r=>r.text},
   'clear_logs':{to:'mobile.logs.clear',params:()=>({}),reply:()=>null},
+  // Settings > Data Usage. Graph and JMAP accounts are listed `measured: false`.
+  'get_transfer_stats':{to:'mobile.dataUsage.get',params:()=>({}),reply:r=>({accounts:Object.fromEntries(r.accounts.map(
+    ({accountId,today,week,month,year,measured,paused})=>[accountId,{today,week,month,year,measured,paused}]))})},
   'log_from_frontend':{to:'mobile_log',params:p=>({line:String(p.message??'')})},
   'mobile_default_mail_settings':{to:'mobile_default_mail_settings',params:()=>({})},
   'take_pending_mailto':{to:'mobile_mailto_take',params:()=>({})},
@@ -85,8 +88,6 @@ export const SHELL_DESKTOP_ONLY=[
   /^abd_/,/^cleanup_run_now$/,/^iap_/,/^github_/,/^spellcheck_status$/,
   // Billing reads its client id from the web fallback; the phone's billing is mobile.premium.*.
   /^get_client_info$/,
-  // The sidebar's per-account transfer readout shows on hover: a phone has no pointer.
-  /^get_transfer_stats$/,
   // Help's anonymous log is the desktop's; the phone's log is Settings > Logs (read_logs).
   /^read_anonymous_logs$/,
 ];

@@ -38,6 +38,15 @@ it('Settings > Logs reads and clears the engine log', async () => {
   expect(native).not.toHaveBeenCalled();
 });
 
+it('Settings > Data Usage reads the engine\'s counts, and none for an account it does not measure', async () => {
+  const entry = { accountId: 'a', measured: true, today: { down: 1, up: 2 }, week: { down: 3, up: 4 }, month: { down: 5, up: 6 }, year: { down: 7, up: 8 }, limits: {}, typed: {}, paused: true };
+  rpc.mockResolvedValue({ accounts: [entry, { ...entry, accountId: 'b', measured: false, paused: false }] });
+  const { today, week, month, year } = entry;
+  expect(await shellCall('get_transfer_stats', {}, native)).toEqual({ accounts: { a: { today, week, month, year, measured: true, paused: true }, b: { today, week, month, year, measured: false, paused: false } } });
+  expect(rpc).toHaveBeenCalledWith('mobile.dataUsage.get', {});
+  expect(native).not.toHaveBeenCalled();
+});
+
 it('a log line and the app icon go to the phone shell', async () => {
   await shellCall('log_from_frontend', { message: 'm' }, native);
   await shellCall('set_app_icon', { icon: 'teal' }, native);

@@ -513,7 +513,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
   const handleAccountHoverStart = useCallback((accountId) => {
     clearHoverTimer();
     cancelHoverClose();
-    if (!transferHoverEnabled) return;
+    if (!transferHoverEnabled || import.meta.env.ARIA_PHONE) return;
     hoverTimerRef.current = setTimeout(async () => {
       const el = hoverRowRefs.current[accountId];
       if (!el) return;

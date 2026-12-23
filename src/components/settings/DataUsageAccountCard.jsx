@@ -61,9 +61,10 @@ const DataUsageAccountCard = forwardRef(function DataUsageAccountCard({ account,
       onWarn={next => setTransferLimit(account.id, { warnEnabled: next })}
       onCap={next => setTransferLimit(account.id, { capEnabled: next })}
       pauseHint={<>
-        {t('settings.dataUsage.account.pauseBackgroundDownloadsHint')}
+        {t(import.meta.env.ARIA_PHONE ? 'mobile.dataUsage.pauseHint' : 'settings.dataUsage.account.pauseBackgroundDownloadsHint')}
         {gmail && ` ${t('settings.dataUsage.account.pauseBackgroundDownloadsGmailHint')}`}
       </>}
+      notice={stats?.paused ? <p className="text-xs text-mail-warning pt-3" role="status">{t('mobile.dataUsage.paused')}</p> : null}
       limits={{
         down: { defaultValue: bytesToMbInput(config.dailyDownLimitBytes), onBlur: handleLimitBlur('dailyDownLimitBytes'), placeholder: limitPlaceholder(placeholderBytes(downLimit)) },
         up: { defaultValue: bytesToMbInput(config.dailyUpLimitBytes), onBlur: handleLimitBlur('dailyUpLimitBytes'), placeholder: limitPlaceholder(placeholderBytes(upLimit)) },

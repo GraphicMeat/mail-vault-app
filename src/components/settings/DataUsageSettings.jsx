@@ -54,7 +54,7 @@ export default function DataUsageSettings({ initialAccountId }) {
   return (
     <DesktopViewEnv>
       <DataUsageView error={error ? { detail: error } : null} onRetry={refresh} retrying={loading}
-        hover={{ active: transferHoverEnabled !== false, onToggle: () => setTransferHoverEnabled(transferHoverEnabled === false) }}
+        hover={!import.meta.env.ARIA_PHONE && { active: transferHoverEnabled !== false, onToggle: () => setTransferHoverEnabled(transferHoverEnabled === false) }}
         empty={visibleAccounts.length === 0}>
         {visibleAccounts.map(account => (
           <DataUsageAccountCard
@@ -63,7 +63,7 @@ export default function DataUsageSettings({ initialAccountId }) {
             account={account}
             stats={stats?.[account.id]}
             loading={loading}
-            unavailable={!!error && !stats}
+            unavailable={(!!error && !stats) || stats?.[account.id]?.measured === false}
             highlighted={highlightedId === account.id}
           />
         ))}

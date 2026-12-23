@@ -70,9 +70,37 @@ it('keeps the shared settings the engine has no row for', async () => {
   expect((await daemonCall('mobile.prefs.get')).sharedSettings).not.toHaveProperty('autoSaveInterval');
 });
 
+// The engine counts and pauses by the account's own row (usage.rs); a copy among the shared settings
+// limited nothing.
+it('hands an account\'s daily limits to the engine, and shows the ones it holds', async () => {
+  const MB = 1024 * 1024;
+  const sent = [];
+  let entry = { accountId: 'a1', limits: { capEnabled: false, warnEnabled: true }, typed: { dailyDownLimitBytes: null, dailyUpLimitBytes: null } };
+  const invoke = window.__TAURI__.core.invoke;
+  window.__TAURI__.core.invoke = async (command, args) => {
+    if (args?.method === 'mobile.dataUsage.get') return { accounts: [entry] };
+    if (args?.method === 'mobile.dataUsage.set') {
+      sent.push(args.params);
+      const { capEnabled, warnEnabled, dailyDownLimitBytes, dailyUpLimitBytes } = args.params;
+      return entry = { accountId: 'a1', limits: { capEnabled, warnEnabled }, typed: { dailyDownLimitBytes, dailyUpLimitBytes } };
+    }
+    return invoke(command, args);
+  };
+  store().setTransferLimit('a1', { capEnabled: true });
+  store().setTransferLimit('a1', { dailyDownLimitBytes: 100 * MB });
+  await relaunch();
+  const kept = { capEnabled: true, warnEnabled: true, dailyDownLimitBytes: 100 * MB, dailyUpLimitBytes: null };
+  expect(sent.at(-1)).toEqual({ accountId: 'a1', ...kept });
+  expect(store().transferLimits.a1).toEqual(kept);
+  sent.length = 0;
+  store().setTransferLimit('a1', { dailyUpLimitBytes: null });
+  await flushSafeStorage();
+  expect(sent).toEqual([]);
+});
+
 // Kept through their own engine calls or fields (storage.js).
 const MAPPED = `signatures displayNames accountColors accountImages hiddenAccounts sendAsAddresses aliases dismissedAliases
-  notificationSettings aiSettings language onboardingComplete emailTemplates
+  notificationSettings aiSettings language onboardingComplete emailTemplates transferLimits
   accountGroupList accountGroupColors accountGroupIcons collapsedAccountGroups`.split(/\s+/);
 // Not the phone's to keep: desktop windows, helper, vault, backup, updater and migration, and what
 // a launch works out again (counts, sessions, the engine's own Premium state).

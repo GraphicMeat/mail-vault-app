@@ -1,5 +1,6 @@
 // The engine owns mobile preferences. Never copy account credentials or the
 // desktop daemon's settings document into web storage.
+import {emit} from '@tauri-apps/api/event';
 import {daemonCall,requestNotificationPermission} from '../mobile/transport';
 import {readAccountGroups} from '../mobile/accountGroups';
 import {PREF_DEFAULTS,readSidebarPrefs} from '../mobile/prefs';
@@ -27,13 +28,21 @@ export const SHARED_SETTINGS=['customCategories','notesHiddenAccounts','lastComp
   'dismissedQuickReplyThreads','threadReaderLayout','emailRowHighlight','viewsSectionCollapsed','viewFoldersOpen','recentSearchesCollapsed',
   'expandedFolders','listPaneSize','listPaneHeight','viewerPaneSize','searchOperatorsHintSeen','localMailLabels','localMailLabelAssignments',
   'keyboardShortcuts','keyboardShortcutsEnabled','tipMessages','tipsStartedAt','tipsDone','lessonLeaveAsked','linkAlerts','trackerAlerts',
-  'transferLimits','transferHoverEnabled'];
+  'transferHoverEnabled'];
 // Stores with a document of their own: bookmarks, privacy mode and the Focus session. Each is kept
 // whole under its name, beside the shared settings. The unfinished compose windows
 // (composeSession.js) are not: the engine saves the phone's drafts itself.
 export const OTHER_STORES=['mailvault-keep','mailvault-privacy','mailvault-focus'];
 // What `sharedSettings` holds, as last read or written: it is replaced whole on each write.
 let shared={};
+// An account's daily limits (Settings > Data Usage): the engine warns and pauses by its own row.
+async function readLimits(){
+  let reply=null;
+  try{reply=await daemonCall('mobile.dataUsage.get')}catch(error){console.warn('[storage] data limits not read:',error?.message||error)}
+  return Object.fromEntries((reply?.accounts||[]).map(({accountId,limits,typed})=>[accountId,limitsOf({...limits,...typed})]));
+}
+const limitsOf=l=>({capEnabled:l?.capEnabled===true,warnEnabled:l?.warnEnabled!==false,
+  dailyDownLimitBytes:l?.dailyDownLimitBytes??null,dailyUpLimitBytes:l?.dailyUpLimitBytes??null});
 const NOTIFY={enabled:'notify',folders:'notifyFolders',quietHours:'quietHours'};
 // Fetch the notification rules with the account's sending identities. If one
 // account disappears during startup, keep the others' settings intact.
@@ -128,9 +137,9 @@ export async function reloadPhoneSettings() {
 }
 
 export async function hydratePhone() {
-  const [values,prefs,ai,{rules,...sendAs}] = await Promise.all([daemonCall('mobile.settings.get'),daemonCall('mobile.prefs.get'),
-    Promise.resolve(daemonCall('mobile.ai.status')).catch(()=>null),readAccounts()]);
-  const settings = {onboardingComplete:values.onboardingComplete,...sendAs};
+  const [values,prefs,ai,{rules,...sendAs},transferLimits] = await Promise.all([daemonCall('mobile.settings.get'),daemonCall('mobile.prefs.get'),
+    Promise.resolve(daemonCall('mobile.ai.status')).catch(()=>null),readAccounts(),readLimits()]);
+  const settings = {onboardingComplete:values.onboardingComplete,...sendAs,transferLimits};
   // Desktop's Settings > AI: the phone's one provider, an endpoint. `endpointConsented` is the
   // engine's record of a review of this URL.
   const pref=key=>prefs[key]??PREF_DEFAULTS[key];
@@ -284,6 +293,15 @@ async function commit(name,rawBefore,rawAfter) {
     settings.notifications=enabled?'on':'off';
   }
   if(Object.keys(settings).length)await write('mobile.settings.set',settings);
+  let limited=false;
+  for(const [accountId,entry] of Object.entries(rawAfter.transferLimits||{})){
+    const next=limitsOf(entry);
+    if(JSON.stringify(limitsOf(rawBefore.transferLimits?.[accountId]))===JSON.stringify(next))continue;
+    await write('mobile.dataUsage.set',{accountId,...next});
+    limited=true;
+  }
+  // The page asks again what applies now (services/accountPolicy.js), as after the daemon's write.
+  if(limited)await emit('settings-changed').catch(()=>{});
   for(const [accountId,values] of Object.entries(accountWrites(rawBefore,rawAfter)))await write('mobile.accountSettings.set',{accountId,values});
   if(failed)throw failed;
 }

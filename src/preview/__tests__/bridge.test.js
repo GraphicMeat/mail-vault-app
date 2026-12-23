@@ -43,6 +43,8 @@ const cases = [
   ['auto_tags.backfill', { ruleId: 'r', accountId: 'a', provider: null, limit: 5 }, 'mobile.autoTags.backfill', { ruleId: 'r', accountId: 'a', limit: 5 }, { batchId: 'b' }, { batchId: 'b', done: false }],
   ['views.suggest_senders', { prefix: 'a', accounts: ['a'], limit: 8 }, 'mobile.views.suggestSenders', { prefix: 'a', accounts: ['a'], limit: 8 }, { senders: [{ address: 'x' }] }, [{ address: 'x' }]],
   ['views.suggest_terms', { prefix: 'a', accounts: ['a'], offset: 0, limit: 20 }, 'mobile.views.suggestTerms', { prefix: 'a', accounts: ['a'], offset: 0, limit: 20 }, { terms: [{ term: 'x' }] }, [{ term: 'x' }]],
+  // Data Usage: the limits as the engine enforces them. The phone keeps no download mode (`fetch`).
+  ['policy.accounts', { accounts: [{ id: 'a', imapHost: 'h' }] }, 'mobile.dataUsage.get', {}, { accounts: [{ accountId: 'a', limits: { gmail: true }, today: { down: 1, up: 0 } }] }, { accounts: { a: { fetch: null, transfer: { gmail: true } } } }],
   ['follow_up.list', {}, 'mobile.followup.list', {}, { items: [{ id: 'f' }] }, [{ id: 'f' }]],
   ['follow_up.dismiss', { id: 'f' }, 'mobile.followup.dismiss', { id: 'f' }, { id: 'f' }, { id: 'f' }],
   ['follow_up.mark_seen', { id: 'f', seen: true }, 'mobile.followup.seen', { id: 'f' }, { id: 'f' }, { id: 'f' }],

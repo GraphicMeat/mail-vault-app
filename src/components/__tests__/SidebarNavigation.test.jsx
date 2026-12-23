@@ -141,6 +141,18 @@ describe('Sidebar navigation', () => {
     expect(screen.getAllByTestId('open-settings')).toHaveLength(1);
   });
 
+  // A tap on a phone reports a pointer over the row; the switch for this readout is not offered there.
+  it.each([['', true], ['true', false]])('shows an account\'s data usage under the pointer, never on a phone (ARIA_PHONE=%j)', async (phone, shown) => {
+    vi.stubEnv('ARIA_PHONE', phone);
+    vi.useFakeTimers();
+    useSettingsStore.setState({ transferHoverEnabled: true });
+    render(<Sidebar />);
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'Design studio, studio@example.com' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    vi.unstubAllEnvs();
+    expect(!!document.querySelector('body > .fixed.w-64')).toBe(shown);
+  });
+
   it('updates a renamed account immediately and keeps its name in the collapsed rail', () => {
     render(<Sidebar />);
     act(() => useSettingsStore.setState({ displayNames: { studio: 'Client work' } }));

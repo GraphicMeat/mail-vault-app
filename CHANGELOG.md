@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- Phone: Settings, Data Usage shows what each account downloaded and uploaded instead of an error, and its daily limits warn and pause offline downloads.
 - Phone: a delete, move or other change the server refuses now says so, and so does a change to the outbox that fails. The message came back into the list without a word.
 - - iPhone and Android: Settings > Behavior > Send Delay works: the message waits that long and Undo opens it again as a draft. It used to go out at once.
 - - iPhone and Android: Settings > Behavior > Auto-refresh interval now refreshes the open folder as often as you choose. It did nothing before.
