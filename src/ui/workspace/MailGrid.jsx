@@ -1,6 +1,8 @@
 import { deskText } from '../mail/translate.js';
 import { SenderAlertIcon, getSenderAlertLevel } from '../../components/SenderAlertIcon';
 import { LinkAlertIcon } from '../../components/LinkAlertIcon';
+import { ReplyToAlertIcon, getThreadReplyToMismatch } from '../../components/ReplyToAlertIcon';
+import { TrackerAlertIcon, getThreadTrackerInfo } from '../../components/TrackerAlertIcon';
 import { getAlertsForEmails, getLinkAlertLevel } from '../../services/bodyScan';
 import { createLongPress } from '../../mobile/gestures/recognizers';
 import { haptic } from '../../mobile/haptics';
@@ -9,7 +11,7 @@ import { runRowQuickAction } from '../../utils/rowActionRegistry';
 import { SWIPE_ACTION_LABELS } from '../../components/SwipeBackdrop';
 import { AccountBadge, AccountRowMarks, useAccountHover } from '../../components/AccountBadge';
 import { BimiLogo } from '../../components/email/BimiLogo';
-import { useSettingsStore } from '../../stores/settingsStore';
+import { useSettingsStore, isTrackerBlockingActive } from '../../stores/settingsStore';
 import React, { useState } from 'react';
 import { Button, GridList, ToggleButton, Tooltip, TooltipTrigger } from 'react-aria-components';
 import { MailCell } from '../../ui/aria/MailCell';
@@ -88,6 +90,7 @@ function Cell({
   const preview = row.preview || pa(asked);
   const senderAlert = getSenderAlertLevel(members);
   const linkLevel = getLinkAlertLevel(members);
+  const trackerBlocking = useSettingsStore(isTrackerBlockingActive);
   const t = useT();
   const unread = thread
     ? members.some((m) => !m.flags?.includes('\\Seen'))
@@ -232,12 +235,14 @@ function Cell({
           <>
             {!sample && <TagChips email={members} />}
             {senderAlert && <SenderAlertIcon {...senderAlert} />}
+            <ReplyToAlertIcon mismatch={getThreadReplyToMismatch(members)} />
             {linkLevel && (
               <LinkAlertIcon
                 level={linkLevel}
                 alerts={getAlertsForEmails(members, useMailStore.getState())}
               />
             )}
+            <TrackerAlertIcon info={getThreadTrackerInfo(members)} blocked={trackerBlocking} />
             {sample ? <Cloud size={15} className="text-mail-server" /> : <Storage email={email} />}
             {!editing && renderActions?.(members, id, point)}
           </>

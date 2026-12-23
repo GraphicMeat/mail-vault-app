@@ -405,3 +405,15 @@ it('forgets where a row was right-clicked once select mode starts', () => {
   expect(points.length).toBeGreaterThan(0);
   expect(points.every((point) => !point)).toBe(true);
 });
+
+// The row is where a warning is worth anything: before the message is open.
+it('warns on the row of a tracker and of a Reply-To elsewhere, a thread for any of its messages', () => {
+  const tracked = { ...rows[0].email, _trackerInfo: { count: 1, vendors: ['Mailchimp'] } };
+  const reply = { ...rows[1].email, _replyToMismatch: { fromDomain: 'a.test', replyToDomain: 'b.test' } };
+  const thread = { type: 'thread', thread: { threadId: 't', messageCount: 2, subject: 'Message 1', emails: [rows[2].email, tracked], lastEmail: rows[2].email, dateRange: { end: new Date(0) } } };
+  render(<MailGrid label="Inbox" rows={[{ type: 'email', email: tracked }, { type: 'email', email: reply }, rows[3], thread]}
+    rowKey={(i) => 'mail-' + i} selKey={(e) => e.uid} selected={new Set()} monthHeaders={new Set()} select={() => {}} />);
+  const icons = screen.getAllByTestId('email-row').map((row) => ['tracker-alert-icon', 'reply-to-alert-icon']
+    .map((id) => !!row.querySelector(`[data-testid="${id}"]`)));
+  expect(icons).toEqual([[true, false], [false, true], [false, false], [true, false]]);
+});
