@@ -702,6 +702,7 @@ async fn route_imap(state: &Arc<DaemonState>, method: &str, params: &Value, id: 
             // — a plain `Ok`/`Err` from `run_read` cannot carry that. Task A1.
             let timings = std::sync::Mutex::new(imap::pool::ReadTimings::default());
 
+            let deleted = state.delete_queue.until_submitted(authority_id, &mailbox, uid);
             let fetch = state.imap_pool.run_read_timed(&account, !use_background, |mut session| {
                 let mb = mailbox.clone();
                 let timings = &timings;
@@ -713,7 +714,13 @@ async fn route_imap(state: &Arc<DaemonState>, method: &str, params: &Value, id: 
                 }
             }, Some(&timings));
 
-            let outcome = tokio::time::timeout(BODY_FETCH_TIMEOUT, fetch).await;
+            let outcome = tokio::select! {
+                outcome = tokio::time::timeout(BODY_FETCH_TIMEOUT, fetch) => outcome,
+                _ = deleted => {
+                    tracing::info!("[CMD] imap_get_email_light: uid={} mailbox={} deleted while loading, given up after {}ms", uid, mb_clone, started.elapsed().as_millis());
+                    return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, format!("Message UID {uid} was deleted while it was loading")));
+                }
+            };
             let t = *timings.lock().expect("timings mutex poisoned");
             let timing_fields = format!(
                 "permit_wait_ms={} connect_ms={} reused={} idle_secs_since_last_use={} noop_ms={} select_ms={} fetch_ms={} bytes={} attempt={}",

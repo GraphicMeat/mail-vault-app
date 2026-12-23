@@ -18,7 +18,8 @@
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
 - Delete works while an email is still loading: the key used to do nothing until it arrived, and a message deleted then came back into the reading pane when it did
-- iPhone and Android: a deleted or moved email leaves the list at once instead of after the list was read again, and an email shows its preview and its buttons while the rest downloads
+- iPhone and Android: a deleted or moved email leaves the list at once instead of after the list was read again, and an email shows its header and its buttons while the rest downloads
+- Deleting emails that are still loading no longer holds up the next one you open
 - iPhone Duo: writing a message on the open screen keeps its fields clear of the clock, and Close and Minimize are no longer hidden behind the formatting bar
 - iPhone Duo: a minimized message no longer covers the Compose button
 - iPhone Duo: the message list, the open email, Notes, Insights and the welcome tour stop short of the clock

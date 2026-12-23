@@ -942,3 +942,41 @@ async fn auto_from_sent_moves_the_batch_to_trash_with_one_lookup() {
     };
     assert_eq!(lists(Mode::Auto).await, lists(Mode::Trash).await + 1, "one Trash lookup for the round");
 }
+
+/// A body still downloading when its message is deleted is given up at once:
+/// left running it keeps one of the account's five click connections until
+/// `BODY_FETCH_TIMEOUT`, so after five of them the next message opened waited
+/// behind mail nobody wanted any more.
+#[tokio::test]
+async fn deleting_messages_that_still_load_frees_their_connections() {
+    let slow: Vec<u32> = (11..=15).collect();
+    let mut folder = Mailbox::new("Work");
+    for uid in slow.iter().copied().chain([16]) {
+        folder.add(Message::new(uid, RAW));
+    }
+    let stall = |uid: &u32| (Trigger::with("FETCH", &format!("{uid} (UID FLAGS ENVELOPE INTERNALDATE BODY.PEEK[])")), Action::Delay(Duration::from_secs(20)));
+    let f = fixture_with(slow.iter().map(stall).collect(), r#"[{"id":"acc1"}]"#, vec![folder]);
+    script(&f.s, |_, _| Some(Ok(Outcome { gone: true, ..Default::default() })));
+    let account = json!({"email": "user@example.com", "password": "hunter2", "imapHost": f.srv.host(), "imapPort": f.srv.port()});
+    let open = |uid: u32| {
+        let (s, params) = (Arc::clone(&f.s), json!({"account": account, "accountId": "acc1", "uid": uid, "mailbox": "Work"}));
+        tokio::spawn(async move { crate::handlers::imap::route(&s, "imap_get_email_light", &params, json!(1)).await.unwrap() })
+    };
+    let opened: Vec<_> = slow.iter().map(|uid| open(*uid)).collect();
+    for _ in 0..500 {
+        if f.srv.count_commands("BODY.PEEK[])") >= slow.len() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(f.srv.count_commands("BODY.PEEK[])"), slow.len(), "every body is on the wire");
+
+    submit(&f.s, Submit { mailbox: "Work".into(), ..ask(&slow, Mode::Auto) }).await.unwrap();
+
+    let next = tokio::time::timeout(Duration::from_secs(5), open(16)).await.expect("the next message waited behind deleted ones").unwrap();
+    assert_eq!(next.result.expect("opened")["success"], json!(true));
+    for reply in opened {
+        let reply = tokio::time::timeout(Duration::from_secs(1), reply).await.expect("still loading a deleted message").unwrap();
+        assert!(reply.error.is_some());
+    }
+}

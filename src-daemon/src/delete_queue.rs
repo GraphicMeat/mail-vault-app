@@ -204,6 +204,7 @@ type Key = (String, String, u32);
 #[derive(Default)]
 pub(crate) struct QueueState {
     inner: Mutex<Claims>,
+    submitted: Submitted,
     /// Held for the whole of one replay pass (`worker`): one pass at a time,
     /// whichever trigger started it.
     pub(crate) pass: tokio::sync::Mutex<()>,
@@ -228,6 +229,15 @@ pub(crate) struct QueueState {
     pub(crate) panic_next_pass: std::sync::atomic::AtomicBool,
 }
 
+/// Every uid a submit journalled, as it is journalled (`QueueState::until_submitted`).
+struct Submitted(tokio::sync::broadcast::Sender<Key>);
+
+impl Default for Submitted {
+    fn default() -> Self {
+        Self(tokio::sync::broadcast::channel(1024).0)
+    }
+}
+
 #[derive(Default)]
 struct Claims {
     held: HashSet<Key>,
@@ -238,6 +248,25 @@ struct Claims {
 }
 
 impl QueueState {
+    /// Ends when a delete of this message is journalled after the call: a body
+    /// still downloading for the reader is nobody's then, and its connection
+    /// goes back to the next message opened.
+    pub(crate) fn until_submitted(&self, account_id: &str, mailbox: &str, uid: u32) -> impl std::future::Future<Output = ()> {
+        let mut submitted = self.submitted.0.subscribe();
+        let key: Key = (account_id.to_string(), mailbox.to_string(), uid);
+        async move {
+            use tokio::sync::broadcast::error::RecvError;
+            loop {
+                match submitted.recv().await {
+                    Ok(gone) if gone == key => return,
+                    // Missed some: the fetch runs to its own end, as before.
+                    Ok(_) | Err(RecvError::Lagged(_)) => {}
+                    Err(RecvError::Closed) => std::future::pending().await,
+                }
+            }
+        }
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Claims> {
         self.inner.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -435,6 +464,10 @@ async fn run_answering(state: &Arc<DaemonState>, s: Submit, answer: &mut Answer)
     };
     if owed.id.is_some() {
         changed(state);
+    }
+    for uid in &s.uids {
+        // Fails only when no body is loading.
+        let _ = state.delete_queue.submitted.0.send((s.account_id.clone(), s.mailbox.clone(), *uid));
     }
     #[cfg(test)]
     tests::after_journal(state);
