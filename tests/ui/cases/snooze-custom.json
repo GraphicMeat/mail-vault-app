@@ -1,0 +1,50 @@
+{
+  "title": "Pick a time of your own to snooze an email",
+  "covers": {
+    "src/components/SnoozePicker.jsx": "6-4bf1bc8d6f133ada16d8"
+  },
+  "desktop": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": ".quick-actions-trigger >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[role=menuitem][aria-label=Snooze], [role=menuitem]:has-text(\"Snooze\") >> nth=0",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=snooze-preset-custom]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=snooze-custom-confirm]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": ".quick-actions-trigger >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[role=menuitem][aria-label=Snooze], [role=menuitem]:has-text(\"Snooze\") >> nth=0",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=snooze-preset-custom]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=snooze-custom-confirm]",
+      "state": "visible"
+    }
+  }
+}

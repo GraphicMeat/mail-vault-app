@@ -1,0 +1,32 @@
+{
+  "title": "Open an older message of a thread beside its newest",
+  "covers": {
+    "src/components/email/ThreadView.jsx": "17-63307a20198c87e7983b"
+  },
+  "desktop": {
+    "route": "thread=launch",
+    "steps": [
+      {
+        "selector": ".thread-reader:has(iframe) [data-index=\"1\"] >> text=They print Friday",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".thread-reader [data-index=\"1\"] iframe",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "thread=launch",
+    "steps": [
+      {
+        "selector": ".thread-reader:has(iframe) [data-index=\"1\"] >> text=They print Friday",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".thread-reader [data-index=\"1\"] iframe",
+      "state": "visible"
+    }
+  }
+}

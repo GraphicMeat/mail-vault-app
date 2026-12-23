@@ -1,7 +1,7 @@
 {
   "title": "Pick Gmail in Add Account",
   "covers": {
-    "src/components/AccountModal.jsx": "47-b8959cfbdc2804912edb"
+    "src/components/AccountModal.jsx": "47-ec4fec64578ec4d67765"
   },
   "desktop": {
     "route": "settings=accounts",

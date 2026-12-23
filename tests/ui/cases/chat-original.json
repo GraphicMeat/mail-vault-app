@@ -1,7 +1,8 @@
 {
   "title": "Open the full message from a chat bubble",
   "covers": {
-    "src/components/ChatBubbleView.jsx": "19-b30dbcce930e1272b02e"
+    "src/components/ChatBubbleView.jsx": "19-5bebdaaca646ff280971",
+    "src/components/ChatViewWrapper.jsx": "4-691f1a850edcb4b5d1ed"
   },
   "desktop": {
     "route": "settings=appearance&section=window",

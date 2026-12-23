@@ -1,0 +1,46 @@
+{
+  "title": "Pick the account of a page that keeps one per account; a phone goes back to its list of settings",
+  "covers": {
+    "src/ui/aria/SettingsPickers.jsx": "6-2063d8e039c5dc24164a"
+  },
+  "desktop": {
+    "route": "settings=time-capsule",
+    "steps": [
+      {
+        "selector": ".settings-account-filter button >> nth=1",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".settings-account-filter button >> nth=1",
+      "state": "attribute",
+      "name": "aria-pressed",
+      "value": "true"
+    }
+  },
+  "mobile": {
+    "route": "settings=time-capsule",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-page] [data-nav-back] >> visible=true >> nth=0",
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
+      },
+      {
+        "selector": ".settings-nav-item >> nth=1",
+        "action": "click",
+        "only": [
+          "ipad"
+        ]
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=settings-content][data-page=time-capsule]",
+      "state": "hidden"
+    }
+  }
+}

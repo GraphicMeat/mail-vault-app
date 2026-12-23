@@ -777,7 +777,7 @@
     "src/ui/aria/panels.jsx": "9-df2564b8a3e1d1eecc33",
     "src/ui/aria/sharedControls.jsx": "12-329cb07a53bbb7720f98",
     "src/ui/mail/DateSelection.jsx": "11-1491f925bcea6e7e431c",
-    "src/ui/mail/DuoBar.jsx": "21-07a4b56bbb228c47ae55",
+    "src/ui/mail/DuoBar.jsx": "20-85cac86d23b0b93fd607",
     "src/ui/mail/ListTools.jsx": "22-d20982f51c94101a43a2",
     "src/ui/mail/MobileDefaultMail.jsx": "1-f241baffa326bee075ef",
     "src/ui/mail/MobileImport.jsx": "3-a91ce5a60fe18c378b41",
