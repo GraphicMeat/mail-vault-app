@@ -49,6 +49,9 @@ function loadedRows() {
   ];
 }
 
+/** The least room beside the count for a button with its words and the menu's. */
+const WORDS_ROOM = 150;
+
 export function SelectionActionBar() {
   const t = useT();
   const { config } = useQuickActionConfiguration("selection");
@@ -227,7 +230,7 @@ export function SelectionActionBar() {
       const width = barRef.current?.getBoundingClientRect().width || 0;
       const labelWidth =
         selectionLabelRef.current?.getBoundingClientRect().width || 0;
-      setInlineAvailableWidth(Math.max(34, width - labelWidth - 86));
+      setInlineAvailableWidth(width ? Math.max(34, width - labelWidth - 86) : null);
     };
     measure();
     const observer = typeof ResizeObserver === "function"
@@ -489,6 +492,8 @@ export function SelectionActionBarView({
     folders: (accountId) => savedMailboxes(state, accountId),
   };
   const shownConfig = withNotSpam(config, targetFacts.inSpam);
+  const iconsOnly = config.selectionDisplay === "icon-only" ||
+    (inlineAvailableWidth != null && inlineAvailableWidth < WORDS_ROOM);
   const selectionDescriptors = shownConfig.entries.map((entry) => ({
     ...describeQuickAction("selection", entry, targetFacts, ctx),
     buttonRef: entry.action === "move" ? moveButtonRef : undefined,
@@ -509,8 +514,8 @@ export function SelectionActionBarView({
         surface="selection"
         config={shownConfig}
         descriptors={selectionDescriptors}
-        display={config.selectionDisplay || "icon-label"}
-        inlineLimit={config.selectionDisplay === "icon-only"
+        display={iconsOnly ? "icon-only" : config.selectionDisplay || "icon-label"}
+        inlineLimit={iconsOnly
           ? undefined
           : config.selectionActionLimit || 3}
         inlineAvailableWidth={inlineAvailableWidth}

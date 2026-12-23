@@ -65,6 +65,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('SelectionActionBarView', () => {
+  // Over the list of an open foldable one button with its words filled the room, so none was drawn.
+  it('drops the words where the bar has no room for them', () => {
+    const config = { ...CONFIG, selectionDisplay: 'icon-label' };
+    const { rerender } = render(<SelectionActionBarView rows={ROWS} config={config} inlineAvailableWidth={300} preview />);
+    expect(button('markRead').textContent).toBe('Mark as read');
+    rerender(<SelectionActionBarView rows={ROWS} config={config} inlineAvailableWidth={106} preview />);
+    expect(button('markRead').textContent).toBe('');
+    expect(button('markRead').getAttribute('aria-label')).toBe('Mark as read');
+  });
+
   it('reads the rows it is given: count, what applies and the star in its state', () => {
     render(<SelectionActionBarView rows={ROWS} config={CONFIG} preview />);
     expect(screen.getByText('2 selected')).toBeTruthy();
