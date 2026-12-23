@@ -83,7 +83,7 @@ it('draws the list and the open email down to the bottom edge, their scroll clea
 
 it('scrolls an open email as one, its header with it', () => {
   // A pinned header (subject, sender, actions: about 290pt) left the body a sliver on a phone.
-  expect(css).toMatch(/\[data-compact-workspace\] :is\(\.email-reader, \.thread-reader\) \{\s*overflow-y: auto;\s*& > :is\(\.overflow-y-auto, \.thread-reader-content\), & > \.thread-reader-content > \.overflow-y-auto \{ flex: none; min-height: auto; overflow: visible; \}/);
+  expect(css).toMatch(/\[data-compact-workspace\] :is\(\.email-reader, \.thread-reader\) \{\s*overflow-y: auto;(?:\s*& > \* \{ flex-shrink: 0; \})?\s*& > :is\(\.overflow-y-auto, \.thread-reader-content\), & > \.thread-reader-content > \.overflow-y-auto \{ flex: none; min-height: auto; overflow: visible; \}/);
 });
 
 it('puts Settings back and close low in the Duo rail', () => {

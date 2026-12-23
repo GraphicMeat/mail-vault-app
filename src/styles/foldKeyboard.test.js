@@ -35,3 +35,12 @@ it('moves what stands in the rail with the visible page while typing', () => {
   expect(fold).toMatch(/\[data-fold-slot=rail-top-2\] \{ top: calc\([^;]*var\(--mv-rail-top\) \+ var\(--phone-top, 0px\)/);
   expect(fold).toMatch(/\[data-phone-keyboard\] \[data-fold-slot=edge\] \{\s*bottom: calc\(100dvh - var\(--phone-top, 0px\) - var\(--phone-height\) \+ 10px\);\s*top: calc\(max\(72px, var\(--safe-top, env\(safe-area-inset-top, 0px\)\)\) \+ var\(--phone-top, 0px\)\);/);
 });
+
+it('keeps the bookmark dock left of the action strip, as the minimized windows are', () => {
+  expect(fold).toMatch(/:root\[data-fold\] \.keep-dock\[data-side=right\]:not\(\[data-contained\]\) \{\s*right: calc\(var\(--strip-room\) \+ 12px\);/);
+});
+
+it('never squeezes a panel over a long mail', () => {
+  // The reader is a scrolling column: sender insights and the view builder shrank to nothing in it.
+  expect(phone).toMatch(/:is\(\.email-reader, \.thread-reader\) \{\s*overflow-y: auto;\s*& > \* \{ flex-shrink: 0; \}/);
+});

@@ -95,10 +95,10 @@ html[data-shell=mobile][data-controls] .fixed > .compose-window {
 }
 html[data-shell=mobile] .compose-window-resize { display: none; }
 html[data-shell=mobile] .compose-scroll { overscroll-behavior: contain; }
-html[data-shell=mobile] body:has(.compose-window) {
+html[data-shell=mobile] body:has(.compose-window:not([data-leaving])) {
   background: var(--mail-surface);
 }
-html[data-shell=mobile] #root:has(.compose-window) :is([data-mail-pane], .compact-navigation) {
+html[data-shell=mobile] #root:has(.compose-window:not([data-leaving])) :is([data-mail-pane], .compact-navigation) {
   visibility: hidden;
   pointer-events: none;
 }
@@ -196,6 +196,7 @@ html[data-shell=mobile][data-compact-workspace] #root:has([data-mail-pane]:not([
    padding above. */
 html[data-shell=mobile][data-compact-workspace] :is(.email-reader, .thread-reader) {
   overflow-y: auto;
+  & > * { flex-shrink: 0; }
   & > :is(.overflow-y-auto, .thread-reader-content), & > .thread-reader-content > .overflow-y-auto { flex: none; min-height: auto; overflow: visible; }
   & > .thread-reader-split { grid-template-rows: auto; }
 }

@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- On iPhone, sender details and the view builder open in full over a long mail, and the bookmark dock stays off the action strip.
 - A mail wider than the reading pane, such as a big table, scrolls sideways instead of being cut off, and a short mail no longer leaves a tall empty box.
 - On iPhone, Compose works again right after you close a letter.
 - On iPhone, a mail you open from search or a view loses its unread dot there too, and folder counts follow at once.

@@ -127,7 +127,7 @@
   height: 0;
   border: none;
 }
-:root[data-fold]:has(.compose-window) [data-fold-slot=strip] {
+:root[data-fold]:has(.compose-window:not([data-leaving])) [data-fold-slot=strip] {
   display: none;
 }
 :root[data-fold] [data-fold-slot=edge] {
@@ -227,6 +227,10 @@
 /* So do the minimized windows, over it they lay on Compose; the pages without it have theirs, or
    the camera, in the same place. */
 :root[data-fold] [data-fold-slot=bubbles] {
+  right: calc(var(--strip-room) + 12px);
+}
+/* And the bookmark dock (styles/keep.css), which a finger can put on either side. */
+:root[data-fold] .keep-dock[data-side=right]:not([data-contained]) {
   right: calc(var(--strip-room) + 12px);
 }
 /* A layer over the page. The clock can be there without an OS right inset, so the rail's own
