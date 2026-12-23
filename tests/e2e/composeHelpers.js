@@ -559,9 +559,19 @@ export async function closeComposeHard() {
 export async function openComposeFresh() {
   await closeComposeHard();
   await pressKey('c');
-  await browser.waitUntil(modalOpen, {
-    timeout: 10_000, interval: 200, timeoutMsg: 'compose modal did not open on "c"',
-  });
+  try {
+    await browser.waitUntil(modalOpen, { timeout: 10_000, interval: 200 });
+  } catch {
+    const why = await browser.execute(() => {
+      const name = (el) => el && `<${el.tagName.toLowerCase()} ${[...el.attributes].map((a) => `${a.name}="${a.value.slice(0, 60)}"`).join(' ')}>`;
+      return {
+        focus: name(document.activeElement),
+        layers: [...document.querySelectorAll('[aria-modal="true"], [role="dialog"], [role="alertdialog"]')].map(name),
+        shortcuts: window.__SETTINGS_STORE__?.getState().keyboardShortcutsEnabled,
+      };
+    });
+    throw new Error(`compose modal did not open on "c": ${JSON.stringify(why)}`);
+  }
   await browser.pause(300);
 }
 

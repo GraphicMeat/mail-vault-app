@@ -127,7 +127,7 @@ describe('Email Cleanup account reads', function () {
     });
     await clickText('button', 'Archive (1)');
     await browser.execute(() => {
-      const dialog = [...document.querySelectorAll('[role="alertdialog"], [role="dialog"]')].find(el => el.textContent.includes('Archive emails?'));
+      const dialog = [...document.querySelectorAll('[role="alertdialog"]')].find(el => el.textContent.includes('Archive emails?'));
       [...dialog.querySelectorAll('button')].find(el => el.textContent.trim() === 'Archive').click();
     });
     await browser.waitUntil(() => browser.execute(() =>
