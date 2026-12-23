@@ -1,0 +1,86 @@
+{
+  "title": "Leave Settings for Add Account and come back; a phone's Back then finds the list of settings",
+  "covers": {
+    "src/components/SettingsPage.jsx": "42-f7b8e313b203b435e27a"
+  },
+  "desktop": {
+    "route": "settings=appearance",
+    "steps": [
+      {
+        "selector": ".settings-nav-item:has-text(\"Accounts\") >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "button:has-text(\"Add Account\") >> visible=true",
+        "action": "click"
+      },
+      {
+        "selector": "[role=dialog] button[aria-label=Close] >> visible=true >> nth=-1",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=settings-content][data-page=accounts]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": "button[aria-label=Folders]",
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
+      },
+      {
+        "selector": "button[aria-label=Settings]:not([inert] *) >> visible=true >> nth=0",
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
+      },
+      {
+        "selector": "[data-testid=open-settings] >> visible=true",
+        "action": "click",
+        "only": [
+          "ipad"
+        ]
+      },
+      {
+        "selector": ".settings-nav-item:has-text(\"Accounts\") >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "button:has-text(\"Add Account\") >> visible=true",
+        "action": "click"
+      },
+      {
+        "selector": "[role=dialog] button[aria-label=Close] >> visible=true >> nth=-1",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=settings-page] [data-nav-back] >> visible=true >> nth=0",
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
+      },
+      {
+        "selector": ".settings-nav-item:has-text(\"Appearance\") >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=settings-content][data-page=appearance]",
+      "state": "visible"
+    }
+  }
+}

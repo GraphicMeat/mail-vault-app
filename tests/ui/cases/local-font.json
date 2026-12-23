@@ -2,7 +2,7 @@
   "title": "Use a font installed on the computer; a phone, which lists none, offers only its own",
   "covers": {
     "src/components/settings/LocalFontPicker.jsx": "5-883182403c8214a39d0c",
-    "src/components/settings/TextSettings.jsx": "8-4c2e13c5d9c5ef6e13f3"
+    "src/components/settings/TextSettings.jsx": "9-32ac2a7a96f50d47217f"
   },
   "desktop": {
     "route": "settings=appearance&section=text",
