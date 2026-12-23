@@ -4196,6 +4196,46 @@ mod tests {
             }
         }
 
+        /// A window that reloads leaves its long poll behind. The arrival goes to the poll the
+        /// new page made, or its banner is spent on a page that is gone.
+        #[tokio::test]
+        async fn an_abandoned_poll_does_not_spend_the_banner_of_the_one_after_it() {
+            let _env_lock = crate::credentials::test_env_lock().lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let _env = CredentialsEnv::capture();
+            let dir = tempfile::tempdir().unwrap();
+            let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
+            let state = DaemonState::for_test(dir.path().to_path_buf(), dir.path().to_path_buf(), true);
+            let account = bind_account(&state, &server);
+            seed_refresh_imap(&state, account).await;
+            append_refresh_imap(&server, "After the reload");
+            let accepted = boxed_request(&state, req("sync.refresh", json!({
+                "requestId":"after-reload", "accountId":"acc1", "mailbox":"INBOX", "reason":"manual",
+            }))).await;
+            assert!(accepted.error.is_none(), "{:?}", accepted.error);
+            terminal_refresh(&state, "after-reload").await;
+            let original = state.account_lifecycle.capture("acc1").unwrap();
+            let origin = crate::sync_observation::origin(&state, original).await.unwrap();
+            let (_, source) = crate::sync_observation::source(&state, &origin, "INBOX").await.unwrap();
+            let since = state.sync_engine.change_gen();
+            let poll = || {
+                let state = Arc::clone(&state);
+                tokio::spawn(async move {
+                    boxed_request(&state, req("sync.events", json!({"since":since, "timeoutMs":20_000}))).await
+                })
+            };
+            let left_behind = poll();
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            let current = poll();
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            state.sync_engine.note_source_change(source, vec![2], 0);
+            let notices = |body: Value| body["notifications"].as_array().unwrap().len();
+            let old = left_behind.await.unwrap().result.unwrap();
+            let new = current.await.unwrap().result.unwrap();
+            assert!(!new["changes"].as_array().unwrap().is_empty(), "{new:?}");
+            assert_eq!((notices(old), notices(new)), (0, 1));
+        }
+
         #[tokio::test]
         async fn s4_change_published_under_its_short_source_lease_survives_feed_race() {
             let _env_lock = crate::credentials::test_env_lock().lock()

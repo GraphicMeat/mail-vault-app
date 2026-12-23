@@ -170,6 +170,8 @@ pub struct SyncEngine {
     /// wait-arrives-before-the-task-starts race.
     tickets: std::sync::Mutex<HashMap<u64, TicketEntry>>,
     next_ticket: std::sync::atomic::AtomicU64,
+    /// The last `sync.events` poll started.
+    last_poll: std::sync::atomic::AtomicU64,
     contacts: Arc<ContactsState>,
     /// `account_id\x01mailbox` keys with a backfill IN FLIGHT right now.
     /// The app pauses its own pagination while this is set, so it must clear
@@ -265,6 +267,7 @@ impl SyncEngine {
             states: Mutex::new(HashMap::new()),
             tickets: std::sync::Mutex::new(HashMap::new()),
             next_ticket: std::sync::atomic::AtomicU64::new(1),
+            last_poll: std::sync::atomic::AtomicU64::new(0),
             contacts,
             backfilling: Mutex::new(HashSet::new()),
             fills: Arc::new(std::sync::Mutex::new(HashMap::new())),
@@ -499,6 +502,16 @@ impl SyncEngine {
             .cloned()
             .collect();
         (gen, records)
+    }
+
+    /// Number a `sync.events` poll as it starts. One that is no longer the
+    /// newest was left behind by a page that is gone.
+    pub(crate) fn begin_poll(&self) -> u64 {
+        self.last_poll.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+    }
+
+    pub(crate) fn is_newest_poll(&self, poll: u64) -> bool {
+        self.last_poll.load(std::sync::atomic::Ordering::Relaxed) == poll
     }
 
     /// Issue a ticket for a sync that is about to start.
