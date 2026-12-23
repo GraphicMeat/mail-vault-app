@@ -1,7 +1,7 @@
 {
   "title": "Start a 15-minute Focus session",
   "covers": {
-    "src/components/Sidebar.jsx": "74-667e54b71beb099ac2db"
+    "src/components/Sidebar.jsx": "74-c54f56810358e3301833"
   },
   "desktop": {
     "route": "thread=none",
