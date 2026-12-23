@@ -44,6 +44,15 @@ function freeWidth(top) {
   return window.innerWidth - (top < size('--mv-rail-top') ? size('--mv-rail') : 0);
 }
 
+/** How far `el` is moved on screen now: short of `applied` while a transition of `translate` runs
+ *  (Reduce Motion gives every property one). Measured against `applied`, the box is moved twice. */
+function drawnShift(el, applied) {
+  const { translate } = getComputedStyle(el);
+  if (!translate) return applied;
+  const [x = 0, y = 0] = translate === 'none' ? [] : translate.split(' ').map(parseFloat);
+  return { x, y };
+}
+
 /**
  * Keeps the element behind `ref` inside the window, however it was placed.
  *
@@ -62,8 +71,9 @@ export function useViewportShift(ref, enabled = true, deps = []) {
     let applied = { x: 0, y: 0 };
     const place = () => {
       const r = el.getBoundingClientRect();
-      // The rect includes what is already applied; measure the box as placed.
-      const base = { top: r.top - applied.y, left: r.left - applied.x, width: r.width, height: r.height };
+      // The rect includes the shift as drawn; measure the box as placed.
+      const drawn = drawnShift(el, applied);
+      const base = { top: r.top - drawn.y, left: r.left - drawn.x, width: r.width, height: r.height };
       // The phone's keyboard shrinks and pans only the visual viewport (a pinch zoom is no keyboard).
       const vv = window.visualViewport?.scale === 1 ? window.visualViewport : null;
       const next = viewportShift(base, { width: el.offsetWidth, height: el.offsetHeight },

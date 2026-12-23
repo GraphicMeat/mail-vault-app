@@ -123,6 +123,25 @@ describe('useViewportShift', () => {
     }
   });
 
+  // "Reduce Motion" gives every property a 0.01ms transition: right after a shift the panel is still
+  // drawn where it was. Measured again then, it was moved a second time, off the other side.
+  it('does not move a panel twice when its shift has not reached the screen yet', () => {
+    window.innerWidth = 1200; window.innerHeight = 800;
+    stubGeometry(isPanel, { top: 700, left: 100, width: 160, height: 200 }, { width: 160, height: 200 });
+    let drawn = 'none';
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => (
+      isPanel(el) ? { translate: drawn } : real(el, pseudo)));
+    const { getByTestId } = render(<Panel />);
+    window.dispatchEvent(new Event('resize'));
+    expect(getByTestId('panel').dataset.viewportShift).toBe('0,-108');
+    // Drawn halfway there, then in place.
+    drawn = '0px -54px';
+    stubGeometry(isPanel, { top: 646, left: 100, width: 160, height: 200 }, { width: 160, height: 200 });
+    window.dispatchEvent(new Event('resize'));
+    expect(getByTestId('panel').dataset.viewportShift).toBe('0,-108');
+  });
+
   it('does nothing while disabled', () => {
     window.innerWidth = 1200; window.innerHeight = 800;
     stubGeometry(isPanel, { top: 700, left: 100, width: 160, height: 200 }, { width: 160, height: 200 });
