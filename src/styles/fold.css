@@ -76,7 +76,7 @@
 }
 
 /* One look for the round buttons of a foldable: the strip's (ui/mail/duo.css), the drawer
-   header's (slot glass) and Settings' Back and Close. */
+   header's (slot glass) and the Back and Close of Settings and Add account. */
 :root[data-fold] {
   --nav-button-radius: 50%;
   --nav-button-symbol: 23px;
@@ -89,7 +89,7 @@
   --fold-outline: color-mix(in srgb, var(--mail-text) 12.5%, transparent);
 }
 :root[data-fold] [data-fold-slot=glass] { gap: 6px; }
-:root[data-fold][data-shell=mobile] :is([data-fold-slot=glass] button:not(.is-active), .settings-phone [data-fold-slot^=rail]) {
+:root[data-fold][data-shell=mobile] :is([data-fold-slot=glass] button:not(.is-active), :is(.settings-phone, .account-setup-window) [data-fold-slot^=rail]) {
   --fold-size: 48px;
   border-radius: 50%;
   color: var(--mail-text);

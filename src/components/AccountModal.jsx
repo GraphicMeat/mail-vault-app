@@ -781,14 +781,14 @@ export function AccountModal({ onClose, onSuccess }) {
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-mail-border">
           {step !== 1 && phone && (
-            <Button data-nav-back="" className="account-provider-back" variant="ghost" icon onClick={backToProviders} aria-label={t('common.back')}>
+            <Button data-nav-back="" data-fold-slot="rail-bottom-2" className="account-provider-back" variant="ghost" icon onClick={backToProviders} aria-label={t('common.back')}>
               <ChevronLeft size={20} />
             </Button>
           )}
           <h2 id={titleId} className="text-lg font-semibold text-mail-text">
             {step === 1 ? t('account.chooseEmailProvider') : t('settings.accounts.addAccount')}
           </h2>
-          <Button variant="ghost" icon size="xs" onClick={handleClose} aria-label={t('common.close')}>
+          <Button variant="ghost" icon size="xs" data-fold-slot="rail-bottom" onClick={handleClose} aria-label={t('common.close')}>
             <X size={20} />
           </Button>
         </div>
