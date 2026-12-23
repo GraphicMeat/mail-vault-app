@@ -130,6 +130,29 @@ html[data-shell=mobile][data-phone-keyboard] {
   & .compose-window .compose-footer button { padding-inline: 6px; min-height: 36px; }
   & [data-testid='compose-main'] > div:first-child { padding: 4px 10px; }
 }
+/* The original beside a reply or a forward: side by side where two fit, else below the letter in one
+   scroll, with Send in sight. */
+html[data-shell=mobile][data-compact-workspace] .compose-context-aside .reader-thread-heading { padding: 0 16px 8px; }
+/* Chips that wait for AI to be turned on take one line; once on, the row wraps, for its menu to show. */
+html[data-shell=mobile] .compose-window [data-testid='ai-compose-actions']:not(:has(button:enabled)) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; & > * { flex: none; } }
+@media (min-width: 700px) {
+  html[data-shell=mobile][data-compact-workspace][data-controls] {
+    & [data-testid='compose-content']:has(.compose-context-aside) { flex-direction: row; }
+    & .compose-context-aside { width: 50% !important; height: auto; border-top: 0; }
+  }
+}
+@media (max-width: 699.98px) {
+  html[data-shell=mobile][data-compact-workspace][data-controls]:not([data-phone-keyboard]) {
+    & [data-testid='compose-content']:has(.compose-context-aside) { overflow-y: auto; }
+    & [data-testid='compose-main']:has(~ .compose-context-aside) {
+      flex: none;
+      /* The header scrolls along: stuck, WebKit would not paint its buttons in a foldable's strip. */
+      &, & > form, & .compose-scroll { overflow: visible; }
+      & .compose-footer { position: sticky; bottom: 0; z-index: 2; background: var(--mail-surface); }
+    }
+    & .compose-context-aside { height: 75%; }
+  }
+}
 /* A phone on its side has about 110pt over the keyboard: the text gets it. Send and the formatting
    bar are back when the keyboard goes. */
 @media (orientation: landscape) and (max-height: 480px) {

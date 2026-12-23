@@ -1014,6 +1014,8 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   const toggleShowContext = async () => {
     const next = !showContext;
     setShowContext(next);
+    // Below the letter on a narrow phone (preview/phone.css): asked for, it comes into view.
+    if (next) requestAnimationFrame(() => contentRef.current?.querySelector('.compose-context-aside')?.scrollIntoView?.({ block: 'nearest' }));
     try {
       if (onContextVisibleChange) await onContextVisibleChange(next);
       else setComposeContextVisible?.(next);

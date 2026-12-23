@@ -32,3 +32,11 @@ it('lines up the two account pickers and the title of the fields page', () => {
   expect(read('components/settings/views/fields.css')).toMatch(/\.fields-settings \.fields-copy > button \{/);
   expect(read('components/settings/views/fields.css')).toMatch(/\.fields-settings > \.sidebar-section-heading \{\s*padding-inline: 0;/);
 });
+
+it('keeps the letter in reach with the original shown', () => {
+  const css = readFileSync('src/preview/phone.css', 'utf8');
+  // Room for two: side by side. Else the original follows the letter in one scroll, Send always in sight.
+  expect(css).toMatch(/@media \(min-width: 700px\) \{[^@]*:has\(\.compose-context-aside\) \{ flex-direction: row; \}[^@]*\.compose-context-aside \{ width: 50% !important; height: auto;/);
+  expect(css).toMatch(/@media \(max-width: 699\.98px\) \{[^@]*:has\(\.compose-context-aside\) \{ overflow-y: auto; \}[^@]*\.compose-footer \{ position: sticky; bottom: 0;/);
+  expect(css).toMatch(/\.compose-context-aside \.reader-thread-heading \{ padding: 0 16px 8px; \}/);
+});

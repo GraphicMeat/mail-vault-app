@@ -593,6 +593,22 @@ describe('the quoted original in a reply', () => {
     expect(screen.queryByTestId('compose-resize')).toBeNull();
   });
 
+  it('brings the original into view when it is asked for: on a phone it follows the letter', async () => {
+    const shown = vi.fn(function () { return this.dataset.testid; });
+    const { scrollIntoView } = Element.prototype;
+    Element.prototype.scrollIntoView = shown;
+    try {
+      openReply(original);
+      const toggle = await screen.findByTestId('compose-context-toggle');
+      fireEvent.click(toggle);
+      expect(shown.mock.results.map((r) => r.value)).not.toContain('compose-context');
+      fireEvent.click(await screen.findByTestId('compose-context-toggle'));
+      await waitFor(() => expect(shown.mock.results.map((r) => r.value)).toContain('compose-context'));
+    } finally {
+      Element.prototype.scrollIntoView = scrollIntoView;
+    }
+  });
+
   it('offers no original-message toggle for a fresh compose with nothing to show', async () => {
     render(<ComposeModal mode="new" onClose={() => {}} onMinimize={() => {}} onSaveState={() => {}} />);
     await screen.findByTestId('compose-to');
