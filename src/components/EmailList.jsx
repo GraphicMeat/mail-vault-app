@@ -653,7 +653,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
             rowHeight={ROW_HEIGHT} trackpad={trackpadSwipeEnabled}
             virtualizer={viewport} tipBandsAt={itemProps ? undefined : tipBandsAt}
             rows={rows} rowKey={rowKey} itemProps={itemProps} selKey={selKey}
-            selected={selectedEmailIds} current={selectedEmailId}
+            selected={selectedEmailIds} current={selectedEmailId} related={relatedKeys}
             editing={editingList || selectedEmailIds.size > 0}
             select={setEmailsSelected} openEmail={selectEmailRow} openThread={openThread}
             expandable={threadMode === 'expandable'} expanded={expandedThreads}

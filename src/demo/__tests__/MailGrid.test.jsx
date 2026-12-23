@@ -60,6 +60,14 @@ it('omits empty snippet elements until an indexed preview is available', () => {
   expect(container.querySelector('[data-testid="row-snippet"]')).toBeNull();
 });
 
+// "Mark what I'm reading" keeps the rest of the open message's thread light.
+it('marks the rows of the open message\'s thread, and only those', () => {
+  render(<MailGrid label="Inbox" rows={rows} rowKey={(i) => 'mail-' + i} selKey={(e) => e.uid} selected={new Set()}
+    monthHeaders={new Set()} current={2} related={new Set([1, 3])} select={() => {}} />);
+  const marks = screen.getAllByTestId('email-row').map((row) => [row.dataset.current, row.dataset.related]);
+  expect(marks).toEqual([[undefined, 'true'], ['true', undefined], [undefined, 'true'], [undefined, undefined]]);
+});
+
 // The shared grid is the shipped list: a row on screen with no stored preview asks for one.
 it('asks the daemon for the preview of a visible row that has none, and shows it', async () => {
   const { useMailStore } = await import('../../stores/mailStore');

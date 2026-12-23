@@ -59,12 +59,18 @@
 [data-desk] .mail-list .ios-face {
   background: var(--desk-list);
 }
-[data-desk] .mail-list .ios-row[data-hovered] .ios-face:hover {
+[data-desk] .mail-list .ios-mail:not([data-highlight='selection']) .ios-row[data-hovered] .ios-face:hover {
   background: var(--mail-surface-hover);
 }
-[data-desk] .mail-list .ios-mail[data-highlight='selection'] .ios-row[data-current] .ios-face,
+[data-desk] .mail-list .ios-mail[data-highlight='hover'] .ios-row[data-current] .ios-face,
 [data-desk] .mail-list .ios-row[data-selected] .ios-face {
   background: var(--mail-accent-tint);
+}
+[data-desk] .mail-list .ios-mail[data-highlight='selection'] .ios-row[data-related] .ios-face {
+  background: var(--mail-row-related);
+}
+[data-desk] .mail-list .ios-mail[data-highlight='selection'] .ios-row[data-current] .ios-face {
+  background: var(--mail-row-selected);
 }
 [data-desk] .ios-mail:not([data-dense]) .ios-line {
   height: 22px;

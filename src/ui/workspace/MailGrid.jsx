@@ -191,6 +191,7 @@ function Cell({
       data-uid={email.uid}
       data-index={index}
       data-current={row.current || undefined}
+      data-related={row.related || undefined}
       data-member={row.member || undefined}
       data-thread-count={thread?.messageCount}
       data-partial={(editing && thread && row.picked > 0 && row.picked < members.length) || undefined}
@@ -309,6 +310,7 @@ export function MailGrid({
   selected,
   eligible,
   current,
+  related,
   editing,
   select,
   openEmail,
@@ -367,6 +369,7 @@ export function MailGrid({
       preview,
       member: item.type === 'thread-member',
       current: members.some((m) => selKey(m) === current),
+      related: !!related && members.some((m) => related.has(selKey(m))),
       // Over the members the row can select, so select-all never reads as partial.
       picked: thread && members.filter((m) => selected.has(selKey(m))).length,
       checked: members.some((m) => selected.has(selKey(m))),

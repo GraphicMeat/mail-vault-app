@@ -37,3 +37,26 @@ it('keeps unselected dark mail rows on the viewer background even on hover', () 
   face.parentElement.setAttribute('data-current', '');
   expect(background()).toBe('rgb(0, 0, 255)');
 });
+
+// Settings, Reading, "Highlighting": "Rows light up under the mouse", or "The open message stays
+// filled, its thread stays light".
+it.each(['light', 'dark'])('the desktop list marks what the Highlighting setting names (%s)', (theme) => {
+  const css = ['src/ui/mail/list.css', 'src/ui/aria/mail-grid.css'].map((file) => readFileSync(resolve(file), 'utf8')).join('\n');
+  document.head.innerHTML = `<style>${css.replaceAll(':hover', '.hover')
+    .replaceAll('var(--mail-row-selected, var(--mail-accent-tint))', 'var(--mail-row-selected)')
+    .replaceAll('var(--desk-list)', 'black').replaceAll('var(--mail-bg)', 'black').replaceAll('var(--mail-surface)', 'black')
+    .replaceAll('var(--mail-surface-hover)', 'silver').replaceAll('var(--mail-accent-tint)', 'blue')
+    .replaceAll('var(--mail-row-selected)', 'gray').replaceAll('var(--mail-row-related)', 'white')}</style>`;
+  const paint = (highlight) => {
+    document.body.innerHTML = `<div data-desk data-theme="${theme}"><div class="mail-list"><div class="ios-mail" data-highlight="${highlight}">
+      <div class="ios-row" data-current="true"><div class="ios-face"></div></div>
+      <div class="ios-row" data-related="true"><div class="ios-face"></div></div>
+      <div class="ios-row" data-hovered="true"><div class="ios-face hover"></div></div>
+      <div class="ios-row"><div class="ios-face"></div></div>
+    </div></div></div>`;
+    return [...document.querySelectorAll('.ios-face')].map((face) => getComputedStyle(face).backgroundColor);
+  };
+  const [plain, silver, blue, gray, white] = ['rgb(0, 0, 0)', 'rgb(192, 192, 192)', 'rgb(0, 0, 255)', 'rgb(128, 128, 128)', 'rgb(255, 255, 255)'];
+  expect(paint('hover')).toEqual([blue, plain, silver, plain]);
+  expect(paint('selection')).toEqual([gray, white, plain, plain]);
+});
