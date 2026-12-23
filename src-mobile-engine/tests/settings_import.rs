@@ -460,6 +460,10 @@ fn account_settings_set_checks_names_and_values() {
     let list = e.rpc("mobile.accounts.list", json!({})).unwrap();
     assert_eq!(list["accounts"][0]["displayName"], "Ann");
     // Blank is the address; null clears back to the default.
+    // Settings recommends a logo of up to 100 KB, kept in the signature as a data URL.
+    let logo = format!("<img src=\"data:image/png;base64,{}\">", "A".repeat(100 * 1024 * 4 / 3));
+    let got = e.rpc("mobile.accountSettings.set", json!({ "accountId": id, "values": { "signature": { "html": logo } } })).unwrap();
+    assert_eq!(got["signature"]["html"], json!(logo));
     let got = e.rpc("mobile.accountSettings.set", json!({ "accountId": id, "values": { "displayName": "", "signature": null } })).unwrap();
     assert_eq!((got["displayName"].clone(), got["signature"].clone()), (json!("ann@example.test"), Value::Null));
     assert_eq!(e.rpc("mobile.accountSettings.get", json!({ "accountId": "nope" })).unwrap_err().code(), "INVALID");

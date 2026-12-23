@@ -38,8 +38,8 @@ use serde_json::{json, Map, Value};
 
 /// The page may read and write these (besides `displayName`).
 pub(crate) const NAMES: &[&str] = &["hidden", "signature", "sendAs", "aliases", "dismissedAliases", "sentFolder", "notify", "notifyFolders", "quietHours", "image"];
-/// Longest signature (html and text each), in characters.
-const MAX_SIGNATURE: usize = 64 * 1024;
+/// Longest signature (html and text each), in characters: a logo is a data URL inside it.
+const MAX_SIGNATURE: usize = 1024 * 1024;
 /// Longest display name, in characters.
 const MAX_NAME: usize = 200;
 
