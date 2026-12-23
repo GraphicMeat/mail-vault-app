@@ -65,6 +65,8 @@ it('Settings auto-create Sent preserves native rotated credentials',async()=>{
   traces.push({caller:'settings-create-sent',saved:JSON.parse(h.file).find(a=>a.id==='g').sentFolderOverride,ui:useMailStore.getState().accounts[0].sentFolderOverride});
   expect(pairSurvived(),'auto-create must preserve newer native pair').toBe(true);
   expect(useMailStore.getState().accounts[0].sentFolderOverride).toBe('Sent created');
+  // Said where the button is, also when the folder was the one already in use.
+  expect((await screen.findByText('Sent mail goes to Sent created.')).getAttribute('role')).toBe('status');
 });
 it('actual compose Sent resolution preserves native rotated credentials',async()=>{
   h.boxes=[];

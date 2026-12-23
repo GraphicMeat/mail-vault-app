@@ -30,6 +30,7 @@ import { SignatureEditor } from './SignatureEditor';
 import { Toast } from '../Toast';
 import { Loader } from 'lucide-react';
 import { t, useT  } from '../../i18n/index.js';
+import { mailboxLabel } from '../../utils/imapUtf7';
 import { DesktopViewEnv } from './DesktopViewEnv';
 import { useNarrow } from '../../ui/workspace/useNarrow';
 import { AccountListView, AccountDetailView, AccountProfileView, AccountConnectionView, AccountAdvancedView, ACCOUNT_SECTIONS } from './views/AccountsView';
@@ -117,6 +118,8 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
   const [sentOverride, setSentOverride] = useState('');
   const [savingSent, setSavingSent] = useState(false);
   const [autoCreatingSent, setAutoCreatingSent] = useState(false);
+  // What Auto-detect or Save just settled on, said beside the buttons.
+  const [sentUsing, setSentUsing] = useState(null); // { id, path }
 
   const orderedAccounts = getOrderedAccounts(accounts);
   const selectedAccount = accounts.find(a => a.id === selectedAccountId);
@@ -287,13 +290,16 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
   const handleSaveSentFolder = async () => {
     if (!selectedAccount) return;
     setSavingSent(true);
+    setSentUsing(null);
     try {
       const nextOverride = sentOverride || null;
+      const using = nextOverride || autoDetectedSentPath;
       const { patchAccount } = await import('../../services/db');
       await patchAccount(selectedAccountId, { sentFolderOverride: nextOverride });
       useMailStore.setState(s => ({
         accounts: (s.accounts || []).map(a => a.id === selectedAccountId ? { ...a, sentFolderOverride: nextOverride } : a),
       }));
+      setSentUsing(using && { id: selectedAccountId, path: using });
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     } catch (err) {
@@ -307,6 +313,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
   const handleAutoCreateSent = async () => {
     if (!selectedAccount) return;
     setAutoCreatingSent(true);
+    setSentUsing(null);
     try {
       const path = await ensureSentMailbox(selectedAccount);
       if (!path) throw new Error('Server returned empty path');
@@ -328,6 +335,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
         accounts: (s.accounts || []).map(a => a.id === selectedAccountId ? { ...a, sentFolderOverride: path } : a),
       }));
       setSentOverride(path);
+      setSentUsing({ id: selectedAccountId, path });
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     } catch (err) {
@@ -705,6 +713,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
         autoLabel: autoDetectedSentPath ? t('settings.accounts.autoDetectCurrently', { path: autoDetectedSentPath }) : t('settings.accounts.autoDetectNoMatchYet'),
         savedOverride: selectedAccount.sentFolderOverride, onSave: handleSaveSentFolder, saving: savingSent,
         onAutoCreate: handleAutoCreateSent, autoCreating: autoCreatingSent,
+        note: sentUsing?.id === selectedAccountId ? t('settings.accounts.sentFolderUsing', { folder: mailboxLabel(sentUsing.path) }) : null,
       }} />
   ) : (
     <AccountAdvancedView key={selectedAccountId}

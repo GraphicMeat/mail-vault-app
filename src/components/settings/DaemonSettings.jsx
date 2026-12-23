@@ -3,7 +3,7 @@ import { isDaemonAvailable, getDaemonStatus } from '../../services/daemonClient'
 import {
   Server, CheckCircle2, XCircle, Loader,
 } from 'lucide-react';
-import { t, useT  } from '../../i18n/index.js';
+import { getLocale, useT } from '../../i18n/index.js';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { PendingActionsSettings } from './PendingActionsSettings';
 import { DaemonAlwaysOn } from './DaemonAlwaysOn';
@@ -26,8 +26,11 @@ function HelperSettings({ initialSection = null } = {}) {
   const [checking, setChecking] = useState(false);
   const [connected, setConnected] = useState(null);
 
-  const checkConnection = async () => {
+  const [tested, setTested] = useState(null); // when the button last asked
+
+  const checkConnection = async (event) => {
     setChecking(true);
+    setTested(null);
     try {
       const ok = await isDaemonAvailable();
       setConnected(ok);
@@ -38,10 +41,13 @@ function HelperSettings({ initialSection = null } = {}) {
     } catch {
       setConnected(false);
     }
+    if (event) setTested(new Date());
     setChecking(false);
   };
 
   useEffect(() => { checkConnection(); }, []);
+
+  const state = t(connected ? 'settings.daemon.helperConnected' : 'settings.daemon.helperRunning');
 
   return (
     <SettingsPageLayout>
@@ -61,7 +67,7 @@ function HelperSettings({ initialSection = null } = {}) {
           </div>
           <div>
             <h3 className="text-sm font-semibold text-mail-text">
-              {isDemo ? t('settings.daemon.demoActive') : checking ? t('settings.daemon.checking') : connected ? t('settings.daemon.helperConnected') : connected === false ? t('settings.daemon.helperRunning') : t('settings.daemon.backgroundHelper')}
+              {isDemo ? t('settings.daemon.demoActive') : checking ? t('settings.daemon.checking') : connected == null ? t('settings.daemon.backgroundHelper') : state}
             </h3>
             {status && (
               <p className="text-xs text-mail-text-muted">
@@ -84,6 +90,12 @@ function HelperSettings({ initialSection = null } = {}) {
         >
           {isDemo ? t('settings.daemon.demoCheck') : checking ? t('settings.daemon.checking') : t('settings.daemon.testConnection')}
         </button>
+        {/* Said each time: a second test that finds the same answer looks like no test otherwise. */}
+        {tested && !isDemo && (
+          <p role="status" className="mt-2 text-xs text-mail-text-muted">
+            {state}. {t('settings.daemon.lastChecked', { time: tested.toLocaleTimeString(getLocale(), { timeStyle: 'medium' }) })}
+          </p>
+        )}
       </div>
 
       {/* Keep running in the background */}

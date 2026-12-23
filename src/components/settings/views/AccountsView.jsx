@@ -330,7 +330,7 @@ export function AccountProfileView({
  *   `{ imap: { host, port, security }, smtp: { host, port } }`; `onChangeServer` (desktop opens its
  *   server dialog; the phone shows `serverForm` in place of the summary while `serverForm` is set).
  * - `sent`: null (the server files Sent copies itself), or `{ value, options: [{ path, label }],
- *   autoLabel, savedOverride, onChange, onSave, saving, onAutoCreate?, autoCreating }`.
+ *   autoLabel, savedOverride, onChange, onSave, saving, onAutoCreate?, autoCreating, note? }`.
  */
 export function AccountConnectionView({
   errorDetails = null, auth, onReconnect, reconnecting = false, oauthExtra = null,
@@ -558,6 +558,7 @@ export function AccountConnectionView({
                 </button>
               )}
             </div>
+            {sent.note && <p role="status" className="text-sm text-mail-accent-text">{sent.note}</p>}
           </div>
         </div>
       )}
