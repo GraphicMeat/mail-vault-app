@@ -172,14 +172,16 @@ describe('Connected Compose From Identities', function () {
     const rows = await emailRows('[data-testid="compose-from"]');
     expect(rows).not.toBe(null);
 
-    // The account with two addresses keeps them together under its name, its
-    // default first: a flat list of addresses with no owner is what the report
-    // asked to be rid of.
+    // The account with two addresses keeps them together, its default first:
+    // a flat list of addresses with no owner is what the report asked to be
+    // rid of.
     const own = rows.map((r, at) => ({ ...r, at })).filter((r) => r.value.startsWith(`${luke.id} `));
     expect(own.map((r) => r.address)).toEqual([ALIAS, luke.email]);
     expect(own.map((r) => r.value)).toEqual([`${luke.id} ${ALIAS}`, `${luke.id} ${luke.email}`]);
     expect(own[1].at).toBe(own[0].at + 1);
-    expect(own.map((r) => r.group)).toEqual([luke.name, luke.name]);
+    // A heading in this list is an account group's name (src/ui/aria/SenderPicker.jsx),
+    // and the fixtures are in none: the pair stands together, not under a heading.
+    expect(own.map((r) => r.group)).toEqual([null, null]);
 
     // Every other account has only its login: one row each, under no name. A
     // group of one would set an account under itself.

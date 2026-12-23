@@ -4,7 +4,7 @@ import { openThreadOptions, threadCount } from './threadView.js';
 import { clickInSheet, openSheet } from './listTools.js';
 import { CROSS_FOLDER_SUBJECT, CROSS_FOLDER_INBOX_BODY, CROSS_FOLDER_SENT_BODY } from './mockImap.js';
 
-const LAYOUTS = { timeline: 'Timeline', compact: 'Compact', split: 'Split' };
+const LAYOUTS = { timeline: 'Timeline', compact: 'Compact', split: 'Split view' };
 
 /** Thread options, then the layout, as a user picks it; the sheet closes and marks the choice. */
 async function chooseLayout(layout) {
