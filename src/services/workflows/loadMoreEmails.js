@@ -42,7 +42,7 @@ const PAGE_SIZE = 200;
  * assumption that the store was exactly the top N of the cache by UID — the
  * slice silently skipped messages whenever it wasn't.
  */
-export async function _drainCache(accountId, mailbox, loadedUids) {
+export async function _drainCache(accountId, mailbox, loadedUids, onNewest = null) {
   try {
     const meta = await db.getEmailHeadersMeta(accountId, mailbox);
     const totalCached = meta?.totalCached || 0;
@@ -65,7 +65,19 @@ export async function _drainCache(accountId, mailbox, loadedUids) {
       .sort((a, b) => b - a); // newest first, same order the list renders in
     if (!missing.length) return null;
 
-    const rows = await db.getEmailHeadersByUids(accountId, mailbox, missing);
+    // What is newer than the whole list is read and handed over first: thousands
+    // of older rows must not hold back the one at the top.
+    let top = [];
+    if (onNewest && loadedUids.size) {
+      const held = Math.max(newest, [...loadedUids].reduce((max, uid) => Math.max(max, uid), 0));
+      const arrivals = missing.filter(uid => uid > held);
+      if (arrivals.length && arrivals.length < missing.length) {
+        top = await db.getEmailHeadersByUids(accountId, mailbox, arrivals);
+        if (top.length) onNewest(top.map(e => ({ ...e, source: e.source || 'cache' })));
+        missing.splice(0, arrivals.length);
+      }
+    }
+    const rows = [...top, ...await db.getEmailHeadersByUids(accountId, mailbox, missing)];
     if (!rows.length) return null;
 
     const loaded = loadedUids.size + rows.length;

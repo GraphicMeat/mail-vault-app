@@ -759,24 +759,11 @@ export async function activateAccount(accountId, mailbox, options = {}) {
       // check, so a hit costs nothing extra and a miss costs nothing either.
       // Before the meta read: rows read after it are at least this fresh.
       const readAt = Date.now();
-      const [memoMeta, vault] = await Promise.all([
-        db.getEmailHeadersMeta(accountId, effectiveMailbox),
-        db.getVaultUidSets(accountId, effectiveMailbox, draftFrame),
-      ]);
-      const rawArchivedEmailIds = vault?.archived ?? null;
+      // The vault listing only marks rows as saved: a slow drive holds back the
+      // marks, never the rows (`paintVault` below).
+      const vaultRead = db.getVaultUidSets(accountId, effectiveMailbox, draftFrame).catch(() => null);
+      const memoMeta = await db.getEmailHeadersMeta(accountId, effectiveMailbox);
       if (signal.aborted) return;
-      // I-5: `null` means "could not read" — fall back to the store's current
-      // archivedEmailIds rather than adopting "nothing is archived". By the
-      // time this resolves the store already holds THIS account's ids (set
-      // above: restoredArchivedIds on the restore path, or an empty Set on
-      // the fresh path) — never the outgoing account's. Do not fall back to
-      // `restored?.archivedEmailIds`: no restore descriptor has that key (both
-      // builders emit `firstWindowArchivedUids`, capped at ~50 uids), so that
-      // fallback silently collapsed to `new Set()` on every failed read.
-      const archivedEmailIds = vaultKeys(accountId, effectiveMailbox, rawArchivedEmailIds) ?? get().archivedEmailIds ?? new Set();
-      // Same rule for the saved ids: unknown keeps THIS account's store value.
-      const savedEmailIds = vaultKeys(accountId, effectiveMailbox, vault?.saved) ?? get().savedEmailIds ?? new Set();
-
       // On a stamp mismatch this re-reads only the sidecars that moved (readdir
       // + mtime, then one read per changed UID) instead of discarding the set —
       // a single new message used to cost a full re-read of the mailbox.
@@ -822,6 +809,46 @@ export async function activateAccount(accountId, mailbox, options = {}) {
         console.log('[activateAccount] Reused %d in-memory headers for %s/%s — no disk walk',
           memoized.length, accountId, effectiveMailbox);
       }
+
+      const PENDING = {};
+      let vault = await Promise.race([vaultRead, new Promise(r => setTimeout(r, 0, PENDING))]);
+      if (signal.aborted) return;
+      let rawArchivedEmailIds, archivedEmailIds, savedEmailIds;
+      const readVaultIds = () => {
+        const known = vault === PENDING ? null : vault;
+        rawArchivedEmailIds = known?.archived ?? null;
+        // I-5: `null` means "could not read" — fall back to the store's current
+        // archivedEmailIds rather than adopting "nothing is archived". By the
+        // time this resolves the store already holds THIS account's ids (set
+        // above: restoredArchivedIds on the restore path, or an empty Set on
+        // the fresh path) — never the outgoing account's. Do not fall back to
+        // `restored?.archivedEmailIds`: no restore descriptor has that key (both
+        // builders emit `firstWindowArchivedUids`, capped at ~50 uids), so that
+        // fallback silently collapsed to `new Set()` on every failed read.
+        archivedEmailIds = vaultKeys(accountId, effectiveMailbox, rawArchivedEmailIds) ?? get().archivedEmailIds ?? new Set();
+        // Same rule for the saved ids: unknown keeps THIS account's store value.
+        savedEmailIds = vaultKeys(accountId, effectiveMailbox, known?.saved) ?? get().savedEmailIds ?? new Set();
+      };
+      const markSaved = (e) => {
+        const key = vaultKey(accountId, effectiveMailbox, e.uid);
+        return { ...e, isLocal: savedEmailIds.has(key), isArchived: archivedEmailIds.has(key) };
+      };
+      // The listing landed after the rows: the same marks, on what is shown by now.
+      const paintVault = async () => {
+        if (vault !== PENDING) return;
+        vault = await vaultRead;
+        if (signal.aborted || !vault) return;
+        readVaultIds();
+        setArchivedGroup(accountId, effectiveMailbox, rawArchivedEmailIds);
+        uidMap.replaceRows(uidMap.toSortedArray().map(markSaved));
+        useMailStore.setState({
+          savedEmailIds: projectDraftKeyedUids(savedEmailIds, accountId, effectiveMailbox, draftFrame),
+          archivedEmailIds: projectDraftKeyedUids(archivedEmailIds, accountId, effectiveMailbox, draftFrame),
+          emails: get().emails.map(markSaved),
+        });
+        get().updateSortedEmails();
+      };
+      readVaultIds();
       localTrace.mark('cache-loaded', {
         cachedCount: cachedHeaders?.emails?.length || 0,
         archivedCount: archivedEmailIds.size,
@@ -839,12 +866,8 @@ export async function activateAccount(accountId, mailbox, options = {}) {
       });
 
       if (cachedHeaders && cachedHeaders.emails.length > 0) {
-        const headersWithSource = projectDraftRows(cachedHeaders.emails, accountId, effectiveMailbox, draftFrame).map(e => ({
-          ...e,
-          source: e.source || 'cache',
-          isLocal: savedEmailIds.has(vaultKey(accountId, effectiveMailbox, e.uid)),
-          isArchived: archivedEmailIds.has(vaultKey(accountId, effectiveMailbox, e.uid)),
-        }));
+        const headersWithSource = projectDraftRows(cachedHeaders.emails, accountId, effectiveMailbox, draftFrame)
+          .map(e => ({ ...markSaved(e), source: e.source || 'cache' }));
         // loadServerEmails refuses to certify completeness only over rows this
         // paint merged EARLIER. When the server half won the race and already
         // proved the set, a cache row it did not list is one the server does
@@ -898,6 +921,7 @@ export async function activateAccount(accountId, mailbox, options = {}) {
           memoAdopt(accountId, effectiveMailbox, memoMeta, readAt);
         }
         localTrace.mark('first-paint', { emailCount: cachedHeaders.emails.length });
+        await paintVault();
 
         // Persist a restore descriptor for this mailbox NOW — previously this
         // only happened on switch-away, so the first visit to any non-INBOX
@@ -933,6 +957,8 @@ export async function activateAccount(accountId, mailbox, options = {}) {
       // adoption above — a hit makes the incoming set the most recent entry.
       memoTrim(1);
 
+      await paintVault();
+      if (signal.aborted) return;
       if (archivedEmailIds.size > 0) {
         const archivedAccount = accountId;
         // The daemon takes this folder's bare uids, not the store's keys.

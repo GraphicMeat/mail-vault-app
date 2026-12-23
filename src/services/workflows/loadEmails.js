@@ -313,8 +313,27 @@ export async function loadEmails({ rereadFlags = false } = {}) {
       // store reaches — which is why switching accounts was the only way to
       // see new mail. Draining here is branch-independent: whichever exit
       // fires, the row is already in the store.
+      const addRows = (rows, patch) => {
+        // Dedupe against the LIVE store — activateAccount or a flag write may
+        // have committed rows while the cache read was in flight.
+        const current = get();
+        const loadedUids = new Set(current.emails.map(e => e.uid));
+        const fresh = ensureIdentity(rows.filter(e => !loadedUids.has(e.uid)), activeAccountId, activeMailbox);
+        const widenedServerUids = new Set(current.serverUids.uids);
+        for (const e of rows) widenedServerUids.add(e.uid);
+        useMailStore.setState({
+          emails: [...current.emails, ...fresh],
+          // Widening, never replacing: a complete set stays complete, an
+          // incomplete one stays incomplete.
+          serverUids: serverUids(widenedServerUids, { complete: current.serverUids.complete }),
+          ...patch,
+        });
+        get().updateSortedEmails();
+        return fresh.length;
+      };
       const drained = await _drainCache(
-        activeAccountId, activeMailbox, new Set(existingStoreEmails.map(e => e.uid))
+        activeAccountId, activeMailbox, new Set(existingStoreEmails.map(e => e.uid)),
+        (rows) => { if (!isStale()) addRows(rows); },
       );
       if (isStale()) return;
       if (rereadFlags) {
@@ -335,24 +354,10 @@ export async function loadEmails({ rereadFlags = false } = {}) {
         }
       }
       if (drained) {
-        // Dedupe against the LIVE store — activateAccount or a flag write may
-        // have committed rows while the cache read was in flight.
-        const current = get();
-        const loadedUids = new Set(current.emails.map(e => e.uid));
-        const fresh = ensureIdentity(drained.emails.filter(e => !loadedUids.has(e.uid)), activeAccountId, activeMailbox);
-        const widenedServerUids = new Set(current.serverUids.uids);
-        for (const e of drained.emails) widenedServerUids.add(e.uid);
-        useMailStore.setState({
-          emails: [...current.emails, ...fresh],
-          totalEmails: drained.total,
-          hasMoreEmails: drained.hasMore,
-          cachedCount: drained.cached,
-          // Widening, never replacing: a complete set stays complete, an
-          // incomplete one stays incomplete.
-          serverUids: serverUids(widenedServerUids, { complete: current.serverUids.complete }),
+        const added = addRows(drained.emails, {
+          totalEmails: drained.total, hasMoreEmails: drained.hasMore, cachedCount: drained.cached,
         });
-        get().updateSortedEmails();
-        loadTrace.mark('cache-drained', { drained: fresh.length, totalEmails: drained.total });
+        loadTrace.mark('cache-drained', { drained: added, totalEmails: drained.total });
       }
     } else if (cachedHeaders && cachedHeaders.totalCached > 0) {
       console.log('[loadEmails] Store empty, loading 200 from cache (total cached: %d)', cachedHeaders.totalCached);

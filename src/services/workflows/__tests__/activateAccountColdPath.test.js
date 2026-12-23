@@ -316,6 +316,30 @@ describe('activateAccount IMAP delta path: an unchanged verdict re-proves an unp
   });
 });
 
+describe('the cached rows wait for nothing but themselves', () => {
+  it('paints them while the vault listing is still out, then marks the saved ones', async () => {
+    primeCold();
+    mockGetEmailHeadersMeta.mockResolvedValue({ uidValidity: 1, uidNext: 4, totalEmails: 3, totalCached: 3 });
+    mockGetEmailHeadersPartial.mockResolvedValue({ emails: [3, 2, 1].map(mkHeader), totalEmails: 3, totalCached: 3, uidValidity: 1 });
+    let vaultAnswers;
+    mockGetArchivedEmailIds.mockImplementation(() => new Promise((r) => { vaultAnswers = () => r(new Set([2])); }));
+    mockGetSavedEmailIds.mockResolvedValue(new Set([2]));
+    mockResolveServerAccount.mockImplementation(() => new Promise(() => {}));
+
+    useMailStore.getState().activateAccount(ACCOUNT.id, 'INBOX');
+    for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([3, 2, 1]);
+    expect(useMailStore.getState().loading).toBe(false);
+
+    vaultAnswers();
+    for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 0));
+    const state = useMailStore.getState();
+    expect([...state.savedEmailIds]).toHaveLength(1);
+    expect([...state.archivedEmailIds]).toHaveLength(1);
+    expect(state.emails.filter(e => e.isLocal && e.isArchived).map(e => e.uid)).toEqual([2]);
+  });
+});
+
 describe('activateAccount IMAP-fallback cold path (daemon not alive, first visit)', () => {
   it('proves completeness true when the page-1 fetch already covers serverTotal', async () => {
     primeCold();

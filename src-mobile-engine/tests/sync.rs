@@ -3,7 +3,7 @@
 
 use mailvault_mobile_engine::{Engine, MemorySecrets};
 use mock_imap::state::{Mailbox, Message};
-use mock_imap::{MockImap, Scenario};
+use mock_imap::{Action, MockImap, Scenario, Trigger};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -311,6 +311,37 @@ fn new_mail_emits_folder_changed() {
         &f.events.all()[from..]
     );
     assert_eq!(f.page(Value::Null, 50)["listGen"].as_i64().unwrap(), gen1);
+}
+
+/// The flags of every held row are read in the same pass, slow in a large folder: the newest mail
+/// is listed before them.
+#[test]
+fn new_mail_is_listed_before_the_flags_of_the_old() {
+    let server = MockImap::start(
+        Scenario::new()
+            .mailbox(inbox(vec![msg(1, "a", 3), msg(2, "b", 2)]))
+            .fault(Trigger::with("FETCH", "(UID FLAGS)"), Action::Delay(Duration::from_secs(4))),
+    );
+    let f = setup(&server);
+    f.sync(None);
+    add_to_inbox(&server, |uid| vec![msg_at(uid, "new", now_ms())]);
+    server.mutate(|s| s.find_mut("INBOX").unwrap().by_uid_mut(1).unwrap().flags = vec!["\\Seen".into()]);
+
+    let from = f.events.len();
+    let started = Instant::now();
+    f.refresh(Some("INBOX"));
+    let ev = f.events.folder_changed(from, &f.account, "INBOX");
+    assert!(started.elapsed() < Duration::from_secs(3), "the new row waited for the flags: {:?}", started.elapsed());
+    assert_eq!((ev["added"].as_i64(), ev["updated"].as_i64()), (Some(1), Some(0)), "{ev}");
+    let first = f.page(Value::Null, 50);
+    assert_eq!(uids(&first), vec![3, 2, 1]);
+    assert_eq!(first["listGen"], ev["listGen"]);
+
+    // The rest of the pass is a change of its own, under a later generation.
+    let seen = f.events.wait(from, "the flag change", |n, v| n == "mobile.folder.changed" && v["updated"] == 1);
+    assert_eq!(seen["added"], 0, "{seen}");
+    assert!(seen["listGen"].as_i64() > ev["listGen"].as_i64(), "{seen}");
+    f.events.wait_idle(from, &f.account);
 }
 
 #[test]

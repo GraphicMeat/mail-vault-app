@@ -1298,7 +1298,7 @@ fn delete_folder_rows(shared: &Shared, account: &str, folder: &str, kept_in: &st
 
 // ── Folder headers ──────────────────────────────────────────────────────────
 
-/// What one folder pass changed; published as one `mobile.folder.changed`.
+/// What one folder pass changed since it last published; one `mobile.folder.changed` each time.
 struct Pass {
     added: usize,
     removed: usize,
@@ -1308,8 +1308,21 @@ struct Pass {
 }
 
 impl Pass {
-    fn changed(&self) -> bool {
-        self.added + self.removed + self.updated > 0
+    /// Tells the page what the pass changed so far. What it changes from here on is stamped with
+    /// a later generation and published on its own.
+    fn publish(&mut self, shared: &Shared, account: &str, folder: &str) {
+        if self.added + self.removed + self.updated == 0 {
+            return;
+        }
+        let gen = shared.publish_list_gen(account, folder, self.gen);
+        shared.emit(
+            FOLDER_CHANGED,
+            json!({
+                "accountId": account, "folder": folder,
+                "added": self.added, "removed": self.removed, "updated": self.updated, "listGen": gen,
+            }),
+        );
+        *self = Pass { added: 0, removed: 0, updated: 0, gen: gen + 1 };
     }
 }
 
@@ -1333,16 +1346,7 @@ fn sync_folder(shared: &Shared, backend: &mut dyn Backend, account: &str, folder
     let mut pass = Pass { added: 0, removed: 0, updated: 0, gen: shared.list_gen(account, folder)? + 1 };
     let out = sync_folder_pass(shared, backend, account, folder, stored_validity, &mut pass, stop);
     // Published even when the pass failed part-way: what it committed is in the table.
-    if pass.changed() {
-        let gen = shared.publish_list_gen(account, folder, pass.gen);
-        shared.emit(
-            FOLDER_CHANGED,
-            json!({
-                "accountId": account, "folder": folder,
-                "added": pass.added, "removed": pass.removed, "updated": pass.updated, "listGen": gen,
-            }),
-        );
-    }
+    pass.publish(shared, account, folder);
     let (unseen, total) = out?;
     if (unseen, total) != (old_unseen, old_total) {
         shared.emit(FOLDERS_CHANGED, json!({ "accountId": account }));
@@ -1413,6 +1417,17 @@ fn sync_folder_pass(
         Ok(rows)
     })?;
 
+    // New rows, newest uid first so the top of the list fills first. The newest batch is listed
+    // before anything else of the pass: the flags of every held row, and the older batches, take
+    // long in a large folder.
+    let mut new: Vec<u32> = window.iter().copied().filter(|u| !existing.contains_key(u)).collect();
+    new.sort_unstable_by(|a, b| b.cmp(a));
+    let mut chunks = new.chunks(BATCH);
+    if let Some(newest) = chunks.next() {
+        add_new(shared, backend, account, &here, newest, pass, stop)?;
+        pass.publish(shared, account, folder);
+    }
+
     // Flags of the rows already held in the window. None held (a new or emptied folder): no read,
     // since `UID FETCH n:*` on an empty mailbox is an error on some servers. A row is written when
     // the server's flags changed or it carries a local override that may now clear.
@@ -1465,35 +1480,9 @@ fn sync_folder_pass(
         })?;
     }
 
-    // New rows, newest uid first so the top of the list fills first. The fetch runs outside any
-    // transaction; each batch then commits on its own.
-    let mut new: Vec<u32> = window.iter().copied().filter(|u| !existing.contains_key(u)).collect();
-    new.sort_unstable_by(|a, b| b.cmp(a));
-    for chunk in new.chunks(BATCH) {
-        // A long WAL is caught up before the next batch joins it (`db.rs` `Checkpointer`).
-        shared.bulk_gate();
-        go_on(shared, stop)?;
-        let headers = backend.headers(&here, chunk)?;
-        // Rows in short units, the index once per batch: what was written joins it either way.
-        let mut written = 0;
-        let mut failed = None;
-        for part in headers.chunks(MESSAGE_ROWS) {
-            match write_for(shared, account, |c| insert_headers(c, account, folder, part, pass.gen)) {
-                Ok(n) => {
-                    pass.added += n;
-                    written += part.len();
-                }
-                Err(f) => {
-                    failed = Some(f);
-                    break;
-                }
-            }
-        }
-        crate::search::index_uids(shared, account, folder, &header_uids(&headers[..written]));
-        crate::archive::attach(shared, account, folder)?;
-        if let Some(f) = failed {
-            return Err(f);
-        }
+    // The rest of the new rows.
+    for chunk in chunks {
+        add_new(shared, backend, account, &here, chunk, pass, stop)?;
     }
 
     let total = mbox.total;
@@ -1509,6 +1498,41 @@ fn sync_folder_pass(
     backend.pass_done(folder)?;
     shared.pass_completed(account, folder, at);
     Ok((unseen, total))
+}
+
+/// Fetches and stores the headers of `chunk`, outside any transaction and then in short ones.
+fn add_new(
+    shared: &Shared,
+    backend: &mut dyn Backend,
+    account: &str,
+    here: &FolderRow,
+    chunk: &[u32],
+    pass: &mut Pass,
+    stop: &dyn Fn() -> bool,
+) -> Result<(), Fail> {
+    let folder = here.path.as_str();
+    // A long WAL is caught up before the next batch joins it (`db.rs` `Checkpointer`).
+    shared.bulk_gate();
+    go_on(shared, stop)?;
+    let headers = backend.headers(here, chunk)?;
+    // Rows in short units, the index once per batch: what was written joins it either way.
+    let mut written = 0;
+    let mut failed = None;
+    for part in headers.chunks(MESSAGE_ROWS) {
+        match write_for(shared, account, |c| insert_headers(c, account, folder, part, pass.gen)) {
+            Ok(n) => {
+                pass.added += n;
+                written += part.len();
+            }
+            Err(f) => {
+                failed = Some(f);
+                break;
+            }
+        }
+    }
+    crate::search::index_uids(shared, account, folder, &header_uids(&headers[..written]));
+    crate::archive::attach(shared, account, folder)?;
+    failed.map_or(Ok(()), Err)
 }
 
 /// A held row as a pass starts: the server's flags, whether any `local_*` override is set and its

@@ -133,6 +133,30 @@ beforeEach(() => {
 });
 
 describe('loadEmails — new mail the daemon already cached lands without an account switch', () => {
+  it('shows the newest row while the older pages are still being read', async () => {
+    primeVisibleInbox(STORE_UIDS.map(uid => uid + 5000)); // a 100-row window onto 5,101 cached rows
+    const older = Array.from({ length: 5000 }, (_, i) => i + 1);
+    mockGetEmailHeadersMeta.mockResolvedValue({
+      uidValidity: 1, uidNext: 5102, highestModseq: 5, totalEmails: 5101, totalCached: 5101,
+    });
+    mockListCachedUids.mockResolvedValue({ uids: [...older, ...STORE_UIDS.map(uid => uid + 5000), 5101], changed: [] });
+    let olderRead;
+    mockGetEmailHeadersByUids.mockImplementation((_a, _m, uids) => (uids.includes(1)
+      ? new Promise((r) => { olderRead = () => r(uids.map(mkHeader)); })
+      : Promise.resolve(uids.map(mkHeader))));
+    mockCheckMailboxStatus.mockImplementation(() => new Promise(() => {}));
+
+    useMailStore.getState().loadEmails();
+    await tick();
+    expect(useMailStore.getState().sortedEmails[0]?.uid).toBe(5101);
+    expect(useMailStore.getState().emails).toHaveLength(101);
+
+    olderRead();
+    await tick();
+    expect(useMailStore.getState().emails).toHaveLength(5101);
+    expect(new Set(useMailStore.getState().emails.map(e => e.uid)).size).toBe(5101);
+  });
+
   it('merges the cached row into the list before the server call answers, and keeps it after the noop', async () => {
     primeVisibleInbox(STORE_UIDS);
     // Post-sync meta: the daemon wrote uid 101's sidecar and then announced it.
