@@ -91,11 +91,9 @@ pub fn find(family: &str) -> Option<&'static CatalogueEntry> {
 
 /// The family an app font id (`google:<Family>`, `nerd:<Family>`) names, if that provider has it.
 pub fn of_font_id(id: &str) -> Option<&'static CatalogueEntry> {
-    let (provider, family) = id.split_once(':')?;
-    let families = match provider {
-        "google" => catalogue(),
-        "nerd" => nerd_catalogue(),
-        _ => return None,
+    let (families, family) = match id.strip_prefix("google:") {
+        Some(family) => (catalogue(), family),
+        None => (nerd_catalogue(), id.strip_prefix("nerd:")?),
     };
     families.iter().find(|e| e.family == family)
 }
