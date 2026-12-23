@@ -292,12 +292,21 @@ export const seedSignedIn = (customerId, email) => browser.execute((cid, mail) =
   });
 }, customerId, email);
 
-/** Signed out, no grant, no cached profile. */
-export const seedSignedOut = () => browser.execute(() => {
-  window.__SETTINGS_STORE__.setState({
-    billingEmail: '', billingProfile: null, billingLastChecked: 0, shareGrant: null,
+/**
+ * Signed out, no grant, no cached profile, and no code on its way: the daemon
+ * goes on looking for the code of a sign-in that was not finished, and the next
+ * Billing tab opens on that sign-in's code form (signinCodeWatch.js).
+ */
+export async function seedSignedOut() {
+  const stopped = await browser.executeAsync((done) => {
+    window.__SETTINGS_STORE__.setState({
+      billingEmail: '', billingProfile: null, billingLastChecked: 0, shareGrant: null,
+    });
+    window.__TAURI__.core.invoke('daemon_rpc', { method: 'message.signin_watch.stop', params: {} })
+      .then(() => done(null), (error) => done(String(error?.message || error)));
   });
-});
+  if (stopped) throw new Error(`the sign-in code watch did not stop: ${stopped}`);
+}
 
 /**
  * Set premium directly in the store, bypassing the server entirely.
