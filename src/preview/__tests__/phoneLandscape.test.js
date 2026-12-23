@@ -49,7 +49,7 @@ it('runs a phone on its side full screen, its top bar clear of the corners, and 
   // The Duo open reports a rotation too (the real device, 12-19): a page with a top bar keeps clear
   // of the clock there as it does upright (its Refresh sat behind it); the mail has the strip.
   expect(css).toMatch(/\[data-rail\]:not\(\[data-camera\]\)\s*\{[^}]*--phone-right:\s*max\(var\(--mv-rail\)/);
-  expect(css).toMatch(/\[data-rail\] #root:has\(\[data-fold-slot=corner\]\) \{\s*padding-right: max\(var\(--phone-right\), var\(--mv-rail\)\)/);
+  expect(css).toMatch(/\[data-rail\] #root:has\(\[data-fold-slot=corner\], \.onboarding-page\) \{\s*padding-right: max\(var\(--phone-right\), var\(--mv-rail\)\)/);
   expect(css).not.toMatch(/\[data-fold\]\s*\{[^}]*--phone-right/);
 });
 

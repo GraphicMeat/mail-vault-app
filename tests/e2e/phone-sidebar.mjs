@@ -763,19 +763,36 @@ async function checkFolding(browser, url) {
     }
 
     // No account yet: no top bar, so no piece of one in the rail either.
-    const empty = await context.newPage();
-    await empty.addInitScript(() => {
-      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+    await page.addInitScript(() => {
       let shell;
       Object.defineProperty(window, '__TAURI__', { configurable: true, get: () => shell, set(value) {
         shell = value;
-        const { invoke } = value.core;
-        value.core.invoke = async (command, args) => (args?.method === 'mobile.accounts.list' ? { accounts: [] } : invoke(command, args));
+        let { invoke } = value.core;
+        const first = async (command, args) => {
+          const reply = await invoke(command, args);
+          if (args?.method === 'mobile.accounts.list') return { accounts: [] };
+          return reply;
+        };
+        // The fixture puts its own call over this one: its settings are the ones to change.
+        Object.defineProperty(value.core, 'invoke', { configurable: true, get: () => first, set(next) {
+          const outer = next;
+          Object.defineProperty(value.core, 'invoke', { configurable: true, writable: true, value: async (command, args) => {
+            const reply = await outer(command, args);
+            return args?.method === 'mobile.settings.get' ? { ...reply, onboardingComplete: !location.search.includes('tour') } : reply;
+          } });
+        } });
       } });
     });
-    await empty.goto(url);
-    await empty.getByRole('button', { name: 'Add Your First Account' }).waitFor();
-    check(!(await empty.locator('#root').evaluate((el) => getComputedStyle(el).backgroundSize)).includes('84px'), 'The welcome screen draws a top bar in the rail');
+    await page.goto(url);
+    await page.getByRole('button', { name: 'Add Your First Account' }).waitFor();
+    check(!(await page.locator('#root').evaluate((el) => getComputedStyle(el).backgroundSize)).includes('84px'), 'The welcome screen draws a top bar in the rail');
+    await page.goto(url + '?tour');
+    await page.getByTestId('onboarding-skip').waitFor();
+    for (const posture of ['closed', 'open', 'openUpright']) {
+      await fold(posture);
+      const skip = await bounds(page.getByTestId('onboarding-skip'));
+      check(skip.right <= FOLDABLE[posture].width - 84, `${posture}: Skip tour runs under the clock, to ${skip.right}`);
+    }
     assert.deepEqual(failures, []);
     console.log('Passed phone folding');
   } finally {

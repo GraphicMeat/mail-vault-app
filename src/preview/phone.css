@@ -32,13 +32,17 @@ html[data-shell=mobile] #root {
   background: linear-gradient(var(--mail-surface), var(--mail-surface)) top / 100% var(--safe-top, env(safe-area-inset-top)) no-repeat var(--mail-bg);
 }
 /* A foldable's top bar (the corner slot, ../styles/fold.css) runs on under the clock: the rail
-   takes its surface and its rule. The page under the bar stops short of the clock, on its side too. */
+   takes its surface and its rule. */
 html[data-shell=mobile][data-rail] #root:has([data-fold-slot=corner]) {
-  padding-right: max(var(--phone-right), var(--mv-rail));
   background:
     linear-gradient(var(--mail-border), var(--mail-border)) right calc(var(--mv-corner) + 44px) / var(--mv-rail) 1px no-repeat,
     linear-gradient(var(--mail-surface), var(--mail-surface)) top right / var(--mv-rail) calc(var(--mv-corner) + 44px) no-repeat,
     var(--mail-bg);
+}
+/* A page without the strip stops short of the clock, on its side too: under the top bar, and the
+   tour, whose Skip sat behind it. */
+html[data-shell=mobile][data-rail] #root:has([data-fold-slot=corner], .onboarding-page) {
+  padding-right: max(var(--phone-right), var(--mv-rail));
 }
 html[data-shell=mobile] #root > .h-screen { height: 100%; }
 /* A wide screen (a tablet, a phone on its side) runs edge to edge: the columns reach the top and
