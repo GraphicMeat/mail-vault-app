@@ -105,7 +105,7 @@ it('keeps the page above the bar iOS shows with a hardware keyboard', () => {
   viewport.dispatchEvent(new Event('resize'));
   expect(height()).toBe('812px');
   root.querySelector('#to').blur();
-  vi.advanceTimersByTime(700);
+  vi.advanceTimersByTime(60);
   expect(height()).toBe('874px');
   expect(root.hasAttribute('data-phone-keyboard')).toBe(false);
   root.querySelector('#tick').focus();

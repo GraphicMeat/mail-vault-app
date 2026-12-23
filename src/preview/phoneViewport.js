@@ -52,14 +52,14 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     root.style.setProperty('--phone-top', Math.max(0, viewport.offsetTop) + 'px');
     if (keyboard || bar) revealFocus();
   };
-  // Asked a moment after the focus moved: a screen keyboard has come up by then, and a move from
-  // field to field has ended.
-  const focusMoved = () => {
+  // Asked a moment after a field takes the focus, when a screen keyboard would have come up, and
+  // right after one lets go, unless the next field has it by then.
+  const focusMoved = (event) => {
     clearTimeout(settle);
     settle = setTimeout(() => {
       typing = types(root.ownerDocument.activeElement);
       update();
-    }, KEYBOARD_MS);
+    }, event.type === 'focusin' ? KEYBOARD_MS : 50);
   };
   // Back from the background: the keyboard went and a pan ended while the page was
   // suspended, often with no viewport event after it. A stale pan or height
