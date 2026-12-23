@@ -25,6 +25,14 @@
 - - Settings > Fields: the first field ticked after picking an account to copy from stays ticked.
 - - On a phone, reading, marking or deleting a mail from a view or a search changes its account's unread count at once, not after the next sync.
 - - On a phone the choices of a pop-up list, such as Security when adding an account, are tall enough for a finger.
+- iPhone Duo: unfolding or folding with the keyboard on screen no longer leaves the lower half of the page empty.
+- Contacts, Notes and Insights no longer run under the Dynamic Island with the phone on its side.
+- The number of loaded emails over the list is no longer cut off on an open foldable.
+- With a hardware keyboard on a foldable, the list keeps its full width while you type in Search.
+- With mail selected on an open foldable, the bar over the list shows its actions as icons instead of only its menu.
+- Settings > Fields: the first field ticked after picking an account to copy from stays ticked.
+- On a phone, reading, marking or deleting a mail from a view or a search changes its account's unread count at once, not after the next sync.
+- On a phone the choices of a pop-up list, such as Security when adding an account, are tall enough for a finger.
 - On an iPhone on its side the mail list and the open mail stay clear of the Dynamic Island.
 - Turning a foldable while typing on a hardware keyboard no longer leaves the keyboard bar on screen.
 - On a phone a reply or forward with the original shown keeps your text in reach: side by side on a wide screen, else the original follows it.
