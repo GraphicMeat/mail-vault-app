@@ -19,6 +19,10 @@ import { setMailtoComposeOpener } from '../../utils/mailto';
 import { openComposeResolved } from '../../utils/replyTarget';
 import { registerComposeOpener } from '../../utils/composeOpener';
 
+// A second press this soon after a new message opened is the same press: a double tap, or a tap
+// again while compose's code still loads.
+const DOUBLE_PRESS_MS = 600;
+
 export function useComposeWindows() {
   const [composeWindows, setComposeWindows] = useState([]);
   const replyFillController = useReplyFillController({
@@ -28,6 +32,7 @@ export function useComposeWindows() {
   });
   const [mailtoError, setMailtoError] = useState(false);
   const composeIdRef = useRef(0);
+  const blankOpenedRef = useRef(-Infinity);
   const composeWindowOwnerRef = useRef(null);
   const focusNativeCompose = useCallback(async (label) => {
     const native = await WebviewWindow.getByLabel(label);
@@ -59,6 +64,12 @@ export function useComposeWindows() {
     if (restoredData?._draftId || restoredData?._draftUid) {
       restoreOwnedCompose(state);
       return;
+    }
+    if (!Object.keys(state).length) {
+      const now = performance.now();
+      const again = now - blankOpenedRef.current < DOUBLE_PRESS_MS;
+      blankOpenedRef.current = now;
+      if (again) return;
     }
     setComposeWindows(prev => {
       const already = prev.find(w => !isTerminalCompose(composeSessionData(w)) && sameReply(w, state));
