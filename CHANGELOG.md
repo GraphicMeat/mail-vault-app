@@ -20,6 +20,7 @@
 - Fixed: Delete everywhere left the copies an email had in other folders, so a view showed them right after the delete. Every copy that is proved to be the same email goes now, and the view and its count update without switching away.
 - Delete everywhere now tells you when it kept an email in another folder because it could not be proved to be a copy, and its confirmation says that only proved copies go. On Gmail and JMAP the provider's own message ID decides; an email with the same sender, subject and date but another ID is never deleted or hidden with it.
 - Fixed: rows in the message list show the tracker and Reply-To warnings again.
+- Fixed: a setting's name belongs to its menu or field again, so a click on it reaches the control.
 - Fixed: on a phone, Try again was ignored for a few seconds when the last attempt was still failing.
 - Fixed: a Google Font chosen on another device is downloaded when its settings come over, instead of a stand-in font staying.
 - Fixed: after deleting a Gmail email from a saved view, its copy in All Mail or another label no longer takes its place in the list.
@@ -999,7 +1000,6 @@
 - **The helper decides which new mail raises a banner.** Quiet hours, priority senders and the account and folder switches in Settings, Notifications are now applied by the helper that syncs your mail, from your saved settings, instead of by the window. The rules are unchanged. If the helper cannot be reached, the banner is shown, and the notification log in Settings says the rules could not be checked.
 
 ### Fixed
-- Settings: a row's label belongs to its menu or field again, so a click on it reaches the control.
 - **Drafts save while you type an address.** A half-typed recipient no longer shows "The draft could not be saved"; the draft keeps exactly what you typed in To, Cc and Bcc, and sending still checks every address.
 - **You can see what you type in To, Cc and Bcc with many recipients.** The typing space used to shrink to a sliver after a long row of chips; it now moves to its own line.
 - **Security updates for the TLS and DNS libraries.** The helper now uses rustls 0.23.46 and hickory-resolver 0.26.3, which close a TLS 1.3 handshake acceptance flaw and three DNS lookup flaws (an endless retry loop, CNAME records that did not belong, and DNSSEC failures that went unreported).
