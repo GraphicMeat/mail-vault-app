@@ -2032,6 +2032,8 @@ mod tests {
         // A view of read mail holds none that is unread.
         let read = call(&s, "views.evaluate", json!({ "def": { "unread": false }, "accounts": accounts, "onlyUnread": true })).await;
         assert_eq!((read["available"].clone(), read["total"].clone()), (json!(true), json!(0)), "{read}");
+        let read = call(&s, "views.evaluate", json!({ "def": { "unread": false }, "accounts": accounts, "onlyUnread": true, "folder": { "a": "INBOX", "b": "INBOX" } })).await;
+        assert_eq!(read["total"], json!(0), "{read}");
     }
 
     /// A count of zero is a claim about the mail. While the index cannot

@@ -149,6 +149,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   // A view runs on the daemon. Until its rows land, everything the list holds
   // belongs to the folder behind it, so none of that may be drawn as the view.
   const viewLoading = useViewStore(s => !!s.activeViewId && s.loading);
+  const refiltering = useViewStore(s => s.refiltering);
   const viewTotal = useViewTotal(unreadOnly);
   const closeView = useViewStore(s => s.closeView);
   // "Hide view mail" is a folder's switch: inside a view the view's rows are
@@ -627,7 +628,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const total = searchActive ? (viewTotal ?? loaded) : Math.max(loaded, viewMode === 'local' ? 0 : shownTotal);
   // A message read since the filter went on is still on screen, and not unread.
   const count = rows => (unreadOnly ? rows.filter(isUnread) : rows).length;
-  const mailboxSummary = viewLoading || (loading && rowCount === 0) ? ''
+  const mailboxSummary = viewLoading || ((loading || refiltering) && rowCount === 0) ? ''
     : ReviewMailList ? listCount(t, count(selectionRows), loaded, total, unreadOnly)
     // A view's rows are its own: the folder behind it has no say in the count.
     : activeView && searchActive ? formatListCount({ shown: count(displayEmails), loaded: searchResults.length, total: viewTotal ?? searchResults.length, unreadOnly })
@@ -783,7 +784,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                 onRequestDelete={requestRowDelete} onActionStart={handleRowActionStart} isSaving={savingRowIds.has(key)} onStartSaving={startSaving} onStopSaving={stopSaving}
                 derivedFrom={searchActive ? searchResults : sortedEmails} />;
             }} />
-        ) : (loading && rowCount === 0) || skeletonOn ? (
+        ) : ((loading || refiltering) && rowCount === 0) || skeletonOn ? (
           skeletonRows
         ) : rowCount === 0 ? (
           <EmailListEmpty unreadOnly={unreadOnly} toggleUnreadOnly={toggleUnreadOnly} searchActive={searchActive}

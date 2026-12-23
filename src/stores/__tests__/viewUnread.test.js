@@ -104,3 +104,47 @@ it('opens a view with the filter already on at all of its unread mail', async ()
   expect(uids()).toEqual([2, 3]);
   expect(views().activeFolderKey).toBeNull();
 });
+
+/// Holds the next evaluate until `release(reply)`.
+const holdRun = () => {
+  const answer = daemonCall.getMockImplementation();
+  let release;
+  daemonCall.mockImplementation((method, p) => (method === 'views.evaluate'
+    ? new Promise((resolve, reject) => { release = ok => (ok ? resolve(answer(method, p)) : reject(new Error('down'))); daemonCall.mockImplementation(answer); })
+    : answer(method, p)));
+  return () => release;
+};
+
+it('claims nothing until the unread run answers', async () => {
+  const run = holdRun();
+  useMailStore.getState().toggleUnreadOnly();
+  expect(views().refiltering).toBe(true);
+  expect(views().activeFolderKey).toBe('inbox');
+  run()(true);
+  await settled();
+  expect(views().refiltering).toBe(false);
+  expect(views().activeFolderKey).toBeNull();
+  expect(uids()).toEqual([2, 3]);
+});
+
+it('stays on its folder when the unread run fails, and the next one widens it', async () => {
+  const run = holdRun();
+  useMailStore.getState().toggleUnreadOnly();
+  run()(false);
+  await settled();
+  expect(views().refiltering).toBe(false);
+  expect(views().activeFolderKey).toBe('inbox');
+  await views().refreshOpenView();
+  expect(views().activeFolderKey).toBeNull();
+  expect(uids()).toEqual([2, 3]);
+});
+
+it('keeps badge and header together when a message is deleted', async () => {
+  useMailStore.getState().toggleUnreadOnly();
+  await settled();
+  held = held.filter(m => m.uid !== 3);
+  useSearchStore.setState({ searchResults: shown().filter(m => m.uid !== 3) });
+  await views().refreshCounts();
+  await settled();
+  expect([views().unreadCounts.v1, views().foundTotal, uids().length]).toEqual([1, 1, 1]);
+});

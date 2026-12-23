@@ -425,5 +425,5 @@ fn the_unread_filter_finds_what_the_badge_counts() {
     assert!(badge > 0);
     assert_eq!(r["total"], badge);
     assert_eq!(uids(&r).len() as u64, badge);
-    assert!(eval(&e, json!({ "viewId": "v" }))["total"].as_u64().unwrap() > 0);
+    assert!(eval(&e, json!({ "viewId": "v" }))["total"].as_u64().unwrap() > badge, "a read one the filter left out");
 }

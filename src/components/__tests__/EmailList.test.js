@@ -2364,6 +2364,30 @@ describe('a saved view drives the grouping', () => {
     }
   });
 
+  // The Inbox rows on screen may hold no unread mail while the view's other
+  // folders do: no "No unread mail" before the daemon has said so.
+  it('waits for the view’s unread mail before calling it empty', async () => {
+    const { container } = await mount({ def: {} });
+    const { useMailStore } = await import('../../stores/mailStore');
+    const { useSearchStore } = await import('../../stores/searchStore');
+    const { useViewStore } = await import('../../stores/viewStore');
+    const search = useSearchStore.getState();
+    try {
+      Object.assign(search, { searchActive: true, searchResults: makeEmails(2).map(email => ({ ...email, flags: ['\\Seen'] })) });
+      act(() => { useViewStore.setState({ refiltering: true }); useMailStore.setState({ unreadOnly: true, unreadKeep: new Set() }); });
+      await settle();
+      expect(container.querySelector('[data-testid="email-list-skeleton"]')).not.toBeNull();
+      expect(container.querySelector('[data-testid="email-list-count"]').textContent).toBe('');
+      act(() => { useViewStore.setState({ refiltering: false }); });
+      await settle();
+      expect(container.querySelector('[data-testid="email-list-skeleton"]')).toBeNull();
+      expect(container.textContent).toContain('No unread mail');
+    } finally {
+      Object.assign(search, { searchActive: false, searchResults: [] });
+      act(() => { useMailStore.setState({ unreadOnly: false }); useViewStore.setState({ refiltering: false }); });
+    }
+  });
+
   it('renders the explorer surface with the view’s grouping while the list mode is still “list”', async () => {
     const { container } = await mount({ def: { group: 'sender' } });
     expect(container.querySelector('[data-testid="explorer-view"]').dataset.grouping).toBe('sender');
