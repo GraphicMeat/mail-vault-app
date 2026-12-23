@@ -2,6 +2,7 @@ import { useEffect, useRef, useCallback } from 'react';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useFocusStore } from '../stores/focusStore';
 import { t } from '../i18n/index.js';
+import { layerOpen } from '../utils/openLayer.js';
 
 /**
  * Actions that should still fire when the user is focused on an
@@ -10,6 +11,13 @@ import { t } from '../i18n/index.js';
  * from every text field, including the compose editor.
  */
 const ALLOWED_IN_INPUT = new Set(['escape']);
+
+/**
+ * What still runs while a compose window, a dialog or a sheet is open, wherever
+ * the focus sits: the layer's own way out and the app's own windows. Everything
+ * else acts on the mail behind it, which nobody can see being acted on.
+ */
+const ALLOWED_OVER_LAYER = new Set(['escape', 'showShortcuts', 'openSettings', 'togglePrivacyMode']);
 
 /**
  * Returns true when the active element is a text-input control.
@@ -108,6 +116,13 @@ export function useKeyboardShortcuts(actionHandlers, { allowedActions = null } =
   handlersRef.current = actionHandlers;
   const allowedKey = allowedActions?.join('|') ?? null;
 
+  const run = useCallback((e, action) => {
+    const handler = handlersRef.current[action];
+    if (!handler || (!ALLOWED_OVER_LAYER.has(action) && layerOpen())) return;
+    e.preventDefault();
+    handler();
+  }, []);
+
   // Sequence tracking refs
   const sequenceRef = useRef('');      // current accumulated key sequence
   const sequenceTimerRef = useRef(null);
@@ -160,11 +175,7 @@ export function useKeyboardShortcuts(actionHandlers, { allowedActions = null } =
         // Block most shortcuts when typing in an input
         if (typing && !ALLOWED_IN_INPUT.has(action)) return;
 
-        const handler = handlersRef.current[action];
-        if (handler) {
-          e.preventDefault();
-          handler();
-        }
+        run(e, action);
         return;
       }
 
@@ -185,11 +196,7 @@ export function useKeyboardShortcuts(actionHandlers, { allowedActions = null } =
         const singleAction = shortcutMap[keyStr];
         if (singleAction && typeof singleAction === 'string') {
           if (typing && !ALLOWED_IN_INPUT.has(singleAction)) return;
-          const handler = handlersRef.current[singleAction];
-          if (handler) {
-            e.preventDefault();
-            handler();
-          }
+          run(e, singleAction);
           return;
         }
       }
@@ -203,5 +210,5 @@ export function useKeyboardShortcuts(actionHandlers, { allowedActions = null } =
       window.removeEventListener('keydown', handleKeyDown);
       resetSequence();
     };
-  }, [shortcuts, enabled, locked, resetSequence, allowedKey]);
+  }, [shortcuts, enabled, locked, resetSequence, run, allowedKey]);
 }

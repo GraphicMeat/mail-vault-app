@@ -200,3 +200,41 @@ describe('privacy shortcut', () => {
     expect(same).toHaveLength(1);
   });
 });
+
+// "a" with the focus on the composer's frame, not in a field, opened Reply All
+// over the draft; "e" and "#" would have archived and deleted the mail behind.
+describe('useKeyboardShortcuts over a compose window, a dialog or a sheet', () => {
+  const MAIL = { archive: 'e', replyAll: 'a', delete: '#', compose: 'c', nextEmail: 'j', goToInbox: 'g i' };
+  let handlers;
+  beforeEach(() => {
+    useSettingsStore.setState({ keyboardShortcuts: { ...DEFAULT_SHORTCUTS }, keyboardShortcutsEnabled: true });
+    handlers = Object.fromEntries([...Object.keys(MAIL), 'escape', 'showShortcuts'].map((name) => [name, vi.fn()]));
+    renderHook(() => useKeyboardShortcuts(handlers));
+  });
+  afterEach(() => { cleanup(); document.body.innerHTML = ''; });
+  const pressAll = (target) => {
+    for (const keys of Object.values(MAIL)) for (const key of keys.split(' ')) press(target, key);
+    press(target, '?');
+    press(target, 'Escape');
+  };
+  const ran = () => Object.keys(handlers).filter((name) => handlers[name].mock.calls.length);
+
+  for (const [name, html] of Object.entries({
+    'the compose window': '<div class="compose-window" role="dialog" aria-modal="true"><button>B</button></div>',
+    'a confirmation': '<div role="alertdialog"><button>B</button></div>',
+    'a React Aria sheet': '<div data-rac=""><section role="dialog"><button>B</button></section></div>',
+  })) {
+    it(`${name} keeps every key off the mail behind it, whatever has the focus`, () => {
+      document.body.innerHTML = html;
+      pressAll(document.querySelector('button'));
+      pressAll(document.body);
+      expect(ran().sort()).toEqual(['escape', 'showShortcuts']);
+    });
+  }
+
+  it('a closed or minimized one does not', () => {
+    document.body.innerHTML = '<div inert=""><div role="dialog" aria-modal="true"></div></div><div aria-hidden="true"><div role="dialog" aria-modal="true"></div></div><aside role="dialog" aria-label="A hover card"></aside><div data-keep-dock>Draft</div>';
+    pressAll(document.body);
+    expect(ran()).toEqual(Object.keys(handlers));
+  });
+});

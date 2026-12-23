@@ -10,9 +10,10 @@
 - Fixed: on a phone the export options covered the preview and its buttons. They now sit under it.
 - Fixed: a saved view counted an email once for every folder that holds it, so its badge and header showed more than its list. Badge, header, list and the Unread filter now count each email once.
 - Fixed: a saved view stopped at its newest 500 emails. Scrolling now loads the rest.
-- Fixed: Delete everywhere left the copies an email had in other folders, so a view showed them right after the delete. Every copy goes now, and the view and its count update without switching away.
+- Fixed: Delete everywhere left the copies an email had in other folders, so a view showed them right after the delete. Every copy that is proved to be the same email goes now, and the view and its count update without switching away.
 - Fixed: the progress of Delete everywhere stood at 100% while it was still removing emails from your vault, and went on offering Cancel when it was done.
 - Fixed: on a phone, reading an old email found by search lowers its folder's unread count at once.
+- Fixed: with an email, a dialog or a panel open over the mail list, a single key such as A, E or # acted on the email behind it.
 - New: use a font already installed on your computer as the app font. Settings > Appearance > Text > Fonts on this computer lists them all, each previewed as an email in the message list, with search. Nothing is downloaded.
 - Fixed: a drop-down list, such as the account picker, could open again right after you picked from it.
 - Fixed: an email made with a very long run of blank space or unfinished tags could freeze the app when opened.

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { selectionKey } from '../../stores/slices/unifiedHelpers';
 import { useMailStore } from '../../stores/mailStore';
+import { layerOpen } from '../../utils/openLayer.js';
 
 export function useSenderAccordion({ senderGroups, isExplorer, emailListGrouping, selectEmailRow }) {
   const [expandedSender, setExpandedSender] = useState(null);
@@ -24,7 +25,7 @@ export function useSenderAccordion({ senderGroups, isExplorer, emailListGrouping
     if (isExplorer || emailListGrouping !== 'sender') return;
 
     const handleKeyDown = (e) => {
-      if (e.defaultPrevented || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+      if (e.defaultPrevented || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || layerOpen()) return;
       const groups = senderGroupsRef.current;
       if (!groups?.length) return;
 
