@@ -356,6 +356,13 @@ html[data-shell='mobile'] .attachment-preview-header button {
   padding: 6px;
   flex-shrink: 0;
 }
+/* Eight tools in a row: nothing wider than its 44px, or the last is off a folded screen. */
+html[data-shell='mobile'] .attachment-preview-header [role='toolbar'] button {
+  width: 44px;
+}
+html[data-shell='mobile'] .attachment-preview-header [role='toolbar'] > span {
+  margin-inline: 0;
+}
 html[data-shell='mobile'] .attachment-preview-header button svg {
   width: 18px;
   height: 18px;
