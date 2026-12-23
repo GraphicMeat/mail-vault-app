@@ -107,8 +107,9 @@
 }
 /* WebKit pans the visual viewport over the page to show a field (--phone-top): what is fixed to a
    place on the screen moves with it.
-   The keyboard leaves no height under the status cluster: the strip stands beside it. */
-:root[data-rail][data-phone-keyboard] {
+   The keyboard leaves no height under the status cluster: the strip stands beside it. The bar of a
+   keyboard that is not on the screen (data-key-bar) leaves enough. */
+:root[data-rail][data-phone-keyboard]:not([data-key-bar]) {
   --strip-inset: var(--fold-clear);
 }
 :root[data-fold] #root:has([data-fold-slot=strip]) {
@@ -298,6 +299,9 @@
 :root[data-fold][data-phone-keyboard] [data-fold-slot=edge] {
   bottom: calc(100dvh - var(--phone-top, 0px) - var(--phone-height) + 10px);
   top: calc(max(72px, var(--safe-top, env(safe-area-inset-top, 0px))) + var(--phone-top, 0px));
+}
+:root[data-rail][data-key-bar] [data-fold-slot=edge] {
+  top: calc(var(--mv-edge-top) + var(--phone-top, 0px));
 }
 @media (max-height: 500px) {
   :root[data-fold][data-phone-keyboard] [data-fold-slot=edge] {

@@ -7,12 +7,17 @@ const fold = readFileSync('src/styles/fold.css', 'utf8');
 const phone = readFileSync('src/preview/phone.css', 'utf8');
 
 it('moves the action strip beside the status cluster while typing, the panes with it', () => {
-  expect(fold).toMatch(/:root\[data-rail\]\[data-phone-keyboard\] \{\s*--strip-inset: var\(--fold-clear\);/);
+  expect(fold).toMatch(/:root\[data-rail\]\[data-phone-keyboard\]:not\(\[data-key-bar\]\) \{\s*--strip-inset: var\(--fold-clear\);/);
   expect(fold).toMatch(/\[data-fold-slot=edge\] \{[^}]*right: var\(--strip-inset\);/);
   expect(fold).toMatch(/--strip-room: calc\(var\(--fold-edge\) \+ var\(--strip-inset\)\)/);
   expect(fold).toMatch(/\[data-fold-slot=pane\] \{\s*margin-right: var\(--strip-room\);/);
   expect(fold).toMatch(/\[data-fold-slot\^=toasts\] \{\s*right: var\(--strip-room\);/);
   expect(fold).toMatch(/\[data-fold-slot=bubbles\] \{\s*right: calc\(var\(--strip-room\) \+ 12px\);/);
+});
+
+it('leaves the action strip in its place over the bar of a keyboard that is not on the screen', () => {
+  // The bar is 62pt high: there is room under the cluster, and the list lost a fourth of its width.
+  expect(fold).toMatch(/:root\[data-rail\]\[data-key-bar\] \[data-fold-slot=edge\] \{\s*top: calc\(var\(--mv-edge-top\) \+ var\(--phone-top, 0px\)\);/);
 });
 
 it('keeps account setup and a preview clear of the camera as Settings does', () => {

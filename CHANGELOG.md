@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- - With a hardware keyboard on a foldable, the list keeps its full width while you type in Search.
 - - With mail selected on an open foldable, the bar over the list shows its actions as icons instead of only its menu.
 - - Settings > Fields: the first field ticked after picking an account to copy from stays ticked.
 - - On a phone, reading, marking or deleting a mail from a view or a search changes its account's unread count at once, not after the next sync.
