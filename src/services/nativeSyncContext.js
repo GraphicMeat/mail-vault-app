@@ -174,7 +174,12 @@ export function observeNativeView(next = currentNativeView()) {
   if (!ready) return serial;
   return queued(async () => {
     advanceRevision();
-    await sendContext('resume');
+    try { await sendContext('resume'); }
+    catch (error) {
+      // Not known there: the next look at this view reports it again.
+      if (viewJSON === nextJSON) viewJSON = null;
+      throw error;
+    }
   });
 }
 

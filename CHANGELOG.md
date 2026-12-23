@@ -12,6 +12,7 @@
 - Fixed: opening a folder, or the first check after launch, showed its newest mail only once the whole check had ended, up to a minute later in a large mailbox. The newest mail now shows first and the rest of the check follows, on the phone too, and never waits for older mail to be read.
 - Fixed: mail that came just after the window reloaded, as an import does, could arrive without its notification.
 - Fixed: on a phone, Back closed Settings after you left Add account, instead of returning to the list of settings.
+- Fixed: Refresh did nothing in a folder with subfolders on a mail server that separates folder names with a dot, and the automatic check skipped that folder.
 - Fixed: files dropped on the Compose window are attached again.
 - Fixed: a minimized or reopened draft no longer shows empty fields for a moment.
 - Fixed: Settings > Highlighting, "Mark what I'm reading", marks the rest of the open thread again, and rows no longer light up under the mouse. With "Follow the pointer" the open email is tinted again.

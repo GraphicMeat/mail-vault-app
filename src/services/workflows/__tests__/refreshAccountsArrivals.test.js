@@ -92,6 +92,15 @@ describe('S4 native refresh intent and current-view repaint', () => {
     expect(fetchMailboxes).not.toHaveBeenCalled();
   });
 
+  it('refreshes though the view could not be reported', async () => {
+    state = { ...state, activeMailbox: 'Projects', mailboxScope: { root: 'Projects', paths: ['Projects', 'Projects.A'] } };
+    nativeView = { accountId: 'a', mailbox: 'Projects', scopePaths: ['Projects', 'Projects.A'] };
+    observe.mockRejectedValueOnce(new Error('errors.accountsInvalid'));
+    await refreshCurrentView();
+    expect(nativeRequest).toHaveBeenCalledWith({ accountId: 'a' });
+    expect(loadSubtree).toHaveBeenCalledWith('a', 'Projects');
+  });
+
   it('repaints the view that is current when a held native receipt finishes', async () => {
     let finish;
     nativeRequest.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));

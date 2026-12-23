@@ -10,6 +10,7 @@ let saved = { graphFolderKeysAdopted: {}, graphFolderKeysAdoptedFromListing: {} 
 let refreshReply = null;
 let refreshError = null;
 let settingsReply = undefined;
+let contextError = null;
 
 window.__TAURI__ = { core: { invoke: vi.fn(async (name, args) => {
   calls.push([name, args]);
@@ -44,6 +45,7 @@ vi.mock('../daemonClient.js', () => ({ daemonCall: vi.fn(async (method, params) 
   if (method === 'sync.refresh_status') return params?.requestId
     ? { instanceId: 'native-1', found: true, receipts: [refreshReply || { status: 'complete' }] }
     : { instanceId: 'native-1', lastRefreshTime: 123 };
+  if (method === 'sync.context' && contextError) throw contextError;
   if (method === 'sync.context') return { instanceId: 'native-1', accepted: true, revision: params.revision };
   if (method === 'settings.get') return settingsReply !== undefined ? settingsReply
     : { values: { 'mailvault-settings': { state: saved } }, version: 1 };
@@ -69,6 +71,7 @@ beforeEach(async () => {
   refreshReply = { status: 'complete', accountResults: [{ accountId: 'a', success: true }] };
   refreshError = null;
   settingsReply = undefined;
+  contextError = null;
 });
 
 describe('native sync context and intent bridge', () => {
@@ -115,6 +118,16 @@ describe('native sync context and intent bridge', () => {
     await bridge.observeNativeView();
     expect(methods('sync.context').at(-1).view).toEqual({ accountId: 'a', mailbox: 'Projects',
       scopePaths: ['Projects', 'Projects/A'] });
+  });
+
+  it('reports a view again after its report failed', async () => {
+    await bridge.connectNativeSync();
+    contextError = new Error('refused');
+    const folder = { accountId: 'b', mailbox: 'INBOX' };
+    await expect(bridge.observeNativeView(folder)).rejects.toThrow('refused');
+    contextError = null;
+    await bridge.observeNativeView(folder);
+    expect(methods('sync.context').at(-1).view).toEqual(folder);
   });
 
   it('queries the same request ID after an uncertain ACK and never mints a second intent', async () => {

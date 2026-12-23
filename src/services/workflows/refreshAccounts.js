@@ -11,6 +11,12 @@ import { refreshFolderActivity } from './folderActivity';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { accountExpectedContext } from '../db/accounts';
 
+/** Which folders the checks follow. A Refresh goes on without it. */
+async function reportView(view) {
+  try { await observeNativeView(view); }
+  catch (error) { console.warn('[refresh] The view could not be reported:', error); }
+}
+
 async function repaintCurrentView() {
   const get = () => useMailStore.getState();
   const state = get();
@@ -49,7 +55,7 @@ async function folderMetadata(accountId, mailbox) {
 export async function refreshCurrentView() {
   const state = useMailStore.getState();
   const view = currentNativeView();
-  await observeNativeView(view);
+  await reportView(view);
   if (!view) return { newEmails: 0, totalUnread: (await unreadPresentation())?.total ?? 0 };
   const ordinary = view.accountId && !view.scopePaths;
   const pendingMetadata = ordinary ? folderMetadata(view.accountId, view.mailbox) : null;
@@ -76,7 +82,7 @@ export async function refreshCurrentView() {
 export async function refreshAllAccounts(options = {}) {
   const state = useMailStore.getState();
   if (!state.accounts.length) return { newEmails: 0, totalUnread: 0 };
-  await observeNativeView(currentNativeView());
+  await reportView(currentNativeView());
   for (const account of state.accounts) invalidateRestoreDescriptors(account.id);
   const result = await requestNativeRefresh({
     ...(options.accountId ? { accountId: options.accountId } : {}),

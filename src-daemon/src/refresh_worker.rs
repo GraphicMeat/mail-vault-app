@@ -497,8 +497,10 @@ impl RefreshState {
             .map_err(|_| "errors.syncUnavailable")?;
         let ids = accounts_doc::authoritative_ids(&listing.accounts);
         if let Some(ContextView::Subtree { mailbox, paths, .. }) = &input.view {
+            // The delimiter is the server's own (`/`, `.`, a backslash), never part of a name's word.
             if paths.is_empty() || paths.iter().any(|path| path != mailbox
-                && !path.starts_with(&format!("{mailbox}/"))) {
+                && !path.strip_prefix(mailbox.as_str()).and_then(|rest| rest.chars().next())
+                    .is_some_and(|delimiter| !delimiter.is_alphanumeric())) {
                 return Err("errors.accountsInvalid");
             }
         }

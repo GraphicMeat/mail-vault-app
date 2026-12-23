@@ -5309,6 +5309,27 @@ mod tests {
                 && refresh_status_selects(&server, "Projects/2026") > 0);
         }
 
+        /// A folder's own delimiter: Dovecot's is a dot. Its branches were refused, so the
+        /// checks stayed on the view before and Refresh did nothing.
+        #[tokio::test]
+        async fn a_branch_is_accepted_whatever_its_delimiter() {
+            let _env_lock = crate::credentials::test_env_lock().lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let _env = CredentialsEnv::capture();
+            let dir = tempfile::tempdir().unwrap();
+            let state = DaemonState::for_test(dir.path().to_path_buf(), dir.path().to_path_buf(), true);
+            let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
+            bind_account(&state, &server);
+            for (revision, child, accepted) in [(1, "INBOX.Kunden.Meier", true), (2, "INBOX.Kunden/Meier", true),
+                (3, "INBOX.Sent", false), (4, "INBOX.Kundenliste", false)] {
+                let reply = boxed_request(&state, req("sync.context", json!({
+                    "launchId":"branch", "revision":revision, "phase":"start",
+                    "view":{"accountId":"acc1","mailbox":"INBOX.Kunden","scopePaths":["INBOX.Kunden", child]},
+                }))).await;
+                assert_eq!(reply.result.is_some_and(|body| body["accepted"] == true), accepted, "{child}");
+            }
+        }
+
         /// No server has a folder the app made on this computer (an import): a refresh with one
         /// open checks the account's INBOX instead, whether it names the folder or not.
         #[tokio::test]
