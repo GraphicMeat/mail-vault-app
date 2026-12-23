@@ -1421,7 +1421,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
                             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSaveTemplate(); } }}
                             placeholder={t('compose.templateName')}
                             autoFocus
-                            className="flex-1 bg-transparent text-sm text-mail-text placeholder-mail-text-muted
+                            className="flex-1 min-w-0 bg-transparent text-sm text-mail-text placeholder-mail-text-muted
                                       outline-none border border-mail-border rounded px-2 py-1"
                           />
                           <button
