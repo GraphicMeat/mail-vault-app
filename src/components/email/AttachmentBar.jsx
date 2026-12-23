@@ -344,7 +344,8 @@ export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountI
   };
 
   const handleContextMenu = (e) => {
-    if (!isTauri) return;
+    // Its choices are a computer's (Save as, Open with, Show in folder): the phone's are on the row.
+    if (!isTauri || import.meta.env.ARIA_PHONE) return;
     e.preventDefault();
     e.stopPropagation();
     setContextMenu({ x: e.clientX, y: e.clientY });
