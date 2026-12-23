@@ -101,6 +101,10 @@ describe('Newest mail first', function () {
       servers.push(server);
       expect(await store('addAccount', [mockAccount({ ...account, port: server.port, smtpPort: server.smtpPort })])).toBe(account.id);
       added.push(account.id);
+      await browser.waitUntil(() => browser.execute((id) => {
+        const s = window.__MAIL_STORE__.getState();
+        return s.activeAccountId === id && (s.mailboxes || []).some((m) => m.path === 'Projects');
+      }, account.id), { timeout: 60_000, interval: 200, timeoutMsg: `${prefix}: the folders never came` });
       await store('activateAccount', [account.id, 'Projects']);
       await shownAfter(Date.now(), `${prefix} project 60`);
       await store('activateAccount', [account.id, 'INBOX']);
