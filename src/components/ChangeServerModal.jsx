@@ -17,6 +17,7 @@ import { Private } from './privacy/Private';
 import { T } from '../i18n/T.jsx';
 import { isJmapAccount, jmapSessionHost } from '../services/providerKind.js';
 import { JmapFields, EMPTY_JMAP, jmapReady } from './account/JmapFields';
+import { HOST_KEYBOARD } from './ui/field.js';
 
 const inputClass = 'w-full px-3 py-2 bg-mail-bg border border-mail-border rounded-lg text-sm text-mail-text placeholder-mail-text-muted focus:outline-none focus:border-mail-accent';
 
@@ -283,7 +284,7 @@ export default function ChangeServerModal() {
             <div className="grid grid-cols-2 gap-3 mb-3">
               <div>
                 <label className="block text-xs text-mail-text-muted mb-1">{t('changeServer.imapHost')}</label>
-                <input aria-label={t('changeServer.imapHost')} className={inputClass} value={form.imapHost} onChange={(e) => setForm((f) => ({ ...f, imapHost: e.target.value }))} />
+                <input aria-label={t('changeServer.imapHost')} {...HOST_KEYBOARD} className={inputClass} value={form.imapHost} onChange={(e) => setForm((f) => ({ ...f, imapHost: e.target.value }))} />
               </div>
               <div>
                 <label className="block text-xs text-mail-text-muted mb-1">{t('changeServer.imapPort')}</label>
@@ -291,7 +292,7 @@ export default function ChangeServerModal() {
               </div>
               <div>
                 <label className="block text-xs text-mail-text-muted mb-1">{t('changeServer.smtpHost')}</label>
-                <input aria-label={t('changeServer.smtpHost')} className={inputClass} value={form.smtpHost} onChange={(e) => setForm((f) => ({ ...f, smtpHost: e.target.value }))} />
+                <input aria-label={t('changeServer.smtpHost')} {...HOST_KEYBOARD} className={inputClass} value={form.smtpHost} onChange={(e) => setForm((f) => ({ ...f, smtpHost: e.target.value }))} />
               </div>
               <div>
                 <label className="block text-xs text-mail-text-muted mb-1">{t('changeServer.smtpPort')}</label>

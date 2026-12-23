@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- The server name fields no longer capitalize or guess words, and an empty password field shows no bullets.
 - Search opens with the cursor in its field, says it is still searching instead of "No results found", and its field no longer grows to two lines while it searches.
 - On an unfolded iPhone, Contacts shows the list beside the open person, and folded it keeps more of the list and both vCard buttons on one line.
 - On iPhone, sender details and the view builder open in full over a long mail, and the bookmark dock stays off the action strip.

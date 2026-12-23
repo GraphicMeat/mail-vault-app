@@ -22,6 +22,7 @@ import { usePrivateAttr, usePrivateInputClass } from '../hooks/usePrivacy';
 import { appLink } from '../services/appLink.js';
 import { jmapSessionHost } from '../services/providerKind';
 import { JmapFields, EMPTY_JMAP, jmapReady } from './account/JmapFields';
+import { HOST_KEYBOARD } from './ui/field.js';
 
 // Where the password is made. Apple's how-to page (support.apple.com/en-us/102654) is linked from the guide.
 const APPLE_APP_PASSWORD_URL = 'https://account.apple.com';
@@ -1139,7 +1140,6 @@ export function AccountModal({ onClose, onSuccess }) {
                       name="password"
                       value={formData.password}
                       onChange={handleInputChange}
-                      placeholder="••••••••••••"
                       required={authType === 'password'}
                       className="w-full pl-10 pr-12 py-2.5 bg-mail-bg border border-mail-border rounded-lg
                                 text-mail-text placeholder-mail-text-muted
@@ -1216,7 +1216,7 @@ export function AccountModal({ onClose, onSuccess }) {
                         {t('account.imapHostRequired')}
                       </label>
                       <input aria-label={t('account.imapHostRequired')}
-                        type="text"
+                        type="text" {...HOST_KEYBOARD}
                         name="imapHost"
                         value={formData.imapHost}
                         onChange={handleInputChange}
@@ -1265,7 +1265,7 @@ export function AccountModal({ onClose, onSuccess }) {
                         {t('account.smtpHostRequired')}
                       </label>
                       <input aria-label={t('account.smtpHostRequired')}
-                        type="text"
+                        type="text" {...HOST_KEYBOARD}
                         name="smtpHost"
                         value={formData.smtpHost}
                         onChange={handleInputChange}

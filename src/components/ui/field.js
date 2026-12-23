@@ -18,3 +18,6 @@ export function anchorTo(el, height) {
     ? { top: r.bottom + 4, left: r.left }
     : { bottom: window.innerHeight - r.top + 4, left: r.left };
 }
+
+/** A server name or address of one: no capital letter, no guessed word, the URL keyboard on a phone. */
+export const HOST_KEYBOARD = { inputMode: 'url', autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false };

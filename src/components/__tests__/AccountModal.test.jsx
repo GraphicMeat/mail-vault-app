@@ -687,6 +687,19 @@ describe('AccountModal: a user name instead of an address', () => {
     fireEvent.change(screen.getByLabelText(t('account.passwordRequired')), { target: { name: 'password', value: 'secret' } });
   }
 
+  it('lets a phone keyboard neither capitalise nor guess a server name, and shows an empty password as empty', async () => {
+    await openCustom();
+    fireEvent.click(screen.getByText(t('account.enterManualSettings')));
+    for (const key of ['account.imapHostRequired', 'account.smtpHostRequired']) {
+      const field = screen.getByLabelText(t(key));
+      expect(field.getAttribute('autocapitalize')).toBe('none');
+      expect(field.getAttribute('autocorrect')).toBe('off');
+      expect(field.getAttribute('spellcheck')).toBe('false');
+      expect(field.inputMode).toBe('url');
+    }
+    expect(screen.getByLabelText(t('account.passwordRequired')).placeholder).toBe('');
+  });
+
   it('accepts a bare user name and adds the account with it as the login', async () => {
     const login = await openCustom();
     expect(login.type).toBe('text');
