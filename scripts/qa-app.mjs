@@ -11,10 +11,11 @@
  * `start` leaves a supervisor running that owns the mock servers, a fault proxy
  * in front of each IMAP and SMTP port, tauri-wd and the app. The other commands
  * talk to it over loopback. What runs, and on which port, is in the state file
- * (`<dir>/state.json`). `stop` ends only the processes listed there.
+ * (`<dir>/state.json`), with the token every command must send; both are this
+ * user's alone. `stop` ends only the processes listed there.
  */
 import { spawn, execFileSync } from 'node:child_process';
-import { createServer } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -25,12 +26,13 @@ import {
 import { graphAccount, graphScenarioFolders, startMockGraph } from '../tests/e2e/mockGraph.js';
 import { MB, deliver as deliverJmap, jmapAccount, jmapScenario, seedJmapAccount, startMockJmap } from '../tests/e2e/mockJmap.js';
 import { FAULT_MODES, GRAPH_QA_ID, QA_ACCOUNTS, rawMessage, startFaultProxy } from '../tests/e2e/qaFixtures.js';
+import { claimPrivateDir, controlServer, writePrivate } from './lib/qaControl.mjs';
 
 const REPO = resolve(import.meta.dirname, '..');
 const APP = process.env.TAURI_APP_BINARY || join(REPO, 'target/debug/mailvault');
 // Fixed ports, so an account added in a simulator survives a restart of the mocks.
 const BASE_PORT = Number(process.env.MV_QA_PORT) || 47100;
-const DIR = process.env.MV_QA_DIR || join(tmpdir(), 'mvqa');
+const DIR = process.env.MV_QA_DIR || join(tmpdir(), `mvqa-${process.getuid?.() ?? 'me'}`);
 const HOME = join(DIR, 'home');
 const STATE = join(DIR, 'state.json');
 const LOG = join(DIR, 'qa.log');
@@ -74,8 +76,8 @@ async function end({ pid, match }) {
 // ── The supervisor ───────────────────────────────────────────────────────────
 
 async function serve({ flags }) {
-  const state = { dir: DIR, home: HOME, log: LOG, startedAt: new Date().toISOString(), pids: {}, accounts: [], webdriver: null };
-  const save = () => writeFileSync(STATE, JSON.stringify(state, null, 2));
+  const state = { token: randomBytes(32).toString('hex'), dir: DIR, home: HOME, log: LOG, startedAt: new Date().toISOString(), pids: {}, accounts: [], webdriver: null };
+  const save = () => writePrivate(STATE, JSON.stringify(state, null, 2));
   const track = (name, pid, match) => { state.pids[name] = { pid, match }; save(); };
   track('supervisor', process.pid, 'qa-app.mjs');
 
@@ -233,20 +235,7 @@ async function serve({ flags }) {
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
 
-  createServer((req, res) => {
-    let body = '';
-    req.on('data', (c) => { body += c; });
-    req.on('end', async () => {
-      const run = commands[req.url.slice(1)];
-      try {
-        if (req.method !== 'POST' || !run) throw new Error(`Unknown command ${req.url}`);
-        res.end(JSON.stringify(await run(body ? JSON.parse(body) : {})));
-      } catch (e) {
-        res.statusCode = 400;
-        res.end(JSON.stringify({ error: e.message }));
-      }
-    });
-  }).listen(BASE_PORT, '127.0.0.1', () => { state.control = `http://127.0.0.1:${BASE_PORT}`; state.ready = true; save(); });
+  controlServer(commands, state.token).listen(BASE_PORT, '127.0.0.1', () => { state.control = `http://127.0.0.1:${BASE_PORT}`; state.ready = true; save(); });
 }
 
 // ── The command line ─────────────────────────────────────────────────────────
@@ -256,7 +245,7 @@ const running = (state) => Boolean(state) && commandOf(state.pids.supervisor?.pi
 async function control(command, body = {}) {
   const state = readState();
   if (!running(state)) throw new Error('Not running. Start it: node scripts/qa-app.mjs start');
-  const r = await fetch(`${state.control}/${command}`, { method: 'POST', body: JSON.stringify(body) });
+  const r = await fetch(`${state.control}/${command}`, { method: 'POST', headers: { 'x-qa-token': state.token }, body: JSON.stringify(body) });
   const out = await r.json();
   if (out.error) throw new Error(out.error);
   return out;
@@ -271,13 +260,13 @@ async function start({ flags }) {
   rmSync(HOME, { recursive: true, force: true });
   rmSync(STATE, { force: true });
   mkdirSync(HOME, { recursive: true });
-  const log = openSync(LOG, 'w');
+  const log = openSync(LOG, 'w', 0o600);
   const child = spawn(process.execPath, [import.meta.filename, '__serve', ...process.argv.slice(3)], { detached: true, stdio: ['ignore', log, log], cwd: REPO });
   closeSync(log);
   child.unref();
   for (let i = 0; i < 240; i++) {
     const state = readState();
-    if (state?.ready) return state;
+    if (state?.ready) return describe(state);
     if (child.exitCode !== null) break;
     await sleep(500);
   }
@@ -298,9 +287,9 @@ async function stop() {
   return { stopped: left.length, home: HOME };
 }
 
-const describe = (state) => ({
-  running: running(state),
-  ...(state && { ...state, pids: Object.fromEntries(Object.entries(state.pids).map(([k, p]) => [k, `${p.pid}${commandOf(p.pid).includes(p.match) ? '' : ' (gone)'}`])) }),
+const describe = ({ token: _token, ...state } = {}) => ({
+  running: running(state.pids && state),
+  ...(state.pids && { ...state, pids: Object.fromEntries(Object.entries(state.pids).map(([k, p]) => [k, `${p.pid}${commandOf(p.pid).includes(p.match) ? '' : ' (gone)'}`])) }),
 });
 
 const args = parseArgs(process.argv.slice(3));
@@ -309,7 +298,7 @@ const run = {
   __serve: () => serve(args),
   start: () => start(args),
   stop,
-  status: () => describe(readState()),
+  status: () => describe(readState() ?? undefined),
   ports: () => readState()?.accounts ?? [],
   'restart-app': () => control('restart-app'),
   deliver: () => control('deliver', { email, ...args.flags }),
@@ -320,6 +309,8 @@ const run = {
 if (!run) console.log(HELP);
 else {
   try {
+    // Before the state, the log or any pid in it is trusted.
+    claimPrivateDir(DIR, { create: process.argv[2] === 'start' });
     const out = await run();
     if (out !== undefined) console.log(JSON.stringify(out, null, 2));
   } catch (e) {
