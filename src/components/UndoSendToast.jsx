@@ -40,10 +40,11 @@ export function UndoSendToast({ onUndo }) {
 
   const handleUndo = () => {
     // This entry, not whichever is newest by the time the click lands.
+    const reopen = composeState => { if (composeState) onUndo?.(composeState); };
     const composeState = cancelPendingSend(pendingSend?.id);
-    if (composeState && onUndo) {
-      onUndo(composeState);
-    }
+    // The phone's engine holds the message: it comes back in a moment, or had already gone.
+    if (composeState?.then) composeState.then(reopen);
+    else reopen(composeState);
   };
 
   const visible = !!pendingSend;

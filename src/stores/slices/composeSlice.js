@@ -36,17 +36,22 @@ export const createComposeSlice = (set, get) => ({
       get()._startOutbox(composeState, sendFn);
       return;
     }
-    // Each timer sends the entry it was made for. A second send queued inside
-    // the first one's window used to replace a single slot, and the first
-    // timer then sent the second email while the first never went.
+    get().holdSend({ composeState, delay, sendFn, onDue: () => get()._startOutbox(composeState, sendFn) });
+  },
+
+  /// Offers Undo for `delay` seconds, then runs `onDue`. Each timer is for the entry it was made
+  /// for: a second send queued inside the first one's window used to replace a single slot, and
+  /// the first timer then sent the second email while the first never went. `takeBack`: for a
+  /// message already handed over (the phone's outbox); it resolves to what Undo reopens, or null.
+  holdSend: ({ composeState, delay, onDue, ...entry }) => {
     _pendingSeq += 1;
     const id = _pendingSeq;
     const timeoutId = setTimeout(() => {
       if (!get().pendingSends.some(p => p.id === id)) return;
       get()._dropPending(id);
-      get()._startOutbox(composeState, sendFn);
+      onDue?.();
     }, delay * 1000);
-    const pendingSend = { id, composeState, timeoutId, timestamp: Date.now(), delay, sendFn };
+    const pendingSend = { ...entry, id, composeState, timeoutId, timestamp: Date.now(), delay };
     set(s => ({ pendingSends: [...s.pendingSends, pendingSend], pendingSend }));
   },
 
@@ -56,13 +61,13 @@ export const createComposeSlice = (set, get) => ({
   }),
 
   // Cancels one pending send (the newest by default) and returns its compose
-  // state for Undo to reopen; the others keep counting down.
+  // state for Undo to reopen (a promise of it for one with `takeBack`); the others keep counting down.
   cancelPendingSend: (id = get().pendingSend?.id) => {
     const pending = get().pendingSends.find(p => p.id === id);
     if (!pending) return null;
     clearTimeout(pending.timeoutId);
     get()._dropPending(id);
-    return pending.composeState;
+    return pending.takeBack ? pending.takeBack() : pending.composeState;
   },
 
   // IDs of outbox items the user has cancelled; used to suppress sendFn resolution

@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { daemonCall as rpc, listen } from '../../mobile/transport';
 import { prepareMessage, saveDraft, submit } from '../compose';
+import { useMailStore } from '../../stores/mailStore';
+import { useSettingsStore } from '../../stores/settingsStore';
+import { t } from '../../i18n';
 
 vi.mock('../../mobile/transport', () => ({ daemonCall: vi.fn(async () => ({ id: 1 })), pickFiles: vi.fn(), openFile: vi.fn(), shareFile: vi.fn(), listen: vi.fn() }));
 beforeEach(() => { rpc.mockReset(); rpc.mockResolvedValue({ id: 1 }); });
@@ -117,4 +120,61 @@ it('saves the draft of a forward, with the file once per compose', async () => {
   expect(saves).toHaveLength(2);
   expect(saves[1][1].attachments[0].handle).toBe('out/ab/invoice.pdf');
   expect(rpc.mock.calls.filter(([m]) => m === 'mobile.compose.prepare')).toHaveLength(2);
+});
+
+// Settings > Behavior > Send Delay was not read: the mail left at once and nothing offered Undo.
+describe('the send delay', () => {
+  const pending = () => useMailStore.getState().pendingSends;
+  let undone;
+  beforeEach(() => {
+    undone = true;
+    useSettingsStore.getState().setSendDelay(15);
+    rpc.mockImplementation(async (method) => ({
+      'mobile.compose.send': { id: 'out_1' }, 'mobile.drafts.save': { id: 'drf_9' }, 'mobile.outbox.undo': { undone },
+      'mobile.drafts.get': { id: 'drf_9', accountId: 'a', from: 'luke@mock.test', to: 'billing@mock.test', subject: 'Re: Invoice', text: 'Thanks' },
+    })[method] ?? {});
+  });
+  afterEach(() => { useSettingsStore.getState().setSendDelay(0); useMailStore.setState({ pendingSends: [], pendingSend: null }); });
+
+  it('holds the message in the outbox and offers Undo that long', async () => {
+    const before = Date.now();
+    await submit(snapshot, account);
+    expect(sent().sendAtMs).toBeGreaterThanOrEqual(before + 15000);
+    expect(pending()).toMatchObject([{ delay: expect.closeTo(15, 0), composeState: { initialData: { subject: 'Re: Invoice' } } }]);
+  });
+
+  it('does not add to a time the user picked', async () => {
+    await submit({ ...snapshot, _sendPlan: { kind: 'at' }, _scheduleDraft: { localTime: '2099-01-01T09:00', tz: 'UTC' } }, account);
+    expect(sent().sendAtMs).toBe(Date.UTC(2099, 0, 1, 9));
+    expect(pending()).toEqual([]);
+  });
+
+  it('takes the message back as a draft, saved before the held one goes', async () => {
+    await submit(snapshot, account);
+    rpc.mockClear();
+    const reopened = await useMailStore.getState().cancelPendingSend();
+    expect(rpc.mock.calls.map(([method]) => method)).toEqual(['mobile.drafts.save', 'mobile.outbox.undo', 'mobile.drafts.get']);
+    expect(rpc.mock.calls[0][1]).toMatchObject({ accountId: 'a', from: 'luke@mock.test', to: 'billing@mock.test', text: 'Thanks' });
+    expect(rpc.mock.calls[1][1]).toEqual({ id: 'out_1' });
+    expect(reopened.initialData).toMatchObject({ _draftId: 'drf_9', subject: 'Re: Invoice', body: 'Thanks' });
+    expect(pending()).toEqual([]);
+  });
+
+  it('says so when the message has already gone, and leaves no second copy', async () => {
+    undone = false;
+    const said = vi.fn();
+    window.addEventListener('aria-phone-error', said, { once: true });
+    await submit(snapshot, account);
+    expect(await useMailStore.getState().cancelPendingSend()).toBeNull();
+    expect(rpc).toHaveBeenCalledWith('mobile.drafts.delete', { id: 'drf_9' });
+    expect(said.mock.calls[0][0].detail).toBe(t('mobile.undoSend.tooLate'));
+  });
+
+  it('keeps the message when the draft cannot be saved', async () => {
+    await submit(snapshot, account);
+    rpc.mockReset();
+    rpc.mockRejectedValue(new Error('disk full'));
+    expect(await useMailStore.getState().cancelPendingSend()).toBeNull();
+    expect(rpc).not.toHaveBeenCalledWith('mobile.outbox.undo', expect.anything());
+  });
 });

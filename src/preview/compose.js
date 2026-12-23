@@ -3,6 +3,8 @@ import {ensureAttachmentEvents,watchJob} from '../mobile/attachmentJobs';
 import {zonedTimeToEpoch} from '../utils/scheduledTime';
 import {flushSafeStorage} from './storage';
 import {t} from '../i18n';
+import {useMailStore} from '../stores/mailStore';
+import {useSettingsStore} from '../stores/settingsStore';
 
 export async function pickAttachments(){
   const files=await pickFiles('files');
@@ -124,14 +126,33 @@ export async function submit(snapshot,account){
   const text=htmlToText(snapshot.body||'')+(snapshot._quotedHtml?'\n\n'+htmlToText(snapshot._quotedHtml):'');
   // The snapshot always holds the picker's draft; only an armed plan makes it a time to send at.
   const draft=snapshot._sendPlan?snapshot._scheduleDraft:null;
-  const sendAtMs=draft?(draft.minutes?Date.now()+draft.minutes*60000:zonedTimeToEpoch(draft.localTime,draft.tz)):undefined;
+  // Settings > Behavior > Send Delay: the engine's outbox holds the message that long, so it goes
+  // on time with the app closed too.
+  const delay=draft?0:useSettingsStore.getState().sendDelay||0;
+  const sendAtMs=draft?(draft.minutes?Date.now()+draft.minutes*60000:zonedTimeToEpoch(draft.localTime,draft.tz))
+    :delay?Date.now()+delay*1000:undefined;
   if(draft&&!(sendAtMs>Date.now()))throw new Error('scheduled.picker.pastTime');
-  const result=await daemonCall('mobile.compose.send',{accountId:account.id,from:snapshot._fromAddress||account.email,
-    ...fields(await withFiles(snapshot,snapshot._draftId,{required:true}),text),sendAtMs,remindAfterDays:snapshot._remindDays||undefined,
+  const message={accountId:account.id,from:snapshot._fromAddress||account.email,
+    ...fields(await withFiles(snapshot,snapshot._draftId,{required:true}),text)};
+  const result=await daemonCall('mobile.compose.send',{...message,sendAtMs,remindAfterDays:snapshot._remindDays||undefined,
     draftId:engineId(snapshot._draftId)});
   ids.delete(snapshot._draftId);
+  // The Undo offer ends when the message is due, however long handing it over took.
+  if(delay)useMailStore.getState().holdSend({composeState:{initialData:snapshot},delay:Math.max(0,(sendAtMs-Date.now())/1000),
+    takeBack:()=>takeBack(result.id,message)});
   composeChanged();
   return result;
+}
+/** Undo send: what Compose reopens, or null (said). The draft is saved first: the outbox lets go
+ *  of the message's files with it, and a message nothing kept would be lost. */
+async function takeBack(id,message){
+  const say=key=>{window.dispatchEvent(new CustomEvent('aria-phone-error',{detail:t(key)}));return null};
+  const draft=await daemonCall('mobile.drafts.save',message).catch(()=>null);
+  if(!draft?.id)return say('mobile.undoSend.saveFailed');
+  const {undone}=await daemonCall('mobile.outbox.undo',{id}).catch(()=>({undone:false}));
+  if(!undone)await daemonCall('mobile.drafts.delete',{id:draft.id}).catch(()=>{});
+  composeChanged();
+  return undone?{initialData:await draftData(draft.id)}:say('mobile.undoSend.tooLate');
 }
 const ids=new Map();
 // The phone's Drafts folder and its outbox are read again (workspace.js).

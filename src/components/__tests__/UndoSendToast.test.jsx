@@ -41,6 +41,17 @@ afterEach(() => {
 });
 
 describe('UndoSendToast', () => {
+  it('opens what comes back later, and nothing when the message had gone', async () => {
+    const onUndo = vi.fn();
+    useComposeStoreMock.setState({ pendingSend: pending(15) });
+    render(<UndoSendToast onUndo={onUndo} />);
+    cancelPendingSend.mockResolvedValueOnce({ initialData: { subject: 'Back' } }).mockResolvedValueOnce(null);
+    await act(async () => { fireEvent.click(screen.getByTestId('undo-send-btn')); });
+    expect(onUndo).toHaveBeenCalledWith({ initialData: { subject: 'Back' } });
+    await act(async () => { fireEvent.click(screen.getByTestId('undo-send-btn')); });
+    expect(onUndo).toHaveBeenCalledTimes(1);
+  });
+
   it('uses translated singular and plural seconds instead of a missing key', () => {
     useComposeStoreMock.setState({ pendingSend: pending(1) });
     render(<UndoSendToast />);
