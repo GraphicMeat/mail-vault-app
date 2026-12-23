@@ -17,6 +17,8 @@
 - Fixed: on iPhone, a field that got the cursor without a tap left an empty strip at the foot of the screen.
 - An iPad with a hardware keyboard shows the keys that step through mail in the empty reader.
 - Fixed: on iPhone, "More fonts" in Settings > Text downloads and uses the font.
+- Fixed: on a phone the arrow, the Actions button and the location icon at the end of a mail row could take each other's taps. Each has room now, and a tag is removed in the open mail instead of its row.
+- Fixed: on a phone, several attachments left little room for the text of an email. They now take one line that scrolls sideways.
 - New: use a font already installed on your computer as the app font. Settings > Appearance > Text > Fonts on this computer lists them all, each previewed as an email in the message list, with search. Nothing is downloaded.
 - Fixed: a drop-down list, such as the account picker, could open again right after you picked from it.
 - Fixed: an email made with a very long run of blank space or unfinished tags could freeze the app when opened.

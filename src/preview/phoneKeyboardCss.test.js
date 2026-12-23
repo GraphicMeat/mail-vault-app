@@ -66,3 +66,11 @@ it('keeps the account switcher as tall as what the keyboard leaves', () => {
   const css = readFileSync('src/styles/sidebar-navigation.css', 'utf8');
   expect(css).toMatch(/\.sidebar-account-chooser \{[^}]*max-height: min\(460px, calc\(var\(--phone-height, 100vh\) - 16px\)\)/);
 });
+
+// Three attachments, one chip to a line, left a folded phone a slice of the letter above Send.
+it('keeps the attachments of a letter on one line that scrolls sideways', () => {
+  const css = readFileSync('src/preview/phone.css', 'utf8');
+  expect(css).toMatch(/\[data-testid='compose-attachments'\] > div:last-child \{[^}]*flex-wrap: nowrap;[^}]*overflow-x: auto;/);
+  expect(css).toMatch(/\[data-testid='compose-attachment'\] \{[^}]*flex: none;[^}]*max-width: 85%;/);
+  expect(css).toMatch(/\[data-testid='compose-attachment'\] button \{ min-height: 44px; \}/);
+});

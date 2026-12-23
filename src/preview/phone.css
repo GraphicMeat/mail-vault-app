@@ -139,6 +139,15 @@ html[data-shell=mobile][data-phone-keyboard] {
 /* The original beside a reply or a forward: side by side where two fit, else below the letter in one
    scroll, with Send in sight. */
 html[data-shell=mobile][data-compact-workspace] .compose-context-aside .reader-thread-heading { padding: 0 16px 8px; }
+/* Attached files take one line that scrolls sideways: one to a line, three of them left a folded phone
+   a slice of the letter. Their buttons fill the target, which the strip would clip. */
+html[data-shell=mobile] {
+  & [data-testid='compose-attachments'] { padding-block: 6px; }
+  & [data-testid='compose-attachments'] > div:first-child { margin-bottom: 4px; }
+  & [data-testid='compose-attachments'] > div:last-child { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  & [data-testid='compose-attachment'] { flex: none; max-width: 85%; padding-block: 0; }
+  & [data-testid='compose-attachment'] button { min-height: 44px; }
+}
 /* Chips that wait for AI to be turned on take one line; once on, the row wraps, for its menu to show. */
 html[data-shell=mobile] .compose-window [data-testid='ai-compose-actions']:not(:has(button:enabled)) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; & > * { flex: none; } }
 @media (min-width: 700px) {
