@@ -58,6 +58,8 @@ if (process.env.GRAPHICMEAT_ANALYTICS_URL) {
 const homeTest = require('./home-test');
 const tracker = analytics({
   siteId: 'mailvault',
+  // Caddy trusts Cloudflare origin pulls only. X-Forwarded-For identifies the edge.
+  clientIP: req => req.headers['cf-connecting-ip'],
   dbPath: path.join(__dirname, 'analytics.db'),
   apiKey: process.env.ANALYTICS_API_KEY,
   peers: analyticsPeers,
@@ -995,6 +997,7 @@ app.post('/api/billing/checkout-session', checkoutLimiter, requireBilling, async
         successUrl: process.env.BILLING_SUCCESS_URL || 'https://mailvaultapp.com/billing-success.html',
         cancelUrl: process.env.BILLING_CANCEL_URL || 'https://mailvaultapp.com/billing-cancel.html',
         attribution: req.body,
+        checkoutFields: () => tracker.checkout(req, 'stripe', { mode: 'subscription' }),
       }));
       bumpMetric('checkout_created');
       if (isFormPost(req)) return res.redirect(303, session.url);

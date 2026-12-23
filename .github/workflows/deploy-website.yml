@@ -254,6 +254,7 @@ jobs:
             --exclude='analytics.db' \
             --exclude='analytics.db-shm' \
             --exclude='analytics.db-wal' \
+            --exclude='analytics.db.payments.key' \
             -e "ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts" \
             ./website/api/ \
             ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/opt/mailvault-api/

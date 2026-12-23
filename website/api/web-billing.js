@@ -49,7 +49,7 @@ function attributionMetadata(attribution) {
  * for it and creates the customer (subscription mode always does; customer_creation
  * is payment-mode only, so it must not be sent).
  */
-function webSessionParams({ priceId, interval, trialDays, successUrl, cancelUrl, attribution }) {
+function webSessionParams({ priceId, interval, trialDays, successUrl, cancelUrl, attribution, checkoutFields }) {
   const joiner = successUrl.includes('?') ? '&' : '?';
   const params = {
     mode: 'subscription',
@@ -65,6 +65,16 @@ function webSessionParams({ priceId, interval, trialDays, successUrl, cancelUrl,
   if (tag) {
     params.metadata.home_test = tag;
     params.subscription_data = { ...params.subscription_data, metadata: { home_test: tag } };
+  }
+  // Only accept the reference from the server. An unavailable analytics
+  // store must never prevent checkout or change the subscription trial.
+  let reference;
+  try { reference = checkoutFields?.().metadata?.meatlytics_id; } catch { /* optional */ }
+  if (reference) {
+    params.metadata.meatlytics_id = reference;
+    params.subscription_data ??= {};
+    params.subscription_data.metadata ??= {};
+    params.subscription_data.metadata.meatlytics_id = reference;
   }
   return params;
 }

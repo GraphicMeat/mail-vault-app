@@ -158,6 +158,29 @@ describe('web checkout session params', () => {
     expect(web.webSessionParams(base).cancel_url).toBe(base.cancelUrl);
   });
 
+  it('credits the web visit on the session and subscription without changing the trial or campaign', () => {
+    const experiment = require('../api/home-test.js');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(experiment.start);
+    try {
+      const home_test = experiment.tags[0];
+      const p = web.webSessionParams({ ...base,
+        attribution: { home_test, utm_source: 'search', meatlytics_id: 'forged' },
+        checkoutFields: () => ({ metadata: { meatlytics_id: 'visit' } }),
+      });
+      expect(p.metadata).toEqual({ source: 'web', home_test, utm_source: 'search', meatlytics_id: 'visit' });
+      expect(p.subscription_data).toEqual({ trial_period_days: 14, metadata: { home_test, meatlytics_id: 'visit' } });
+    } finally { clock.mockRestore(); }
+  });
+
+  it('preserves checkout when analytics is off or unavailable', () => {
+    const options = { ...base, interval: 'monthly', attribution: { meatlytics_id: 'forged' } };
+    for (const checkoutFields of [() => ({}), () => { throw new Error('offline'); }]) {
+      const p = web.webSessionParams({ ...options, checkoutFields });
+      expect(p.metadata).toEqual({ source: 'web' });
+      expect(p).not.toHaveProperty('subscription_data');
+    }
+  });
+
   it('marks the session as web and keeps only the whitelisted, bounded utm tags', () => {
     const p = web.webSessionParams({ ...base, attribution: { utm_source: 'ads', utm_campaign: 'x'.repeat(900), evil: 'nope', utm_medium: '' } });
     expect(p.metadata.source).toBe('web');
