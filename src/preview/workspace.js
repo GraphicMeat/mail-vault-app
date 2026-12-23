@@ -24,6 +24,8 @@ import {mailboxLabel} from '../utils/imapUtf7';
 import {errorCodeOf,errorKey} from '../mobile/errors';
 import {openCompose} from '../utils/composeOpener';
 import {discardDraft,draftData} from './compose';
+import {hidden,notWaiting,rowId} from './waiting';
+import {recipientAddress,splitRecipientList} from '../shared/recipientTokens';
 import {t} from '../i18n';
 
 const current=mail.getState;
@@ -92,11 +94,16 @@ function publish(all){
 // The drafts written on this phone, as rows of their account's Drafts folder. The server has none of
 // them, so their uid is this page's own, below zero; `draftId` is the engine's.
 const isDrafts=({account,folder})=>current().accountMailboxes[account.id]?.find(f=>f.path===folder)?.specialUse?.toLowerCase()==='\\drafts';
+// The engine keeps a draft's recipients as the line the user typed; a row lists them one by one.
+const parties=line=>splitRecipientList(line).map(entry=>{
+  const address=recipientAddress(entry);
+  return {address:address||entry,name:address?entry.replace(/<[^<>]*>\s*$/,'').trim().replace(/^"(.*)"$/,'$1'):entry};
+}).map(p=>p.name.toLowerCase()===p.address.toLowerCase()?{...p,name:''}:p);
 const draftUid=id=>-parseInt(id.slice(4,16),16)-1;
 async function draftRows(places){
   const drafts=places.some(isDrafts)?await rpc('mobile.drafts.list').catch(()=>[]):[];
   return p=>!isDrafts(p)?[]:drafts.filter(d=>d.accountId===p.account.id).map(d=>({...header({uid:draftUid(d.id),dateMs:d.updatedMs,
-    subject:d.subject,to:d.to,fromAddress:p.account.email,seen:true},p.account,p.folder),_origin:'local_draft',draftId:d.id}));
+    subject:d.subject,to:parties(d.to),fromAddress:p.account.email,seen:true},p.account,p.folder),_origin:'local_draft',draftId:d.id}));
 }
 async function openDraft(id){openCompose({initialData:await draftData(id)})}
 /** A message the engine could not send, or may have: said in the desktop's outbox bubbles until the
@@ -132,14 +139,16 @@ function showNotices(){
 }
 /** Asks the engine to check each folder on screen, under the name its account has for it. */
 const refreshPages=()=>Promise.all(pages.map(p=>rpc('mobile.sync.refresh',{accountId:p.account.id,folder:p.folder})));
-async function loadMore(first=false){
+/** Reads the next page of each folder, or the `first`: of `from`, which is the list once it is read.
+ *  Until then, and when it cannot be read, the list stays what it was. */
+async function loadMore(first=false,from=pages){
   if(!first && (current().loadingMore||current().loading))return;
-  const token=navigation;
+  const token=navigation,shown=pages;
   set({loadingMore:!first});
   try {
-    const archived=loadArchived(pages.map(p=>[p.account.id,p.folder]));
-    const drafts=first?await draftRows(pages):()=>[];
-    const next=await Promise.all(pages.map(async p=>{
+    const archived=loadArchived(from.map(p=>[p.account.id,p.folder]));
+    const drafts=first?await draftRows(from):()=>[];
+    const next=await Promise.all(from.map(async p=>{
       if(!first&&!p.cursor)return p;
       const mine=drafts(p);
       const result=await rpc('mobile.messages.page',{accountId:p.account.id,folder:p.folder,cursor:p.cursor,limit:100});
@@ -147,6 +156,8 @@ async function loadMore(first=false){
     }));
     await archived;
     if(token!==navigation)return;
+    // The list was read again meanwhile: this page followed the old one.
+    if(!first&&shown!==pages)return set({loadingMore:false});
     pages=next;
     // A folder is checked each time it is opened, and one no pass has fetched until one does.
     if(!asked){
@@ -175,12 +186,15 @@ async function navigate(accountId,folder='INBOX',unified=false,group=null,refres
     set({emails:[],sortedEmails:[],localEmails:[],loading:true,activeAccountId:accountId,
       activeMailbox:folder,unifiedFolder:unified?folder:null,unifiedInbox:unified,unifiedGroup:group,mailboxes:current().accountMailboxes[accountId]||[]});
   }
-  pages=scope.map(account=>({account,folder:unified?_resolveMailboxPath(current().accountMailboxes[account.id],folder):folder,
+  const start=scope.map(account=>({account,folder:unified?_resolveMailboxPath(current().accountMailboxes[account.id],folder):folder,
     rows:[],cursor:null,total:0,
     // Kept while a refresh reads again: a pass that ends meanwhile still asks for one more read.
     synced:refresh?pages.find(p=>p.account.id===account.id)?.synced:undefined}));
-  if(!refresh)void reportScreen();
-  if(token===navigation)await loadMore(true);
+  if(!refresh){
+    pages=start;
+    void reportScreen();
+  }
+  if(token===navigation)await loadMore(true,start);
   // INBOX threads with the Sent mail (getChatEmails); after the list, so it never waits on it.
   if(token===navigation){
     const sent=folder==='INBOX'?(await sentHeaders(scope,current().accountMailboxes).catch(()=>[])).filter(notWaiting):[];
@@ -286,7 +300,6 @@ function afterDelete(rows){
   }
   if(search.getState().searchActive)search.getState().removeSearchResults(rows.map(emailKey));
 }
-const rowId=(accountId,folder,uid)=>JSON.stringify([accountId,folder,Number(uid)]);
 async function apply(groups,kind,target){
   for(const {accountId,folder,uids,drafts} of groups){
     for(const draftId of drafts)await discardDraft({draftId});
@@ -296,14 +309,14 @@ async function apply(groups,kind,target){
     }
   }
 }
-// A delete or move waits here while its Undo toast shows, its rows (`hidden`) already off the list:
+// A delete or move waits here while its Undo toast shows, its rows (waiting.js) already off the list:
 // in the other folder a message has another uid, so once sent there is nothing to take back. One at
-// a time; the next one, leaving the app or removing an account sends it at once. `sending` ends when
-// every one sent so far has: the next delete does not wait for it.
+// a time; the next one, leaving the app or removing an account sends it at once. `handed` ends when the
+// engine has every one sent so far, `sending` when the list was read again after: the next delete
+// waits for neither.
 let waiting=null;
+let handed=Promise.resolve();
 let sending=Promise.resolve();
-const hidden=new Set();
-const notWaiting=r=>!hidden.has(rowId(r._accountId,r._mailbox,r.uid));
 function hold(groups,kind,target,count){
   const ids=groups.flatMap(g=>[...g.uids,...g.drafts.map(draftUid)].map(uid=>rowId(g.accountId,g.folder,uid)));
   ids.forEach(id=>hidden.add(id));
@@ -326,13 +339,13 @@ function sendWaiting(){
     waiting=null;
     clearTimeout(held.timer);
     if(current().undo?.id===held.undoId)current().clearUndo();
-    sending=sending.then(()=>send(held)).catch(fail);
+    const taken=handed.then(()=>apply(held.groups,held.kind,held.target)).then(()=>null,error=>error);
+    handed=taken;
+    sending=sending.then(async()=>sent(held,await taken)).catch(fail);
   }
   return sending;
 }
-async function send(held){
-  let refused;
-  try{await apply(held.groups,held.kind,held.target)}catch(error){refused=error}
+async function sent(held,refused){
   // Gone from the rows read before too, or a repaint ahead of the refresh would show them again.
   const gone=new Set(held.ids);
   if(!refused)pages=pages.map(p=>{
@@ -414,6 +427,12 @@ async function selectEmail(key,source,mailbox,location,clicked){
     try{row=await rowAt(at)}catch(error){if(location)throw error;return fail(error)}
     if(token!==selection)return false;
   }
+  // The message as it is now, less what stands in for its body: a star or a read mark can change
+  // while that is on its way.
+  const live=()=>{
+    const {_bodyLoading,text,...now}=keyOf(row)===current().selectedEmailId&&current().selectedEmail||row;
+    return row.text===undefined?now:{...now,text:row.text};
+  };
   set({selectedEmailId:keyOf(row),selectedEmail:row,selectedThread:null,loadingEmail:true,
     lastSelectedAccountId:row._accountId,selectedEmailSource:row.source||'server'});
   if(clicked)void openWholeThread(row,token);
@@ -421,12 +440,13 @@ async function selectEmail(key,source,mailbox,location,clicked){
   // message is on screen with its actions, the preview too when an earlier read left one. A body
   // already on the phone answers sooner than that.
   setTimeout(()=>{
-    if(token===selection&&current().loadingEmail)set({selectedEmail:{...row,text:row.previewText||'',_bodyLoading:true},loadingEmail:false});
+    if(token===selection&&current().loadingEmail)set({selectedEmail:{...live(),text:row.previewText||'',_bodyLoading:true},loadingEmail:false});
   },PREVIEW_AFTER_MS);
   try{
     const message=await body(row._accountId,row._mailbox,row.uid);
     if(token!==selection)return false;
-    set({selectedEmail:{...row,...message},loadingEmail:false});
+    const open=live();
+    set({selectedEmail:{...open,...message},loadingEmail:false});
     // Its embedded pictures (`cid:`) come after the text: one not on the phone yet is a download.
     void hydrateInlineImages(message,row._accountId,row._mailbox).then(full=>{
       if(full!==message&&token===selection)set({selectedEmail:{...current().selectedEmail,attachments:full.attachments}});
@@ -434,13 +454,14 @@ async function selectEmail(key,source,mailbox,location,clicked){
     const {markAsReadMode,markAsReadDelay}=settings.getState();
     // The automatic read belongs to the reader, even if a selection started
     // in the list while the timer was running.
-    if(!row.seen&&['auto','delay'].includes(markAsReadMode))
+    if(!open.seen&&['auto','delay'].includes(markAsReadMode))
       readTimer=setTimeout(()=>act([row],'seen',null,{clearSelection:false}).catch(fail),markAsReadMode==='delay'?1000*markAsReadDelay:0);
   }catch(error){
     if(token!==selection)return false;
     // The reader says why, with Try again (EmailViewer): the engine's message is its error code.
     const known=errorCodeOf(error.message)===error.message;
-    set({loadingEmail:false,selectedEmail:{...row,_bodyGone:error.code==='GONE',_bodyError:known?t(errorKey(error.message)):error.message||String(error)}});
+    const open=live();
+    set({loadingEmail:false,selectedEmail:{...open,_bodyGone:error.code==='GONE',_bodyError:known?t(errorKey(error.message)):error.message||String(error)}});
     if(location)throw error;
   }
 }
@@ -459,7 +480,7 @@ function bindSearch(){
       const rows=result.rows.flatMap(row=>{
         const account=accounts.find(a=>a.id===row.accountId);
         return account?[header(row,account,row.folder)]:[];
-      });
+      }).filter(notWaiting);
       search.getState().showRows(rows);
       search.setState({searchViewDefinition:result.definition,searchError:result.error,searchIndexCoverage:result.coverage,searchCloseMatch:result.closeMatch});
       if(!result.error||rows.length)settings.getState().addSearchToHistory(text);
@@ -611,8 +632,11 @@ export async function connectPhone(){
       pages.some(p=>p.synced===false&&next.syncState[p.account.id]!==prev.syncState[p.account.id]))void refresh();
   });
   async function resume(){
-    // First: the system suspends the app soon after.
-    if(document.hidden)await sendWaiting();
+    // First, and without the list read after it: the system suspends the app soon after.
+    if(document.hidden){
+      void sendWaiting();
+      await handed;
+    }
     await phone.getState().appState(!document.hidden,true);
     if(document.hidden)return;
     const tap=await takeNotificationTap();

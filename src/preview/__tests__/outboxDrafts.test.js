@@ -2,6 +2,9 @@
 // The phone's outbox and its own drafts, through the production bindings: a message the server
 // refused is said and can be sent again or edited, and a saved draft is in Drafts and reopens.
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { cleanup, render, screen } from '@testing-library/react';
+import { MailGrid } from '../../ui/workspace/MailGrid';
 import { installMockEngine } from '../../mobile/__tests__/fixtures/mockEngine';
 import { useMobileStore } from '../../mobile/store';
 import { useMailStore as mail } from '../../stores/mailStore';
@@ -116,6 +119,22 @@ it('lists the account\'s saved drafts in its Drafts folder and opens one in Comp
   // Saved again, it is the same draft.
   await saveDraft({ draftId: DRAFT, revision: 2, accountId: 'a1', fromAddress: 'me@x.test', snapshot: { to: 'ann@x.test', text: 'x', attachments: [] } });
   expect(calls.findLast(([m]) => m === 'mobile.drafts.save')[1].id).toBe(DRAFT);
+});
+
+it.each([
+  ['Ann Bee <ann@x.test>, "Doe, Jo" <jo@x.test>', 'To: Ann Bee, Doe, Jo'],
+  ['ann@x.test', 'To: ann@x.test'],
+  ['', '(no recipient)'],
+])('says who a draft to "%s" is for', async (to, says) => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  drafts = [{ ...drafts[0], to }];
+  await current().activateAccount('a1', 'Entwürfe');
+  render(createElement(MailGrid, { label: 'Drafts', rows: current().sortedEmails.map(email => ({ type: 'email', email })), rowKey: i => 'd' + i,
+    selKey: e => e.uid, selected: new Set(), monthHeaders: new Set(), openEmail() {}, select() {} }));
+  expect(screen.getByTestId('email-row').textContent).toContain(says);
+  expect(screen.getByTestId('email-row').textContent).not.toContain('Unknown');
+  cleanup();
+  vi.unstubAllGlobals();
 });
 
 it('shows a draft saved while its folder is open', async () => {

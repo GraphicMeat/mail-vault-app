@@ -9,6 +9,7 @@ import { useNotesStore } from '../../stores/notesStore';
 import { useViewStore } from '../../stores/viewStore';
 import { publishVisibleMail } from '../../utils/visibleMail';
 import { connectPhone, reloadAccounts } from '../workspace';
+import { daemonCall } from '../../services/daemonClient';
 
 // The phone build ports these two modules (vite.mobile.config.js).
 vi.mock('../../services/transport', () => import('../transport'));
@@ -25,6 +26,9 @@ let fail;
 let applied = [];
 let noBody = null;
 let gone = null;
+let screens = [];
+// What a search and a view hold, when a test says.
+let found = null;
 // Holds the engine's answers to a method until released: `{ [method]: promise }`.
 let stalled = {};
 
@@ -47,6 +51,9 @@ beforeAll(async () => {
         const page = rows.filter(r => params.folder === 'INBOX' && params.accountId === r.accountId);
         return { rows: page, total: page.length, nextCursor: null };
       }
+      if (method === 'mobile.app.state') screens.push(params);
+      if (found && (method === 'mobile.views.evaluate' || method.startsWith('mobile.search.')))
+        return { available: true, rows: found, total: found.length, cursor: null };
       if (method === 'mobile.messages.thread') return { rows: rows.filter(r => r.uid === params.uid && params.folder === 'Sent').map(r => ({ ...r, folder: 'Sent' })) };
       if (method === 'mobile.actions.apply') applied.push([params.kind, params.folder, params.uids]);
       if (method === 'mobile.actions.apply' && ['delete', 'move'].includes(params.kind)) {
@@ -331,4 +338,92 @@ it.each([['First line'], [undefined]])('shows the message while its body loads (
   answer();
   await opened;
   expect(current().selectedEmail._bodyLoading).toBeUndefined();
+});
+
+// ── The list between two reads ── A refresh reads the first page again; until it answers, the list is
+// what it was.
+it('never empties the list when a second delete comes before the first has read it again', async () => {
+  const sizes = [];
+  const stop = mail.subscribe(s => sizes.push(s.emails.length));
+  const answer = stall('mobile.messages.page');
+  const first = current().deleteEmailFromServer(key(2));
+  await new Promise(r => setTimeout(r));
+  const second = current().deleteEmailFromServer(key(1));
+  await new Promise(r => setTimeout(r));
+  expect(uids()).toEqual([5, 4, 3]);
+  expect(current().totalEmails).toBe(3);
+  answer();
+  await Promise.all([first, second]);
+  stop();
+  expect(Math.min(...sizes)).toBe(3);
+  expect(uids()).toEqual([5, 4, 3]);
+});
+
+it('keeps the list when reading it again fails', async () => {
+  stalled['mobile.messages.page'] = Promise.reject(new Error('disk'));
+  stalled['mobile.messages.page'].catch(() => {});
+  await current().deleteEmailFromServer(key(2));
+  await current().markEmailReadStatus(key(1), true);
+  expect(uids()).toEqual([5, 4, 3, 1]);
+  await current().deleteEmailFromServer(key(1));
+  expect(uids()).toEqual([5, 4, 3]);
+});
+
+it('drops an older page asked for before the list was read again', async () => {
+  const answer = stall('mobile.messages.page');
+  const read = current().loadEmails();
+  const more = current().loadMoreEmails();
+  rows = rows.filter(r => r.uid !== 5);
+  answer();
+  await Promise.all([read, more]);
+  expect(uids()).toEqual([4, 3, 2, 1]);
+  expect(current().loadingMore).toBe(false);
+});
+
+// ── What the reader shows ── A change made while the body is on its way stays.
+it.each([
+  ['its body arrives', null],
+  ['its body fails', { code: 'INTERNAL', message: 'TIMEOUT' }],
+])('keeps a star and a read mark made before %s', async (_, error) => {
+  const answer = stall('mobile.message.body');
+  const opened = current().selectEmail(key(1));
+  await current().toggleFlagged(key(1));
+  await current().markEmailReadStatus(key(1), true);
+  noBody = error;
+  await vi.waitFor(() => expect(current().selectedEmail._bodyLoading).toBe(true));
+  expect(current().selectedEmail).toMatchObject({ flagged: true, seen: true });
+  answer();
+  await opened;
+  noBody = null;
+  expect(current().selectedEmail).toMatchObject({ uid: 1, flagged: true, seen: true });
+  expect(current().selectedEmail.flags).toEqual(expect.arrayContaining(['\\Flagged', '\\Seen']));
+});
+
+// ── A search or a view run while the Undo toast shows ──
+it('a search and a view leave out what waits for its Undo to end', async () => {
+  found = [row(2, true), row(4, true)].map(r => ({ ...r, folder: 'INBOX' }));
+  await current().deleteEmailFromServer(key(2));
+  useSearchStore.setState({ searchQuery: 'a1' });
+  await useSearchStore.getState().performSearch();
+  expect(useSearchStore.getState().searchResults.map(r => r.uid)).toEqual([4]);
+  const view = await daemonCall('views.evaluate', { viewId: 'v', accounts: [{ accountId: 'a1', address: 'a@x' }] });
+  expect(view.rows.map(r => r.uid)).toEqual([4]);
+  expect(view.total).toBe(1);
+  const all = await daemonCall('views.evaluate', { viewId: 'v', accounts: [], members: true });
+  expect(all.members.map(r => r.uid)).toEqual([4]);
+  found = null;
+});
+
+// The system suspends the app within seconds: what the engine must know goes first.
+it('says the app was left once the delete is handed over, not after the list is read again', async () => {
+  await current().deleteEmailFromServer(key(2));
+  screens = [];
+  const answer = stall('mobile.messages.page');
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  document.dispatchEvent(new Event('visibilitychange'));
+  await new Promise(r => setTimeout(r, 20));
+  expect(screens.map(p => p.foreground)).toEqual([false]);
+  expect(applied).toEqual([['delete', 'INBOX', [2]]]);
+  hidden.mockRestore();
+  answer();
 });

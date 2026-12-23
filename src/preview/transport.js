@@ -8,6 +8,7 @@ import { isImportUid } from '../utils/importUid';
 import { wallClockAt, zonedTimeToEpoch } from '../utils/scheduledTime';
 import { SHELL, invoke as shellInvoke } from './shell';
 import { flushSafeStorage } from './storage';
+import {hidden,rowId} from './waiting';
 export { DaemonError };
 export const DAEMON_OWNED = new Set();
 export const isDaemonAvailable = async () => false;
@@ -96,12 +97,13 @@ async function evaluateView({accounts=[],viewId,def,limit,members,folder,onlyUnr
   // `folder`: a sidebar row's targets under the view, {accountId: path}.
   const request={...(viewId?{viewId}:{def}),...(folder?{folder}:{}),...(onlyUnread?{onlyUnread}:{})};
   const rows=[];
-  let page;
+  let page,waiting=0;
   do {
     page=await rpc('mobile.views.evaluate',{...request});
     if(!page.available)return page;
     for(const row of page.rows){
       const {accountId,folder}=row;
+      if(hidden.has(rowId(accountId,folder,row.uid))){waiting++;continue}
       rows.push(members?{...row,mailbox:folder}:header(row,{id:accountId,email:addresses.get(accountId)},folder));
       if(rows.length>=windowSize)break;
     }
@@ -109,7 +111,7 @@ async function evaluateView({accounts=[],viewId,def,limit,members,folder,onlyUnr
       throw new Error('View cursor did not advance');
     request.cursor=page.cursor;
   }while(page.cursor && rows.length<windowSize);
-  return {available:true,total:page.total,[members?'members':'rows']:rows};
+  return {available:true,total:page.total-waiting,[members?'members':'rows']:rows};
 }
 
 // ── The phone bridge ────────────────────────────────────────────────────────
