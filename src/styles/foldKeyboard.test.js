@@ -44,3 +44,14 @@ it('never squeezes a panel over a long mail', () => {
   // The reader is a scrolling column: sender insights and the view builder shrank to nothing in it.
   expect(phone).toMatch(/:is\(\.email-reader, \.thread-reader\) \{\s*overflow-y: auto;\s*& > \* \{ flex-shrink: 0; \}/);
 });
+
+it('stands every sheet at the side of the open screen, not only the drawer-like ones', () => {
+  expect(fold).toMatch(/:root\[data-fold='open'\] \.filter-scrim \{[^}]*align-items: stretch;[^}]*justify-content: flex-end;/);
+  expect(fold).toMatch(/:root\[data-fold='open'\] \[data-fold-slot=sheet\]:is\(\.filter-sheet, \.review-sheet\) \{[^}]*inset: 0 0 0 auto;[^}]*width: min\(100%, 408px \+ var\(--fold-clear, 0px\)\);/);
+});
+
+it('keeps the selection bar over the list, and the list above the bar', () => {
+  expect(fold).toMatch(/:root\[data-fold='open'\]:has\(\[data-fold-slot=strip\]:not\(\[data-wide\]\)\) \[data-fold-slot=select-bar\] \{[^}]*width: calc\(var\(--list\) - 20px\);/);
+  expect(phone).toMatch(/html\[data-shell=mobile\]:has\(\[data-fold-slot=select-bar\]\) \[data-mail-list\] \.mail-list \{\s*padding-bottom: calc\(var\(--phone-bottom\) \+ 12px \+ var\(--toast-dock-height, 0px\)\);/);
+  expect(readFileSync('src/components/SelectionActionBar.jsx', 'utf8')).toMatch(/<DockSlot [^>]*foldSlot="select-bar"/);
+});

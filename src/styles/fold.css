@@ -26,10 +26,12 @@
      pane           the panes beside the strip, which keep clear of it
      glass          a group of buttons drawn as the strip's           (the drawer header's)
      toasts-top, toasts-bottom          the toast docks, which stop short of it
+     select-bar     the selection bar in that dock, which keeps to the list
      bubbles        the minimized windows, which stop short of it too
    Over the page, wherever the rail is:
      sheet          a layer (bottom sheet, menu, dialog) whose content stays clear of the status
-                    cluster: every such layer carries it; its surface still reaches the edge
+                    cluster: every such layer carries it; its surface still reaches the edge.
+                    A bottom sheet stands at the side of the open screen
 
    Rail slots apply while the rail is there (data-rail: open on its side, and folded upright), corner in every
    posture, and on any phone on its side (../preview/phone.css). A rail button is a 48pt muted circle at the top and a 56pt raised one at the bottom;
@@ -112,9 +114,10 @@
   padding-right: 0;
   background: var(--mail-bg);
 }
+/* The list's width beside the reader (slot pane). */
+:root[data-fold='open'] { --list: clamp(300px, .42 * (100vw - var(--strip-room)), 392px); }
 /* Open and upright the clock runs across the top: over the list that band is the list's. */
 :root[data-fold='open'] #root:has([data-fold-slot=strip]:not([data-wide])) {
-  --list: clamp(300px, .42 * (100vw - var(--strip-room)), 392px);
   --band: var(--safe-top, env(safe-area-inset-top, 0px));
   background:
     linear-gradient(var(--mail-border), var(--mail-border)) calc(var(--list) - 1px) 0 / 1px var(--band) no-repeat,
@@ -224,6 +227,10 @@
 :root[data-fold] [data-fold-slot=toasts-bottom] {
   bottom: max(16px, var(--phone-bottom, 0px));
 }
+/* The selection bar belongs to the list: over both panes it straddled their divider. */
+:root[data-fold='open']:has([data-fold-slot=strip]:not([data-wide])) [data-fold-slot=select-bar] {
+  width: calc(var(--list) - 20px);
+}
 /* So do the minimized windows, over it they lay on Compose; the pages without it have theirs, or
    the camera, in the same place. */
 :root[data-fold] [data-fold-slot=bubbles] {
@@ -240,6 +247,25 @@
 }
 :root[data-rail] [data-fold-slot=sheet] {
   padding-right: var(--fold-clear);
+}
+/* The open screen has the width to keep the page in sight: a bottom sheet stands at the side, as
+   ui/mail/Sheet.jsx does on any wide screen. */
+:root[data-fold='open'] .filter-scrim {
+  align-items: stretch;
+  justify-content: flex-end;
+}
+:root[data-fold='open'] [data-fold-slot=sheet]:is(.filter-sheet, .review-sheet) {
+  inset: 0 0 0 auto;
+  width: min(100%, 408px + var(--fold-clear, 0px));
+  max-height: none;
+  padding-top: max(8px, var(--safe-top, env(safe-area-inset-top, 0px)));
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+  overflow-y: auto;
+}
+:root[data-fold='open'] .filter-sheet > .filter-dialog {
+  height: 100%;
+  max-height: none;
 }
 @media (max-width: 740px) {
   :root[data-fold='open'] [data-mail-reader] {

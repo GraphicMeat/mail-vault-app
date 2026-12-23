@@ -10,8 +10,6 @@ import {
   Trash2,
   Check,
   ChevronLeft,
-  Mail,
-  MailOpen,
 } from 'lucide-react';
 import { useT } from '../../i18n';
 import { getAccountCacheMailboxes } from '../../services/cacheManager';
@@ -209,7 +207,6 @@ export function DuoBar({
         ? [message]
         : [];
   const movable = rows.filter(canMove);
-  const unread = rows.some((row) => !row.flags?.includes('\\Seen'));
   const close = () => setSheet(null);
   const full = reading && (expanded || !splitMail);
   const wasReading = useRef(false);
@@ -296,17 +293,8 @@ export function DuoBar({
                     }
                     onClick={() => request('move')}
                   />
-                  {selected ? (
-                    <Action
-                      icon={unread ? MailOpen : Mail}
-                      label={t(unread ? 'rowMenu.markRead' : 'rowMenu.markUnread')}
-                      onClick={() => {
-                        const state = useMailStore.getState();
-                        if (unread) state.markSelectedAsRead();
-                        else state.markSelectedAsUnread();
-                      }}
-                    />
-                  ) : (
+                  {/* Read and unread stand in the selection bar (SelectionActionBar.jsx). */}
+                  {!selected && (
                     <Action
                       icon={Reply}
                       label={t('emailActionBar.reply')}

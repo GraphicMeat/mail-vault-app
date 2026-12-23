@@ -213,6 +213,10 @@
   position: absolute;
   inset: 0;
 }
+/* A popover closes by a click beside it; as a phone's sheet it also has a button. */
+.sheet-close {
+  display: none;
+}
 /* A phone's menu (panels.jsx Popover): a bottom sheet, its rows sized for a finger. */
 .review-sheet-scrim {
   background: rgb(0 0 0 / 0.45);
@@ -237,6 +241,13 @@
       width: 22px;
       height: 22px;
     }
+  }
+  & .sheet-close {
+    display: grid;
+    place-items: center;
+    margin-inline-start: auto;
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 .review-menu-item {

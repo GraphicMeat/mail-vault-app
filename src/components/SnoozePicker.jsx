@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlarmClock } from 'lucide-react';
+import { AlarmClock, X } from 'lucide-react';
 import { Popover, MenuItem } from './ui/Popover';
 import { DateTimePicker } from './ui/DateTimePicker';
 import { Button } from './ui/Button';
@@ -43,6 +43,7 @@ export function SnoozePicker({ keys, anchorRect = null, onClose }) {
     <Popover open onClose={onClose} handlesTab role="menu" aria-label={t('snooze.title')} style={style} data-testid="snooze-picker">
       <div className="px-3 pt-1 pb-2 text-xs font-medium text-mail-text-muted flex items-center gap-1.5">
         <AlarmClock size={13} aria-hidden="true" />{t('snooze.title')}
+        <button type="button" className="sheet-close" aria-label={t('common.close')} onClick={onClose}><X size={18} /></button>
       </div>
       {presets.map(preset => (
         <MenuItem key={preset.id} data-testid={`snooze-preset-${preset.id}`} onClick={() => pick(preset.at)}>

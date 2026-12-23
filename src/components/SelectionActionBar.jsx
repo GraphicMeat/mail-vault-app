@@ -375,7 +375,7 @@ export function SelectionActionBar() {
   return (
     <AnimatePresence>
       {hasSelection && (
-        <DockSlot key="selection-bar" position="bottom-center" order={0} fill>
+        <DockSlot key="selection-bar" position="bottom-center" order={0} fill foldSlot="select-bar">
         <motion.div
           ref={barRef}
           data-testid="selection-action-bar"

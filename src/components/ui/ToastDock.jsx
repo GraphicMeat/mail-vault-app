@@ -100,13 +100,14 @@ export function ToastDockHost() {
  * @param {'bottom-left'|'bottom-center'|'bottom-right'|'top-right'} position
  * @param {number} [order]  rank from the bottom up
  * @param {boolean} [fill]  span the whole stack width instead of aligning
+ * @param {string} [foldSlot]  its place on a foldable (styles/fold.css)
  */
-export function DockSlot({ position = 'bottom-right', order = DOCK_ORDER, fill = false, children }) {
+export function DockSlot({ position = 'bottom-right', order = DOCK_ORDER, fill = false, foldSlot, children }) {
   useSyncExternalStore(subscribe, getVersion, getVersion);
   const edge = EDGE[position];
   const host = hosts[edge];
   const slot = (
-    <div style={{ order }} className={fill ? 'self-stretch' : ALIGN[position]}>
+    <div style={{ order }} data-fold-slot={foldSlot} className={fill ? 'self-stretch' : ALIGN[position]}>
       {children}
     </div>
   );

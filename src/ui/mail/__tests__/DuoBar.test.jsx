@@ -182,3 +182,11 @@ it('restores a prior thread selection when canceled, including account and folde
   fireEvent.click(screen.getByRole('button', { name: 'Cancel thread selection' }));
   expect([...useMailStore.getState().selectedEmailIds]).toEqual(['work:INBOX:3']);
 });
+
+it('leaves read and unread to the selection bar, which has both', () => {
+  useMailStore.setState({ selectedEmail: null, selectedEmailIds: new Set(['work:INBOX:3']) });
+  render(<DuoBar {...props()} />);
+  expect(screen.getByTestId('duo-delete')).toBeTruthy();
+  expect(screen.getByTestId('duo-move')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^Mark/ })).toBeNull();
+});

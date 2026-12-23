@@ -39,6 +39,16 @@ it('leaves a side sheet and a mouse alone', async () => {
   expect(onClose).not.toHaveBeenCalled();
 });
 
+it('leaves a panel that stands at the side of an open foldable alone', async () => {
+  document.documentElement.dataset.fold = 'open';
+  const onClose = vi.fn();
+  render(<PanelSheet title="Pick" panel={<div />} onClose={onClose}><p>body</p></PanelSheet>);
+  drag(document.querySelector('.filter-sheet'), screen.getByText('Pick'));
+  await new Promise((done) => setTimeout(done, 350));
+  delete document.documentElement.dataset.fold;
+  expect(onClose).not.toHaveBeenCalled();
+});
+
 it('closes a panel sheet the same way', async () => {
   const onClose = vi.fn();
   render(<PanelSheet title="Pick" panel={<div />} onClose={onClose}><p>body</p></PanelSheet>);
