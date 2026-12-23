@@ -404,6 +404,17 @@ impl VaultRegistry {
         }
         Some(self.live_rows(&account, &dir, Some(&[uid]))?.pop().map(|r| r.1))
     }
+    /// The flags of the live rows among `uids`, as the files have them now.
+    /// Empty while the mailbox is not verified. No listing, no mailbox lock.
+    pub fn known_flags(&self, account: &str, mailbox: &str, uids: &[u32]) -> HashMap<u32, Vec<String>> {
+        let (account, dir) = key(account, mailbox);
+        if !self.is_verified(&account, &dir) {
+            return HashMap::new();
+        }
+        let rows = self.live_rows(&account, &dir, Some(uids)).unwrap_or_default();
+        rows.into_iter().map(|(uid, name, _, _, letters)| (uid, crate::message_store::flags_in_name(&crate::message_store::flags_name(&name, &letters)))).collect()
+    }
+
     /// Caller holds the existing mailbox -> vault gate unit. SQL/read errors
     /// and a different root are unknown. This is not candidate completeness;
     /// capture before an off-lock full names inventory, then compare in the

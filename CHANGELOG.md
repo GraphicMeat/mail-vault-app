@@ -36,6 +36,8 @@
 - Fixed: on a phone, Try again was ignored for a few seconds when the last attempt was still failing.
 - Fixed: when settings from another device name a Google Font this one does not have, Settings > Appearance > Text now says so and offers the download. Nothing is fetched from Google until you ask.
 - Fixed: an email that is only in your vault left the list for a moment while the folder was read again, and an "All" picked in that moment did not select it.
+- Fixed: marking emails read in a saved view while it refreshed could show them unread again.
+- Fixed: Delete everywhere said a copy was kept, and went on listing it, when the server no longer had that copy.
 - Fixed: after deleting a Gmail email from a saved view, its copy in All Mail or another label no longer takes its place in the list.
 - Fixed: the progress of Delete everywhere stood at 100% while it was still removing emails from your vault, and went on offering Cancel when it was done.
 - Fixed: on a phone, reading an old email found by search lowers its folder's unread count at once.

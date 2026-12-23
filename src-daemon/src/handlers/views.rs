@@ -910,13 +910,59 @@ struct Twin {
 async fn copies_of(state: &Arc<DaemonState>, accounts: &[Account], messages: &[Message]) -> Result<(Vec<Value>, usize), String> {
     let twins = twins_of(state, accounts, messages)?;
     let mut out = Vec::new();
-    let (proved, unproved) = proved_copies(state, twins).await;
+    let (proved, mut unproved) = proved_copies(state, twins).await;
+    for at in drop_absent(state, &unproved).await {
+        unproved.remove(&at);
+    }
     for twin in proved {
         let mut copy = json_of(twin.member)?;
         copy["copyOf"] = serde_json::json!({ "mailbox": twin.original.0, "uid": twin.original.1 });
         out.push(copy);
     }
-    Ok((out, unproved))
+    Ok((out, unproved.len()))
+}
+
+/// Of the possible copies nothing proved, the ones that are only a header row
+/// the server no longer has: nothing is left to keep or delete, so the row
+/// goes, as the folder's next sync would have it. The server must say so in the
+/// generation the row was read in, and a copy the vault holds is one.
+async fn drop_absent(state: &Arc<DaemonState>, unproved: &std::collections::HashSet<At>) -> Vec<At> {
+    use mailvault_core::custody::cache;
+    let deadline = tokio::time::Instant::now() + COPY_PROOF_BUDGET;
+    let mut folders: std::collections::BTreeMap<(&str, &str), Vec<u32>> = std::collections::BTreeMap::new();
+    for (account_id, mailbox, uid) in unproved {
+        folders.entry((account_id, mailbox)).or_default().push(*uid);
+    }
+    let mut out = Vec::new();
+    for ((account_id, mailbox), mut uids) in folders {
+        uids.sort_unstable();
+        let asked_at = mailvault_core::clock::now_ms();
+        let Ok(Ok((generation, listed))) = tokio::time::timeout_at(deadline, listed_on_server(state, account_id, mailbox, &uids)).await else { continue };
+        let on_server: std::collections::HashSet<u32> = listed.iter().map(|row| row.uid).collect();
+        uids.retain(|uid| !on_server.contains(uid));
+        let (st, account, folder) = (Arc::clone(state), account_id.to_owned(), mailbox.to_owned());
+        let dropped = blocking(move || {
+            let root = crate::handlers::common::vault_root(&st)?;
+            // Not listed is the only no: a folder that cannot be read may hold it.
+            uids.retain(|uid| st.vault_registry.resolve(&root, &account, &folder, *uid) == Some(None));
+            let dropped = crate::custody::with_conn(&st, |c| {
+                if generation.is_none() || cache::sync_meta(c, &account, &folder)?.0 != generation {
+                    return Ok(Vec::new());
+                }
+                cache::remove_headers_written_by(c, &account, &folder, &uids, asked_at)
+            })?;
+            crate::search_index::forget_uids(&st.search_index, &account, &folder, &dropped);
+            Ok::<_, String>(dropped)
+        });
+        match dropped.await.and_then(|dropped| dropped) {
+            Ok(dropped) => out.extend(dropped.into_iter().map(|uid| (account_id.to_owned(), mailbox.to_owned(), uid))),
+            Err(e) => tracing::info!("views: rows of {mailbox} the server no longer has were not dropped: {e}"),
+        }
+    }
+    if !out.is_empty() {
+        state.events.emit("search-index-rows-changed", serde_json::json!({}));
+    }
+    out
 }
 
 /// The rows of other folders with a message's Message-ID, sender, subject and
@@ -1021,9 +1067,8 @@ enum ProvedBy {
 /// identity it was proved under: the generation the server or the vault gave
 /// with the proof, which the delete is bound to. Anything unread, or of
 /// another generation than the caller or the header cache read, is unproved:
-/// how many such there are comes second. A twin seen to be another message is
-/// neither.
-async fn proved_copies(state: &Arc<DaemonState>, twins: Vec<Twin>) -> (Vec<Twin>, usize) {
+/// those come second. A twin seen to be another message is neither.
+async fn proved_copies(state: &Arc<DaemonState>, twins: Vec<Twin>) -> (Vec<Twin>, std::collections::HashSet<At>) {
     let deadline = tokio::time::Instant::now() + COPY_PROOF_BUDGET;
     let mut configs: HashMap<String, Option<crate::imap::ImapConfig>> = HashMap::new();
     for twin in &twins {
@@ -1070,7 +1115,7 @@ async fn proved_copies(state: &Arc<DaemonState>, twins: Vec<Twin>) -> (Vec<Twin>
         named.insert(two);
         out.push(twin);
     }
-    let unproved = unproved.difference(&named).count();
+    unproved.retain(|at| !named.contains(at));
     (out, unproved)
 }
 
@@ -1205,13 +1250,23 @@ async fn provider_ids(state: &Arc<DaemonState>, twins: &[Twin], configs: &HashMa
 }
 
 async fn gmail_ids(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uids: &[u32]) -> Result<(Option<u32>, Vec<(u32, u64)>), String> {
+    let (generation, rows) = listed_on_server(state, account_id, mailbox, uids).await?;
+    Ok((generation, rows.into_iter().filter_map(|row| Some((row.uid, row.gm_msgid?))).collect()))
+}
+
+/// Which of `uids` the IMAP server lists in `mailbox` now, in which generation.
+async fn listed_on_server(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uids: &[u32]) -> Result<(Option<u32>, Vec<crate::imap::abd_cmds::ListedRow>), String> {
     let config = crate::oauth_tokens::resolve(state, account_id, crate::oauth_tokens::Read::Quiet).await?;
+    if config.transport() != mailvault_core::imap::Transport::Imap {
+        return Err("not an IMAP account".into());
+    }
+    let gmail = crate::handlers::vault_flags::shares_flags_across_folders(state, account_id);
     let read = state.imap_pool.run_read(&config, false, |mut session| {
         let (mailbox, uids) = (mailbox.to_owned(), uids.to_vec());
         async move {
             let (mut generation, mut rows) = (None, Vec::new());
             for page in uids.chunks(500) {
-                let (validity, listed) = crate::imap::abd_cmds::list_rows_in_generation(&mut session, &mailbox, page, true, false).await?;
+                let (validity, listed) = crate::imap::abd_cmds::list_rows_in_generation(&mut session, &mailbox, page, gmail, false).await?;
                 if generation.is_some() && generation != validity {
                     return Err(format!("{mailbox} changed its generation"));
                 }
@@ -1221,8 +1276,7 @@ async fn gmail_ids(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, ui
             Ok(((generation, rows), session, Some(mailbox)))
         }
     });
-    let (generation, rows) = tokio::time::timeout(COPY_PROOF_BUDGET, read).await.map_err(|_| "timed out".to_string())??;
-    Ok((generation, rows.into_iter().filter_map(|row| Some((row.uid, row.gm_msgid?))).collect()))
+    tokio::time::timeout(COPY_PROOF_BUDGET, read).await.map_err(|_| "timed out".to_string())?
 }
 
 /// How long an answer waits for the proof of a deleted message's label copies.
@@ -1538,11 +1592,12 @@ fn picker_members(
 /// flags, and with no file there is nothing for a read-state change to rename,
 /// so the row shows the flags it was indexed with for good. The header cache is
 /// what every read-state writer (a sync, a mark read) patches, and it names the
-/// same flags a file name would spell. A row with a vault copy keeps its file
-/// name, which the reconcile renames; a row the cache has no entry for keeps
-/// what the index says.
-fn overlay_server_flags(state: &DaemonState, account_id: &str, rows: &mut [Value]) {
+/// same flags a file name would spell. A row with a vault copy has the flags of
+/// its file, which the registry names at once and the index only after its next
+/// pass; a row neither has an entry for keeps what the index says.
+fn overlay_current_flags(state: &DaemonState, account_id: &str, rows: &mut [Value]) {
     let mut wanted: HashMap<String, Vec<u32>> = HashMap::new();
+    let mut in_vault: HashMap<String, Vec<u32>> = HashMap::new();
     for row in rows.iter() {
         let held = row.get("isArchived").and_then(Value::as_bool) == Some(true)
             || row.get("_localOnlyFolder").and_then(Value::as_bool) == Some(true);
@@ -1552,11 +1607,10 @@ fn overlay_server_flags(state: &DaemonState, account_id: &str, rows: &mut [Value
         ) else {
             continue;
         };
-        if !held {
-            wanted.entry(mailbox.to_owned()).or_default().push(uid);
-        }
+        let of = if held { &mut in_vault } else { &mut wanted };
+        of.entry(mailbox.to_owned()).or_default().push(uid);
     }
-    let mut server: HashMap<(String, u32), Vec<String>> = HashMap::new();
+    let mut current: HashMap<(String, u32), Vec<String>> = HashMap::new();
     for (mailbox, uids) in wanted {
         let Ok(headers) = crate::custody::with_conn(state, |conn| {
             mailvault_core::custody::cache::load_by_uids(conn, account_id, &mailbox, &uids)
@@ -1571,15 +1625,19 @@ fn overlay_server_flags(state: &DaemonState, account_id: &str, rows: &mut [Value
                 .map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect())
                 .unwrap_or_default();
             let name = mailvault_core::message_store::entry_name(uid, &mailvault_core::vault_flags::merge_flags(&[], &imap));
-            server.insert((mailbox.clone(), uid), mailvault_core::message_store::flags_in_name(&name));
+            current.insert((mailbox.clone(), uid), mailvault_core::message_store::flags_in_name(&name));
         }
+    }
+    for (mailbox, uids) in in_vault {
+        let flags = state.vault_registry.known_flags(account_id, &mailbox, &uids);
+        current.extend(flags.into_iter().map(|(uid, flags)| ((mailbox.clone(), uid), flags)));
     }
     for row in rows.iter_mut() {
         let key = (
             row.get("_mailbox").and_then(Value::as_str).unwrap_or("").to_owned(),
             row.get("uid").and_then(Value::as_u64).and_then(|uid| u32::try_from(uid).ok()).unwrap_or(0),
         );
-        if let (Some(flags), Some(object)) = (server.get(&key), row.as_object_mut()) {
+        if let (Some(flags), Some(object)) = (current.get(&key), row.as_object_mut()) {
             object.insert("flags".into(), serde_json::json!(flags));
         }
     }
@@ -1785,7 +1843,7 @@ fn evaluate(
                     &custody,
                 );
             }
-            overlay_server_flags(state, &account.account_id, &mut page);
+            overlay_current_flags(state, &account.account_id, &mut page);
             rows.append(&mut page);
         }
     }
@@ -1919,6 +1977,31 @@ mod tests {
         assert!(flags_of(2).contains(&"\\Seen".to_owned()), "{:?}", flags_of(2));
         // The other way round: indexed starred, the server has since dropped the star.
         assert!(!flags_of(1).contains(&"\\Flagged".to_owned()), "{:?}", flags_of(1));
+    }
+
+    /// A mark renames the vault file at once and the index hears of it later: a
+    /// view run in between showed the message as it was before the mark.
+    #[tokio::test]
+    async fn a_vault_row_shows_its_file_s_flags_before_the_index_has_them() {
+        let s = st();
+        index(&s);
+        let root = s.data_dir.clone();
+        mailvault_core::vault_files::store(&s.vault_registry, &root, "a", "INBOX", 3, b"Message-ID: <three@x.test>\r\n\r\nx", &["archived".to_string()], true).unwrap();
+        {
+            let guard = lock(&s.search_index.db);
+            let name = format!("3{}A.eml", mailvault_core::maildir::INFO_PREFIX);
+            guard.as_ref().unwrap().execute("UPDATE messages SET filename = ?1, flags = 'A' WHERE uid = 3", [name]).unwrap();
+        }
+        s.vault_registry.files(&root, "a", "INBOX").expect("a listed folder");
+        let read = mailvault_core::vault_flags::FlagChange { uid: 3, flags: vec!["\\Seen".into()], on: Some(true) };
+        crate::handlers::vault_flags::apply_flags(&s, "a", "INBOX", None, None, &[read], true).unwrap();
+        let out = call(&s, "views.evaluate", json!({ "def": {}, "accounts": accounts() })).await;
+        let row = out["rows"].as_array().unwrap().iter().find(|r| r["uid"] == 3).unwrap();
+        assert_eq!(row["isArchived"], true, "{row}");
+        assert!(row["flags"].as_array().unwrap().contains(&json!("\\Seen")), "{row}");
+        // One the registry knows nothing of keeps what the index says.
+        let row = out["rows"].as_array().unwrap().iter().find(|r| r["uid"] == 1).unwrap();
+        assert!(row["flags"].as_array().unwrap().contains(&json!("\\Flagged")), "{row}");
     }
 
     /// "Addressed to me" and "not from me" mean every address the account
@@ -2846,6 +2929,45 @@ mod tests {
         std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
         assert_eq!(found, vec!["Work"], "{out}");
         assert_eq!(out["unproved"], 1, "only the one Gmail names nowhere: {out}");
+    }
+
+    /// A copy the server no longer has is no copy that was kept: its header row,
+    /// all that is left of it, goes. Not when the folder is another one by now
+    /// (the uid says nothing then), and not one the vault holds.
+    #[tokio::test(flavor = "multi_thread")]
+    #[allow(clippy::await_holding_lock)]
+    async fn a_copy_the_server_no_longer_has_leaves_the_list() {
+        use mock_imap::state::GmailMsg;
+        let _env = crate::credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        for (host, synced_in, in_vault, stays) in [
+            ("imap.gmail.com", 1, false, false),
+            ("imap.x.test", 1, false, false),
+            ("imap.x.test", 2, false, true),
+            ("imap.x.test", 1, true, true),
+        ] {
+            let s = st();
+            let server = mock_imap::MockImap::start(if host == "imap.gmail.com" {
+                mock_imap::Scenario::gmail().gmail_message(GmailMsg::new(one("another")).labels(&["\\Inbox", "Work"]))
+            } else {
+                mock_imap::Scenario::new().mailbox(holding("INBOX", 1, one("hello"))).mailbox(holding("Work", 1, one("another")))
+            });
+            let config = twins_at(&s, &server, host, &[("INBOX", 1), ("Work", 9)]);
+            let identity = mailvault_core::imap::NativeHeaderIdentity::new(&config, "a", "Work", Some(synced_in));
+            crate::custody::with_conn(&s, |c| mailvault_core::custody::cache::save_headers(c, "a", "Work", &json!({ "uidValidity": synced_in,
+                "nativeIdentity": identity, "nativeExpectedIdentity": null, "emails": [{ "uid": 9, "messageId": "<one@x.test>", "nativeIdentity": identity }] }).to_string())).unwrap();
+            if in_vault {
+                // Of a generation nothing proves.
+                vault_copy(&s, "Work", 9, &one("hello"), 6);
+            }
+            let (found, out) = copies_of_one(&s, &["INBOX", "Work"]).await;
+            std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+            assert!(found.is_empty(), "{out}");
+            let case = format!("{host} {synced_in} {in_vault}: {out}");
+            assert_eq!(out["unproved"], json!(u32::from(stays)), "{case}");
+            assert_eq!(crate::search_index::rows_reply(&s.search_index, "a", "Work", &[9]).len(), usize::from(stays), "{case}");
+            let held = crate::custody::with_conn(&s, |c| mailvault_core::custody::cache::load_by_uids(c, "a", "Work", &[9])).unwrap();
+            assert_eq!(held.len(), usize::from(stays), "{case}");
+        }
     }
 
     /// SEC9. Two messages with nothing under their headers have equal bodies
