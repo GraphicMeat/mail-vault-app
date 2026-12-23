@@ -830,6 +830,7 @@ fn apply_returns_fast_while_sync_writes() {
         }
     });
 
+    let control = Control::start(400);
     let stop = Arc::new(AtomicBool::new(false));
     let worker = {
         let (engine, account, stop) = (Arc::clone(&f.engine), f.account.clone(), Arc::clone(&stop));
@@ -850,20 +851,22 @@ fn apply_returns_fast_while_sync_writes() {
                 apply(if i % 2 == 0 { "seen" } else { "unseen" });
             }
             let mut samples: Vec<(Duration, i64)> = Vec::new();
+            let mut plain: Vec<Duration> = Vec::new();
             let mut i = 0;
             while !stop.load(Ordering::SeqCst) {
                 let took = apply(if i % 2 == 0 { "seen" } else { "unseen" });
+                plain.push(control.write());
                 samples.push((took, total()));
                 i += 1;
                 std::thread::sleep(Duration::from_millis(5));
             }
-            samples
+            (samples, plain)
         })
     };
     std::thread::sleep(Duration::from_millis(200));
     f.sync(Some("INBOX"));
     stop.store(true, Ordering::SeqCst);
-    let samples = worker.join().unwrap();
+    let (samples, plain) = worker.join().unwrap();
     pause.release();
 
     let mut lat: Vec<Duration> = samples.iter().map(|s| s.0).collect();
@@ -879,24 +882,81 @@ fn apply_returns_fast_while_sync_writes() {
     );
     assert!(totals.len() >= 4, "applies did not overlap the batch commits: totals {totals:?}");
     // Each apply may wait behind one 200-row batch (Windows p99 7 to 8.5 ms, the mini 1 to 3 ms).
-    assert_taps_fast(&lat, Duration::from_millis(15));
+    assert_taps_fast(&lat, plain, Duration::from_millis(15));
     assert_eq!(f.page("INBOX")["total"], 5_001);
+}
+
+/// What the host makes of the design without the engine: a plain SQLite log behind a mutex, one thread
+/// writing it in short transactions of `rows` (as long as the engine's own on an idle host), and a
+/// small write that waits for at most one of them.
+/// Called in turn with `apply`, it meets the same machine at the same moment: a host so busy that it
+/// puts a writer to sleep with the lock in hand slows both, a lock the engine holds too long slows
+/// `apply` alone.
+struct Control {
+    db: Arc<Mutex<rusqlite::Connection>>,
+    stop: Arc<AtomicBool>,
+    writer: Option<std::thread::JoinHandle<()>>,
+    _tmp: tempfile::TempDir,
+}
+
+impl Control {
+    fn start(rows: i64) -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = rusqlite::Connection::open(tmp.path().join("control.db")).unwrap();
+        db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; CREATE TABLE t (id INTEGER PRIMARY KEY, body BLOB)").unwrap();
+        let (db, stop) = (Arc::new(Mutex::new(db)), Arc::new(AtomicBool::new(false)));
+        let writer = {
+            let (db, stop) = (Arc::clone(&db), Arc::clone(&stop));
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::SeqCst) {
+                    let mut c = db.lock().unwrap();
+                    let tx = c.transaction().unwrap();
+                    for id in 0..rows {
+                        tx.execute("INSERT OR REPLACE INTO t VALUES (?1, randomblob(600))", [id]).unwrap();
+                    }
+                    tx.commit().unwrap();
+                    drop(c);
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            })
+        };
+        Control { db, stop, writer: Some(writer), _tmp: tmp }
+    }
+
+    fn write(&self) -> Duration {
+        let t0 = Instant::now();
+        self.db.lock().unwrap().execute("INSERT OR REPLACE INTO t VALUES (1000, randomblob(600))", []).unwrap();
+        t0.elapsed()
+    }
+}
+
+impl Drop for Control {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let _ = self.writer.take().unwrap().join();
+    }
 }
 
 /// The bound on `apply` latencies (sorted) measured beside a writer: p99 under `p99_bound` (what
 /// the writer's design lets an apply wait), at most 0.1% of the samples (at least 3) at 20 ms or
-/// more, none at 150 ms. A lock or transaction the writer held across its work would slow every
-/// apply that meets it: hundreds of samples and a high p99. What the count and the cap allow is
-/// the file system's own write latency, with no lock waited on: on Windows (NTFS) an apply's
+/// more, none at 150 ms; each over twice what `plain` writes took beside it ([`Control`]: under a
+/// millisecond on an idle host). A lock or transaction the writer held across its work would slow
+/// every apply that meets it: hundreds of samples and a high p99. What the count and the cap allow
+/// is the file system's own write latency, with no lock waited on: on Windows (NTFS) an apply's
 /// COMMIT, its WAL append, now and then took 27 to 50 ms with BEGIN at 0 ms and no checkpoint
 /// running (measured with every phase timed: about three such samples in 37,000 applies a run).
-fn assert_taps_fast(lat: &[Duration], p99_bound: Duration) {
-    let max = *lat.last().unwrap();
-    let p99 = lat[(lat.len() * 99 / 100).min(lat.len() - 1)];
-    let slow = lat.iter().filter(|d| **d >= Duration::from_millis(20)).count();
-    assert!(p99 < p99_bound, "p99 apply latency {p99:?} (max {max:?}, {slow} over 20 ms)");
-    assert!(slow <= (lat.len() / 1000).max(3), "{slow} of {} applies took 20 ms or more (p99 {p99:?}, max {max:?})", lat.len());
-    assert!(max < Duration::from_millis(150), "max apply latency {max:?} (p99 {p99:?})");
+fn assert_taps_fast(lat: &[Duration], mut plain: Vec<Duration>, p99_bound: Duration) {
+    plain.sort();
+    let of = |l: &[Duration]| {
+        let slow = l.iter().filter(|d| **d >= Duration::from_millis(20)).count();
+        (l[(l.len() * 99 / 100).min(l.len() - 1)], *l.last().unwrap(), slow)
+    };
+    let (apply, host) = (of(lat), of(&plain));
+    let all = format!("{} applies {apply:?}, plain writes {host:?} (p99, max, 20 ms or more)", lat.len());
+    eprintln!("{all}");
+    assert!(apply.0 < p99_bound + 2 * host.0, "p99 over {p99_bound:?}: {all}");
+    assert!(apply.2 <= (lat.len() / 1000).max(3) + 2 * host.2, "too many slow ones: {all}");
+    assert!(apply.1 < Duration::from_millis(150) + 2 * host.1, "one took too long: {all}");
 }
 
 /// The amplified variant against the foreground downloader (`offline.rs`): with the app in front
@@ -933,6 +993,7 @@ fn apply_returns_fast_while_the_foreground_downloader_writes() {
     let bodies = || -> i64 { db.query_row("SELECT count(*) FROM bodies", [], |r| r.get(0)).unwrap() };
     assert_eq!(bodies(), 0);
 
+    let control = Control::start(50);
     f.engine.rpc("mobile.app.state", json!({ "foreground": true })).unwrap();
     // The downloader is under way.
     let deadline = Instant::now() + WAIT;
@@ -941,6 +1002,7 @@ fn apply_returns_fast_while_the_foreground_downloader_writes() {
         std::thread::sleep(Duration::from_millis(5));
     }
     let mut lat: Vec<Duration> = Vec::new();
+    let mut plain: Vec<Duration> = Vec::new();
     let mut seen: HashSet<i64> = HashSet::new();
     let mut i = 0;
     while bodies() < 601 && Instant::now() < deadline {
@@ -949,6 +1011,7 @@ fn apply_returns_fast_while_the_foreground_downloader_writes() {
             .rpc("mobile.actions.apply", json!({ "accountId": f.account, "folder": "INBOX", "uids": [1], "kind": if i % 2 == 0 { "seen" } else { "unseen" } }))
             .unwrap();
         lat.push(t0.elapsed());
+        plain.push(control.write());
         seen.insert(bodies());
         i += 1;
     }
@@ -965,7 +1028,7 @@ fn apply_returns_fast_while_the_foreground_downloader_writes() {
     );
     assert!(seen.len() >= 20, "applies did not overlap the body writes: {} distinct counts", seen.len());
     // One short transaction per body: an apply waits for no batch (p99 1.3 ms Windows, 0.4 ms mini).
-    assert_taps_fast(&lat, Duration::from_millis(5));
+    assert_taps_fast(&lat, plain, Duration::from_millis(5));
     assert_eq!(bodies(), 601, "the downloader did not finish the window");
 }
 
