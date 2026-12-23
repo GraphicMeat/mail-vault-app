@@ -581,6 +581,9 @@ function App() {
 
   // Settings opens from the native menu on every screen, including onboarding
   // and the no-accounts welcome screen, so each of them renders it.
+  // Settings covers the page without replacing it: what is under it leaves the accessibility tree
+  // (`inert` would drop the focus Settings gives back when it closes).
+  const covered = (showSettings && !settingsMinimized) || undefined;
   const settingsLayer = (
     <ChunkErrorBoundary name="Settings">
     <Suspense fallback={null}>
@@ -716,7 +719,7 @@ function App() {
           With no scrollbar the offset sticks and the sidebar and list end up
           off-screen for good. `clip` cannot scroll at all. */}
       <div className="flex-1 flex min-w-0 min-h-0 overflow-clip">
-      <WorkspaceNavigation duoReply={target => setComposeState({ mode: 'reply', replyTo: target })} data-testid="sidebar" className="shrink-0 min-h-0"
+      <WorkspaceNavigation aria-hidden={covered} duoReply={target => setComposeState({ mode: 'reply', replyTo: target })} data-testid="sidebar" className="shrink-0 min-h-0"
         overlay={<BugReportDialog open={showBugModal} onClose={() => setShowBugModal(false)} onEmail={composeBugEmail} />}>
         <Sidebar
           onAddAccount={() => setShowAccountModal(true)}
@@ -753,7 +756,7 @@ function App() {
         hidden={overlayOpen}
         inert={overlayOpen ? '' : undefined}
         style={overlayOpen ? {display:'none'} : undefined}
-        aria-hidden={overlayOpen || undefined}
+        aria-hidden={overlayOpen || covered}
         className={`flex-1 flex min-w-0 min-h-0 ${layoutMode === 'two-column' ? 'flex-col' : 'flex-row'}`}
       >
         {viewStyle === 'chat' ? (
@@ -793,6 +796,7 @@ function App() {
         )}
       </div>
 
+      <div className="contents" aria-hidden={covered}>
       {insightsOpen && <ChunkErrorBoundary name="Insights"><Suspense fallback={<div className="flex-1 bg-mail-bg" />}>
         <InsightsPage onClose={closeInsights} onComposeReply={(mode, email) => setComposeState({mode,replyTo:email})} />
       </Suspense></ChunkErrorBoundary>}
@@ -802,6 +806,7 @@ function App() {
       {contactsOpen && <ChunkErrorBoundary name="Contacts"><Suspense fallback={<div className="flex-1 bg-mail-bg" />}>
         <ContactsView onClose={closeContacts} onOpenMail={openMailFromSidebar} />
       </Suspense></ChunkErrorBoundary>}
+      </div>
 
 
       <ChunkErrorBoundary name="Add account">

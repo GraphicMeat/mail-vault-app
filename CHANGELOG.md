@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- VoiceOver no longer reaches the mail page behind Settings.
 - On iPhone, Settings no longer offers a reading pane position the phone cannot use.
 - Sender details open right beside the avatar near the bottom of the screen, and close when you fold, turn or resize.
 - On an unfolded iPhone, Snooze, Send later and menus open at the side, the selection bar stays over the list without covering it, and Snooze has a Close button.
