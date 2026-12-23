@@ -657,7 +657,7 @@ export const createMessageListSlice = (set, get) => ({
       if (spans ? !scopedIds.has(email._accountId) : foreign) continue;
       if (email.messageId && seen.has(normalizeMessageId(email.messageId))) continue;
       if (email.messageId) seen.add(normalizeMessageId(email.messageId));
-      email._fromSentFolder = true;
+      email._fromSentFolder ??= true; // false: an open conversation's own older mail (preview/workspace.js)
       // The active account's path fits the active account's rows only.
       if (!email._mailbox && sentPath && !foreign) email._mailbox = sentPath;
       merged.push(email);

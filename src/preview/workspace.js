@@ -182,14 +182,31 @@ async function navigate(accountId,folder='INBOX',unified=false,group=null,refres
   // INBOX threads with the Sent mail (getChatEmails); after the list, so it never waits on it.
   if(token===navigation){
     const sent=folder==='INBOX'?(await sentHeaders(scope,current().accountMailboxes).catch(()=>[])).filter(notWaiting):[];
+    // An open conversation keeps its older messages, as they are now.
+    const more=[...sent,...await threadRest(sent)];
     if(token===navigation){
-      set({sentEmails:sent});
-      void showFound(sent);
+      set({sentEmails:more});
+      void showFound(more);
       // Every account's unread badge. A list of one account counts itself (updateSortedEmails);
       // All Inboxes and the other folders do not.
       if(accountId)void recountNativeInbox(accountId);
     }
   }
+}
+/** What the engine lists of the open conversation beyond the rows read so far. It joins the threads
+ *  beside the Sent mail (getChatEmails), never the list. */
+async function threadRest(sent=current().sentEmails){
+  const here=current().selectedThread?.emails.find(r=>!r._fromSentFolder&&!r.draftId);
+  const page=here&&pages.find(p=>p.account.id===here._accountId&&p.folder===here._mailbox);
+  if(!page)return [];
+  const {rows=[]}=await rpc('mobile.messages.thread',{accountId:here._accountId,folder:here._mailbox,uid:here.uid}).catch(()=>({}));
+  const known=new Set([...page.rows,...sent].map(keyOf));
+  return rows.map(r=>({...header(r,page.account,page.folder),_fromSentFolder:false})).filter(r=>!known.has(keyOf(r))&&notWaiting(r));
+}
+async function completeThread(){
+  const token=navigation;
+  const more=await threadRest();
+  if(token===navigation&&more.length)set({sentEmails:[...current().sentEmails,...more]});
 }
 // Rows from outside the list (Sent, a search, a view): their folders' archived ids join it.
 async function showFound(rows){
@@ -457,6 +474,7 @@ function followRefreshInterval(){
 export async function connectPhone(){
   const selected=()=>Array.from(current().selectedEmailIds,lookup);
   const active=()=>current().activeAccountId;
+  const openThread=current().selectThread;
   const folderOp=async (op,params)=>{
     const id=active();
     await rpc('mobile.folders.'+op,{accountId:id,...params});
@@ -475,6 +493,7 @@ export async function connectPhone(){
     setUnifiedInbox:(enabled,group)=>navigate(active(),'INBOX',enabled,group),
     switchUnifiedFolder:path=>navigate(active(),path,true,current().unifiedGroup),
     loadUnifiedInbox:refresh,loadEmails:refresh,loadMoreEmails:()=>loadMore(),refreshCurrentView:refreshNow,refreshAllAccounts:sync,
+    selectThread:(...args)=>{openThread(...args);void completeThread()},
     selectEmail,_cancelSelection:cancel,markSelectedAsRead:()=>act(selected(),'seen'),markSelectedAsUnread:()=>act(selected(),'unseen'),
     setSelectedFlagged:on=>act(selected(),on?'flag':'unflag'),toggleFlagged:key=>act([lookup(key)],lookup(key)?.flagged?'unflag':'flag'),
     deleteSelectedFromServer:()=>act(selected(),'delete'),deleteMessages:(targets,opts)=>act(targets.map(t=>lookup(t.key)),opts?.everywhere?'purge':'delete'),
