@@ -112,6 +112,9 @@ enum Unknown {
 struct Plan {
     policy: Option<FetchPolicy>,
     folders: Vec<(String, bool)>,
+    /// Known by its vault copies alone: the server's folders are not known, so
+    /// nothing can be missing from them, nor said to be complete.
+    unlisted: bool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -180,8 +183,9 @@ fn plan(state: &DaemonState, account_id: &str, now_ms: i64) -> Result<Plan, Unkn
         mailboxes.insert(mailbox);
     }
     // A backup can fill the vault of an account that was never opened.
-    if mailboxes.is_empty()
-        && !crate::custody::with_conn(state, |c| cache::knows_account(c, account_id)).map_err(Unknown::Cache)?
+    let unlisted =
+        mailboxes.is_empty() && !crate::custody::with_conn(state, |c| cache::knows_account(c, account_id)).map_err(Unknown::Cache)?;
+    if unlisted
         && !vault_files::account_dir(&state.data_dir.join("Maildir"), account_id).is_dir()
     {
         return Err(Unknown::Account);
@@ -191,7 +195,7 @@ fn plan(state: &DaemonState, account_id: &str, now_ms: i64) -> Result<Plan, Unkn
     // a hidden, On Demand or Index Only account is missing nothing, and none
     // of its folders is walked.
     let Some(policy) = download_policy(&state.app_dir, account_id).filter(|p| p.promises_copy(None, now_ms)) else {
-        return Ok(Plan { policy: None, folders: Vec::new() });
+        return Ok(Plan { policy: None, folders: Vec::new(), unlisted: false });
     };
     let listed = listed_folders(state, account_id)?;
     let mut per_dir: HashMap<String, usize> = HashMap::new();
@@ -221,7 +225,7 @@ fn plan(state: &DaemonState, account_id: &str, now_ms: i64) -> Result<Plan, Unkn
         };
         folders.push((mailbox, walked));
     }
-    Ok(Plan { policy: Some(policy), folders })
+    Ok(Plan { policy: Some(policy), folders, unlisted })
 }
 
 /// One folder's gap: its cached uids, `chunk` per custody unit, minus the
@@ -276,10 +280,11 @@ fn folder_gap(state: &DaemonState, account_id: &str, mailbox: &str, policy: &Fet
 }
 
 /// Every cached folder of `account_id` with the uids its vault folder is
-/// missing, reading the cache `chunk` uids per custody unit.
-fn gap(state: &DaemonState, account_id: &str, chunk: usize, now_ms: i64) -> Result<Vec<Folder>, Unknown> {
+/// missing, reading the cache `chunk` uids per custody unit, and whether the
+/// account's folders are not known at all (`Plan::unlisted`).
+fn gap(state: &DaemonState, account_id: &str, chunk: usize, now_ms: i64) -> Result<(Vec<Folder>, bool), Unknown> {
     let plan = plan(state, account_id, now_ms)?;
-    let Some(policy) = plan.policy else { return Ok(Vec::new()) };
+    let Some(policy) = plan.policy else { return Ok((Vec::new(), false)) };
     let mut folders = Vec::with_capacity(plan.folders.len());
     for (mailbox, walked) in plan.folders {
         folders.push(match walked {
@@ -287,7 +292,7 @@ fn gap(state: &DaemonState, account_id: &str, chunk: usize, now_ms: i64) -> Resu
             false => Folder { mailbox, missing: Vec::new(), partial: true },
         });
     }
-    Ok(folders)
+    Ok((folders, plan.unlisted))
 }
 
 /// `f` on a thread of its own at background QoS. Never a pooled blocking
@@ -305,7 +310,7 @@ async fn in_background<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static
     rx.await.map_err(|_| "the count stopped before it answered".to_string())
 }
 
-type Walked = Arc<Result<Result<Vec<Folder>, Unknown>, String>>;
+type Walked = Arc<Result<Result<(Vec<Folder>, bool), Unknown>, String>>;
 
 /// The count walk in flight per (daemon state, account), with the id that
 /// tells a finished walk's entry from a newer one's.
@@ -347,8 +352,8 @@ pub(crate) async fn count(state: &Arc<DaemonState>, params: &Value, id: Value) -
     // the root no longer being there.
     let reachable = common::vault_root(state).is_ok_and(|root| root.is_dir());
     let (walked, _) = gap_once(state, &account_id).await;
-    let folders = match walked.as_ref() {
-        Ok(Ok(folders)) => folders,
+    let (folders, unlisted) = match walked.as_ref() {
+        Ok(Ok((folders, unlisted))) => (folders, *unlisted),
         Ok(Err(Unknown::Account)) => {
             return RpcResponse::error(id, ipc::INTERNAL_ERROR, format!("{E_ACCOUNT_NOT_FOUND}: {account_id}"));
         }
@@ -371,7 +376,7 @@ pub(crate) async fn count(state: &Arc<DaemonState>, params: &Value, id: Value) -
     let mut reply = json!({
         "count": count,
         "vaultReachable": reachable,
-        "partial": folders.iter().any(|f| f.partial),
+        "partial": unlisted || folders.iter().any(|f| f.partial),
         "byMailbox": by_mailbox,
     });
     if !reachable {
@@ -812,7 +817,7 @@ mod tests {
             });
             rx.recv_timeout(Duration::from_secs(10)).expect("the count waited on the registry's folder lock")
         });
-        let folders = walked.expect("the cache reads");
+        let (folders, _) = walked.expect("the cache reads");
         assert_eq!(folders.len(), 1);
         assert_eq!(folders[0].missing, vec![1, 3]);
         assert_eq!(r.s.vault_registry.listing_count(), listings);
@@ -1165,6 +1170,9 @@ mod tests {
         in_vault(&r.s, "INBOX", &[1, 2]);
         let got = ok(handle_request_for_test(&r.s, "vault_gap_count", json!({"accountId": ACCT})).await);
         assert_eq!(got["count"], json!(0));
+        // Nothing was compared with the server's list: never "every copy is in your vault".
+        assert_eq!(got["partial"], json!(true), "{got}");
+        assert_eq!(got["byMailbox"], json!([]), "{got}");
     }
 
     /// A large folder read in pages of every size, edges included (a last
@@ -1178,7 +1186,7 @@ mod tests {
         in_vault(&r.s, "INBOX", &held);
         let expected: Vec<u32> = (1..=5000).filter(|u| u % 7 != 0).collect();
         for chunk in [1, 3, 999, 1000, 4999, 5000, 5001, CACHE_CHUNK] {
-            let folders = gap(&r.s, ACCT, chunk, now_ms()).expect("the cache reads");
+            let (folders, _) = gap(&r.s, ACCT, chunk, now_ms()).expect("the cache reads");
             assert_eq!(folders.len(), 1, "chunk {chunk}");
             assert_eq!(folders[0].missing, expected, "chunk {chunk}");
             assert!(!folders[0].partial, "chunk {chunk}");
@@ -1579,7 +1587,7 @@ mod tests {
         let ((a, a_started), (b, b_started)) = (first.await.unwrap(), second.await.unwrap());
         assert!(a_started && !b_started, "the second joined the first");
         assert!(Arc::ptr_eq(&a, &b), "one answer for both");
-        assert!(matches!(a.as_ref(), Ok(Ok(folders)) if folders[0].missing == vec![1, 2, 3]));
+        assert!(matches!(a.as_ref(), Ok(Ok((folders, _))) if folders[0].missing == vec![1, 2, 3]));
         assert!(!lock(&WALKS).contains_key(&key), "a finished walk leaves no entry");
         assert!(gap_once(&r.s, ACCT).await.1, "a later count walks again");
     }
