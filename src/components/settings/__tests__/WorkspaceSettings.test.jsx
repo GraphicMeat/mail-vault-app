@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { WorkspaceSettings } from '../WorkspaceSettings';
 import { useSettingsStore } from '../../../stores/settingsStore';
@@ -19,6 +19,18 @@ describe('workspace choices', () => {
     fireEvent.click(screen.getByRole('button', { name: /Single line/ }));
     expect(useSettingsStore.getState().sidebarStyle).toBe('tagcloud');
     expect(useSettingsStore.getState().emailListStyle).toBe('default');
+  });
+
+  it('offers no reading pane place where the phone decides it: one pane, or a foldable\'s two', () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
+    document.documentElement.dataset.fold = 'open';
+    render(<WorkspaceSettings windowIsNarrow={false} />);
+    expect(screen.queryByRole('button', { name: /Below the list/ })).toBeNull();
+    cleanup();
+    delete document.documentElement.dataset.fold; // a tablet has the choice
+    render(<WorkspaceSettings windowIsNarrow={false} />);
+    expect(screen.getByRole('button', { name: /Below the list/ })).toBeTruthy();
+    vi.unstubAllEnvs();
   });
 
   it('explains inactive chat settings without discarding the saved email layout', () => {
