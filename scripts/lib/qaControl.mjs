@@ -38,7 +38,8 @@ export function controlServer(commands, token) {
  * chooses which pids `stop` ends and where the log goes, so anything else is
  * refused before a file in it is touched. False: not there, and not asked for.
  */
-export function claimPrivateDir(dir, { create = true, uid = process.getuid() } = {}) {
+export function claimPrivateDir(dir, { create = true, uid = process.getuid?.() } = {}) {
+  if (uid === undefined) throw new Error('qa-app needs a system with file owners: macOS or Linux');
   let stat = lstatSync(dir, { throwIfNoEntry: false });
   if (!stat) {
     if (!create) return false;

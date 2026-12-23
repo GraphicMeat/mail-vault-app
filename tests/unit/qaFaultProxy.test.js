@@ -106,7 +106,8 @@ describe('the QA control server', () => {
   });
 });
 
-describe('the QA state dir', () => {
+// POSIX owners and modes: qa-app runs on macOS and Linux only.
+describe.skipIf(process.platform === 'win32')('the QA state dir', () => {
   const scratch = () => {
     const root = mkdtempSync(join(tmpdir(), 'qa-dir-'));
     closers.push(() => rmSync(root, { recursive: true, force: true }));
