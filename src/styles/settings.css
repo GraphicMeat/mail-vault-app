@@ -291,6 +291,8 @@ body.is-resizing-columns { cursor: col-resize; user-select: none; }
     .setting-row-control > :is(select, input)) { min-height: 44px; }
   :is(.mv-shared-ui, .settings-phone) :is(button, select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"])):not(.toggle-switch):not(.settings-nav-item):not(.view-query-key-remove):not(p button):not(button:empty):not(.local-mail-label button):not(.tab-bar > button):not(.segmented-choice > button) { min-height: 44px; }
   :is(.mv-shared-ui, .settings-phone) button:has(> svg:only-child) { min-width: 44px; }
+  /* Icon-only buttons, by name: `svg:only-child` also matches an icon beside a bare label. */
+  :is(.mv-shared-ui, .settings-phone) :is(.quick-actions-chip-grip, .quick-actions-remove, button[class~="p-1.5"]) > svg { margin: auto; }
   :is(.mv-shared-ui, .settings-phone) .toggle-switch::before { content: ''; position: absolute; inset: -10px; }
   /* A round colour swatch (an empty button) keeps its circle and reaches 44px through the ring. */
   :is(.mv-shared-ui, .settings-phone) button.rounded-full:empty { position: relative; }

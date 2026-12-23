@@ -1087,7 +1087,7 @@
 .quick-actions-context .quick-actions-favorite-row { display: flex; align-items: center; gap: 8px; min-width: 240px; }
 .quick-actions-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding-top: 10px; border-top: 1px solid var(--mail-border); font-size: 12px; color: var(--mail-text-muted); }
 .quick-actions-link-switch { display: inline-flex; align-items: center; gap: 8px; color: var(--mail-text); }
-.quick-actions-settings-simple .quick-actions-scope { display: inline-flex; align-items: center; gap: 8px; margin: 0; }
+.quick-actions-settings-simple .quick-actions-scope { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
 .quick-actions-footer .quick-actions-scope-status { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
 .quick-actions-footer .quick-actions-scope-status button { color: var(--mail-accent-text); }
 @media (max-width: 720px) {

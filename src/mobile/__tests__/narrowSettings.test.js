@@ -67,6 +67,15 @@ describe('shared settings views at phone width', () => {
     expect(rule(desktop, `${PHONE} .auto-tag-rule`)).toMatch(/flex-wrap: wrap/);
   });
 
+  it('an icon button grown to 44px keeps its icon in the middle', () => {
+    // Quick actions chips and Templates drew the icon in the button's corner.
+    expect(rule(desktop, `${PHONE} :is(.quick-actions-chip-grip, .quick-actions-remove, button[class~="p-1.5"]) > svg`)).toMatch(/margin: auto/);
+  });
+
+  it('Quick actions: the view it applies to goes under its switch instead of cutting it', () => {
+    expect(rule(readStyleSheet(new URL('../../styles/quick-actions.css', import.meta.url)), '.quick-actions-settings-simple .quick-actions-scope')).toMatch(/flex-wrap: wrap/);
+  });
+
   it('touch sizes apply to the phone only, and leave the tab bar\'s pills their own height', () => {
     const coarse = phone.slice(phone.indexOf('@media (pointer: coarse)'));
     expect(coarse).toMatch(/:is\(\.mv-shared-ui, \.settings-phone\) :is\(button, select/);
