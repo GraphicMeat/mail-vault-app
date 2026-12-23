@@ -107,6 +107,7 @@ const cases = [
   ['resolve_email_settings', { domain: 'x.org' }, 'mobile.resolveEmailSettings', { domain: 'x.org' }, { imapHost: 'imap.x.org' }, { imapHost: 'imap.x.org' }],
   ['views.folders', { viewId: 'v', accounts: [{ accountId: 'a' }], unread: true }, 'mobile.views.folders', { viewId: 'v', unread: true }, { available: true, folders: [{ key: 'inbox' }] }, { available: true, folders: [{ key: 'inbox' }] }],
   ['views.senders', { def: { query: 'x' }, accounts: [{ accountId: 'a' }], limit: 20 }, 'mobile.views.senders', { def: { query: 'x' }, limit: 20 }, { available: true, senders: [{ address: 'x@y' }] }, { available: true, senders: [{ address: 'x@y' }] }],
+  ['views.holding', { accounts: [{ accountId: 'a' }], accountId: 'a', mailbox: 'INBOX', uid: 7 }, 'mobile.views.holding', { accountId: 'a', folder: 'INBOX', uid: 7 }, { available: true, viewIds: ['v'], messageId: '<7>' }, { available: true, viewIds: ['v'], messageId: '<7>' }],
   ['views.picker_members', { accounts: [{ accountId: 'a' }] }, 'mobile.views.pickerMembers', {}, { available: true, members: { v: { a: { INBOX: [1] } } } }, { available: true, members: { v: { a: { INBOX: [1] } } } }],
   // `accounts` here are account ids the typeahead is narrowed to, not desktop account objects.
   ['search.suggest', { prefix: 'an', accounts: ['a'], mailboxes: ['INBOX'], limit: 10 }, 'mobile.search.suggest', { prefix: 'an', accounts: ['a'], mailboxes: ['INBOX'], limit: 10 }, [{ kind: 'term', term: 'and', count: 1 }], [{ kind: 'term', term: 'and', count: 1 }]],

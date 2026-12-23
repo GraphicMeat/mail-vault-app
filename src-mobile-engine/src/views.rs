@@ -42,8 +42,9 @@
 //!   picked views find is left out of the folder lists (`mobile.messages.page`, flat and threaded)
 //!   until it is called again; `null` (or no index) turns the hide off. The page calls it when the
 //!   pick changes and after each sync, so new mail in a view leaves the list too.
-//! - `mobile.views.folders`, `.senders`, `.pickerMembers`: desktop's `views.folders`,
-//!   `views.senders` and `views.picker_members`, in their shapes (see each function).
+//! - `mobile.views.folders`, `.senders`, `.pickerMembers`, `.holding`: desktop's `views.folders`,
+//!   `views.senders`, `views.picker_members` and `views.holding`, in their shapes (see each
+//!   function).
 //! - `mobile.views.counts {}` -> `{counts: {viewId: total}}`; `{}` without an index.
 //! - `mobile.views.suggestSenders {prefix, accounts?, limit?}` -> `{senders: [{address, name,
 //!   count}]}` and `mobile.views.suggestTerms {prefix, accounts?, offset?, limit?}` -> `{terms:
@@ -546,6 +547,43 @@ pub(crate) fn senders(engine: &Engine, params: Value) -> Result<Value, RpcError>
     let senders: Vec<Value> =
         ranked.into_iter().map(|(address, name, count)| json!({ "address": address, "name": name, "count": count, "own": own.contains(&address) })).collect();
     Ok(json!({ "available": true, "senders": senders }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct HoldingParams {
+    account_id: String,
+    folder: String,
+    uid: u32,
+}
+
+/// `mobile.views.holding {accountId, folder, uid}` -> `{available, viewIds, messageId}`: desktop's
+/// `views.holding`, the views that hold one message, in order, for a tapped notification.
+/// `available: false` (with `reason`) without an index or when the index has no such message.
+pub(crate) fn holding(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: HoldingParams = parse(params)?;
+    let shared = engine.shared();
+    let unavailable = |reason: &str| Ok(json!({ "available": false, "reason": reason, "viewIds": [] }));
+    let accounts: Vec<ViewAccount> = accounts(engine)?.into_iter().filter(|a| a.account_id == p.account_id).collect();
+    let Some(page) = page_of(shared, &view_eval::one_message(&p.account_id, &p.folder, p.uid))? else { return unavailable("unavailable") };
+    let Some(hit) = page.hits.first() else { return unavailable("notIndexed") };
+    let mut ids = Vec::new();
+    for view in listed(shared)? {
+        if !view.def.mailboxes.is_empty() && !view.def.mailboxes.contains(&p.folder) {
+            continue;
+        }
+        let keys = shared.app_db.with(|c| view_eval::filter_keys(c, &view.def, &accounts)).map_err(internal)?;
+        for request in requests(engine, &view.def, &accounts, &keys)? {
+            let one = query::SearchRequest { mailboxes: Some(vec![p.folder.clone()]), uid: Some(p.uid), ..request };
+            let guard = search_index::lock(&shared.search.conn);
+            let Some(c) = guard.as_ref() else { return unavailable("unavailable") };
+            if !query::member_keys(c, &one).map_err(internal)?.is_empty() {
+                ids.push(view.id);
+                break;
+            }
+        }
+    }
+    Ok(json!({ "available": true, "viewIds": ids, "messageId": hit.message_id }))
 }
 
 /// `mobile.views.pickerMembers {}` -> `{available, members: {viewId: {accountId: {folder:

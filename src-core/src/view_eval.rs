@@ -192,6 +192,7 @@ pub fn request_for(def: &ViewDef, account: &ViewAccount, keys: &HashMap<String, 
         // which is the correct answer for a tag nobody has used.
         msg_keys: narrows_by_metadata(def).then(|| keys.get(&account.account_id).cloned().unwrap_or_default()),
         // The list shows one row per message, however many folders hold it.
+        uid: None,
         one_per_message: true,
         limit: None,
         offset: 0,
@@ -242,6 +243,21 @@ pub fn batches<'a>(def: &ViewDef, accounts: &'a [ViewAccount], keys: &HashMap<St
         request.account_ids = group.iter().map(|account| account.account_id.clone()).collect();
     }
     batches
+}
+
+/// The request that finds the message `uid` of `account`'s `mailbox` only when the view holds it;
+/// `None` when the view never looks there.
+pub fn holding(def: &ViewDef, account: &ViewAccount, keys: &HashMap<String, Vec<String>>, now: i64, mailbox: &str, uid: u32) -> Option<SearchRequest> {
+    if !def.mailboxes.is_empty() && !def.mailboxes.iter().any(|m| m == mailbox) {
+        return None;
+    }
+    let (request, _) = batches(def, std::slice::from_ref(account), keys, now).pop()?;
+    Some(SearchRequest { mailboxes: Some(vec![mailbox.to_string()]), uid: Some(uid), ..request })
+}
+
+/// The request for the message itself, whatever the views say: is it indexed, and what is it.
+pub fn one_message(account_id: &str, mailbox: &str, uid: u32) -> SearchRequest {
+    SearchRequest { account_id: account_id.into(), mailboxes: Some(vec![mailbox.into()]), uid: Some(uid), limit: Some(1), ..SearchRequest::default() }
 }
 
 #[cfg(test)]

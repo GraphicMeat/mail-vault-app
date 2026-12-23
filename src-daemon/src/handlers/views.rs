@@ -277,6 +277,40 @@ fn answer(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Valu
             let copies = tokio::runtime::Handle::current().block_on(copies_of(state, &accounts, &messages))?;
             Ok(serde_json::json!({ "copies": copies }))
         }
+        // The saved views that hold one message, in sidebar order, for a clicked
+        // notification: `{ available, viewIds, messageId }`. A message the index
+        // has not read yet is `available: false`, `reason: "notIndexed"`: ask again.
+        "views.holding" => {
+            let message: Message = serde_json::from_value(params.clone()).map_err(|e| format!("message: {e}"))?;
+            let unavailable = |reason: &str| Ok(serde_json::json!({ "available": false, "reason": reason, "viewIds": [] }));
+            let accounts = accounts_of(state, params)?;
+            let Some(account) = accounts.iter().find(|a| a.account_id == message.account_id) else {
+                return Err(format!("no such account: {}", message.account_id));
+            };
+            let (all, keys) = app_db::with(app_dir, |conn| {
+                views::ensure_starters(conn)?;
+                let all = views::list(conn)?;
+                let keys = all.iter().map(|view| filter_keys(conn, &view.def, std::slice::from_ref(account))).collect::<Result<Vec<_>, _>>()?;
+                Ok((all, keys))
+            })?;
+            let itself = mailvault_core::view_eval::one_message(&account.account_id, &message.mailbox, message.uid);
+            let hits = match crate::search_index::search_page_reply(&state.search_index, &itself)? {
+                Ok(reply) => reply.page.hits,
+                Err(reason) => return unavailable(reason),
+            };
+            let Some(hit) = hits.into_iter().next() else { return unavailable("notIndexed") };
+            let now = mailvault_core::clock::now_secs();
+            let mut ids = Vec::new();
+            for (view, keys) in all.iter().zip(&keys) {
+                let Some(request) = mailvault_core::view_eval::holding(&view.def, account, keys, now, &message.mailbox, message.uid) else { continue };
+                match crate::search_index::member_keys(&state.search_index, &request)? {
+                    Ok(found) if !found.is_empty() => ids.push(&view.id),
+                    Ok(_) => {}
+                    Err(reason) => return unavailable(reason),
+                }
+            }
+            Ok(serde_json::json!({ "available": true, "viewIds": ids, "messageId": hit.message_id }))
+        }
         // The folders an open view finds mail in, for the sidebar under it:
         // `{ available, folders: [{ key, role?, name, count, targets }] }`.
         // Always the whole view, never one folder of it. A folder holding none
@@ -2728,6 +2762,34 @@ mod tests {
         assert_eq!(out["members"]["v1"], json!({ "a": { "INBOX": [1], "Work": [4] } }), "{out}");
         assert_eq!(out["members"]["v2"], json!({ "a": { "INBOX": [3] } }), "{out}");
         assert!(out["members"].get("v3").is_none(), "{out}");
+    }
+
+    /// A clicked notification asks which views hold its message, in sidebar order.
+    #[tokio::test]
+    async fn holding_names_the_views_of_one_message_in_sidebar_order() {
+        let s = st();
+        let accounts = two_folders(&s).await;
+        let view = |id: &str, def: Value| json!({ "view": { "id": id, "name": id, "icon": "mail", "position": 9, "builtin": null, "def": def } });
+        call(&s, "views.save", view("ann", json!({ "senders": ["ann@x.test"], "mailboxes": ["Work"] }))).await;
+        call(&s, "views.save", view("else", json!({ "accounts": ["b"] }))).await;
+        let holding = |mailbox: &str, uid: u32| json!({ "accounts": accounts, "accountId": "a", "mailbox": mailbox, "uid": uid });
+        let out = call(&s, "views.holding", holding("Work", 4)).await;
+        assert_eq!(out, json!({ "available": true, "viewIds": ["v1", "ann"], "messageId": "<four@x.test>" }));
+        call(&s, "views.reorder", json!({ "ids": ["ann", "v2", "v1", "else"] })).await;
+        assert_eq!(call(&s, "views.holding", holding("Work", 4)).await["viewIds"], json!(["ann", "v1"]));
+        assert_eq!(call(&s, "views.holding", holding("INBOX", 3)).await["viewIds"], json!(["v2"]));
+        assert_eq!(call(&s, "views.holding", holding("INBOX", 2)).await["viewIds"], json!([]), "in no view");
+        // Uid 1 is INBOX's, not Work's: one uid never answers for another folder's.
+        let gone = call(&s, "views.holding", holding("Work", 1)).await;
+        assert_eq!((&gone["available"], &gone["reason"], &gone["viewIds"]), (&json!(false), &json!("notIndexed"), &json!([])), "{gone}");
+    }
+
+    #[tokio::test]
+    async fn holding_is_unavailable_without_an_index() {
+        let s = st();
+        let out = call(&s, "views.holding", json!({ "accounts": accounts(), "accountId": "a", "mailbox": "INBOX", "uid": 1 })).await;
+        assert_eq!(out["available"], false, "{out}");
+        assert_eq!(out["reason"], "unavailable", "{out}");
     }
 
     /// The app sends an account's folders only once it has shown them (its

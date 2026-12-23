@@ -5,8 +5,8 @@ import { renderHook, cleanup, act } from '@testing-library/react';
 import '../../../services/workflows/bindStoreActions';
 
 const order = [];
-vi.mock('../../../utils/notificationOpen', () => ({
-  openNotificationTarget: vi.fn(async target => { order.push(['open', target, useNotesStore.getState().isOpen]); }),
+vi.mock('../../../services/workflows/openNotified', () => ({
+  openNotified: vi.fn(async target => { order.push(['open', target, useNotesStore.getState().isOpen]); }),
 }));
 
 vi.mock('../../../services/workflows/goToMessage', () => ({
@@ -16,7 +16,7 @@ vi.mock('../../../services/workflows/goToMessage', () => ({
 const { useOverlayPages } = await import('../useOverlayPages');
 const { goToMessage } = await import('../../../services/workflows/goToMessage');
 const { useNotesStore } = await import('../../../stores/notesStore');
-const { openNotificationTarget } = await import('../../../utils/notificationOpen');
+const { openNotified } = await import('../../../services/workflows/openNotified');
 
 beforeEach(() => { order.length = 0; });
 afterEach(() => { cleanup(); useNotesStore.setState({ isOpen: false }); });
@@ -27,7 +27,7 @@ describe('openMailTarget', () => {
     const { result } = renderHook(() => useOverlayPages());
     const target = { accountId: 'a1', mailbox: 'INBOX', uid: 4 };
     await act(async () => { await result.current.openMailTarget(target); });
-    expect(openNotificationTarget).toHaveBeenCalledWith(target, expect.any(Function));
+    expect(openNotified).toHaveBeenCalledWith(target);
     expect(order).toEqual([['open', target, false]]);
   });
 });

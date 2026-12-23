@@ -1,0 +1,96 @@
+// Clicking a notification, on the desktop and the phone: the message it announced opens, and when a
+// saved view holds that message the list and the sidebar go to that view.
+
+import { useMailStore } from '../../stores/mailStore';
+import { useSearchStore } from '../../stores/searchStore';
+import { useSettingsStore } from '../../stores/settingsStore';
+import { useViewStore, viewsHolding } from '../../stores/viewStore';
+import { emailKey, sameMessage, selectionKey } from '../../stores/slices/unifiedHelpers';
+import { openNotificationTarget } from '../../utils/notificationOpen';
+
+// How long the message waits for the daemon to say which view it is in. Past it the message opens
+// in its folder, and the list moves to the view when the answer comes.
+const ANSWER_MS = 800;
+// A click that launched the app comes before the search index is open, and new mail can be clicked
+// before it is indexed: ask again this often, this many times.
+const RETRY_MS = 1500;
+const RETRIES = 20;
+
+const wait = ms => new Promise(resolve => { setTimeout(resolve, ms); });
+let clicks = 0;
+
+/** `target`: { accountId, mailbox, uid? }. */
+export async function openNotified(target) {
+  const mine = ++clicks;
+  const state = useMailStore.getState();
+  if (!state.accounts?.some(a => a.id === target.accountId)) return;
+  const inViews = target.uid != null && !useSettingsStore.getState().sidebarHidden?.views
+    && !state.deleteTombstones?.has(emailKey({ uid: target.uid, _accountId: target.accountId, _mailbox: target.mailbox }));
+  const asked = inViews ? viewsHolding(target) : null;
+  const reply = asked && await Promise.race([asked, wait(ANSWER_MS)]);
+  if (mine !== clicks) return;
+  if (reply?.viewIds?.length && await openInView(target, reply)) return;
+  // The folder is behind whatever view is open.
+  if (useViewStore.getState().activeViewId) useViewStore.getState().closeView();
+  await openNotificationTarget(target, useMailStore.getState);
+  if (asked && !settled(reply)) void followLater(target, asked, () => mine === clicks);
+}
+
+/** Nothing more to learn: the daemon answered, or its index is turned off. */
+const settled = reply => !!reply && (reply.available || reply.reason === 'off');
+
+/** The list moves to the message's view once the daemon can say, unless the person moved on. */
+async function followLater(target, asked, current) {
+  const opened = place();
+  let reply = await asked;
+  for (let i = 0; i < RETRIES && !settled(reply); i++) {
+    await wait(RETRY_MS);
+    if (!current() || place() !== opened) return;
+    reply = await viewsHolding(target);
+  }
+  if (!reply?.viewIds?.length || !current() || place() !== opened) return;
+  if (!await openInView(target, reply)) {
+    useViewStore.getState().closeView();
+    await openNotificationTarget(target, useMailStore.getState);
+  }
+}
+
+/** What is on screen: folder, view, search and open message. */
+function place() {
+  const { activeAccountId, activeMailbox, unifiedInbox, mailboxScope, selectedEmailId } = useMailStore.getState();
+  return JSON.stringify([activeAccountId, activeMailbox, unifiedInbox, mailboxScope?.paths, selectedEmailId,
+    useViewStore.getState().activeViewId, useSearchStore.getState().searchActive]);
+}
+
+/**
+ * Shows the first of the views, in sidebar order, with the message open in its list. False when the
+ * view does not list the message (or cannot open): its folder is the place for it then.
+ */
+async function openInView(target, { viewIds: [viewId], messageId }) {
+  const views = useViewStore.getState;
+  const find = () => {
+    const rows = useSearchStore.getState().searchResults;
+    return rows.find(row => sameMessage(row, target, useMailStore.getState()))
+      // One row stands for every folder copy of a message.
+      || (messageId && rows.find(row => row._accountId === target.accountId && row.messageId === messageId));
+  };
+  const onScreen = views().activeViewId === viewId && !views().loading && !useSearchStore.getState().searchQuery?.trim();
+  let row = onScreen ? find() : null;
+  if (!row) {
+    const shown = await views().openView(viewId, { folder: null });
+    // Another place opened meanwhile: that is where the person wants to be.
+    if (views().activeViewId !== viewId) return true;
+    if (!shown) return false;
+    for (row = find(); !row && views().moreCursor; row = find()) {
+      if (views().loadingMore) await wait(50);
+      else if (!await views().loadMore() && !views().loadingMore) break;
+      if (views().activeViewId !== viewId) return true;
+    }
+    if (!row) return false;
+  }
+  if (useSettingsStore.getState().viewsSectionCollapsed) useSettingsStore.getState().toggleViewsSection();
+  useViewStore.setState({ reveal: emailKey(row) });
+  const mail = useMailStore.getState();
+  await mail.selectEmail(selectionKey(row, mail), row.source, row._mailbox, null, row);
+  return true;
+}

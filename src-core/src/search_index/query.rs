@@ -108,6 +108,10 @@ pub struct SearchRequest {
     /// Daemon-side only: never read off an RPC's params.
     #[serde(skip)]
     pub one_per_message: bool,
+    /// Only the message of this uid, in the one folder `mailboxes` names.
+    /// Daemon-side only: never read off an RPC's params.
+    #[serde(skip)]
+    pub uid: Option<u32>,
     /// Default 500, max 2000. `Some(0)` counts and reads no page.
     pub limit: Option<usize>,
     /// Hits to skip, for a caller that walks past the cap one page at a time.
@@ -584,6 +588,10 @@ fn where_clause(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<(Str
     if let Some(boxes) = req.mailboxes.as_ref().filter(|b| !b.is_empty()) {
         clauses.push(format!("m.vault_dir IN ({})", vec!["?"; boxes.len()].join(",")));
         args.extend(boxes.iter().map(|b| Value::Text(vault_dir_name(b))));
+    }
+    if let Some(uid) = req.uid {
+        clauses.push("m.uid = ?".into());
+        args.push(Value::Integer(i64::from(uid)));
     }
     if !req.mailboxes_excluded.is_empty() {
         clauses.push(format!("m.vault_dir NOT IN ({})", vec!["?"; req.mailboxes_excluded.len()].join(",")));

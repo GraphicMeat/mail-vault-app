@@ -3,6 +3,7 @@ import { useMailStore } from '../../stores/mailStore';
 import { backfillTrackerVerdicts } from '../../services/rowVerdicts';
 import { currentListView, useViewStore } from '../../stores/viewStore';
 import { useSearchStore } from '../../stores/searchStore';
+import { emailKey } from '../../stores/slices/unifiedHelpers';
 import { shouldPrefetch } from '../../services/cachePressure';
 
 export function useListScrollEffects({ loading, rowCount, scrollContainerRef, activeMailbox, activeAccountId, viewMode, isExplorer, searchActive, loadingMore, hasMoreEmails, virtualizer, threadedDisplay, loadMoreEmails, ROW_HEIGHT_DEFAULT }) {
@@ -21,6 +22,17 @@ export function useListScrollEffects({ loading, rowCount, scrollContainerRef, ac
       scrollContainerRef.current.scrollTop = 0;
     }
   }, [activeMailbox, activeAccountId, viewMode]);
+
+  // The message a clicked notification opened, brought into sight in its view.
+  const reveal = useViewStore(s => s.reveal);
+  useEffect(() => {
+    if (!reveal || isExplorer) return;
+    const index = threadedDisplay.findIndex(row => (row.type === 'thread' ? row.thread.emails : [row.email])
+      .some(email => email && emailKey(email) === reveal));
+    if (index < 0) return;
+    virtualizer.scrollToIndex(index, { align: 'auto' });
+    useViewStore.setState({ reveal: null });
+  }, [reveal, isExplorer, virtualizer, threadedDisplay]);
 
   // Auto-load more emails when approaching the end of the loaded list
   useEffect(() => {

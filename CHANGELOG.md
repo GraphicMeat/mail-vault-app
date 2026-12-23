@@ -7,6 +7,9 @@
 - New: preview a font before choosing it. Preview in More fonts shows an email from the message list in that font, under its name. A previewed font is not added to your fonts and is deleted after a week, unless you choose it.
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
 - Fixed: opening a folder, or the first check after launch, showed its newest mail only once the whole check had ended, up to a minute later in a large mailbox. The newest mail now shows first and the rest of the check follows.
+- Clicking a new-mail notification still opens the email, and when a saved view holds that email the list and the sidebar now go to that view, with the email selected and scrolled into sight.
+- Fixed: on a phone, tapping a notification while MailVault was already open did nothing until you left the app and came back.
+- Fixed: opening a folder, or the first check after launch, showed its newest mail only once the whole check had ended, up to a minute later in a large mailbox. The newest mail now shows first and the rest of the check follows, on the phone too, and never waits for older mail to be read.
 - Fixed: files dropped on the Compose window are attached again.
 - Fixed: a minimized or reopened draft no longer shows empty fields for a moment.
 - Fixed: Settings > Highlighting, "Mark what I'm reading", marks the rest of the open thread again, and rows no longer light up under the mouse. With "Follow the pointer" the open email is tinted again.

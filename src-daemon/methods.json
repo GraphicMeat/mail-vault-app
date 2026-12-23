@@ -448,6 +448,7 @@
   {"name": "views.export_attachments", "replySecs": null},
   {"name": "views.folders", "replySecs": null},
   {"name": "views.hidden_members", "replySecs": null},
+  {"name": "views.holding", "replySecs": null},
   {"name": "views.keyword_detail", "replySecs": null},
   {"name": "views.keywords", "replySecs": null},
   {"name": "views.list", "replySecs": null},

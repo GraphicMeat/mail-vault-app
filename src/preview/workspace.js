@@ -10,6 +10,7 @@ import {isImportUid} from '../utils/importUid';
 import {patchEverywhere} from '../stores/messageRows';
 import {pruneSelectedThread} from '../stores/slices/readerThread';
 import {openAfterDelete} from '../services/workflows/messageMutations';
+import {openNotified} from '../services/workflows/openNotified';
 import {serverUids} from '../stores/slices/serverUids';
 import {accountsInScope} from '../services/accountGroups';
 import {useMobileStore as phone,MAX_APPLY} from '../mobile/store';
@@ -639,13 +640,16 @@ export async function connectPhone(){
     }
     await phone.getState().appState(!document.hidden,true);
     if(document.hidden)return;
-    const tap=await takeNotificationTap();
-    if(tap){
-      await navigate(tap.accountId,tap.folder);
-      const row=current().emails.find(r=>r.uid===tap.uid);
-      if(row)await selectEmail(keyOf(row));
-    }else await refresh();
+    await openTap();
+    await refresh();
   }
+  // A notification tapped, taken from the shell once: on every return to the app, and when the
+  // shell says so with the app already open.
+  async function openTap(){
+    const tap=await takeNotificationTap();
+    if(tap)await openNotified({accountId:tap.accountId,mailbox:tap.folder,uid:tap.uid});
+  }
+  listen('mobile.notification.open',()=>openTap().catch(fail));
   document.addEventListener('visibilitychange',()=>resume().catch(fail));
   await resume().catch(fail);
 }

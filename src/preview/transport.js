@@ -420,6 +420,7 @@ export const PHONE={
     return rpc('mobile.views.setHidden',{viewIds});
   },
   'views.evaluate':evaluateView,
+  'views.holding':{params:p=>({accountId:p.accountId,folder:p.mailbox,uid:p.uid})},
   // The phone holds no attachment text: `withAttachments` asks nothing more.
   'views.keywords':{params:p=>({accountId:p.accountId,folder:p.mailbox,uid:p.uid})},
   // Read source and Export .eml: the archived file, or the server's copy of a message not archived.

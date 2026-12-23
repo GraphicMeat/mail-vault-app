@@ -205,8 +205,21 @@ export async function otherCopies(messages) {
   }
 }
 
+/// The saved views that hold one message, in sidebar order, as the daemon says:
+/// `{ available, viewIds, messageId }`, or `{ available: false, reason }`.
+export async function viewsHolding({ accountId, mailbox, uid }) {
+  try {
+    return await daemonCall('views.holding', { accounts: accountsPayload(), accountId, mailbox, uid });
+  } catch (error) {
+    return { available: false, reason: error?.message || 'error', viewIds: [] };
+  }
+}
+
 export const useViewStore = create((set, get) => ({
   views: [],
+  /// The row of the open view to scroll into sight once it is drawn
+  /// (`emailKey`), or null.
+  reveal: null,
   /// View id → how many messages it holds, straight from the daemon. Never
   /// counted from the rows on screen: those are one page of one view.
   counts: {},
@@ -391,7 +404,7 @@ export const useViewStore = create((set, get) => ({
       mail.clearSelection();
     }
     let folderKey = folder === undefined ? (sameView ? get().activeFolderKey : null) : folder;
-    if (!sameView || folder !== undefined) set({ homeFolderKey: null });
+    if (!sameView || folder !== undefined) set({ homeFolderKey: null, reveal: null });
     if (inbox && !sameView) {
       // The Inbox is the selection until the folders say otherwise: the view's
       // row read as selected meanwhile, and a second click on it closed the view.
@@ -592,7 +605,7 @@ export const useViewStore = create((set, get) => ({
   closeView: () => {
     runGeneration += 1;
     foldersGeneration += 1;
-    set({ activeViewId: null, unavailableReason: null, stale: false, loading: false, viewFolders: [], activeFolderKey: null, homeFolderKey: null, refiltering: false, moreCursor: null });
+    set({ activeViewId: null, reveal: null, unavailableReason: null, stale: false, loading: false, viewFolders: [], activeFolderKey: null, homeFolderKey: null, refiltering: false, moreCursor: null });
     useSearchStore.getState().clearSearch();
   },
 

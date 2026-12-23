@@ -401,6 +401,25 @@ fn the_hide_pickers_numbers_are_each_views_own_listed_mail() {
     assert_eq!(got["members"]["builtin-attachments"], json!({ "acc_a": { "INBOX": [1], "Trash": [3] } }));
 }
 
+/// A tapped notification asks which views hold its message, in the sidebar's order.
+#[test]
+fn a_message_names_the_views_that_hold_it() {
+    let (_tmp, e) = sample();
+    e.rpc("mobile.views.save", json!({ "view": { "id": "bills", "name": "Bills", "icon": "tag", "position": 0, "builtin": null,
+        "def": { "senders": ["acme.test"], "accounts": ["acc_a"] } } })).unwrap();
+    let holding = |account: &str, folder: &str, uid: u32| e.rpc("mobile.views.holding", json!({ "accountId": account, "folder": folder, "uid": uid })).unwrap();
+    let first = holding("acc_a", "INBOX", 1);
+    assert_eq!(first["available"], true, "{first}");
+    assert_eq!(first["messageId"], "<one@x>");
+    assert_eq!(first["viewIds"], json!(["builtin-starred", "builtin-attachments", "bills"]));
+    let order = e.rpc("mobile.views.reorder", json!({ "ids": ["bills", "builtin-needs-reply", "builtin-attachments", "builtin-starred"] })).unwrap();
+    assert_eq!(order["views"][0]["id"], "bills");
+    assert_eq!(holding("acc_a", "INBOX", 1)["viewIds"], json!(["bills", "builtin-attachments", "builtin-starred"]));
+    assert_eq!(holding("acc_b", "INBOX", 4)["viewIds"], json!([]), "the view is acc_a's alone");
+    let gone = holding("acc_a", "INBOX", 99);
+    assert_eq!((&gone["available"], &gone["reason"], &gone["viewIds"]), (&json!(false), &json!("notIndexed"), &json!([])), "{gone}");
+}
+
 #[test]
 fn the_search_bars_typeahead_offers_senders_then_words() {
     let (_tmp, e) = sample();
