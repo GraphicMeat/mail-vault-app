@@ -36,6 +36,7 @@ export function createDocRegistry({
   let generation = 0; // bumped by _reset so a late subscription unlistens itself
   let unlisten = null;
   let acquiredOnce = false;
+  let shut = false; // the window is going: a doc opened now would have nobody to close it
 
   // Never throws: a close that fails (worker gone) leaves nothing to close.
   const safeClose = (docId) => {
@@ -88,6 +89,7 @@ export function createDocRegistry({
   };
 
   function acquire(key, params) {
+    if (shut) return new Promise(() => {}); // a body whose doc closeAll threw away asks again
     if (!acquiredOnce) {
       acquiredOnce = true;
       try { onFirstAcquire?.(); } catch { /* a hook must not fail an open */ }
@@ -132,7 +134,9 @@ export function createDocRegistry({
     else if (e.refs === 0 && now) { e.dropped = true; entries.delete(key); } // still opening: close on landing
   }
 
+  // For a window about to be destroyed: nothing opens after it.
   async function closeAll({ waitMs = 1000 } = {}) {
+    shut = true;
     const all = [...entries.entries()];
     let closed = 0;
     const closes = [];
@@ -153,6 +157,7 @@ export function createDocRegistry({
   // Tests only: forget every doc without closing, stop timers, drop the bus subscription.
   function reset() {
     for (const e of entries.values()) { if (e.timer) clearTimer(e.timer); e.dropped = true; }
+    shut = false;
     entries.clear();
     deferred.length = 0;
     byDoc.clear();

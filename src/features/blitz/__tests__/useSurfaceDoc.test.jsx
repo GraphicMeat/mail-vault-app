@@ -30,6 +30,21 @@ function fakeRegistry() {
 const land = (reg, docId = 1) => act(async () => { reg.pending.shift().resolve(docId); await Promise.resolve(); });
 
 describe('useSurfaceDoc', () => {
+  // The window that closes throws its opening doc away. The body still on screen took that for another
+  // holder's retry and opened the doc again, and nobody was left to close that one.
+  it('a body whose window is closing does not open its doc again', async () => {
+    const lands = [];
+    const open = vi.fn(() => new Promise((resolve) => lands.push(resolve)));
+    const close = vi.fn(async () => {});
+    const registry = createDocRegistry({ open, close });
+    renderHook(() => useSurfaceDoc(P(), { registry }));
+    expect(open).toHaveBeenCalledTimes(1);
+    const closed = registry.closeAll({ waitMs: 1000 });
+    await act(async () => { lands[0]({ docId: 1, rev: 1, meta }); await closed; });
+    expect(close).toHaveBeenCalledWith(1);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
   it('hashes the key only when its inputs change, not on every render (F18)', async () => {
     const reg = fakeRegistry();
     keyCalls.n = 0;
