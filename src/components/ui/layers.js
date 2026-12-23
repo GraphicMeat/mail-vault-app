@@ -8,9 +8,10 @@
  * order, bottom to top:
  *
  *   hud      a viewport-anchored bar that must not cover a menu
- *   surface  a full-window surface (Settings, Compose, the update sheet)
+ *   surface  a full-window surface (Compose, the update sheet)
  *   popover  an anchored panel or menu — same plane as the surface that owns it,
  *            and later in the DOM, so it paints over its own host
+ *   settings the Settings window: over the message it was opened from
  *   toast    trays and toasts: above any surface, below every dialog
  *   dialog   a modal dialog, including one opened from inside a surface
  *   dialogPopover an interactive menu owned by a dialog, above its panel
@@ -22,6 +23,7 @@ export const Z = {
   hud: 'z-40',
   surface: 'z-50',
   popover: 'z-50',
+  settings: 'z-[55]',
   toast: 'z-[60]',
   dialog: 'z-[100]',
   dialogPopover: 'z-[110]',

@@ -19,6 +19,7 @@ vi.mock('framer-motion', () => ({
 }));
 
 import { ToastDockHost, DockSlot } from '../ToastDock';
+import { Z } from '../layers';
 import { ToastShell } from '../ToastShell';
 
 afterEach(cleanup);
@@ -117,4 +118,15 @@ it('says how much room the bottom toasts take', () => {
   unmount();
   expect(height()).toBe('');
   vi.unstubAllGlobals();
+});
+
+// Settings is a full-window surface (layers.js): it sat on the dialog layer and hid every toast its own buttons raised.
+it('shows over Settings, under a dialog', () => {
+  const z = (cls) => Number(cls.match(/\d+/)[0]);
+  const settings = fs.readFileSync(path.resolve(__dirname, '../../SettingsPage.jsx'), 'utf8');
+  expect(settings.match(/<Dialog\s+open=\{!minimized\}[\s\S]*?>/)[0]).toContain('z={Z.settings}');
+  // Over a message it was opened from (hooks/app/useComposeOverSettings.js).
+  expect(z(Z.settings)).toBeGreaterThan(z(Z.surface));
+  expect(z(Z.toast)).toBeGreaterThan(z(Z.settings));
+  expect(z(Z.toast)).toBeLessThan(z(Z.dialog));
 });

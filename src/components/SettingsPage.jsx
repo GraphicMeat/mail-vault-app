@@ -4,6 +4,7 @@ import React, { useState, useEffect, useId, useRef } from 'react';
 import { useAccountStore } from '../stores/accountStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { Dialog } from './ui/Dialog';
+import { Z } from './ui/layers';
 import { Button } from './ui/Button';
 import { SettingsNavIcon } from './ui/SettingsNavIcon';
 import { X, Minus, Settings, ChevronLeft, ChevronRight, Search, Maximize2 } from 'lucide-react';
@@ -456,6 +457,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
       keepMounted
       onClose={requestClose}
       size="custom"
+      z={Z.settings}
       data-testid="settings-page"
       aria-labelledby={titleId}
       className="p-4"
