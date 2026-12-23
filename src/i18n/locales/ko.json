@@ -3716,7 +3716,6 @@
   "util.iframeQuoteFolding.hideSignature": "서명 숨기기",
   "util.iframeQuoteFolding.showQuotedText": "인용문 보기",
   "util.iframeQuoteFolding.showSignature": "서명 표시",
-  "util.imapUtf7.bokelmHle": "Bokelmühle",
   "util.pricing.monthYear": "월 {{formatAmount}} 또는 연 {{formatAmount2}}",
   "util.senderCheck.displayNameShowsButActual": "표시 이름은 \"{{fromName}}\"이지만 실제 발신자는 {{email}}입니다, 사칭 가능성 높음",
   "util.senderCheck.replyAddressDiffersSender": "답장 주소({{replyToAddr}})가 발신자와 다릅니다",

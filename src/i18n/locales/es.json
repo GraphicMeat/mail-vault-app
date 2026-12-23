@@ -3716,7 +3716,6 @@
   "util.iframeQuoteFolding.hideSignature": "Ocultar firma",
   "util.iframeQuoteFolding.showQuotedText": "Mostrar el texto citado",
   "util.iframeQuoteFolding.showSignature": "Mostrar firma",
-  "util.imapUtf7.bokelmHle": "Bokelmühle",
   "util.pricing.monthYear": "{{formatAmount}}/mes o {{formatAmount2}}/año",
   "util.senderCheck.displayNameShowsButActual": "El nombre mostrado dice «{{fromName}}» pero el remitente real es {{email}}: probable suplantación",
   "util.senderCheck.replyAddressDiffersSender": "La dirección de respuesta ({{replyToAddr}}) es distinta de la del remitente",

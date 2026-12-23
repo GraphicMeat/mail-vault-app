@@ -202,6 +202,15 @@ export function PartyNames({ parties }) {
   return names.length <= 2 ? shown : <>{shown} +{names.length - 2}</>;
 }
 
+/** Who a row is about: the sender, or in Sent and Drafts, where that is you on every row, who it goes to. */
+function RowParty({ email, outgoing }) {
+  const t = useT();
+  const named = email.to?.length || email.cc?.length;
+  // A row that does not carry its recipients names the sender: only an empty list says there is none.
+  if (outgoing && !named && email.to) return t('scheduled.row.noRecipient');
+  return <>{outgoing && named ? `${t('email.original.to')} ` : ''}<PartyNames parties={getRowParties(email, { outgoing })} /></>;
+}
+
 export function RowGutter({ stacked, threadSlot, disclosure = null, checked, onToggle, state }) {
   const t = useT();
   return (
@@ -338,7 +347,7 @@ export const EmailRow = React.memo(function EmailRow({ rowId, email, isSelected,
       <div className={`w-[32%] max-w-48 min-w-[80px] flex-shrink flex items-center gap-1.5 ${isUnread ? 'font-semibold text-mail-text' : 'text-mail-text'}`}>
         {unifiedInbox && email._accountEmail && <AccountBadge email={email} accountColors={accountColors} />}
         <span data-testid="row-sender" className="truncate min-w-0" dir="auto">
-          {outgoing && `${t('email.original.to')} `}<PartyNames parties={getRowParties(email, { outgoing })} />
+          <RowParty email={email} outgoing={outgoing} />
         </span>
         <BimiLogo email={email} size={14} />
         <StarToggle email={email} actions={actions} size={14} />
@@ -453,7 +462,7 @@ export const CompactEmailRow = React.memo(function CompactEmailRow({ rowId, emai
         <div className="flex items-center gap-1.5">
           {unifiedInbox && email._accountEmail && <AccountBadge email={email} accountColors={accountColors} />}
           <span data-testid="row-sender" dir="auto" className={`truncate min-w-0 text-xs ${isUnread ? 'font-semibold text-mail-text' : 'text-mail-text'}`}>
-            {outgoing && `${t('email.original.to')} `}<PartyNames parties={getRowParties(email, { outgoing })} />
+            <RowParty email={email} outgoing={outgoing} />
           </span>
           <BimiLogo email={email} size={13} />
           <StarToggle email={email} actions={actions} size={13} />

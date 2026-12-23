@@ -3716,7 +3716,6 @@
   "util.iframeQuoteFolding.hideSignature": "署名を非表示",
   "util.iframeQuoteFolding.showQuotedText": "引用文を表示",
   "util.iframeQuoteFolding.showSignature": "署名を表示",
-  "util.imapUtf7.bokelmHle": "Bokelmühle",
   "util.pricing.monthYear": "月額 {{formatAmount}} または年額 {{formatAmount2}}",
   "util.senderCheck.displayNameShowsButActual": "表示名は「{{fromName}}」ですが、実際の送信者は {{email}} です、なりすましの可能性",
   "util.senderCheck.replyAddressDiffersSender": "返信先アドレス（{{replyToAddr}}）が送信者と異なります",

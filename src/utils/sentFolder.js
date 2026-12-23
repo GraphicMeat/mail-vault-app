@@ -1,3 +1,5 @@
+import { mailboxLabel } from './imapUtf7';
+
 // Resolve the Sent mailbox path from a mailbox tree.
 // Priority: explicit account override → IMAP SPECIAL-USE `\Sent` → localized
 // name fallback for servers that do not advertise SPECIAL-USE.
@@ -17,8 +19,19 @@ export function isOutgoingMailboxName(path) {
   return SENT_NAME_RE.test(leaf);
 }
 
+// Drafts, as servers and the app's languages name it (own-mail words of src-core/src/imap/mod.rs).
+const DRAFTS_NAME_RE = /^(drafts?|entw[üu]rfe|brouillons|borradores|bozze|rascunhos|concepten|下書き|임시 보관함|草稿|草稿箱)$/i;
+
+/** The folder's role when the account's list knows it, else its name. */
+function holdsOwnMail(path, state) {
+  if (isOutgoingMailboxName(path)) return true;
+  const box = (state?.mailboxes || []).find(m => m.path === path);
+  if (/^\\(sent|drafts)$/i.test(box?.specialUse || '')) return true;
+  return !!path && DRAFTS_NAME_RE.test(mailboxLabel(String(path).split(/[/.]/).pop().trim()));
+}
+
 /**
- * Does this list row show a message you SENT?
+ * Does this list row show mail of yours, sent or still a draft?
  *
  * Three sources, because no single one covers every view: the flag the
  * INBOX+Sent merge stamps on the copies it threads in, the row's own folder
@@ -28,7 +41,7 @@ export function isOutgoingMailboxName(path) {
 export function isOutgoingRow(email, state) {
   if (!email) return false;
   if (email._fromSentFolder === true) return true;
-  return isOutgoingMailboxName(email._mailbox || state?.activeMailbox);
+  return holdsOwnMail(email._mailbox || state?.activeMailbox, state);
 }
 
 function _pathExists(mailboxes, path) {

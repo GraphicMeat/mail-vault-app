@@ -86,6 +86,19 @@ describe('isOutgoingRow', () => {
     expect(isOutgoingRow({}, undefined)).toBe(false);
     expect(isOutgoingRow(null, state('Sent'))).toBe(false);
   });
+
+  it('counts a draft: its sender is you too', () => {
+    expect(isOutgoingRow({ _mailbox: '[Gmail]/Drafts' }, state('UNIFIED'))).toBe(true);
+    expect(isOutgoingRow({}, state('INBOX.Entw&APw-rfe'))).toBe(true);
+    expect(isOutgoingRow({}, state('Drafting room'))).toBe(false);
+  });
+
+  it('takes the role the server gave a folder no name rule knows', () => {
+    const mailboxes = [{ path: 'Kopien', specialUse: '\\Sent' }, { path: 'Koncepty', specialUse: '\\drafts' }, { path: 'Work' }];
+    expect(isOutgoingRow({ _mailbox: 'Kopien' }, { activeMailbox: 'Kopien', mailboxes })).toBe(true);
+    expect(isOutgoingRow({}, { activeMailbox: 'Koncepty', mailboxes })).toBe(true);
+    expect(isOutgoingRow({}, { activeMailbox: 'Work', mailboxes })).toBe(false);
+  });
 });
 
 // Which lists thread your Sent mail in with what you received. All inboxes is

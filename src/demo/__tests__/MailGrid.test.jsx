@@ -350,6 +350,19 @@ it.each(['hasAttachments', 'has_attachments'])('marks a mail with attachments (%
   } finally { delete rows[0].email[field]; }
 });
 
+it('names the recipients of a draft, and says when it has none yet', () => {
+  Object.assign(rows[0].email, { _mailbox: 'Drafts', to: [{ name: 'Yoda', address: 'yoda@example.com' }] });
+  try {
+    render(<Inbox />);
+    expect(screen.getAllByTestId('email-row')[0].textContent).toContain('To: Yoda');
+    cleanup();
+    rows[0].email.to = [];
+    render(<Inbox />);
+    expect(screen.getAllByTestId('email-row')[0].textContent).toContain('(no recipient)');
+    expect(screen.getAllByTestId('email-row')[0].textContent).not.toContain('Sender');
+  } finally { delete rows[0].email._mailbox; delete rows[0].email.to; }
+});
+
 // In Sent the sender is always you, so a row names who the mail went to.
 it('names the recipients of a sent mail', () => {
   Object.assign(rows[0].email, { _mailbox: 'Sent', to: [{ name: 'Yoda', address: 'yoda@example.com' }, { address: 'leia@example.com' }] });

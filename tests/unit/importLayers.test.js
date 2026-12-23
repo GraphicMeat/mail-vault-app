@@ -113,7 +113,7 @@ function upwardPairs(edges) {
 // Upward edges that exist today, per layer pair. The numbers may only fall.
 // stores -> workflows is not here: it is the hard rule below, zero.
 const BASELINE = {
-  'base -> platform': 23,
+  'base -> platform': 22,
   'base -> services': 9,
   'base -> stores': 15,
   'base -> workflows': 1,

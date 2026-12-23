@@ -113,10 +113,12 @@ describe.each(messageRows)('%s names the right party', (_name, Row) => {
     expect(party()).toBe('To: Padme Amidala, arnas@mock.test');
   });
 
-  it('falls back to the sender rather than a dangling "To:"', () => {
-    renderMessage(Row, email({ _mailbox: 'Sent', to: [] }));
-    expect(party()).toContain('Rare');
-    expect(party().trim()).not.toBe('To:');
+  it('names the recipient of a draft, and says when it has none yet', () => {
+    renderMessage(Row, email({ _mailbox: 'Drafts' }));
+    expect(party()).toBe('To: Padme Amidala');
+    cleanup();
+    renderMessage(Row, email({ _mailbox: 'Drafts', to: [] }));
+    expect(party()).toBe('(no recipient)');
   });
 });
 

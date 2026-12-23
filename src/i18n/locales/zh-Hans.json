@@ -3716,7 +3716,6 @@
   "util.iframeQuoteFolding.hideSignature": "隐藏签名",
   "util.iframeQuoteFolding.showQuotedText": "显示引用内容",
   "util.iframeQuoteFolding.showSignature": "显示签名",
-  "util.imapUtf7.bokelmHle": "Bokelmühle",
   "util.pricing.monthYear": "{{formatAmount}}/月 或 {{formatAmount2}}/年",
   "util.senderCheck.displayNameShowsButActual": "显示名称为“{{fromName}}”，但实际发件人是 {{email}}，很可能是伪装",
   "util.senderCheck.replyAddressDiffersSender": "回复地址（{{replyToAddr}}）与发件人不同",

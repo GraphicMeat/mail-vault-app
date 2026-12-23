@@ -346,13 +346,13 @@ export function MailGrid({
         : threadRowMembers(thread.emails)
       : [item.email];
     const email = members.at(-1) ?? thread?.lastEmail;
-    // In an outgoing folder the sender is always you: name who it went to, when
-    // the row carries it (the phone's list rows do not).
-    const sent = !!email.to?.length && isOutgoingRow(email, useMailStore.getState());
+    // In Sent and Drafts the sender is always you: name who it goes to.
+    const own = isOutgoingRow(email, useMailStore.getState());
+    const sent = own && !!(email.to?.length || email.cc?.length);
     const names = sent ? partyNames((thread?.emails ?? [email]).flatMap((m) => getRowParties(m, { outgoing: true }))) : [];
     const sender = sent
       ? `${t('email.original.to')} ${pa(names.slice(0, 2).join(', '), 'name')}${names.length > 2 ? ` +${names.length - 2}` : ''}`
-      : pa(getSenderName(email), 'name');
+      : own && email.to ? t('scheduled.row.noRecipient') : pa(getSenderName(email), 'name');
     const subject = pa(thread?.subject || email.subject || '—');
     const preview = pa(cleanPreviewText(email.previewText || email.snippet || email.text || ''));
     return {

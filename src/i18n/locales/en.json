@@ -3720,7 +3720,6 @@
   "util.iframeQuoteFolding.hideSignature": "Hide signature",
   "util.iframeQuoteFolding.showQuotedText": "Show quoted text",
   "util.iframeQuoteFolding.showSignature": "Show signature",
-  "util.imapUtf7.bokelmHle": "Bokelmühle",
   "util.pricing.monthYear": "{{formatAmount}}/month or {{formatAmount2}}/year",
   "util.senderCheck.displayNameShowsButActual": "Display name shows \"{{fromName}}\" but actual sender is {{email}}, likely impersonation",
   "util.senderCheck.replyAddressDiffersSender": "Reply-To address ({{replyToAddr}}) differs from sender",
