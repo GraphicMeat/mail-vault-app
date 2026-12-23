@@ -75,3 +75,30 @@ it('refreshes the folders on screen, each by its own name, and no hidden account
   expect(refreshed.map(p => p.accountId)).toEqual([first]);
   settings.setState({ hiddenAccounts: {} });
 });
+
+// Settings > Behavior > Auto-refresh interval did nothing: the timer that reads it is the
+// desktop's scheduler, which the phone does not run.
+it('refreshes as often as the auto-refresh interval says, and never while hidden or off', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  try {
+    refreshed.length = 0;
+    settings.getState().setRefreshInterval(0);
+    settings.getState().setRefreshInterval(5);
+    vi.advanceTimersByTime(4 * 60_000);
+    expect(refreshed).toEqual([]);
+    vi.advanceTimersByTime(60_000);
+    expect(refreshed.length).toBeGreaterThan(0);
+    refreshed.length = 0;
+    hidden.mockReturnValue(true);
+    vi.advanceTimersByTime(5 * 60_000);
+    expect(refreshed).toEqual([]);
+    hidden.mockReturnValue(false);
+    settings.getState().setRefreshInterval(0);
+    vi.advanceTimersByTime(60 * 60_000);
+    expect(refreshed).toEqual([]);
+  } finally {
+    hidden.mockRestore();
+    vi.useRealTimers();
+  }
+});

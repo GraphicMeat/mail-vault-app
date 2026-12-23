@@ -401,6 +401,20 @@ export function watchConnection(engine=phone){
   paint();
   return ()=>stops.forEach(stop=>stop());
 }
+// Settings > Behavior > Auto-refresh interval (minutes, 0 never): the folders on screen, while the
+// app is in front. In the background the system schedules the runs. Quiet: the connection notice
+// reports a server that does not answer.
+function followRefreshInterval(){
+  let timer;
+  const follow=minutes=>{
+    clearInterval(timer);
+    timer=minutes>0?setInterval(()=>{
+      if(!document.hidden)refreshPages().then(refresh).catch(error=>console.warn('[refresh]',error?.message||error));
+    },minutes*60_000):undefined;
+  };
+  follow(settings.getState().refreshInterval);
+  settings.subscribe((next,prev)=>{if(next.refreshInterval!==prev.refreshInterval)follow(next.refreshInterval)});
+}
 export async function connectPhone(){
   const selected=()=>Array.from(current().selectedEmailIds,lookup);
   const active=()=>current().activeAccountId;
@@ -459,6 +473,7 @@ export async function connectPhone(){
   watchConnection();
   phone.setState({appState:reportScreen});
   showUnsent();
+  followRefreshInterval();
   window.addEventListener('aria-phone-compose',()=>{if(pages.some(isDrafts))void refresh();void phone.getState().loadOutbox()});
   window.addEventListener('aria-phone-error',e=>fail(new Error(e.detail)));
   await phone.getState().init();
