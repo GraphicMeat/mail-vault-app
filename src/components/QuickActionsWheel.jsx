@@ -469,6 +469,21 @@ export function QuickActionsConfigured({
     observer.observe(bar);
     return () => observer.disconnect();
   }, [measuresBar, drawsBar]);
+  // Once more when a window's size change is over: unfolding a phone is several changes in a row,
+  // and a bar measured in the middle of them kept its More button alone.
+  useEffect(() => {
+    if (!measuresBar || !drawsBar) return undefined;
+    let settled;
+    const resized = () => {
+      clearTimeout(settled);
+      settled = setTimeout(() => setRoomPass((pass) => pass + 1), 300);
+    };
+    window.addEventListener("resize", resized);
+    return () => {
+      clearTimeout(settled);
+      window.removeEventListener("resize", resized);
+    };
+  }, [measuresBar, drawsBar]);
 
   useEffect(() => {
     if (

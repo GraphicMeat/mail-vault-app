@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 vi.mock('framer-motion', () => ({
   motion: { div: React.forwardRef(({ initial, animate, exit, transition, ...props }, ref) => <div {...props} ref={ref} />) },
@@ -298,4 +298,22 @@ it('rounds the first and last row of a card like the card, so the focus ring fol
     });
     expect(corners).toEqual([[16, 16, 0, 0], [0, 0, 0, 0], [0, 0, 16, 16], [16, 16, 16, 16]]);
   } finally { style.remove(); }
+});
+
+// Unfolding right after a send left the bar with its More button alone: it was measured in the
+// middle of the change, and no observer call came for the size it ended with.
+it('measures again once a resized window has settled', () => {
+  vi.useFakeTimers();
+  try {
+    bar();
+    const all = shown().length;
+    room = 60;
+    window.dispatchEvent(new Event('resize'));
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(shown().length).toBeLessThan(2);
+    room = 2000;
+    window.dispatchEvent(new Event('resize'));
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(shown()).toHaveLength(all);
+  } finally { vi.useRealTimers(); }
 });
