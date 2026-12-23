@@ -1,4 +1,4 @@
-// Browser interaction audit for S1–82. One independent workspace per device and settings section.
+// Browser interaction audit for S1–82, S203 and S204. One independent workspace per device and settings section.
 // Only read the demo mirror. All mutations originate from the rendered controls.
 import strict from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -536,6 +536,8 @@ async function run(device, section) {
       for (const [n, id, label, key] of [
         [47, 'after-delete-select', 'Select the next unread email', 'afterDeleteSelect'],
         [54, 'confirm-before-delete-select', 'Delete right away', 'confirmBeforeDelete'],
+        [203, 'delete-action-select', 'Delete everywhere', 'deleteAction'],
+        [204, 'confirm-delete-everywhere-select', 'Delete right away', 'confirmDeleteEverywhere'],
         [57, 'swipe-left-select', 'Star or unstar', 'swipeLeftAction'],
         [58, 'swipe-right-select', 'Move to folder', 'swipeRightAction'],
       ])
