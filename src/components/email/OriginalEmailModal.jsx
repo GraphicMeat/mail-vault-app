@@ -4,6 +4,7 @@ import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
 import { AttachmentItem } from './AttachmentBar';
 import { formatDateTime } from '../../utils/dateFormat';
+import { senderLine } from '../../utils/emailParser';
 import { useT } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
@@ -39,7 +40,7 @@ export function OriginalEmailModal({ email, onClose }) {
             <div className="flex gap-2">
               <span className="text-mail-text-muted w-16 shrink-0">{t('email.original.from')}</span>
               <span className="text-mail-text min-w-0 break-words">
-                {pa(email?.from?.name, 'name')} &lt;{pa(email?.from?.address, 'email')}&gt;
+                {senderLine(email?.from, pa)}
               </span>
             </div>
             <div className="flex gap-2">

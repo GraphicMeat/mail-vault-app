@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   getAvatarColor,
   getInitials,
+  correspondentName,
   getCleanMessageBody,
   formatMessageTime,
   formatDateSeparator,
@@ -269,7 +270,7 @@ export function ChatBubbleView({ correspondent, threadId, threadsMap, userEmail,
             <Private kind="text">{topic.subject}</Private>
           </h2>
           <p className="text-[11px] text-mail-text-muted truncate leading-tight">
-            <Private kind="name">{correspondent.name}</Private> &middot; {t('common.messageCount', { count: topic.emails.length })}
+            <Private kind="name">{correspondentName(correspondent)}</Private> &middot; {t('common.messageCount', { count: topic.emails.length })}
           </p>
         </div>
       </div>

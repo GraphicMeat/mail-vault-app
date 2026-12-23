@@ -33,6 +33,7 @@ import {
   Lock, Loader, Trash2, Archive, Clock, Sparkles, ChevronLeft, Paperclip,
 } from 'lucide-react';
 import { formatEmailDate } from '../../utils/dateFormat';
+import { senderLine } from '../../utils/emailParser';
 import { t as tr, t, tErr, useT } from '../../i18n/index.js';
 import { captureSelectionSnapshot } from '../../services/headerIdentity';
 import { normalizeMessageId } from '../../utils/replyPolicy';
@@ -541,9 +542,7 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
     // Email preview — use full email data if loaded
     const c = previewItem.classification || previewItem;
     const email = previewEmail || previewItem;
-    const from = typeof email.from === 'object'
-      ? `${email.from?.name || ''} <${email.from?.address || ''}>`.trim()
-      : (email.from || 'Unknown');
+    const from = senderLine(email.from);
     const to = Array.isArray(email.to)
       ? email.to.map(a => typeof a === 'object' ? `${a.name || ''} <${a.address || ''}>`.trim() : a).join(', ')
       : '';

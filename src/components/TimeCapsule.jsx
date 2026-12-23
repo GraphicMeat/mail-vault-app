@@ -11,6 +11,7 @@ import {
   Cloud, HardDrive,
 } from 'lucide-react';
 import { formatDateTime, formatDateOnly } from '../utils/dateFormat';
+import { getSenderName, senderLine } from '../utils/emailParser';
 import { IS_APPSTORE_BUILD } from '../utils/buildFlags.js';
 import { PremiumFeaturesLink } from './PremiumFeaturesLink';
 import { EmailPreviewFrame } from './email/EmailPreviewFrame';
@@ -302,7 +303,7 @@ function SnapshotBrowser({ accountId }) {
               if (!email) return null;
               const isHydrated = !!(email.subject || email.from?.name || email.from?.address);
               const fromStr = typeof email.from === 'object'
-                ? (email.from?.name || email.from?.address || '')
+                ? (isHydrated ? getSenderName(email) : '')
                 : (email.from || '');
               const hasAttach = email.hasAttachments || (email.attachments && email.attachments.length > 0);
 
@@ -355,9 +356,7 @@ function SnapshotViewer({ email, loading, accountId, mailbox }) {
     return <div className="flex items-center justify-center h-full"><p className="text-sm text-mail-text-muted">{t('timeCapsule.emailNotFoundLocalStorage')}</p></div>;
   }
 
-  const from = typeof email.from === 'object'
-    ? `${email.from?.name || ''} <${email.from?.address || ''}>`.trim()
-    : (email.from || 'Unknown');
+  const from = senderLine(email.from);
   const to = Array.isArray(email.to)
     ? email.to.map(a => typeof a === 'object' ? `${a.name || ''} <${a.address || ''}>`.trim() : a).join(', ')
     : (email.to || '');

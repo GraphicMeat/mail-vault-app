@@ -1016,7 +1016,7 @@ pub fn suggest_senders_in(
                 MAX(CASE WHEN json_valid(row_json) THEN COALESCE(json_extract(row_json, '$.from.name'), '') ELSE '' END),
                 COUNT(*)
          FROM messages
-         WHERE from_addr_lc != '' AND (instr(from_addr_lc, ?1) > 0 OR instr(from_name_lc, ?1) > 0)",
+         WHERE from_addr_lc != '' AND NOT (from_addr_lc = ?2 AND from_name_lc = 'unknown') AND (instr(from_addr_lc, ?1) > 0 OR instr(from_name_lc, ?1) > 0)",
     );
     if !accounts.is_empty() {
         sql += &format!(" AND account_id IN ({})", vec!["?"; accounts.len()].join(", "));
@@ -1025,7 +1025,9 @@ pub fn suggest_senders_in(
         sql += &format!(" AND vault_dir IN ({})", vec!["?"; mailboxes.len()].join(", "));
     }
     sql += " GROUP BY from_addr_lc";
-    let args: Vec<Value> = std::iter::once(p.clone())
+    // Mail with no From (`imap::is_missing_sender`) is nobody to pick.
+    let args: Vec<Value> = [p.clone(), crate::imap::NO_SENDER.to_string()]
+        .into_iter()
         .chain(accounts.iter().cloned())
         .chain(mailboxes.iter().map(|b| vault_dir_name(b)))
         .map(Value::Text)
@@ -2218,6 +2220,18 @@ mod tests {
         let (_t, conn) = sender_fixture(SENDERS);
         let found = suggest_senders(&conn, &[], "ann", 8).unwrap();
         assert_eq!(found[0], SenderSuggestion { address: "ann@acme.test".into(), name: "Ann Lee".into(), count: 2 });
+    }
+
+    /// Mail with no From is nobody to pick, nor is the stand-in's domain; an address under a name
+    /// somebody wrote is a sender like any other.
+    #[test]
+    fn a_missing_sender_is_never_offered() {
+        let none = ("a", crate::imap::NO_SENDER, "Unknown");
+        let (_t, conn) = sender_fixture(&[none, none, ("a", "ann@unknown.test", "Ann")]);
+        assert_eq!(addresses(&suggest_senders(&conn, &[], "unknown", 8).unwrap()), vec!["@unknown.test", "ann@unknown.test"]);
+        let (_t, conn) = sender_fixture(&[none, ("a", crate::imap::NO_SENDER, "Bank")]);
+        let found = suggest_senders(&conn, &[], "bank", 8).unwrap();
+        assert_eq!((found[0].name.as_str(), found[0].count), ("Bank", 1));
     }
 
     #[test]

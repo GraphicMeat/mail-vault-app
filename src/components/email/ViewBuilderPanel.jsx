@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Check, Paperclip, X } from 'lucide-react';
+import { isMissingSender } from '../../utils/emailParser';
 import { recipientChoices, senderChoices, senderState } from '../../utils/senderRules';
 import { useT } from '../../i18n/index.js';
 import { useViewStore, viewLabel, viewQueryIsEmpty, MAX_FREE_VIEWS } from '../../stores/viewStore';
@@ -216,7 +217,7 @@ export function ViewBuilderPanel({ email, accountId, mailbox, onClose }) {
   const target = views.find(view => view.id === targetId) || views[0] || null;
   const fromAddress = typeof email?.from === 'string'
     ? (email.from.match(/<([^>]+)>/)?.[1] || email.from)
-    : email?.from?.address;
+    : isMissingSender(email?.from) ? '' : email?.from?.address;
   const choices = senderChoices(fromAddress);
   const sendersPicked = choices.filter(choice => pickedSenders.has(choice));
   const targetDef = target?.def;
@@ -236,7 +237,7 @@ export function ViewBuilderPanel({ email, accountId, mailbox, onClose }) {
         reply => {
           if (ticket !== whoRequest.current || !alive.current) return;
           if (!reply?.available) setWho({ status: 'unavailable', senders: [] });
-          else setWho({ status: 'ready', senders: Array.isArray(reply.senders) ? reply.senders : [] });
+          else setWho({ status: 'ready', senders: (Array.isArray(reply.senders) ? reply.senders : []).filter(sender => !isMissingSender(sender)) });
         },
         () => { if (ticket === whoRequest.current && alive.current) setWho({ status: 'unavailable', senders: [] }); },
       );

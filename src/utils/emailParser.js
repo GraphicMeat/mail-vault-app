@@ -147,7 +147,20 @@ export function getSenderName(email) {
 }
 
 /** The parsers' stand-in for a missing From (`is_missing_sender` in src-core): the whole of it, since a sender can write either half. */
-const isMissingSender = (from) => from?.name === 'Unknown' && from.address === 'unknown@unknown.com';
+export const isMissingSender = (from) => from?.name === 'Unknown' && from.address === 'unknown@unknown.com';
+
+/** The From of a header line, "Name <address>": a missing sender by word, never the stand-in's address. `mask(value, kind)` is the privacy mask. */
+export function senderLine(from, mask = value => value) {
+  if (from && typeof from === 'string') return from;
+  const { name, address } = from || {};
+  if ((!name && !address) || isMissingSender(from)) return tr('settings.cleanup.unknown');
+  return name ? `${mask(name, 'name')} <${mask(address || '', 'email')}>` : mask(address, 'email');
+}
+
+/** The name a chat goes by (`getCorrespondent`). */
+export function correspondentName({ name, email }) {
+  return isMissingSender({ name, address: email }) ? tr('settings.cleanup.unknown') : name;
+}
 
 /** A sender whose address is worth showing beside the name. */
 export function hasDistinctSenderName(email) {

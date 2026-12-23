@@ -11,6 +11,7 @@ import { useThemeStore, selectTheme } from '../../stores/themeStore';
 import { getEmailColors } from '../../utils/mailChrome';
 import { getDarkReaderInlineScripts } from '../../utils/darkReaderInject';
 import { formatDateTime } from '../../utils/dateFormat';
+import { senderLine } from '../../utils/emailParser';
 import { X, Loader } from 'lucide-react';
 import { AttachmentItem } from '../EmailViewer';
 import { DownloadAllButton } from './AttachmentBar';
@@ -311,7 +312,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
           <div className="flex gap-2">
             <span className="text-mail-text-muted w-14 flex-shrink-0">{t('email.fullView.from')}</span>
             <span className="text-mail-text min-w-0 break-words">
-              {email.from?.name ? `${pa(email.from.name, 'name')} <${pa(email.from.address, 'email')}>` : pa(email.from?.address, 'email')}
+              {senderLine(email.from, pa)}
             </span>
           </div>
           <div className="flex gap-2">

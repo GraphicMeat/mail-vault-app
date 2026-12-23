@@ -4,6 +4,8 @@ import React, { memo, useMemo } from 'react';
 import {
   getAvatarColor,
   getInitials,
+  correspondentName,
+  isMissingSender,
   formatRelativeTime
 } from '../utils/emailParser';
 import { ChevronLeft, MessageCircle, Calendar } from 'lucide-react';
@@ -40,11 +42,13 @@ export function ChatTopicsList({ correspondent, topics, onBack, onSelectTopic })
 
         <div className="flex-1 min-w-0">
           <h2 className="text-sm font-semibold text-mail-text truncate leading-tight">
-            <Private kind="name">{correspondent.name}</Private>
+            <Private kind="name">{correspondentName(correspondent)}</Private>
           </h2>
-          <p className="text-[11px] text-mail-text-muted truncate leading-tight">
-            <Private kind="email">{correspondent.email}</Private>
-          </p>
+          {!isMissingSender({ name: correspondent.name, address: correspondent.email }) && (
+            <p className="text-[11px] text-mail-text-muted truncate leading-tight">
+              <Private kind="email">{correspondent.email}</Private>
+            </p>
+          )}
         </div>
 
         <div className="text-right whitespace-nowrap text-[11px] text-mail-text-muted">

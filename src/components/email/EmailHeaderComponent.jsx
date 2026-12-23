@@ -19,7 +19,7 @@ import { useSenderVerdict } from '../../hooks/useSenderVerdict';
 import { daemonCall } from '../../services/daemonClient';
 import { useMailStore } from '../../stores/mailStore';
 import { accountEmailOf } from '../../stores/slices/unifiedHelpers';
-import { getSenderName, hasDistinctSenderName } from '../../utils/emailParser';
+import { getSenderName, hasDistinctSenderName, isMissingSender } from '../../utils/emailParser';
 import { registerPopoverLayer } from '../../hooks/useDialogA11y';
 import { useViewportShift } from '../../hooks/useViewportShift';
 import { t, useT  } from '../../i18n/index.js';
@@ -143,9 +143,9 @@ export function AuthDetailPopover({ email, verdict: given = null, onClose, ancho
       <div className="space-y-1 mb-2 text-xs">
         <div className="flex items-start gap-2">
           <span className="text-mail-text-muted w-16 flex-shrink-0">{t('common.from')}</span>
-          <span className="text-mail-text break-all"><Private kind="email">{email?.from?.address || 'unknown'}</Private></span>
+          <span className="text-mail-text break-all"><Private kind="email">{isMissingSender(email?.from) ? t('settings.cleanup.unknown') : email?.from?.address || 'unknown'}</Private></span>
         </div>
-        {email?.from?.name && email.from.name !== email.from.address && (
+        {hasDistinctSenderName(email) && (
           <div className="flex items-start gap-2">
             <span className="text-mail-text-muted w-16 flex-shrink-0">{t('email.header.name')}</span>
             <span className="text-mail-text break-all"><Private kind="name">{email.from.name}</Private></span>

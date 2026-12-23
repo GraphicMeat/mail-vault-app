@@ -8,17 +8,16 @@
 // same rule and why (TipTap must stay out of the eagerly-loaded App chunk).
 
 import { formatDateTime } from './dateFormat';
+import { senderLine } from './emailParser';
 import { textToHtml } from './textToHtml';
 
 // Fields of a received message go into the quote's HTML as text.
 const escapeHtml = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
 export function originalHtml(message, label) {
-  const fromAddress = message.from?.address || '';
-  const fromName = message.from?.name || '';
   const originalDate = message.date ? formatDateTime(message.date) : '';
   const originalTo = message.to?.map(recipient => recipient.address).join(', ') || '';
-  const header = `<p><strong>${label}</strong><br>From: ${escapeHtml(fromName)} &lt;${escapeHtml(fromAddress)}&gt;<br>Date: ${escapeHtml(originalDate)}<br>Subject: ${escapeHtml(message.subject || '')}<br>To: ${escapeHtml(originalTo)}</p>`;
+  const header = `<p><strong>${label}</strong><br>From: ${escapeHtml(senderLine(message.from))}<br>Date: ${escapeHtml(originalDate)}<br>Subject: ${escapeHtml(message.subject || '')}<br>To: ${escapeHtml(originalTo)}</p>`;
   return header + (message.html || textToHtml(message.text || ''));
 }
 

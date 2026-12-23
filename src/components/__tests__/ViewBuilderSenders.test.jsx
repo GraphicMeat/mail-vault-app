@@ -75,6 +75,17 @@ describe('the builder offers the sender', () => {
     expect(screen.queryByTestId('view-builder-senders')).toBeNull();
   });
 
+  it('never the stand-in for a missing From, there or among who fills the view', async () => {
+    const none = { name: 'Unknown', address: 'unknown@unknown.com' };
+    make({ loadViewSenders: vi.fn(async () => ({ available: true, senders: [{ ...none, count: 12, own: false }, ...WHO] })) });
+    await renderPanel({ email: { ...BILL, from: none } });
+    expect(screen.queryByTestId('view-builder-senders')).toBeNull();
+    await click('view-builder-show-senders');
+    await flush();
+    expect(screen.getByTestId('view-builder-who-0').textContent).toContain('bills@servico.lt');
+    expect(document.body.textContent).not.toContain('unknown@unknown.com');
+  });
+
   it('a sender alone is enough to make a view, which carries it', async () => {
     await renderPanel();
     expect(screen.getByTestId('view-builder-new').disabled).toBe(true);
