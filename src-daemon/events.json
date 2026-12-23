@@ -104,6 +104,7 @@
   "phone": [
     "archive-progress",
     "attachment-export-progress",
+    "font-download",
     "insights-build-progress",
     "settings-changed"
   ],
