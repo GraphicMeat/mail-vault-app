@@ -21,6 +21,7 @@
 - iPhone and Android: a deleted or moved email leaves the list at once instead of after the list was read again, and an email shows its header and its buttons while the rest downloads
 - Deleting emails that are still loading no longer holds up the next one you open
 - Show unread only in a saved view lists every unread email its badge counts, from all of the view's folders. It looked in the view's Inbox alone, so a badge of 3 could open to "0 unread"
+- A saved view's badge leaves out an email the moment you delete it, and counts it again on Undo. It went on counting the copy in the vault
 - An unread filter that hides everything says "No unread mail" with Clear filter, instead of "No results found" when nothing was searched
 - Settings > Views: the suggestions under a word box fit the window. A long address ends in an ellipsis, its message count stays on the line, and nothing scrolls sideways
 - Settings > Views: words and the || OR button can be dragged between boxes with a mouse or a finger. OR dropped between two words splits their box there, and hovering or focusing it says what it does

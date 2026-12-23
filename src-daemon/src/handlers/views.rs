@@ -2029,6 +2029,18 @@ mod tests {
         .unwrap();
         agree(badge().await, filtered().await, n - 1);
 
+        // Deleted in the app, its vault copy still indexed: neither counts it.
+        let gone = filtered().await["rows"][0].clone();
+        let (account, mailbox, uid) = place(&gone);
+        let mut without = accounts.clone();
+        for a in without.as_array_mut().unwrap().iter_mut().filter(|a| a["accountId"] == account.as_str()) {
+            a["gone"] = json!({ mailbox.clone(): [uid] });
+        }
+        let counts = call(&s, "views.counts", json!({ "accounts": without, "unread": true })).await;
+        let out = call(&s, "views.evaluate", json!({ "viewId": "all", "accounts": without, "onlyUnread": true })).await;
+        agree(counts["all"]["unread"].clone(), out.clone(), n - 2);
+        assert!(!out["rows"].as_array().unwrap().iter().any(|row| place(row) == place(&gone)), "{out}");
+
         // A view of read mail holds none that is unread.
         let read = call(&s, "views.evaluate", json!({ "def": { "unread": false }, "accounts": accounts, "onlyUnread": true })).await;
         assert_eq!((read["available"].clone(), read["total"].clone()), (json!(true), json!(0)), "{read}");

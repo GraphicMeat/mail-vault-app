@@ -44,6 +44,10 @@ pub struct SearchRequest {
     /// Trash. Daemon-side only: never read off an RPC's params.
     #[serde(skip)]
     pub header_only_excluded: Vec<(String, String)>,
+    /// `(account, server path, uids)`: messages to leave out, deleted in the
+    /// app before the index let go of them. Daemon-side only.
+    #[serde(skip)]
+    pub gone: Vec<(String, String, Vec<u32>)>,
     pub sender: Option<String>,
     /// The search box's `subject:`: words the subject line holds, in any case.
     /// Never the body or the sender.
@@ -547,6 +551,13 @@ fn where_clause(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<(Str
             args.push(Value::Text(account.clone()));
             args.push(Value::Text(vault_dir_name(mailbox)));
         }
+    }
+    for (account, mailbox, uids) in req.gone.iter().filter(|(_, _, uids)| !uids.is_empty()) {
+        // Numbers, not bound values: a purge can name more than SQLite binds.
+        let uids = uids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+        clauses.push(format!("NOT (m.account_id = ? AND m.vault_dir = ? AND m.uid IN ({uids}))"));
+        args.push(Value::Text(account.clone()));
+        args.push(Value::Text(vault_dir_name(mailbox)));
     }
     if let Some(sender) = req.sender.as_ref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()) {
         // `a && b || c`, the notation the query words use: every name in a

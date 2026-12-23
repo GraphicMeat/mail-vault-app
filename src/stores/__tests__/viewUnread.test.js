@@ -29,16 +29,18 @@ beforeEach(async () => {
   // Read and unread in the Inbox and in Archive; uid 5 is kept out of the view.
   held = [mail(1, 'INBOX', true), mail(2, 'INBOX', false), mail(3, 'Archive', false), mail(4, 'Archive', true)];
   daemonCall.mockReset().mockImplementation(async (method, p) => {
-    const unread = held.filter(isUnread);
-    if (method === 'views.counts') return { v1: { total: held.length, unread: unread.length } };
+    const gone = p?.accounts?.[0]?.gone || {};
+    const listed = held.filter(m => !gone[m._mailbox]?.includes(m.uid));
+    const unread = listed.filter(isUnread);
+    if (method === 'views.counts') return { v1: { total: listed.length, unread: unread.length } };
     if (method === 'views.folders') {
       return { available: true, folders: ['INBOX', 'Archive'].map(name => ({
         key: name === 'INBOX' ? 'inbox' : 'archive', role: name.toLowerCase(), name, targets: { a: name },
-        count: held.filter(m => m._mailbox === name).length, unread: unread.filter(m => m._mailbox === name).length,
+        count: listed.filter(m => m._mailbox === name).length, unread: unread.filter(m => m._mailbox === name).length,
       })) };
     }
     if (method === 'views.evaluate') {
-      const rows = (p.onlyUnread ? unread : held).filter(m => !p.folder || p.folder.a === m._mailbox);
+      const rows = (p.onlyUnread ? unread : listed).filter(m => !p.folder || p.folder.a === m._mailbox);
       return { available: true, rows: rows.map(m => ({ ...m })), total: rows.length };
     }
     return {};
@@ -139,12 +141,11 @@ it('stays on its folder when the unread run fails, and the next one widens it', 
   expect(uids()).toEqual([2, 3]);
 });
 
-it('keeps badge and header together when a message is deleted', async () => {
+it('counts a deleted message no more, though the vault still holds it', async () => {
   useMailStore.getState().toggleUnreadOnly();
   await settled();
-  held = held.filter(m => m.uid !== 3);
-  useSearchStore.setState({ searchResults: shown().filter(m => m.uid !== 3) });
+  useMailStore.setState({ deleteTombstones: new Set(['a|Archive|3', 'b|INBOX|2']) });
   await views().refreshCounts();
   await settled();
-  expect([views().unreadCounts.v1, views().foundTotal, uids().length]).toEqual([1, 1, 1]);
+  expect([views().unreadCounts.v1, views().foundTotal, uids()]).toEqual([1, 1, [2]]);
 });

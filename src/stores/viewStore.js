@@ -113,9 +113,24 @@ export function accountPayload(account, mail) {
   };
 }
 
+/// The messages deleted here whose vault copy the index still holds, as
+/// `{ account: { mailbox: [uid] } }`: the lists hide them by their tombstones
+/// (`emailKey`), and no view counts what the lists do not show.
+function goneByAccount(tombstones) {
+  const gone = {};
+  for (const key of tombstones || []) {
+    const [, account, mailbox, uid] = /^([^|]*)\|(.*)\|(\d+)$/.exec(key) || [];
+    if (mailbox) ((gone[account] ??= {})[mailbox] ??= []).push(Number(uid));
+  }
+  return gone;
+}
+
 function accountsPayload() {
   const mail = useMailStore.getState();
-  return (mail.accounts || []).map(account => accountPayload(account, mail));
+  const gone = goneByAccount(mail.deleteTombstones);
+  return (mail.accounts || []).map(account => ({
+    ...accountPayload(account, mail), ...(gone[account.id] ? { gone: gone[account.id] } : {}),
+  }));
 }
 
 /// Opening a view is an await, and a second click must not land under the

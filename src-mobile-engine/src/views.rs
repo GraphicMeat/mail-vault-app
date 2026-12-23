@@ -183,7 +183,7 @@ fn accounts(engine: &Engine) -> Result<Vec<ViewAccount>, RpcError> {
                     let (path, use_) = found?;
                     special_use.entry(use_).or_insert(path);
                 }
-                out.push(ViewAccount { account_id: id, address: email, aliases, known_mailboxes: Vec::new(), special_use });
+                out.push(ViewAccount { account_id: id, address: email, aliases, known_mailboxes: Vec::new(), special_use, ..ViewAccount::default() });
             }
             Ok(out)
         })

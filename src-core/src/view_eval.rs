@@ -33,6 +33,10 @@ pub struct ViewAccount {
     /// name is a per-mailbox word, so "not the bin" is only answerable here.
     #[serde(default)]
     pub special_use: HashMap<String, String>,
+    /// Server path to uids: messages deleted in the app whose vault copy the
+    /// index still holds. The mail list hides them, so no view counts them.
+    #[serde(default)]
+    pub gone: HashMap<String, Vec<u32>>,
 }
 
 impl ViewAccount {
@@ -162,6 +166,7 @@ pub fn request_for(def: &ViewDef, account: &ViewAccount, keys: &HashMap<String, 
             .collect(),
         sender: def.sender.clone(),
         subject: def.subject.clone(),
+        gone: Vec::new(),
         // "The last N days" and "last month" are resolved now, not when the
         // view was saved.
         date_from,
@@ -219,6 +224,10 @@ pub fn batches<'a>(def: &ViewDef, accounts: &'a [ViewAccount], keys: &HashMap<St
                 request.header_only_excluded.append(folders);
             }
         }
+        request.gone = group
+            .iter()
+            .flat_map(|account| account.gone.iter().map(|(path, uids)| (account.account_id.clone(), path.clone(), uids.clone())))
+            .collect();
         request.account_ids = group.iter().map(|account| account.account_id.clone()).collect();
     }
     batches
