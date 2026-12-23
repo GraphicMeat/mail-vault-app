@@ -18,7 +18,8 @@
    The workspace's action strip (ui/mail/DuoBar.jsx), on a foldable only:
      strip          the bar that holds the strip; its presence turns the rest on
      edge           the strip itself, a column at the right edge (--mv-edge wide), or beside the
-                    status cluster while the keyboard is up (--strip-inset)
+                    status cluster while the keyboard is up on the open screen (--strip-inset)
+     edge-more      its buttons that go while the keyboard is up on the folded screen
      lead           the bar's leading button, top left               (the folders)
      lead-bar       a bar under that button, which starts after it   (the list header)
      search         the search panel, top of the list while typing on a low screen
@@ -107,9 +108,10 @@
 }
 /* WebKit pans the visual viewport over the page to show a field (--phone-top): what is fixed to a
    place on the screen moves with it.
-   The keyboard leaves no height under the status cluster: the strip stands beside it. The bar of a
-   keyboard that is not on the screen (data-key-bar) leaves enough. */
-:root[data-rail][data-phone-keyboard]:not([data-key-bar]) {
+   The keyboard leaves no height under the status cluster: on the open screen the strip stands beside
+   it. The folded one has no width for that: there the strip keeps Back and Compose (edge-more
+   goes). The bar of a keyboard that is not on the screen (data-key-bar) leaves room for all. */
+:root[data-fold='open'][data-rail][data-phone-keyboard]:not([data-key-bar]) {
   --strip-inset: var(--fold-clear);
 }
 :root[data-fold] #root:has([data-fold-slot=strip]) {
@@ -309,8 +311,11 @@
   bottom: calc(100dvh - var(--phone-top, 0px) - var(--phone-height) + 10px);
   top: calc(max(72px, var(--safe-top, env(safe-area-inset-top, 0px))) + var(--phone-top, 0px));
 }
-:root[data-rail][data-key-bar] [data-fold-slot=edge] {
+:root[data-rail]:is([data-key-bar], [data-fold='closed'][data-phone-keyboard]) [data-fold-slot=edge] {
   top: calc(var(--mv-edge-top) + var(--phone-top, 0px));
+}
+:root[data-fold='closed'][data-rail][data-phone-keyboard]:not([data-key-bar]) [data-fold-slot=edge-more] {
+  display: none;
 }
 @media (max-height: 500px) {
   :root[data-fold][data-phone-keyboard] [data-fold-slot=edge] {

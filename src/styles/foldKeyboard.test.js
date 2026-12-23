@@ -6,8 +6,8 @@ import { expect, it } from 'vitest';
 const fold = readFileSync('src/styles/fold.css', 'utf8');
 const phone = readFileSync('src/preview/phone.css', 'utf8');
 
-it('moves the action strip beside the status cluster while typing, the panes with it', () => {
-  expect(fold).toMatch(/:root\[data-rail\]\[data-phone-keyboard\]:not\(\[data-key-bar\]\) \{\s*--strip-inset: var\(--fold-clear\);/);
+it('moves the action strip beside the status cluster while typing on the open screen, the panes with it', () => {
+  expect(fold).toMatch(/:root\[data-fold='open'\]\[data-rail\]\[data-phone-keyboard\]:not\(\[data-key-bar\]\) \{\s*--strip-inset: var\(--fold-clear\);/);
   expect(fold).toMatch(/\[data-fold-slot=edge\] \{[^}]*right: var\(--strip-inset\);/);
   expect(fold).toMatch(/--strip-room: calc\(var\(--fold-edge\) \+ var\(--strip-inset\)\)/);
   expect(fold).toMatch(/\[data-fold-slot=pane\] \{\s*margin-right: var\(--strip-room\);/);
@@ -17,7 +17,13 @@ it('moves the action strip beside the status cluster while typing, the panes wit
 
 it('leaves the action strip in its place over the bar of a keyboard that is not on the screen', () => {
   // The bar is 62pt high: there is room under the cluster, and the list lost a fourth of its width.
-  expect(fold).toMatch(/:root\[data-rail\]\[data-key-bar\] \[data-fold-slot=edge\] \{\s*top: calc\(var\(--mv-edge-top\) \+ var\(--phone-top, 0px\)\);/);
+  expect(fold).toMatch(/:root\[data-rail\]:is\(\[data-key-bar\], \[data-fold='closed'\]\[data-phone-keyboard\]\) \[data-fold-slot=edge\] \{\s*top: calc\(var\(--mv-edge-top\) \+ var\(--phone-top, 0px\)\);/);
+});
+
+it('keeps the folded strip in the rail while typing, with only what fits under the cluster', () => {
+  // Beside the cluster it took a fourth of the narrow list. 114pt are left there: Back and Compose.
+  expect(fold).toMatch(/:root\[data-fold='closed'\]\[data-rail\]\[data-phone-keyboard\]:not\(\[data-key-bar\]\) \[data-fold-slot=edge-more\] \{\s*display: none;/);
+  expect(readFileSync('src/ui/mail/DuoBar.jsx', 'utf8')).toMatch(/className="duo-group" data-fold-slot="edge-more"/);
 });
 
 it('keeps account setup and a preview clear of the camera as Settings does', () => {

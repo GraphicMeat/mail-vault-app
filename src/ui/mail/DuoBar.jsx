@@ -273,7 +273,7 @@ export function DuoBar({
             />
           )}
           <div className="duo-lower">
-            <div className="duo-group">
+            <div className="duo-group" data-fold-slot="edge-more">
               {selected || reading ? (
                 <>
                   <Action
