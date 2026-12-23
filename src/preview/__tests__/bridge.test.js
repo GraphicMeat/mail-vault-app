@@ -387,6 +387,10 @@ it('views.evaluate passes a sidebar folder\'s targets on to narrow the view', as
   rpc.mockResolvedValueOnce({ available: true, rows: [], total: 0, cursor: null });
   await daemonCall('views.evaluate', { viewId: 'v', accounts: [{ accountId: 'a', address: 'me@x' }], folder: { a: 'Trash' } });
   expect(rpc).toHaveBeenCalledWith('mobile.views.evaluate', { viewId: 'v', folder: { a: 'Trash' } });
+  // The Unread filter: the engine runs the view narrowed to unread.
+  rpc.mockResolvedValueOnce({ available: true, rows: [], total: 0, cursor: null });
+  await daemonCall('views.evaluate', { viewId: 'v', accounts: [], onlyUnread: true });
+  expect(rpc).toHaveBeenCalledWith('mobile.views.evaluate', { viewId: 'v', onlyUnread: true });
 });
 
 it('ai.generate carries the desktop UI\'s recorded review to the engine', async () => {

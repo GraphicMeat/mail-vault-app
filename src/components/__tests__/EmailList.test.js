@@ -1306,8 +1306,8 @@ describe('unread-only filter', () => {
     const { EmailList } = await import('../EmailList.jsx');
     render(React.createElement(EmailList));
 
-    expect(screen.getByText(/No unread messages/i)).toBeTruthy();
-    fireEvent.click(screen.getByText(/Show all messages/i));
+    expect(screen.getByText(/No unread mail/i)).toBeTruthy();
+    fireEvent.click(screen.getByText(/Clear filter/i));
     expect(useMailStore.getState().toggleUnreadOnly).toHaveBeenCalled();
   });
 });
@@ -2336,6 +2336,31 @@ describe('a saved view drives the grouping', () => {
     } finally {
       Object.assign(search, { searchActive: false, searchResults: [] });
       useViewStore.setState({ counts: {} });
+    }
+  });
+
+  // The Unread filter over a view: the header says as many as the badge, a
+  // message read since (still on screen for this filter session) not one of them.
+  it('counts the view’s unread mail under the Unread filter', async () => {
+    const { container } = await mount({ def: {} });
+    const { useMailStore } = await import('../../stores/mailStore');
+    const { useSearchStore } = await import('../../stores/searchStore');
+    const { useViewStore } = await import('../../stores/viewStore');
+    const search = useSearchStore.getState();
+    const rows = makeEmails(3).map((email, i) => ({ ...email, flags: i ? [] : ['\\Seen'] }));
+    try {
+      Object.assign(search, { searchActive: true, searchResults: rows });
+      act(() => {
+        useViewStore.setState({ counts: { v1: 57 }, foundTotal: 3 });
+        useMailStore.setState({ unreadOnly: true, unreadKeep: new Set([rows[0].uid, `acc1:INBOX:${rows[0].uid}`]) });
+      });
+      await settle();
+      expect(container.querySelectorAll('[data-testid="email-row"]')).toHaveLength(3);
+      expect(container.querySelector('[data-testid="email-list-count"]').textContent).toBe('2 unread');
+    } finally {
+      Object.assign(search, { searchActive: false, searchResults: [] });
+      useMailStore.setState({ unreadOnly: false, unreadKeep: new Set() });
+      useViewStore.setState({ counts: {}, foundTotal: 0 });
     }
   });
 

@@ -72,7 +72,22 @@ impl ViewAccount {
 
 /// The definition to run: a saved view by id (`viewId`), or one handed over inline (`def`; which
 /// is how "save this search as a view" previews before it is saved).
+///
+/// `onlyUnread` narrows it to unread mail, for the list's Unread filter: the same query the view's
+/// unread badge counts, so the two cannot disagree. A view of read mail then holds nothing.
 pub fn definition(conn: &Connection, params: &Value) -> Result<ViewDef, String> {
+    let mut def = stored_definition(conn, params)?;
+    if params.get("onlyUnread").and_then(Value::as_bool) == Some(true) {
+        if def.unread == Some(false) {
+            // No mailbox has this name.
+            def.mailboxes = vec![String::new()];
+        }
+        def.unread = Some(true);
+    }
+    Ok(def)
+}
+
+fn stored_definition(conn: &Connection, params: &Value) -> Result<ViewDef, String> {
     if let Some(id) = params.get("viewId").and_then(Value::as_str) {
         return views::get(conn, id)?.map(|view| view.def).ok_or_else(|| format!("no such view: {id}"));
     }

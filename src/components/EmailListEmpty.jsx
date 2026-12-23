@@ -1,6 +1,8 @@
 import React from 'react';
 import { Cloud, HardDrive, Layers, Mail, Search, ServerOff } from 'lucide-react';
 import { useMailStore } from '../stores/mailStore';
+import { useSearchStore } from '../stores/searchStore';
+import { useViewStore } from '../stores/viewStore';
 import { useT } from '../i18n/index.js';
 
 /** The message list with no row to draw: says why, and offers the way out. */
@@ -11,29 +13,36 @@ export function EmailListEmpty({ unreadOnly, toggleUnreadOnly, searchActive, onC
   const connectionStatus = useMailStore(s => s.connectionStatus);
   // Phone only (preview/workspace.js): mail of this folder older than the phone keeps.
   const olderOnServer = useMailStore(s => s.olderOnServer);
+  // An open view shows its rows as search rows; only words typed over it are a search.
+  const inView = useViewStore(s => !!s.activeViewId);
+  const typed = useSearchStore(s => !!s.searchQuery?.trim());
+  const found = useSearchStore(s => s.searchResults.length);
+  const searched = searchActive && (typed || !inView);
   return (
     <div
       data-testid="email-list-empty-state"
       className="flex flex-col items-center justify-center h-full p-6 text-center text-mail-text-muted"
     >
-      {unreadOnly && !searchActive ? (
+      {unreadOnly && !(searched && !found) ? (
         <>
           <Mail size={48} className="mb-4 opacity-50" />
           <p>{t('list.noUnreadMessages')}</p>
-          <p className="text-sm mt-2">
-            {loadedCount > 0
-              ? t('list.loadedAllRead', { count: loadedCount })
-              : t('list.folderEmpty')}
-          </p>
+          {!searchActive && (
+            <p className="text-sm mt-2">
+              {loadedCount > 0
+                ? t('list.loadedAllRead', { count: loadedCount })
+                : t('list.folderEmpty')}
+            </p>
+          )}
           <button
             onClick={toggleUnreadOnly}
             className="mt-4 px-4 py-2 bg-mail-surface border border-mail-border rounded-lg
                       text-sm hover:border-mail-accent transition-colors"
           >
-            {t('list.showAllMessages')}
+            {t('list.clearFilter')}
           </button>
         </>
-      ) : searchActive ? (
+      ) : searched ? (
         <>
           <Search size={48} className="mb-4 opacity-50" />
           <p>{t('list.noResultsFound')}</p>
@@ -45,6 +54,11 @@ export function EmailListEmpty({ unreadOnly, toggleUnreadOnly, searchActive, onC
           >
             {t('list.clearSearch')}
           </button>
+        </>
+      ) : inView ? (
+        <>
+          <Mail size={48} className="mb-4 opacity-50" />
+          <p>{t('list.hideViewMailViewEmpty')}</p>
         </>
       ) : viewMode === 'local' ? (
         <>

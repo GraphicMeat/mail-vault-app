@@ -1982,6 +1982,58 @@ mod tests {
         assert_eq!(plain["all"], 3, "{plain}");
     }
 
+    /// The Unread filter over an open view is the view's own query narrowed to
+    /// unread, so what it lists is what the badge counted: every folder, a
+    /// message kept out of the view left out of both, and one flag change
+    /// moving both.
+    #[tokio::test]
+    async fn the_unread_filter_lists_what_the_badge_counts() {
+        let s = st();
+        let accounts = index_two_accounts(&s);
+        // Every file is read; the server says these are not.
+        let unread = |account: &str, mailbox: &str, uids: &[u32]| {
+            let emails: Vec<Value> = uids.iter().map(|uid| json!({ "uid": uid, "flags": [], "date": "Mon, 07 Sep 2026 10:00:00 +0000" })).collect();
+            crate::custody::with_conn(&s, |conn| {
+                mailvault_core::custody::cache::save_headers(conn, account, mailbox, &json!({ "emails": emails }).to_string())
+            })
+            .unwrap();
+        };
+        let all = call(&s, "views.evaluate", json!({ "def": {}, "accounts": accounts })).await;
+        let rows = all["rows"].as_array().unwrap().clone();
+        let place = |row: &Value| (row["_accountId"].as_str().unwrap().to_string(), row["_mailbox"].as_str().unwrap().to_string(), row["uid"].as_u64().unwrap() as u32);
+        // All unread but the first; uid 5 is also kept out of the view.
+        for row in &rows[1..] {
+            let (account, mailbox, uid) = place(row);
+            unread(&account, &mailbox, &[uid]);
+        }
+        let folders: std::collections::HashSet<_> = rows[1..].iter().map(|row| place(row).1).collect();
+        assert!(folders.len() >= 2, "{folders:?}");
+        call(&s, "views.save", json!({ "view": { "id": "all", "name": "All", "icon": "tag", "position": 9, "builtin": null, "def": { "excludeMessages": ["5@x.test"] } } })).await;
+
+        let badge = || async { call(&s, "views.counts", json!({ "accounts": accounts, "unread": true })).await["all"]["unread"].clone() };
+        let filtered = || async { call(&s, "views.evaluate", json!({ "viewId": "all", "accounts": accounts, "onlyUnread": true })).await };
+        let agree = |badge: Value, out: Value, n: usize| {
+            assert_eq!(badge, json!(n), "{out}");
+            assert_eq!(out["total"], json!(n), "{out}");
+            assert_eq!(out["rows"].as_array().unwrap().len(), n, "{out}");
+        };
+        let n = rows.len() - 2;
+        agree(badge().await, filtered().await, n);
+
+        // Read on the server: both drop it.
+        let (account, mailbox, uid) = place(rows[1..].iter().find(|row| row["uid"] != 5).unwrap());
+        crate::custody::with_conn(&s, |conn| {
+            let header = json!({ "uid": uid, "flags": ["\\Seen"], "date": "Mon, 07 Sep 2026 10:00:00 +0000" });
+            mailvault_core::custody::cache::save_headers(conn, &account, &mailbox, &json!({ "emails": [header] }).to_string())
+        })
+        .unwrap();
+        agree(badge().await, filtered().await, n - 1);
+
+        // A view of read mail holds none that is unread.
+        let read = call(&s, "views.evaluate", json!({ "def": { "unread": false }, "accounts": accounts, "onlyUnread": true })).await;
+        assert_eq!((read["available"].clone(), read["total"].clone()), (json!(true), json!(0)), "{read}");
+    }
+
     /// A count of zero is a claim about the mail. While the index cannot
     /// answer, the honest reply is no counts at all.
     #[tokio::test]

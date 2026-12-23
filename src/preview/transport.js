@@ -89,12 +89,12 @@ export async function sentHeaders(accounts,accountMailboxes){
 // crosses the bridge. In particular never forward a desktop account object.
 // The shared view store expects one result set. Follow the engine's per-account
 // cursors before publishing, keeping the original location even for equal UIDs.
-async function evaluateView({accounts=[],viewId,def,limit,members,folder}){
+async function evaluateView({accounts=[],viewId,def,limit,members,folder,onlyUnread}){
   // Match the desktop window. Only an explicit Select All needs every ID.
   const windowSize=members?Infinity:(limit??500);
   const addresses=new Map(accounts.map(a=>[a.accountId,a.address]));
   // `folder`: a sidebar row's targets under the view, {accountId: path}.
-  const request={...(viewId?{viewId}:{def}),...(folder?{folder}:{})};
+  const request={...(viewId?{viewId}:{def}),...(folder?{folder}:{}),...(onlyUnread?{onlyUnread}:{})};
   const rows=[];
   let page;
   do {

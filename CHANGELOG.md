@@ -20,6 +20,8 @@
 - Delete works while an email is still loading: the key used to do nothing until it arrived, and a message deleted then came back into the reading pane when it did
 - iPhone and Android: a deleted or moved email leaves the list at once instead of after the list was read again, and an email shows its header and its buttons while the rest downloads
 - Deleting emails that are still loading no longer holds up the next one you open
+- Show unread only in a saved view lists every unread email its badge counts, from all of the view's folders. It looked in the view's Inbox alone, so a badge of 3 could open to "0 unread"
+- An unread filter that hides everything says "No unread mail" with Clear filter, instead of "No results found" when nothing was searched
 - iPhone Duo: writing a message on the open screen keeps its fields clear of the clock, and Close and Minimize are no longer hidden behind the formatting bar
 - iPhone Duo: a minimized message no longer covers the Compose button
 - iPhone Duo: the message list, the open email, Notes, Insights and the welcome tour stop short of the clock

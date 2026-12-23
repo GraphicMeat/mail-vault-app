@@ -4,6 +4,7 @@ import { DeskStorage, ActiveFilters, useListFilters } from '../ui/mail/ListTools
 import { useShownMail, listCount } from '../ui/mail/VisibleMail.js';
 import { DateSelection } from '../ui/mail/DateSelection.jsx';
 import { SenderSelection } from '../ui/mail/SenderSelection.jsx';
+import { useViewTotal } from '../hooks/useViewTotal';
 import { ReviewMailList, GroupCell, SenderCollection } from './ui/primitives.js';
 import React, { memo, useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import ReactDOM from 'react-dom';
@@ -22,7 +23,7 @@ import { useViewStore, viewLabel, viewFolderLabel, effectiveViewConfig, viewDefa
 import { ViewAttachmentsDownload, useTimelineDownload, PeriodDownloadButtons } from './ViewAttachmentsDownload';
 import { useSearchStore } from '../stores/searchStore';
 import { useSettingsStore, getAccountInitial, getAccountColor, hashColor, normalizeListPreviewLines } from '../stores/settingsStore';
-import { rowStamp, groupBySender, getSenderName, filterUnread, threadRowMembers } from '../utils/emailParser';
+import { rowStamp, groupBySender, getSenderName, filterUnread, isUnread, threadRowMembers } from '../utils/emailParser';
 import { getLinkAlertLevel, getAlertsForEmails } from '../services/bodyScan';
 import { listRowGround } from '../utils/listRowGround';
 import { decodeImapUtf7 } from '../utils/imapUtf7';
@@ -148,13 +149,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   // A view runs on the daemon. Until its rows land, everything the list holds
   // belongs to the folder behind it, so none of that may be drawn as the view.
   const viewLoading = useViewStore(s => !!s.activeViewId && s.loading);
-  // What the open view holds, from the daemon: the rows on screen are one page.
-  // Narrowed to one of its folders, it is that folder's count.
-  const viewTotal = useViewStore(s => {
-    if (!s.activeViewId) return undefined;
-    if (s.activeFolderKey) return s.viewFolders?.find(folder => folder.key === s.activeFolderKey)?.count;
-    return s.counts[s.activeViewId];
-  });
+  const viewTotal = useViewTotal(unreadOnly);
   const closeView = useViewStore(s => s.closeView);
   // "Hide view mail" is a folder's switch: inside a view the view's rows are
   // the point, and with no views there is nothing for it to hide.
@@ -630,12 +625,14 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const selectionRows = useMemo(() => [...eligible.values()], [eligible]);
   const loaded = searchActive ? hits.length : loadedMessages.length;
   const total = searchActive ? (viewTotal ?? loaded) : Math.max(loaded, viewMode === 'local' ? 0 : shownTotal);
+  // A message read since the filter went on is still on screen, and not unread.
+  const count = rows => (unreadOnly ? rows.filter(isUnread) : rows).length;
   const mailboxSummary = viewLoading || (loading && rowCount === 0) ? ''
-    : ReviewMailList ? listCount(t, eligible.size, loaded, total, unreadOnly)
+    : ReviewMailList ? listCount(t, count(selectionRows), loaded, total, unreadOnly)
     // A view's rows are its own: the folder behind it has no say in the count.
-    : activeView && searchActive ? formatListCount({ shown: displayEmails.length, loaded: searchResults.length, total: viewTotal ?? searchResults.length, unreadOnly })
+    : activeView && searchActive ? formatListCount({ shown: count(displayEmails), loaded: searchResults.length, total: viewTotal ?? searchResults.length, unreadOnly })
       : formatListCount({
-        shown: displayEmails.length, loaded: sortedEmails.length, unreadOnly,
+        shown: count(displayEmails), loaded: sortedEmails.length, unreadOnly,
         // Never fewer than the rows on screen: the daemon's count and the
         // server's total are read at different moments.
         total: hidingViewMail ? Math.max(displayEmails.length, shownTotal) : totalEmails,

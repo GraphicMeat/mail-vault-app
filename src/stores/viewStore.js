@@ -128,6 +128,25 @@ let previewGeneration = 0;
 /// it beside each total, in the same statement.
 const unreadParam = () => useSettingsStore.getState().viewCountMode === 'total' ? {} : { unread: true };
 
+/// The list's Unread filter: on, the open view is run narrowed to unread mail.
+const unreadOnly = () => !!useMailStore.getState().unreadOnly;
+const onlyUnreadParam = () => (unreadOnly() ? { onlyUnread: true } : {});
+/// A re-run under the Unread filter no longer finds a message read since: the
+/// ones the list keeps on screen for this filter session (`unreadKeep`, the
+/// open message) stay.
+function withKeptRows(rows) {
+  const mail = useMailStore.getState();
+  if (!mail.unreadOnly) return rows;
+  const found = new Set(rows.map(row => selectionKey(row, mail)));
+  const kept = useSearchStore.getState().searchResults.filter(row => {
+    const key = selectionKey(row, mail);
+    return !found.has(key) && (key === mail.selectedEmailId || mail.unreadKeep?.has(key));
+  });
+  return kept.length ? [...rows, ...kept] : rows;
+}
+/// The latest re-run of the open view (`refreshOpenView`); an older answer is dropped.
+let refreshRun = 0;
+
 /// The count on its way, and the one queued behind it (`refreshCounts`).
 let countsInFlight = null;
 let countsNext = null;
@@ -147,6 +166,12 @@ export const useViewStore = create((set, get) => ({
   /// The unread part of each view's count, `{ viewId: n }`: asked for only
   /// while the sidebar shows unread (`viewCountMode`).
   unreadCounts: {},
+  /// How many messages the open view's last run found, past the rows shown.
+  foundTotal: 0,
+  /// The folder a view was opened at without being asked (its Inbox), else
+  /// null: the Unread filter leaves it for the whole view, which is what the
+  /// view's badge counts, and comes back to it when turned off.
+  homeFolderKey: null,
   /// The hide picker's last known numbers (`loadPickerMembers`), or null.
   pickerMembers: null,
   activeViewId: null,
@@ -255,7 +280,7 @@ export const useViewStore = create((set, get) => ({
             unreadCounts[id] = value.unread;
           } else counts[id] = value;
         }
-        const before = get().counts;
+        const { counts: before, unreadCounts: beforeUnread } = get();
         set({ counts, unreadCounts });
         // `{}` is the index not answering; anything else is it answering.
         if (Object.keys(next).length && !get().rerunUnanswered()) {
@@ -263,7 +288,8 @@ export const useViewStore = create((set, get) => ({
           // arrived, one was moved in from elsewhere): show it in place. Only
           // on a change, so the count its own run asks for does not run it again.
           const open = get().activeViewId;
-          if (open && open in before && open in counts && before[open] !== counts[open]) void get().refreshOpenView();
+          const moved = (then, now) => open in then && open in now && then[open] !== now[open];
+          if (open && (moved(before, counts) || (unreadOnly() && moved(beforeUnread, unreadCounts)))) void get().refreshOpenView();
         }
         // Whatever changed what a view counts changed what it holds. Not on
         // the early return above: an index mid-build would answer "unknown"
@@ -311,6 +337,7 @@ export const useViewStore = create((set, get) => ({
       mail.clearSelection();
     }
     let folderKey = folder === undefined ? (sameView ? get().activeFolderKey : null) : folder;
+    if (!sameView || folder !== undefined) set({ homeFolderKey: null });
     if (inbox && !sameView) {
       // The Inbox is the selection until the folders say otherwise: the view's
       // row read as selected meanwhile, and a second click on it closed the view.
@@ -320,7 +347,10 @@ export const useViewStore = create((set, get) => ({
         if (mine !== runGeneration) return false;
         const folders = reply?.available ? (reply.folders || []).filter(entry => entry?.key && entry.count > 0) : [];
         set({ viewFolders: folders });
-        if (folders.some(entry => entry.key === 'inbox')) folderKey = 'inbox';
+        if (folders.some(entry => entry.key === 'inbox')) {
+          set({ homeFolderKey: 'inbox' });
+          if (!unreadOnly()) folderKey = 'inbox';
+        }
       } catch {
         if (mine !== runGeneration) return false;
       }
@@ -333,7 +363,7 @@ export const useViewStore = create((set, get) => ({
     });
     let reply;
     try {
-      reply = await daemonCall('views.evaluate', { viewId: id, accounts: accountsPayload(), ...(targets ? { folder: targets } : {}) });
+      reply = await daemonCall('views.evaluate', { viewId: id, accounts: accountsPayload(), ...onlyUnreadParam(), ...(targets ? { folder: targets } : {}) });
     } catch (error) {
       if (mine !== runGeneration) return false;
       set({ loading: false, unavailableReason: 'error', stale: false });
@@ -373,7 +403,8 @@ export const useViewStore = create((set, get) => ({
       loading: false,
       stale: !!reply.stale,
       // The badge counts the whole view, never one folder of it.
-      ...(typeof reply.total === 'number' && !targets ? { counts: { ...state.counts, [id]: reply.total } } : {}),
+      foundTotal: reply.total ?? rows.length,
+      ...(typeof reply.total === 'number' && !targets && !unreadOnly() ? { counts: { ...state.counts, [id]: reply.total } } : {}),
     }));
     useSearchStore.getState().showRows(rows);
     // The badge beside every view is only true as of its last count, and
@@ -392,17 +423,18 @@ export const useViewStore = create((set, get) => ({
     // A search typed over the view owns the list until it is cleared.
     if (useSearchStore.getState().searchQuery?.trim()) return false;
     const mine = runGeneration;
+    const run = ++refreshRun;
     const targets = activeFolderKey ? viewFolders.find(folder => folder.key === activeFolderKey)?.targets : null;
     let reply;
     try {
-      reply = await daemonCall('views.evaluate', { viewId: id, accounts: accountsPayload(), ...(targets ? { folder: targets } : {}) });
+      reply = await daemonCall('views.evaluate', { viewId: id, accounts: accountsPayload(), ...onlyUnreadParam(), ...(targets ? { folder: targets } : {}) });
     } catch (error) {
       console.warn('[views] could not run the open view again:', error?.message || error);
       return false;
     }
-    const current = () => mine === runGeneration && get().activeViewId === id && !get().loading;
+    const current = () => mine === runGeneration && run === refreshRun && get().activeViewId === id && !get().loading;
     if (!current() || !reply?.available) return false;
-    const rows = reply.rows || [];
+    const rows = withKeptRows(reply.rows || []);
     const def = get().views.find(saved => saved.id === id)?.def;
     if (def?.group?.startsWith('field:')) {
       const mail = useMailStore.getState();
@@ -416,6 +448,7 @@ export const useViewStore = create((set, get) => ({
       if (!current()) return false;
     }
     if (useSearchStore.getState().searchQuery?.trim()) return false;
+    set({ foundTotal: reply.total ?? rows.length });
     useSearchStore.getState().showRows(rows);
     return true;
   },
@@ -434,7 +467,7 @@ export const useViewStore = create((set, get) => ({
       const { activeFolderKey, viewFolders } = get();
       const targets = activeFolderKey ? viewFolders.find(folder => folder.key === activeFolderKey)?.targets : null;
       reply = await daemonCall('views.evaluate', {
-        viewId: id, accounts: accountsPayload(), members: true, ...(targets ? { folder: targets } : {}),
+        viewId: id, accounts: accountsPayload(), members: true, ...onlyUnreadParam(), ...(targets ? { folder: targets } : {}),
       });
     } catch (error) {
       console.warn('[views] could not list the view to select it:', error?.message || error);
@@ -466,8 +499,20 @@ export const useViewStore = create((set, get) => ({
   closeView: () => {
     runGeneration += 1;
     foldersGeneration += 1;
-    set({ activeViewId: null, unavailableReason: null, stale: false, loading: false, viewFolders: [], activeFolderKey: null });
+    set({ activeViewId: null, unavailableReason: null, stale: false, loading: false, viewFolders: [], activeFolderKey: null, homeFolderKey: null });
     useSearchStore.getState().clearSearch();
+  },
+
+  /// The Unread filter went on or off over the open view: run it again so its
+  /// rows are the unread mail its badge counts, not what the page on screen
+  /// happened to hold.
+  followUnreadFilter: () => {
+    const { activeViewId, activeFolderKey, homeFolderKey, loading } = get();
+    if (!activeViewId) return;
+    // Opening: run it over, keeping the home folder that run may still set.
+    if (loading) return void get().openView(activeViewId).then(() => { if (get().activeViewId === activeViewId) get().followUnreadFilter(); });
+    if (homeFolderKey) set({ activeFolderKey: unreadOnly() ? null : (activeFolderKey ?? homeFolderKey) });
+    void get().refreshOpenView();
   },
 
   saveView: async (view) => {
@@ -813,6 +858,10 @@ watchHideViewMail();
 /// count again. Unread to totals needs nothing: the totals came with them.
 useSettingsStore.subscribe?.((state, previous) => {
   if (previous?.viewCountMode === 'total' && state.viewCountMode !== 'total') scheduleViewCountsRefresh();
+});
+
+useMailStore.subscribe?.((state, previous) => {
+  if (state.unreadOnly !== previous?.unreadOnly) useViewStore.getState().followUnreadFilter();
 });
 
 export function __resetViewCountsForTests() {

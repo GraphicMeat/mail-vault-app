@@ -40,7 +40,7 @@ export function createReviewCollections(messages, saved = messages ? examples : 
       if (method === 'views.evaluate') {
         const def = p.def || views.get(p.viewId)?.def;
         if (!def) return { available: false };
-        const rows = select(def).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+        const rows = select(def).filter((row) => !p.onlyUnread || unread(row)).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
         return { available: true, rows: rows.slice(0, p.limit ?? rows.length), total: rows.length };
       }
       if (method === 'views.hidden_members') {

@@ -1,0 +1,106 @@
+// @vitest-environment jsdom
+// The badge beside a view counts unread mail in every folder the view finds.
+// The view opens at its Inbox, and the Unread filter used to sift those rows
+// alone: "3" in the sidebar, "0 unread" in the list. Badge, filter and header
+// are one query over one scope now.
+import { beforeEach, expect, it, vi } from 'vitest';
+
+const daemonCall = vi.hoisted(() => vi.fn());
+vi.mock('../../services/daemonClient', () => ({ daemonCall, DaemonError: class DaemonError extends Error {} }));
+
+const { useMailStore } = await import('../mailStore');
+const { useSearchStore } = await import('../searchStore');
+const { useViewStore, __resetViewCountsForTests } = await import('../viewStore');
+const { isUnread } = await import('../../utils/emailParser');
+const { selectionKey } = await import('../slices/unifiedHelpers');
+
+const VIEW = { id: 'v1', name: 'Aruodas.lt', def: { query: 'aruodas' } };
+const mail = (uid, mailbox, seen) => ({
+  uid, _accountId: 'a', _mailbox: mailbox, subject: `m${uid}`, messageId: `<${uid}@x>`,
+  date: new Date(Date.UTC(2026, 11, uid)).toISOString(), flags: seen ? ['\\Seen'] : [],
+});
+let held;
+const views = () => useViewStore.getState();
+const shown = () => useSearchStore.getState().searchResults;
+const uids = () => shown().map(row => row.uid).sort();
+const settled = () => vi.waitFor(() => expect(views().loading).toBe(false)).then(() => new Promise(r => setTimeout(r, 5)));
+
+beforeEach(async () => {
+  // Read and unread in the Inbox and in Archive; uid 5 is kept out of the view.
+  held = [mail(1, 'INBOX', true), mail(2, 'INBOX', false), mail(3, 'Archive', false), mail(4, 'Archive', true)];
+  daemonCall.mockReset().mockImplementation(async (method, p) => {
+    const unread = held.filter(isUnread);
+    if (method === 'views.counts') return { v1: { total: held.length, unread: unread.length } };
+    if (method === 'views.folders') {
+      return { available: true, folders: ['INBOX', 'Archive'].map(name => ({
+        key: name === 'INBOX' ? 'inbox' : 'archive', role: name.toLowerCase(), name, targets: { a: name },
+        count: held.filter(m => m._mailbox === name).length, unread: unread.filter(m => m._mailbox === name).length,
+      })) };
+    }
+    if (method === 'views.evaluate') {
+      const rows = (p.onlyUnread ? unread : held).filter(m => !p.folder || p.folder.a === m._mailbox);
+      return { available: true, rows: rows.map(m => ({ ...m })), total: rows.length };
+    }
+    return {};
+  });
+  __resetViewCountsForTests();
+  useMailStore.setState({ accounts: [{ id: 'a', email: 'me@x.test' }], activeAccountId: 'a', activeMailbox: 'INBOX',
+    unreadOnly: false, unreadKeep: new Set(), selectedEmailId: null, deleteTombstones: new Set(), _cancelSelection: () => {} });
+  useViewStore.setState({ views: [VIEW], counts: {}, unreadCounts: {}, activeViewId: null, activeFolderKey: null, viewFolders: [], unavailableReason: null, loading: false });
+  await views().openView(VIEW, { inbox: true });
+  await settled();
+});
+
+it('lists the unread mail of the whole view, as many as its badge', async () => {
+  expect(uids()).toEqual([1, 2]);
+  useMailStore.getState().toggleUnreadOnly();
+  await settled();
+  expect(uids()).toEqual([2, 3]);
+  expect(views().unreadCounts.v1).toBe(2);
+  expect(views().foundTotal).toBe(2);
+  // The list spans the view, so it is not titled after its Inbox.
+  expect(views().activeFolderKey).toBeNull();
+
+  useMailStore.getState().toggleUnreadOnly();
+  await settled();
+  expect(views().activeFolderKey).toBe('inbox');
+  expect(uids()).toEqual([1, 2]);
+});
+
+it('stays with the badge when a message is read, and keeps the row on screen', async () => {
+  useMailStore.getState().toggleUnreadOnly();
+  await settled();
+  held = held.map(m => (m.uid === 3 ? { ...m, flags: ['\\Seen'] } : m));
+  useMailStore.getState().keepVisibleWhileUnreadFiltered([selectionKey(held[2], useMailStore.getState())]);
+  useSearchStore.setState({ searchResults: shown().map(m => (m.uid === 3 ? { ...m, flags: ['\\Seen'] } : m)) });
+  await views().refreshCounts();
+  await settled();
+  expect(views().unreadCounts.v1).toBe(1);
+  expect(shown().filter(isUnread).map(m => m.uid)).toEqual([2]);
+  expect(uids()).toContain(3);
+
+  // Unread again, in a folder the list never showed before.
+  held = held.map(m => (m.uid === 4 ? { ...m, flags: [] } : m));
+  await views().refreshCounts();
+  await settled();
+  expect(views().unreadCounts.v1).toBe(2);
+  expect(shown().filter(isUnread).map(m => m.uid).sort()).toEqual([2, 4]);
+});
+
+it('keeps a folder the user picked, and filters that', async () => {
+  await views().openViewFolder('archive');
+  await settled();
+  useMailStore.getState().toggleUnreadOnly();
+  await settled();
+  expect(views().activeFolderKey).toBe('archive');
+  expect(uids()).toEqual([3]);
+});
+
+it('opens a view with the filter already on at all of its unread mail', async () => {
+  views().closeView();
+  useMailStore.getState().toggleUnreadOnly();
+  await views().openView(VIEW, { inbox: true });
+  await settled();
+  expect(uids()).toEqual([2, 3]);
+  expect(views().activeFolderKey).toBeNull();
+});

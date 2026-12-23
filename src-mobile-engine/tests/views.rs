@@ -411,3 +411,19 @@ fn the_search_bars_typeahead_offers_senders_then_words() {
     assert!(words.as_array().unwrap().iter().any(|s| s["kind"] == "term" && s["term"] == "invoice"), "{words}");
     assert_eq!(e.rpc("mobile.search.suggest", json!({ "prefix": " ", "accounts": [] })).unwrap(), json!([]));
 }
+
+/// The list's Unread filter over an open view: the view's own query narrowed to unread, so it finds
+/// as many as the view's unread badge says, in every folder of every account.
+#[test]
+fn the_unread_filter_finds_what_the_badge_counts() {
+    let (_tmp, e) = sample();
+    e.rpc("mobile.views.save", json!({ "view": { "id": "v", "name": "V", "icon": "tag", "position": 9, "builtin": null,
+        "def": { "query": "invoice", "excludeMessages": ["one@x"] } } }))
+        .unwrap();
+    let r = eval(&e, json!({ "viewId": "v", "onlyUnread": true }));
+    let badge = e.rpc("mobile.views.counts", json!({})).unwrap()["unread"]["v"].as_u64().unwrap();
+    assert!(badge > 0);
+    assert_eq!(r["total"], badge);
+    assert_eq!(uids(&r).len() as u64, badge);
+    assert!(eval(&e, json!({ "viewId": "v" }))["total"].as_u64().unwrap() > 0);
+}
