@@ -365,7 +365,7 @@ html:where([data-compact-workspace]) {
       overflow: hidden;
       text-overflow: ellipsis;
       font-size: 10px;
-      line-height: 12px;
+      line-height: 15px;
     }
     & .email-action-bar .email-action-button svg {
       width: 17px;
