@@ -136,6 +136,9 @@ html[data-shell=mobile][data-phone-keyboard] {
   & .compose-window .compose-footer button { padding-inline: 6px; min-height: 36px; }
   & [data-testid='compose-main'] > div:first-child { padding: 4px 10px; }
 }
+/* Three buttons leave the list's count little room: it takes a second line, out of the padding. */
+html[data-shell=mobile] .mail-list-summary > [data-testid=email-list-count] { white-space: normal; text-wrap: balance; line-height: 1.2; }
+html[data-shell=mobile] .mail-list-header :has(> .mail-list-summary) { margin-block: -6px; }
 /* The original beside a reply or a forward: side by side where two fit, else below the letter in one
    scroll, with Send in sight. */
 html[data-shell=mobile][data-compact-workspace] .compose-context-aside .reader-thread-heading { padding: 0 16px 8px; }

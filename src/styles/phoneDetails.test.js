@@ -40,3 +40,10 @@ it('keeps the letter in reach with the original shown', () => {
   expect(css).toMatch(/@media \(max-width: 699\.98px\) \{[^@]*:has\(\.compose-context-aside\) \{ overflow-y: auto; \}[^@]*\.compose-footer \{ position: sticky; bottom: 0;/);
   expect(css).toMatch(/\.compose-context-aside \.reader-thread-heading \{ padding: 0 16px 8px; \}/);
 });
+
+it('gives a long list count a second line, in a header no higher for it', () => {
+  // "302 of 673 loaded" ended in "load..." over the list of an open foldable.
+  const phone = read('preview/phone.css');
+  expect(phone).toMatch(/\.mail-list-summary > \[data-testid=email-list-count\] \{ white-space: normal; text-wrap: balance; line-height: 1\.2; \}/);
+  expect(phone).toMatch(/\.mail-list-header :has\(> \.mail-list-summary\) \{ margin-block: -6px; \}/);
+});
