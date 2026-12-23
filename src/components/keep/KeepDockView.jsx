@@ -85,8 +85,16 @@ function usePillDrag(rootRef, onMove, off) {
   // Capture: a pill is a React Aria button in the built apps, and its presses do not bubble here.
   return {
     onPointerDownCapture: event => {
-      if (!isTouch(event.pointerType) || !event.target.closest?.('.keep-bubble')) return;
-      drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moving: false };
+      const pill = event.target.closest?.('.keep-bubble');
+      if (!isTouch(event.pointerType) || !pill) return;
+      const d = { id: event.pointerId, x: event.clientX, y: event.clientY, moving: false };
+      drag.current = d;
+      // The pill's press handling releases the finger, so a quick move off the pill would go to the
+      // page under it. Take it back once that has run.
+      setTimeout(() => {
+        if (drag.current !== d) return;
+        try { pill.setPointerCapture?.(d.id); } catch { /* already lifted */ }
+      });
     },
     onPointerMoveCapture: event => {
       const d = drag.current;

@@ -368,6 +368,18 @@ describe('KeepDockView', () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  // React Aria lets go of the finger as it presses, so a quick first move past the pill's edge
+  // went to whatever lay under it, and the dock stayed.
+  it('a pill holds on to the finger that pressed it, for a drag that leaves it at once', async () => {
+    setup();
+    const pill = lenaBubble();
+    const held = [];
+    pill.setPointerCapture = id => held.push(id);
+    pill.addEventListener('pointerdown', () => held.push('released'));
+    fireEvent.pointerDown(pill.firstElementChild, { pointerType: 'touch', pointerId: 5, clientX: 900, clientY: 300 });
+    await vi.waitFor(() => expect(held).toEqual(['released', 5]), { timeout: 500 });
+  });
+
   it('a finger that barely moves on a pill still taps it', () => {
     const { onMove, onOpen } = setup();
     fireEvent.pointerDown(lenaBubble(), { pointerType: 'touch', clientX: 300, clientY: 300, pointerId: 4 });
