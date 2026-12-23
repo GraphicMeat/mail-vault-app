@@ -151,6 +151,9 @@ struct Arg {
     /// ([`proved_copies`]). One that does not is left where it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     copies: Vec<CopyOf>,
+    /// A `purge`: how many possible copies were left out for want of an id to prove them by.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    unproved: u32,
     /// A `restore`: the bin row it puts back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bin_id: Option<String>,
@@ -159,13 +162,19 @@ struct Arg {
     staged: Option<String>,
 }
 
-/// `uid` is a copy of the message `of_uid` in `of_folder`, by the headers the sender wrote.
+/// `uid` may be a copy of the message `of_uid` in `of_folder` (its generation `of_validity`): by
+/// the server's own id for both (`by_id`), which proves it, or by the headers the sender wrote,
+/// which do not.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 struct CopyOf {
     uid: u32,
     of_folder: String,
     of_uid: u32,
+    #[serde(default)]
+    of_validity: Option<i64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    by_id: bool,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -220,9 +229,17 @@ fn internal(e: impl ToString) -> RpcError {
 }
 
 fn emit_result(shared: &Shared, account: &str, seq: i64, outcome: &str, reason: Option<&str>) {
+    emit_settled(shared, account, seq, outcome, reason, 0);
+}
+
+/// `copies_kept`: possible copies a `purge` left, since nothing proved them (`copiesKept`).
+fn emit_settled(shared: &Shared, account: &str, seq: i64, outcome: &str, reason: Option<&str>, copies_kept: u32) {
     let mut v = json!({ "seq": seq, "accountId": account, "outcome": outcome });
     if let Some(r) = reason {
         v["reason"] = json!(r);
+    }
+    if copies_kept > 0 {
+        v["copiesKept"] = json!(copies_kept);
     }
     shared.emit(ACTION_RESULT, v);
 }
@@ -259,18 +276,19 @@ type Applied = (Option<i64>, usize, Vec<u32>);
 /// `mobile.folder.changed`, wakes replay.
 ///
 /// A `purge` leaves no copy: the message's copies in the account's other folders are queued with it
-/// ([`other_copies`]), each folder an action of its own, after the message's.
+/// ([`other_copies`]), each folder an action of its own, after the message's. A copy its headers
+/// alone name stays listed until it is proved: the sender wrote those.
 pub(crate) fn apply(engine: &Engine, params: Value) -> Result<Value, RpcError> {
-    let copies = match parse::<ApplyParams>(params.clone()) {
+    let (copies, unproved) = match parse::<ApplyParams>(params.clone()) {
         Ok(p) if Kind::parse(&p.kind) == Some(Kind::Purge) => other_copies(engine.shared(), &p).map_err(internal)?,
-        _ => Vec::new(),
+        _ => (Vec::new(), 0),
     };
     let account = params["accountId"].clone();
-    let out = apply_in_folder(engine, params, &[])?;
+    let out = apply_in_folder(engine, params, &[], unproved)?;
     for (folder, copies) in copies {
         for copies in copies.chunks(MAX_UIDS) {
             let uids: Vec<u32> = copies.iter().map(|c| c.uid).collect();
-            if let Err(e) = apply_in_folder(engine, json!({ "accountId": account, "folder": folder, "uids": uids, "kind": "purge" }), copies) {
+            if let Err(e) = apply_in_folder(engine, json!({ "accountId": account, "folder": folder, "uids": uids, "kind": "purge" }), copies, 0) {
                 eprintln!("[actions] purge: copies in another folder were not queued: {e:?}");
             }
         }
@@ -280,13 +298,25 @@ pub(crate) fn apply(engine: &Engine, params: Value) -> Result<Value, RpcError> {
 
 /// What may be the server's copies of these messages in the account's other folders, by folder: the
 /// same Message-ID, sender, subject and date. The sender writes them all, so they only nominate a
-/// copy: it is deleted once its body is the message's ([`proved_copies`]).
-fn other_copies(shared: &Shared, p: &ApplyParams) -> Result<Vec<(String, Vec<CopyOf>)>, crate::db::EngineError> {
-    let Some(folder) = sync::folder_path(shared, &p.account_id, &p.folder)? else { return Ok(Vec::new()) };
+/// copy. Where the server has an id of its own for a message (Gmail), the ids decide: equal ones
+/// prove the copy, unequal ones another message, and a missing one leaves it unproved (counted
+/// second). Elsewhere it is deleted once its body is the message's ([`proved_copies`]). A JMAP
+/// message is one row whatever its mailboxes, so another row is another message.
+fn other_copies(shared: &Shared, p: &ApplyParams) -> Result<(Vec<(String, Vec<CopyOf>)>, u32), crate::db::EngineError> {
+    let nothing = Ok((Vec::new(), 0));
+    let Some(folder) = sync::folder_path(shared, &p.account_id, &p.folder)? else { return nothing };
+    let Some(row) = crate::accounts::load_account(shared, &p.account_id)? else { return nothing };
+    if row.kind == "jmap" {
+        return nothing;
+    }
+    let google = crate::ai::is_google(&row);
     let mut by_folder: std::collections::BTreeMap<String, Vec<CopyOf>> = std::collections::BTreeMap::new();
-    let rows = shared.read(|c| {
+    let mut unproved = HashSet::new();
+    type Found = (String, u32, u32, Option<String>, Option<String>, Option<i64>);
+    let rows: Vec<Found> = shared.read(|c| {
         let mut st = c.prepare(&format!(
-            "SELECT o.folder, o.uid, m.uid FROM messages m JOIN messages o
+            "SELECT o.folder, o.uid, m.uid, o.gm_msgid, m.gm_msgid, (SELECT uid_validity FROM folders WHERE account_id = ?1 AND path = ?2)
+             FROM messages m JOIN messages o
                ON o.account_id = m.account_id AND o.message_id = m.message_id AND o.folder <> m.folder
               AND lower(o.from_address) = lower(m.from_address) AND o.subject = m.subject AND o.date_ms = m.date_ms
              WHERE m.account_id = ?1 AND m.folder = ?2 AND m.uid IN ({}) AND trim(m.message_id, '<> ') <> ''
@@ -294,16 +324,28 @@ fn other_copies(shared: &Shared, p: &ApplyParams) -> Result<Vec<(String, Vec<Cop
             sync::uid_list(&p.uids),
             crate::archive::BASE
         ))?;
-        let rows = st.query_map((&p.account_id, &folder), |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?, r.get::<_, u32>(2)?)))?.collect::<rusqlite::Result<Vec<_>>>();
+        let rows = st.query_map((&p.account_id, &folder), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect();
         rows
     })?;
-    for (at, uid, of_uid) in rows {
-        by_folder.entry(at).or_default().push(CopyOf { uid, of_folder: folder.clone(), of_uid });
+    for (at, uid, of_uid, id, of_id, validity) in rows {
+        let by_id = match (id, of_id) {
+            (Some(a), Some(b)) if a == b => true,
+            (Some(_), Some(_)) => continue,
+            (None, None) if !google => false,
+            _ => {
+                unproved.insert((at, uid));
+                continue;
+            }
+        };
+        // A message only the phone holds is in no generation of the server's.
+        let of_validity = validity.filter(|_| of_uid < crate::archive::BASE);
+        by_folder.entry(at).or_default().push(CopyOf { uid, of_folder: folder.clone(), of_uid, of_validity, by_id });
     }
-    Ok(by_folder.into_iter().collect())
+    let unproved = unproved.iter().filter(|(at, uid)| !by_folder.get(at).is_some_and(|c| c.iter().any(|c| c.uid == *uid))).count();
+    Ok((by_folder.into_iter().collect(), unproved as u32))
 }
 
-fn apply_in_folder(engine: &Engine, params: Value, copies: &[CopyOf]) -> Result<Value, RpcError> {
+fn apply_in_folder(engine: &Engine, params: Value, copies: &[CopyOf], unproved: u32) -> Result<Value, RpcError> {
     let p: ApplyParams = parse(params)?;
     let kind = Kind::parse(&p.kind)
         .filter(|k| *k != Kind::Answered)
@@ -375,13 +417,15 @@ fn apply_in_folder(engine: &Engine, params: Value, copies: &[CopyOf]) -> Result<
             }
             let uids_json = serde_json::to_string(&kept).unwrap_or_default();
             let list = sync::uid_list(&kept);
-            let arg = serde_json::to_string(&Arg { target: target.clone(), uid_validity: validity, copies: copies.to_vec(), ..Arg::default() }).unwrap_or_default();
+            let arg = serde_json::to_string(&Arg { target: target.clone(), uid_validity: validity, copies: copies.to_vec(), unproved, ..Arg::default() }).unwrap_or_default();
             c.execute(
                 "INSERT INTO pending_actions (account_id, folder, uids_json, kind, arg, state, attempts, created_ms)
                  VALUES (?1, ?2, ?3, ?4, ?5, 'queued', 0, ?6)",
                 (&account, &folder, &uids_json, kind.as_str(), &arg, now_ms()),
             )?;
             let seq = c.last_insert_rowid();
+            // Only a proved copy is hidden before the server has it: see `apply`.
+            let list = if copies.is_empty() { list } else { sync::uid_list(&copies.iter().filter(|c| c.by_id).map(|c| c.uid).collect::<Vec<_>>()) };
             let col = kind.column();
             let n = c.execute(
                 &format!(
@@ -663,13 +707,16 @@ struct ReplayState {
     kicked: bool,
     /// Per account: when its head may be tried again, and the delay that got it there.
     retry: HashMap<String, Retry>,
+    /// Accounts whose wait was forgiven since their attempt began: a failure of that attempt, whose
+    /// wait is not set yet, is tried again at once.
+    forgiven: HashSet<String>,
     base: Duration,
     cap: Duration,
 }
 
 impl Default for ReplayState {
     fn default() -> Self {
-        ReplayState { started: false, stop: false, kicked: false, retry: HashMap::new(), base: BACKOFF_BASE, cap: BACKOFF_CAP }
+        ReplayState { started: false, stop: false, kicked: false, retry: HashMap::new(), forgiven: HashSet::new(), base: BACKOFF_BASE, cap: BACKOFF_CAP }
     }
 }
 
@@ -706,6 +753,7 @@ impl Replay {
         }
         if let Some(a) = account {
             st.retry.remove(a);
+            st.forgiven.insert(a.to_string());
         }
         st.kicked = true;
         self.queue.cv.notify_all();
@@ -714,7 +762,12 @@ impl Replay {
     /// Every account tries again now, its backoff forgotten: the network changed (a permanent
     /// delete held for the network may go, and a failure of the old network says nothing).
     pub(crate) fn retry_all(&self, shared: &Arc<Shared>) {
-        lock(&self.queue.state).retry.clear();
+        {
+            let pending = pending_accounts(shared);
+            let mut st = lock(&self.queue.state);
+            st.retry.clear();
+            st.forgiven.extend(pending);
+        }
         self.wake(shared, None);
     }
 
@@ -780,8 +833,12 @@ fn run(queue: Arc<Queue>, shared: Arc<Shared>) {
                 .collect()
         };
         for account in &ready {
-            if shared.is_closing() || lock(&queue.state).stop {
-                return;
+            {
+                let mut st = lock(&queue.state);
+                if shared.is_closing() || st.stop {
+                    return;
+                }
+                st.forgiven.remove(account);
             }
             let out = replay_account(&shared, account);
             let mut st = lock(&queue.state);
@@ -789,6 +846,7 @@ fn run(queue: Arc<Queue>, shared: Arc<Shared>) {
                 Ok(()) => {
                     st.retry.remove(account);
                 }
+                Err(_) if st.forgiven.remove(account) => {}
                 Err(_) => {
                     let failures = st.retry.get(account).map_or(0, |r| r.failures).saturating_add(1);
                     let delay = RetryPolicy::new(st.base, st.cap, None).next_delay(failures);
@@ -914,7 +972,8 @@ struct Remap {
 enum Outcome {
     /// Done on the server. `gone`: uids the server no longer had (skipped).
     /// `kept`: uids the action was not done for and never will be (left where they were).
-    Done { gone: Vec<u32>, remap: Option<Remap>, kept: Vec<u32> },
+    /// `unproved`: possible copies among them that nothing proved or disproved, to tell the user.
+    Done { gone: Vec<u32>, remap: Option<Remap>, kept: Vec<u32>, unproved: u32 },
     /// Not done and never will be. `uids_gone`: the uids are proven absent from the folder, so
     /// their rows go too; otherwise the action's overrides are withdrawn.
     Dropped { reason: Reason, uids_gone: bool },
@@ -1051,12 +1110,11 @@ fn run_action(shared: &Shared, backend: &mut dyn Backend, account: &str, a: &Jou
     } else {
         (std::borrow::Cow::Borrowed(a), None)
     };
-    let Proved { a, gone: lost, kept: unproved } = proved_copies(shared, account, a.into_owned());
-    if a.uids.is_empty() {
-        return Ok(match unproved.is_empty() {
-            true => Outcome::Dropped { reason: Reason::Gone, uids_gone: true },
-            false => Outcome::Done { gone: lost, remap: None, kept: unproved },
-        });
+    let of_copies = !a.arg.copies.is_empty();
+    let Proved { a, gone: lost, kept: others, unproved } = proved_copies(shared, account, a.into_owned());
+    // Copies that left with their message (Gmail's labels) are done, not lost.
+    if of_copies && a.uids.is_empty() {
+        return Ok(Outcome::Done { gone: lost, remap: None, kept: others, unproved });
     }
     let a: &Journaled = &a;
     let mut before_wire = || mark_sent(shared, account, a);
@@ -1067,15 +1125,16 @@ fn run_action(shared: &Shared, backend: &mut dyn Backend, account: &str, a: &Jou
                 gone
             },
             kept: {
-                kept.extend(unproved);
+                kept.extend(others);
                 kept
             },
+            unproved,
             remap: moved.map(|m| Remap { target: target.unwrap_or_default().to_string(), pairs: m.pairs, validity: m.uid_validity }),
         },
         // A move or delete that went on the wire before, and every uid has left the source: the
         // server did it, and only the reply was lost (the engine died or the link dropped).
-        ApplyOutcome::NonePresent if !unproved.is_empty() => Outcome::Done { gone: Vec::new(), remap: None, kept: unproved },
-        ApplyOutcome::NonePresent if kind.hides() && a.arg.sent => Outcome::Done { gone: Vec::new(), remap: None, kept: Vec::new() },
+        ApplyOutcome::NonePresent if of_copies => Outcome::Done { gone: Vec::new(), remap: None, kept: others, unproved },
+        ApplyOutcome::NonePresent if kind.hides() && a.arg.sent => Outcome::Done { gone: Vec::new(), remap: None, kept: Vec::new(), unproved },
         ApplyOutcome::NonePresent => Outcome::Dropped { reason: Reason::Gone, uids_gone: true },
         ApplyOutcome::FolderGone => Outcome::Dropped { reason: Reason::FolderGone, uids_gone: false },
         // Another generation: the journaled uids name other messages, or none.
@@ -1091,32 +1150,51 @@ fn run_action(shared: &Shared, backend: &mut dyn Backend, account: &str, a: &Jou
 }
 
 /// A purge of copies after [`proved_copies`]: what is left to delete, the uids the server no longer
-/// has, and those left where they are.
+/// has, and those left where they are, with how many of them may be copies all the same.
 struct Proved {
     a: Journaled,
     gone: Vec<u32>,
     kept: Vec<u32>,
+    unproved: u32,
 }
 
-/// A copy in another folder goes only when its body is the body of the message it is a copy of: the
-/// bin holds both by now, that message's from its own delete (journaled first) and the copy's from
-/// [`capture_delete`]. Without either there is no proof, so the copy stays (and its bin row goes).
+/// A copy in another folder goes only when the server's id says it is one (`CopyOf::by_id`), or
+/// its body is the body of the message it is a copy of: the bin holds both by now, that message's
+/// from its own delete (journaled first) and the copy's from [`capture_delete`]. Each is looked up
+/// in the generation it was deleted from, and the copy's only among the rows this action made: a
+/// reused uid finds another message's row. Without both there is no proof, and an empty body is
+/// every empty message's: the copy stays (and the bin row made for it goes).
 fn proved_copies(shared: &Shared, account: &str, mut a: Journaled) -> Proved {
-    let (mut gone, mut kept) = (Vec::new(), Vec::new());
+    let (mut gone, mut kept, mut unproved) = (Vec::new(), Vec::new(), a.arg.unproved);
     if a.arg.copies.is_empty() {
-        return Proved { a, gone, kept };
+        return Proved { a, gone, kept, unproved };
     }
-    let body = |raw: Option<Vec<u8>>| raw.and_then(|raw| mailvault_core::maildir::body_of(&raw).map(<[u8]>::to_vec));
-    let binned = |folder: &str, uid: u32| crate::bin::bytes_of(shared, account, folder, uid);
+    use mailvault_core::maildir::{body_of, same_body};
     for uid in std::mem::take(&mut a.uids) {
-        let Some((id, raw)) = binned(&a.folder, uid) else {
+        let captured = crate::bin::bytes_of(shared, account, &a.folder, a.arg.uid_validity, uid).filter(|(id, _)| a.arg.bin.contains(id));
+        let Some((id, raw)) = captured else {
             // The bin took nothing: the server no longer has it, or there is no bin to prove by.
-            if shared.data_dir().is_some() { &mut gone } else { &mut kept }.push(uid);
+            if shared.data_dir().is_some() {
+                gone.push(uid);
+            } else {
+                kept.push(uid);
+                unproved += 1;
+            }
             continue;
         };
-        let held = body(raw);
-        let same = held.is_some()
-            && a.arg.copies.iter().any(|c| c.uid == uid && binned(&c.of_folder, c.of_uid).is_some_and(|(_, of)| body(of) == held));
+        // Of another message only when every body it was compared with is another.
+        let (mut same, mut other) = (false, true);
+        for c in a.arg.copies.iter().filter(|c| c.uid == uid) {
+            let of = || crate::bin::bytes_of(shared, account, &c.of_folder, c.of_validity, c.of_uid).and_then(|(_, raw)| raw);
+            same |= c.by_id;
+            match (raw.as_deref(), if same { None } else { of() }) {
+                (Some(raw), Some(of)) => {
+                    same |= same_body(raw, &of);
+                    other &= body_of(raw) != body_of(&of);
+                }
+                _ => other = false,
+            }
+        }
         if same {
             a.uids.push(uid);
             continue;
@@ -1124,8 +1202,9 @@ fn proved_copies(shared: &Shared, account: &str, mut a: Journaled) -> Proved {
         shared.log(&format!("[actions] {account} seq {}: uid {uid} is not proved to be a copy; left alone", a.seq));
         crate::bin::remove(shared, &id);
         kept.push(uid);
+        unproved += u32::from(!other);
     }
-    Proved { a, gone, kept }
+    Proved { a, gone, kept, unproved }
 }
 
 /// The bin's side of a delete (`bin.rs`): what the delete will do (its plan), the bin rows for its
@@ -1204,7 +1283,7 @@ fn release_captures(shared: &Shared, arg: &Arg) {
 /// and date (`Backend::find_by_sender`, checked by `same_message`), and uploads again when it is
 /// not found or cannot be looked for: never "done" without a confirmed copy on the server.
 fn run_restore(shared: &Shared, backend: &mut dyn Backend, account: &str, a: &Journaled) -> Result<Outcome, Fail> {
-    let done = Outcome::Done { gone: Vec::new(), remap: None, kept: Vec::new() };
+    let done = Outcome::Done { gone: Vec::new(), remap: None, kept: Vec::new(), unproved: 0 };
     let Some(row) = a.arg.bin_id.as_deref().and_then(|id| crate::bin::get(shared, id)) else {
         return Ok(Outcome::Dropped { reason: Reason::Gone, uids_gone: false });
     };
@@ -1446,7 +1525,7 @@ fn record(shared: &Shared, account: &str, a: &Journaled, outcome: Outcome) -> Re
         Outcome::Refused(why) => refuse(shared, account, a, &why).map(|_| ()),
         Outcome::Held(code) => hold(shared, account, a, code),
         Outcome::Partial { done, gone, remap, .. } => record_partial(shared, account, a, &done, &gone, &remap),
-        Outcome::Done { gone, remap, kept } => {
+        Outcome::Done { gone, remap, kept, unproved } => {
             // What leaves the folder here.
             let doomed: Vec<u32> = if kind.is_some_and(Kind::hides) { a.uids.iter().copied().filter(|u| !kept.contains(u)).collect() } else { gone.clone() };
             let gen = shared.list_gen(account, &a.folder)? + 1;
@@ -1507,7 +1586,7 @@ fn record(shared: &Shared, account: &str, a: &Journaled, outcome: Outcome) -> Re
                 _ => Ok(()),
             };
             let out = moved.and_then(|()| remove_rows(shared, account, &a.folder, &doomed));
-            emit_result(shared, account, a.seq, "done", None);
+            emit_settled(shared, account, a.seq, "done", None, unproved);
             out
         }
         Outcome::Dropped { reason, uids_gone } => {

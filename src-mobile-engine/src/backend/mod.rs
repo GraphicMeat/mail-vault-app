@@ -461,6 +461,15 @@ pub(crate) trait Backend: Send {
     fn pass_done(&mut self, _folder: &str) -> Result<(), Fail> {
         Ok(())
     }
+    /// Whether the server gives a message an id of its own that every folder's copy carries and a
+    /// replica does not (Gmail's `X-GM-MSGID`).
+    fn has_message_ids(&mut self) -> bool {
+        false
+    }
+    /// Those ids for `uids` of `folder`, in its generation; a uid with none is left out.
+    fn message_ids(&mut self, _folder: &FolderRow, _uids: &[u32]) -> Result<Vec<(u32, String)>, Fail> {
+        Ok(Vec::new())
+    }
     /// A follow-up's server check (plan 4 Task 9): is there a reply to `row`'s message from
     /// someone other than `own`, and failing that, where is its Sent copy? `cache_miss`: the
     /// local check read the account's rows and found no answer, so a server that refuses every

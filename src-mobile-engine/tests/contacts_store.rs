@@ -65,11 +65,11 @@ fn rows(c: &Connection, table: &str) -> i64 {
 }
 
 #[test]
-fn the_store_is_schema_11() {
+fn the_store_is_the_newest_schema() {
     let tmp = tempfile::tempdir().unwrap();
     drop(open(tmp.path()));
     let v: i64 = raw(tmp.path()).query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(v, 13);
+    assert_eq!(v, i64::from(mailvault_mobile_engine::SCHEMA_VERSION));
 }
 
 /// A contact appears with the first message from the address, keeps the newest name and date,
@@ -160,7 +160,7 @@ fn the_step_to_11_backfills_the_mail_already_held() {
         for t in triggers {
             c.execute_batch(&format!("DROP TRIGGER {t};")).unwrap();
         }
-        c.execute_batch("DROP TABLE IF EXISTS contacts; DROP TABLE IF EXISTS message_addr; PRAGMA user_version = 10;").unwrap();
+        c.execute_batch("DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid; DROP TABLE IF EXISTS contacts; DROP TABLE IF EXISTS message_addr; PRAGMA user_version = 10;").unwrap();
     }
     let e = open(tmp.path());
     let c = raw(tmp.path());
@@ -343,7 +343,7 @@ fn the_step_to_11_indexes_100k_messages_in_seconds() {
         for t in triggers {
             c.execute_batch(&format!("DROP TRIGGER {t};")).unwrap();
         }
-        c.execute_batch("DROP TABLE IF EXISTS contacts; DROP TABLE IF EXISTS message_addr; PRAGMA user_version = 10;").unwrap();
+        c.execute_batch("DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid; DROP TABLE IF EXISTS contacts; DROP TABLE IF EXISTS message_addr; PRAGMA user_version = 10;").unwrap();
         seed_many(&c, n, 400, 997);
     }
     let t = Instant::now();

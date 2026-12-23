@@ -704,6 +704,19 @@ impl Backend for ImapBackend {
         })
     }
 
+    fn has_message_ids(&mut self) -> bool {
+        // Filled at sign-in from the server's CAPABILITY.
+        block_on(self.pool.has_capability(&self.config, "X-GM-EXT-1"))
+    }
+
+    fn message_ids(&mut self, folder: &FolderRow, uids: &[u32]) -> Result<Vec<(u32, String)>, Fail> {
+        self.step(async |session| {
+            let (got, rows) = abd_cmds::list_rows_in_generation(session, &folder.path, uids, true, false).await?;
+            check_validity(got, folder)?;
+            Ok(rows.into_iter().filter_map(|r| Some((r.uid, r.gm_msgid?.to_string()))).collect())
+        })
+    }
+
     fn wait_for_change(&mut self, folder: &FolderRow, watch: &Watch) -> Result<Change, Fail> {
         if self.session.is_none() {
             return Err(Fail::Code(Code::HostUnreachable, "the IMAP session ended".into()));

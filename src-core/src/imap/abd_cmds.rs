@@ -272,7 +272,19 @@ pub async fn list_rows(
     if uids.is_empty() {
         return Ok(Vec::new());
     }
-    select_mailbox(session, mailbox).await?;
+    Ok(list_rows_in_generation(session, mailbox, uids, gmail, with_labels).await?.1)
+}
+
+/// [`list_rows`] with the UIDVALIDITY of the SELECT that gave the uids their
+/// meaning.
+pub async fn list_rows_in_generation(
+    session: &mut ImapSession,
+    mailbox: &str,
+    uids: &[u32],
+    gmail: bool,
+    with_labels: bool,
+) -> Result<(Option<u32>, Vec<ListedRow>), String> {
+    let validity = select_mailbox(session, mailbox).await?.uid_validity;
     let mut spec = String::from("(UID INTERNALDATE RFC822.SIZE");
     if gmail {
         spec.push_str(" X-GM-MSGID");
@@ -312,7 +324,7 @@ pub async fn list_rows(
     }
     rows.sort_unstable_by_key(|r| r.uid);
     rows.dedup_by_key(|r| r.uid);
-    Ok(rows)
+    Ok((validity, rows))
 }
 
 /// Message-IDs (normalized, no angle brackets) for `uids`, 500 per command.

@@ -553,6 +553,12 @@ pub fn body_of(raw: &[u8]) -> Option<&[u8]> {
     Some(&raw[at..])
 }
 
+/// Whether two messages hold one body. An empty one, or none, is every
+/// contentless message's body: it proves nothing.
+pub fn same_body(a: &[u8], b: &[u8]) -> bool {
+    matches!((body_of(a), body_of(b)), (Some(a), Some(b)) if a == b && !a.trim_ascii().is_empty())
+}
+
 /// Whether two Message-IDs can name the same message: unless BOTH sides carry
 /// an id (after [`normalize_message_id`]; a blank one is none) and the two
 /// differ, they can. Uids restart after a UIDVALIDITY change, so a uid alone can

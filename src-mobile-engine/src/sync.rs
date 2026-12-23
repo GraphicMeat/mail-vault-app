@@ -1497,7 +1497,39 @@ fn sync_folder_pass(
     })?;
     backend.pass_done(folder)?;
     shared.pass_completed(account, folder, at);
+    match fill_message_ids(shared, backend, account, &here, stop) {
+        // The list is complete without them; the next pass asks again.
+        Err(Fail::Code(_, why)) => shared.log(&format!("[sync] {account}: reading message ids: {why}")),
+        out => out?,
+    }
     Ok((unseen, total))
+}
+
+/// Reads the server's own message ids (`Backend::message_ids`) of the held rows that have none
+/// yet, last of a pass: no list waits for them.
+fn fill_message_ids(shared: &Shared, backend: &mut dyn Backend, account: &str, here: &FolderRow, stop: &dyn Fn() -> bool) -> Result<(), Fail> {
+    if !backend.has_message_ids() {
+        return Ok(());
+    }
+    let folder = here.path.as_str();
+    let uids: Vec<u32> = shared.read(|c| {
+        let mut st = c.prepare_cached(
+            "SELECT uid FROM messages WHERE account_id = ?1 AND folder = ?2 AND uid < 3221225472 AND gm_msgid IS NULL ORDER BY uid DESC",
+        )?;
+        let rows = st.query_map((account, folder), |r| r.get(0))?.collect();
+        rows
+    })?;
+    for chunk in uids.chunks(BATCH) {
+        go_on(shared, stop)?;
+        let ids = backend.message_ids(here, chunk)?;
+        for part in ids.chunks(MESSAGE_ROWS) {
+            write_for(shared, account, |c| {
+                let mut st = c.prepare_cached("UPDATE messages SET gm_msgid = ?4 WHERE account_id = ?1 AND folder = ?2 AND uid = ?3")?;
+                part.iter().try_for_each(|(uid, id)| st.execute((account, folder, *uid, id)).map(|_| ()))
+            })?;
+        }
+    }
+    Ok(())
 }
 
 /// Fetches and stores the headers of `chunk`, outside any transaction and then in short ones.

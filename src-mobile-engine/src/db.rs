@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub const DB_FILE: &str = "mobile.db";
-pub const SCHEMA_VERSION: u32 = 13;
+pub const SCHEMA_VERSION: u32 = 14;
 const READERS: usize = 2;
 /// The longest a bulk writer waits for waiting taps to go first ([`Shared::let_writers_in`]).
 const LET_IN_MAX: std::time::Duration = std::time::Duration::from_millis(20);
@@ -260,6 +260,14 @@ UPDATE messages SET seen = local_seen
  WHERE local_seen IS NOT NULL AND local_seen <> seen
    AND NOT EXISTS (SELECT 1 FROM pending_actions p, json_each(p.uids_json) j
                    WHERE p.account_id = messages.account_id AND p.folder = messages.folder AND j.value = messages.uid);
+";
+
+/// Schema 13 to 14, the message's own id at Gmail (`X-GM-MSGID`): one in every label, and another
+/// for a replica a sender mails again. Read by the sync (`sync::fill_message_ids`); NULL until
+/// then, and on every other server.
+const V13_TO_V14: &str = "
+ALTER TABLE messages ADD COLUMN gm_msgid TEXT;
+CREATE INDEX IF NOT EXISTS messages_gm_msgid ON messages (account_id, gm_msgid) WHERE gm_msgid IS NOT NULL;
 ";
 
 /// Every table any schema version created; a rebuild drops them all (their indexes go with them).
@@ -858,6 +866,9 @@ fn try_open(path: &Path, rebuilt: bool) -> Result<Db, OpenFail> {
         }
         if found < 13 {
             tx.execute_batch(V12_TO_V13)?;
+        }
+        if found < 14 {
+            tx.execute_batch(V13_TO_V14)?;
         }
         // In the same transaction, so a crash cannot leave a new store without it (a later open
         // would take it for one from before the setting). A new file (version 0) is a new install,

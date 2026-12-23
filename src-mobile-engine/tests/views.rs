@@ -494,11 +494,14 @@ fn a_message_in_two_folders_counts_once() {
     assert_eq!((&counts["counts"]["v"], &counts["unread"]["v"]), (&json!(4), &json!(3)), "{counts}");
 }
 
-/// Gmail takes a deleted message out of every label at once: no copy steps in for it. A moved one
-/// stays in the mailbox, and on another server a copy is a message of its own.
+/// Gmail takes a deleted message out of every label at once: no copy steps in for it. A copy is
+/// what Gmail gave the same id: a message with the same headers and another id, or none read yet,
+/// stays listed (its sender could have written them). A moved one stays in the mailbox, and on
+/// another server a copy is a message of its own.
 #[test]
 fn no_label_copy_steps_in_for_a_deleted_gmail_message() {
-    for (host, kind, listed) in [("imap.gmail.com", "delete", vec![]), ("imap.gmail.com", "move", vec![11]), ("imap.example.test", "delete", vec![11])] {
+    let (own, other) = (Some("77"), Some("78"));
+    for (one, copy, kind, listed) in [(own, own, "delete", vec![]), (own, other, "delete", vec![11]), (own, None, "delete", vec![11]), (own, own, "move", vec![11]), (None, None, "delete", vec![11])] {
         let (_tmp, e) = seeded_then(
             &[("acc_a", "imap")],
             &[("acc_a", "INBOX", None), ("acc_a", "All Mail", None), ("acc_a", "Work", None)],
@@ -507,8 +510,7 @@ fn no_label_copy_steps_in_for_a_deleted_gmail_message() {
                 ("acc_a", "All Mail", 11, "one", "ann@friends.test", 2, false, false, false, "<one@x>"),
             ],
             |c| {
-                c.execute("UPDATE accounts SET imap_host = ?1", [host]).unwrap();
-                c.execute("UPDATE messages SET date_ms = ?1", [now_ms() - DAY]).unwrap();
+                c.execute("UPDATE messages SET date_ms = ?1, gm_msgid = CASE folder WHEN 'INBOX' THEN ?2 ELSE ?3 END", (now_ms() - DAY, one, copy)).unwrap();
             },
         );
         // No server to reach: the action stays queued.
@@ -518,7 +520,7 @@ fn no_label_copy_steps_in_for_a_deleted_gmail_message() {
         }
         e.rpc("mobile.actions.apply", action).unwrap();
         let r = eval(&e, json!({ "def": {} }));
-        assert_eq!(uids(&r).into_iter().map(|(_, u)| u).collect::<Vec<_>>(), listed, "{kind} on {host}: {r}");
+        assert_eq!(uids(&r).into_iter().map(|(_, u)| u).collect::<Vec<_>>(), listed, "{kind} {one:?} {copy:?}: {r}");
         assert_eq!(r["total"], listed.len());
     }
 }

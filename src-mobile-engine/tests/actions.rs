@@ -219,6 +219,10 @@ impl Fixture {
         self.page("INBOX")["rows"].as_array().unwrap().iter().find(|r| r["uid"] == uid).cloned()
     }
 
+    fn db(&self) -> rusqlite::Connection {
+        rusqlite::Connection::open(self.tmp.path().join("mobile.db")).unwrap()
+    }
+
     fn uids(&self, folder: &str) -> Vec<i64> {
         self.page(folder)["rows"].as_array().unwrap().iter().map(|r| r["uid"].as_i64().unwrap()).collect()
     }
@@ -515,7 +519,6 @@ fn a_purge_takes_the_copies_in_other_folders() {
         f.sync(folder);
     }
     f.apply("purge", "INBOX", &[1], None);
-    assert_eq!((f.uids("INBOX"), f.uids("Work"), f.uids("Other"), f.uids("Trash")), (vec![2], vec![8], vec![9], vec![]), "hidden at once, everywhere");
     let left = |folder: &str| server.state().find(folder).unwrap().messages.iter().map(|m| m.uid).collect::<Vec<_>>();
     let until = std::time::Instant::now() + Duration::from_secs(10);
     while !f.pending().is_empty() && std::time::Instant::now() < until {
@@ -576,6 +579,150 @@ fn a_purge_keeps_a_copy_it_has_nothing_to_compare_with() {
     }
     assert_eq!(server.state().find("Work").unwrap().messages.len(), 1);
     assert_eq!((f.uids("INBOX"), f.uids("Work")), (vec![], vec![7]));
+    told_kept(&f, 1);
+}
+
+fn left(server: &MockImap, folder: &str) -> Vec<u32> {
+    server.state().find(folder).map(|m| m.messages.iter().map(|m| m.uid).collect()).unwrap_or_default()
+}
+
+/// Copies a purge kept for want of proof, as the results told them. A result goes out after its
+/// journal row is gone: `want` is waited for.
+fn told_kept(f: &Fixture, want: i64) {
+    let told = || f.events.all().iter().filter(|(n, _)| n == "mobile.action.result").filter_map(|(_, v)| v["copiesKept"].as_i64()).sum::<i64>();
+    let until = Instant::now() + Duration::from_secs(if want == 0 { 0 } else { 5 });
+    while told() != want && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(told(), want, "copies told as kept");
+}
+
+/// Gmail gives a message one id in every label and another to a replica sent again byte for byte:
+/// the ids decide, bodies are not asked (SEC4). The ids come with the sync, for rows held before
+/// it too.
+#[test]
+fn a_purge_on_gmail_goes_by_its_message_ids() {
+    use mock_imap::state::{GmailMsg, GMAIL_ALL_MAIL};
+    let at = (now_ms() / DAY - 2) * DAY;
+    let raw = String::from_utf8(msg_at(1, "m1", at).raw).unwrap();
+    let gmail = |labels: &[&str]| GmailMsg::new(raw.clone()).labels(labels).internal_ms(at);
+    let server = MockImap::start(Scenario::gmail().gmail_message(gmail(&["\\Inbox", "Work"])).gmail_message(gmail(&["Bank"])));
+    let f = setup(&server);
+    for folder in [None, Some("Work"), Some("Bank"), Some(GMAIL_ALL_MAIL)] {
+        f.sync(folder);
+    }
+    f.db().execute("UPDATE messages SET gm_msgid = NULL WHERE folder = 'Work'", []).unwrap();
+    f.sync(Some("Work"));
+    f.apply("purge", "INBOX", &[1], None);
+    assert_eq!((f.uids("Work"), f.uids("Bank"), f.uids(GMAIL_ALL_MAIL)), (vec![], vec![1], vec![2]), "the replica is never hidden");
+    f.wait_pending_empty();
+    assert_eq!((left(&server, "Work"), left(&server, "Bank")), (vec![], vec![1]));
+    assert!(left(&server, GMAIL_ALL_MAIL).contains(&2), "the replica stays");
+    told_kept(&f, 0);
+    let dropped = f.events.all().iter().filter(|(n, v)| n == "mobile.action.result" && v["outcome"] == "dropped").count();
+    assert_eq!(dropped, 0, "a label that went with the message is no failure to tell of");
+}
+
+/// A Gmail row whose id no sync has read yet proves nothing: the copy stays, and is told.
+#[test]
+fn a_gmail_copy_without_its_id_is_kept_and_told() {
+    use mock_imap::state::GmailMsg;
+    let at = (now_ms() / DAY - 2) * DAY;
+    let raw = String::from_utf8(msg_at(1, "m1", at).raw).unwrap();
+    let gmail = |labels: &[&str]| GmailMsg::new(raw.clone()).labels(labels).internal_ms(at);
+    let server = MockImap::start(Scenario::gmail().gmail_message(gmail(&["\\Inbox"])).gmail_message(gmail(&["Bank"])));
+    let f = setup(&server);
+    f.sync(None);
+    f.sync(Some("Bank"));
+    f.db().execute("UPDATE messages SET gm_msgid = NULL WHERE folder = 'Bank'", []).unwrap();
+    f.apply("purge", "INBOX", &[1], None);
+    f.wait_pending_empty();
+    assert_eq!((left(&server, "Bank"), f.uids("Bank")), (vec![1], vec![1]));
+    told_kept(&f, 1);
+}
+
+/// Two messages with nothing under their headers have equal bodies whatever they are (SEC9).
+#[test]
+fn two_empty_bodies_prove_no_copy() {
+    let at = (now_ms() / DAY - 2) * DAY;
+    let raw = String::from_utf8(msg_at(1, "m1", at).raw).unwrap();
+    let head = raw.replace("\r\n", "\n").split_once("\n\n").unwrap().0.replace('\n', "\r\n");
+    let empty = |uid: u32| Message::new(uid, format!("{head}\r\n\r\n")).with_internal_ms(at);
+    let server = MockImap::start(
+        Scenario::new().mailbox(mailbox("INBOX", &[], vec![empty(1)])).mailbox(mailbox("Work", &[], vec![empty(7)])).mailbox(mailbox("Trash", &["\\Trash"], vec![])),
+    );
+    let f = setup(&server);
+    f.sync(None);
+    f.sync(Some("Work"));
+    f.apply("purge", "INBOX", &[1], None);
+    f.wait_pending_empty();
+    assert_eq!((left(&server, "INBOX"), left(&server, "Work"), f.uids("Work")), (vec![], vec![7], vec![7]));
+    told_kept(&f, 1);
+}
+
+/// Until a possible copy is proved to be one it stays listed: with no server to ask, deleting a
+/// forged twin hides the forged twin (SEC5).
+#[test]
+fn a_queued_purge_hides_no_possible_copy() {
+    let at = (now_ms() / DAY - 2) * DAY;
+    let copy = |uid: u32| Message::new(uid, String::from_utf8(msg_at(1, "m1", at).raw).unwrap()).with_internal_ms(at);
+    let server = MockImap::start(
+        Scenario::new().mailbox(mailbox("INBOX", &[], vec![copy(1)])).mailbox(mailbox("Work", &[], vec![copy(7)])).mailbox(mailbox("Trash", &["\\Trash"], vec![])),
+    );
+    let f = setup(&server);
+    f.sync(None);
+    f.sync(Some("Work"));
+    drop(server);
+    f.apply("purge", "INBOX", &[1], None);
+    assert_eq!((f.uids("INBOX"), f.uids("Work")), (vec![], vec![7]));
+    assert_eq!(f.pending().len(), 2);
+}
+
+/// The server will not hand the copy over: nothing to compare, so it stays, there and in the list.
+#[test]
+fn a_purge_keeps_a_copy_it_cannot_read() {
+    let at = (now_ms() / DAY - 2) * DAY;
+    let copy = |uid: u32| Message::new(uid, String::from_utf8(msg_at(1, "m1", at).raw).unwrap()).with_internal_ms(at);
+    let holding = || {
+        Scenario::new().mailbox(mailbox("INBOX", &[], vec![copy(1)])).mailbox(mailbox("Work", &[], vec![copy(7)])).mailbox(mailbox("Trash", &["\\Trash"], vec![]))
+    };
+    let server = MockImap::start(holding());
+    let f = setup(&server);
+    f.sync(None);
+    f.sync(Some("Work"));
+    server.reset_scenario(holding().fault(Trigger::OnCommandWith("FETCH".into(), "7 (UID FLAGS INTERNALDATE BODY.PEEK[])".into()), Action::RespondRaw("{tag} NO not this one\r\n".into())));
+    f.apply("purge", "INBOX", &[1], None);
+    f.wait_pending_empty();
+    assert_eq!((left(&server, "INBOX"), left(&server, "Work"), f.uids("Work")), (vec![], vec![7], vec![7]));
+}
+
+/// A recovery copy of another message, kept when the folder's uids meant something else: a purge
+/// that finds it under the same uid neither compares with it nor takes it out (SEC7).
+#[test]
+fn a_purge_leaves_a_recovery_copy_of_another_generation() {
+    let at = (now_ms() / DAY - 2) * DAY;
+    let copy = |uid: u32| Message::new(uid, String::from_utf8(msg_at(1, "m1", at).raw).unwrap()).with_internal_ms(at);
+    let holding = |work: Vec<Message>, validity: u32| {
+        Scenario::new()
+            .mailbox(mailbox("INBOX", &[], vec![copy(1)]))
+            .mailbox(mailbox("Work", &[], work).with_uid_validity(validity))
+            .mailbox(mailbox("Trash", &["\\Trash"], vec![]))
+    };
+    let server = MockImap::start(holding(vec![msg(7, "unrelated", 3)], 1));
+    let f = setup(&server);
+    f.sync(None);
+    f.sync(Some("Work"));
+    f.apply("purge", "Work", &[7], None);
+    f.wait_pending_empty();
+    let kept = || f.engine.rpc("mobile.deleted.list", json!({})).unwrap()["rows"].as_array().unwrap().iter().filter(|r| r["row"]["subject"] == "unrelated").count();
+    assert_eq!(kept(), 1);
+    // The folder is made anew, and its uid 7 leaves the server before the purge asks for it.
+    server.reset_scenario(holding(vec![copy(7)], 2));
+    f.sync(Some("Work"));
+    server.mutate(|s| s.find_mut("Work").unwrap().expunge(&[7], false));
+    f.apply("purge", "INBOX", &[1], None);
+    f.wait_pending_empty();
+    assert_eq!(kept(), 1, "the recovery copy is still there");
 }
 
 /// A server without SPECIAL-USE: Trash is found by name, as core's delete finds it. A delete there
@@ -1425,6 +1572,27 @@ fn discard_gives_up_an_action_and_shows_the_row_again() {
     uids.sort();
     assert_eq!(uids, [1, 2]);
     assert!(server.state().find("INBOX").unwrap().by_uid(1).is_some());
+}
+
+/// Asked again while an attempt is failing: the wait after that failure is forgiven too.
+#[test]
+fn a_retry_asked_during_a_failing_attempt_is_not_lost() {
+    let server = MockImap::start(scenario(&[1, 2]));
+    let f = setup(&server);
+    f.sync(None);
+    let slow_refusal = scenario(&[1, 2]).fault(Trigger::OnConnect, Action::Delay(Duration::from_millis(900))).fault(Trigger::OnConnect, Action::DropConnection);
+    server.reset_scenario(slow_refusal);
+    let from = f.events.len();
+    let seq = f.apply("seen", "INBOX", &[1], None);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(f.events.len(), from + 1, "the attempt is still out: only the list's own change so far");
+    // The server is well again; the attempt under way fails all the same.
+    server.reset_scenario(scenario(&[1, 2]));
+    let t0 = Instant::now();
+    f.engine.rpc("mobile.actions.retry", json!({ "accountId": f.account })).unwrap();
+    assert_eq!(f.events.final_result(seq)["outcome"], "done");
+    let took = t0.elapsed();
+    assert!(took < Duration::from_secs(4), "retry waited {took:?}");
 }
 
 /// Retry now: an action waiting out its backoff after a failure is tried at once.

@@ -102,10 +102,9 @@ pub struct SearchIndexState {
     pub(crate) destroy_generation: AtomicU64,
     pub(crate) rebuild_pending: AtomicBool,
     pub(crate) interrupt: AtomicBool,
-    /// The deleted messages a view was asked to leave out, by (account, mailbox,
-    /// uid): known here still once the index has dropped their own rows
-    /// (`gone_messages`).
-    gone_seen: Mutex<std::collections::HashMap<(String, String, u32), core::query::GoneMessage>>,
+    /// By a deleted message a view was asked to leave out (account, mailbox,
+    /// uid): its copies in other folders, proved (`views::hide_label_copies`).
+    pub(crate) gone_copies: Mutex<std::collections::HashMap<(String, String, u32), GoneCopies>>,
     /// When the user last acted (`is_foreground_method`), as ms since `epoch` + 1; 0 = never.
     pub(crate) last_foreground: AtomicU64,
     epoch: Instant,
@@ -134,6 +133,14 @@ pub struct SearchIndexState {
     pub(crate) lookup_holds: AtomicUsize,
 }
 
+/// What `views::hide_label_copies` knows of one deleted message.
+pub(crate) enum GoneCopies {
+    /// The proof runs since then.
+    Asked(Instant),
+    /// `(mailbox, uid)` of each proved copy. With none, asked again after `until`.
+    Known { copies: Vec<(String, u32)>, until: Option<Instant> },
+}
+
 impl SearchIndexState {
     pub fn attach_custody_db(&self, db: Arc<mailvault_core::custody::SharedConn>) {
         *g(&self.custody_db) = Some(db);
@@ -158,7 +165,7 @@ impl SearchIndexState {
             destroy_generation: AtomicU64::new(0),
             rebuild_pending: AtomicBool::new(false),
             interrupt: AtomicBool::new(false),
-            gone_seen: Mutex::default(),
+            gone_copies: Mutex::default(),
             last_foreground: AtomicU64::new(0),
             epoch: Instant::now(),
             switch: SwitchGuard::default(),
@@ -1037,26 +1044,6 @@ pub fn message_id_twins(
         }
     }
     Ok(out)
-}
-
-/// The messages behind `gone` (mailbox to uids), deleted in the app, as their
-/// other copies are recognized by. One read here before is remembered: its own
-/// row leaves the index sooner than its copies do.
-pub fn gone_messages(st: &SearchIndexState, account_id: &str, gone: &std::collections::HashMap<String, Vec<u32>>) -> Vec<core::query::GoneMessage> {
-    let at = |mailbox: &str, uid: u32| (account_id.to_owned(), mailbox.to_owned(), uid);
-    let mut seen = g(&st.gone_seen);
-    for (mailbox, uids) in gone {
-        let unread: Vec<u32> = uids.iter().copied().filter(|uid| !seen.contains_key(&at(mailbox, *uid))).collect();
-        for chunk in unread.chunks(LOOKUP_UNIT) {
-            let guard = lock(&st.db);
-            let Some(conn) = guard.as_ref() else { break };
-            match core::query::gone_messages(conn, account_id, mailbox, chunk) {
-                Ok(found) => seen.extend(found.into_iter().map(|(uid, m)| (at(mailbox, uid), m))),
-                Err(e) => tracing::warn!("[search-index] deleted messages in {mailbox} not looked up: {e}"),
-            }
-        }
-    }
-    gone.iter().flat_map(|(mailbox, uids)| uids.iter().filter_map(|uid| seen.get(&at(mailbox, *uid)).cloned()).collect::<Vec<_>>()).collect()
 }
 
 /// `Ok` while the index is on and indexing message bodies: the condition
