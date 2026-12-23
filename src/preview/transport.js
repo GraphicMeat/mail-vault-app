@@ -486,6 +486,9 @@ export const PHONE={
   'imap_test_connection':testAccount,
   'smtp_test_connection':testAccount,
   'imap_get_mailboxes':mailboxes,
+  // The desktop's saved copy of a folder list: the engine is the phone's.
+  'load_mailbox_cache':mailboxes,
+  'save_mailbox_cache':async()=>null,
   'mailboxes.load':mailboxes,
   'accounts.list':async()=>({accounts:await Promise.all((await engineAccounts()).map(deskAccount)),version:0}),
   'accounts.get':async p=>{
@@ -494,6 +497,14 @@ export const PHONE={
   },
   'accounts.save':saveAccount,
   'accounts.update':updateAccount,
+  // The daemon's lookup, then CREATE "Sent", under INBOX where the server takes no folder beside it.
+  'imap_ensure_sent_mailbox':async({account})=>{
+    const {folders}=await rpc('mobile.folders.list',{accountId:account.id});
+    const found=(await import('../utils/sentFolder')).findSentMailboxPath(folders);
+    if(found)return found;
+    const make=parent=>rpc('mobile.folders.create',{accountId:account.id,name:'Sent',...(parent&&{parent})});
+    return (await make().catch(()=>make('INBOX'))).path;
+  },
   'aliases.list':async p=>{
     const {aliases,dismissedAliases=[]}=await aliasSettings(p.accountId);
     return {aliases,dismissed:dismissedAliases};

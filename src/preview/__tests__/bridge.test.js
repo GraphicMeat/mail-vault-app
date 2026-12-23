@@ -4,6 +4,8 @@ import { daemonCall as rpc } from '../../mobile/transport';
 import { emit } from '@tauri-apps/api/event';
 import { daemonCall, phonePath } from '../transport';
 
+// As vite.mobile.config.js ports it.
+vi.mock('../../services/transport.js', () => import('../transport'));
 vi.mock('../../mobile/transport', () => ({ daemonCall: vi.fn(), DaemonError: Error }));
 vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => {}) }));
 // The desktop UI's record of the user's AI review (aiSettings.endpointConsented).
@@ -450,4 +452,29 @@ it('the desktop-only names never reach the bridge on the phone', () => {
   // mail_search_*: preview/workspace.js replaces performSearch. accounts.switch_transport: the
   // desktop UI invokes the shell command `accounts_switch_transport`, never the daemon method.
   for (const m of ['mail_search_start', 'mail_search_cancel', 'accounts.switch_transport']) expect(phonePath(m)).toBe('desktopOnly');
+});
+
+// Settings > Accounts > Connection > "Auto-detect or create" the Sent folder.
+it('finds the Sent folder, or creates it, under INBOX where the server takes no folder beside it', async () => {
+  const ensure = () => daemonCall('imap_ensure_sent_mailbox', { account: { id: 'a' } });
+  rpc.mockResolvedValueOnce({ folders: [{ path: 'INBOX' }, { path: 'Gesendet', specialUse: '\\Sent' }] });
+  expect(await ensure()).toBe('Gesendet');
+  rpc.mockResolvedValueOnce({ folders: [{ path: 'INBOX' }] }).mockResolvedValueOnce({ path: 'Sent' });
+  expect(await ensure()).toBe('Sent');
+  expect(rpc).toHaveBeenLastCalledWith('mobile.folders.create', { accountId: 'a', name: 'Sent' });
+  rpc.mockResolvedValueOnce({ folders: [{ path: 'INBOX' }] }).mockRejectedValueOnce(new Error('refused')).mockResolvedValueOnce({ path: 'INBOX.Sent' });
+  expect(await ensure()).toBe('INBOX.Sent');
+  expect(rpc).toHaveBeenLastCalledWith('mobile.folders.create', { accountId: 'a', name: 'Sent', parent: 'INBOX' });
+});
+
+// The Sent folder picker, Move folder and Notes ask for another account's saved folder list: the
+// engine is the phone's saved copy. Unanswered, each showed no folders.
+it('answers a saved folder list from the engine', async () => {
+  const { getCachedMailboxes, saveMailboxes } = await import('../../services/db/caches');
+  rpc.mockResolvedValueOnce({ folders: [{ path: 'INBOX', name: 'Inbox' }] });
+  expect(await getCachedMailboxes('b')).toEqual([{ path: 'INBOX', name: 'Inbox' }]);
+  expect(rpc).toHaveBeenLastCalledWith('mobile.folders.list', { accountId: 'b' });
+  const calls = rpc.mock.calls.length;
+  await saveMailboxes('b', [{ path: 'INBOX' }]);
+  expect(rpc.mock.calls.length).toBe(calls);
 });
