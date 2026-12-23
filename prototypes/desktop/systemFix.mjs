@@ -78,10 +78,6 @@ export default {
       code = patch(code, id, ['type="number"', 'type="number" step="any"', 'all']);
     } else if (id.endsWith('/LogsSettings.jsx')) {
       change(
-        "const { ask } = await import('@tauri-apps/plugin-dialog');",
-        'const ask = (message) => window.confirm(message);',
-      );
-      change(
         'if (invoke) {\n                const { save }',
         'if (!window.__MAILVAULT_DEMO__) {\n                const { save }',
       );

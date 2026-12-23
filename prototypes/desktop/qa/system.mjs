@@ -155,6 +155,14 @@ async function run(device) {
       .click();
   }
   await group('daemon', [110, 111], async () => {
+    // The phone runs its engine in the app: no helper, and no list of the helper's queue.
+    if (!desk) {
+      await show('Unfinished server actions is available in MailVault on desktop');
+      assert.equal(await btn('Retry now').count(), 0);
+      assert.equal(await sw('Keep running in the background').count(), 0);
+      log(110, 'The desktop helper queue is replaced by its desktop notice on this device.', 'unavailable');
+      return log(111, 'Desktop background helper switch is absent on this device.', 'unavailable');
+    }
     await click('Show messages');
     await show(/November catalogue/);
     await click('Retry now');
@@ -170,10 +178,6 @@ async function run(device) {
       'simulated',
     );
     const name = 'Keep running in the background';
-    if (!desk) {
-      assert.equal(await sw(name).count(), 0);
-      return log(111, 'Desktop background helper switch is absent on this device.', 'unavailable');
-    }
     await flip(name);
     await open('daemon');
     assert.ok(await sw(name).isChecked());
@@ -285,6 +289,7 @@ async function run(device) {
     assert.doesNotMatch(await c.innerText(), /rowan@primecut/);
     log(165, 'Verified verbosity persists and standard mode redacts the sample address.', 'simulated');
     await click('Clear');
+    await by('button', 'Clear log', f.getByRole('alertdialog')).click();
     await show('No logs available');
     await open('logs');
     await show('No logs available');

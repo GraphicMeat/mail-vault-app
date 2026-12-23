@@ -63,6 +63,11 @@ export const mobileComparison = {
     'Turn on one inbox tip per day. Open its mobile lesson or dismiss it for the day.',
     'src/ui/mail/MobileLearning.jsx · src/preview/storage.js',
   ],
+  110: [
+    'Desktop only',
+    'The list shows the queue of the desktop background helper. The phone runs its engine inside the app, and shows a desktop notice here.',
+    'src/components/settings/DaemonSettings.jsx',
+  ],
   111: [
     'Desktop only',
     'This keeps the desktop helper running continuously. A phone schedules brief background work. Use Download in the background in Storage to control mail downloads.',

@@ -6,7 +6,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const daemonCall = vi.fn(() => Promise.resolve({ ok: true }));
 vi.mock('../../../services/daemonClient', () => ({
@@ -43,5 +43,24 @@ describe('LogsSettings verbosity toggle', () => {
 
     expect(useSettingsStore.getState().logVerbosity).toBe('standard');
     await waitFor(() => expect(daemonCall).toHaveBeenCalledWith('logs.set_verbosity', { verbosity: 'standard' }));
+  });
+});
+
+// The phone's web view has no native question to ask, so Clear did nothing there: the app asks.
+describe('Clear', () => {
+  it('asks in the app, then clears and reads the log again', async () => {
+    const invoke = vi.fn(async command => command === 'read_logs' ? 'a line' : 'Log cleared.');
+    window.__TAURI__ = { core: { invoke } };
+    window.alert = vi.fn();
+    render(<LogsSettings />);
+    await screen.findByText('a line');
+    fireEvent.click(screen.getByRole('button', { name: /^Clear$/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(invoke).not.toHaveBeenCalledWith('clear_logs');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Clear log' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('clear_logs'));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(invoke.mock.calls.filter(([command]) => command === 'read_logs')).toHaveLength(2);
+    delete window.__TAURI__;
   });
 });

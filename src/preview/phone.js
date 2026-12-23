@@ -42,6 +42,8 @@ async function boot(){
   log({ startup: 'workspace' });
   await connectPhone();
   const {default:App}=await import('../App.jsx');
+  const {installAlerts,PhoneAlerts}=await import('./phoneAlerts');
+  installAlerts();
   const {AppErrorBoundary}=await import('../components/AppErrorBoundary');
   const {useThemeStore}=await import('../stores/themeStore');
   const {useSettingsStore}=await import('../stores/settingsStore');
@@ -56,7 +58,7 @@ async function boot(){
     if(s.language!==prev.language)setLocale(s.language);
     if(s.appFont!==prev.appFont||s.textScale!==prev.textScale)apply(s);
   });
-  createRoot(document.getElementById('root')).render(React.createElement(AppErrorBoundary,null,React.createElement(App)));
+  createRoot(document.getElementById('root')).render(React.createElement(AppErrorBoundary,null,React.createElement(App),React.createElement(PhoneAlerts)));
 }
 boot().catch(error=>{
   console.error('Phone startup failed',error);

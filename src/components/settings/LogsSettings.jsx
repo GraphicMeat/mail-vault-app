@@ -2,6 +2,7 @@ import { Button } from '../ui/Button';
 import React, { useState, useEffect } from 'react';
 import { Download } from 'lucide-react';
 import { t, useT  } from '../../i18n/index.js';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { DesktopViewEnv } from './DesktopViewEnv';
 import { LogsView } from './views/LogsView';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -11,6 +12,7 @@ export function LogsSettings() {
   const t = useT();
   const [logs, setLogs] = useState('');
   const [loadingLogs, setLoadingLogs] = useState(false);
+  const [askingClear, setAskingClear] = useState(false);
   const [logsCopied, setLogsCopied] = useState(false);
   const logVerbosity = useSettingsStore(s => s.logVerbosity) || 'standard';
   const setLogVerbosity = useSettingsStore(s => s.setLogVerbosity);
@@ -49,21 +51,7 @@ export function LogsSettings() {
   }, []);
 
   const clearLog = async () => {
-    console.log('Clear button clicked, invoke available:', !!invoke);
-    if (!invoke) {
-      alert(t('settings.logs.clearingLogOnlyAvailableDesktop'));
-      return;
-    }
-    try {
-      const { ask } = await import('@tauri-apps/plugin-dialog');
-      const confirmed = await ask(
-        'Deletes the diagnostic log this app keeps on your computer. Your mail and your vault are not touched.',
-        { title: t('settings.logs.clearLog'), kind: 'warning', okLabel: t('settings.logs.clearLog2'), cancelLabel: t('settings.logs.keep') },
-      );
-      if (!confirmed) return;
-    } catch {
-      if (!confirm(t('settings.logs.deleteDiagnosticLogAppKeeps'))) return;
-    }
+    setAskingClear(false);
     try {
       setLoadingLogs(true);
       console.log('Calling clear_logs...');
@@ -87,7 +75,7 @@ export function LogsSettings() {
     <DesktopViewEnv>
     <LogsView level={logVerbosity} onLevel={changeVerbosity} text={logs} emptyText={'No logs available'}
       loading={loadingLogs} unavailable={!invoke} busy={loadingLogs}
-      onRefresh={loadLogs} refreshDisabled={!invoke} clearDisabled={!invoke} onClear={clearLog}
+      onRefresh={loadLogs} refreshDisabled={!invoke} clearDisabled={!invoke} onClear={() => setAskingClear(true)}
       copied={logsCopied}
       onCopy={async () => {
         try {
@@ -148,6 +136,9 @@ export function LogsSettings() {
           {t('common.export')}
         </Button>
       )} />
+    <ConfirmDialog isOpen={askingClear} onClose={() => setAskingClear(false)} onConfirm={clearLog} destructive
+      title={t('settings.logs.clearLog')} description={t('settings.logs.deleteDiagnosticLogAppKeeps')}
+      confirmLabel={t('settings.logs.clearLog2')} cancelLabel={t('settings.logs.keep')} />
     </DesktopViewEnv>
   );
 }

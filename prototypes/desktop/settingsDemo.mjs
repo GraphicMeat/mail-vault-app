@@ -21,12 +21,10 @@ export default {
       code = "import { SettingsScenario } from 'preview:settings-scenario';\n" + code;
     };
     if (id.endsWith('/DaemonSettings.jsx')) {
-      change('!isDemo && !import.meta.env.ARIA_PHONE', '!import.meta.env.ARIA_PHONE');
+      change('{!isDemo && <DaemonAlwaysOn />}', '<DaemonAlwaysOn />');
       change(
-        `{!isDemo && (import.meta.env.ARIA_PHONE
-        ? <DesktopNoticeCard feature={t('settings.pendingActions.title')} />
-        : <PendingActionsSettings focus={initialSection === 'pending-actions'} />)}`,
-        `<PendingActionsSettings focus={initialSection === 'pending-actions'} />`,
+        "{!isDemo && <PendingActionsSettings focus={initialSection === 'pending-actions'} />}",
+        "<PendingActionsSettings focus={initialSection === 'pending-actions'} />",
       );
     } else if (id.endsWith('/DaemonAlwaysOn.jsx')) {
       change(

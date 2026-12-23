@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The phone runs its engine in the app: it has no background helper, so its page must not report
 // one as "Not Running" or offer to test a connection that can never succeed.
+import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 

@@ -1,0 +1,48 @@
+{
+  "title": "Clearing the log asks in the app",
+  "covers": {
+    "src/components/settings/LogsSettings.jsx": "3-eb1480cf3e7f4b4c6c34"
+  },
+  "desktop": {
+    "route": "settings=logs&thread=none",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-page] button:has-text(\"Clear\") >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[role=alertdialog] button:has-text(\"Keep it\")",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=settings-page] button:has-text(\"Clear\") >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[role=alertdialog] button:has-text(\"Clear log\")",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=logs&thread=none",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-page] button:has-text(\"Clear\") >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[role=alertdialog] button:has-text(\"Keep it\")",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=settings-page] button:has-text(\"Clear\") >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[role=alertdialog] button:has-text(\"Clear log\")",
+      "state": "visible"
+    }
+  }
+}
