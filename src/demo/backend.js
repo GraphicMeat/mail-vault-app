@@ -833,6 +833,7 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
         // DAEMON_OWNED dotted names answered by their own cases below: the
         // delete queue and the undo of a delete arrive here as `daemon_rpc`.
         if (method === 'messages.restore' || method?.startsWith('delete_queue.') || method?.startsWith('folder_move.')) return invoke(method, args.params || {});
+        if (method === 'fonts.installed') return { families: ['Avenir Next', 'Futura', 'Georgia', 'Helvetica Neue', 'Verdana'] };
         if (method === 'daemon.heartbeat') return { alive: true, version: 'browser-demo', uptime_secs: 0, online: true, simulated: true };
         if (method === 'daemon.status') return { version: 'browser-demo', uptime_secs: 0, data_dir: 'in-memory browser session', simulated: true };
         if (method === 'counts.unread') {

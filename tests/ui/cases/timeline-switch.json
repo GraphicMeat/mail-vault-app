@@ -1,0 +1,48 @@
+{
+  "title": "Turn the timeline on in Filters and view",
+  "covers": {
+    "src/ui/mail/ListTools.jsx": "23-2f7fd12b12f1eccbc3dd"
+  },
+  "desktop": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": "[aria-label=\"Filters and view\"] >> visible=true",
+        "action": "click"
+      },
+      {
+        "selector": "[role=switch]:has-text(\"Timeline\")",
+        "action": "click"
+      },
+      {
+        "selector": ".desk-sheet .desk-primary",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".desk-active [aria-label=\"Clear Timeline\"]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": "[aria-label=\"Filters and view\"] >> visible=true",
+        "action": "click"
+      },
+      {
+        "selector": "[role=switch]:has-text(\"Timeline\")",
+        "action": "click"
+      },
+      {
+        "selector": ".desk-sheet .desk-primary",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".desk-active [aria-label=\"Clear Timeline\"]",
+      "state": "visible"
+    }
+  }
+}

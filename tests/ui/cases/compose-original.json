@@ -1,0 +1,44 @@
+{
+  "title": "Hide the original beside a reply; a phone shows it on request",
+  "covers": {
+    "src/components/ComposeModal.jsx": "54-fa7c4647cac77f6f08dd"
+  },
+  "desktop": {
+    "route": "thread=launch",
+    "steps": [
+      {
+        "selector": "[data-testid=quick-reply-chip] >> visible=true >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=compose-context-toggle]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=compose-context-toggle][aria-label=\"Show original message\"]",
+      "state": "attribute",
+      "name": "aria-pressed",
+      "value": "false"
+    }
+  },
+  "mobile": {
+    "route": "thread=launch",
+    "steps": [
+      {
+        "selector": "[data-testid=quick-reply-chip] >> visible=true >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=compose-context-toggle]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=compose-context-toggle][aria-label=\"Hide original message\"]",
+      "state": "attribute",
+      "name": "aria-pressed",
+      "value": "true"
+    }
+  }
+}

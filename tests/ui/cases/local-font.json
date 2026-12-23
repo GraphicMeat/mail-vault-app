@@ -1,0 +1,46 @@
+{
+  "title": "Use a font installed on the computer; a phone, which lists none, offers only its own",
+  "covers": {
+    "src/components/settings/LocalFontPicker.jsx": "5-883182403c8214a39d0c",
+    "src/components/settings/TextSettings.jsx": "8-4c2e13c5d9c5ef6e13f3"
+  },
+  "desktop": {
+    "route": "settings=appearance&section=text",
+    "steps": [
+      {
+        "selector": "button:has-text(\"Fonts on this computer\")",
+        "action": "click"
+      },
+      {
+        "selector": "[role=dialog] input[type=search]",
+        "action": "fill",
+        "value": "fut"
+      },
+      {
+        "selector": "[data-testid=\"local-font-Futura\"] button",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".font-options [data-testid=\"font-local:Futura\"]",
+      "state": "attribute",
+      "name": "aria-pressed",
+      "value": "true"
+    }
+  },
+  "mobile": {
+    "route": "settings=appearance&section=text",
+    "steps": [
+      {
+        "selector": "[data-testid=font-ibm-plex-sans]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".settings-preference-group:not(:has-text(\"Fonts on this computer\")) [data-testid=font-ibm-plex-sans]",
+      "state": "attribute",
+      "name": "aria-pressed",
+      "value": "true"
+    }
+  }
+}
