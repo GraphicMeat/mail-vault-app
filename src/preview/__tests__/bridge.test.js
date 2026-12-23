@@ -164,7 +164,7 @@ it('follow_up.mark_announced asks nothing: the engine marks what it lists', asyn
 
 // Function entries: an answer composed of several engine calls, or none.
 const rawAccount = { id: 'a', email: 'me@x', displayName: 'Me', imapHost: 'imap.x', imapPort: 993, security: 'ssl', smtpHost: 'smtp.x', smtpPort: 465, smtpSecurity: 'ssl' };
-const deskAccount = { ...rawAccount, name: 'Me', credentialStored: true, imap: { host: 'imap.x', port: 993, secure: true }, smtp: { host: 'smtp.x', port: 465, secure: true } };
+const deskAccount = { ...rawAccount, name: 'Me', credentialStored: true, imapSecurity: 'ssl', imap: { host: 'imap.x', port: 993, secure: true }, smtp: { host: 'smtp.x', port: 465, secure: true } };
 const accountList = () => rpc.mockResolvedValueOnce({ accounts: [rawAccount] });
 // The account's own settings: `sentFolder` is the desktop record's `sentFolderOverride`.
 const accountSettings = (sentFolder = null) => rpc.mockResolvedValueOnce({ accountId: 'a', sentFolder, aliases: [] });
@@ -226,6 +226,18 @@ it('accounts.update sends the engine form and answers the desktop workflow reply
   rpc.mockResolvedValueOnce({ ok: false, code: 'SMTP_FAILED', message: 'no' });
   expect(await daemonCall('accounts.update', { id: 'a', fields: { ...fields, smtpPort: '587' }, expected: {} }))
     .toEqual({ ok: false, stage: 'probe', error: 'errors.conn.couldReachMailServerCheck', errorCode: 'SMTP_FAILED', host: 'smtp.y', port: 587 });
+});
+
+it('Change server starts from the account\'s own security, and keeps SMTP\'s on an unchanged port', async () => {
+  const own = { ...rawAccount, security: 'starttls', smtpPort: 2465, smtpSecurity: 'ssl' };
+  rpc.mockResolvedValueOnce({ accounts: [own] });
+  accountSettings();
+  expect((await daemonCall('accounts.list', {})).accounts[0].imapSecurity).toBe('starttls');
+  rpc.mockResolvedValueOnce({ accounts: [own] });
+  rpc.mockResolvedValueOnce({ ok: true, account: own });
+  accountSettings();
+  await daemonCall('accounts.update', { id: 'a', fields: { imapHost: 'imap.y', imapPort: 143, imapSecurity: 'starttls', smtpHost: 'smtp.y', smtpPort: 2465, password: 'pw' }, expected: {} });
+  expect(rpc).toHaveBeenCalledWith('mobile.accounts.update', expect.objectContaining({ security: 'starttls', smtpSecurity: 'ssl' }));
 });
 
 it('accounts.update refuses what the engine cannot change: a JMAP session, or fields other than the servers', async () => {

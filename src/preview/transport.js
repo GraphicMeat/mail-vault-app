@@ -16,7 +16,7 @@ export const getDaemonHealth = () => ({alive:false});
 
 // The engine keeps the secret and only says whether it has one (`needsAuth`: it does not).
 export function phoneAccount(a){
-  return {...a,credentialStored:!a.needsAuth,name:a.displayName||a.email,imap:{host:a.imapHost,port:a.imapPort,secure:a.security==='ssl'},
+  return {...a,credentialStored:!a.needsAuth,imapSecurity:a.security,name:a.displayName||a.email,imap:{host:a.imapHost,port:a.imapPort,secure:a.security==='ssl'},
     smtp:{host:a.smtpHost,port:a.smtpPort,secure:a.smtpSecurity==='ssl'}};
 }
 export function connection(a){
@@ -195,8 +195,9 @@ const SERVER_FIELDS=['imapHost','imapPort','imapSecurity','smtpHost','smtpPort',
 async function updateAccount({id,fields={},unset}){
   if(unset?.length||Object.keys(fields).some(k=>!SERVER_FIELDS.includes(k)))throw unsupported('accounts.update');
   const before=await engineAccount(id);
+  const samePort=before?.smtpSecurity&&Number(before.smtpPort)===Number(fields.smtpPort);
   const r=await rpc('mobile.accounts.update',{accountId:id,password:fields.password??'',imapHost:fields.imapHost,imapPort:fields.imapPort,
-    security:fields.imapSecurity,smtpHost:fields.smtpHost,smtpPort:fields.smtpPort,smtpSecurity:Number(fields.smtpPort)===465?'ssl':'starttls'});
+    security:fields.imapSecurity,smtpHost:fields.smtpHost,smtpPort:fields.smtpPort,smtpSecurity:samePort?before.smtpSecurity:Number(fields.smtpPort)===465?'ssl':'starttls'});
   if(!r.ok){
     // The server that refused: changeServer names it IMAP's or SMTP's by its host and port.
     const smtp=r.code==='SMTP_FAILED';
