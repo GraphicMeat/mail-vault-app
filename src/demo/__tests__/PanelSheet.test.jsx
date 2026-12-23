@@ -56,8 +56,8 @@ function Schedule() {
 
 it('keeps Send later open while the sheet, portaled outside the button, is tapped', () => {
   render(<Schedule />);
-  fireEvent.mouseDown(screen.getByRole('button', { name: 'Inside sheet' }));
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Inside sheet' }));
   expect(screen.getByRole('button', { name: 'Inside sheet' })).toBeTruthy();
-  fireEvent.mouseDown(screen.getByRole('button', { name: 'Elsewhere' }));
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Elsewhere' }));
   expect(screen.queryByRole('button', { name: 'Inside sheet' })).toBeNull();
 });

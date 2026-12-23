@@ -114,11 +114,11 @@ export function SearchTagInput({
   useEffect(() => (listed ? registerPopoverLayer(close) : undefined), [listed, close]);
   useEffect(() => {
     if (SearchControls) return;
-    const onMouseDown = event => {
+    const onPressDown = event => {
       if (rootRef.current && !rootRef.current.contains(event.target)) setOpen(false);
     };
-    document.addEventListener('mousedown', onMouseDown);
-    return () => document.removeEventListener('mousedown', onMouseDown);
+    document.addEventListener('pointerdown', onPressDown, true);
+    return () => document.removeEventListener('pointerdown', onPressDown, true);
   }, []);
   // Past the rows the box shows, a new tag would push the input out of
   // sight: the row scrolls to its end (where the input is) as tags come and

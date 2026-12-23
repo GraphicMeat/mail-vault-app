@@ -208,8 +208,8 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
         setShowFilters(false);
       }
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('pointerdown', handleClickOutside, true);
+    return () => document.removeEventListener('pointerdown', handleClickOutside, true);
   }, []);
 
   // Runs the search the tags say, with any text not yet committed folded in

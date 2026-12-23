@@ -18,13 +18,13 @@ export function useDismissPopovers({ showTemplates, templatesRef, setShowTemplat
         setSavingTemplate(false);
       }
     };
-    document.addEventListener('mousedown', handleClick);
+    document.addEventListener('pointerdown', handleClick, true);
     // Capture phase so this runs before the modal-level Escape handler,
     // letting us stopPropagation and keep the compose modal open while
     // the templates dropdown is visible.
     document.addEventListener('keydown', handleKey, true);
     return () => {
-      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('pointerdown', handleClick, true);
       document.removeEventListener('keydown', handleKey, true);
     };
   }, [showTemplates]);
@@ -45,10 +45,10 @@ export function useDismissPopovers({ showTemplates, templatesRef, setShowTemplat
     const handleKey = (e) => {
       if (e.key === 'Escape' && !hasOpenPopover()) { e.stopPropagation(); setShowSchedulePicker(false); }
     };
-    document.addEventListener('mousedown', handleClick);
+    document.addEventListener('pointerdown', handleClick, true);
     document.addEventListener('keydown', handleKey, true);
     return () => {
-      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('pointerdown', handleClick, true);
       document.removeEventListener('keydown', handleKey, true);
     };
   }, [showSchedulePicker]);

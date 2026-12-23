@@ -103,9 +103,9 @@ export function ContactsPickerButton({ value, onChange, fieldName, boostAccountI
     const handler = (e) => {
       if (popoverRef.current && !popoverRef.current.contains(e.target)) setOpen(false);
     };
-    document.addEventListener('mousedown', handler);
+    document.addEventListener('pointerdown', handler, true);
     const release = registerPopoverLayer(() => setOpen(false));
-    return () => { document.removeEventListener('mousedown', handler); release(); };
+    return () => { document.removeEventListener('pointerdown', handler, true); release(); };
   }, [open]);
 
   const filtered = useDaemonAnswer(

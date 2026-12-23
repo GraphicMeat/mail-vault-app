@@ -95,8 +95,8 @@ export function AuthDetailPopover({ email, verdict: given = null, onClose, ancho
     const handleClick = (e) => {
       if (popoverRef.current && !popoverRef.current.contains(e.target)) onClose();
     };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
+    document.addEventListener('pointerdown', handleClick, true);
+    return () => document.removeEventListener('pointerdown', handleClick, true);
   }, [onClose]);
   // A capture draws it inline, unanchored: there is nothing to close.
   const anchored = !!anchorRect;
