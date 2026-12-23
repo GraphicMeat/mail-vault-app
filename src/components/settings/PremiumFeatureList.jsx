@@ -3,6 +3,7 @@ import React from 'react';
 import { Check, Lock, ChevronRight } from 'lucide-react';
 import { PREMIUM_FEATURES } from '../../data/premiumFeatures.js';
 import { useT } from '../../i18n/index.js';
+import { MOBILE_PAGES, onPhoneNotice } from './settingsManifest';
 
 /**
  * What the subscription actually buys, in the one place someone goes to decide.
@@ -20,6 +21,8 @@ export function PremiumFeatureList({ isPremium, onNavigate }) {
       <ul className="space-y-1">
         {PREMIUM_FEATURES.map((f) => {
           const Icon = f.icon;
+          // Its page on a phone only says the same.
+          const onDesktop = !!import.meta.env.ARIA_PHONE && onPhoneNotice(MOBILE_PAGES[f.tab]);
           return (
             <li
               key={f.id}
@@ -38,8 +41,9 @@ export function PremiumFeatureList({ isPremium, onNavigate }) {
                     : <Lock size={12} className="text-mail-text-muted flex-shrink-0" aria-label={t('premium.list.locked')} />}
                 </div>
                 <p className="text-xs text-mail-text-muted leading-snug">{t(f.blurbKey)}</p>
+                {onDesktop && <p className="mt-0.5 text-xs text-mail-text-muted leading-snug">{t('settings.desktopNotice', { feature: t(f.titleKey) })}</p>}
               </div>
-              {f.tab && (
+              {f.tab && !onDesktop && (
                 <button
                   type="button"
                   onClick={() => onNavigate?.(f.tab, f.section)}

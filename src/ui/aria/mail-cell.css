@@ -34,6 +34,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* `dir=auto` orders the words of each; all three start at the row's own edge. */
+  text-align: match-parent;
 }
 .ios-sender {
   font-size: 1rem;

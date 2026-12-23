@@ -55,4 +55,17 @@ describe('PremiumFeatureList', () => {
     rerender(<PremiumFeatureList isPremium onNavigate={() => {}} />);
     expect(screen.getByTestId('premium-feature-cleanup').dataset.state).toBe('included');
   });
+
+  it('says a feature is on desktop instead of opening a page that only says so, on a phone', () => {
+    vi.stubEnv('ARIA_PHONE', true);
+    render(<PremiumFeatureList isPremium onNavigate={() => {}} />);
+    const row = id => screen.getByTestId(`premium-feature-${id}`);
+    for (const id of ['backup-schedule', 'cleanup', 'time-capsule', 'migration']) {
+      expect(row(id).querySelector('button'), id).toBe(null);
+      expect(row(id).textContent).toMatch(/is available in MailVault on desktop/);
+    }
+    expect(row('tracker-blocking').querySelector('button')).toBeTruthy();
+    expect(row('tracker-blocking').textContent).not.toMatch(/on desktop/);
+    vi.unstubAllEnvs();
+  });
 });

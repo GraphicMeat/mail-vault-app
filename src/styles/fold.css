@@ -191,7 +191,6 @@
    stands in for it folded. */
 :root[data-fold] [data-mail-reader] {
   --reader-pad: 17px;
-  padding-bottom: var(--phone-bottom, 0px);
   padding-left: var(--hole-start);
 }
 :root[data-fold] [data-mail-reader] [data-fold-slot=bar] {

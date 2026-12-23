@@ -223,9 +223,13 @@ html:where([data-compact-workspace], :has(.settings-phone)) {
           & + * { border-top: var(--group-border); }
         }
       }
+      & .groups-settings { max-width: none; }
       & .groups-colors {
         border-top: var(--group-border); padding-top: 8px;
         & .review-swatches { width: 100%; }
+        & .review-tones { grid-auto-rows: 44px; gap: 0; align-items: center; }
+        & .review-color-option { max-width: 34px; }
+        & .review-color .react-aria-ColorSwatch { flex: 1; height: auto; }
         & .review-custom-tone:has(~ .custom-palette-field) { display: none; }
       }
       & .groups-members {

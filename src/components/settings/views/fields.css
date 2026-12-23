@@ -1,6 +1,10 @@
 .fields-settings {
   container-type: inline-size;
 }
+/* In line with the text under it, not with the sidebar's rows. */
+.fields-settings > .sidebar-section-heading {
+  padding-inline: 0;
+}
 .fields-account {
   margin-top: 12px;
 }
@@ -29,7 +33,7 @@
 }
 .fields-settings .fields-row button,
 .fields-settings .fields-add button,
-.fields-settings .fields-copy button {
+.fields-settings .fields-copy > button {
   min-height: 34px;
   min-width: 34px;
   display: inline-flex;
@@ -122,7 +126,7 @@
   .fields-settings .fields-add button {
     flex-basis: 100%;
   }
-  .fields-settings :is(.fields-row button, .fields-add button, .fields-copy button) {
+  .fields-settings :is(.fields-row button, .fields-add button, .fields-copy > button) {
     min-height: 40px;
     min-width: 40px;
   }

@@ -52,7 +52,10 @@ export function useShownMail({ shown, rows, origin, scope, explorer, keyOf, stor
 export function listCount(translate, shown, loaded, total, unread) {
   const number = formatCount;
   const head = unread ? translate('list.unread', { shown: number(shown) }) : translate('common.emailCount', { count: shown });
-  if (loaded < total) return head + ' · ' + deskText('{count} of {total} loaded', { count: loaded, total });
+  if (loaded < total) {
+    const part = deskText('{count} of {total} loaded', { count: loaded, total });
+    return shown === loaded && !unread ? part : head + ' · ' + part;
+  }
   return shown < loaded && !unread ? translate('list.emails', { shown: number(shown), total: number(loaded) }) : head;
 }
 

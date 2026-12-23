@@ -204,6 +204,10 @@ html[data-shell=mobile][data-compact-workspace] :is(.email-reader, .thread-reade
   & > :is(.overflow-y-auto, .thread-reader-content), & > .thread-reader-content > .overflow-y-auto { flex: none; min-height: auto; overflow: visible; }
   & > .thread-reader-split { grid-template-rows: auto; }
 }
+/* So a long subject needs no box of its own, cut after three lines with nothing to show it. */
+html[data-shell=mobile][data-compact-workspace] :is(.reader-thread-heading, .email-reader) h1 {
+  max-height: none;
+}
 
 /* The drawer is a portal, outside the main workspace. */
 html[data-shell=mobile] .compact-drawer .mail-sidebar { padding-left: var(--camera-left, 0px); }
