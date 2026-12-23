@@ -24,25 +24,25 @@
 - On the phone, the empty reader no longer suggests keys, and Import from computer sits inside the provider list
 - On iPhone Duo, the actions beside an open email stay clear of the clock while you type, and Settings uses the whole width when folded on its side
 - On the phone, texts no longer speak of this computer, clicks or a backup drive, and sending states follow the app's language
-- - **Add Account stays in view in the account switcher** while the phone's keyboard is up.
-- - **An open conversation shows all its messages on the phone.** One opened from All Inboxes held only the messages the list had loaded so far.
-- - **On its side, an iPhone no longer hides labels under the camera.** Settings and the message editor start beside it.
-- - **Messages show while Settings is open.** A result, an undo or a warning no longer hides behind the Settings window.
-- - **Mail with no sender says "Unknown" everywhere.** Chat, the full view, the original, sender details and a quoted reply no longer show `unknown@unknown.com`, and Settings > Views no longer suggests it as a sender.
-- - **Nothing lies over an open email's buttons.** Minimized windows sit at the bottom right, bookmarks start lower, and with messages selected the open email ends above the selection bar, so its attachments stay in reach.
-- - **A double click no longer closes what it opened.** Menus, pickers and the search filters stay open when their button is clicked twice in a row, on the desktop and on the phone.
-- - **A narrow compose window gives its whole width to the message.** The empty strip where the original message would be is gone.
-- - **Daily limits take no negative number.** In Settings > Data Usage the field goes back to the limit in force.
-- - **Settings and export panes fit.** The connection log in Settings > Privacy & security > Network Activity shows its last columns, the Settings menu keeps its width when its scrollbar appears, and the export dialog has one scrollbar instead of two.
-- - **Settings > Appearance > Message list says why its choices are off.** In Chat view the note now stands above the first choice that is off, not below the last.
-- - **Drafts name who they are for.** Rows in Drafts show the recipients, as Sent does, and say when a draft has none. This holds for Drafts and Sent folders with a name of their own too, on the desktop and on the phone.
-- - **Folders with the same name are told apart.** The folder tabs, the Sent folder list, the Move action in Settings > Appearance > Quick actions and the archive setup in Settings > Backup write the parent before a name that repeats, and the import dialogs show accented folder names as you typed them.
-- - **Settings buttons answer every time.** Test Connection in Settings > Diagnostics shows its result and when it ran, and Auto-detect or create under Settings > Accounts > Connection names the Sent folder in use.
-- - **A refused recipient says so.** When the mail server turns an address down, the unsent message names that address and the server's reply instead of a failed connection. On the phone the Outbox says the server refused a recipient.
-- - **Settings search opens the right tab.** Finding Selection bar or Email reader opens that part of Settings > Appearance > Quick actions.
-- - **Make a tag where you look for one.** The search box's Tags sheet has New tag name and Create tag, on desktop and phone. Quick actions now say Tag instead of Local label, so searching for tag finds Apply tag.
-- - **AI: Check status is a real check.** Settings > AI > Check status asks the address you typed and says when nothing answers or it is not an AI server. The page names where your text goes, and keeps the provider while AI features are off, because Auto Tags rules use it.
-- - **A refused folder name stays in the dialog.** New folder and Rename say why under the name you typed, instead of closing and losing it.
+- **Add Account stays in view in the account switcher** while the phone's keyboard is up.
+- **An open conversation shows all its messages on the phone.** One opened from All Inboxes held only the messages the list had loaded so far.
+- **On its side, an iPhone no longer hides labels under the camera.** Settings and the message editor start beside it.
+- **Messages show while Settings is open.** A result, an undo or a warning no longer hides behind the Settings window.
+- **Mail with no sender says "Unknown" everywhere.** Chat, the full view, the original, sender details and a quoted reply no longer show `unknown@unknown.com`, and Settings > Views no longer suggests it as a sender.
+- **Nothing lies over an open email's buttons.** Minimized windows sit at the bottom right, bookmarks start lower, and with messages selected the open email ends above the selection bar, so its attachments stay in reach.
+- **A double click no longer closes what it opened.** Menus, pickers and the search filters stay open when their button is clicked twice in a row, on the desktop and on the phone.
+- **A narrow compose window gives its whole width to the message.** The empty strip where the original message would be is gone.
+- **Daily limits take no negative number.** In Settings > Data Usage the field goes back to the limit in force.
+- **Settings and export panes fit.** The connection log in Settings > Privacy & security > Network Activity shows its last columns, the Settings menu keeps its width when its scrollbar appears, and the export dialog has one scrollbar instead of two.
+- **Settings > Appearance > Message list says why its choices are off.** In Chat view the note now stands above the first choice that is off, not below the last.
+- **Drafts name who they are for.** Rows in Drafts show the recipients, as Sent does, and say when a draft has none. This holds for Drafts and Sent folders with a name of their own too, on the desktop and on the phone.
+- **Folders with the same name are told apart.** The folder tabs, the Sent folder list, the Move action in Settings > Appearance > Quick actions and the archive setup in Settings > Backup write the parent before a name that repeats, and the import dialogs show accented folder names as you typed them.
+- **Settings buttons answer every time.** Test Connection in Settings > Diagnostics shows its result and when it ran, and Auto-detect or create under Settings > Accounts > Connection names the Sent folder in use.
+- **A refused recipient says so.** When the mail server turns an address down, the unsent message names that address and the server's reply instead of a failed connection. On the phone the Outbox says the server refused a recipient.
+- **Settings search opens the right tab.** Finding Selection bar or Email reader opens that part of Settings > Appearance > Quick actions.
+- **Make a tag where you look for one.** The search box's Tags sheet has New tag name and Create tag, on desktop and phone. Quick actions now say Tag instead of Local label, so searching for tag finds Apply tag.
+- **AI: Check status is a real check.** Settings > AI > Check status asks the address you typed and says when nothing answers or it is not an AI server. The page names where your text goes, and keeps the provider while AI features are off, because Auto Tags rules use it.
+- **A refused folder name stays in the dialog.** New folder and Rename say why under the name you typed, instead of closing and losing it.
 - Sidebar: with All Inboxes open, an account that could not be reached shows its connection problem on its own row, and on the closed account switcher
 - iPhone and Android: Unsubscribe is in the reader and on list rows, and a scheduled email can be opened and edited. A draft opened again keeps its formatting, its quoted original and its Reply or Forward title
 - Scheduled: each email shows its subject

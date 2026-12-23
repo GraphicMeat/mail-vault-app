@@ -355,12 +355,14 @@ html:where([data-compact-workspace]) {
     /* "Icons and labels": the word under its icon, as a tab bar has it. */
     & .email-action-bar .email-action-button:has(> svg + span) {
       flex-direction: column;
-      gap: 2px;
+      gap: 1px;
       width: auto;
       max-width: 72px;
       height: 44px;
+      padding: 2px;
     }
     & .email-action-bar .email-action-button > svg + span {
+      flex: none;
       max-width: 100%;
       overflow: hidden;
       text-overflow: ellipsis;
