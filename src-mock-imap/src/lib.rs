@@ -433,7 +433,7 @@ fn handle_conn(
         // cannot go through `dispatch`. It sits below fault matching on purpose:
         // a `Trigger::nth("IDLE", 1)` drop is how the reconnect path gets tested.
         if cmd.name == "IDLE" {
-            idle_loop(&mut reader, &mut out, &state, &sess, &cmd.tag, &line, &log)?;
+            idle_loop(&mut reader, &mut out, &state, &mut sess, &cmd.tag, &line, &log)?;
             continue;
         }
 
@@ -497,7 +497,7 @@ fn idle_loop(
     reader: &mut BufReader<TcpStream>,
     out: &mut TcpStream,
     state: &Arc<Mutex<ServerState>>,
-    sess: &Session,
+    sess: &mut Session,
     tag: &str,
     raw: &str,
     log: &Arc<Mutex<Vec<String>>>,
@@ -508,7 +508,7 @@ fn idle_loop(
     };
     let snapshot =
         |st: &ServerState| st.find(&name).map(|mb| (mb.messages.len(), mb.highest_modseq)).unwrap_or((0, 0));
-    let (mut count, mut modseq, drops) = idle_handshake(out, || {
+    let (_, mut modseq, drops) = idle_handshake(out, || {
         let st = state.lock().unwrap();
         let (c, m) = snapshot(&st);
         (c, m, st.idle_drops)
@@ -543,9 +543,9 @@ fn idle_loop(
                     break Err(std::io::Error::new(std::io::ErrorKind::ConnectionAborted, "idlers dropped by the scenario"));
                 }
                 let (c, m) = snapshot(&st);
-                if c != count {
+                if c != sess.told_count {
                     write_line(out, format!("* {} EXISTS", c).as_bytes())?;
-                    count = c;
+                    sess.told_count = c;
                 }
                 if m != modseq {
                     if let Some(msg) = st.find(&name).and_then(|mb| mb.messages.iter().find(|x| x.modseq == m)) {

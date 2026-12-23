@@ -45,6 +45,9 @@ pub struct Session {
     /// `ENABLE QRESYNC` went through: from here on this connection reports
     /// removals as `VANISHED` (RFC 7162 §3.2.10), never as `EXPUNGE`.
     pub qresync: bool,
+    /// The message count this connection was last told. IDLE reports what
+    /// differs from it, so mail that came between SELECT and IDLE is announced.
+    pub told_count: usize,
 }
 
 // ── argument scanning ───────────────────────────────────────────────────────
@@ -302,6 +305,7 @@ fn do_select(cmd: &Command, state: &ServerState, sess: &mut Session, faults: &[A
 
     sess.selected = Some(mb.name.clone());
     sess.read_only = cmd.name == "EXAMINE";
+    sess.told_count = mb.messages.len();
 
     let perm = permanent_flags(state);
 

@@ -66,6 +66,28 @@ fn idle_reports_new_mail_and_ends_on_done() {
     assert_eq!(server.count_commands("DONE"), 1);
 }
 
+/// A server announces what the connection was not told yet. Mail that lands
+/// after SELECT and before IDLE is reported as soon as IDLE starts.
+#[test]
+fn idle_reports_mail_that_came_after_select() {
+    let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 2)));
+    let (mut w, mut r) = selected(&server);
+    server.mutate(|st| {
+        let mb = st.find_mut("INBOX").unwrap();
+        let uid = mb.uid_next;
+        mb.add(Message::new(uid, "Subject: between\r\n\r\nhi"));
+    });
+
+    write!(w, "a3 IDLE\r\n").unwrap();
+    r.get_ref().set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let mut l = String::new();
+    r.read_line(&mut l).unwrap();
+    assert!(l.starts_with("+ "), "continuation expected, got {l}");
+    let mut l = String::new();
+    r.read_line(&mut l).expect("the mail that came before IDLE is announced");
+    assert_eq!(l.trim_end(), "* 3 EXISTS");
+}
+
 #[test]
 fn idle_reports_a_flag_change_as_fetch() {
     let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 2)));
