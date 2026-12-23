@@ -1,8 +1,7 @@
 {
   "title": "Find a Nerd Font in More fonts",
   "covers": {
-    "src/components/settings/FontPicker.jsx": "9-7dca0df2ab2e3311b2d8",
-    "src/components/settings/TextSettings.jsx": "8-b1d504b5c53413bf603c"
+    "src/components/settings/FontPicker.jsx": "9-7dca0df2ab2e3311b2d8"
   },
   "desktop": {
     "route": "settings=appearance&section=text",

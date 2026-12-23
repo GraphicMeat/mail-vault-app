@@ -449,9 +449,9 @@ for (const item of settings) {
   if (n === 133) item.action += '&profile=limit';
   if ([96, 97].includes(n)) item.action += '&profile=studio';
   item.sim =
-    n >= 195
+    n >= 195 && n <= 202
       ? 'portable'
-      : n >= 193
+      : n >= 193 && n <= 194
         ? 'restore'
         : n >= 180 && n <= 181
           ? 'archive'

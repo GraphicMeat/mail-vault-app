@@ -1,7 +1,7 @@
 {
   "title": "Remove a saved search rule and group by recipient",
   "covers": {
-    "src/components/settings/views/ViewEditorView.jsx": "52-664f2446cfec94b5c722"
+    "src/components/settings/views/ViewEditorView.jsx": "51-afed43beb95861a80fce"
   },
   "desktop": {
     "route": "settings=views&action=saved-rules",

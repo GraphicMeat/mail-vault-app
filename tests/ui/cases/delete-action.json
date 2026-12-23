@@ -1,0 +1,48 @@
+{
+  "title": "Make Delete remove an email everywhere, without asking",
+  "covers": {
+    "src/components/settings/views/BehaviorView.jsx": "50-b141d6be222793b4b3ea",
+    "setting/settings.behavior.deleteAction": "settings=mail-preferences&section=behavior",
+    "setting/settings.behavior.confirmDeleteEverywhere": "settings=mail-preferences&section=behavior"
+  },
+  "desktop": {
+    "route": "settings=mail-preferences&section=behavior&label=settings.behavior.deleteAction",
+    "steps": [
+      {
+        "selector": "[data-testid=delete-action-select]",
+        "action": "select",
+        "value": "everywhere"
+      },
+      {
+        "selector": "[data-testid=confirm-delete-everywhere-select]",
+        "action": "select",
+        "value": "skip"
+      }
+    ],
+    "expect": {
+      "selector": ".settings-section:has-text(\"skips Trash and cannot be undone\") [data-testid=confirm-delete-everywhere-select]",
+      "state": "value",
+      "value": "skip"
+    }
+  },
+  "mobile": {
+    "route": "settings=mail-preferences&section=behavior&label=settings.behavior.deleteAction",
+    "steps": [
+      {
+        "selector": "[data-testid=delete-action-select]",
+        "action": "select",
+        "value": "everywhere"
+      },
+      {
+        "selector": "[data-testid=confirm-delete-everywhere-select]",
+        "action": "select",
+        "value": "skip"
+      }
+    ],
+    "expect": {
+      "selector": ".settings-section:has-text(\"skips Trash and cannot be undone\") [data-testid=confirm-delete-everywhere-select]",
+      "state": "value",
+      "value": "skip"
+    }
+  }
+}
