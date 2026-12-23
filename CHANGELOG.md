@@ -6,6 +6,8 @@
 - New: Nerd Fonts for the app font. Settings > Appearance > Text > More fonts now has two providers, Google Fonts and Nerd Fonts: 71 coding fonts with icons added, each shown with the font it is made from and its license. The one you choose is downloaded once from the Nerd Fonts project on GitHub and kept on this computer with its license.
 - New: preview a font before choosing it. Preview in More fonts shows an email from the message list in that font, under its name. A previewed font is not added to your fonts and is deleted after a week, unless you choose it.
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
+- Fixed: files dropped on the Compose window are attached again.
+- Fixed: a minimized or reopened draft no longer shows empty fields for a moment.
 - Fixed: Settings > Highlighting, "Mark what I'm reading", marks the rest of the open thread again, and rows no longer light up under the mouse. With "Follow the pointer" the open email is tinted again.
 - Fixed: the first check for new mail after launch could leave All Inboxes with only its newest rows and a wrong count.
 - Fixed: on a phone the export options covered the preview and its buttons. They now sit under it.
