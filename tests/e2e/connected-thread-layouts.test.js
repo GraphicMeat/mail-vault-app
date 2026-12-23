@@ -24,10 +24,14 @@ async function expectSeparatedRows() {
   }), { timeout: 5000, timeoutMsg: 'Conversation messages must not overlap after a layout or body size change' });
 }
 
+/** The fold of each message: its compact line, or the header's chevron. The
+ * reader's menus and panels state aria-expanded too, and are not messages. */
+const FOLDED = '.thread-reader [data-testid="thread-email-header"] > button[aria-expanded="false"], .thread-reader [data-testid="header-toggle"][aria-expanded="false"]';
+
 async function expandAll() {
-  await browser.execute(() => {
-    for (const button of document.querySelectorAll('.thread-reader button[aria-expanded="false"]')) button.click();
-  });
+  await browser.execute((folded) => {
+    for (const button of document.querySelectorAll(folded)) button.click();
+  }, FOLDED);
   await browser.waitUntil(async () => {
     const text = await bodies();
     return text.includes(CROSS_FOLDER_INBOX_BODY) && text.includes(CROSS_FOLDER_SENT_BODY);
@@ -71,7 +75,7 @@ describe('Thread reader layouts', function () {
     await browser.execute(() => {
       for (const button of document.querySelectorAll('.thread-reader [data-testid="header-toggle"][aria-expanded="true"]')) button.click();
     });
-    await browser.waitUntil(async () => (await $$('.thread-reader button[aria-expanded="false"]')).length === 2);
+    await browser.waitUntil(async () => (await $$(FOLDED)).length === 2);
     await expandAll();
     expect(await browser.execute(() => !!document.querySelector('[data-testid="compose-modal"]'))).toBe(false);
   });

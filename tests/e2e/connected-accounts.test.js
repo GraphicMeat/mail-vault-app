@@ -696,6 +696,15 @@ describe('Connected Account Setup', function () {
       // compose shortcut belongs to the main window, never to Settings.
       await closeSettings();
       await closeSettings();
+      // Adding the account raised the mail arrival screen. It covers the window, so no shortcut
+      // reaches the mail behind it until Continue.
+      expect(await browser.execute(() => {
+        const next = document.querySelector('[data-testid="mail-arrival"] .mail-arrival-continue');
+        next?.click();
+        return !!next;
+      })).toBe(true);
+      await browser.waitUntil(() => browser.execute(() => !document.querySelector('[data-testid="mail-arrival"]')),
+        { timeout: 10_000, interval: 200, timeoutMsg: 'Continue did not leave the mail arrival screen' });
       restoreSent = await trackMailbox(browser.mockImap[1], 'Sent');
       const subscribed = await browser.executeAsync((done) => {
         window.__S24_APPEND_EVENTS__ = [];

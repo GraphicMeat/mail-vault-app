@@ -30,7 +30,7 @@
  * `htmlQuotedMessage` in mockImap.js). It carries both quote shapes.
  */
 
-import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
 import {
   HTML_QUOTED_SUBJECT, DARK_HEADING_ID, DARK_BRAND_LINK_ID,
   FLAT_QUOTE_HEADER_ID, FLAT_QUOTE_MARKER,
@@ -198,6 +198,14 @@ describe('HTML email rendering', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // Every colour below is about the dark theme; the app follows the system's until one is picked.
+    await openSettings();
+    expect(await clickSettingsNav('Appearance')).toBe(true);
+    await browser.waitUntil(() => browser.execute(() => {
+      document.querySelector('[data-testid="settings-content"] button[aria-label="Dark"]')?.click();
+      return document.documentElement.getAttribute('data-theme') === 'dark';
+    }), { timeout: 10_000, interval: 300, timeoutMsg: 'Settings never put the app in the dark theme' });
+    await closeSettings();
     // A launch opens All Inboxes; the fixtures are in luke's INBOX.
     await switchToFolder('luke@mock.test', 'INBOX');
 
