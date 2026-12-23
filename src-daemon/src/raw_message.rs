@@ -14,7 +14,8 @@
 //! gone) answers the vault's own "not found" error, unchanged, which is what
 //! the app matches on.
 //!
-//! Timing: one download per message at a time (a per-message lock; other
+//! Timing: one download per message at a time (a per-message lock, which an
+//! open and the ordinary download-ahead of an IMAP message take too; other
 //! messages never wait on it), the whole fallback bounded by
 //! `FALLBACK_BOUND` (under the app's 75 s reply budget for these routes), and
 //! a failure remembered for `FAILURE_MEMO` so the reads queued behind it, and
@@ -55,10 +56,14 @@ const FALLBACK_BOUND: Duration = Duration::from_secs(60);
 /// How long a failed download answers "not found" without dialling again.
 const FAILURE_MEMO: Duration = Duration::from_secs(30);
 
+/// How long an open waits for a copy another job is already downloading
+/// before it asks the server itself.
+pub(crate) const JOIN_WAIT: Duration = Duration::from_secs(10);
+
 /// Folders that exist only on this computer: never asked of the server.
 const LOCAL_ONLY_MAILBOXES: &[&str] = &[crate::handlers::scheduled::MAILBOX];
 
-type Key = (String, String, u32);
+pub(crate) type Key = (String, String, u32);
 
 pub(crate) struct RawMessages {
     memory: Mutex<Memory>,
@@ -133,8 +138,10 @@ impl RawMessages {
         locked(&self.memory).lru.contains(account_id, mailbox, uid)
     }
 
-    fn lock_for(&self, key: &Key) -> Arc<tokio::sync::Mutex<()>> {
-        Arc::clone(locked(&self.fetching).entry(key.clone()).or_default())
+    pub(crate) fn lock_for(&self, key: &Key) -> Arc<tokio::sync::Mutex<()>> {
+        let mut map = locked(&self.fetching);
+        map.retain(|_, lock| Arc::strong_count(lock) > 1);
+        Arc::clone(map.entry(key.clone()).or_default())
     }
 
     /// Drop `key`'s lock once no read holds it.
@@ -208,6 +215,13 @@ pub(crate) async fn local_message_stamped(state: &Arc<DaemonState>, stamp: &Acco
     let rendered = readable_bytes(state, stamp, mailbox, uid, raw, false, readable).await?;
     state.account_lifecycle.try_commit(std::slice::from_ref(stamp)).map_err(|_| "errors.keychainBusy".to_owned())?;
     Ok(Some(rendered))
+}
+
+/// Waits (at most `wait`) for the download holding `key`'s lock; whether it
+/// left the message in the vault.
+pub(crate) async fn saved_by_other(state: &Arc<DaemonState>, key: &Key, lock: &tokio::sync::Mutex<()>, wait: Duration) -> bool {
+    tokio::time::timeout(wait, lock.lock()).await.is_ok()
+        && matches!(from_vault(state, &key.0, &key.1, key.2, false).await, Ok(Some(_)))
 }
 
 fn missing(uid: u32) -> String {
@@ -798,6 +812,33 @@ mod tests {
 
         assert_eq!(r.result, Some(json!([b64(PDF)])), "{:?}", r.error);
         assert_eq!(fetches(&server), 1, "the open's download is the only one");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An open while the message is already being downloaded (the ordinary
+    /// download-ahead) waits for that copy and is served from it.
+    #[tokio::test]
+    async fn an_open_uses_the_copy_already_being_downloaded() {
+        let raw = raw_with_attachment("<r1@example.com>");
+        let server = server_with(1, &raw);
+        let (dir, s) = state("keepRecent", Some(&server), "<r1@example.com>");
+        let lock = s.raw_messages.lock_for(&("acc1".into(), "INBOX".into(), 1));
+        let download = lock.lock().await;
+        let account = json!({"email": "user@example.com", "password": "hunter2", "imapHost": server.host(), "imapPort": server.port()});
+        let open = {
+            let s = Arc::clone(&s);
+            tokio::spawn(async move { call(&s, "imap_get_email_light", json!({"account": account, "uid": 1, "mailbox": "INBOX", "accountId": "acc1"})).await })
+        };
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let stamp = s.account_lifecycle.capture("acc1").unwrap();
+        assert!(crate::handlers::imap::auto_cache(&s, stamp, "INBOX".into(), 1, raw.into_bytes(), None, true).await.unwrap());
+        drop(download);
+
+        let opened = open.await.unwrap().result.expect("opened");
+
+        assert_eq!((opened["success"].clone(), opened["cached"].clone()), (json!(true), json!(true)));
+        assert_eq!((opened["email"]["uid"].clone(), opened["email"]["subject"].clone()), (json!(1), json!("Report")));
+        assert_eq!(fetches(&server), 0, "the copy in flight was the only download");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

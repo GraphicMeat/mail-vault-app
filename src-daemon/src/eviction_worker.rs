@@ -58,6 +58,8 @@ const PASS_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// the vault gate are held for one chunk, never a whole large folder, so a
 /// click's auto-cache in the same folder waits for at most one chunk.
 const CHUNK: usize = 256;
+/// How long a downloaded copy is kept before the mode's rule applies to it.
+const KEEP_FRESH: Duration = Duration::from_secs(24 * 60 * 60);
 /// Ceiling on one folder's uid listing, connect and permit wait included.
 const LISTING_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -249,9 +251,17 @@ async fn evict_mailbox_inner(
         Ok(Ok(entries)) => entries,
         Ok(Err(e)) | Err(e) => return skip(0, format!("vault_unreadable: {e}")),
     };
+    // A copy just downloaded stays a day, however old its mail is: reopening it, or its
+    // attachments, must not download it again. On Demand promises to keep nothing.
+    let day_ago = std::time::UNIX_EPOCH + Duration::from_millis(now_ms.max(0) as u64).saturating_sub(KEEP_FRESH);
+    let fresh: HashSet<u32> = entries
+        .iter()
+        .filter(|e| policy.mode != FetchMode::OnDemand && !e.kept() && e.written_since(day_ago))
+        .map(|e| e.uid)
+        .collect();
     let mut cache_uids: Vec<u32> = entries
         .iter()
-        .filter(|e| !e.kept())
+        .filter(|e| !e.kept() && !fresh.contains(&e.uid))
         .map(|e| e.uid)
         .collect();
     cache_uids.sort_unstable();
@@ -492,6 +502,11 @@ mod tests {
         FetchPolicy { mode, window_months, hoarder_premium: false }
     }
 
+    /// Past the day a fresh copy is kept.
+    fn a_day_on() -> i64 {
+        now() + 25 * 60 * 60 * 1000
+    }
+
     fn now() -> i64 {
         crate::handlers::imap::now_ms()
     }
@@ -607,9 +622,22 @@ mod tests {
     async fn keep_recent_evicts_copies_older_than_the_window() {
         let mock = MockImap::start(server(&[1, 2, 3], 1));
         let (dir, s) = state(&[1, 2, 3]);
-        let out = evict_mailbox(&s, &config(&mock), ACCT, "INBOX", &policy(FetchMode::KeepRecent, 3), now()).await;
+        let out = evict_mailbox(&s, &config(&mock), ACCT, "INBOX", &policy(FetchMode::KeepRecent, 3), a_day_on()).await;
         assert_eq!(out.evicted, 2);
         assert_eq!(on_disk(&dir), vec![3]);
+    }
+
+    /// An old message the user opened today was just downloaded: it stays a
+    /// day, so reopening it (or its attachments) downloads nothing.
+    #[tokio::test]
+    async fn a_copy_downloaded_today_stays_a_day_whatever_its_mail_is_dated() {
+        let mock = MockImap::start(server(&[1, 2, 3], 1));
+        let (dir, s) = state(&[1, 2, 3]);
+        let today = evict_mailbox(&s, &config(&mock), ACCT, "INBOX", &policy(FetchMode::KeepRecent, 3), now()).await;
+        assert_eq!(today.evicted, 0);
+        assert_eq!(on_disk(&dir), vec![1, 2, 3]);
+        let tomorrow = evict_mailbox(&s, &config(&mock), ACCT, "INBOX", &policy(FetchMode::KeepRecent, 3), a_day_on()).await;
+        assert_eq!(tomorrow.evicted, 2);
     }
 
     /// Index Only evicts only the bodies the index holds; with body
@@ -633,13 +661,13 @@ mod tests {
         }
         *si.enabled.lock().unwrap() = Some(true);
         *si.config.lock().unwrap() = Some(IndexConfig { bodies: false, attachments: false, image_text: false });
-        let off = evict_mailbox(&s, &config(&mock), ACCT, "INBOX", &policy(FetchMode::IndexOnly, 3), now()).await;
+        let off = evict_mailbox(&s, &config(&mock), ACCT, "INBOX", &policy(FetchMode::IndexOnly, 3), a_day_on()).await;
         assert_eq!(off.evicted, 0);
         assert!(off.skipped.as_deref().is_some_and(|r| r.starts_with("index_unavailable")), "{off:?}");
         assert_eq!(on_disk(&dir), vec![1, 2, 3]);
 
         *si.config.lock().unwrap() = Some(IndexConfig { bodies: true, attachments: false, image_text: false });
-        let on = evict_mailbox(&s, &config(&mock), ACCT, "INBOX", &policy(FetchMode::IndexOnly, 3), now()).await;
+        let on = evict_mailbox(&s, &config(&mock), ACCT, "INBOX", &policy(FetchMode::IndexOnly, 3), a_day_on()).await;
         assert_eq!(on.evicted, 1);
         assert_eq!(on_disk(&dir), vec![2, 3], "uid 2's body is not indexed yet");
     }

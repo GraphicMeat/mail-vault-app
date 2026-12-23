@@ -248,6 +248,77 @@ describe('PDF', () => {
     expect(Array.from(pdf.open.mock.calls[0][0].slice(0, 4))).toEqual([0x25, 0x50, 0x44, 0x46]);
   });
 
+  it('spins on a page until it is drawn, and never shows it as a white sheet', async () => {
+    let finish;
+    const doc = fakeDoc([['Invoice 42']]);
+    const getPage = doc.getPage;
+    doc.getPage = async (n) => ({
+      ...(await getPage(n)),
+      render: () => ({ promise: new Promise((resolve) => { finish = resolve; }), cancel() {} }),
+    });
+    pdf.open = vi.fn(async () => ({ doc, TextLayer: FakeTextLayer, destroy: vi.fn() }));
+    render(<AttachmentViewer kind="pdf" base64={PDF_B64} mime="application/pdf" alt="a.pdf" />);
+    const page = await screen.findByTestId('attachment-pdf-page');
+    await waitFor(() => expect(finish).toBeTruthy());
+    expect(screen.getByTestId('attachment-pdf-page-loading')).toBeTruthy();
+    expect(page.className).not.toContain('bg-white');
+    await act(async () => finish());
+    expect(screen.queryByTestId('attachment-pdf-page-loading')).toBeNull();
+    expect(page.className).toContain('bg-white');
+    expect(page.querySelector('canvas')).toBeTruthy();
+  });
+
+  it('says a page could not be shown instead of spinning on it', async () => {
+    const doc = fakeDoc([['Invoice 42']]);
+    const getPage = doc.getPage;
+    doc.getPage = async (n) => ({
+      ...(await getPage(n)),
+      render: () => ({ promise: Promise.reject(new Error('bad page')), cancel() {} }),
+    });
+    pdf.open = vi.fn(async () => ({ doc, TextLayer: FakeTextLayer, destroy: vi.fn() }));
+    render(<AttachmentViewer kind="pdf" base64={PDF_B64} mime="application/pdf" alt="a.pdf" />);
+    expect(await screen.findByTestId('attachment-pdf-page-error')).toBeTruthy();
+    expect(screen.queryByTestId('attachment-pdf-page-loading')).toBeNull();
+  });
+
+  it('draws a huge page whole at a low resolution first, then only the part on screen sharp', async () => {
+    const doc = fakeDoc([['Guide']]);
+    const getPage = doc.getPage;
+    const renders = [];
+    const recordedBBoxes = {
+      isEmpty: (i) => i === 0, minX: () => 0, maxX: () => 1,
+      minY: (i) => (i === 1 ? 0 : 0.9), maxY: (i) => (i === 1 ? 0.05 : 1),
+    };
+    doc.getPage = async (n) => ({
+      ...(await getPage(n)),
+      recordedBBoxes,
+      getViewport: ({ scale: s }) => ({ width: 1200 * s, height: 20000 * s, scale: s }),
+      render: (args) => { renders.push({ ...args, pixels: args.canvas.width * args.canvas.height, height: args.canvas.height }); return { promise: Promise.resolve(), cancel() {} }; },
+    });
+    pdf.open = vi.fn(async () => ({ doc, TextLayer: FakeTextLayer, destroy: vi.fn() }));
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function box() {
+      const of = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top });
+      if (this.dataset?.testid === 'attachment-pdf-page') return of(0, 0, 1200, 20000);
+      if (this.dataset?.testid === 'attachment-viewer-viewport') return of(0, 0, 1200, 800);
+      return of(0, 0, 0, 0);
+    });
+    try {
+      render(<AttachmentViewer kind="pdf" base64={PDF_B64} mime="application/pdf" alt="a.pdf" />);
+      const page = await screen.findByTestId('attachment-pdf-page');
+      await waitFor(() => expect(renders).toHaveLength(2));
+      const [whole, sharp] = renders;
+      expect(whole.pixels).toBeLessThanOrEqual(4_000_000);
+      expect(whole.recordOperations).toBe(true);
+      expect(sharp.height).toBeLessThanOrEqual(1200);
+      expect(sharp.transform[0]).toBe(1);
+      // Steps that draw nothing, or only elsewhere on the page, are not run again.
+      expect([0, 1, 2].map((i) => sharp.operationsFilter(i))).toEqual([false, true, false]);
+      await waitFor(() => expect(page.querySelectorAll('canvas')).toHaveLength(2));
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
   it('copies the text of every page', async () => {
     render(<AttachmentViewer kind="pdf" base64={PDF_B64} mime="application/pdf" alt="invoice.pdf" />);
     await screen.findAllByTestId('attachment-pdf-page');

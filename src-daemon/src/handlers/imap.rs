@@ -677,6 +677,22 @@ async fn route_imap(state: &Arc<DaemonState>, method: &str, params: &Value, id: 
                     return Some(RpcResponse::success(id, refusal));
                 }
             }
+            // The download-ahead may be fetching this very message: wait for
+            // its copy instead of downloading the same bytes beside it.
+            let message = (authority_id.to_string(), mailbox.clone(), uid);
+            let lock = state.raw_messages.lock_for(&message);
+            let mut held = Arc::clone(&lock).try_lock_owned().ok();
+            if held.is_none() {
+                if crate::raw_message::saved_by_other(state, &message, &lock, crate::raw_message::JOIN_WAIT).await {
+                    let local = json!({"accountId": authority_id, "mailbox": mailbox, "uid": uid});
+                    let read = Box::pin(super::vault_files::route(state, "maildir_read_light", &local, id.clone())).await;
+                    if let Some(email) = read.and_then(|r| r.result).filter(|email| !email.is_null()) {
+                        return Some(RpcResponse::success(id, json!({"success": true, "email": email, "cached": true})));
+                    }
+                }
+                held = Arc::clone(&lock).try_lock_owned().ok();
+            }
+            let _held = held;
             let mb_clone = mailbox.clone();
             let started = std::time::Instant::now();
             // Written through by `checkout` (permit/connect/reuse) and by

@@ -37,6 +37,9 @@ export async function openPdfDocument(bytes) {
     standardFontDataUrl: `${base}standard_fonts/`,
     iccUrl: `${base}iccs/`,
     wasmUrl: `${base}wasm/`,
+    // GPU canvases: on software ones WebKit needs over half a minute for a tall page with many
+    // soft masks, about a second on these.
+    enableHWA: true,
     // A mail attachment runs no scripts and fills no XFA forms.
     enableXfa: false,
     isEvalSupported: false,

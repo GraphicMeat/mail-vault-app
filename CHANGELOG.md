@@ -155,6 +155,10 @@
 - Fixed: a link in an email did nothing until every image in the email had loaded. It now works as soon as you can see it.
 - Added: search forgives typing mistakes. When nothing matches as typed, it looks for the closest sender or subject words ("tailesyn" finds "TaliesynD"), or for your words apart from each other, and says which words it used. Put a phrase in quotes to keep it exact.
 - Changed: Timeline is a switch in Filters and view, not a separate view next to List, Senders and Explorer. Changing the view no longer turns it off.
+- Fixed: a long PDF page with many pictures could stay blank for half a minute or more in the attachment preview. The whole page now shows first, then the part on screen turns sharp.
+- Fixed: a PDF page shows a spinner until it is drawn, not a white sheet, and says so when it can't be shown.
+- Fixed: opening a message that MailVault was already downloading in the background downloaded it, with its attachments, a second time. Both now share one download.
+- Changed: a message you open stays on this computer for at least 24 hours, whatever its date, so its attachments open again without a new download. On Demand still keeps nothing.
 
 ## [2.28.1] - 2026-12-21
 

@@ -40,6 +40,8 @@ const PAD = 16;
 const PAGE_GAP = 12;
 // Largest canvas drawn for a page on screen, and for a page sent to OCR.
 const MAX_CANVAS_PIXELS = 16_777_216;
+// A page too big for that is drawn whole at this size, and sharp only where it is on screen.
+const COARSE_PIXELS = 4_000_000;
 const OCR_MAX_PIXELS = 8_000_000;
 const RERENDER_DELAY = 150;
 
@@ -155,10 +157,26 @@ const useVisible = (ref, rootRef) => {
   return visible;
 };
 
+/**
+ * The part of a page on screen, with some room above and below, in px of the page. Null when none
+ * of it is.
+ */
+function sliceOnScreen(page, view) {
+  const room = view.height / 4;
+  const left = Math.max(0, view.left - page.left);
+  const top = Math.max(0, view.top - room - page.top);
+  const width = Math.min(page.width, view.right - page.left) - left;
+  const height = Math.min(page.height, view.bottom + room - page.top) - top;
+  return width > 0 && height > 0 ? { left, top, width, height } : null;
+}
+
 /** One PDF page: a canvas at the settled zoom, pdf.js's text layer, OCR lines for a scan. */
 function PdfPage({ doc, TextLayer, number, size, scale, renderScale, viewportRef, textCache, ocrLines, onScanned, onVisibility }) {
+  const t = useT();
   const ref = useRef(null);
   const holderRef = useRef(null);
+  const sharpRef = useRef(null);
+  const [drawn, setDrawn] = useState(null); // 'full', 'coarse' (sharp only where on screen) or 'failed'
   const textRef = useRef(null);
   const visible = useVisible(ref, viewportRef);
   const [scanned, setScanned] = useState(false);
@@ -168,11 +186,16 @@ function PdfPage({ doc, TextLayer, number, size, scale, renderScale, viewportRef
   }, [number, visible, onVisibility]);
   // A page out of view keeps no bitmap.
   useEffect(() => {
-    if (!visible) clearHolder(holderRef.current);
+    if (visible) return;
+    clearHolder(holderRef.current);
+    setDrawn(null);
   }, [visible]);
   useEffect(() => {
-    const holder = holderRef.current;
-    return () => clearHolder(holder);
+    if (drawn !== 'coarse') clearHolder(sharpRef.current);
+  }, [drawn]);
+  useEffect(() => {
+    const holders = [holderRef.current, sharpRef.current];
+    return () => holders.forEach(clearHolder);
   }, []);
 
   useEffect(() => {
@@ -186,29 +209,91 @@ function PdfPage({ doc, TextLayer, number, size, scale, renderScale, viewportRef
       const viewport = page.getViewport({ scale: renderScale });
       const dpr = window.devicePixelRatio || 1;
       const area = viewport.width * viewport.height;
-      const out = area * dpr * dpr > MAX_CANVAS_PIXELS ? Math.sqrt(MAX_CANVAS_PIXELS / area) : dpr;
+      const coarse = area * dpr * dpr > MAX_CANVAS_PIXELS;
+      const out = coarse ? Math.sqrt(COARSE_PIXELS / area) : dpr;
       canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.floor(viewport.width * out));
       canvas.height = Math.max(1, Math.floor(viewport.height * out));
+      // Coarse is the same size at every zoom: the one on screen stretches.
+      if (coarse && Math.abs((holderRef.current?.firstChild?.width ?? 0) - canvas.width) < 2) { freeCanvas(canvas); return; }
       canvas.style.width = '100%';
       canvas.style.height = '100%';
       canvas.style.display = 'block';
-      task = page.render({ canvas, viewport, transform: out !== 1 ? [out, 0, 0, out, 0, 0] : undefined });
+      task = page.render({
+        canvas, viewport, transform: out !== 1 ? [out, 0, 0, out, 0, 0] : undefined,
+        // Where each step draws, so the sharp part below runs only its own steps.
+        recordOperations: coarse,
+      });
       await task.promise;
       // The old bitmap stays up, stretched, until the sharper one is ready.
       if (cancelled || !holderRef.current) { freeCanvas(canvas); return; }
       clearHolder(holderRef.current);
       holderRef.current.appendChild(canvas);
       canvas = null;
+      setDrawn(coarse ? 'coarse' : 'full');
     })().catch((err) => {
       freeCanvas(canvas);
-      if (!cancelled && err?.name !== 'RenderingCancelledException') console.warn('[Attachment] PDF page render failed:', err);
+      if (cancelled || err?.name === 'RenderingCancelledException') return;
+      console.warn('[Attachment] PDF page render failed:', err);
+      setDrawn((was) => was ?? 'failed');
     });
     return () => {
       cancelled = true;
       task?.cancel?.();
     };
   }, [doc, number, renderScale, visible]);
+
+  // A page drawn coarse gets its part on screen redrawn sharp, again once a scroll settles.
+  useEffect(() => {
+    if (drawn !== 'coarse') return undefined;
+    const vp = viewportRef.current;
+    let timer = null;
+    let task = null;
+    let run = 0;
+    const draw = async () => {
+      task?.cancel?.();
+      const mine = ++run;
+      const box = ref.current?.getBoundingClientRect();
+      const slice = box && vp && sliceOnScreen(box, vp.getBoundingClientRect());
+      if (!slice) return;
+      const canvas = document.createElement('canvas');
+      try {
+        const page = await doc.getPage(number);
+        if (mine !== run) return;
+        const viewport = page.getViewport({ scale: renderScale });
+        const out = Math.min(window.devicePixelRatio || 1, Math.sqrt(MAX_CANVAS_PIXELS / (slice.width * slice.height)));
+        canvas.width = Math.max(1, Math.floor(slice.width * out));
+        canvas.height = Math.max(1, Math.floor(slice.height * out));
+        const part = { left: slice.left / box.width, top: slice.top / box.height, width: slice.width / box.width, height: slice.height / box.height };
+        Object.assign(canvas.style, { position: 'absolute', left: pct(part.left), top: pct(part.top), width: pct(part.width), height: pct(part.height) });
+        const steps = page.recordedBBoxes;
+        task = page.render({
+          canvas, viewport, transform: [out, 0, 0, out, -slice.left * out, -slice.top * out],
+          operationsFilter: steps ? (i) => !steps.isEmpty(i)
+            && steps.minX(i) <= part.left + part.width && steps.maxX(i) >= part.left
+            && steps.minY(i) <= part.top + part.height && steps.maxY(i) >= part.top : null,
+        });
+        await task.promise;
+        if (mine !== run || !sharpRef.current) { freeCanvas(canvas); return; }
+        clearHolder(sharpRef.current);
+        sharpRef.current.appendChild(canvas);
+      } catch (err) {
+        freeCanvas(canvas);
+        if (mine === run && err?.name !== 'RenderingCancelledException') console.warn('[Attachment] PDF page part failed:', err);
+      }
+    };
+    const later = () => { clearTimeout(timer); timer = setTimeout(draw, RERENDER_DELAY); };
+    draw();
+    vp?.addEventListener('scroll', later, { passive: true });
+    window.addEventListener('resize', later);
+    return () => {
+      run++;
+      clearTimeout(timer);
+      task?.cancel?.();
+      vp?.removeEventListener('scroll', later);
+      window.removeEventListener('resize', later);
+    };
+  }, [doc, number, drawn, renderScale, viewportRef]);
 
   // The text layer is laid out in page units (`--total-scale-factor` scales it), so it is built once.
   const textBuilt = useRef(false);
@@ -253,12 +338,24 @@ function PdfPage({ doc, TextLayer, number, size, scale, renderScale, viewportRef
   return (
     <div
       ref={ref}
-      className="attachment-pdf-page relative bg-white shadow-sm shrink-0"
+      className={`attachment-pdf-page relative shadow-sm shrink-0 ${drawn && drawn !== 'failed' ? 'bg-white' : 'bg-mail-bg'}`}
       data-testid="attachment-pdf-page"
       data-page={number}
       style={{ width, height, '--total-scale-factor': scale, '--scale-factor': scale }}
     >
       <div ref={holderRef} className="absolute inset-0" />
+      <div ref={sharpRef} className="absolute inset-0" />
+      {/* Sticky: in the middle of the window on a page taller than it. */}
+      {!drawn && (
+        <div className="absolute inset-0 flex justify-center items-start" role="status" aria-label={t('sidebar.loading')} data-testid="attachment-pdf-page-loading">
+          <div className="sticky top-1/2 w-6 h-6 border-2 border-mail-accent border-t-transparent rounded-full animate-spin" />
+        </div>
+      )}
+      {drawn === 'failed' && (
+        <p className="absolute inset-0 flex items-center justify-center p-6 text-sm text-mail-danger" data-testid="attachment-pdf-page-error">
+          {t('email.attachments.failedPreview')}
+        </p>
+      )}
       <div ref={textRef} className="textLayer" />
       {ocrLines?.length > 0 && <OcrLayer lines={ocrLines} width={width} height={height} />}
     </div>

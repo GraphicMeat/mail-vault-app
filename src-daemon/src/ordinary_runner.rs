@@ -455,16 +455,27 @@ async fn imap_unit(state: &Arc<DaemonState>, spec: &Spec, config: &crate::imap::
     // The select must report the mailbox lifetime the queue was derived under.
     let expected_validity = key.cache_owner.as_ref().and_then(|owner| owner.uid_validity);
     let timings = std::sync::Mutex::new(crate::imap::pool::ReadTimings::default());
+    let message = (spec.account_id.clone(), spec.mailbox.clone(), uid);
+    let lock = state.raw_messages.lock_for(&message);
     let fetch = state.imap_pool.run_read_timed(config, false, |mut session| {
         let mb = spec.mailbox.clone();
         let timings = &timings;
+        let lock = Arc::clone(&lock);
         async move {
+            // Taken once connected, so an open never waits on this lane's queue. Held until
+            // the copy is written: an open meanwhile waits for it instead of fetching too.
+            let Ok(held) = lock.try_lock_owned() else { return Ok((None, session, None)) };
             let email = crate::imap::fetch_email_by_uid_light_timed_owned(&mut session, &mb, uid, expected_validity, timings).await?;
-            Ok((email, session, Some(mb)))
+            Ok((Some((email, held)), session, Some(mb)))
         }
     }, Some(&timings));
     match tokio::time::timeout(BODY_FETCH_TIMEOUT, fetch).await {
-        Ok(Ok(Some(email))) if email.uid == uid => {
+        // Being opened right now.
+        Ok(Ok(None)) => {
+            if crate::raw_message::saved_by_other(state, &message, &lock, BODY_FETCH_TIMEOUT).await { BodyUnitOutcome::Stored }
+            else { BodyUnitOutcome::Retryable("another download of this message left no copy".into()) }
+        }
+        Ok(Ok(Some((Some(email), _held)))) if email.uid == uid => {
             let dated = email_date_ms(email.date.as_deref(), email.internal_date.as_deref());
             let result = auto_cache_backfill_original(state, key, uid, email.raw_source_bytes, dated, None).await;
             finish_write(state, &spec.stamp, result).await
@@ -1065,6 +1076,42 @@ mod tests {
             let outcome = run_body_unit(&state, &spec, &config, 7).await;
             assert_eq!(outcome, BodyUnitOutcome::PolicySkipped, "{label}");
         }
+    }
+
+    /// The message is on its way to the screen already: the download-ahead waits
+    /// for that copy instead of fetching the same bytes beside it.
+    #[tokio::test]
+    async fn a_message_being_opened_is_not_downloaded_a_second_time() {
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        let raw = "From: a@example.com\r\nSubject: Hi\r\nMessage-ID: <m7@example.com>\r\n\r\nBody\r\n";
+        let mut inbox = mock_imap::state::Mailbox::new("INBOX");
+        inbox.add(mock_imap::state::Message::new(7, raw.to_string()));
+        let server = mock_imap::MockImap::start(mock_imap::Scenario::new().mailbox(inbox));
+        let account = json!({"id": "acc1", "email": "a@example.test", "password": "hunter2", "authType": "password",
+            "imapHost": server.host(), "imapPort": server.port(), "imapSecure": false});
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("frontend-settings.json"),
+            json!({"mailvault-settings": {"state": {"fetchMode": "hoarder"}}}).to_string()).unwrap();
+        let state = DaemonState::for_test(dir.path().to_path_buf(), dir.path().to_path_buf(), true);
+        std::fs::write(dir.path().join("accounts.json"), json!([account]).to_string()).unwrap();
+        state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&state.app_dir)).unwrap());
+        let stamp = state.account_lifecycle.capture("acc1").unwrap();
+        let config: crate::imap::ImapConfig = serde_json::from_value(account).unwrap();
+        let spec = Spec { account_id: "acc1".into(), mailbox: "INBOX".into(), stamp: stamp.clone(),
+            origin_hash: mailvault_core::bulk_worker::origin_hash(&config), identity: None, uids: vec![7] };
+        let lock = state.raw_messages.lock_for(&("acc1".into(), "INBOX".into(), 7));
+        let opening = lock.lock().await;
+        let unit = {
+            let state = Arc::clone(&state);
+            tokio::spawn(async move { run_body_unit(&state, &spec, &config, 7).await })
+        };
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        assert!(!unit.is_finished(), "it waits for the open's copy");
+        assert!(crate::handlers::imap::auto_cache(&state, stamp, "INBOX".into(), 7, raw.as_bytes().to_vec(), None, true).await.unwrap());
+        drop(opening);
+
+        assert_eq!(unit.await.unwrap(), BodyUnitOutcome::Stored);
+        assert_eq!(server.count_commands("BODY.PEEK[]"), 0, "the open's download was the only one");
     }
 
     #[tokio::test]

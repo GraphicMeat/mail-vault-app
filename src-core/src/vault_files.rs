@@ -981,6 +981,11 @@ impl CacheEntry {
     pub fn kept(&self) -> bool {
         parse_flags_from_filename(&self.name).iter().any(|f| f == "archived" || f == "draft")
     }
+
+    /// Whether the copy was written at or after `since`; one whose age cannot be read counts as new.
+    pub fn written_since(&self, since: std::time::SystemTime) -> bool {
+        fs::metadata(&self.path).and_then(|m| m.modified()).map_or(true, |at| at >= since)
+    }
 }
 
 /// One listing of a mailbox's `cur/` and JMAP records. Reads `cur/` only, so
