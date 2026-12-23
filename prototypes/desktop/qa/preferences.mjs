@@ -249,10 +249,15 @@ async function run(device, section) {
       });
     }
     if (section === 'window') {
+      // A phone shows one pane, or two on an open foldable: it has no choice to offer.
+      const onePane = ['iphone', 'fold-open', 'fold-closed'].includes(device);
       await check(
         8,
-        'Moved the reading pane below the list. Narrow windows adapt to available space.',
+        onePane
+          ? 'Checked that this layout, which sets its own panes, offers no reading pane choice.'
+          : 'Moved the reading pane below the list. Narrow windows adapt to available space.',
         async () => {
+          if (onePane) return assert.equal(await role('radio', 'Below the list').count(), 0);
           await radio('Below the list');
           return 'layoutMode';
         },
@@ -350,7 +355,9 @@ async function run(device, section) {
           await radio(label);
           await liveGrid.waitFor({ state: 'attached' });
           if (n === 21) assert.equal(await liveGrid.getAttribute('data-lines'), '3');
-          if (n === 19) assert.equal(await liveGrid.getAttribute('data-compact'), null);
+          // "Adapts to two lines in narrow panes": under 480px the row keeps two lines.
+          if (n === 19)
+            assert.equal(await liveGrid.getAttribute('data-compact'), (await liveGrid.evaluate((el) => el.clientWidth)) < 480 ? 'true' : null);
           if (n === 20) assert.notEqual(await liveGrid.getAttribute('data-dense'), null);
           return key;
         });

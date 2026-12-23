@@ -557,7 +557,6 @@ test(
       assert.equal((await accounts()).length, 0);
       await scene('onboarding=1&profile=empty');
       await body.getByTestId('onboarding-continue').click();
-      await body.getByTestId('onboarding-storage').getByTestId('onboarding-continue').click();
       await click('Import from computer', body.getByTestId('onboarding-account'));
       await scan();
       await click('Use sample password', sheet);

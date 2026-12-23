@@ -268,8 +268,13 @@ async function run(device) {
       log(161 + j, 'Set different ' + key + ' values on five accounts and checked each after reload.');
     }
     await show(/Today vs daily limit/);
+    // A finger has no hover: the phone offers no such switch.
+    if (!desk) {
+      assert.equal(await sw('Show usage on hover').count(), 0);
+      log(160, 'The usage on hover switch is absent on this device.', 'unavailable');
+    }
     await toggles('data-usage', [
-      [160, 'Show usage on hover'],
+      ...(desk ? [[160, 'Show usage on hover']] : []),
       [163, 'Warn when nearing daily limit', 5],
       [164, 'Pause background downloads at daily limit', 5],
     ]);

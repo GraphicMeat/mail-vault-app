@@ -79,7 +79,7 @@ writeFileSync(
 );
 const quote = (v) => '"' + String(v ?? '').replaceAll('"', '""') + '"';
 const comparison = rows.filter((r) => mobileReason(r.id)).map((row) => ({ ...row, ...mobileReason(row.id) }));
-assert.equal(comparison.length, 37, 'Review the mobile comparison when platform support changes');
+assert.equal(comparison.length, 38, 'Review the mobile comparison when platform support changes');
 for (const row of comparison) {
   for (const cell of row.cells.slice(1)) {
     if (['failed', 'partial'].includes(cell.status)) continue;

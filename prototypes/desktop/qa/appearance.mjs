@@ -20,6 +20,9 @@ const EVERYWHERE = {
   // custom date starts out as the system's (its field: appearanceOptions.test.jsx).
   Theme: ['System = Dark'],
   'Email viewer theme': ['Match app theme = Always dark'],
+  // Single line takes two in a list under 480px (its hint says so), as wide as both lists get here.
+  // The wide list is drawn in qa/preferences.mjs S19 and phoneRows.test.jsx.
+  'Message rows': ['Two lines = Single line'],
   'Date Format': ['System Default (en-US) = Custom...'],
   'Time Format': ['System Default (en-US) = 12-hour (2:30 PM)'],
 };

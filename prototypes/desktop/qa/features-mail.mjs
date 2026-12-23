@@ -7,8 +7,12 @@ const sidebar = async ({ tid, c, btn, $ }) => {
   else if (await btn('Expand sidebar').isVisible()) await c('Expand sidebar');
 };
 const view = async ({ sheet, done }, name) => {
-  await sheet.locator('button').filter({ hasText: 'View' }).first().click();
-  await sheet.getByText(name, { exact: true }).click();
+  // The timeline is a switch beside the view, not one of them.
+  if (name === 'Timeline') await sheet.getByRole('switch', { name }).click();
+  else {
+    await sheet.locator('button').filter({ hasText: 'View' }).first().click();
+    await sheet.getByText(name, { exact: true }).click();
+  }
   await done();
 };
 const proofs = async ({ tid, sheet, done }) => {
@@ -258,8 +262,9 @@ export function register({ test, mock }) {
     20,
     launch,
     'Removed Proofs from one message and checked the other tagged message stayed tagged.',
-    async ({ f, wait }) => {
-      const labels = f.getByRole('button', { name: 'Remove tag Proofs' });
+    async ({ reader, wait }) => {
+      // The list row beside the reader has its own.
+      const labels = reader.getByRole('button', { name: 'Remove tag Proofs' });
       await labels.first().waitFor();
       assert.equal(await labels.count(), 2);
       await labels.first().click();
@@ -394,13 +399,14 @@ export function register({ test, mock }) {
   test(
     33,
     'onboarding=1&profile=regular',
-    'Changed the tour language to Spanish, switched back to English, navigated to storage and returned.',
-    async ({ tid }) => {
+    'Changed the tour language to Spanish, switched back to English, went to the next step and returned.',
+    async ({ tid, device }) => {
       await tid('onboarding-language-es').click();
       await tid('onboarding-continue').filter({ hasText: 'Continuar' }).waitFor();
       await tid('onboarding-language-en').click();
       await tid('onboarding-continue').click();
-      await tid('storage-row-mail').waitFor();
+      // The phone keeps its mail in the app: it has no storage step.
+      await tid(device === 'desktop' ? 'storage-row-mail' : 'onboarding-mechanisms').waitFor();
       await tid('onboarding-back').click();
       await tid('onboarding-language-en').waitFor();
     },
@@ -804,13 +810,15 @@ export function register({ test, mock }) {
   test(
     63,
     'onboarding=1&profile=empty',
-    'Skipped onboarding from the storage step, resumed and verified the storage step returned.',
-    async ({ tid }) => {
-      await tid('onboarding-continue').click();
-      await tid('storage-row-mail').waitFor();
+    'Skipped onboarding from a step the tour can be skipped on, resumed and verified that step returned.',
+    async ({ tid, device }) => {
+      // The phone's last step ends the tour itself, so its first is the one to skip from.
+      const step = tid(device === 'desktop' ? 'storage-row-mail' : 'onboarding-language-en');
+      if (device === 'desktop') await tid('onboarding-continue').click();
+      await step.waitFor();
       await tid('onboarding-skip').click();
       await tid('onboarding-resume').click();
-      await tid('storage-row-mail').waitFor();
+      await step.waitFor();
     },
   );
   mock(
