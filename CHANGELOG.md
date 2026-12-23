@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- - **A narrow compose window gives its whole width to the message.** The empty strip where the original message would be is gone.
 - - **Daily limits take no negative number.** In Settings > Data Usage the field goes back to the limit in force.
 - - **Settings and export panes fit.** The connection log in Settings > Privacy & security > Network Activity shows its last columns, the Settings menu keeps its width when its scrollbar appears, and the export dialog has one scrollbar instead of two.
 - - **Settings > Appearance > Message list says why its choices are off.** In Chat view the note now stands above the first choice that is off, not below the last.

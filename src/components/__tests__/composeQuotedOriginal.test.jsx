@@ -646,6 +646,20 @@ describe('the quoted original in a reply', () => {
     }
   });
 
+  it('gives a window too narrow for two columns to the message, with no empty strip', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function () {
+      return this.dataset.testid === 'compose-content' ? 520 : 0;
+    });
+    try {
+      openReply(original);
+      await screen.findByTestId('compose-context-toggle');
+      expect(screen.queryByTestId('compose-context')).toBeNull();
+      expect(screen.queryByTestId('compose-resize')).toBeNull();
+    } finally {
+      width.mockRestore();
+    }
+  });
+
   // The phone stacks the original under the message (responsive.css), and only when asked: together
   // they leave one line to write in. Taken for a window too narrow for two columns, it kept an
   // empty 48px strip beside the form and showed no original.

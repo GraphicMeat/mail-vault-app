@@ -1628,7 +1628,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
           </form>
           </div>
 
-          {contextHtml && showContext && <>
+          {contextHtml && showContext && !contextCollapsed && <>
             <button
               type="button"
               data-testid="compose-resize"
@@ -1665,48 +1665,42 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
             />
             <aside
               data-testid="compose-context"
-              style={!contextCollapsed ? { width: effectiveContextWidth } : undefined}
-              className={`shrink-0 flex flex-col min-h-0 overflow-hidden ${!contextCollapsed ? 'border-l border-mail-border compose-context-aside' : 'w-12'}`}
+              style={{ width: effectiveContextWidth }}
+              className="shrink-0 flex flex-col min-h-0 overflow-hidden border-l border-mail-border compose-context-aside"
             >
-              {!contextCollapsed && (
-                <div className="flex shrink-0 items-center justify-end">
-                  <OriginalThemeToggle dark={originalDark} onToggle={() => setOriginalDarkOverride(!originalDark)} />
-                  {!import.meta.env.ARIA_PHONE && <Button variant="ghost" icon size="sm" onClick={openOriginalWindow}
-                    title={originalDetached ? t('compose.focusOriginalWindow') : t('compose.detachOriginal')}
-                    aria-label={originalDetached ? t('compose.focusOriginalWindow') : t('compose.detachOriginal')}
-                    data-testid="compose-original-detach"><ExternalLink size={16} className="text-mail-text-muted" /></Button>}
-                </div>
-              )}
-              {!contextCollapsed && (
-                <div className="review-segments flex shrink-0 items-center gap-1 px-4 pb-2">
-                  {[{ ratio: 0.5, label: '50/50', testid: 'compose-split-half', Icon: Columns }, { ratio: 0.25, label: '75/25', testid: 'compose-split-quarter', Icon: PanelRight }].map(({ ratio, label, testid, Icon }) => (
-                    <button key={label} type="button" data-testid={testid}
-                      aria-pressed={contextSplit === ratio}
-                      aria-label={t('compose.splitRatio', { ratio: label })}
-                      title={t('compose.splitRatio', { ratio: label })}
-                      onClick={() => chooseContextSplit(ratio)}
-                      className={`rounded p-1.5 transition-colors ${contextSplit === ratio ? 'bg-mail-accent/15 text-mail-accent-text' : 'text-mail-text-muted hover:bg-mail-surface-hover hover:text-mail-text'}`}
-                    ><Icon size={14} aria-hidden="true" /></button>
-                  ))}
-                </div>
-              )}
-              {!contextCollapsed && (
-                originalThread ? (
-                  // ThreadView scrolls itself: its list is the virtualizer's scroll element.
-                  <div data-testid="compose-context-panel" className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                    <div data-testid="compose-quoted" className="flex-1 min-h-0 flex flex-col">
-                      <Suspense fallback={null}>
-                        <OriginalThreadView thread={originalThread.thread} openEmailKey={originalThread.openKey} readOnly emailThemeDark={originalDark} />
-                      </Suspense>
-                    </div>
+              <div className="flex shrink-0 items-center justify-end">
+                <OriginalThemeToggle dark={originalDark} onToggle={() => setOriginalDarkOverride(!originalDark)} />
+                {!import.meta.env.ARIA_PHONE && <Button variant="ghost" icon size="sm" onClick={openOriginalWindow}
+                  title={originalDetached ? t('compose.focusOriginalWindow') : t('compose.detachOriginal')}
+                  aria-label={originalDetached ? t('compose.focusOriginalWindow') : t('compose.detachOriginal')}
+                  data-testid="compose-original-detach"><ExternalLink size={16} className="text-mail-text-muted" /></Button>}
+              </div>
+              <div className="review-segments flex shrink-0 items-center gap-1 px-4 pb-2">
+                {[{ ratio: 0.5, label: '50/50', testid: 'compose-split-half', Icon: Columns }, { ratio: 0.25, label: '75/25', testid: 'compose-split-quarter', Icon: PanelRight }].map(({ ratio, label, testid, Icon }) => (
+                  <button key={label} type="button" data-testid={testid}
+                    aria-pressed={contextSplit === ratio}
+                    aria-label={t('compose.splitRatio', { ratio: label })}
+                    title={t('compose.splitRatio', { ratio: label })}
+                    onClick={() => chooseContextSplit(ratio)}
+                    className={`rounded p-1.5 transition-colors ${contextSplit === ratio ? 'bg-mail-accent/15 text-mail-accent-text' : 'text-mail-text-muted hover:bg-mail-surface-hover hover:text-mail-text'}`}
+                  ><Icon size={14} aria-hidden="true" /></button>
+                ))}
+              </div>
+              {originalThread ? (
+                // ThreadView scrolls itself: its list is the virtualizer's scroll element.
+                <div data-testid="compose-context-panel" className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                  <div data-testid="compose-quoted" className="flex-1 min-h-0 flex flex-col">
+                    <Suspense fallback={null}>
+                      <OriginalThreadView thread={originalThread.thread} openEmailKey={originalThread.openKey} readOnly emailThemeDark={originalDark} />
+                    </Suspense>
                   </div>
-                ) : (
-                  <div data-testid="compose-context-panel" className="flex-1 min-h-0 overflow-y-auto px-4 pb-3">
-                    <div data-testid="compose-quoted" className="pt-2">
-                      <OriginalFrame html={shownContextHtml} dark={originalDark} title={t('compose.originalMessage')} message={actionReplyTo} />
-                    </div>
+                </div>
+              ) : (
+                <div data-testid="compose-context-panel" className="flex-1 min-h-0 overflow-y-auto px-4 pb-3">
+                  <div data-testid="compose-quoted" className="pt-2">
+                    <OriginalFrame html={shownContextHtml} dark={originalDark} title={t('compose.originalMessage')} message={actionReplyTo} />
                   </div>
-                )
+                </div>
               )}
             </aside>
           </>}
