@@ -141,6 +141,14 @@ export async function loadEmails({ rereadFlags = false } = {}) {
   let account = accounts.find(a => a.id === activeAccountId);
   if (!account) return;
 
+  // All Inboxes is no folder an account can open. Going on would stop the load that fills it and
+  // leave its first rows as the whole view (the launch catch-up asks for the inbox while the view
+  // moves here).
+  if (activeMailbox === 'UNIFIED') {
+    await get().loadUnifiedInbox(null, get().unifiedFolder || 'INBOX');
+    return;
+  }
+
   // A vault-only folder is not on any server: before the credential check and
   // the Graph branch (which relists a server's folders when it cannot find
   // this one), a reload of it is a vault rescan.
