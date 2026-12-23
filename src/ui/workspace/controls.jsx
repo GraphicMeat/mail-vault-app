@@ -151,10 +151,13 @@ export const SearchableChoice = function SearchableChoice({ label, value, option
           onBlur={(event) => {
             const text = event.target.value?.trim();
             if (text === '') onChange('');
-            else if (create && text && !choices.some((o) => o.label === text)) onChange(text);
+            else if (create && text) {
+              const next = String(choices.find((o) => String(o.label) === text)?.value ?? text);
+              if (next !== key) onChange(next);
+            }
           }}
         >
-          <PickerInput placeholder={placeholder} />
+          <PickerInput placeholder={placeholder} autoCapitalize="none" />
           <Button aria-label={label}>
             <ChevronDown size={14} />
           </Button>

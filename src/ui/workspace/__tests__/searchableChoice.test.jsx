@@ -42,6 +42,16 @@ it.each([
 });
 
 // Auto Tags > From domain: a typed sender was dropped as the field lost focus.
+it('takes a typed value that is also in the list', async () => {
+  const onChange = vi.fn();
+  const { container } = render(<><SearchableChoice label="From" value="" create options={[{ value: 'id-a', label: 'a.test' }]} onChange={onChange} /><textarea /></>);
+  const input = container.querySelector('input');
+  await act(async () => { input.focus(); });
+  await act(async () => { fireEvent.change(input, { target: { value: 'a.test' } }); });
+  await act(async () => { container.querySelector('textarea').focus(); });
+  expect(onChange).toHaveBeenLastCalledWith('id-a');
+});
+
 describe.each(['', 'true'])('a typed value (ARIA_PHONE=%j)', (phone) => {
   it('stays when the field is left', async () => {
     vi.stubEnv('ARIA_PHONE', phone);

@@ -80,15 +80,6 @@ export default {
       );
       replace("setKeyStatus('saved');", "setHasDemoKey(true);setKeyStatus('saved');");
       replace('keyInput={keyInput}', 'hasKey={hasDemoKey} onRemoveKey={removeDemoKey} keyInput={keyInput}');
-    } else if (id.endsWith('/settings/AutoTagSettings.jsx')) {
-      // The list switch should only toggle enabled. Converting to the form
-      // here also changes true/false filters to the strings "yes"/"no".
-      replace('{ ...ruleToForm(rule), enabled: !rule.enabled }', '{ ...rule, enabled: !rule.enabled }');
-    } else if (id.endsWith('/ui/workspace/controls.jsx')) {
-      replace(
-        'else if (create && text && !choices.some((o) => o.label === text)) onChange(text);',
-        'else if (create && text) onChange(choices.find(o=>o.label===text)?.value ?? text);',
-      );
     } else if (id.endsWith('/settings/TranslationIssueReport.jsx')) {
       replace('return (', 'const [draft,setDraft]=React.useState(null);return (');
       replace(

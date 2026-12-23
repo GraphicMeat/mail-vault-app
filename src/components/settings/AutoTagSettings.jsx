@@ -8,7 +8,7 @@ import { aiErrorText, currentProvider, googleMailRefusal, isOnDevice, mailMustSt
 import { AiContextPreview } from '../ai/AiContextPreview';
 import { useT } from '../../i18n/index.js';
 import { DesktopViewEnv } from './DesktopViewEnv';
-import { AutoTagsView, remoteSampleText, ruleToForm } from './views/AutoTagsView';
+import { AutoTagsView, remoteSampleText } from './views/AutoTagsView';
 import { TagListView } from '../tags/TagViews';
 
 export { remoteSampleText };

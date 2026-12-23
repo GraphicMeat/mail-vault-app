@@ -1,0 +1,32 @@
+{
+  "title": "Switching an Auto Tags rule off in the list",
+  "covers": {
+    "src/components/settings/AutoTagSettings.jsx": "3-2721fe3ab70c3dc0edfb"
+  },
+  "desktop": {
+    "route": "settings=auto-tags&thread=none",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-auto-tags] .auto-tag-rule [data-testid^=auto-tag-enabled-] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=settings-auto-tags] .auto-tag-rule [data-testid^=auto-tag-enabled-] input >> nth=0",
+      "state": "unchecked"
+    }
+  },
+  "mobile": {
+    "route": "settings=auto-tags&thread=none",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-auto-tags] .auto-tag-rule [data-testid^=auto-tag-enabled-] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=settings-auto-tags] .auto-tag-rule [data-testid^=auto-tag-enabled-] input >> nth=0",
+      "state": "unchecked"
+    }
+  }
+}
