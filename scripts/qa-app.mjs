@@ -202,7 +202,7 @@ async function serve({ flags }) {
         } else {
           const client = new ImapFlow({ host: '127.0.0.1', port: targets.get(email).direct, secure: false, auth: { user: 'qa', pass: MOCK_PASSWORD }, logger: false });
           await client.connect();
-          try { await client.append(folder || 'INBOX', raw.replace(/\n/g, '\r\n'), []); } finally { await client.logout(); }
+          try { await client.append(folder || 'INBOX', raw.replace(/\n/g, '\r\n'), [], new Date()); } finally { await client.logout(); }
         }
       }
       return { delivered: Number(count) };
