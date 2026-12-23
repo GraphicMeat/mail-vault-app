@@ -59,24 +59,12 @@ async function wait(predicate, timeout, message) {
   }
 }
 
-/** Click a sub-tab: the last visible button with the label (the sidebar may carry the same words). */
-async function clickBackupSubTab(label) {
-  const clicked = await browser.execute((wanted) => {
-    const matches = [...document.querySelectorAll('button')]
-      .filter((b) => b.offsetHeight > 0 && b.textContent.trim() === wanted);
-    if (!matches.length) return false;
-    matches[matches.length - 1].click();
-    return true;
-  }, label);
-  await browser.pause(400);
-  return clicked;
-}
-
 /** Click a visible, enabled control by testid. */
 const clickTestId = (testid) => browser.execute((id) => {
   const el = document.querySelector(`[data-testid="${id}"]`);
   if (!el || el.offsetHeight === 0 || el.disabled) return false;
-  el.click();
+  // React Aria draws a checkbox as a box beside a visually hidden input.
+  (el.closest('label')?.querySelector('input[type="checkbox"]') ?? el).click();
   return true;
 }, testid);
 
@@ -95,8 +83,11 @@ const attr = (testid, name) => browser.execute((id, n) =>
 const textOf = (testid) => browser.execute((id) =>
   (document.querySelector(`[data-testid="${id}"]`)?.innerText || '').trim(), testid);
 
-const isChecked = (testid) => browser.execute((id) =>
-  !!document.querySelector(`[data-testid="${id}"]`)?.checked, testid);
+const isChecked = (testid) => browser.execute((id) => {
+  const el = document.querySelector(`[data-testid="${id}"]`);
+  // A radio is its own input; a checkbox is a box beside one (see clickTestId).
+  return !!(el?.matches('input') ? el : el?.closest('label')?.querySelector('input'))?.checked;
+}, testid);
 
 /** Open the account selector and click the account's row. */
 const chooseAccount = (accountId) => pickEmail('[data-testid="abd-account"]', accountId);
@@ -138,7 +129,7 @@ describe('Archive & delete jobs (Settings > Backup & Restore)', function () {
   async function openAbdSection() {
     await openSettings();
     expect(await clickSettingsNav('Backup & Restore')).toBe(true);
-    expect(await clickBackupSubTab('Archive & delete')).toBe(true);
+    expect(await clickSettingsNav('Archive & delete')).toBe(true);
     await wait(() => visible('abd-section'), 20_000, 'The Archive & delete section never rendered');
     expect(await chooseAccount(account.id)).toBe(true);
   }

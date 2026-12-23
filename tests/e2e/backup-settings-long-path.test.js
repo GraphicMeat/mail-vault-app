@@ -11,6 +11,7 @@
  */
 
 import { waitForApp, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
+import { usePremiumPlan } from './premiumPlan.js';
 
 const LONG_PATH = '/Volumes/My Passport Ultra 4TB/Users/Rokas/Library/Containers/com.mailvault.app'
   + '/Data/Library/Application Support/com.mailvault.app/Maildir/a/much/deeper/backup/folder (app only)';
@@ -22,15 +23,10 @@ describe('Backup Settings with a long path', function () {
 
   before(async function () {
     await waitForApp();
+    await usePremiumPlan(); // the backup path is only there with it
     await openSettings();
     expect(await clickSettingsNav('Backup & Restore')).toBe(true);
-    // "Backup & Restore" also names the first sub-tab, and the sub-tab bar
-    // renders after the sidebar: the last visible match is the sub-tab.
-    await browser.execute(() => {
-      const m = [...document.querySelectorAll('button')]
-        .filter(b => b.offsetHeight > 0 && b.textContent.trim() === 'Backup Settings');
-      m[m.length - 1]?.click();
-    });
+    expect(await clickSettingsNav('Backup Settings')).toBe(true);
     // Poll through execute: tauri-wd cannot hand an element reference back
     // into a script, so `$(sel).waitForDisplayed()` dies on Node.contains.
     await browser.waitUntil(() => browser.execute((ids) =>

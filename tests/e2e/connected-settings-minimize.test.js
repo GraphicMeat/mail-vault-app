@@ -112,7 +112,12 @@ async function closeSettingsSession() {
 }
 
 async function cleanupCompose() {
-  // Only this spec's one draft can exist. Use its real discard controls.
+  // Only this spec's one draft can exist. Use its real discard controls. A bubble's X brings the
+  // draft back to ask; it appears on hover, so cleanup presses it without a pointer.
+  if (await exists(COMPOSE_BUBBLE)) {
+    await browser.execute(sel => document.querySelector(`${sel} button`)?.click(), COMPOSE_BUBBLE);
+    await wait(() => exists(COMPOSE), 'Draft bubble did not come back to ask');
+  }
   if (await exists(COMPOSE)) {
     await click(`${COMPOSE} button[title="Close"]`);
     await wait(async () => !(await exists(COMPOSE)) || await exists('[data-testid="compose-discard-dialog"]'), 'Compose neither closed nor asked to discard');
@@ -126,12 +131,6 @@ async function cleanupCompose() {
       assert.equal(clicked, true, 'Draft discard action was missing');
     }
     await wait(async () => !(await exists(COMPOSE)), 'Discard did not close Compose');
-  }
-  if (await exists(COMPOSE_BUBBLE)) {
-    // Compose's existing close button appears on hover; cleanup need not
-    // depend on pointer position or the entrance animation of that bubble.
-    await browser.execute(sel => document.querySelector(`${sel} button`)?.click(), COMPOSE_BUBBLE);
-    await wait(async () => !(await exists(COMPOSE_BUBBLE)), 'Draft bubble did not close');
   }
 }
 
@@ -155,7 +154,7 @@ async function typeField(selector, input) {
 function scrollSnapshot(groupName = 'Backup status location') {
   return browser.execute((contentSelector, wanted) => {
     const root = document.querySelector(contentSelector);
-    const group = [...root.querySelectorAll('[role="group"]')].find(el => {
+    const group = [...root.querySelectorAll('[role="group"], [role="radiogroup"]')].find(el => {
       const ids = (el.getAttribute('aria-labelledby') || '').split(/\s+/);
       const label = el.getAttribute('aria-label') || ids.map(id => document.getElementById(id)?.textContent || '').join(' ');
       return label.trim() === wanted;
@@ -289,7 +288,7 @@ describe('Connected Settings minimize lifecycle', function () {
     assert.equal(await exists(COMPOSE_BUBBLE), true, 'Restoring Settings dismissed the compose draft');
     assert.equal(await browser.execute(sel => document.querySelector(`${sel} [role="tab"][aria-selected="true"]`)?.textContent.trim(), CONTENT), 'Window');
     await minimize();
-    await click(COMPOSE_BUBBLE);
+    await click(`${COMPOSE_BUBBLE} [role="button"]`);
     await wait(() => exists(COMPOSE), 'Compose bubble did not restore its draft');
     assert.equal(await value('[data-testid="compose-subject"]'), 'Compose alongside Settings');
     assert.equal(await exists(BUBBLE), true, 'Restoring Compose dismissed minimized Settings');

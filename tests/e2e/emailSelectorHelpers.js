@@ -1,72 +1,67 @@
-// Drive an EmailSelector (src/components/ui/EmailSelector.jsx) the way a person
-// does: open it, click the row. Rows carry their opaque value in data-value.
+// Drive an account picker the way a person does: open it, click the row. The app build draws
+// EmailSelector with React Aria (src/ui/workspace/screens.jsx): a combobox whose input carries the
+// testid, or for Compose's From a button with a panel (src/ui/aria/SenderPicker.jsx).
 //
-// React renders the opened panel after the click's script returns (a
-// microtask), so opening and reading the rows are separate steps: open, wait
-// for the list, then act on it.
+// React renders the opened list after the click's script returns (a microtask), so opening and
+// reading the rows are separate steps: open, wait for the list, then act on it.
 
-/** In-page: open the selector at `sel` if it is closed. False when it is missing or disabled. */
-function openInPage(sel) {
+/** In-page, installed once per call: finds the control's parts. Kept a string so every script shares it. */
+const PARTS = `
   const trigger = document.querySelector(sel);
-  if (!trigger || trigger.disabled) return false;
-  if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
-  return true;
-}
+  const combo = trigger?.getAttribute('role') === 'combobox';
+  const isOpen = trigger?.getAttribute('aria-expanded') === 'true';
+  const list = !isOpen ? null : combo
+    ? document.getElementById(trigger.getAttribute('aria-controls'))
+    : document.querySelector('.sender-panel [role="listbox"]');
+  const rows = [...(list?.querySelectorAll('[role="option"]') || [])];
+  const valueOf = row => row.dataset.value ?? row.dataset.key;
+  const press = () => (combo ? trigger.closest('.review-combo').querySelector('button') : trigger).click();
+`;
+const inPage = (body, ...args) => browser.execute(new Function('sel', 'arg', PARTS + body), ...args);
 
-/** In-page: close the selector at `sel` if it is open. */
-function closeInPage(sel) {
-  const trigger = document.querySelector(sel);
-  if (trigger?.getAttribute('aria-expanded') === 'true') trigger.click();
-}
+const isOpen = (sel) => inPage('return isOpen;', sel);
 
 async function openAndWait(sel) {
-  if (!(await browser.execute(openInPage, sel))) return false;
+  if (!(await inPage('if (!trigger || trigger.disabled) return false; if (!isOpen) press(); return true;', sel))) return false;
   try {
-    await browser.waitUntil(() => browser.execute((s) => {
-      const trigger = document.querySelector(s);
-      return trigger?.getAttribute('aria-expanded') === 'true'
-        && !!document.querySelector(`[data-email-selector-list="${trigger.dataset.testid}"]`);
-    }, sel), { timeout: 3000, interval: 50 });
+    await browser.waitUntil(() => inPage('return rows.length > 0;', sel), { timeout: 3000, interval: 50 });
     return true;
   } catch {
     return false;
   }
 }
 
+/** Closes an open list without changing the choice: the chosen row again, else the button. */
+const close = (sel) => inPage(`
+  if (!isOpen) return;
+  const chosen = rows.find(row => row.getAttribute('aria-selected') === 'true');
+  if (chosen) chosen.click(); else press();
+`, sel);
+
 /** Pick `value` in the selector at `sel`. False when the selector or the row is missing. */
 export async function pickEmail(sel, value) {
   if (!(await openAndWait(sel))) return false;
-  const ok = await browser.execute((s, v) => {
-    const trigger = document.querySelector(s);
-    const list = document.querySelector(`[data-email-selector-list="${trigger?.dataset.testid}"]`);
-    const row = list && [...list.querySelectorAll('[role="option"]')].find(node => node.dataset.value === v);
-    if (!row) return false;
-    row.click();
-    return true;
-  }, sel, String(value));
-  if (!ok) await browser.execute(closeInPage, sel);
+  const ok = await inPage('const row = rows.find(r => valueOf(r) === arg); row?.click(); return !!row;', sel, String(value));
+  if (!ok) await close(sel);
   await browser.pause(150);
   return ok;
 }
 
-/** Every row as { value, address, text, kind, selected }; closes the panel again if it opened it. */
+/** Every row as { value, address, text, kind, selected }; closes the list again if it opened it. */
 export async function emailRows(sel) {
-  const wasOpen = await browser.execute(s => document.querySelector(s)?.getAttribute('aria-expanded') === 'true', sel);
+  const wasOpen = await isOpen(sel);
   if (!(await openAndWait(sel))) return null;
-  const rows = await browser.execute((s) => {
-    const trigger = document.querySelector(s);
-    const list = document.querySelector(`[data-email-selector-list="${trigger?.dataset.testid}"]`);
-    return [...(list?.querySelectorAll('[role="option"]') || [])].map(node => ({
-      value: node.dataset.value, address: node.dataset.address || '',
-      text: (node.querySelector('.email-selector-text')?.textContent ?? node.textContent).trim(),
-      kind: node.dataset.kind, selected: node.getAttribute('aria-selected') === 'true',
-    }));
-  }, sel);
+  const rows = await inPage(`return rows.map(row => {
+    const text = (row.querySelector('.sender-copy') || row).textContent.trim();
+    return { value: valueOf(row), text, kind: row.dataset.kind, selected: row.getAttribute('aria-selected') === 'true',
+      address: row.querySelector('.sender-copy span')?.textContent ?? text.split(' · ').pop() };
+  });`, sel);
   if (!wasOpen) {
-    await browser.execute(closeInPage, sel);
+    await close(sel);
     await browser.pause(100);
   }
   return rows;
 }
 
-export const isEmailSelector = (sel) => browser.execute(s => !!document.querySelector(s)?.hasAttribute('data-email-selector'), sel);
+export const isEmailSelector = (sel) => inPage(
+  "return !!trigger && (!!trigger.closest('.review-address') || trigger.classList.contains('sender-trigger'));", sel);

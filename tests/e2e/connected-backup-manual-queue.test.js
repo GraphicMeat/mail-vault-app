@@ -27,7 +27,7 @@ describe('Backup buttons use the native queue and retained results',function(){
     await browser.execute(()=>window.__SETTINGS_STORE__.setState({language:'en',billingProfile:{hasSubscription:true,premiumAccess:true,status:'active',clientAccessGranted:true},backupGlobalEnabled:false,backupSchedules:{},hiddenAccounts:{},snapshotAutoEnabled:false,backupNotifyOnSuccess:false,backupNotifyOnFailure:false}));
     await wait(async()=>{const s=await rpc('settings.get');return s.values?.['mailvault-settings']?.state?.billingProfile?.hasSubscription===true;},15000,'Premium settings were not durable');
     await openSettings();assert.equal(await clickSettingsNav('Backup & Restore'),true);
-    await browser.execute(()=>{const buttons=[...document.querySelectorAll('button')].filter(b=>b.offsetHeight>0&&b.textContent.trim()==='Backup Schedule');buttons.at(-1)?.click();});
+    assert.equal(await clickSettingsNav('Backup Schedule'),true);
     await wait(async()=>!!(await card(luke.id))&&!!(await card(vader.id)),15000,'Backup cards unavailable');
   });
   after(async function(){

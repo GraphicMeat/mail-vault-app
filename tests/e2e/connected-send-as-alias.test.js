@@ -428,11 +428,9 @@ describe('Connected Send-As Alias', function () {
         for (const btn of document.querySelectorAll('button')) {
           if ((btn.textContent || '').trim() === 'Discard' && btn.offsetHeight > 0) btn.click();
         }
-        for (const bubble of document.querySelectorAll('[data-testid="compose-bubble"]')) {
-          bubble.querySelector('button')?.click();
-        }
       });
       await browser.pause(300);
+      await closeComposeHard();
     }
 
     it('shows the send-as address in the From row', async function () {

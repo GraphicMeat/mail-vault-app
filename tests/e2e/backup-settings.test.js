@@ -11,22 +11,6 @@ import { waitForApp, openSettings, closeSettings, clickSettingsNav } from './hel
 
 const BACKUP_TAB = 'Backup & Restore';
 
-/**
- * Click a backup sub-tab. A label can match the sidebar entry too, and the
- * sub-tab bar renders after the sidebar — so the last match is the sub-tab.
- */
-async function clickBackupSubTab(label) {
-  const clicked = await browser.execute((wanted) => {
-    const matches = [...document.querySelectorAll('button')]
-      .filter(b => b.offsetHeight > 0 && b.textContent.trim() === wanted);
-    if (!matches.length) return false;
-    matches[matches.length - 1].click();
-    return true;
-  }, label);
-  await browser.pause(400);
-  return clicked;
-}
-
 describe('Backup Settings', function () {
   this.timeout(60000);
 
@@ -52,7 +36,7 @@ describe('Backup Settings', function () {
   });
 
   it('should show backup schedule controls on the Schedule sub-tab', async function () {
-    expect(await clickBackupSubTab('Backup Schedule')).toBe(true);
+    expect(await clickSettingsNav('Backup Schedule')).toBe(true);
 
     const hasScheduleControls = await browser.execute(() => {
       const text = document.body.innerText;
@@ -63,7 +47,7 @@ describe('Backup Settings', function () {
 
   it('should navigate all backup sub-tabs without errors', async function () {
     for (const sub of ['Import & Export', 'Backup Settings', 'Backup Schedule']) {
-      expect(await clickBackupSubTab(sub)).toBe(true);
+      expect(await clickSettingsNav(sub)).toBe(true);
 
       const hasError = await browser.execute(() => {
         const text = document.body.innerText.toLowerCase();

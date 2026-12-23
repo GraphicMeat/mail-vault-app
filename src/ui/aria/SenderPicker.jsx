@@ -92,6 +92,7 @@ export function SenderPicker({
       <Button
         className="sender-trigger"
         data-testid={testId}
+        data-value={value}
         aria-label={[ariaLabel, current.name, current.address].filter(Boolean).join(', ')}
         isDisabled={disabled}
       >

@@ -221,7 +221,7 @@ export const Combobox = function Combobox({
           items={filtered}
           allowsEmptyCollection
         >
-          <PickerInput id={id} placeholder={placeholder} data-testid={testId} onFocus={(e) => e.target.select()} />
+          <PickerInput id={id} placeholder={placeholder} data-testid={testId} data-value={value ?? ''} onFocus={(e) => e.target.select()} />
           <Button aria-label={ariaLabel}>
             <ChevronDown size={14} />
           </Button>

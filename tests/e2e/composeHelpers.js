@@ -481,7 +481,7 @@ export const bubbles = () => browser.execute(() =>
 
 export async function clickBubble(index = 0) {
   const ok = await browser.execute((i) => {
-    const b = document.querySelectorAll('[data-testid="compose-bubble"]')[i];
+    const b = document.querySelectorAll('[data-testid="compose-bubble"]')[i]?.querySelector('[role="button"]');
     if (!b) return false;
     b.click();
     return true;
@@ -490,7 +490,8 @@ export async function clickBubble(index = 0) {
   return ok;
 }
 
-export async function closeBubble(index = 0) {
+/** The bubble's X. A draft with words in it comes back to ask (compose-discard-dialog); `discard` answers. */
+export async function closeBubble(index = 0, { discard = false } = {}) {
   const ok = await browser.execute((i) => {
     const b = document.querySelectorAll('[data-testid="compose-bubble"]')[i];
     const btn = b?.querySelector('button');
@@ -499,7 +500,9 @@ export async function closeBubble(index = 0) {
     return true;
   }, index);
   await browser.pause(300);
-  return ok;
+  if (!ok || !discard) return ok;
+  await browser.waitUntil(() => testidPresent('compose-discard-dialog'), { timeout: 10_000, timeoutMsg: 'The bubble X did not ask' });
+  return clickButtonText('Discard', '[data-testid="compose-discard-dialog"]');
 }
 
 export const outboxStatuses = () => browser.execute(() =>
@@ -521,11 +524,16 @@ export const outboxItems = () => browser.execute(() =>
  * store — the outbox buttons RESTORE the draft, which is not a cleanup.
  */
 export async function closeComposeHard() {
-  for (let i = 0; i < 4; i++) {
+  // A bubble's X brings its window back to ask: open them all first.
+  await browser.execute(() => {
+    for (const b of document.querySelectorAll('[data-testid="compose-bubble"]')) b.querySelector('button')?.click();
+  });
+  await browser.pause(300);
+  for (let i = 0; i < 8; i++) {
     const closed = await browser.execute((sel) => {
       const modal = document.querySelector(sel);
       if (!modal || modal.offsetHeight === 0) return false;
-      modal.querySelector('button[title="Close"]')?.click();
+      modal.querySelector('[data-testid="compose-discard"]')?.click();
       return true;
     }, MODAL);
     if (!closed) break;
@@ -539,7 +547,6 @@ export async function closeComposeHard() {
     await browser.pause(200);
   }
   await browser.execute(() => {
-    for (const b of document.querySelectorAll('[data-testid="compose-bubble"]')) b.querySelector('button')?.click();
     const s = window.__MAIL_STORE__?.getState?.();
     if (!s) return;
     for (const p of s.pendingSends || []) s.cancelPendingSend?.(p.id);

@@ -8,6 +8,7 @@ import {
   openCompose,
   pressKey,
 } from './helpers.js';
+import { closeComposeHard } from './composeHelpers.js';
 
 /**
  * Close compose cleanly. Escape on a modal with content minimizes it to a
@@ -34,13 +35,7 @@ async function closeCompose() {
 
 /** Dismiss every minimized compose bubble. */
 async function closeAllBubbles() {
-  await browser.execute(() => {
-    for (const bubble of document.querySelectorAll('[data-testid="compose-bubble"]')) {
-      const closeBtn = bubble.querySelector('button');
-      if (closeBtn) closeBtn.click();
-    }
-  });
-  await browser.pause(300);
+  await closeComposeHard();
 }
 
 /** Open compose, set a subject, and minimize it to a bubble. */
@@ -210,7 +205,7 @@ describe('Connected Compose Extended', function () {
       const clickedBubble = await browser.execute(() => {
         for (const bubble of document.querySelectorAll('[data-testid="compose-bubble"]')) {
           if ((bubble.textContent || '').includes('E2E Minimize Test')) {
-            bubble.click();
+            bubble.querySelector('[role="button"]').click();
             return true;
           }
         }

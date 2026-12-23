@@ -83,7 +83,7 @@ describe('Insights native workspace and responsive states', function () {
     assert.match((await summaryText()).total, /^1\D/);
     await clickReachable('[data-testid="insights-close"]');
     await openInsights();
-    assert.equal(await browser.execute(() => document.querySelector('[data-testid="insights-accounts"]').value), browser.mockAccounts[1].id);
+    assert.equal(await browser.execute(() => document.querySelector('[data-testid="insights-accounts"]').dataset.value), browser.mockAccounts[1].id);
     assert.match((await summaryText()).total, /^1\D/);
     await setControl('[data-testid="insights-accounts"]', browser.mockAccounts[0].id); await waitForInsights();
     await clickReachable('[data-testid="insights-close"]');
