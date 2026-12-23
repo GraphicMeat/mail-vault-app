@@ -142,6 +142,22 @@ jobs:
           MAILVAULT_HOME_TEST: ${{ vars.MAILVAULT_HOME_TEST }}
         run: node scripts/prepare-home-test.mjs
 
+      - name: Version the tracker on all built pages
+        # Cloudflare caches /gm.js by URL. Include both experiment arms and the demo.
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const { resolved } = require('./website/api/package-lock.json').packages['node_modules/meatlytics'];
+          const version = resolved.match(/#([0-9a-f]{12})[0-9a-f]{28}$/)?.[1];
+          if (!version) throw new Error('Expected a pinned Meatlytics commit');
+          const exclude = ['**/{api,src,__tests__,i18n,node_modules}/**'];
+          for (const file of fs.globSync('website/**/*.html', { exclude })) {
+            const html = fs.readFileSync(file, 'utf8');
+            const updated = html.replace(/(<script\b[^>]*\ssrc=["']\/gm\.js)(?:\?v=[\w.-]+)?(?=["'])/g, '$1?v=' + version);
+            if (updated !== html) fs.writeFileSync(file, updated);
+          }
+          NODE
+
       - name: Skip the deploy when the built site is unchanged
         # Hash everything that would be shipped (the built website/ tree, this
         # workflow, the delivery installer, the homepage test switch) and compare
