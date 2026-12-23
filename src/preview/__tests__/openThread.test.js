@@ -6,6 +6,7 @@ import { installMockEngine } from '../../mobile/__tests__/fixtures/mockEngine';
 import { useMobileStore as phone } from '../../mobile/store';
 import { useMailStore as mail } from '../../stores/mailStore';
 import { useViewStore } from '../../stores/viewStore';
+import { useSettingsStore as settings } from '../../stores/settingsStore';
 import { connectPhone } from '../workspace';
 
 vi.mock('../../services/transport', () => import('../transport'));
@@ -53,6 +54,32 @@ it('reads the rest of an opened conversation, and keeps it over a refresh, witho
   paint();
   expect(uids()).toEqual([2, 8, 9]);
   expect(open().unreadCount).toBe(0);
+});
+
+it('opens a row whose older messages are not loaded as its conversation', async () => {
+  stored = [row(1), row(9)];
+  await mail.getState().setUnifiedInbox(true);
+  // The page holds the newest alone, so the list draws one message.
+  const page = window.__TAURI__.core.invoke;
+  window.__TAURI__.core.invoke = async (command, args) => (args?.method === 'mobile.messages.page'
+    ? { rows: args.params.accountId === 'a1' && args.params.folder === 'INBOX' ? [row(9)] : [], total: 2, nextCursor: { uid: 9 }, synced: true }
+    : page(command, args));
+  try {
+    await mail.getState().loadEmails();
+    const [only] = mail.getState().sortedEmails;
+    expect(mail.getState().sortedEmails).toHaveLength(1);
+    void mail.getState().selectEmail(`${only._accountId}:${only.uid}`, null, only._mailbox, null, only);
+    await vi.waitFor(() => { expect(open()).toBeTruthy(); expect(uids()).toEqual([1, 9]); });
+    // Without threads each message stands alone.
+    mail.getState().closeEmail();
+    settings.getState().setThreadMode('flat');
+    await mail.getState().selectEmail(`${only._accountId}:${only.uid}`, null, only._mailbox, null, only);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(open()).toBe(null);
+  } finally {
+    settings.getState().setThreadMode('expandable');
+    window.__TAURI__.core.invoke = page;
+  }
 });
 
 it('keeps none of it for the next list', async () => {

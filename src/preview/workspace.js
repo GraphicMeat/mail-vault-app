@@ -37,6 +37,7 @@ const lookup=key=>[...allRows(),current().selectedEmail].find(row=>row&&keyOf(ro
 let navigation=0,selection=0,query=0,pages=[],asked=0;
 let readTimer;
 const PREVIEW_AFTER_MS=150;
+let openThread; // the shared store's own, before connectPhone wraps it
 function cancel(){selection++;clearTimeout(readTimer)}
 /** A folder no pass has fetched (`synced`), and the pass asked for it has not ended: its mail is on
  *  the way, so an empty list says loading, never "no emails". */
@@ -196,8 +197,7 @@ async function navigate(accountId,folder='INBOX',unified=false,group=null,refres
 }
 /** What the engine lists of the open conversation beyond the rows read so far. It joins the threads
  *  beside the Sent mail (getChatEmails), never the list. */
-async function threadRest(sent=current().sentEmails){
-  const here=current().selectedThread?.emails.find(r=>!r._fromSentFolder&&!r.draftId);
+async function threadRest(sent=current().sentEmails,here=current().selectedThread?.emails.find(r=>!r._fromSentFolder&&!r.draftId)){
   const page=here&&pages.find(p=>p.account.id===here._accountId&&p.folder===here._mailbox);
   if(!page)return [];
   const {rows=[]}=await rpc('mobile.messages.thread',{accountId:here._accountId,folder:here._mailbox,uid:here.uid}).catch(()=>({}));
@@ -208,6 +208,16 @@ async function completeThread(){
   const token=navigation;
   const more=await threadRest();
   if(token===navigation&&more.length)set({sentEmails:[...current().sentEmails,...more]});
+}
+/** A list row that stands alone only because its conversation's older mail is not in the list yet
+ *  opens as that conversation, as it will once the list reaches it. */
+async function openWholeThread(row,token){
+  if(settings.getState().threadMode==='flat'||search.getState().searchActive)return;
+  const more=await threadRest(undefined,row);
+  if(token!==selection||!more.length)return;
+  set({sentEmails:[...current().sentEmails,...more]});
+  const thread=[...current().getThreads().values()].find(th=>th.emails.some(r=>keyOf(r)===keyOf(row)));
+  if(thread?.emails.length>1)openThread(thread);
 }
 // Rows from outside the list (Sent, a search, a view): their folders' archived ids join it.
 async function showFound(rows){
@@ -406,6 +416,7 @@ async function selectEmail(key,source,mailbox,location,clicked){
   }
   set({selectedEmailId:keyOf(row),selectedEmail:row,selectedThread:null,loadingEmail:true,
     lastSelectedAccountId:row._accountId,selectedEmailSource:row.source||'server'});
+  if(clicked)void openWholeThread(row,token);
   // What the list knows stands in while the body downloads, as on the desktop (selectEmail.js): the
   // message is on screen with its actions, the preview too when an earlier read left one. A body
   // already on the phone answers sooner than that.
@@ -507,7 +518,7 @@ function followRefreshInterval(){
 export async function connectPhone(){
   const selected=()=>Array.from(current().selectedEmailIds,lookup);
   const active=()=>current().activeAccountId;
-  const openThread=current().selectThread;
+  openThread=current().selectThread;
   const folderOp=async (op,params)=>{
     const id=active();
     await rpc('mobile.folders.'+op,{accountId:id,...params});

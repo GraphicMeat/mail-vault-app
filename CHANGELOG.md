@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- On a phone a message whose older conversation is not in the list yet opens as the whole conversation.
 - On an open foldable, and a large phone on its side, the chat view keeps the people beside their messages.
 - On a phone a long subject shows in full, a mail runs to the bottom edge, right-to-left rows line up, group colors are easier to tap, and Premium says which features are on desktop.
 - On a phone a thread opens at its newest message instead of the oldest one.
