@@ -44,7 +44,7 @@ export function MobileImport({ onAdded }) {
     } finally { busy.current = false; }
   }
   return (
-    <div className="col-span-full my-2">
+    <div className="mobile-import-entry col-span-full my-2">
       <Button size="touch" onClick={() => setOpen(true)}>
         <QrCode size={18} aria-hidden="true" />
         {t('mobile.import.entry')}

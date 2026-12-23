@@ -1,3 +1,5 @@
+/* In the provider card its rows' own inset. */
+.account-setup-window .mobile-import-entry { margin: 12px; }
 .mail-mobile-import {
   font-size: 15px;
   line-height: 1.45;

@@ -730,7 +730,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
           <h2 className="text-lg font-medium text-mail-text">{t('viewer.selectEmailRead')}</h2>
           <p className="mt-2 text-sm leading-relaxed text-mail-text-muted">{t('workspace.readerHint')}</p>
           {shortcutsEnabled && navigationShortcuts?.prevEmail && navigationShortcuts?.nextEmail && (
-            <div className="mt-6 inline-flex items-center gap-2 text-xs text-mail-text-muted">
+            <div className="reader-keys mt-6 inline-flex items-center gap-2 text-xs text-mail-text-muted">
               <kbd className="reader-key">{navigationShortcuts.prevEmail}</kbd>
               <kbd className="reader-key">{navigationShortcuts.nextEmail}</kbd>
               <span>{t('workspace.browseMessages')}</span>

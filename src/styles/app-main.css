@@ -524,6 +524,9 @@ input[type="range"]::-moz-range-thumb:hover {
 .mail-list .virtual-row { border-bottom-color: color-mix(in srgb, var(--mail-border) 65%, transparent); }
 .sidebar-unread-count { min-width: 22px; padding: 2px 6px; border-radius: 6px; background: var(--mail-surface-hover); color: var(--mail-text); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; text-align: center; }
 .reader-key { min-width: 22px; padding: 2px 5px; border: 1px solid var(--mail-border); border-radius: 4px; background: var(--mail-surface); font: inherit; }
+@media not all and (any-pointer: fine) {
+  .reader-keys { display: none; }
+}
 [role="button"]:focus-visible, [role="separator"]:focus-visible, select:focus-visible { outline: 2px solid var(--mail-accent); outline-offset: 2px; }
 @container mail-list (min-width: 480px) { .mail-list-date-range { display: inline; } }
 /* One row at every width: the labelled controls (and the icon-only Hide view
