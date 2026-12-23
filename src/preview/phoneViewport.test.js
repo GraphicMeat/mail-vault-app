@@ -121,6 +121,44 @@ it('keeps the page above the bar iOS shows with a hardware keyboard', () => {
   vi.useRealTimers();
 });
 
+// Send or Close with a hardware keyboard: the letter goes with the field that had the focus, and a
+// field taken off the page fires no focusout, nor does the viewport change.
+it('gives the room of the bar back when the field goes with its letter', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const page = typingPage();
+  const bar = () => page.root.hasAttribute('data-key-bar');
+  page.field('to').focus();
+  vi.advanceTimersByTime(700);
+  expect(bar()).toBe(true);
+  // Something else on the page changes: still typing.
+  page.field('form').append(document.createElement('p'));
+  await Promise.resolve();
+  vi.advanceTimersByTime(1000);
+  expect(bar()).toBe(true);
+  page.root.querySelector('.compose-window').remove();
+  await Promise.resolve();
+  vi.advanceTimersByTime(60);
+  expect(bar()).toBe(false);
+  expect(page.root.hasAttribute('data-phone-keyboard')).toBe(false);
+  expect(page.frame()).toEqual(['669px', '0px']);
+  // The next one brings it again.
+  page.field('host').focus();
+  vi.advanceTimersByTime(700);
+  expect(bar()).toBe(true);
+  page.stop();
+});
+
+it('gives the room of the bar back at any change once no text field has the focus', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const page = typingPage();
+  page.field('host').focus();
+  vi.advanceTimersByTime(700);
+  page.field('host').remove();
+  page.set({});
+  expect(page.root.hasAttribute('data-key-bar')).toBe(false);
+  page.stop();
+});
+
 /** A page 669pt high with a letter and a form in it, and the visual viewport over it. */
 function typingPage(height = 669) {
   const root = document.createElement('div');

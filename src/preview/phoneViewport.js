@@ -29,6 +29,8 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
   if (!viewport) return;
   let frame, settle, gone, rest, strand;
   let typing = false;
+  // Watches for the field to leave the page while it types: no event says so.
+  let left;
   // The last text field let go, and the keyboard had its time to leave.
   let idle = false;
   let width = root.clientWidth;
@@ -98,8 +100,26 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
       update();
     }, GONE_MS);
   };
+  const setTyping = (field) => {
+    typing = types(field);
+    left?.disconnect();
+    left = null;
+    if (!typing) return;
+    left = new MutationObserver(() => {
+      if (field.isConnected) return;
+      left?.disconnect();
+      clearTimeout(settle);
+      settle = setTimeout(settled, 50);
+    });
+    left.observe(root, { childList: true, subtree: true });
+  };
+  const settled = () => {
+    setTyping(root.ownerDocument.activeElement);
+    update();
+  };
   const update = () => {
     awaitGone();
+    if (typing && !types(root.ownerDocument.activeElement)) setTyping(null);
     const full = root.clientHeight;
     // Unfolded with the screen keyboard up, WebKit reports no height at all from then on.
     const height = idle && full ? full : viewport.height;
@@ -141,10 +161,7 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
       clearTimeout(gone);
       gone = 0;
     }
-    settle = setTimeout(() => {
-      typing = types(root.ownerDocument.activeElement);
-      update();
-    }, event.type === 'focusin' ? KEYBOARD_MS : 50);
+    settle = setTimeout(settled, event.type === 'focusin' ? KEYBOARD_MS : 50);
   };
   // Back from the background: the keyboard went and a pan ended while the page was
   // suspended, often with no viewport event after it. A stale pan or height
@@ -171,6 +188,7 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     clearTimeout(gone);
     clearTimeout(rest);
     clearTimeout(strand);
+    left?.disconnect();
     root.removeEventListener('focusin', revealFocus);
     root.removeEventListener('focusin', focusMoved);
     root.removeEventListener('focusout', focusMoved);
