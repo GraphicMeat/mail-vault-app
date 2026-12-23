@@ -23,6 +23,8 @@ let rows = [];
 let release;
 let fail;
 let applied = [];
+let noBody = null;
+let gone = null;
 
 // Use the production phone bindings, including the native refresh that follows
 // a delete. Only the engine controls which rows come back on the next page.
@@ -35,6 +37,8 @@ beforeAll(async () => {
       if (method === 'mobile.message.body' && params.uid === 4) return {
         html: '<img src="cid:logo@x">', attachments: [{ section: '2', mime: 'image/png', contentId: '<logo@x>', size: 3 }],
       };
+      if (method === 'mobile.message.body' && noBody) throw noBody;
+      if (method === 'mobile.message.body' && params.uid === gone) return { gone: true };
       if (method === 'mobile.message.inlineImages') return { images: { 'logo@x': 'data:image/png;base64,UE5H' }, pending: {}, missing: [] };
       if (method === 'mobile.messages.page') {
         const page = rows.filter(r => params.folder === 'INBOX' && params.accountId === r.accountId);
@@ -219,6 +223,26 @@ it('opens a message of the open folder by its uid alone', async () => {
   // A contact's mail and a notification (openNotificationTarget) name no folder.
   await current().selectEmail(5);
   expect(current().selectedEmailId).toBe(key(5));
+});
+
+// The reader shows `_bodyError` with Try again; without it a mail that never arrived read
+// "No content", as an empty one does.
+it('says a message could not be loaded, and loads it when asked again', async () => {
+  noBody = { code: 'INTERNAL', message: 'TIMEOUT' };
+  await current().selectEmail(key(5));
+  noBody = null;
+  expect(current().selectedEmail).toMatchObject({ uid: 5, _bodyError: 'The server took too long to answer. Try again.', _bodyGone: false });
+  expect(current().loadingEmail).toBe(false);
+  await current().selectEmail(key(5), 'server');
+  expect(current().selectedEmail._bodyError).toBeUndefined();
+});
+
+it('says a message was removed elsewhere, with nothing to try again', async () => {
+  gone = 5;
+  await current().selectEmail(key(5));
+  gone = null;
+  expect(current().selectedEmail).toMatchObject({ uid: 5, _bodyGone: true });
+  expect(current().selectedEmail._bodyError).toBeTruthy();
 });
 
 it('says so when the message a place names is gone', async () => {

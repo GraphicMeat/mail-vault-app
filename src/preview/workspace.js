@@ -19,7 +19,7 @@ import {bindWorkflowPorts} from '../stores/workflowPorts';
 import {useScheduledStore} from '../stores/scheduledStore';
 import {UNDO_TOAST_MS} from '../stores/slices/undoSlice';
 import {mailboxLabel} from '../utils/imapUtf7';
-import {errorKey} from '../mobile/errors';
+import {errorCodeOf,errorKey} from '../mobile/errors';
 import {openCompose} from '../utils/composeOpener';
 import {discardDraft,draftData} from './compose';
 import {t} from '../i18n';
@@ -337,9 +337,10 @@ async function selectEmail(key,source,mailbox,location,clicked){
       readTimer=setTimeout(()=>act([row],'seen',null,{clearSelection:false}).catch(fail),markAsReadMode==='delay'?1000*markAsReadDelay:0);
   }catch(error){
     if(token!==selection)return false;
-    set({loadingEmail:false});
+    // The reader says why, with Try again (EmailViewer): the engine's message is its error code.
+    const known=errorCodeOf(error.message)===error.message;
+    set({loadingEmail:false,selectedEmail:{...row,_bodyGone:error.code==='GONE',_bodyError:known?t(errorKey(error.message)):error.message||String(error)}});
     if(location)throw error;
-    fail(error);
   }
 }
 function bindSearch(){
