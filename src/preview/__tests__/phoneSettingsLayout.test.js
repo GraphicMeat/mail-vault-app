@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
@@ -33,4 +34,13 @@ it.each(['account-setup-window', 'account-transfer-window'])('keeps .%s clear of
 it('puts the lessons sheet switch at the end of its row', () => {
   const rule = read('src/ui/mail/mobileLearning.css').match(/\.mobile-lessons \.setting-row\s*\{([^}]*)\}/)?.[1] || '';
   expect(rule).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) auto/);
+});
+
+// They clear the clock themselves: the inset every other dialog gets came on top of theirs.
+it('gives the full-screen account windows no second inset', () => {
+  const selector = read('src/preview/phone.css').match(/([^\n]*\.fixed\.p-4:has\([^\n]*)\{\s*padding-top: max\(1rem/)?.[1] || '';
+  document.body.innerHTML = ['', 'account-setup-window', 'account-transfer-window']
+    .map((name) => `<div class="fixed p-4"><div class="mail-dialog ${name}"></div></div>`).join('');
+  document.documentElement.dataset.shell = 'mobile';
+  expect([...document.querySelectorAll('.fixed')].map((el) => el.matches(selector))).toEqual([true, false, false]);
 });

@@ -135,7 +135,7 @@ html[data-shell=mobile][data-fold] .compact-drawer .sidebar-header {
   padding-inline-start: 22px;
 }
 /* A dialog that fills the screen stops at the clock and the home bar. */
-html[data-shell=mobile]:not([data-phone-keyboard]) .fixed.p-4:has(> .mail-dialog) {
+html[data-shell=mobile]:not([data-phone-keyboard]) .fixed.p-4:has(> .mail-dialog:not(.account-setup-window, .account-transfer-window)) {
   padding-top: max(1rem, var(--safe-top, env(safe-area-inset-top)));
   padding-bottom: max(1rem, var(--phone-bottom));
 }
