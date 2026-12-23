@@ -714,12 +714,12 @@ describe('SocialExportPanel', () => {
 
     it('says how it works while there are words to click, and offers a reset once any is marked', async () => {
       await ready();
-      expect(screen.getByText(/click a word in the preview/i)).toBeTruthy();
-      expect(screen.queryByRole('button', { name: /reset clicked words/i })).toBeNull();
+      expect(screen.getByText(/choose a word in the preview/i)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /reset chosen words/i })).toBeNull();
       clickAt(30, 35);
       await waitFor(() => expect(lastOptions().marks).toEqual({ ana: 'show' }), { timeout: 2000 });
-      fireEvent.click(await screen.findByRole('button', { name: /reset clicked words/i }));
-      expect(screen.queryByRole('button', { name: /reset clicked words/i })).toBeNull();
+      fireEvent.click(await screen.findByRole('button', { name: /reset chosen words/i }));
+      expect(screen.queryByRole('button', { name: /reset chosen words/i })).toBeNull();
       // The unmarked card is still cached: Save is allowed again once the reset settles, with no marks.
       const save = screen.getByRole('button', { name: /save png/i });
       await waitFor(() => expect(save.disabled).toBe(false), { timeout: 2000 });
@@ -734,7 +734,7 @@ describe('SocialExportPanel', () => {
       fireEvent.click(screen.getByRole('button', { name: /app window/i }));
       await waitFor(() => expect(lastOptions().content).toBe('app'));
       await waitFor(() => expect(screen.getByRole('img', { name: /preview/i })).toBeTruthy());
-      expect(screen.getByText(/click a word in the preview/i)).toBeTruthy();
+      expect(screen.getByText(/choose a word in the preview/i)).toBeTruthy();
       clickAt(30, 35);
       await waitFor(() => expect(lastOptions()).toMatchObject({ content: 'app', marks: { ana: 'show' } }), { timeout: 2000 });
     });
@@ -753,12 +753,12 @@ describe('SocialExportPanel', () => {
       expect(tool.getAttribute('aria-pressed')).toBe('true');
       fireEvent.click(tool);
       expect(tool.getAttribute('aria-pressed')).toBe('false');
-      expect(screen.queryByText(/click a word in the preview/i)).toBeNull();
+      expect(screen.queryByText(/choose a word in the preview/i)).toBeNull();
       clickAt(30, 35);
       await new Promise(r => setTimeout(r, 450));
       expect(buildSocialContent).toHaveBeenCalledTimes(1);
       fireEvent.click(tool);
-      expect(screen.getByText(/click a word in the preview/i)).toBeTruthy();
+      expect(screen.getByText(/choose a word in the preview/i)).toBeTruthy();
       clickAt(30, 35);
       await waitFor(() => expect(lastOptions().marks).toEqual({ ana: 'show' }), { timeout: 2000 });
     });
@@ -781,7 +781,7 @@ describe('SocialExportPanel', () => {
     it('no hint and no click without a hit map (the alternative renderer, or a card not yet built)', async () => {
       buildSocialContent.mockImplementation(async () => stubCanvas());
       await ready();
-      expect(screen.queryByText(/click a word in the preview/i)).toBeNull();
+      expect(screen.queryByText(/choose a word in the preview/i)).toBeNull();
       clickAt(30, 35);
       await new Promise(r => setTimeout(r, 450));
       expect(buildSocialContent).toHaveBeenCalledTimes(1);

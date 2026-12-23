@@ -489,6 +489,8 @@ export async function connectPhone(){
     // `hold` made the offer; the board adds what else its Undo puts back.
     setDeleteUndo:(_,{afterRestore})=>{if(waiting)waiting.after=afterRestore}});
   for(const name of ['saveEmailsLocally','removeLocalEmail','removeLocalEmails'])set({[name]:thenShowArchived(current()[name])});
+  // A phone has no backup drive to ask about.
+  set({backupConfigured:false,refreshBackedUpUids:async()=>{}});
   set({init:async()=>{},activateAccount:(id,path,{_backgroundRefresh:retry}={})=>retry?sync():navigate(id,path||'INBOX'),setActiveAccount:id=>navigate(id),
     setUnifiedInbox:(enabled,group)=>navigate(active(),'INBOX',enabled,group),
     switchUnifiedFolder:path=>navigate(active(),path,true,current().unifiedGroup),

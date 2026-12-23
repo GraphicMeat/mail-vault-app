@@ -121,12 +121,12 @@ export function fields(snapshot,text,html=''){
   return {to:snapshot.to||'',cc:snapshot.cc||'',bcc:snapshot.bcc||'',subject:snapshot.subject||'',
     text,html:html&&html.length<=MAX_HTML?html:undefined,inReplyTo:snapshot.inReplyTo||'',references:snapshot.references||'',
     attachments:(snapshot.attachments||[]).map(a=>{
-      if(!a.handle)throw new Error('Please reattach the file using the phone file picker.');
+      if(!a.handle)throw new Error('mobile.compose.error.reattach');
       return {handle:a.handle,name:a.filename||a.name,size:a.size,mime:a.contentType||a.mime};
     })};
 }
 export async function submit(snapshot,account){
-  if(/<img\b/i.test(snapshot.body||''))throw new Error('Attach pictures as files on mobile.');
+  if(/<img\b/i.test(snapshot.body||''))throw new Error('mobile.compose.error.inlinePictures');
   const {htmlToText}=await import('../utils/editorHtml');
   const text=htmlToText(snapshot.body||'')+(snapshot._quotedHtml?'\n\n'+htmlToText(snapshot._quotedHtml):'');
   // The snapshot always holds the picker's draft; only an armed plan makes it a time to send at.

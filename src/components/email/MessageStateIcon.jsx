@@ -92,16 +92,15 @@ export function describeMessageState(email, { backedUp = false, serverKnown = fa
   }
 
   const unknownServer = !serverKnown;
+  const server = unknownServer ? t('email.state.serverCopyVerifiedYet') : t('email.state.alsoStillServer');
   return {
     id: `archived${unknownServer ? '-server-unknown' : ''}${dotSuffix}`,
     icon: 'drive',
     tone: 'local',
     dot,
     label: dot === 'filled' ? t('email.state.savedVaultBackupDrive') : t('email.state.savedVault'),
-    detail: (unknownServer ? t('email.state.serverCopyVerifiedYet') : t('email.state.alsoStillServer'))
-      + (unknownServer && dot === 'hollow' ? ' Backup drive not connected.' : '')
-      + (!unknownServer && dot === 'filled' ? ' Three copies.' : '')
-      + (!unknownServer && dot === 'hollow' ? " Backup drive not connected, can't verify." : ''),
+    detail: dot === 'hollow' ? t('email.state.backupDriveConnectedTVerify', { gone: server })
+      : !unknownServer && dot === 'filled' ? t('email.state.threeCopies', { gone: server }) : server,
   };
 }
 

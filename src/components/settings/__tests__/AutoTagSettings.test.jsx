@@ -51,7 +51,7 @@ describe('AutoTagSettings', () => {
     // The privacy surface: the destination is only ever named once the
     // toggle is actually on, never as ambient copy beside an off switch.
     expect(screen.queryByTestId('ai-preview-text')).toBeNull();
-    expect(screen.queryByText(/This device/i)).toBeNull();
+    expect(screen.queryByText(/This device/)).toBeNull();
   });
 
   it('names the destination before allowRemote can be turned on, and only then', () => {
@@ -61,7 +61,7 @@ describe('AutoTagSettings', () => {
     fireEvent.click(screen.getByTestId('auto-tag-allow-remote'));
     // Turning it on is not immediate — a confirmation names the destination first.
     expect(screen.getByTestId('ai-preview-text')).toBeTruthy();
-    expect(screen.getByText(/This device/i)).toBeTruthy();
+    expect(screen.getByText(/This device/)).toBeTruthy();
     expect(screen.getByTestId('auto-tag-allow-remote').getAttribute('aria-checked')).toBe('false');
 
     fireEvent.click(screen.getByTestId('ai-preview-confirm'));

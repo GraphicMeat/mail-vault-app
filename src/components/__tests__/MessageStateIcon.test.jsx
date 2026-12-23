@@ -361,3 +361,13 @@ describe('server-only labels never imply the vault has it', () => {
     }
   });
 });
+
+it('says the backup drive\'s part from the catalog', async () => {
+  const { setLocale } = await import('../../i18n');
+  await setLocale('de');
+  try {
+    for (const [backedUp, serverKnown] of [[null, false], [null, true], [true, true]]) {
+      expect(describeMessageState({ source: 'server', isArchived: true }, { backedUp, serverKnown }).detail).not.toMatch(/Backup drive|Three copies/);
+    }
+  } finally { await setLocale('en'); }
+});

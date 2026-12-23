@@ -59,3 +59,8 @@ it('keeps none of it for the next list', async () => {
   await mail.getState().activateAccount('a1', 'Drafts');
   expect(mail.getState().sentEmails).toEqual([]);
 });
+
+it('never asks about a backup drive: a phone has none', async () => {
+  await mail.getState().refreshBackedUpUids();
+  expect(mail.getState().backupConfigured).toBe(false);
+});

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { OutboxTray } from '../OutboxTray';
 import { useMailStore } from '../../stores/mailStore';
-import { t } from '../../i18n';
+import { setLocale, t } from '../../i18n';
 import '../../services/workflows/bindStoreActions';
 
 const activateAccount = vi.fn();
@@ -99,4 +99,16 @@ it('names the recipient without the comma the To field ends with', () => {
   render(<OutboxTray onRestoreDraft={vi.fn()} />);
   expect(document.body.textContent).toContain('them@example.test');
   expect(document.body.textContent).not.toContain('them@example.test,');
+});
+
+it('says how a send is going in the app\'s language', async () => {
+  await setLocale('de');
+  try {
+    useMailStore.setState({ outboxItems: [item(null, 'sending'), { ...item(null, 'sent'), id: 2 }, { ...item(null), id: 3 }] });
+    render(<OutboxTray />);
+    expect(screen.getByTestId('outbox-bubble-sending').textContent).toContain(t('scheduled.row.sending'));
+    expect(screen.getByTestId('outbox-bubble-sent').textContent).toContain(t('list.sent'));
+    expect(screen.getByTestId('outbox-bubble-error').textContent).toContain(t('scheduled.row.failedGeneric'));
+    expect(document.body.textContent).not.toMatch(/Sending|Failed/);
+  } finally { await setLocale('en'); }
 });

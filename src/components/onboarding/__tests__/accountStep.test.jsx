@@ -29,7 +29,7 @@ describe('onboarding account step', () => {
   it('draws where the mail goes, with no MailVault server in the path', () => {
     render(<AccountStep onAdded={() => {}} />);
     const map = screen.getByTestId('onboarding-data-map');
-    expect(map.textContent).toContain('This computer');
+    expect(map.textContent).toContain('This device');
     expect(map.textContent).toContain('Your mail provider');
     expect(map.querySelector('[data-node="no-server"]').textContent).toContain('No MailVault server');
   });
@@ -39,7 +39,7 @@ describe('onboarding account step', () => {
   it('has a title of its own and a subtitle', () => {
     render(<AccountStep onAdded={() => {}} />);
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Your passwords and privacy');
-    expect(screen.getByText('Your mail travels straight between your provider and this computer.')).toBeTruthy();
+    expect(screen.getByText('Your mail travels straight between your provider and this device.')).toBeTruthy();
   });
 
   it('warns about the keychain prompt', () => {
@@ -92,6 +92,6 @@ describe('onboarding account step on the phone', () => {
     render(<AccountStep onAdded={() => {}} />);
     expect(screen.queryByTestId('onboarding-keychain-notice')).toBeNull();
     expect(screen.getByText('Your mail goes straight from your provider to this phone.')).toBeTruthy();
-    expect(screen.queryByText(/this computer/)).toBeNull();
+    expect(screen.queryByText(/this computer/i)).toBeNull();
   });
 });

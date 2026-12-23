@@ -81,11 +81,11 @@ export function OutboxTray({ onRestoreDraft }) {
                   <p className="text-[10px] text-mail-text-muted truncate">{t('outbox.toRecipient', { recipient: pa(recipient, 'name') })}</p>
                 )}
                 <p className={`text-[11px] mt-0.5 ${isError ? 'text-mail-danger' : 'text-mail-text-muted'}`}>
-                  {isSending && 'Sending…'}
-                  {isSent && 'Sent'}
+                  {isSending && t('scheduled.row.sending')}
+                  {isSent && t('list.sent')}
                   {isUncertain && <span className="block font-medium">{t('outbox.mayNotHaveSent')}</span>}
                   {isUncertain && t('outbox.mayNotHaveSentDetail')}
-                  {isError && !isUncertain && (errorText || 'Failed to send')}
+                  {isError && !isUncertain && (errorText || t('scheduled.row.failedGeneric'))}
                 </p>
               </div>
               {isSending && (

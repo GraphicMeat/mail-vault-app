@@ -39,11 +39,11 @@ describe('DownloadModeControl', () => {
     expect(screen.getByText(t('settings.storage.modeNeverRemoves'))).toBeTruthy();
   });
 
-  it('On Demand says full-text search covers only mail kept on this computer', () => {
+  it('On Demand says full-text search covers only mail kept on this device', () => {
     useSettingsStore.setState({ fetchMode: 'onDemand' });
     render(<DownloadModeControl />);
     expect(screen.getByText(t('settings.storage.modeHintOnDemand'))).toBeTruthy();
-    expect(t('settings.storage.modeHintOnDemand')).toMatch(/full-text search covers only mail kept on this computer/i);
+    expect(t('settings.storage.modeHintOnDemand')).toMatch(/full-text search covers only mail kept on this device/i);
   });
 
   it('shows the 1/3/6/12 month window for Keep Recent and Index Only, not for the others', () => {

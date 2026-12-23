@@ -27,6 +27,12 @@ it('sends now after a picked time was cleared', async () => {
   expect(sent().sendAtMs).toBeUndefined();
 });
 
+it('says why it cannot send in the app\'s words, not in English alone', async () => {
+  await expect(submit({ ...snapshot, body: '<p><img src="data:x"></p>' }, account)).rejects.toThrow('mobile.compose.error.inlinePictures');
+  await expect(submit({ ...snapshot, attachments: [{ name: 'a.pdf' }] }, account)).rejects.toThrow('mobile.compose.error.reattach');
+  for (const key of ['inlinePictures', 'reattach']) expect(t('mobile.compose.error.' + key)).not.toContain('mobile.');
+});
+
 it('sends at the picked time', async () => {
   await submit({ ...snapshot, _sendPlan: { kind: 'at' }, _scheduleDraft: { localTime: '2099-01-01T09:00', tz: 'UTC' } }, account);
   expect(sent().sendAtMs).toBe(Date.UTC(2099, 0, 1, 9));
