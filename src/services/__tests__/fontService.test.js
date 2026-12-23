@@ -59,26 +59,17 @@ describe('the font the app is set to', () => {
   })[method] ?? Promise.reject(new Error('down')));
 
   // Settings brought from another computer name a font this device never downloaded.
-  it('downloads a family this device does not hold, and draws it once it is here', async () => {
+  // Google sees the address a download comes from: only a click starts one.
+  it('downloads nothing by itself, and draws the family once it is here', async () => {
     daemon([]);
-    void mod.loadAppFont('Lora');
-    await answered();
+    await mod.loadFontFaces('Lora');
+    fire('daemon-reconnected');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(daemonCall).not.toHaveBeenCalledWith('fonts.download', expect.anything());
     expect(FakeFontFace.made).toHaveLength(0);
     daemon(['Lora']);
     fire('font-download', { family: 'Lora', state: 'ready' });
     await vi.waitFor(() => expect(FakeFontFace.made).toHaveLength(2));
-  });
-
-  it('downloads nothing it holds, and asks again once the daemon is up', async () => {
-    daemon(['Lora']);
-    await mod.loadAppFont('Lora');
-    expect(daemonCall).not.toHaveBeenCalledWith('fonts.download', expect.anything());
-    daemon(null);
-    await mod.loadAppFont('Roboto');
-    expect(daemonCall).not.toHaveBeenCalledWith('fonts.download', expect.anything());
-    daemon([]);
-    fire('daemon-reconnected');
-    await vi.waitFor(() => expect(daemonCall).toHaveBeenCalledWith('fonts.download', { family: 'Roboto' }));
   });
 });
 

@@ -11,7 +11,7 @@
 - Fixed: on a phone, tapping a notification while MailVault was already open did nothing until you left the app and came back.
 - Fixed: opening a folder, or the first check after launch, showed its newest mail only once the whole check had ended, up to a minute later in a large mailbox. The newest mail now shows first and the rest of the check follows, on the phone too, and never waits for older mail to be read.
 - Fixed: an email downloaded ahead while its account was being checked for new mail could be thrown away and downloaded a second time.
-- Fixed: mail that came just after the window reloaded, as an import does, could arrive without its notification.
+- Fixed: mail that came while the window reloaded, as an import does, or just before a check for new mail was cut short, could arrive without its notification.
 - Fixed: on a phone, Back closed Settings after you left Add account, instead of returning to the list of settings.
 - Fixed: Refresh did nothing in a folder with subfolders on a mail server that separates folder names with a dot, and the automatic check skipped that folder.
 - Fixed: files dropped on the Compose window are attached again.
@@ -27,7 +27,7 @@
 - Fixed: a setting's name belongs to its menu or field again, so a click on it reaches the control.
 - Fixed: an email whose own layout is set to the height of its window shows whole, not in a short box with a scrollbar.
 - Fixed: on a phone, Try again was ignored for a few seconds when the last attempt was still failing.
-- Fixed: a Google Font chosen on another device is downloaded when its settings come over, instead of a stand-in font staying.
+- Fixed: when settings from another device name a Google Font this one does not have, Settings > Appearance > Text now says so and offers the download. Nothing is fetched from Google until you ask.
 - Fixed: after deleting a Gmail email from a saved view, its copy in All Mail or another label no longer takes its place in the list.
 - Fixed: the progress of Delete everywhere stood at 100% while it was still removing emails from your vault, and went on offering Cancel when it was done.
 - Fixed: on a phone, reading an old email found by search lowers its folder's unread count at once.

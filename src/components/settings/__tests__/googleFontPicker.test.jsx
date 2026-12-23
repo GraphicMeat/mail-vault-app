@@ -204,6 +204,21 @@ describe('Text settings with Google Fonts', () => {
     await waitFor(() => expect(screen.queryByTestId('font-download-status')).toBeNull());
   });
 
+  // Settings brought from another device: nothing goes to Google before a click.
+  it('offers the download of a font this device does not hold, and starts it on the click', async () => {
+    useSettingsStore.setState({ appFont: 'google:Roboto' });
+    render(<AppearanceSettings initialSection="text" />);
+    const status = await screen.findByTestId('font-download-status');
+    expect(status.textContent).toContain('Roboto');
+    expect(daemonCall).not.toHaveBeenCalledWith('fonts.download', expect.anything());
+    fireEvent.click(within(status).getByRole('button', { name: t('email.attachments.download') }));
+    await waitFor(() => expect(daemonCall).toHaveBeenCalledWith('fonts.download', { family: 'Roboto' }));
+    expect(screen.getByTestId('font-download-status').textContent).toContain(t('fonts.picker.downloading'));
+    fire('font-download', { family: 'Roboto', state: 'ready' });
+    await waitFor(() => expect(screen.queryByTestId('font-download-status')).toBeNull());
+    expect(useSettingsStore.getState().appFont).toBe('google:Roboto');
+  });
+
   it('goes back to the default font when the current one is removed', async () => {
     useSettingsStore.setState({ appFont: 'google:Lora' });
     render(<AppearanceSettings initialSection="text" />);
