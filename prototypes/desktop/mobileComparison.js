@@ -111,6 +111,10 @@ export const mobileComparison = {
     'Restarting after confirmation clears progress and enables daily tips. The inbox and swipe preferences you chose stay in place. Reset tour is a separate action.',
     'src/ui/mail/MobileLearning.jsx · src/preview/storage.js',
   ],
+  160: [
+    'Desktop only',
+    'Shows data usage when the pointer rests on an account. A finger has no hover: on the phone the same numbers are in Settings, Data usage.',
+  ],
   167: [
     'Desktop only',
     'This is the heading for desktop vault ZIP export and restore. Mobile account transfer carries account configuration, not the vault.',
