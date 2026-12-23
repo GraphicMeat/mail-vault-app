@@ -50,6 +50,8 @@ it('runs a phone on its side full screen, its top bar clear of the corners, and 
     expect(css).toContain(`html[data-shell=mobile][data-camera=${side}] { --camera-${side}: var(--safe-${side}, env(safe-area-inset-${side})); }`);
     expect(css).toMatch(new RegExp(`--form-${side}: max\\(var\\(--phone-${side}\\),[^;]*var\\(--camera-${side}, 0px\\)\\)`));
   }
+  // So do the folder drawer's icons: the island covered them whole.
+  expect(css).toMatch(/\.compact-drawer \.mail-sidebar \{\s*padding-left: var\(--camera-left, 0px\);\s*\}/);
   expect(css).not.toMatch(/left: calc\(var\(--safe-left/);
   // The Duo open reports a rotation too (the real device, 12-19): a page with a top bar keeps clear
   // of the clock there as it does upright (its Refresh sat behind it); the mail has the strip.

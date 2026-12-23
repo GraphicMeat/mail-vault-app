@@ -26,7 +26,7 @@
 - On the phone, texts no longer speak of this computer, clicks or a backup drive, and sending states follow the app's language
 - **Add Account stays in view in the account switcher** while the phone's keyboard is up.
 - **An open conversation shows all its messages on the phone.** One opened from All Inboxes held only the messages the list had loaded so far.
-- **On its side, an iPhone no longer hides labels under the camera.** Settings and the message editor start beside it.
+- **On its side, an iPhone no longer hides labels under the camera.** Settings, the message editor and the folder drawer start beside it.
 - **Messages show while Settings is open.** A result, an undo or a warning no longer hides behind the Settings window.
 - **Mail with no sender says "Unknown" everywhere.** Chat, the full view, the original, sender details and a quoted reply no longer show `unknown@unknown.com`, and Settings > Views no longer suggests it as a sender.
 - **Nothing lies over an open email's buttons.** Minimized windows sit at the bottom right, bookmarks start lower, and with messages selected the open email ends above the selection bar, so its attachments stay in reach.

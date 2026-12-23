@@ -198,6 +198,7 @@ html[data-shell=mobile][data-compact-workspace] :is(.email-reader, .thread-reade
 }
 
 /* The drawer is a portal, outside the main workspace. */
+html[data-shell=mobile] .compact-drawer .mail-sidebar { padding-left: var(--camera-left, 0px); }
 html[data-shell=mobile] .compact-drawer {
   width: min(91vw, 350px, calc(100vw - var(--phone-right)));
   & .mail-sidebar .sidebar-navigation-scroll { --shortcut-height: 48px; }
