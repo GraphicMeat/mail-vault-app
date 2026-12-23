@@ -60,7 +60,7 @@ fn json_of<T: serde::Serialize>(v: T) -> Result<Value, String> {
 
 /// What `insert`/the envelope-replace branch of `update` store in the
 /// `envelope` column: `smtp::FrozenEnvelope`'s four fields, flattened, plus
-/// the Sent-folder append target and the follow-up reminder asked for at
+/// the subject (the Scheduled folder's rows show it), the Sent-folder append target and the follow-up reminder asked for at
 /// schedule time (days, 0 = none) — see `scheduled_send_worker::StoredEnvelope`,
 /// the reader.
 fn envelope_json(account: &ImapConfig, email: &OutgoingEmail, sent_mailbox: Option<&str>, reminder: &Reminder) -> String {
@@ -69,6 +69,7 @@ fn envelope_json(account: &ImapConfig, email: &OutgoingEmail, sent_mailbox: Opti
         "to": email.to,
         "cc": email.cc.clone().unwrap_or_default(),
         "bcc": email.bcc.clone().unwrap_or_default(),
+        "subject": email.subject,
         "sentMailbox": sent_mailbox,
         "remindDays": reminder.days,
         "ownAddresses": reminder.own_addresses,
@@ -817,6 +818,19 @@ mod tests {
         let stored = mailvault_core::app_db::with(&s.app_dir, |c| scheduled::get(c, row["id"].as_str().unwrap())).unwrap().unwrap();
         let envelope: Value = serde_json::from_str(&stored.envelope).unwrap();
         assert_eq!(envelope["remindDays"], json!(0), "turned off in the edit");
+    }
+
+    /// The Scheduled folder names each email by its subject, the edited one's after an edit.
+    #[tokio::test]
+    async fn a_scheduled_row_carries_its_subject() {
+        let s = st();
+        let row = call(&s, "scheduled.create", create_params("acc1")).await;
+        let subject = |row: &Value| serde_json::from_str::<Value>(row["envelope"].as_str().unwrap()).unwrap()["subject"].clone();
+        assert_eq!(subject(&row), email_json()["subject"]);
+        let mut email = email_json();
+        email["subject"] = json!("Edited");
+        let row = call(&s, "scheduled.update", json!({"id": row["id"], "account": account_json(), "email": email})).await;
+        assert_eq!(subject(&row), json!("Edited"));
     }
 
     /// Retry on a row that failed by using up its tries must really try
