@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMailStore } from '../../stores/mailStore';
 import { backfillTrackerVerdicts } from '../../services/rowVerdicts';
 import { currentListView, useViewStore } from '../../stores/viewStore';
@@ -46,16 +46,23 @@ export function useListScrollEffects({ loading, rowCount, scrollContainerRef, ac
   }, [isExplorer, virtualizer, threadedDisplay.length, hasMoreEmails, loadingMore, searchActive, viewMode, loadMoreEmails]);
 
   // A saved view pages on its own cursor. The explorer has no end to scroll
-  // to (its folders are built from the rows), so it asks for all of them.
+  // to (its folders are built from the rows), so it asks for all of them. A
+  // page that did not come is asked for again, less often each time: no scroll
+  // would ask for it in the explorer.
   const viewCursor = useViewStore(s => (s.activeViewId ? s.moreCursor : null));
+  const viewPaging = useViewStore(s => s.loadingMore);
+  const [failed, setFailed] = useState({ cursor: null, times: 0 });
   useEffect(() => {
-    if (!searchActive || !viewCursor) return;
+    if (!searchActive || !viewCursor || viewPaging) return;
     const last = virtualizer.getVirtualItems().at(-1);
     if (isExplorer || (last ? last.index : 0) >= rowCount - 20) {
-      const timer = setTimeout(() => { void useViewStore.getState().loadMore(); }, 100);
+      const times = failed.cursor === viewCursor ? failed.times : 0;
+      const timer = setTimeout(async () => {
+        if (!await useViewStore.getState().loadMore()) setFailed({ cursor: viewCursor, times: times + 1 });
+      }, times ? Math.min(1000 * 2 ** (times - 1), 30_000) : 100);
       return () => clearTimeout(timer);
     }
-  }, [isExplorer, virtualizer, rowCount, searchActive, viewCursor]);
+  }, [isExplorer, virtualizer, rowCount, searchActive, viewCursor, viewPaging, failed]);
 
   // Tracker verdicts for rows nobody has opened. The scan needs a body and the
   // header cache has none, so the glyph used to appear only on messages that
