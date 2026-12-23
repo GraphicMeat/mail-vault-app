@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- - Contacts, Notes and Insights no longer run under the Dynamic Island with the phone on its side.
 - - The number of loaded emails over the list is no longer cut off on an open foldable.
 - - With a hardware keyboard on a foldable, the list keeps its full width while you type in Search.
 - - With mail selected on an open foldable, the bar over the list shows its actions as icons instead of only its menu.

@@ -54,7 +54,7 @@ it('runs a phone on its side full screen, its top bar clear of the corners, and 
   expect(css).toMatch(/\.compact-drawer \.mail-sidebar \{\s*padding-left: var\(--camera-left, 0px\);\s*\}/);
   // And the list beside an open email: the island lay over the senders of the first rows. A foldable
   // has a small hole and its own rule (fold.css --hole-start).
-  expect(css).toMatch(/\[data-camera\]:not\(\[data-fold\]\) \{\s*& \.mail-list \{ padding-left: var\(--camera-left, 0px\);[^}]*\}\s*& \[data-mail-reader\] \{ padding-right: var\(--camera-right, 0px\); \}\s*& \[data-testid=chat-view\] \{ padding-inline: var\(--camera-left, 0px\) var\(--camera-right, 0px\); \}/);
+  expect(css).toMatch(/\[data-camera\]:not\(\[data-fold\]\) \{\s*& \.mail-list \{ padding-left: var\(--camera-left, 0px\);[^}]*\}\s*& \[data-mail-reader\] \{ padding-right: var\(--camera-right, 0px\); \}\s*& :is\(\[data-testid=chat-view\], \[data-testid=contacts-view\], \[data-testid=notes-board\], \.insights-page\) \{ padding-inline: var\(--camera-left, 0px\) var\(--camera-right, 0px\); \}/);
   expect(css).not.toMatch(/left: calc\(var\(--safe-left/);
   // The Duo open reports a rotation too (the real device, 12-19): a page with a top bar keeps clear
   // of the clock there as it does upright (its Refresh sat behind it); the mail has the strip.
