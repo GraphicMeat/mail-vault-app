@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- Turning an Auto Tags rule on or off from the list works again
 - A sender or domain typed into an Auto Tags rule stays in its field instead of vanishing when you move on
 - iPhone: Auto Tags says a rule needs the AI endpoint of Settings > AI, instead of "No matches", and shows a run's real progress
 - iPhone: an account picker closes once you choose, instead of coming back over the form; the Auto Tags editor and its labels line up

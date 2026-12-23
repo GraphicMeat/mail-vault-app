@@ -66,7 +66,6 @@ export function AutoTagSettings() {
     <AutoTagsView rules={rules} backfills={backfills} tags={tags} senderOptions={senderOptions}
       accountOptions={accountOptions} accountRows={accountRows} defaultAccountId={activeAccountId || accounts[0]?.id || ''}
       onCreate={createRule} onUpdate={updateRule} onDelete={deleteRule}
-      onToggle={rule => updateRule(rule.id, { ...ruleToForm(rule), enabled: !rule.enabled }).catch(() => {})}
       onCreateTag={createTag} onPreview={previewRule} onBackfill={runBackfill} onUndo={undoBackfill}
       providerFor={providerFor} currentProvider={() => currentProvider()}
       errorText={e => aiErrorText(e, t, e?.message || String(e))}

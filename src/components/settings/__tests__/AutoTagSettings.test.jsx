@@ -219,6 +219,17 @@ describe('AutoTagSettings, local labels', () => {
     expect(deleteTag).toHaveBeenCalledWith('t1');
   });
 
+  // The switch sent the editor's blanks (`hasAttachments: ''`), which the daemon refuses, silently.
+  it('the switch in the list saves the rule as the daemon takes it', async () => {
+    const rule = { id: 'r1', name: 'Receipts', instruction: 'receipts', constraints: { fromDomain: 'shop.test', hasAttachments: null, olderThanDays: null },
+      tagId: 't1', inboxAction: 'keep', minConfidence: 0.7, allowRemote: false, provider: null, enabled: false };
+    useAutoTagStore.setState({ rules: [rule] });
+    mockDaemonCall.mockResolvedValue({ ...rule, enabled: true });
+    render(<AutoTagSettings />);
+    await act(async () => { fireEvent.click(screen.getByTestId('auto-tag-enabled-r1')); });
+    expect(mockDaemonCall).toHaveBeenCalledWith('auto_tags.update', { id: 'r1', rule: expect.objectContaining({ enabled: true, constraints: { fromDomain: 'shop.test' } }) });
+  });
+
   it('on the phone says rules need the AI endpoint, not that they run on this Mac', async () => {
     vi.stubEnv('ARIA_PHONE', 'true');
     mockDaemonCall.mockRejectedValue(new Error('AI_NOT_CONFIGURED'));
