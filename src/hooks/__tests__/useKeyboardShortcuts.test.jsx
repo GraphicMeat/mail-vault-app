@@ -232,6 +232,13 @@ describe('useKeyboardShortcuts over a compose window, a dialog or a sheet', () =
     });
   }
 
+  // The undo notice after a star is an alertdialog that says it is not modal.
+  it('a notice does not', () => {
+    document.body.innerHTML = '<div data-rac="" role="alertdialog" aria-modal="false"><button>Undo</button></div>';
+    pressAll(document.body);
+    expect(ran()).toEqual(Object.keys(handlers));
+  });
+
   it('a closed or minimized one does not', () => {
     document.body.innerHTML = '<div inert=""><div role="dialog" aria-modal="true"></div></div><div aria-hidden="true"><div role="dialog" aria-modal="true"></div></div><aside role="dialog" aria-label="A hover card"></aside><div data-keep-dock>Draft</div>';
     pressAll(document.body);
