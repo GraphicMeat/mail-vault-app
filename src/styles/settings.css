@@ -27,7 +27,7 @@
 /* A search-type field (the phone's) draws no clear cross of its own: the field's X clears it. */
 .settings-search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
 .settings-search > svg { flex-shrink: 0; }
-.settings-navigation { flex: 1; scrollbar-gutter: stable; overflow-y: auto; min-height: 0; padding: 0 12px 20px; }
+.settings-navigation { flex: 1; overflow-y: auto; min-height: 0; padding: 0 12px 20px; }
 .settings-nav-heading { font-size: 12px; font-weight: 600; color: var(--mail-text-muted); padding: 20px 12px 8px; }
 .settings-nav-item {
   display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;

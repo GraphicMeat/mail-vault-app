@@ -42,7 +42,9 @@ describe('boxes that scroll', () => {
   const css = readFileSync('src/styles/settings.css', 'utf8');
 
   it('keeps the Settings menu its width with and without a scrollbar', () => {
-    expect(rule(css, '.settings-navigation')).toMatch(/scrollbar-gutter:\s*stable/);
+    // The pages scroll under a search box that stays: the bar is theirs.
+    expect(rule(readFileSync('src/styles/settings-usability.css', 'utf8'), '.settings-nav-pages')).toMatch(/scrollbar-gutter:\s*stable/);
+    expect(rule(css, '.settings-navigation')).not.toMatch(/scrollbar-gutter/);
   });
 
   // Measured in the running app (1200 wide): the table was 904px in a 751px box, Duration and Result out of sight.
