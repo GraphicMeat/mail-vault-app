@@ -317,6 +317,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
   // `mailboxes` is the ACTIVE account's list, so that is the key to read.
   const folderStatus = useAccountStore(s => s.folderStatus);
   const connectionStatus = useAccountStore(s => s.connectionStatus);
+  const failingAccounts = useAccountStore(s => s.failingAccounts);
   const connectionError = useAccountStore(s => s.connectionError);
   const connectionErrorType = useAccountStore(s => s.connectionErrorType);
   const connectionErrorCode = useAccountStore(s => s.connectionErrorCode);
@@ -871,7 +872,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
                   initial={getAccountInitial(account, displayNames[account.id])}
                   image={accountImages[account.id]}
                   unifiedInbox={unifiedInbox}
-                  connectionStatus={connectionStatus}
+                  connectionStatus={connectionStatus} failing={!!failingAccounts?.[account.id]}
                   unreadCount={unreadPerAccount[account.id] || 0}
                   onActivateInbox={() => activateInbox(account.id)}
                   onActivate={() => {
@@ -1070,7 +1071,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
       <ExpandedAccountRow account={account} label={displayNames[account.id] || account.name || account.email}
         isActive={account.id === selection.accountId} color={getAccountColor(accountColors, account)}
         initial={getAccountInitial(account, displayNames[account.id])} image={accountImages[account.id]} unifiedInbox={unifiedInbox}
-        connectionStatus={connectionStatus} unreadCount={unreadPerAccount[account.id] || 0}
+        connectionStatus={connectionStatus} failing={!!failingAccounts?.[account.id]} unreadCount={unreadPerAccount[account.id] || 0}
         insightsOpen={mailHidden}
         onActivateInbox={() => { if (chooser) closeChooser(); activateInbox(account.id); }}
         onActivate={() => {
@@ -1252,6 +1253,8 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
                   {!unifiedInbox && activeAccount && selectedAccountLabel !== activeAccount.email && <span className="sidebar-account-address">{shownAccountEmail}</span>}
                 </span>
                 {unreadBadge(unifiedInbox ? unifiedUnread : activeAccount ? unreadPerAccount[activeAccount.id] || 0 : 0)}
+                {unifiedInbox && orderedAccounts.some(account => failingAccounts?.[account.id])
+                  && <AlertCircle size={14} className="text-mail-warning shrink-0" aria-label={t('sidebar.connectionProblem')} />}
                 {!unifiedInbox && activeAccount && connectionStatus !== 'connected' && (connectionStatus === 'error'
                   ? <AlertCircle size={14} className="text-mail-warning shrink-0" aria-label={t('sidebar.connectionProblem')} />
                   : <Loader size={13} className="text-mail-text-muted animate-spin shrink-0" aria-label={t('sidebar.connecting')} />)}

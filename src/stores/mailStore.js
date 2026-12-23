@@ -125,6 +125,12 @@ window.addEventListener('offline', () => {
   useMailStore.setState({ _loadMorePausedOffline: true });
 });
 
+// An account that connects is not failing any more.
+useMailStore.subscribe((next, prev) => {
+  if (next.connectionStatus !== 'connected' || prev.connectionStatus === 'connected' || !next.failingAccounts?.[next.activeAccountId]) return;
+  next.noteAccountResults([{ accountId: next.activeAccountId, success: true }]);
+});
+
 // ── Network recovery listeners ────────────────────────────────────────
 // When online: if connection is in error state, trigger progressive retry
 window.addEventListener('online', () => {

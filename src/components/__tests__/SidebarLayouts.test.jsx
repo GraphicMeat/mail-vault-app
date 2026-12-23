@@ -166,6 +166,27 @@ describe('Sidebar layouts', () => {
     expect(within(chooser).queryByText(t('sidebar.noAccountsFound')) !== null).toBe(count < 2);
   });
 
+  // The failing account's notice is under the open account: with All Inboxes open nothing said a word.
+  it('marks an account that could not be reached while All Inboxes is open', () => {
+    useMailStore.setState({ unifiedInbox: true, failingAccounts: { personal: true } });
+    const page = render(<Sidebar />);
+    const problem = row => within(row).queryByLabelText(t('sidebar.connectionProblem'));
+    const list = screen.getByTestId('sidebar-account-list');
+    expect(problem(within(list).getByRole('button', { name: /^Personal/ }))).toBeTruthy();
+    expect(problem(within(list).getByRole('button', { name: /^Design studio/ }))).toBeNull();
+    page.unmount();
+    useSettingsStore.setState({ sidebarCollapsed: true });
+    const rail = render(<Sidebar />);
+    expect(rail.container.querySelectorAll(`[title="${t('sidebar.connectionProblem')}"]`)).toHaveLength(1);
+    rail.unmount();
+    // The closed switcher says it for all of them.
+    useSettingsStore.setState({ sidebarCollapsed: false, sidebarAccounts: 'switcher', sidebarFolders: 'separate' });
+    render(<Sidebar />);
+    expect(problem(switcher())).toBeTruthy();
+    act(() => useMailStore.setState({ failingAccounts: {} }));
+    expect(problem(switcher())).toBeNull();
+  });
+
   it('shows active connection repair outside the closed chooser, without duplicating it inside', () => {
     vi.useFakeTimers();
     useSettingsStore.setState({ sidebarAccounts: 'switcher', sidebarFolders: 'separate' });

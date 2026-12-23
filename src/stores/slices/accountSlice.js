@@ -51,6 +51,15 @@ export const createAccountSlice = (set) => ({
   // only alongside connectionErrorType 'serverError', and every writer of
   // that type writes this too, null when there is no code.
   connectionErrorCode: null,
+  // Every account the last try could not reach ({ [id]: true }): the fields above are the open account's
+  // alone, and All Inboxes has none open.
+  failingAccounts: {},
+  noteAccountResults: rows => set(state => {
+    const failingAccounts = { ...state.failingAccounts };
+    for (const row of rows || []) delete failingAccounts[row.accountId];
+    for (const row of rows || []) if (!row.success) failingAccounts[row.accountId] = true;
+    return { failingAccounts };
+  }),
 
   // Unified inbox mode
   unifiedInbox: false,

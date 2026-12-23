@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const calls = [];
+const noteAccountResults = vi.fn();
 const listeners = new Map();
 let accounts = [];
 let view = { activeAccountId: 'a', activeMailbox: 'INBOX', unifiedInbox: false };
@@ -22,7 +23,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: async (name, cb) => {
   listeners.set(name, cb);
   return () => listeners.delete(name);
 } }));
-vi.mock('../../stores/mailStore.js', () => ({ useMailStore: { getState: () => ({ ...view, accounts }) } }));
+vi.mock('../../stores/mailStore.js', () => ({ useMailStore: { getState: () => ({ ...view, accounts, noteAccountResults }) } }));
 vi.mock('../../stores/settingsStore.js', () => ({ useSettingsStore: { getState: () => ({
   graphFolderKeysAdoptedFromListing: saved.graphFolderKeysAdoptedFromListing,
   setLastRefreshTime: vi.fn(),
@@ -171,5 +172,12 @@ describe('native sync context and intent bridge', () => {
     await bridge.requestNativeRefresh({ accountId: 'b', mailbox: 'INBOX' });
     expect(methods('sync.refresh')).toHaveLength(1);
     expect(methods('sync.refresh')[0].accountId).toBe('b');
+  });
+
+  it('hands each account\'s result on, a failed refresh\'s too', async () => {
+    const rows = [{ accountId: 'a', success: true }, { accountId: 'b', success: false, error: 'down' }];
+    refreshReply = { status: 'failed', accountResults: rows };
+    await expect(bridge.requestNativeRefresh({})).rejects.toThrow('down');
+    expect(noteAccountResults).toHaveBeenLastCalledWith(rows);
   });
 });

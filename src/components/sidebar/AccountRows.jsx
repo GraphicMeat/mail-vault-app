@@ -74,7 +74,7 @@ export function BackupStatusBadge({ health, title, location, onClick }) {
 
 /** Collapsed sidebar: one button per account — memoized so backup badge changes only rerender this row */
 export const CollapsedAccountButton = memo(function CollapsedAccountButton({
-  account, label, isActive, color, initial, image = null, unifiedInbox, connectionStatus,
+  account, label, isActive, color, initial, image = null, unifiedInbox, connectionStatus, failing = false,
   unreadCount, onActivate, onActivateInbox, onOpenBackup, insightsOpen = false
 }) {
   const t = useT();
@@ -101,6 +101,9 @@ export const CollapsedAccountButton = memo(function CollapsedAccountButton({
         {isActive && !unifiedInbox && !insightsOpen && (
           <span className={`absolute bottom-1 right-1 w-2.5 h-2.5 rounded-full border-2 border-mail-surface ${connectionStatus === 'connected' ? 'bg-mail-success' : connectionStatus === 'error' ? 'bg-mail-danger' : 'bg-mail-warning'}`}
             title={connectionStatus === 'connected' ? t('settings.accounts.connected') : connectionStatus === 'error' ? t('sidebar.connectionProblem') : t('sidebar.connecting')} />
+        )}
+        {!(isActive && !unifiedInbox && !insightsOpen) && failing && (
+          <span className="absolute bottom-1 right-1 w-2.5 h-2.5 rounded-full border-2 border-mail-surface bg-mail-danger" title={t('sidebar.connectionProblem')} />
         )}
       </button>
       <div className="sidebar-collapsed-backup"><BackupStatusIcon accountId={account.id} onClick={onOpenBackup} /></div>
@@ -163,7 +166,7 @@ function useAccountCopyMenu(email) {
 
 /** Account identity is the same in both navigation styles. Folder style is independent. */
 export const ExpandedAccountRow = memo(function ExpandedAccountRow({
-  account, label, isActive, color, initial, image = null, unifiedInbox, connectionStatus,
+  account, label, isActive, color, initial, image = null, unifiedInbox, connectionStatus, failing = false,
   unreadCount, onActivate, onActivateInbox, onOpenBackup, insightsOpen = false, trailing = null,
   foldable = false, folded = false, onToggleFold, foldSide = 'left', quiet = false,
 }) {
@@ -198,6 +201,8 @@ export const ExpandedAccountRow = memo(function ExpandedAccountRow({
               ? <AlertCircle size={14} className="text-mail-warning" aria-label={t('sidebar.connectionProblem')} />
               : <Loader size={13} className="text-mail-text-muted animate-spin" aria-label={t('sidebar.connecting')} />
           )}
+          {/* The open account says it for itself; any other one that could not be reached, here. */}
+          {!selected && failing && <AlertCircle size={14} className="text-mail-warning" aria-label={t('sidebar.connectionProblem')} />}
         </span>
       </button>
       <BackupStatusIcon accountId={account.id} onClick={onOpenBackup} />

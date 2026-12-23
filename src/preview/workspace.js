@@ -418,11 +418,15 @@ const FAILURES={AUTH_FAILED:['serverError','auth'],TLS_FAILED:['serverError','tl
  *  in step with the engine's sync reports. Returns a stop. */
 export function watchConnection(engine=phone){
   const paint=(opened=false)=>{
-    const id=current().activeAccountId;
-    const account=engine.getState().accounts?.find(a=>a.id===id);
-    const sync=engine.getState().syncState?.[id];
+    const {accounts=[],syncState={}}=engine.getState();
     // Refused before the app closed: the engine holds the account and may report nothing.
-    const code=account?.needsAuth?'NEEDS_AUTH':account?.authRefused?'AUTH_FAILED':sync?.state==='error'?sync.code||'INTERNAL':null;
+    const codeOf=(account,sync)=>account?.needsAuth?'NEEDS_AUTH':account?.authRefused?'AUTH_FAILED':sync?.state==='error'?sync.code||'INTERNAL':null;
+    const id=current().activeAccountId;
+    const sync=syncState[id];
+    const code=codeOf(accounts.find(a=>a.id===id),sync);
+    // The others show it on their rows: All Inboxes has no open account to say it for.
+    const was=current().failingAccounts;
+    set({failingAccounts:Object.fromEntries(accounts.filter(a=>codeOf(a,syncState[a.id])||(was[a.id]&&syncState[a.id]?.state==='syncing')).map(a=>[a.id,true]))});
     if(code){
       const [type,errorCode]=navigator.onLine===false?['offline',null]:FAILURES[code]||['serverError',null];
       set({connectionStatus:'error',connectionErrorType:type,connectionErrorCode:errorCode,connectionError:t(errorKey(code))});

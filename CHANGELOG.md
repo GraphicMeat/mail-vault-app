@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- Sidebar: with All Inboxes open, an account that could not be reached shows its connection problem on its own row, and on the closed account switcher
 - iPhone and Android: Unsubscribe is in the reader and on list rows, and a scheduled email can be opened and edited. A draft opened again keeps its formatting, its quoted original and its Reply or Forward title
 - Scheduled: each email shows its subject
 - Closing Add Account, Export, Import or Set up phone goes back to the Settings page it was opened from. A password typed for one provider is no longer carried into another's form

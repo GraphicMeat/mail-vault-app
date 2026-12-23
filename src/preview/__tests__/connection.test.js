@@ -63,3 +63,15 @@ it('knows of a sign-in or password refused before the app was closed', () => {
   engine.setState({ accounts: [{ id: 'a', authRefused: true }] });
   expect(mail()).toMatchObject({ connectionStatus: 'error', connectionErrorCode: 'auth' });
 });
+
+it('knows every account that could not be reached, for All Inboxes', () => {
+  report('b', 'error', 'TIMEOUT');
+  expect(mail().failingAccounts).toEqual({ b: true });
+  // The next try keeps the mark until it ends.
+  report('b', 'syncing');
+  expect(mail().failingAccounts).toEqual({ b: true });
+  report('b', 'idle');
+  expect(mail().failingAccounts).toEqual({});
+  engine.setState({ accounts: [{ id: 'a', needsAuth: true }, { id: 'b' }] });
+  expect(mail().failingAccounts).toEqual({ a: true });
+});

@@ -210,6 +210,7 @@ export async function requestNativeRefresh({ accountId, mailbox, reason = 'manua
     receipt = status.receipts?.[0] || receipt;
     if (status.lastRefreshTime != null) useSettingsStore.getState().setLastRefreshTime(status.lastRefreshTime);
   }
+  if (terminal.has(receipt.status)) useMailStore.getState().noteAccountResults?.(receipt.accountResults);
   if (receipt.status === 'failed') throw new Error(receipt.accountResults?.find(row => !row.success)?.error || t('errors.syncRefreshFailed'));
   return { instanceId, receipt, uncertain: !terminal.has(receipt.status) };
 }
