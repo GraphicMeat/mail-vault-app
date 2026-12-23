@@ -149,7 +149,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   // A view runs on the daemon. Until its rows land, everything the list holds
   // belongs to the folder behind it, so none of that may be drawn as the view.
   const viewLoading = useViewStore(s => !!s.activeViewId && s.loading);
-  const refiltering = useViewStore(s => s.refiltering);
+  const refiltering = useViewStore(s => !!s.activeViewId && s.refiltering);
   const viewTotal = useViewTotal(unreadOnly);
   const closeView = useViewStore(s => s.closeView);
   // "Hide view mail" is a folder's switch: inside a view the view's rows are

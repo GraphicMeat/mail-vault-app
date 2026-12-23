@@ -40,7 +40,7 @@ beforeEach(async () => {
       })) };
     }
     if (method === 'views.evaluate') {
-      const rows = (p.onlyUnread ? unread : listed).filter(m => !p.folder || p.folder.a === m._mailbox);
+      const rows = (p.onlyUnread ? unread : listed).filter(m => !p.folder || p.folder.a === m._mailbox).sort((a, b) => b.uid - a.uid);
       return { available: true, rows: rows.map(m => ({ ...m })), total: rows.length };
     }
     return {};
@@ -148,4 +148,34 @@ it('counts a deleted message no more, though the vault still holds it', async ()
   await views().refreshCounts();
   await settled();
   expect([views().unreadCounts.v1, views().foundTotal, uids()]).toEqual([1, 1, [2]]);
+});
+
+it('keeps a message in its place when it is read', async () => {
+  useMailStore.getState().toggleUnreadOnly();
+  await settled();
+  const before = shown().map(m => m.uid);
+  const first = shown()[0];
+  useMailStore.getState().keepVisibleWhileUnreadFiltered([selectionKey(first, useMailStore.getState())]);
+  held = held.map(m => (m.uid === first.uid ? { ...m, flags: ['\\Seen'] } : m));
+  await views().refreshOpenView();
+  expect(shown().map(m => m.uid)).toEqual(before);
+});
+
+it('stays on the whole view the user opened when its count moves', async () => {
+  await views().openView(VIEW, { folder: null });
+  await settled();
+  expect(views().activeFolderKey).toBeNull();
+  held = [...held, mail(6, 'INBOX', false)];
+  await views().refreshCounts();
+  await settled();
+  expect(views().activeFolderKey).toBeNull();
+  expect(uids()).toEqual([1, 2, 3, 4, 6]);
+});
+
+it('leaves nothing waiting when the view closes mid-run', async () => {
+  holdRun();
+  useMailStore.getState().toggleUnreadOnly();
+  expect(views().refiltering).toBe(true);
+  views().closeView();
+  expect(views().refiltering).toBe(false);
 });

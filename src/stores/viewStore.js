@@ -525,7 +525,7 @@ export const useViewStore = create((set, get) => ({
   closeView: () => {
     runGeneration += 1;
     foldersGeneration += 1;
-    set({ activeViewId: null, unavailableReason: null, stale: false, loading: false, viewFolders: [], activeFolderKey: null, homeFolderKey: null });
+    set({ activeViewId: null, unavailableReason: null, stale: false, loading: false, viewFolders: [], activeFolderKey: null, homeFolderKey: null, refiltering: false });
     useSearchStore.getState().clearSearch();
   },
 
