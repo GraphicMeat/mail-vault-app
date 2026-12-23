@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- On iPhone, a mail you open from search or a view loses its unread dot there too, and folder counts follow at once.
 - On iPhone, opening the keyboard low on the screen, or folding while you type, no longer pushes buttons off the screen or leaves the page at its old size.
 - **iPhone Duo on its side, folded: nothing lies under the camera.** Folders, Compose, titles and the open email start beside it. Unfolded and upright, pages use the whole width, as the clock is at the top there. On a low screen the folder drawer scrolls as one, so accounts and folders come into view.
 - An account no longer shows "Connection problem" after launch while its password is still being read.

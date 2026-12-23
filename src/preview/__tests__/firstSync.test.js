@@ -11,6 +11,7 @@ import { describeConnectionError } from '../../utils/connectionError';
 // first pass has fetched the folder (`synced`). The list must not call that folder empty.
 let page;
 let refreshed;
+let folders;
 const report = (state, at = Date.now() + 1) =>
   phone.setState(s => ({ syncState: { ...s.syncState, a1: { state, code: null, at } } }));
 const loading = () => mail.getState().loading;
@@ -26,6 +27,7 @@ beforeAll(async () => {
         return { accounts: reply.accounts.filter(a => a.id === 'a1') };
       }
       if (method === 'mobile.messages.page') return { total: page.rows.length, nextCursor: null, ...page };
+      if (method === 'mobile.folders.list' && folders) return { folders };
       if (method === 'mobile.accounts.add') return { ok: false, code: 'DUPLICATE', message: 'this account is already added' };
       if (method === 'mobile.sync.refresh') refreshed.push(params);
     }
@@ -117,4 +119,25 @@ it('asks the server again when a failed connection is retried', async () => {
   refreshed = [];
   await mail.getState().activateAccount('a1', 'INBOX', { _backgroundRefresh: true });
   expect(refreshed).toEqual([{ accountId: 'a1', folder: 'INBOX' }]);
+});
+
+// The folder list was read once, as the account was added: before its first pass had asked the
+// server for it. The drawer showed no folder of that account until the app was started again.
+it('lists the folders of a new account once its first pass has them', async () => {
+  folders = [];
+  await reloadAccounts('a1');
+  expect(mail.getState().mailboxes).toEqual([]);
+  folders = [{ path: 'INBOX', name: 'INBOX', total: 3, unseen: 1 }, { path: 'Sent', name: 'Sent', total: 2, unseen: 0, specialUse: '\\Sent' }];
+  report('syncing');
+  report('idle');
+  await vi.waitFor(() => expect(mail.getState().mailboxes.map(f => f.path)).toEqual(['INBOX', 'Sent']));
+  expect(mail.getState().accountMailboxes.a1).toHaveLength(2);
+  expect(mail.getState().folderStatus.a1.INBOX).toMatchObject({ messages: 3, unseen: 1 });
+  // The same list again is no change to draw.
+  const was = mail.getState().accountMailboxes;
+  report('syncing');
+  report('idle', Date.now() + 5);
+  await new Promise(r => setTimeout(r, 30));
+  expect(mail.getState().accountMailboxes).toBe(was);
+  folders = null;
 });

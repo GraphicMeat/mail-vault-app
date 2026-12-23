@@ -3,10 +3,11 @@ import { oauthSignIn, cancelOAuth } from '../mobile/oauth';
 import {useMailStore as mail} from '../stores/mailStore';
 import {useSettingsStore as settings} from '../stores/settingsStore';
 import {useSearchStore as search} from '../stores/searchStore';
-import {emailKey,selectionKey,vaultKey,_resolveMailboxPath} from '../stores/slices/unifiedHelpers';
+import {emailKey,emailScopeKey,selectionKey,vaultKey,_resolveMailboxPath} from '../stores/slices/unifiedHelpers';
 import {deriveArchivedUnion,setArchivedGroup} from '../stores/slices/messageListSlice';
 import {hydrateInlineImages} from '../services/attachmentUtils';
 import {isImportUid} from '../utils/importUid';
+import {patchEverywhere} from '../stores/messageRows';
 import {pruneSelectedThread} from '../stores/slices/readerThread';
 import {openAfterDelete} from '../services/workflows/messageMutations';
 import {serverUids} from '../stores/slices/serverUids';
@@ -226,16 +227,33 @@ function refresh(){
   const {activeAccountId,activeMailbox,unifiedInbox,unifiedGroup}=current();
   return navigate(activeAccountId,activeMailbox,unifiedInbox,unifiedGroup,true);
 }
+/** The folders and their counts as the engine has them now. */
+async function readFolders(ids){
+  const accountMailboxes={},folderStatus={};
+  await Promise.all(ids.map(async id=>{
+    const {folders}=await rpc('mobile.folders.list',{accountId:id});
+    accountMailboxes[id]=folders;
+    folderStatus[id]=Object.fromEntries(folders.map(f=>[f.path,{...f,messages:f.total}]));
+  }));
+  return {accountMailboxes,folderStatus};
+}
+/** Reads the folders again: a new account's arrive with its first pass, others can change on the
+ *  server or in their counts. */
+async function followFolders(ids){
+  const read=await readFolders(ids);
+  const {accountMailboxes:was,folderStatus,accounts,activeAccountId}=current();
+  const changed=ids.filter(id=>accounts.some(a=>a.id===id)&&JSON.stringify(was[id])!==JSON.stringify(read.accountMailboxes[id]));
+  if(!changed.length)return;
+  const pick=from=>Object.fromEntries(changed.map(id=>[id,from[id]]));
+  const accountMailboxes={...was,...pick(read.accountMailboxes)};
+  set({accountMailboxes,folderStatus:{...folderStatus,...pick(read.folderStatus)},
+    ...(changed.includes(activeAccountId)&&{mailboxes:accountMailboxes[activeAccountId]})});
+}
 export async function reloadAccounts(preferred){
   const {accounts:raw}=await rpc('mobile.accounts.list');
   // With each account's Sent folder pick (sentFolderOverride), which sentHeaders reads.
   const accounts=await Promise.all(raw.map(deskAccount));
-  const accountMailboxes={},folderStatus={};
-  await Promise.all(accounts.map(async a=>{
-    const {folders}=await rpc('mobile.folders.list',{accountId:a.id});
-    accountMailboxes[a.id]=folders;
-    folderStatus[a.id]=Object.fromEntries(folders.map(f=>[f.path,{...f,messages:f.total}]));
-  }));
+  const {accountMailboxes,folderStatus}=await readFolders(accounts.map(a=>a.id));
   const id=accounts.find(a=>a.id===preferred)?.id||accounts[0]?.id||null;
   set({accounts,accountMailboxes,folderStatus,activeAccountId:id,mailboxes:accountMailboxes[id]||[]});
   return navigate(id,'INBOX',!preferred&&accounts.length>1);
@@ -316,6 +334,20 @@ async function send(held){
   if(refused)fail(refused);
 }
 const inTrash=({accountId,folder})=>current().accountMailboxes[accountId]?.find(f=>f.path===folder)?.specialUse?.toLowerCase()==='\\trash';
+const FLAGS={seen:['seen','\\Seen',true],unseen:['seen','\\Seen',false],flag:['flagged','\\Flagged',true],unflag:['flagged','\\Flagged',false]};
+/** Shows a flag change on every copy of `rows` at once: the list, the open message, a search's hits
+ *  and a view's. Only the folders on screen are read again after it. Returns what takes it back. */
+function paintFlag(rows,kind){
+  if(!FLAGS[kind])return ()=>{};
+  const [field,flag,on]=FLAGS[kind];
+  const changed=rows.filter(r=>!!r?.flags?.includes(flag)!==on);
+  const paint=value=>patchEverywhere(changed.map(r=>emailScopeKey(r,current())),row=>({...row,[field]:value,
+    flags:[...(row.flags||[]).filter(f=>f!==flag),...(value?[flag]:[])]}));
+  paint(on);
+  // One just read stays under the Unread filter until the filter is set again.
+  if(kind==='seen')current().keepVisibleWhileUnreadFiltered(rows.map(keyOf));
+  return ()=>paint(!on);
+}
 async function act(rows,kind,target,{clearSelection=true}={}){
   const groups=new Map();
   // A draft of this phone's is on no server: it can only be deleted.
@@ -330,6 +362,7 @@ async function act(rows,kind,target,{clearSelection=true}={}){
     if(row.draftId)groups.get(id).drafts.push(row.draftId);else groups.get(id).uids.push(uid);
   }
   const places=[...groups.values()];
+  const takeBack=paintFlag(rows,kind);
   try{
     if(kind==='delete'||kind==='move')void sendWaiting();
     if(rows.length&&(kind==='move'||kind==='delete'&&!places.some(inTrash)))hold(places,kind,target,rows.length);
@@ -338,7 +371,7 @@ async function act(rows,kind,target,{clearSelection=true}={}){
     if(kind==='move'&&rows.some(r=>keyOf(r)===current().selectedEmailId))current().closeEmail();
     if(clearSelection)current().clearSelection();
     if(kind==='delete'||kind==='move')repaint();
-  }finally{await refresh()}
+  }catch(error){takeBack();throw error}finally{await refresh()}
 }
 // The Notes board deletes each copy of a note by its place, all in one go: one delete, one Undo.
 let copies=null;
@@ -556,10 +589,13 @@ export async function connectPhone(){
   let timer;
   // New mail can change what a view holds: its badge counts again, and the view
   // on screen runs again when its count moved (viewStore refreshCounts).
-  listen('mobile.folder.changed',()=>{clearTimeout(timer);timer=setTimeout(refresh,150);scheduleViewCountsRefresh()});
+  listen('mobile.folder.changed',()=>{clearTimeout(timer);timer=setTimeout(()=>{void refresh();
+    void followFolders(current().accounts.map(a=>a.id)).catch(()=>{})},150);scheduleViewCountsRefresh()});
   // A pass that finds nothing changes no folder: its end is what tells an empty folder from one
   // still on its way.
   phone.subscribe((next,prev)=>{
+    const ended=next.syncState===prev.syncState?[]:Object.keys(next.syncState).filter(id=>next.syncState[id]?.state==='idle'&&prev.syncState[id]?.state!=='idle');
+    if(ended.length)void followFolders(ended).catch(()=>{});
     if(next.syncState!==prev.syncState&&!current().emails.length&&
       pages.some(p=>p.synced===false&&next.syncState[p.account.id]!==prev.syncState[p.account.id]))void refresh();
   });
