@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- On a touch screen every button answers in at least 44 points: list tools, the reader, the composer's formatting bar, tabs, notes and attachments
 - On the phone, the empty reader no longer suggests keys, and Import from computer sits inside the provider list
 - On iPhone Duo, the actions beside an open email stay clear of the clock while you type, and Settings uses the whole width when folded on its side
 - On the phone, texts no longer speak of this computer, clicks or a backup drive, and sending states follow the app's language

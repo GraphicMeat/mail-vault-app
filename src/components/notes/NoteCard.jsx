@@ -94,10 +94,10 @@ export default function NoteCard({
         <Paperclip size={11} aria-hidden="true" className="shrink-0" /><span className="truncate"><Private kind="filename">{attachment.name}</Private></span>
       </li>)}
     </ul>}
-    <div className="flex items-center gap-1.5 text-[11px] text-mail-text-muted">
+    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-mail-text-muted">
       <span className="w-2 h-2 rounded-full shrink-0" data-testid="note-account-dot"
         style={{ backgroundColor: color }} title={pa(account?.email, 'email')} aria-label={pa(account?.email, 'email')} role="img" />
-      <time dateTime={card.date ? new Date(card.date * 1000).toISOString() : undefined} className="flex-1">{date}</time>
+      <time dateTime={card.date ? new Date(card.date * 1000).toISOString() : undefined} className="flex-1 whitespace-nowrap">{date}</time>
       <span className="flex items-center gap-0.5 opacity-70 group-hover:opacity-100 group-focus-within:opacity-100">
         {hasLink && <button type="button" className={ACTION} data-testid="note-copy-link"
           title={t('notes.copyLink')} aria-label={t('notes.copyLink')} onClick={act(onCopyLink)}><Copy size={13} /></button>}

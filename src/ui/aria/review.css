@@ -355,7 +355,7 @@ html[data-controls='aria'] .settings-window .settings-mobile-search {
     & .settings-content .settings-form .settings-form { padding-inline: 0; }
     & .settings-content .account-settings-detail > .settings-tabbed-page > .settings-form { padding-inline: 12px; }
     & .settings-content .account-settings-page[data-view='accounts'] > .settings-tabbed-page > .settings-form { padding: 0; }
-    & .settings-content .tab-bar-tab { min-height: 36px; }
+    & .settings-content .tab-bar-tab { min-height: var(--segment-height, 36px); }
     & .account-settings-layout { flex-direction: column; min-width: 0; overflow: hidden; }
     & .account-settings-resizer { display: none; }
     & .account-settings-detail { min-width: 0; min-height: 0; }

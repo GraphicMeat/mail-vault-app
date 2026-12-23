@@ -1,0 +1,26 @@
+// One rule gives every button a 44pt target under a finger. Sizes themselves are checked in the
+// browser; this pins the rule, its reach, and the places that used to pin a smaller size.
+import { existsSync, readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+
+const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : '');
+const touch = read('src/styles/touch.css');
+
+it('reaches 44pt around every button on a coarse pointer, without moving anything', () => {
+  expect(touch).toMatch(/^[^{]*@media \(pointer: coarse\) \{/);
+  expect(touch).toMatch(/:where\(button, \[role='button'\], summary\)[^{]*::before \{[^}]*content: '';[^}]*inset: min\(0px, calc\(\(100% - 44px\) \/ 2\)\);/);
+  expect(read('src/styles/index.css')).toContain("@import './touch.css';");
+});
+
+it('spaces icon buttons 44pt apart outside a list row, and fills a scrolling strip', () => {
+  expect(touch).toMatch(/button:has\(> svg:only-child\):not\(\.mail-list button[^{]*\{\s*min-width: 44px;/);
+  expect(touch).toMatch(/\[data-testid='editor-toolbar'\]\) button \{ min-height: 44px; \}/);
+  expect(touch).toMatch(/--segment-height: 44px;/);
+  expect(read('src/ui/aria/sharedControls.css')).toMatch(/min-height: var\(--segment-height, 28px\)/);
+});
+
+it('pins no smaller button on a foldable', () => {
+  const buttons = read('src/styles/fold.css').match(/(?:min-)?(?:width|height): \d+px/g)
+    .map((rule) => Number(rule.match(/\d+/)[0])).filter((px) => px >= 30 && px < 44);
+  expect(buttons).toEqual([]);
+});

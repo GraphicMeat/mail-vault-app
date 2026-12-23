@@ -1,0 +1,18 @@
+/* Touch targets, once for the whole app: under a finger every button answers in 44 x 44pt.
+   A smaller one keeps its look and reaches past its edge through an invisible ring; `:where` keeps
+   the rule weaker than any component's own position. A component writes no size of its own for this. */
+@media (pointer: coarse) {
+  :root { --segment-height: 44px; }
+  /* A choice card's button covers its card through its own ::after, so it must stay unpositioned. */
+  :where(button, [role='button'], summary):where(:not(.choice-card-button)) { position: relative; }
+  :where(button, [role='button'], summary):where(:not(.choice-card-button))::before {
+    content: '';
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+  /* Icons side by side would share their rings: they stand 44pt apart. Not in a row of the list or
+     inside a label, where the ring has to do. */
+  html button:has(> svg:only-child):not(.mail-list button, .local-mail-label button) { min-width: 44px; }
+  /* A strip that scrolls sideways clips the ring: its buttons are as tall as the target. */
+  html :is([role='toolbar'], [data-testid='editor-toolbar']) button { min-height: 44px; }
+}

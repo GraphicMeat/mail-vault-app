@@ -144,7 +144,7 @@
   display: none;
 }
 :root[data-fold] [data-fold-slot=pane][data-split-mail] > [data-mail-list] {
-  flex-basis: clamp(288px, 42%, 392px);
+  flex-basis: clamp(300px, 42%, 392px);
 }
 /* A bar under the leading button starts after it. */
 :root[data-fold]:has([data-fold-slot=strip]) [data-fold-slot=lead-bar] {
@@ -158,8 +158,7 @@
   gap: 0;
 }
 :root[data-fold] [data-fold-slot=lead-bar] .desk-list-tools :is(.desk-icon, .mail-toolbar-button) {
-  width: 42px;
-  min-width: 42px;
+  width: 44px;
   height: 44px;
 }
 :root[data-fold] [data-mail-list] .mail-list {
@@ -178,13 +177,13 @@
   min-width: 0;
 }
 :root[data-fold] [data-mail-reader] [data-fold-slot=tools] button {
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
 }
 :root[data-fold] [data-mail-reader] [data-fold-slot=rail-bottom-2] {
   position: static;
-  width: 36px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   background: transparent;
   box-shadow: none;
   z-index: auto;
@@ -221,12 +220,11 @@
   :root[data-fold='open'] [data-mail-reader] {
     --reader-pad: 12px;
   }
+  :root[data-fold='open']:has([data-fold-slot=strip]) [data-fold-slot=lead-bar] {
+    padding-right: 2px;
+  }
   :root[data-fold='open'] [data-fold-slot=lead-bar] h2 {
     font-size: 16px;
-  }
-  :root[data-fold='open'] [data-fold-slot=lead-bar] .desk-list-tools :is(.desk-icon, .mail-toolbar-button) {
-    min-width: 38px;
-    width: 38px;
   }
   :root[data-fold='open'] [data-mail-reader] [data-fold-slot=bar] {
     gap: 2px;

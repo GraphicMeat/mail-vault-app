@@ -46,7 +46,7 @@
     align-items: center;
     justify-content: center;
     gap: 5px;
-    min-height: 28px;
+    min-height: var(--segment-height, 28px);
     max-width: 100%;
     padding: 4px 9px;
     border: 0;
