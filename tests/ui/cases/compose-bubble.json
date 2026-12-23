@@ -1,7 +1,7 @@
 {
   "title": "Restore a minimized compose",
   "covers": {
-    "src/components/compose/ComposeBubble.jsx": "2-ac192a563e727c63f142"
+    "src/components/compose/ComposeBubble.jsx": "2-db096ff30304acd2657a"
   },
   "desktop": {
     "route": "action=compose",

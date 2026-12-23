@@ -1,0 +1,53 @@
+{
+  "title": "Closing a minimized compose asks before its words go",
+  "covers": {
+    "src/App.jsx": "48-8595cb1ff7da78080f00",
+    "src/components/ComposeWindow.jsx": "1-dede865b8c1addd836c8",
+    "src/components/compose/DiscardDialog.jsx": "4-7313c4d383a8865f642c"
+  },
+  "desktop": {
+    "route": "action=compose",
+    "steps": [
+      {
+        "selector": "[data-testid=compose-subject]",
+        "action": "fill",
+        "value": "Bubble check"
+      },
+      {
+        "selector": "[data-testid=compose-minimize]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=compose-bubble]:has-text(\"Bubble check\") button[aria-label=Close]",
+        "action": "press",
+        "value": "Enter"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=compose-discard-dialog] [data-testid=compose-keep-draft]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "action=compose",
+    "steps": [
+      {
+        "selector": "[data-testid=compose-subject]",
+        "action": "fill",
+        "value": "Bubble check"
+      },
+      {
+        "selector": "[data-testid=compose-minimize]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=compose-bubble]:has-text(\"Bubble check\") button[aria-label=Close]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=compose-discard-dialog] [data-testid=compose-keep-draft]",
+      "state": "visible"
+    }
+  }
+}

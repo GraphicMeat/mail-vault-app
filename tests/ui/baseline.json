@@ -315,7 +315,7 @@
     "src/components/ChatViewWrapper.jsx": "3-f7b91ad18afed3300f81",
     "src/components/ChunkErrorBoundary.jsx": "3-6dd390162d458490998b",
     "src/components/CodeBubble.jsx": "5-9e6236fff0d7c3188ce7",
-    "src/components/ComposeModal.jsx": "56-b7febd776098e05f5d1d",
+    "src/components/ComposeModal.jsx": "54-3579c065844b2968916d",
     "src/components/ComposeWindow.jsx": "1-fa2f92c56d51daa398c6",
     "src/components/ConfirmDialog.jsx": "3-f38633a7611b82adea46",
     "src/components/ContactsPicker.jsx": "7-ffaf5e36bc4dba3ad2ae",

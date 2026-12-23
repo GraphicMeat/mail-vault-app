@@ -730,3 +730,43 @@ describe('App-used Outbox restore admission after accepted SMTP', () => {
     } finally { mail.queueSend = oldQueue; mail.outboxItems = []; mail.pendingSends = []; mail.pendingSend = null; }
   });
 });
+
+// Close (X) never throws words away without asking, and an unchanged saved draft has nothing to ask.
+describe('closing a compose window', () => {
+  const press = name => fireEvent.click([...screen.getByTestId('compose-discard-dialog').querySelectorAll('button')].find(b => b.textContent === name));
+  it('just closes a reopened draft nobody changed, and keeps it', async () => {
+    const onClose = vi.fn(); const onDiscard = vi.fn();
+    render(<ComposeModal {...props} onClose={onClose} onDiscard={onDiscard} initialData={nativeDraft} />); await tick();
+    fireEvent.click(screen.getByTestId('compose-close')); await act(async () => {});
+    expect(screen.queryByTestId('compose-discard-dialog')).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1); expect(onDiscard).not.toHaveBeenCalled();
+  });
+  it('Save draft writes the last words before it closes', async () => {
+    const onClose = vi.fn(); const onDiscard = vi.fn();
+    render(<ComposeModal {...props} onClose={onClose} onDiscard={onDiscard} initialData={nativeDraft} />); await tick();
+    fireEvent.change(screen.getByTestId('editor-stub'), { target: { value: '<p>typed more</p>' } });
+    fireEvent.click(screen.getByTestId('compose-close'));
+    press('Save draft'); await act(async () => {});
+    expect(saveLocalDraft).toHaveBeenCalledTimes(1);
+    expect(saveLocalDraft.mock.calls[0][0]).toMatchObject({ draftId: 'managed', payload: { html: '<p>typed more</p>' } });
+    expect(onClose).toHaveBeenCalledTimes(1); expect(onDiscard).not.toHaveBeenCalled();
+    await pass(1000); expect(saveLocalDraft).toHaveBeenCalledTimes(1);
+  });
+  it('stays open and says so when the draft cannot be saved', async () => {
+    const onClose = vi.fn(); saveLocalDraft.mockRejectedValue(Error('disk'));
+    render(<ComposeModal {...props} onClose={onClose} initialData={seed} />);
+    fireEvent.click(screen.getByTestId('compose-close'));
+    press('Save draft'); await act(async () => {});
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('The draft could not be saved');
+  });
+  it('asks at once when its minimized bubble was closed', async () => {
+    render(<ComposeModal {...props} closeAsked initialData={seed} />); await act(async () => {});
+    expect(screen.getByTestId('compose-discard-dialog')).toBeTruthy();
+  });
+  it('an unchanged draft closed from its bubble goes without a question', async () => {
+    const onClose = vi.fn();
+    render(<ComposeModal {...props} closeAsked onClose={onClose} initialData={nativeDraft} />); await act(async () => {});
+    expect(screen.queryByTestId('compose-discard-dialog')).toBeNull(); expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

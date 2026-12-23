@@ -7,7 +7,7 @@ import { t } from '../../i18n';
 
 afterEach(cleanup);
 const show = (initialData, props = {}) => render(
-  <ComposeBubble window={{ id: 'w', mode: 'new', minimized: true, initialData }} onRestore={vi.fn()} onDiscard={vi.fn()} onRetryCleanup={vi.fn()} {...props} />);
+  <ComposeBubble window={{ id: 'w', mode: 'new', minimized: true, initialData }} onRestore={vi.fn()} onClose={vi.fn()} onRetryCleanup={vi.fn()} {...props} />);
 
 describe('a minimized compose window', () => {
   it('names its recipients without the comma the field ends with', () => {
@@ -15,12 +15,12 @@ describe('a minimized compose window', () => {
     expect(screen.getByText('a@x.test, b@x.test')).toBeTruthy();
   });
   it('restores from the keyboard, and its X says what it does', () => {
-    const onRestore = vi.fn(); const onDiscard = vi.fn();
-    show({ subject: '', to: '' }, { onRestore, onDiscard });
+    const onRestore = vi.fn(); const onClose = vi.fn();
+    show({ subject: '', to: '' }, { onRestore, onClose });
     fireEvent.keyDown(screen.getByRole('button', { name: t('compose.newMessage') }), { key: 'Enter' });
     expect(onRestore).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: t('common.discard') }));
-    expect(onDiscard).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: t('common.close') }));
+    expect(onClose).toHaveBeenCalledTimes(1);
     expect(onRestore).toHaveBeenCalledTimes(1);
   });
 });

@@ -256,7 +256,7 @@ describe('Connected Compose Lifecycle', function () {
     expect(await attachments()).toContain('notes.pdf');
   });
 
-  it('labels the bubble with subject and recipient, and its X discards that draft', async function () {
+  it('labels the bubble with subject and recipient, and its X asks before that draft goes', async function () {
     await freshCompose();
     await fillDraft({ to: 'reader@example.com', subject: 'Bubble label' });
 
@@ -270,9 +270,11 @@ describe('Connected Compose Lifecycle', function () {
     expect(lines[1]).toBe('reader@example.com');
 
     expect(await closeBubble(0)).toBe(true);
+    await waitForDialog();
+    expect(await fieldValue('compose-subject')).toBe('Bubble label');
+    expect(await clickButtonText('Discard', DISCARD_DIALOG)).toBe(true);
+    await waitForClosed('Discard did not close the draft its bubble brought back');
     await waitForBubbles(0, 'The bubble X did not remove the minimized draft');
-    // Closing a bubble discards that draft — it must not spring back open.
-    expect(await modalOpen()).toBe(false);
   });
 
   it('opens a second, empty compose on "c" while another one is minimized', async function () {

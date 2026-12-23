@@ -49,6 +49,7 @@ import { useDraftAutosave } from './compose/useDraftAutosave';
 import { useComposeSend } from './compose/useComposeSend';
 import { useDetachedWindowTitle } from './compose/useDetachedWindowTitle';
 import { AttachmentChip, sizeLabel } from './compose/AttachmentChip';
+import { DiscardDialog } from './compose/DiscardDialog';
 
 // The message a reply answers shows beside it as the reading pane would show
 // it (ThreadView, read-only). The detached compose window and the pop-out get
@@ -79,7 +80,7 @@ function Copies({ children, hasRecipients }) {
   return RecipientCopies ? <RecipientCopies hasRecipients={hasRecipients}>{children}</RecipientCopies> : children;
 }
 
-export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initialData = null, templateBody = null, onClose, onMinimize, onSaveState, onDetach, onAttach, detached = false, onContextVisibleChange, onDiscard, snapshotRef, onAddTemplate, onQueueSend, onSchedule, onUpgrade, onOpenAliases, onSend, onDraftCleanup, acknowledgePreparation, prepareSendCheck, finalizeSendCheck, invalidateSendCheck, sendInvalidationRef, preparedQuote = null }) {
+export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initialData = null, templateBody = null, onClose, onLeave = onClose, closeAsked = false, onMinimize, onSaveState, onDetach, onAttach, detached = false, onContextVisibleChange, onDiscard, snapshotRef, onAddTemplate, onQueueSend, onSchedule, onUpgrade, onOpenAliases, onSend, onDraftCleanup, acknowledgePreparation, prepareSendCheck, finalizeSendCheck, invalidateSendCheck, sendInvalidationRef, preparedQuote = null }) {
   // The phone has one screen: compose never pops out, nor does the original beside it.
   if (import.meta.env.ARIA_PHONE) onDetach = undefined;
   const sendGeneration = useRef(0);
@@ -806,7 +807,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     return () => clearTimeout(timer);
   }, [hasSessionState, sending, sessionSignature, publishSnapshot]);
 
-  useDraftAutosave({ maySaveDraft, sending, terminalIntentRef, selectedAccount, captureDraft, acceptedContentRef, draftSaveError, queuedDraftRef, draftIdRef, publishSnapshot, saveChainRef, acceptedRevisionRef, draftAccountRef, draftMailboxRef, draftUidRef, issuedDraftRef, acceptanceUnknownRef, draftFailuresRef, setDraftSaveError, setDraftOmitted, wordsIssuedHereRef, aliveRef, draftRetryTimerRef, setDraftRetry, draftSignature, selectedAccountId, draftRetry });
+  const saveDraftNow = useDraftAutosave({ maySaveDraft, sending, terminalIntentRef, selectedAccount, captureDraft, acceptedContentRef, draftSaveError, queuedDraftRef, draftIdRef, publishSnapshot, saveChainRef, acceptedRevisionRef, draftAccountRef, draftMailboxRef, draftUidRef, issuedDraftRef, acceptanceUnknownRef, draftFailuresRef, setDraftSaveError, setDraftOmitted, wordsIssuedHereRef, aliveRef, draftRetryTimerRef, setDraftRetry, draftSignature, selectedAccountId, draftRetry });
 
   /** Freeze intent before waiting for saves; retries retain this exact ID. */
   const closeDiscarding = useCallback(() => {
@@ -850,6 +851,20 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     }
     closeDiscarding();
   };
+  // The X. A saved draft opened and left as it was has nothing to ask about: it stays saved.
+  const requestClose = () => {
+    if (!terminalIntentRef.current && !detaching && !issuedDraftRef.current.content && initialNativeContentRef.current === draftSignature) onLeave();
+    else confirmClose();
+  };
+  const keepDraft = async () => {
+    setShowDiscardDialog(false);
+    if (await saveDraftNow()) onLeave();
+    else setDraftSaveError(t('compose.draftContentNotAccepted'));
+  };
+  // Its bubble's X: the question is asked here, over the words it is about.
+  const [filled, setFilled] = useState(false);
+  useEffect(() => { setFilled(true); }, []);
+  useEffect(() => { if (filled && closeAsked) requestClose(); }, [filled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Modal-level Escape: mirror the backdrop click — minimize to a draft
   // bubble if there's user content, close otherwise. If the discard dialog
@@ -1093,7 +1108,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               </Button>
             )}
             <Button variant="ghost" icon size="sm" className="hover:bg-mail-border"
-              onClick={confirmClose} data-testid="compose-close" data-fold-slot="rail-top"
+              onClick={requestClose} data-testid="compose-close" data-fold-slot="rail-top"
               title={t('common.close')}
             >
               <X size={16} className="text-mail-text-muted" />
@@ -1756,27 +1771,9 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
         }
       />
 
-      {/* Discard confirmation. Above the compose window it belongs to. */}
-      <Dialog
-        open={showDiscardDialog}
-        onClose={() => setShowDiscardDialog(false)}
-        role="alertdialog"
-        size="sm"
-        panelBg="bg-mail-surface"
-        data-testid="compose-discard-dialog"
-        title={t('compose.discardMessage')}
-        description={t('compose.discardDescription')}
-        footer={
-          <div className="flex justify-end gap-2 w-full">
-            <Button variant="ghost" onClick={() => setShowDiscardDialog(false)} data-autofocus>
-              {t('common.cancel')}
-            </Button>
-            <Button variant="danger" onClick={() => { setShowDiscardDialog(false); closeDiscarding(); }}>
-              {t('common.discard')}
-            </Button>
-          </div>
-        }
-      />
+      {/* Above the compose window it belongs to. */}
+      <DiscardDialog open={showDiscardDialog} scheduled={!!initialData?._editScheduledId} onCancel={() => setShowDiscardDialog(false)}
+        onDiscard={() => { setShowDiscardDialog(false); closeDiscarding(); }} onKeep={() => { void keepDraft(); }} />
     </motion.div>
   );
 }

@@ -827,6 +827,7 @@ function App() {
             initialData={w.initialData}
             templateBody={w.templateBody}
             preparedQuote={w.preparedQuote}
+            closeAsked={w.closeAsked}
             onClose={() => closeCompose(w.id)}
             onMinimize={() => minimizeCompose(w.id)}
             onSaveState={(data) => saveComposeState(w.id, data)}
@@ -866,7 +867,7 @@ function App() {
           {composeWindows.filter(w => w.minimized).map(w => (
             <ComposeBubble key={w.id} window={w} onRestore={() => restoreCompose(w.id)}
               onRetryCleanup={() => void retryComposeCleanup(w.id)}
-              onDiscard={() => void cleanupComposeDraft(w.snapshot || w.initialData, 'discard', w.id)} />
+              onClose={() => restoreCompose(w.id, { closeAsked: true })} />
           ))}
         </div>
       )}

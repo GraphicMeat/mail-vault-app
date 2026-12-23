@@ -162,7 +162,7 @@ export function createComposeWindowOwner({ open, emitTo, update, close, remove, 
           remove?.(session.id);
           finish(session);
         });
-      } else if (['return', 'closed', 'minimize', 'attach'].includes(message.type)) {
+      } else if (['return', 'closed', 'minimize', 'attach', 'leave'].includes(message.type)) {
         // `attach` is the window's "move back into the main window": the same
         // handover, except the draft reopens in main instead of as a bubble.
         const attach = message.type === 'attach';
@@ -185,7 +185,9 @@ export function createComposeWindowOwner({ open, emitTo, update, close, remove, 
           // Before the update that mounts main's compose: that mount decides
           // whether to hand the draft straight back to a window.
           if (attach) attached?.(session.id);
-          update(session.id, { snapshot: latest, initialData: latest, minimized: !attach, detached: false, nativeLabel: null });
+          // `leave`: closed with its words saved as a draft. Nothing comes back to main.
+          if (message.type === 'leave') remove?.(session.id);
+          else update(session.id, { snapshot: latest, initialData: latest, minimized: !attach, detached: false, nativeLabel: null });
           finish(session, new Error(t('errors.composeWindowClosed')));
         }).catch(() => { session.terminal = false; recover(session); });
       } else if (message.type === 'send' || message.type === 'schedule') {

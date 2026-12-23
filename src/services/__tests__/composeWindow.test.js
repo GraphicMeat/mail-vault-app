@@ -129,6 +129,20 @@ describe('compose window ownership', () => {
     expect(attached).not.toHaveBeenCalled();
   });
 
+  it('closes for good when its draft was saved, with nothing left in main', async () => {
+    const update = vi.fn(); const remove = vi.fn();
+    const open = vi.fn().mockResolvedValue('compose-leave');
+    const owner = createComposeWindowOwner({ open, emitTo: vi.fn().mockResolvedValue(undefined), update, remove, close: vi.fn(), queueSend: vi.fn() });
+    const handoff = owner.detach({ id: 84, mode: 'new', snapshot: snapshot() });
+    await vi.waitFor(() => expect(open).toHaveBeenCalled()); const token = open.mock.calls[0][0].token;
+    ready(owner, 84, token);
+    owner.receive({ composeId: '84', token, requestId: 'init', type: 'initialized' });
+    await handoff; update.mockClear();
+    owner.receive({ composeId: '84', token, requestId: 'leave', type: 'leave' });
+    await vi.waitFor(() => expect(remove).toHaveBeenCalledWith(84));
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('refuses a move back while a send from the window is in flight', async () => {
     const emitTo = vi.fn().mockResolvedValue(undefined);
     const update = vi.fn();

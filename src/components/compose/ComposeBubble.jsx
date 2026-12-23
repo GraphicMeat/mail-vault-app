@@ -6,8 +6,8 @@ import { composeSessionData, isTerminalCompose } from '../../services/composeSes
 import { firstLetter } from '../../utils/firstLetter';
 import { recipientsText } from '../../utils/recipientLine';
 
-/** A minimized compose window: click (or Enter) restores it, X discards the draft. */
-export function ComposeBubble({ window: w, onRestore, onRetryCleanup, onDiscard }) {
+/** A minimized compose window: click (or Enter) restores it, X closes it (App asks first when it holds words). */
+export function ComposeBubble({ window: w, onRestore, onRetryCleanup, onClose }) {
   const t = useT();
   const data = composeSessionData(w);
   const terminal = isTerminalCompose(data);
@@ -46,9 +46,9 @@ export function ComposeBubble({ window: w, onRestore, onRetryCleanup, onDiscard 
       </div>
       <button
         type="button"
-        aria-label={terminal ? undefined : t('common.discard')}
-        title={terminal ? undefined : t('common.discard')}
-        onClick={(e) => { e.stopPropagation(); (terminal ? onRetryCleanup : onDiscard)(); }}
+        aria-label={terminal ? undefined : t('common.close')}
+        title={terminal ? undefined : t('common.close')}
+        onClick={(e) => { e.stopPropagation(); (terminal ? onRetryCleanup : onClose)(); }}
         className="p-0.5 hover:bg-mail-border rounded opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
       >
         {terminal ? <span className="text-xs">{t('common.retry')}</span> : <X size={12} className="text-mail-text-muted" />}

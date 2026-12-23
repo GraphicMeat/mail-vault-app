@@ -210,11 +210,12 @@ export function useComposeWindows() {
       composeWindowOwnerRef.current?.pushAccounts(state.accounts, state.activeAccountId);
   }), []);
 
-  const restoreCompose = useCallback((id) => {
+  /// `closeAsked`: the bubble's X. The window comes back only to ask, or closes when nothing would be lost.
+  const restoreCompose = useCallback((id, { closeAsked = false } = {}) => {
     setComposeWindows(prev => prev.map(w => {
       if (w.id !== id || isTerminalCompose(composeSessionData(w))) return w;
       if (w.detached && w.nativeLabel) void focusNativeCompose(w.nativeLabel).catch(() => {});
-      return { ...w, initialData: w.snapshot || w.initialData, minimized: false };
+      return { ...w, initialData: w.snapshot || w.initialData, minimized: false, closeAsked };
     }));
   }, [focusNativeCompose]);
 

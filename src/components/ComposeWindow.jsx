@@ -251,6 +251,7 @@ export function ComposeWindow() {
       // promise is handed back so a refused handoff unfreezes this editor.
       onAttach={snapshot => { latest.current = snapshot; return close('attach', snapshot); }}
       onClose={() => { void close('return').catch(() => {}); }}
+      onLeave={() => { void close('leave').catch(() => {}); }}
       onDiscard={snapshot => close('discard', snapshot)}
       onContextVisibleChange={visible => relaySetting('composeContextVisible', visible)}
       onAddTemplate={value => relaySetting('addEmailTemplate', value)}

@@ -252,9 +252,8 @@ describe('Connected Compose Autosave — drafts land in the vault', function () 
       timeout: 15_000, interval: 200, timeoutMsg: 'Minimize did not produce a draft bubble',
     });
 
-    // The X on a bubble is a discard, same as the one in the window — and it is
-    // the only discard that happens with the compose window already unmounted.
-    expect(await closeBubble(0)).toBe(true);
+    // The X asks over the restored window, as the window's own X does.
+    expect(await closeBubble(0, { discard: true })).toBe(true);
     await browser.waitUntil(
       async () => !(await draftSubjects()).includes('Bubble X discards this'),
       {
