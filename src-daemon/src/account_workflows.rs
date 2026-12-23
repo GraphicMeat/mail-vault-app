@@ -87,6 +87,18 @@ impl AccountAdmission {
         active.push(Arc::downgrade(&lease.0));
         Ok(lease)
     }
+    /// [`Self::try_reserve`] for work a person asked for once: background work holds an account
+    /// for a moment, so it is asked again until `wait` runs out. Blocks its thread.
+    pub fn reserve_waiting(&self, scope: AccountWriteScope, wait: std::time::Duration) -> Result<AccountLease, CredError> {
+        let until = std::time::Instant::now() + wait;
+        loop {
+            match self.try_reserve(scope.clone()) {
+                Err(CredError::Busy) if std::time::Instant::now() < until =>
+                    std::thread::sleep(std::time::Duration::from_millis(20)),
+                result => return result,
+            }
+        }
+    }
 }
 
 const CONTEXT: [&str; 17] = [

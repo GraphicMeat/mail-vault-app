@@ -332,7 +332,7 @@ pub(crate) fn source_lease(state: &DaemonState, original: &AccountStamp,
 }
 
 /// How long one writer or reader of an account waits for the others.
-const LEASE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+pub(crate) const LEASE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// [`source_lease`] for work nobody asks for again: another holder (a publishing sync, an events
 /// poll, a body being filed) keeps the account for a moment, and giving up there would lose an

@@ -37,6 +37,7 @@ use crate::handlers::common;
 use crate::account_lifecycle::{AccountStamp, ImportTargetReservation, ImportTargetStamp, OperationPermit};
 use crate::account_workflows::AccountWriteScope;
 use crate::state::DaemonState;
+use crate::sync_observation::LEASE_WAIT;
 use mailvault_core::accounts_doc;
 use mailvault_core::maildir::{has_info, info_flags};
 use mailvault_core::message_store;
@@ -410,7 +411,7 @@ pub fn import(
 
     // Whole-store admission makes the document proof and the complete target
     // reservation one short, coherent transaction. No lease survives ZIP IO.
-    let lease = state.account_admission.try_reserve(AccountWriteScope { whole_store: true, ..Default::default() })
+    let lease = state.account_admission.reserve_waiting(AccountWriteScope { whole_store: true, ..Default::default() }, LEASE_WAIT)
         .map_err(|e| format!("ZIP account admission refused: {e:?}"))?;
     let listing = accounts_doc::list(&accounts_doc::shared(&state.app_dir))
         .map_err(|e| format!("ZIP account listing failed: {e:?}"))?;
@@ -713,6 +714,23 @@ mod tests {
         assert!(state.zip_intents.consume_confirmed(&result.import_intent_id, descriptor, &outcome.membership.added).is_none());
         let restarted = DaemonState::for_test(vault.path().to_path_buf(), state.app_dir.clone(), true);
         assert!(restarted.zip_intents.reservation_for(&result.import_intent_id, descriptor).is_none());
+    }
+
+    /// A sync publishing, or a body being filed, holds an account for milliseconds. An import that
+    /// met one was refused outright, and the person was told their backup could not be read.
+    #[test]
+    fn an_import_waits_for_an_account_that_is_busy_for_a_moment() {
+        let (_vault, state) = state(true);
+        let zip = build_zip(&state.app_dir, "busy.zip", &[("mailvault-backup/emails/new@test.com/INBOX/8:2,.eml", b"body")],
+            &manifest_for(vec![BackupAccount { email: "new@test.com".into(), imap_server: None, smtp_server: None }]));
+        let lease = state.account_admission.try_reserve(AccountWriteScope { ids: ["other".to_owned()].into(), ..Default::default() }).unwrap();
+        let holder = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(lease);
+        });
+        let result = import(&state, zip, Vec::new(), |_, _| {});
+        holder.join().unwrap();
+        assert_eq!(result.unwrap().email_count, 1);
     }
 
     #[test]
