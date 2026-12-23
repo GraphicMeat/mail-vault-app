@@ -626,6 +626,8 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
       const isLast = accounts.length === 1;
       const result = await removeAccount(selectedAccountId);
       setShowRemoveConfirm(false);
+      // On a phone the next account's page, with its own Remove, would take this one's place.
+      navigation?.toTop?.();
       if (!isLast) {
         const nextAccount = accounts.find(a => a.id !== selectedAccountId);
         setSelectedAccountId(nextAccount?.id || null);

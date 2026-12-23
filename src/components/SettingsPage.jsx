@@ -578,6 +578,9 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
             <SettingsDrilldown.Provider value={phone ? { depth, level: 0, setSectionTitle, push: () => {
               if (contentRef.current) contentRef.current.scrollTop = 0;
               setDepth(d => d + 1);
+            }, toTop: () => {
+              if (contentRef.current) contentRef.current.scrollTop = 0;
+              setDepth(0);
             } } : null}>
             {desktopNotice ? <DesktopNoticeView feature={t(currentTab.labelKey)} icon={currentTab.icon} /> : regularContent || (host ? (
               <SettingsTabs tabs={host.pages.map(id => ({ id, label: t(tabsById[id].labelKey) }))} value={activeTab}

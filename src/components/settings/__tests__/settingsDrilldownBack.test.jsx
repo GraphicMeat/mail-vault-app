@@ -85,3 +85,29 @@ it('returns to the list of settings from a page opened there', async () => {
   expect(onClose).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: /^Appearance/ })).toBeTruthy();
 });
+
+// Removing an account left the next account's Advanced page open under the finger, its own
+// Remove button in the same place. The list of accounts is what is left to see.
+it('returns to the list of accounts after one is removed', async () => {
+  const accounts = [
+    { id: 'studio', name: 'Studio', email: 'studio@example.test', password: 'x', imapHost: 'imap.example.test' },
+    { id: 'personal', name: 'Personal', email: 'personal@example.test', password: 'x', imapHost: 'imap.example.test' },
+  ];
+  const original = useMailStore.getState().removeAccount;
+  const removeAccount = vi.fn(async () => { useMailStore.setState({ accounts: [accounts[1]] }); return {}; });
+  useMailStore.setState({ accounts, activeAccountId: 'studio', removeAccount });
+  try {
+    render(<SettingsPage onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Accounts/ }));
+    fireEvent.click((await screen.findAllByRole('button', { name: /studio@example\.test/ })).at(-1));
+    fireEvent.click(await screen.findByRole('button', { name: /^Advanced/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove This Account' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Remove' })); });
+    expect(removeAccount).toHaveBeenCalledWith('studio');
+    expect(screen.queryByRole('button', { name: 'Remove This Account' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /personal@example\.test/ }).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole('button', { name: /studio@example\.test/ })).toEqual([]);
+  } finally {
+    useMailStore.setState({ removeAccount: original });
+  }
+});
