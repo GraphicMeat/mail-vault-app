@@ -914,7 +914,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
           {/* The index's snippet stands in while the body downloads (selectEmail). */}
           {selectedEmail._bodyLoading && (
             <p data-testid="email-body-loading" role="status" className="mb-2 text-xs text-mail-text-muted">
-              {t('viewer.showingPreviewWhileDownloading')}
+              {t(selectedEmail.text ? 'viewer.showingPreviewWhileDownloading' : 'viewer.loadingMessage')}
             </p>
           )}
           {!showRaw && selectedEmail.html && <ExternalContentBar scan={bodyScan} className="mb-2" />}
@@ -1000,7 +1000,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
                 color: emailColors.text,
               }}
             >
-              <AddressText text={selectedEmail.text || 'No content'} accountId={selectedEmail?._accountId} />
+              <AddressText text={selectedEmail.text || (selectedEmail._bodyLoading ? '' : 'No content')} accountId={selectedEmail?._accountId} />
             </div>
           )}
         </div>

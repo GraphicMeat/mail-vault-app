@@ -10,9 +10,12 @@
  * the body of uid 9761 for 12 s, so everything asserted before that is asserted
  * with the download on the wire.
  */
+import { ImapFlow } from 'imapflow';
+import { MOCK_PASSWORD } from './mockImap.js';
 import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 
 const LUKE = 'luke@mock.test';
+const LUKE_SERVER = 0;              // MOCK_ACCOUNTS order: luke, vader, yoda
 const SLOW_UID = 9761;
 const BODY_MS = 12_000;
 
@@ -35,7 +38,26 @@ describe('Delete while the body still loads', function () {
     await waitForEmails();
     await switchToFolder(LUKE, 'SlowOpen');
     // Nothing to open after the delete: the pane must end empty.
-    await browser.execute(() => window.__SETTINGS_STORE__?.getState().setAfterDeleteSelect?.('none'));
+    await browser.execute(() => window.__SETTINGS_STORE__.getState().setAfterDeleteSelect('none'));
+  });
+
+  // The setting and luke's Trash as they were: later specs read both.
+  after(async function () {
+    await browser.execute(() => {
+      const { setAfterDeleteSelect } = window.__SETTINGS_STORE__.getState();
+      setAfterDeleteSelect(window.__SETTINGS_STORE__.getInitialState().afterDeleteSelect);
+    });
+    const { host, port } = browser.mockImap[LUKE_SERVER];
+    const client = new ImapFlow({ host, port, secure: false, auth: { user: LUKE, pass: MOCK_PASSWORD }, logger: false });
+    await client.connect();
+    const lock = await client.getMailboxLock('Trash');
+    try {
+      const uids = await client.search({ subject: 'Slow open' }, { uid: true });
+      if (uids.length) await client.messageDelete(uids, { uid: true });
+    } finally {
+      lock.release();
+      await client.logout();
+    }
   });
 
   it('asks at once, takes the row at once, and the late body reopens nothing', async function () {

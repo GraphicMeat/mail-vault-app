@@ -356,10 +356,11 @@ async function selectEmail(key,source,mailbox,location,clicked){
   }
   set({selectedEmailId:keyOf(row),selectedEmail:row,selectedThread:null,loadingEmail:true,
     lastSelectedAccountId:row._accountId,selectedEmailSource:row.source||'server'});
-  // The preview stands in while the body downloads, as on the desktop (selectEmail.js): the message is
-  // on screen with its actions. One already on the phone answers sooner than that.
-  if(row.previewText)setTimeout(()=>{
-    if(token===selection&&current().loadingEmail)set({selectedEmail:{...row,text:row.previewText,_bodyLoading:true},loadingEmail:false});
+  // What the list knows stands in while the body downloads, as on the desktop (selectEmail.js): the
+  // message is on screen with its actions, the preview too when an earlier read left one. A body
+  // already on the phone answers sooner than that.
+  setTimeout(()=>{
+    if(token===selection&&current().loadingEmail)set({selectedEmail:{...row,text:row.previewText||'',_bodyLoading:true},loadingEmail:false});
   },PREVIEW_AFTER_MS);
   try{
     const message=await body(row._accountId,row._mailbox,row.uid);

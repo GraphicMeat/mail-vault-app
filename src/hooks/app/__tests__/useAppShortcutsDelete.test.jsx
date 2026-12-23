@@ -139,3 +139,32 @@ describe('delete shortcut and the mounted surface', () => {
     expect(deleteEmailFromServer).toHaveBeenCalledWith('a:INBOX:3');
   });
 });
+
+// A thread's open message has an id and no copy in the reader: no single-message
+// verb may fall on its newest message. One whose body still loads looks alike.
+describe('archive on what the reader shows', () => {
+  const row = { uid: 7, _accountId: 'a', _mailbox: 'INBOX', subject: 'm7' };
+  let saveEmailsLocally;
+  beforeEach(() => {
+    saveEmailsLocally = vi.fn();
+    useSettingsStore.setState({ keyboardShortcuts: { ...DEFAULT_SHORTCUTS }, keyboardShortcutsEnabled: true });
+    useMailStore.setState({
+      activeAccountId: 'a', activeMailbox: 'INBOX', emails: [row], sortedEmails: [row], selectedEmailIds: new Set(),
+      selectedEmail: null, selectedEmailId: 'a:INBOX:7', selectedThread: null, loadingEmail: false, saveEmailsLocally,
+    });
+    renderHook(() => useAppShortcuts(props));
+  });
+  afterEach(() => { cleanup(); useMailStore.setState({ selectedThread: null, loadingEmail: false }); });
+
+  it('takes the message whose body still loads', () => {
+    useMailStore.setState({ loadingEmail: true });
+    press(DEFAULT_SHORTCUTS.archive);
+    expect(saveEmailsLocally).toHaveBeenCalledWith([row]);
+  });
+
+  it('takes nothing out of an open thread', () => {
+    useMailStore.setState({ selectedThread: { threadId: 't', emails: [row], lastEmail: row } });
+    press(DEFAULT_SHORTCUTS.archive);
+    expect(saveEmailsLocally).not.toHaveBeenCalled();
+  });
+});

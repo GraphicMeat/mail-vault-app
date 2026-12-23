@@ -98,9 +98,10 @@ export function resolvePool(state = mailStore?.getState()) {
 }
 
 /// The open message: the reader's copy, or its list row while the body is still
-/// on the way. For what acts on a message without needing its body.
+/// on the way (an open thread has no copy either, and is not one message). For
+/// what acts on a message without needing its body.
 export function openMessage(state = mailStore?.getState()) {
-  if (state.selectedEmail || state.selectedEmailId == null) return state.selectedEmail ?? null;
+  if (state.selectedEmail || !state.loadingEmail || state.selectedThread) return state.selectedEmail ?? null;
   return resolvePool(state).find(row => selectionKey(row, state) === state.selectedEmailId) ?? null;
 }
 

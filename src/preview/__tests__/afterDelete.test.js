@@ -320,12 +320,13 @@ it('a second delete does not wait for the first to be sent, and neither row come
   expect(uids()).toEqual([5, 4, 3]);
 });
 
-it('shows the message with its preview while the body loads, so its Delete is there', async () => {
-  rows = rows.map(r => ({ ...r, snippet: 'First line' }));
+// The engine fills a row's snippet from its body, so the message still to be downloaded has none.
+it.each([['First line'], [undefined]])('shows the message while its body loads (preview: %s), so its Delete is there', async (snippet) => {
+  rows = rows.map(r => ({ ...r, snippet }));
   await reloadAccounts();
   const answer = stall('mobile.message.body');
   const opened = current().selectEmail(key(2));
-  await vi.waitFor(() => expect(current().selectedEmail).toMatchObject({ uid: 2, text: 'First line', _bodyLoading: true }));
+  await vi.waitFor(() => expect(current().selectedEmail).toMatchObject({ uid: 2, text: snippet || '', _bodyLoading: true }));
   expect(current().loadingEmail).toBe(false);
   answer();
   await opened;

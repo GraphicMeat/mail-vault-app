@@ -56,3 +56,10 @@ it('keeps the same confirmation when the body arrives under it', async () => {
   await act(async () => { useMailStore.setState({ selectedEmail: { ...row, text: 'Body', attachments: [] }, loadingEmail: false }); });
   expect(button.isConnected).toBe(true);
 });
+
+it('says the message is loading, never that it is empty, when there is no preview to show', () => {
+  useMailStore.setState({ selectedEmail: { ...row, text: '', _bodyLoading: true }, loadingEmail: false });
+  render(<EmailViewer />);
+  expect(screen.getByTestId('email-body-loading').textContent).toBe('Loading message…');
+  expect(document.body.textContent).not.toContain('No content');
+});
