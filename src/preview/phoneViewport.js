@@ -100,9 +100,10 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
   };
   const update = () => {
     awaitGone();
-    if (viewport.scale !== 1 || viewport.height <= 0) return;
     const full = root.clientHeight;
+    // Unfolded with the screen keyboard up, WebKit reports no height at all from then on.
     const height = idle && full ? full : viewport.height;
+    if (viewport.scale !== 1 || height <= 0) return;
     const keyboard = full - height > 100;
     const bar = !keyboard && typing ? keyBar : 0;
     root.toggleAttribute('data-phone-keyboard', keyboard || bar > 0);

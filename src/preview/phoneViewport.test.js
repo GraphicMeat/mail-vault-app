@@ -182,6 +182,20 @@ it('fills the screen again when no text field has the focus, whatever WebKit sti
   page.stop();
 });
 
+it('fills the screen once typing ended when WebKit reports no height at all', () => {
+  // Unfolded with the screen keyboard up, it says 0 from then on.
+  vi.useFakeTimers();
+  const page = typingPage();
+  page.field('to').focus();
+  page.set({ height: 306, offsetTop: 0 });
+  page.field('to').blur();
+  page.set({ height: 0, offsetTop: 3 });
+  vi.advanceTimersByTime(1000);
+  expect(page.frame()).toEqual(['669px', '0px']);
+  expect(page.root.hasAttribute('data-phone-keyboard')).toBe(false);
+  page.stop();
+});
+
 it('counts the bar of a hardware keyboard once when WebKit reports it', () => {
   vi.useFakeTimers();
   const page = typingPage();
