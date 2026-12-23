@@ -25,6 +25,8 @@ it('puts the labels under the icons where the setting asks for both', () => {
   const css = read('src/ui/workspace/responsive.css');
   expect(css).not.toMatch(/email-action-button > svg \+ span \{\s*display: none/);
   expect(css).toMatch(/\.email-action-button:has\(> svg \+ span\) \{[^}]*flex-direction: column/);
+  // Not squeezed, or the bar counts one action too many and cuts its longest label ("Mark u...").
+  expect(css).toMatch(/\.email-action-button:has\(> svg \+ span\) \{[^}]*flex: none/);
 });
 
 it('keeps a word chip and OR at their own size in the view editor', () => {
