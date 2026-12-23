@@ -193,6 +193,15 @@ export const ThreadRow = React.memo(function ThreadRow({ rowId, thread, isSelect
   );
 });
 
+/** A conversation's message count on a two-line row: right after the names, clear of the row actions. */
+export function CompactThreadCount({ count, ...rest }) {
+  if (!(count > 1)) return null;
+  return <span {...rest} className="flex-shrink-0 min-w-[16px] h-4 px-1 bg-mail-text-muted/15 rounded-full
+                          text-mail-text-muted text-[10px] font-medium flex items-center justify-center">
+    {count}
+  </span>;
+}
+
 // Compact thread row for compact layout
 export const CompactThreadRow = React.memo(function CompactThreadRow({ rowId, thread, isSelected, onSelectThread, onSetSelection, anyChecked, style, actions, menuOpen, onOpenMenu, onCloseMenu, onRequestDelete, onActionStart, isSaving, onStartSaving, onStopSaving, expandable, expanded, onToggleExpand }) {
   const t = useT();
@@ -279,12 +288,7 @@ export const CompactThreadRow = React.memo(function CompactThreadRow({ rowId, th
           <span data-testid="row-sender" className={`truncate min-w-0 text-xs ${hasUnread ? 'font-semibold text-mail-text' : 'text-mail-text'}`}>
             {participantNames}
           </span>
-          {thread.messageCount > 1 && (
-            <span className="flex-shrink-0 min-w-[16px] h-4 px-1 bg-mail-text-muted/15 rounded-full
-                          text-mail-text-muted text-[10px] font-medium flex items-center justify-center">
-              {thread.messageCount}
-            </span>
-          )}
+          <CompactThreadCount count={thread.messageCount} />
           {(() => { const sa = getSenderAlertLevel(thread.emails); return sa ? <SenderAlertIcon level={sa.level} email={sa.email} size={12} /> : null; })()}
           <ReplyToAlertIcon mismatch={getThreadReplyToMismatch(thread.emails)} size={12} />
           <LinkAlertIcon level={getLinkAlertLevel(thread.emails)} size={12} alerts={getAlertsForEmails(thread.emails, useMailStore.getState())} />

@@ -6,7 +6,7 @@ import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey, collapseTips, 
 import { formatEmailDate } from '../utils/dateFormat';
 import { listRowGround } from '../utils/listRowGround';
 import { openLifecycleRow, dismissLifecycleRow, useLifecycleView } from './LifecycleListRows';
-import { ThreadDisclosure } from './ThreadRow';
+import { CompactThreadCount, ThreadDisclosure } from './ThreadRow';
 
 // The two-line row's height, so a pin is as tall as the compact rows under it
 // (the same numbers FollowUpPinnedRows uses).
@@ -75,6 +75,7 @@ export function LifecyclePinnedRows({ hidden = false, tips = false }) {
             <div className={`flex-1 min-w-0 ${dense ? 'py-0.5' : 'py-1.5'}`}>
               <div className="flex items-center gap-1.5">
                 <span className={`truncate min-w-0 text-xs ${weight}`}>{t('lifecycle.from')}</span>
+                <CompactThreadCount data-testid="lifecycle-thread-count" count={row.threadIds?.length} />
                 <span className="text-xs text-mail-text-muted whitespace-nowrap ml-auto">
                   {formatEmailDate(new Date(row.atMs).toISOString())}
                 </span>
@@ -83,9 +84,6 @@ export function LifecyclePinnedRows({ hidden = false, tips = false }) {
                 <span dir="auto" className={`flex-1 min-w-0 truncate text-sm leading-snug ${weight}`}>
                   {t(lifecycleSubjectKey(row))}
                 </span>
-                {row.threadIds?.length > 1 && (
-                  <span data-testid="lifecycle-thread-count" className="flex-shrink-0 min-w-[20px] h-5 px-1.5 bg-mail-text-muted/15 rounded-full text-mail-text-muted text-xs font-medium flex items-center justify-center">{row.threadIds.length}</span>
-                )}
               </div>
             </div>
             <button type="button" data-testid="lifecycle-dismiss"

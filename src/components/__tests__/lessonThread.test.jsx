@@ -106,6 +106,17 @@ describe('the lessons as one thread', () => {
     expect(row.getAttribute('aria-current')).toBe('true');
   });
 
+  // Beside the sender, where a conversation's count is: at the row's end the row actions cover it.
+  it('counts the lessons right after the sender, in the list and pinned', () => {
+    const [head] = collapseTips(L().rows);
+    render(<LifecycleListRow row={head} height={52} compact />);
+    const countFollowsSender = () => screen.getByTestId('lifecycle-thread-count').previousElementSibling?.textContent;
+    expect(countFollowsSender()).toBe(t('lifecycle.from'));
+    cleanup();
+    render(<LifecyclePinnedRows tips />);
+    expect(countFollowsSender()).toBe(t('lifecycle.from'));
+  });
+
   it('with every lesson read, the row opens the newest', () => {
     useLifecycleStore.setState({ rows: [tip(2, true), tip(1, true)] });
     const [head] = collapseTips(L().rows);

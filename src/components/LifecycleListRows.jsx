@@ -8,7 +8,7 @@ import { formatEmailDate } from '../utils/dateFormat';
 import { listRowGround } from '../utils/listRowGround';
 import { placeTips, listRowTime } from '../utils/tipPlacement';
 import { LifecycleRowActions } from './LifecycleRowActions';
-import { ThreadDisclosure } from './ThreadRow';
+import { CompactThreadCount, ThreadDisclosure } from './ThreadRow';
 
 const NONE = [];
 
@@ -165,11 +165,11 @@ function LessonListRow({ row, height, compact = true, dense = false, threadSlot 
           <div className={`flex-1 min-w-0 ${dense ? 'py-0.5' : 'py-1.5'}`}>
             <div className="flex items-center gap-1.5">
               <span className={`truncate min-w-0 text-xs ${weight}`}>{from}</span>
+              <CompactThreadCount data-testid="lifecycle-thread-count" count={count} />
               <span className="text-xs text-mail-text-muted whitespace-nowrap ml-auto">{date}</span>
             </div>
             <div className="flex items-center gap-1.5">
               <span data-testid="lifecycle-list-subject" dir="auto" className={`flex-1 min-w-0 truncate text-sm leading-snug ${weight}`}>{subject}</span>
-              {count > 1 && <span data-testid="lifecycle-thread-count" className="flex-shrink-0 min-w-[20px] h-5 px-1.5 bg-mail-text-muted/15 rounded-full text-mail-text-muted text-xs font-medium flex items-center justify-center">{count}</span>}
             </div>
           </div>
         </>
