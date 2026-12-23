@@ -46,6 +46,16 @@ const openPicker = () => {
 };
 
 describe('fonts installed on this computer', () => {
+  // The phone has no list of its fonts to read.
+  it('is not offered on the phone', () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
+    try {
+      render(<AppearanceSettings initialSection="text" />);
+      expect(screen.getByRole('button', { name: t('settings.text.moreFonts') })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: t('settings.text.localFonts') })).toBeNull();
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('reads the list only when the picker opens', async () => {
     render(<AppearanceSettings initialSection="text" />);
     expect(asked()).toBe(0);

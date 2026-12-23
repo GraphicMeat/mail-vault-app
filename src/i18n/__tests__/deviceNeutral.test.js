@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 import en from '../locales/en.json';
 
 // Shown on the desktop alone: local folders, the backup drive, tooltips, lessons, the portable copy,
+// the fonts installed on it (TextSettings leaves their button out on the phone),
 // and what talks about another computer on purpose.
 const DESKTOP = new RegExp(`^(${[
   'portable', 'menu', 'tips', 'mobile', 'mailImport', 'abd', 'bulk', 'blitz', 'keychainGate', 'referral', 'lifecycle', 'premium', 'timeCapsule',
   'unsubscribe', 'app\\.import', 'chat\\.bubble', 'editor\\.spellcheck', 'email\\.attachments\\.clickOpen', 'errors\\.E_NOT_LOCAL_FOLDER',
   'settings\\.(transfer|phoneSetup|backup|mailLocation)', 'settings\\.behavior\\.defaultMail', 'settings\\.notifications\\.newEmailSound',
+  'settings\\.text\\.localFonts', 'fonts\\.local',
   'settings\\.dataUsage\\.showUsageHover', 'settings\\.appearance\\.rowHighlightHover', 'settings\\.security\\.clickConfirmation',
   'settings\\.accounts\\.(tokenExpired|removeEndsGoogleAccess)',
   'sidebar\\.(onThisComputer|deleteLocalFolder|neverBackedUp|backup)', 'viewer\\.localFolder',

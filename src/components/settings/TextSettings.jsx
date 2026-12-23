@@ -66,9 +66,10 @@ export function TextSettings() {
           local: local ? [{ id: appFont, family: local }] : [] }}
         moreFonts={<>
           <div className="mt-3 flex flex-col items-start gap-1">
-            <Button variant="secondary" size="sm" onClick={() => setPickingLocal(true)}>
+            {/* The phone engine has no `fonts.installed`. */}
+            {!import.meta.env.ARIA_PHONE && <Button variant="secondary" size="sm" onClick={() => setPickingLocal(true)}>
               <Monitor size={14} aria-hidden="true" />{t('settings.text.localFonts')}
-            </Button>
+            </Button>}
             <Button variant="secondary" size="sm" onClick={() => setPicking(true)}>
               <Type size={14} aria-hidden="true" />{t('settings.text.moreFonts')}
             </Button>
