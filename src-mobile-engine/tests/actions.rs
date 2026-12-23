@@ -520,10 +520,7 @@ fn a_purge_takes_the_copies_in_other_folders() {
     }
     f.apply("purge", "INBOX", &[1], None);
     let left = |folder: &str| server.state().find(folder).unwrap().messages.iter().map(|m| m.uid).collect::<Vec<_>>();
-    let until = std::time::Instant::now() + Duration::from_secs(10);
-    while !f.pending().is_empty() && std::time::Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    f.wait_pending_empty();
     assert_eq!((left("INBOX"), left("Work"), left("Other"), left("Trash")), (vec![2], vec![8], vec![9], vec![]));
 }
 
@@ -548,10 +545,11 @@ fn a_purge_never_takes_a_message_that_only_claims_to_be_a_copy() {
     for folder in [None, Some("Work"), Some("Bank")] {
         f.sync(folder);
     }
-    f.apply("purge", "INBOX", &[1], None);
-    let until = std::time::Instant::now() + Duration::from_secs(10);
-    while !f.pending().is_empty() && std::time::Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(20));
+    let seq = f.apply("purge", "INBOX", &[1], None);
+    // One action per folder. The result, not the journal: a copy is hidden only once it is proved,
+    // so its row shows until it is removed, and the result goes out after that.
+    for seq in seq..seq + 3 {
+        assert_eq!(f.events.final_result(seq)["outcome"], "done");
     }
     let left = |folder: &str| server.state().find(folder).unwrap().messages.iter().map(|m| m.uid).collect::<Vec<_>>();
     assert_eq!((left("INBOX"), left("Work"), left("Bank")), (vec![], vec![8], vec![9]));
@@ -573,10 +571,7 @@ fn a_purge_keeps_a_copy_it_has_nothing_to_compare_with() {
     f.sync(Some("Work"));
     server.reset_scenario(holding(vec![]));
     f.apply("purge", "INBOX", &[1], None);
-    let until = std::time::Instant::now() + Duration::from_secs(10);
-    while !f.pending().is_empty() && std::time::Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    f.wait_pending_empty();
     assert_eq!(server.state().find("Work").unwrap().messages.len(), 1);
     assert_eq!((f.uids("INBOX"), f.uids("Work")), (vec![], vec![7]));
     told_kept(&f, 1);
