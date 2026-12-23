@@ -10,19 +10,24 @@
     "steps": [
       {
         "selector": "[data-testid=delete-action-select]",
-        "action": "select",
-        "value": "everywhere"
+        "action": "click"
+      },
+      {
+        "selector": "[role=option]:has-text(\"Delete everywhere\")",
+        "action": "click"
       },
       {
         "selector": "[data-testid=confirm-delete-everywhere-select]",
-        "action": "select",
-        "value": "skip"
+        "action": "click"
+      },
+      {
+        "selector": "[role=option]:has-text(\"Delete right away\")",
+        "action": "click"
       }
     ],
     "expect": {
-      "selector": ".settings-section:has-text(\"skips Trash and cannot be undone\") [data-testid=confirm-delete-everywhere-select]",
-      "state": "value",
-      "value": "skip"
+      "selector": ".settings-section:has-text(\"skips Trash and cannot be undone\") p:has-text(\"Emails deleted everywhere are gone at once\")",
+      "state": "visible"
     }
   },
   "mobile": {
@@ -30,19 +35,24 @@
     "steps": [
       {
         "selector": "[data-testid=delete-action-select]",
-        "action": "select",
-        "value": "everywhere"
+        "action": "click"
+      },
+      {
+        "selector": "[role=option]:has-text(\"Delete everywhere\")",
+        "action": "click"
       },
       {
         "selector": "[data-testid=confirm-delete-everywhere-select]",
-        "action": "select",
-        "value": "skip"
+        "action": "click"
+      },
+      {
+        "selector": "[role=option]:has-text(\"Delete right away\")",
+        "action": "click"
       }
     ],
     "expect": {
-      "selector": ".settings-section:has-text(\"skips Trash and cannot be undone\") [data-testid=confirm-delete-everywhere-select]",
-      "state": "value",
-      "value": "skip"
+      "selector": ".settings-section:has-text(\"skips Trash and cannot be undone\") p:has-text(\"Emails deleted everywhere are gone at once\")",
+      "state": "visible"
     }
   }
 }
