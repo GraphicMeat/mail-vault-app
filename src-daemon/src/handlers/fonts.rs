@@ -20,28 +20,21 @@
 //!
 //! Only catalogue families, only `fonts.gstatic.com` files or the ones the
 //! Nerd Fonts catalogue lists, never a redirect
-//! (`mailvault_core::google_fonts`). Files live under `<app_dir>/fonts/`,
-//! never on the vault drive.
+//! (`mailvault_core::google_fonts`). The job is core's `google_fonts_job`,
+//! shared with the phone engine. Files live under `<app_dir>/fonts/`, never on
+//! the vault drive.
 
 use crate::ipc::{self, RpcResponse};
 use crate::state::DaemonState;
-use base64::Engine;
-use mailvault_core::google_fonts::{self as gf, CatalogueEntry, Fetch, FetchError, FontError, InstallOptions};
+use mailvault_core::google_fonts::{self as gf, FontError};
+use mailvault_core::google_fonts_job as job;
 use serde_json::{json, Value};
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// The event every download reports on: `{family, preview, state, done?, total?, errorCode?}`.
 pub(crate) const FONT_DOWNLOAD: &str = "font-download";
-/// Without a byte from the server; a slow link may take longer over a whole file.
-const TIMEOUT: Duration = Duration::from_secs(20);
-const WHOLE_FILE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const PURGE_EVERY: Duration = Duration::from_secs(60 * 60);
-/// css2 picks the file format by User-Agent: a current browser's gets woff2.
-const USER_AGENT: &str =
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
 pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {
     if method == "fonts.installed" {
@@ -53,115 +46,46 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
     if !matches!(method, "fonts.list" | "fonts.download" | "fonts.read" | "fonts.remove") {
         return None;
     }
-    let root = gf::fonts_root(&state.app_dir);
-    let previews = gf::previews_root(&state.app_dir);
-    if method == "fonts.list" {
-        let fonts = blocking(root.clone(), |root| gf::list(&root)).await.unwrap_or_default();
-        let previewed = blocking(previews.clone(), |root| gf::list(&root)).await.unwrap_or_default();
-        return Some(RpcResponse::success(id, json!({
-            "fonts": fonts,
-            "downloading": downloading(&root),
-            "previews": previewed.into_iter().map(|m| m.family).collect::<Vec<_>>(),
-            "previewing": downloading(&previews),
-        })));
+    let entry = params.get("family").and_then(Value::as_str).and_then(gf::find);
+    if method != "fonts.list" && entry.is_none() {
+        return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, FontError::Unknown.code()));
     }
     let preview = params.get("preview").and_then(Value::as_bool).unwrap_or(false);
-    let Some(entry) = params.get("family").and_then(Value::as_str).and_then(gf::find) else {
-        return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, FontError::Unknown.code()));
-    };
-    Some(match method {
-        "fonts.download" => RpcResponse::success(id, download(state, entry, preview).await),
-        "fonts.read" => match blocking(root, move |root| {
-            gf::read_files(&root, entry).or_else(|| preview.then(|| gf::read_files(&previews, entry)).flatten())
-        }).await.flatten() {
-            Some(files) => RpcResponse::success(id, faces(entry, files)),
-            None => RpcResponse::success(id, json!({ "family": entry.family, "faces": [], "errorCode": "E_FONT_MISSING" })),
-        },
-        _ => {
-            if is_downloading(&root, entry) {
-                return Some(RpcResponse::success(id, json!({ "removed": false, "errorCode": "E_FONT_BUSY" })));
-            }
-            match blocking(root, move |root| gf::remove(&root, entry)).await {
-                Some(Ok(removed)) => RpcResponse::success(id, json!({ "removed": removed })),
-                Some(Err(e)) => RpcResponse::success(id, json!({ "removed": false, "errorCode": "E_FONT_DISK", "error": e.to_string() })),
-                None => RpcResponse::error(id, ipc::INTERNAL_ERROR, "fonts.remove did not finish"),
-            }
+    // File work off the tokio workers.
+    let (host, name) = (Host(Arc::clone(state)), method.to_string());
+    let done = tokio::task::spawn_blocking(move || {
+        let app = host.0.app_dir.clone();
+        match (name.as_str(), entry) {
+            ("fonts.download", Some(entry)) => job::download(&app, entry, preview, crate::mbox_upload_job::background_qos, host),
+            ("fonts.read", Some(entry)) => job::read(&app, entry, preview),
+            ("fonts.remove", Some(entry)) => job::remove(&app, entry),
+            _ => job::list(&app),
         }
+    });
+    Some(match done.await {
+        Ok(reply) => RpcResponse::success(id, reply),
+        Err(_) => RpcResponse::error(id, ipc::INTERNAL_ERROR, format!("{method} did not finish")),
     })
 }
 
-/// Where a download goes: among the installed fonts, or the previews.
-fn target_root(state: &DaemonState, preview: bool) -> PathBuf {
-    if preview { gf::previews_root(&state.app_dir) } else { gf::fonts_root(&state.app_dir) }
-}
+struct Host(Arc<DaemonState>);
 
-async fn download(state: &Arc<DaemonState>, entry: &'static CatalogueEntry, preview: bool) -> Value {
-    let previews = gf::previews_root(&state.app_dir);
-    let here = blocking(gf::fonts_root(&state.app_dir), move |root| {
-        if gf::read_manifest(&root, entry).is_some() {
-            return true;
-        }
-        if preview {
-            return gf::read_manifest(&previews, entry).is_some();
-        }
-        // A font chosen after its preview is already on the disk.
-        gf::promote(&previews, &root, entry).is_some()
-    });
-    if here.await == Some(true) {
-        return json!({ "family": entry.family, "state": "ready" });
+impl job::Host for Host {
+    fn background_qos(&self) {
+        crate::mbox_upload_job::background_qos();
     }
-    // No offline refusal up front: the user asked for this, and a gate still
-    // closed after a blip must not stop it (`DaemonState::net`). A failure
-    // says offline only if the gate agrees then (`outcome_code`).
-    match start(state, entry, preview, Box::new(|| NetFetch::new().map(|f| Box::new(f) as Box<dyn Fetch>))) {
-        Ok(_) => json!({ "family": entry.family, "state": "downloading" }),
-        Err(e) => {
-            tracing::warn!("[fonts] {}: the download could not start: {e}", entry.family);
-            json!({ "family": entry.family, "state": "failed", "errorCode": "E_FONT_NETWORK" })
-        }
+    fn between(&self) {
+        crate::search_index::yield_to_foreground(&self.0.search_index);
     }
-}
-
-type MakeFetch = Box<dyn FnOnce() -> Result<Box<dyn Fetch>, String> + Send>;
-
-/// Starts the family's download thread, unless one is already running for
-/// it (`Ok(false)`). Never waits on the download.
-fn start(state: &Arc<DaemonState>, entry: &'static CatalogueEntry, preview: bool, make_fetch: MakeFetch) -> Result<bool, String> {
-    let root = target_root(state, preview);
-    let Some(guard) = InFlight::claim(&root, entry) else { return Ok(false) };
-    let state = Arc::clone(state);
-    std::thread::Builder::new()
-        .name("font-download".into())
-        .spawn(move || {
-            crate::mbox_upload_job::background_qos();
-            let family = entry.family.as_str();
-            let emit = |mut payload: Value| {
-                payload["preview"] = json!(preview);
-                state.events.emit(FONT_DOWNLOAD, payload);
-            };
-            let result = make_fetch().map_err(FontError::Network).and_then(|fetch| {
-                gf::install(
-                    &root,
-                    entry,
-                    &*fetch,
-                    &InstallOptions { retry_delays: &gf::RETRY_DELAYS },
-                    &mut |done, total| emit(json!({ "family": family, "state": "downloading", "done": done, "total": total })),
-                    &mut || crate::search_index::yield_to_foreground(&state.search_index),
-                )
-            });
-            // Out of the in-flight set before the app hears the outcome, so
-            // its `fonts.list` right after agrees with the event.
-            drop(guard);
-            match result {
-                Ok(manifest) => emit(json!({ "family": family, "state": "ready", "bytes": manifest.bytes })),
-                Err(e) => {
-                    tracing::warn!("[fonts] {family}: {e}");
-                    emit(json!({ "family": family, "state": "failed", "errorCode": outcome_code(&e, state.net.is_online()) }));
-                }
-            }
-        })
-        .map(|_| true)
-        .map_err(|e| e.to_string())
+    fn online(&self) -> bool {
+        self.0.net.is_online()
+    }
+    fn log(&self, line: &str) {
+        tracing::warn!("{line}");
+    }
+    fn emit(&self, payload: Value) {
+        self.0.events.emit(FONT_DOWNLOAD, payload);
+    }
 }
 
 /// Deletes week-old previews at launch, then hourly: one directory listing on
@@ -172,141 +96,28 @@ pub(crate) fn start_preview_purge(state: &Arc<DaemonState>) {
         let mut every = tokio::time::interval(PURGE_EVERY);
         loop {
             every.tick().await;
-            let gone = blocking(previews.clone(), |root| gf::purge_previews(&root, std::time::SystemTime::now())).await;
-            if let Some(n @ 1..) = gone {
+            let root = previews.clone();
+            let gone = tokio::task::spawn_blocking(move || gf::purge_previews(&root, std::time::SystemTime::now())).await;
+            if let Ok(n @ 1..) = gone {
                 tracing::info!("[fonts] deleted {n} week-old font previews");
             }
         }
     });
 }
 
-/// The code a failed download reports: a network failure while the host is
-/// offline is worded as offline, anything else as what it was.
-fn outcome_code(e: &FontError, online: bool) -> &'static str {
-    match e {
-        FontError::Network(_) if !online => "E_FONT_OFFLINE",
-        other => other.code(),
-    }
-}
-
-fn faces(entry: &CatalogueEntry, files: Vec<(gf::ManifestFile, Vec<u8>)>) -> Value {
-    let faces: Vec<Value> = files
-        .into_iter()
-        .map(|(f, bytes)| {
-            json!({
-                "weight": f.weight,
-                "style": f.style,
-                "subset": f.subset,
-                "unicodeRange": f.unicode_range,
-                "data": base64::engine::general_purpose::STANDARD.encode(bytes),
-            })
-        })
-        .collect();
-    json!({ "family": entry.family, "category": entry.category, "faces": faces })
-}
-
-/// File work off the tokio workers. `None` if the blocking task died.
-async fn blocking<T: Send + 'static>(root: PathBuf, work: impl FnOnce(PathBuf) -> T + Send + 'static) -> Option<T> {
-    tokio::task::spawn_blocking(move || work(root)).await.ok()
-}
-
-/// Family directories with a download running, and the family's name.
-fn in_flight() -> &'static Mutex<HashMap<PathBuf, String>> {
-    static SET: OnceLock<Mutex<HashMap<PathBuf, String>>> = OnceLock::new();
-    SET.get_or_init(Default::default)
-}
-
-fn lock() -> std::sync::MutexGuard<'static, HashMap<PathBuf, String>> {
-    in_flight().lock().unwrap_or_else(|e| e.into_inner())
-}
-
-fn is_downloading(root: &std::path::Path, entry: &CatalogueEntry) -> bool {
-    lock().contains_key(&gf::family_dir(root, entry))
-}
-
-fn downloading(root: &std::path::Path) -> Vec<String> {
-    let mut out: Vec<String> = lock().iter().filter(|(dir, _)| dir.parent() == Some(root)).map(|(_, f)| f.clone()).collect();
-    out.sort();
-    out
-}
-
-/// A family's place in the in-flight set, given up on drop (a panic too).
-struct InFlight(PathBuf);
-
-impl InFlight {
-    fn claim(root: &std::path::Path, entry: &CatalogueEntry) -> Option<Self> {
-        let dir = gf::family_dir(root, entry);
-        let mut set = lock();
-        if set.contains_key(&dir) {
-            return None;
-        }
-        set.insert(dir.clone(), entry.family.clone());
-        Some(InFlight(dir))
-    }
-}
-
-impl Drop for InFlight {
-    fn drop(&mut self) {
-        lock().remove(&self.0);
-    }
-}
-
-/// The real network: one current-thread runtime on the download's own
-/// thread, no redirects followed, the body capped while it streams in.
-struct NetFetch {
-    rt: tokio::runtime::Runtime,
-    client: mailvault_core::net_activity::Tracked,
-}
-
-impl NetFetch {
-    fn new() -> Result<Self, String> {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .on_thread_start(crate::mbox_upload_job::background_qos)
-            .build()
-            .map_err(|e| e.to_string())?;
-        let client = mailvault_core::net_activity::http_client_with(
-            gf::PURPOSE,
-            reqwest::Client::builder()
-                .connect_timeout(TIMEOUT)
-                .read_timeout(TIMEOUT)
-                .timeout(WHOLE_FILE_TIMEOUT)
-                .user_agent(USER_AGENT)
-                .redirect(reqwest::redirect::Policy::none()),
-        );
-        Ok(NetFetch { rt, client })
-    }
-}
-
-impl Fetch for NetFetch {
-    fn get(&self, url: &str, cap: usize) -> Result<Vec<u8>, FetchError> {
-        self.rt.block_on(async {
-            let transient = |e: reqwest::Error| FetchError::Transient(e.to_string());
-            let mut response = self.client.send(self.client.get(url)).await.map_err(transient)?;
-            let status = response.status().as_u16();
-            if status != 200 {
-                return Err(FetchError::Status(status));
-            }
-            if response.content_length().is_some_and(|n| n as usize > cap) {
-                return Err(FetchError::TooLarge);
-            }
-            let mut body = Vec::new();
-            while let Some(chunk) = response.chunk().await.map_err(transient)? {
-                if body.len() + chunk.len() > cap {
-                    return Err(FetchError::TooLarge);
-                }
-                body.extend_from_slice(&chunk);
-            }
-            Ok(body)
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::handle_request_for_test;
-    use std::sync::mpsc;
+    use base64::Engine;
+    use mailvault_core::google_fonts::{CatalogueEntry, Fetch, FetchError};
+    use mailvault_core::google_fonts_job::{MakeFetch, NetFetch};
+    use std::path::PathBuf;
+    use std::sync::{mpsc, Mutex};
+
+    fn start(state: &Arc<DaemonState>, entry: &'static CatalogueEntry, preview: bool, fetch: MakeFetch) -> Result<bool, String> {
+        job::start(&state.app_dir, entry, preview, fetch, Host(Arc::clone(state)))
+    }
 
     const CSS: &str = include_str!("../../../src-core/tests/fixtures/google_fonts_css2.css");
     const WOFF2: &[u8] = b"wOF2\0\x01\0\0fake font body";
@@ -494,7 +305,7 @@ mod tests {
         let (dir, state) = scratch("real");
         let mut rx = state.events.subscribe();
         for family in ["Lato", "Open Sans", "Lobster", "Hack Nerd Font", "Hasklug Nerd Font", "Lekton Nerd Font"] {
-            start(&state, gf::find(family).unwrap(), false, Box::new(|| NetFetch::new().map(|f| Box::new(f) as Box<dyn Fetch>))).unwrap();
+            start(&state, gf::find(family).unwrap(), false, Box::new(|| NetFetch::new(crate::mbox_upload_job::background_qos).map(|f| Box::new(f) as Box<dyn Fetch>))).unwrap();
             let outcome = loop {
                 let line = tokio::time::timeout(Duration::from_secs(90), rx.recv()).await.expect("no outcome").unwrap();
                 let (_, payload) = mailvault_core::daemon_ipc::parse_event(&line).unwrap();
@@ -517,7 +328,7 @@ mod tests {
     #[ignore = "reaches fonts.googleapis.com once per catalogue family"]
     async fn every_catalogue_family_is_served() {
         let (failed, fell_back) = tokio::task::spawn_blocking(|| {
-            let net = NetFetch::new().unwrap();
+            let net = NetFetch::new(crate::mbox_upload_job::background_qos).unwrap();
             let (mut failed, mut fell_back) = (Vec::new(), Vec::new());
             for entry in gf::catalogue() {
                 let weights = gf::download_weights(entry);
@@ -541,14 +352,6 @@ mod tests {
         println!("fell back to 400: {fell_back:?}");
         println!("failed: {failed:?}");
         assert!(failed.is_empty(), "{failed:?}");
-    }
-
-    #[test]
-    fn a_network_failure_reads_as_offline_only_while_the_gate_says_so() {
-        assert_eq!(outcome_code(&FontError::Network("dns error".into()), false), "E_FONT_OFFLINE");
-        assert_eq!(outcome_code(&FontError::Network("dns error".into()), true), "E_FONT_NETWORK");
-        assert_eq!(outcome_code(&FontError::Refused(404), false), "E_FONT_REFUSED");
-        assert_eq!(outcome_code(&FontError::Invalid("html".into()), false), "E_FONT_INVALID");
     }
 
     #[tokio::test]

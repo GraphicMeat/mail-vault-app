@@ -1,5 +1,7 @@
-//! A Google font family as a job: the reply shapes and the download thread `fonts.*` (daemon) and
-//! `mobile.fonts.*` (phone engine) share. What is fetched and how it is kept: [`crate::google_fonts`].
+//! A downloadable font family (Google Fonts or Nerd Fonts) as a job: the reply shapes and the
+//! download thread `fonts.*` (daemon) and `mobile.fonts.*` (phone engine) share. What is fetched and
+//! how it is kept: [`crate::google_fonts`]. `app` is the folder holding `fonts/` and, for a font
+//! looked at and not chosen, `font-previews/`.
 
 use crate::google_fonts::{self as gf, CatalogueEntry, Fetch, FetchError, FontError, InstallOptions};
 use base64::Engine;
@@ -9,37 +11,54 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
+/// Without a byte from the server; a slow link may take longer over a whole file.
 const TIMEOUT: Duration = Duration::from_secs(20);
+const WHOLE_FILE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// css2 picks the file format by User-Agent: a current browser's gets woff2.
 const USER_AGENT: &str =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
-/// The families installed whole, plus the ones downloading.
-pub fn list(root: &Path) -> Value {
-    json!({ "fonts": gf::list(root), "downloading": downloading(root) })
+/// The families installed whole and the ones previewed, plus those downloading as either.
+pub fn list(app: &Path) -> Value {
+    let (root, previews) = (gf::fonts_root(app), gf::previews_root(app));
+    // Asked before the manifests are read, and never both: a family that finishes in between is installed.
+    let (mut running, mut previewing) = (downloading(&root), downloading(&previews));
+    let (fonts, previewed) = (gf::list(&root), gf::list(&previews));
+    running.retain(|family| !fonts.iter().any(|m| &m.family == family));
+    previewing.retain(|family| !previewed.iter().any(|m| &m.family == family));
+    json!({
+        "fonts": fonts,
+        "downloading": running,
+        "previews": previewed.into_iter().map(|m| m.family).collect::<Vec<_>>(),
+        "previewing": previewing,
+    })
 }
 
 /// Each face's bytes (base64) with its weight and unicode-range, for the webview's `FontFace`.
-pub fn read(root: &Path, entry: &CatalogueEntry) -> Value {
-    match gf::read_files(root, entry) {
+/// `preview`: a previewed family answers too, not only an installed one.
+pub fn read(app: &Path, entry: &CatalogueEntry, preview: bool) -> Value {
+    let files = gf::read_files(&gf::fonts_root(app), entry)
+        .or_else(|| preview.then(|| gf::read_files(&gf::previews_root(app), entry)).flatten());
+    match files {
         Some(files) => faces(entry, files),
         None => json!({ "family": entry.family, "faces": [], "errorCode": "E_FONT_MISSING" }),
     }
 }
 
 /// Deletes an installed family; refused while it downloads.
-pub fn remove(root: &Path, entry: &CatalogueEntry) -> Value {
-    if lock().contains_key(&gf::family_dir(root, entry)) {
+pub fn remove(app: &Path, entry: &CatalogueEntry) -> Value {
+    let root = gf::fonts_root(app);
+    if lock().contains_key(&gf::family_dir(&root, entry)) {
         return json!({ "removed": false, "errorCode": "E_FONT_BUSY" });
     }
-    match gf::remove(root, entry) {
+    match gf::remove(&root, entry) {
         Ok(removed) => json!({ "removed": removed }),
         Err(e) => json!({ "removed": false, "errorCode": "E_FONT_DISK", "error": e.to_string() }),
     }
 }
 
 /// What the host gives a download: its thread's QoS, the pause before each file, whether it is
-/// online, its log, and where the frames go (`{family, state, done?, total?, bytes?, errorCode?}`).
+/// online, its log, and where the frames go (`{family, preview, state, done?, total?, bytes?, errorCode?}`).
 pub trait Host: Send + 'static {
     fn background_qos(&self);
     fn between(&self) {}
@@ -55,12 +74,16 @@ pub type MakeFetch = Box<dyn FnOnce() -> Result<Box<dyn Fetch>, String> + Send>;
 /// Answers at once: `ready`, `downloading`, or `failed` when the download could not start.
 /// No offline refusal up front: the user asked for this, and a gate still closed after a blip
 /// must not stop it. A failure says offline only if the host agrees then (`outcome_code`).
-pub fn download(root: &Path, entry: &'static CatalogueEntry, qos: fn(), host: impl Host) -> Value {
-    if gf::read_manifest(root, entry).is_some() {
+/// A font chosen after its preview is moved among the installed ones, not fetched again.
+pub fn download(app: &Path, entry: &'static CatalogueEntry, preview: bool, qos: fn(), host: impl Host) -> Value {
+    let (root, previews) = (gf::fonts_root(app), gf::previews_root(app));
+    let here = gf::read_manifest(&root, entry).is_some()
+        || if preview { gf::read_manifest(&previews, entry).is_some() } else { gf::promote(&previews, &root, entry).is_some() };
+    if here {
         return json!({ "family": entry.family, "state": "ready" });
     }
     let fetch: MakeFetch = Box::new(move || NetFetch::new(qos).map(|f| Box::new(f) as Box<dyn Fetch>));
-    match start(root, entry, fetch, host) {
+    match start(app, entry, preview, fetch, host) {
         Ok(_) => json!({ "family": entry.family, "state": "downloading" }),
         Err(_) => json!({ "family": entry.family, "state": "failed", "errorCode": "E_FONT_NETWORK" }),
     }
@@ -68,21 +91,31 @@ pub fn download(root: &Path, entry: &'static CatalogueEntry, qos: fn(), host: im
 
 /// Starts the family's download thread, unless one is already running for
 /// it (`Ok(false)`). Never waits on the download.
-pub fn start(root: &Path, entry: &'static CatalogueEntry, make_fetch: MakeFetch, host: impl Host) -> Result<bool, String> {
-    let Some(guard) = InFlight::claim(root, entry) else { return Ok(false) };
-    let root = root.to_path_buf();
+pub fn start(
+    app: &Path,
+    entry: &'static CatalogueEntry,
+    preview: bool,
+    make_fetch: MakeFetch,
+    host: impl Host,
+) -> Result<bool, String> {
+    let root = if preview { gf::previews_root(app) } else { gf::fonts_root(app) };
+    let Some(guard) = InFlight::claim(&root, entry) else { return Ok(false) };
     std::thread::Builder::new()
         .name("font-download".into())
         .spawn(move || {
             host.background_qos();
             let family = entry.family.as_str();
+            let emit = |mut payload: Value| {
+                payload["preview"] = json!(preview);
+                host.emit(payload);
+            };
             let result = make_fetch().map_err(FontError::Network).and_then(|fetch| {
                 gf::install(
                     &root,
                     entry,
                     &*fetch,
                     &InstallOptions { retry_delays: &gf::RETRY_DELAYS },
-                    &mut |done, total| host.emit(json!({ "family": family, "state": "downloading", "done": done, "total": total })),
+                    &mut |done, total| emit(json!({ "family": family, "state": "downloading", "done": done, "total": total })),
                     &mut || host.between(),
                 )
             });
@@ -90,10 +123,10 @@ pub fn start(root: &Path, entry: &'static CatalogueEntry, make_fetch: MakeFetch,
             // its `fonts.list` right after agrees with the event.
             drop(guard);
             match result {
-                Ok(manifest) => host.emit(json!({ "family": family, "state": "ready", "bytes": manifest.bytes })),
+                Ok(manifest) => emit(json!({ "family": family, "state": "ready", "bytes": manifest.bytes })),
                 Err(e) => {
                     host.log(&format!("[fonts] {family}: {e}"));
-                    host.emit(json!({ "family": family, "state": "failed", "errorCode": outcome_code(&e, host.online()) }));
+                    emit(json!({ "family": family, "state": "failed", "errorCode": outcome_code(&e, host.online()) }));
                 }
             }
         })
@@ -180,7 +213,9 @@ impl NetFetch {
         let client = crate::net_activity::http_client_with(
             gf::PURPOSE,
             reqwest::Client::builder()
-                .timeout(TIMEOUT)
+                .connect_timeout(TIMEOUT)
+                .read_timeout(TIMEOUT)
+                .timeout(WHOLE_FILE_TIMEOUT)
                 .user_agent(USER_AGENT)
                 .redirect(reqwest::redirect::Policy::none()),
         );

@@ -41,7 +41,7 @@ pub(crate) const DESKTOP_SETTINGS_APPLIED_AT: &str = "desktopSettingsAppliedAt";
 pub(crate) enum Kind {
     Bool,
     OneOf(&'static [&'static str]),
-    /// One of [`APP_FONTS`], or `google:` and a catalogue family.
+    /// One of [`APP_FONTS`], or `google:` or `nerd:` and a family of that catalogue.
     AppFont,
     Int(i64, i64),
     /// A string of at most this many characters.
@@ -107,7 +107,7 @@ pub(crate) const SWIPES: &[&str] = &["toggleRead", "delete", "flag", "move", "no
 /// Desktop's `TEXT_SCALES` (`src/utils/appFont.js`).
 pub(crate) const TEXT_SCALES: &[f64] = &[0.9, 1.0, 1.1, 1.25, 1.5];
 /// Desktop's bundled `APP_FONTS` ids (`src/utils/appFont.js`): every one ships with the app.
-/// `google:<Family>` is one the user downloaded (`fonts.rs`).
+/// `google:<Family>` and `nerd:<Family>` are ones the user downloaded (`fonts.rs`).
 pub(crate) const APP_FONTS: &[&str] =
     &["system", "instrument-sans", "inter", "atkinson", "ibm-plex-sans", "source-sans", "jetbrains-mono", "fira-code", "ibm-plex-mono"];
 
@@ -334,7 +334,7 @@ pub(crate) fn encode(kind: Kind, value: &Value) -> Option<String> {
         Kind::OneOf(allowed) => value.as_str().filter(|s| allowed.contains(s)).map(str::to_string),
         Kind::AppFont => value
             .as_str()
-            .filter(|s| APP_FONTS.contains(s) || s.strip_prefix("google:").is_some_and(|f| mailvault_core::google_fonts::find(f).is_some()))
+            .filter(|s| APP_FONTS.contains(s) || mailvault_core::google_fonts::of_font_id(s).is_some())
             .map(str::to_string),
         Kind::Int(lo, hi) => value.as_i64().filter(|n| (lo..=hi).contains(n)).map(|n| n.to_string()),
         Kind::Text(max) => value.as_str().filter(|s| s.chars().count() <= max && !s.contains(['\n', '\r'])).map(str::to_string),

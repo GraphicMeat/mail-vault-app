@@ -340,15 +340,15 @@ async function insightsBuild({buildId}){
   await emit('insights-build-progress',{buildId,finished:true,ok:true,loaded:0,coverage:insightsCoverage()});
   return {ok:true,buildId};
 }
-// Google fonts: the engine downloads them, and its frames reach the page as the daemon's.
+// Downloadable fonts: the engine downloads them, and its frames reach the page as the daemon's.
 let fontFrames=false;
-async function fontDownload({family}){
+async function fontDownload(params){
   if(!fontFrames){
     fontFrames=true;
     const {emit}=await import('@tauri-apps/api/event');
     listen('mobile.fonts.download',frame=>{void emit('font-download',frame)});
   }
-  return rpc('mobile.fonts.download',{family});
+  return rpc('mobile.fonts.download',params);
 }
 async function unsubscribeList(key,accountId){
   const rows=(await rpc('mobile.unsubscribe.list',{}))[key];

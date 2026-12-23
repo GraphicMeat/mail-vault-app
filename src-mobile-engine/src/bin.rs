@@ -447,8 +447,9 @@ pub(crate) fn purge_step(shared: &Shared) -> usize {
     }
 }
 
-/// Every expired row, a unit at a time, yielding between units; stops when the engine closes.
+/// The week-old font previews, then every expired row, a unit at a time, yielding between units; stops when the engine closes.
 fn sweep(shared: &Shared) {
+    crate::fonts::purge_previews(shared);
     while !shared.is_closing() && purge_step(shared) == SWEEP_UNIT {
         std::thread::sleep(Duration::from_millis(50));
     }

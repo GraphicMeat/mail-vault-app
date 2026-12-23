@@ -8,8 +8,8 @@
 //! requested. A Google family's files come from `https://fonts.gstatic.com/`
 //! only; a Nerd Fonts family's are the ones the catalogue lists, at the one
 //! commit it pins, with its licence kept beside them. So no caller can make the
-//! daemon fetch a URL of its choosing. The network is behind `Fetch`: the daemon supplies the real one
-//! (`handlers::fonts`), the tests a fake.
+//! app fetch a URL of its choosing. The network is behind `Fetch`: the shared job supplies the real one
+//! (`google_fonts_job`), the tests a fake.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -87,6 +87,17 @@ pub fn nerd_catalogue() -> &'static [CatalogueEntry] {
 /// The entry named exactly `family`, in either catalogue.
 pub fn find(family: &str) -> Option<&'static CatalogueEntry> {
     entries().find(|e| e.family == family)
+}
+
+/// The family an app font id (`google:<Family>`, `nerd:<Family>`) names, if that provider has it.
+pub fn of_font_id(id: &str) -> Option<&'static CatalogueEntry> {
+    let (provider, family) = id.split_once(':')?;
+    let families = match provider {
+        "google" => catalogue(),
+        "nerd" => nerd_catalogue(),
+        _ => return None,
+    };
+    families.iter().find(|e| e.family == family)
 }
 
 fn entries() -> impl Iterator<Item = &'static CatalogueEntry> {

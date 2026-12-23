@@ -109,14 +109,17 @@ fn each_new_pref_takes_only_its_own_values() {
     assert_eq!((after["refreshOnLaunch"].clone(), after["autoDownloadAttachments"].clone(), after["afterDeleteSameAccount"].clone()), (json!(false), json!(true), json!(true)));
     assert_eq!((after["notificationSound"].clone(), after["badgeEnabled"].clone(), after["badgeMode"].clone()), (json!(false), json!(true), json!("total")));
     assert!(!e.notification_sound());
-    // A Google font the phone downloads (`mobile.fonts.*`).
-    e.rpc("mobile.prefs.set", json!({ "appFont": "google:Roboto" })).unwrap();
-    assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap()["appFont"], "google:Roboto");
+    // The fonts the phone downloads (`mobile.fonts.*`).
+    for font in ["google:Roboto", "nerd:Hack Nerd Font"] {
+        e.rpc("mobile.prefs.set", json!({ "appFont": font })).unwrap();
+        assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap()["appFont"], font);
+    }
     e.rpc("mobile.prefs.set", json!({ "appFont": "atkinson" })).unwrap();
     for bad in [
         json!({ "textScale": 1.3 }),
         json!({ "textScale": "1" }),
-        json!({ "appFont": "nerd:Hack Nerd Font" }),
+        json!({ "appFont": "nerd:Roboto" }),
+        json!({ "appFont": "google:Hack Nerd Font" }),
         json!({ "appFont": "google:Comic Sans MS" }),
         json!({ "appFont": "comic-sans" }),
         json!({ "listDensity": "cosy" }),

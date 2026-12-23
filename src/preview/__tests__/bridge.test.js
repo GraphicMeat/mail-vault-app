@@ -467,6 +467,8 @@ it('downloads a Google font in the engine and passes its frames on as the daemon
   expect(await daemonCall('fonts.download', { family: 'Lato' })).toEqual({ family: 'Lato', state: 'downloading' });
   await daemonCall('fonts.download', { family: 'Lato' });
   expect(rpc).toHaveBeenCalledWith('mobile.fonts.download', { family: 'Lato' });
+  await daemonCall('fonts.download', { family: 'Lato', preview: true });
+  expect(rpc).toHaveBeenLastCalledWith('mobile.fonts.download', { family: 'Lato', preview: true });
   const heard = listen.mock.calls.filter(([name]) => name === 'mobile.fonts.download');
   expect(heard).toHaveLength(1);
   heard[0][1]({ family: 'Lato', state: 'ready' });
