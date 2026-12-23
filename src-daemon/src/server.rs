@@ -7365,9 +7365,15 @@ mod tests {
                         pause
                     }).await.unwrap();
                     // The real close path, not a membership shortcut: a fetch in flight is not a lifetime owner.
-                    let lease = crate::account_workflows::AccountLease::detached_for_test(
-                        crate::account_workflows::AccountWriteScope { ids: ["acc1".to_owned()].into(), ..Default::default() });
-                    let claim = state.account_lifecycle.try_close(lease, "acc1");
+                    // A short write beside it (the header warm the focus started) may own one for a moment.
+                    let mut claim = Err(crate::account_lifecycle::LifecycleError::Busy);
+                    for _ in 0..200 {
+                        let lease = crate::account_workflows::AccountLease::detached_for_test(
+                            crate::account_workflows::AccountWriteScope { ids: ["acc1".to_owned()].into(), ..Default::default() });
+                        claim = state.account_lifecycle.try_close(lease, "acc1");
+                        if claim.is_ok() { break; }
+                        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                    }
                     assert!(claim.is_ok(), "removal was refused for the length of a body fetch: {:?}", claim.err());
                     let mut claim = claim.unwrap();
                     let drained = claim.wait_local_until(tokio::time::Instant::now() + std::time::Duration::from_secs(2)).await;
