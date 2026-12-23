@@ -1,6 +1,7 @@
 import { useNarrow } from '../workspace/useNarrow';
+import { BottomSheet } from '../workspace/BottomSheet';
 import React, { useState } from 'react';
-import { Button, Dialog, Modal, ModalOverlay } from 'react-aria-components';
+import { Button, Dialog, ModalOverlay } from 'react-aria-components';
 import { ChevronUp, Users } from 'lucide-react';
 import { useT } from '../../i18n';
 
@@ -34,15 +35,15 @@ function Picker({ title, label, icon: Icon, children, kind }) {
         isDismissable
         onOpenChange={setOpen}
       >
-        <Modal className="filter-sheet" data-fold-slot="sheet">
+        <BottomSheet onClose={() => setOpen(false)}>
           <Dialog className="filter-dialog settings-sheet" aria-label={title}>
-            <header>
+            <header data-mv-sheet-handle="">
               <h2>{title}</h2>
               <Button onPress={() => setOpen(false)}>{t('common.close')}</Button>
             </header>
             {children(() => setOpen(false))}
           </Dialog>
-        </Modal>
+        </BottomSheet>
       </ModalOverlay>
     </>
   );
