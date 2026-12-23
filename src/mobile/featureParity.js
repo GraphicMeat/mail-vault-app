@@ -21,7 +21,7 @@ export const FEATURES = Object.freeze({
   // ---- on the phone ----
   messageList: {
     status: 'on', title: 'Message list',
-    desktop: C('EmailList.jsx', 'MailListHeaderTools.jsx', 'EmailRow.jsx', 'EmailListSkeleton.jsx', 'email/ListModeControls.jsx', 'email/MailboxSummary.jsx'),
+    desktop: C('EmailList.jsx', 'MailListHeaderTools.jsx', 'EmailRow.jsx', 'EmailListEmpty.jsx', 'EmailListSkeleton.jsx', 'email/ListModeControls.jsx', 'email/MailboxSummary.jsx'),
     phone: ['src/mobile/MessageList.jsx', 'src/mobile/MessageRow.jsx'],
   },
   conversations: {
