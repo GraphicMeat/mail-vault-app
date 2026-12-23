@@ -91,6 +91,7 @@ import { useAutoCollapseSidebar } from './hooks/app/useAutoCollapseSidebar';
 import { useComposeWindows } from './hooks/app/useComposeWindows';
 import { useAppShortcuts } from './hooks/app/useAppShortcuts';
 import { useNativeBridges } from './hooks/app/useNativeBridges';
+import { useComposeOverSettings } from './hooks/app/useComposeOverSettings';
 import { useStartupLoad } from './hooks/app/useStartupLoad';
 import { useComposePrefills } from './hooks/app/useComposePrefills';
 import { useDmgWarning } from './hooks/app/useDmgWarning';
@@ -512,6 +513,7 @@ function App() {
 
   const { dmgWarning, setDmgWarning } = useDmgWarning();
 
+  useComposeOverSettings({ composeWindows, settingsOpen: showSettings && !settingsMinimized, minimizeSettings });
   useNativeBridges({ setMailtoError, openSettings, setShowShortcutsModal, setComposeState, showSettings, settingsMinimized, minimizeSettings, openMailFromSidebar, handleReportBug });
 
   const { quickLoadDone, quickLoadHadAccountsRef, startupKeychainPhase } = useStartupLoad({ setPendingOperation, openMailTarget });
