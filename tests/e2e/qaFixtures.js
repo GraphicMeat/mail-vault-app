@@ -140,6 +140,7 @@ export function startFaultProxy({ port = 0, target }) {
   let mode = 'pass';
   let ms = 0;
   const open = new Set();
+  const wake = new Set();
   const drop = () => { for (const s of open) s.destroy(); };
 
   const server = net.createServer((client) => {
@@ -148,11 +149,26 @@ export function startFaultProxy({ port = 0, target }) {
     for (const [from, to] of [[client, upstream], [upstream, client]]) {
       open.add(from);
       from.on('error', () => {});
-      from.on('close', () => { open.delete(from); to.destroy(); });
+      // What is on its way, in order: a stall holds it, a delay holds what follows it too.
+      const queue = [];
+      let timer;
+      const flush = () => {
+        clearTimeout(timer);
+        while (mode !== 'stall' && queue.length && queue[0].at <= Date.now()) {
+          const { chunk } = queue.shift();
+          if (to.writable) to.write(chunk);
+        }
+        if (mode === 'stall') from.pause();
+        else {
+          from.resume();
+          if (queue.length) timer = setTimeout(flush, queue[0].at - Date.now());
+        }
+      };
+      wake.add(flush);
+      from.on('close', () => { open.delete(from); wake.delete(flush); clearTimeout(timer); to.destroy(); });
       from.on('data', (chunk) => {
-        if (mode === 'stall') return;
-        if (mode === 'delay' && from === upstream) setTimeout(() => to.writable && to.write(chunk), ms);
-        else to.write(chunk);
+        queue.push({ chunk, at: mode === 'delay' && from === upstream ? Date.now() + ms : 0 });
+        flush();
       });
     }
     return undefined;
@@ -168,6 +184,7 @@ export function startFaultProxy({ port = 0, target }) {
         mode = next;
         ms = delayMs;
         if (next === 'refuse') drop();
+        for (const flush of wake) flush();
       },
       mode: () => mode,
       stop() { drop(); server.close(); },

@@ -55,6 +55,46 @@ describe('the QA fault proxy', () => {
     expect(await ask(proxy.port)).toBe('hello');
   });
 
+  /** All a connection got so far, once it is `length` long or after `ms`. */
+  const heard = (socket) => {
+    let text = '';
+    socket.on('data', (d) => { text += d; });
+    return async (length, ms = 1500) => {
+      for (const end = Date.now() + ms; text.length < length && Date.now() < end;) await new Promise((r) => { setTimeout(r, 10); });
+      return text;
+    };
+  };
+
+  it('hands on what an open connection said during a stall once it heals', async () => {
+    const proxy = await echoBehindProxy();
+    const socket = net.connect(proxy.port, '127.0.0.1');
+    closers.push(() => socket.destroy());
+    const text = heard(socket);
+    socket.write('one ');
+    expect(await text(4)).toBe('one ');
+    proxy.set('stall');
+    socket.write('two ');
+    expect(await text(8, 200)).toBe('one ');
+    socket.write('three ');
+    proxy.set('pass');
+    expect(await text(14)).toBe('one two three ');
+    socket.write('four');
+    expect(await text(18)).toBe('one two three four');
+  });
+
+  it('keeps the order when a delay ends with something still on its way', async () => {
+    const proxy = await echoBehindProxy();
+    const socket = net.connect(proxy.port, '127.0.0.1');
+    closers.push(() => socket.destroy());
+    const text = heard(socket);
+    proxy.set('delay', 250);
+    socket.write('one ');
+    await new Promise((r) => { setTimeout(r, 60); });
+    proxy.set('pass');
+    socket.write('two');
+    expect(await text(7)).toBe('one two');
+  });
+
   it('refuses an unknown mode', async () => {
     const proxy = await echoBehindProxy();
     expect(() => proxy.set('explode')).toThrow('Unknown fault mode: explode');
