@@ -1,7 +1,7 @@
 {
   "title": "Move a selected spam email back to the Inbox",
   "covers": {
-    "src/components/SelectionActionBar.jsx": "7-a090058724ef16e1158b"
+    "src/components/SelectionActionBar.jsx": "7-143112f96754ac474c29"
   },
   "desktop": {
     "route": "spam=1",
