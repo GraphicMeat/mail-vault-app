@@ -8,6 +8,7 @@
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
 - New: use a font already installed on your computer as the app font. Settings > Appearance > Text > Fonts on this computer lists them all, each previewed as an email in the message list, with search. Nothing is downloaded.
 - Fixed: a drop-down list, such as the account picker, could open again right after you picked from it.
+- Picking another provider in Add Account no longer shows the previous provider's sign-in error.
 - The page no longer zooms in and hides its Close button when you tap a small text field on the iPhone.
 - Menus in compose, search, contacts and sender details close when you press another button.
 - On the phone, changing the sender of a reply or forward to another account no longer turns Send off or quotes a different message.

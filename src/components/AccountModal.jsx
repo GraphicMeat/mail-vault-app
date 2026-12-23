@@ -755,6 +755,7 @@ export function AccountModal({ onClose, onSuccess }) {
 
   const backToProviders = () => {
     setStep(1);
+    setError(null);
     setShowManualConfig(false);
     setDetectedProvider(null);
     setAuthType('password');

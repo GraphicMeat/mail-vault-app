@@ -125,6 +125,19 @@ describe('AccountModal: JMAP accounts', () => {
     });
   });
 
+  it('leaves one provider\'s error behind when another is picked', async () => {
+    mockAddAccount.mockRejectedValue(new Error('mobile.error.AUTH_FAILED'));
+    openProvider('Fastmail');
+    type(t('account.loginAddress'), 'me@fastmail.com');
+    type(t('account.jmapApiToken'), 'wrong');
+    fireEvent.click(addButton());
+    await waitFor(() => expect(screen.getByText(t('mobile.error.AUTH_FAILED'))).toBeTruthy());
+
+    fireEvent.click(document.querySelector('[data-nav-back]'));
+    fireEvent.click(screen.getByText(t('account.otherCustom')));
+    expect(screen.queryByText(t('mobile.error.AUTH_FAILED'))).toBeNull();
+  });
+
   it('toggle back to IMAP keeps the old fastmail path', async () => {
     openProvider('Fastmail');
     fireEvent.click(screen.getByRole('button', { name: t('account.jmapUseImapInstead') }));
