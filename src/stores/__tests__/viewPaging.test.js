@@ -33,7 +33,8 @@ beforeEach(async () => {
     if (method === 'views.folders') return { available: true, folders: [] };
     if (method !== 'views.evaluate') return {};
     const from = p.cursor?.[0] ?? 0;
-    const to = from + (p.limit ?? 500);
+    // The daemon answers 2000 rows at most (query.rs MAX_LIMIT), however many it is asked for.
+    const to = from + Math.min(p.limit ?? 500, 2000);
     return { available: true, rows: listed.slice(from, to), total: listed.length, cursor: to < listed.length ? [to] : null };
   });
   __resetViewCountsForTests();
@@ -68,6 +69,31 @@ it('runs again as far down as it was scrolled', async () => {
   expect(uids()).toHaveLength(1000);
   await views().loadMore();
   expect(uids()).toHaveLength(1234);
+});
+
+it('keeps every row when it runs again past what the daemon answers at once', async () => {
+  held = Array.from({ length: 5000 }, (_, i) => row(5000 - i));
+  await views().openView(VIEW);
+  while (uids().length < 3500) await views().loadMore();
+  held.unshift(row(5001));
+  expect(await views().refreshOpenView()).toBe(true);
+  expect(uids()).toEqual(held.slice(0, 3500).map(r => r.uid));
+  await views().loadMore();
+  expect(uids()).toEqual(held.slice(0, 4000).map(r => r.uid));
+});
+
+it('keeps the rows it has when a page of the run fails', async () => {
+  held = Array.from({ length: 5000 }, (_, i) => row(5000 - i));
+  await views().openView(VIEW);
+  while (uids().length < 3500) await views().loadMore();
+  const answer = daemonCall.getMockImplementation();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  daemonCall.mockImplementation(async (method, p) => {
+    if (method === 'views.evaluate' && p.cursor) throw new Error('down');
+    return answer(method, p);
+  });
+  expect(await views().refreshOpenView()).toBe(false);
+  expect(uids()).toHaveLength(3500);
 });
 
 it('counts a deleted message off at once, listed or not', async () => {

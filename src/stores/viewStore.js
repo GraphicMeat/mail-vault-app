@@ -500,23 +500,29 @@ export const useViewStore = create((set, get) => ({
     // The folder the view opened at gives way to the whole view under the
     // Unread filter; one the user picked does not.
     const activeFolderKey = !homeFolderKey ? get().activeFolderKey : unreadOnly() ? null : (get().activeFolderKey ?? homeFolderKey);
-    // As far down as the list was scrolled to.
-    const listed = refilter ? 0 : useSearchStore.getState().searchResults.length;
+    // As far down as the list was scrolled to, a page added meanwhile too.
+    const listed = () => (refilter ? 0 : useSearchStore.getState().searchResults.length);
+    const current = () => mine === runGeneration && run === refreshRun && get().activeViewId === id && !get().loading;
     try {
       const targets = activeFolderKey ? viewFolders.find(folder => folder.key === activeFolderKey)?.targets : null;
+      const found = [];
       let reply;
-      try {
-        reply = await daemonCall('views.evaluate', {
-          viewId: id, accounts: accountsPayload(), ...onlyUnreadParam(), ...(targets ? { folder: targets } : {}),
-          ...(listed > PAGE ? { limit: listed } : {}),
-        });
-      } catch (error) {
-        console.warn('[views] could not run the open view again:', error?.message || error);
-        return false;
-      }
-      const current = () => mine === runGeneration && run === refreshRun && get().activeViewId === id && !get().loading;
-      if (!current() || !reply?.available) return false;
-      const rows = withKeptRows(reply.rows || []);
+      // The daemon answers a run in pages, however many rows it is asked for.
+      do {
+        const missing = listed() - found.length;
+        try {
+          reply = await daemonCall('views.evaluate', {
+            viewId: id, accounts: accountsPayload(), ...onlyUnreadParam(), ...(targets ? { folder: targets } : {}),
+            ...(missing > PAGE ? { limit: missing } : {}), ...(reply ? { cursor: reply.cursor } : {}),
+          });
+        } catch (error) {
+          console.warn('[views] could not run the open view again:', error?.message || error);
+          return false;
+        }
+        if (!current() || !reply?.available) return false;
+        found.push(...(reply.rows || []));
+      } while (reply.cursor && reply.rows?.length && found.length < listed());
+      const rows = withKeptRows(found);
       const def = get().views.find(saved => saved.id === id)?.def;
       if (def?.group?.startsWith('field:')) {
         const mail = useMailStore.getState();
