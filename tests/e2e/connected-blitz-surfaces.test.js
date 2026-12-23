@@ -199,6 +199,8 @@ describe('Blitz on every surface', function () {
     await clickRow(BLITZ_THREAD_SUBJECT, true);
     const s = await waitPainted('.thread-reader', 'thread');
     expect(s.iframes).toBe(0);
+    // A body still busy opens its doc again, and the click below names the doc.
+    await settled('.thread-reader', 'thread')();
     // The block link sits at the top of the body: find it with the worker's own hit test, then click there.
     const at = await browser.executeAsync((done) => {
       (async () => {
