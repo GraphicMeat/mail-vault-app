@@ -668,9 +668,13 @@ describe('the quoted original in a reply', () => {
     });
     try {
       openReply(original);
-      await screen.findByTestId('compose-context-toggle');
+      const toggle = await screen.findByTestId('compose-context-toggle');
       expect(screen.queryByTestId('compose-context')).toBeNull();
       expect(screen.queryByTestId('compose-resize')).toBeNull();
+      // Its button says why nothing shows, rather than claiming it does.
+      expect(toggle.disabled).toBe(true);
+      expect(toggle.getAttribute('aria-pressed')).toBe('false');
+      expect(toggle.title).toBe('The window is too narrow to show the original message beside yours');
     } finally {
       width.mockRestore();
     }

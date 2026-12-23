@@ -536,6 +536,7 @@
   "compose.sending": "正在发送…",
   "compose.show": "显示",
   "compose.showHideOriginalMessage": "{{action}}原始邮件",
+  "compose.originalTooNarrow": "窗口太窄，无法并排显示原始邮件",
   "compose.subject": "主题",
   "compose.subject2": "主题：",
   "compose.templateName": "模板名称…",

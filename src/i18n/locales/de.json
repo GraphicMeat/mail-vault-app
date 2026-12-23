@@ -536,6 +536,7 @@
   "compose.sending": "Wird gesendet …",
   "compose.show": "Anzeigen",
   "compose.showHideOriginalMessage": "Ursprüngliche Nachricht {{action}}",
+  "compose.originalTooNarrow": "Das Fenster ist zu schmal, um die ursprüngliche Nachricht neben deiner anzuzeigen",
   "compose.subject": "Betreff",
   "compose.subject2": "Betreff:",
   "compose.templateName": "Vorlagenname …",

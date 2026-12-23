@@ -856,9 +856,14 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     if (!terminalIntentRef.current && !detaching && !issuedDraftRef.current.content && initialNativeContentRef.current === draftSignature) onLeave();
     else confirmClose();
   };
+  // Nothing more is typed while the words are being kept: the window goes when they are.
+  const [keeping, setKeeping] = useState(false);
   const keepDraft = async () => {
     setShowDiscardDialog(false);
-    if (await saveDraftNow()) onLeave();
+    setKeeping(true);
+    const kept = await saveDraftNow();
+    setKeeping(false);
+    if (kept) onLeave();
     else setDraftSaveError(t('compose.draftContentNotAccepted'));
   };
   // Its bubble's X: the question is asked here, over the words it is about.
@@ -872,7 +877,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   // capture-phase + stopPropagation, so it preempts this handler.
   useEffect(() => {
     const handleKey = (e) => {
-      if (detaching) {
+      if (detaching || keeping) {
         e.preventDefault();
         e.stopPropagation();
         return;
@@ -894,12 +899,12 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [detaching, showDiscardDialog, hasUserContent, onClose, onMinimize]);
+  }, [detaching, keeping, showDiscardDialog, hasUserContent, onClose, onMinimize]);
 
   // Backdrop click: minimize if has content, close if empty
   const handleBackdropClick = () => {
     if (terminalIntentRef.current) return;
-    if (detaching) return;
+    if (detaching || keeping) return;
     if (hasUserContent && onMinimize) {
       handleMinimize();
     } else {
@@ -998,7 +1003,10 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   }, [autoDetachTick, autoDetach, preparationReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The phone never needs the two columns: it stacks the original under the message (responsive.css).
-  const contextCollapsed = Boolean(contextHtml && showContext && contentWidth < 564) && !import.meta.env.ARIA_PHONE;
+  const contextCollapsed = Boolean(contextHtml && contentWidth < 564) && !import.meta.env.ARIA_PHONE;
+  const contextOn = showContext && !contextCollapsed;
+  const contextLabel = contextCollapsed ? t('compose.originalTooNarrow')
+    : t('compose.showHideOriginalMessage', { action: showContext ? t('settings.backup.verify.hide') : t('compose.show') });
   const layoutWidth = Number.isFinite(contentWidth) ? contentWidth : 896;
   // Neither side of the split may go below 10% of the layout.
   const clampSplit = ratio => Math.min(0.9, Math.max(0.1, ratio));
@@ -1046,7 +1054,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
         data-testid="compose-modal"
         data-leaving={leaving || undefined}
         ref={setComposeShellRef}
-        inert={detaching || (sending && !terminalState) ? '' : undefined}
+        inert={detaching || keeping || (sending && !terminalState) ? '' : undefined}
         style={composeWindowStyle}
         role="dialog"
         aria-modal="true"
@@ -1082,14 +1090,15 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
           <div className="flex items-center gap-1">
             {contextHtml && (
               <Button variant="ghost" icon size="sm"
-                className={showContext ? 'bg-mail-accent/15 text-mail-accent-text hover:bg-mail-accent/20' : 'hover:bg-mail-border'}
+                className={contextOn ? 'bg-mail-accent/15 text-mail-accent-text hover:bg-mail-accent/20' : 'hover:bg-mail-border'}
                 onClick={toggleShowContext}
-                aria-pressed={showContext}
-                title={t('compose.showHideOriginalMessage', { action: showContext ? t('settings.backup.verify.hide') : t('compose.show') })}
-                aria-label={t('compose.showHideOriginalMessage', { action: showContext ? t('settings.backup.verify.hide') : t('compose.show') })}
+                disabled={contextCollapsed}
+                aria-pressed={contextOn}
+                title={contextLabel}
+                aria-label={contextLabel}
                 data-testid="compose-context-toggle"
               >
-                <PanelRight size={16} className={showContext ? '' : 'text-mail-text-muted'} />
+                <PanelRight size={16} className={contextOn ? '' : 'text-mail-text-muted'} />
               </Button>
             )}
             {onMinimize && (

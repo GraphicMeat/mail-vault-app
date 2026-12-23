@@ -536,6 +536,7 @@
   "compose.sending": "보내는 중…",
   "compose.show": "보기",
   "compose.showHideOriginalMessage": "원본 메시지 {{action}}",
+  "compose.originalTooNarrow": "창이 너무 좁아 원본 메시지를 나란히 표시할 수 없습니다",
   "compose.subject": "제목",
   "compose.subject2": "제목:",
   "compose.templateName": "템플릿 이름…",

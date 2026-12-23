@@ -75,11 +75,19 @@ export function useDraftAutosave({ maySaveDraft, sending, terminalIntentRef, sel
     const timer = setTimeout(() => saveRef.current(), 300);
     return () => clearTimeout(timer);
   }, [draftSignature, maySaveDraft, sending, selectedAccountId, draftRetry, publishSnapshot]);
-  /** Saves what is on screen now. Whether the vault holds it. */
+  /** Saves what is on screen, and what is typed meanwhile. Whether the vault holds it: a refusal is
+   *  tried again as often as autosave tries before it says anything. */
   return async () => {
     if (!maySaveDraft || !selectedAccount) return false;
-    save();
-    await saveChainRef.current;
-    return acceptedContentRef.current === issuedDraftRef.current.content;
+    for (let refused = 0; !terminalIntentRef.current && aliveRef.current;) {
+      saveRef.current();
+      const issued = issuedDraftRef.current;
+      if (acceptedContentRef.current === issued.content) return true;
+      await saveChainRef.current;
+      if (acceptedContentRef.current === issued.content) continue; // words typed meanwhile go next
+      if (++refused >= DRAFT_SAVE_QUIET_FAILURES) return false;
+      await new Promise(resolve => { setTimeout(resolve, draftRetryDelay(refused)); });
+    }
+    return false;
   };
 }

@@ -536,6 +536,7 @@
   "compose.sending": "Enviando…",
   "compose.show": "Mostrar",
   "compose.showHideOriginalMessage": "{{action}} a mensagem original",
+  "compose.originalTooNarrow": "A janela é estreita demais para mostrar a mensagem original ao lado da sua",
   "compose.subject": "Assunto",
   "compose.subject2": "Assunto:",
   "compose.templateName": "Nome do modelo…",

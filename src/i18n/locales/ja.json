@@ -536,6 +536,7 @@
   "compose.sending": "送信中…",
   "compose.show": "表示",
   "compose.showHideOriginalMessage": "元のメッセージを{{action}}",
+  "compose.originalTooNarrow": "ウィンドウの幅が狭いため、元のメッセージを横に並べて表示できません",
   "compose.subject": "件名",
   "compose.subject2": "件名:",
   "compose.templateName": "テンプレート名…",

@@ -756,9 +756,41 @@ describe('closing a compose window', () => {
     const onClose = vi.fn(); saveLocalDraft.mockRejectedValue(Error('disk'));
     render(<ComposeModal {...props} onClose={onClose} initialData={seed} />);
     fireEvent.click(screen.getByTestId('compose-close'));
-    press('Save draft'); await act(async () => {});
+    press('Save draft'); await pass(3000);
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole('alert').textContent).toContain('The draft could not be saved');
+    expect(screen.getByTestId('compose-modal').hasAttribute('inert')).toBe(false);
+  });
+  it('Save draft tries again after one momentary refusal', async () => {
+    const onClose = vi.fn(); saveLocalDraft.mockRejectedValueOnce(Error('mailbox busy'));
+    render(<ComposeModal {...props} onClose={onClose} initialData={seed} />);
+    fireEvent.click(screen.getByTestId('compose-close'));
+    press('Save draft'); await pass(3000);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(saveLocalDraft).toHaveBeenCalledTimes(2);
+  });
+  it('Save draft takes no more typing, and keeps what got in while it saved', async () => {
+    const onClose = vi.fn(); const first = deferred();
+    saveLocalDraft.mockImplementationOnce(() => first.promise);
+    render(<ComposeModal {...props} onClose={onClose} initialData={seed} />);
+    fireEvent.click(screen.getByTestId('compose-close'));
+    press('Save draft'); await act(async () => {});
+    expect(screen.getByTestId('compose-modal').hasAttribute('inert')).toBe(true);
+    fireEvent.change(screen.getByTestId('editor-stub'), { target: { value: '<p>typed late</p>' } });
+    first.resolve(accepted(saveLocalDraft.mock.calls[0][0])); await pass(1000);
+    expect(saveLocalDraft.mock.calls.at(-1)[0].payload.html).toBe('<p>typed late</p>');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+  it('a click beside the question leaves the message open', async () => {
+    const onClose = vi.fn(); const onMinimize = vi.fn(); const onDiscard = vi.fn();
+    render(<ComposeModal {...props} onClose={onClose} onMinimize={onMinimize} onDiscard={onDiscard} initialData={seed} />); await tick();
+    fireEvent.change(screen.getByTestId('editor-stub'), { target: { value: '<p>typed more</p>' } });
+    fireEvent.click(screen.getByTestId('compose-close'));
+    const beside = screen.getByTestId('compose-discard-dialog').parentElement.querySelector('[data-backdrop]');
+    fireEvent.mouseDown(beside); fireEvent.click(beside, { detail: 1 }); await act(async () => {});
+    expect(screen.queryByTestId('compose-discard-dialog')).toBeNull();
+    expect(screen.getByTestId('compose-modal')).toBeTruthy();
+    for (const left of [onClose, onMinimize, onDiscard]) expect(left).not.toHaveBeenCalled();
   });
   it('asks at once when its minimized bubble was closed', async () => {
     render(<ComposeModal {...props} closeAsked initialData={seed} />); await act(async () => {});
