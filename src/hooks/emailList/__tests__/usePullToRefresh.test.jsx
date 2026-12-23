@@ -28,3 +28,26 @@ it('lets go of the list once something else has taken the touch', async () => {
   expect(await pull(true)).toBe(0);
   expect(refreshCurrentView).not.toHaveBeenCalled();
 });
+
+// iOS stretches a list that is longer than the screen: its scrollTop is below 0 while it is pulled.
+it('refreshes when the pulled list stretches past its top', async () => {
+  refreshCurrentView.mockClear();
+  const list = { scrollTop: 0 };
+  const { result } = renderHook(() => usePullToRefresh({ scrollContainerRef: { current: list } }));
+  act(() => result.current.handleTouchStart(touch(100)));
+  list.scrollTop = -60;
+  act(() => result.current.handleTouchMove(touch(400)));
+  expect(result.current.pullDistance).toBe(120);
+  await act(() => result.current.handleTouchEnd());
+  expect(refreshCurrentView).toHaveBeenCalledTimes(1);
+});
+
+it('closes the gap without a refresh when the system takes the touch', () => {
+  refreshCurrentView.mockClear();
+  const { result } = renderHook(() => usePullToRefresh({ scrollContainerRef: { current: { scrollTop: 0 } } }));
+  act(() => result.current.handleTouchStart(touch(100)));
+  act(() => result.current.handleTouchMove(touch(400)));
+  act(() => result.current.handleTouchCancel?.());
+  expect(result.current.pullDistance).toBe(0);
+  expect(refreshCurrentView).not.toHaveBeenCalled();
+});

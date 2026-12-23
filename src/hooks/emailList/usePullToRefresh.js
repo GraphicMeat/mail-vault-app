@@ -8,11 +8,11 @@ export function usePullToRefresh({ scrollContainerRef }) {
   const pullStartY = useRef(null);
   const isPulling = useRef(false);
 
-  // Pull-to-refresh handlers
+  // Pull-to-refresh handlers. At its top, or past it: iOS stretches a long list below 0.
   const PULL_THRESHOLD = 80;
 
   const handleTouchStart = useCallback((e) => {
-    if (scrollContainerRef.current?.scrollTop === 0 && !isRefreshing) {
+    if (scrollContainerRef.current?.scrollTop <= 0 && !isRefreshing) {
       pullStartY.current = e.touches[0].clientY;
       isPulling.current = true;
     }
@@ -28,7 +28,7 @@ export function usePullToRefresh({ scrollContainerRef }) {
     }
     const y = e.touches[0].clientY;
     const distance = Math.max(0, (y - pullStartY.current) * 0.5);
-    if (distance > 0 && scrollContainerRef.current?.scrollTop === 0) {
+    if (distance > 0 && scrollContainerRef.current?.scrollTop <= 0) {
       setPullDistance(Math.min(distance, PULL_THRESHOLD * 1.5));
     }
   }, []);
@@ -52,5 +52,11 @@ export function usePullToRefresh({ scrollContainerRef }) {
     }
   }, [pullDistance]);
 
-  return { pullDistance, isRefreshing, handleTouchStart, handleTouchMove, handleTouchEnd, PULL_THRESHOLD };
+  const handleTouchCancel = useCallback(() => {
+    isPulling.current = false;
+    pullStartY.current = null;
+    if (!isRefreshing) setPullDistance(0);
+  }, [isRefreshing]);
+
+  return { pullDistance, isRefreshing, handleTouchStart, handleTouchMove, handleTouchEnd, handleTouchCancel, PULL_THRESHOLD };
 }

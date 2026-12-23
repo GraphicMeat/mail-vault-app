@@ -619,7 +619,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   }, [searchRun, activeViewId]);
   useListScrollEffects({ loading, rowCount, scrollContainerRef, activeMailbox, activeAccountId, viewMode, isExplorer, searchActive, loadingMore, hasMoreEmails, virtualizer, threadedDisplay, loadMoreEmails, ROW_HEIGHT_DEFAULT });
 
-  const { pullDistance, isRefreshing, handleTouchStart, handleTouchMove, handleTouchEnd, PULL_THRESHOLD } = usePullToRefresh({ scrollContainerRef });
+  const { pullDistance, isRefreshing, handleTouchStart, handleTouchMove, handleTouchEnd, handleTouchCancel, PULL_THRESHOLD } = usePullToRefresh({ scrollContainerRef });
 
   // The phone keeps the open folder itself in activeMailbox, so `unifiedInbox` counts too.
   const spansAccounts = unifiedInbox || activeMailbox === 'UNIFIED';
@@ -750,6 +750,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
         className={`flex-1 min-h-0 ${isExplorer ? 'flex flex-col overflow-hidden' : 'overflow-y-auto overflow-x-hidden'} ${showScrubber ? 'mail-list-with-timeline' : ''}`}
       >
         {/* Pull-to-refresh indicator */}
