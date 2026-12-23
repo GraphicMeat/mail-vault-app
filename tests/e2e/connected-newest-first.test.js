@@ -101,6 +101,8 @@ describe('Newest mail first', function () {
       servers.push(server);
       expect(await store('addAccount', [mockAccount({ ...account, port: server.port, smtpPort: server.smtpPort })])).toBe(account.id);
       added.push(account.id);
+      // Only the first account opens by itself; its folders come with its inbox.
+      await store('activateAccount', [account.id, 'INBOX']);
       await browser.waitUntil(() => browser.execute((id) => {
         const s = window.__MAIL_STORE__.getState();
         return s.activeAccountId === id && (s.mailboxes || []).some((m) => m.path === 'Projects');
