@@ -12,6 +12,10 @@ html[data-shell=mobile][data-camera] {
   --phone-left: 0px; --phone-right: 0px;
   & [data-fold-slot=corner] { padding-inline: 24px; }
 }
+/* The mail may run under the camera; a form's labels may not. iOS reports the same inset on both
+   long sides, so only the camera's own is kept, by Settings and the letter below. */
+html[data-shell=mobile][data-camera=left] { --camera-left: var(--safe-left, env(safe-area-inset-left)); }
+html[data-shell=mobile][data-camera=right] { --camera-right: var(--safe-right, env(safe-area-inset-right)); }
 html[data-shell=mobile][data-rail]:not([data-camera]) {
   /* The status cluster sits in a rail on the right (duo.js: data-rail, --mv-rail), folded upright
      and open; the folded display can report zero even while the clock occupies it. */
@@ -56,7 +60,7 @@ html[data-shell=mobile]:not([data-compact-workspace]) #root {
    too, as its Back and Close sit there. Its pages scroll down to the bottom edge, their last row
    clear of the home indicator. */
 html[data-shell=mobile] .settings-window {
-  padding: var(--safe-top, env(safe-area-inset-top)) max(var(--phone-right), var(--mv-rail, 0px)) 0 var(--phone-left);
+  padding: var(--safe-top, env(safe-area-inset-top)) max(var(--phone-right), var(--mv-rail, 0px), var(--camera-right, 0px)) 0 max(var(--phone-left), var(--camera-left, 0px));
   border: 0;
   & :is(.settings-content.overflow-y-auto, .settings-navigation) { padding-bottom: var(--phone-bottom); }
 }
@@ -66,7 +70,7 @@ html[data-shell=mobile] .settings-window {
 html[data-shell=mobile][data-controls] .fixed:has(> .compose-window) {
   inset: var(--phone-top, 0px) 0 auto;
   height: var(--phone-height, 100dvh);
-  padding: var(--phone-insets) !important;
+  padding: var(--safe-top, env(safe-area-inset-top)) max(var(--phone-right), var(--camera-right, 0px)) var(--phone-bottom) max(var(--phone-left), var(--camera-left, 0px)) !important;
   background: var(--mail-surface);
   overscroll-behavior: none;
   overflow: hidden;

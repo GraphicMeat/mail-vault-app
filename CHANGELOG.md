@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- - **On its side, an iPhone no longer hides labels under the camera.** Settings and the message editor start beside it.
 - - **Messages show while Settings is open.** A result, an undo or a warning no longer hides behind the Settings window.
 - - **Mail with no sender says "Unknown" everywhere.** Chat, the full view, the original, sender details and a quoted reply no longer show `unknown@unknown.com`, and Settings > Views no longer suggests it as a sender.
 - - **Nothing lies over an open email's buttons.** Minimized windows sit at the bottom right, bookmarks start lower, and with messages selected the open email ends above the selection bar, so its attachments stay in reach.
