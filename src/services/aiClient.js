@@ -136,6 +136,9 @@ export function aiErrorText(error, t, fallback) {
   const message = String(error?.message ?? error ?? '');
   if (message.startsWith(E_GOOGLE_MAIL_ON_DEVICE_ONLY)) return t(GOOGLE_MAIL_KEY);
   if (message.startsWith(E_NO_ON_DEVICE_MODEL)) return t(NO_ON_DEVICE_MODEL_KEY);
+  // The phone engine's refusals.
+  if (message === 'AI_NOT_CONFIGURED') return t('mobile.ai.notConfigured');
+  if (message === 'NEEDS_REMOTE') return t('mobile.autoTag.needsRemote');
   return fallback ?? message;
 }
 

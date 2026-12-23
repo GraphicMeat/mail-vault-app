@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- iPhone: Auto Tags says a rule needs the AI endpoint of Settings > AI, instead of "No matches", and shows a run's real progress
 - iPhone: an account picker closes once you choose, instead of coming back over the form; the Auto Tags editor and its labels line up
 - iPhone: the icons of Settings buttons sit in the middle of the button, and Quick actions no longer cuts "Current view"
 - iPhone: an account's Connection page finds or makes its Sent folder, and lists the account's folders to pick from

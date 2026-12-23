@@ -59,7 +59,12 @@ export const useAutoTagStore = create((set, get) => ({
   backfill: async ({ ruleId, accountId, provider, limit }) => {
     set(state => ({ backfills: { ...state.backfills, [ruleId]: { processed: 0, total: 0, matched: 0, done: false } } }));
     const reply = await daemonCall('auto_tags.backfill', { ruleId, accountId, provider: provider ?? null, limit: limit || 200 });
-    set(state => ({ backfills: { ...state.backfills, [ruleId]: { ...reply, done: true } } }));
+    // The phone's engine only queues it (`done: false`); its events may be here already.
+    set(state => {
+      const seen = state.backfills[ruleId];
+      if (reply?.done === false && seen?.batchId === reply.batchId) return state;
+      return { backfills: { ...state.backfills, [ruleId]: { ...reply, done: reply?.done ?? true } } };
+    });
     return reply;
   },
 
@@ -106,4 +111,6 @@ export function initAutoTags() {
 
   listenTo('auto-tag-backfill-progress', (payload) => useAutoTagStore.getState().applyProgress(payload));
   listenTo('auto-tag-backfill-complete', (payload) => useAutoTagStore.getState().applyComplete(payload));
+  // The phone engine's one event for both.
+  listenTo('mobile.autoTags.progress', (payload) => useAutoTagStore.getState()[payload?.done ? 'applyComplete' : 'applyProgress'](payload));
 }

@@ -318,6 +318,11 @@ async function aiGenerate({prompt,system,maxTokens,accountIds,noMailContent}){
   if(!r.ok)throw new DaemonError(r.code,r.code);
   return {text:r.text};
 }
+// Auto tags: a refusal comes as an answer, `{ok:false, code}` (aiErrorText in aiClient.js words it).
+function unlessRefused(r){
+  if(r?.ok===false)throw new DaemonError(r.code,r.code);
+  return r;
+}
 // The engine builds the Insights model on each query, so a build is ready at once.
 const insightsCoverage=()=>({status:'ready',updatedAt:Date.now(),folders:[],errors:[]});
 async function insightsBuild({buildId}){
@@ -462,8 +467,9 @@ export const PHONE={
   'auto_tags.create':{reply:field('rule')},
   'auto_tags.update':{reply:field('rule')},
   'auto_tags.delete':same,
-  'auto_tags.preview':{params:({provider,...p})=>strip(p)},
-  'auto_tags.backfill':{params:({provider,...p})=>strip(p)},
+  'auto_tags.preview':{params:({provider,...p})=>strip(p),reply:unlessRefused},
+  // Queued: the engine's worker reports it in `mobile.autoTags.progress`.
+  'auto_tags.backfill':{params:({provider,...p})=>strip(p),reply:r=>({...unlessRefused(r),done:false})},
   'auto_tags.undo_backfill':same,
   'follow_up.list':{to:'mobile.followup.list',params:()=>({}),reply:field('items')},
   'follow_up.dismiss':{to:'mobile.followup.dismiss',params:p=>({id:p.id})},

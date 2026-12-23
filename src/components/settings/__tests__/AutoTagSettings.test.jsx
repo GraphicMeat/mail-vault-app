@@ -218,4 +218,18 @@ describe('AutoTagSettings, local labels', () => {
     fireEvent.click(within(list).getByRole('button', { name: /Receipts/ }));
     expect(deleteTag).toHaveBeenCalledWith('t1');
   });
+
+  it('on the phone says rules need the AI endpoint, not that they run on this Mac', async () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
+    mockDaemonCall.mockRejectedValue(new Error('AI_NOT_CONFIGURED'));
+    try {
+      render(<AutoTagSettings />);
+      expect(screen.getByText(/On the phone a rule runs on the AI endpoint/)).toBeTruthy();
+      expect(screen.queryByText(/on this Mac/)).toBeNull();
+      fireEvent.click(screen.getByText('New rule'));
+      fireEvent.change(document.querySelector('textarea'), { target: { value: 'Receipts' } });
+      await act(async () => { fireEvent.click(screen.getByText('Preview')); });
+      expect(screen.getByText('Set an endpoint URL in Settings > AI first.')).toBeTruthy();
+    } finally { vi.unstubAllEnvs(); }
+  });
 });

@@ -40,7 +40,7 @@ const cases = [
   ['auto_tags.create', { rule: { name: 'n' } }, 'mobile.autoTags.create', { rule: { name: 'n' } }, { rule: { id: 'r' }, rules: [] }, { id: 'r' }],
   ['auto_tags.update', { id: 'r', rule: { name: 'n' } }, 'mobile.autoTags.update', { id: 'r', rule: { name: 'n' } }, { rule: { id: 'r' }, rules: [] }, { id: 'r' }],
   ['auto_tags.preview', { accountId: 'a', provider: null, limit: 5, ruleId: 'r' }, 'mobile.autoTags.preview', { accountId: 'a', limit: 5, ruleId: 'r' }, { candidates: [] }, { candidates: [] }],
-  ['auto_tags.backfill', { ruleId: 'r', accountId: 'a', provider: null, limit: 5 }, 'mobile.autoTags.backfill', { ruleId: 'r', accountId: 'a', limit: 5 }, { batchId: 'b' }, { batchId: 'b' }],
+  ['auto_tags.backfill', { ruleId: 'r', accountId: 'a', provider: null, limit: 5 }, 'mobile.autoTags.backfill', { ruleId: 'r', accountId: 'a', limit: 5 }, { batchId: 'b' }, { batchId: 'b', done: false }],
   ['views.suggest_senders', { prefix: 'a', accounts: ['a'], limit: 8 }, 'mobile.views.suggestSenders', { prefix: 'a', accounts: ['a'], limit: 8 }, { senders: [{ address: 'x' }] }, [{ address: 'x' }]],
   ['views.suggest_terms', { prefix: 'a', accounts: ['a'], offset: 0, limit: 20 }, 'mobile.views.suggestTerms', { prefix: 'a', accounts: ['a'], offset: 0, limit: 20 }, { terms: [{ term: 'x' }] }, [{ term: 'x' }]],
   ['follow_up.list', {}, 'mobile.followup.list', {}, { items: [{ id: 'f' }] }, [{ id: 'f' }]],
@@ -477,4 +477,12 @@ it('answers a saved folder list from the engine', async () => {
   const calls = rpc.mock.calls.length;
   await saveMailboxes('b', [{ path: 'INBOX' }]);
   expect(rpc.mock.calls.length).toBe(calls);
+});
+
+// With no AI endpoint the engine checks nothing: the page said "No matches in the last 200 messages".
+it('tells the Auto Tags page why a rule was not checked', async () => {
+  for (const method of ['auto_tags.preview', 'auto_tags.backfill']) {
+    rpc.mockResolvedValueOnce({ ok: false, code: 'AI_NOT_CONFIGURED' });
+    await expect(daemonCall(method, { ruleId: 'r', accountId: 'a' })).rejects.toThrow('AI_NOT_CONFIGURED');
+  }
 });

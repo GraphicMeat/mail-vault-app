@@ -70,6 +70,8 @@ export function AutoTagSettings() {
       onCreateTag={createTag} onPreview={previewRule} onBackfill={runBackfill} onUndo={undoBackfill}
       providerFor={providerFor} currentProvider={() => currentProvider()}
       errorText={e => aiErrorText(e, t, e?.message || String(e))}
+      // The phone has no on-device model: a rule there runs on the endpoint of Settings > AI.
+      {...(import.meta.env.ARIA_PHONE && { intro: t('mobile.autoTag.intro'), allowRemoteHint: t('mobile.autoTag.allowRemoteHint') })}
       renderRemoteConfirm={({ open, text, onCancel, onConfirm }) => (
         <AiContextPreview open={open} text={text} provider={currentProvider()} onCancel={onCancel} onConfirm={onConfirm} />
       )} />

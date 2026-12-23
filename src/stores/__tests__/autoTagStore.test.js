@@ -140,4 +140,33 @@ describe('autoTagStore', () => {
 
     expect(useTagStore.getState().byRow[row]).toBeUndefined();
   });
+
+  // The phone's engine answers at once and works on: the readout said "done, 0 of 0".
+  it('a run the engine only queued is not done until its last event says so', async () => {
+    const run = () => useAutoTagStore.getState().backfills.r1;
+    mockDaemonCall.mockResolvedValueOnce({ batchId: 'b1', done: false });
+    await useAutoTagStore.getState().backfill({ ruleId: 'r1', accountId: 'a1' });
+    expect(run().done).toBe(false);
+    // The engine can finish before its answer arrives.
+    mockDaemonCall.mockImplementationOnce(async () => {
+      useAutoTagStore.getState().applyComplete({ batchId: 'b2', ruleId: 'r1', processed: 5, total: 5, matched: 2, assigned: 2 });
+      return { batchId: 'b2', done: false };
+    });
+    await useAutoTagStore.getState().backfill({ ruleId: 'r1', accountId: 'a1' });
+    expect(run()).toMatchObject({ done: true, assigned: 2 });
+  });
+
+  it('follows the phone engine\'s progress', async () => {
+    const handlers = {};
+    vi.doMock('../../services/listenTo.js', () => ({ listenTo: async (event, cb) => { handlers[event] = cb; } }));
+    vi.resetModules();
+    const fresh = await import('../autoTagStore');
+    mockDaemonCall.mockResolvedValue([]);
+    fresh.initAutoTags();
+    const run = () => fresh.useAutoTagStore.getState().backfills.r1;
+    handlers['mobile.autoTags.progress']({ batchId: 'b', ruleId: 'r1', processed: 1, total: 3, matched: 1, done: false });
+    expect(run()).toMatchObject({ processed: 1, done: false });
+    handlers['mobile.autoTags.progress']({ batchId: 'b', ruleId: 'r1', processed: 3, total: 3, matched: 1, assigned: 1, done: true });
+    expect(run()).toMatchObject({ processed: 3, done: true });
+  });
 });
