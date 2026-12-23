@@ -13,17 +13,20 @@ import { DesktopViewEnv } from './DesktopViewEnv';
 import { FontOptionsView, TextSettingsView, TextSizeChoiceView } from './views/TextSettingsView';
 
 // The downloaded families as font choices, the one in use among them even while it is missing.
+// `missing`: that family, once the list has been read and does not hold it.
 function useDownloadedFonts(value) {
   const installed = useFontStore(s => s.installed);
-  useEffect(() => { void refreshFonts(); }, []);
+  const [listed, setListed] = useState(false);
+  useEffect(() => { void refreshFonts().then(answer => setListed(!!answer)); }, []);
   const current = downloadedFamilyOf(value);
-  const families = current && !installed.includes(current) ? [...installed, current] : installed;
-  return families.map(family => ({ id: downloadedFontId(family), family }));
+  const absent = current && !installed.includes(current) ? current : null;
+  const families = absent ? [...installed, absent] : installed;
+  return { downloaded: families.map(family => ({ id: downloadedFontId(family), family })), missing: listed ? absent : null };
 }
 
 /** Desktop's font choices: the bundled fonts and the downloaded families (fontService). */
 export function FontOptions({ value, onChange }) {
-  const downloaded = useDownloadedFonts(value);
+  const { downloaded } = useDownloadedFonts(value);
   return <DesktopViewEnv>
     <FontOptionsView fonts={APP_FONTS} fontStack={fontStack} value={value} onChange={onChange} downloaded={downloaded} />
   </DesktopViewEnv>;
@@ -58,7 +61,7 @@ export function TextSettings() {
   const removed = family => {
     if (useSettingsStore.getState().appFont === downloadedFontId(family)) setAppFont(DEFAULT_APP_FONT);
   };
-  const downloaded = useDownloadedFonts(appFont);
+  const { downloaded, missing } = useDownloadedFonts(appFont);
   return (
     <DesktopViewEnv>
       <TextSettingsView textScale={textScale} onTextScale={setTextScale} scales={TEXT_SCALES}
@@ -75,6 +78,13 @@ export function TextSettings() {
             </Button>
             <p className="text-xs text-mail-text-muted">{t('settings.text.moreFontsNote')}</p>
             <FontTrackingNote />
+            {/* A font settings from another device named: here only once asked for. */}
+            {missing && !(chosen && (progress || errorCode)) && (
+              <p data-testid="font-download-status" role="status" className="flex items-center gap-1.5 text-xs text-mail-text-muted">
+                <span className="font-medium">{missing}</span>
+                <Button variant="link" size="xs" onClick={() => { setChosen(missing); void pick(missing); }}>{t('email.attachments.download')}</Button>
+              </p>
+            )}
             {chosen && (progress || errorCode) && (
               <p data-testid="font-download-status" role="status" className={`flex items-center gap-1.5 text-xs ${progress ? 'text-mail-text-muted' : 'text-mail-danger'}`}>
                 {progress && <Loader2 size={12} className="animate-spin" aria-hidden="true" />}

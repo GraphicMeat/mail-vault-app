@@ -204,19 +204,19 @@ describe('Text settings with Google Fonts', () => {
     await waitFor(() => expect(screen.queryByTestId('font-download-status')).toBeNull());
   });
 
-  // Settings brought from another device: nothing goes to Google before a click.
-  it('offers the download of a font this device does not hold, and starts it on the click', async () => {
-    useSettingsStore.setState({ appFont: 'google:Roboto' });
+  // Settings brought from another device: nothing goes to the provider before a click.
+  it.each([['google:Roboto', 'Roboto'], ['nerd:Hack Nerd Font', 'Hack Nerd Font']])('offers the download of %s when this device does not hold it, and starts it on the click', async (id, family) => {
+    useSettingsStore.setState({ appFont: id });
     render(<AppearanceSettings initialSection="text" />);
     const status = await screen.findByTestId('font-download-status');
-    expect(status.textContent).toContain('Roboto');
+    expect(status.textContent).toContain(family);
     expect(daemonCall).not.toHaveBeenCalledWith('fonts.download', expect.anything());
     fireEvent.click(within(status).getByRole('button', { name: t('email.attachments.download') }));
-    await waitFor(() => expect(daemonCall).toHaveBeenCalledWith('fonts.download', { family: 'Roboto' }));
+    await waitFor(() => expect(daemonCall).toHaveBeenCalledWith('fonts.download', { family }));
     expect(screen.getByTestId('font-download-status').textContent).toContain(t('fonts.picker.downloading'));
-    fire('font-download', { family: 'Roboto', state: 'ready' });
+    fire('font-download', { family, state: 'ready' });
     await waitFor(() => expect(screen.queryByTestId('font-download-status')).toBeNull());
-    expect(useSettingsStore.getState().appFont).toBe('google:Roboto');
+    expect(useSettingsStore.getState().appFont).toBe(id);
   });
 
   it('goes back to the default font when the current one is removed', async () => {

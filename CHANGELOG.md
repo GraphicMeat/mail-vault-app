@@ -6,7 +6,6 @@
 - New: Nerd Fonts for the app font. Settings > Appearance > Text > More fonts now has two providers, Google Fonts and Nerd Fonts: 71 coding fonts with icons added, each shown with the font it is made from and its license. The one you choose is downloaded once from the Nerd Fonts project on GitHub and kept on this computer with its license.
 - New: preview a font before choosing it. Preview in More fonts shows an email from the message list in that font, under its name. A previewed font is not added to your fonts and is deleted after a week, unless you choose it.
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
-- Fixed: opening a folder, or the first check after launch, showed its newest mail only once the whole check had ended, up to a minute later in a large mailbox. The newest mail now shows first and the rest of the check follows.
 - Clicking a new-mail notification still opens the email, and when a saved view holds that email the list and the sidebar now go to that view, with the email selected and scrolled into sight.
 - Fixed: on a phone, tapping a notification while MailVault was already open did nothing until you left the app and came back.
 - Fixed: opening a folder, or the first check after launch, showed its newest mail only once the whole check had ended, up to a minute later in a large mailbox. The newest mail now shows first and the rest of the check follows, on the phone too, and never waits for older mail to be read.
@@ -34,7 +33,7 @@
 - Fixed: a setting's name belongs to its menu or field again, so a click on it reaches the control.
 - Fixed: an email whose own layout is set to the height of its window shows whole, not in a short box with a scrollbar.
 - Fixed: on a phone, Try again was ignored for a few seconds when the last attempt was still failing.
-- Fixed: when settings from another device name a Google Font this one does not have, Settings > Appearance > Text now says so and offers the download. Nothing is fetched from Google until you ask.
+- Fixed: when settings from another device name a Google Font or Nerd Font this one does not have, Settings > Appearance > Text now says so and offers the download. Nothing is fetched until you ask.
 - Fixed: an email that is only in your vault left the list for a moment while the folder was read again, and an "All" picked in that moment did not select it.
 - Fixed: marking emails read in a saved view while it refreshed could show them unread again.
 - Fixed: Delete everywhere said a copy was kept, and went on listing it, when the server no longer had that copy.
