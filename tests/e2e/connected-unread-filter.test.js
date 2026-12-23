@@ -14,6 +14,8 @@
 
 import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { setListSwitch, listChips } from './listTools.js';
+import { listRows, toggleRows, clearSelection } from './listRows.js';
+import { clickSelectionAction } from './selectionBar.js';
 
 describe('Unread-only filter', function () {
   this.timeout(120_000);
@@ -40,6 +42,15 @@ describe('Unread-only filter', function () {
     await waitForEmails();
     // A launch opens All Inboxes; the fixtures are in luke's INBOX.
     await switchToFolder('luke@mock.test', 'INBOX');
+    // The run shares one app: the specs before this one read whatever tops the
+    // list, so this one marks its own unread message instead of counting on it.
+    const { subject } = (await listRows())[0];
+    await clearSelection();
+    expect(await toggleRows(subject)).toBe(1);
+    expect(await clickSelectionAction('markUnread')).toBe(true);
+    await clearSelection();
+    await browser.waitUntil(async () => (await countRows()).unread > 0,
+      { timeout: 10_000, interval: 200, timeoutMsg: `"${subject}" never showed as unread` });
   });
 
   it('starts off, with read and unread mail both on screen', async function () {
