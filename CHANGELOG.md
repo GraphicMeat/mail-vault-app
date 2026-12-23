@@ -19,7 +19,9 @@
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
 - iPhone Duo: writing a message on the open screen keeps its fields clear of the clock, and Close and Minimize are no longer hidden behind the formatting bar
 - iPhone Duo: a minimized message no longer covers the Compose button
-- iPhone Duo: the message list and the open email stop short of the clock
+- iPhone Duo: the message list, the open email, Notes and Insights stop short of the clock
+- iPhone Duo: a swipe back in an email that fills the open screen brings the list back
+- A quick double tap on Compose opens one new message, not two
 - iPhone Duo: Settings on the open screen shows its rows in cards, as the folded one does, and Unsubscribe lists no longer break words in two
 - With Reduce Motion on, a menu or the action wheel opened near a screen edge stays on screen; it was moved twice and ran off the other side
 - Phone: Settings, Data Usage shows what each account downloaded and uploaded instead of an error, and its daily limits warn and pause offline downloads.

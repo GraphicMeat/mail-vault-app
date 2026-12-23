@@ -271,7 +271,7 @@ export function DuoBar({
               icon={!splitMail ? ChevronLeft : expanded ? Minimize2 : Maximize2}
               label={backLabel}
               data-testid="duo-expand"
-              data-nav-back={splitMail ? undefined : ''}
+              data-nav-back={splitMail && !expanded ? undefined : ''}
               onClick={() => (splitMail ? setWide(!expanded) : back())}
             />
           )}

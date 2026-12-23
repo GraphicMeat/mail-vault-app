@@ -650,8 +650,17 @@ async function checkFolding(browser, url) {
     await page.locator('.quick-actions-radial').waitFor({ state: 'hidden' });
 
     // A letter being written keeps its text and its buttons through a fold, both ways.
-    await page.getByTestId('duo-compose').tap();
-    await page.getByTestId('compose-subject').fill('Half written');
+    // Two quick taps are one new message, the first time too, while its code still loads.
+    await page.getByTestId('duo-compose').dblclick();
+    const opened = page.getByTestId('compose-subject');
+    await opened.first().waitFor();
+    await page.waitForTimeout(300);
+    check(await opened.count() === 1, `Two taps on Compose opened ${await opened.count()} messages`);
+    while (await opened.count() > 1) {
+      await page.getByTestId('compose-close').last().evaluate((el) => el.click());
+      await page.waitForTimeout(300);
+    }
+    await opened.fill('Half written');
     for (const posture of ['open', 'openUpright', 'closedSide', 'closed', 'open']) {
       await fold(posture);
       assert.equal(await page.getByTestId('compose-subject').inputValue(), 'Half written');
@@ -681,6 +690,41 @@ async function checkFolding(browser, url) {
       const strip = await bounds(page.locator('.duo-rail'));
       check(bubble.x >= 0 && bubble.right <= strip.x, `${posture}: the minimized letter ends at ${bubble.right}, over the strip at ${strip.x}`);
     }
+
+    // An email over the whole open screen: a swipe back brings the list, the email stays.
+    await fold('open');
+    await page.getByTestId('email-row').first().tap();
+    await page.getByTestId('duo-expand').tap();
+    await page.locator('[data-mail-list]').waitFor({ state: 'hidden' });
+    const swiped = await swipeBack(page, 3, 300).then(() => true, () => false);
+    check(swiped && await page.locator('[data-mail-list]').isVisible(), 'A swipe back left the expanded email in place');
+    check(await page.locator('[data-mail-reader]').isVisible(), 'A swipe back closed the email instead');
+    await fold('closed');
+    await page.getByTestId('duo-expand').tap();
+    await page.locator('.duo-folders').waitFor();
+
+    // The pages with a top bar of their own: what is under it keeps clear of the clock too.
+    await page.evaluate(async () => (await window.loadSettingsStore()).useSettingsStore.setState({ sidebarHidden: {} }));
+    for (const name of ['notes', 'insights']) {
+      await fold('closed');
+      await page.locator('.duo-folders, .compact-actions [aria-haspopup="dialog"]').first().tap();
+      await page.locator('.compact-drawer').getByTestId(`open-${name}`).tap();
+      await page.locator('.compact-drawer').waitFor({ state: 'hidden' });
+      const refresh = page.getByTestId(`${name}-refresh`);
+      await refresh.waitFor();
+      for (const posture of ['closed', 'open', 'openUpright']) {
+        await fold(posture);
+        const { width } = FOLDABLE[posture];
+        const box = await bounds(refresh);
+        check(box.y > clock || box.right <= width - 84, `${posture}: Refresh of ${name} runs under the clock, to ${box.right}`);
+        const gear = await bounds(page.locator('.compact-actions').getByRole('button', { name: 'Settings' }));
+        check(gear.right <= width - 84 && gear.right > width - 84 - 60, `${posture}: the top bar of ${name} ends at ${gear.right}`);
+      }
+    }
+    await fold('closed');
+    await page.locator('.compact-actions [aria-haspopup="dialog"]').tap();
+    await page.locator('.compact-drawer [aria-label="Work"] .sidebar-group-open').tap();
+    await page.locator('.duo-rail').waitFor();
 
     // Settings looks the same open as folded: its rows in cards, no word broken in two.
     const settings = page.getByTestId('settings-page');
@@ -717,6 +761,21 @@ async function checkFolding(browser, url) {
         el.getBoundingClientRect().right <= el.parentElement.getBoundingClientRect().right), `${posture}: the table is wider than its card`);
       await back();
     }
+
+    // No account yet: no top bar, so no piece of one in the rail either.
+    const empty = await context.newPage();
+    await empty.addInitScript(() => {
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+      let shell;
+      Object.defineProperty(window, '__TAURI__', { configurable: true, get: () => shell, set(value) {
+        shell = value;
+        const { invoke } = value.core;
+        value.core.invoke = async (command, args) => (args?.method === 'mobile.accounts.list' ? { accounts: [] } : invoke(command, args));
+      } });
+    });
+    await empty.goto(url);
+    await empty.getByRole('button', { name: 'Add Your First Account' }).waitFor();
+    check(!(await empty.locator('#root').evaluate((el) => getComputedStyle(el).backgroundSize)).includes('84px'), 'The welcome screen draws a top bar in the rail');
     assert.deepEqual(failures, []);
     console.log('Passed phone folding');
   } finally {

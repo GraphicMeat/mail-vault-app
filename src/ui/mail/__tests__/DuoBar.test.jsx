@@ -62,8 +62,11 @@ afterEach(() => {
 it('expands, restores the list, composes, and uses Back on the cover screen', () => {
   const handlers = props();
   const view = render(<DuoBar {...handlers} />);
+  // Beside the list there is nothing to go back to; expanded, a swipe back brings the list.
+  expect(screen.getByTestId('duo-expand').hasAttribute('data-nav-back')).toBe(false);
   fireEvent.click(screen.getByTestId('duo-expand'));
   expect(screen.getByTestId('duo-expand').getAttribute('aria-label')).toBe('Show message list');
+  expect(screen.getByTestId('duo-expand').hasAttribute('data-nav-back')).toBe(true);
   expect(document.querySelector('.duo-folders')).toBeNull();
   fireEvent.click(screen.getByTestId('duo-expand'));
   fireEvent.click(document.querySelector('.duo-folders'));
