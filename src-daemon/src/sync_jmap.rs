@@ -576,7 +576,7 @@ async fn custody_write<T: Send + 'static>(
     let original = stamp.clone();
     blocking(move || {
         let _lease = strict_hash.as_ref().map(|hash|
-            crate::sync_observation::source_lease(&st, &original, hash)).transpose()?;
+            crate::sync_observation::source_lease_waiting(&st, &original, hash)).transpose()?;
         let _permit = st.account_lifecycle.try_commit(std::slice::from_ref(&original))
             .map_err(|_| "errors.keychainBusy".to_owned())?;
         with_vault_write(&st, |_| crate::custody::with_conn(&st, f))

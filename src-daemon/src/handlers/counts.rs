@@ -425,7 +425,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, params: Value, id: Value) ->
                 persisted(&state,&mut value,&affected)?;
                 let mut leases=Vec::new();
                 for origin in &origins {
-                    leases.push(crate::sync_observation::source_lease(&state,&origin.original,&origin.hash)?);
+                    leases.push(crate::sync_observation::source_lease_waiting(&state,&origin.original,&origin.hash)?);
                     let _commit=state.account_lifecycle.try_commit(std::slice::from_ref(&origin.original))
                         .map_err(|_| "errors.bulkIdentityChanged")?;
                 }

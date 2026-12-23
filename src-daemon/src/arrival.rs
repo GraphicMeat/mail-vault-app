@@ -44,7 +44,7 @@ fn prepare_one(state: &DaemonState, change: &ChangeRecord,
     let source = change.source.as_ref()?;
     // This short lease stays in the actual blocking preparation child through
     // the native owner check and bounded claim.
-    let lease = crate::sync_observation::source_lease(state,
+    let lease = crate::sync_observation::source_lease_waiting(state,
         &source.original, &source.origin_hash).ok()?;
     prepare_one_under_lease(state, change, code_eligible, wake_reference, &lease)
 }
@@ -217,7 +217,7 @@ struct CodeChild {
 
 fn valid_source(state: &DaemonState, source: &SourceKey, uid: u32,
     message_id: Option<&str>) -> Result<(), String> {
-    let _lease = crate::sync_observation::source_lease(state, &source.original, &source.origin_hash)?;
+    let _lease = crate::sync_observation::source_lease_waiting(state, &source.original, &source.origin_hash)?;
     let owner = source.cache_owner.as_ref().ok_or("errors.bulkIdentityUncertain")?;
     crate::custody::with_conn(state, |conn| {
         if cache::native_identity(conn, &source.account_id, &source.mailbox)?.as_ref() != Some(owner) {
@@ -261,7 +261,7 @@ async fn emit_if_current(state: &Arc<DaemonState>, child: &CodeChild,
 
 fn remember_original(state: &DaemonState, source: &SourceKey, uid: u32,
     raw: Vec<u8>) -> Result<(), String> {
-    let _lease = crate::sync_observation::source_lease(state,
+    let _lease = crate::sync_observation::source_lease_waiting(state,
         &source.original, &source.origin_hash)?;
     let owner = source.cache_owner.as_ref().ok_or("errors.bulkIdentityUncertain")?;
     crate::custody::with_conn(state, |conn| {
@@ -419,7 +419,7 @@ pub(crate) async fn prepare_local_wake(state: &Arc<DaemonState>, snooze_id: &str
         tokio::task::spawn_blocking(move || {
             let source = proof.source;
             let owner = source.cache_owner.as_ref().ok_or("stale-source")?;
-            let _lease = crate::sync_observation::source_lease(&state,
+            let _lease = crate::sync_observation::source_lease_waiting(&state,
                 &source.original, &source.origin_hash).map_err(|_| "stale-source")?;
             let uid = crate::custody::with_conn(&state, |conn| {
                 if cache::native_identity(conn, &source.account_id, &source.mailbox)?.as_ref() != Some(owner) {

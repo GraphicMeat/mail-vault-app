@@ -2339,7 +2339,7 @@ pub(crate) async fn cache_io_strict<T: Send + 'static>(
     let hash = expected_hash.to_owned();
     tokio::task::spawn_blocking(move || {
         let original = ctx.stamp.as_ref().map_err(|_| "errors.keychainBusy".to_owned())?;
-        let _lease = crate::sync_observation::source_lease(&state, original, &hash)?;
+        let _lease = crate::sync_observation::source_lease_waiting(&state, original, &hash)?;
         ctx.owned = Some(ctx.commit()?);
         f(ctx)
     }).await.map_err(|e| format!("cache task failed: {e}"))?

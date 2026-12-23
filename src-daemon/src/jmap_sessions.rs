@@ -353,7 +353,7 @@ impl AccountJmap {
         tokio::task::spawn_blocking(move || {
             let _owner = owner;
             let _lease = strict.as_ref().map(|(hash, _, _)|
-                crate::sync_observation::source_lease(&state, &original, hash)).transpose()?;
+                crate::sync_observation::source_lease_waiting(&state, &original, hash)).transpose()?;
             let _permit = state.account_lifecycle.try_commit(&[original])
                 .map_err(|_| "errors.keychainBusy".to_owned())?;
             with_vault_write(&state, |root| {

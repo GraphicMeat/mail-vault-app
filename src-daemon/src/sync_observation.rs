@@ -331,13 +331,13 @@ pub(crate) fn source_lease(state: &DaemonState, original: &AccountStamp,
     Ok(lease)
 }
 
-/// How long a downloaded body waits for the account's other writers.
+/// How long one writer or reader of an account waits for the others.
 const LEASE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// [`source_lease`] for a writer that holds a body it has downloaded: another holder
-/// (a publishing sync, an events poll, the next body) keeps the account for a moment,
-/// and giving up would mean downloading the body again. Blocks its thread, so for
-/// background writers only; an account that is closing is not waited for.
+/// [`source_lease`] for work nobody asks for again: another holder (a publishing sync, an events
+/// poll, a body being filed) keeps the account for a moment, and giving up there would lose an
+/// unread count, a banner or a refresh, or mean downloading a body twice. Blocks its thread, so
+/// for blocking children only; an account that is closing is not waited for.
 pub(crate) fn source_lease_waiting(state: &DaemonState, original: &AccountStamp,
     expected_hash: &str) -> Result<AccountLease, String> {
     let until = std::time::Instant::now() + LEASE_WAIT;
@@ -439,7 +439,7 @@ pub(crate) async fn publish_sources(state: &Arc<DaemonState>, evidence: &TicketE
     let state = Arc::clone(state);
     let evidence = evidence.clone();
     blocking(move || {
-        let _lease = source_lease(&state, &evidence.original, &evidence.origin_hash)?;
+        let _lease = source_lease_waiting(&state, &evidence.original, &evidence.origin_hash)?;
         crate::custody::with_conn(&state, |conn| {
             for (source, _, _) in &changes {
                 if source.account_id != evidence.original.id()

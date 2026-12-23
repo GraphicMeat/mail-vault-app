@@ -4304,6 +4304,96 @@ mod tests {
                 "W4S4_FEED_LEASE_RED: a valid published record cannot disappear merely because its publisher still held the short lease: {body:?}");
         }
 
+        /// A body being filed, a publication or an events poll holds the account for a moment. An
+        /// unread count that met one was refused and never asked again: the badge kept its old number.
+        #[tokio::test]
+        async fn an_unread_count_waits_for_an_account_that_is_busy_for_a_moment() {
+            let _gate = crate::handlers::counts::serialize_cache_gate_for_test();
+            let _env_lock = crate::credentials::test_env_lock().lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let _env = CredentialsEnv::capture();
+            let dir = tempfile::tempdir().unwrap();
+            let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
+            let state = DaemonState::for_test(dir.path().to_path_buf(), dir.path().to_path_buf(), true);
+            bind_account(&state, &server);
+            let original = state.account_lifecycle.capture("acc1").unwrap();
+            let origin = crate::sync_observation::origin(&state, original).await.unwrap();
+            let lease = crate::sync_observation::source_lease(&state, &origin.original, &origin.hash).unwrap();
+            let asking = Arc::clone(&state);
+            let count = tokio::spawn(async move {
+                boxed_request(&asking, req("counts.unread", json!({
+                    "op":"shift","sign":-1,"mode":"unreadOnly","baseline":{"acc1":251},
+                    "entries":[{"accountId":"acc1","mailbox":"INBOX","row":{"uid":501,"flags":[]}}],
+                    "projection":{"snoozes":[],"followUps":[],"autoTagRules":[],"tagsByRow":{}},
+                    "presentation":{"accounts":[{"id":"acc1","name":"One"}],"hiddenAccounts":{},"displayNames":{},"accountOrder":["acc1"]},
+                }))).await
+            });
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            drop(lease);
+            let answer = count.await.unwrap();
+            assert!(answer.error.is_none(), "{:?}", answer.error);
+            assert_eq!(answer.result.unwrap()["counts"], json!({"acc1":250}));
+        }
+
+        /// And its banner was dropped for good: the claim is only tried once.
+        #[tokio::test]
+        async fn a_banner_waits_for_an_account_that_is_busy_for_a_moment() {
+            let _env_lock = crate::credentials::test_env_lock().lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let _env = CredentialsEnv::capture();
+            let dir = tempfile::tempdir().unwrap();
+            let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
+            let state = DaemonState::for_test(dir.path().to_path_buf(), dir.path().to_path_buf(), true);
+            let account = bind_account(&state, &server);
+            seed_refresh_imap(&state, account).await;
+            append_refresh_imap(&server, "While a body is filed");
+            let since = state.sync_engine.change_gen();
+            let accepted = boxed_request(&state, req("sync.refresh", json!({
+                "requestId":"busy-banner", "accountId":"acc1", "mailbox":"INBOX", "reason":"manual",
+            }))).await;
+            assert!(accepted.error.is_none(), "{:?}", accepted.error);
+            terminal_refresh(&state, "busy-banner").await;
+            let (_, changes) = state.sync_engine.wait_changes(since, 0).await;
+            let source = changes.iter().find(|change| !change.arrival_uids.is_empty())
+                .and_then(|change| change.source.clone()).expect("the arrival was told");
+            let lease = crate::sync_observation::source_lease(&state, &source.original, &source.origin_hash).unwrap();
+            let preparing = {
+                let state = Arc::clone(&state);
+                tokio::spawn(async move { crate::arrival::prepare_changes(&state, &changes).await })
+            };
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            drop(lease);
+            assert_eq!(preparing.await.unwrap().len(), 1);
+        }
+
+        /// The same moment at the end of a refresh failed it, and marked the account as failing.
+        #[tokio::test]
+        async fn a_refresh_waits_to_publish_while_the_account_is_busy_for_a_moment() {
+            let _env_lock = crate::credentials::test_env_lock().lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let _env = CredentialsEnv::capture();
+            let dir = tempfile::tempdir().unwrap();
+            let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
+            let state = DaemonState::for_test(dir.path().to_path_buf(), dir.path().to_path_buf(), true);
+            let account = bind_account(&state, &server);
+            seed_refresh_imap(&state, account).await;
+            append_refresh_imap(&server, "While a body is filed");
+            let original = state.account_lifecycle.capture("acc1").unwrap();
+            let origin = crate::sync_observation::origin(&state, original).await.unwrap();
+            let (reached, release) = crate::refresh_worker::test_hold_before_publication(&state);
+            let accepted = boxed_request(&state, req("sync.refresh", json!({
+                "requestId":"while-busy", "accountId":"acc1", "mailbox":"INBOX", "reason":"manual",
+            }))).await;
+            assert!(accepted.error.is_none(), "{:?}", accepted.error);
+            reached.await.unwrap();
+            let lease = crate::sync_observation::source_lease(&state, &origin.original, &origin.hash).unwrap();
+            release.send(()).unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+            drop(lease);
+            let receipt = terminal_refresh(&state, "while-busy").await;
+            assert_eq!(receipt["status"], "complete", "{receipt:?}");
+        }
+
         #[tokio::test]
         async fn s4_persistent_a_lease_keeps_cursor_for_a_and_b_after_release() {
             let dir = tempfile::tempdir().unwrap();
