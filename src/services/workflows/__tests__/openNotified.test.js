@@ -227,4 +227,40 @@ describe('openNotified', () => {
       expect(mail().selectEmail).toHaveBeenCalledTimes(1);
     });
   });
+
+  // The view reads page after page toward the mail; the person does not wait for it.
+  describe('while the view is read on toward the mail', () => {
+    let next;
+    beforeEach(() => {
+      const [first, last] = [{ available: true, rows: [row(9)], total: 2, cursor: [1] }, { available: true, rows: [row(7)], total: 2, cursor: null }];
+      daemonCall.mockImplementation((method, p) => {
+        if (method === 'views.holding') return Promise.resolve(holding[0]);
+        if (method === 'views.evaluate') return p.cursor ? new Promise(resolve => { next = () => resolve(last); }) : Promise.resolve(first);
+        return Promise.resolve({ available: true, folders: [] });
+      });
+      next = null;
+    });
+    const midway = async meanwhile => {
+      const open = openNotified(target);
+      await vi.waitFor(() => expect(next).toBeTruthy());
+      meanwhile();
+      next();
+      await open;
+    };
+
+    it('leaves the mail the person opened there open', async () => {
+      await midway(() => useMailStore.setState({ selectedEmailId: 'a1:INBOX:9' }));
+      expect(mail().selectedEmailId).toBe('a1:INBOX:9');
+      expect(mail().selectEmail).not.toHaveBeenCalled();
+      expect(useViewStore.getState()).toMatchObject({ activeViewId: 'v1', reveal: null });
+    });
+
+    it('leaves a search the person typed over the view', async () => {
+      await midway(() => useSearchStore.setState({ searchQuery: 'invoice' }));
+      expect(useSearchStore.getState().searchQuery).toBe('invoice');
+      expect(mail().selectEmail).not.toHaveBeenCalled();
+      expect(mail().activateAccount).not.toHaveBeenCalled();
+      expect(useViewStore.getState().activeViewId).toBe('v1');
+    });
+  });
 });

@@ -81,9 +81,13 @@ async function openInView(target, { viewIds: [viewId], messageId }, current) {
   const onScreen = views().activeViewId === viewId && !views().loading && !useSearchStore.getState().searchQuery?.trim();
   let row = onScreen ? find() : null;
   if (!row) {
-    const shown = await views().openView(viewId, { folder: null });
-    // Another place opened meanwhile: that is where the person wants to be.
-    const moved = () => !current() || views().activeViewId !== viewId;
+    const opening = views().openView(viewId, { folder: null });
+    // Read once the view closed what was open: any other mail open after it is one the person opened.
+    const { selectedEmailId } = useMailStore.getState();
+    // Another place, mail, folder of the view or search meanwhile: that is where the person wants to be.
+    const moved = () => !current() || views().activeViewId !== viewId || views().activeFolderKey !== null
+      || useMailStore.getState().selectedEmailId !== selectedEmailId || !!useSearchStore.getState().searchQuery?.trim();
+    const shown = await opening;
     if (moved()) return true;
     if (!shown) return false;
     for (row = find(); !row && views().moreCursor; row = find()) {
