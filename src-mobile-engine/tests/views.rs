@@ -475,6 +475,35 @@ fn a_message_in_two_folders_counts_once() {
     assert_eq!((&counts["counts"]["v"], &counts["unread"]["v"]), (&json!(4), &json!(3)), "{counts}");
 }
 
+/// Gmail takes a deleted message out of every label at once: no copy steps in for it. A moved one
+/// stays in the mailbox, and on another server a copy is a message of its own.
+#[test]
+fn no_label_copy_steps_in_for_a_deleted_gmail_message() {
+    for (host, kind, listed) in [("imap.gmail.com", "delete", vec![]), ("imap.gmail.com", "move", vec![11]), ("imap.example.test", "delete", vec![11])] {
+        let (_tmp, e) = seeded_then(
+            &[("acc_a", "imap")],
+            &[("acc_a", "INBOX", None), ("acc_a", "All Mail", None), ("acc_a", "Work", None)],
+            &[
+                ("acc_a", "INBOX", 1, "one", "ann@friends.test", 2, true, false, false, "<one@x>"),
+                ("acc_a", "All Mail", 11, "one", "ann@friends.test", 2, false, false, false, "<one@x>"),
+            ],
+            |c| {
+                c.execute("UPDATE accounts SET imap_host = ?1", [host]).unwrap();
+                c.execute("UPDATE messages SET date_ms = ?1", [now_ms() - DAY]).unwrap();
+            },
+        );
+        // No server to reach: the action stays queued.
+        let mut action = json!({ "accountId": "acc_a", "folder": "INBOX", "uids": [1], "kind": kind });
+        if kind == "move" {
+            action["target"] = json!("Work");
+        }
+        e.rpc("mobile.actions.apply", action).unwrap();
+        let r = eval(&e, json!({ "def": {} }));
+        assert_eq!(uids(&r).into_iter().map(|(_, u)| u).collect::<Vec<_>>(), listed, "{kind} on {host}: {r}");
+        assert_eq!(r["total"], listed.len());
+    }
+}
+
 /// A mail the phone holds from beyond the synced window (found by a search, or aged out) counts off
 /// its folder at once when it is read, like any other.
 #[test]

@@ -48,6 +48,10 @@ pub struct SearchRequest {
     /// app before the index let go of them. Daemon-side only.
     #[serde(skip)]
     pub gone: Vec<(String, String, Vec<u32>)>,
+    /// `(account, message)`: messages to leave out in every folder, deleted on
+    /// a server that takes them out of all of them (Gmail). Daemon-side only.
+    #[serde(skip)]
+    pub gone_messages: Vec<(String, GoneMessage)>,
     pub sender: Option<String>,
     /// The search box's `subject:`: words the subject line holds, in any case.
     /// Never the body or the sender.
@@ -114,6 +118,39 @@ pub struct SearchRequest {
 /// brackets, else the mailbox and uid. Mirrors `app_db::identity::msg_key`.
 pub const MSG_KEY_SQL: &str =
     "COALESCE(NULLIF(trim(m.message_id, '<> '), ''), 'u:' || m.vault_dir || ':' || m.uid)";
+
+/// A deleted message by what its copies in other folders share with it: the
+/// Message-ID (`MSG_KEY_SQL`) with the sender, subject and date, since another
+/// message can claim the Message-ID.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GoneMessage {
+    key: String,
+    from: String,
+    subject: String,
+    date_utc: i64,
+}
+
+/// The rows `uids` of an account's `mailbox` as [`GoneMessage`]s, by uid. One
+/// without a Message-ID has no copy to find.
+pub fn gone_messages(conn: &rusqlite::Connection, account_id: &str, mailbox: &str, uids: &[u32]) -> Result<Vec<(u32, GoneMessage)>, String> {
+    let mut out = Vec::new();
+    let mut stmt = conn
+        .prepare_cached(&format!(
+            "SELECT {MSG_KEY_SQL}, m.from_addr_lc, m.subject_lc, m.date_utc FROM messages m
+             WHERE m.account_id = ?1 AND m.vault_dir = ?2 AND m.uid = ?3 AND trim(m.message_id, '<> ') <> ''"
+        ))
+        .map_err(|e| e.to_string())?;
+    let dir = vault_dir_name(mailbox);
+    for uid in uids {
+        let rows = stmt
+            .query_map(rusqlite::params![account_id, dir, uid], |r| Ok(GoneMessage { key: r.get(0)?, from: r.get(1)?, subject: r.get(2)?, date_utc: r.get(3)? }))
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            out.push((*uid, row.map_err(|e| e.to_string())?));
+        }
+    }
+    Ok(out)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchHit {
@@ -566,6 +603,22 @@ fn where_clause(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<(Str
         clauses.push(format!("NOT (m.account_id = ? AND m.vault_dir = ? AND m.uid IN ({uids}))"));
         args.push(Value::Text(account.clone()));
         args.push(Value::Text(vault_dir_name(mailbox)));
+    }
+    if !req.gone_messages.is_empty() {
+        // A temp table for the same reason as `view_keys`: a delete can name more than SQLite binds.
+        conn.execute_batch(
+            "CREATE TEMP TABLE IF NOT EXISTS view_gone (a TEXT, k TEXT, f TEXT, s TEXT, d INTEGER, PRIMARY KEY (a, k, f, s, d)) WITHOUT ROWID;
+             DELETE FROM view_gone;",
+        )
+        .map_err(|e| e.to_string())?;
+        let mut insert = conn.prepare_cached("INSERT OR IGNORE INTO temp.view_gone VALUES (?1, ?2, ?3, ?4, ?5)").map_err(|e| e.to_string())?;
+        for (account, m) in &req.gone_messages {
+            insert.execute(rusqlite::params![account, m.key, m.from, m.subject, m.date_utc]).map_err(|e| e.to_string())?;
+        }
+        clauses.push(format!(
+            "NOT EXISTS (SELECT 1 FROM temp.view_gone g WHERE g.a = m.account_id AND g.k = {MSG_KEY_SQL} \
+             AND g.f = m.from_addr_lc AND g.s = m.subject_lc AND g.d = m.date_utc)"
+        ));
     }
     if let Some(sender) = req.sender.as_ref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()) {
         // `a && b || c`, the notation the query words use: every name in a

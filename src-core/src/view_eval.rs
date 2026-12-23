@@ -8,7 +8,7 @@
 //! its index lock, and never holds the two at once.
 
 use crate::app_db::{self, views::{self, ViewDef}};
-use crate::search_index::query::SearchRequest;
+use crate::search_index::query::{GoneMessage, SearchRequest};
 use rusqlite::Connection;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
@@ -37,6 +37,10 @@ pub struct ViewAccount {
     /// index still holds. The mail list hides them, so no view counts them.
     #[serde(default)]
     pub gone: HashMap<String, Vec<u32>>,
+    /// Those of them the server took out of every folder (Gmail's labels), so
+    /// no other copy stands in for them. Never read off the app's payload.
+    #[serde(skip)]
+    pub gone_messages: Vec<GoneMessage>,
 }
 
 impl ViewAccount {
@@ -167,6 +171,7 @@ pub fn request_for(def: &ViewDef, account: &ViewAccount, keys: &HashMap<String, 
         sender: def.sender.clone(),
         subject: def.subject.clone(),
         gone: Vec::new(),
+        gone_messages: Vec::new(),
         // "The last N days" and "last month" are resolved now, not when the
         // view was saved.
         date_from,
@@ -229,6 +234,10 @@ pub fn batches<'a>(def: &ViewDef, accounts: &'a [ViewAccount], keys: &HashMap<St
         request.gone = group
             .iter()
             .flat_map(|account| account.gone.iter().map(|(path, uids)| (account.account_id.clone(), path.clone(), uids.clone())))
+            .collect();
+        request.gone_messages = group
+            .iter()
+            .flat_map(|account| account.gone_messages.iter().map(|m| (account.account_id.clone(), m.clone())))
             .collect();
         request.account_ids = group.iter().map(|account| account.account_id.clone()).collect();
     }

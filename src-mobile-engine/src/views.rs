@@ -162,7 +162,9 @@ pub(crate) fn reorder(engine: &Engine, params: Value) -> Result<Value, RpcError>
 /// Every account on the phone as a view runs over it: its address and the addresses it sends as
 /// (its own for "to me" / "not from me"), and its folders by special use (`\Trash`, ...).
 fn accounts(engine: &Engine) -> Result<Vec<ViewAccount>, RpcError> {
-    engine
+    // Account to folder to uids deleted here, not moved.
+    let mut deleted: HashMap<String, HashMap<String, Vec<u32>>> = HashMap::new();
+    let mut accounts = engine
         .read(|c| {
             let rows: Vec<(String, String)> = {
                 let mut st = c.prepare_cached("SELECT id, email FROM accounts ORDER BY id")?;
@@ -173,7 +175,7 @@ fn accounts(engine: &Engine) -> Result<Vec<ViewAccount>, RpcError> {
             let own = crate::account_settings::own_addresses(c, &ids);
             let mut st = c.prepare_cached("SELECT path, special_use FROM folders WHERE account_id = ?1 AND special_use IS NOT NULL")?;
             let mut hidden = c.prepare_cached(
-                "SELECT m.folder, m.uid FROM pending_actions p, json_each(p.uids_json) j
+                "SELECT m.folder, m.uid, p.kind IN ('delete', 'purge') FROM pending_actions p, json_each(p.uids_json) j
                  JOIN messages m ON m.account_id = p.account_id AND m.folder = p.folder AND m.uid = j.value
                  WHERE p.account_id = ?1 AND m.local_deleted = 1",
             )?;
@@ -191,15 +193,33 @@ fn accounts(engine: &Engine) -> Result<Vec<ViewAccount>, RpcError> {
                 // Hidden from the lists the moment it is deleted or moved, while the index keeps it
                 // until the server has done it. Through the queue: `local_deleted` has no index.
                 let mut gone: HashMap<String, Vec<u32>> = HashMap::new();
-                for found in hidden.query_map([&id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?)))? {
-                    let (path, uid) = found?;
+                for found in hidden.query_map([&id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?, r.get::<_, bool>(2)?)))? {
+                    let (path, uid, is_delete) = found?;
+                    if is_delete {
+                        deleted.entry(id.clone()).or_default().entry(path.clone()).or_default().push(uid);
+                    }
                     gone.entry(path).or_default().push(uid);
                 }
                 out.push(ViewAccount { gone, account_id: id, address: email, aliases, known_mailboxes: Vec::new(), special_use, ..ViewAccount::default() });
             }
             Ok(out)
         })
-        .map_err(internal)
+        .map_err(internal)?;
+    // Gmail takes a deleted message out of every label: no copy stands in for it.
+    let shared = engine.shared();
+    for account in &mut accounts {
+        let Some(folders) = deleted.get(&account.account_id) else { continue };
+        if !crate::accounts::load_account(shared, &account.account_id).map_err(internal)?.is_some_and(|row| crate::ai::is_google(&row)) {
+            continue;
+        }
+        let guard = search_index::lock(&shared.search.conn);
+        let Some(c) = guard.as_ref() else { continue };
+        for (path, uids) in folders {
+            let found = query::gone_messages(c, &account.account_id, path, uids).map_err(internal)?;
+            account.gone_messages.extend(found.into_iter().map(|(_, message)| message));
+        }
+    }
+    Ok(accounts)
 }
 
 /// The index's spelling of each of `keys` for `account`: a phone `r:<remote id>` key (a Graph or

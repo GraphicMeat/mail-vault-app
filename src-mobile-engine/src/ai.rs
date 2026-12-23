@@ -117,7 +117,7 @@ impl Config {
 }
 
 /// Whether an account's mail is Google's: Google OAuth, or Gmail's IMAP host (an app password).
-fn is_google(row: &crate::accounts::AccountRow) -> bool {
+pub(crate) fn is_google(row: &crate::accounts::AccountRow) -> bool {
     Provider::Google.owns_account(&json!({
         "authType": row.auth,
         "oauth2Provider": row.provider.clone().unwrap_or_default(),

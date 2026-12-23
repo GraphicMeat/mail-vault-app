@@ -102,6 +102,10 @@ pub struct SearchIndexState {
     pub(crate) destroy_generation: AtomicU64,
     pub(crate) rebuild_pending: AtomicBool,
     pub(crate) interrupt: AtomicBool,
+    /// The deleted messages a view was asked to leave out, by (account, mailbox,
+    /// uid): known here still once the index has dropped their own rows
+    /// (`gone_messages`).
+    gone_seen: Mutex<std::collections::HashMap<(String, String, u32), core::query::GoneMessage>>,
     /// When the user last acted (`is_foreground_method`), as ms since `epoch` + 1; 0 = never.
     pub(crate) last_foreground: AtomicU64,
     epoch: Instant,
@@ -154,6 +158,7 @@ impl SearchIndexState {
             destroy_generation: AtomicU64::new(0),
             rebuild_pending: AtomicBool::new(false),
             interrupt: AtomicBool::new(false),
+            gone_seen: Mutex::default(),
             last_foreground: AtomicU64::new(0),
             epoch: Instant::now(),
             switch: SwitchGuard::default(),
@@ -1032,6 +1037,26 @@ pub fn message_id_twins(
         }
     }
     Ok(out)
+}
+
+/// The messages behind `gone` (mailbox to uids), deleted in the app, as their
+/// other copies are recognized by. One read here before is remembered: its own
+/// row leaves the index sooner than its copies do.
+pub fn gone_messages(st: &SearchIndexState, account_id: &str, gone: &std::collections::HashMap<String, Vec<u32>>) -> Vec<core::query::GoneMessage> {
+    let at = |mailbox: &str, uid: u32| (account_id.to_owned(), mailbox.to_owned(), uid);
+    let mut seen = g(&st.gone_seen);
+    for (mailbox, uids) in gone {
+        let unread: Vec<u32> = uids.iter().copied().filter(|uid| !seen.contains_key(&at(mailbox, *uid))).collect();
+        for chunk in unread.chunks(LOOKUP_UNIT) {
+            let guard = lock(&st.db);
+            let Some(conn) = guard.as_ref() else { break };
+            match core::query::gone_messages(conn, account_id, mailbox, chunk) {
+                Ok(found) => seen.extend(found.into_iter().map(|(uid, m)| (at(mailbox, uid), m))),
+                Err(e) => tracing::warn!("[search-index] deleted messages in {mailbox} not looked up: {e}"),
+            }
+        }
+    }
+    gone.iter().flat_map(|(mailbox, uids)| uids.iter().filter_map(|uid| seen.get(&at(mailbox, *uid)).cloned()).collect::<Vec<_>>()).collect()
 }
 
 /// `Ok` while the index is on and indexing message bodies: the condition

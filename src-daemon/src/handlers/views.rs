@@ -41,12 +41,15 @@ fn json_of<T: serde::Serialize>(v: T) -> Result<Value, String> {
 /// cached folder list added (`ViewAccount::fill_from_listing`): the app sends
 /// only the folders of accounts it showed lately, and a folder missing here
 /// reads as local-only, so its mail would be neither counted nor hidden.
-fn accounts_of(state: &DaemonState, params: &Value) -> Result<Vec<Account>, String> {
+fn accounts_of(state: &Arc<DaemonState>, params: &Value) -> Result<Vec<Account>, String> {
     let mut accounts: Vec<Account> =
         serde_json::from_value(params.get("accounts").cloned().unwrap_or(Value::Null)).map_err(|e| format!("accounts: {e}"))?;
     for account in &mut accounts {
         if let Some(listing) = crate::handlers::mail_search::cached_folder_listing(state, &account.account_id) {
             account.fill_from_listing(&listing);
+        }
+        if !account.gone.is_empty() && crate::handlers::vault_flags::shares_flags_across_folders(state, &account.account_id) {
+            account.gone_messages = crate::search_index::gone_messages(&state.search_index, &account.account_id, &account.gone);
         }
     }
     Ok(accounts)
@@ -2403,6 +2406,40 @@ mod tests {
         };
         assert_eq!(one(list(accounts.clone()).await), "INBOX");
         assert_ne!(one(list(without).await), "[Gmail]/Trash");
+    }
+
+    /// Gmail takes a deleted message out of every label at once, while the
+    /// index holds its other copies until their folders sync: no copy steps in
+    /// for it, also once its own row has left the index. On another server a
+    /// copy in another folder is a message of its own.
+    #[tokio::test]
+    async fn no_label_copy_steps_in_for_a_deleted_gmail_message() {
+        for (host, listed) in [("imap.gmail.com", vec![7]), ("imap.x.test", vec![5, 7])] {
+            let s = st();
+            std::fs::write(s.app_dir.join("accounts.json"), format!(r#"[{{"id":"a","email":"me@x.test","imapHost":"{host}"}}]"#)).unwrap();
+            let conn = index_db::open(&s.data_dir).unwrap();
+            for (uid, folder, subject) in [(5, "[Gmail]/All Mail", "One"), (7, "Forged", "Something else"), (1, "INBOX", "One")] {
+                seed(&conn, uid, &format!("{uid}.eml"), subject, false, "<one@x.test>");
+                conn.execute("UPDATE messages SET vault_dir = ?1 WHERE uid = ?2", rusqlite::params![mailvault_core::vault_dir::vault_dir_name(folder), uid]).unwrap();
+            }
+            index_db::meta_set(&conn, index_db::FIRST_PASS_DONE, "1").unwrap();
+            *lock(&s.search_index.db) = Some(conn);
+            let accounts = json!([{ "accountId": "a", "address": "me@x.test", "gone": { "INBOX": [1] },
+                "knownMailboxes": ["INBOX", "[Gmail]/All Mail", "Forged"] }]);
+            // One Message-ID is one row, so each folder is asked for its own.
+            let list = || async {
+                let mut found = Vec::new();
+                for folder in ["[Gmail]/All Mail", "Forged"] {
+                    let out = call(&s, "views.evaluate", json!({ "def": {}, "accounts": accounts, "folder": { "a": folder } })).await;
+                    assert_eq!(out["total"], out["rows"].as_array().unwrap().len(), "{out}");
+                    found.extend(out["rows"].as_array().unwrap().iter().map(|r| r["uid"].as_u64().unwrap()));
+                }
+                found
+            };
+            assert_eq!(list().await, listed, "{host}");
+            lock(&s.search_index.db).as_ref().unwrap().execute("DELETE FROM messages WHERE uid = 1", []).unwrap();
+            assert_eq!(list().await, listed, "{host}, its own row gone from the index");
+        }
     }
 
     /// A sender can write another message's Message-ID, sender, subject and
