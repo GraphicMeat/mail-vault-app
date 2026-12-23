@@ -24,7 +24,7 @@
  * `expect(value, 'message')` throws in this runner: explanations are comments.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { HTML_QUOTED_SUBJECT } from './mockImap.js';
 
 const VH_MARKER = 'mv-vh-wrapper';
@@ -104,6 +104,8 @@ describe('Connected viewer single scroll view', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
     await openHtmlMessage();
   });
 

@@ -16,7 +16,7 @@
  * image (480×120) and one Mailchimp open beacon (1×1, display:none).
  */
 
-import { waitForApp, waitForEmails, closeSettings } from './helpers.js';
+import { waitForApp, waitForEmails, closeSettings, switchToFolder } from './helpers.js';
 import { setPremium, openTab, settingsText } from './mockBilling.js';
 import {
   TRACKER_SUBJECT,
@@ -81,6 +81,8 @@ describe('Tracker blocking', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
     await setPremium(false);
   });
 
@@ -132,36 +134,45 @@ describe('Tracker blocking', function () {
       const settings = window.__SETTINGS_STORE__.getState();
       return { emailListStyle: settings.emailListStyle, listPaneSize: settings.listPaneSize, threadMode: settings.threadMode, layoutMode: settings.layoutMode };
     });
+    // Only a starred row draws a star (src/ui/aria/MailCell.jsx).
+    const toggleStar = () => browser.execute((subject) => {
+      const mail = window.__MAIL_STORE__.getState();
+      const row = mail.emails.find((e) => (e.subject || '').includes(subject));
+      mail.toggleFlagged(`${mail.activeAccountId}:${mail.activeMailbox}:${row.uid}`);
+    }, TRACKER_SUBJECT);
+    let starred = false;
     try {
       await browser.setWindowSize(1440, 900);
+      await toggleStar();
+      starred = true;
       for (const style of ['default', 'compact']) {
         await browser.execute(style => window.__SETTINGS_STORE__.setState({ emailListStyle: style, listPaneSize: 640, threadMode: 'flat', layoutMode: 'three-column' }), style);
-        await browser.waitUntil(() => browser.execute((subject, size) => {
+        await browser.waitUntil(() => browser.execute((subject) => {
           const row = [...document.querySelectorAll('[data-testid="email-row"]')].find(node => node.textContent.includes(subject));
-          return !!row?.querySelector('[data-testid="tracker-alert-icon"]')
-            && row.querySelector('[data-testid="star-toggle"] svg')?.getAttribute('width') === String(size);
-        }, TRACKER_SUBJECT, style === 'default' ? 14 : 13), { timeout: 15000, timeoutMsg: `Tracker row did not render the ${style} layout` });
+          return !!row?.querySelector('[data-testid="tracker-alert-icon"]') && !!row.querySelector('.ios-star');
+        }, TRACKER_SUBJECT), { timeout: 15000, timeoutMsg: `Tracker row did not render its star in the ${style} layout` });
         const state = await browser.execute(subject => {
           document.activeElement?.blur();
           const row = [...document.querySelectorAll('[data-testid="email-row"]')].find(node => node.textContent.includes(subject));
-          const star = row?.querySelector('[data-testid="star-toggle"]');
-          const tracker = row?.querySelector('[data-testid="tracker-alert-icon"]');
-          if (!star || !tracker) return null;
-          return { starVisibility: getComputedStyle(star).visibility, rowFocused: row.matches(':focus-within'),
-            rowHovered: row.matches(':hover'), hasHoverGate: star.classList.contains('invisible'),
-            trackerVisible: getComputedStyle(tracker).visibility, unflagged: star.getAttribute('aria-pressed') === 'false' };
+          const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height, visibility: getComputedStyle(el).visibility, opacity: getComputedStyle(el).opacity }; };
+          return { focused: row.matches(':focus-within'), star: box(row.querySelector('.ios-star')),
+            tracker: box(row.querySelector('[data-testid="tracker-alert-icon"]')), row: box(row) };
         }, TRACKER_SUBJECT);
-        expect(state).not.toBeNull();
-        expect(state.unflagged).toBe(true);
-        expect(state.rowFocused).toBe(false);
-        // The native driver cannot establish CSS :hover. The absent hover
-        // gate proves visibility is unconditional even if the OS pointer
-        // happens to be over this row during the run.
-        expect(state.trackerVisible).toBe('visible');
-        expect(state.hasHoverGate).toBe(false);
-        expect(state.starVisibility).toBe('visible');
+        expect(state.focused).toBe(false);
+        for (const icon of [state.star, state.tracker]) {
+          expect(icon.width).toBeGreaterThan(0);
+          expect(icon.height).toBeGreaterThan(0);
+          expect(icon.visibility).toBe('visible');
+          expect(icon.opacity).toBe('1');
+          expect(icon.left).toBeGreaterThanOrEqual(state.row.left);
+          expect(icon.right).toBeLessThanOrEqual(state.row.right);
+        }
+        // Neither covers the other.
+        expect(state.star.right <= state.tracker.left || state.tracker.right <= state.star.left
+          || state.star.top >= state.tracker.bottom || state.tracker.top >= state.star.bottom).toBe(true);
       }
     } finally {
+      if (starred) await toggleStar();
       await browser.execute(settings => window.__SETTINGS_STORE__.setState(settings), original);
       await browser.setWindowSize(originalWindow.width, originalWindow.height);
     }

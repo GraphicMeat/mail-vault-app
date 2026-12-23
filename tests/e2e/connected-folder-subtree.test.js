@@ -9,7 +9,7 @@
  * drawn from six different folders, and say so.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { switchToFolder, waitForApp, waitForEmails } from './helpers.js';
 
 describe('Folder subtree listing', function () {
   this.timeout(180_000);
@@ -17,6 +17,8 @@ describe('Folder subtree listing', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes.
+    await switchToFolder('luke@mock.test', 'INBOX');
   });
 
   const clickFolder = (path) => browser.execute((p) => {

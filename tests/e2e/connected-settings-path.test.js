@@ -49,11 +49,13 @@ describe('Settings appearance navigation', function () {
     const control = await browser.execute(() => {
       const label = [...document.querySelectorAll('[data-testid="settings-content"] label')]
         .find(element => element.textContent.trim() === 'Highlighting');
-      const select = label?.control;
+      const button = label?.control;
+      // The options sit in the native select React Aria keeps beside the button (selects.js).
+      const select = button?.closest('.review-field')?.querySelector('select');
       if (!select) return null;
       return {
-        visible: select.offsetHeight > 0,
-        options: [...select.options].map(option => [option.value, option.textContent.trim()]),
+        visible: button.offsetHeight > 0,
+        options: [...select.options].filter(option => option.label.trim()).map(option => [option.value, option.label.trim()]),
       };
     });
     expect(control).toEqual({ visible: true, options: [

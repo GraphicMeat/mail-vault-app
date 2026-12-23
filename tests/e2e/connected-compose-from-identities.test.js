@@ -45,6 +45,7 @@ import {
   waitForOutboxError,
 } from './composeHelpers.js';
 import { SEND_REFUSED_TO } from './mockImap.js';
+import { emailRows } from './emailSelectorHelpers.js';
 
 const ALIAS = 'butcher@graphicmeat.com';
 
@@ -71,19 +72,6 @@ describe('Connected Compose From Identities', function () {
     }
     // Same for the remembered identity — there is no setter that clears it.
     await browser.execute(() => window.__SETTINGS_STORE__.setState({ lastComposeIdentity: null }));
-  });
-
-  /** The From `<select>` as rendered: optgroups keep their children, bare options don't. */
-  const fromTree = () => browser.execute(() => {
-    const el = document.querySelector('[data-testid="compose-from"]');
-    if (!el) return null;
-    return {
-      value: el.value,
-      selectedText: el.options[el.selectedIndex]?.text?.trim() ?? null,
-      children: [...el.children].map((c) => c.tagName === 'OPTGROUP'
-        ? { group: c.label, options: [...c.children].map((o) => ({ value: o.value, text: o.text.trim() })) }
-        : { option: { value: c.value, text: c.text.trim() } }),
-    };
   });
 
   const headerLine = (raw, name) =>
@@ -181,29 +169,25 @@ describe('Connected Compose From Identities', function () {
     await settingsCall('setSendAsAddress', luke.id, ALIAS);
     await openComposeFresh();
 
-    const tree = await fromTree();
-    expect(tree).not.toBe(null);
+    const rows = await emailRows('[data-testid="compose-from"]');
+    expect(rows).not.toBe(null);
 
-    // The account with two addresses is an <optgroup> — that native grouping is
-    // the indent the report asked for, and a flat list of five addresses with
-    // no owner is exactly what it asked to be rid of.
-    const group = tree.children.find((c) => c.group);
-    expect(group).toBeDefined();
-    expect(group.group).toBe(luke.name);
-    expect(group.options.map((o) => o.text)).toEqual([ALIAS, luke.email]);
-    expect(group.options.map((o) => o.value))
-      .toEqual([`${luke.id} ${ALIAS}`, `${luke.id} ${luke.email}`]);
+    // The account with two addresses keeps them together, its default first: a
+    // list that scatters one owner's addresses is what the report asked to be
+    // rid of.
+    const own = rows.map((r, at) => ({ ...r, at })).filter((r) => r.value.startsWith(`${luke.id} `));
+    expect(own.map((r) => r.address)).toEqual([ALIAS, luke.email]);
+    expect(own.map((r) => r.value)).toEqual([`${luke.id} ${ALIAS}`, `${luke.id} ${luke.email}`]);
+    expect(own[1].at).toBe(own[0].at + 1);
 
-    // Every other account has only its login, so it stays a bare option — an
-    // optgroup of one would indent an account under itself.
-    const flat = tree.children.filter((c) => c.option);
-    expect(flat.length).toBe((browser.mockAccounts || []).length - 1);
-    expect(flat.map((c) => c.option.text)).toContain(vader.email);
-    expect(flat.every((c) => !c.option.value.startsWith(`${luke.id} `))).toBe(true);
+    // Every other account has only its login: one row each.
+    const others = rows.filter((r) => !r.value.startsWith(`${luke.id} `));
+    expect(others.length).toBe((browser.mockAccounts || []).length - 1);
+    expect(others.map((r) => r.address)).toContain(vader.email);
 
     // A new message starts on the account's default, which is the override.
-    expect(tree.value).toBe(`${luke.id} ${ALIAS}`);
-    expect(tree.selectedText).toBe(ALIAS);
+    expect(await fieldValue('compose-from')).toBe(`${luke.id} ${ALIAS}`);
+    expect(rows.filter((r) => r.selected).map((r) => r.address)).toEqual([ALIAS]);
   });
 
   // ── the wire ─────────────────────────────────────────────────────────────

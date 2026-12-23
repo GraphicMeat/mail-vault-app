@@ -30,7 +30,7 @@
  * `htmlQuotedMessage` in mockImap.js). It carries both quote shapes.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import {
   HTML_QUOTED_SUBJECT, DARK_HEADING_ID, DARK_BRAND_LINK_ID,
   FLAT_QUOTE_HEADER_ID, FLAT_QUOTE_MARKER,
@@ -198,6 +198,8 @@ describe('HTML email rendering', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
 
     // Open the one HTML message. It is the newest in account 1's INBOX, but
     // match on the subject rather than trusting row order.

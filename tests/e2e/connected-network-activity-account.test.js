@@ -20,6 +20,7 @@ import { ImapFlow } from 'imapflow';
 import { MOCK_PASSWORD } from './mockImap.js';
 import { waitForApp, waitForEmails, switchToFolder, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
 import { pickEmail } from './emailSelectorHelpers.js';
+import { setSelect } from './selects.js';
 
 const YODA = 'yoda@mock.test';
 const YODA_SERVER = 2; // MOCK_ACCOUNTS order: luke, vader, yoda
@@ -58,13 +59,7 @@ const tableRows = () => browser.execute(() =>
 const choose = (label, value) => (label === 'Account'
   ? pickEmail('[data-testid="net-activity-account"]', value)
   : chooseSelect(label, value));
-const chooseSelect = (label, value) => browser.execute((name, wanted) => {
-  const select = document.querySelector(`[data-testid="network-activity"] select[aria-label="${name}"]`);
-  if (!select || ![...select.options].some((o) => o.value === wanted)) return false;
-  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, wanted);
-  select.dispatchEvent(new Event('change', { bubbles: true }));
-  return true;
-}, label, value);
+const chooseSelect = (label, value) => setSelect(`[data-testid="network-activity"] .review-field button[aria-label="${label}"]`, value);
 
 describe('Network Activity: the account behind each connection', function () {
   this.timeout(180_000);

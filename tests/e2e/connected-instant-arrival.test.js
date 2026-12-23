@@ -21,8 +21,10 @@
  * connected-idle-repaint.test.js, which this extends.
  */
 
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { ImapFlow } from 'imapflow';
-import { MOCK_PASSWORD, DROP_IDLERS_MARKER } from './mockImap.js';
+import { MOCK_PASSWORD, DROP_IDLERS_MARKER, appDataDir } from './mockImap.js';
 import { waitForApp, waitForEmails, switchToFolder, visibleRowSubjects } from './helpers.js';
 
 const YODA = 'yoda@mock.test';
@@ -33,6 +35,15 @@ const AFTER_DROP = `${DROP_IDLERS_MARKER}, delivered on reconnect`;
 
 const OLD_HEADER_DATE = 'Wed, 01 Jan 2020 12:00:00 +0000';
 const OLD_INTERNAL_DATE = new Date('2020-01-01T12:00:00Z');
+
+/** The daemon's own account of yoda's connection, for a failure to show. */
+const daemonLogTail = () => {
+  const dir = join(appDataDir(browser.testDataDir), 'logs');
+  if (!existsSync(dir)) return `(no log dir ${dir})`;
+  return readdirSync(dir).filter((name) => name.startsWith('daemon.log'))
+    .flatMap((name) => readFileSync(join(dir, name), 'utf-8').split('\n'))
+    .filter((line) => /yoda@|33333333|\[idle\]/i.test(line)).slice(-40).join('\n');
+};
 
 const rfc822 = (subject) => Buffer.from([
   'From: Postman <postman@mock.test>',
@@ -168,10 +179,13 @@ describe('New mail lands on its own, even across a dropped connection', function
 
     // The watcher's first reconnect waits out a 30 s backoff; well under the
     // 5-minute scheduled refresh that used to be the only way back.
-    await browser.waitUntil(async () => (await visibleRowSubjects()).some((r) => r.includes(AFTER_DROP)), {
-      timeout: 90_000, interval: 1_000,
-      timeoutMsg: `"${AFTER_DROP}" never appeared: the reconnected watcher did not catch up`,
-    });
+    try {
+      await browser.waitUntil(async () => (await visibleRowSubjects()).some((r) => r.includes(AFTER_DROP)), {
+        timeout: 90_000, interval: 1_000,
+      });
+    } catch {
+      throw new Error(`"${AFTER_DROP}" never appeared: the reconnected watcher did not catch up\n${daemonLogTail()}`);
+    }
 
     const pair = await activePair();
     expect(pair.accountId).toBe(yodaId);

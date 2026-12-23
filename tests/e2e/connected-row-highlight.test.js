@@ -17,7 +17,7 @@
  * classes, never against hardcoded hex: the tokens are theme-dependent and a
  * literal would only assert the theme the runner happens to be in.
  *
- * The pointer half is asserted through the CLASS, not through a real hover:
+ * The pointer half is asserted through the hover RULES, not through a real hover:
  * `tauri-wd`'s `moveTo` does not put WKWebView into a `:hover` state at all.
  * Control, 2026-09-07: a moveTo onto a row in the DEFAULT mode left
  * `row.matches(':hover')` false, `[data-testid="email-row"]:hover` unmatched
@@ -25,7 +25,7 @@
  * red here would mean the driver changed, not the app.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { FRAGMENTED_SUBJECT } from './mockImap.js';
 
 /** Resolve a set of background utilities to the colours this theme paints. */
@@ -43,25 +43,38 @@ const probeColours = () => browser.execute(() => {
 
 /** Every visible row carrying the fixture's subject, in list order. */
 const threadRows = () => browser.execute((subj) => {
-  // `.virtual-row` transitions background-color, and a webview that is not
-  // compositing reports that transition frozen at its START: the class is
-  // right and the computed colour is still the old one, however long you poll.
+  // A webview that is not compositing reports a background transition frozen at
+  // its START: the rule is right and the computed colour is still the old one,
+  // however long you poll.
   if (!document.getElementById('e2e-no-row-transition')) {
     const style = document.createElement('style');
     style.id = 'e2e-no-row-transition';
-    style.textContent = '.virtual-row { transition: none !important; }';
+    style.textContent = '.ios-row, .ios-face { transition: none !important; }';
     document.head.appendChild(style);
   }
+  const hoverRules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
+    .map((rule) => rule.selectorText).filter((s) => s?.includes('data-hovered') && s.includes('.ios-face:hover'))
+    .map((s) => s.replace('.ios-face:hover', '.ios-face'));
+  if (!hoverRules.length) throw new Error('no hover rule for a list row in the stylesheets');
   return [...document.querySelectorAll('[data-testid="email-row"]')]
     .filter(r => r.offsetHeight > 0 && (r.textContent || '').includes(subj))
-    .map(r => ({
-      uid: r.getAttribute('data-uid'),
-      bg: getComputedStyle(r).backgroundColor,
-      // The class is the contract for the pointer: `hover:` compiles to a rule
-      // no computed style can report until a real pointer is over the row.
-      reactsToPointer: /(^|\s)hover:bg-mail-surface-hover(\s|$)/.test(r.className),
-      border: getComputedStyle(r).borderLeftWidth,
-    }));
+    .map(r => {
+      // The row's ground is its face; the item around it also holds month headers.
+      const face = r.querySelector('.ios-face');
+      // The stylesheet is the contract for the pointer: no computed style can
+      // report a hover rule until a real pointer is over the row. React Aria
+      // marks the hovered item, so the row carries that mark for the match.
+      const hovered = r.hasAttribute('data-hovered');
+      r.setAttribute('data-hovered', 'true');
+      const reactsToPointer = hoverRules.some((s) => face.matches(s));
+      if (!hovered) r.removeAttribute('data-hovered');
+      return {
+        uid: r.getAttribute('data-uid'),
+        bg: getComputedStyle(face).backgroundColor,
+        reactsToPointer,
+        stripe: getComputedStyle(face).boxShadow,
+      };
+    });
 }, FRAGMENTED_SUBJECT);
 
 /**
@@ -82,7 +95,6 @@ async function openRow(index) {
     return true;
   }, FRAGMENTED_SUBJECT, index);
   expect(clicked).toBe(true);
-  // `.virtual-row` transitions background-color; give it more than that.
   await browser.pause(600);
 }
 
@@ -94,6 +106,8 @@ describe('Email row highlighting', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
     // Flat mode draws every message of the conversation as its own row.
     await setSettings({ threadMode: 'flat', emailRowHighlight: 'hover' });
     await browser.pause(800);
@@ -121,14 +135,11 @@ describe('Email row highlighting', function () {
       await openRow(1);
     });
 
-    it('gives the open row the accent tint and its left border', async function () {
+    it('gives the open row the accent tint and the stripe on its left', async function () {
       const rows = await threadRows();
       const open = rows.filter(r => r.bg === colours['bg-mail-accent-tint']);
       expect(open.length).toBe(1);
-      // A border snaps to whole device pixels: 2px draws as 1.6px at 125%
-      // display scaling (a common Windows default), and as 2px at 1x or 2x.
-      const dpr = await browser.execute(() => window.devicePixelRatio);
-      expect(parseFloat(open[0].border)).toBeCloseTo(Math.floor(2 * dpr) / dpr, 2);
+      expect(open[0].stripe).toMatch(/\b2px 0px 0px 0px inset/);
     });
 
     it('leaves every other row reacting to the pointer', async function () {
@@ -153,11 +164,11 @@ describe('Email row highlighting', function () {
       await openRow(1);
     });
 
-    it('fills the open row with the marking grey, and drops the border', async function () {
+    it('fills the open row with the marking grey, and drops the stripe', async function () {
       const rows = await threadRows();
       const open = rows.filter(r => r.bg === colours['bg-mail-row-selected']);
       expect(open.length).toBe(1);
-      expect(open[0].border).toBe('0px');
+      expect(open[0].stripe).toBe('none');
     });
 
     it('gives the rest of the conversation the lighter grey', async function () {

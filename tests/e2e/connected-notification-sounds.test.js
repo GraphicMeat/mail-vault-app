@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { ImapFlow } from 'imapflow';
 import { waitForApp, reloadApp, waitForEmails, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
 import { appDataDir, MOCK_PASSWORD, trackMailbox } from './mockImap.js';
+import { readSelect, setSelect } from './selects.js';
 
 const SELECT = '#new-email-sound';
 const PREVIEW = 'button[aria-label="Preview sound"]';
@@ -16,20 +17,13 @@ async function openNotifications() {
   await wait(() => browser.execute(sel => !!document.querySelector(sel), SELECT), 'Sound setting did not appear');
 }
 
+const soundLocked = () => browser.execute(selector => document.querySelector(selector)?.disabled !== false, SELECT);
+
 async function chooseSound(sound) {
-  await wait(() => browser.execute(selector => {
-    const select = document.querySelector(selector);
-    return select && !select.disabled;
-  }, SELECT), 'Sound selector stayed disabled');
-  assert.equal(await browser.execute((selector, value) => {
-    const select = document.querySelector(selector);
-    if (!select || select.disabled) return false;
-    select.scrollIntoView({ block: 'nearest' });
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, value);
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    return true;
-  }, SELECT, sound), true);
-  await wait(() => browser.execute((selector, value) => document.querySelector(selector)?.value === value, SELECT, sound), 'Sound selection did not update');
+  await wait(async () => !(await soundLocked()), 'Sound selector stayed disabled');
+  await browser.execute(selector => document.querySelector(selector).scrollIntoView({ block: 'nearest' }), SELECT);
+  assert.equal(await setSelect(SELECT, sound), true);
+  await wait(async () => (await readSelect(SELECT))?.value === sound, 'Sound selection did not update');
 }
 
 // Tauri's invoke is read-only. Observe its IPC fetch and legacy fallback;
@@ -134,7 +128,7 @@ describe('Mac incoming email sounds', function () {
   });
 
   it('offers five sounds and previews each through the native player', async () => {
-    assert.deepEqual(await browser.execute(sel => [...document.querySelector(sel).options].map(option => option.value), SELECT),
+    assert.deepEqual((await readSelect(SELECT)).options,
       ['none', 'Glass', 'Ping', 'Pop', 'Purr', 'Tink']);
     // New installs start on Glass, so Off has to be picked to see Preview idle.
     await chooseSound('none');
@@ -166,7 +160,7 @@ describe('Mac incoming email sounds', function () {
     await reloadApp();
     await waitForEmails();
     await openNotifications();
-    assert.equal(await browser.execute(sel => document.querySelector(sel).value, SELECT), 'Ping');
+    assert.equal((await readSelect(SELECT)).value, 'Ping');
     await observeNativeCalls();
   });
 

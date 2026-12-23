@@ -15,7 +15,7 @@
 import { waitForApp, waitForEmails } from './helpers.js';
 
 const FULL = /^([\d,]+) emails$/;
-const PARTIAL = /^([\d,]+) of ([\d,]+) emails$/;
+const PARTIAL = /^([\d,]+) of ([\d,]+) loaded$/;
 
 const num = (s) => parseInt(s.replace(/,/g, ''), 10);
 

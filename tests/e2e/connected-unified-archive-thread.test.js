@@ -1,8 +1,8 @@
 /**
- * E2E: "Archive All" on a thread opened from All Inboxes.
+ * E2E: archiving a whole thread opened from All Inboxes.
  *
  * The all-inboxes list mixes every account under the placeholder mailbox
- * 'UNIFIED'. Archive All used to read that placeholder — and whichever account
+ * 'UNIFIED'. Archiving the thread used to read that placeholder — and whichever account
  * was activated last — off the view and hand both to `archive_emails`, so every
  * message in the thread failed: "Archived with 3 error(s)". The rows know their
  * own account and folder, and the archive has to land in THAT account's vault.
@@ -13,15 +13,16 @@
  *
  * All Inboxes threads each account's Sent replies in, the way one account's
  * INBOX does, so the open thread also holds luke's two replies from HIS Sent.
- * Archive All acts on the same members as in luke's own INBOX view: the
+ * It acts on the same members as in luke's own INBOX view: the
  * incoming messages. The Sent copies are context there (threadRowMembers),
  * and here too.
  */
 
 import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { FRAGMENTED_SUBJECT } from './mockImap.js';
+import { archiveThread, threadOffersArchive } from './threadView.js';
 
-describe('All inboxes — Archive All on a thread from another account', function () {
+describe('All inboxes — archiving a thread from another account', function () {
   this.timeout(240_000);
 
   const LUKE = 'luke@mock.test';
@@ -76,20 +77,6 @@ describe('All inboxes — Archive All on a thread from another account', functio
     }
     return false;
   }, subject, skip);
-
-  const archiveAllButton = () => browser.execute(() => {
-    const btn = [...document.querySelectorAll('button')]
-      .find((b) => b.offsetHeight > 0 && (b.textContent || '').trim() === 'Archive All');
-    return btn ? true : false;
-  });
-
-  const clickArchiveAll = () => browser.execute(() => {
-    const btn = [...document.querySelectorAll('button')]
-      .find((b) => b.offsetHeight > 0 && (b.textContent || '').trim() === 'Archive All');
-    if (!btn) return false;
-    btn.click();
-    return true;
-  });
 
   const rowIcon = (subject) => browser.execute((needle) => {
     const row = [...document.querySelectorAll('[data-testid="email-row"]')]
@@ -165,14 +152,14 @@ describe('All inboxes — Archive All on a thread from another account', functio
     // At luke's own Sent path, never the active account's or the placeholder.
     expect(replies.every((e) => e.box === 'Sent')).toBe(true);
     threadUids = incoming.map((e) => e.uid);
-    await browser.waitUntil(archiveAllButton, {
-      timeout: 15_000, interval: 200, timeoutMsg: 'the thread reader shows no Archive All button',
+    await browser.waitUntil(threadOffersArchive, {
+      timeout: 15_000, interval: 200, timeoutMsg: 'the thread options offer no Archive',
     });
   });
 
   it("archives every message into luke's vault, with no error", async function () {
     expect(threadUids.length).toBe(3);
-    expect(await clickArchiveAll()).toBe(true);
+    expect(await archiveThread()).toBe(true);
 
     await browser.waitUntil(async () => {
       const p = (await storeView())?.progress;
@@ -194,8 +181,8 @@ describe('All inboxes — Archive All on a thread from another account', functio
     expect(vaultRows.length).toBe(3);
 
     // Nothing left to archive in this thread.
-    await browser.waitUntil(async () => !(await archiveAllButton()), {
-      timeout: 15_000, interval: 200, timeoutMsg: 'Archive All is still offered after the whole thread was archived',
+    await browser.waitUntil(async () => !(await threadOffersArchive()), {
+      timeout: 15_000, interval: 200, timeoutMsg: 'Archive is still offered after the whole thread was archived',
     });
   });
 

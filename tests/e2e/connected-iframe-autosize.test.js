@@ -23,7 +23,7 @@
  * pane, so "the frame fits its content" is never vacuously true.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { BIG_BODY_SUBJECT, HTML_QUOTED_SUBJECT } from './mockImap.js';
 
 /** How far the frame's own document can overflow before it scrolls. */
@@ -97,6 +97,8 @@ describe('Email iframe auto-size', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
 
     const clicked = await browser.waitUntil(async () => browser.execute((subject) => {
       const row = [...document.querySelectorAll('[data-testid="email-row"]')]
@@ -261,6 +263,8 @@ describe('Email iframe auto-size, bodies the frame cannot be measured against', 
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
     // A short HTML message, so the assertions below are about this document
     // and not about the 640 KB one the first suite opens.
     await openMessage(HTML_QUOTED_SUBJECT);

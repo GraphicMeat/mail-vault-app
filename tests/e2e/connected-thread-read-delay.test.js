@@ -15,7 +15,7 @@
  * that share this mock server.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { LONG_SUBJECT, FRAGMENTED_SUBJECT } from './mockImap.js';
 
 const DELAY_MS = 3000;
@@ -79,6 +79,8 @@ describe('Thread reader mark-as-read delay', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
     // The page callback cannot see this file's constants: the delay goes in as an argument.
     await browser.execute((seconds) => window.__SETTINGS_STORE__.setState({
       threadMode: 'grouped', threadReaderLayout: 'timeline', threadSortOrder: 'oldest-first',

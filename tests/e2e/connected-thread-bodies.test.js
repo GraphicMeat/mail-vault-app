@@ -11,7 +11,7 @@
  * holding "Body of mock message N".
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import {
   SENT_THREAD_SUBJECT,
   SENT_THREAD_BODY,
@@ -19,6 +19,7 @@ import {
   CROSS_FOLDER_INBOX_BODY,
   CROSS_FOLDER_SENT_BODY,
 } from './mockImap.js';
+import { threadCount } from './threadView.js';
 
 /** What the list is currently showing — for failure messages worth reading. */
 async function visibleRows() {
@@ -56,7 +57,7 @@ async function openThread(subject) {
       }, subject);
       if (!opened) return false;
       // The row is a thread, so the viewer must show the thread header.
-      return browser.execute(() => (document.body.textContent || '').includes('messages in thread'));
+      return (await threadCount()) > 1;
     },
     {
       timeout: 45_000,
@@ -113,6 +114,8 @@ describe('Thread bodies resolve to their own mailbox', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
     // No account round-trip: Sent headers now load on a cold profile too, and
     // openThread() polls until the merged thread row shows up.
   });

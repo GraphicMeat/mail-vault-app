@@ -10,7 +10,7 @@
  * remote image and one beacon.
  */
 
-import { waitForApp, waitForEmails, closeSettings, reloadApp } from './helpers.js';
+import { waitForApp, waitForEmails, closeSettings, reloadApp, switchToFolder } from './helpers.js';
 import { openTab } from './mockBilling.js';
 import { TRACKER_SUBJECT, TRACKER_BODY_MARKER, TRACKER_REAL_IMAGE } from './mockImap.js';
 
@@ -57,6 +57,8 @@ describe('Ask before loading external content', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
   });
 
   after(async function () {
@@ -74,7 +76,7 @@ describe('Ask before loading external content', function () {
 
   it('turned on in Settings, an opened message holds back and offers the load', async function () {
     await openTab('Privacy & security', 'Security');
-    await browser.execute(() => document.querySelector('[data-testid="ask-before-external-content"]').click());
+    await browser.execute(() => document.querySelector('[data-testid="ask-before-external-content"] input[role="switch"]').click());
     await browser.waitUntil(() => browser.execute(() => window.__SETTINGS_STORE__.getState().holdExternalContent === true), {
       timeout: 5000, timeoutMsg: 'the switch did not reach the setting',
     });
@@ -134,6 +136,7 @@ describe('Ask before loading external content', function () {
   it('after a relaunch the switch is still on, and the message asks again', async function () {
     await reloadApp();
     await waitForEmails();
+    await switchToFolder('luke@mock.test', 'INBOX');
     expect(await browser.execute(() => window.__SETTINGS_STORE__.getState().holdExternalContent)).toBe(true);
     await openMessage();
     await browser.waitUntil(barShown, { timeout: 15_000, interval: 300, timeoutMsg: 'no offer after the relaunch' });

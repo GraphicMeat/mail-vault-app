@@ -36,8 +36,9 @@
  * real trackpad gesture phases, which a synthesized wheel event does not carry.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { LONG_SUBJECT, LONG_SUBJECT_COUNT } from './mockImap.js';
+import { threadCount } from './threadView.js';
 
 /** Rows carrying the long-subject conversation. */
 async function longSubjectRows() {
@@ -84,6 +85,8 @@ describe('Viewer layout with a long subject', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
 
     await browser.waitUntil(
       async () => (await longSubjectRows()).some(r => r.count === LONG_SUBJECT_COUNT),
@@ -105,11 +108,11 @@ describe('Viewer layout with a long subject', function () {
     expect(opened).toBe(true);
 
     await browser.waitUntil(
-      async () => browser.execute((n) => (document.body.textContent || '').includes(`${n} messages in thread`), LONG_SUBJECT_COUNT),
+      async () => (await threadCount()) === LONG_SUBJECT_COUNT,
       {
         timeout: 45_000,
         interval: 500,
-        timeoutMsg: `thread header never said "${LONG_SUBJECT_COUNT} messages in thread"`,
+        timeoutMsg: `thread header never said "${LONG_SUBJECT_COUNT} emails"`,
       },
     );
   });

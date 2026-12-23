@@ -20,6 +20,7 @@
  */
 
 import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
+import { showRow } from './listRows.js';
 
 const ACCOUNT = 'luke@mock.test';
 
@@ -66,6 +67,8 @@ const viewerState = () => browser.execute(() => {
 });
 
 async function openHit(subject) {
+  // The list draws only the rows near its viewport, and the hit is the oldest.
+  await showRow(subject);
   await browser.waitUntil(async () => await clickRow(subject), {
     timeout: 20_000, interval: 400,
     timeoutMsg: `Search never rendered a row titled "${subject}"`,

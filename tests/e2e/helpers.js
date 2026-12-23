@@ -484,6 +484,11 @@ export function clickSidebarItem(text) {
 /** The chevron of a folded sidebar folder block (list modes; the tree and Tabs have none). */
 const FOLDED_BLOCK = '[data-testid="folder-selector"] .sidebar-find-row > [data-testid="fold-toggle"][aria-expanded="false"]';
 
+/** Open the folder block if it is folded: every launch, account switch and All Inboxes folds it. */
+export const unfoldFolders = () => browser.execute((folded) => {
+  document.querySelector(`[data-testid="sidebar"] ${folded}`)?.click();
+}, FOLDED_BLOCK);
+
 /** True when the sidebar's text contains `name` — a folder row or an account row. A folded folder block is opened first. */
 export const sidebarHasFolder = (name) => browser.execute((needle, folded) => {
   const sidebar = document.querySelector('[data-testid="sidebar"]');

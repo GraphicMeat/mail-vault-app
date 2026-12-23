@@ -125,6 +125,9 @@ describe('Keyboard zoom of the window in front', function () {
   it('zooms only the main window when it is in front', async () => {
     await settingsCall('setComposeOpenMode', 'window');
     const compose = await openComposeFreshNative(mainHandle);
+    // A new window comes to the front once it is up: only then does main take the key back.
+    await browser.switchToWindow(compose);
+    await browser.waitUntil(() => testidPresent('compose-subject'), { timeout: 15_000, timeoutMsg: 'compose window did not initialize' });
     await browser.switchToWindow(mainHandle);
     await focusThisWindow();
     await press('=');
@@ -134,7 +137,6 @@ describe('Keyboard zoom of the window in front', function () {
     await expectZoom(appZoom, TEXT_SIZE * 0.9, 'main after two zoom outs');
 
     await browser.switchToWindow(compose);
-    await browser.waitUntil(() => testidPresent('compose-subject'), { timeout: 15_000, timeoutMsg: 'compose window did not initialize' });
     await expectZoom(appZoom, TEXT_SIZE, 'compose untouched by the main zoom');
 
     await browser.switchToWindow(mainHandle);

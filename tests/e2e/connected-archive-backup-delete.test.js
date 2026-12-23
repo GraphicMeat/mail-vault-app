@@ -24,6 +24,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { waitForApp, waitForEmails, switchToFolder, expecting } from './helpers.js';
 import { appDataDir } from './mockImap.js';
+import { openBulkOperations } from './listTools.js';
 import { imap } from './rawImap.js';
 import { usePremiumPlan } from './premiumPlan.js';
 
@@ -78,15 +79,9 @@ describe('Archive, Back up & Delete', function () {
   }, testid);
   const waitClick = (fn, msg) => browser.waitUntil(fn, { timeout: 15_000, interval: 300, timeoutMsg: msg });
 
-  /** Same route the header's select button takes: open at step 1, pick All, go to step 2. */
+  /** The route the list's edit bar takes: open at step 1, pick All, go to step 2. */
   async function openBulkAtStepTwo() {
-    expect(await browser.execute(() => {
-      const btn = document.querySelector('.mail-list-toolbar button[aria-label="Select messages…"]');
-      if (!btn) return false;
-      btn.click();
-      return true;
-    })).toBe(true);
-    await waitForBodyText('Bulk Email Operations', 'Bulk modal never opened');
+    await openBulkOperations();
     await waitClick(() => browser.execute(() => {
       for (const el of document.querySelectorAll('button')) {
         if (el.offsetHeight > 0 && !el.disabled && (el.textContent || '').trim() === 'All') { el.click(); return true; }

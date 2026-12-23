@@ -13,8 +13,9 @@
  * one thread of five.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { FRAGMENTED_SUBJECT, FRAGMENTED_COUNT } from './mockImap.js';
+import { threadCount } from './threadView.js';
 
 /** Every visible row that carries the fragmented conversation's subject. */
 async function fragmentRows() {
@@ -40,6 +41,8 @@ describe('Thread fragmentation', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
   });
 
   it('groups a truncated-chain conversation into a single row', async function () {
@@ -72,11 +75,11 @@ describe('Thread fragmentation', function () {
     expect(opened).toBe(true);
 
     await browser.waitUntil(
-      async () => browser.execute((n) => (document.body.textContent || '').includes(`${n} messages in thread`), FRAGMENTED_COUNT),
+      async () => (await threadCount()) === FRAGMENTED_COUNT,
       {
         timeout: 45_000,
         interval: 500,
-        timeoutMsg: `thread header never said "${FRAGMENTED_COUNT} messages in thread"`,
+        timeoutMsg: `thread header never said "${FRAGMENTED_COUNT} emails"`,
       },
     );
 

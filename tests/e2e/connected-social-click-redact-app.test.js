@@ -11,7 +11,7 @@
  * Every value an assertion reads is logged as one `[clickapp]` JSON line.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { SENDER_AUTH_SUBJECT } from './mockImap.js';
 
 const log = (tag, value) => console.log(`[clickapp] ${tag} ${JSON.stringify(value)}`);
@@ -23,6 +23,8 @@ describe('Social export: click a word of the App window shot', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
     await browser.waitUntil(() => browser.execute(() => typeof window.__MV_CAPTURE_APP__ === 'function'),
       { timeout: 30_000, interval: 250, timeoutMsg: 'capture hook never loaded' });
     const clickRow = () => browser.execute((subject) => {

@@ -32,6 +32,7 @@
 
 import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { FRAGMENTED_SUBJECT, FRAGMENTED_COUNT, SEND_REFUSED_TO, trackMailbox } from './mockImap.js';
+import { threadCount } from './threadView.js';
 import { modalOpen, fieldValue, setField, typeInBody, closeComposeHard, settingsCall } from './composeHelpers.js';
 import { raise, shootModes } from './blitzSurfaceShots.js';
 
@@ -93,12 +94,6 @@ const stagedRows = () => browser.execute(() => {
 /** How many message headers the thread pane is drawing. */
 const threadHeaderCount = () => browser.execute(() =>
   document.querySelectorAll('[data-testid="thread-email-header"]').length);
-
-/** The "N messages in thread" line, or null. */
-const threadCountLine = () => browser.execute(() => {
-  const m = (document.body.textContent || '').match(/(\d+) messages? in thread/);
-  return m ? Number(m[1]) : null;
-});
 
 /**
  * `browser.waitUntil` whose failure names what never happened AND what the page
@@ -167,7 +162,7 @@ async function openThread(subject) {
         .sort((a, b) => (b.scrollHeight - b.clientHeight) - (a.scrollHeight - a.clientHeight))[0];
         if (list) list.scrollTop = list.scrollTop > 0 ? 0 : list.scrollTop + list.clientHeight;
       }, subject);
-      return { line: await threadCountLine(), rows: await visibleRows() };
+      return { line: await threadCount(), rows: await visibleRows() };
     },
     (s) => s.line !== null,
     `no thread row for "${subject}" opened the thread view`,
@@ -337,7 +332,7 @@ describe('A reply and the thread it was sent from', function () {
     expect(open.messageCount).toBe(2);
     await waitFor(threadHeaderCount, count => count === 2,
       'the reader did not draw both messages', 30_000, 500);
-    expect(await threadCountLine()).toBe(2);
+    expect(await threadCount()).toBe(2);
     await waitFor(openThreadState, t => t?.count === 2 && t.emails.some(e => e.fromSent && !e.optimistic),
       'the reader lost the reply when its server copy landed', 90_000, 500);
     const minimum = await browser.execute(() => {
@@ -365,7 +360,7 @@ describe('A reply and the thread it was sent from', function () {
     // its own reply on the server.
     const { rows: [startCount] } = await awaitSentMerged();
     await openThread(FRAGMENTED_SUBJECT);
-    expect(await threadCountLine()).toBe(startCount);
+    expect(await threadCount()).toBe(startCount);
     expect(await threadHeaderCount()).toBe(startCount);
 
     const answering = await newestMessageId();
@@ -397,7 +392,7 @@ describe('A reply and the thread it was sent from', function () {
       30_000,
       500,
     );
-    expect(await threadCountLine()).toBe(startCount + 1);
+    expect(await threadCount()).toBe(startCount + 1);
 
     // And the list: one row for the conversation, one message heavier — not a
     // second "Re: …" row beside it.
@@ -434,7 +429,7 @@ describe('A reply and the thread it was sent from', function () {
     // copy sat in the conversation for the rest of the session,
     // indistinguishable from a message that had actually gone.
     await openThread(FRAGMENTED_SUBJECT);
-    const startCount = await threadCountLine();
+    const startCount = await threadCount();
     expect(startCount).toBeGreaterThan(1);
     // What the earlier, delivered sends left behind — this case is about what
     // the FAILED one adds, which is nothing.
@@ -457,7 +452,7 @@ describe('A reply and the thread it was sent from', function () {
 
     // Nothing was added: not to the store, not to the thread, not to the row.
     expect(await stagedRows()).toEqual(stagedBefore);
-    expect(await threadCountLine()).toBe(startCount);
+    expect(await threadCount()).toBe(startCount);
     expect(await threadHeaderCount()).toBe(startCount);
     expect(await fragmentRows()).toEqual([startCount]);
   });

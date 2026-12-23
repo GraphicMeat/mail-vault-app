@@ -18,6 +18,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { appDataDir, trackMailbox } from './mockImap.js';
+import { setNumber } from './selects.js';
 import { openComposeFresh, setField, typeInBody, clickSend, outboxItems, nativeComposeRpc } from './composeHelpers.js';
 
 // The proxy forwards the real mock SMTP protocol. One disposable account's
@@ -388,9 +389,9 @@ describe('Connected Account Setup', function () {
 
     // Fill IMAP/SMTP settings
     await setInputValue('input[name="imapHost"]', imapHost);
-    await setInputValue('input[name="imapPort"]', imapPort);
+    expect(await setNumber('IMAP Port', imapPort)).toBe(true);
     await setInputValue('input[name="smtpHost"]', smtpHost);
-    await setInputValue('input[name="smtpPort"]', smtpPort);
+    expect(await setNumber('SMTP Port', smtpPort)).toBe(true);
 
     // Click "Add Account" submit button
     const clickedSubmit = await browser.execute(() => {
@@ -574,10 +575,12 @@ describe('Connected Account Setup', function () {
         { timeout: 10_000, interval: 200, timeoutMsg: 'Change server form did not open' });
 
       const setServerField = async (label, value) => {
+        if (label.endsWith(' port')) { expect(await setNumber(label, value)).toBe(true); return; }
         const found = await browser.execute((name, next) => {
           const dialog = [...document.querySelectorAll('[role="dialog"]')]
             .find((item) => item.querySelector('h2')?.textContent?.trim().startsWith('Change server:'));
-          const input = dialog?.querySelector(`[aria-label="${name}"]`);
+          // Security is a drop-down: the select beside its button takes the choice (selects.js).
+          const input = name === 'Security' ? dialog?.querySelector('.review-field select') : dialog?.querySelector(`[aria-label="${name}"]`);
           if (!input) return false;
           const proto = input.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
           Object.getOwnPropertyDescriptor(proto, 'value').set.call(input, String(next));

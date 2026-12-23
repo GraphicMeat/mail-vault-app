@@ -15,7 +15,7 @@
 
 import { waitForApp, waitForEmails, switchToFolder, sidebarHasFolder } from './helpers.js';
 import { clickSelectionAction, confirmSelectionDialog } from './selectionBar.js';
-import { listRows, toggleRows } from './listRows.js';
+import { listRows, showRow, toggleRows } from './listRows.js';
 
 describe('Selection Action Bar effects', function () {
   this.timeout(120_000);
@@ -73,9 +73,19 @@ describe('Selection Action Bar effects', function () {
     .filter((r) => SUBJECT_RE.test(r.subject))
     .map((r) => ({ ...r, archived: !!r.state?.startsWith('archived') }));
 
-  /** Subjects of the first `count` rows matching a predicate. */
+  /** Subjects of the first `count` rows on screen matching a predicate. */
   async function pickSubjects(predicate, count = 1) {
     return (await rows()).filter(predicate).map(r => r.subject).slice(0, count);
+  }
+
+  /** Bring the numbered messages on screen: the special fixtures are newer and fill the first screen. */
+  async function showNumbered() {
+    const subjects = await browser.execute((source) => {
+      const re = new RegExp(source);
+      return (window.__MAIL_STORE__?.getState?.().sortedEmails || []).map((e) => e.subject || '').filter((s) => re.test(s));
+    }, SUBJECT_RE.source);
+    expect(subjects.length).toBeGreaterThan(4);
+    await showRow(subjects[4]);
   }
 
   const rowFor = async (subject) => (await rows()).find(r => r.subject === subject);
@@ -118,6 +128,7 @@ describe('Selection Action Bar effects', function () {
   // ── mark as read / unread ────────────────────────────────────────────────
 
   it('marks a selected row as read and repaints it', async function () {
+    await showNumbered();
     const [subject] = await pickSubjects(r => r.unread && !r.archived);
     expect(subject).toBeDefined();
 

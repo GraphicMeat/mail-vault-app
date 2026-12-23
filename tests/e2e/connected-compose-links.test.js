@@ -82,12 +82,12 @@ describe('Connected Compose Links', function () {
   }, EDITOR);
 
   const cardActions = () => browser.execute(() =>
-    [...document.querySelectorAll('[data-testid="link-card"] button[data-link-action]')]
-      .map((b) => ({ action: b.dataset.linkAction, label: b.textContent.trim() || b.getAttribute('aria-label'), disabled: b.disabled })));
+    [...document.querySelectorAll('[data-testid="link-card"] [role="menuitem"][data-link-action]')]
+      .map((b) => ({ action: b.dataset.linkAction, label: b.textContent.trim() || b.getAttribute('aria-label'), disabled: b.getAttribute('aria-disabled') === 'true' })));
 
   const clickCard = async (action) => {
     const ok = await browser.execute((a) => {
-      const btn = document.querySelector(`[data-testid="link-card"] button[data-link-action="${a}"]`);
+      const btn = document.querySelector(`[data-testid="link-card"] [role="menuitem"][data-link-action="${a}"]`);
       if (!btn) return false;
       btn.click();
       return true;

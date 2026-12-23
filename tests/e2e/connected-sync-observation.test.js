@@ -5,7 +5,7 @@
  */
 
 import { ImapFlow } from 'imapflow';
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, unfoldFolders } from './helpers.js';
 import { startMockImap, mailbox, mockAccount, MOCK_PASSWORD } from './mockImap.js';
 
 const OWNER = 's1-observation@mock.test';
@@ -175,6 +175,8 @@ describe('Connected native sync observation', function () {
     expect(accountId).toBe(ACCOUNT_ID);
     await runInStore('activateAccount', [accountId, 'INBOX']);
     await browser.waitUntil(async () => {
+      // The badge is on the folder's own row, and opening an account folds the folder block.
+      await unfoldFolders();
       const state = await snapshot(accountId, otherId);
       return state.activeAccountId === accountId && state.activeMailbox === 'INBOX'
         && state.complete && state.closed?.unseen === 1 && state.closedBadge === '1';
@@ -246,6 +248,7 @@ describe('Connected native sync observation', function () {
       return calls.filter(call => call.method === 'folders.status' && call.accountId === accountId)
         .every(call => call.done);
     }, { timeout: 30_000, interval: 250, timeoutMsg: 'earlier STATUS call did not settle' });
+    await unfoldFolders();
     const before = await snapshot(accountId, otherId);
     expect(before.closed?.unseen).toBe(1);
     expect(before.closedBadge).toBe('1');

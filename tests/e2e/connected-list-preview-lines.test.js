@@ -153,8 +153,9 @@ describe('Preview lines under each message row', function () {
 
     expect(preview.text).toBe(BODY);
     expect(preview.clamp).toBe('2');
-    // A comfortable two-line row plus two 16px preview lines.
-    expect(Math.round(preview.rowHeight)).toBe(52 + 2 * 16);
+    // A comfortable two-line row of the shared list (EmailRow's
+    // WORKSPACE_ROW_BASE_PX) plus two 16px preview lines.
+    expect(Math.round(preview.rowHeight)).toBe(72 + 2 * 16);
   });
 
   it('hides the preview again when it is turned off', async function () {

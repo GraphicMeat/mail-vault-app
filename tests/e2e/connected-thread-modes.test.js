@@ -20,7 +20,7 @@
  * flat mode draws as separate rows.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { FRAGMENTED_SUBJECT } from './mockImap.js';
 
 /** What the list is showing, for a failure message worth reading. */
@@ -132,6 +132,8 @@ describe('Thread modes', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
     // A spec before this one may have left a thread open, and the chevron
     // assertion below is "selectedThread is still null".
     await browser.execute(() => {

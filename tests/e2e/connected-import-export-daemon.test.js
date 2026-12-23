@@ -101,6 +101,7 @@ async function installRawCapture(names) {
       .then(() => done(true), () => done(false));
   }, names);
 }
+const CAPTURED = ['export-progress', 'import-progress', 'mbox-export-progress', 'mbox-import-progress'];
 const rawEvents = (name) => browser.execute((n) => (window.__IE_DAEMON_EVENTS__ || []).filter((e) => e.name === n), name);
 
 // ── Click helpers (matching connected-archive-daemon.test.js's style) ──────
@@ -183,7 +184,7 @@ describe('Backup ZIP and MBOX import/export through the daemon (Task 4.10)', fun
 
     workDir = mkdtempSync(join(tmpdir(), 'mv-import-export-e2e-'));
 
-    await installRawCapture(['export-progress', 'import-progress', 'mbox-export-progress', 'mbox-import-progress']);
+    await installRawCapture(CAPTURED);
     await openTab('Backup & Restore', 'Import & Export');
   });
 
@@ -373,6 +374,8 @@ describe('Backup ZIP and MBOX import/export through the daemon (Task 4.10)', fun
     await browser.waitUntil(() => browser.execute(() => typeof window.__P6_IMPORT_BACKUP_FROM_PATH__ === 'function'), {
       timeout: 15_000, interval: 200, timeoutMsg: 'production ZIP import flow was not exposed to the connected test',
     });
+    // A finished import reloads the app (BackupRestore.jsx); this mark is gone once it has.
+    await browser.execute(() => { window.__P6_BEFORE_RELOAD__ = true; });
     const flow = await browser.executeAsync((sourcePath, done) => {
       window.__P6_IMPORT_BACKUP_FROM_PATH__(sourcePath)
         .then((result) => done({ ok: true, result }), (error) => done({ ok: false, message: String(error) }));
@@ -401,6 +404,13 @@ describe('Backup ZIP and MBOX import/export through the daemon (Task 4.10)', fun
         return settings.ok && settings.v.values['mailvault-theme'] === theme;
       } catch { return false; }
     }, { timeout: 15_000, interval: 200, timeoutMsg: 'ZIP settings were not applied after native metadata completion' });
+
+    // The reload takes the event recorder with it: the next case needs a new one.
+    await browser.waitUntil(async () => {
+      try { return await browser.execute(() => window.__P6_BEFORE_RELOAD__ !== true); } catch { return false; }
+    }, { timeout: 15_000, interval: 200, timeoutMsg: 'the app never reloaded after the import' });
+    await waitForApp();
+    await installRawCapture(CAPTURED);
   });
 
   it('(f) daemon.pid never changed across the whole run', function () {

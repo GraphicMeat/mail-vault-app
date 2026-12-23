@@ -235,12 +235,19 @@ export const setSigninCodeFault = (fault) =>
 export const signinCalls = () => browser.execute(() => window.__MV_SIGNIN_CALLS__ || []);
 
 /** Press "Sign In to Premium" on an open Billing tab: it asks the server to mail a code. */
-export const pressSignIn = () => browser.waitUntil(() => browser.execute(() => {
-  for (const b of document.querySelectorAll('button')) {
-    if (b.offsetHeight > 0 && !b.disabled && b.textContent.includes('Sign In to Premium')) { b.click(); return true; }
+export async function pressSignIn() {
+  try {
+    await browser.waitUntil(() => browser.execute(() => {
+      for (const b of document.querySelectorAll('button')) {
+        if (b.offsetHeight > 0 && !b.disabled && b.textContent.includes('Sign In to Premium')) { b.click(); return true; }
+      }
+      return false;
+    }), { timeout: 15_000, interval: 400 });
+  } catch {
+    const pages = await browser.execute(() => document.querySelectorAll('[data-testid="settings-page"]').length);
+    throw new Error(`no enabled "Sign In to Premium" button on the Billing tab (${pages} Settings windows); panel reads:\n${await settingsText()}`);
   }
-  return false;
-}), { timeout: 15_000, interval: 400, timeoutMsg: 'no enabled "Sign In to Premium" button on the Billing tab' });
+}
 
 /**
  * The shipped sign-in on an open Billing tab: press "Sign In to Premium", type

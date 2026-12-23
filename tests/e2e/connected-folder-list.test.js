@@ -14,7 +14,7 @@
  * start and both still hold.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { switchToFolder, unfoldFolders, waitForApp, waitForEmails } from './helpers.js';
 
 describe('Folder list', function () {
   this.timeout(120_000);
@@ -22,6 +22,8 @@ describe('Folder list', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the account's own folder list is what this file reads.
+    await switchToFolder(browser.mockAccounts[0].email, 'INBOX');
   });
 
   /**
@@ -40,7 +42,7 @@ describe('Folder list', function () {
       .filter(Boolean));
 
   const waitForFolders = (msg) => browser.waitUntil(
-    async () => (await folders()).length > 1,
+    async () => { await unfoldFolders(); return (await folders()).length > 1; },
     { timeout: 45_000, interval: 500, timeoutMsg: msg },
   );
 

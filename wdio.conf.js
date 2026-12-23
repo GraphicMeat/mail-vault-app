@@ -209,7 +209,11 @@ let MOCK_ACCOUNTS = [
     // connected-migration-daemon (c) pauses a run between its folders. The mock
     // answers an APPEND in about a millisecond, so all 502 messages landed
     // before the pause did. Scoped to that case's own folders by name.
-    faults: [slowCommandWith('APPEND', 'MIGRATION DAEMON PAUSEB', 10)],
+    // connected-restore-daemon (b) cancels a restore of its 40 Drafts midway, for the same reason.
+    faults: [
+      slowCommandWith('APPEND', 'MIGRATION DAEMON PAUSEB', 10),
+      slowCommandWith('APPEND', 'RESTORE DAEMON CANCEL', 100),
+    ],
   },
   // Account 3 exists to carry faults. Faults are per-account with no
   // per-mailbox scoping (src-mock-imap/src/scenario.rs), so slowing a server

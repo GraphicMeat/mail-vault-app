@@ -12,7 +12,7 @@
  * "the app is showing me messages I filtered out".
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 
 describe('Unread-only filter', function () {
   this.timeout(120_000);
@@ -42,6 +42,8 @@ describe('Unread-only filter', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
   });
 
   it('starts off, with read and unread mail both on screen', async function () {

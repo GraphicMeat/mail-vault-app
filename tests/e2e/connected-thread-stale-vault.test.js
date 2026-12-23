@@ -21,8 +21,9 @@
 
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { appDataDir, CROSS_FOLDER_SUBJECT, CROSS_FOLDER_INBOX_BODY, INFO_SEP } from './mockImap.js';
+import { threadCount } from './threadView.js';
 
 const LUKE = 'luke@mock.test';
 
@@ -65,7 +66,7 @@ async function openThread(subject) {
         return false;
       }, subject);
       if (!opened) return false;
-      return browser.execute(() => (document.body.textContent || '').includes('messages in thread'));
+      return (await threadCount()) > 1;
     },
     { timeout: 45_000, interval: 1000, timeoutMsg: `no thread row for "${subject}"` },
   );
@@ -110,6 +111,8 @@ describe('Thread body — vault copy under a reissued UID', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
 
     accountId = browser.mockAccounts.find((a) => a.email === LUKE).id;
 

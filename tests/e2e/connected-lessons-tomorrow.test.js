@@ -7,7 +7,7 @@
  * holds all 25 lessons, in order, each with when it came, and lesson 25 says it is the last.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { wait, reader, pick, realClick, exerciseLesson, threadRows, openLessonsCard } from './lessonHelpers.js';
 import { closeSettings } from './helpers.js';
 
@@ -25,6 +25,9 @@ describe('Lessons through Tomorrow: one thread of all 25, each live', function (
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // The top account's inbox: the lessons' thread is drawn among the mail at the time it came, and
+    // All Inboxes holds a screenful of fixtures dated 2028 above it.
+    await switchToFolder('luke@mock.test', 'INBOX');
     await browser.execute(() => window.__SETTINGS_STORE__.getState().setLessonLeaveAsked(true));
     titles = await openLessonsCard();
     await closeSettings();

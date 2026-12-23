@@ -47,7 +47,8 @@ const saved = () => browser.executeAsync((id, done) => {
 const status = async () => (await rpc('pipeline.status')).accounts?.[A.id] || null;
 
 /** Body downloads the SERVER received: `UID FETCH n (... BODY.PEEK[])`. Header reads name a section. */
-const bodyFetches = server => server.commands.filter(line => /BODY\.PEEK\[\]/.test(line)).length;
+const bodyFetchLines = server => server.commands.filter(line => /BODY\.PEEK\[\]/.test(line));
+const bodyFetches = server => bodyFetchLines(server).length;
 
 /** A window call that asks for a backfill fetch goes out as `daemon_rpc` with the method and intent in its arguments. */
 const installBackfillCounter = () => browser.execute(() => {
@@ -110,7 +111,7 @@ describe('Connected native pipeline', function () {
     await wait(async () => (await status())?.phase === 'done', 'the pass never reported done');
     expect(await status()).toMatchObject({ mailbox: 'INBOX', queued: 0, total: 3, failed: 0 });
     // each body was downloaded exactly once
-    expect(bodyFetches(server)).toBe(3);
+    expect(bodyFetchLines(server)).toHaveLength(3);
     // the window sent no backfill fetch
     expect(await backfillsSent()).toBe(0);
   });

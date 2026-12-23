@@ -76,7 +76,9 @@ const rowState = (subject) => browser.execute((needle) => {
     alt: logo?.getAttribute('alt') || null,
     // The image decoded: a data URI the webview cannot render draws nothing.
     painted: !!logo && logo.complete && logo.naturalWidth > 0,
-    afterSender: !!logo && !!sender && !!(sender.compareDocumentPosition(logo) & Node.DOCUMENT_POSITION_FOLLOWING),
+    // Next to the name, before it (src/ui/workspace/MailGrid.jsx).
+    besideSender: !!logo && !!sender && logo.getBoundingClientRect().right <= sender.getBoundingClientRect().left
+      && sender.getBoundingClientRect().left - logo.getBoundingClientRect().right < 20,
   };
 }, subject);
 
@@ -140,7 +142,7 @@ describe('BIMI logo', function () {
     }
   });
 
-  it('draws the logo right after the sender on a row that passed DMARC', async function () {
+  it('draws the logo right beside the sender on a row that passed DMARC', async function () {
     let state = null;
     await browser.waitUntil(async () => (state = await rowState(PASS_SUBJECT))?.painted, {
       timeout: 60_000, interval: 1000,
@@ -148,7 +150,7 @@ describe('BIMI logo', function () {
     });
     expect(state.src.startsWith(LOGO_PREFIX)).toBe(true);
     expect(state.sender).toContain(SENDER_NAME);
-    expect(state.afterSender).toBe(true);
+    expect(state.besideSender).toBe(true);
     expect(state.alt).toContain(DOMAIN);
   });
 

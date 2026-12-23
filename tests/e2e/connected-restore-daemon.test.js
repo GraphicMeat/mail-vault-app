@@ -269,8 +269,8 @@ describe('Restore (local vault -> server) through the daemon (Task 4.10)', funct
     });
     expect(start.ok).toBe(true);
 
-    // No wait: race the 40-message batch over real loopback APPEND round
-    // trips (no fault-injection API on this suite's JS-side mock servers).
+    // The mock holds each of these 40 APPENDs for 100 ms (wdio.conf.js), so
+    // the run is under way when the cancel arrives.
     const cancelled = await daemonRpc('cancel_restore', {});
     expect(cancelled.ok).toBe(true);
     expect(cancelled.v.cancelled).toBeGreaterThan(0);

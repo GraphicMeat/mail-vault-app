@@ -193,6 +193,7 @@ describe('Outlook backup files every message under its ledger uid', function () 
 
   after(async function () {
     if (browser.mockGraph?.origin) await release();
+    await invoke('daemon_rpc', { method: 'accounts.remove_local', params: { accountId: ACCOUNT_ID } });
     if (mirrorRoot) rmSync(mirrorRoot, { recursive: true, force: true });
   });
 
@@ -263,6 +264,12 @@ describe('Outlook backup files every message under its ledger uid', function () 
   });
 
   it('the app and the backup share one numbering', async function () {
+    // The app lists mail only of an account the daemon knows, and the daemon
+    // numbers none for any other (account_lifecycle's stamp). No token goes
+    // with it: the daemon must not list or fetch this account by itself.
+    const { oauth2AccessToken, password, ...listed } = account;
+    const put = await invoke('daemon_rpc', { method: 'accounts.put', params: { entry: listed } });
+    if (put?.__error) throw new Error(`accounts.put: ${put.__error}`);
     // What the app's listing path asks: known ids come back as filed.
     // Task 2.7: graph_allocate_uids moved into the daemon (DAEMON_OWNED) —
     // this file's own `invoke` stays generic (backup_run_account and friends

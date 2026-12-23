@@ -33,6 +33,7 @@ import { ImapFlow } from 'imapflow';
 import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { setPremium } from './mockBilling.js';
 import { startMockImap, mailbox, mockAccount, trackMailbox, MOCK_PASSWORD } from './mockImap.js';
+import { openBulkOperations } from './listTools.js';
 import { openComposeFresh, closeComposeHard, setField, typeInBody, modalCount, invoke } from './composeHelpers.js';
 
 const LUKE = 'luke@mock.test';
@@ -343,11 +344,8 @@ describe('Send reminders on the mock server', function () {
       expect((await listing(withOwner, 'INBOX')).length).toBe(3);
 
       // The bulk modal's own flow (connected-bulk-delete-everywhere): the
-      // toolbar's select button, the "All" range, Delete, its confirmation.
-      expect(await click('.mail-list-toolbar button[aria-label="Select messages…"]')).toBe(true);
-      await browser.waitUntil(() => browser.execute(() => document.body.innerText.includes('Bulk Email Operations')), {
-        timeout: 15_000, interval: 300, timeoutMsg: 'The bulk modal never opened',
-      });
+      // "All" range, Delete, its confirmation.
+      await openBulkOperations();
       await waitClick(() => clickByText('All'), 'The "All" range never became clickable');
       await browser.waitUntil(() => browser.execute(() => (window.__MAIL_STORE__.getState().selectedEmailIds?.size || 0) > 0), {
         timeout: 15_000, interval: 300, timeoutMsg: 'The "All" range selected nothing',

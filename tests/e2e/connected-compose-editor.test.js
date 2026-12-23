@@ -351,15 +351,16 @@ describe('Connected Compose Editor', function () {
     expect(await browser.execute((sel) => document.querySelectorAll(sel).length, MODAL)).toBe(1);
   });
 
-  it('closes the templates dropdown on a mousedown outside it', async function () {
+  it('closes the templates dropdown on a press outside it', async function () {
     await openComposeFresh();
     await openTemplates();
 
-    // The dropdown listens for mousedown, not click — a plain .click() on the
-    // subject input would leave it open.
+    // The dropdown listens for pointerdown (4f7497fba: a phone sends no
+    // mousedown until the finger lifts), so a plain .click() on the subject
+    // input would leave it open.
     await browser.execute(() => {
       document.querySelector('[data-testid="compose-subject"]')
-        ?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        ?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     });
     await browser.pause(300);
 

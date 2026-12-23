@@ -1,5 +1,5 @@
 /** Reader layouts against the real WebKit view and mock IMAP bodies. */
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { CROSS_FOLDER_SUBJECT, CROSS_FOLDER_INBOX_BODY, CROSS_FOLDER_SENT_BODY } from './mockImap.js';
 
 async function chooseLayout(layout) {
@@ -37,6 +37,8 @@ describe('Thread reader layouts', function () {
   before(async () => {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
     await browser.execute(() => window.__SETTINGS_STORE__.setState({ threadMode: 'grouped', threadReaderLayout: 'timeline', threadSortOrder: 'oldest-first' }));
     await browser.waitUntil(async () => browser.execute(subject => {
       const row = [...document.querySelectorAll('[data-testid="email-row"]')].find(node => node.offsetHeight && Number(node.dataset.threadCount) > 1 && node.textContent.includes(subject));

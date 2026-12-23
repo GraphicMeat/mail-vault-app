@@ -10,8 +10,9 @@
  *     uid set — "not in INBOX" printed as "not on the server". A message
  *     archived out of INBOX by Gmail, moved to a label, or sitting in the Bin
  *     is absent from that set and entirely alive. This file reproduces exactly
- *     that with a MOVE: the message leaves INBOX for the Bin, stays on the
- *     server, and the vault row must stay quiet.
+ *     that with a MOVE by another mail client: the message leaves INBOX for the
+ *     Bin, stays on the server, and the vault row must stay quiet. (A Move in
+ *     this app takes the vault copy along, see connected-row-menu-move.)
  *
  *  2. The BAND could not reach the alarm at all. It read `source` off the
  *     viewer's own copy of the message (in-memory cache / vault `.eml` / server
@@ -41,9 +42,7 @@ describe('Custody claims', function () {
   this.timeout(240000);
 
   const LUKE = 'luke@mock.test';
-  // Account 3. Nothing else reads its folders, and its MOVE is deliberately
-  // slow (4s) — which is the point: the row must not flash gold while the move
-  // is on the wire either.
+  // Account 3. Nothing else reads its folders.
   const YODA = 'yoda@mock.test';
 
   const rowFor = async (subject) => (await listRows()).find((r) => r.subject === subject);
@@ -235,20 +234,29 @@ describe('Custody claims', function () {
     });
   }
 
-  /** Move the named row to the Bin — still on the server, just not in INBOX. */
-  async function moveToBin(subject) {
-    await pickRow(subject);
-    expect(await clickSelectionAction('move')).toBe(true);
-    await browser.waitUntil(async () => browser.execute(() =>
-      !!document.querySelector('[data-testid="move-to-folder-dropdown"]')), {
-      timeout: 10_000, interval: 200, timeoutMsg: 'Move-to-folder dropdown never opened',
+  /** Another mail client moves the message to the Bin — still on the server, just not in INBOX. */
+  async function moveToBinBehindTheApp(user, subject) {
+    const { host, port } = browser.mockImap[(browser.mockAccounts || []).findIndex((a) => a.email === user)];
+    const client = new ImapFlow({
+      host, port, secure: false, auth: { user, pass: MOCK_PASSWORD }, logger: false,
     });
-    const picked = await browser.execute(() => {
-      const bin = document.querySelector('[data-testid="move-folder-option"][data-path="Trash"]');
-      bin?.click();
-      return !!bin;
-    });
-    expect(picked).toBe(true);
+    await client.connect();
+    const lock = await client.getMailboxLock('INBOX');
+    // SUBJECT searches for a part: "Luke message 7" is in "Luke message 70" too.
+    const uidsOf = async () => {
+      const uids = [];
+      for await (const m of client.fetch('1:*', { uid: true, envelope: true })) if (m.envelope?.subject === subject) uids.push(m.uid);
+      return uids;
+    };
+    try {
+      const uids = await uidsOf();
+      expect(uids.length).toBe(1);
+      expect(await client.messageMove(uids, 'Trash', { uid: true })).toBeTruthy();
+      expect(await uidsOf()).toEqual([]);
+    } finally {
+      lock.release();
+      await client.logout();
+    }
   }
 
   before(async function () {
@@ -296,7 +304,7 @@ describe('Custody claims', function () {
         const subject = candidates[candidates.length - 1].subject;
 
         await archive(subject);
-        await moveToBin(subject);
+        await moveToBinBehindTheApp(account, subject);
 
         // Prove the premise before asserting on it: the message really is out
         // of INBOX and really is still on the server, in the Bin. Without this

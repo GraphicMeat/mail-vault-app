@@ -17,7 +17,7 @@
  * whose mail is on screen, not from whichever one sorts first.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import {
   HTML_QUOTED_SUBJECT, MAILTO_LINK_ID, MAILTO_TO, MAILTO_CC, MAILTO_SUBJECT,
 } from './mockImap.js';
@@ -58,6 +58,8 @@ describe('A mailto: link opens compose', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
     await closeComposeHard();
 
     // The one HTML message in the suite; match on subject, not row order.
@@ -175,6 +177,8 @@ describe('An address in a plain-text body opens compose', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
     await closeComposeHard();
 
     // A plain-text message — every mock body is text/plain except the one HTML

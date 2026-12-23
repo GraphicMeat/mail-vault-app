@@ -303,7 +303,8 @@ describe('Connected native unread projection', function () {
       row.click();
     });
     await browser.waitUntil(async () => browser.execute(() =>
-      window.__MAIL_STORE__.getState().selectedEmailId === 3),
+      // A selection names the account and folder with the uid (selectionKey).
+      String(window.__MAIL_STORE__.getState().selectedEmailId).endsWith(':INBOX:3')),
     { timeout: 10_000, interval: 200, timeoutMsg: 'A unread row was not selected' });
     await pressKey('b');
     await browser.waitUntil(async () => browser.execute(() =>
@@ -383,10 +384,10 @@ describe('Connected native unread projection', function () {
             const schedulerCall = opts?.rereadFlags === true || window.__S3_ACTION__ !== true
               || call.stack.some(line => /useEmailScheduler(?:-|\.)/.test(line));
             call.scheduler = schedulerCall;
-            // applyServerRemoval fires a list reload without awaiting it. Keep
-            // that repaint queued during this one delete, while its network,
-            // custody and native count work completes. Undo's awaited reload
-            // path, if used, remains live.
+            // A delete takes its row off in place and reloads nothing
+            // (applyServerRemoval): a load during this one delete is counted
+            // here and held, so it can neither repaint the window nor pass
+            // unseen. Undo's awaited reload path, if used, remains live.
             const deleteRepaint = !schedulerCall && holdDeleteReload && opts == null;
             call.deleteRepaint = deleteRepaint;
             if (!schedulerCall && !deleteRepaint) return observe(call, originalLoad(opts));
@@ -503,14 +504,12 @@ describe('Connected native unread projection', function () {
       await expectPartialWindow(500, 501);
       await browser.execute(() => window.__S3_PARTIAL_DRAIN__.holdDeleteReload());
       await store('deleteEmailFromServer', [501]);
-      await browser.waitUntil(async () => browser.execute(() =>
-        window.__S3_PARTIAL_DRAIN__?.actionLoads > 0),
-      { timeout: 10_000, interval: 200,
-        timeoutMsg: 'the real fire-and-forget delete repaint did not reach its bounded gate' });
-      await browser.execute(() => window.__S3_PARTIAL_DRAIN__.stopDeleteReload());
       await browser.waitUntil(async () => (await snapshot()).counts[C.id] === 250,
         { timeout: 45_000, interval: 300, timeoutMsg: 'partial-list delete did not shift native count to 250' });
       await expectPartialWindow(499, 500);
+      // The list lost its row without a reload, which would drop every page loaded below.
+      expect(await browser.execute(() => window.__S3_PARTIAL_DRAIN__.actionLoads)).toBe(0);
+      await browser.execute(() => window.__S3_PARTIAL_DRAIN__.stopDeleteReload());
       await store('runUndo');
       await browser.waitUntil(async () => (await snapshot()).counts[C.id] === 251,
         { timeout: 60_000, interval: 300, timeoutMsg: 'partial-list undo did not restore native count 251' });

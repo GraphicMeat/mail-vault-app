@@ -14,7 +14,7 @@
  * positive case for the wrong reason.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { SENDER_AUTH_SUBJECT, BIG_BODY_SUBJECT } from './mockImap.js';
 
 // The From display names of the two fixtures, as the header prints them.
@@ -80,6 +80,8 @@ describe('Sender verification shield', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
   });
 
   it('shows the green shield on a message that passed SPF and DKIM', async function () {

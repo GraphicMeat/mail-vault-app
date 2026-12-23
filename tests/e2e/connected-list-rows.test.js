@@ -26,6 +26,7 @@
 
 import { waitForApp, waitForEmails, visibleRowSubjects, switchToFolder } from './helpers.js';
 import { QUOTED_SUBJECT, QUOTED_SUBJECT_SENDER_NAME, QUOTED_SUBJECT_COUNT } from './mockImap.js';
+import { setListView } from './listTools.js';
 
 const activate = (id) => browser.execute((accountId) => {
   window.__MAIL_STORE__.getState().activateAccount(accountId, 'INBOX');
@@ -61,13 +62,6 @@ const partyForRow = (needle) => browser.execute((s) => {
   return row ? (row.querySelector('[data-testid="row-sender"]')?.textContent || '').trim() : null;
 }, needle);
 
-const clickButtonByTitle = (title) => browser.execute((t) => {
-  const btn = [...document.querySelectorAll('button')].find((b) => b.getAttribute('title') === t);
-  if (!btn || btn.offsetHeight === 0) return false;
-  btn.click();
-  return true;
-}, title);
-
 describe('List rows: subject text, sender grouping, selection', function () {
   this.timeout(180_000);
 
@@ -95,8 +89,7 @@ describe('List rows: subject text, sender grouping, selection', function () {
 
   // Leave the list the way the rest of the suite expects to find it.
   after(async function () {
-    await clickButtonByTitle('Switch to chronological view');
-    await browser.pause(500);
+    await setListView('List');
   });
 
   it('shows the subject without the IMAP quoted-string backslashes', async function () {
@@ -111,11 +104,8 @@ describe('List rows: subject text, sender grouping, selection', function () {
   });
 
   it('paints the open message with the accent tint', async function () {
-    const before = await browser.execute(() => {
-      const rows = [...document.querySelectorAll('[data-testid="email-row"]')];
-      return rows.map((r) => getComputedStyle(r).backgroundColor);
-    });
-    expect(before.length).toBeGreaterThan(1);
+    const before = await browser.execute(() => document.querySelectorAll('[data-testid="email-row"] .ios-face').length);
+    expect(before).toBeGreaterThan(1);
 
     await browser.execute(() => document.querySelector('[data-testid="email-row"]').click());
     await browser.pause(600);
@@ -129,18 +119,17 @@ describe('List rows: subject text, sender grouping, selection', function () {
   /** The tint token and the first two rows' grounds, as rgb strings. */
   function read() {
     return browser.execute(() => {
-      // `.virtual-row` transitions background-color over 0.14s, and a webview
-      // that is not compositing reports that transition frozen at its START —
-      // the class is right, the computed colour is still the old one, for as
-      // long as you care to poll. Diagnosed 2026-09-07: row0 carried
-      // `bg-mail-accent-tint` while this read returned `rgba(0, 0, 0, 0)`.
+      // A webview that is not compositing reports a background transition
+      // frozen at its START: the rule is right, the computed colour is still
+      // the old one, for as long as you care to poll.
       if (!document.getElementById('e2e-no-row-transition')) {
         const style = document.createElement('style');
         style.id = 'e2e-no-row-transition';
-        style.textContent = '.virtual-row { transition: none !important; }';
+        style.textContent = '.ios-row, .ios-face { transition: none !important; }';
         document.head.appendChild(style);
       }
-      const rows = [...document.querySelectorAll('[data-testid="email-row"]')];
+      // A row's ground is its face; the item around it also holds month headers.
+      const rows = [...document.querySelectorAll('[data-testid="email-row"] .ios-face')];
       // Resolve the token through a throwaway element so the comparison is
       // rgb-string vs rgb-string, whatever the theme.
       const probe = document.createElement('div');
@@ -177,7 +166,7 @@ describe('List rows: subject text, sender grouping, selection', function () {
   });
 
   it('gives one sender two topic rows for two same-subject threads, at two offsets', async function () {
-    expect(await clickButtonByTitle('Group by sender')).toBe(true);
+    await setListView('Senders');
     await browser.waitUntil(
       () => browser.execute(() => document.querySelectorAll('[data-testid="sender-group-row"]').length > 0),
       { timeout: 30_000, interval: 300, timeoutMsg: 'the sender-grouped list never rendered' },

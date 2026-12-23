@@ -20,7 +20,7 @@
  * Every value an assertion reads is logged as one `[sendetails]` JSON line.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { SENDER_AUTH_SUBJECT } from './mockImap.js';
 
 const log = (tag, value) => console.log(`[sendetails] ${tag} ${JSON.stringify(value)}`);
@@ -51,6 +51,8 @@ describe('Social export: spam sender, sender details and links', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes; the fixtures are in luke's INBOX.
+    await switchToFolder('luke@mock.test', 'INBOX');
     await browser.waitUntil(() => browser.execute(() => typeof window.__MV_SOCIAL_CONTENT__ === 'function'
       && typeof window.__MV_CAPTURE_APP__ === 'function' && typeof window.__MV_SOCIAL_COMPOSE__ === 'object'),
     { timeout: 30_000, interval: 250, timeoutMsg: 'social hooks never loaded' });

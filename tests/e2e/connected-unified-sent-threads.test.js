@@ -36,6 +36,7 @@ import {
   CROSS_FOLDER_SUBJECT, CROSS_FOLDER_INBOX_BODY, CROSS_FOLDER_SENT_BODY,
   FRAGMENTED_SUBJECT, FRAGMENTED_COUNT, trackMailbox,
 } from './mockImap.js';
+import { threadCount } from './threadView.js';
 import { modalOpen, fieldValue, closeComposeHard, settingsCall } from './composeHelpers.js';
 
 const LUKE = 'luke@mock.test';
@@ -110,12 +111,6 @@ const findThreadRow = (subject, min, timeout = 120_000) => waitFor(
   400,
 );
 
-/** The "N messages in thread" line, or null. */
-const threadCountLine = () => browser.execute(() => {
-  const m = (document.body.textContent || '').match(/(\d+) messages? in thread/);
-  return m ? Number(m[1]) : null;
-});
-
 /** Click the (already on screen) thread row for `subject` and wait for the thread view. */
 async function openThread(subject) {
   await waitFor(
@@ -127,7 +122,7 @@ async function openThread(subject) {
             && (r.textContent || '').includes(subj));
         row?.click();
       }, subject);
-      return threadCountLine();
+      return threadCount();
     },
     (line) => line !== null,
     `clicking the "${subject}" thread row opened no thread view`,
@@ -262,7 +257,7 @@ describe('All inboxes threads show the replies you sent', function () {
   it('keeps a reply sent from a non-active account in its thread after the server copy lands', async function () {
     const { rows: [startCount] } = await findThreadRow(FRAGMENTED_SUBJECT, FRAGMENTED_COUNT);
     await openThread(FRAGMENTED_SUBJECT);
-    expect(await threadCountLine()).toBe(startCount);
+    expect(await threadCount()).toBe(startCount);
 
     const answering = await newestMessageId();
     expect(answering).toBeTruthy();
@@ -324,7 +319,7 @@ describe('All inboxes threads show the replies you sent', function () {
       30_000,
     );
     expect(thread.emails.filter(e => e.inReplyTo === answering)).toHaveLength(1);
-    expect(await threadCountLine()).toBe(startCount + 1);
+    expect(await threadCount()).toBe(startCount + 1);
 
     // And the list: one row for the conversation, one message heavier.
     const { rows } = await findThreadRow(FRAGMENTED_SUBJECT, startCount + 1, 60_000);

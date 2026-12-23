@@ -11,7 +11,7 @@
  * parents the server never LISTs.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { switchToFolder, unfoldFolders, waitForApp, waitForEmails } from './helpers.js';
 
 describe('Folder tree', function () {
   this.timeout(180_000);
@@ -19,6 +19,8 @@ describe('Folder tree', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    // A launch opens All Inboxes.
+    await switchToFolder('luke@mock.test', 'INBOX');
   });
 
   /** Every folder row currently drawn, with the depth it is drawn at. */
@@ -39,7 +41,7 @@ describe('Folder tree', function () {
   }, path);
 
   const waitForRow = (path) => browser.waitUntil(
-    async () => (await pathsNow()).includes(path),
+    async () => { await unfoldFolders(); return (await pathsNow()).includes(path); },
     { timeout: 20_000, interval: 300, timeoutMsg: `folder row never appeared: ${path}` },
   );
 
@@ -129,7 +131,7 @@ describe('Folder tree', function () {
     // Expansion used to be component state, so the switch threw it away and a
     // five-level folder needed four clicks to get back to.
     await browser.waitUntil(
-      async () => (await pathsNow()).includes(leaf),
+      async () => { await unfoldFolders(); return (await pathsNow()).includes(leaf); },
       { timeout: 30_000, interval: 500, timeoutMsg: 'expansion was lost across the account switch' },
     );
   });

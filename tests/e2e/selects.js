@@ -27,3 +27,30 @@ export const setSelect = (button, value) => browser.execute((sel, next) => {
   native.dispatchEvent(new Event('change', { bubbles: true }));
   return true;
 }, button, value);
+
+/**
+ * Type into a number field (src/ui/aria/fields.jsx, a React Aria NumberField)
+ * and leave it: the field takes the number when it loses the focus. `label` is
+ * its aria-label; the input that carries the field's `name` is a hidden copy.
+ * @returns {Promise<boolean>} whether the field is there.
+ */
+export async function setNumber(label, value) {
+  const found = await browser.execute((name, next) => {
+    const input = [...document.querySelectorAll('.review-number input')].find((el) => el.getAttribute('aria-label') === name);
+    if (!input) return false;
+    input.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, String(next));
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  }, label, value);
+  if (!found) return false;
+  await browser.pause(100);
+  await browser.execute((name) => {
+    const input = [...document.querySelectorAll('.review-number input')].find((el) => el.getAttribute('aria-label') === name);
+    // A window behind another one sends no focus events of its own.
+    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    input.blur();
+  }, label);
+  await browser.pause(100);
+  return true;
+}

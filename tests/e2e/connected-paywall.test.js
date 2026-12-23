@@ -51,10 +51,12 @@ describe('Billing paywall', function () {
     await openBillingAs(null);
     await $('[data-testid="billing-checkout"]').waitForExist({ timeout: 15000 });
 
+    // The plans are one radio group (fields.jsx), whose radios carry their place in it as the
+    // value: the plan is told by its name.
     const checked = await browser.execute(() =>
       [...document.querySelectorAll('input[type="radio"][name="billing-plan"]')]
-        .map((r) => ({ value: r.value, checked: r.checked })));
-    expect(checked).toEqual([{ value: 'yearly', checked: true }, { value: 'monthly', checked: false }]);
+        .map((r) => ({ plan: r.closest('label')?.textContent.match(/yearly|monthly/i)?.[0].toLowerCase(), checked: r.checked })));
+    expect(checked).toEqual([{ plan: 'yearly', checked: true }, { plan: 'monthly', checked: false }]);
     expect(await $('[data-testid="billing-checkout"]').getText()).toMatch(/free trial/i);
 
     await $('[data-testid="billing-checkout"]').waitForEnabled({ timeout: 15000 });

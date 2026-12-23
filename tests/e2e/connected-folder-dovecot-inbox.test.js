@@ -14,7 +14,7 @@
  * server and adds a fourth account for the length of this file only.
  */
 
-import { waitForApp, waitForEmails } from './helpers.js';
+import { unfoldFolders, waitForApp, waitForEmails } from './helpers.js';
 import { openRowMenu as openMenu, clickRowAction } from './rowMenu.js';
 import { startMockImap, mailbox, mockAccount } from './mockImap.js';
 
@@ -74,8 +74,11 @@ describe('Dovecot INBOX prefix', function () {
   }, path);
 
   const waitForFolder = (path) => browser.waitUntil(
-    async () => browser.execute((p) => [...document.querySelectorAll('[data-testid="folder-row"]')]
-      .some(r => r.getAttribute('data-path') === p), path),
+    async () => {
+      await unfoldFolders();
+      return browser.execute((p) => [...document.querySelectorAll('[data-testid="folder-row"]')]
+        .some(r => r.getAttribute('data-path') === p), path);
+    },
     { timeout: 60_000, interval: 500, timeoutMsg: `folder row never appeared: ${path}` },
   );
 

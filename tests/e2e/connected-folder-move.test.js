@@ -272,18 +272,19 @@ describe('Move folder through the daemon', function () {
     await browser.waitUntil(() => browser.execute(() => !!document.getElementById('move-folder-account')), {
       timeout: 10_000, interval: 200, timeoutMsg: 'the Move folder dialog never opened',
     });
-    expect(await browser.execute(() => document.getElementById('move-folder-account').value)).toBe(accountId(LUKE));
+    // The picker is a combobox: its input shows the address of the account it holds.
+    expect(await browser.execute(() => document.getElementById('move-folder-account').value)).toBe(LUKE);
 
     // Pick vader: open the account selector and click its row.
     expect(await pickEmail('#move-folder-account', vaderId)).toBe(true);
     // Both accounts have an Archive, so the proof the switch took is the
-    // select holding vader after a render and luke's own folders gone.
+    // picker holding vader after a render and luke's own folders gone.
     const targets = () => browser.execute(() => [...document.querySelectorAll('[data-testid="move-folder-target"]')]
       .map((b) => ({ path: b.getAttribute('data-path'), disabled: b.disabled })));
     await browser.waitUntil(async () => {
       const value = await browser.execute(() => document.getElementById('move-folder-account')?.value);
       const paths = (await targets()).map((t) => t.path);
-      return value === vaderId && paths.includes('Archive') && !paths.includes(MOVE_ROOT) && !paths.includes('Kunden');
+      return value === VADER && paths.includes('Archive') && !paths.includes(MOVE_ROOT) && !paths.includes('Kunden');
     }, { timeout: 30_000, interval: 300, timeoutMsg: `the dialog never listed vader's folders: ${JSON.stringify(await targets())}` });
     expect(await browser.execute(() => !!document.querySelector('[data-testid="move-folder-upsell"]'))).toBe(false);
 

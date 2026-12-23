@@ -73,10 +73,7 @@ const daemonRpc = (method, params) => browser.executeAsync((m, p, done) => {
 const vaultRoot = () => join(appDataDir(browser.testDataDir), 'Maildir');
 
 /**
- * Click a Backup sub-tab and wait until it is the selected one. "Backup &
- * Restore" names both the sidebar entry and the first sub-tab, and the sub-tab
- * bar renders after the sidebar, so the last match is the sub-tab (as
- * connected-backup-manual-queue does).
+ * Click a Backup sub-tab and wait until it is the selected one.
  */
 async function clickBackupSubTab(label) {
   const clicked = await browser.execute((wanted) => {
@@ -267,9 +264,9 @@ describe('Settings > Backup - copies not yet in the vault', function () {
     assert.equal(closed.ok, true, `vault_close refused: ${closed.__error}`);
     vaultClosed = true;
     try {
-      // Reopen the panel: the row counts again when it mounts. Through the
-      // first sub-tab, which sends nothing on mount.
-      await clickBackupSubTab('Backup & Restore');
+      // Reopen the panel: the row counts again when it mounts. Through
+      // Import & Export, which sends nothing on mount.
+      await clickBackupSubTab('Import & Export');
       await wait(async () => (await gapRow(lukeId)) === null, 5_000, 'the Backup Schedule panel never closed');
       await clickBackupSubTab('Backup Schedule');
 

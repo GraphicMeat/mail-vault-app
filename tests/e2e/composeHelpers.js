@@ -596,9 +596,15 @@ export const inlineComposeShown = () => browser.execute((sel) =>
 export async function closeNativeCompose(mainHandle) {
   await browser.closeWindow();
   await browser.switchToWindow(mainHandle);
-  await browser.waitUntil(async () => (await browser.getWindowHandles()).length === 1, {
-    timeout: 15_000, interval: 200, timeoutMsg: 'the native compose window did not close',
-  });
+  try {
+    await browser.waitUntil(async () => (await browser.getWindowHandles()).length === 1, { timeout: 15_000, interval: 200 });
+  } catch {
+    const left = (await browser.getWindowHandles()).find((handle) => handle !== mainHandle);
+    await browser.switchToWindow(left);
+    const shows = await browser.execute(() => (document.body.innerText || '').replace(/\s*\n\s*/g, ' | ').slice(0, 600));
+    await browser.switchToWindow(mainHandle);
+    throw new Error(`the native compose window did not close; it shows: ${shows}`);
+  }
   await browser.waitUntil(() => browser.execute((sel) => !document.querySelector(`${sel}[aria-busy="true"]`), MODAL), {
     timeout: 10_000, interval: 200, timeoutMsg: 'main still holds the modal that handed its draft to a window',
   });
