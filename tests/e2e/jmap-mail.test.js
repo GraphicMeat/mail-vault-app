@@ -158,14 +158,8 @@ describe('Mail on a JMAP account', function () {
   });
 
   it('flags e1, and the server holds $flagged', async function () {
-    expect(await browser.execute((needle) => {
-      const row = [...document.querySelectorAll('[data-testid="email-row"]')]
-        .find((r) => r.offsetHeight > 0 && (r.innerText || '').includes(needle));
-      const star = row?.querySelector('[data-testid="star-toggle"]');
-      if (!star) return false;
-      star.click();
-      return true;
-    }, SUBJECT.e1)).toBe(true);
+    await openRowMenu({ text: SUBJECT.e1 }, `"${SUBJECT.e1}"'s row menu never opened`);
+    expect(await clickRowAction('star')).toBe(true);
 
     await waitFor(() => serverEmail(origin(), 'e1'), (e) => e?.keywords?.$flagged === true,
       'the server never got $flagged on e1');
@@ -173,9 +167,10 @@ describe('Mail on a JMAP account', function () {
       () => browser.execute((needle) => {
         const row = [...document.querySelectorAll('[data-testid="email-row"]')]
           .find((r) => r.offsetHeight > 0 && (r.innerText || '').includes(needle));
-        return row?.querySelector('[data-testid="star-toggle"]')?.getAttribute('aria-pressed') || null;
+        // Only a starred row draws a star (src/ui/aria/MailCell.jsx).
+        return !!row?.querySelector('.ios-star');
       }, SUBJECT.e1),
-      (pressed) => pressed === 'true',
+      (starred) => starred,
       'the row never showed e1 as flagged',
       15_000,
     );

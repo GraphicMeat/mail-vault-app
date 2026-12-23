@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { waitForApp, reloadApp, waitForEmails, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
+import { waitForApp, reloadApp, waitForEmails, openSettings, closeSettings, clickSettingsNav, unfoldFolders } from './helpers.js';
 import { clickReachable, setControl, openInsights, waitForInsights, setInsightsRange,
   nativeInvoke, cacheScenarioHeaders, captureInsights, summaryText, startNativeProbe, stopNativeProbe, nativeProbeOutcomes } from './insightsHelpers.js';
 import { emailRows } from './emailSelectorHelpers.js';
+import { setListView } from './listTools.js';
+import { readSelect } from './selects.js';
 
 async function assertNoWindowOverflow() {
   const dimensions = await browser.execute(() => ({ inner: innerWidth, scroll: document.documentElement.scrollWidth,
@@ -53,8 +55,8 @@ describe('Insights native workspace and responsive states', function () {
         const icon = insights.querySelector('svg').getBoundingClientRect();
         const label = insights.querySelector('span:last-child').getBoundingClientRect();
         const neighbor = sidebar.querySelector('.sidebar-unified-row') || sidebar.querySelector('.sidebar-account-switcher');
-        const neighborLabel = neighbor.querySelector('.sidebar-account-label') || neighbor.querySelector('span:last-child');
-        return { current: [...sidebar.querySelectorAll('.sidebar-account-section [aria-current]')].filter(el => el.getAttribute('aria-current') !== 'false').map(el => el.dataset.testid || el.getAttribute('aria-label')),
+        const neighborLabel = neighbor.querySelector('.sidebar-account-label') || neighbor.querySelector('.sidebar-unified-icon + span');
+        return { current: [...sidebar.querySelectorAll('[aria-current]')].filter(el => el.getAttribute('aria-current') !== 'false').map(el => el.dataset.testid || el.getAttribute('aria-label')),
           selectedRows: sidebar.querySelectorAll('.sidebar-account-selected').length,
           iconGap: label.left - icon.right, labelLeft: label.left,
           neighborLabelLeft: neighborLabel.getBoundingClientRect().left };
@@ -155,19 +157,19 @@ describe('Insights native workspace and responsive states', function () {
     await openInsights(); await setInsightsRange(); await clickReachable('[data-testid="insights-close"]');
     assert.deepEqual(await browser.execute(() => ({ query: window.__SEARCH_STORE__.getState().searchQuery,
       active: window.__SEARCH_STORE__.getState().searchActive, count: window.__SEARCH_STORE__.getState().searchResults.length })), beforeSearch);
-    await clickReachable('[data-testid="mail-view-explorer"]');
+    await setListView('Explorer');
+    await clickReachable('[data-testid="explorer-options"]');
     await setControl('[data-testid="explorer-grouping"]', 'sender');
     await clickReachable('[data-testid="explorer-group-open"]');
     await setControl('[data-testid="explorer-search"]', 'Inventory');
-    const beforeExplorer = await browser.execute(() => ({ grouping: document.querySelector('[data-testid="explorer-grouping"]').value,
-      query: document.querySelector('[data-testid="explorer-search"]').value,
-      crumbs: document.querySelector('.explorer-breadcrumbs').textContent }));
+    const explorer = async () => ({ grouping: (await readSelect('[data-testid="explorer-grouping"]')).value,
+      ...await browser.execute(() => ({ query: document.querySelector('[data-testid="explorer-search"]').value,
+        crumbs: document.querySelector('.explorer-breadcrumbs').textContent })) });
+    const beforeExplorer = await explorer();
     assert.ok(beforeExplorer.crumbs.length > 0);
     await openInsights(); await clickReachable('[data-testid="insights-close"]');
-    assert.deepEqual(await browser.execute(() => ({ grouping: document.querySelector('[data-testid="explorer-grouping"]').value,
-      query: document.querySelector('[data-testid="explorer-search"]').value,
-      crumbs: document.querySelector('.explorer-breadcrumbs').textContent })), beforeExplorer);
-    await clickReachable('[data-testid="mail-view-list"]');
+    assert.deepEqual(await explorer(), beforeExplorer);
+    await setListView('List');
     // The committed search is a tag now: an emptied input still searches it.
     await clickReachable('[data-testid="search-clear"]');
     await browser.waitUntil(() => browser.execute(() => !window.__SEARCH_STORE__?.getState().searchActive
@@ -184,16 +186,23 @@ describe('Insights native workspace and responsive states', function () {
       await browser.waitUntil(() => browser.execute(() => !document.querySelector('[data-testid="insights-page"]')), {
         timeout: 5000, interval: 100, timeoutMsg: 'Selecting an ordinary account left Insights covering the mail workspace',
       });
-      assert.equal(await browser.execute(() => window.__MAIL_STORE__.getState().activeAccountId), browser.mockAccounts[1].id);
+      // Insights closes at once; the account becomes the active one when its cached list is read.
+      await browser.waitUntil(() => browser.execute(id => window.__MAIL_STORE__.getState().activeAccountId === id, browser.mockAccounts[1].id), {
+        timeout: 10000, interval: 100, timeoutMsg: 'The selected account did not become the active one',
+      });
     } finally {
       if (await browser.execute(() => !!document.querySelector('[data-testid="insights-page"]'))) await clickReachable('[data-testid="insights-close"]');
     }
   });
 
   it('returns to the ordinary mail workspace when its current folder is selected from Insights', async () => {
+    await appearanceSection('sidebar');
+    for (const label of ['Account list', 'Own section']) await clickReachable(`[data-testid="settings-page"] button[aria-label="${label}"]`);
+    await closeSettings();
+    await unfoldFolders();
     await openInsights();
     try {
-      await clickReachable('[data-testid="sidebar-folder-list"] [role="button"][title="INBOX"]');
+      await clickReachable('[data-testid="sidebar-folder-list"] [data-testid="folder-row"][data-path="INBOX"]');
       await browser.waitUntil(() => browser.execute(() => !document.querySelector('[data-testid="insights-page"]')), {
         timeout: 5000, interval: 100, timeoutMsg: 'Selecting an ordinary folder left Insights covering the mail workspace',
       });
@@ -303,7 +312,7 @@ describe('Insights native workspace and responsive states', function () {
     assert.equal(preferences.direction, 'both'); assert.equal(preferences.startDate, '2026-09-01');
     assert.equal(Object.keys(preferences).some(key => /headers|messages|copies|coverage|progress|selectedDay/i.test(key)), false);
     await reloadApp(); await startNativeProbe(); await openInsights();
-    assert.equal(await browser.execute(() => document.querySelector('[data-testid="insights-direction"]').value), 'both');
+    assert.equal((await readSelect('[data-testid="insights-direction"]')).value, 'both');
     assert.equal(await browser.execute(() => document.querySelector('[data-testid="insights-tab-timeline"]').getAttribute('aria-selected')), 'true');
     await setInsightsRange('2000-01-01', '2000-01-31');
     assert.match((await summaryText()).total, /0/);

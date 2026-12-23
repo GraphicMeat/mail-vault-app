@@ -15,7 +15,7 @@
  * Work, and Work/Sub (a child mailbox). The mock is shared with jmap-mail, so
  * this spec reads only what that spec never changes: e3, and Work/Sub's e5.
  */
-import { waitForApp, waitForEmails, openSettings, switchToFolder, visibleRowSubjects } from './helpers.js';
+import { waitForApp, waitForEmails, openSettings, switchToFolder, unfoldFolders, visibleRowSubjects } from './helpers.js';
 import { JMAP_EMAIL, JMAP_PASSWORD, SUBJECT, daemonLogHits, installNotImapProbe, notImapConsoleHits, openJmapFolder } from './mockJmap.js';
 
 const SESSION_INPUT = 'input[aria-label="JMAP session URL"]';
@@ -59,6 +59,7 @@ const folderPaths = () => browser.execute(() =>
 
 /** Open Work so Work/Sub is drawn. Ensure-open: the chevron is a toggle. */
 async function expandWork() {
+  await unfoldFolders();
   await waitFor(folderPaths, (p) => p.includes('Work'), 'the sidebar never drew the JMAP folder "Work"', 60_000);
   if (!(await folderPaths()).includes('Work/Sub')) {
     await browser.execute(() => {
@@ -115,10 +116,10 @@ describe('Adding a JMAP account by its session URL', function () {
     expect(await clickButton('Enter server settings manually', 'form')).toBe(true);
     await waitFor(
       () => browser.execute(() => {
-        const radio = document.querySelector('[data-testid="account-protocol"] input[value="jmap"]');
-        if (!radio) return false;
-        if (!radio.checked) radio.click();
-        return radio.checked;
+        const choice = [...document.querySelectorAll('[data-testid="account-protocol"] label')]
+          .find((label) => label.textContent.trim() === 'JMAP');
+        if (choice && !choice.matches('[data-selected]')) choice.control.click();
+        return !!choice?.matches('[data-selected]');
       }),
       (checked) => checked === true,
       'the protocol row never offered JMAP',

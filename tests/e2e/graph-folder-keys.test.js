@@ -8,7 +8,7 @@
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { waitForApp, waitForEmails, switchToFolder, visibleRowSubjects } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder, unfoldFolders, visibleRowSubjects } from './helpers.js';
 import { appDataDir } from './mockImap.js';
 import { GRAPH_ACCOUNT_ID, GRAPH_EMAIL } from './mockGraph.js';
 
@@ -24,6 +24,7 @@ describe('Graph folder storage keys', function () {
   before(async function () {
     await waitForApp();
     await waitForEmails();
+    await unfoldFolders();
   });
 
   it('keys the well-known folders by English words whatever the mailbox calls them', async function () {

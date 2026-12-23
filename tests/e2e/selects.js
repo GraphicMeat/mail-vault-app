@@ -54,3 +54,28 @@ export async function setNumber(label, value) {
   await browser.pause(100);
   return true;
 }
+
+/**
+ * Type a date into a date field (src/ui/aria/fields.jsx, a React Aria
+ * DatePicker): year, month, day, a key at a time. `group` is the field's
+ * element, which carries its data-testid.
+ * @returns {Promise<string|null>} the date the field shows then, null while it is not drawn.
+ */
+export async function setDate(group, date) {
+  const [year, month, day] = date.split('-');
+  return browser.executeAsync((sel, parts, done) => {
+    const part = (type) => document.querySelector(`${sel} [role="spinbutton"][data-type="${type}"]`);
+    const drawn = () => new Promise((resolve) => setTimeout(resolve, 30));
+    (async () => {
+      for (const [type, digits] of parts) {
+        if (!part(type)) return null;
+        part(type).focus();
+        for (const data of digits) {
+          part(type).dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data, bubbles: true, cancelable: true }));
+          await drawn();
+        }
+      }
+      return ['year', 'month', 'day'].map((type) => part(type).getAttribute('aria-valuenow').padStart(2, '0')).join('-');
+    })().then(done, () => done(null));
+  }, group, [['year', year], ['month', month], ['day', day]]);
+}

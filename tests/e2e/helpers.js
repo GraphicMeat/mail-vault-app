@@ -484,6 +484,11 @@ export function clickSidebarItem(text) {
 /** The chevron of a folded sidebar folder block (list modes; the tree and Tabs have none). */
 const FOLDED_BLOCK = '[data-testid="folder-selector"] .sidebar-find-row > [data-testid="fold-toggle"][aria-expanded="false"]';
 
+/** The system's dark look for this window, as a dark Mac gives it, or its own again. */
+export const systemDark = (dark) => browser.executeAsync((on, done) => {
+  window.__TAURI__.core.invoke('e2e_system_dark', { dark: on }).then(() => done(null), e => done(String(e)));
+}, dark);
+
 /** Open the folder block if it is folded: every launch, account switch and All Inboxes folds it. */
 export const unfoldFolders = () => browser.execute((folded) => {
   document.querySelector(`[data-testid="sidebar"] ${folded}`)?.click();

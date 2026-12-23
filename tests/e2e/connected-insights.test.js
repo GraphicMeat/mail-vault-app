@@ -6,7 +6,7 @@ import { buildInsightsScenario } from './insightsFixture.js';
 import { waitForApp, waitForEmails } from './helpers.js';
 import { MOCK_PASSWORD } from './mockImap.js';
 import { clickReachable, setControl, openInsights, waitForInsights, setInsightsRange,
-  nativeInvoke, nativeDaemonInvoke, cacheScenarioHeaders, readNativeSnapshot, summaryText, captureInsights, startFrameProbe, stopFrameProbe, startNativeProbe, stopNativeProbe, waitForHeldNativeReply, releaseNativeReply, nativeProbeOutcomes } from './insightsHelpers.js';
+  nativeInvoke, nativeDaemonInvoke, ownedRows, cacheScenarioHeaders, readNativeSnapshot, summaryText, captureInsights, startFrameProbe, stopFrameProbe, startNativeProbe, stopNativeProbe, waitForHeldNativeReply, releaseNativeReply, nativeProbeOutcomes } from './insightsHelpers.js';
 
 const LARGE = process.env.E2E_INSIGHTS_LARGE === '1';
 const expected = buildInsightsScenario({ inboxCount: LARGE ? 50000 : 700 }).firstAccountExpected;
@@ -117,7 +117,7 @@ describe('Insights with real native mail data', function () {
     assert.match(await browser.execute(() => document.querySelector('[data-testid="insights-clear-sender"]')?.textContent || ''), /recent@insights.test/);
     await clickReachable('[data-testid="insights-tab-timeline"]');
     assert.ok(await browser.execute(() => document.querySelector('[data-testid="insights-clear-sender"]')?.textContent.includes('recent@insights.test')));
-    await setControl('.insights-timeline .insights-chart-field:first-child select', 'day'); await waitForInsights();
+    await setControl('.insights-timeline .insights-chart-field:first-child .review-field > button', 'day'); await waitForInsights();
     await clickReachable('.insights-timeline-hit[aria-label*="recent@insights.test"]');
     await browser.waitUntil(() => browser.execute(() => document.querySelectorAll('[data-testid="insights-match"]').length === 10), { timeout: 15000 });
     const timelineMatches = await browser.execute(() => [...document.querySelectorAll('[data-testid="insights-match"]')].map(node => ({ key: node.dataset.key, label: node.textContent })));
@@ -198,9 +198,11 @@ describe('Insights with real native mail data', function () {
       .filter(e => e.code === 'invalidMetadata' && e.accountId === accountId && e.mailbox === 'INBOX');
     assert.deepEqual(inboxHeaderErrors(await readNativeSnapshot()), [], 'INBOX headers decode cleanly before the corruption');
     const [original] = await nativeDaemonInvoke('load_email_cache_by_uids', { accountId, mailbox: 'INBOX', uids: [1] });
+    const { nativeIdentity } = JSON.parse(await nativeDaemonInvoke('load_email_cache_meta', { accountId, mailbox: 'INBOX' }));
+    const owner = { nativeIdentity, nativeExpectedIdentity: nativeIdentity };
     assert.equal(original?.uid, 1, 'The fixture header for INBOX uid 1 is cached before it is corrupted');
     try {
-      await nativeDaemonInvoke('save_email_cache', { accountId, mailbox: 'INBOX', data: JSON.stringify({ emails: [{ uid: 1, subject: 42, from: 'not an address' }] }) });
+      await nativeDaemonInvoke('save_email_cache', { accountId, mailbox: 'INBOX', data: JSON.stringify(ownedRows([{ uid: 1, subject: 42, from: 'not an address' }], owner)) });
       await clickReachable('[data-testid="insights-refresh"]'); await waitForInsights();
       assert.match((await summaryText()).coverage, /Counts may be incomplete/i);
       const snapshot = await readNativeSnapshot();
@@ -208,7 +210,7 @@ describe('Insights with real native mail data', function () {
       assert.equal(snapshot.rows.some(row => row.accountId === accountId && row.mailbox === 'INBOX' && row.uid === 1), false);
       await captureInsights('partial-header');
     } finally {
-      await nativeDaemonInvoke('save_email_cache', { accountId, mailbox: 'INBOX', data: JSON.stringify({ emails: [original] }) });
+      await nativeDaemonInvoke('save_email_cache', { accountId, mailbox: 'INBOX', data: JSON.stringify(ownedRows([original], owner)) });
     }
     assert.deepEqual(inboxHeaderErrors(await readNativeSnapshot()), [], 'The repaired header decodes again');
     await clickReachable('[data-testid="insights-refresh"]'); await waitForInsights();

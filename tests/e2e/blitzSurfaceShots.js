@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { systemDark } from './helpers.js';
 import { windowId } from '../../scripts/screenshots/capture.js';
 import { raiseWindow } from '../../scripts/screenshots/window.js';
 
@@ -53,17 +54,13 @@ export function writeShot(name, base64) {
 }
 
 /**
- * The app theme and the mail theme, for one mode. The app theme goes through the
- * sidebar's own toggle (the theme store is not on window); the mail theme is the
- * emailViewerTheme setting.
+ * The app theme and the mail theme, for one mode. The app follows the system's look
+ * until a theme is picked, and none is here: picking one opens Settings, which would
+ * close the surface being shot. The mail theme is the emailViewerTheme setting.
  */
 export const setMode = async (mode) => {
-  await browser.execute((m) => {
-    window.__SETTINGS_STORE__.setState({ emailViewerTheme: m });
-    const cur = document.documentElement.getAttribute('data-theme') || 'dark';
-    if (cur === m) return;
-    [...document.querySelectorAll('button')].find(b => /^switch to (light|dark) mode$/i.test((b.getAttribute('aria-label') || b.title || '').trim()))?.click();
-  }, mode);
+  await browser.execute((m) => window.__SETTINGS_STORE__.setState({ emailViewerTheme: m }), mode);
+  expect(await systemDark(mode === 'dark')).toBe(null);
   await browser.waitUntil(() => browser.execute((m) => (document.documentElement.getAttribute('data-theme') || 'dark') === m, mode),
     { timeout: 5000, interval: 100, timeoutMsg: `the app did not switch to ${mode}` });
 };

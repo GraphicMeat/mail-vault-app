@@ -31,7 +31,7 @@
  */
 
 import { clickReaderAction } from './readerBar.js';
-import { waitForApp, waitForEmails, switchToFolder, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder, openSettings, closeSettings, clickSettingsNav, systemDark } from './helpers.js';
 import {
   HTML_QUOTED_SUBJECT, DARK_HEADING_ID, DARK_BRAND_LINK_ID,
   FLAT_QUOTE_HEADER_ID, FLAT_QUOTE_MARKER,
@@ -117,11 +117,6 @@ async function readFrame() {
     };
   }, DARK_HEADING_ID, DARK_BRAND_LINK_ID, OWN_DARK_CARD_ID, OWN_DARK_TEXT_ID);
 }
-
-/** The system's dark look for this window, as a dark Mac gives it, or its own again. */
-const systemDark = (dark) => browser.executeAsync((on, done) => {
-  window.__TAURI__.core.invoke('e2e_system_dark', { dark: on }).then(() => done(null), e => done(String(e)));
-}, dark);
 
 /** Press the reading pane's Light/Dark action and wait for the reload. */
 async function toggleEmailTheme(want) {

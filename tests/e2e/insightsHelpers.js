@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { waitForApp } from './helpers.js';
 import { isEmailSelector, pickEmail } from './emailSelectorHelpers.js';
+import { setDate, setSelect } from './selects.js';
 
 /** Semantic handlers through the real visible controls. This driver cannot
  * reliably provide trusted native key activation; do not claim that coverage. */
@@ -38,9 +39,11 @@ export async function clickReachable(selector) {
     if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return 'outside viewport';
     const hit = document.elementFromPoint(x, y);
     if (hit !== node && !node.contains(hit)) return `covered by ${hit?.tagName}`;
-    node.focus();
-    if (document.activeElement !== node) return 'not focusable';
-    node.click();
+    // A checkbox or a radio is a label drawn over its hidden input, which takes the click.
+    const target = node.control || (node.matches('[aria-hidden]') && node.closest('label')?.control) || node;
+    target.focus();
+    if (document.activeElement !== target) return 'not focusable';
+    target.click();
     return 'clicked';
   }, selector);
   assert.equal(result, 'clicked', `Reachable control: ${selector} (${result})`);
@@ -49,6 +52,18 @@ export async function setControl(selector, value) {
   await waitForReachableControl(selector);
   if (await isEmailSelector(selector)) {
     assert.equal(await pickEmail(selector, value), true, `Reachable EmailSelector row: ${selector} = ${value}`);
+    return;
+  }
+  const field = await browser.execute(sel => {
+    const node = document.querySelector(sel);
+    return node?.closest('.review-field') ? 'select' : node?.closest('.review-date') ? 'date' : 'input';
+  }, selector);
+  if (field === 'select') {
+    assert.equal(await setSelect(selector, String(value)), true, `Reachable drop-down: ${selector} = ${value}`);
+    return;
+  }
+  if (field === 'date') {
+    assert.equal(await setDate(selector, value), value, `Reachable date field: ${selector}`);
     return;
   }
   const result = await browser.execute((sel, next) => {
@@ -60,8 +75,7 @@ export async function setControl(selector, value) {
     const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
     if (hit !== node && !node.contains(hit)) return false;
     node.focus();
-    const prototype = node.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
-    Object.getOwnPropertyDescriptor(prototype, 'value').set.call(node, next);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(node, next);
     node.dispatchEvent(new Event('input', { bubbles: true }));
     node.dispatchEvent(new Event('change', { bubbles: true }));
     return true;
@@ -115,6 +129,14 @@ export async function nativeDaemonInvoke(method, params) {
   return result;
 }
 
+/** Rows as the app saves them (`saveEmailHeaders`). Rows that name no owner leave the
+ * cache unproven, and the daemon's next sync of the folder replaces it with the newest 500. */
+export function ownedRows(rows, { nativeIdentity, nativeExpectedIdentity }) {
+  assert.ok(nativeIdentity, 'The rows name their owner');
+  return { emails: rows.map(row => ({ ...row, _nativeIdentity: nativeIdentity })),
+    nativeIdentity, nativeExpectedIdentity };
+}
+
 /** Fixture preparation uses real IMAP extraction and the existing disk cache.
  * No Insights results, identities, dates or aggregation are injected.
  * Task 5.4a: the IMAP read-path moved to the daemon under the same method
@@ -140,7 +162,7 @@ export async function cacheScenarioHeaders() {
         total = headers.total;
         allUids.push(...headers.emails.map(header => header.uid));
         await nativeDaemonInvoke('save_email_cache', { accountId: account.id, mailbox,
-          data: JSON.stringify({ emails: headers.emails, totalEmails: headers.total, lastSynced: Date.now(), uidValidity: status.uidValidity, uidNext: status.uidNext, highestModseq: status.highestModseq }) });
+          data: JSON.stringify({ ...ownedRows(headers.emails, headers), totalEmails: headers.total, lastSynced: Date.now(), uidValidity: status.uidValidity, uidNext: status.uidNext, highestModseq: status.highestModseq }) });
         hasMore = headers.hasMore;
         assert.ok(!hasMore || headers.emails.length > 0, 'Provider pagination must progress');
         page++;

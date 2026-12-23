@@ -77,7 +77,7 @@ async function openChat(name, subject) {
     return !!hit;
   }, name), { timeout: 30_000, interval: 300, timeoutMsg: `chat correspondent ${name} not found` });
   await browser.waitUntil(() => browser.execute((subject) => {
-    const hit = [...document.querySelectorAll('[role="button"]')].find(el => el.getAttribute('data-testid') !== 'sender-row'
+    const hit = [...document.querySelectorAll('.chat-content-column [role="row"], .chat-content-column [role="button"]')].find(el => el.getAttribute('data-testid') !== 'sender-row'
       && el.offsetHeight > 0 && (el.textContent || '').includes(subject) && el.querySelector('h3'));
     if (hit) hit.click();
     return !!hit;
