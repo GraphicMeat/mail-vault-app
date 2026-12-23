@@ -11,9 +11,9 @@ const src = file => readFileSync(resolve(process.cwd(), file), 'utf8');
 it('App.jsx renders PhoneQrModal in the main window, lazily, beside ExportModal', () => {
   const app = src('src/App.jsx');
   expect(app).toMatch(/lazy\(\(\) => import\('\.\/components\/transfer\/PhoneQrModal'\)/);
-  expect(app).toMatch(/\{showPhoneQrModal && <PhoneQrModal onClose=\{\(\) => setShowPhoneQrModal\(false\)\} \/>\}/);
-  // docked Settings closes itself and opens the modal
-  expect(app).toMatch(/onSetupPhone=\{\(\) => \{ closeSettings\(\); setShowPhoneQrModal\(true\); \}\}/);
+  expect(app).toMatch(/\{showPhoneQrModal && <PhoneQrModal onClose=\{backFrom\(setShowPhoneQrModal\)\} \/>\}/);
+  // docked Settings closes itself, unsaved text asked about first, and opens the modal
+  expect(app).toMatch(/onSetupPhone=\{leaveSettingsFor\(\{ tab: 'accounts', section: 'devices' \}, setShowPhoneQrModal\)\}/);
   // a detached Settings window hands the action over
   expect(app).toMatch(/event\.payload\.action === 'setup-phone'\) setShowPhoneQrModal\(true\)/);
   // no onboarding invitation on top of it
