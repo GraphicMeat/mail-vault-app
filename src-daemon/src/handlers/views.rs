@@ -2880,7 +2880,7 @@ mod tests {
     fn vault_copy(s: &Arc<DaemonState>, folder: &str, uid: u32, raw: &str, stamp: u32) {
         let cur = mailvault_core::vault_files::cur_path(&s.data_dir, "a", folder);
         std::fs::create_dir_all(&cur).unwrap();
-        std::fs::write(cur.join(format!("{uid}.eml")), raw).unwrap();
+        std::fs::write(cur.join(mailvault_core::message_store::entry_name(uid, &["archived".into()])), raw).unwrap();
         mailvault_core::maildir::write_generation(cur.parent().unwrap(), stamp).unwrap();
     }
 
