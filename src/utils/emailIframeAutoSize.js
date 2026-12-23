@@ -24,11 +24,19 @@
 // a first child's margin collapses through a mail's own `body{margin:0}` and
 // out of the body box entirely — both are inside the root box and outside the
 // body's, and both left the document taller than the frame it was sized to.
+//
+// One content height is in neither root number: a body held to the frame
+// (`html, body { height: 100% }`) scrolls the rest inside itself, as the locked
+// root leaves it its own scroller. Its scroll height, from where it starts, is
+// counted too; for any other body that ends inside the root box.
 export function measureCollapsedEmailIframeHeight(doc) {
   const root = doc?.documentElement;
   if (!root) return 0;
+  const box = root.getBoundingClientRect?.();
+  const bodyTop = (doc.body?.getBoundingClientRect?.().top || 0) - (box?.top || 0);
   return Math.ceil(Math.max(
-    root.getBoundingClientRect?.().height || 0,
+    box?.height || 0,
+    bodyTop + (doc.body?.scrollHeight || 0),
     root.scrollHeight || 0,
     root.offsetHeight || 0
   ));

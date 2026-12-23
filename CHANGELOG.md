@@ -21,6 +21,7 @@
 - Delete everywhere now tells you when it kept an email in another folder because it could not be proved to be a copy, and its confirmation says that only proved copies go. On Gmail and JMAP the provider's own message ID decides; an email with the same sender, subject and date but another ID is never deleted or hidden with it.
 - Fixed: rows in the message list show the tracker and Reply-To warnings again.
 - Fixed: a setting's name belongs to its menu or field again, so a click on it reaches the control.
+- Fixed: an email whose own layout is set to the height of its window shows whole, not in a short box with a scrollbar.
 - Fixed: on a phone, Try again was ignored for a few seconds when the last attempt was still failing.
 - Fixed: a Google Font chosen on another device is downloaded when its settings come over, instead of a stand-in font staying.
 - Fixed: after deleting a Gmail email from a saved view, its copy in All Mail or another label no longer takes its place in the list.

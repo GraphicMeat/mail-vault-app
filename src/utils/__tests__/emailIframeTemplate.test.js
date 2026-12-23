@@ -230,6 +230,15 @@ describe('measureCollapsedEmailIframeHeight', () => {
     expect(measureCollapsedEmailIframeHeight(fakeDoc(200, 232.4))).toBe(233);
   });
 
+  // `html, body { height: 100% }` with the template's `overflow-x: hidden` on the body: the root is
+  // locked, so the body scrolls its own content and the root box ends at the collapsed frame.
+  it('counts what a body sized to the frame scrolls inside itself', () => {
+    const doc = fakeDoc(1647, 100, 100);
+    doc.documentElement.getBoundingClientRect = () => ({ top: 0, height: 100 });
+    doc.body.getBoundingClientRect = () => ({ top: 16, height: 84 });
+    expect(measureCollapsedEmailIframeHeight(doc)).toBe(1663);
+  });
+
   it('returns 0 for a missing document or root', () => {
     expect(measureCollapsedEmailIframeHeight(null)).toBe(0);
     expect(measureCollapsedEmailIframeHeight({})).toBe(0);
