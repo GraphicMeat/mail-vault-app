@@ -378,11 +378,11 @@ describe('Connected native unread projection', function () {
             // The scheduler calls this for both flag-only and ordinary feed
             // replies. Its caller, rather than the options, identifies a
             // passive repaint; explicit action loads keep their real workflow.
-            // The hook no longer sits in its own chunk (snoozeStore stopped
-            // importing it lazily), so the stack cannot name it. A load made
-            // while no spec-driven store action is running is a passive one.
+            // The hook is built into the App chunk, the store and its workflows
+            // into others: a load called from App is the feed's or the
+            // screen's, also while a spec-driven store action is running.
             const schedulerCall = opts?.rereadFlags === true || window.__S3_ACTION__ !== true
-              || call.stack.some(line => /useEmailScheduler(?:-|\.)/.test(line));
+              || /\/(?:App|useEmailScheduler)-[^/]*\.js/.test(call.stack[1] || '');
             call.scheduler = schedulerCall;
             // A delete takes its row off in place and reloads nothing
             // (applyServerRemoval): a load during this one delete is counted
@@ -391,7 +391,7 @@ describe('Connected native unread projection', function () {
             const deleteRepaint = !schedulerCall && holdDeleteReload && opts == null;
             call.deleteRepaint = deleteRepaint;
             if (!schedulerCall && !deleteRepaint) return observe(call, originalLoad(opts));
-            if (schedulerCall) passiveLoads += 1;
+            if (schedulerCall) call.passive = passiveLoads += 1;
             else actionLoads += 1;
             call.held = true;
             heldCalls.push(call);
@@ -417,6 +417,9 @@ describe('Connected native unread projection', function () {
         mailbox('Trash', 0, { owner: C.email, attrs: ['\\Trash'] }),
       ] }, faults: [] });
       cAccount = mockAccount({ ...C, port: cServer.port, smtpPort: cServer.smtpPort, name: 'Partial C' });
+      // From the first load: the daemon tells of the new rows as soon as it has them, and a
+      // repaint after the 501st is cached takes it in before the window is looked at.
+      await browser.execute(() => window.__S3_PARTIAL_DRAIN__.holdPassiveRepaint());
       expect(await store('addAccount', [cAccount])).toBe(C.id);
       await store('activateAccount', [C.id, 'INBOX']);
       await browser.waitUntil(async () => browser.execute(id => {
@@ -442,7 +445,7 @@ describe('Connected native unread projection', function () {
       // renderer recount. Change a real flag without changing unread status:
       // the existing scheduler feed then recounts that complete native cache.
       const watcherBefore = await waitForWatcherReady(C.id);
-      await browser.execute(() => window.__S3_PARTIAL_DRAIN__.holdPassiveRepaint());
+      const loadsBefore = await browser.execute(() => window.__S3_PARTIAL_DRAIN__.passiveLoads);
       const client = new ImapFlow({ host: cServer.host, port: cServer.port, secure: false,
         auth: { user: C.email, pass: MOCK_PASSWORD }, logger: false });
       await client.connect();
@@ -473,20 +476,19 @@ describe('Connected native unread projection', function () {
       } catch (error) {
         throw new Error(`${error.message}; last partial state: ${JSON.stringify(lastPartialState)}; source/feed diagnostic: ${JSON.stringify(await runtimeDiagnostic(C.id))}; list loads: ${JSON.stringify(await browser.execute(() => (window.__S3_PARTIAL_DRAIN__?.loadCalls || []).map(call => ({ kind: call.kind, opts: call.opts, scheduler: call.scheduler, held: call.held, before: call.before, after: call.after, stack: call.stack }))))}`);
       }
-      expect((await rpc('sync.watch_status', {}))
-        .find(row => row.accountId === C.id)?.wakeups).toBeGreaterThan(watcherBefore.wakeups);
-      await browser.waitUntil(async () => browser.execute(() =>
-        window.__S3_PARTIAL_DRAIN__?.passiveLoads > 0),
-      { timeout: 15_000, interval: 200,
-        timeoutMsg: 'real scheduler flags repaint did not reach the passive load gate' });
-      // Any list load outside a spec action counts as passive, so the held
+      // The count can be 251 before the flag moves: the first sync tells it too.
+      await browser.waitUntil(async () => (await rpc('sync.watch_status', {}))
+        .find(row => row.accountId === C.id)?.wakeups > watcherBefore.wakeups,
+      { timeout: 60_000, interval: 250, timeoutMsg: 'the flag change did not wake C\'s watcher' });
+      // Any list load outside a spec action counts as passive, so a held
       // repaint alone proves nothing: the daemon's change feed must also have
       // reported this account's flag change, and a held load must carry
       // `rereadFlags` (only the feed and the refresh repaint pass it).
-      const heldFlagsRepaint = await browser.execute(() =>
-        (window.__S3_PARTIAL_DRAIN__?.loadCalls || []).some(call => call.held
-          && call.kind === 'loadEmails' && call.opts?.rereadFlags === true));
-      expect(heldFlagsRepaint).toBe(true);
+      await browser.waitUntil(async () => browser.execute(before =>
+        (window.__S3_PARTIAL_DRAIN__?.loadCalls || []).some(call => call.held && call.passive > before
+          && call.kind === 'loadEmails' && call.opts?.rereadFlags === true), loadsBefore),
+      { timeout: 15_000, interval: 200,
+        timeoutMsg: 'real scheduler flags repaint did not reach the passive load gate' });
       expect((await snapshot()).feedCalls.some(call => call.changes?.some(change =>
         change.accountId === C.id && change.updatedFlags > 0))).toBe(true);
       await expectPartialWindow(500, 501);
