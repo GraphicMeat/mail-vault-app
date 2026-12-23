@@ -24,6 +24,7 @@ import { deletesEverywhere, runMessageAction } from '../utils/messageActions';
 import { withNotSpam } from '../utils/quickActions';
 import { NotSpamButton } from './NotSpamButton';
 import { QuickActions } from './QuickActions';
+import { useNarrow } from '../ui/workspace/useNarrow';
 import { useExportStore } from '../stores/exportStore';
 import { exportEml } from '../services/workflows/exportEml';
 import { useT, tErr } from '../i18n/index.js';
@@ -36,6 +37,7 @@ const EMPTY_ARRAY = Object.freeze([]);
 // sample rows) makes every action a no-op and draws a wheel in place.
 export function RowQuickActions({ emails, exportEmails = emails, actions, onRequestDelete, onClose, onArchive, onActionStart, disabled = false, identity, openAt, onBusyChange, configOverride, preview = false }) {
   const t = useT();
+  const narrow = useNarrow();
   const { config: savedConfig } = useQuickActionConfiguration('row');
   const config = configOverride || savedConfig;
   const localLabels = useTagStore(state => state.tags) || EMPTY_ARRAY;
@@ -213,13 +215,15 @@ export function RowQuickActions({ emails, exportEmails = emails, actions, onRequ
       { ...entry, id: `${entry.id}:markUnread`, action: 'markUnread', thread: true },
     ]) }
     : shownConfig;
+  // A list that fills a phone has no room for a strip of actions beside the subject.
+  const drawnConfig = narrow && !preview && menuConfig.mode === 'inline' ? { ...menuConfig, mode: 'menu' } : menuConfig;
   const descriptors = menuConfig.entries.filter(entry => !['source', 'theme'].includes(entry.action)).map(describe);
   describeRef.current = describe;
 
   return <>
     <span hidden data-row-actions ref={registerMarker} />
     <NotSpamButton config={menuConfig} descriptors={descriptors} onActionStart={onActionStart} />
-    <QuickActions surface="row" config={menuConfig} descriptors={descriptors} identity={identity || keys.join('|')} onActionStart={onActionStart} openAt={openAt} onOpenChange={setMenuOpen} preview={preview} />
+    <QuickActions surface="row" config={drawnConfig} descriptors={descriptors} identity={identity || keys.join('|')} onActionStart={onActionStart} openAt={openAt} onOpenChange={setMenuOpen} preview={preview} />
     {moveRect && <MoveToFolderDropdown uids={keys} anchorRect={moveRect} accountId={locs[0]?.accountId}
       currentMailbox={facts.mailbox}
       onMove={target => useMailStore.getState().moveEmails(keys, target)}

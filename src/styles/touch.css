@@ -12,7 +12,11 @@
   }
   /* Icons side by side would share their rings: they stand 44pt apart. Not in a row of the list or
      inside a label, where the ring has to do. */
-  html button:has(> svg:only-child):not(.mail-list button, .local-mail-label button) { min-width: 44px; }
+  html button:has(> svg:only-child):not(.mail-list button, .local-mail-label button, .view-query-key button) { min-width: 44px; }
+  /* A sheet's header is dragged, never panned (mobile/gestures/useSheetDrag.js). */
+  [data-mv-sheet-handle] { touch-action: none; }
   /* A strip that scrolls sideways clips the ring: its buttons are as tall as the target. */
   html :is([role='toolbar'], [data-testid='editor-toolbar']) button { min-height: 44px; }
 }
+/* A ring after a tap says nothing (preview/tapFocus.js); a field keeps its own. */
+[data-tapped] :is(:focus-visible, [data-focus-visible]):not(input, textarea, select, [contenteditable]) { outline: none !important; }

@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- On a phone: **Single line** rows use two lines, so the sender is readable; **Icons and labels** shows the labels; provider action sets keep row actions in the ... menu; word chips in **Settings > Views** and the address in **Settings > Billing** fit; no hover or focus ring is left behind after a tap; an empty list no longer offers "Select 0 shown"; and a bottom sheet closes when dragged down by its header.
 - On a touch screen every button answers in at least 44 points: list tools, the reader, the composer's formatting bar, tabs, notes and attachments
 - On the phone, the empty reader no longer suggests keys, and Import from computer sits inside the provider list
 - On iPhone Duo, the actions beside an open email stay clear of the clock while you type, and Settings uses the whole width when folded on its side

@@ -166,6 +166,9 @@
   background: transparent;
 }
 .review-combo button {
+  display: grid;
+  justify-items: end;
+  align-items: center;
   padding: 4px;
 }
 

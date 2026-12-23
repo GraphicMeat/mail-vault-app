@@ -1,0 +1,44 @@
+{
+  "title": "Narrow a search by sender in its filters (a bottom sheet on a phone)",
+  "covers": {
+    "src/ui/workspace/ResponsiveNavigation.jsx": "18-c0c4c2303ba3153ae44c"
+  },
+  "desktop": {
+    "route": "panel=search",
+    "steps": [
+      {
+        "selector": "[data-testid=search-filters-toggle]",
+        "action": "click"
+      },
+      {
+        "selector": "input[placeholder='Email or name...']",
+        "action": "fill",
+        "value": "Ana"
+      }
+    ],
+    "expect": {
+      "selector": "input[placeholder='Email or name...']",
+      "value": "Ana",
+      "state": "value"
+    }
+  },
+  "mobile": {
+    "route": "panel=search",
+    "steps": [
+      {
+        "selector": "[data-testid=search-filters-toggle]",
+        "action": "click"
+      },
+      {
+        "selector": "input[placeholder='Email or name...']",
+        "action": "fill",
+        "value": "Ana"
+      }
+    ],
+    "expect": {
+      "selector": "input[placeholder='Email or name...']",
+      "value": "Ana",
+      "state": "value"
+    }
+  }
+}

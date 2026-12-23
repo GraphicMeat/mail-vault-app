@@ -245,7 +245,7 @@ export function ListEditBar({
       >
         {selectionRows.length > 0 && selectionRows.every((email) => selectedEmailIds.has(selKey(email)))
           ? deskText('Clear shown')
-          : deskText('Select {count} shown', { count: selectionRows.length })}
+          : selectionRows.length ? deskText('Select {count} shown', { count: selectionRows.length }) : t('list.hideViewMailSelectAll')}
       </button>
       <button
         type="button"

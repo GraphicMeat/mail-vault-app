@@ -189,7 +189,7 @@ export const Combobox = function Combobox({
       const t = useT();
       const current = options.findIndex((o) => o.value === value);
       const [query, setQuery] = useState(null);
-      const active = options[current]?.label ?? String(value ?? '');
+      const active = options[current]?.field ?? options[current]?.label ?? String(value ?? '');
       const filtered = options
         .map((o, i) => ({ ...o, key: String(i) }))
         .filter(
@@ -268,6 +268,7 @@ export const EmailSelector = function EmailSelector({ sections, leading, lockedL
           image: row.item?.image,
           initial: row.item?.initial,
           label: row.label || [name, address].filter(Boolean).join(' · '),
+          field: import.meta.env.ARIA_PHONE && address || undefined,
           kind: row.kind,
           locked,
           detail: hint || undefined,

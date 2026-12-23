@@ -296,7 +296,7 @@ describe('workspace action strip (fold slots)', () => {
   it('every layer over the page marks itself a sheet, and one rule keeps them all clear of the clock', () => {
     const root = resolve(__dirname, '../..');
     for (const [file, layers] of [
-      ['ui/mail/Sheet.jsx', 1], ['ui/workspace/ResponsiveNavigation.jsx', 1], ['ui/aria/SettingsPickers.jsx', 1],
+      ['ui/mail/Sheet.jsx', 1], ['ui/workspace/BottomSheet.jsx', 1], ['ui/aria/SettingsPickers.jsx', 1],
       ['ui/aria/panels.jsx', 1], ['components/ui/Dialog.jsx', 1],
     ]) expect(readFileSync(resolve(root, file), 'utf8').match(/data-fold-slot=("sheet"|\{(sheet \? 'sheet'|foldSlot))/g), file).toHaveLength(layers);
     // A new bottom sheet built on the shared class cannot forget it.

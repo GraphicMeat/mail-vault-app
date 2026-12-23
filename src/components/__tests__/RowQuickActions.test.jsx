@@ -30,7 +30,7 @@ vi.mock('../../hooks/useQuickActionConfiguration', () => ({
 }));
 
 vi.mock('../QuickActions', () => ({
-  QuickActions: ({ descriptors = [], onOpenChange }) => React.createElement('div', null,
+  QuickActions: ({ descriptors = [], onOpenChange, config }) => React.createElement('div', { 'data-testid': 'row-actions', 'data-mode': config.mode },
     React.createElement('button', { key: '__open', 'data-testid': 'menu-open', onClick: () => onOpenChange?.(true) }),
     React.createElement('button', { key: '__close', 'data-testid': 'menu-close', onClick: () => onOpenChange?.(false) }),
     ...descriptors.filter(descriptor => !descriptor.hidden).map(descriptor => React.createElement('button', {
@@ -42,6 +42,8 @@ vi.mock('../QuickActions', () => ({
       onClick: event => { void descriptor.onActivate?.(event); },
     }, descriptor.Icon && React.createElement(descriptor.Icon), descriptor.label))),
 }));
+
+vi.mock('../../ui/workspace/useNarrow', async (original) => ({ ...(await original()), useNarrow: () => mocks.narrow }));
 
 vi.mock('../MoveToFolderDropdown', () => ({
   MoveToFolderDropdown: ({ onClose }) => React.createElement('button', { 'data-testid': 'move-dropdown', onClick: onClose }),
@@ -178,6 +180,17 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('RowQuickActions', () => {
+  it('keeps an inline strip in a menu where the list fills the screen', () => {
+    setActions(action('archive'));
+    renderActions();
+    expect(screen.getByTestId('row-actions').dataset.mode).toBe('inline');
+    cleanup();
+    mocks.narrow = true;
+    renderActions();
+    expect(screen.getByTestId('row-actions').dataset.mode).toBe('menu');
+    mocks.narrow = false;
+  });
+
   it('captures the clicked row before an awaited confirmation or refresh', async () => {
     setActions(action('deleteServer'));
     const original = { accountId: ACCOUNT_A.id, mailbox: 'INBOX', uidValidity: 4, originHash: 'original-origin' };

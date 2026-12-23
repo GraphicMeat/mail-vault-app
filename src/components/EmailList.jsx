@@ -287,8 +287,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const textScale = useSettingsStore(s => s.textScale);
   const phoneRows = ReviewMailList && !isExplorer && typeof document !== 'undefined' && document.documentElement.dataset.shell === 'mobile';
   const ROW_HEIGHT = phoneRows
-    ? Math.ceil(((emailListStyle === 'compact' ? 50 : 25) + previewLines * 21) * (textScale || 1)) + (listDensity === 'compact' ? 10 : 18)
-    : listRowHeight(ReviewMailList && !isExplorer ? emailListStyle === 'compact' : isCompact, previewLines, listDensity, !!ReviewMailList);
+    ? Math.ceil(((isCompact ? 50 : 25) + previewLines * 21) * (textScale || 1)) + (listDensity === 'compact' ? 10 : 18)
+    : listRowHeight(isCompact, previewLines, listDensity, !!ReviewMailList);
   const rowStyle = useMemo(() => ({ height: ROW_HEIGHT }), [ROW_HEIGHT]);
   const RowComponent = isCompact ? CompactEmailRow : EmailRow;
 
@@ -649,7 +649,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
             unifiedInbox={unifiedInbox} accountColors={accountColors}
             renderActions={(members, id, point) => <RowQuickActions openAt={point} emails={members} actions={rowActions}
               identity={id} onRequestDelete={requestRowDelete} onActionStart={handleRowActionStart} onClose={closeRowMenu} />}
-            highlight={emailRowHighlight} lines={previewLines} compact={emailListStyle === 'compact'} dense={listDensity === 'compact'}
+            highlight={emailRowHighlight} lines={previewLines} compact={isCompact} dense={listDensity === 'compact'}
             rowHeight={ROW_HEIGHT} trackpad={trackpadSwipeEnabled}
             virtualizer={viewport} tipBandsAt={itemProps ? undefined : tipBandsAt}
             rows={rows} rowKey={rowKey} itemProps={itemProps} selKey={selKey}

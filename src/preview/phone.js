@@ -14,6 +14,7 @@ import { watchTapHaptics } from '../mobile/haptics';
 import { watchSwipeBack, watchSystemBack } from './swipeBack';
 import { watchLongPress } from './longPress';
 import { watchDoubleClicks } from '../utils/doubleClickGuard';
+import { watchTapFocus } from './tapFocus';
 import { wrapGlobal } from './shell';
 
 // Before any desktop module reads it: desktop shell commands answer through the phone's bridge.
@@ -27,6 +28,7 @@ async function boot(){
   watchTapHaptics();
   watchSwipeBack();
   watchDoubleClicks();
+  watchTapFocus();
   if (/Android/.test(navigator.userAgent)) watchSystemBack();
   else watchLongPress();
   if(!window.__TAURI__?.core?.invoke)throw new Error('MailVault could not connect to the mobile engine.');

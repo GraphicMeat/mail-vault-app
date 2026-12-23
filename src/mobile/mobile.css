@@ -1026,7 +1026,7 @@ body {
 [data-fold] .mv-back { order: 99; margin-inline-start: auto; }
 [data-fold] .mv-viewer__bar > .mv-viewer__back { margin-inline-start: 0; }
 [data-fold] .mv-add__bar { justify-content: flex-end; }
-/* :root outranks the shared rule for icon buttons (settings.css, `.mv-shared-ui button:has(> svg:only-child)`),
+/* :root outranks the shared rule for icon buttons (touch.css, `button:has(> svg:only-child)`),
    so the chevron pill is 56pt like the text one. It sits under the whole status cluster
    (--mv-rail-top): a pill higher up hid behind the clock and the battery. One place, folded and open. */
 :root[data-fold] [data-mv-back] {

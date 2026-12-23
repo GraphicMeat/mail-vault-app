@@ -5,6 +5,7 @@ import { registerPopoverLayer } from '../../hooks/useDialogA11y';
 const brand = 'MailVault';
 import { useNarrow, useFoldSplit, useFoldable } from './useNarrow';
 import React, { cloneElement, useEffect, useRef, useState } from 'react';
+import { BottomSheet } from './BottomSheet';
 import { Button, ToggleButton, Dialog, Modal, ModalOverlay, Toolbar } from 'react-aria-components';
 import { Check, ChevronLeft, Settings, Edit } from 'lucide-react';
 import { useT } from '../../i18n';
@@ -145,13 +146,13 @@ function SearchSheet({title, confirm, onClose, onConfirm, children}) {
   closeRef.current = onClose;
   useEffect(() => registerPopoverLayer(() => closeRef.current(), { handlesTab: true }), []);
   return <ModalOverlay isOpen isDismissable onOpenChange={open=>{if(!open)onClose()}} className="filter-scrim">
-    <Modal className="filter-sheet" data-fold-slot="sheet">
+    <BottomSheet onClose={onClose}>
       <Dialog data-filter-sheet="" aria-label={title} className="filter-dialog">
-        <header><h2>{title}</h2><Button onPress={onClose}>{t('common.close')}</Button></header>
+        <header data-mv-sheet-handle=""><h2>{title}</h2><Button onPress={onClose}>{t('common.close')}</Button></header>
         <div className="filter-fields">{children}</div>
         {confirm && <Button className="filter-apply" onPress={onConfirm}>{confirm}</Button>}
       </Dialog>
-    </Modal>
+    </BottomSheet>
   </ModalOverlay>
 }
 

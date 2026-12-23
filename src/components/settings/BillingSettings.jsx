@@ -660,9 +660,9 @@ export function BillingSettings({ onNavigate, onReportBug }) {
           </p>
         ) : (
           /* Signed out: account dropdown + sign in */
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {/* Like the compose From picker: each account's aliases indent under it. */}
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-[200px]">
               <EmailSelector testId="billing-email" ariaLabel={t('account.emailAddress')}
                 value={accountEmails.find(e => e.toLowerCase() === selectedEmail.toLowerCase()) ?? selectedEmail}
                 sections={emailRows}

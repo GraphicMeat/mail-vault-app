@@ -352,8 +352,20 @@ html:where([data-compact-workspace]) {
       height: 36px;
       padding: 4px;
     }
+    /* "Icons and labels": the word under its icon, as a tab bar has it. */
+    & .email-action-bar .email-action-button:has(> svg + span) {
+      flex-direction: column;
+      gap: 2px;
+      width: auto;
+      max-width: 72px;
+      height: 44px;
+    }
     & .email-action-bar .email-action-button > svg + span {
-      display: none;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: 10px;
+      line-height: 12px;
     }
     & .email-action-bar .email-action-button svg {
       width: 17px;

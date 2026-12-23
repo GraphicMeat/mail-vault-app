@@ -2,8 +2,12 @@ import React, { useContext, useLayoutEffect, useRef } from 'react';
 import { PortalHost } from '../../components/ui/PortalHost';
 import { useBackdropDismiss } from '../../hooks/useBackdropDismiss';
 import { useT } from '../../i18n/index.js';
+import { useSheetDrag } from '../../mobile/gestures/useSheetDrag.js';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, X } from 'lucide-react';
+
+// Where workspace.css draws it as a bottom sheet.
+const atBottom = () => window.matchMedia?.('(pointer: coarse) and (max-width: 520px)').matches === true;
 
 export function Sheet({ title, onClose, onBack, footer, children, role = 'dialog', describedBy }) {
   const t = useT();
@@ -11,6 +15,7 @@ export function Sheet({ title, onClose, onBack, footer, children, role = 'dialog
   const ref = useRef(null);
   const body = useRef(null);
   const backdrop = useBackdropDismiss(onClose);
+  useSheetDrag(ref, { kind: 'sheet', onClose, when: atBottom });
   useLayoutEffect(() => {
     const el = ref.current;
     if (typeof el.showModal === 'function') el.showModal();
@@ -49,7 +54,7 @@ export function Sheet({ title, onClose, onBack, footer, children, role = 'dialog
       }}
     >
       <div className="desk-sheet-page">
-        <header>
+        <header data-mv-sheet-handle="">
           {onBack && (
             <button data-nav-back="" aria-label={t('common.back')} onClick={onBack}>
               <ChevronLeft size={19} />

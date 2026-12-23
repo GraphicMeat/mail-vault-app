@@ -13,9 +13,13 @@ const HANDLE_STRIP = 48;
 /** How long after a drag a click is still the drag's, not a tap. */
 const CLICK_SWALLOW_MS = 350;
 
-export function useSheetDrag(panelRef, { kind, onClose }) {
+/** `when`, asked at each touch: whether the panel is a bottom sheet now (one that is a side panel
+ *  on a wide screen answers no). */
+export function useSheetDrag(panelRef, { kind, onClose, when }) {
   const close = useRef(onClose);
   close.current = onClose;
+  const allowed = useRef(when);
+  allowed.current = when;
   useEffect(() => {
     const panel = panelRef.current;
     if (!panel) return undefined;
@@ -35,7 +39,7 @@ export function useSheetDrag(panelRef, { kind, onClose }) {
     };
 
     const down = (e) => {
-      if (e.button > 0 || e.isPrimary === false) return;
+      if (e.button > 0 || e.isPrimary === false || allowed.current?.() === false) return;
       const box = panel.getBoundingClientRect();
       if (!drawer) {
         const onHandle = e.target?.closest?.(HANDLE) && panel.contains(e.target);
