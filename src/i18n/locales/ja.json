@@ -4046,7 +4046,7 @@
   "views.within.lastYear": "昨年",
   "views.sender.placeholder": "差出人を追加",
   "views.recipient.placeholder": "name@example.com または @example.com",
-  "views.sender.hint": "同じ枠の名前やアドレスはすべて差出人に一致する必要があります（かつ）。「または」でつながる枠は選択肢です。Enter で追加、|| を入力するか「または」を押すと新しい枠になります。",
+  "views.sender.hint": "同じ枠の名前やアドレスはすべて差出人に一致する必要があります（かつ）。「または」でつながる枠は選択肢です。Enter で追加、|| を入力するか「または」を押すと新しい枠、名前や「または」をドラッグして組み替えます。",
   "views.senderRules.title": "送信者と受信者のルール",
   "views.senderRules.allowed": "のみ",
   "views.senderRules.blocked": "除外",

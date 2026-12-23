@@ -1,7 +1,7 @@
 {
   "title": "Keep more mail from an empty folder",
   "covers": {
-    "src/components/EmailList.jsx": "18-8d28a36f59ae1854c63c"
+    "src/components/EmailListEmpty.jsx": "3-a67c39494bb68d385844"
   },
   "desktop": {
     "route": "older=1&thread=none",

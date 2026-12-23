@@ -4046,7 +4046,7 @@
   "views.within.lastYear": "Letztes Jahr",
   "views.sender.placeholder": "Absender hinzufügen",
   "views.recipient.placeholder": "name@example.com oder @example.com",
-  "views.sender.hint": "Alle Namen oder Adressen in einem Feld müssen zum Absender passen (UND); mit ODER verbundene Felder sind Alternativen. Mit Enter hinzufügen, || tippen oder ODER drücken für ein neues Feld.",
+  "views.sender.hint": "Alle Namen oder Adressen in einem Feld müssen zum Absender passen (UND); mit ODER verbundene Felder sind Alternativen. Mit Enter hinzufügen, || tippen oder ODER drücken für ein neues Feld, Namen oder ODER zum Umgruppieren ziehen.",
   "views.senderRules.title": "Absender- und Empfängerregeln",
   "views.senderRules.allowed": "Nur",
   "views.senderRules.blocked": "Nie",

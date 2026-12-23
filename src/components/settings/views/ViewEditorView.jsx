@@ -79,7 +79,13 @@ const dropTargetAt = (event, root) => {
   if (!drop) return null;
   if (drop === 'new') return { g: 'new' };
   const [kind, g, i] = drop.split(':');
-  return kind === 'w' ? { g: Number(g), i: Number(i) } : { g: Number(g) };
+  if (kind === 'w') return { g: Number(g), i: Number(i) };
+  // Between two words (their AND, the gap): the word that follows.
+  const next = [...spot.querySelectorAll('[data-drop]')].findIndex((word) => {
+    const box = word.getBoundingClientRect();
+    return box.left > event.clientX && box.top <= event.clientY && box.bottom >= event.clientY;
+  });
+  return next < 0 ? { g: Number(g) } : { g: Number(g), i: next };
 };
 
 /// Boxes of AND-words, OR between boxes: the one shape a person can read at a
@@ -141,18 +147,31 @@ function QueryGroupsField({ prefix, label, placeholder, hint, groups, setGroups,
     setInput('');
   };
 
+  /// A typed word not yet added is part of the last box a drop lands in.
+  const dropOn = (item, target) => { setGroups(dropItem(allGroups, item, target)); setInput(''); };
   const startDrag = (item, text) => event => {
     if (event.button !== 0 || event.isPrimary === false) return;
     // WebKit otherwise runs the mouse default (selection, a native drag), and a
     // drag it starts ends ours with pointercancel. The click still follows.
     event.preventDefault();
     dragged.current = false;
-    drag.current = { item, label: text, x: event.clientX, y: event.clientY, moved: false };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    drag.current = { id: event.pointerId, item, label: text, x: event.clientX, y: event.clientY, moved: false };
+    // On the window, so a drag that leaves the field is still followed.
+    const move = moved => handlers.current.move(moved);
+    const end = ended => {
+      if (ended.pointerId !== event.pointerId) return;
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', end, true);
+      window.removeEventListener('pointercancel', end, true);
+      handlers.current.end(ended);
+    };
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', end, true);
+    window.addEventListener('pointercancel', end, true);
   };
   const moveDrag = event => {
     const current = drag.current;
-    if (!current) return;
+    if (!current || current.id !== event.pointerId) return;
     // A few pixels of wobble is still a click.
     if (!current.moved && Math.hypot(event.clientX - current.x, event.clientY - current.y) < 5) return;
     current.moved = true;
@@ -169,21 +188,24 @@ function QueryGroupsField({ prefix, label, placeholder, hint, groups, setGroups,
     // The click that follows a drag must not add a group.
     dragged.current = true;
     const target = event.type === 'pointerup' && dropTargetAt(event, root.current);
-    if (target) setGroups(dropItem(allGroups, current.item, target));
+    if (target) dropOn(current.item, target);
   };
+  /// The current render's, for the listeners a drag put on the window.
+  const handlers = useRef(null);
+  handlers.current = { move: moveDrag, end: endDrag };
   const unlessDragged = action => () => {
     if (dragged.current) { dragged.current = false; return; }
     action();
   };
   const reviewDrag = useRef(null);
-  const reviewDrop = { prefix, scope: reviewDrag, commit: (item, target) => setGroups(dropItem(allGroups, item, target)) };
+  const reviewDrop = { prefix, scope: reviewDrag, commit: dropOn };
   const WordGroup = QueryDrop || 'div';
   const isOver = target => dropOver === JSON.stringify(target);
   const isCarried = (g, i) => ghost?.item.kind === 'word' && ghost.item.g === g && ghost.item.i === i;
 
   return <div ref={root} className="view-choice-field view-query-field">
     <label htmlFor={prefix}>{label}</label>
-    <div className="view-query-groups" onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
+    <div className="view-query-groups">
       {groups.map((group, g) => <Fragment key={g}>
         {g > 0 && <span className="view-query-or" aria-hidden="true">{t('views.query.or')}</span>}
         <WordGroup {...(QueryDrop ? { ...reviewDrop, target: { g }, label: t('views.query.group', { n: g + 1 }) } : {})}
@@ -200,7 +222,8 @@ function QueryGroupsField({ prefix, label, placeholder, hint, groups, setGroups,
             {/* The word is the handle; only the X removes, so a press that
                 wobbles is never a deletion. */}
             {QueryDrop ? <QueryDrop {...reviewDrop} target={{ g, i }} item={{ kind: 'word', g, i }} label={shownKey(key)}
-              className="view-query-key" data-drop={`w:${g}:${i}`}>
+              hint={t('views.query.dragHint')} onCarry={startDrag({ kind: 'word', g, i }, key)}
+              className={`view-query-key${isOver({ g, i }) ? ' is-over' : ''}${isCarried(g, i) ? ' is-dragging' : ''}`} data-drop={`w:${g}:${i}`}>
               <button type="button" className="view-query-key-remove" aria-label={`${t('common.remove')} ${shownKey(key)}`}
                 onClick={() => setGroups(current => removeWord(current, g, i))}><X size={12} aria-hidden /></button>
             </QueryDrop> : <span className={`view-query-key${isOver({ g, i }) ? ' is-over' : ''}${isCarried(g, i) ? ' is-dragging' : ''}`}
@@ -217,7 +240,7 @@ function QueryGroupsField({ prefix, label, placeholder, hint, groups, setGroups,
         </WordGroup>
       </Fragment>)}
     </div>
-    <div className="view-query-entry" onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag}>
+    <div className="view-query-entry">
       {suggest
         ? <TypeaheadChipsView id={prefix} testId={prefix} label={label} placeholder={placeholder}
           describedBy={`${prefix}-hint`} value={input} onChange={setInput} options={suggestions}
@@ -231,7 +254,9 @@ function QueryGroupsField({ prefix, label, placeholder, hint, groups, setGroups,
           onKeyDown={event => { if (event.key === 'Enter' && input.trim()) { event.preventDefault(); addKeys(); } }}
           onBlur={addKeys} />}
       {QueryDrop ? <QueryDrop {...reviewDrop} item={{ kind: 'or' }} target={{ g: 'new' }} label={`|| ${t('views.query.or')}`}
-        className="view-query-or-token" data-testid={`${prefix}-or`} onPress={() => { setGroups(addGroup(allGroups)); setInput(''); }} />
+        hint={t('views.query.orHint')} onCarry={startDrag({ kind: 'or' }, `|| ${t('views.query.or')}`)}
+        className={`view-query-or-token${isOver({ g: 'new' }) ? ' is-over' : ''}`} data-drop="new" data-testid={`${prefix}-or`}
+        onPress={unlessDragged(() => { setGroups(addGroup(allGroups)); setInput(''); })} />
       : <button type="button" data-testid={`${prefix}-or`} data-drop="new"
         className={`view-query-or-token${isOver({ g: 'new' }) ? ' is-over' : ''}`}
         title={t('views.query.orHint')} onPointerDown={startDrag({ kind: 'or' }, `|| ${t('views.query.or')}`)}

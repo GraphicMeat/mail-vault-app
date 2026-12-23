@@ -4046,7 +4046,7 @@
   "views.within.lastYear": "L’anno scorso",
   "views.sender.placeholder": "Aggiungi un mittente",
   "views.recipient.placeholder": "name@example.com o @example.com",
-  "views.sender.hint": "Tutti i nomi o indirizzi di un riquadro devono corrispondere al mittente (E); i riquadri uniti da O sono alternative. Premi Invio per aggiungere, digita || o premi O per un nuovo riquadro.",
+  "views.sender.hint": "Tutti i nomi o indirizzi di un riquadro devono corrispondere al mittente (E); i riquadri uniti da O sono alternative. Premi Invio per aggiungere, digita || o premi O per un nuovo riquadro e trascina nomi o O per raggruppare.",
   "views.senderRules.title": "Regole di mittenti e destinatari",
   "views.senderRules.allowed": "Solo",
   "views.senderRules.blocked": "Mai",

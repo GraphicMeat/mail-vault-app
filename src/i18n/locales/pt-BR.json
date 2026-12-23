@@ -4046,7 +4046,7 @@
   "views.within.lastYear": "Ano passado",
   "views.sender.placeholder": "Adicione um remetente",
   "views.recipient.placeholder": "name@example.com ou @example.com",
-  "views.sender.hint": "Todos os nomes ou endereços de uma caixa precisam corresponder ao remetente (E); caixas ligadas por OU são alternativas. Pressione Enter para adicionar, digite || ou pressione OU para uma nova caixa.",
+  "views.sender.hint": "Todos os nomes ou endereços de uma caixa precisam corresponder ao remetente (E); caixas ligadas por OU são alternativas. Pressione Enter para adicionar, digite || ou pressione OU para uma nova caixa e arraste nomes ou OU para reagrupar.",
   "views.senderRules.title": "Regras de remetentes e destinatários",
   "views.senderRules.allowed": "Somente",
   "views.senderRules.blocked": "Nunca",

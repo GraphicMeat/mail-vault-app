@@ -22,6 +22,8 @@
 - Deleting emails that are still loading no longer holds up the next one you open
 - Show unread only in a saved view lists every unread email its badge counts, from all of the view's folders. It looked in the view's Inbox alone, so a badge of 3 could open to "0 unread"
 - An unread filter that hides everything says "No unread mail" with Clear filter, instead of "No results found" when nothing was searched
+- Settings > Views: the suggestions under a word box fit the window. A long address ends in an ellipsis, its message count stays on the line, and nothing scrolls sideways
+- Settings > Views: words and the || OR button can be dragged between boxes with a mouse or a finger. OR dropped between two words splits their box there, and hovering or focusing it says what it does
 - iPhone Duo: writing a message on the open screen keeps its fields clear of the clock, and Close and Minimize are no longer hidden behind the formatting bar
 - iPhone Duo: a minimized message no longer covers the Compose button
 - iPhone Duo: the message list, the open email, Notes, Insights and the welcome tour stop short of the clock

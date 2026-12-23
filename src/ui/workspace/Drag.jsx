@@ -7,6 +7,8 @@ import {
   useDrag,
   useDrop,
   Text,
+  Tooltip,
+  TooltipTrigger,
 } from 'react-aria-components';
 import { Field } from '../../ui/aria/fields';
 import { GripVertical, X } from 'lucide-react';
@@ -76,6 +78,10 @@ export const ActionOrder = function ActionOrder({ entries, onReorder, onRemove, 
       );
     };
 
+// The keyboard's drag (Enter picks up, Tab moves, Enter drops), and the spot a
+// pointer's drag starts from and ends on. The pointer's own drag is the field's
+// (ViewEditorView: `onCarry`), not the native one: the desktop shell takes
+// native drops for files, and the phone's web view never drops at all.
 // Only accept drags from this field. Do not copy search words into the
 // native transfer data, or deserialize a word position from another window.
 export const QueryDrop = function QueryDrop({
@@ -85,9 +91,11 @@ export const QueryDrop = function QueryDrop({
       item,
       commit,
       label,
+      hint,
       children,
       className,
       onPress,
+      onCarry,
       ...props
     }) {
       const ref = useRef(null);
@@ -99,7 +107,7 @@ export const QueryDrop = function QueryDrop({
           if (scope.current) commit(scope.current, target);
         },
       });
-      const { dragProps, dragButtonProps, isDragging } = useDrag({
+      const { dragButtonProps, isDragging } = useDrag({
         hasDragButton: true,
         isDisabled: !item,
         getItems: () => [{ [type]: 'move' }],
@@ -119,17 +127,20 @@ export const QueryDrop = function QueryDrop({
           className={className + (isDropTarget ? ' is-over' : '') + (isDragging ? ' is-dragging' : '')}
         >
           {item && (
-            <span {...dragProps} className="review-query-grip">
-              <Button
-                {...dragButtonProps}
-                aria-label={label}
-                onPress={(e) => {
-                  dragButtonProps.onPress?.(e);
-                  if (e.pointerType !== 'keyboard') onPress?.();
-                }}
-              >
-                {label}
-              </Button>
+            <span onPointerDownCapture={onCarry} className="review-query-grip">
+              <TooltipTrigger delay={300}>
+                <Button
+                  {...dragButtonProps}
+                  aria-label={label}
+                  onPress={(e) => {
+                    dragButtonProps.onPress?.(e);
+                    if (e.pointerType !== 'keyboard') onPress?.();
+                  }}
+                >
+                  {label}
+                </Button>
+                {hint && <Tooltip className="ios-tooltip">{hint}</Tooltip>}
+              </TooltipTrigger>
             </span>
           )}
           {children}

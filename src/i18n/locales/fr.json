@@ -4046,7 +4046,7 @@
   "views.within.lastYear": "L’année dernière",
   "views.sender.placeholder": "Ajouter un expéditeur",
   "views.recipient.placeholder": "name@example.com ou @example.com",
-  "views.sender.hint": "Tous les noms ou adresses d’une case doivent correspondre à l’expéditeur (ET) ; les cases reliées par OU sont des alternatives. Entrée pour ajouter, tapez || ou OU pour une nouvelle case.",
+  "views.sender.hint": "Tous les noms ou adresses d’une case doivent correspondre à l’expéditeur (ET) ; les cases reliées par OU sont des alternatives. Entrée pour ajouter, tapez || ou OU pour une nouvelle case, glissez les noms ou OU pour regrouper.",
   "views.senderRules.title": "Règles d’expéditeurs et de destinataires",
   "views.senderRules.allowed": "Seulement",
   "views.senderRules.blocked": "Jamais",

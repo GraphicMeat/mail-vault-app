@@ -1,0 +1,40 @@
+{
+  "title": "Start another box with OR",
+  "covers": {
+    "src/ui/workspace/Drag.jsx": "5-f863fb299370b545d1d3"
+  },
+  "desktop": {
+    "route": "settings=views&action=saved-rules",
+    "steps": [
+      {
+        "selector": "[data-testid=views-row-demo-invoices]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=view-query-or] button",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=view-query-group-1]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=views&action=saved-rules",
+    "steps": [
+      {
+        "selector": "[data-testid=views-row-demo-invoices]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=view-query-or] button",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=view-query-group-1]",
+      "state": "visible"
+    }
+  }
+}
