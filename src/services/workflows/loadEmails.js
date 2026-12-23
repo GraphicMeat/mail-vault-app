@@ -161,16 +161,22 @@ export async function loadEmails({ rereadFlags = false } = {}) {
     return;
   }
 
-  // Early bail if credentials are missing
+  // At launch the row comes from the accounts file, without its password: the
+  // keychain is asked before anything is said to be missing.
   if (!hasValidCredentials(account)) {
-    useMailStore.setState({
-      loading: false,
-      loadingMore: false,
-      connectionStatus: 'error',
-      connectionError: t('svc.loadEmails.passwordFoundPleaseReEnter'),
-      connectionErrorType: 'passwordMissing',
-    });
-    return;
+    const resolved = await resolveServerAccount(activeAccountId, account);
+    if (get().activeAccountId !== activeAccountId || get().activeMailbox !== activeMailbox) return;
+    if (!resolved.ok) {
+      useMailStore.setState({
+        loading: false,
+        loadingMore: false,
+        connectionStatus: 'error',
+        connectionError: t('svc.loadEmails.passwordFoundPleaseReEnter'),
+        connectionErrorType: 'passwordMissing',
+      });
+      return;
+    }
+    account = resolved.account;
   }
 
   const loadTrace = createPerfTrace('loadEmails', { accountId: activeAccountId, mailbox: activeMailbox });
