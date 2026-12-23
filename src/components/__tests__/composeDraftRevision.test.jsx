@@ -801,4 +801,13 @@ describe('closing a compose window', () => {
     render(<ComposeModal {...props} closeAsked onClose={onClose} initialData={nativeDraft} />); await act(async () => {});
     expect(screen.queryByTestId('compose-discard-dialog')).toBeNull(); expect(onClose).toHaveBeenCalledTimes(1);
   });
+  it('a bubble closed while messages open in windows of their own is not sent to a window', async () => {
+    settings.composeOpenMode = 'window';
+    try {
+      const onDetach = vi.fn(async () => {});
+      render(<ComposeModal {...props} closeAsked onDetach={onDetach} initialData={seed} />); await act(async () => {}); await tick();
+      expect(onDetach).not.toHaveBeenCalled();
+      expect(screen.getByTestId('compose-discard-dialog')).toBeTruthy();
+    } finally { delete settings.composeOpenMode; }
+  });
 });

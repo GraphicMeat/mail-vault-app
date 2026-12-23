@@ -197,7 +197,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   // to a native window and never shows. If the handoff fails it shows, with
   // the error, so the draft is never lost behind an invisible window.
   const composeOpenMode = useSettingsStore(s => s.composeOpenMode);
-  const [autoDetach, setAutoDetach] = useState(() => composeOpenMode === 'window' && !!onDetach && !detached);
+  const [autoDetach, setAutoDetach] = useState(() => composeOpenMode === 'window' && !!onDetach && !detached && !closeAsked);
   const [autoDetachTick, setAutoDetachTick] = useState(0);
   const [error, setError] = useState(null);
   const [showAttachmentReminder, setShowAttachmentReminder] = useState(false);
