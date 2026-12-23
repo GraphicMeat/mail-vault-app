@@ -10,6 +10,7 @@ import '../ui/workspace/mobile-lessons.css';
 import '../preview/phone.css';
 import '../styles/fold.css';
 import { watchDuo } from '../mobile/duo.js';
+import { watchDoubleClicks } from '../utils/doubleClickGuard.js';
 import { installDeviceKeyboard } from './deviceKeyboard.js';
 
 const query = new URLSearchParams(location.search);
@@ -32,6 +33,7 @@ if (screenSize) {
   installDeviceKeyboard();
 }
 
+watchDoubleClicks();
 const root = ReactDOM.createRoot(document.getElementById('root'));
 initializeDemoSession()
   .then(() => {

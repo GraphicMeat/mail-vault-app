@@ -14,6 +14,7 @@ import { wireConnectivityEvents, installNetMock } from './stores/connectivitySto
 import { watchTextAppearance } from './utils/appFont';
 import { watchMenuBar, watchQuitShortcut } from './utils/menuBar';
 import { watchZoomShortcut } from './utils/zoomShortcut';
+import { watchDoubleClicks } from './utils/doubleClickGuard';
 import './styles/index.css';
 import './ui/mail/index.css';
 import './features/blitz';
@@ -45,6 +46,7 @@ watchMenuBar(useSettingsStore);
 watchAppIcon(useSettingsStore);
 watchQuitShortcut();
 watchZoomShortcut();
+watchDoubleClicks();
 
 // Apply the persisted language once the store has hydrated — and NOT before.
 //
