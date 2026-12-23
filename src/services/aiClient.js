@@ -127,6 +127,14 @@ export function googleMailRefusal() {
   return error;
 }
 
+/** The phone engine's refusals (`{ok: false, code}`). */
+const PHONE_REFUSALS = {
+  AI_NOT_CONFIGURED: 'mobile.ai.notConfigured',
+  NEEDS_REMOTE: 'mobile.autoTag.needsRemote',
+  AI_OFF: 'ai.actions.disabledOff',
+  AI_FAILED: 'ai.actions.generateFailed',
+};
+
 /**
  * Catalog text for an error that came out of `generate`, or `fallback` for any
  * other. The daemon's refusal starts with its `E_*` code, like every other
@@ -134,11 +142,10 @@ export function googleMailRefusal() {
  */
 export function aiErrorText(error, t, fallback) {
   const message = String(error?.message ?? error ?? '');
-  if (message.startsWith(E_GOOGLE_MAIL_ON_DEVICE_ONLY)) return t(GOOGLE_MAIL_KEY);
+  if (message.startsWith(E_GOOGLE_MAIL_ON_DEVICE_ONLY)) return t(import.meta.env.ARIA_PHONE ? 'mobile.ai.googleRefused' : GOOGLE_MAIL_KEY);
   if (message.startsWith(E_NO_ON_DEVICE_MODEL)) return t(NO_ON_DEVICE_MODEL_KEY);
-  // The phone engine's refusals.
-  if (message === 'AI_NOT_CONFIGURED') return t('mobile.ai.notConfigured');
-  if (message === 'NEEDS_REMOTE') return t('mobile.autoTag.needsRemote');
+  const refusal = PHONE_REFUSALS[message];
+  if (refusal) return t(refusal);
   return fallback ?? message;
 }
 

@@ -486,3 +486,10 @@ it('tells the Auto Tags page why a rule was not checked', async () => {
     await expect(daemonCall(method, { ruleId: 'r', accountId: 'a' })).rejects.toThrow('AI_NOT_CONFIGURED');
   }
 });
+
+it('ai.generate never sends an on-device request to the endpoint', async () => {
+  rpc.mockClear();
+  for (const type of ['localGguf', 'appleFm'])
+    await expect(daemonCall('ai.generate', { provider: { type }, prompt: 'p', accountIds: ['a'] })).rejects.toThrow('E_NO_ON_DEVICE_MODEL');
+  expect(rpc).not.toHaveBeenCalled();
+});

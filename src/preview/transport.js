@@ -309,7 +309,9 @@ async function snoozeCreate(p){
 }
 // `confirmed`: the desktop UI's record of the user's review of this endpoint (its preview's
 // confirm, `aiSettings.endpointConsented`), which the engine needs before mail goes there.
-async function aiGenerate({prompt,system,maxTokens,accountIds,noMailContent}){
+async function aiGenerate({provider,prompt,system,maxTokens,accountIds,noMailContent}){
+  // The engine only has the endpoint: a request reviewed as "this device" must not go there.
+  if(provider&&provider.type!=='endpoint')throw new DaemonError('E_NO_ON_DEVICE_MODEL','E_NO_ON_DEVICE_MODEL');
   // A just-edited endpoint URL reaches the engine first: the review is of that one.
   await flushSafeStorage().catch(()=>{});
   const {useSettingsStore}=await import('../stores/settingsStore');

@@ -42,4 +42,18 @@ describe('AiProvidersSettings', () => {
     expect(params.accountIds).toBeUndefined();
     expect(params.provider).toMatchObject({ type: 'endpoint', url: 'https://api.openai.com/v1' });
   });
+
+  // The phone has no on-device model: choosing one said "This device" while the engine used the endpoint.
+  it('on the phone offers only the endpoint, says so for Gmail, and words a failed test', async () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
+    try {
+      render(<AiProvidersSettings />);
+      expect(screen.queryByText('Local model (on-device)')).toBeNull();
+      expect(screen.queryByText('Apple Intelligence (on-device)')).toBeNull();
+      expect(screen.getByTestId('ai-settings-google-on-device').textContent).toBe('Gmail messages are never sent to a network AI endpoint from the phone, only to one running on this phone.');
+      daemonCall.mockRejectedValue(new Error('AI_FAILED'));
+      fireEvent.click(screen.getByText('Send test message'));
+      await screen.findByText("Couldn't generate a suggestion");
+    } finally { vi.unstubAllEnvs(); }
+  });
 });
