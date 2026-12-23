@@ -11,7 +11,6 @@ import { adoptGraphFolderKeysFromListing } from './workflows/adoptGraphFolderKey
 import { setArchivedGroup } from '../stores/slices/messageListSlice';
 import { spansMailboxes, sameMessage, vaultKeys, vaultUids } from '../stores/slices/unifiedHelpers';
 import { _pruneIfGone } from './workflows/messageMutations';
-import { readArchivedRows } from './workflows/readArchivedRows';
 
 export { hasValidCredentials };
 
@@ -589,11 +588,12 @@ export class AccountPipeline {
           });
           // Refresh archived emails from disk (async Rust, won't freeze UI)
           if (newArchivedUids.size > 0) {
-            const here = () => {
+            db.getArchivedEmails(activeAccountId, activeMailbox, newArchivedUids, (batchEmails) => {
               const current = useMailStore.getState();
-              return current.activeAccountId === activeAccountId && current.activeMailbox === activeMailbox && !spansMailboxes(current);
-            };
-            readArchivedRows(useMailStore, activeAccountId, activeMailbox, newArchivedUids, { here }).catch(() => {});
+              if (current.activeAccountId !== activeAccountId) return;
+              useMailStore.setState({ localEmails: batchEmails });
+              useMailStore.getState().updateSortedEmails();
+            }).catch(() => {});
           }
           useMailStore.getState().updateSortedEmails();
 

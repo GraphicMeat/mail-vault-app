@@ -12,6 +12,7 @@ const { useMailStore } = await import('../mailStore');
 const { useSearchStore } = await import('../searchStore');
 const { useViewStore, otherCopies, __resetViewCountsForTests } = await import('../viewStore');
 const { useViewTotal } = await import('../../hooks/useViewTotal');
+const { vaultTails } = await import('../../services/vaultWrites');
 const { pruneSearchResults } = await import('../../services/workflows/messageMutations');
 
 const VIEW = { id: 'v1', name: 'GitHub', def: { query: 'github' } };
@@ -168,4 +169,32 @@ it('names the copies a message has in other folders', async () => {
   expect(daemonCall).toHaveBeenLastCalledWith('views.copies', expect.objectContaining({ messages: [{ accountId: 'a', mailbox: 'INBOX', uid: 1 }] }));
   daemonCall.mockRejectedValue(new Error('down'));
   expect(await otherCopies([{ accountId: 'a', mailbox: 'INBOX', uid: 1 }])).toEqual({ rows: [], unproved: 0 });
+});
+
+// The re-run answers from what the vault held when it was asked. A mark made
+// here meanwhile was painted over by it, and nothing ran the view once more.
+const flagsOf = uid => useSearchStore.getState().searchResults.find(r => r.uid === uid)?.flags;
+const mark = uid => useSearchStore.setState(state => ({ searchResults: state.searchResults.map(r => (r.uid === uid ? { ...r, flags: ['\\Seen'] } : r)) }));
+
+it('keeps a flag set while it runs again', async () => {
+  const again = views().refreshOpenView();
+  mark(1234);
+  expect(await again).toBe(true);
+  expect(flagsOf(1234)).toEqual(['\\Seen']);
+  expect(flagsOf(1233)).toEqual([]);
+});
+
+it('runs again only after the flags set before it are in the vault', async () => {
+  let written;
+  vaultTails.set('a|INBOX', new Promise(done => { written = done; }));
+  mark(1234);
+  const again = views().refreshOpenView();
+  const opened = views().openView(VIEW);
+  await opened;
+  expect(flagsOf(1234), 'opening a view does not wait').toEqual([]);
+  held = held.map(r => (r.uid === 1234 ? { ...r, flags: ['\\Seen'] } : r));
+  vaultTails.clear();
+  written();
+  await again;
+  await vi.waitFor(() => expect(flagsOf(1234)).toEqual(['\\Seen']));
 });

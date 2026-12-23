@@ -7,10 +7,11 @@ import { useSettingsStore } from './settingsStore';
 import { useViewHideStore } from './viewHideStore';
 import { ownAddresses } from '../utils/ownAddresses';
 import { getAccountCacheMailboxes } from '../services/cacheManager';
-import { flattenMailboxes, resolveEmailLocation, rowIdentity, selectionKey, emailKey } from './slices/unifiedHelpers.js';
+import { flattenMailboxes, resolveEmailLocation, rebaseFlags, rowIdentity, selectionKey, emailKey } from './slices/unifiedHelpers.js';
 import { groupsByRecipient } from '../utils/recipientGroups.js';
 import { normalizeSender } from '../utils/senderRules';
 import { appendTerms, parseGroups, serializeGroups } from '../utils/queryGroups';
+import { vaultWrites } from '../services/vaultWrites';
 import { runAttachmentExport, startExportJob, viewExportKey } from '../services/attachmentExport';
 
 // What a view is called (a starter by its builtin id): shared with the phone.
@@ -448,6 +449,9 @@ export const useViewStore = create((set, get) => ({
       ...(sameView || inbox ? {} : { viewFolders: [] }),
     });
     let reply;
+    // A flag still being written to the vault: opened without waiting, and
+    // run again once it is in.
+    const writing = vaultWrites();
     try {
       reply = await daemonCall('views.evaluate', { viewId: id, accounts: accountsPayload(), ...onlyUnreadParam(), ...(targets ? { folder: targets } : {}) });
     } catch (error) {
@@ -481,6 +485,7 @@ export const useViewStore = create((set, get) => ({
       ...(typeof reply.total === 'number' && !targets && !unreadOnly() ? { counts: { ...state.counts, [id]: reply.total } } : {}),
     }));
     useSearchStore.getState().showRows(rows);
+    if (writing) void writing.then(() => (mine === runGeneration ? get().refreshOpenView() : false));
     // The badge beside every view is only true as of its last count, and
     // opening one is the moment a person looks at them.
     void get().refreshCounts();
@@ -507,6 +512,10 @@ export const useViewStore = create((set, get) => ({
     const current = () => mine === runGeneration && run === refreshRun && get().activeViewId === id && !get().loading;
     try {
       const targets = activeFolderKey ? viewFolders.find(folder => folder.key === activeFolderKey)?.targets : null;
+      const writing = vaultWrites();
+      if (writing) await writing;
+      if (!current()) return false;
+      const shown = useSearchStore.getState().searchResults;
       const found = [];
       let reply;
       // The daemon answers a run in pages, however many rows it is asked for.
@@ -530,7 +539,8 @@ export const useViewStore = create((set, get) => ({
       if (useSearchStore.getState().searchQuery?.trim()) return false;
       totalGuessed = false;
       set({ foundTotal: reply.total ?? rows.length, moreCursor: reply.cursor ?? null, activeFolderKey });
-      useSearchStore.getState().showRows(rows);
+      // A flag set while this ran is newer than the answer.
+      useSearchStore.getState().showRows(rebaseFlags(shown, useSearchStore.getState().searchResults, rows, useMailStore.getState()));
       return true;
     } finally {
       if (run === refreshRun && get().refiltering) set({ refiltering: false });

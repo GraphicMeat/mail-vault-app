@@ -1,5 +1,6 @@
 // ── messageMutations workflow — archive, delete, mark, move, export ──
 
+import { vaultTails } from '../vaultWrites';
 import * as db from '../db';
 import * as api from '../api';
 import { send } from '../transport';
@@ -2655,7 +2656,7 @@ async function _persistVaultFlags(useMailStore, accountId, mailbox, uids, flag, 
     const accountEmail = s.accounts?.find(a => a.id === accountId)?.email || null;
     // Chained per folder, reserved now: a change and its undo write the same
     // vault files, and the undo's must not land first.
-    await _chainOn(_vaultTails, [`${accountId}|${mailbox}`], () => api.vaultApplyFlags(accountId, mailbox, accountEmail, changes));
+    await _chainOn(vaultTails, [`${accountId}|${mailbox}`], () => api.vaultApplyFlags(accountId, mailbox, accountEmail, changes));
     // The index the views count from is patched with the vault copy, and the
     // count asked for at the repaint may have run before this landed.
     viewCountsStale();
@@ -2788,13 +2789,12 @@ async function _eachBounded(items, limit, run) {
 // - `_flagTails`: the server writes.
 // - `_journalTails`: the journal writes. Replay sends the oldest entry first,
 //   so the undo's entry must be written after the change's.
-// - `_vaultTails`: the vault writes, so the undo's never lands under the
+// - `vaultTails`: the vault writes, so the undo's never lands under the
 //   change's.
 // A slot is reserved synchronously, before the call's first await, so an undo
 // pressed while the change is still writing always queues behind it.
 const _flagTails = new Map();
 const _journalTails = new Map();
-const _vaultTails = new Map();
 
 // Run `run` once every earlier link of `folderKeys` in `tails` has settled
 // (resolved or failed: one failure never stalls the folder). With nothing
@@ -2827,15 +2827,15 @@ const _chainFlagTail = (folderKeys, run) => _chainOn(_flagTails, folderKeys, run
 export function _resetFlagChains() {
   _flagTails.clear();
   _journalTails.clear();
-  _vaultTails.clear();
+  vaultTails.clear();
 }
 
 /** Resolves once every flag server half (and vault and journal write) started so far has finished. */
 export async function flagTailsSettled() {
   // A server half waits on its journal write, so one pass can miss nothing
   // started before this call; loop in case a settled link started another.
-  while (_flagTails.size || _journalTails.size || _vaultTails.size) {
-    await Promise.all([..._flagTails.values(), ..._journalTails.values(), ..._vaultTails.values()]);
+  while (_flagTails.size || _journalTails.size || vaultTails.size) {
+    await Promise.all([..._flagTails.values(), ..._journalTails.values(), ...vaultTails.values()]);
   }
 }
 
