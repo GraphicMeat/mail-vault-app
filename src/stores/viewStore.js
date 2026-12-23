@@ -161,6 +161,19 @@ function withKeptRows(rows) {
   });
   return kept.length ? [...rows, ...kept] : rows;
 }
+/// A view grouped by a field needs its values before the rows are on screen:
+/// arriving one rendered row at a time, they would group every row as "no
+/// value" and then reshuffle the list under the reader. Bounded by the
+/// evaluate limit, and a load that fails only costs the grouping.
+async function loadGroupValues(def, rows) {
+  if (!def?.group?.startsWith('field:') || !rows.length) return;
+  const mail = useMailStore.getState();
+  try {
+    await useFieldStore.getState().loadRowValues(rows.map(email => ({ email, location: resolveEmailLocation(email, mail) })));
+  } catch (error) {
+    console.warn('[views] could not load the field values to group by:', error?.message || error);
+  }
+}
 /// Rows a `views.evaluate` answers when it is not told how many.
 const PAGE = 500;
 /// The latest re-run of the open view (`refreshOpenView`); an older answer is dropped.
@@ -454,22 +467,8 @@ export const useViewStore = create((set, get) => ({
       return false;
     }
     const rows = reply.rows || [];
-    // A view grouped by a field needs its values before the rows are on screen:
-    // arriving one rendered row at a time, they would group every row as "no
-    // value" and then reshuffle the list under the reader. Bounded by the
-    // evaluate limit, and a load that fails only costs the grouping.
-    const def = (typeof view === 'object' && view?.def) || get().views.find(saved => saved.id === id)?.def;
-    if (def?.group?.startsWith('field:')) {
-      const mail = useMailStore.getState();
-      try {
-        await useFieldStore.getState().loadRowValues(
-          rows.map(email => ({ email, location: resolveEmailLocation(email, mail) })),
-        );
-      } catch (error) {
-        console.warn('[views] could not load the field values to group by:', error?.message || error);
-      }
-      if (mine !== runGeneration) return false;
-    }
+    await loadGroupValues((typeof view === 'object' && view?.def) || get().views.find(saved => saved.id === id)?.def, rows);
+    if (mine !== runGeneration) return false;
     set(state => ({
       loading: false,
       stale: !!reply.stale,
@@ -523,18 +522,8 @@ export const useViewStore = create((set, get) => ({
         found.push(...(reply.rows || []));
       } while (reply.cursor && reply.rows?.length && found.length < listed());
       const rows = withKeptRows(found);
-      const def = get().views.find(saved => saved.id === id)?.def;
-      if (def?.group?.startsWith('field:')) {
-        const mail = useMailStore.getState();
-        try {
-          await useFieldStore.getState().loadRowValues(
-            rows.map(email => ({ email, location: resolveEmailLocation(email, mail) })),
-          );
-        } catch (error) {
-          console.warn('[views] could not load the field values to group by:', error?.message || error);
-        }
-        if (!current()) return false;
-      }
+      await loadGroupValues(get().views.find(saved => saved.id === id)?.def, rows);
+      if (!current()) return false;
       if (useSearchStore.getState().searchQuery?.trim()) return false;
       set({ foundTotal: reply.total ?? rows.length, moreCursor: reply.cursor ?? null, activeFolderKey });
       useSearchStore.getState().showRows(rows);
@@ -557,7 +546,10 @@ export const useViewStore = create((set, get) => ({
       const reply = await daemonCall('views.evaluate', {
         viewId: id, accounts: accountsPayload(), ...onlyUnreadParam(), ...(targets ? { folder: targets } : {}), cursor: moreCursor,
       });
-      if (mine !== runGeneration || run !== refreshRun || get().moreCursor !== moreCursor || !reply?.available) return false;
+      const current = () => mine === runGeneration && run === refreshRun && get().moreCursor === moreCursor;
+      if (!current() || !reply?.available) return false;
+      await loadGroupValues(get().views.find(saved => saved.id === id)?.def, reply.rows || []);
+      if (!current()) return false;
       const listed = useSearchStore.getState().searchResults;
       const known = new Set(listed.map(emailKey));
       const next = (reply.rows || []).filter(row => !known.has(emailKey(row)));

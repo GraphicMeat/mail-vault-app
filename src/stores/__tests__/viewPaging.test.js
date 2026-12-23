@@ -96,6 +96,34 @@ it('keeps the rows it has when a page of the run fails', async () => {
   expect(uids()).toHaveLength(3500);
 });
 
+it('knows a page\'s field values before its rows are grouped by them', async () => {
+  const byField = { ...VIEW, def: { query: 'github', group: 'field:f1' } };
+  useViewStore.setState({ views: [byField] });
+  const answer = daemonCall.getMockImplementation();
+  const asks = [];
+  let hold = null;
+  daemonCall.mockImplementation(async (method, p) => {
+    if (method !== 'fields.values') return answer(method, p);
+    asks.push([p.items.length, uids().length]);
+    await hold;
+    return { values: p.items.map(() => ({ f1: 'x' })) };
+  });
+  await views().openView(byField);
+  await views().loadMore();
+  // Asked for with the first 500 rows still the only ones on screen.
+  expect(asks.at(-1)).toEqual([500, 500]);
+  expect(uids()).toHaveLength(1000);
+  // Run again while the values are on their way: that page is dropped.
+  let go;
+  hold = new Promise(resolve => { go = resolve; });
+  const more = views().loadMore();
+  await vi.waitFor(() => expect(asks.at(-1)).toEqual([234, 1000]));
+  views().closeView();
+  go();
+  expect(await more).toBe(false);
+  expect([uids().length, views().loadingMore]).toEqual([0, false]);
+});
+
 it('counts a deleted message off at once, listed or not', async () => {
   // Select all names messages past the rows too.
   const doomed = held.slice(0, 700).map(({ uid }) => ({ accountId: 'a', mailbox: 'INBOX', uid }));
