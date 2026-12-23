@@ -50,8 +50,17 @@ it('gives the full-screen account windows no second inset', () => {
 it('lays out the Auto Tags editor and its labels', () => {
   const phone = read('src/ui/workspace/mobile-settings.css');
   expect(phone.match(/& \.settings-content \.quick-actions-label-list\s*\{([^}]*)\}/)?.[1]).toMatch(/margin:[^;]*var\(--group-inset\)/);
-  expect(phone.match(/& \.settings-editor-section > \.settings-editor-actions:last-child\s*\{([^}]*)\}/)?.[1]).toMatch(/padding-bottom/);
   const selector = read('src/styles/settings-editors.css').match(/(\.settings-editor-field-control input[^,]*(?:\([^)]*\))*),/)?.[1];
   document.body.innerHTML = '<div class="settings-editor-field-control"><input><div class="review-combo"><input></div></div>';
   expect([...document.querySelectorAll('input')].map((el) => el.matches(selector))).toEqual([true, false]);
+});
+
+// A card of rows has no padding of its own (its rows do): buttons or a note under them sat on its edge.
+it('keeps what follows the rows of a card off its bottom edge', () => {
+  const phone = read('src/ui/workspace/mobile-settings.css');
+  const row = ':is(.setting-row, .settings-editor-field)';
+  const rule = phone.slice(phone.indexOf(`:has(> ${row})`)).match(/&:not\((:has\(> :is\([^)]*\):last-child\))\)\s*\{([^}]*)\}/);
+  expect(rule?.[2]).toMatch(/padding-bottom:\s*14px/);
+  document.body.innerHTML = '<section><div class="setting-row"></div></section><section><div class="setting-row"></div><button></button></section>';
+  expect([...document.querySelectorAll('section')].map((el) => el.matches(rule[1]))).toEqual([true, false]);
 });
