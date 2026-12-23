@@ -48,4 +48,29 @@ describe('a mail that hides its own page', () => {
     expect(revealRootCss('<p>body{display:none}</p>')).toBe('');
     expect(getEmailBodyContent('<style>.preheader{display:none}</style><p>x</p>')).not.toContain('data-mv-reveal');
   });
+
+  // Text a sender chose, read on the UI thread: it must cost what its length costs, not its square.
+  const SIZE = 200_000;
+  const fill = (part) => part.repeat(Math.ceil(SIZE / part.length));
+  it.each([
+    ['a stylesheet with no brace', `<style>${fill('a ')}</style>x`],
+    ['comments that never end', `<style>${fill('/*')}</style>x`],
+    ['<body that never ends', fill('<body ')],
+    ['<body with a quote that never ends', fill('<body a="b')],
+    ['<style that never ends', fill('<style ')],
+    ['a mail of blank space', `${fill(' ')}x`],
+    ['<body> again and again', fill('<body>')],
+    ['a <style> that is never closed', fill('<style>')],
+    ['a body of many classes under many selectors', `<body class="${fill('ab ')}"><style>${fill('.x,')}{color:red}</style>`],
+  ])('reads %s quickly', (_, html) => {
+    for (const read of [revealRootCss, getEmailBodyContent, (h) => buildMailFrame({ html: h })]) {
+      const t = performance.now();
+      read(html);
+      expect(performance.now() - t).toBeLessThan(1000);
+    }
+  }, 300_000);
+
+  it('still shows a page hidden before a very long stylesheet', () => {
+    expect(revealRootCss(`<style>body{display:none}${fill('.x{color:red}').repeat(20)}</style>x`)).toContain('display:block');
+  });
 });

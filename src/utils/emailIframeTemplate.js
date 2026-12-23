@@ -18,7 +18,29 @@ import { CODE_FONT, CODE_LOOK, lookCss } from './codeLook';
 // unwrapping that returns the quote and drops what the sender actually wrote.
 // Greedy match so a nested </body> can't truncate a genuine document either.
 const REVEAL_STYLE = '<style data-mv-reveal="">';
-const DOC_START = /^\s*(?:<!doctype[^>]*>|<\?xml[^>]*\?>|<!--[\s\S]*?-->|\s)*<(?:html|head|body)[\s>]/i;
+// Both read the sender's text on the UI thread, so each passes over it once.
+function isDocument(html) {
+  const part = /\s+|<!doctype[^>]*>|<\?xml[^>]*\?>|<!--|<(?:html|head|body)[\s>]/iy;
+  for (let m = part.exec(html); m; m = part.exec(html)) {
+    if (m[0] === '<!--') {
+      const end = html.indexOf('-->', part.lastIndex);
+      if (end < 0) return false;
+      part.lastIndex = end + 3;
+    } else if (/^<[hb]/i.test(m[0])) return true;
+  }
+  return false;
+}
+
+/** What a whole document's <body> holds, or null without a closed one. */
+function insideBody(html) {
+  const open = html.search(/<body/i);
+  const start = open < 0 ? 0 : html.indexOf('>', open) + 1;
+  if (!start) return null;
+  let end = -1;
+  for (const m of html.matchAll(/<\/body>/gi)) end = m.index;
+  return end < start ? null : html.slice(start, end);
+}
+
 
 //
 // Every reader takes its body through here, so this is also where a bare
@@ -27,8 +49,7 @@ const DOC_START = /^\s*(?:<!doctype[^>]*>|<\?xml[^>]*\?>|<!--[\s\S]*?-->|\s)*<(?
 // CSS hides the whole page gets the rules that show it again (hiddenRoot.js).
 export function getEmailBodyContent(html) {
   if (!html) return '';
-  const bodyMatch = DOC_START.test(html) && html.match(/<body[^>]*>([\s\S]*)<\/body>/i);
-  const content = bodyMatch ? bodyMatch[1] : html;
+  const content = (isDocument(html) ? insideBody(html) : null) ?? html;
   const reveal = content.includes(REVEAL_STYLE) ? '' : revealRootCss(content);
   return linkifyHtml(content) + (reveal ? `${REVEAL_STYLE}${reveal}</style>` : '');
 }
