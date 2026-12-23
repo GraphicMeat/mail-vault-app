@@ -16,10 +16,16 @@ html[data-shell=mobile][data-camera] {
   --phone-left: 0px; --phone-right: 0px;
   & [data-fold-slot=corner] { padding-inline: 24px; }
 }
-/* The mail may run under the camera; a form's labels may not. iOS reports the same inset on both
-   long sides, so only the camera's own is kept, by Settings and the letter below. */
+/* Surfaces run under the camera; what is read or pressed does not. iOS reports the same inset on
+   both long sides, so only the camera's own is kept. */
 html[data-shell=mobile][data-camera=left] { --camera-left: var(--safe-left, env(safe-area-inset-left)); }
 html[data-shell=mobile][data-camera=right] { --camera-right: var(--safe-right, env(safe-area-inset-right)); }
+/* A foldable has a small hole and a rule of its own (../styles/fold.css --hole-start). */
+html[data-shell=mobile][data-camera]:not([data-fold]) {
+  & .mail-list { padding-left: var(--camera-left, 0px); background: var(--desk-list, var(--mail-bg)); }
+  & [data-mail-reader] { padding-right: var(--camera-right, 0px); }
+  & [data-testid=chat-view] { padding-inline: var(--camera-left, 0px) var(--camera-right, 0px); }
+}
 html[data-shell=mobile][data-rail]:not([data-camera]) {
   /* The status cluster sits in a rail on the right (duo.js: data-rail, --mv-rail), folded upright
      and open; the folded display can report zero even while the clock occupies it. */
