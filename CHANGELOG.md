@@ -17,6 +17,15 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- iPhone: a new password the mail server refuses says so in front of Settings, instead of naming the keychain behind it, and adding accounts is not blocked afterwards
+- iPhone: an account's name, signature, colour, picture and hidden state, message templates, and other choices in Settings are kept when the app is opened again
+- iPhone: an account's Connection page says its password is stored, not "Not configured"
+- iPhone: a failed password change or Sent folder choice says so, and Clear log clears the log
+- iPhone: Diagnostics no longer says a background helper is not running
+- A message opened from Settings, such as an unsubscribe by email, comes to the front instead of opening behind it
+- iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
+- iPhone: pulling down a long mail list refreshes it
+- iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
 - Picking another provider in Add Account no longer shows the previous provider's sign-in error.
 - The page no longer zooms in and hides its Close button when you tap a small text field on the iPhone.
 - Menus in compose, search, contacts and sender details close when you press another button.
