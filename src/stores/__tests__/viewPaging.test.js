@@ -78,9 +78,9 @@ it('counts a deleted message off at once, listed or not', async () => {
 });
 
 it('names the copies a message has in other folders', async () => {
-  daemonCall.mockResolvedValue({ copies: [{ accountId: 'a', mailbox: '[Gmail]/All Mail', uid: 9, messageId: '<1@x>', source: 'local', identityPending: true }] });
+  daemonCall.mockResolvedValue({ copies: [{ accountId: 'a', mailbox: '[Gmail]/All Mail', uid: 9, messageId: '<1@x>', source: 'local', identityPending: true, copyOf: { mailbox: 'INBOX', uid: 1 } }] });
   expect(await otherCopies([{ accountId: 'a', mailbox: 'INBOX', uid: 1 }])).toEqual([
-    expect.objectContaining({ _accountId: 'a', _mailbox: '[Gmail]/All Mail', uid: 9, messageId: '<1@x>', identityPending: true }),
+    expect.objectContaining({ _accountId: 'a', _mailbox: '[Gmail]/All Mail', uid: 9, messageId: '<1@x>', identityPending: true, copyOf: { mailbox: 'INBOX', uid: 1 } }),
   ]);
   expect(daemonCall).toHaveBeenLastCalledWith('views.copies', expect.objectContaining({ messages: [{ accountId: 'a', mailbox: 'INBOX', uid: 1 }] }));
   daemonCall.mockRejectedValue(new Error('down'));

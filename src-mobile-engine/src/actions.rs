@@ -147,12 +147,25 @@ struct Arg {
     /// A delete: the capture was for a permanent delete (the bin holds the bytes).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     permanent: bool,
+    /// A `purge` of copies in another folder: the message each uid must hold the body of
+    /// ([`proved_copies`]). One that does not is left where it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    copies: Vec<CopyOf>,
     /// A `restore`: the bin row it puts back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bin_id: Option<String>,
     /// A `restore` uploading in two steps (Graph): what the first step made, before the second.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     staged: Option<String>,
+}
+
+/// `uid` is a copy of the message `of_uid` in `of_folder`, by the headers the sender wrote.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+struct CopyOf {
+    uid: u32,
+    of_folder: String,
+    of_uid: u32,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -246,17 +259,18 @@ type Applied = (Option<i64>, usize, Vec<u32>);
 /// `mobile.folder.changed`, wakes replay.
 ///
 /// A `purge` leaves no copy: the message's copies in the account's other folders are queued with it
-/// ([`other_copies`]), each folder an action of its own.
+/// ([`other_copies`]), each folder an action of its own, after the message's.
 pub(crate) fn apply(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let copies = match parse::<ApplyParams>(params.clone()) {
         Ok(p) if Kind::parse(&p.kind) == Some(Kind::Purge) => other_copies(engine.shared(), &p).map_err(internal)?,
         _ => Vec::new(),
     };
     let account = params["accountId"].clone();
-    let out = apply_in_folder(engine, params)?;
-    for (folder, uids) in copies {
-        for uids in uids.chunks(MAX_UIDS) {
-            if let Err(e) = apply_in_folder(engine, json!({ "accountId": account, "folder": folder, "uids": uids, "kind": "purge" })) {
+    let out = apply_in_folder(engine, params, &[])?;
+    for (folder, copies) in copies {
+        for copies in copies.chunks(MAX_UIDS) {
+            let uids: Vec<u32> = copies.iter().map(|c| c.uid).collect();
+            if let Err(e) = apply_in_folder(engine, json!({ "accountId": account, "folder": folder, "uids": uids, "kind": "purge" }), copies) {
                 eprintln!("[actions] purge: copies in another folder were not queued: {e:?}");
             }
         }
@@ -264,14 +278,15 @@ pub(crate) fn apply(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     Ok(out)
 }
 
-/// The server's copies of these messages in the account's other folders, by folder. The sender
-/// writes the Message-ID, so a copy has to have the sender, subject and date too.
-fn other_copies(shared: &Shared, p: &ApplyParams) -> Result<Vec<(String, Vec<u32>)>, crate::db::EngineError> {
+/// What may be the server's copies of these messages in the account's other folders, by folder: the
+/// same Message-ID, sender, subject and date. The sender writes them all, so they only nominate a
+/// copy: it is deleted once its body is the message's ([`proved_copies`]).
+fn other_copies(shared: &Shared, p: &ApplyParams) -> Result<Vec<(String, Vec<CopyOf>)>, crate::db::EngineError> {
     let Some(folder) = sync::folder_path(shared, &p.account_id, &p.folder)? else { return Ok(Vec::new()) };
-    let mut by_folder: std::collections::BTreeMap<String, Vec<u32>> = std::collections::BTreeMap::new();
+    let mut by_folder: std::collections::BTreeMap<String, Vec<CopyOf>> = std::collections::BTreeMap::new();
     let rows = shared.read(|c| {
         let mut st = c.prepare(&format!(
-            "SELECT DISTINCT o.folder, o.uid FROM messages m JOIN messages o
+            "SELECT o.folder, o.uid, m.uid FROM messages m JOIN messages o
                ON o.account_id = m.account_id AND o.message_id = m.message_id AND o.folder <> m.folder
               AND lower(o.from_address) = lower(m.from_address) AND o.subject = m.subject AND o.date_ms = m.date_ms
              WHERE m.account_id = ?1 AND m.folder = ?2 AND m.uid IN ({}) AND trim(m.message_id, '<> ') <> ''
@@ -279,16 +294,16 @@ fn other_copies(shared: &Shared, p: &ApplyParams) -> Result<Vec<(String, Vec<u32
             sync::uid_list(&p.uids),
             crate::archive::BASE
         ))?;
-        let rows = st.query_map((&p.account_id, &folder), |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>();
+        let rows = st.query_map((&p.account_id, &folder), |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?, r.get::<_, u32>(2)?)))?.collect::<rusqlite::Result<Vec<_>>>();
         rows
     })?;
-    for (folder, uid) in rows {
-        by_folder.entry(folder).or_default().push(uid);
+    for (at, uid, of_uid) in rows {
+        by_folder.entry(at).or_default().push(CopyOf { uid, of_folder: folder.clone(), of_uid });
     }
     Ok(by_folder.into_iter().collect())
 }
 
-fn apply_in_folder(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+fn apply_in_folder(engine: &Engine, params: Value, copies: &[CopyOf]) -> Result<Value, RpcError> {
     let p: ApplyParams = parse(params)?;
     let kind = Kind::parse(&p.kind)
         .filter(|k| *k != Kind::Answered)
@@ -360,7 +375,7 @@ fn apply_in_folder(engine: &Engine, params: Value) -> Result<Value, RpcError> {
             }
             let uids_json = serde_json::to_string(&kept).unwrap_or_default();
             let list = sync::uid_list(&kept);
-            let arg = serde_json::to_string(&Arg { target: target.clone(), uid_validity: validity, ..Arg::default() }).unwrap_or_default();
+            let arg = serde_json::to_string(&Arg { target: target.clone(), uid_validity: validity, copies: copies.to_vec(), ..Arg::default() }).unwrap_or_default();
             c.execute(
                 "INSERT INTO pending_actions (account_id, folder, uids_json, kind, arg, state, attempts, created_ms)
                  VALUES (?1, ?2, ?3, ?4, ?5, 'queued', 0, ?6)",
@@ -1036,16 +1051,30 @@ fn run_action(shared: &Shared, backend: &mut dyn Backend, account: &str, a: &Jou
     } else {
         (std::borrow::Cow::Borrowed(a), None)
     };
+    let Proved { a, gone: lost, kept: unproved } = proved_copies(shared, account, a.into_owned());
+    if a.uids.is_empty() {
+        return Ok(match unproved.is_empty() {
+            true => Outcome::Dropped { reason: Reason::Gone, uids_gone: true },
+            false => Outcome::Done { gone: lost, remap: None, kept: unproved },
+        });
+    }
     let a: &Journaled = &a;
     let mut before_wire = || mark_sent(shared, account, a);
     Ok(match backend.apply(&folder, kind, &a.uids, target, plan.as_ref(), &mut before_wire)? {
-        ApplyOutcome::Done { gone, moved, kept } => Outcome::Done {
-            gone,
-            kept,
+        ApplyOutcome::Done { mut gone, moved, mut kept } => Outcome::Done {
+            gone: {
+                gone.extend(lost);
+                gone
+            },
+            kept: {
+                kept.extend(unproved);
+                kept
+            },
             remap: moved.map(|m| Remap { target: target.unwrap_or_default().to_string(), pairs: m.pairs, validity: m.uid_validity }),
         },
         // A move or delete that went on the wire before, and every uid has left the source: the
         // server did it, and only the reply was lost (the engine died or the link dropped).
+        ApplyOutcome::NonePresent if !unproved.is_empty() => Outcome::Done { gone: Vec::new(), remap: None, kept: unproved },
         ApplyOutcome::NonePresent if kind.hides() && a.arg.sent => Outcome::Done { gone: Vec::new(), remap: None, kept: Vec::new() },
         ApplyOutcome::NonePresent => Outcome::Dropped { reason: Reason::Gone, uids_gone: true },
         ApplyOutcome::FolderGone => Outcome::Dropped { reason: Reason::FolderGone, uids_gone: false },
@@ -1059,6 +1088,44 @@ fn run_action(shared: &Shared, backend: &mut dyn Backend, account: &str, a: &Jou
             error,
         },
     })
+}
+
+/// A purge of copies after [`proved_copies`]: what is left to delete, the uids the server no longer
+/// has, and those left where they are.
+struct Proved {
+    a: Journaled,
+    gone: Vec<u32>,
+    kept: Vec<u32>,
+}
+
+/// A copy in another folder goes only when its body is the body of the message it is a copy of: the
+/// bin holds both by now, that message's from its own delete (journaled first) and the copy's from
+/// [`capture_delete`]. Without either there is no proof, so the copy stays (and its bin row goes).
+fn proved_copies(shared: &Shared, account: &str, mut a: Journaled) -> Proved {
+    let (mut gone, mut kept) = (Vec::new(), Vec::new());
+    if a.arg.copies.is_empty() {
+        return Proved { a, gone, kept };
+    }
+    let body = |raw: Option<Vec<u8>>| raw.and_then(|raw| mailvault_core::maildir::body_of(&raw).map(<[u8]>::to_vec));
+    let binned = |folder: &str, uid: u32| crate::bin::bytes_of(shared, account, folder, uid);
+    for uid in std::mem::take(&mut a.uids) {
+        let Some((id, raw)) = binned(&a.folder, uid) else {
+            // The bin took nothing: the server no longer has it, or there is no bin to prove by.
+            if shared.data_dir().is_some() { &mut gone } else { &mut kept }.push(uid);
+            continue;
+        };
+        let held = body(raw);
+        let same = held.is_some()
+            && a.arg.copies.iter().any(|c| c.uid == uid && binned(&c.of_folder, c.of_uid).is_some_and(|(_, of)| body(of) == held));
+        if same {
+            a.uids.push(uid);
+            continue;
+        }
+        shared.log(&format!("[actions] {account} seq {}: uid {uid} is not proved to be a copy; left alone", a.seq));
+        crate::bin::remove(shared, &id);
+        kept.push(uid);
+    }
+    Proved { a, gone, kept }
 }
 
 /// The bin's side of a delete (`bin.rs`): what the delete will do (its plan), the bin rows for its

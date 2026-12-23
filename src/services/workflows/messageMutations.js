@@ -12,7 +12,7 @@ import { isJmapAccount } from '../providerKind';
 import { resolveGraphMessageId } from '../cacheManager';
 import { _resolveUnifiedContext, requireUnifiedContext, _selKey, _parseSelKey, spansMailboxes, resolveEmailLocation, emailKey, emailScopeKey, sameMessage, rowIdentity, selectionKey, nextAfterRemoval, afterDeleteRule, viewId, vaultKey, vaultKeys } from '../../stores/slices/unifiedHelpers';
 import { pruneSelectedThread, READER_CLOSED } from '../../stores/slices/readerThread';
-import { filterUnread, isUnread } from '../../utils/emailParser';
+import { filterUnread, isUnread, normalizeMessageId } from '../../utils/emailParser';
 import { visibleMail } from '../../utils/visibleMail';
 import { isLocalMailbox } from './mailboxTree';
 import { forget as forgetHeaderMemo } from '../headerMemo';
@@ -3334,12 +3334,20 @@ function _purgeInTurn(run) {
   return turn;
 }
 
-// The other folder copies of the messages a purge names, as its hints.
-async function _otherCopyHints(hints) {
-  const named = new Set(hints.map(_targetId));
+// The proved copies (`views.copies`) the messages a purge names have in other
+// folders, `{ hint, of }`: `of` is the hint each is a copy of. The daemon is
+// told which message was read under each uid, and a copy that does not carry
+// that message's id is not one.
+async function _otherCopies(hints) {
+  const named = new Map(hints.map(hint => [_targetId(hint), hint]));
+  const messageId = hint => (hint?.messageId ? normalizeMessageId(hint.messageId) : '');
+  const asked = hints.filter(messageId);
+  if (!asked.length) return [];
   const { otherCopies } = await _viewStore();
-  const rows = await otherCopies(hints.map(({ accountId, mailbox, uid }) => ({ accountId, mailbox, uid })));
-  return rows.map(row => captureSelectionSnapshot(row, row.accountId, row.mailbox)).filter(hint => hint && !named.has(_targetId(hint)));
+  const rows = await otherCopies(asked.map(({ accountId, mailbox, uid, messageId, nativeIdentity }) => ({ accountId, mailbox, uid, messageId, nativeIdentity })));
+  return rows.map(row => ({ hint: captureSelectionSnapshot(row, row.accountId, row.mailbox),
+    of: row.copyOf && named.get(_targetId({ accountId: row.accountId, ...row.copyOf })) }))
+    .filter(({ hint, of }) => hint && of && !named.has(_targetId(hint)) && messageId(hint) === messageId(of));
 }
 
 async function _nativePurge(originalScope, { onProgress, panel = originalScope.keys.length > 1 } = {}) {
@@ -3420,23 +3428,19 @@ async function _nativePurge(originalScope, { onProgress, panel = originalScope.k
     journalIds.push(...await Promise.all(entries.map(entry => db.queueOp(entry))));
   };
   const owed = owe(targets.map(target => hintsById.get(_targetId(target))));
-  // No copy is left anywhere: the ones in other folders go in the same run,
-  // each proved like the rest, and hide with the message (a view lists the
+  // No copy is left anywhere: the ones in other folders are looked up while
+  // there is a message to compare them with, and hide with it (a view lists the
   // next copy of a message whose listed one went).
   const messages = scope.keys.length;
-  const copies = await _otherCopyHints(scope.targetHints);
+  const copies = await _otherCopies(targets.map(target => hintsById.get(_targetId(target))));
   if (copies.length) {
-    scope = { ...scope, targetHints: [...scope.targetHints, ...copies],
-      keys: [...scope.keys, ...copies.map(hint => `${hint.accountId}:${hint.mailbox}:${hint.uid}`)] };
-    const more = copies.map(hint => ({ ...hint, tombstone: _targetId(hint) }));
-    for (const hint of copies) hintsById.set(_targetId(hint), hint);
+    const more = copies.map(({ hint }) => ({ ...hint, tombstone: _targetId(hint) }));
+    for (const { hint } of copies) hintsById.set(_targetId(hint), hint);
     targets.push(...more);
     hidden.removed.push(..._hideDeleted(store, more).removed);
-    useSearchStore.getState().removeSearchResults(copies.map(_resultKey));
+    useSearchStore.getState().removeSearchResults(copies.map(({ hint }) => _resultKey(hint)));
   }
   await owed;
-  await owe(copies);
-  const journalled = new Set(journal.flatMap(entry => entry.uids.map(uid => _targetId({ ...entry, uid }))));
   // The rows stay hidden through every try. A target the daemon could not
   // finish (no proof, the server or local step not complete) or a run that
   // failed outright goes again after QUIET_RETRY's wait, outside the queue
@@ -3444,35 +3448,57 @@ async function _nativePurge(originalScope, { onProgress, panel = originalScope.k
   // target is the daemon's answer, not a hiccup: it is not retried. Each
   // outcome is filed under its original hint, the latest try winning.
   const outcomes = new Map();
-  let result = null;
-  let failure;
-  let runScope = scope;
-  for (let retry = 0; ; retry++) {
-    let operation;
-    failure = undefined;
-    try {
-      operation = await _purgeInTurn(async () => {
-        // A quiet retry of the leftovers does not bring the corner panel back.
-        const run = await bulkOperationManager.start({ type: 'delete_everywhere', scope: runScope, messages, panel: panel && !retry,
-          onProgress: op => onProgress?.({ ...op, phase: op.currentPhase }) });
-        // A row cached before native identity existed is refused as "needs resync":
-        // sync its mailbox, re-prove the row and run once more rather than drop the delete.
-        try { return await retryAfterResync(run, runScope, op => onProgress?.({ ...op, phase: op.currentPhase }), panel && !retry, seenRow); }
-        catch (error) { console.warn('[purgeEverywhere] retry after resync failed:', error); return run; }
-      });
-    } catch (error) { failure = error; }
-    for (const outcome of operation?.outcomes || []) outcomes.set(originalTargetId(outcome.hint), outcome.target);
-    const again = failure ? runScope.targetHints
-      : runScope.targetHints.filter(hint => _purgeGoesAgain(outcomes.get(originalTargetId(hint))));
-    if (operation?.result) result = _mergePurgeResult(result, operation.result, retry ? runScope.targetHints.length : 0);
-    if (!again.length || retry >= QUIET_RETRY.retries) break;
-    await _wait(quietRetryDelay(retry));
-    const ids = new Set(again.map(_targetId));
-    runScope = { ...runScope, targetHints: again, keys: runScope.keys.filter(key => {
-      const p = _parseSelKey(key);
-      return ids.has(_targetId({ accountId: p.accountId || scope.accountId, mailbox: p.accountId ? p.mailbox : scope.mailbox, uid: p.uid }));
-    }) };
+  const purge = async (whole, show, progress) => {
+    let result = null;
+    let failure;
+    let runScope = whole;
+    for (let retry = 0; ; retry++) {
+      let operation;
+      failure = undefined;
+      try {
+        operation = await _purgeInTurn(async () => {
+          // A quiet retry of the leftovers does not bring the corner panel back.
+          const run = await bulkOperationManager.start({ type: 'delete_everywhere', scope: runScope, panel: show && !retry, onProgress: progress });
+          // A row cached before native identity existed is refused as "needs resync":
+          // sync its mailbox, re-prove the row and run once more rather than drop the delete.
+          try { return await retryAfterResync(run, runScope, progress, show && !retry, seenRow); }
+          catch (error) { console.warn('[purgeEverywhere] retry after resync failed:', error); return run; }
+        });
+      } catch (error) { failure = error; }
+      for (const outcome of operation?.outcomes || []) outcomes.set(originalTargetId(outcome.hint), outcome.target);
+      const again = failure ? runScope.targetHints
+        : runScope.targetHints.filter(hint => _purgeGoesAgain(outcomes.get(originalTargetId(hint))));
+      if (operation?.result) result = _mergePurgeResult(result, operation.result, retry ? runScope.targetHints.length : 0);
+      if (!again.length || retry >= QUIET_RETRY.retries) return { result, failure };
+      await _wait(quietRetryDelay(retry));
+      const ids = new Set(again.map(_targetId));
+      runScope = { ...runScope, targetHints: again, keys: runScope.keys.filter(key => {
+        const p = _parseSelKey(key);
+        return ids.has(_targetId({ accountId: p.accountId || scope.accountId, mailbox: p.accountId ? p.mailbox : scope.mailbox, uid: p.uid }));
+      }) };
+    }
+  };
+  let { result, failure } = await purge(scope, panel, op => onProgress?.({ ...op, phase: op.currentPhase }));
+  const originals = scope.targetHints;
+  // A copy goes only after the daemon proved the message it is a copy of, and
+  // is journalled only then: a replay must never take it on its own.
+  const proved = copies.filter(({ of }) => {
+    const outcome = outcomes.get(originalTargetId(of));
+    return outcome?.proof && !outcome.refused && !outcome.skipped;
+  }).map(({ hint }) => hint);
+  if (proved.length) {
+    await owe(proved);
+    const keys = proved.map(hint => `${hint.accountId}:${hint.mailbox}:${hint.uid}`);
+    scope = { ...scope, targetHints: [...scope.targetHints, ...proved], keys: [...scope.keys, ...keys] };
+    const rest = await purge({ spans: true, keys, targetHints: proved }, false);
+    failure = failure || rest.failure;
+    if (rest.result) {
+      // Told in messages: a copy that went with its message is not one more.
+      result = result && { ...result, failed: result.failed + (rest.result.failed || 0),
+        queuedBackup: result.queuedBackup + (rest.result.queuedBackup || 0), needsResync: result.needsResync + (rest.result.needsResync || 0) };
+    }
   }
+  const journalled = new Set(journal.flatMap(entry => entry.uids.map(uid => _targetId({ ...entry, uid }))));
   const restore = new Set();
   const replaced = new Set();
   for (const target of targets) {
@@ -3599,10 +3625,7 @@ async function _nativePurge(originalScope, { onProgress, panel = originalScope.k
   viewCountsStale();
   if (failure && !queued.size) throw failure;
   const settled = splitChangedOutcome(result || { deleted: 0, failed: messages, queuedBackup: 0, needsResync: messages },
-    scope.targetHints.map(hint => outcomes.get(originalTargetId(hint))));
-  // Told in messages: a copy that went with its message is not one more.
-  const extra = copies.filter(hint => _purgeLanded(outcomes.get(originalTargetId(hint)))).length;
-  settled.deleted = Math.max(0, (settled.deleted || 0) - extra);
+    originals.map(hint => outcomes.get(originalTargetId(hint))));
   if (!queued.size) return settled;
   // A queued target is owed, not failed, and its resync is the queue's to
   // wait for: the toast counts both only over the targets that came back.

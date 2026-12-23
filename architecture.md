@@ -724,11 +724,17 @@ Spam, then one the vault holds, then the Inbox's. Badge, header, rows and
 members count the same thing. `views.evaluate` answers a page and a `cursor`
 (one offset per request) for the next; the list asks for it as it is scrolled
 (`viewStore.loadMore`), so the last message is always reachable, and shows no
-total once all are listed. Delete everywhere takes every copy: `views.copies`
-names the ones in other folders (Message-ID, sender, subject and date, and the
-body where both are held; never a local-only folder), the app hides them with
-the message and adds them to the run's scope, each proved like the rest. The
-phone's engine does the same in `mobile.actions.apply` for a `purge`. Downloaded
+total once all are listed. Delete everywhere takes every copy `views.copies`
+can prove. The sender writes every header, so an equal Message-ID, sender,
+subject and date only nominate a row of another folder: it is a copy once the
+provider gives both one id (Gmail's X-GM-MSGID, a JMAP email id) or both bodies
+were read, from the vault or the server, and are equal. Anything unproved (a
+body nobody could read, a Graph message the vault does not hold) is left out,
+and a local-only folder always is. The app hides the copies with the message
+and purges them in a run of their own after the daemon proved the message, and
+journals them only then. The phone's engine queues the nominated rows behind a
+`purge` in `mobile.actions.apply` and compares the bytes the deleted-mail bin
+captured before each one goes; one that differs comes back to its list. Downloaded
 mail in Trash or Spam is listed, header-only rows there are not.
 
 Two rules the definitions follow, both learned from bugs of the same shape:

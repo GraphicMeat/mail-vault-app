@@ -188,11 +188,13 @@ const memberRows = members => (members || [])
     ...(m.nativeIdentity ? { nativeIdentity: m.nativeIdentity } : {}),
     ...(m.identityPending === true ? { identityPending: true } : {}),
     ...(m.localIdentity ? { localIdentity: m.localIdentity } : {}),
+    ...(m.copyOf ? { copyOf: m.copyOf } : {}),
   }));
 
-/// The copies these messages (`{ accountId, mailbox, uid }`) have in the other
-/// folders of their accounts, as `memberRows`: what a delete everywhere takes
-/// with them. Empty when the daemon cannot say.
+/// The proved copies these messages (`{ accountId, mailbox, uid, messageId,
+/// nativeIdentity }`) have in the other folders of their accounts, as
+/// `memberRows` with the message each is a copy of (`copyOf`): what a delete
+/// everywhere takes with them. Empty when the daemon cannot say.
 export async function otherCopies(messages) {
   try {
     const reply = await daemonCall('views.copies', { accounts: accountsPayload(), messages });

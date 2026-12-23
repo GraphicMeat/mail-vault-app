@@ -354,6 +354,16 @@ pub(crate) fn read_bytes(shared: &Shared, id: &str) -> Option<Vec<u8>> {
     store::read_eml(&data, id).ok()
 }
 
+/// The newest bin row made to hold the bytes of what was `uid` in `folder`, with them (None:
+/// the file cannot be read).
+pub(crate) fn bytes_of(shared: &Shared, account: &str, folder: &str, uid: u32) -> Option<(String, Option<Vec<u8>>)> {
+    let data = dir(shared)?;
+    let rows = shared.app_db.with(|c| store::captures_of(c, &data, account, folder, uid)).ok()?;
+    let row = rows.into_iter().find(|d| d.has_eml)?;
+    let raw = read_bytes(shared, &row.id);
+    Some((row.id, raw))
+}
+
 /// The flags a recovered message goes back with.
 pub(crate) fn flags_of(row: &Deleted) -> Flags {
     Flags::of(&row.flags)

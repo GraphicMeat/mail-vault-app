@@ -524,6 +524,60 @@ fn a_purge_takes_the_copies_in_other_folders() {
     assert_eq!((left("INBOX"), left("Work"), left("Other"), left("Trash")), (vec![2], vec![8], vec![9], vec![]));
 }
 
+/// A sender can write another message's Message-ID, sender, subject and date. The phone nominates
+/// a copy by them and deletes it only when its body is the deleted message's: the bank's mail
+/// comes back to its list, on the server the whole time.
+#[test]
+fn a_purge_never_takes_a_message_that_only_claims_to_be_a_copy() {
+    let at = (now_ms() / DAY - 2) * DAY;
+    let raw = String::from_utf8(msg_at(1, "m1", at).raw).unwrap();
+    let (head, _) = raw.split_once("\r\n\r\n").unwrap();
+    let held = |uid: u32, raw: String| Message::new(uid, raw).with_internal_ms(at);
+    let forged = |uid: u32| held(uid, format!("{head}\r\n\r\nthe real one\r\n"));
+    let server = MockImap::start(
+        Scenario::new()
+            .mailbox(mailbox("INBOX", &[], vec![held(1, raw.clone())]))
+            .mailbox(mailbox("Work", &[], vec![held(7, raw.clone()), forged(8)]))
+            .mailbox(mailbox("Bank", &[], vec![forged(9)]))
+            .mailbox(mailbox("Trash", &["\\Trash"], vec![])),
+    );
+    let f = setup(&server);
+    for folder in [None, Some("Work"), Some("Bank")] {
+        f.sync(folder);
+    }
+    f.apply("purge", "INBOX", &[1], None);
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while !f.pending().is_empty() && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let left = |folder: &str| server.state().find(folder).unwrap().messages.iter().map(|m| m.uid).collect::<Vec<_>>();
+    assert_eq!((left("INBOX"), left("Work"), left("Bank")), (vec![], vec![8], vec![9]));
+    assert_eq!((f.uids("Work"), f.uids("Bank")), (vec![8], vec![9]), "the kept messages are listed again");
+}
+
+/// The message left the server before its delete did: there is no body to prove a copy by, so the
+/// copy stays.
+#[test]
+fn a_purge_keeps_a_copy_it_has_nothing_to_compare_with() {
+    let at = (now_ms() / DAY - 2) * DAY;
+    let copy = |uid: u32| Message::new(uid, String::from_utf8(msg_at(1, "m1", at).raw).unwrap()).with_internal_ms(at);
+    let holding = |inbox: Vec<Message>| {
+        Scenario::new().mailbox(mailbox("INBOX", &[], inbox)).mailbox(mailbox("Work", &[], vec![copy(7)])).mailbox(mailbox("Trash", &["\\Trash"], vec![]))
+    };
+    let server = MockImap::start(holding(vec![copy(1)]));
+    let f = setup(&server);
+    f.sync(None);
+    f.sync(Some("Work"));
+    server.reset_scenario(holding(vec![]));
+    f.apply("purge", "INBOX", &[1], None);
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while !f.pending().is_empty() && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(server.state().find("Work").unwrap().messages.len(), 1);
+    assert_eq!((f.uids("INBOX"), f.uids("Work")), (vec![], vec![7]));
+}
+
 /// A server without SPECIAL-USE: Trash is found by name, as core's delete finds it. A delete there
 /// is permanent, and the message does not come back on the next sync.
 #[test]

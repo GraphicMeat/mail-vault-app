@@ -543,6 +543,16 @@ pub fn normalize_message_id(raw: &str) -> String {
     raw.trim().trim_start_matches('<').trim_end_matches('>').trim().to_string()
 }
 
+/// The bytes under a message's headers; None when no blank line ends them.
+pub fn body_of(raw: &[u8]) -> Option<&[u8]> {
+    let at = (0..raw.len()).find_map(|i| match &raw[i..] {
+        [b'\r', b'\n', b'\r', b'\n', ..] => Some(i + 4),
+        [b'\n', b'\n', ..] => Some(i + 2),
+        _ => None,
+    })?;
+    Some(&raw[at..])
+}
+
 /// Whether two Message-IDs can name the same message: unless BOTH sides carry
 /// an id (after [`normalize_message_id`]; a blank one is none) and the two
 /// differ, they can. Uids restart after a UIDVALIDITY change, so a uid alone can
