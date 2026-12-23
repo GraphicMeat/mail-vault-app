@@ -194,7 +194,9 @@ async function swipeBack(page, x, y, { midway, mail = false, reach = 0.6 } = {})
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at == null ? [] : [{ x: at, y }] });
   await send('touchStart', x);
   let last = x;
-  for (let at = x + 8; at < x + page.viewportSize().width * reach; at += 24) await send('touchMove', last = at);
+  // The page's own width: a fold (checkFolding) changes it behind Playwright's back.
+  const width = await page.evaluate(() => window.innerWidth);
+  for (let at = x + 8; at < x + width * reach; at += 24) await send('touchMove', last = at);
   if (mail) {
     await page.locator('[data-swiping]').waitFor();
     const left = (await bounds(page.locator('[data-mail-reader]'))).x;
@@ -594,12 +596,25 @@ async function checkPhone(browser, url, width, height, layout) {
 
 // Folding and unfolding a running app as the device does: `window.screen` stays the outer display,
 // open on its side reports a rotation, and the insets come from the system (env(), not --safe-*).
+// Sizes, angles and insets as the simulator reports them (iOS 27.3). `rail`: what the clock takes of
+// the right edge; open and upright the clock runs across the top instead. `hole`: the camera of the
+// folded screen on its side, 37pt across, 48pt from both edges of its corner.
 const FOLDABLE = {
-  closed: { width: 466, height: 678, angle: 0, safe: { right: 84, bottom: 34 } },
-  open: { width: 951, height: 669, angle: 270, safe: { right: 84, bottom: 34 } },
-  openUpright: { width: 669, height: 951, angle: 0, safe: { right: 84, bottom: 34 } },
-  closedSide: { width: 678, height: 466, angle: 90, safe: { bottom: 21 } },
+  closed: { width: 466, height: 678, angle: 0, safe: { right: 84, bottom: 34 }, rail: 84 },
+  open: { width: 951, height: 669, angle: 270, safe: { right: 84, bottom: 34 }, rail: 84 },
+  openUpright: { width: 669, height: 951, angle: 0, safe: { top: 82, bottom: 34 }, rail: 0 },
+  closedSide: { width: 678, height: 466, angle: 90, safe: { left: 84, bottom: 34 }, rail: 0, hole: [48, 48] },
+  closedOther: { width: 678, height: 466, angle: 270, safe: { right: 84, bottom: 34 }, rail: 0, hole: [678 - 48, 466 - 48] },
 };
+// Buttons, fields, titles and subjects drawn under the camera.
+const underHole = (page, hole) => page.evaluate(([cx, cy]) =>
+  [...document.querySelectorAll('button, input, h1, h2, h3, [role^=menuitem], [data-testid=row-subject], .ios-sender')].filter((el) => {
+    if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
+    const box = el.getBoundingClientRect();
+    if (box.width < 3 || box.right <= cx - 18.5 || box.left >= cx + 18.5 || box.bottom <= cy - 18.5 || box.top >= cy + 18.5) return false;
+    const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return top && (el.contains(top) || top.contains(el));
+  }).map((el) => `${el.getAttribute('aria-label') || el.dataset.testid || el.textContent.slice(0, 40)} in ${el.parentElement.className}`), hole);
 async function checkFolding(browser, url) {
   const context = await browser.newContext({
     reducedMotion: 'reduce', viewport: { width: 466, height: 678 }, screen: { width: 466, height: 678 },
@@ -609,9 +624,9 @@ async function checkFolding(browser, url) {
   page.setDefaultTimeout(10000);
   await page.addInitScript(() => {
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
-    // Headless Chromium keeps the angle at 0.
-    const angle = () => (innerWidth < innerHeight ? 0 : innerWidth > 800 ? 270 : 90);
-    Object.defineProperty(ScreenOrientation.prototype, 'angle', { configurable: true, get: angle });
+    // Headless Chromium keeps the angle at 0, and turning the folded screen over changes no size.
+    window.turned = 0;
+    Object.defineProperty(ScreenOrientation.prototype, 'angle', { configurable: true, get: () => window.turned });
   });
   const cdp = await context.newCDPSession(page);
   const fold = async (posture) => {
@@ -621,12 +636,23 @@ async function checkFolding(browser, url) {
       width, height, deviceScaleFactor: 2, mobile: true, screenWidth: 466, screenHeight: 678,
       screenOrientation: { type: angle === 90 ? 'landscapePrimary' : angle ? 'landscapeSecondary' : 'portraitPrimary', angle },
     });
-    if (page.url() !== 'about:blank') await page.waitForFunction((w) => window.innerWidth === w, width);
+    if (page.url() !== 'about:blank') {
+      await page.waitForFunction((w) => window.innerWidth === w, width);
+      await page.evaluate((to) => { window.turned = to; window.dispatchEvent(new Event('orientationchange')); }, angle);
+    }
     await page.waitForTimeout(300);
   };
   const clock = 227;
   const failures = [];
   const check = (ok, message) => { if (!ok) failures.push(message); };
+  // On its side, folded, both ways round: nothing to press or to read lies under the camera.
+  const checkHole = async (what) => {
+    for (const posture of ['closedSide', 'closedOther']) {
+      await fold(posture);
+      const under = await underHole(page, FOLDABLE[posture].hole);
+      check(!under.length, `${posture}: ${what}: the camera lies on ${under}`);
+    }
+  };
   try {
     await fold('closed');
     await page.goto(url);
@@ -636,9 +662,38 @@ async function checkFolding(browser, url) {
       await fold(posture);
       const strip = await bounds(page.locator('.duo-rail'));
       const list = await bounds(page.locator('[data-mail-list]'));
-      check(strip.width === 84, `${posture}: the strip is ${strip.width}pt, the safe area 84pt`);
-      check(list.right <= FOLDABLE[posture].width - 84, `${posture}: the list ends at ${list.right}, under the clock`);
+      const { width, rail } = FOLDABLE[posture];
+      check(strip.width === (rail || 72), `${posture}: the strip is ${strip.width}pt, not ${rail || 72}pt`);
+      check(list.right <= width - rail, `${posture}: the list ends at ${list.right}, under the clock`);
     }
+    await checkHole('the list');
+    // Open and upright the band behind the clock carries the list's color over the list.
+    await fold('openUpright');
+    const listWidth = (await bounds(page.locator('[data-mail-list]'))).width;
+    const band = await page.locator('#root').evaluate((el) => getComputedStyle(el).backgroundSize);
+    check(band.includes(`${listWidth}px 82px`), `openUpright: the band over the ${listWidth}pt list is ${band}`);
+
+    // The drawer: its name in full, and on a low screen the footer scrolls with the rest, or
+    // the accounts and folders start under it.
+    await page.evaluate(async () => (await window.loadSettingsStore()).useSettingsStore.setState({ sidebarHidden: {} }));
+    await page.locator('.duo-folders').tap();
+    const drawer = page.locator('.compact-drawer');
+    await drawer.waitFor();
+    await checkHole('the drawer');
+    for (const posture of ['closed', 'closedSide', 'open', 'openUpright']) {
+      await fold(posture);
+      const { height } = FOLDABLE[posture];
+      const [brand, tools] = [await bounds(drawer.locator('.sidebar-brand')), await bounds(drawer.locator('.sidebar-header-tools'))];
+      check(brand.right <= tools.x && await drawer.locator('.sidebar-brand').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `${posture}: the drawer's name runs under its buttons`);
+      const footer = await bounds(drawer.locator('.sidebar-footer'));
+      const last = await bounds(drawer.locator('.sidebar-navigation-scroll > :last-child'));
+      check(height > 700 || footer.y >= last.y, `${posture}: the drawer's footer stays at ${footer.y}, over the folders at ${last.y}`);
+      const [scheduled, insights] = await Promise.all(['sidebar-scheduled-btn', 'open-insights'].map((id) =>
+        drawer.getByTestId(id).locator('span', { hasText: /\S/ }).evaluate((el) => getComputedStyle(el).fontSize)));
+      check(scheduled === insights, `${posture}: Scheduled is ${scheduled}, Insights ${insights}`);
+    }
+    await drawer.locator('.sidebar-collapse-toggle').tap();
+    await drawer.waitFor({ state: 'hidden' });
 
     // The wheel at a row's button, beside the clock: all of it on screen.
     await fold('closed');
@@ -661,6 +716,7 @@ async function checkFolding(browser, url) {
       await page.waitForTimeout(300);
     }
     await opened.fill('Half written');
+    await checkHole('a letter');
     for (const posture of ['open', 'openUpright', 'closedSide', 'closed', 'open']) {
       await fold(posture);
       assert.equal(await page.getByTestId('compose-subject').inputValue(), 'Half written');
@@ -677,7 +733,9 @@ async function checkFolding(browser, url) {
       }
       if (posture !== 'closedSide') for (const id of ['compose-to', 'compose-subject']) {
         const field = await bounds(page.getByTestId(id));
-        check(field.y > clock || field.right <= width - 84, `${posture}: ${id} runs under the clock, to ${field.right}`);
+        check(field.y > clock || field.right <= width - FOLDABLE[posture].rail, `${posture}: ${id} runs under the clock, to ${field.right}`);
+        // Upright the clock is above: no empty strip down the side.
+        if (posture === 'openUpright' && id === 'compose-subject') check(field.right > width - 60, `${posture}: ${id} stops at ${field.right} of ${width}`);
       }
     }
 
@@ -696,15 +754,15 @@ async function checkFolding(browser, url) {
     await page.getByTestId('email-row').first().tap();
     await page.getByTestId('duo-expand').tap();
     await page.locator('[data-mail-list]').waitFor({ state: 'hidden' });
-    const swiped = await swipeBack(page, 3, 300).then(() => true, () => false);
-    check(swiped && await page.locator('[data-mail-list]').isVisible(), 'A swipe back left the expanded email in place');
+    const swiped = await swipeBack(page, 3, 300).then(() => page.locator('[data-mail-list]').waitFor()).then(() => true, () => false);
+    check(swiped, 'A swipe back left the expanded email in place');
     check(await page.locator('[data-mail-reader]').isVisible(), 'A swipe back closed the email instead');
+    await checkHole('an email');
     await fold('closed');
     await page.getByTestId('duo-expand').tap();
     await page.locator('.duo-folders').waitFor();
 
     // The pages with a top bar of their own: what is under it keeps clear of the clock too.
-    await page.evaluate(async () => (await window.loadSettingsStore()).useSettingsStore.setState({ sidebarHidden: {} }));
     for (const name of ['notes', 'insights']) {
       await fold('closed');
       await page.locator('.duo-folders, .compact-actions [aria-haspopup="dialog"]').first().tap();
@@ -714,12 +772,16 @@ async function checkFolding(browser, url) {
       await refresh.waitFor();
       for (const posture of ['closed', 'open', 'openUpright']) {
         await fold(posture);
-        const { width } = FOLDABLE[posture];
+        const { width, rail } = FOLDABLE[posture];
         const box = await bounds(refresh);
-        check(box.y > clock || box.right <= width - 84, `${posture}: Refresh of ${name} runs under the clock, to ${box.right}`);
+        check(box.y > clock || box.right <= width - rail, `${posture}: Refresh of ${name} runs under the clock, to ${box.right}`);
         const gear = await bounds(page.locator('.compact-actions').getByRole('button', { name: 'Settings' }));
-        check(gear.right <= width - 84 && gear.right > width - 84 - 60, `${posture}: the top bar of ${name} ends at ${gear.right}`);
+        check(gear.right <= width - rail && gear.right > width - rail - 60, `${posture}: the top bar of ${name} ends at ${gear.right}`);
+        // The rail's piece of the top bar is there with the rail only: upright it was a stray patch.
+        const patch = await page.locator('#root').evaluate((el) => getComputedStyle(el).backgroundSize.includes('84px'));
+        check(patch === !!rail, `${posture}: ${name} ${patch ? 'draws' : 'lacks'} the top bar's piece beside the clock`);
       }
+      await checkHole(name);
     }
     await fold('closed');
     await page.locator('.compact-actions [aria-haspopup="dialog"]').tap();
@@ -786,12 +848,14 @@ async function checkFolding(browser, url) {
     await page.goto(url);
     await page.getByRole('button', { name: 'Add Your First Account' }).waitFor();
     check(!(await page.locator('#root').evaluate((el) => getComputedStyle(el).backgroundSize)).includes('84px'), 'The welcome screen draws a top bar in the rail');
+    await fold('openUpright');
+    check(await page.locator('#root').evaluate((el) => getComputedStyle(el).backgroundImage) === 'none', 'The welcome screen draws a band behind the clock');
     await page.goto(url + '?tour');
     await page.getByTestId('onboarding-skip').waitFor();
     for (const posture of ['closed', 'open', 'openUpright']) {
       await fold(posture);
       const skip = await bounds(page.getByTestId('onboarding-skip'));
-      check(skip.right <= FOLDABLE[posture].width - 84, `${posture}: Skip tour runs under the clock, to ${skip.right}`);
+      check(skip.right <= FOLDABLE[posture].width - FOLDABLE[posture].rail, `${posture}: Skip tour runs under the clock, to ${skip.right}`);
     }
     assert.deepEqual(failures, []);
     console.log('Passed phone folding');

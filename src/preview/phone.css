@@ -36,7 +36,10 @@ html[data-shell=mobile] #root {
   height: var(--phone-height, 100dvh);
   padding: var(--phone-insets);
   overflow: clip;
-  /* The status bar carries the top bar's surface. */
+  background: var(--mail-bg);
+}
+/* The status bar carries the top bar's surface, where there is one. */
+html[data-shell=mobile] #root:has([data-fold-slot=corner]) {
   background: linear-gradient(var(--mail-surface), var(--mail-surface)) top / 100% var(--safe-top, env(safe-area-inset-top)) no-repeat var(--mail-bg);
 }
 /* A foldable's top bar (the corner slot, ../styles/fold.css) runs on under the clock: the rail
@@ -200,7 +203,7 @@ html[data-shell=mobile][data-compact-workspace] :is(.email-reader, .thread-reade
 /* The drawer is a portal, outside the main workspace. */
 html[data-shell=mobile] .compact-drawer .mail-sidebar { padding-left: var(--camera-left, 0px); }
 html[data-shell=mobile] .compact-drawer {
-  width: min(91vw, 350px, calc(100vw - var(--phone-right)));
+  width: min(91vw, calc(350px + var(--camera-left, 0px)), calc(100vw - var(--phone-right)));
   & .mail-sidebar .sidebar-navigation-scroll { --shortcut-height: 48px; }
   & .sidebar-header button,
   & .sidebar-footer-actions > button,
@@ -219,12 +222,12 @@ html[data-shell=mobile] .compact-drawer {
     width: 22px;
     height: 22px;
   }
-  & :is(.sidebar-account-row, .sidebar-account-open, .sidebar-unified-row, .sidebar-group-open, .sidebar-view-row) {
+  & :is(.sidebar-account-row, .sidebar-account-open, .sidebar-unified-row, .sidebar-group-open, .sidebar-view-row, [data-testid='sidebar-scheduled-btn']) {
     --sidebar-avatar-size: 30px;
     min-height: 48px;
     border-radius: 22px;
   }
-  & :is(.sidebar-account-name, .sidebar-unified-row, .sidebar-group-open .sidebar-group-label, .sidebar-view-row, .sidebar-compose > button) {
+  & :is(.sidebar-account-name, .sidebar-unified-row, .sidebar-group-open .sidebar-group-label, .sidebar-view-row, [data-testid='sidebar-scheduled-btn'], .sidebar-compose > button) {
     font-size: 1.125rem;
     line-height: 1.3;
   }
@@ -238,6 +241,16 @@ html[data-shell=mobile] .compact-drawer {
     font-size: .875rem;
   }  /* Customize Sidebar's grips (accounts and groups) at a finger's size. */
   & .account-settings-drag-handle { min-width: 36px; min-height: 44px; }
+}
+/* On a low screen (a foldable, a phone on its side) the footer scrolls with the rest: pinned, it left
+   the accounts and folders below the visible part. */
+@media (max-height: 700px) {
+  html[data-shell=mobile] .compact-drawer .mail-sidebar {
+    overflow-y: auto;
+    & > .sidebar-header { position: sticky; top: 0; z-index: 2; background: var(--mail-surface); }
+    & > .sidebar-navigation-frame { flex: none; }
+    & > .sidebar-navigation-frame > .sidebar-navigation-scroll { overflow: visible; }
+  }
 }
 html[data-shell=mobile] [data-testid=close-viewer] {
   width: 44px;

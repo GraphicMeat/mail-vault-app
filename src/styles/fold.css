@@ -4,7 +4,9 @@
    tablet and desktop the attribute does nothing and the element stays where its component put it.
    The device itself is known in one file (src/mobile/duo.js), which sets on the root:
      data-fold="closed|open", data-rail, --mv-rail, --mv-rail-top, --mv-corner, --mv-edge,
-     --mv-edge-top.
+     --mv-edge-top, --mv-hole.
+   On the folded screen's side the camera lies on a corner of the page: top left (--hole-start) or,
+   the other way round, bottom right (--hole-end). What a slot puts there starts after it.
 
    Slots:
      rail-top       first button under the status cluster      (compose's Close)
@@ -29,7 +31,7 @@
      sheet          a layer (bottom sheet, menu, dialog) whose content stays clear of the status
                     cluster: every such layer carries it; its surface still reaches the edge
 
-   Rail slots apply while the rail is there (data-rail: open, and folded upright), corner in every
+   Rail slots apply while the rail is there (data-rail: open on its side, and folded upright), corner in every
    posture, and on any phone on its side (../preview/phone.css). A rail button is a 48pt muted circle at the top and a 56pt raised one at the bottom;
    --fold-size on the element overrides the side. Two elements in one slot overlap: the one on the
    upper layer wins, so give a screen that covers another the same slot as the button it replaces.
@@ -61,6 +63,12 @@
 :root[data-fold] [data-fold-slot=corner] {
   padding-top: calc(var(--mv-corner) - 2px);
   padding-inline-start: calc(var(--mv-corner) + 4px);
+}
+:root[data-fold] { --hole-start: 0px; --hole-end: 0px; }
+:root[data-fold='closed'][data-camera=left] { --hole-start: var(--mv-hole); }
+:root[data-fold='closed'][data-camera=right] { --hole-end: var(--mv-hole); }
+:root[data-fold='closed'][data-camera=left] [data-fold-slot=corner] {
+  padding-inline-start: var(--hole-start);
 }
 
 /* One look for the round buttons of a foldable: the strip's (ui/mail/duo.css), the drawer
@@ -102,6 +110,15 @@
   padding-right: 0;
   background: var(--mail-bg);
 }
+/* Open and upright the clock runs across the top: over the list that band is the list's. */
+:root[data-fold='open'] #root:has([data-fold-slot=strip]:not([data-wide])) {
+  --list: clamp(300px, .42 * (100vw - var(--strip-room)), 392px);
+  --band: var(--safe-top, env(safe-area-inset-top, 0px));
+  background:
+    linear-gradient(var(--mail-border), var(--mail-border)) calc(var(--list) - 1px) 0 / 1px var(--band) no-repeat,
+    linear-gradient(var(--desk-list), var(--desk-list)) 0 0 / var(--list) var(--band) no-repeat,
+    var(--mail-bg);
+}
 /* The bar holding the strip takes no height of its own. */
 :root[data-fold] :has(> [data-fold-slot=strip]) {
   position: relative;
@@ -132,7 +149,7 @@
 :root[data-fold] [data-fold-slot=lead] {
   z-index: 12;
   position: absolute;
-  left: 15px;
+  left: max(15px, var(--hole-start));
   top: 14px;
 }
 /* A pane beside the strip keeps clear of it. */
@@ -148,7 +165,7 @@
 }
 /* A bar under the leading button starts after it. */
 :root[data-fold]:has([data-fold-slot=strip]) [data-fold-slot=lead-bar] {
-  padding: 14px 10px 12px 69px;
+  padding: 14px 10px 12px calc(max(15px, var(--hole-start)) + 54px);
   min-height: 73px;
 }
 :root[data-fold] [data-fold-slot=lead-bar] > div {
@@ -169,6 +186,7 @@
 :root[data-fold] [data-mail-reader] {
   --reader-pad: 17px;
   padding-bottom: var(--phone-bottom, 0px);
+  padding-left: var(--hole-start);
 }
 :root[data-fold] [data-mail-reader] [data-fold-slot=bar] {
   min-height: 73px;
@@ -204,8 +222,9 @@
 :root[data-fold] [data-fold-slot=toasts-bottom] {
   bottom: max(16px, var(--phone-bottom, 0px));
 }
-/* So do the minimized windows: over it they lay on Compose. */
-:root[data-fold]:has([data-fold-slot=strip]) [data-fold-slot=bubbles] {
+/* So do the minimized windows, over it they lay on Compose; the pages without it have theirs, or
+   the camera, in the same place. */
+:root[data-fold] [data-fold-slot=bubbles] {
   right: calc(var(--strip-room) + 12px);
 }
 /* A layer over the page. The clock can be there without an OS right inset, so the rail's own
@@ -241,7 +260,7 @@
   :root[data-fold][data-rail] [data-fold-slot=edge],
   :root[data-fold] [data-fold-slot=edge] {
     top: 18px;
-    bottom: 18px;
+    bottom: max(18px, var(--hole-end));
   }
 }
 :root[data-fold][data-phone-keyboard] [data-fold-slot=edge] {
@@ -264,7 +283,7 @@
 :root[data-fold='closed']:not([data-rail]) .compact-actions .compact-compose {
   position: fixed;
   right: 12px;
-  bottom: 18px;
+  bottom: max(18px, var(--hole-end));
   width: 48px;
   height: 48px;
   border-radius: 50%;

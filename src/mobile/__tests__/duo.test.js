@@ -99,10 +99,12 @@ describe('watchDuo', () => {
     // button (an open email's Back) under the whole cluster too.
     expect(root.style.getPropertyValue('--mv-edge')).toBe('72px');
     expect(root.style.getPropertyValue('--mv-edge-top')).toBe('230px');
+    // The camera of the folded screen on its side: 37pt across, 48pt from both edges of its corner.
+    expect(root.style.getPropertyValue('--mv-hole')).toBe('72px');
     win.resize(393, 852);
     expect(root.hasAttribute('data-fold')).toBe(false);
     expect(root.hasAttribute('data-rail')).toBe(false);
-    for (const name of ['--mv-rail', '--mv-rail-top', '--mv-corner', '--mv-edge', '--mv-edge-top']) expect(root.style.getPropertyValue(name)).toBe('');
+    for (const name of ['--mv-rail', '--mv-rail-top', '--mv-corner', '--mv-edge', '--mv-edge-top', '--mv-hole']) expect(root.style.getPropertyValue(name)).toBe('');
   });
 
   it('leaves another phone unmarked', () => {
@@ -110,7 +112,7 @@ describe('watchDuo', () => {
     expect(document.documentElement.hasAttribute('data-fold')).toBe(false);
   });
 
-  it('keeps the status rail where the clock is: folded upright and open, not folded on its side', () => {
+  it('keeps the status rail where the clock is: folded upright and open on its side only', () => {
     const win = fakeWindow(466, 678);
     stop = watchDuo(win, document.documentElement);
     const root = document.documentElement;
@@ -124,6 +126,12 @@ describe('watchDuo', () => {
     win.innerHeight = 635;
     win.fire();
     expect(root.hasAttribute('data-rail')).toBe(true);
+    // Open and upright iOS lays the clock across the top (safe area 82pt there, none at the right).
+    win.innerWidth = 669;
+    win.innerHeight = 951;
+    win.fire();
+    expect(root.dataset.fold).toBe('open');
+    expect(root.hasAttribute('data-rail')).toBe(false);
   });
 });
 

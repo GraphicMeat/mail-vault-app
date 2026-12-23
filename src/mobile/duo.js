@@ -7,12 +7,16 @@
 // This file is the only one that knows the device. The styles and the hooks read what it writes
 // on the root, never the device's name (duo.test.js fails on one):
 //   data-fold="closed|open"  a foldable, and its posture
-//   data-rail                the status cluster holds a rail on the right edge now
+//   data-rail                the status cluster holds a rail on the right edge now: folded upright
+//                            and open on its side. Open and upright the clock runs across the top,
+//                            folded on its side there is none
 //   --mv-rail, --mv-rail-top, --mv-corner  the rail's width, where its buttons start under the
 //                            cluster, and the least top inset that clears the rounded corners
 //   --mv-edge, --mv-edge-top  the workspace's action strip in that rail (fold.css `edge`): its
 //                            width and where it starts while the rail is there
-// Folded or open, the screen keeps the rail, and Back, an open email's close and compose are pills
+//   --mv-hole                what the camera takes of its corner on the folded screen's side, from
+//                            both edges (fold.css --hole-start, --hole-end)
+// While the rail is there, Back, an open email's close and compose are pills
 // in it. The rail is not measured: the folded phone can report no right safe area while the clock
 // still sits there.
 
@@ -25,6 +29,8 @@ const OPEN = [669, 951];
 const LAYOUT = {
   '--mv-rail': '84px', '--mv-rail-top': '230px', '--mv-corner': '16px',
   '--mv-edge': '72px', '--mv-edge-top': '230px',
+  // Measured on the simulator (iOS 27.3): 37pt across, its middle 48pt from both edges.
+  '--mv-hole': '72px',
 };
 const near = (a, b) => Math.abs(a - b) <= 2;
 const sides = ({ width, height }) => [Math.min(width, height), Math.max(width, height)];
@@ -70,10 +76,11 @@ export function watchDuo(win, root) {
       if (state) root.style.setProperty(name, value);
       else root.style.removeProperty(name);
     }
-    // The status cluster's rail: on the right of the open screen and of the folded one upright.
-    // Folded on its side the clock is gone and only the camera's side needs room.
+    // The status cluster's rail: on the right of the folded screen upright and of the open one on its
+    // side. Open and upright the clock is above (safe area at the top, none at the right); folded on
+    // its side it is gone and only the camera needs room.
     const upright = (win.innerHeight || 0) >= (win.innerWidth || 0);
-    root.toggleAttribute('data-rail', state === 'open' || (state === 'closed' && upright));
+    root.toggleAttribute('data-rail', state === 'open' ? !upright : state === 'closed' && upright);
   };
   update();
   watchers.add(update);

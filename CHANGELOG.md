@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- **iPhone Duo on its side, folded: nothing lies under the camera.** Folders, Compose, titles and the open email start beside it. Unfolded and upright, pages use the whole width, as the clock is at the top there. On a low screen the folder drawer scrolls as one, so accounts and folders come into view.
 - An account no longer shows "Connection problem" after launch while its password is still being read.
 - On an iPhone with a hardware keyboard, Send and Discard stay above the bar iOS draws at the bottom.
 - On a phone: **Single line** rows use two lines, so the sender is readable; **Icons and labels** shows the labels; provider action sets keep row actions in the ... menu; word chips in **Settings > Views** and the address in **Settings > Billing** fit; no hover or focus ring is left behind after a tap; an empty list no longer offers "Select 0 shown"; and a bottom sheet closes when dragged down by its header.
