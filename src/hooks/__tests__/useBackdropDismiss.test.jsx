@@ -3,6 +3,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Dialog } from '../../components/ui/Dialog';
+import { useBackdropDismiss } from '../useBackdropDismiss';
 import { Sheet } from '../../ui/mail/Sheet';
 
 afterEach(cleanup);
@@ -40,5 +41,21 @@ describe.each(surfaces)('%s backdrop', (_name, make, backdrop) => {
     fireEvent.mouseDown(screen.getByLabelText('name'));
     fireEvent.click(backdrop(), { detail: 1 });
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  // A dialog of its own over the surface: React hands its clicks to the surface too.
+  it("stays open for a click on another dialog's backdrop", () => {
+    const outer = vi.fn();
+    const inner = vi.fn();
+    const Outer = () => {
+      const own = useBackdropDismiss(outer);
+      return <div {...own}><Dialog open onClose={inner} title="Discard?" /></div>;
+    };
+    render(<Outer />);
+    const over = document.querySelector('[data-backdrop]');
+    fireEvent.mouseDown(over);
+    fireEvent.click(over, { detail: 1 });
+    expect(inner).toHaveBeenCalledTimes(1);
+    expect(outer).not.toHaveBeenCalled();
   });
 });
