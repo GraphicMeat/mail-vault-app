@@ -572,3 +572,27 @@ fn the_next_page_starts_after_the_last_row_whatever_left_the_view() {
     let third = eval(&e, json!({ "def": {}, "onlyUnread": true, "cursor": second["cursor"] }));
     assert_eq!((of(&third), &third["cursor"]), ((1..=20).rev().collect::<Vec<u64>>(), &Value::Null));
 }
+
+/// A delete waiting for its Undo to end is not done yet, and the list hides it: neither the rows nor
+/// the total count it, wherever in the view it sits, and no copy in another folder steps in for it.
+#[test]
+fn messages_waiting_for_their_undo_are_in_no_page_and_no_total() {
+    let ids: Vec<String> = (1..=120).map(|uid| format!("<{uid}@x>")).collect();
+    let mut mail: Vec<Mail> = (1..=120).map(|uid| ("acc_a", "INBOX", uid, "bulk", "ann@x.test", 121 - uid, true, false, false, ids[uid as usize - 1].as_str())).collect();
+    mail.push(("acc_a", "Work", 900, "bulk", "ann@x.test", 1, true, false, false, "<120@x>"));
+    let (_tmp, e) = seeded(&[("acc_a", "imap")], &[("acc_a", "INBOX", None), ("acc_a", "Work", None)], &mail);
+    assert_eq!(eval(&e, json!({ "def": {} }))["total"], 120);
+    // One on the first page, one on the last, and one no view of this account holds.
+    let waiting = json!({ "acc_a": { "INBOX": [120, 3] }, "acc_b": { "INBOX": [5] } });
+    let (mut found, mut cursor) = (Vec::new(), Value::Null);
+    loop {
+        let page = eval(&e, json!({ "def": {}, "waiting": waiting, "cursor": cursor }));
+        assert_eq!(page["total"], 118);
+        found.extend(uids(&page).into_iter().map(|(_, uid)| uid));
+        cursor = page["cursor"].clone();
+        if cursor.is_null() {
+            break;
+        }
+    }
+    assert_eq!(found, (1..=119).rev().filter(|uid| *uid != 3).collect::<Vec<u64>>());
+}

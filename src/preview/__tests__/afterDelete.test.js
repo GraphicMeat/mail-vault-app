@@ -414,6 +414,21 @@ it('a search and a view leave out what waits for its Undo to end', async () => {
   found = null;
 });
 
+it('a view\'s total drops with the deleted row, and Undo brings both back', async () => {
+  found = [row(2, true), row(4, true)].map(r => ({ ...r, folder: 'INBOX' }));
+  useViewStore.setState({ views: [{ id: 'v', def: {} }] });
+  await useViewStore.getState().openView('v');
+  // More of it than the page on screen: the header shows the total.
+  useViewStore.setState({ foundTotal: 90, moreCursor: { date: 1, rowId: 1 } });
+  await current().deleteEmailFromServer(key(2));
+  expect([useSearchStore.getState().searchResults.map(r => r.uid), useViewStore.getState().foundTotal]).toEqual([[4], 89]);
+  await current().runUndo();
+  await vi.waitFor(() => expect(useSearchStore.getState().searchResults.map(r => r.uid).sort()).toEqual([2, 4]));
+  expect(useViewStore.getState()).toMatchObject({ activeViewId: 'v', foundTotal: 2 });
+  useViewStore.getState().closeView();
+  found = null;
+});
+
 // The system suspends the app within seconds: what the engine must know goes first.
 it('says the app was left once the delete is handed over, not after the list is read again', async () => {
   await current().deleteEmailFromServer(key(2));

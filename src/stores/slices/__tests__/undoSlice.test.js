@@ -100,7 +100,7 @@ describe('undoSlice', () => {
   // `excludedSearchCopies`, which no list reload clears. Undo has to re-run the
   // query or the restored message stays missing from the search.
   it('re-runs an active search after a successful undo', async () => {
-    search.searchActive = true;
+    Object.assign(search, { searchActive: true, searchQuery: 'invoice' });
     store.getState().setUndo({ labelKey: 'undo.deleted', run: vi.fn().mockResolvedValue(undefined) });
 
     await store.getState().runUndo();
@@ -117,7 +117,7 @@ describe('undoSlice', () => {
   });
 
   it('still reports the undo as done when the re-run throws', async () => {
-    search.searchActive = true;
+    Object.assign(search, { searchActive: true, searchQuery: 'invoice' });
     search.performSearch.mockRejectedValue(new Error('offline'));
     store.getState().setUndo({ labelKey: 'undo.deleted', run: vi.fn().mockResolvedValue(undefined) });
 

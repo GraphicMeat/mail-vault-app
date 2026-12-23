@@ -10,6 +10,7 @@ import {isImportUid} from '../utils/importUid';
 import {patchEverywhere} from '../stores/messageRows';
 import {pruneSelectedThread} from '../stores/slices/readerThread';
 import {openAfterDelete} from '../services/workflows/messageMutations';
+import {useViewStore,scheduleViewCountsRefresh} from '../stores/viewStore';
 import {openNotified} from '../services/workflows/openNotified';
 import {leaveOverlayPage} from '../services/overlayPages';
 import {serverUids} from '../stores/slices/serverUids';
@@ -300,7 +301,12 @@ function afterDelete(rows){
     // A draft opens Compose: never on its own.
     if(next&&!next.draftId)void selectEmail(keyOf(next),null,null,null,next);
   }
-  if(search.getState().searchActive)search.getState().removeSearchResults(rows.map(emailKey));
+  if(search.getState().searchActive){
+    const listed=search.getState().searchResults.length;
+    search.getState().removeSearchResults(rows.map(emailKey));
+    // The open view's total goes with its rows, as on the desktop (pruneSearchResults).
+    useViewStore.getState().messagesLeft(listed-search.getState().searchResults.length);
+  }
 }
 async function apply(groups,kind,target){
   for(const {accountId,folder,uids,drafts} of groups){
@@ -606,7 +612,6 @@ export async function connectPhone(){
   window.addEventListener('aria-phone-error',e=>fail(new Error(e.detail)));
   await phone.getState().init();
   await reloadAccounts();
-  const {useViewStore,scheduleViewCountsRefresh}=await import('../stores/viewStore');
   const views=useViewStore.getState();
   void views.loadViews().then(()=>views.refreshCounts()).catch(fail);
   settings.subscribe((next,prev)=>{

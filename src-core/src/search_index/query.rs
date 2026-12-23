@@ -48,6 +48,11 @@ pub struct SearchRequest {
     /// app before the index let go of them. Daemon-side only.
     #[serde(skip)]
     pub gone: Vec<(String, String, Vec<u32>)>,
+    /// The same, for messages on their way out that may still come back (a
+    /// delete whose Undo is offered). Left out after `one_per_message` picked a
+    /// message's copy, so no copy in another folder steps in for one.
+    #[serde(skip)]
+    pub waiting: Vec<(String, String, Vec<u32>)>,
     pub sender: Option<String>,
     /// The search box's `subject:`: words the subject line holds, in any case.
     /// Never the body or the sender.
@@ -601,13 +606,7 @@ fn where_clause(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<(Str
             args.push(Value::Text(vault_dir_name(mailbox)));
         }
     }
-    for (account, mailbox, uids) in req.gone.iter().filter(|(_, _, uids)| !uids.is_empty()) {
-        // Numbers, not bound values: a purge can name more than SQLite binds.
-        let uids = uids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
-        clauses.push(format!("NOT (m.account_id = ? AND m.vault_dir = ? AND m.uid IN ({uids}))"));
-        args.push(Value::Text(account.clone()));
-        args.push(Value::Text(vault_dir_name(mailbox)));
-    }
+    clauses.extend(none_of(&req.gone, &mut args));
     if let Some(sender) = req.sender.as_ref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()) {
         // `a && b || c`, the notation the query words use: every name in a
         // group must match the sender, any one group is enough. Without an
@@ -723,11 +722,28 @@ fn where_clause(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<(Str
     Ok((clauses.join(" AND "), args, plan))
 }
 
+/// A clause per `(account, server path, uids)` that leaves those messages out.
+fn none_of(messages: &[(String, String, Vec<u32>)], args: &mut Vec<Value>) -> Vec<String> {
+    let mut clauses = Vec::new();
+    for (account, mailbox, uids) in messages.iter().filter(|(_, _, uids)| !uids.is_empty()) {
+        // Numbers, not bound values: a purge can name more than SQLite binds.
+        let uids = uids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+        clauses.push(format!("NOT (m.account_id = ? AND m.vault_dir = ? AND m.uid IN ({uids}))"));
+        args.push(Value::Text(account.clone()));
+        args.push(Value::Text(vault_dir_name(mailbox)));
+    }
+    clauses
+}
+
 /// [`where_clause`], with one copy per message when `one_per_message` asks for
 /// it: per account, or per folder of it (`per_folder`).
 fn message_clause(conn: &rusqlite::Connection, req: &SearchRequest, per_folder: bool) -> Result<(String, Vec<Value>, MatchPlan), String> {
     if !req.one_per_message {
-        return where_clause(conn, req);
+        let (mut clause, mut args, plan) = where_clause(conn, req)?;
+        for left_out in none_of(&req.waiting, &mut args) {
+            clause.push_str(&format!(" AND {left_out}"));
+        }
+        return Ok((clause, args, plan));
     }
     let (copies, found_args, plan) = where_clause(conn, &SearchRequest { unread: None, ..req.clone() })?;
     let mut args = Vec::new();
@@ -750,6 +766,9 @@ fn message_clause(conn: &rusqlite::Connection, req: &SearchRequest, per_folder: 
     if let Some(unread) = req.unread {
         conn.execute_batch(HEADER_SEEN_TABLE).map_err(|e| e.to_string())?;
         clause.push_str(&format!(" AND {SEEN_SQL} = {}", if unread { 0 } else { 1 }));
+    }
+    for left_out in none_of(&req.waiting, &mut args) {
+        clause.push_str(&format!(" AND {left_out}"));
     }
     Ok((clause, args, plan))
 }

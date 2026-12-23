@@ -32,8 +32,9 @@
 //!   `PREMIUM_REQUIRED`, as desktop's views page refuses it (the starters do not count).
 //! - `mobile.views.delete {id}` -> `{views}`; `mobile.views.reorder {ids}` -> `{views}` (every
 //!   view once, as core requires).
-//! - `mobile.views.evaluate {viewId | def, cursor?, folder?}` -> `{available, rows, total, cursor}`
-//!   (`folder`: a `views.folders` row's targets, `{accountId: path}`, narrows the view to it): list
+//! - `mobile.views.evaluate {viewId | def, cursor?, folder?, waiting?}` -> `{available, rows, total, cursor}`
+//!   (`folder`: a `views.folders` row's targets, `{accountId: path}`, narrows the view to it;
+//!   `waiting`: `{accountId: {folder: [uid]}}`, deleted or moved but its Undo still offered: not found): list
 //!   rows (plus `accountId` and `folder`), newest first across accounts, [`PAGE`] index hits a page;
 //!   `cursor` is where the page ended (core `PageKey`), null at the end. `available: false` (with `reason: "unavailable"`, no rows) when
 //!   the phone has no search index this run.
@@ -334,10 +335,16 @@ pub(crate) fn evaluate(engine: &Engine, params: Value) -> Result<Value, RpcError
     }
     let requests = requests_all;
     let after = query::PageKey::from_param(&params);
+    let waiting: HashMap<String, HashMap<String, Vec<u32>>> = match params.get("waiting") {
+        None | Some(Value::Null) => HashMap::new(),
+        Some(w) => serde_json::from_value(w.clone()).map_err(|e| RpcError::Invalid(format!("waiting: {e}")))?,
+    };
+    let waiting: Vec<(String, String, Vec<u32>)> =
+        waiting.into_iter().flat_map(|(account, folders)| folders.into_iter().map(move |(folder, uids)| (account.clone(), folder, uids))).collect();
     let mut hits: Vec<(usize, query::SearchHit)> = Vec::new();
     let mut totals: Vec<usize> = Vec::with_capacity(requests.len());
     for (i, request) in requests.iter().enumerate() {
-        let request = query::SearchRequest { limit: Some(PAGE + 1), after, ..request.clone() };
+        let request = query::SearchRequest { limit: Some(PAGE + 1), after, waiting: waiting.clone(), ..request.clone() };
         let Some(page) = page_of(shared, &request)? else { return Ok(unavailable()) };
         totals.push(page.total as usize);
         hits.extend(page.hits.into_iter().map(|h| (i, h)));

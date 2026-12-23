@@ -8,7 +8,7 @@ import { isImportUid } from '../utils/importUid';
 import { wallClockAt, zonedTimeToEpoch } from '../utils/scheduledTime';
 import { SHELL, invoke as shellInvoke } from './shell';
 import { flushSafeStorage } from './storage';
-import {hidden,rowId} from './waiting';
+import {hidden,rowId,waitingByFolder} from './waiting';
 export { DaemonError };
 export const DAEMON_OWNED = new Set();
 export const isDaemonAvailable = async () => false;
@@ -97,6 +97,10 @@ async function evaluateView({accounts=[],viewId,def,limit,members,folder,onlyUnr
   const addresses=new Map(accounts.map(a=>[a.accountId,a.address]));
   // `folder`: a sidebar row's targets under the view, {accountId: path}.
   const request={...(viewId?{viewId}:{def}),...(folder?{folder}:{}),...(onlyUnread?{onlyUnread}:{}),...(cursor?{cursor}:{})};
+  // What waits for its Undo to end, on this page or a later one: the engine leaves it out of the
+  // rows and the total. The rest of a delete made while it answers is left out below.
+  const held=waitingByFolder();
+  if(held)request.waiting=held;
   const rows=[];
   let page,waiting=0;
   do {

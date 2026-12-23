@@ -3,6 +3,7 @@ import { zonedTimeToEpoch } from '../../utils/scheduledTime';
 import { daemonCall as rpc, listen } from '../../mobile/transport';
 import { emit } from '@tauri-apps/api/event';
 import { daemonCall, phonePath } from '../transport';
+import { hidden, rowId } from '../waiting';
 
 // As vite.mobile.config.js ports it.
 vi.mock('../../services/transport.js', () => import('../transport'));
@@ -382,6 +383,18 @@ it('snooze.ensure_folder answers no folder, so snooze.create snoozes in place th
   expect(rpc).toHaveBeenCalledWith('mobile.snooze.create', { accountId: 'a', folder: 'INBOX', uids: [7], wakeAt: 99 });
   rpc.mockResolvedValueOnce({ snoozed: 0, skipped: 1, rows: [] });
   await expect(daemonCall('snooze.create', { accountId: 'a', mailbox: 'INBOX', snoozedMailbox: '', uid: 7, messageId: '<m@x>', wakeAt: 99 })).rejects.toThrow();
+});
+
+// The engine still finds what waits for its Undo to end: told of it, it leaves it out of the total
+// too, on whichever page it would have come.
+it('views.evaluate names the messages waiting for their Undo', async () => {
+  const ids = [rowId('a', 'INBOX', 7), rowId('a', 'INBOX', 9), rowId('b', 'Sent', 1), rowId('a', 'INBOX', -42)];
+  ids.forEach(id => hidden.add(id));
+  rpc.mockResolvedValueOnce({ available: true, rows: [{ accountId: 'a', folder: 'INBOX', uid: 3, dateMs: 1 }], total: 900, cursor: null });
+  const reply = await daemonCall('views.evaluate', { viewId: 'v', accounts: [] });
+  expect(rpc).toHaveBeenCalledWith('mobile.views.evaluate', { viewId: 'v', waiting: { a: { INBOX: [7, 9] }, b: { Sent: [1] } } });
+  expect(reply.total).toBe(900);
+  ids.forEach(id => hidden.delete(id));
 });
 
 it('views.evaluate passes a sidebar folder\'s targets on to narrow the view', async () => {

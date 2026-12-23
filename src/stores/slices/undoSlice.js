@@ -38,7 +38,11 @@ export const createUndoSlice = (set, get) => ({
       try {
         const { useSearchStore } = await import('../../stores/searchStore');
         const search = useSearchStore.getState();
-        if (search.searchActive) await search.performSearch();
+        if (!search.searchActive) return true;
+        // Rows with no words typed can be a saved view's: that is run again, not a search.
+        const view = !search.searchQuery?.trim() && (await import('../../stores/viewStore')).useViewStore.getState();
+        if (view?.activeViewId) await view.refreshOpenView();
+        else await search.performSearch();
       } catch (e) {
         console.warn('[undo] Could not re-run the search:', e);
       }

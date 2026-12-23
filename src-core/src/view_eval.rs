@@ -167,6 +167,7 @@ pub fn request_for(def: &ViewDef, account: &ViewAccount, keys: &HashMap<String, 
         sender: def.sender.clone(),
         subject: def.subject.clone(),
         gone: Vec::new(),
+        waiting: Vec::new(),
         // "The last N days" and "last month" are resolved now, not when the
         // view was saved.
         date_from,
