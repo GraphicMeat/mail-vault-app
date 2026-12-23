@@ -141,6 +141,13 @@ async function loadMore(first=false){
     publish(next.flatMap(p=>p.rows).sort((a,b)=>b.dateMs-a.dateMs));
   }catch(error){if(token===navigation)fail(error)}
 }
+// Tells the engine what is on screen: it listens for new mail there while the app is in front
+// (src-mobile-engine/src/live.rs), and none of it notifies once the app leaves.
+async function reportScreen(foreground=!document.hidden,resumed=false){
+  const ids=pages.map(p=>p.account.id);
+  await rpc('mobile.app.state',{foreground,...(ids.length&&{accountId:ids[0]}),...(ids.length>1&&{shownAccountIds:ids}),
+    ...(foreground&&resumed&&{resumed:true})}).catch(()=>{});
+}
 async function navigate(accountId,folder='INBOX',unified=false,group=null,refresh=false){
   const token=++navigation;
   const accounts=current().accounts;
@@ -157,6 +164,7 @@ async function navigate(accountId,folder='INBOX',unified=false,group=null,refres
     rows:[],cursor:null,total:0,
     // Kept while a refresh reads again: a pass that ends meanwhile still asks for one more read.
     synced:refresh?pages.find(p=>p.account.id===account.id)?.synced:undefined}));
+  if(!refresh)void reportScreen();
   if(token===navigation)await loadMore(true);
   // INBOX threads with the Sent mail (getChatEmails); after the list, so it never waits on it.
   if(token===navigation){
@@ -444,6 +452,7 @@ export async function connectPhone(){
   });
   bindSearch();
   watchConnection();
+  phone.setState({appState:reportScreen});
   showUnsent();
   window.addEventListener('aria-phone-compose',()=>{if(pages.some(isDrafts))void refresh();void phone.getState().loadOutbox()});
   window.addEventListener('aria-phone-error',e=>fail(new Error(e.detail)));

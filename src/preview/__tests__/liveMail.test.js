@@ -1,0 +1,53 @@
+// @vitest-environment jsdom
+import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { installMockEngine } from '../../mobile/__tests__/fixtures/mockEngine';
+import { useMobileStore as phone } from '../../mobile/store';
+import { useMailStore as mail } from '../../stores/mailStore';
+import { useViewStore } from '../../stores/viewStore';
+import { connectPhone } from '../workspace';
+
+// The engine listens for new mail on the accounts it is told are on screen. It only ever heard of
+// the first one: mail for any other came with a refresh by hand, All Inboxes included.
+let states;
+beforeAll(async () => {
+  installMockEngine();
+  const invoke = window.__TAURI__.core.invoke;
+  states = [];
+  window.__TAURI__.core.invoke = async (command, args) => {
+    if (args?.method === 'mobile.app.state') states.push(args.params);
+    if (args?.method === 'mobile.messages.page') return { rows: [], total: 0, nextCursor: null, synced: true };
+    return invoke(command, args);
+  };
+  phone.setState({ init: vi.fn() });
+  useViewStore.setState({ loadViews: async () => {}, refreshCounts: async () => {} });
+  await connectPhone();
+});
+beforeEach(() => { states.length = 0; });
+
+const ids = () => mail.getState().accounts.map((a) => a.id);
+
+it('names the account that is opened', async () => {
+  const [, second] = ids();
+  await mail.getState().activateAccount(second, 'INBOX');
+  expect(states).toEqual([{ foreground: true, accountId: second }]);
+});
+
+it('names every account All Inboxes shows', async () => {
+  await mail.getState().setUnifiedInbox(true);
+  expect(states).toEqual([{ foreground: true, accountId: ids()[0], shownAccountIds: ids() }]);
+});
+
+it('says nothing when the list is only read again', async () => {
+  await mail.getState().loadEmails();
+  expect(states).toEqual([]);
+});
+
+it('names what is on screen as the app comes back, whoever reports it', async () => {
+  const [, second] = ids();
+  await mail.getState().activateAccount(second, 'INBOX');
+  states.length = 0;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await vi.waitFor(() => expect(states).toEqual([{ foreground: true, accountId: second, resumed: true }]));
+  await phone.getState().appState();
+  expect(states.at(-1)).toEqual({ foreground: true, accountId: second });
+});

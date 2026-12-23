@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- iPhone: new mail arrives by itself in whichever account is open and in All Inboxes, not only in the first account
 - iPhone: buttons and notes under a settings card's rows no longer sit on its edge
 - iPhone: Settings > AI no longer offers on-device models the phone does not have; choosing one could send mail to your endpoint while saying it stays on the device
 - Typing a sender that is also in the list, in an Auto Tags rule, no longer leaves the field unset
