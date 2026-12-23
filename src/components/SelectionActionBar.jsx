@@ -23,7 +23,7 @@ import {
 import { isRowArchived, savedMailboxes, selectionFacts } from "../utils/quickActionFacts";
 import { resolveSelection } from "../stores/selectionRows";
 import { describeQuickAction } from "../utils/quickActionCatalog";
-import { runMessageAction } from "../utils/messageActions";
+import { deletesEverywhere, runMessageAction } from "../utils/messageActions";
 import { withNotSpam } from "../utils/quickActions";
 import { NotSpamButton } from "./NotSpamButton";
 import { DeleteConfirmModal } from "./DeleteConfirmModal";
@@ -181,8 +181,8 @@ export function SelectionActionBar() {
     setDeleteMode("server", onCancel);
   };
 
-  const handleDeleteEverywhere = () => {
-    setDeleteMode("everywhere");
+  const handleDeleteEverywhere = (onCancel) => {
+    setDeleteMode("everywhere", onCancel);
   };
   const handleDeleteUnarchive = (onCancel) => setDeleteMode("unarchive", onCancel);
 
@@ -301,11 +301,13 @@ export function SelectionActionBar() {
   } = facts;
   const hasUnread = facts.has.markRead;
   const selectionKeys = [...selectedEmailIds];
+  const everywhere = deletesEverywhere(useSettingsStore((s) => s.deleteAction), facts);
   useDeleteShortcut("selection", (event) => {
     const action = facts.localOnly && !localFolder ? "unarchive" : "deleteServer";
     const { disabled, hidden } = quickActionAvailability("selection", { action }, facts);
     if (disabled || hidden || !facts.resolved) return false;
     if (action === "unarchive") handleDeleteUnarchive(event?.detail?.onCancel);
+    else if (everywhere) handleDeleteEverywhere(event?.detail?.onCancel);
     else handleDelete(event?.detail?.onCancel);
     return true;
   });
@@ -314,13 +316,14 @@ export function SelectionActionBar() {
   // buttons are on offer is the view's.
   const actionCtx = {
     hasUnread,
+    deletesEverywhere: everywhere,
     pickSnooze: event => setSnoozeRect(event.currentTarget.getBoundingClientRect()),
     setRead: read => handleAction(read ? markSelectedAsRead : markSelectedAsUnread),
     archive: () => handleAction(saveSelectedLocally),
     unarchive: () => handleDeleteUnarchive(),
     delete: () => handleDelete(),
     deleteServer: () => handleDelete(),
-    deleteEverywhere: handleDeleteEverywhere,
+    deleteEverywhere: () => handleDeleteEverywhere(),
     export: exportSelected,
     exportEml: () => exportEml(selectedRows, useMailStore.getState()).catch(error => useMailStore.setState({ error: tErr(error) })),
     moveTo: mailbox => handleAction(() => useMailStore.getState().moveEmails(selectionKeys, mailbox), { report: "list.moveFailed" }),
@@ -431,6 +434,7 @@ export function SelectionActionBar() {
           // test the bar already uses to decide the action is offered at all.
           // A local folder's delete keeps a deleted-bin copy, so it may skip.
           confirmOptional: deleteMode === "server" && (allServerBacked || localFolder),
+          everywhere: deleteMode === "everywhere",
           executor: confirmDelete,
           onCancel: deleteConfirmation.pending?.onCancel,
           copy: confirmCopy[deleteMode](),

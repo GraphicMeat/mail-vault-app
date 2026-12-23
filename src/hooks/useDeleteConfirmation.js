@@ -14,7 +14,7 @@ const asIs = value => value;
  * One surface's delete confirmation: the pending delete its
  * <DeleteConfirmModal> shows, and focus back to the trigger once it closes.
  *
- * - `request(pending)` raises it (`{ executor, copy, confirmOptional? }`, see
+ * - `request(pending)` raises it (`{ executor, copy, confirmOptional?, everywhere? }`, see
  *   DeleteConfirmModal); `dismiss()` drops it without moving focus (a view or
  *   message change).
  * - `onActionStart(event, trigger, entry)` is QuickActions' hook: for an entry

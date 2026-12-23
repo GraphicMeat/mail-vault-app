@@ -119,3 +119,12 @@ it('writes the first change of a preference the engine never stored, and no unto
   expect(written[0]).not.toHaveProperty('markAsReadMode');
   vi.unstubAllGlobals();
 });
+
+it('reads and saves what Delete does and whether deleting everywhere asks', async () => {
+  engine({ 'mobile.settings.get': {}, 'mobile.prefs.get': { theme: 'dark', deleteAction: 'trash', confirmDeleteEverywhere: true }, 'mobile.accounts.list': { accounts: [] } });
+  const state = await hydratePhone();
+  expect(state).toMatchObject({ deleteAction: 'trash', confirmDeleteEverywhere: true });
+  safeStorage.setItem('mailvault-settings', JSON.stringify({ state: { ...state, deleteAction: 'everywhere', confirmDeleteEverywhere: false } }));
+  await flushSafeStorage();
+  expect(daemonCall).toHaveBeenCalledWith('mobile.prefs.set', { deleteAction: 'everywhere', confirmDeleteEverywhere: false });
+});

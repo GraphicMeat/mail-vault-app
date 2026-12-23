@@ -8,7 +8,7 @@ import { useMailStore } from '../stores/mailStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useQuickActionConfiguration } from '../hooks/useQuickActionConfiguration';
 import { selectionKey, resolveEmailLocation } from '../stores/slices/unifiedHelpers';
-import { describeServerDelete, describeReaderDelete } from '../utils/custodyCopy';
+import { describeServerDelete, describeReaderDelete, describeReaderPurge } from '../utils/custodyCopy';
 import { serverDeleteDispositionOf } from '../utils/deleteDisposition';
 import { accountsCanPutBack, putBackTargets } from '../stores/slices/putBack';
 import { replyTarget } from '../utils/replyTarget';
@@ -20,7 +20,7 @@ import { SnoozePicker } from './SnoozePicker';
 import { registerRowActions } from '../utils/rowActionRegistry';
 import { rowFacts, savedMailboxes, isLocalOnly, isRowArchived, withArchivedState } from '../utils/quickActionFacts';
 import { describeQuickAction } from '../utils/quickActionCatalog';
-import { runMessageAction } from '../utils/messageActions';
+import { deletesEverywhere, runMessageAction } from '../utils/messageActions';
 import { withNotSpam } from '../utils/quickActions';
 import { NotSpamButton } from './NotSpamButton';
 import { QuickActions } from './QuickActions';
@@ -41,6 +41,7 @@ export function RowQuickActions({ emails, exportEmails = emails, actions, onRequ
   const localLabels = useTagStore(state => state.tags) || EMPTY_ARRAY;
   const templates = useSettingsStore(state => state.emailTemplates) || EMPTY_ARRAY;
   const composeOpenMode = useSettingsStore(state => state.composeOpenMode);
+  const deleteAction = useSettingsStore(state => state.deleteAction);
   const applyTagToRows = useTagStore(state => state.applyTagToRows);
   const markRead = useMailStore(state => state.markSelectedAsRead);
   const markUnread = useMailStore(state => state.markSelectedAsUnread);
@@ -138,9 +139,11 @@ export function RowQuickActions({ emails, exportEmails = emails, actions, onRequ
   };
   const requestEverywhereDelete = () => {
     const scope = captureBulkScope(keys, useMailStore.getState(), emails);
+    // No `purge` where only the server holds the mail: the plain Delete still gets here.
+    const copy = purge || describeReaderPurge({ server: true }, emails.length);
     onRequestDelete?.(() => purgeSelected({ scope }), {
-      title: purge.title, description: purge.description, confirmLabel: purge.label,
-    }, { desktopRows: emails });
+      title: copy.title, description: copy.description, confirmLabel: copy.label,
+    }, { everywhere: true, desktopRows: emails });
   };
   // Reply/replyAll open on the header alone right away — the wheel closes and
   // compose appears instantly — then hand in the resolved body once it lands.
@@ -165,7 +168,7 @@ export function RowQuickActions({ emails, exportEmails = emails, actions, onRequ
   // What each action does on these rows, for runMessageAction. Read and star
   // act on the rows made the selection for the call (runScoped).
   const actionCtx = {
-    hasUnread, close: onClose,
+    hasUnread, close: onClose, deletesEverywhere: deletesEverywhere(deleteAction, facts),
     compose: openReply,
     replyTemplate: async (templateId) => {
       const template = templates.find(item => item.id === templateId);

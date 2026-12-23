@@ -177,3 +177,14 @@ describe('reading pane Delete everywhere', () => {
     expect(document.activeElement).toBe(opener);
   });
 });
+
+describe('the Delete key in the reading pane', () => {
+  it.each([['everywhere', () => describeReaderPurge({ server: true, vault: false, backup: false }, 1).title], ['trash', () => t('viewer.deleteEmail')]])('follows Delete set to %s', async (deleteAction, title) => {
+    useSettingsStore.setState({ deleteAction });
+    READERS.reader.show();
+    await settle();
+    await act(async () => { window.dispatchEvent(new Event('mail:delete-message', { cancelable: true })); });
+    expect(within(screen.getByRole('alertdialog')).getByText(title())).toBeTruthy();
+    useSettingsStore.setState({ deleteAction: 'trash' });
+  });
+});

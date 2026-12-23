@@ -293,7 +293,7 @@ row | single:archived | deleteServer
   actions.deleteEmailFromServer [5,{"accountId":"acct-a","mailboxOverride":"INBOX","originalSnapshot":{"accountId":"acct-a","mailbox":"INBOX","uid":5,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m5@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"server","staged":false}}}]
 row | single:archived | deleteEverywhere
   row.onClose []
-  row.requestDelete [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":1}","confirmLabel":"rowMenu.deleteServerVault"},{"desktopRows":["email:acct-a:INBOX:5"]}]
+  row.requestDelete [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":1}","confirmLabel":"rowMenu.deleteServerVault"},{"everywhere":true,"desktopRows":["email:acct-a:INBOX:5"]}]
   confirm [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":1}","confirmLabel":"rowMenu.deleteServerVault"},{}]
   mail.purgeSelectedEverywhere [{"scope":{"accountId":"acct-a","mailbox":"INBOX","spans":false,"keys":["acct-a:INBOX:5"],"targetHints":[{"accountId":"acct-a","mailbox":"INBOX","uid":5,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m5@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"server","staged":false}}]}}]
 row | single:archived | toggleRead
@@ -446,7 +446,7 @@ row | single:localOnly | delete
   actions.removeLocalEmails [[{"uid":7,"location":{"accountId":"acct-a","mailbox":"INBOX"}}]]
 row | single:localOnly | deleteEverywhere
   row.onClose []
-  row.requestDelete [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":1}","confirmLabel":"rowMenu.deleteVault"},{"desktopRows":["email:acct-a:INBOX:7"]}]
+  row.requestDelete [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":1}","confirmLabel":"rowMenu.deleteVault"},{"everywhere":true,"desktopRows":["email:acct-a:INBOX:7"]}]
   confirm [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":1}","confirmLabel":"rowMenu.deleteVault"},{}]
   mail.purgeSelectedEverywhere [{"scope":{"accountId":"acct-a","mailbox":"INBOX","spans":false,"keys":["acct-a:INBOX:7"],"targetHints":[{"accountId":"acct-a","mailbox":"INBOX","uid":7,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m7@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"local-only","staged":false}}]}}]
 row | single:localOnly | toggleRead
@@ -918,7 +918,7 @@ row | thread:archived+unarchived | deleteServer
   setDeleteUndo [[]]
 row | thread:archived+unarchived | deleteEverywhere
   row.onClose []
-  row.requestDelete [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":2}","confirmLabel":"rowMenu.deleteServerVault"},{"desktopRows":["email:acct-a:INBOX:5","email:acct-a:INBOX:2"]}]
+  row.requestDelete [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":2}","confirmLabel":"rowMenu.deleteServerVault"},{"everywhere":true,"desktopRows":["email:acct-a:INBOX:5","email:acct-a:INBOX:2"]}]
   confirm [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":2}","confirmLabel":"rowMenu.deleteServerVault"},{}]
   mail.purgeSelectedEverywhere [{"scope":{"accountId":"acct-a","mailbox":"INBOX","spans":false,"keys":["acct-a:INBOX:5","acct-a:INBOX:2"],"targetHints":[{"accountId":"acct-a","mailbox":"INBOX","uid":5,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m5@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"server","staged":false}},{"accountId":"acct-a","mailbox":"INBOX","uid":2,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m2@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"server","staged":false}}]}}]
 row | thread:archived+unarchived | toggleRead:markRead
@@ -1032,7 +1032,7 @@ row | thread:server+localOnly | unarchive
   actions.removeLocalEmails [[{"uid":7,"location":{"accountId":"acct-a","mailbox":"INBOX"}}]]
 row | thread:server+localOnly | deleteEverywhere
   row.onClose []
-  row.requestDelete [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":2}","confirmLabel":"rowMenu.deleteServerVault"},{"desktopRows":["email:acct-a:INBOX:2","email:acct-a:INBOX:7"]}]
+  row.requestDelete [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":2}","confirmLabel":"rowMenu.deleteServerVault"},{"everywhere":true,"desktopRows":["email:acct-a:INBOX:2","email:acct-a:INBOX:7"]}]
   confirm [{"title":"rowMenu.deletePermanently2","description":"custody.purgeNothingLeft{\"count\":2}","confirmLabel":"rowMenu.deleteServerVault"},{}]
   mail.purgeSelectedEverywhere [{"scope":{"accountId":"acct-a","mailbox":"INBOX","spans":false,"keys":["acct-a:INBOX:2","acct-a:INBOX:7"],"targetHints":[{"accountId":"acct-a","mailbox":"INBOX","uid":2,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m2@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"server","staged":false}},{"accountId":"acct-a","mailbox":"INBOX","uid":7,"nativeIdentity":null,"messageIdPresent":true,"messageId":"<m7@x.test>","graphId":null,"jmapId":null,"localIdentity":{"source":"local-only","staged":false}}]}}]
 row | thread:server+localOnly | toggleRead:markRead

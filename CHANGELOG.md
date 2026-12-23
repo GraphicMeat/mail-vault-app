@@ -159,6 +159,9 @@
 - Fixed: a PDF page shows a spinner until it is drawn, not a white sheet, and says so when it can't be shown.
 - Fixed: opening a message that MailVault was already downloading in the background downloaded it, with its attachments, a second time. Both now share one download.
 - Changed: a message you open stays on this computer for at least 24 hours, whatever its date, so its attachments open again without a new download. On Demand still keeps nothing.
+- Added: choose what Delete does in Settings > Mail preferences > Behavior > Deleting: move the email to Trash (as before), or delete it everywhere, from the server, your vault and your backup at once. The Delete button, a swipe and the Delete key all follow it, on desktop and phone.
+- Added: a setting for whether Delete everywhere asks first. It asks until you turn that off.
+- Fixed: Delete everywhere on a Microsoft 365 or Outlook account left the email in Deleted Items. It is now deleted for good.
 
 ## [2.28.1] - 2026-12-21
 

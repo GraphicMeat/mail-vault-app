@@ -58,13 +58,23 @@ export const MESSAGE_ACTIONS = Object.freeze({
 });
 
 /**
+ * Whether the plain Delete goes everywhere (Settings > Deleting, `deleteAction`)
+ * over a surface's `facts`. A vault-only folder's mail and the only copy keep
+ * their own delete: into the deleted-mail bin, and an unarchive that asks.
+ */
+export const deletesEverywhere = (deleteAction, facts) =>
+  deleteAction === 'everywhere' && !facts.localFolder && !facts.localOnly && !facts.readOnly;
+
+/**
  * Run `entry` (a quick-action entry: `{ action, params }`) on a surface's
  * `ctx`. Every operation is called with its arguments and then the `event`
- * that pressed the button. An action whose operation the surface does not
+ * that pressed the button. With `ctx.deletesEverywhere` the plain Delete runs
+ * Delete everywhere; Delete from server never does. An action whose operation the surface does not
  * offer does nothing, and closes nothing.
  */
 export async function runMessageAction(entry, ctx, event) {
-  const spec = MESSAGE_ACTIONS[entry?.action];
+  const everywhere = entry?.action === 'delete' && ctx.deletesEverywhere && ctx.deleteEverywhere;
+  const spec = MESSAGE_ACTIONS[everywhere ? 'deleteEverywhere' : entry?.action];
   if (!spec) return;
   const name = typeof spec.op === 'function' ? spec.op(ctx, entry) : spec.op;
   const op = ctx[name];

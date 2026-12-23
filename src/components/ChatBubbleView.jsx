@@ -484,6 +484,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
     const purgeScope = captureBulkScope([key], state, [scopedTarget]);
     setPendingConfirmation({
       desktopRows: [target],
+      everywhere: true,
       executor: () => purgeEverywhereReporting([key], { scope: purgeScope }),
       copy: { title: copy.title, description: copy.description, confirmLabel: copy.label },
     });

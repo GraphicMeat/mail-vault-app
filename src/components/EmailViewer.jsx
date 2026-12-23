@@ -75,6 +75,7 @@ import { FieldStrip } from './FieldStrip';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { useDeleteConfirmation, READER_CONFIRMING_ACTIONS } from '../hooks/useDeleteConfirmation';
 import { describeReaderPurge, describeReaderDelete } from '../utils/custodyCopy';
+import { deletesEverywhere } from '../utils/messageActions';
 import { serverDeleteDispositionOf } from '../utils/deleteDisposition';
 import { applyFlagToKeys } from '../services/workflows/messageMutations';
 import { QuickReplyChips } from './email/QuickReplyChips';
@@ -386,6 +387,8 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
     if (!selectedEmail || loadingEmail) return false;
     if (selectedEmail.source === 'local-only' || selectedEmail._origin === 'local-only') {
       handleRemoveLocal(selectedEmail);
+    } else if (deletesEverywhere(useSettingsStore.getState().deleteAction, { localFolder: inLocalFolder(selectedEmail, useMailStore.getState()) })) {
+      handleDeleteEverywhere(selectedEmail);
     } else {
       handleDelete(selectedEmail);
     }
@@ -407,6 +410,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
     const purgeScope = captureBulkScope([purgeKey], state, [target]);
     setPendingDelete({
       desktopRows: [target],
+      everywhere: true,
       copy: { title: copy.title, description: copy.description, confirmLabel: copy.label },
       executor: async () => {
         const current = useMailStore.getState();

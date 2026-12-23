@@ -124,6 +124,9 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     ("markAsReadDelay", Kind::Int(0, 60), "3"),
     // Delete has its undo toast; no question first.
     ("confirmBeforeDelete", Kind::Bool, "false"),
+    // What the plain Delete does. Deleting everywhere has no undo, so it asks until told not to.
+    ("deleteAction", Kind::OneOf(&["trash", "everywhere"]), "\"trash\""),
+    ("confirmDeleteEverywhere", Kind::Bool, "true"),
     // After a delete the viewer opens the message below.
     ("afterDeleteSelect", Kind::OneOf(&["next", "previous", "nextUnread", "previousUnread", "none"]), "\"next\""),
     // Swiping left shows the trailing action (delete), swiping right the leading one (read).

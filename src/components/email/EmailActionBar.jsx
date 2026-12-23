@@ -16,7 +16,7 @@ import { useT } from '../../i18n/index.js';
 import { readerFacts, savedMailboxes } from '../../utils/quickActionFacts';
 import { describeQuickAction } from '../../utils/quickActionCatalog';
 import { exportEml } from '../../services/workflows/exportEml';
-import { runMessageAction } from '../../utils/messageActions';
+import { deletesEverywhere, runMessageAction } from '../../utils/messageActions';
 import { withNotSpam } from '../../utils/quickActions';
 import { NotSpamButton } from '../NotSpamButton';
 
@@ -34,6 +34,7 @@ export const EmailActionBar = memo(function EmailActionBar({
 }) {
   const t = useT();
   const display = useSettingsStore(s => s.actionButtonDisplay);
+  const deleteAction = useSettingsStore(s => s.deleteAction);
   const localLabels = useTagStore(s => s.tags) || EMPTY_ARRAY;
   const templates = useSettingsStore(s => s.emailTemplates) || EMPTY_ARRAY;
   const applyTag = useTagStore(s => s.applyTag);
@@ -59,7 +60,7 @@ export const EmailActionBar = memo(function EmailActionBar({
   // the handlers its host wired (a missing one does nothing).
   const call = (handler, ...args) => (handler ? () => handler(email, ...args) : undefined);
   const actionCtx = {
-    hasUnread: !read, flagged, starToggles: !hasExplicitStarModes,
+    hasUnread: !read, deletesEverywhere: deletesEverywhere(deleteAction, facts), flagged, starToggles: !hasExplicitStarModes,
     compose: mode => ({ reply: onReply, replyAll: onReplyAll, forward: onForward }[mode]?.(email)),
     replyTemplate: async (templateId) => {
       const template = templates.find(item => item.id === templateId);

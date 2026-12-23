@@ -3,7 +3,7 @@
 //
 // `values`: the settings by key (`refreshOnLaunch`, `refreshInterval`, `lastRefreshTime`,
 // `autoDownloadAttachments`, `attachmentReminder`, `sendDelay`, `markAsReadMode`, `markAsReadDelay`,
-// `trackpadSwipeEnabled`, `swipeLeftAction`, `swipeRightAction`, `confirmBeforeDelete`,
+// `trackpadSwipeEnabled`, `swipeLeftAction`, `swipeRightAction`, `confirmBeforeDelete`, `deleteAction`, `confirmDeleteEverywhere`,
 // `afterDeleteSelect`, `afterDeleteSameAccount`, `closeToTray`, `searchHistoryLimit`,
 // `filterHistoryPeriodDays`, `topFiltersLimit`); `onChange(key, value)` sets one.
 // `rows`: the optional parts this app has (`closeToTray`, `refreshInterval`, `search`).
@@ -50,6 +50,7 @@ export function BehaviorView({ values, onChange, rows = BEHAVIOR_ROWS, swipeActi
   const shown = new Set(rows);
   const {
     refreshInterval, refreshOnLaunch, lastRefreshTime, markAsReadMode, markAsReadDelay, confirmBeforeDelete,
+    deleteAction, confirmDeleteEverywhere,
     afterDeleteSelect, afterDeleteSameAccount, trackpadSwipeEnabled, swipeLeftAction, swipeRightAction,
     autoDownloadAttachments, attachmentReminder, searchHistoryLimit, filterHistoryPeriodDays, topFiltersLimit,
     sendDelay, closeToTray,
@@ -338,6 +339,28 @@ export function BehaviorView({ values, onChange, rows = BEHAVIOR_ROWS, swipeActi
 
         <div className="mb-6">
           <label className="block text-sm font-medium text-mail-text mb-2">
+            {t('settings.behavior.deleteAction')}
+          </label>
+          <select aria-label={t('settings.behavior.deleteAction')}
+            data-testid="delete-action-select"
+            value={deleteAction}
+            onChange={(e) => onChange('deleteAction', e.target.value)}
+            className="w-full px-4 py-2.5 bg-mail-bg border border-mail-border rounded-lg
+                      text-mail-text focus:border-mail-accent transition-all
+                      cursor-pointer"
+          >
+            <option value="trash">{t('settings.backup.abd.setup.howTrash')}</option>
+            <option value="everywhere">{t('rowMenu.deleteEverywhere')}</option>
+          </select>
+          <p className="text-xs text-mail-text-muted mt-1">
+            {deleteAction === 'everywhere'
+              ? t('settings.behavior.deleteActionEverywhereHint')
+              : t('custody.deleteMovesToTrashOrGone')}
+          </p>
+        </div>
+
+        <div className="mb-6">
+          <label className="block text-sm font-medium text-mail-text mb-2">
             {t('settings.behavior.confirmBeforeDelete')}
           </label>
           <select aria-label={t('settings.behavior.confirmBeforeDelete')}
@@ -356,6 +379,28 @@ export function BehaviorView({ values, onChange, rows = BEHAVIOR_ROWS, swipeActi
               ? t('settings.behavior.confirmDeleteAskHint')
               : t('settings.behavior.confirmDeleteSkipHint')}
           </p>
+        </div>
+
+        <div className="mb-6">
+          <label className="block text-sm font-medium text-mail-text mb-2">
+            {t('settings.behavior.confirmDeleteEverywhere')}
+          </label>
+          <select aria-label={t('settings.behavior.confirmDeleteEverywhere')}
+            data-testid="confirm-delete-everywhere-select"
+            value={confirmDeleteEverywhere ? 'ask' : 'skip'}
+            onChange={(e) => onChange('confirmDeleteEverywhere', e.target.value === 'ask')}
+            className="w-full px-4 py-2.5 bg-mail-bg border border-mail-border rounded-lg
+                      text-mail-text focus:border-mail-accent transition-all
+                      cursor-pointer"
+          >
+            <option value="ask">{t('settings.behavior.confirmDeleteAsk')}</option>
+            <option value="skip">{t('settings.behavior.confirmDeleteSkip')}</option>
+          </select>
+          {!confirmDeleteEverywhere && (
+            <p className="text-xs text-mail-text-muted mt-1">
+              {t('settings.behavior.confirmDeleteEverywhereSkipHint')}
+            </p>
+          )}
         </div>
 
         <p className="text-sm text-mail-text-muted mb-4">

@@ -118,6 +118,7 @@ fn prefs_follow_system_theme_with_blue_palette() {
     assert_eq!(p["palette"], "blue");
     assert_eq!(p["markAsReadMode"], "auto");
     assert_eq!(p["confirmBeforeDelete"], false);
+    assert_eq!((p["deleteAction"].clone(), p["confirmDeleteEverywhere"].clone()), (json!("trash"), json!(true)));
     assert_eq!(p["afterDeleteSelect"], "next");
     assert_eq!((p["swipeLeftAction"].clone(), p["swipeRightAction"].clone()), (json!("delete"), json!("toggleRead")));
     assert_eq!(p["sendDelay"], 0);
@@ -225,6 +226,9 @@ fn prefs_set_checks_every_value_and_changes_nothing_on_a_refusal() {
     assert!(e.set_setting("palette", "neon").is_err());
     e.set_setting("palette", "graphite").unwrap();
     e.set_setting("confirmBeforeDelete", "true").unwrap();
+    assert!(e.set_setting("deleteAction", "sometimes").is_err());
+    e.set_setting("deleteAction", "everywhere").unwrap();
+    assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap()["deleteAction"], "everywhere");
     let p = e.rpc("mobile.prefs.get", json!({})).unwrap();
     assert_eq!((p["palette"].clone(), p["confirmBeforeDelete"].clone()), (json!("graphite"), json!(true)));
 }

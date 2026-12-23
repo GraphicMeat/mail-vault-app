@@ -267,6 +267,22 @@ describe('SelectionActionBar delete confirmation', () => {
     expect(useMailStoreMock.getState().purgeSelectedEverywhere).not.toHaveBeenCalled();
   });
 
+  // Settings > Deleting. The key follows it like the button does, for mail only the server holds too.
+  it.each([['everywhere', 'purgeSelectedEverywhere', 'deleteSelectedFromServer'], ['trash', 'deleteSelectedFromServer', 'purgeSelectedEverywhere']])('the Delete key with Delete set to %s calls %s', async (deleteAction, called, other) => {
+    useMailStoreMock.setState({ backedUpKeys: new Set() });
+    useSettingsStore.setState({ deleteAction });
+    try {
+      render(<SelectionActionBar />);
+      const onCancel = vi.fn();
+      act(() => { window.dispatchEvent(new CustomEvent('mail:delete-selection', { cancelable: true, detail: { onCancel } })); });
+      const dialog = screen.getByRole('alertdialog');
+      fireEvent.click([...dialog.querySelectorAll('button')].at(-1));
+      await waitFor(() => expect(useMailStoreMock.getState()[called]).toHaveBeenCalledTimes(1));
+      expect(useMailStoreMock.getState()[other]).not.toHaveBeenCalled();
+      expect(onCancel).not.toHaveBeenCalled();
+    } finally { useSettingsStore.setState({ deleteAction: 'trash' }); }
+  });
+
   // Cancel deletes nothing. (Focus return is not checked here: this file's
   // motion double mints a new component per render, so the bar remounts and
   // the trigger it noted is gone.)

@@ -357,7 +357,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
               if (!purge) return;
               const key = selectionKey(target, useMailStore.getState());
               const purgeScope = captureBulkScope([key], useMailStore.getState(), [target]);
-              setPendingDelete({ executor: () => purgeEverywhereReporting([key], { scope: purgeScope }), copy: { title: purge.title, description: purge.description, confirmLabel: purge.label } });
+              setPendingDelete({ everywhere: true, executor: () => purgeEverywhereReporting([key], { scope: purgeScope }), copy: { title: purge.title, description: purge.description, confirmLabel: purge.label } });
             } : null}
             onExport={target => useExportStore.getState().openExport({ messages: [target] })}
             onToggleEmailTheme={() => setThemeOverride(isDark ? 'light' : 'dark')}

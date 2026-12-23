@@ -1860,7 +1860,11 @@ impl MailPorts {
             let now=self.identity(&t.group()).await?.0;
             if !identity.matches(&now,&[t.uid]) { return Err("errors.bulkIdentityChanged".into()); }
             let token=config.access_token.as_deref().ok_or("errors.bulkAccountUnavailable")?;
-            return mailvault_core::graph::GraphClient::new(token).delete_message(id).await;
+            // Not `delete_message`: that only moves it to Deleted Items. Already gone is what was asked for.
+            return match mailvault_core::graph::GraphClient::new(token).permanent_delete(id).await {
+                Err(e) if e.contains("failed (404)")&&e.contains("ErrorItemNotFound")=>Ok(()),
+                done=>done,
+            };
         }
         let (_,deleted)=archive::delete_provider_only(&self.state,t.account_id.clone(),config,t.mailbox.clone(),vec![t.uid],cancel,Some(identity),self.owner.owner.clone()).await?;
         if deleted == [t.uid] { Ok(()) } else { Err("errors.bulkOperationFailed".into()) }
@@ -3725,8 +3729,8 @@ mod tests {
     #[tokio::test(flavor="multi_thread")]
     async fn bulk_purge_graph_uses_original_id_without_bin_and_refuses_uid_collision() {
         let _env=crate::credentials::test_env_lock().lock().unwrap_or_else(|e|e.into_inner());
-        for mode in ["success","collision","refused","missing-owner","missing-id"] {
-            let _graph=crate::handlers::graph::test_graph_mock_with(if mode=="collision" {vec![]}else if mode=="refused" {vec![(400,"refused".into())]}else{vec![(204,String::new())]});
+        for mode in ["success","already-gone","collision","refused","missing-owner","missing-id"] {
+            let _graph=crate::handlers::graph::test_graph_mock_with(if mode=="collision" {vec![]}else if mode=="already-gone" {vec![(404,json!({"error":{"code":"ErrorItemNotFound"}}).to_string())]}else if mode=="refused" {vec![(400,"refused".into())]}else{vec![(204,String::new())]});
             let dir=tempfile::tempdir().unwrap();let state=DaemonState::for_test(dir.path().into(),dir.path().into(),true);
             seed_selection(&state,"INBOX");seed_purge_file(&state,PURGE_RAW);
             let account=json!({"email":"graph@example.test","imapHost":"outlook.office365.com","authType":"oauth2","oauth2Transport":"graph","oauth2AccessToken":"test-token"});
@@ -3746,7 +3750,7 @@ mod tests {
             let pending=wait_drained(&state).await;
             // A row without its owner or provider id is proved by the ledger check
             // and the Message-ID before the server delete: removed everywhere.
-            let removed=matches!(mode,"success"|"missing-owner"|"missing-id");
+            let removed=matches!(mode,"success"|"already-gone"|"missing-owner"|"missing-id");
             assert_eq!(pending["result"]["deleted"],usize::from(removed),"{mode}: {pending}");
             assert_eq!(pending["result"]["failed"],usize::from(!removed),"{mode}: {pending}");
             assert!(pending["result"].get("keptLocal").is_none(),"{mode}: {pending}");
@@ -3754,7 +3758,7 @@ mod tests {
             assert_eq!(cur.join("7.eml").exists(),!removed,"{mode}");
             let requests=crate::handlers::graph::test_graph_requests();
             assert_eq!(requests.len(),usize::from(mode!="collision"),"{mode}");
-            assert!(requests.iter().all(|request|request.method=="DELETE"&&request.path.ends_with("/messages/graph-A")),"existing Deleted Items API only");
+            assert!(requests.iter().all(|request|request.method=="POST"&&request.path.ends_with("/messages/graph-A/permanentDelete")),"gone for good, not a move to Deleted Items");
             assert!(handle_request_for_test(&state,"deleted.list",json!({})).await.result.unwrap().as_array().unwrap().is_empty());
             assert!(mailvault_core::app_db::with(dir.path(),mailvault_core::app_db::ops::purge_items).unwrap().is_empty());
             assert_eq!(loads.load(Ordering::SeqCst),0,"fifth-action proof must not invoke a gate-held whole ledger read");

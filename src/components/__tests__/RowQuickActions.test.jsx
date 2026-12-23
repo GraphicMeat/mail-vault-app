@@ -410,6 +410,29 @@ describe('RowQuickActions', () => {
     expect(screen.queryByTestId('quick-action-deleteEverywhere')).toBeNull();
   });
 
+  it('Delete goes everywhere when Settings says so, also for a message only the server holds', async () => {
+    useSettingsStoreMock.setState({ deleteAction: 'everywhere' });
+    setActions(action('delete'));
+    const { actions, onRequestDelete } = renderActions({ emails: [email({ uid: 16 })] });
+    fireEvent.click(screen.getByTestId('quick-action-delete'));
+    const [confirm, copy, options] = onRequestDelete.mock.calls[0];
+    expect(copy).toMatchObject({ title: 'rowMenu.deletePermanently2', confirmLabel: 'rowMenu.deleteServer' });
+    expect(options).toMatchObject({ everywhere: true });
+    await confirm();
+    expect(useMailStoreMock.getState().purgeSelectedEverywhere).toHaveBeenCalledTimes(1);
+    expect(actions.deleteEmailFromServer).not.toHaveBeenCalled();
+  });
+
+  it('Delete from server stays that when Delete goes everywhere', async () => {
+    useSettingsStoreMock.setState({ deleteAction: 'everywhere' });
+    setActions(action('deleteServer'));
+    const { actions, onRequestDelete } = renderActions({ emails: [email({ uid: 16, isArchived: true })] });
+    fireEvent.click(screen.getByTestId('quick-action-deleteServer'));
+    await onRequestDelete.mock.calls[0][0]();
+    expect(actions.deleteEmailFromServer).toHaveBeenCalledTimes(1);
+    expect(useMailStoreMock.getState().purgeSelectedEverywhere).not.toHaveBeenCalled();
+  });
+
   it('keeps same-UID server deletes scoped to each account and mailbox', async () => {
     const first = email({ uid: 20, _accountId: ACCOUNT_A.id, _mailbox: 'INBOX' });
     const second = email({ uid: 20, _accountId: ACCOUNT_B.id, _mailbox: 'Sent' });
@@ -701,7 +724,8 @@ describe('RowQuickActions — a row in a folder kept on this computer', () => {
     expect(button('deleteServer').disabled).toBe(false);
   });
 
-  it.each(['delete', 'deleteServer'])('%s is a plain delete into the deleted bin, confirmed first', async name => {
+  it.each(['delete', 'deleteServer'])('%s is a plain delete into the deleted bin, confirmed first, whatever Delete does', async name => {
+    useSettingsStoreMock.setState({ deleteAction: 'everywhere' });
     setActions(action(name));
     const { actions, onRequestDelete } = renderActions({ emails: [localRow()] });
     const btn = button(name);

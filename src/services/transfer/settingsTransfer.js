@@ -20,7 +20,7 @@ export const GLOBAL_SETTINGS_ALLOWLIST = [
   'aiSettings', 'defaultSignatureEnabled', 'undoSendEnabled', 'undoSendDelay', 'sendDelay',
   'autoSaveDrafts', 'autoSaveInterval', 'spellcheckEnabled', 'composeContextVisible', 'composeContextSplit', 'closeToTray', 'composeOpenMode',
   'refreshInterval', 'refreshOnLaunch', 'badgeEnabled', 'badgeMode', 'markAsReadMode',
-  'markAsReadDelay', 'confirmBeforeDelete', 'afterDeleteSelect', 'afterDeleteSameAccount', 'trackpadSwipeEnabled', 'updateTrack',
+  'markAsReadDelay', 'confirmBeforeDelete', 'deleteAction', 'confirmDeleteEverywhere', 'afterDeleteSelect', 'afterDeleteSameAccount', 'trackpadSwipeEnabled', 'updateTrack',
   'autoDownloadAttachments', 'attachmentReminder', 'previewTextRecognition', 'layoutMode', 'viewStyle', 'emailListStyle', 'listPreviewLines', 'listDensity', 'accountRowMarks', 'folderIconStyle', 'emailListGrouping',
   'emailListView', 'listTimelineVisible', 'hideViewMail', 'hideViewMailViews', 'explorerGrouping', 'explorerDateDepth',
   'insightsPreferences', 'threadReaderLayout', 'threadSortOrder', 'threadMode',

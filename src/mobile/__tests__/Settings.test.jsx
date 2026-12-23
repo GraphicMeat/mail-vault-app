@@ -370,7 +370,8 @@ describe('Settings pages, as desktop lays them out', () => {
       t('settings.behavior.sendDelay'),
       t('settings.behavior.markEmailsRead'),
       t('mobile.prefs.swipeRows'), t('settings.behavior.swipe.left'), t('settings.behavior.swipe.right'),
-      t('settings.behavior.confirmBeforeDelete'), t('settings.behavior.whenAnEmailIsDeleted'), t('settings.behavior.afterDeleteSameAccount'),
+      t('settings.behavior.deleteAction'), t('settings.behavior.confirmBeforeDelete'), t('settings.behavior.confirmDeleteEverywhere'),
+      t('settings.behavior.whenAnEmailIsDeleted'), t('settings.behavior.afterDeleteSameAccount'),
     ]);
     // Remote content is a privacy choice on desktop (Privacy & security > Security); tracking
     // pixels have desktop's Tracking tab (a switch with Premium, the upsell without).

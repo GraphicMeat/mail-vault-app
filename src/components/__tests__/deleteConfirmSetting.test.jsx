@@ -22,7 +22,7 @@ const copy = { title: 'Delete from server?', description: 'It leaves the server.
 
 afterEach(() => {
   cleanup();
-  useSettingsStore.setState({ confirmBeforeDelete: true });
+  useSettingsStore.setState({ confirmBeforeDelete: true, confirmDeleteEverywhere: true });
 });
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -111,4 +111,32 @@ it('runs the pending onCancel on Cancel, not on the delete', async () => {
   await flush();
   expect(executor).toHaveBeenCalledTimes(1);
   expect(second.onCancel).not.toHaveBeenCalled();
+});
+
+// Delete everywhere has a choice of its own: neither setting speaks for the other.
+describe('confirmDeleteEverywhere', () => {
+  const pending = (executor) => ({ executor, copy: { ...copy, title: 'Delete everywhere?' }, everywhere: true });
+
+  it('is on by default, and skipping other deletes does not skip this one', async () => {
+    expect(useSettingsStore.getInitialState().confirmDeleteEverywhere).toBe(true);
+    useSettingsStore.setState({ confirmBeforeDelete: false });
+    const executor = vi.fn();
+    render(<DeleteConfirmModal pending={pending(executor)} onClose={vi.fn()} />);
+    await flush();
+    expect(screen.getByText('Delete everywhere?')).toBeTruthy();
+    expect(executor).not.toHaveBeenCalled();
+  });
+
+  it('off deletes everywhere on the click, while other deletes still ask', async () => {
+    useSettingsStore.setState({ confirmDeleteEverywhere: false });
+    const executor = vi.fn().mockResolvedValue(undefined);
+    const { rerender } = render(<DeleteConfirmModal pending={pending(executor)} onClose={vi.fn()} />);
+    await flush();
+    expect(executor).toHaveBeenCalledTimes(1);
+    const other = vi.fn();
+    rerender(<DeleteConfirmModal pending={{ executor: other, copy, confirmOptional: true }} onClose={vi.fn()} />);
+    await flush();
+    expect(screen.getByText('Delete from server?')).toBeTruthy();
+    expect(other).not.toHaveBeenCalled();
+  });
 });

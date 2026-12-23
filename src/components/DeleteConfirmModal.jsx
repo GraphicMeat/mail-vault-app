@@ -24,17 +24,20 @@ import { useT } from '../i18n/index.js';
  * a pending delete: one seam, and every delete verb obeys it by being routed
  * through this component at all. A pending opts IN with `confirmOptional`, so
  * a verb nobody tagged keeps asking — and only a delete the user can take back
- * is tagged. A purge destroys every copy and clears the undo; removing a
- * local-only copy destroys the only one. Neither has anything to give back, so
- * neither is skippable, whatever the setting says.
+ * is tagged; removing a local-only copy destroys the only one, so it always
+ * asks. A purge (`everywhere`) destroys every copy and clears the undo: it has a
+ * setting of its own, `confirmDeleteEverywhere`, and the general one never
+ * speaks for it.
  */
 export function DeleteConfirmModal({ pending, onClose }) {
   const t = useT();
   const descId = useId();
   const confirmBeforeDelete = useSettingsStore(s => s.confirmBeforeDelete);
+  const confirmDeleteEverywhere = useSettingsStore(s => s.confirmDeleteEverywhere);
   // `=== false`, not falsy: a store that has not answered yet (a stub, a
   // rehydrate in flight) must read as "ask", never as "delete on the click".
-  const skipConfirm = confirmBeforeDelete === false && !!pending?.confirmOptional;
+  const skipConfirm = pending?.everywhere ? confirmDeleteEverywhere === false
+    : confirmBeforeDelete === false && !!pending?.confirmOptional;
 
   // Cancel, Escape or a backdrop click: a review over a temporary selection puts it back.
   const confirmed = useRef(null);

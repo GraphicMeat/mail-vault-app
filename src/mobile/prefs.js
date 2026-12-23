@@ -15,6 +15,9 @@ export const PREF_DEFAULTS = Object.freeze({
   markAsReadMode: 'auto',
   markAsReadDelay: 3,
   confirmBeforeDelete: false,
+  // What the plain Delete does ('trash' | 'everywhere'), and whether deleting everywhere asks first.
+  deleteAction: 'trash',
+  confirmDeleteEverywhere: true,
   afterDeleteSelect: 'next',
   swipeLeftAction: 'delete',
   swipeRightAction: 'toggleRead',

@@ -613,9 +613,13 @@ export const useSettingsStore = create(
       settingsAdvanced: false,
 
       // Whether a delete asks first. Confirming is the default; turning it off
-      // deletes on the click. "Delete everywhere" always asks — it destroys
-      // every copy and clears the undo, so there is nothing left to take back.
+      // deletes on the click.
       confirmBeforeDelete: true,
+      // What the plain Delete (button, swipe, key) does: 'trash' moves the mail to
+      // Trash, 'everywhere' removes it from the server, the vault and the backup.
+      deleteAction: 'trash',
+      // Whether deleting everywhere asks first. Its own choice: nothing is left to take back.
+      confirmDeleteEverywhere: true,
 
       // What the reading pane shows after the open message is deleted.
       // 'none' closes it — the safe default, because the next message opens
@@ -1541,6 +1545,8 @@ export const useSettingsStore = create(
       // Mark as read settings
       setSettingsAdvanced: (on) => set({ settingsAdvanced: !!on }),
       setConfirmBeforeDelete: (confirm) => set({ confirmBeforeDelete: !!confirm }),
+      setDeleteAction: (action) => set({ deleteAction: action === 'everywhere' ? 'everywhere' : 'trash' }),
+      setConfirmDeleteEverywhere: (confirm) => set({ confirmDeleteEverywhere: !!confirm }),
       setMarkAsReadMode: (mode) => set({ markAsReadMode: mode }),
       setMarkAsReadDelay: (delay) => set({ markAsReadDelay: delay }),
       setAfterDeleteSelect: (mode) => set({ afterDeleteSelect: mode }),
@@ -1951,6 +1957,8 @@ export const useSettingsStore = create(
           markAsReadDelay: 3,
           settingsAdvanced: false,
           confirmBeforeDelete: true,
+          deleteAction: 'trash',
+          confirmDeleteEverywhere: true,
           afterDeleteSelect: 'none',
           afterDeleteSameAccount: false,
           deletedRetentionDays: 1,

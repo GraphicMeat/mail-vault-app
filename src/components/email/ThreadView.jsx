@@ -766,6 +766,7 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
     const purgeScope = captureBulkScope([key], state, [email]);
     setPendingDelete({
       desktopRows: [email],
+      everywhere: true,
       executor: () => purgeEverywhereReporting([key], { scope: purgeScope }),
       copy: { title: copy.title, description: copy.description, confirmLabel: copy.label },
     });

@@ -26,6 +26,7 @@ export function BehaviorSettings() {
   const settings = useSettingsStore();
   const {
     setRefreshInterval, setRefreshOnLaunch, setMarkAsReadMode, setMarkAsReadDelay, setConfirmBeforeDelete,
+    setDeleteAction, setConfirmDeleteEverywhere,
     setAfterDeleteSelect, setAfterDeleteSameAccount, setTrackpadSwipeEnabled, setSwipeAction,
     setAutoDownloadAttachments, setAttachmentReminder, billingProfile, setSearchHistoryLimit, searchHistory,
     clearSearchHistory, setFilterHistoryPeriodDays, setTopFiltersLimit, filterUsageHistory, clearFilterHistory,
@@ -34,6 +35,7 @@ export function BehaviorSettings() {
   const SETTERS = {
     refreshInterval: setRefreshInterval, refreshOnLaunch: setRefreshOnLaunch, markAsReadMode: setMarkAsReadMode,
     markAsReadDelay: setMarkAsReadDelay, confirmBeforeDelete: setConfirmBeforeDelete, afterDeleteSelect: setAfterDeleteSelect,
+    deleteAction: setDeleteAction, confirmDeleteEverywhere: setConfirmDeleteEverywhere,
     afterDeleteSameAccount: setAfterDeleteSameAccount, trackpadSwipeEnabled: setTrackpadSwipeEnabled,
     swipeLeftAction: value => setSwipeAction('left', value), swipeRightAction: value => setSwipeAction('right', value),
     autoDownloadAttachments: setAutoDownloadAttachments, attachmentReminder: setAttachmentReminder,
