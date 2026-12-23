@@ -361,6 +361,21 @@ impl Workflow {
                 }) && group.deleted.iter().all(|uid| attempted.contains(uid))
             })
     }
+    /// How far the current phase is, for the progress chip. A purge's
+    /// `completed_keys` counts what the server let go of, so its bar stood at
+    /// 100% while the vault and the backup were still being cleared.
+    pub fn phase_completed(&self) -> Option<usize> {
+        if self.intent.action() != Action::DeleteEverywhere { return None; }
+        let settled=|effect:PurgeEffect|!matches!(effect,PurgeEffect::Pending|PurgeEffect::Attempted);
+        // One that failed or was refused has no further step: it is not waited for.
+        let over=|t:&&PurgeTarget|t.refused || t.skipped || t.already_gone;
+        Some(self.purge_targets.iter().filter(|t| over(t) || match self.phase.as_str() {
+            "delete" => t.approved() || t.server==PurgeEffect::Failed,
+            "vault" => !t.approved() || settled(t.local),
+            "backup" => !t.approved() || matches!(t.local,PurgeEffect::Conflict|PurgeEffect::Pending|PurgeEffect::Attempted) || settled(t.mirror),
+            _ => t.proof.is_some(),
+        }).count())
+    }
     pub fn completed_keys(&self) -> Vec<serde_json::Value> {
         if self.intent.action() == Action::DeleteEverywhere {
             let approved: HashSet<_> = self.purge_targets.iter().filter(|t| (t.approved() && !(t.local_only() && t.local==PurgeEffect::Conflict)) || t.already_gone)

@@ -439,7 +439,10 @@ impl CheckpointSeed {
         raw["errors"] = json!(work.errors);
         let encoded = raw.to_string();
         let pending = Arc::new(Pending::parse(raw)?);
-        let snapshot = pending.snapshot(&work.status);
+        let mut snapshot = pending.snapshot(&work.status);
+        if let Some(completed) = work.phase_completed().filter(|_| matches!(work.status.as_str(), "starting" | "deleting")) {
+            snapshot["completed"] = json!(completed);
+        }
         Ok(PreparedCheckpoint {
             base: self.base,
             pending,

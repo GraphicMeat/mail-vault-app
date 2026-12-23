@@ -441,6 +441,7 @@
   {"name": "vault_search", "replySecs": 30},
   {"name": "vault_uid_sets", "replySecs": 120},
   {"name": "verify_archived_emails", "replySecs": 120},
+  {"name": "views.copies", "replySecs": null},
   {"name": "views.counts", "replySecs": null},
   {"name": "views.delete", "replySecs": null},
   {"name": "views.evaluate", "replySecs": null},

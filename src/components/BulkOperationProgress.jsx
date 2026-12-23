@@ -74,8 +74,13 @@ export function BulkOperationProgress({ operation, onCancel, onDismiss }) {
     ? ({ archive: 1, verify: 2, copy: 3, delete: 4 }[currentPhase] || 1)
     : currentPhase === 'delete' && type === 'archive_and_delete' ? 2 : 1;
 
+  // Everything counted, the run not closed yet: nothing is left to cancel.
+  const allCounted = isActive && total > 0 && completed >= total;
+  const lastPhase = type === 'delete_everywhere' ? ['vault', 'backup'].includes(currentPhase) : currentPhaseNum === totalPhases;
+  const finishing = allCounted && lastPhase;
+
   const PhaseIcon = PHASE_ICONS[currentPhase] || HardDrive;
-  const phaseLabel = PHASE_LABELS()[currentPhase] || 'Processing';
+  const phaseLabel = finishing ? t('bulk.progress.finishing') : PHASE_LABELS()[currentPhase] || 'Processing';
 
   // Thousands of messages leave the server here, and until now the whole
   // operation was silent to a screen reader — the bar is the only report it
@@ -157,7 +162,7 @@ export function BulkOperationProgress({ operation, onCancel, onDismiss }) {
                     ? t('bulk.progress.operationCancelled')
                     : isError
                       ? t('bulk.progress.operationFailed')
-                      : totalPhases > 1
+                      : totalPhases > 1 && !finishing
                         ? t('bulk.progress.phase', { currentPhaseNum, totalPhases, phaseLabel })
                         : phaseLabel}
               </span>
@@ -178,19 +183,19 @@ export function BulkOperationProgress({ operation, onCancel, onDismiss }) {
                   >
                     <Minimize2 size={14} className="text-mail-text-muted" />
                   </Button>
-                  <Button variant="ghost" size="xs" className="hover:bg-mail-border hover:text-mail-danger"
+                  {!finishing && <Button variant="ghost" size="xs" className="hover:bg-mail-border hover:text-mail-danger"
                     disabled={status === 'starting' || status === 'cancelling'}
                     onClick={() => setShowCancelConfirm(true)}
                   >
                     {t('common.cancel')}
-                  </Button>
+                  </Button>}
                 </>
               ) : null}
             </div>
           </div>
 
           {/* Cancel confirmation */}
-          {showCancelConfirm && (
+          {showCancelConfirm && isActive && !finishing && (
             <div className="px-4 py-3 bg-mail-danger/5 border-b border-mail-border">
               <p className="text-xs text-mail-text mb-2">{t('bulk.progress.cancelOperationAlreadyArchivedEmails')}</p>
               <div className="flex gap-2">

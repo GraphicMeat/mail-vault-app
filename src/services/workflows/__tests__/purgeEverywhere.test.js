@@ -9,6 +9,12 @@ vi.mock('../../BulkOperationManager.js', async (original) => ({
   ...(await original()),
   bulkOperationManager: { start: (...a) => native.start(...a) },
 }));
+const views = vi.hoisted(() => ({ otherCopies: vi.fn(), refreshOpenView: vi.fn() }));
+vi.mock('../../../stores/viewStore', () => ({
+  otherCopies: (...a) => views.otherCopies(...a),
+  scheduleViewCountsRefresh: () => {},
+  useViewStore: { getState: () => ({ refreshOpenView: views.refreshOpenView }) },
+}));
 import {
   ACCOUNT,
   prime,
@@ -86,6 +92,8 @@ function outcome(scope, fail = false) {
   };
 }
 beforeEach(() => {
+  views.otherCopies.mockReset().mockResolvedValue([]);
+  views.refreshOpenView.mockReset();
   native.start
     .mockReset()
     .mockImplementation(async ({ scope }) => outcome(scope));
@@ -113,6 +121,26 @@ it('starts once with original hints and leaves all mail decisions native', async
   expect(mockMaildirDeleteMany).not.toHaveBeenCalled();
   expect(mockBackupPurgeUids).not.toHaveBeenCalled();
   expect(mockSaveEmailHeaders).not.toHaveBeenCalled();
+});
+// "No copy will be left anywhere": a view lists a message once, by one of its
+// copies, and only that one was deleted. The others took its place in the list.
+it('takes the copies in other folders too, hidden at once and told as one message', async () => {
+  const copy = { uid: 40, _accountId: ACCOUNT.id, _mailbox: 'All', accountId: ACCOUNT.id, mailbox: 'All', messageId: 'm1@mock', source: 'local', identityPending: true };
+  views.otherCopies.mockResolvedValue([copy]);
+  let hidden;
+  native.start.mockImplementation(async ({ scope }) => {
+    hidden = [...useMailStore.getState().deleteTombstones].sort();
+    return outcome(scope);
+  });
+  const result = await purgeEverywhere([k(1)]);
+  expect(views.otherCopies).toHaveBeenCalledWith([{ accountId: ACCOUNT.id, mailbox: 'INBOX.Spam', uid: 1 }]);
+  expect(native.start.mock.calls[0][0].scope.keys).toEqual([k(1), k(40, 'All')]);
+  expect(native.start.mock.calls[0][0].messages).toBe(1);
+  expect(hidden).toEqual([`${ACCOUNT.id}|All|40`, `${ACCOUNT.id}|INBOX.Spam|1`]);
+  expect(mockQueueOp.mock.calls.map(([op]) => [op.mailbox, op.uids])).toEqual(expect.arrayContaining([['INBOX.Spam', [1]], ['All', [40]]]));
+  expect(result).toMatchObject({ deleted: 1, failed: 0 });
+  // The open view is run again when the job ends, without a switch away.
+  await vi.waitFor(() => expect(views.refreshOpenView).toHaveBeenCalled());
 });
 it('restores the exact refused optimistic row and lifts its tombstone', async () => {
   native.start.mockImplementation(async ({ scope }) => outcome(scope, true));

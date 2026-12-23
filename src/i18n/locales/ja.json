@@ -338,6 +338,7 @@
   "bulk.progress.downloading": "ダウンロード中",
   "bulk.progress.finishedFailedMessages": "{{errors}} 件失敗して完了。{{of}} 件。",
   "bulk.progress.finishedMessages": "完了。{{of}} 件。",
+  "bulk.progress.finishing": "完了処理中",
   "bulk.progress.messages": "{{phaseLabel}}、{{total}} 件中 {{milestone}}%。",
   "bulk.progress.operationCancelled": "操作を中止しました",
   "bulk.progress.operationComplete": "操作が完了しました",

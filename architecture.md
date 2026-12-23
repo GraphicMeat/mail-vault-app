@@ -718,6 +718,19 @@ account, on the index lock a click waits on. `views.counts` asks with
 foreground RPC; the app runs one `views.counts` at a time and shows skeleton
 rows while a view evaluates, never the folder behind it.
 
+A view lists **messages, not copies** (`SearchRequest::one_per_message`): a
+message in several folders of an account is one row, by a copy outside Trash and
+Spam, then one the vault holds, then the Inbox's. Badge, header, rows and
+members count the same thing. `views.evaluate` answers a page and a `cursor`
+(one offset per request) for the next; the list asks for it as it is scrolled
+(`viewStore.loadMore`), so the last message is always reachable, and shows no
+total once all are listed. Delete everywhere takes every copy: `views.copies`
+names the ones in other folders (Message-ID, sender, subject and date, and the
+body where both are held; never a local-only folder), the app hides them with
+the message and adds them to the run's scope, each proved like the rest. The
+phone's engine does the same in `mobile.actions.apply` for a `purge`. Downloaded
+mail in Trash or Spam is listed, header-only rows there are not.
+
 Two rules the definitions follow, both learned from bugs of the same shape:
 
 - **A starter stores no name.** "Needs reply" written into `views.name` would

@@ -232,6 +232,8 @@ export class BulkOperationManager {
     // A bulk run (archive or delete) reports in the list's corner panel; one
     // row's delete answers with its toast alone.
     panel = false,
+    // How many messages the scope's copies are of: progress counts those.
+    messages = null,
   }) {
     return this._run(
       'bulk.start',
@@ -243,7 +245,8 @@ export class BulkOperationManager {
       },
       onProgress,
       undefined,
-      panel
+      panel,
+      messages
     );
   }
   resume(pending, _account, onProgress) {
@@ -269,7 +272,7 @@ export class BulkOperationManager {
       true
     );
   }
-  async _run(command, params, onProgress, attached, panel = false) {
+  async _run(command, params, onProgress, attached, panel = false, messages = null) {
     if (this._owner) throw new Error(t('errors.operationRunning'));
     const hints = new Map();
     for (const hint of params.scope?.targetHints || []) {
@@ -287,6 +290,7 @@ export class BulkOperationManager {
       early: new Map(),
       onProgress,
       panel,
+      messages,
       finishing: false,
     };
     this._owner = owner;
@@ -338,9 +342,20 @@ export class BulkOperationManager {
   }
   _emit(owner, settled = false) {
     if (this._owner !== owner) return;
-    owner.onProgress?.({ ...this._operation });
+    const { total = 0, completed = 0 } = this._operation;
+    const shown =
+      owner.messages && total > owner.messages
+        ? {
+            total: owner.messages,
+            completed: Math.floor((completed * owner.messages) / total),
+          }
+        : null;
+    owner.onProgress?.({ ...this._operation, ...shown });
     for (const listener of this._subscribers)
-      listener({ ...this._operation }, { settled, panel: owner.panel });
+      listener(
+        { ...this._operation, ...shown },
+        { settled, panel: owner.panel }
+      );
   }
   _accept(owner, operation, inactive = true) {
     if (

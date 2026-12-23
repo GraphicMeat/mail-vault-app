@@ -161,6 +161,8 @@ function withKeptRows(rows) {
   });
   return kept.length ? [...rows, ...kept] : rows;
 }
+/// Rows a `views.evaluate` answers when it is not told how many.
+const PAGE = 500;
 /// The latest re-run of the open view (`refreshOpenView`); an older answer is dropped.
 let refreshRun = 0;
 
@@ -175,6 +177,32 @@ let hiddenNext = null;
 /// the view before it is dropped.
 let foldersGeneration = 0;
 
+/// The daemon's members (`views.rs` Member) as rows a selection or a delete
+/// snapshots: each with its whole identity, as the daemon stamped it.
+const memberRows = members => (members || [])
+  .filter(m => m?.accountId && m.mailbox && m.uid != null)
+  .map(m => ({
+    uid: m.uid, accountId: m.accountId, mailbox: m.mailbox, _accountId: m.accountId, _mailbox: m.mailbox,
+    messageId: m.messageId ?? null,
+    ...(m.source ? { source: m.source } : {}),
+    ...(m.nativeIdentity ? { nativeIdentity: m.nativeIdentity } : {}),
+    ...(m.identityPending === true ? { identityPending: true } : {}),
+    ...(m.localIdentity ? { localIdentity: m.localIdentity } : {}),
+  }));
+
+/// The copies these messages (`{ accountId, mailbox, uid }`) have in the other
+/// folders of their accounts, as `memberRows`: what a delete everywhere takes
+/// with them. Empty when the daemon cannot say.
+export async function otherCopies(messages) {
+  try {
+    const reply = await daemonCall('views.copies', { accounts: accountsPayload(), messages });
+    return memberRows(reply?.copies);
+  } catch (error) {
+    console.warn('[views] could not look up the other copies:', error?.message || error);
+    return [];
+  }
+}
+
 export const useViewStore = create((set, get) => ({
   views: [],
   /// View id → how many messages it holds, straight from the daemon. Never
@@ -185,6 +213,10 @@ export const useViewStore = create((set, get) => ({
   unreadCounts: {},
   /// How many messages the open view's last run found, past the rows shown.
   foundTotal: 0,
+  /// Where the rows on screen stop: what `views.evaluate` takes for the page
+  /// after them, or null when every message is listed.
+  moreCursor: null,
+  loadingMore: false,
   /// The folder a view was opened at without being asked (its Inbox), else
   /// null: the Unread filter leaves it for the whole view, which is what the
   /// view's badge counts, and comes back to it when turned off.
@@ -426,6 +458,7 @@ export const useViewStore = create((set, get) => ({
       stale: !!reply.stale,
       // The badge counts the whole view, never one folder of it.
       foundTotal: reply.total ?? rows.length,
+      moreCursor: reply.cursor ?? null,
       ...(typeof reply.total === 'number' && !targets && !unreadOnly() ? { counts: { ...state.counts, [id]: reply.total } } : {}),
     }));
     useSearchStore.getState().showRows(rows);
@@ -450,11 +483,16 @@ export const useViewStore = create((set, get) => ({
     // The folder the view opened at gives way to the whole view under the
     // Unread filter; one the user picked does not.
     const activeFolderKey = !homeFolderKey ? get().activeFolderKey : unreadOnly() ? null : (get().activeFolderKey ?? homeFolderKey);
+    // As far down as the list was scrolled to.
+    const listed = refilter ? 0 : useSearchStore.getState().searchResults.length;
     try {
       const targets = activeFolderKey ? viewFolders.find(folder => folder.key === activeFolderKey)?.targets : null;
       let reply;
       try {
-        reply = await daemonCall('views.evaluate', { viewId: id, accounts: accountsPayload(), ...onlyUnreadParam(), ...(targets ? { folder: targets } : {}) });
+        reply = await daemonCall('views.evaluate', {
+          viewId: id, accounts: accountsPayload(), ...onlyUnreadParam(), ...(targets ? { folder: targets } : {}),
+          ...(listed > PAGE ? { limit: listed } : {}),
+        });
       } catch (error) {
         console.warn('[views] could not run the open view again:', error?.message || error);
         return false;
@@ -475,7 +513,7 @@ export const useViewStore = create((set, get) => ({
         if (!current()) return false;
       }
       if (useSearchStore.getState().searchQuery?.trim()) return false;
-      set({ foundTotal: reply.total ?? rows.length, activeFolderKey });
+      set({ foundTotal: reply.total ?? rows.length, moreCursor: reply.cursor ?? null, activeFolderKey });
       useSearchStore.getState().showRows(rows);
       return true;
     } finally {
@@ -483,8 +521,42 @@ export const useViewStore = create((set, get) => ({
     }
   },
 
+  /// The open view's next page, under the rows on screen. Dropped when the
+  /// view was opened or run again meanwhile. True when it added to the list.
+  loadMore: async () => {
+    const { activeViewId: id, activeFolderKey, viewFolders, moreCursor, loadingMore, loading } = get();
+    if (!id || !moreCursor || loadingMore || loading) return false;
+    if (useSearchStore.getState().searchQuery?.trim()) return false;
+    const [mine, run] = [runGeneration, refreshRun];
+    const targets = activeFolderKey ? viewFolders.find(folder => folder.key === activeFolderKey)?.targets : null;
+    set({ loadingMore: true });
+    try {
+      const reply = await daemonCall('views.evaluate', {
+        viewId: id, accounts: accountsPayload(), ...onlyUnreadParam(), ...(targets ? { folder: targets } : {}), cursor: moreCursor,
+      });
+      if (mine !== runGeneration || run !== refreshRun || get().moreCursor !== moreCursor || !reply?.available) return false;
+      const listed = useSearchStore.getState().searchResults;
+      const known = new Set(listed.map(emailKey));
+      const next = (reply.rows || []).filter(row => !known.has(emailKey(row)));
+      set({ moreCursor: reply.cursor ?? null, foundTotal: reply.total ?? get().foundTotal });
+      if (next.length) useSearchStore.getState().showRows([...listed, ...next]);
+      return true;
+    } catch (error) {
+      console.warn('[views] could not load more of the view:', error?.message || error);
+      return false;
+    } finally {
+      set({ loadingMore: false });
+    }
+  },
+
+  /// `count` messages of the open view were just deleted or moved: its total
+  /// drops with its rows, not when the view is next run.
+  messagesLeft: (count) => {
+    if (get().activeViewId && count > 0) set(state => ({ foundTotal: Math.max(0, state.foundTotal - count) }));
+  },
+
   /// Select every message the open view finds: what its badge counts, not
-  /// the rows the list renders (the newest 500). The daemon names each one
+  /// the rows the list renders (the pages loaded so far). The daemon names each one
   /// (`members`) with its Message-ID, so the selection's snapshots carry the
   /// evidence an action on a row never rendered needs. Resolves the number
   /// selected, or null when the view changed (or could not answer) first.
@@ -509,18 +581,7 @@ export const useViewStore = create((set, get) => ({
     // openView leaves it out of the rows, and the selection does too.
     // (searchStore.showRows, by the same `emailKey`)
     const tombstones = mail.deleteTombstones;
-    const rows = (reply.members || [])
-      .filter(m => m?.accountId && m.mailbox && m.uid != null)
-      // The member's whole identity, as the daemon stamped it on the row
-      // (`views.rs` Member): a tick on it snapshots what a delete proves.
-      .map(m => ({
-        uid: m.uid, accountId: m.accountId, mailbox: m.mailbox, _accountId: m.accountId, _mailbox: m.mailbox,
-        messageId: m.messageId ?? null,
-        ...(m.source ? { source: m.source } : {}),
-        ...(m.nativeIdentity ? { nativeIdentity: m.nativeIdentity } : {}),
-        ...(m.identityPending === true ? { identityPending: true } : {}),
-        ...(m.localIdentity ? { localIdentity: m.localIdentity } : {}),
-      }))
+    const rows = memberRows(reply.members)
       .filter(row => !tombstones?.size || !tombstones.has(emailKey(row)));
     mail.setSelection(rows.map(row => selectionKey(row, mail)), rows);
     return rows.length;
@@ -529,7 +590,7 @@ export const useViewStore = create((set, get) => ({
   closeView: () => {
     runGeneration += 1;
     foldersGeneration += 1;
-    set({ activeViewId: null, unavailableReason: null, stale: false, loading: false, viewFolders: [], activeFolderKey: null, homeFolderKey: null, refiltering: false });
+    set({ activeViewId: null, unavailableReason: null, stale: false, loading: false, viewFolders: [], activeFolderKey: null, homeFolderKey: null, refiltering: false, moreCursor: null });
     useSearchStore.getState().clearSearch();
   },
 

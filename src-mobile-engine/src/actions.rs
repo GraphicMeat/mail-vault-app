@@ -244,7 +244,51 @@ type Applied = (Option<i64>, usize, Vec<u32>);
 /// skipped: [uid]}`. Applies locally and journals in one write transaction the uids that have a
 /// row in the folder (the rest are `skipped`; with none left nothing is journaled), emits
 /// `mobile.folder.changed`, wakes replay.
+///
+/// A `purge` leaves no copy: the message's copies in the account's other folders are queued with it
+/// ([`other_copies`]), each folder an action of its own.
 pub(crate) fn apply(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let copies = match parse::<ApplyParams>(params.clone()) {
+        Ok(p) if Kind::parse(&p.kind) == Some(Kind::Purge) => other_copies(engine.shared(), &p).map_err(internal)?,
+        _ => Vec::new(),
+    };
+    let account = params["accountId"].clone();
+    let out = apply_in_folder(engine, params)?;
+    for (folder, uids) in copies {
+        for uids in uids.chunks(MAX_UIDS) {
+            if let Err(e) = apply_in_folder(engine, json!({ "accountId": account, "folder": folder, "uids": uids, "kind": "purge" })) {
+                eprintln!("[actions] purge: copies in another folder were not queued: {e:?}");
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The server's copies of these messages in the account's other folders, by folder. The sender
+/// writes the Message-ID, so a copy has to have the sender, subject and date too.
+fn other_copies(shared: &Shared, p: &ApplyParams) -> Result<Vec<(String, Vec<u32>)>, crate::db::EngineError> {
+    let Some(folder) = sync::folder_path(shared, &p.account_id, &p.folder)? else { return Ok(Vec::new()) };
+    let mut by_folder: std::collections::BTreeMap<String, Vec<u32>> = std::collections::BTreeMap::new();
+    let rows = shared.read(|c| {
+        let mut st = c.prepare(&format!(
+            "SELECT DISTINCT o.folder, o.uid FROM messages m JOIN messages o
+               ON o.account_id = m.account_id AND o.message_id = m.message_id AND o.folder <> m.folder
+              AND lower(o.from_address) = lower(m.from_address) AND o.subject = m.subject AND o.date_ms = m.date_ms
+             WHERE m.account_id = ?1 AND m.folder = ?2 AND m.uid IN ({}) AND trim(m.message_id, '<> ') <> ''
+               AND o.uid < {} AND COALESCE(o.local_deleted, 0) = 0",
+            sync::uid_list(&p.uids),
+            crate::archive::BASE
+        ))?;
+        let rows = st.query_map((&p.account_id, &folder), |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>();
+        rows
+    })?;
+    for (folder, uid) in rows {
+        by_folder.entry(folder).or_default().push(uid);
+    }
+    Ok(by_folder.into_iter().collect())
+}
+
+fn apply_in_folder(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: ApplyParams = parse(params)?;
     let kind = Kind::parse(&p.kind)
         .filter(|k| *k != Kind::Answered)

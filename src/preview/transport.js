@@ -90,12 +90,13 @@ export async function sentHeaders(accounts,accountMailboxes){
 // crosses the bridge. In particular never forward a desktop account object.
 // The shared view store expects one result set. Follow the engine's per-account
 // cursors before publishing, keeping the original location even for equal UIDs.
-async function evaluateView({accounts=[],viewId,def,limit,members,folder,onlyUnread}){
+// Whole engine pages: `cursor` names what comes after them.
+async function evaluateView({accounts=[],viewId,def,limit,members,folder,onlyUnread,cursor}){
   // Match the desktop window. Only an explicit Select All needs every ID.
   const windowSize=members?Infinity:(limit??500);
   const addresses=new Map(accounts.map(a=>[a.accountId,a.address]));
   // `folder`: a sidebar row's targets under the view, {accountId: path}.
-  const request={...(viewId?{viewId}:{def}),...(folder?{folder}:{}),...(onlyUnread?{onlyUnread}:{})};
+  const request={...(viewId?{viewId}:{def}),...(folder?{folder}:{}),...(onlyUnread?{onlyUnread}:{}),...(cursor?{cursor}:{})};
   const rows=[];
   let page,waiting=0;
   do {
@@ -105,13 +106,14 @@ async function evaluateView({accounts=[],viewId,def,limit,members,folder,onlyUnr
       const {accountId,folder}=row;
       if(hidden.has(rowId(accountId,folder,row.uid))){waiting++;continue}
       rows.push(members?{...row,mailbox:folder}:header(row,{id:accountId,email:addresses.get(accountId)},folder));
-      if(rows.length>=windowSize)break;
     }
     if(page.cursor && JSON.stringify(page.cursor)===JSON.stringify(request.cursor))
       throw new Error('View cursor did not advance');
     request.cursor=page.cursor;
   }while(page.cursor && rows.length<windowSize);
-  return {available:true,total:page.total-waiting,[members?'members':'rows']:rows};
+  // The editor's preview wants the first few and never the page after them.
+  if(!viewId && limit)rows.splice(limit);
+  return {available:true,total:page.total-waiting,cursor:page.cursor??null,[members?'members':'rows']:rows};
 }
 
 // ── The phone bridge ────────────────────────────────────────────────────────
@@ -629,6 +631,8 @@ export const DESKTOP_ONLY=[
   /^export_mbox_all$/,/^mail_import_/,/^search_index_/,/^fonts\./,/^keychain\./,/^policy\.vault_mailboxes$/,/^pipeline\./,
   /^start_restore$/,/^cancel_restore$/,/^verify_archived_emails$/,
   /^header_cache_month_histogram$/,/^get_folder_mappings$/,/^(list|count|delete)_local_folder/,/^ping$/,
+  // `mobile.actions.apply` takes a purged message's other copies itself.
+  /^views\.copies$/,
   // preview/workspace.js replaces performSearch; the desktop UI switches transport through the
   // shell command `accounts_switch_transport`, never this daemon method.
   /^mail_search_(start|cancel)$/,/^accounts\.switch_transport$/,

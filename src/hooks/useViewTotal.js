@@ -1,14 +1,10 @@
 import { useViewStore } from '../stores/viewStore';
 
 /// How many messages the open view holds, from the daemon (the rows on screen
-/// are one page), or undefined with no view open. Under the Unread filter it is
-/// what the view's unread run found; narrowed to one of its folders, that
-/// folder's count.
-export function useViewTotal(unreadOnly) {
-  return useViewStore(s => {
-    if (!s.activeViewId) return undefined;
-    if (unreadOnly) return s.foundTotal;
-    if (s.activeFolderKey) return s.viewFolders?.find(folder => folder.key === s.activeFolderKey)?.count;
-    return s.counts[s.activeViewId];
-  });
+/// are the pages scrolled to so far), or undefined with no view open or every
+/// row of it listed: then the rows are the count. The number the run that
+/// found the rows gave, whatever it was narrowed to (a folder, unread): a
+/// count asked for at another moment disagrees with them.
+export function useViewTotal() {
+  return useViewStore(s => (s.activeViewId && s.moreCursor ? s.foundTotal : undefined));
 }

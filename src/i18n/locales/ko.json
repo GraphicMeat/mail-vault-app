@@ -338,6 +338,7 @@
   "bulk.progress.downloading": "다운로드 중",
   "bulk.progress.finishedFailedMessages": "{{errors}}건 실패로 완료. {{of}}건.",
   "bulk.progress.finishedMessages": "완료. {{of}}건.",
+  "bulk.progress.finishing": "마무리 중",
   "bulk.progress.messages": "{{phaseLabel}}, 전체 {{total}}건 중 {{milestone}}%.",
   "bulk.progress.operationCancelled": "작업이 취소됨",
   "bulk.progress.operationComplete": "작업 완료",

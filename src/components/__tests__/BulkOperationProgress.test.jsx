@@ -40,6 +40,21 @@ describe('BulkOperationProgress — the completion beat', () => {
     expect(mark.querySelector('svg')?.getAttribute('class')).toContain('text-mail-local');
   });
 
+  it('offers no Cancel, and names no step, once everything is counted', () => {
+    paint({ type: 'delete_everywhere', status: 'deleting', currentPhase: 'vault', completed: 99 });
+    expect(screen.getByText('Removing from your vault')).toBeTruthy();
+    expect(screen.getByText('Cancel')).toBeTruthy();
+    cleanup();
+    paint({ type: 'delete_everywhere', status: 'deleting', currentPhase: 'vault', completed: 100 });
+    expect(screen.queryByText('Removing from your vault')).toBeNull();
+    expect(screen.queryByText('Cancel')).toBeNull();
+    expect(screen.getByText('Finishing')).toBeTruthy();
+    cleanup();
+    // Downloaded, not deleted yet: that run can still be stopped.
+    paint({ type: 'archive_and_delete', status: 'archiving', currentPhase: 'archive', completed: 100 });
+    expect(screen.getByText('Cancel')).toBeTruthy();
+  });
+
   it('turns the panel edge emerald so the outcome reads from across the room', () => {
     const { container } = paint({ status: 'complete', completed: 100 });
     const panel = container.querySelector('.rounded-xl');

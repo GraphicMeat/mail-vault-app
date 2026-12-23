@@ -2329,8 +2329,12 @@ describe('a saved view drives the grouping', () => {
       Object.assign(search, { searchActive: true, searchResults: makeEmails(3) });
       act(() => {
         useMailStore.setState({ totalEmails: 4094 });
-        useViewStore.setState({ counts: { v1: 3 } });
+        useViewStore.setState({ moreCursor: [3], foundTotal: 9 });
       });
+      await settle();
+      expect(container.querySelector('[data-testid="email-list-count"]').textContent).toBe('3 of 9 emails');
+      // Every message listed: no total beside them, whatever a badge counted.
+      act(() => { useViewStore.setState({ moreCursor: null, counts: { v1: 9 } }); });
       await settle();
       expect(container.querySelector('[data-testid="email-list-count"]').textContent).toBe('3 emails');
     } finally {
@@ -2351,7 +2355,7 @@ describe('a saved view drives the grouping', () => {
     try {
       Object.assign(search, { searchActive: true, searchResults: rows });
       act(() => {
-        useViewStore.setState({ counts: { v1: 57 }, foundTotal: 3 });
+        useViewStore.setState({ counts: { v1: 57 }, moreCursor: [3], foundTotal: 3 });
         useMailStore.setState({ unreadOnly: true, unreadKeep: new Set([rows[0].uid, `acc1:INBOX:${rows[0].uid}`]) });
       });
       await settle();
@@ -2360,7 +2364,7 @@ describe('a saved view drives the grouping', () => {
     } finally {
       Object.assign(search, { searchActive: false, searchResults: [] });
       useMailStore.setState({ unreadOnly: false, unreadKeep: new Set() });
-      useViewStore.setState({ counts: {}, foundTotal: 0 });
+      useViewStore.setState({ counts: {}, moreCursor: null, foundTotal: 0 });
     }
   });
 

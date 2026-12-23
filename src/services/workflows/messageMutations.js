@@ -2310,22 +2310,30 @@ export async function markServerDeleted(accountId, mailbox, uid) {
 // And the badge beside each saved view: a read, a star, a delete or a move
 // can change what a view holds. The store asks the daemon once, a beat after
 // the last of a burst, so every path below can say so without waiting on it.
+let _viewStoreLoad = null;
+const _viewStore = () => (_viewStoreLoad ??= import('../../stores/viewStore'));
 function viewCountsStale() {
-  import('../../stores/viewStore')
+  _viewStore()
     .then(({ scheduleViewCountsRefresh }) => scheduleViewCountsRefresh())
     .catch(error => console.warn('[messageMutations] Could not count the saved views again:', error));
 }
+
+const _resultKey = ({ accountId, mailbox, uid }) => emailKey({ _accountId: accountId, _mailbox: mailbox, uid });
 
 export async function pruneSearchResults(copies) {
   if (!copies.length) return;
   const { useSearchStore } = await import('../../stores/searchStore');
   const search = useSearchStore.getState();
   if (!search.searchActive) return;
-  search.removeSearchResults(copies.map(({ accountId, mailbox, uid }) => emailKey({
-    _accountId: accountId,
-    _mailbox: mailbox,
-    uid,
-  })));
+  const listed = search.searchResults?.length ?? 0;
+  search.removeSearchResults(copies.map(_resultKey));
+  const left = listed - (useSearchStore.getState().searchResults?.length ?? 0);
+  // The open view's total goes with them. Not waited for: a delete's journal is next.
+  void _viewStore().then(({ useViewStore }) => {
+    const { moreCursor, messagesLeft } = useViewStore.getState();
+    // A view not listed to its end loses unlisted messages too (select all).
+    messagesLeft?.(moreCursor ? copies.length : left);
+  }).catch(() => {});
 }
 
 // ── selectionStillNames ──
@@ -3326,6 +3334,14 @@ function _purgeInTurn(run) {
   return turn;
 }
 
+// The other folder copies of the messages a purge names, as its hints.
+async function _otherCopyHints(hints) {
+  const named = new Set(hints.map(_targetId));
+  const { otherCopies } = await _viewStore();
+  const rows = await otherCopies(hints.map(({ accountId, mailbox, uid }) => ({ accountId, mailbox, uid })));
+  return rows.map(row => captureSelectionSnapshot(row, row.accountId, row.mailbox)).filter(hint => hint && !named.has(_targetId(hint)));
+}
+
 async function _nativePurge(originalScope, { onProgress, panel = originalScope.keys.length > 1 } = {}) {
   const store = nativePurgeStore;
   const get = () => store.getState();
@@ -3395,9 +3411,31 @@ async function _nativePurge(originalScope, { onProgress, panel = originalScope.k
   // cannot act on either, so those keep the restore-on-failure contract below.
   const hidden = _hideDeleted(store, targets, { keys: consumedKeys });
   await pruneSearchResults(targets.map(({ accountId, mailbox, uid }) => ({ accountId, mailbox, uid })));
-  const journal = _purgeJournal(targets.map(target => hintsById.get(_targetId(target))), live);
+  const journal = [];
   // Each entry's id names it to its own clear (another purge can share its arg).
-  const journalIds = await Promise.all(journal.map(entry => db.queueOp(entry)));
+  const journalIds = [];
+  const owe = async hints => {
+    const entries = _purgeJournal(hints, live);
+    journal.push(...entries);
+    journalIds.push(...await Promise.all(entries.map(entry => db.queueOp(entry))));
+  };
+  const owed = owe(targets.map(target => hintsById.get(_targetId(target))));
+  // No copy is left anywhere: the ones in other folders go in the same run,
+  // each proved like the rest, and hide with the message (a view lists the
+  // next copy of a message whose listed one went).
+  const messages = scope.keys.length;
+  const copies = await _otherCopyHints(scope.targetHints);
+  if (copies.length) {
+    scope = { ...scope, targetHints: [...scope.targetHints, ...copies],
+      keys: [...scope.keys, ...copies.map(hint => `${hint.accountId}:${hint.mailbox}:${hint.uid}`)] };
+    const more = copies.map(hint => ({ ...hint, tombstone: _targetId(hint) }));
+    for (const hint of copies) hintsById.set(_targetId(hint), hint);
+    targets.push(...more);
+    hidden.removed.push(..._hideDeleted(store, more).removed);
+    useSearchStore.getState().removeSearchResults(copies.map(_resultKey));
+  }
+  await owed;
+  await owe(copies);
   const journalled = new Set(journal.flatMap(entry => entry.uids.map(uid => _targetId({ ...entry, uid }))));
   // The rows stay hidden through every try. A target the daemon could not
   // finish (no proof, the server or local step not complete) or a run that
@@ -3415,7 +3453,7 @@ async function _nativePurge(originalScope, { onProgress, panel = originalScope.k
     try {
       operation = await _purgeInTurn(async () => {
         // A quiet retry of the leftovers does not bring the corner panel back.
-        const run = await bulkOperationManager.start({ type: 'delete_everywhere', scope: runScope, panel: panel && !retry,
+        const run = await bulkOperationManager.start({ type: 'delete_everywhere', scope: runScope, messages, panel: panel && !retry,
           onProgress: op => onProgress?.({ ...op, phase: op.currentPhase }) });
         // A row cached before native identity existed is refused as "needs resync":
         // sync its mailbox, re-prove the row and run once more rather than drop the delete.
@@ -3556,9 +3594,15 @@ async function _nativePurge(originalScope, { onProgress, panel = originalScope.k
   get().updateSortedEmails();
   // Refresh the view only if it still belongs to the frozen affected scopes.
   if (groups.has(JSON.stringify([get().activeAccountId, get().activeMailbox]))) await get().loadEmails();
+  // The open view is run again: what still matches it, and its total.
+  void _viewStore().then(({ useViewStore }) => useViewStore.getState().refreshOpenView?.()).catch(() => {});
+  viewCountsStale();
   if (failure && !queued.size) throw failure;
-  const settled = splitChangedOutcome(result || { deleted: 0, failed: scope.keys.length, queuedBackup: 0, needsResync: scope.keys.length },
+  const settled = splitChangedOutcome(result || { deleted: 0, failed: messages, queuedBackup: 0, needsResync: messages },
     scope.targetHints.map(hint => outcomes.get(originalTargetId(hint))));
+  // Told in messages: a copy that went with its message is not one more.
+  const extra = copies.filter(hint => _purgeLanded(outcomes.get(originalTargetId(hint)))).length;
+  settled.deleted = Math.max(0, (settled.deleted || 0) - extra);
   if (!queued.size) return settled;
   // A queued target is owed, not failed, and its resync is the queue's to
   // wait for: the toast counts both only over the targets that came back.
@@ -3566,7 +3610,7 @@ async function _nativePurge(originalScope, { onProgress, panel = originalScope.k
     ? [...queued.keys()].filter(id => outcomes.get(originalTargetId(hintsById.get(id)))?.needsResync).length
     : queued.size;
   return { ...settled, failed: Math.max(0, (settled.failed || 0) - queued.size),
-    needsResync: Math.max(0, (settled.needsResync || 0) - resyncQueued), queued: queued.size };
+    needsResync: Math.max(0, (settled.needsResync || 0) - resyncQueued), queued: Math.min(messages, queued.size) };
 }
 
 // One journal entry per (account, folder) of a purge, carrying the proof each

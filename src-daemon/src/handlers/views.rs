@@ -116,9 +116,12 @@ fn export_attachments(state: &Arc<DaemonState>, params: &Value, job: &mut Export
 
 fn run(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Value, String> {
     let reply = answer(state, method, params)?;
-    // A saved view on screen, not select-all (an action on what it selects)
-    // nor the editor's preview (a new question per keystroke).
-    let saved_view = params.get("viewId").is_some() && params.get("members").and_then(Value::as_bool) != Some(true);
+    // A saved view on screen, not select-all (an action on what it selects),
+    // the editor's preview (a new question per keystroke)
+    // nor a page further down the list.
+    let saved_view = params.get("viewId").is_some()
+        && params.get("members").and_then(Value::as_bool) != Some(true)
+        && params.get("cursor").is_none_or(Value::is_null);
     Ok(match method {
         "views.evaluate" if saved_view => remembered(state, method, params, reply),
         "views.folders" | "views.counts" | "views.hidden_members" => remembered(state, method, params, reply),
@@ -250,7 +253,17 @@ fn answer(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Valu
                     }
                 };
             }
-            evaluate(state, &def, &accounts, &keys, limit, folder.as_ref())
+            // `cursor`: the last reply's, for the page after it.
+            let cursor: Vec<usize> = optional_param(params, "cursor")?;
+            evaluate(state, &def, &accounts, &keys, limit, folder.as_ref(), &cursor)
+        }
+        // The other folder copies of these messages, for a delete that leaves
+        // none: `{ copies: [Member] }`.
+        "views.copies" => {
+            let accounts = accounts_of(state, params)?;
+            let messages: Vec<Message> =
+                serde_json::from_value(params.get("messages").cloned().unwrap_or(Value::Null)).map_err(|e| format!("messages: {e}"))?;
+            Ok(serde_json::json!({ "copies": copies_of(state, &accounts, &messages)? }))
         }
         // The folders an open view finds mail in, for the sidebar under it:
         // `{ available, folders: [{ key, role?, name, count, targets }] }`.
@@ -310,7 +323,7 @@ fn answer(state: &Arc<DaemonState>, method: &str, params: &Value) -> Result<Valu
                     counts.insert(view.id.clone(), serde_json::json!({ "total": total, "unread": unread }));
                     continue;
                 }
-                let reply = evaluate(state, &view.def, &accounts, per_view, 0, None)?;
+                let reply = evaluate(state, &view.def, &accounts, per_view, 0, None, &[])?;
                 // Zero is a claim about the mail. An index that cannot answer
                 // has not made it, so the whole reply is empty rather than a
                 // column of confident noughts.
@@ -792,33 +805,9 @@ fn members_of(
             let custody_ref = custody.as_ref().unwrap_or(&empty);
             for hit in &page.hits {
                 let is_archived = mailvault_core::message_store::flags_in_name(&hit.filename).iter().any(|f| f == "archived");
-                let mut row = serde_json::json!({ "uid": hit.uid, "isArchived": is_archived });
-                crate::handlers::mail_search::stamp_local_row(
-                    &mut row,
-                    &account.account_id,
-                    &hit.vault_dir,
-                    &account.known_mailboxes,
-                    false,
-                    custody_ref,
-                );
-                let field = |key: &str| row.get(key).cloned();
-                let mailbox = row.get("_mailbox").and_then(Value::as_str).unwrap_or_default().to_owned();
-                if seen.insert((account.account_id.clone(), mailbox.clone(), hit.uid)) {
-                    out.push(Member {
-                        account_id: account.account_id.clone(),
-                        mailbox,
-                        uid: hit.uid,
-                        message_id: hit.message_id.clone(),
-                        source: row.get("source").and_then(Value::as_str).unwrap_or("local").to_owned(),
-                        is_archived,
-                        server_deleted: field("serverDeleted"),
-                        server_absent: field("serverAbsent"),
-                        origin: field("_origin"),
-                        local_only_folder: row.get("_localOnlyFolder").and_then(Value::as_bool) == Some(true),
-                        native_identity: field("nativeIdentity"),
-                        identity_pending: row.get("identityPending").and_then(Value::as_bool) == Some(true),
-                        local_identity: field("localIdentity"),
-                    });
+                let member = member(account, &hit.vault_dir, hit.uid, hit.message_id.clone(), is_archived, custody_ref);
+                if seen.insert((account.account_id.clone(), member.mailbox.clone(), hit.uid)) {
+                    out.push(member);
                 }
             }
             if page.hits.len() < MAX_LIMIT {
@@ -828,6 +817,97 @@ fn members_of(
         }
     }
     Ok(Ok(out))
+}
+
+/// The member the vault holds as `uid` in `vault_dir`, stamped as its row is.
+fn member(account: &Account, vault_dir: &str, uid: u32, message_id: Option<String>, is_archived: bool, custody: &HashMap<(String, u32), Value>) -> Member {
+    let mut row = serde_json::json!({ "uid": uid, "isArchived": is_archived });
+    crate::handlers::mail_search::stamp_local_row(&mut row, &account.account_id, vault_dir, &account.known_mailboxes, false, custody);
+    let field = |key: &str| row.get(key).cloned();
+    Member {
+        account_id: account.account_id.clone(),
+        mailbox: row.get("_mailbox").and_then(Value::as_str).unwrap_or_default().to_owned(),
+        uid,
+        message_id,
+        source: row.get("source").and_then(Value::as_str).unwrap_or("local").to_owned(),
+        is_archived,
+        server_deleted: field("serverDeleted"),
+        server_absent: field("serverAbsent"),
+        origin: field("_origin"),
+        local_only_folder: row.get("_localOnlyFolder").and_then(Value::as_bool) == Some(true),
+        native_identity: field("nativeIdentity"),
+        identity_pending: row.get("identityPending").and_then(Value::as_bool) == Some(true),
+        local_identity: field("localIdentity"),
+    }
+}
+
+/// The copies of `messages` in the other folders of their accounts, by
+/// Message-ID. The sender writes that, so a copy has to have the message's
+/// sender, subject and date too, and its body where the vault holds both
+/// (`bulk_worker::same_message_headers`; Received lines differ between the
+/// Sent copy and the Inbox's of mail to oneself). A folder no server has is
+/// left out: its mail is the person's own archive.
+fn copies_of(state: &Arc<DaemonState>, accounts: &[Account], messages: &[Message]) -> Result<Vec<Member>, String> {
+    let index = &state.search_index;
+    let root = crate::handlers::common::vault_root(state).ok();
+    let body = |account: &str, mailbox: &str, uid: u32| -> Option<Vec<u8>> {
+        let raw = mailvault_core::message_store::read_raw(root.as_ref()?, account, mailbox, uid).ok()??;
+        let at = raw.windows(4).position(|w| w == b"\r\n\r\n").map(|at| at + 4).or_else(|| raw.windows(2).position(|w| w == b"\n\n").map(|at| at + 2))?;
+        Some(raw[at..].to_vec())
+    };
+    let mut seen: std::collections::HashSet<(String, String, u32)> =
+        messages.iter().map(|m| (m.account_id.clone(), m.mailbox.clone(), m.uid)).collect();
+    let mut groups: std::collections::BTreeMap<(&str, &str), Vec<u32>> = std::collections::BTreeMap::new();
+    for m in messages {
+        groups.entry((m.account_id.as_str(), m.mailbox.as_str())).or_default().push(m.uid);
+    }
+    let mut out = Vec::new();
+    for ((account_id, mailbox), uids) in groups {
+        let Some(account) = accounts.iter().find(|a| a.account_id == account_id) else { continue };
+        let row_mid = |row: &Value| row.get("messageId").and_then(Value::as_str).map(mailvault_core::maildir::normalize_message_id).filter(|id| !id.is_empty());
+        let originals: HashMap<String, Value> = crate::search_index::rows_reply(index, account_id, mailbox, &uids)
+            .into_iter()
+            .filter_map(|row| Some((row_mid(&row)?, row)))
+            .collect();
+        let ids: Vec<String> = crate::search_index::known_message_ids(index, account_id, mailbox, &uids)?.into_values().flatten().collect();
+        let dir = mailvault_core::search_index::text::vault_dir_name(mailbox);
+        let mut twins: std::collections::BTreeMap<String, Vec<(u32, String)>> = std::collections::BTreeMap::new();
+        for (dir, uid, id) in crate::search_index::message_id_twins(index, account_id, &dir, &ids)? {
+            twins.entry(dir).or_default().push((uid, id));
+        }
+        if twins.is_empty() {
+            continue;
+        }
+        let custody = crate::custody::read_account_entries(state, account_id)
+            .map(crate::handlers::mail_search::custody_by_vault_uid)
+            .unwrap_or_default();
+        for (dir, found) in twins {
+            let (folder, local_only, _) = crate::handlers::mail_search::mailbox_for_vault_dir(&dir, &account.known_mailboxes);
+            if local_only {
+                continue;
+            }
+            let uids: Vec<u32> = found.iter().map(|(uid, _)| *uid).collect();
+            for row in crate::search_index::rows_reply(index, account_id, &folder, &uids) {
+                let Some(uid) = row.get("uid").and_then(Value::as_u64).and_then(|uid| u32::try_from(uid).ok()) else { continue };
+                let Some(original) = row_mid(&row).and_then(|id| originals.get(&id)) else { continue };
+                if !crate::bulk_worker::same_message_headers(original, &row) {
+                    continue;
+                }
+                let held = original.get("uid").and_then(Value::as_u64).and_then(|uid| u32::try_from(uid).ok()).and_then(|uid| body(account_id, mailbox, uid));
+                if let (Some(a), Some(b)) = (held, body(account_id, &folder, uid)) {
+                    if a != b {
+                        tracing::info!("views: uid {uid} in {folder} has the Message-ID of another message");
+                        continue;
+                    }
+                }
+                if seen.insert((account_id.to_owned(), folder.clone(), uid)) {
+                    let id = found.iter().find(|(u, _)| *u == uid).map(|(_, id)| id.clone());
+                    out.push(member(account, &dir, uid, id, row.get("isArchived").and_then(Value::as_bool) == Some(true), &custody));
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Uids per custody lock hold in `hidden_members`.
@@ -1238,6 +1318,9 @@ fn folders(
     Ok(serde_json::json!({ "available": true, "folders": folders }))
 }
 
+/// One page of a view, newest first across its requests. `cursor`: how many
+/// hits of each request the pages before took (a stale one starts over); the
+/// reply's is null once every hit was listed.
 fn evaluate(
     state: &DaemonState,
     def: &ViewDef,
@@ -1245,24 +1328,40 @@ fn evaluate(
     keys: &HashMap<String, Vec<String>>,
     limit: usize,
     folder: Option<&Folder>,
+    cursor: &[usize],
 ) -> Result<Value, String> {
     let now = mailvault_core::clock::now_secs();
     let batches = view_batches(def, accounts, keys, now, folder);
-    let mut rows: Vec<Value> = Vec::new();
-    let mut total = 0u64;
-    for (mut request, group) in batches {
+    let mut offsets = if cursor.len() == batches.len() { cursor.to_vec() } else { vec![0; batches.len()] };
+    let mut totals: Vec<u64> = Vec::with_capacity(batches.len());
+    let mut hits: Vec<(usize, mailvault_core::search_index::query::SearchHit)> = Vec::new();
+    let mut needles: Vec<Vec<String>> = Vec::with_capacity(batches.len());
+    for (at, (request, _)) in batches.iter().enumerate() {
         // `views.counts` wants the totals and nothing else: no page, no row
         // JSON per view per account only to throw it away.
-        request.limit = Some(limit);
+        let request = SearchRequest { limit: Some(limit), offset: offsets[at], ..request.clone() };
         let page = match crate::search_index::search_page(&state.search_index, &request)? {
             // An index that cannot answer says so. An empty list would read as
             // "nothing matches this view", which is a different statement.
             Err(reason) => return Ok(serde_json::json!({ "available": false, "reason": reason, "rows": [] })),
             Ok(page) => page,
         };
-        total += page.total;
+        totals.push(page.total);
+        needles.push(page.needles);
+        hits.extend(page.hits.into_iter().map(|hit| (at, hit)));
+    }
+    // Newest first across every account, the way the list already reads.
+    hits.sort_by(|(_, a), (_, b)| b.date_utc.cmp(&a.date_utc).then(b.row_id.cmp(&a.row_id)));
+    hits.truncate(limit);
+    for (at, _) in &hits {
+        offsets[*at] += 1;
+    }
+    let order: HashMap<(String, String, u32), usize> =
+        hits.iter().enumerate().map(|(n, (_, hit))| ((hit.account_id.clone(), hit.vault_dir.clone(), hit.uid), n)).collect();
+    let mut rows: Vec<Value> = Vec::new();
+    for (at, (_, group)) in batches.iter().enumerate() {
         for account in group {
-            let hits: Vec<_> = page.hits.iter().filter(|hit| hit.account_id == account.account_id).cloned().collect();
+            let hits: Vec<_> = hits.iter().filter(|(of, hit)| *of == at && hit.account_id == account.account_id).map(|(_, hit)| hit.clone()).collect();
             // The custody read below walks every entry the account holds.
             if hits.is_empty() {
                 continue;
@@ -1270,7 +1369,7 @@ fn evaluate(
             let mut page = crate::search_index::assemble_rows(&mailvault_core::search_index::query::SearchPage {
                 hits,
                 total: 0,
-                needles: page.needles.clone(),
+                needles: needles[at].clone(),
             });
             // The same custody proof search reads: an archived copy the
             // server no longer holds is "local only" here too, not a row
@@ -1293,14 +1392,16 @@ fn evaluate(
             rows.append(&mut page);
         }
     }
-    // Newest first across every account, the way the list already reads.
-    // Cached key: re-parsing each date inside the comparator would run
-    // `dateparse` O(n log n) times.
+    let text = |row: &Value, key: &str| row.get(key).and_then(Value::as_str).unwrap_or("").to_owned();
     rows.sort_by_cached_key(|row| {
-        std::cmp::Reverse(row.get("date").and_then(Value::as_str).and_then(|d| mailparse::dateparse(d).ok()).unwrap_or(0))
+        let uid = row.get("uid").and_then(Value::as_u64).and_then(|uid| u32::try_from(uid).ok()).unwrap_or(0);
+        order.get(&(text(row, "_accountId"), text(row, "vaultDir"), uid)).copied().unwrap_or(usize::MAX)
     });
-    rows.truncate(limit);
-    Ok(serde_json::json!({ "available": true, "rows": rows, "total": total }))
+    // An empty page never points on, whatever the count says: the walk ends.
+    let more = !rows.is_empty() && offsets.iter().zip(&totals).any(|(taken, total)| (*taken as u64) < *total);
+    let total: u64 = totals.iter().sum();
+    let cursor = if more { serde_json::json!(offsets) } else { Value::Null };
+    Ok(serde_json::json!({ "available": true, "rows": rows, "total": total, "cursor": cursor }))
 }
 
 /// `views.senders`: the senders of what the view finds with its sender rules
@@ -1623,7 +1724,7 @@ mod tests {
 
     fn evaluate_def(s: &Arc<DaemonState>, def: &ViewDef, accounts: &Value) -> u64 {
         let accounts: Vec<Account> = serde_json::from_value(accounts.clone()).unwrap();
-        super::evaluate(s, def, &accounts, &HashMap::new(), 0, None).unwrap()["total"].as_u64().unwrap()
+        super::evaluate(s, def, &accounts, &HashMap::new(), 0, None, &[]).unwrap()["total"].as_u64().unwrap()
     }
 
     async fn evaluate(s: &Arc<DaemonState>, def: Value) -> Value {
@@ -1999,7 +2100,9 @@ mod tests {
             .unwrap();
         };
         let all = call(&s, "views.evaluate", json!({ "def": {}, "accounts": accounts })).await;
-        let rows = all["rows"].as_array().unwrap().clone();
+        let mut rows = all["rows"].as_array().unwrap().clone();
+        // One date for all of them: uid 5 is not the one left read.
+        rows.sort_by_key(|row| row["uid"] == 5);
         let place = |row: &Value| (row["_accountId"].as_str().unwrap().to_string(), row["_mailbox"].as_str().unwrap().to_string(), row["uid"].as_u64().unwrap() as u32);
         // All unread but the first; uid 5 is also kept out of the view.
         for row in &rows[1..] {
@@ -2098,6 +2201,102 @@ mod tests {
         let folders = call(&s, "views.folders", json!({ "viewId": "all", "accounts": accounts, "unread": true })).await;
         let counted: Vec<(u64, u64)> = folders["folders"].as_array().unwrap().iter().map(|f| (f["count"].as_u64().unwrap(), f["unread"].as_u64().unwrap())).collect();
         assert_eq!(counted, vec![(2, 1), (4, 3)], "{folders}");
+    }
+
+    /// A Gmail message sits in every label folder it has. A view lists it once,
+    /// by a copy outside Trash, and `views.copies` names the others, so a
+    /// delete everywhere takes them all. Another message that only claims the
+    /// same Message-ID is no copy, and a folder no server has is left out.
+    #[tokio::test]
+    async fn the_copies_of_a_message_are_named_in_every_folder() {
+        let s = st();
+        let conn = index_db::open(&s.data_dir).unwrap();
+        let p = mailvault_core::maildir::INFO_PREFIX;
+        let raw = |body: &str| format!("Message-ID: <one@x.test>\r\nReceived: {}\r\n\r\n{body}", uuid::Uuid::new_v4());
+        let put = |uid: u32, folder: &str, subject: &str, date: &str, id: &str| {
+            seed(&conn, uid, &format!("{uid}{p}S.eml"), subject, false, id);
+            conn.execute(
+                "UPDATE messages SET vault_dir = ?1, row_json = json_set(row_json, '$.date', ?3) WHERE uid = ?2 AND vault_dir = 'INBOX'",
+                rusqlite::params![mailvault_core::vault_dir::vault_dir_name(folder), uid, date],
+            )
+            .unwrap();
+        };
+        let file = |uid: u32, folder: &str, body: &str| {
+            let cur = mailvault_core::vault_files::cur_path(&s.data_dir, "a", folder);
+            std::fs::create_dir_all(&cur).unwrap();
+            std::fs::write(cur.join(format!("{uid}{p}S.eml")), raw(body)).unwrap();
+        };
+        let day = "Mon, 07 Sep 2026 10:00:00 +0000";
+        put(4, "[Gmail]/Trash", "One", day, "<one@x.test>");
+        put(5, "[Gmail]/All Mail", "One", day, "<one@x.test>");
+        put(6, "[Gmail]/Important", "One", day, "<one@x.test>");
+        put(7, "Forged", "Something else", day, "<one@x.test>");
+        put(8, "Tampered", "One", day, "<one@x.test>");
+        put(9, "Old import", "One", day, "<one@x.test>");
+        put(10, "[Gmail]/All Mail", "Two", day, "<two@x.test>");
+        put(1, "INBOX", "One", day, "<one@x.test>");
+        file(1, "INBOX", "hello");
+        file(4, "[Gmail]/Trash", "hello");
+        file(8, "Tampered", "not hello");
+        index_db::meta_set(&conn, index_db::FIRST_PASS_DONE, "1").unwrap();
+        *lock(&s.search_index.db) = Some(conn);
+        let accounts = json!([{ "accountId": "a", "address": "me@x.test",
+            "knownMailboxes": ["INBOX", "[Gmail]/Trash", "[Gmail]/All Mail", "[Gmail]/Important", "Forged", "Tampered"],
+            "specialUse": { "\\Trash": "[Gmail]/Trash" } }]);
+        let out = call(&s, "views.copies", json!({ "accounts": accounts, "messages": [
+            { "accountId": "a", "mailbox": "INBOX", "uid": 1 }, { "accountId": "a", "mailbox": "[Gmail]/All Mail", "uid": 10 }
+        ] })).await;
+        let mut found: Vec<(String, u64)> = out["copies"].as_array().unwrap().iter().map(|c| (c["mailbox"].as_str().unwrap().into(), c["uid"].as_u64().unwrap())).collect();
+        found.sort();
+        assert_eq!(found, vec![("[Gmail]/All Mail".into(), 5), ("[Gmail]/Important".into(), 6), ("[Gmail]/Trash".into(), 4)], "{out}");
+        assert!(out["copies"].as_array().unwrap().iter().all(|c| c["identityPending"] == true && c["messageId"] == "<one@x.test>"), "{out}");
+        // A copy that is in the call already is not named again.
+        let both = call(&s, "views.copies", json!({ "accounts": accounts, "messages": [
+            { "accountId": "a", "mailbox": "INBOX", "uid": 1 }, { "accountId": "a", "mailbox": "[Gmail]/Trash", "uid": 4 }
+        ] })).await;
+        assert_eq!(both["copies"].as_array().unwrap().len(), 2, "{both}");
+
+        // Listed by the Inbox's copy; with that gone, by one that is not in Trash.
+        let list = |accounts: Value| { let s = s.clone(); async move { call(&s, "views.evaluate", json!({ "def": {}, "accounts": accounts })).await } };
+        let mut without = accounts.clone();
+        without[0]["gone"] = json!({ "INBOX": [1] });
+        let one = |out: Value| {
+            assert_eq!(out["total"], 2, "{out}");
+            let rows = out["rows"].as_array().unwrap().clone();
+            assert_eq!(rows.len(), 2, "{out}");
+            rows.into_iter().find(|r| r["messageId"] == "<one@x.test>").unwrap()["_mailbox"].clone()
+        };
+        assert_eq!(one(list(accounts.clone()).await), "INBOX");
+        assert_ne!(one(list(without).await), "[Gmail]/Trash");
+    }
+
+    /// More mail than one page: the cursor walks a view over two requests to
+    /// its end, each message once, newest first, as many as its badge says.
+    #[tokio::test]
+    async fn a_view_is_listed_page_by_page_to_its_end() {
+        let s = st();
+        let conn = index_db::open(&s.data_dir).unwrap();
+        let p = mailvault_core::maildir::INFO_PREFIX;
+        for uid in 1..=1234u32 {
+            seed(&conn, uid, &format!("{uid}{p}S.eml"), "Bulk", false, &format!("<m{uid}@x.test>"));
+            conn.execute("UPDATE messages SET date_utc = ?1, account_id = ?2 WHERE uid = ?1", rusqlite::params![uid, if uid % 3 == 0 { "b" } else { "a" }]).unwrap();
+        }
+        index_db::meta_set(&conn, index_db::FIRST_PASS_DONE, "1").unwrap();
+        *lock(&s.search_index.db) = Some(conn);
+        // "Not from me" with two addresses: a request each.
+        let accounts = json!([{ "accountId": "a", "address": "me@x.test", "knownMailboxes": ["INBOX"] }, { "accountId": "b", "address": "you@x.test", "knownMailboxes": ["INBOX"] }]);
+        let (mut uids, mut cursor, mut pages) = (Vec::new(), Value::Null, 0);
+        loop {
+            let mut params = json!({ "def": { "notFromMe": true }, "accounts": accounts });
+            if !cursor.is_null() { params["cursor"] = cursor.clone(); }
+            let page = call(&s, "views.evaluate", params).await;
+            assert_eq!(page["total"], 1234);
+            uids.extend(page["rows"].as_array().unwrap().iter().map(|r| r["uid"].as_u64().unwrap()));
+            pages += 1;
+            cursor = page["cursor"].clone();
+            if cursor.is_null() || pages > 5 { break; }
+        }
+        assert_eq!((pages, uids), (3, (1..=1234).rev().collect::<Vec<u64>>()));
     }
 
     /// A count of zero is a claim about the mail. While the index cannot

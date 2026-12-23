@@ -96,8 +96,9 @@ pub struct SearchRequest {
     /// from `app.db`, the rows from here. `Some(empty)` matches nothing, which
     /// is what a tag nobody has used means.
     pub msg_keys: Option<Vec<String>>,
-    /// A message in several folders is found once per account: the copy that
-    /// was downloaded, of those the Inbox's, then the newest. What `unread`
+    /// A message in several folders is found once per account: a copy outside
+    /// Trash and Spam (`header_only_excluded`), of those one that was
+    /// downloaded, of those the Inbox's, then the newest. What `unread`
     /// asks is asked of that copy. For a caller that lists one row per message
     /// (`view_eval`). `member_keys` names every copy all the same.
     /// Daemon-side only: never read off an RPC's params.
@@ -687,11 +688,21 @@ fn message_clause(conn: &rusqlite::Connection, req: &SearchRequest, per_folder: 
     if !req.one_per_message {
         return where_clause(conn, req);
     }
-    let (copies, args, plan) = where_clause(conn, &SearchRequest { unread: None, ..req.clone() })?;
+    let (copies, found_args, plan) = where_clause(conn, &SearchRequest { unread: None, ..req.clone() })?;
+    let mut args = Vec::new();
+    let mut last = String::new();
+    if !req.header_only_excluded.is_empty() {
+        last = format!("({}), ", vec!["(m.account_id = ? AND m.vault_dir = ?)"; req.header_only_excluded.len()].join(" OR "));
+        for (account, mailbox) in &req.header_only_excluded {
+            args.push(Value::Text(account.clone()));
+            args.push(Value::Text(vault_dir_name(mailbox)));
+        }
+    }
+    args.extend(found_args);
     let folder = if per_folder { "m.vault_dir, " } else { "" };
     let mut clause = format!(
         "m.id IN (SELECT id FROM (SELECT m.id AS id, ROW_NUMBER() OVER (PARTITION BY m.account_id, {folder}{MSG_KEY_SQL} \
-         ORDER BY (m.size = 0 AND m.mtime_ns = {}), upper(m.vault_dir) <> 'INBOX', m.date_utc DESC, m.id DESC) AS copy \
+         ORDER BY {last}(m.size = 0 AND m.mtime_ns = {}), upper(m.vault_dir) <> 'INBOX', m.date_utc DESC, m.id DESC) AS copy \
          FROM messages m WHERE {copies}) WHERE copy = 1)",
         super::reconcile::EVICTED
     );

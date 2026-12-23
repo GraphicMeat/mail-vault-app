@@ -1,0 +1,88 @@
+// @vitest-environment jsdom
+// A view listed its newest 500 messages and no more, under a total nothing on
+// screen could reach ("415 of 445 loaded"), and after a delete it kept that
+// total while the deleted messages' copies in other folders took their place.
+import { beforeEach, expect, it, vi } from 'vitest';
+import { renderHook } from '@testing-library/react';
+
+const daemonCall = vi.hoisted(() => vi.fn());
+vi.mock('../../services/daemonClient', () => ({ daemonCall, DaemonError: class DaemonError extends Error {} }));
+
+const { useMailStore } = await import('../mailStore');
+const { useSearchStore } = await import('../searchStore');
+const { useViewStore, otherCopies, __resetViewCountsForTests } = await import('../viewStore');
+const { useViewTotal } = await import('../../hooks/useViewTotal');
+const { pruneSearchResults } = await import('../../services/workflows/messageMutations');
+
+const VIEW = { id: 'v1', name: 'GitHub', def: { query: 'github' } };
+const row = uid => ({
+  uid, _accountId: 'a', _mailbox: 'INBOX', subject: `m${uid}`, messageId: `<${uid}@x>`, date: new Date(Date.UTC(2026, 0, 1) + uid * 60_000).toISOString(), flags: [],
+});
+let held;
+const views = () => useViewStore.getState();
+const uids = () => useSearchStore.getState().searchResults.map(r => r.uid);
+const asked = () => daemonCall.mock.calls.filter(([method]) => method === 'views.evaluate').map(([, p]) => p);
+const header = () => renderHook(() => useViewTotal()).result.current;
+
+beforeEach(async () => {
+  held = Array.from({ length: 1234 }, (_, i) => row(1234 - i));
+  daemonCall.mockReset().mockImplementation(async (method, p) => {
+    const gone = new Set(p?.accounts?.[0]?.gone?.INBOX || []);
+    const listed = held.filter(r => !gone.has(r.uid));
+    if (method === 'views.counts') return { v1: listed.length };
+    if (method === 'views.folders') return { available: true, folders: [] };
+    if (method !== 'views.evaluate') return {};
+    const from = p.cursor?.[0] ?? 0;
+    const to = from + (p.limit ?? 500);
+    return { available: true, rows: listed.slice(from, to), total: listed.length, cursor: to < listed.length ? [to] : null };
+  });
+  __resetViewCountsForTests();
+  useMailStore.setState({ accounts: [{ id: 'a', email: 'me@x.test' }], activeAccountId: 'a', activeMailbox: 'INBOX',
+    unreadOnly: false, unreadKeep: new Set(), selectedEmailId: null, deleteTombstones: new Set(), _cancelSelection: () => {} });
+  useViewStore.setState({ views: [VIEW], counts: {}, unreadCounts: {}, activeViewId: null, activeFolderKey: null, viewFolders: [], unavailableReason: null, loading: false });
+  await views().openView(VIEW);
+});
+
+it('lists every message, a page at a time, and then has no total beside its rows', async () => {
+  expect([uids().length, header()]).toEqual([500, 1234]);
+  expect(await views().loadMore()).toBe(true);
+  expect([uids().length, header()]).toEqual([1000, 1234]);
+  await views().loadMore();
+  expect(uids()).toEqual(held.map(r => r.uid));
+  expect(header()).toBeUndefined();
+  expect(await views().loadMore()).toBe(false);
+});
+
+it('asks for one page at a time, and drops it when the view was run again', async () => {
+  const [first, second] = [views().loadMore(), views().loadMore()];
+  const again = views().refreshOpenView();
+  expect([await first, await second, await again]).toEqual([false, false, true]);
+  expect(uids()).toHaveLength(500);
+  expect(views().loadingMore).toBe(false);
+});
+
+it('runs again as far down as it was scrolled', async () => {
+  await views().loadMore();
+  await views().refreshOpenView();
+  expect(asked().at(-1).limit).toBe(1000);
+  expect(uids()).toHaveLength(1000);
+  await views().loadMore();
+  expect(uids()).toHaveLength(1234);
+});
+
+it('counts a deleted message off at once, listed or not', async () => {
+  // Select all names messages past the rows too.
+  const doomed = held.slice(0, 700).map(({ uid }) => ({ accountId: 'a', mailbox: 'INBOX', uid }));
+  await pruneSearchResults(doomed);
+  await vi.waitFor(() => expect([uids().length, views().foundTotal]).toEqual([0, 534]));
+});
+
+it('names the copies a message has in other folders', async () => {
+  daemonCall.mockResolvedValue({ copies: [{ accountId: 'a', mailbox: '[Gmail]/All Mail', uid: 9, messageId: '<1@x>', source: 'local', identityPending: true }] });
+  expect(await otherCopies([{ accountId: 'a', mailbox: 'INBOX', uid: 1 }])).toEqual([
+    expect.objectContaining({ _accountId: 'a', _mailbox: '[Gmail]/All Mail', uid: 9, messageId: '<1@x>', identityPending: true }),
+  ]);
+  expect(daemonCall).toHaveBeenLastCalledWith('views.copies', expect.objectContaining({ messages: [{ accountId: 'a', mailbox: 'INBOX', uid: 1 }] }));
+  daemonCall.mockRejectedValue(new Error('down'));
+  expect(await otherCopies([{ accountId: 'a', mailbox: 'INBOX', uid: 1 }])).toEqual([]);
+});

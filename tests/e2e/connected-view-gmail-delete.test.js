@@ -52,7 +52,6 @@ const COPIES = {
 const LISTED_ONLY = {
   trashedAll: { subject: T.trashed.subject, mailbox: GMAIL_ALL_MAIL, uid: T.trashed.allMailUid },
 };
-const ALL_COPIES = [...Object.values(COPIES), ...Object.values(LISTED_ONLY)];
 const LISTED = [COPIES.twinInbox, COPIES.allMailAll, COPIES.trashedInbox];
 
 describe('Delete everywhere from a view on a Gmail account', function () {
@@ -248,17 +247,17 @@ describe('Delete everywhere from a view on a Gmail account', function () {
 
   /**
    * One Delete everywhere of `copies` from the open view, with every check:
-   * the rows go at once, the toast never asks for a resync, `gone` (the copies
-   * that must leave the view, `copies` and their twins) stay gone after a
-   * fresh evaluation and a re-open, and the count drops by `gone.length`.
+   * the rows go at once, the toast never asks for a resync, the message stays
+   * gone after a fresh evaluation and a re-open, by any of its copies (`gone`:
+   * `copies` and their twins), and the header, the badge and the rows count the
+   * same messages without a view switch.
    */
   async function deleteEverywhere(copies, gone, why) {
     const countBefore = await daemonCount();
     const badgeBefore = await badge();
-    // Anti-vacuity: the view finds every copy before the delete (the daemon's
-    // rows: the list draws a Gmail message's copies as one row).
+    // Anti-vacuity: the view finds the message before the delete, once.
     const found = (await evaluate()).value?.rows || [];
-    for (const c of gone) expect(found.some((r) => same(r, c) && r._mailbox === c.mailbox)).toBe(true);
+    for (const c of copies) expect(found.filter((r) => r.subject === c.subject).map((r) => [r._mailbox, r.uid])).toEqual([[c.mailbox, c.uid]]);
     const before = await storeRows();
     console.log(`[view-gmail] ${why}: rows before ${JSON.stringify(before.filter((r) => copies.some((c) => same(r, c) && r.mailbox === c.mailbox)))}`);
 
@@ -279,7 +278,7 @@ describe('Delete everywhere from a view on a Gmail account', function () {
       evaluated = await evaluate();
       const rows = evaluated.value?.rows || [];
       return evaluated.ok && evaluated.value?.available === true
-        && gone.every((c) => !rows.some((r) => same(r, c) && r._mailbox === c.mailbox));
+        && gone.every((c) => !rows.some((r) => r.subject === c.subject));
     }, { timeout: 90_000, interval: 2000 }).catch(async () => {
       throw new Error(`${why}: the view still finds ${JSON.stringify((evaluated?.value?.rows || [])
         .filter((r) => (r.subject || '').startsWith(VIEW_TOKEN)).map((r) => [r.subject, r._mailbox, r.uid]))}; `
@@ -298,6 +297,10 @@ describe('Delete everywhere from a view on a Gmail account', function () {
     // Not back in the open view, nor after re-opening it.
     const after = await storeRows();
     for (const c of gone) expect(inStore(after, c)).toBe(false);
+    // The header is what the rows are: no "of" a number that is not there.
+    const header = await browser.execute(() => document.querySelector('[data-testid="email-list-count"]')?.textContent.trim());
+    expect(Number.parseInt(header, 10) || 0).toBe(after.length);
+    expect(header).not.toMatch(/\bof\b/);
     await openView();
     await browser.pause(1500);
     const reopened = await storeRows();
@@ -406,13 +409,13 @@ describe('Delete everywhere from a view on a Gmail account', function () {
     }
     let evaluated = null;
     const key = (c) => `${c.subject}|${c.mailbox}|${Number(c.uid)}`;
-    const wanted = ALL_COPIES.map(key).sort();
+    const wanted = LISTED.map(key).sort();
     await browser.waitUntil(async () => {
       evaluated = await evaluate();
       const held = (evaluated.value?.rows || []).map((r) => key({ subject: r.subject, mailbox: r._mailbox, uid: r.uid })).sort();
       return evaluated.ok && evaluated.value?.available === true && JSON.stringify(held) === JSON.stringify(wanted);
     }, { timeout: 180_000, interval: 2000 }).catch(() => {
-      throw new Error(`the view never held exactly the ${ALL_COPIES.length} copies (vault and listed): ${JSON.stringify(evaluated?.value?.rows?.map((r) => [r.subject, r._mailbox, r.uid]) ?? evaluated)}`);
+      throw new Error(`the view never held exactly its ${LISTED.length} messages, each once: ${JSON.stringify(evaluated?.value?.rows?.map((r) => [r.subject, r._mailbox, r.uid]) ?? evaluated)}`);
     });
 
     await reloadApp();
@@ -471,9 +474,7 @@ describe('Delete everywhere from a view on a Gmail account', function () {
     });
   });
 
-  // KNOWN RED (2026-11-30): right after the run the open view still holds one
-  // of the two copies though the daemon and server have none. Unskip with the fix.
-  it.skip('deletes an INBOX copy everywhere: its partly cached All Mail twin leaves the view for good', async function () {
+  it('deletes an INBOX copy everywhere: its partly cached All Mail twin leaves the view for good', async function () {
     await deleteEverywhere([COPIES.twinInbox], [COPIES.twinInbox, COPIES.twinAll], 'inbox copy with an all mail twin');
     let held = null;
     await browser.waitUntil(async () => {
@@ -506,7 +507,7 @@ describe('Delete everywhere from a view on a Gmail account', function () {
     expect(held.INBOX).toEqual([]);
     expect(held[GMAIL_TRASH].length).toBe(1);
 
-    await deleteEverywhere([COPIES.trashedInbox], [COPIES.trashedInbox], 'inbox copy already in trash');
+    await deleteEverywhere([COPIES.trashedInbox], [COPIES.trashedInbox, LISTED_ONLY.trashedAll], 'inbox copy already in trash');
     // Whether the Trash copy goes too is not asserted: logged for the record.
     console.log(`[view-gmail] server after the trashed delete: ${JSON.stringify(await serverHolds(T.trashed.subject))}`);
   });

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useMailStore } from '../../stores/mailStore';
 import { backfillTrackerVerdicts } from '../../services/rowVerdicts';
-import { currentListView } from '../../stores/viewStore';
+import { currentListView, useViewStore } from '../../stores/viewStore';
 import { useSearchStore } from '../../stores/searchStore';
 import { shouldPrefetch } from '../../services/cachePressure';
 
@@ -32,6 +32,18 @@ export function useListScrollEffects({ loading, rowCount, scrollContainerRef, ac
       return () => clearTimeout(timer);
     }
   }, [isExplorer, virtualizer, threadedDisplay.length, hasMoreEmails, loadingMore, searchActive, viewMode, loadMoreEmails]);
+
+  // A saved view pages on its own cursor. The explorer has no end to scroll
+  // to (its folders are built from the rows), so it asks for all of them.
+  const viewCursor = useViewStore(s => (s.activeViewId ? s.moreCursor : null));
+  useEffect(() => {
+    if (!searchActive || !viewCursor) return;
+    const last = virtualizer.getVirtualItems().at(-1);
+    if (isExplorer || (last ? last.index : 0) >= rowCount - 20) {
+      const timer = setTimeout(() => { void useViewStore.getState().loadMore(); }, 100);
+      return () => clearTimeout(timer);
+    }
+  }, [isExplorer, virtualizer, rowCount, searchActive, viewCursor]);
 
   // Tracker verdicts for rows nobody has opened. The scan needs a body and the
   // header cache has none, so the glyph used to appear only on messages that
@@ -75,6 +87,7 @@ export function useListScrollEffects({ loading, rowCount, scrollContainerRef, ac
       // double-entry via `loadingMore`.
       if (currentListView() !== 'explorer'
         && container.scrollTop + container.clientHeight >= container.scrollHeight - 20 * ROW_HEIGHT_DEFAULT) {
+        void useViewStore.getState().loadMore();
         const { hasMoreEmails, loadingMore, viewMode, loadMoreEmails } = useMailStore.getState();
         if (hasMoreEmails && !loadingMore && viewMode !== 'local' && !useSearchStore.getState().searchActive) {
           loadMoreEmails();

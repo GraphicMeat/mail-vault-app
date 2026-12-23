@@ -338,6 +338,7 @@
   "bulk.progress.downloading": "正在下载",
   "bulk.progress.finishedFailedMessages": "完成，{{errors}} 封失败。共 {{of}} 封。",
   "bulk.progress.finishedMessages": "完成。共 {{of}} 封。",
+  "bulk.progress.finishing": "正在完成",
   "bulk.progress.messages": "{{phaseLabel}}，共 {{total}} 封的 {{milestone}}%。",
   "bulk.progress.operationCancelled": "操作已取消",
   "bulk.progress.operationComplete": "操作已完成",

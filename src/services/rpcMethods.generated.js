@@ -442,6 +442,7 @@ export const RPC_METHODS = Object.freeze([
   "vault_search",
   "vault_uid_sets",
   "verify_archived_emails",
+  "views.copies",
   "views.counts",
   "views.delete",
   "views.evaluate",

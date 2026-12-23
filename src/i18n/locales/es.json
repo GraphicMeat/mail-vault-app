@@ -338,6 +338,7 @@
   "bulk.progress.downloading": "Descargando",
   "bulk.progress.finishedFailedMessages": "Finalizado con {{errors}} fallidos. {{of}} mensajes.",
   "bulk.progress.finishedMessages": "Finalizado. {{of}} mensajes.",
+  "bulk.progress.finishing": "Finalizando",
   "bulk.progress.messages": "{{phaseLabel}}, {{milestone}} % de {{total}} mensajes.",
   "bulk.progress.operationCancelled": "Operación cancelada",
   "bulk.progress.operationComplete": "Operación completada",

@@ -497,6 +497,33 @@ fn delete_moves_to_trash_then_purges_there() {
     assert!(f.uids("Trash").is_empty());
 }
 
+/// Delete everywhere leaves no copy: the ones in the account's other folders go with the message.
+/// A message that only claims its Message-ID (another subject) is no copy.
+#[test]
+fn a_purge_takes_the_copies_in_other_folders() {
+    let at = (now_ms() / DAY - 2) * DAY;
+    let copy = |uid: u32, of: u32, subject: &str| Message::new(uid, String::from_utf8(msg_at(of, subject, at).raw).unwrap()).with_internal_ms(at);
+    let server = MockImap::start(
+        Scenario::new()
+            .mailbox(mailbox("INBOX", &[], vec![copy(1, 1, "m1"), copy(2, 2, "m2")]))
+            .mailbox(mailbox("Work", &[], vec![copy(7, 1, "m1"), copy(8, 2, "m2")]))
+            .mailbox(mailbox("Other", &[], vec![copy(9, 1, "not m1")]))
+            .mailbox(mailbox("Trash", &["\\Trash"], vec![copy(5, 1, "m1")])),
+    );
+    let f = setup(&server);
+    for folder in [None, Some("Work"), Some("Other"), Some("Trash")] {
+        f.sync(folder);
+    }
+    f.apply("purge", "INBOX", &[1], None);
+    assert_eq!((f.uids("INBOX"), f.uids("Work"), f.uids("Other"), f.uids("Trash")), (vec![2], vec![8], vec![9], vec![]), "hidden at once, everywhere");
+    let left = |folder: &str| server.state().find(folder).unwrap().messages.iter().map(|m| m.uid).collect::<Vec<_>>();
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while !f.pending().is_empty() && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!((left("INBOX"), left("Work"), left("Other"), left("Trash")), (vec![2], vec![8], vec![9], vec![]));
+}
+
 /// A server without SPECIAL-USE: Trash is found by name, as core's delete finds it. A delete there
 /// is permanent, and the message does not come back on the next sync.
 #[test]

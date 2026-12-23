@@ -1410,7 +1410,7 @@ fn trash_folders(state:&Arc<DaemonState>,account_id:&str)->Vec<String> {
 }
 /// Whether two list rows are one message by the stable headers both hold:
 /// sender address, subject and sent date must be present on both and equal.
-fn same_message_headers(a:&Value,b:&Value)->bool {
+pub(crate) fn same_message_headers(a:&Value,b:&Value)->bool {
     let from=|r:&Value|r.pointer("/from/address").and_then(Value::as_str).map(|s|s.trim().to_lowercase()).filter(|s|!s.is_empty());
     let subject=|r:&Value|r.get("subject").and_then(Value::as_str).map(|s|s.trim().to_string());
     let date=|r:&Value|["date","sentAt","messageDate"].iter().find_map(|k|r.get(*k).and_then(Value::as_str).map(|s|s.trim().to_string()).filter(|s|!s.is_empty()));
