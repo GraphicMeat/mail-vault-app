@@ -973,6 +973,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
             onClick={handleOpenFullView}
             className="flex items-center gap-1 text-[10px] text-mail-text-muted hover:text-mail-accent-text"
             title={t('chat.bubble.openNewWindow')}
+            aria-label={t('chat.bubble.openNewWindow')}
           >
             <ExternalLink size={10} />
           </button>
@@ -980,6 +981,8 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
           {/* Quick reply button */}
           <button
             onClick={onReply}
+            aria-label={t('chat.bubble.reply')}
+            title={t('chat.bubble.reply')}
             className="flex items-center gap-1 text-[10px] text-mail-text-muted hover:text-mail-accent-text"
           >
             <Reply size={10} />

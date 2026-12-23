@@ -316,6 +316,12 @@
 :root[data-fold='closed']:not([data-rail]) #root:has(.compact-actions) {
   padding-right: var(--fold-edge);
 }
+/* Compose looks the same here as in the strip. */
+:root[data-fold] .compact-actions .compact-compose {
+  background: var(--fold-glass);
+  box-shadow: var(--fold-glass-edge);
+  color: var(--mail-text);
+}
 :root[data-fold='closed']:not([data-rail]) .compact-actions .compact-compose {
   position: fixed;
   right: 12px;

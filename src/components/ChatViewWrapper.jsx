@@ -12,6 +12,7 @@ import { useSettingsStore } from '../stores/settingsStore';
 import { viewOwnAddresses } from '../stores/slices/unifiedHelpers';
 import { useT, t  } from '../i18n/index.js';
 import { ReadDelayProgress } from './ReadDelayProgress';
+import { useFoldSplit } from '../ui/workspace/useNarrow';
 
 function ChatViewWrapperComponent({ onComposeReply, onOpenMail }) {
   const t = useT();
@@ -22,6 +23,8 @@ function ChatViewWrapperComponent({ onComposeReply, onOpenMail }) {
     useShallow(s => ({ emails: s.emails, localEmails: s.localEmails, sentEmails: s.sentEmails }))
   );
   const viewMode = useUiStore(s => s.viewMode);
+  // Where the mail view stands the reader beside the list, the people stay beside their mail.
+  const split = useFoldSplit();
 
   // Per-account navigation state: only store identifiers, not full objects
   // { accountId: { correspondentEmail: string, threadId: string } }
@@ -141,15 +144,21 @@ function ChatViewWrapperComponent({ onComposeReply, onOpenMail }) {
   return (
     <div data-testid="chat-view" className="flex-1 flex flex-col h-full min-h-0 overflow-hidden bg-mail-bg">
       <ReadDelayProgress />
+      <div className="flex flex-1 min-h-0">
+      {split && (
+        <div className="shrink-0 min-h-0 border-r border-mail-border" style={{ width: 'clamp(300px, 42%, 392px)' }}>
+          <ChatSenderList onSelectSender={handleSelectSender} onOpenMail={onOpenMail} />
+        </div>
+      )}
       <AnimatePresence mode="wait">
-        {currentView === 'senders' && (
+        {currentView === 'senders' && !split && (
           <motion.div
             key="senders"
             initial={{ x: -20, opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: -20, opacity: 0 }}
             transition={{ duration: 0.15 }}
-            className="flex-1 min-h-0 overflow-hidden"
+            className="flex-1 min-w-0 min-h-0 overflow-hidden"
           >
             <ChatSenderList onSelectSender={handleSelectSender} onOpenMail={onOpenMail} />
           </motion.div>
@@ -162,7 +171,7 @@ function ChatViewWrapperComponent({ onComposeReply, onOpenMail }) {
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: 20, opacity: 0 }}
             transition={{ duration: 0.15 }}
-            className="flex-1 min-h-0 overflow-hidden"
+            className="flex-1 min-w-0 min-h-0 overflow-hidden"
           >
             <ChatTopicsList
               correspondent={selectedCorrespondent}
@@ -180,7 +189,7 @@ function ChatViewWrapperComponent({ onComposeReply, onOpenMail }) {
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: 20, opacity: 0 }}
             transition={{ duration: 0.15 }}
-            className="flex-1 min-h-0 overflow-hidden"
+            className="flex-1 min-w-0 min-h-0 overflow-hidden"
           >
             <ChatBubbleView
               correspondent={selectedCorrespondent}
@@ -193,6 +202,7 @@ function ChatViewWrapperComponent({ onComposeReply, onOpenMail }) {
           </motion.div>
         )}
       </AnimatePresence>
+      </div>
     </div>
   );
 }
