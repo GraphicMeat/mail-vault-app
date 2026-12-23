@@ -41,6 +41,28 @@ it.each([
   expect(screen.queryByRole('listbox')).not.toBeNull();
 });
 
+// Fields > Copy fields from: React Aria reports the choice again as the field loses the focus, and
+// the first field ticked after it was cleared again.
+it('the account picker reports a choice once, not again as it is left', async () => {
+  const seen = [];
+  // The field names an account shorter than its row does.
+  const accounts = options.map((o) => ({ ...o, field: `${o.label}@x.test` }));
+  const Field = () => {
+    const [value, setValue] = useState('a');
+    return <><Combobox ariaLabel="From" value={value} options={accounts} onChange={(next) => { seen.push(next); setValue(next); }} /><textarea /></>;
+  };
+  const { container } = render(<Field />);
+  const input = screen.getByRole('combobox');
+  await act(async () => { input.focus(); });
+  await act(async () => { container.querySelector('textarea').focus(); });
+  expect(seen).toEqual([]);
+  await act(async () => { input.focus(); });
+  await act(async () => { fireEvent.change(input, { target: { value: 'Be' } }); });
+  fireEvent.click(screen.getByRole('option', { name: 'Ben' }));
+  await act(async () => { container.querySelector('textarea').focus(); });
+  expect(seen).toEqual(['b']);
+});
+
 // Auto Tags > From domain: a typed sender was dropped as the field lost focus.
 it('takes a typed value that is also in the list', async () => {
   const onChange = vi.fn();

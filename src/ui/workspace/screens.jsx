@@ -214,7 +214,8 @@ export const Combobox = function Combobox({
           }}
           onSelectionChange={(key) => {
             if (key != null && options[key]) {
-              onChange(options[key].value);
+              // Told again as the field is left: that is no new choice.
+              if (options[key].value !== value) onChange(options[key].value);
               setQuery(null);
             }
           }}

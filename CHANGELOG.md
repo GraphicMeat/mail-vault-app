@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- - Settings > Fields: the first field ticked after picking an account to copy from stays ticked.
 - - On a phone, reading, marking or deleting a mail from a view or a search changes its account's unread count at once, not after the next sync.
 - - On a phone the choices of a pop-up list, such as Security when adding an account, are tall enough for a finger.
 - On an iPhone on its side the mail list and the open mail stay clear of the Dynamic Island.
