@@ -922,6 +922,21 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
     const index = sortedEmails.findIndex(email => emailKey(email) === openKey);
     if (index >= 0) virtualizer.scrollToIndex(index, { align: 'start' });
   }, [threadId, threadSortOrder, measurementLayout, openKey, virtualizer]);
+  // On a phone the header scrolls up with the messages (preview/phone.css), so the list itself has
+  // nothing to scroll: the whole reader moves to the open message. Again after each render, as rows
+  // are measured and bodies come in above it, until the reader is touched.
+  const readerRef = useRef(null);
+  const touched = useRef(null);
+  const place = `${threadId} ${openKey} ${threadSortOrder}`;
+  useLayoutEffect(() => {
+    const reader = readerRef.current;
+    const list = scrollContainerRef.current;
+    if (touched.current === place || choosing || readerLayout === 'split' || !list || getComputedStyle(list).overflowY !== 'visible') return;
+    const index = sortedEmails.findIndex(email => emailKey(email) === openKey);
+    const row = index > 0 && list.querySelector(`[data-index="${index}"]`);
+    if (row) reader.scrollTop += row.getBoundingClientRect().top - reader.getBoundingClientRect().top;
+  });
+  const touch = () => { touched.current = place; };
 
   // Archive All acts on the part of the thread that lives in the folder on
   // screen — the same rule as the row's archive button (see threadRowMembers).
@@ -942,7 +957,8 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
   };
 
   return (
-    <div className="thread-reader flex-1 flex flex-col bg-mail-bg overflow-hidden min-h-0 min-w-0 h-full">
+    <div ref={readerRef} onPointerDownCapture={touch} onTouchStartCapture={touch} onWheelCapture={touch}
+      className="thread-reader flex-1 flex flex-col bg-mail-bg overflow-hidden min-h-0 min-w-0 h-full">
       {!readOnly && <ReadDelayProgress />}
       <ThreadHeader
         key={thread.threadId}

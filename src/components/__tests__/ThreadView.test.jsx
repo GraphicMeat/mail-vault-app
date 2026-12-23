@@ -179,3 +179,52 @@ describe('thread anchor (Go to mailbox)', () => {
     expect(expandedFlags()).toEqual(['false', 'true']);
   });
 });
+
+// On a phone the header scrolls with the messages (preview/phone.css): the list itself does not
+// scroll, so the virtualizer's own scroll moves nothing.
+describe('a thread that scrolls as one', () => {
+  const heights = { top: 154, row: 142 };
+  const outer = () => document.querySelector('.thread-reader');
+  function lay() {
+    const at = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
+      const index = this.dataset?.index;
+      const top = index === undefined ? 0 : heights.top + index * heights.row - (outer()?.scrollTop || 0);
+      return { top, bottom: top + heights.row, height: heights.row, left: 0, right: 0, width: 0 };
+    });
+    const style = document.createElement('style');
+    style.textContent = '.thread-reader { overflow-y: auto } .thread-reader-content > div { overflow-y: visible }';
+    document.head.append(style);
+    return () => { at.mockRestore(); style.remove(); };
+  }
+
+  it('comes up at the newest message, and stays there as the rows are measured', () => {
+    const undo = lay();
+    useSettingsStore.setState({ threadReaderLayout: 'timeline', threadSortOrder: 'oldest-first' });
+    const { rerender } = render(<ThreadView thread={thread} />);
+    expect(outer().scrollTop).toBe(154 + 142);
+    heights.row = 200;
+    rerender(<ThreadView thread={{ ...thread }} />);
+    expect(outer().scrollTop).toBe(154 + 200);
+    heights.row = 142;
+    undo();
+  });
+
+  it('leaves a thread the reader has touched where it is', () => {
+    const undo = lay();
+    useSettingsStore.setState({ threadReaderLayout: 'timeline', threadSortOrder: 'oldest-first' });
+    const { rerender } = render(<ThreadView thread={thread} />);
+    fireEvent.pointerDown(outer());
+    outer().scrollTop = 20;
+    rerender(<ThreadView thread={{ ...thread }} />);
+    expect(outer().scrollTop).toBe(20);
+    undo();
+  });
+
+  it('starts at the top when the newest message is the first', () => {
+    const undo = lay();
+    useSettingsStore.setState({ threadReaderLayout: 'timeline', threadSortOrder: 'newest-first' });
+    render(<ThreadView thread={thread} />);
+    expect(outer().scrollTop).toBe(0);
+    undo();
+  });
+});
