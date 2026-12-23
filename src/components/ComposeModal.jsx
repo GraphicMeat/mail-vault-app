@@ -80,7 +80,7 @@ function Copies({ children, hasRecipients }) {
   return RecipientCopies ? <RecipientCopies hasRecipients={hasRecipients}>{children}</RecipientCopies> : children;
 }
 
-export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initialData = null, templateBody = null, onClose, onLeave = onClose, closeAsked = false, onMinimize, onSaveState, onDetach, onAttach, detached = false, onContextVisibleChange, onDiscard, snapshotRef, onAddTemplate, onQueueSend, onSchedule, onUpgrade, onOpenAliases, onSend, onDraftCleanup, acknowledgePreparation, prepareSendCheck, finalizeSendCheck, invalidateSendCheck, sendInvalidationRef, preparedQuote = null }) {
+export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initialData = null, templateBody = null, onClose, onLeave = onClose, closeAsked = false, onMinimize, onSaveState, onDetach, onAttach, detached = false, onContextVisibleChange, onDiscard, snapshotRef, onAddTemplate, onQueueSend, onSchedule, onUpgrade, onOpenAliases, onSend, onDraftCleanup, acknowledgePreparation, prepareSendCheck, finalizeSendCheck, invalidateSendCheck, sendInvalidationRef, preparedQuote = null, leaving = false }) {
   // The phone has one screen: compose never pops out, nor does the original beside it.
   if (import.meta.env.ARIA_PHONE) onDetach = undefined;
   const sendGeneration = useRef(0);
@@ -1030,7 +1030,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      style={autoDetach ? { visibility: 'hidden' } : undefined}
+      style={autoDetach ? { visibility: 'hidden' } : leaving ? { pointerEvents: 'none' } : undefined}
       data-auto-detach={autoDetach ? 'true' : undefined}
       className={detached ? 'h-screen w-screen bg-mail-bg' : 'fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4'}
       {...backdrop}
@@ -1040,6 +1040,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0.95, opacity: 0 }}
         data-testid="compose-modal"
+        data-leaving={leaving || undefined}
         ref={setComposeShellRef}
         inert={detaching || (sending && !terminalState) ? '' : undefined}
         style={composeWindowStyle}

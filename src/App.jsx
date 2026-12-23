@@ -111,6 +111,7 @@ import { emitTo, listen } from '@tauri-apps/api/event';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getAccountCacheMailboxes } from './services/cacheManager';
 import { ComposeBubble } from './components/compose/ComposeBubble';
+import { ComposeLayer } from './components/ComposeLayer';
 // Surfaces that only exist once the user asks for them. Keeping them in the
 // startup chunk cost ~1.1 MB of JavaScript that has to parse before the first
 // message list can paint — ComposeModal alone drags in TipTap and ProseMirror.
@@ -821,7 +822,8 @@ function App() {
       <Suspense fallback={null}>
       <AnimatePresence>
         {composeWindows.filter(w => !w.minimized && !w.detached && canMountCompose(w)).map(w => (
-          <ComposeModal
+          <ComposeLayer
+            as={ComposeModal}
             key={w.id}
             mode={w.mode || 'new'}
             replyTo={w.initialData ? null : (w.replyTo || null)}
