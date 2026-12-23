@@ -49,9 +49,6 @@ function loadedRows() {
   ];
 }
 
-/** The least room beside the count for a button with its words and the menu's. */
-const WORDS_ROOM = 150;
-
 export function SelectionActionBar() {
   const t = useT();
   const { config } = useQuickActionConfiguration("selection");
@@ -492,14 +489,16 @@ export function SelectionActionBarView({
     folders: (accountId) => savedMailboxes(state, accountId),
   };
   const shownConfig = withNotSpam(config, targetFacts.inSpam);
-  const iconsOnly = config.selectionDisplay === "icon-only" ||
-    (inlineAvailableWidth != null && inlineAvailableWidth < WORDS_ROOM);
   const selectionDescriptors = shownConfig.entries.map((entry) => ({
     ...describeQuickAction("selection", entry, targetFacts, ctx),
     buttonRef: entry.action === "move" ? moveButtonRef : undefined,
     expanded: entry.action === "move" ? showMoveDropdown : undefined,
     onActivate: preview ? () => {} : (event) => onAction(entry, event),
   }));
+  // Where not one action fits with its words, icons: until the room or the words change.
+  const wordsIn = `${inlineAvailableWidth}|${selectionDescriptors.map((item) => item.hidden ? "" : item.label).join("|")}`;
+  const [tooTight, setTooTight] = useState(null);
+  const iconsOnly = config.selectionDisplay === "icon-only" || tooTight === wordsIn;
 
   return (
     <SelectionBarFrame
@@ -519,6 +518,7 @@ export function SelectionActionBarView({
           ? undefined
           : config.selectionActionLimit || 3}
         inlineAvailableWidth={inlineAvailableWidth}
+        onNoneFit={() => setTooTight(wordsIn)}
         className="quick-actions-selection min-w-0"
         identity={[...selectedEmailIds].join("|")}
         onActionStart={onActionStart}

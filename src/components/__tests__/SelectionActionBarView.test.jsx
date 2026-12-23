@@ -65,14 +65,28 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('SelectionActionBarView', () => {
-  // Over the list of an open foldable one button with its words filled the room, so none was drawn.
-  it('drops the words where the bar has no room for them', () => {
+  // Over the list of an open foldable one button with its words filled the room, so none was drawn,
+  // and in German or Italian at a width where the English one fits.
+  it('drops the words where not one action fits with them, and has them back with the room', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box() {
+      const width = this.matches('.quick-action-button') ? 40 + this.textContent.length * 8 : 0;
+      return { width, height: 44, top: 0, left: 0, right: width, bottom: 44, x: 0, y: 0 };
+    });
     const config = { ...CONFIG, selectionDisplay: 'icon-label' };
-    const { rerender } = render(<SelectionActionBarView rows={ROWS} config={config} inlineAvailableWidth={300} preview />);
+    const at = (inlineAvailableWidth) => (
+      <SelectionActionBarView rows={ROWS} config={config} inlineAvailableWidth={inlineAvailableWidth} preview />
+    );
+    const { rerender } = render(at(300));
     expect(button('markRead').textContent).toBe('Mark as read');
-    rerender(<SelectionActionBarView rows={ROWS} config={config} inlineAvailableWidth={106} preview />);
+    // One action with its words, and the menu's button.
+    rerender(at(190));
+    expect(button('markRead').textContent).toBe('Mark as read');
+    rerender(at(160));
     expect(button('markRead').textContent).toBe('');
     expect(button('markRead').getAttribute('aria-label')).toBe('Mark as read');
+    rerender(at(300));
+    expect(button('markRead').textContent).toBe('Mark as read');
+    vi.restoreAllMocks();
   });
 
   it('reads the rows it is given: count, what applies and the star in its state', () => {

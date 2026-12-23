@@ -314,6 +314,7 @@ export function QuickActionsConfigured({
   onOpenChange,
   inlineLimit,
   inlineAvailableWidth,
+  onNoneFit,
   preview = false,
   openAt,
   forceRadial = false,
@@ -551,6 +552,7 @@ export function QuickActionsConfigured({
       if (used > room + 0.5) break;
       if (action) fit++;
     }
+    if (!fit && configured.length) onNoneFit?.();
     setFittedInlineLimit(Math.min(requestedInlineLimit, fit));
   }, [
     roomPass,
