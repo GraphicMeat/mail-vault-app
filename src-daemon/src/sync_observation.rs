@@ -331,6 +331,26 @@ pub(crate) fn source_lease(state: &DaemonState, original: &AccountStamp,
     Ok(lease)
 }
 
+/// How long a downloaded body waits for the account's other writers.
+const LEASE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// [`source_lease`] for a writer that holds a body it has downloaded: another holder
+/// (a publishing sync, an events poll, the next body) keeps the account for a moment,
+/// and giving up would mean downloading the body again. Blocks its thread, so for
+/// background writers only; an account that is closing is not waited for.
+pub(crate) fn source_lease_waiting(state: &DaemonState, original: &AccountStamp,
+    expected_hash: &str) -> Result<AccountLease, String> {
+    let until = std::time::Instant::now() + LEASE_WAIT;
+    loop {
+        match source_lease(state, original, expected_hash) {
+            Err(error) if error == BUSY && std::time::Instant::now() < until
+                && state.account_lifecycle.try_commit(std::slice::from_ref(original)).is_ok() =>
+                std::thread::sleep(std::time::Duration::from_millis(20)),
+            result => return result,
+        }
+    }
+}
+
 /// A ring record keeps its admitted source. Before a later poll projects that
 /// record to the renderer, refuse an account or native mailbox owner that has
 /// since changed; other accounts in the same reply remain observable.

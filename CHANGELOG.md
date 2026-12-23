@@ -10,6 +10,7 @@
 - Clicking a new-mail notification still opens the email, and when a saved view holds that email the list and the sidebar now go to that view, with the email selected and scrolled into sight.
 - Fixed: on a phone, tapping a notification while MailVault was already open did nothing until you left the app and came back.
 - Fixed: opening a folder, or the first check after launch, showed its newest mail only once the whole check had ended, up to a minute later in a large mailbox. The newest mail now shows first and the rest of the check follows, on the phone too, and never waits for older mail to be read.
+- Fixed: an email downloaded ahead while its account was being checked for new mail could be thrown away and downloaded a second time.
 - Fixed: mail that came just after the window reloaded, as an import does, could arrive without its notification.
 - Fixed: on a phone, Back closed Settings after you left Add account, instead of returning to the list of settings.
 - Fixed: Refresh did nothing in a folder with subfolders on a mail server that separates folder names with a dot, and the automatic check skipped that folder.

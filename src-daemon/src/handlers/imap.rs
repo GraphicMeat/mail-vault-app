@@ -242,7 +242,7 @@ async fn auto_cache_outcome(
         #[cfg(test)]
         prepared_cache_pause(&state2.app_dir);
         let _source_lease = original.as_ref().map(|source|
-            crate::sync_observation::source_lease(&state2, &source.original, &source.origin_hash))
+            crate::sync_observation::source_lease_waiting(&state2, &source.original, &source.origin_hash))
             .transpose()?;
         with_stamped_mailbox_write(&state2, &commit_stamp, &mailbox, |root| {
             if let Some(source) = original.as_ref() {

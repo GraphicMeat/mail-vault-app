@@ -391,6 +391,13 @@ pub(crate) async fn run_body_unit(state: &Arc<DaemonState>, spec: &Spec, config:
         Some(policy) if policy.mode == FetchMode::OnDemand => return BodyUnitOutcome::PolicySkipped,
         Some(_) => {}
     }
+    // The queue can be older than the vault: a pass the view replaced, or an open, may
+    // have saved this body since. Checked under the caller's claim, so no fetch is in flight.
+    let (state2, account, folder) = (Arc::clone(state), account_id.to_owned(), mailbox.to_owned());
+    let held = blocking(move || crate::handlers::common::vault_root(&state2)
+        .is_ok_and(|root| mailvault_core::vault_files::held(&state2.vault_registry, &root, &account, &folder, uid)))
+        .await.unwrap_or(false);
+    if held { return BodyUnitOutcome::Stored; }
     if let Some(refusal) = crate::handlers::imap::backfill_refusal(state, Some(account_id), &config.host, uid, mailbox).await {
         let resume = refusal["resumeAfterMs"].as_i64().unwrap_or_else(|| mailvault_core::transfer_limits::next_utc_midnight_ms(now_ms(state)));
         return BodyUnitOutcome::Limited { resume_at_ms: resume };
@@ -1112,6 +1119,77 @@ mod tests {
 
         assert_eq!(unit.await.unwrap(), BodyUnitOutcome::Stored);
         assert_eq!(server.count_commands("BODY.PEEK[]"), 0, "the open's download was the only one");
+    }
+
+    const RAW: &str = "From: a@example.com\r\nSubject: Hi\r\nMessage-ID: <m7@example.com>\r\n\r\nBody\r\n";
+
+    /// A mock server that holds message 7, an account on it that keeps every body, and the
+    /// queue that names the message.
+    fn body_rig() -> (mock_imap::MockImap, tempfile::TempDir, Arc<DaemonState>, Spec, crate::imap::ImapConfig) {
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        let mut inbox = mock_imap::state::Mailbox::new("INBOX");
+        inbox.add(mock_imap::state::Message::new(7, RAW.to_string()));
+        let server = mock_imap::MockImap::start(mock_imap::Scenario::new().mailbox(inbox));
+        let account = json!({"id": "acc1", "email": "a@example.test", "password": "hunter2", "authType": "password",
+            "imapHost": server.host(), "imapPort": server.port(), "imapSecure": false});
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("frontend-settings.json"),
+            json!({"mailvault-settings": {"state": {"fetchMode": "hoarder"}}}).to_string()).unwrap();
+        let state = DaemonState::for_test(dir.path().to_path_buf(), dir.path().to_path_buf(), true);
+        std::fs::write(dir.path().join("accounts.json"), json!([account]).to_string()).unwrap();
+        state.account_lifecycle.seed(&mailvault_core::accounts_doc::list(&mailvault_core::accounts_doc::shared(&state.app_dir)).unwrap());
+        let config: crate::imap::ImapConfig = serde_json::from_value(account).unwrap();
+        let spec = Spec { account_id: "acc1".into(), mailbox: "INBOX".into(), stamp: state.account_lifecycle.capture("acc1").unwrap(),
+            origin_hash: mailvault_core::bulk_worker::origin_hash(&config), identity: None, uids: vec![7] };
+        (server, dir, state, spec, config)
+    }
+
+    /// A sync that publishes, or a poll of its events, holds the account for a moment just as a
+    /// body arrives. The body waits for its turn: dropping it means downloading it again.
+    #[tokio::test]
+    async fn a_downloaded_body_waits_for_a_busy_account_and_is_not_fetched_again() {
+        let (server, _dir, state, spec, config) = body_rig();
+        let publishing = crate::sync_observation::source_lease(&state, &spec.stamp, &spec.origin_hash).unwrap();
+        let unit = {
+            let state = Arc::clone(&state);
+            tokio::spawn(async move { run_body_unit(&state, &spec, &config, 7).await })
+        };
+        for _ in 0..200 {
+            if server.count_commands("BODY.PEEK[]") == 1 { break; }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        drop(publishing);
+        assert_eq!(unit.await.unwrap(), BodyUnitOutcome::Stored);
+        assert_eq!(server.count_commands("BODY.PEEK[]"), 1);
+    }
+
+    /// The view is reported again while a body of the earlier pass is on its way: the new
+    /// queue still names that message. Once its copy is in the vault, nothing is fetched.
+    #[tokio::test]
+    async fn a_refocus_does_not_download_the_body_in_flight_again() {
+        let (server, _dir, state, spec, config) = body_rig();
+        let (stamp, config) = (spec.stamp.clone(), Arc::new(config));
+        let runner = Arc::clone(&state.hoarder_worker.ordinary);
+        let earlier = state.hoarder_worker.claims.claim("acc1", "INBOX", 7, stamp.epoch()).unwrap();
+        {
+            let mut inner = runner.lock();
+            inner.generation = 2;
+            let mut pass = Pass::new(spec, Role::Active, 2);
+            pass.status = Status::Running;
+            inner.passes.insert("acc1".into(), pass);
+        }
+        slot(Arc::clone(&state), "acc1".into(), 2, Arc::clone(&config), 0).await;
+        assert_eq!(runner.lock().passes["acc1"].retry, vec![7], "the earlier pass still holds it");
+
+        assert!(crate::handlers::imap::auto_cache(&state, stamp, "INBOX".into(), 7, RAW.as_bytes().to_vec(), None, true).await.unwrap());
+        drop(earlier);
+        runner.with_pass("acc1", 2, |pass| { pass.requeue_retries(); pass.status = Status::Running; });
+        slot(Arc::clone(&state), "acc1".into(), 2, config, 0).await;
+
+        let (completed, left) = runner.with_pass("acc1", 2, |pass| (pass.completed, pass.queue.len() + pass.retry.len())).unwrap();
+        assert_eq!((completed, left), (1, 0), "the message counts as downloaded");
+        assert_eq!(server.count_commands("BODY.PEEK[]"), 0, "the earlier pass's download was the only one");
     }
 
     #[tokio::test]
