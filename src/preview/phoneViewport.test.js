@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useNarrow, useFoldSplit } from '../ui/workspace/useNarrow';
-import { watchPhoneViewport } from './phoneViewport';
+import { watchLateSize, watchPhoneViewport } from './phoneViewport';
 
 it('keeps the unfolded Duo compact and restores wide layout on a tablet', () => {
   const root = document.documentElement;
@@ -119,4 +119,181 @@ it('keeps the page above the bar iOS shows with a hardware keyboard', () => {
   android();
   root.remove();
   vi.useRealTimers();
+});
+
+/** A page 669pt high with a letter and a form in it, and the visual viewport over it. */
+function typingPage(height = 669) {
+  const root = document.createElement('div');
+  root.innerHTML = '<div class="compose-window"><input id="to"></div><div id="form" style="overflow-y:auto"><input id="host"></div>';
+  document.body.append(root);
+  const size = { width: 951, height };
+  Object.defineProperty(root, 'clientHeight', { get: () => size.height });
+  Object.defineProperty(root, 'clientWidth', { get: () => size.width });
+  const viewport = Object.assign(new EventTarget(), { height, offsetTop: 0, scale: 1 });
+  const stop = watchPhoneViewport(viewport, root);
+  return {
+    root, size, viewport,
+    field: (id) => root.querySelector('#' + id),
+    frame: () => [root.style.getPropertyValue('--phone-height'), root.style.getPropertyValue('--phone-top')],
+    set(values) { Object.assign(viewport, values); viewport.dispatchEvent(new Event('resize')); },
+    stop() { stop(); root.remove(); vi.useRealTimers(); },
+  };
+}
+
+// Folding or unfolding while a letter was typed left WebKit's pan of the old keyboard in place: the
+// letter was drawn 290pt too low, or its Close and Minimize above the screen, until a rotation.
+it('never pans further than the keyboard is high', () => {
+  const page = typingPage();
+  page.field('to').focus();
+  page.set({ height: 337, offsetTop: 280 });
+  expect(page.frame()).toEqual(['337px', '280px']);
+  page.set({ height: 669, offsetTop: 280 });
+  expect(page.frame()).toEqual(['669px', '0px']);
+  page.set({ height: 400, offsetTop: 300 });
+  expect(page.frame()).toEqual(['400px', '269px']);
+  page.stop();
+});
+
+// The app stayed at the height left over the keyboard, a third of the open screen empty, through
+// Home, Settings and two rotations.
+it('fills the screen again when no text field has the focus, whatever WebKit still reports', () => {
+  vi.useFakeTimers();
+  const page = typingPage();
+  page.field('to').focus();
+  page.set({ height: 337, offsetTop: 280 });
+  // Closed with its letter: a field taken off the page fires no focusout.
+  page.field('to').remove();
+  page.set({});
+  // A keyboard on its way out keeps its room: nothing moves under a tap.
+  vi.advanceTimersByTime(100);
+  expect(page.frame()).toEqual(['337px', '280px']);
+  vi.advanceTimersByTime(1000);
+  expect(page.frame()).toEqual(['669px', '0px']);
+  expect(page.root.hasAttribute('data-phone-keyboard')).toBe(false);
+  // Turned, with the old height still reported.
+  page.size.height = 951;
+  page.set({ height: 337 });
+  expect(page.frame()).toEqual(['951px', '0px']);
+  // The next field brings the keyboard back.
+  page.field('host').focus();
+  page.set({ height: 500, offsetTop: 0 });
+  expect(page.frame()).toEqual(['500px', '0px']);
+  expect(page.root.hasAttribute('data-phone-keyboard')).toBe(true);
+  page.stop();
+});
+
+it('counts the bar of a hardware keyboard once when WebKit reports it', () => {
+  vi.useFakeTimers();
+  const page = typingPage();
+  page.field('to').focus();
+  vi.advanceTimersByTime(700);
+  expect(page.frame()[0]).toBe('607px');
+  page.set({ height: 601 });
+  expect(page.frame()[0]).toBe('601px');
+  expect(page.root.hasAttribute('data-key-bar')).toBe(true);
+  page.stop();
+});
+
+// Add account: the keyboard covered IMAP Host until the first letter was typed.
+it('brings any focused field over the keyboard, not only one of a letter', () => {
+  vi.stubGlobal('requestAnimationFrame', (fn) => { fn(); return 1; });
+  const page = typingPage();
+  const form = page.field('form');
+  Object.defineProperties(form, { scrollHeight: { value: 1200 }, clientHeight: { value: 669 } });
+  form.getBoundingClientRect = () => ({ top: 0, bottom: 669, height: 669 });
+  page.field('host').getBoundingClientRect = () => ({ top: 560, bottom: 600, height: 40 });
+  page.field('host').focus();
+  expect(form.scrollTop).toBe(0);
+  page.set({ height: 337 });
+  expect(form.scrollTop).toBe(600 - 337 + 10);
+  page.stop();
+  vi.unstubAllGlobals();
+});
+
+// The frame already stands over the keyboard, so the pan is of no use, and one WebKit forgets (a
+// fold, a switch to a hardware keyboard) left a third of the screen empty.
+it('takes the pan back once what is typed in is in view without it', () => {
+  vi.useFakeTimers();
+  const back = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  const page = typingPage();
+  page.field('to').focus();
+  page.set({ height: 337, offsetTop: 280 });
+  // Not while it is still moving.
+  vi.advanceTimersByTime(60);
+  page.set({ offsetTop: 281 });
+  vi.advanceTimersByTime(100);
+  expect(back).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(100);
+  expect(back).toHaveBeenCalledExactlyOnceWith(0, 0);
+  page.set({ offsetTop: 0 });
+  vi.advanceTimersByTime(500);
+  expect(back).toHaveBeenCalledTimes(1);
+  // A field with a place of its own, which only the pan shows: left alone.
+  page.field('host').getBoundingClientRect = () => ({ top: 560, bottom: 600, height: 40 });
+  page.field('host').focus();
+  page.set({ offsetTop: 300 });
+  vi.advanceTimersByTime(500);
+  expect(back).toHaveBeenCalledTimes(1);
+  expect(page.frame()[1]).toBe('300px');
+  // Pinched in: the reader's own view.
+  page.set({ scale: 2, offsetTop: 40 });
+  vi.advanceTimersByTime(500);
+  expect(back).toHaveBeenCalledTimes(1);
+  page.stop();
+  back.mockRestore();
+});
+
+// Unfolding while typing: the window's resize came with the folded width, and the open one only in
+// a later event of the visual viewport. The page went on as the folded phone until the next turn.
+it('tells the page of a size that arrives after its resize event', () => {
+  const viewport = new EventTarget();
+  const win = Object.assign(new EventTarget(), { innerWidth: 466, innerHeight: 678, visualViewport: viewport });
+  const root = { clientHeight: 678 };
+  const seen = [];
+  const stop = watchLateSize(win, root);
+  win.addEventListener('resize', () => seen.push(win.innerWidth));
+  root.clientHeight = 669;
+  win.dispatchEvent(new Event('resize'));
+  viewport.dispatchEvent(new Event('resize'));
+  expect(seen).toEqual([466]);
+  win.innerWidth = 951;
+  viewport.dispatchEvent(new Event('resize'));
+  viewport.dispatchEvent(new Event('scroll'));
+  expect(seen).toEqual([466, 951]);
+  // A keyboard shortens the window and nothing else.
+  win.innerHeight = 398;
+  viewport.dispatchEvent(new Event('resize'));
+  expect(seen).toHaveLength(2);
+  stop();
+  win.innerWidth = 466;
+  viewport.dispatchEvent(new Event('resize'));
+  expect(seen).toHaveLength(2);
+});
+
+it('shows the first, empty line of a letter under its formatting bar', () => {
+  vi.stubGlobal('requestAnimationFrame', (fn) => { fn(); return 1; });
+  const page = typingPage();
+  const letter = page.root.querySelector('.compose-window');
+  letter.innerHTML = '<div class="compose-scroll"><div data-testid="editor-toolbar" style="position:sticky;top:0"></div><div id="body" contenteditable="true" tabindex="0"><p id="line"><br></p></div></div>';
+  const scroller = letter.firstChild;
+  const at = (el, top, height) => { el.getBoundingClientRect = () => ({ top: top - scroller.scrollTop, bottom: top - scroller.scrollTop + height, height }); };
+  scroller.getBoundingClientRect = () => ({ top: 30, bottom: 260, height: 230 });
+  Object.defineProperty(scroller.firstChild, 'offsetHeight', { value: 53 });
+  at(page.field('body'), 300, 270);
+  at(page.field('line'), 310, 24);
+  page.field('body').focus();
+  document.getSelection().collapse(page.field('line'), 0);
+  // The caret of an empty line has no box of its own (jsdom has no ranges to measure at all).
+  Range.prototype.getBoundingClientRect = () => ({ top: 0, bottom: 0, height: 0 });
+  page.set({ height: 306 });
+  const { top, bottom } = page.field('line').getBoundingClientRect();
+  expect(top).toBeGreaterThanOrEqual(30 + 53);
+  expect(bottom).toBeLessThanOrEqual(260);
+  // Scrolled past, it comes back under the bar, not behind it.
+  scroller.scrollTop = 290;
+  page.field('body').dispatchEvent(new Event('input', { bubbles: true }));
+  expect(page.field('line').getBoundingClientRect().top).toBe(30 + 53 + 10);
+  delete Range.prototype.getBoundingClientRect;
+  page.stop();
+  vi.unstubAllGlobals();
 });

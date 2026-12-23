@@ -5,13 +5,32 @@
 // KEYBOARD_MS means the bar. Android draws none.
 const KEY_BAR = 62;
 const KEYBOARD_MS = 600;
+// How long a keyboard may take to go once no field has the focus. Later WebKit's numbers are left
+// over: after a fold or a turn it can keep the old height and pan for good.
+const GONE_MS = 700;
+// How long a pan must rest before it is taken back.
+const PAN_MS = 150;
 const types = (el) => !!el && (el.isContentEditable || el.getAttribute?.('contenteditable') === 'true' || el.tagName === 'TEXTAREA'
   || (el.tagName === 'INPUT' && !/^(button|checkbox|color|file|image|radio|range|reset|submit)$/.test(el.type)));
+// A mail or a preview types in a frame of its own.
+const writes = (el) => types(el) || el?.tagName === 'IFRAME';
+
+/** What scrolls to bring `field` into view: the letter's own box, else the nearest one around it. */
+function scrollerOf(field) {
+  const letter = field.closest('.compose-scroll');
+  if (letter) return letter;
+  for (let el = field.parentElement; el; el = el.parentElement) {
+    if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
+  }
+  return null;
+}
 
 export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(navigator.userAgent) ? 0 : KEY_BAR } = {}) {
   if (!viewport) return;
-  let frame, settle;
+  let frame, settle, gone, rest;
   let typing = false;
+  // The last text field let go, and the keyboard had its time to leave.
+  let idle = false;
   let width = root.clientWidth;
   // A fold (the screen switches) can leave WebKit reporting the previous keyboard's
   // geometry indefinitely. End editing, preserving the mounted draft.
@@ -26,36 +45,80 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
   };
   const revealFocus = () => {
     const field = root.ownerDocument.activeElement;
-    const scroller = field?.closest('.compose-scroll');
+    const scroller = types(field) && scrollerOf(field);
     if (!scroller || !root.hasAttribute('data-phone-keyboard')) return;
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
       const selection = root.ownerDocument.getSelection();
-      const caret = field.isContentEditable && selection?.rangeCount && field.contains(selection.anchorNode)
-        ? selection.getRangeAt(0).getBoundingClientRect() : null;
-      const rect = caret?.height ? caret : field.getBoundingClientRect();
-      const bounds = scroller.getBoundingClientRect();
-      if (rect.top < bounds.top + 10 || rect.height > bounds.height) {
-        scroller.scrollTop += rect.top - bounds.top - 10;
-      } else if (rect.bottom > bounds.bottom - 10) {
-        scroller.scrollTop += rect.bottom - bounds.bottom + 10;
+      const line = selection?.rangeCount && field.contains(selection.anchorNode) && field !== selection.anchorNode
+        && field.getAttribute('contenteditable') === 'true' ? selection.anchorNode : null;
+      const caret = line && selection.getRangeAt(0).getBoundingClientRect();
+      // In an empty line the caret has no box: the line has.
+      const rect = caret?.height ? caret
+        : (line?.nodeType === Node.ELEMENT_NODE ? line : line?.parentElement ?? field).getBoundingClientRect();
+      const box = scroller.getBoundingClientRect();
+      // The letter's formatting bar stays at the top of its box, over the text.
+      const bar = line && scroller.querySelector('[data-testid="editor-toolbar"]');
+      const top = Math.max(box.top, viewport.offsetTop) + (bar && getComputedStyle(bar).position === 'sticky' ? bar.offsetHeight : 0);
+      const bottom = Math.min(box.bottom, viewport.offsetTop + viewport.height);
+      if (rect.top < top + 10 || rect.height > bottom - top) {
+        scroller.scrollTop += rect.top - top - 10;
+      } else if (rect.bottom > bottom - 10) {
+        scroller.scrollTop += rect.bottom - bottom + 10;
       }
     });
   };
+  // Asked at every change, as a field that leaves the page with its letter says no goodbye.
+  const awaitGone = () => {
+    if (idle || gone || writes(root.ownerDocument.activeElement)) return;
+    gone = setTimeout(() => {
+      gone = 0;
+      idle = !writes(root.ownerDocument.activeElement);
+      update();
+    }, GONE_MS);
+  };
   const update = () => {
+    awaitGone();
     if (viewport.scale !== 1 || viewport.height <= 0) return;
-    const keyboard = root.clientHeight - viewport.height > 100;
+    const full = root.clientHeight;
+    const height = idle && full ? full : viewport.height;
+    const keyboard = full - height > 100;
     const bar = !keyboard && typing ? keyBar : 0;
     root.toggleAttribute('data-phone-keyboard', keyboard || bar > 0);
     root.toggleAttribute('data-key-bar', bar > 0);
-    root.style.setProperty('--phone-height', viewport.height - bar + 'px');
-    root.style.setProperty('--phone-top', Math.max(0, viewport.offsetTop) + 'px');
+    // WebKit reports the bar at times: it is counted once.
+    root.style.setProperty('--phone-height', Math.min(height, full ? full - bar : height - bar) + 'px');
+    // It pans no further than what the keyboard hides.
+    const pan = full ? Math.min(viewport.offsetTop, Math.max(0, full - height)) : viewport.offsetTop;
+    root.style.setProperty('--phone-top', Math.max(0, pan) + 'px');
     if (keyboard || bar) revealFocus();
+    clearTimeout(rest);
+    if (viewport.offsetTop > 0) rest = setTimeout(takeBack, PAN_MS);
+  };
+  // The frame stands over the keyboard by itself, so WebKit's pan is not needed, and one it forgets
+  // leaves a third of the screen empty. Kept only for a field that has a place of its own under the
+  // keyboard, outside the frame.
+  const takeBack = () => {
+    if (viewport.scale !== 1 || !(viewport.offsetTop > 0)) return;
+    const field = root.ownerDocument.activeElement;
+    if (writes(field) && !field.closest('.compose-window')) {
+      const pan = root.style.getPropertyValue('--phone-top');
+      root.style.setProperty('--phone-top', '0px');
+      const { top, bottom } = field.getBoundingClientRect();
+      root.style.setProperty('--phone-top', pan);
+      if (top < 0 || bottom > viewport.height) return;
+    }
+    window.scrollTo(0, 0);
   };
   // Asked a moment after a field takes the focus, when a screen keyboard would have come up, and
   // right after one lets go, unless the next field has it by then.
   const focusMoved = (event) => {
     clearTimeout(settle);
+    if (event.type === 'focusin' && writes(event.target)) {
+      idle = false;
+      clearTimeout(gone);
+      gone = 0;
+    }
     settle = setTimeout(() => {
       typing = types(root.ownerDocument.activeElement);
       update();
@@ -83,6 +146,8 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     window.removeEventListener('pageshow', update);
     window.removeEventListener('resize', resize);
     clearTimeout(settle);
+    clearTimeout(gone);
+    clearTimeout(rest);
     root.removeEventListener('focusin', revealFocus);
     root.removeEventListener('focusin', focusMoved);
     root.removeEventListener('focusout', focusMoved);
@@ -93,6 +158,24 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     viewport.removeEventListener('scroll', update);
     root.style.removeProperty('--phone-height');
     root.style.removeProperty('--phone-top');
+  };
+}
+
+/** Sends `win` another resize when its size changes after the event: unfolding while typing, WebKit
+ *  fires it with the folded width and gives the open one later, in a visual viewport event alone.
+ *  Returns a stop. */
+export function watchLateSize(win, root) {
+  const size = () => `${win.innerWidth}x${root.clientHeight}`;
+  let told = size();
+  const heard = () => { told = size(); };
+  const late = () => { if (size() !== told) win.dispatchEvent(new Event('resize')); };
+  win.addEventListener('resize', heard);
+  win.visualViewport?.addEventListener('resize', late);
+  win.visualViewport?.addEventListener('scroll', late);
+  return () => {
+    win.removeEventListener('resize', heard);
+    win.visualViewport?.removeEventListener('resize', late);
+    win.visualViewport?.removeEventListener('scroll', late);
   };
 }
 

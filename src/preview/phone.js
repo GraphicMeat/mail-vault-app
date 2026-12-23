@@ -8,7 +8,7 @@ import '../ui/workspace/mobile-lessons.css';
 import './phone.css';
 import '../styles/fold.css';
 import '../ui/mail/index.css';
-import { watchCameraSide, watchPhoneViewport } from './phoneViewport';
+import { watchCameraSide, watchLateSize, watchPhoneViewport } from './phoneViewport';
 import { setDeviceModel, watchDuo } from '../mobile/duo';
 import { watchTapHaptics } from '../mobile/haptics';
 import { watchSwipeBack, watchSystemBack } from './swipeBack';
@@ -22,6 +22,7 @@ wrapGlobal();
 
 async function boot(){
   document.documentElement.dataset.phonePreview = '';
+  watchLateSize(window, document.documentElement);
   watchDuo(window, document.documentElement);
   watchCameraSide(window, document.documentElement);
   watchPhoneViewport(window.visualViewport, document.documentElement);

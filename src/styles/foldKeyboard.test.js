@@ -27,3 +27,11 @@ it('leaves no empty rail beside Settings when there is no status cluster', () =>
   expect(phone).toMatch(/--form-right: max\(var\(--phone-right\), var\(--fold-clear, 0px\), var\(--camera-right, 0px\)\);/);
   expect(phone).toMatch(/\.settings-window \{\s*padding:[^;]*var\(--form-right\) 0 var\(--form-left\);/);
 });
+
+it('moves what stands in the rail with the visible page while typing', () => {
+  // WebKit pans the visual viewport over a fixed page: Close and Minimize were above the screen,
+  // under the camera or the clock.
+  expect(fold).toMatch(/\[data-fold-slot\^=rail-top\] \{[^}]*top: calc\([^;]*var\(--mv-rail-top\) \+ var\(--phone-top, 0px\)\);/);
+  expect(fold).toMatch(/\[data-fold-slot=rail-top-2\] \{ top: calc\([^;]*var\(--mv-rail-top\) \+ var\(--phone-top, 0px\)/);
+  expect(fold).toMatch(/\[data-phone-keyboard\] \[data-fold-slot=edge\] \{\s*bottom: calc\(100dvh - var\(--phone-top, 0px\) - var\(--phone-height\) \+ 10px\);\s*top: calc\(max\(72px, var\(--safe-top, env\(safe-area-inset-top, 0px\)\)\) \+ var\(--phone-top, 0px\)\);/);
+});

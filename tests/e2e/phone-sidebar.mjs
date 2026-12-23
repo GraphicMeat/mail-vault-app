@@ -381,6 +381,8 @@ async function checkReportBug(drawer) {
   await drawer.evaluate((el) => {
     for (const n of el.querySelectorAll('*')) if (n.scrollHeight > n.clientHeight) n.scrollTop = 40;
   });
+  // On a low screen the footer scrolls with the rest.
+  await button.scrollIntoViewIfNeeded();
   const before = await scroll();
   await button.tap();
   await dialog.getByRole('button', { name: 'Close' }).tap();

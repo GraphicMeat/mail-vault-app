@@ -133,6 +133,19 @@ describe('watchDuo', () => {
     expect(root.dataset.fold).toBe('open');
     expect(root.hasAttribute('data-rail')).toBe(false);
   });
+
+  it('keeps the rail while the keyboard is up: WebKit shortens the window, not the page', () => {
+    const root = document.documentElement;
+    const height = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight');
+    Object.defineProperty(root, 'clientHeight', { configurable: true, get: () => 678 });
+    const win = fakeWindow(466, 678);
+    stop = watchDuo(win, root);
+    win.innerHeight = 398;
+    win.fire();
+    expect(root.hasAttribute('data-rail')).toBe(true);
+    delete root.clientHeight;
+    expect(height).toBeTruthy();
+  });
 });
 
 const src = (name) => readFileSync(resolve(__dirname, '..', name), 'utf8');

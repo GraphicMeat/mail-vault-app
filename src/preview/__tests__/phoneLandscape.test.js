@@ -102,7 +102,7 @@ it('puts compose close and minimize in the Duo rail, and minimized bubbles clear
   // Marked on the element (fold.css slots), not placed by a rule that names it.
   const fold = readFileSync(resolve('src/styles/fold.css'), 'utf8');
   expect(fold).toMatch(/\[data-rail\] \[data-fold-slot\^=rail\] \{[^}]*position:\s*fixed/);
-  expect(fold).toMatch(/\[data-fold-slot\^=rail-top\] \{[^}]*top: calc\(var\(--safe-top, env\(safe-area-inset-top\)\) \+ var\(--mv-rail-top\)\)/);
+  expect(fold).toMatch(/\[data-fold-slot\^=rail-top\] \{[^}]*top: calc\(var\(--safe-top, env\(safe-area-inset-top\)\) \+ var\(--mv-rail-top\) \+ var\(--phone-top, 0px\)\)/);
   expect(css).not.toMatch(/\[data-rail\][^{]*(compose-close|compose-minimize|close-viewer|compact-compose)/);
   expect(readFileSync(resolve('src/preview/phone.js'), 'utf8')).toMatch(/styles\/fold\.css/);
   // At the bottom, over whatever toasts are up: at the top right they lay over the list's and the

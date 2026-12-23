@@ -79,7 +79,8 @@ export function watchDuo(win, root) {
     // The status cluster's rail: on the right of the folded screen upright and of the open one on its
     // side. Open and upright the clock is above (safe area at the top, none at the right); folded on
     // its side it is gone and only the camera needs room.
-    const upright = (win.innerHeight || 0) >= (win.innerWidth || 0);
+    // The page's height, not the window's: WebKit shortens the window while the keyboard pans it.
+    const upright = Math.max(win.innerHeight || 0, root.clientHeight || 0) >= (win.innerWidth || 0);
     root.toggleAttribute('data-rail', state === 'open' ? !upright : state === 'closed' && upright);
   };
   update();
