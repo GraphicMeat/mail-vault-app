@@ -150,7 +150,7 @@
   padding-block: 3px;
 }
 /* The switcher's name lines up with the rows below it, whose gap is 10px. */
-[data-desk] .mail-sidebar[data-sidebar-density='compact'] .sidebar-account-switcher {
+[data-desk] .mail-sidebar .sidebar-account-switcher {
   gap: 10px;
 }
 [data-desk] .mail-sidebar .sidebar-account-row:has(> .sidebar-fold-toggle) {
