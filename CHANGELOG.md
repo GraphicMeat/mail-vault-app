@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- Closing Add Account, Export, Import or Set up phone goes back to the Settings page it was opened from. A password typed for one provider is no longer carried into another's form
 - Settings: closing it, or opening another page from a link, asks before unsaved edits go, wherever you do it. A new view that was never saved no longer stays in the sidebar
 - Closing a minimized message asks first: Save draft, Discard or Cancel. It used to throw the draft away. The compose window's Close offers Save draft too, and a saved draft you did not change just closes
 - A mail whose own styles hide its page (`body{display:none}`) shows its content instead of a blank reader

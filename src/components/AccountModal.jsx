@@ -315,6 +315,8 @@ export function AccountModal({ onClose, onSuccess }) {
     setProvider(key);
     setFormData(prev => ({
       ...prev,
+      // A password typed for one provider is not the next one's.
+      password: key === provider ? prev.password : '',
       imapHost: config.imapHost,
       imapPort: config.imapPort,
       imapSecurity: config.imapSecurity || 'ssl',

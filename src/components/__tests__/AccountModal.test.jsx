@@ -770,3 +770,18 @@ describe('AccountModal on the welcome screen', () => {
     expect((await openGmailStep2()).placeholder).toBe('you@example.com');
   });
 });
+
+describe('AccountModal — going back for another provider', () => {
+  afterEach(cleanup);
+  it('leaves the typed password behind, and keeps it for the same provider', () => {
+    render(<AccountModal onClose={vi.fn()} />);
+    const password = () => document.querySelector('input[name="password"]');
+    const again = name => { fireEvent.click(screen.getAllByRole('button', { name: t('common.back') })[0]); fireEvent.click(screen.getByText(name)); };
+    fireEvent.click(screen.getByText('iCloud Mail'));
+    fireEvent.change(password(), { target: { name: 'password', value: 'typed-here' } });
+    again('iCloud Mail');
+    expect(password().value).toBe('typed-here');
+    again('Fastmail');
+    expect(password().value).toBe('');
+  });
+});
