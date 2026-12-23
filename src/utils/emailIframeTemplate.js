@@ -1,6 +1,7 @@
 import { t } from '../i18n/index.js';
 import { linkifyHtml } from './linkify';
 import { suppressDarkScheme } from '../shared/darkScheme';
+import { revealRootCss } from '../shared/hiddenRoot';
 import { CODE_FONT, CODE_LOOK, lookCss } from './codeLook';
 // Shared iframe template for rendering HTML email bodies.
 //
@@ -16,17 +17,20 @@ import { CODE_FONT, CODE_LOOK, lookCss } from './codeLook';
 // another mail carries the quoted message's <html><body> *inside* a blockquote —
 // unwrapping that returns the quote and drops what the sender actually wrote.
 // Greedy match so a nested </body> can't truncate a genuine document either.
+const REVEAL_STYLE = '<style data-mv-reveal="">';
 const DOC_START = /^\s*(?:<!doctype[^>]*>|<\?xml[^>]*\?>|<!--[\s\S]*?-->|\s)*<(?:html|head|body)[\s>]/i;
 
 //
 // Every reader takes its body through here, so this is also where a bare
 // address in the text becomes a link (linkifyHtml): before the tracker and
-// link-safety scans, which then see those links like any other.
+// link-safety scans, which then see those links like any other. A mail whose own
+// CSS hides the whole page gets the rules that show it again (hiddenRoot.js).
 export function getEmailBodyContent(html) {
   if (!html) return '';
-  if (!DOC_START.test(html)) return linkifyHtml(html);
-  const bodyMatch = html.match(/<body[^>]*>([\s\S]*)<\/body>/i);
-  return linkifyHtml(bodyMatch ? bodyMatch[1] : html);
+  const bodyMatch = DOC_START.test(html) && html.match(/<body[^>]*>([\s\S]*)<\/body>/i);
+  const content = bodyMatch ? bodyMatch[1] : html;
+  const reveal = content.includes(REVEAL_STYLE) ? '' : revealRootCss(content);
+  return linkifyHtml(content) + (reveal ? `${REVEAL_STYLE}${reveal}</style>` : '');
 }
 
 // Dark Reader overrides inline styles from a stylesheet rule

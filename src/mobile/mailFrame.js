@@ -45,6 +45,7 @@
 // many flip only backgrounds and leave dark text on a dark card.
 
 import { suppressDarkScheme } from '../shared/darkScheme.js';
+import { hidesElement, revealRootCss } from '../shared/hiddenRoot.js';
 import { hasAddressBody, isUrlStart, trimUrl } from '../shared/linkUrls.js';
 import { signatureFoldTargets, SIGNATURE_TOGGLE_CSS } from '../utils/foldDetection.js';
 import { TEXT_SCALES } from './prefs.js';
@@ -212,6 +213,9 @@ function cleanMail(doc, rules) {
     if (!['lang', 'dir'].includes(name) || !PLAIN_ATTR.test(root.getAttribute(name))) root.removeAttribute(name);
   }
   for (const { name } of [...doc.head.attributes]) doc.head.removeAttribute(name);
+  // An inline `!important` that hides the page would outrank the rules that show it (frameHead).
+  const bodyStyle = doc.body?.getAttribute('style');
+  if (hidesElement(bodyStyle)) doc.body.setAttribute('style', bodyStyle.replace(/\s*!\s*important/gi, ''));
   for (const el of doc.querySelectorAll('*')) {
     for (const name of STRIPPED) el.removeAttribute(name);
     // Only web, mail and phone links and in-page anchors stay links (a `javascript:` or `data:`
@@ -373,7 +377,7 @@ function frameHead(prepared, { allowRemote = false, theme = 'light', trackerLabe
   return `<meta http-equiv="Content-Security-Policy" content="${frameCsp(allowRemote)}">`
     + '<meta name="referrer" content="no-referrer"><meta http-equiv="x-dns-prefetch-control" content="off">'
     + '<base target="_blank">'
-    + `<style data-mv-frame="">${frameCss({ colors, trackerLabel, textScale })}</style>`;
+    + `<style data-mv-frame="">${frameCss({ colors, trackerLabel, textScale })}${prepared.reveal || ''}</style>`;
 }
 
 /** Puts our head into a prepared body: string work only, no parse. */
@@ -412,7 +416,7 @@ export function prepareMailBody({ html, text }, parse = parseHtml, links = null,
     const rules = { tap: marked.tap, safety: Boolean(links?.safety) };
     const cleaned = cleanToFixpoint(marked.source, parse, rules);
     if (cleaned != null && PREFIX.test(cleaned)) {
-      const prepared = { kind: 'html', markup: cleaned, linkAlerts: marked.alerts };
+      const prepared = { kind: 'html', markup: cleaned, linkAlerts: marked.alerts, reveal: revealRootCss(cleaned) };
       if (assembledClean(parse(assembleMailFrame(prepared)), rules)) return prepared;
     }
     return { kind: 'text', markup: textMarkup(fallbackText(html, text)) };

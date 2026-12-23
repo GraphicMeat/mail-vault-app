@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- A mail whose own styles hide its page (`body{display:none}`) shows its content instead of a blank reader
 - Delete works while an email is still loading: the key used to do nothing until it arrived, and a message deleted then came back into the reading pane when it did
 - iPhone and Android: a deleted or moved email leaves the list at once instead of after the list was read again, and an email shows its header and its buttons while the rest downloads
 - Deleting emails that are still loading no longer holds up the next one you open
