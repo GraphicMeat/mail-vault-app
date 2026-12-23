@@ -136,6 +136,8 @@ function accountsPayload() {
 /// Opening a view is an await, and a second click must not land under the
 /// first one's rows. Same shape the search store uses for its own runs.
 let runGeneration = 0;
+// The run now asking its view for folders, to open at the Inbox.
+let askingHome = 0;
 /// The editor's preview runs its own generation: a keystroke in Settings must
 /// not cancel the view somebody has open on the mail screen.
 let previewGeneration = 0;
@@ -360,6 +362,7 @@ export const useViewStore = create((set, get) => ({
       // The Inbox is the selection until the folders say otherwise: the view's
       // row read as selected meanwhile, and a second click on it closed the view.
       set({ activeViewId: id, loading: true, unavailableReason: null, activeFolderKey: 'inbox', viewFolders: [] });
+      askingHome = mine;
       try {
         const reply = await daemonCall('views.folders', { viewId: id, accounts: accountsPayload(), ...unreadParam() });
         if (mine !== runGeneration) return false;
@@ -372,6 +375,7 @@ export const useViewStore = create((set, get) => ({
       } catch {
         if (mine !== runGeneration) return false;
       }
+      askingHome = 0;
     }
     const targets = folderKey ? get().viewFolders.find(folder => folder.key === folderKey)?.targets : null;
     set({
@@ -535,6 +539,9 @@ export const useViewStore = create((set, get) => ({
   followUnreadFilter: () => {
     const { activeViewId, loading } = get();
     if (!activeViewId) return;
+    // Still asking for folders: that run reads the filter when it gets to the rows, and knows the
+    // Inbox to come back to.
+    if (loading && askingHome === runGeneration) return;
     // Opening: run it over, keeping the home folder that run may still set.
     if (loading) return void get().openView(activeViewId).then(() => { if (get().activeViewId === activeViewId) get().followUnreadFilter(); });
     void get().refreshOpenView({ refilter: true });

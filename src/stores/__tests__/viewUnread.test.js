@@ -179,3 +179,26 @@ it('leaves nothing waiting when the view closes mid-run', async () => {
   views().closeView();
   expect(views().refiltering).toBe(false);
 });
+
+it('keeps the Inbox a view opens at when the filter goes on while its folders are asked for', async () => {
+  views().closeView();
+  const answer = daemonCall.getMockImplementation();
+  let folders;
+  daemonCall.mockImplementation((method, p) => (method === 'views.folders'
+    ? new Promise(resolve => { folders = () => resolve(answer(method, p)); })
+    : answer(method, p)));
+  const opened = views().openView(VIEW, { inbox: true });
+  useMailStore.getState().toggleUnreadOnly();
+  daemonCall.mockImplementation(answer);
+  folders();
+  await opened;
+  await settled();
+  expect(uids()).toEqual([2, 3]);
+  expect(views().activeFolderKey).toBeNull();
+  expect(views().viewFolders.map(f => f.key)).toEqual(['inbox', 'archive']);
+
+  useMailStore.getState().toggleUnreadOnly();
+  await settled();
+  expect(views().activeFolderKey).toBe('inbox');
+  expect(uids()).toEqual([1, 2]);
+});
