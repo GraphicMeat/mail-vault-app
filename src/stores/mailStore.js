@@ -125,9 +125,10 @@ window.addEventListener('offline', () => {
   useMailStore.setState({ _loadMorePausedOffline: true });
 });
 
-// An account that connects is not failing any more.
+// An account that connects, or whose mail the server just listed, is not failing any more.
 useMailStore.subscribe((next, prev) => {
-  if (next.connectionStatus !== 'connected' || prev.connectionStatus === 'connected' || !next.failingAccounts?.[next.activeAccountId]) return;
+  const answered = next.serverAnswer !== prev.serverAnswer;
+  if (next.connectionStatus !== 'connected' || (prev.connectionStatus === 'connected' && !answered) || !next.failingAccounts?.[next.activeAccountId]) return;
   next.noteAccountResults([{ accountId: next.activeAccountId, success: true }]);
 });
 

@@ -522,6 +522,7 @@ export async function loadEmails({ rereadFlags = false } = {}) {
         setLoadEmailsRetried(false);
         useMailStore.setState({
           connectionStatus: 'connected',
+          serverAnswer: {},
           connectionError: null,
           connectionErrorType: null,
           loadingMore: false
@@ -573,6 +574,7 @@ export async function loadEmails({ rereadFlags = false } = {}) {
           } else {
             useMailStore.setState({
               connectionStatus: 'connected',
+              serverAnswer: {},
               connectionError: null,
               connectionErrorType: null,
               loadingMore: false
@@ -601,6 +603,7 @@ export async function loadEmails({ rereadFlags = false } = {}) {
       } else if (newUidNext === cachedUidNext && serverTotal === (cachedHeaders?.totalCached ?? existingEmails.length)) {
         useMailStore.setState({
           connectionStatus: 'connected',
+          serverAnswer: {},
           connectionError: null,
           connectionErrorType: null,
           loadingMore: false,
@@ -809,6 +812,7 @@ export async function loadEmails({ rereadFlags = false } = {}) {
       emails: projectDraftRows(mergedEmails, activeAccountId, activeMailbox, draftFrame),
       loadedRanges: [{ start: 0, end: mergedEmails.length }],
       connectionStatus: 'connected',
+      serverAnswer: {},
       connectionError: null,
       connectionErrorType: null,
       currentPage,
@@ -1118,6 +1122,7 @@ export async function _loadEmailsViaGraph(account, activeAccountId, activeMailbo
       emails: projectDraftRows(listed, activeAccountId, activeMailbox, draftFrame),
       loadedRanges: [{ start: 0, end: listed.length }],
       connectionStatus: 'connected',
+      serverAnswer: {},
       connectionError: null,
       connectionErrorType: null,
       currentPage: 1,

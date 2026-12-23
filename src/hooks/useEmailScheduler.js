@@ -128,6 +128,15 @@ export function useEmailScheduler() {
     let recovering = null;
     let stopAccountWait = null;
     let pendingChannel = false;
+    // When each account's last refresh ended. One already handed on is not said again: opening the
+    // account may have cleared its mark since.
+    const outcomes = new Map();
+    const noteOutcomes = rows => {
+      const fresh = (rows || []).filter(row => outcomes.get(row.accountId) !== row.at);
+      if (!fresh.length) return;
+      for (const row of fresh) outcomes.set(row.accountId, row.at);
+      useMailStore.getState().noteAccountResults?.(fresh);
+    };
     const version = accountId => sourceVersions.get(accountId) || 0;
     const stopSourceWatch = useMailStore.subscribe((state, previous) => {
       const ids = new Set([...(previous.accounts || []), ...(state.accounts || [])].map(row => row.id));
@@ -278,6 +287,7 @@ export function useEmailScheduler() {
             continue;
           }
           if (stopped) return;
+          noteOutcomes(reply?.accountResults);
           if (reply?.instanceId !== processId || reply?.resyncRequired
             || (since != null && reply?.gen < since)) {
             since = reply?.gen ?? null;

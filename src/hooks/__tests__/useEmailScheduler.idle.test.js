@@ -22,7 +22,8 @@ const loadSentHeaders = vi.fn(async () => {});
 let sentPath = 'Sent';
 const A = { id: 'a', email: 'a@test', imapHost: 'imap.test' };
 const B = { id: 'b', email: 'b@test', imapHost: 'imap.test' };
-const mail = create(() => ({ accounts: [A, B], activeAccountId: 'a', activeMailbox: 'INBOX',
+const noteAccountResults = vi.fn();
+const mail = create(() => ({ noteAccountResults, accounts: [A, B], activeAccountId: 'a', activeMailbox: 'INBOX',
   unifiedInbox: false, unifiedFolder: 'INBOX', mailboxScope: null, emails: [], totalEmails: 0,
   loadEmails, loadUnifiedInbox, loadSubtree, loadSentHeaders, getSentMailboxPath: () => sentPath,
   refreshAllAccounts: vi.fn(async () => ({})) }));
@@ -111,7 +112,7 @@ beforeEach(() => {
   connect.mockClear(); observe.mockClear(); recount.mockClear(); deliver.mockClear(); offer.mockClear();
   invalidateUnread.mockClear(); invalidateRestore.mockClear();
   viewCounts.mockClear(); notesReload.mockClear(); noteFlags.mockClear();
-  invoke.mockClear(); waitForSyncChanges.mockClear();
+  invoke.mockClear(); waitForSyncChanges.mockClear(); noteAccountResults.mockClear();
 });
 afterEach(() => { cleanup(); });
 
@@ -123,6 +124,25 @@ describe('S4 native change feed consumer', () => {
     expect(connect).toHaveBeenCalledTimes(1);
     expect(waitForSyncChanges).toHaveBeenCalledWith(null, 25000);
     expect(invalidateUnread).toHaveBeenCalled();
+  });
+
+  // The daemon refreshes on its own: an account marked as failing gets its mark off here.
+  it('hands on what each refresh said of an account, once', async () => {
+    renderHook(() => useEmailScheduler());
+    await ready();
+    const down = { accountId: 'b', success: false, at: 1 }, a = { accountId: 'a', success: true, at: 1 };
+    await answer({ gen: 0, changes: [], accountResults: [a, down] });
+    await vi.waitFor(() => expect(noteAccountResults).toHaveBeenLastCalledWith([a, down]));
+    // The same answer again: opening the account may have cleared the mark meanwhile.
+    await answer({ gen: 0, changes: [], accountResults: [a, down] });
+    const up = { accountId: 'b', success: true, at: 2 };
+    await answer({ gen: 5, changes: [], resyncRequired: true, accountResults: [a, up] });
+    await vi.waitFor(() => expect(noteAccountResults).toHaveBeenLastCalledWith([up]));
+    expect(noteAccountResults).toHaveBeenCalledTimes(2);
+    // A daemon that does not say.
+    await answer({ gen: 6, changes: [] });
+    await nextPoll();
+    expect(noteAccountResults).toHaveBeenCalledTimes(2);
   });
 
   it('repaints once per reply, recounts flags and uses native prepared notices', async () => {

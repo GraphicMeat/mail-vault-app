@@ -59,6 +59,8 @@ export function clearEmptyRefusals(key) {
 export function serverVerifiedPatch(extra = {}) {
   return {
     connectionStatus: 'connected',
+    // A new one each time: the server answered just now, also when the status said so before.
+    serverAnswer: {},
     connectionError: null,
     connectionErrorType: null,
     connectionErrorCode: null,

@@ -212,5 +212,6 @@ pub(crate) async fn handle_sync_events(state: Arc<DaemonState>, params: Value, i
     RpcResponse::success(id, serde_json::json!({
         "gen":gen,"changes":visible_changes,"notifications":notifications,
         "resyncRequired":resync_required,"instanceId":state.refresh.instance_id(),
+        "accountResults":state.refresh.outcomes(),
     }))
 }

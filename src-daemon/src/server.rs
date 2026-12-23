@@ -3485,6 +3485,41 @@ mod tests {
             assert_eq!(refresh_cached_headers(&state, "acc1", "INBOX").unwrap()["totalCached"], json!(0));
         }
 
+        /// The app marks an account that cannot be reached; a refresh it never asked for is what
+        /// tells it the account answers again, though nothing in it changed.
+        #[tokio::test]
+        async fn the_feed_says_how_each_account_last_refreshed() {
+            let _env_lock = crate::credentials::test_env_lock().lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let _env = CredentialsEnv::capture();
+            let dir = tempfile::tempdir().unwrap();
+            let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
+            let state = DaemonState::for_test(dir.path().to_path_buf(), dir.path().to_path_buf(), true);
+            let account = bind_account(&state, &server);
+            seed_refresh_imap(&state, account).await;
+            let round = |id: &'static str| {
+                let state = Arc::clone(&state);
+                async move {
+                    let accepted = boxed_request(&state, req("sync.refresh", json!({
+                        "requestId":id, "mailbox":"INBOX", "reason":"manual",
+                    }))).await;
+                    assert!(accepted.error.is_none(), "refresh must ACK: {:?}", accepted.error);
+                    terminal_refresh(&state, id).await;
+                    boxed_request(&state, req("sync.events", json!({"timeoutMs":10}))).await.result.unwrap()["accountResults"].clone()
+                }
+            };
+            server.reset_scenario(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1))
+                .fault(mock_imap::Trigger::on("SELECT"), mock_imap::Action::RefuseWith("NO".into(), "down".into()))
+                .fault(mock_imap::Trigger::on("STATUS"), mock_imap::Action::RefuseWith("NO".into(), "down".into())));
+            let down = round("feed-down").await;
+            assert_eq!((down[0]["accountId"].clone(), down[0]["success"].clone()), (json!("acc1"), json!(false)), "{down:?}");
+            server.reset_scenario(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
+            let up = round("feed-up").await;
+            assert_eq!(up.as_array().map(Vec::len), Some(1));
+            assert_eq!(up[0]["success"], json!(true), "{up:?}");
+            assert!(up[0]["at"].as_i64() > down[0]["at"].as_i64());
+        }
+
         #[tokio::test]
         async fn s4_real_imap_delta_prepares_source_bound_notification_red() {
             let _env_lock = crate::credentials::test_env_lock().lock()

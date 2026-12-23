@@ -8,7 +8,7 @@ use mailvault_core::{accounts_doc, refresh_policy, settings_doc};
 use mailvault_core::graph::GraphClient;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::{mpsc, watch};
 
@@ -148,6 +148,8 @@ struct Inner {
     #[cfg(test)]
     max_concurrent: Option<usize>,
     last_refresh_time: Option<i64>,
+    /// Each account's part of the last receipt that named it: whether it went well, and when.
+    outcomes: BTreeMap<String, (bool, i64)>,
     automatic_enabled: bool,
     context_revision: u64,
     context: Option<ContextInput>,
@@ -216,6 +218,20 @@ impl RefreshState {
         Ok(Reservation::New(rx))
     }
 
+    /// One folder of an account that fails is that account failing.
+    fn note_outcomes(inner: &mut Inner, receipt: &Receipt) {
+        let Some(at) = receipt.completed_at else { return };
+        let mut said: BTreeMap<&str, bool> = BTreeMap::new();
+        for row in &receipt.account_results { *said.entry(&row.account_id).or_insert(true) &= row.success; }
+        for (id, success) in said { inner.outcomes.insert(id.to_owned(), (success, at)); }
+    }
+
+    /// How every account's last refresh ended, one the app did not ask for too.
+    pub(crate) fn outcomes(&self) -> Vec<Value> {
+        self.lock().outcomes.iter()
+            .map(|(id, (success, at))| json!({"accountId":id,"success":success,"at":at})).collect()
+    }
+
     fn trim_terminal(inner: &mut Inner) {
         let mut terminal = inner.records.values().filter(|record| record.receipt.completed_at.is_some()).count();
         while terminal > MAX_TERMINAL {
@@ -281,6 +297,7 @@ impl RefreshState {
             admitted = record.admitted.clone();
             admitted_receipt = record.receipt.clone();
         }
+        Self::note_outcomes(&mut inner, &admitted_receipt);
         for (key, origin, index) in pending {
             let dependent = (intent.request_id.clone(), index);
             // A queued equivalent owns the next provider observation. A
@@ -339,6 +356,7 @@ impl RefreshState {
         let mut inner = self.lock();
         inner.active.remove(&unit.key);
         let mut latest = None;
+        let mut settled = Vec::new();
         let mut classification = Vec::new();
         for (id, index) in &unit.dependents {
             if let Some(record) = inner.records.get_mut(id) {
@@ -352,12 +370,14 @@ impl RefreshState {
                         } else { "complete" };
                         record.receipt.completed_at = Some(now_ms());
                         latest = record.receipt.completed_at;
+                        settled.push(record.receipt.clone());
                         classification.push(record.classification.clone());
                     }
                     record.admitted.send_replace(Some(record.receipt.clone()));
                 }
             }
         }
+        for receipt in &settled { Self::note_outcomes(&mut inner, receipt); }
         if latest.is_some() { inner.last_refresh_time = latest; }
         Self::trim_terminal(&mut inner);
         drop(inner);
