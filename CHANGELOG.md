@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- Turning a foldable while typing on a hardware keyboard no longer leaves the keyboard bar on screen.
 - On a phone a reply or forward with the original shown keeps your text in reach: side by side on a wide screen, else the original follows it.
 - A saved draft opened again is titled Draft instead of New Message.
 - On a phone a message whose older conversation is not in the list yet opens as the whole conversation.

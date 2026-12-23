@@ -331,3 +331,52 @@ it('ends typing in any field on a fold, a search too', () => {
   expect(document.activeElement).not.toBe(page.field('host'));
   page.stop();
 });
+
+it('puts away the bar iOS strands when a turn ends the typing', () => {
+  vi.useFakeTimers();
+  const viewport = Object.assign(new EventTarget(), { height: 669, offsetTop: 0, scale: 1 });
+  const root = document.createElement('div');
+  let width = 951;
+  Object.defineProperties(root, { clientHeight: { get: () => 669 }, clientWidth: { get: () => width } });
+  root.dataset.fold = 'open';
+  root.innerHTML = '<input id="to"><input id="other">';
+  document.body.append(root);
+  const stop = watchPhoneViewport(viewport, root, { keyBar: 62 });
+  const [to, other] = root.children;
+  const seen = [];
+  root.addEventListener('focusin', (e) => seen.push(e.target.id));
+  const turn = () => { width = width === 951 ? 669 : 951; window.dispatchEvent(new Event('resize')); };
+  try {
+    to.focus();
+    vi.advanceTimersByTime(700);
+    expect(root.hasAttribute('data-key-bar')).toBe(true);
+    turn();
+    expect(document.activeElement).toBe(document.body);
+    // The blur in the middle of the turn left the bar: once more when it is over.
+    vi.advanceTimersByTime(1500);
+    expect(seen).toEqual(['to', 'to']);
+    expect(document.activeElement).toBe(document.body);
+    // Its letter closed before that: the bar goes all the same, and nothing is left behind.
+    to.focus();
+    vi.advanceTimersByTime(700);
+    turn();
+    to.remove();
+    vi.advanceTimersByTime(705);
+    expect(document.activeElement.tagName).toBe('INPUT');
+    vi.advanceTimersByTime(100);
+    expect(document.activeElement).toBe(document.body);
+    expect(document.querySelectorAll('input')).toHaveLength(1);
+    root.prepend(to);
+    // A field taken meanwhile keeps the focus.
+    to.focus();
+    vi.advanceTimersByTime(700);
+    turn();
+    other.focus();
+    vi.advanceTimersByTime(1500);
+    expect(document.activeElement).toBe(other);
+  } finally {
+    stop();
+    root.remove();
+    vi.useRealTimers();
+  }
+});

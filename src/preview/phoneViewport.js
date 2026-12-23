@@ -27,19 +27,40 @@ function scrollerOf(field) {
 
 export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(navigator.userAgent) ? 0 : KEY_BAR } = {}) {
   if (!viewport) return;
-  let frame, settle, gone, rest;
+  let frame, settle, gone, rest, strand;
   let typing = false;
   // The last text field let go, and the keyboard had its time to leave.
   let idle = false;
   let width = root.clientWidth;
   // A fold (the screen switches) can leave WebKit reporting the previous keyboard's
   // geometry indefinitely. End editing: the field keeps its text.
+  // iOS leaves the bar of a hardware keyboard on screen when the field lets go in the middle of a
+  // turn; taking the focus and letting it go again once the turn is over puts it away.
+  const unstrand = (field) => {
+    clearTimeout(strand);
+    strand = setTimeout(() => {
+      const doc = root.ownerDocument;
+      if (writes(doc.activeElement)) return;
+      let stand; // its letter closed meanwhile: a field of our own
+      if (!field.isConnected) {
+        field = stand = doc.createElement('input');
+        stand.style.cssText = 'position:fixed;top:0;opacity:0;pointer-events:none';
+        doc.body.append(stand);
+      }
+      field.focus({ preventScroll: true });
+      strand = setTimeout(() => { field.blur(); stand?.remove(); }, 60);
+    }, GONE_MS);
+  };
   const resize = () => {
     const next = root.clientWidth;
     if (next !== width && root.hasAttribute('data-fold')) {
       width = next;
       const field = root.ownerDocument.activeElement;
-      if (types(field)) field.blur();
+      if (types(field)) {
+        const bar = root.hasAttribute('data-key-bar');
+        field.blur();
+        if (bar) unstrand(field);
+      }
     }
     update();
   };
@@ -148,6 +169,7 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     clearTimeout(settle);
     clearTimeout(gone);
     clearTimeout(rest);
+    clearTimeout(strand);
     root.removeEventListener('focusin', revealFocus);
     root.removeEventListener('focusin', focusMoved);
     root.removeEventListener('focusout', focusMoved);
