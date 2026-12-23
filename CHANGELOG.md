@@ -13,6 +13,7 @@
 - Fixed: in a narrow message window the button for the original email is off and says why, instead of doing nothing.
 - On a phone, deleting or moving several emails in a row no longer empties the list for a moment.
 - Fixed: the keyboard's focus highlight follows a button's rounded corners, such as Cancel beside Delete, instead of drawing a square around it.
+- iPhone Duo: unfolding no longer leaves the mail list across the whole open screen, with no email beside it.
 - iPhone Duo: unfolding or folding with the keyboard on screen no longer leaves the lower half of the page empty.
 - Contacts, Notes and Insights no longer run under the Dynamic Island with the phone on its side.
 - The number of loaded emails over the list is no longer cut off on an open foldable.

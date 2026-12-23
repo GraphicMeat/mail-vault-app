@@ -634,18 +634,26 @@ async function checkFolding(browser, url) {
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
     // Headless Chromium keeps the angle at 0, and turning the folded screen over changes no size.
     window.turned = 0;
+    window.realSize = Object.fromEntries(['innerWidth', 'innerHeight'].map((name) => [name, Object.getOwnPropertyDescriptor(window, name)]));
     Object.defineProperty(ScreenOrientation.prototype, 'angle', { configurable: true, get: () => window.turned });
   });
   const cdp = await context.newCDPSession(page);
-  const fold = async (posture) => {
+  const fold = async (posture, stale) => {
     const { width, height, angle, safe } = FOLDABLE[posture];
+    if (page.url() !== 'about:blank') await page.evaluate((keep) => {
+      for (const name of ['innerWidth', 'innerHeight']) {
+        const now = keep && window[name];
+        if (keep) Object.defineProperty(window, name, { configurable: true, get: () => now });
+        else if (window.realSize) Object.defineProperty(window, name, window.realSize[name]);
+      }
+    }, stale);
     await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, left: 0, right: 0, ...safe } });
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width, height, deviceScaleFactor: 2, mobile: true, screenWidth: 466, screenHeight: 678,
       screenOrientation: { type: angle === 90 ? 'landscapePrimary' : angle ? 'landscapeSecondary' : 'portraitPrimary', angle },
     });
     if (page.url() !== 'about:blank') {
-      await page.waitForFunction((w) => window.innerWidth === w, width);
+      await page.waitForFunction((w) => document.documentElement.clientWidth === w, width);
       await page.evaluate((to) => { window.turned = to; window.dispatchEvent(new Event('orientationchange')); }, angle);
     }
     await page.waitForTimeout(300);
@@ -673,6 +681,23 @@ async function checkFolding(browser, url) {
       const { width, rail } = FOLDABLE[posture];
       check(strip.width === (rail || 72), `${posture}: the strip is ${strip.width}pt, not ${rail || 72}pt`);
       check(list.right <= width - rail, `${posture}: the list ends at ${list.right}, under the clock`);
+    }
+    // Open, the list and the reader stand side by side, whatever pane place a desktop's settings
+    // brought along, and also while the window still gives the folded screen's size (WebKit's first
+    // resize of an unfold does, and the next one is not certain).
+    for (const layoutMode of ['three-column', 'two-column']) {
+      await page.evaluate(async (mode) => (await window.loadSettingsStore()).useSettingsStore.setState({ layoutMode: mode }), layoutMode);
+      for (const posture of ['open', 'openUpright']) for (const stale of [false, true]) {
+        await fold('closed');
+        await fold(posture, stale);
+        const what = `${posture}, ${layoutMode}${stale ? ', the window at its old size' : ''}`;
+        const list = await bounds(page.locator('[data-mail-list]'));
+        const reader = await page.locator('[data-mail-reader]').isVisible() && await bounds(page.locator('[data-mail-reader]'));
+        check(list.width >= 300 && list.width <= 392, `${what}: the list is ${list.width}pt wide`);
+        check(reader && reader.x >= list.right - 1 && reader.y === list.y && reader.width >= 250, `${what}: no reader beside the list (${JSON.stringify(reader)})`);
+      }
+      await fold('closed');
+      check(!await page.locator('[data-mail-reader]').isVisible(), `closed, ${layoutMode}: a reader beside the list`);
     }
     await checkHole('the list');
     // Open and upright the band behind the clock carries the list's color over the list.

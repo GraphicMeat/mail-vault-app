@@ -1,6 +1,6 @@
 // The iPhone Duo, told apart by its outer screen: 466pt wide (466x678), which no other iPhone or
 // iPad has (the widest iPhone is 440pt, the smallest iPad 744pt). WebKit's window.screen keeps
-// reporting that outer screen even unfolded, so open or closed is read from the window: open, it
+// reporting that outer screen even unfolded, so open or closed is read from the page: open, it
 // is larger than the outer screen (867x635 of the 951x669 open screen, past its safe areas). A
 // screen that does report the open size (951x669) reads open too.
 //
@@ -66,10 +66,10 @@ export function duoState(screen, inner, model = deviceModel) {
 export function watchDuo(win, root) {
   const update = () => {
     const screen = win.screen ?? {};
-    const state = duoState(
-      { width: screen.width || 0, height: screen.height || 0 },
-      { width: win.innerWidth || 0, height: win.innerHeight || 0 },
-    );
+    // The page's size, not the window's: WebKit's first resize of an unfold still gives the folded
+    // window, the next one is not certain, and it shortens the window while the keyboard pans it.
+    const page = { width: root.clientWidth || win.innerWidth || 0, height: root.clientHeight || win.innerHeight || 0 };
+    const state = duoState({ width: screen.width || 0, height: screen.height || 0 }, page);
     if (state) root.dataset.fold = state;
     else delete root.dataset.fold;
     for (const [name, value] of Object.entries(LAYOUT)) {
@@ -79,8 +79,7 @@ export function watchDuo(win, root) {
     // The status cluster's rail: on the right of the folded screen upright and of the open one on its
     // side. Open and upright the clock is above (safe area at the top, none at the right); folded on
     // its side it is gone and only the camera needs room.
-    // The page's height, not the window's: WebKit shortens the window while the keyboard pans it.
-    const upright = Math.max(win.innerHeight || 0, root.clientHeight || 0) >= (win.innerWidth || 0);
+    const upright = page.height >= page.width;
     root.toggleAttribute('data-rail', state === 'open' ? !upright : state === 'closed' && upright);
   };
   update();

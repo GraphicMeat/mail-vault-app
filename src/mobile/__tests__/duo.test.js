@@ -134,6 +134,29 @@ describe('watchDuo', () => {
     expect(root.hasAttribute('data-rail')).toBe(false);
   });
 
+  // Measured on the simulator (iOS 27.3): unfolding, the first resize comes with the page at its new
+  // size and the window's numbers still the folded screen's. The next event is not certain, and
+  // read as folded the mail list filled the open screen with no reader beside it.
+  it.each([
+    ['open on its side', [951, 669], [466, 678], 'open', true],
+    ['open upright', [669, 951], [678, 466], 'open', false],
+    ['folded again', [466, 678], [951, 669], 'closed', true],
+  ])('goes by the page when the window still has its old size: %s', (_, page, stale, fold, rail) => {
+    const root = document.documentElement;
+    Object.defineProperty(root, 'clientWidth', { configurable: true, get: () => page[0] });
+    Object.defineProperty(root, 'clientHeight', { configurable: true, get: () => page[1] });
+    try {
+      const win = fakeWindow(466, 678);
+      [win.innerWidth, win.innerHeight] = stale;
+      stop = watchDuo(win, root);
+      expect(root.dataset.fold).toBe(fold);
+      expect(root.hasAttribute('data-rail')).toBe(rail);
+    } finally {
+      delete root.clientWidth;
+      delete root.clientHeight;
+    }
+  });
+
   it('keeps the rail while the keyboard is up: WebKit shortens the window, not the page', () => {
     const root = document.documentElement;
     const height = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight');
