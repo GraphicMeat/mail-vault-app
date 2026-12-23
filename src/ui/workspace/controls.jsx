@@ -4,6 +4,7 @@ import { ToggleSwitch } from '../../ui/aria/sharedControls';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { applyAppFont, normalizeTextScale } from '../../utils/appFont';
 import { Popover } from '../../ui/aria/Popover';
+import { PickerInput } from './screens';
 import { MailGrid, MailSample, EditButton } from './MailGrid';
 import React from 'react';
 import { Check, ChevronDown } from 'lucide-react';
@@ -13,7 +14,6 @@ import {
   GridListItem,
   Checkbox,
   ComboBox,
-  Input,
   ListBox,
   ListBoxItem,
   Select,
@@ -137,7 +137,7 @@ export const SearchableChoice = function SearchableChoice({ label, value, option
           aria-label={label}
           selectedKey={key || null}
           allowsCustomValue={!!create}
-          menuTrigger="focus"
+          menuTrigger={import.meta.env.ARIA_PHONE ? 'input' : 'focus'}
           onSelectionChange={(next) => {
             if (next !== null) onChange(next);
           }}
@@ -147,7 +147,7 @@ export const SearchableChoice = function SearchableChoice({ label, value, option
             else if (create && text && !choices.some((o) => o.label === text)) onChange(text);
           }}
         >
-          <Input placeholder={placeholder} />
+          <PickerInput placeholder={placeholder} />
           <Button aria-label={label}>
             <ChevronDown size={14} />
           </Button>

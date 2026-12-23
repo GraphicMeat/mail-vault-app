@@ -95,6 +95,8 @@ html:where([data-compact-workspace], :has(.settings-phone)) {
     & :is(.settings-section, .settings-preference-group, .settings-editor-section) :is(.settings-section, .settings-preference-group, .settings-editor-section) {
       padding: 0; border: 0; background: transparent;
     }
+    & .settings-editor-section > .settings-editor-actions:last-child { padding-bottom: 14px; }
+    & .settings-content .quick-actions-label-list { margin: 0 var(--group-inset) 24px; }
     & :is(.settings-section, .settings-preference-group) > h4,
     & .settings-editor-heading h3 {
       font-size: 15px; font-weight: 600; line-height: 1.4;

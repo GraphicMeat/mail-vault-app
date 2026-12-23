@@ -107,18 +107,28 @@ export const DateTimePicker = function DateTimePicker({ value, onChange, tz, ari
 
 // Focusing a picker may scroll it into view (the keyboard, a deep link). React
 // Aria closes anchored popovers on scroll, so open once the view is still.
-function PickerInput(props) {
+export function PickerInput(props) {
   const combo = React.useRef();
   combo.current = React.useContext(ComboBoxStateContext);
   const pending = React.useRef();
   React.useEffect(() => () => pending.current?.(), []);
-  return <Input {...props} onFocus={event => {
+  // A tapped choice takes the focus and gives it back: that focus must not open the list again.
+  const closedAt = React.useRef(-Infinity);
+  const isOpen = combo.current?.isOpen;
+  React.useEffect(() => {
+    if (!isOpen) return undefined;
+    return () => { closedAt.current = performance.now(); pending.current?.(); };
+  }, [isOpen]);
+  return <Input {...props} onClick={() => {
+    if (import.meta.env.ARIA_PHONE && !pending.current && !combo.current.isOpen) combo.current.open(null, 'manual');
+  }} onFocus={event => {
     props.onFocus?.(event);
     // Picking a row hands React Aria's virtual focus back to a box that never
     // lost focus: not a new visit, so the list stays closed.
     if (combo.current.isFocused) return;
     const node = event.currentTarget;
     pending.current?.();
+    if (performance.now() - closedAt.current < 500) return;
     const doc = node.ownerDocument;
     const viewport = doc.defaultView.visualViewport;
     const root = doc.getElementById('root');

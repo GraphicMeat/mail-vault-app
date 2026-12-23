@@ -44,3 +44,14 @@ it('gives the full-screen account windows no second inset', () => {
   document.documentElement.dataset.shell = 'mobile';
   expect([...document.querySelectorAll('.fixed')].map((el) => el.matches(selector))).toEqual([true, false, false]);
 });
+
+// Auto Tags: the account picker drew a box in its box, Save sat on the card's edge, and the
+// labels started at the screen's.
+it('lays out the Auto Tags editor and its labels', () => {
+  const phone = read('src/ui/workspace/mobile-settings.css');
+  expect(phone.match(/& \.settings-content \.quick-actions-label-list\s*\{([^}]*)\}/)?.[1]).toMatch(/margin:[^;]*var\(--group-inset\)/);
+  expect(phone.match(/& \.settings-editor-section > \.settings-editor-actions:last-child\s*\{([^}]*)\}/)?.[1]).toMatch(/padding-bottom/);
+  const selector = read('src/styles/settings-editors.css').match(/(\.settings-editor-field-control input[^,]*(?:\([^)]*\))*),/)?.[1];
+  document.body.innerHTML = '<div class="settings-editor-field-control"><input><div class="review-combo"><input></div></div>';
+  expect([...document.querySelectorAll('input')].map((el) => el.matches(selector))).toEqual([true, false]);
+});

@@ -7,7 +7,7 @@
 .settings-editor-field-copy { display: grid; gap: 4px; color: var(--mail-text); font-size: 12px; font-weight: 600; }
 .settings-editor-field-copy small { color: var(--mail-text-muted); font-size: 12px; line-height: 1.45; font-weight: 400; }
 .settings-editor-field-control { min-width: 0; }
-.settings-editor-field-control input:not([type=checkbox]):not([type=range]):not(.ts-control input), .settings-editor-field-control textarea, .settings-editor-field-control select { width: 100%; min-height: 36px; padding: 7px 10px; border: 1px solid var(--mail-border); border-radius: 8px; background: var(--mail-bg); color: var(--mail-text); font-size: 13px; }
+.settings-editor-field-control input:not([type=checkbox]):not([type=range]):not(.ts-control input):not(.review-combo input), .settings-editor-field-control textarea, .settings-editor-field-control select { width: 100%; min-height: 36px; padding: 7px 10px; border: 1px solid var(--mail-border); border-radius: 8px; background: var(--mail-bg); color: var(--mail-text); font-size: 13px; }
 .settings-editor-field-control textarea { min-height: 74px; resize: vertical; }
 .settings-editor-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding-top: 12px; }
 .settings-editor-details { border-top: 1px solid var(--mail-border); margin-top: 10px; padding-top: 12px; }
