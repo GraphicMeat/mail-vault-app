@@ -43,12 +43,12 @@ it('runs a phone on its side full screen, its top bar clear of the corners, and 
   expect(css).toMatch(/\[data-camera\]\s*\{[^}]*\[data-fold-slot=corner\]\s*\{\s*padding-inline:\s*24px/);
   expect(css).toMatch(/--phone-insets:[^;]*var\(--phone-left\)/);
   // Settings and toasts follow the same sides, not the raw safe area.
-  expect(css).toMatch(/\.settings-window \{\s*padding:[^;]*var\(--phone-left\)/);
+  expect(css).toMatch(/\.settings-window \{\s*padding:[^;]*var\(--form-right\) 0 var\(--form-left\)/);
+  expect(css).toMatch(/\.fixed:has\(> \.compose-window\) \{[^}]*padding:[^;]*var\(--form-right\) var\(--phone-bottom\) var\(--form-left\) !important/);
   // The mail runs under the camera; a form's labels start clear of it, on its side only.
   for (const side of ['left', 'right']) {
     expect(css).toContain(`html[data-shell=mobile][data-camera=${side}] { --camera-${side}: var(--safe-${side}, env(safe-area-inset-${side})); }`);
-    expect(css).toMatch(new RegExp(`\\.settings-window \\{\\s*padding:[^;]*max\\(var\\(--phone-${side}\\)[^;]*var\\(--camera-${side}, 0px\\)`));
-    expect(css).toMatch(new RegExp(`\\.fixed:has\\(> \\.compose-window\\) \\{[^}]*padding:[^;]*max\\(var\\(--phone-${side}\\), var\\(--camera-${side}, 0px\\)\\)`));
+    expect(css).toMatch(new RegExp(`--form-${side}: max\\(var\\(--phone-${side}\\),[^;]*var\\(--camera-${side}, 0px\\)\\)`));
   }
   expect(css).not.toMatch(/left: calc\(var\(--safe-left/);
   // The Duo open reports a rotation too (the real device, 12-19): a page with a top bar keeps clear
@@ -63,8 +63,8 @@ it('draws the list and the open email down to the bottom edge, their scroll clea
   expect(css).toMatch(/& :is\(\.mail-list, \[data-mail-reader\]\) \.overflow-y-auto, & \.explorer-scroll \{\s*padding-bottom: var\(--phone-bottom\);\s*scroll-padding-bottom: var\(--phone-bottom\)/);
   expect(css).not.toMatch(/\[data-mail-reader\] \{ padding-bottom/);
   expect(css).not.toMatch(/\.mail-list > \.overflow-y-auto/);
-  // Settings keeps clear of the Duo's rail even on its side: its Back and Close sit there.
-  expect(css).toMatch(/\.settings-window \{\s*padding:[^;]*max\(var\(--phone-right\), var\(--mv-rail, 0px\), var\(--camera-right, 0px\)\) 0 max\(/);
+  // Settings keeps clear of the status cluster where there is one, on its side too: its Back and Close sit there.
+  expect(css).toMatch(/--form-right: max\(var\(--phone-right\), var\(--fold-clear, 0px\), var\(--camera-right, 0px\)\)/);
   // Only where the page scrolls: an account page scrolls inside it (overflow-hidden), and its
   // own scrollers clear the home bar (the device, 12-19: a strip under Accounts).
   expect(css).toMatch(/\.settings-window \{[^}]*& :is\(\.settings-content\.overflow-y-auto, \.settings-navigation\) \{ padding-bottom: var\(--phone-bottom\)/);

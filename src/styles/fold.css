@@ -15,7 +15,8 @@
                     rounded top corner
    The workspace's action strip (ui/mail/DuoBar.jsx), on a foldable only:
      strip          the bar that holds the strip; its presence turns the rest on
-     edge           the strip itself, a column at the right edge (--mv-edge wide)
+     edge           the strip itself, a column at the right edge (--mv-edge wide), or beside the
+                    status cluster while the keyboard is up (--strip-inset)
      lead           the bar's leading button, top left               (the folders)
      lead-bar       a bar under that button, which starts after it   (the list header)
      bar            a reader bar that lines up with lead-bar          (the thread toolbar)
@@ -90,6 +91,12 @@
    width, never less than the right safe area. */
 :root[data-fold] {
   --fold-edge: max(var(--mv-edge), var(--safe-right, env(safe-area-inset-right, 0px)));
+  --strip-inset: 0px;
+  --strip-room: calc(var(--fold-edge) + var(--strip-inset));
+}
+/* The keyboard leaves no height under the status cluster: the strip stands beside it. */
+:root[data-rail][data-phone-keyboard] {
+  --strip-inset: var(--fold-clear);
 }
 :root[data-fold] #root:has([data-fold-slot=strip]) {
   padding-right: 0;
@@ -108,7 +115,7 @@
   position: fixed;
   top: max(18px, var(--safe-top, env(safe-area-inset-top, 0px)));
   bottom: max(22px, var(--phone-bottom, 0px));
-  right: 0;
+  right: var(--strip-inset);
   z-index: 14;
   width: var(--fold-edge);
   display: flex;
@@ -130,7 +137,7 @@
 }
 /* A pane beside the strip keeps clear of it. */
 :root[data-fold]:has([data-fold-slot=strip]) [data-fold-slot=pane] {
-  margin-right: var(--fold-edge);
+  margin-right: var(--strip-room);
 }
 /* Do not unmount the list just because the user wants a wider reader. */
 :root[data-fold='open']:has([data-fold-slot=strip][data-wide]) [data-fold-slot=pane] > [data-mail-list] {
@@ -192,7 +199,7 @@
 }
 /* Toasts stop short of the strip. */
 :root[data-fold] [data-fold-slot^=toasts] {
-  right: var(--fold-edge);
+  right: var(--strip-room);
   left: 10px;
 }
 :root[data-fold] [data-fold-slot=toasts-bottom] {
@@ -200,7 +207,7 @@
 }
 /* So do the minimized windows: over it they lay on Compose. */
 :root[data-fold]:has([data-fold-slot=strip]) [data-fold-slot=bubbles] {
-  right: calc(var(--fold-edge) + 12px);
+  right: calc(var(--strip-room) + 12px);
 }
 /* A layer over the page. The clock can be there without an OS right inset, so the rail's own
    width is the least. Popovers at their button step aside too (hooks/useViewportShift.js). */

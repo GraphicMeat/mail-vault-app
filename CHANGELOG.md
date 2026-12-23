@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- On iPhone Duo, the actions beside an open email stay clear of the clock while you type, and Settings uses the whole width when folded on its side
 - On the phone, texts no longer speak of this computer, clicks or a backup drive, and sending states follow the app's language
 - - **Add Account stays in view in the account switcher** while the phone's keyboard is up.
 - - **An open conversation shows all its messages on the phone.** One opened from All Inboxes held only the messages the list had loaded so far.

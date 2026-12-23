@@ -17,7 +17,7 @@ it('lays out the phone Settings header by the phone class, not by the viewport w
 it('keeps phone Settings clear of the Duo status rail, with no window border', () => {
   const css = read('src/preview/phone.css');
   const rule = css.match(/html\[data-shell=mobile\] \.settings-window\s*\{([^}]*)\}/)?.[1] || '';
-  expect(rule).toMatch(/var\(--phone-right\)/);
+  expect(rule).toMatch(/var\(--form-right\)/);
   expect(rule).toMatch(/border:\s*0/);
 });
 
@@ -27,7 +27,7 @@ it.each(['account-setup-window', 'account-transfer-window'])('keeps .%s clear of
   const padding = [...css.matchAll(new RegExp(`& \\.${name}\\s*\\{([^{}]*)`, 'g'))]
     .map(([, body]) => body.match(/padding:[^;]*/)?.[0]).find(Boolean) || '';
   expect(padding).toMatch(/^padding:\s*\S*var\(--safe-top|^padding:\s*calc\(var\(--safe-top/);
-  expect(padding).toMatch(/var\(--mv-rail/);
+  expect(padding).toMatch(/var\(--form-right, 0px\)/);
 });
 
 // Outside Settings a `.setting-row` gives its control 46% of the row: a lone switch sat mid-row.

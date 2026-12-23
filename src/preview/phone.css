@@ -3,6 +3,10 @@ html[data-shell=mobile] {
   --phone-right: var(--safe-right, env(safe-area-inset-right));
   --phone-bottom: var(--safe-bottom, env(safe-area-inset-bottom));
   --phone-insets: var(--safe-top, env(safe-area-inset-top)) var(--phone-right) var(--phone-bottom) var(--phone-left);
+  /* A full-screen form (Settings, the letter, account setup) keeps its labels clear of the camera
+     and of the status cluster (fold.css --fold-clear), which the mail may run under. */
+  --form-left: max(var(--phone-left), var(--camera-left, 0px));
+  --form-right: max(var(--phone-right), var(--fold-clear, 0px), var(--camera-right, 0px));
   background: var(--mail-bg);
 }
 /* On its side (phoneViewport.js watchCameraSide; the open Duo reports a rotation too) a phone
@@ -56,11 +60,11 @@ html[data-shell=mobile]:not([data-compact-workspace]) #root {
   padding-bottom: 0;
   & [data-testid=sidebar] > * { padding-top: calc(var(--safe-top, env(safe-area-inset-top)) + 4px); }
 }
-/* Full screen, so no window border; clear of the Duo's status rail on the right, on its side
-   too, as its Back and Close sit there. Its pages scroll down to the bottom edge, their last row
+/* Full screen, so no window border; clear of the status cluster on the right where there is
+   one (fold.css --fold-clear), as its Back and Close sit there. Its pages scroll down to the bottom edge, their last row
    clear of the home indicator. */
 html[data-shell=mobile] .settings-window {
-  padding: var(--safe-top, env(safe-area-inset-top)) max(var(--phone-right), var(--mv-rail, 0px), var(--camera-right, 0px)) 0 max(var(--phone-left), var(--camera-left, 0px));
+  padding: var(--safe-top, env(safe-area-inset-top)) var(--form-right) 0 var(--form-left);
   border: 0;
   & :is(.settings-content.overflow-y-auto, .settings-navigation) { padding-bottom: var(--phone-bottom); }
 }
@@ -70,15 +74,10 @@ html[data-shell=mobile] .settings-window {
 html[data-shell=mobile][data-controls] .fixed:has(> .compose-window) {
   inset: var(--phone-top, 0px) 0 auto;
   height: var(--phone-height, 100dvh);
-  padding: var(--safe-top, env(safe-area-inset-top)) max(var(--phone-right), var(--camera-right, 0px)) var(--phone-bottom) max(var(--phone-left), var(--camera-left, 0px)) !important;
+  padding: var(--safe-top, env(safe-area-inset-top)) var(--form-right) var(--phone-bottom) var(--form-left) !important;
   background: var(--mail-surface);
   overscroll-behavior: none;
   overflow: hidden;
-}
-/* A foldable's rail stays the letter's own on its side too: its Close and Minimize are there, and
-   the clock over them. Run on under it, the formatting bar lay over Close. */
-html[data-shell=mobile][data-controls][data-rail] .fixed:has(> .compose-window) {
-  padding-right: max(var(--phone-right), var(--mv-rail)) !important;
 }
 html[data-shell=mobile][data-controls] .fixed > .compose-window {
   width: 100% !important;
