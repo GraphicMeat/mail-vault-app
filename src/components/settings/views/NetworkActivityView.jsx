@@ -198,7 +198,7 @@ export function NetworkActivityView({ rows, summary, places, query, onQuery, ret
         {shown.length === 0 ? (
           <p className="text-sm text-mail-text-muted py-4">{t('netActivity.empty')}</p>
         ) : (
-          <div className="overflow-x-auto max-h-[28rem] overflow-y-auto rounded-lg border border-mail-border">
+          <div className="overflow-x-auto max-h-[28rem] overflow-y-auto [scrollbar-gutter:stable] rounded-lg border border-mail-border">
             <table className="net-activity-table w-full text-xs">
               <thead className="sticky top-0 bg-mail-surface"><tr className="border-b border-mail-border text-mail-text-muted">
                 <th className={`${CELL} font-medium`}>{t('netActivity.time')}</th>

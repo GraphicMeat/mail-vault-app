@@ -51,6 +51,8 @@ describe('boxes that scroll', () => {
   it('fits the network log in its box: the host and the account give way', () => {
     expect(rule(css, '.net-activity-table td.net-activity-give')).toMatch(/max-width:\s*0/);
     expect(css).toMatch(/@container \(max-width: 700px\) \{\n {2}\.net-activity-table thead/);
+    // And keeps the scrollbar's room: WebKit laid the table out before the bar came, 17px too wide.
+    expect(readFileSync('src/components/settings/views/NetworkActivityView.jsx', 'utf8')).toMatch(/max-h-\[28rem\] overflow-y-auto \[scrollbar-gutter:stable\]/);
   });
 
   // The visually hidden inputs inside are absolute: in a scroller that does not hold them they made the
