@@ -15,11 +15,24 @@ const themeFields = ['theme', 'palette', 'customPalette'];
 // Each account's send-as settings, kept in the engine's account settings (`aliases` with their
 // source and own signature, `dismissedAliases`, `sendAs`): the desktop store's maps by account id.
 const SENDING={aliases:'aliases',dismissedAliases:'dismissedAliases',sendAsAddresses:'sendAs'};
+// How each account looks and signs, the same way. An account without one is not in the store's map;
+// leaving the map clears the engine's (`null`, the display name's is blank: the address).
+const LOOKS={signatures:'signature',displayNames:'displayName',accountColors:'color',accountImages:'image',hiddenAccounts:'hidden'};
+// The user's choices in the shared settings store that the engine has no row for: one engine
+// preference, `sharedSettings`, holds those that are not at their default. settingsKept.test.js
+// fails until a new store key is placed here, mapped, or named as not the phone's.
+export const SHARED_SETTINGS=['customCategories','notesHiddenAccounts','lastComposeIdentity','foldedAccounts','pinnedFolders',
+  'defaultSignatureEnabled','undoSendEnabled','undoSendDelay','autoSaveDrafts','autoSaveInterval','spellcheckEnabled','composeContextVisible',
+  'socialExport','listTimelineVisible','hideViewMailByMailbox','hideViewMailByAccount','explorerPaths','viewOverrides','insightsPreferences',
+  'dismissedQuickReplyThreads','threadReaderLayout','emailRowHighlight','viewsSectionCollapsed','viewFoldersOpen','recentSearchesCollapsed',
+  'expandedFolders','listPaneSize','listPaneHeight','viewerPaneSize','searchOperatorsHintSeen','localMailLabels','localMailLabelAssignments',
+  'keyboardShortcuts','keyboardShortcutsEnabled','tipMessages','tipsStartedAt','tipsDone','lessonLeaveAsked','linkAlerts','trackerAlerts',
+  'transferLimits','transferHoverEnabled'];
 const NOTIFY={enabled:'notify',folders:'notifyFolders',quietHours:'quietHours'};
 // Fetch the notification rules with the account's sending identities. If one
 // account disappears during startup, keep the others' settings intact.
 async function readAccounts(){
-  const out={aliases:{},dismissedAliases:{},sendAsAddresses:{},rules:{}};
+  const out={aliases:{},dismissedAliases:{},sendAsAddresses:{},rules:{},...Object.fromEntries(Object.keys(LOOKS).map(k=>[k,{}]))};
   try {
     const accounts=(await daemonCall('mobile.accounts.list'))?.accounts||[];
     await Promise.all(accounts.map(async a=>{
@@ -27,6 +40,10 @@ async function readAccounts(){
         const s=await daemonCall('mobile.accountSettings.get',{accountId:a.id});
         if(!s)return;
         for(const [field,name] of Object.entries(SENDING))out[field][a.id]=s[name];
+        for(const [field,name] of Object.entries(LOOKS)){
+          // The engine names an account without a name after its address.
+          if(s[name]&&!(name==='displayName'&&s[name]===a.email))out[field][a.id]=s[name];
+        }
         out.rules[a.id]={
           enabled:s.notify!==false,
           folders:Array.isArray(s.notifyFolders)?s.notifyFolders:['INBOX'],
@@ -127,6 +144,9 @@ export async function hydratePhone() {
     if(key in prefs && !['mobileLessonState', 'mailChime'].includes(key))(themeFields.includes(key)?theme:settings)[key]=prefs[key];
   }
   Object.assign(settings, searchPrefs(prefs));
+  for(const key of SHARED_SETTINGS)if(prefs.sharedSettings&&key in prefs.sharedSettings)settings[key]=prefs.sharedSettings[key];
+  // The engine keeps a template's name and text (a desktop import writes them); the store adds an id.
+  settings.emailTemplates=(Array.isArray(prefs.templates)?prefs.templates:[]).map((t,i)=>({id:`template-${i}`,name:t?.name??'',body:t?.body??''}));
   // The desktop fresh-install preset hides Views. Respect the phone's own pick.
   settings.sidebarHidden=prefs.sidebarHidden??PREF_DEFAULTS.sidebarHidden;
   Object.assign(settings,readSidebarPrefs(prefs));
@@ -159,6 +179,7 @@ function enginePrefs(name,state){
     ...(state.mobileLearning && {mobileLessonState:JSON.stringify(state.mobileLearning)}),
     ...(state.notificationSettings?.sound && {mailChime:state.notificationSettings.sound}),
     accountGroups:{list,members:state.accountGroups||{}},
+    ...(state.emailTemplates && {templates:state.emailTemplates.map(({name,body})=>({name,body}))}),
     ...(state.aiSettings?{aiEnabled:!!ai.enabled,aiEndpointUrl:ai.endpointUrl??'',aiEndpointModel:ai.endpointModel??'',aiSkipPreview:!!ai.skipPreview}:{})};
 }
 // Patch only changed fields. In particular, re-sending a default folder list
@@ -169,6 +190,13 @@ function accountWrites(before,after){
     if(!(field in before)||!(field in after))continue;
     for(const [id,value] of Object.entries(after[field]||{})){
       if(value!==undefined&&JSON.stringify(before[field]?.[id])!==JSON.stringify(value))(writes[id]??={})[name]=value;
+    }
+  }
+  for(const [field,name] of Object.entries(LOOKS)){
+    if(!(field in before)||!(field in after))continue;
+    for(const id of new Set([...Object.keys(before[field]||{}),...Object.keys(after[field]||{})])){
+      const value=after[field]?.[id]??(name==='displayName'?'':null);
+      if(JSON.stringify(before[field]?.[id])!==JSON.stringify(value))(writes[id]??={})[name]=value;
     }
   }
   for(const [id,rule] of Object.entries(after.notificationSettings?.accounts||{})){
@@ -215,6 +243,12 @@ async function commit(name,rawBefore,rawAfter) {
     const known=key in before||key in initial;
     const old=key in before?before[key]:initial[key];
     if(known&&JSON.stringify(old)!==JSON.stringify(after[key]))delta[key]=after[key];
+  }
+  if(name===settingsKey){
+    // Only what is not at its default, so a default the app changes later still reaches the phone.
+    const chosen=state=>Object.fromEntries(SHARED_SETTINGS.filter(k=>k in state&&JSON.stringify(state[k])!==JSON.stringify(initial[k])).map(k=>[k,state[k]]));
+    const next=chosen(rawAfter);
+    if(JSON.stringify(chosen(rawBefore))!==JSON.stringify(next))delta.sharedSettings=next;
   }
   const trimSearches = delta.searchHistoryLimit < before.searchHistoryLimit;
   if (name === settingsKey && ('searchHistory' in delta || 'filterUsageHistory' in delta || trimSearches)) {

@@ -299,6 +299,9 @@ pub(crate) fn seed_settings_advanced(c: &Connection, fresh: bool) -> rusqlite::R
 const LOCAL_ONLY: &[(&str, Kind, &str)] = &[
     ("searchHistory", Kind::SearchHistory, "[]"),
     ("filterUsageHistory", Kind::FilterUsageHistory, "[]"),
+    // The shared settings page's choices with no row of their own (src/preview/storage.js
+    // SHARED_SETTINGS), those not at their default. The engine keeps them and reads none.
+    ("sharedSettings", Kind::Object(4 * 1024 * 1024), "{}"),
 ];
 
 fn local_pref(key: &str) -> Option<(Kind, &'static str)> {
@@ -687,6 +690,17 @@ mod history_tests {
         assert_eq!(after["filterUsageHistory"], json!([]));
         open(&tmp).rpc("mobile.prefs.set", json!({"searchHistory":[]})).unwrap();
         assert_eq!(open(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["searchHistory"], json!([]));
+    }
+
+    #[test]
+    fn the_pages_shared_settings_survive_reopen_and_are_never_importable() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared = json!({"autoSaveInterval": 60, "pinnedFolders": {"a1": ["Work"]}});
+        assert_eq!(open(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["sharedSettings"], json!({}));
+        open(&tmp).rpc("mobile.prefs.set", json!({"sharedSettings": shared})).unwrap();
+        assert_eq!(open(&tmp).rpc("mobile.prefs.get", json!({})).unwrap()["sharedSettings"], shared);
+        assert_eq!(open(&tmp).rpc("mobile.prefs.set", json!({"sharedSettings": [1]})).unwrap_err().code(), "INVALID");
+        assert!(pref("sharedSettings").is_none());
     }
 
     #[test]
