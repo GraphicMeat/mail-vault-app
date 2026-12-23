@@ -116,14 +116,15 @@ it('keeps bookmarks, privacy mode and the Focus session', async () => {
   useKeepStore.getState().toggle(kept);
   useKeepStore.getState().moveDock({ side: 'left', top: 0.7 });
   usePrivacyStore.setState({ enabled: true });
-  useFocusStore.setState({ durationMin: 45 });
+  const endsAt = Date.now() + 20 * 60000;
+  useFocusStore.setState({ durationMin: 45, endsAt });
   // A setting changed later is saved beside them, not over them.
   useSettingsStore.setState({ autoSaveInterval: 60 });
   await relaunchOthers();
   expect(useKeepStore.getState().items).toMatchObject([{ uid: 7, subject: 'Later' }]);
   expect(useKeepStore.getState().dock).toEqual({ side: 'left', top: 0.7 });
   expect(usePrivacyStore.getState().enabled).toBe(true);
-  expect(useFocusStore.getState().durationMin).toBe(45);
+  expect(useFocusStore.getState()).toMatchObject({ durationMin: 45, endsAt });
   expect(store().autoSaveInterval).toBe(60);
 });
 

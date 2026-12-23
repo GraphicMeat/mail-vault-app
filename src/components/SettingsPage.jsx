@@ -110,7 +110,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
     languageWanted ? 'language' : initialPageSection || (initialAccountId && knownInitialTab === 'accounts' ? 'accounts' : null), advanced, hostOf[knownInitialTab]));
   // Where a link from outside the list of settings landed (compose's Upgrade opens Billing). On the
   // phone Back returns there, and from there closes Settings: the list was never on the way in.
-  const [entry] = useState(() => (showIndex ? null : { tab: activeTab, depth, peek }));
+  const [entry, setEntry] = useState(() => (showIndex ? null : { tab: activeTab, depth, peek }));
   const [sectionTitle, setSectionTitle] = useState('');
   const lastRow = useRef(null);
   const backRef = useRef(null);
@@ -581,6 +581,8 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
             }, toTop: () => {
               if (contentRef.current) contentRef.current.scrollTop = 0;
               setDepth(0);
+              // The page a link opened may be the one that is gone: Back leads to the index now.
+              setEntry(null);
             } } : null}>
             {desktopNotice ? <DesktopNoticeView feature={t(currentTab.labelKey)} icon={currentTab.icon} /> : regularContent || (host ? (
               <SettingsTabs tabs={host.pages.map(id => ({ id, label: t(tabsById[id].labelKey) }))} value={activeTab}

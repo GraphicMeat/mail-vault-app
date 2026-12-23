@@ -111,3 +111,23 @@ it('returns to the list of accounts after one is removed', async () => {
     useMailStore.setState({ removeAccount: original });
   }
 });
+
+// Opened on one account's page by a link, Back returns to that page: with the account gone it
+// would be the next account's, its Remove button and all.
+it('does not go back into another account after the linked one is removed', async () => {
+  const accounts = ['studio', 'personal'].map(id => ({ id, name: id, email: `${id}@example.test`, password: 'x', imapHost: 'imap.example.test' }));
+  const original = useMailStore.getState().removeAccount;
+  const removeAccount = vi.fn(async () => { useMailStore.setState({ accounts: [accounts[1]] }); return {}; });
+  const onClose = vi.fn();
+  useMailStore.setState({ accounts, activeAccountId: 'studio', removeAccount });
+  try {
+    render(<SettingsPage onClose={onClose} initialTab="accounts" initialSection="advanced" initialAccountId="studio" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove This Account' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Remove' })); });
+    expect(screen.queryByRole('button', { name: 'Remove This Account' })).toBeNull();
+    await back();
+    expect(screen.queryByRole('button', { name: 'Remove This Account' })).toBeNull();
+  } finally {
+    useMailStore.setState({ removeAccount: original });
+  }
+});
