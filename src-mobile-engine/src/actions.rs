@@ -1275,7 +1275,7 @@ fn remove_rows(shared: &Shared, account: &str, folder: &str, uids: &[u32]) -> Re
         return Ok(());
     }
     let gen = shared.list_gen(account, folder)? + 1;
-    // The unread ones leave the folder's stored count with their rows, until a pass counts again.
+    // They leave the folder's stored counts with their rows, until a pass counts again.
     let unread = || {
         shared.read(|c| {
             c.query_row(
@@ -1293,13 +1293,36 @@ fn remove_rows(shared: &Shared, account: &str, folder: &str, uids: &[u32]) -> Re
     let removed = sync::delete_uids(shared, account, folder, uids, true)?;
     if removed > 0 {
         let left = before - unread()?;
-        if left > 0 {
-            sync::write_for(shared, account, |c| {
-                c.execute("UPDATE folders SET unseen = MAX(0, unseen - ?3) WHERE account_id = ?1 AND path = ?2", (account, folder, left))
-            })?;
-        }
+        sync::write_for(shared, account, |c| {
+            c.execute(
+                "UPDATE folders SET unseen = MAX(0, unseen - ?3), total = MAX(0, total - ?4) WHERE account_id = ?1 AND path = ?2",
+                (account, folder, left.max(0), removed as i64),
+            )
+        })?;
         emit_folder_changed(shared, account, folder, gen, removed, 0);
     }
+    Ok(())
+}
+
+/// The server has the read mark now: it goes into the rows' `seen` and the folder's stored count in
+/// one step, so the next count of the folder, which holds it too, is not corrected by it again
+/// (`sync::folders_list`). The override stays, for a server whose replicas lag.
+fn seen_on_server(c: &Connection, account: &str, folder: &str, uids: &[u32], seen: i64) -> rusqlite::Result<()> {
+    let list = sync::uid_list(uids);
+    c.execute(
+        &format!(
+            "UPDATE folders SET unseen = MAX(0, unseen + (
+               SELECT COUNT(*) FROM messages m WHERE m.account_id = ?1 AND m.folder = ?2 AND m.uid IN ({list}) AND m.seen <> ?3
+                 AND {}) * (CASE WHEN ?3 = 0 THEN 1 ELSE -1 END))
+             WHERE account_id = ?1 AND path = ?2",
+            sync::COUNTED
+        ),
+        (account, folder, seen),
+    )?;
+    c.execute(
+        &format!("UPDATE messages SET seen = ?3 WHERE account_id = ?1 AND folder = ?2 AND uid IN ({list}) AND seen <> ?3"),
+        (account, folder, seen),
+    )?;
     Ok(())
 }
 
@@ -1329,6 +1352,10 @@ fn record(shared: &Shared, account: &str, a: &Journaled, outcome: Outcome) -> Re
                 }
                 if kind == Some(Kind::Purge) {
                     crate::archive::drop_in(c, account, &a.folder, &doomed)?;
+                }
+                if let Some(kind @ (Kind::Seen | Kind::Unseen)) = kind {
+                    let landed: Vec<u32> = a.uids.iter().copied().filter(|u| !kept.contains(u) && !gone.contains(u)).collect();
+                    seen_on_server(c, account, &a.folder, &landed, kind.value())?;
                 }
                 // The uids the action was not done for show again: their override is withdrawn
                 // where no other pending action holds one.

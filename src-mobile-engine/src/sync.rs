@@ -1145,6 +1145,7 @@ struct StoredFolder {
 }
 
 pub(crate) fn sync_folder_list(shared: &Shared, backend: &mut dyn Backend, account: &str, stop: &dyn Fn() -> bool) -> Result<(), Fail> {
+    let settled = shared.settled_by_folder(account);
     let infos: Vec<FolderInfo> = backend.folders_until(stop)?;
 
     let existing: HashMap<String, StoredFolder> = shared.read(|c| {
@@ -1206,10 +1207,15 @@ pub(crate) fn sync_folder_list(shared: &Shared, backend: &mut dyn Backend, accou
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                  ON CONFLICT (account_id, path) DO UPDATE SET
                    name = excluded.name, special_use = excluded.special_use, delimiter = excluded.delimiter,
-                   noselect = excluded.noselect, unseen = excluded.unseen, total = excluded.total",
+                   noselect = excluded.noselect, unseen = CASE WHEN ?9 THEN unseen ELSE excluded.unseen END,
+                   total = CASE WHEN ?9 THEN total ELSE excluded.total END",
             )?;
+            let now = shared.settled_by_folder(account);
             for (path, f) in chunk {
-                st.execute((account, path, &f.name, &f.special_use, &f.delimiter, f.noselect as i64, f.unseen, f.total))?;
+                // An action settled since the counts were asked for: they may be from before it, and
+                // the stored ones hold it.
+                let raced = now.get(path) != settled.get(path);
+                st.execute((account, path, &f.name, &f.special_use, &f.delimiter, f.noselect as i64, f.unseen, f.total, raced))?;
             }
             Ok(())
         })?;
@@ -1355,6 +1361,9 @@ fn sync_folder_pass(
     stop: &dyn Fn() -> bool,
 ) -> Result<(i64, i64), Fail> {
     go_on(shared, stop)?;
+    // Read before the folder is counted: an action that settles from here on may be missing in the
+    // counts and flags this pass reads, and is in the stored ones already.
+    let mut counted = shared.settles(account, folder).settled;
     let mbox = backend.select(folder)?;
     let validity = mbox.uid_validity;
     if stored_validity != Some(validity) {
@@ -1368,6 +1377,7 @@ fn sync_folder_pass(
                 (account, folder, validity),
             )
         })?;
+        counted = shared.settles(account, folder).settled;
     }
 
     let here = FolderRow::new(folder, Some(validity));
@@ -1417,7 +1427,7 @@ fn sync_folder_pass(
         })
         .collect();
     for chunk in changes.chunks(BATCH) {
-        pass.updated += write_for(shared, account, |c| write_flags(shared, c, account, folder, chunk, pass.gen, at))?;
+        pass.updated += write_for(shared, account, |c| write_flags(shared, c, account, folder, chunk, pass.gen, at, counted))?;
         let uids: Vec<u32> = chunk.iter().map(|(uid, _)| *uid).collect();
         crate::search::reflag(shared, account, folder, &uids);
     }
@@ -1491,8 +1501,9 @@ fn sync_folder_pass(
         // A completed pass holds the whole window: a cut quick pass's mark is spent.
         c.execute("DELETE FROM settings WHERE key = ?1", [quick_mark_key(account, folder)])?;
         c.execute(
-            "UPDATE folders SET uid_next = ?3, unseen = ?4, total = ?5, synced_ms = ?6, full_from_ms = ?7 WHERE account_id = ?1 AND path = ?2",
-            (account, folder, mbox.uid_next, unseen, total, now_ms(), bounds.fetch_from),
+            "UPDATE folders SET uid_next = ?3, unseen = CASE WHEN ?8 THEN unseen ELSE ?4 END, total = CASE WHEN ?8 THEN total ELSE ?5 END,
+               synced_ms = ?6, full_from_ms = ?7 WHERE account_id = ?1 AND path = ?2",
+            (account, folder, mbox.uid_next, unseen, total, now_ms(), bounds.fetch_from, shared.settles(account, folder).settled != counted),
         )
     })?;
     backend.pass_done(folder)?;
@@ -1522,6 +1533,8 @@ struct Held {
 /// pass or so after it accepted the change. The answered flag has no override: it is the server's,
 /// except that a row an `answered` action still names (a reply the phone sent, `actions::
 /// journal_answered`) stays answered until the server has it too.
+/// `counted`: how many actions had settled when the pass began. With more since, flags that
+/// disagree with an override may be from before its action landed: the row keeps its own `seen`.
 /// Returns how many rows now list differently.
 fn write_flags(
     shared: &Shared,
@@ -1531,6 +1544,7 @@ fn write_flags(
     chunk: &[(u32, backend::Flags)],
     gen: i64,
     at: crate::db::Settles,
+    counted: u64,
 ) -> rusqlite::Result<usize> {
     let pending: HashSet<u32> = {
         let mut st = c.prepare_cached(crate::actions::PENDING_UIDS)?;
@@ -1543,12 +1557,13 @@ fn write_flags(
         rows.into_iter().map(|u| u as u32).collect()
     };
     let settled = shared.may_clear_disagreeing(account, folder, at);
+    let raced = shared.settles(account, folder).settled != counted;
     let mut listed = c.prepare_cached(
         "SELECT COALESCE(local_seen, seen), COALESCE(local_flagged, flagged), COALESCE(local_deleted, 0)
          FROM messages WHERE account_id = ?1 AND folder = ?2 AND uid = ?3",
     )?;
     let mut update = c.prepare_cached(
-        "UPDATE messages SET seen = ?4, flagged = ?5, list_gen = ?6, answered = ?9,
+        "UPDATE messages SET seen = CASE WHEN ?10 AND NOT ?7 AND local_seen <> ?4 THEN seen ELSE ?4 END, flagged = ?5, list_gen = ?6, answered = ?9,
            local_seen = CASE WHEN ?7 THEN local_seen WHEN local_seen = ?4 OR ?8 THEN NULL ELSE local_seen END,
            local_flagged = CASE WHEN ?7 THEN local_flagged WHEN local_flagged = ?5 OR ?8 THEN NULL ELSE local_flagged END,
            local_deleted = CASE WHEN ?7 OR NOT ?8 THEN local_deleted ELSE NULL END
@@ -1563,7 +1578,7 @@ fn write_flags(
         };
         let Some(before) = read(&mut listed)? else { continue };
         let answered = fl.answered || answering.contains(uid);
-        update.execute((account, folder, *uid as i64, *seen as i64, *flagged as i64, gen, pending.contains(uid), settled, answered as i64))?;
+        update.execute((account, folder, *uid as i64, *seen as i64, *flagged as i64, gen, pending.contains(uid), settled, answered as i64, raced))?;
         if read(&mut listed)? != Some(before) {
             n += 1;
         }
@@ -1833,6 +1848,24 @@ fn rank(f: &ListedFolder) -> u8 {
     }
 }
 
+/// The rows (`m`, of folder `f`) the folder's stored unread count is corrected by: only those a full
+/// pass lists, whose flags the next one reads again.
+pub(crate) const COUNTED: &str = "m.uid < 3221225472 AND m.out_of_window_ms IS NULL
+  AND m.date_ms >= COALESCE((SELECT full_from_ms FROM folders WHERE account_id = m.account_id AND path = m.folder), 0)";
+
+/// Named index: SQLite would walk every row of the folder by its key instead.
+const FOLDERS_SQL: &str = "
+SELECT path, name, special_use, delimiter, noselect,
+       MAX(0, unseen + COALESCE((
+         SELECT SUM((m.local_deleted IS NULL AND COALESCE(m.local_seen, m.seen) = 0) - (m.seen = 0))
+         FROM messages m INDEXED BY messages_overridden
+         WHERE m.account_id = f.account_id AND m.folder = f.path
+           AND (m.local_seen IS NOT NULL OR m.local_deleted IS NOT NULL)
+           AND m.uid < 3221225472 AND m.out_of_window_ms IS NULL
+           AND m.date_ms >= COALESCE(f.full_from_ms, 0)), 0)),
+       total
+FROM folders f WHERE account_id = ?1";
+
 /// `mobile.folders.list {accountId}` -> `{folders: [{path, name, specialUse, delimiter, unseen, total, depth,
 /// noselect}]}`: the folder tree flattened depth first, each level sorted by [`rank`] and then by
 /// name. A folder sits under its parent when the parent is listed; a special-use folder is never
@@ -1843,18 +1876,7 @@ pub(crate) fn folders_list(engine: &Engine, params: Value) -> Result<Value, RpcE
     let p: FoldersParams = parse(params)?;
     let folders: Vec<ListedFolder> = engine
         .read(|c| {
-            let mut st = c.prepare_cached(
-                "SELECT path, name, special_use, delimiter, noselect,
-                        MAX(0, unseen + COALESCE((
-                          SELECT SUM((m.local_deleted IS NULL AND COALESCE(m.local_seen, m.seen) = 0) - (m.seen = 0))
-                          FROM messages m
-                          WHERE m.account_id = f.account_id AND m.folder = f.path
-                            AND (m.local_seen IS NOT NULL OR m.local_deleted IS NOT NULL)
-                            AND m.uid < 3221225472 AND m.out_of_window_ms IS NULL
-                            AND m.date_ms >= COALESCE(f.full_from_ms, 0)), 0)),
-                        total
-                 FROM folders f WHERE account_id = ?1",
-            )?;
+            let mut st = c.prepare_cached(FOLDERS_SQL)?;
             let rows = st
                 .query_map([&p.account_id], |r| {
                     Ok(ListedFolder {
@@ -1912,6 +1934,17 @@ pub(crate) fn folders_list(engine: &Engine, params: Value) -> Result<Value, RpcE
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The unread correction reads the few overridden rows, never the folder's whole mail.
+    #[test]
+    fn the_folder_list_reads_only_the_overridden_rows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let e = Engine::open(tmp.path(), &tmp.path().join("cache"), Arc::new(crate::MemorySecrets::default())).unwrap();
+        let plan: Vec<String> = e
+            .read(|c| c.prepare(&format!("EXPLAIN QUERY PLAN {FOLDERS_SQL}"))?.query_map(["a"], |r| r.get(3))?.collect())
+            .unwrap();
+        assert!(plan.iter().any(|l| l.contains("messages_overridden")), "{plan:?}");
+    }
 
     #[test]
     fn since_is_90_days_back() {

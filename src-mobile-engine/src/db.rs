@@ -251,10 +251,15 @@ DELETE FROM sync_state WHERE folder <> '#limits' AND account_id IN (SELECT id FR
 
 /// Schema 12 to 13, the rows an action changed that no sync has confirmed yet, by folder: the folder
 /// list corrects the server's unread counts by them (`sync::folders_list`). Few rows, so a small
-/// index beside a table whose rows are wide.
+/// index beside a table whose rows are wide. A read mark the server already has (nothing journaled
+/// names it) goes into `seen`, as a settled action's now does (`actions::record`).
 const V12_TO_V13: &str = "
 CREATE INDEX IF NOT EXISTS messages_overridden ON messages (account_id, folder)
   WHERE local_seen IS NOT NULL OR local_deleted IS NOT NULL;
+UPDATE messages SET seen = local_seen
+ WHERE local_seen IS NOT NULL AND local_seen <> seen
+   AND NOT EXISTS (SELECT 1 FROM pending_actions p, json_each(p.uids_json) j
+                   WHERE p.account_id = messages.account_id AND p.folder = messages.folder AND j.value = messages.uid);
 ";
 
 /// Every table any schema version created; a rebuild drops them all (their indexes go with them).
@@ -1379,6 +1384,11 @@ impl Shared {
     /// two consecutive passes that both started after the last settle have read the same truth.
     pub(crate) fn may_clear_disagreeing(&self, account_id: &str, folder: &str, at: Settles) -> bool {
         at.clean_passes >= 1 && self.settles(account_id, folder).settled == at.settled
+    }
+
+    /// How many actions have settled in each folder of the account, before its folders are counted.
+    pub(crate) fn settled_by_folder(&self, account_id: &str) -> HashMap<String, u64> {
+        lock(&self.settles).iter().filter(|((a, _), _)| a == account_id).map(|((_, f), s)| (f.clone(), s.settled)).collect()
     }
 
     /// A pass that started at `at` completed: it counts as clean when nothing settled meanwhile.

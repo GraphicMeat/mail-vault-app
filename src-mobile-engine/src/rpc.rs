@@ -747,10 +747,12 @@ fn messages_page(engine: &Engine, params: Value) -> Result<Value, RpcError> {
                 let total = count_listed(c, &account_id, &folder)? - hidden.map_or(0, |h| h.len() as i64);
                 (total.max(0), unhidden_page(c, &account_id, &folder, bound, limit + 1, hidden)?)
             };
-            // What the server's last pass counted beyond the rows held (the archive's own uids aside).
+            // What the server's last pass counted beyond the rows held (the archive's own uids aside,
+            // and the older rows a server search stored, which the folder does not list).
             let (synced, older): (bool, i64) = c
                 .prepare_cached(
-                    "SELECT 1, MAX(0, f.total - (SELECT count(*) FROM messages m WHERE m.account_id = f.account_id AND m.folder = f.path AND m.uid < 3221225472))
+                    "SELECT 1, MAX(0, f.total - (SELECT count(*) FROM messages m WHERE m.account_id = f.account_id AND m.folder = f.path AND m.uid < 3221225472
+                                                        AND m.out_of_window_ms IS NULL))
                      FROM folders f WHERE f.account_id = ?1 AND f.path = ?2 AND f.synced_ms IS NOT NULL",
                 )?
                 .query_row((&account_id, &folder), |r| Ok((r.get(0)?, r.get(1)?)))

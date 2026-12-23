@@ -195,8 +195,24 @@ impl Fixture {
 
     /// The unread count of INBOX, as the folder list and every badge show it.
     fn unread(&self) -> i64 {
+        self.unread_in("INBOX")
+    }
+
+    fn unread_in(&self, folder: &str) -> i64 {
         let r = self.engine.rpc("mobile.folders.list", json!({ "accountId": self.account })).unwrap();
-        r["folders"].as_array().unwrap().iter().find(|f| f["path"] == "INBOX").unwrap()["unseen"].as_i64().unwrap()
+        r["folders"].as_array().unwrap().iter().find(|f| f["path"] == folder).unwrap()["unseen"].as_i64().unwrap()
+    }
+
+    /// How many unread rows the folder lists.
+    fn unread_rows(&self, folder: &str) -> i64 {
+        self.page(folder)["rows"].as_array().unwrap().iter().filter(|r| r["seen"] == false).count() as i64
+    }
+
+    /// Applies an action and waits until the server has it.
+    fn settle(&self, kind: &str, folder: &str, uids: &[u32]) {
+        let seq = self.apply(kind, folder, uids, None);
+        assert_eq!(self.events.final_result(seq)["outcome"], "done");
+        self.wait_pending_empty();
     }
 
     fn row(&self, uid: i64) -> Option<Value> {
@@ -335,6 +351,97 @@ fn the_unread_count_follows_an_action_at_once() {
     assert_eq!(f.unread(), 2, "its row has left the phone");
     f.sync(Some("INBOX"));
     assert_eq!(f.unread(), 2);
+}
+
+/// The only mail of a folder deleted: the folder is empty, not full of mail too old for the phone.
+#[test]
+fn a_deleted_mail_leaves_the_folders_total() {
+    let server = MockImap::start(scenario(&[1]));
+    let f = setup(&server);
+    f.sync(None);
+    f.settle("seen", "INBOX", &[1]);
+    f.settle("delete", "INBOX", &[1]);
+    let p = f.page("INBOX");
+    assert_eq!((&p["total"], &p["older"]), (&json!(0), &json!(0)), "{p}");
+}
+
+/// INBOX, a Work folder with unread mail 1 to 3, and a Trash.
+fn work_scenario() -> Scenario {
+    let work = (1..=3).map(|u| msg(u, &format!("w{u}"), 2)).collect();
+    scenario(&[1]).mailbox(mailbox("Work", &[], work))
+}
+
+/// A refresh of the account counts every folder anew but reads no flags of the others: a mail read
+/// or marked unread in Work since its last pass is in the server's new count already.
+#[test]
+fn a_new_count_of_an_unopened_folder_holds_what_was_done_there() {
+    let server = MockImap::start(work_scenario());
+    let f = setup(&server);
+    f.sync(None);
+    f.sync(Some("Work"));
+    let both = |want: i64, when: &str| assert_eq!((f.unread_in("Work"), f.unread_rows("Work")), (want, want), "{when}");
+    both(3, "synced");
+
+    f.settle("seen", "Work", &[1]);
+    both(2, "read");
+    f.sync(None);
+    both(2, "read, counted anew");
+
+    f.settle("unseen", "Work", &[1]);
+    both(3, "marked unread");
+    f.sync(None);
+    both(3, "marked unread, counted anew");
+
+    f.settle("seen", "Work", &[2]);
+    f.settle("delete", "Work", &[2]);
+    both(2, "read, then deleted");
+    f.sync(None);
+    both(2, "read, then deleted, counted anew");
+    f.settle("seen", "Work", &[1]);
+    f.sync(None);
+    f.settle("delete", "Work", &[1]);
+    both(1, "read, counted anew, then deleted");
+    f.sync(Some("Work"));
+    both(1, "a full pass");
+}
+
+/// An action that lands while a pass is between its count and its flag read: the pass's count is
+/// from before it.
+#[test]
+fn a_count_read_before_an_action_landed_is_not_kept() {
+    let server = MockImap::start(work_scenario());
+    let f = setup(&server);
+    f.sync(None);
+    f.sync(Some("Work"));
+    // The folder counts that follow the pass would put a wrong one right: they are refused.
+    server.reset_scenario(work_scenario().fault(Trigger::on("STATUS"), Action::RespondRaw("{tag} NO not now\r\n".into())));
+    let mut pause = server.pause_command("FETCH");
+    let from = f.events.len();
+    f.engine.rpc("mobile.sync.refresh", json!({ "accountId": f.account, "folder": "Work" })).unwrap();
+    assert!(pause.entered(WAIT), "the pass never read the flags");
+    f.settle("seen", "Work", &[1]);
+    pause.release();
+    f.events.wait_idle(from, &f.account);
+    assert_eq!((f.unread_in("Work"), f.unread_rows("Work")), (2, 2));
+}
+
+/// An account refresh counts the folders one by one: an action that lands before the last answer
+/// is in the row already.
+#[test]
+fn a_folder_list_read_before_an_action_landed_keeps_the_count() {
+    let server = MockImap::start(work_scenario().mailbox(mailbox("Zed", &[], vec![])));
+    let f = setup(&server);
+    f.sync(None);
+    f.sync(Some("Work"));
+    // INBOX, Archive, Trash, Work, then Zed.
+    let mut pause = server.pause_command_nth("STATUS", 5);
+    let from = f.events.len();
+    f.engine.rpc("mobile.sync.refresh", json!({ "accountId": f.account })).unwrap();
+    assert!(pause.entered(WAIT), "the refresh never counted the last folder");
+    f.settle("seen", "Work", &[1]);
+    pause.release();
+    f.events.wait_idle(from, &f.account);
+    assert_eq!((f.unread_in("Work"), f.unread_rows("Work")), (2, 2));
 }
 
 /// An action given up shows its rows again, and counts them.

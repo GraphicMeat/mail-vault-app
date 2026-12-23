@@ -654,6 +654,46 @@ fn a_v6_file_migrates_to_v7_and_keeps_its_accounts() {
     assert_eq!(list["accounts"][0]["color"], Value::Null);
 }
 
+/// Schema 12 to 13: a read mark the server took long ago goes into the row's own `seen`, or it would
+/// be counted off every new count of its folder; one still journaled stays an override.
+#[test]
+fn a_v12_file_folds_the_read_marks_the_server_has() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("mobile.db");
+    {
+        let e = open(tmp.path()).unwrap();
+        drop(e);
+        let c = Connection::open(&path).unwrap();
+        c.execute_batch(
+            "DROP INDEX messages_overridden;
+             INSERT INTO accounts (id, email, display_name, imap_host, imap_port, security, created_ms)
+               VALUES ('acc_0123456789abcdef','u@example.test','U','imap.example.test',993,'ssl',1);
+             INSERT INTO folders (account_id, path, name, unseen, total) VALUES ('acc_0123456789abcdef', 'Work', 'Work', 2, 3);
+             PRAGMA user_version = 12;",
+        )
+        .unwrap();
+        for (uid, local) in [(1, Some(1)), (2, Some(1)), (3, None)] {
+            c.execute(
+                "INSERT INTO messages (account_id, folder, uid, subject, from_name, from_address, date_ms, snippet, seen, flagged, has_attachments, to_json, local_seen)
+                 VALUES ('acc_0123456789abcdef', 'Work', ?1, 's', '', 'a@example.test', 1, '', 0, 0, 0, '[]', ?2)",
+                (uid, local),
+            )
+            .unwrap();
+        }
+        c.execute(
+            "INSERT INTO pending_actions (account_id, folder, uids_json, kind, state, created_ms) VALUES ('acc_0123456789abcdef', 'Work', '[2]', 'seen', 'queued', 1)",
+            [],
+        )
+        .unwrap();
+    }
+    let e = open(tmp.path()).unwrap();
+    let c = Connection::open(&path).unwrap();
+    let seen: Vec<i64> = c.prepare("SELECT seen FROM messages ORDER BY uid").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    assert_eq!(seen, vec![1, 0, 0]);
+    let list = e.rpc("mobile.folders.list", json!({ "accountId": "acc_0123456789abcdef" })).unwrap();
+    assert_eq!(list["folders"][0]["unseen"], 1, "the server's 2 less the one still to send: {list}");
+}
+
 /// Schema 7 to 8 (full offline): `folders.full_from_ms` and `body_retry`. A v7 folder keeps its
 /// row with no completed full pass recorded, so the next download takes its full pass once.
 #[test]

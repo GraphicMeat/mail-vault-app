@@ -668,6 +668,9 @@ fn old_message_comes_back_through_the_server(dir: &Path, e: &Engine, events: &Ev
     let mark = mark_of(dir, account, uid).expect("the row is stored with out_of_window_ms");
     assert!((now_ms() - mark).abs() < 60_000, "{mark}");
     assert_eq!(listed_subjects(e, account), vec!["Weekly status".to_string()]);
+    // It is still mail the folder has and does not list.
+    let page = e.rpc("mobile.messages.page", json!({ "accountId": account, "folder": "INBOX", "cursor": null, "limit": 50 })).unwrap();
+    assert_eq!(page["older"], 1, "{page}");
 
     // The viewer.
     let body = e.rpc("mobile.message.body", json!({ "accountId": account, "folder": "INBOX", "uid": uid })).unwrap();
