@@ -8,6 +8,11 @@
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
 - New: use a font already installed on your computer as the app font. Settings > Appearance > Text > Fonts on this computer lists them all, each previewed as an email in the message list, with search. Nothing is downloaded.
 - Fixed: a drop-down list, such as the account picker, could open again right after you picked from it.
+- Fixed: an email made with a very long run of blank space or unfinished tags could freeze the app when opened.
+- Fixed: Backup no longer says every email is saved for an account whose folders MailVault does not know yet.
+- Fixed: in a narrow message window the button for the original email is off and says why, instead of doing nothing.
+- On a phone, deleting or moving several emails in a row no longer empties the list for a moment.
+- Fixed: the keyboard's focus highlight follows a button's rounded corners, such as Cancel beside Delete, instead of drawing a square around it.
 - iPhone Duo: unfolding or folding with the keyboard on screen no longer leaves the lower half of the page empty.
 - Contacts, Notes and Insights no longer run under the Dynamic Island with the phone on its side.
 - The number of loaded emails over the list is no longer cut off on an open foldable.

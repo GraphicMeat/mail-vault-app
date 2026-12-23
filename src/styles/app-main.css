@@ -27,6 +27,11 @@ button:focus-visible {
   outline: 2px solid var(--mail-accent);
   outline-offset: 2px;
 }
+/* The ring has the corners of what it is on. A control that sets none (a text button, a link) gets
+   round ones while it shows the ring; `:where` weighs nothing, so any radius of its own wins. */
+:where(button, a, [role="button"], [role="menuitem"], [role="option"], [role="tab"], [role="switch"], [role="radio"]):where(:focus-visible, [data-focus-visible]) {
+  border-radius: 6px;
+}
 
 /* Transitions */
 .transition-smooth {

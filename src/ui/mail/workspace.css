@@ -186,11 +186,11 @@ dialog.desk-sheet::backdrop {
 .desk-sheet-page > footer > button {
   min-height: 44px;
   padding: 0 16px;
+  border-radius: 13px;
   color: var(--mail-accent-text);
 }
 .desk-sheet-page > footer > button.desk-primary {
   background: var(--mail-accent-fill);
-  border-radius: 13px;
   color: white;
   font-weight: 600;
   flex: 1;
