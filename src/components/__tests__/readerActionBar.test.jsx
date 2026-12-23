@@ -200,7 +200,9 @@ describe('the More sheet', () => {
   it('keeps the folder picker on Move while the bar shows it', () => {
     room = 300;
     const moveButtonRef = React.createRef();
-    bar({ entries: list(['move', ...DEFAULT_IDS.filter(id => id !== 'move')]) }, { moveButtonRef });
+    bar({ entries: list(['move', ...DEFAULT_IDS.filter(id => id !== 'move')]) }, { moveButtonRef, moveDropdownOpen: false });
+    // Says it opens something: a double click keeps the picker open (utils/doubleClickGuard.js).
+    expect(inBar()[0].getAttribute('aria-haspopup')).toBe('dialog');
     expect(more()).toBeTruthy();
     expect(moveButtonRef.current).toBe(inBar()[0]);
   });

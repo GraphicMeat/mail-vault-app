@@ -756,6 +756,7 @@ export function QuickActionsConfigured({
         data-destructive={menuEntry && sheet ? DESTRUCTIVE.has(saved.action) : undefined}
         title={descriptor.titleLabel || descriptor.label}
         aria-label={descriptor.titleLabel || descriptor.label}
+        aria-haspopup={descriptor.expanded === undefined ? undefined : "dialog"}
         aria-expanded={descriptor.expanded}
         disabled={!!descriptor.disabled}
         style={color ? { "--quick-action-color": color } : undefined}
@@ -799,6 +800,7 @@ export function QuickActionsConfigured({
         className="quick-action-radial-item"
         data-quick-action={saved.action}
         aria-label={descriptor.titleLabel || descriptor.label}
+        aria-haspopup={descriptor.expanded === undefined ? undefined : "dialog"}
         aria-expanded={descriptor.expanded}
         disabled={!!descriptor.disabled}
         style={{
