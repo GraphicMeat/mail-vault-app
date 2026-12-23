@@ -32,7 +32,7 @@ export function useComposeWindows() {
   });
   const [mailtoError, setMailtoError] = useState(false);
   const composeIdRef = useRef(0);
-  const blankOpenedRef = useRef(-Infinity);
+  const blankOpenedRef = useRef(null);
   const composeWindowOwnerRef = useRef(null);
   const focusNativeCompose = useCallback(async (label) => {
     const native = await WebviewWindow.getByLabel(label);
@@ -65,19 +65,19 @@ export function useComposeWindows() {
       restoreOwnedCompose(state);
       return;
     }
-    if (!Object.keys(state).length) {
-      const now = performance.now();
-      const again = now - blankOpenedRef.current < DOUBLE_PRESS_MS;
-      blankOpenedRef.current = now;
-      if (again) return;
-    }
+    const blank = !Object.keys(state).length;
+    const now = performance.now();
     setComposeWindows(prev => {
+      // Closed or minimized in between, the next press asks for another.
+      const last = blankOpenedRef.current;
+      if (blank && last && now - last.at < DOUBLE_PRESS_MS && prev.some(w => w.id === last.id && !w.minimized)) return prev;
       const already = prev.find(w => !isTerminalCompose(composeSessionData(w)) && sameReply(w, state));
       if (already) {
         if (already.detached && already.nativeLabel) void focusNativeCompose(already.nativeLabel).catch(() => {});
         return prev.map(w => w.id === already.id ? { ...w, minimized: false } : w);
       }
       composeIdRef.current += 1;
+      if (blank) blankOpenedRef.current = { id: composeIdRef.current, at: now };
       return [...prev, { id: composeIdRef.current, minimized: false, ...state }];
     });
   }, [focusNativeCompose, restoreOwnedCompose]);
