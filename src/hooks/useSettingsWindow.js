@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
+import { useUnsavedStore } from '../stores/unsavedStore';
 
 const INITIAL_STATE = { status: 'closed', request: null, nextId: 1 };
 
@@ -33,13 +34,18 @@ function transition(state, action) {
   }
 }
 
+/// A way out that would take the open page with it asks first when an editor there holds edits.
+const leave = action => useUnsavedStore.getState().leave(action);
+
 /** Owns Settings visibility separately from the lifetime of its form state. */
 export function useSettingsWindow() {
   const [state, dispatch] = useReducer(transition, INITIAL_STATE);
   const openSettings = useCallback(({ tab, accountId, section, labelKey, sessionAdvanced } = {}) => {
-    dispatch({ type: 'open', tab, accountId, section, labelKey, sessionAdvanced });
+    const open = () => dispatch({ type: 'open', tab, accountId, section, labelKey, sessionAdvanced });
+    if (tab) leave(open);
+    else open();
   }, []);
-  const closeSettings = useCallback(() => dispatch({ type: 'close' }), []);
+  const closeSettings = useCallback(() => leave(() => dispatch({ type: 'close' })), []);
   const minimizeSettings = useCallback(() => dispatch({ type: 'minimize' }), []);
 
   return {
@@ -52,6 +58,28 @@ export function useSettingsWindow() {
     closeSettings,
     minimizeSettings,
   };
+}
+
+/**
+ * A window opened from a Settings page takes Settings' place, and gives it back when it closes.
+ * `leaveSettingsFor(to, show)` is the page's button (`to`: the page to come back to), `backFrom(show)`
+ * the window's close, `stayOut()` for when it finished (an account was added): nothing to go back to.
+ */
+export function useSettingsDetour({ openSettings, closeSettings }) {
+  const back = useRef(null);
+  const leaveSettingsFor = useCallback((to, show) => () => leave(() => {
+    closeSettings();
+    back.current = to;
+    show(true);
+  }), [closeSettings]);
+  const stayOut = useCallback(() => { back.current = null; }, []);
+  const backFrom = useCallback(show => () => {
+    show(false);
+    const to = back.current;
+    back.current = null;
+    if (to) openSettings(to);
+  }, [openSettings]);
+  return { leaveSettingsFor, backFrom, stayOut };
 }
 
 /**

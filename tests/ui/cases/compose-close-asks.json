@@ -1,7 +1,7 @@
 {
   "title": "Closing a minimized compose asks before its words go",
   "covers": {
-    "src/App.jsx": "48-8595cb1ff7da78080f00",
+    "src/App.jsx": "48-8284b43e28dc9380dd8e",
     "src/components/ComposeWindow.jsx": "1-dede865b8c1addd836c8",
     "src/components/compose/DiscardDialog.jsx": "4-7313c4d383a8865f642c"
   },

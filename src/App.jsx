@@ -44,7 +44,6 @@ import { SettingsBubble } from './components/settings/SettingsBubble';
 import { CodeBubbles } from './components/CodeBubble';
 import { KeepDock } from './components/KeepDock';
 import { useCodeBubbleStore } from './stores/codeBubbleStore';
-import { useUnsavedStore } from './stores/unsavedStore';
 import { MoveToFolderDropdown } from './components/MoveToFolderDropdown';
 import { SnoozePicker } from './components/SnoozePicker';
 import { MigrationToast } from './components/MigrationToast';
@@ -80,7 +79,7 @@ import { useLifecycleMail } from './hooks/useLifecycleMail';
 import { useLifecycleStore, runLessonAction } from './stores/lifecycleStore';
 import { useUpdateAvailable } from './hooks/useUpdateAvailable';
 import { usePipelineCoordinator } from './hooks/usePipelineCoordinator';
-import { useSettingsWindow } from './hooks/useSettingsWindow';
+import { useSettingsDetour, useSettingsWindow } from './hooks/useSettingsWindow';
 import { useDetachedSettings, settingsOpensInWindow, hasAppWindows } from './hooks/useDetachedSettings';
 import { useExportWindow } from './hooks/useExportWindow';
 import { currentQuickActionScopeSnapshot, watchQuickActionScope } from './hooks/useQuickActionConfiguration';
@@ -212,6 +211,7 @@ function App() {
     <MailArrivalCelebration kind={mailArrivalKind} onClose={() => setMailArrivalKind(null)} />
   );
   const accountAdded = () => {
+    stayOut();
     setShowAccountModal(false);
     setMailArrivalKind('account');
     // A new install's daily tips count from its first account.
@@ -282,6 +282,7 @@ function App() {
     closeSettings,
     minimizeSettings,
   } = useSettingsWindow();
+  const { leaveSettingsFor, backFrom, stayOut } = useSettingsDetour({ openSettings: openSettingsHere, closeSettings });
   // "Open in new window" moves Settings there; the main window's copy closes.
   const { auxRef: settingsAuxRef, detach: detachSettings, open: openSettingsWindow, focusDetached: focusDetachedSettings, forget: forgetDetachedSettings } = useDetachedSettings({
     closeSettings,
@@ -589,10 +590,10 @@ function App() {
             onMinimize={minimizeSettings}
             onDetach={detachSettings}
             onClose={closeSettings}
-            onAddAccount={() => { closeSettings(); setShowAccountModal(true); }}
-            onSetupPhone={() => { closeSettings(); setShowPhoneQrModal(true); }}
-            onExportAccounts={() => { closeSettings(); setShowExportModal(true); }}
-            onImportAccounts={() => { closeSettings(); setShowImportModal(true); }}
+            onAddAccount={leaveSettingsFor({ tab: 'accounts' }, setShowAccountModal)}
+            onSetupPhone={leaveSettingsFor({ tab: 'accounts', section: 'devices' }, setShowPhoneQrModal)}
+            onExportAccounts={leaveSettingsFor({ tab: 'accounts', section: 'devices' }, setShowExportModal)}
+            onImportAccounts={leaveSettingsFor({ tab: 'accounts', section: 'devices' }, setShowImportModal)}
             onReportBug={handleReportBug}
             onNavigationLabelChange={setSettingsLocation}
             initialTab={settingsWindowRequest.tab}
@@ -680,10 +681,10 @@ function App() {
           <Suspense fallback={null}>
             <AnimatePresence>
               {showAccountModal && (
-                <AccountModal onClose={() => setShowAccountModal(false)} onSuccess={accountAdded} />
+                <AccountModal onClose={backFrom(setShowAccountModal)} onSuccess={accountAdded} />
               )}
             </AnimatePresence>
-            {showImportModal && <ImportModal onClose={() => setShowImportModal(false)} />}
+            {showImportModal && <ImportModal onClose={backFrom(setShowImportModal)} />}
           </Suspense>
           </ChunkErrorBoundary>
         </div>
@@ -806,12 +807,12 @@ function App() {
       <Suspense fallback={null}>
         <AnimatePresence>
           {showAccountModal && (
-            <AccountModal onClose={() => setShowAccountModal(false)} onSuccess={accountAdded} />
+            <AccountModal onClose={backFrom(setShowAccountModal)} onSuccess={accountAdded} />
           )}
         </AnimatePresence>
-        {showExportModal && <ExportModal accounts={accounts} onClose={() => setShowExportModal(false)} />}
-        {showPhoneQrModal && <PhoneQrModal onClose={() => setShowPhoneQrModal(false)} />}
-        {showImportModal && <ImportModal onClose={() => setShowImportModal(false)} />}
+        {showExportModal && <ExportModal accounts={accounts} onClose={backFrom(setShowExportModal)} />}
+        {showPhoneQrModal && <PhoneQrModal onClose={backFrom(setShowPhoneQrModal)} />}
+        {showImportModal && <ImportModal onClose={backFrom(setShowImportModal)} />}
       </Suspense>
       </ChunkErrorBoundary>
 
@@ -863,7 +864,7 @@ function App() {
           />
           <AbdPill />
           {settingsMinimized && <SettingsBubble location={settingsLocation} onRestore={() => openSettingsHere()}
-            onClose={() => useUnsavedStore.getState().leave(closeSettings)} />}
+            onClose={closeSettings} />}
           {composeWindows.filter(w => w.minimized).map(w => (
             <ComposeBubble key={w.id} window={w} onRestore={() => restoreCompose(w.id)}
               onRetryCleanup={() => void retryComposeCleanup(w.id)}

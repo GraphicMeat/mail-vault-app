@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { useSettingsWindow } from '../useSettingsWindow';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useSettingsDetour, useSettingsWindow } from '../useSettingsWindow';
+import { useUnsavedStore } from '../../stores/unsavedStore';
 
 afterEach(cleanup);
 
@@ -83,5 +84,48 @@ describe('useSettingsWindow', () => {
     act(() => result.current.closeSettings());
     act(() => result.current.openSettings());
     expect(result.current.request.sessionAdvanced).toBe(false);
+  });
+});
+
+// Every way out of Settings goes through its window: none of them may drop an editor's words.
+describe('Settings with an unsaved editor', () => {
+  const edited = () => useUnsavedStore.getState().setGuard({ changes: ['Name'], save: async () => true, discard: async () => {} });
+  const answer = choice => act(() => useUnsavedStore.getState().answer(choice));
+  afterEach(() => useUnsavedStore.setState({ guard: null, pending: null, busy: false }));
+
+  it('asks before it closes or goes to another page', async () => {
+    const { result } = renderHook(() => useSettingsWindow());
+    act(() => result.current.openSettings({ tab: 'views' }));
+    const request = result.current.request;
+    act(edited);
+    act(() => result.current.closeSettings());
+    expect(result.current.isOpen).toBe(true);
+    await answer('keep');
+    act(() => result.current.openSettings({ tab: 'billing' }));
+    expect(result.current.request).toBe(request);
+    await answer('discard');
+    expect(result.current.request.tab).toBe('billing');
+  });
+});
+
+describe('a window opened from Settings', () => {
+  const setup = () => renderHook(() => { const settings = useSettingsWindow(); return { ...settings, ...useSettingsDetour(settings) }; });
+  it('gives way to it and comes back when it closes', () => {
+    const { result } = setup(); const show = vi.fn();
+    act(() => result.current.openSettings({ tab: 'accounts', section: 'devices' }));
+    act(() => result.current.leaveSettingsFor({ tab: 'accounts', section: 'devices' }, show)());
+    expect(result.current.isMounted).toBe(false); expect(show).toHaveBeenCalledWith(true);
+    act(() => result.current.backFrom(show)());
+    expect(show).toHaveBeenLastCalledWith(false);
+    expect(result.current.request).toMatchObject({ tab: 'accounts', section: 'devices' });
+  });
+  it('opened from elsewhere, or finished, goes back to nothing', () => {
+    const { result } = setup(); const show = vi.fn();
+    act(() => result.current.backFrom(show)());
+    expect(result.current.isMounted).toBe(false);
+    act(() => result.current.leaveSettingsFor({ tab: 'accounts' }, show)());
+    act(() => result.current.stayOut());
+    act(() => result.current.backFrom(show)());
+    expect(result.current.isMounted).toBe(false);
   });
 });

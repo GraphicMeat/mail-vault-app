@@ -48,6 +48,11 @@ export function ViewsSettings({ onUpgrade }) {
     if (id && useViewStore.getState().views.some(view => view.id === id)) await deleteView(id);
   };
 
+  // Closing Settings, or going to another of its pages, takes the editor with it too.
+  const discardRef = useRef(discardUnsaved);
+  discardRef.current = discardUnsaved;
+  useEffect(() => () => { void discardRef.current().catch(cause => console.warn('[views] could not drop the unsaved view:', cause?.message || cause)); }, []);
+
   /// Every switch away from an open editor asks first when it holds edits.
   const leave = action => useUnsavedStore.getState().leave(() => { void action(); });
 

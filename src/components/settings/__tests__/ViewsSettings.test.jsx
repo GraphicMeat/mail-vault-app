@@ -188,6 +188,17 @@ describe('the Views settings page', () => {
   });
 
   /// An open builder with edits: picking another view waits for the answer.
+  it('takes a new view that was never saved with it when the page closes', async () => {
+    const deleteView = vi.fn(async id => useViewStoreMock.setState({ views: useViewStoreMock.getState().views.filter(view => view.id !== id) }));
+    useViewStoreMock.setState({ deleteView });
+    const page = render(<ViewsSettings />);
+    fireEvent.click(screen.getByTestId('views-new'));
+    await waitFor(() => expect(useViewStoreMock.getState().views).toHaveLength(3));
+    page.unmount();
+    await waitFor(() => expect(deleteView).toHaveBeenCalledTimes(1));
+    expect(useViewStoreMock.getState().views).toEqual([STARRED, MINE]);
+  });
+
   it('asks before leaving a builder with unsaved changes', async () => {
     setViews([STARRED, MINE, THIRD]);
     render(<ViewsSettings />);

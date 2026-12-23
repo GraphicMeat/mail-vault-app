@@ -13,7 +13,6 @@ import { useInsightsStore } from '../../stores/insightsStore';
 import * as selectionWorkflow from '../../services/workflows/selectEmail';
 import { useNotesStore } from '../../stores/notesStore';
 import { resolveContactsEscape, resolveEscapeAction } from '../../utils/escapeAction';
-import { useUnsavedStore } from '../../stores/unsavedStore';
 import { usePrivacyStore } from '../../stores/privacyStore';
 
 // Undo too: the toast offers it over the board (a card's star, Done or
@@ -179,7 +178,7 @@ export function useAppShortcuts({ setComposeState, composeState, insightsOpen, n
       if (action === 'end-bulk-session') endBulkSession();
       else if (action === 'clear-selection') clearSelection();
       else if (action === 'close-compose') setComposeState(null);
-      else if (action === 'close-settings') useUnsavedStore.getState().leave(closeSettings);
+      else if (action === 'close-settings') closeSettings();
       else if (action === 'close-shortcuts') setShowShortcutsModal(false);
     },
     focusSearch: () => {
