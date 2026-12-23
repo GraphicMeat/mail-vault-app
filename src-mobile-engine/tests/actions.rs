@@ -1087,7 +1087,8 @@ impl Drop for Control {
 /// The bound on `apply` latencies (sorted) measured beside a writer: p99 under `p99_bound` (what
 /// the writer's design lets an apply wait), at most 0.1% of the samples (at least 3) at 20 ms or
 /// more, none at 150 ms; each over twice what `plain` writes took beside it ([`Control`]: under a
-/// millisecond on an idle host). A lock or transaction the writer held across its work would slow
+/// millisecond on an idle host). However busy the host, p99 stays under 100 ms, where a tap no
+/// longer feels instant, and none takes a second. A lock or transaction the writer held across its work would slow
 /// every apply that meets it: hundreds of samples and a high p99. What the count and the cap allow
 /// is the file system's own write latency, with no lock waited on: on Windows (NTFS) an apply's
 /// COMMIT, its WAL append, now and then took 27 to 50 ms with BEGIN at 0 ms and no checkpoint
@@ -1104,6 +1105,7 @@ fn assert_taps_fast(lat: &[Duration], mut plain: Vec<Duration>, p99_bound: Durat
     assert!(apply.0 < p99_bound + 2 * host.0, "p99 over {p99_bound:?}: {all}");
     assert!(apply.2 <= (lat.len() / 1000).max(3) + 2 * host.2, "too many slow ones: {all}");
     assert!(apply.1 < Duration::from_millis(150) + 2 * host.1, "one took too long: {all}");
+    assert!(apply.0 < Duration::from_millis(100) && apply.1 < Duration::from_secs(1), "over the ceiling: {all}");
 }
 
 /// The amplified variant against the foreground downloader (`offline.rs`): with the app in front
