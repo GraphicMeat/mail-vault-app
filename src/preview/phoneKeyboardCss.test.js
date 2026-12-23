@@ -25,6 +25,19 @@ it('keeps every layer with fields above the keyboard: dialogs, sheets and panels
   expect(sheet?.['max-height']).toContain('var(--phone-height)');
 });
 
+// A phone on its side shows about 110pt over the keyboard: compose's header, formatting bar and footer
+// took all of it, and what was typed could not be seen.
+it('leaves the height to the text while typing on a phone on its side', () => {
+  const hidden = [];
+  parse('src/preview/phone.css').walkAtRules('media', media => {
+    if (media.params !== '(orientation: landscape) and (max-height: 480px)') return;
+    media.walkRules(rule => {
+      if (rule.selector.includes('[data-phone-keyboard]') && rule.nodes.some(d => d.prop === 'display' && d.value === 'none')) hidden.push(flat(rule.selector));
+    });
+  });
+  expect(hidden).toEqual(["html[data-shell=mobile][data-phone-keyboard] .compose-window :is(.compose-footer, [data-testid='editor-toolbar'])"]);
+});
+
 // iOS leaves :hover on the last thing tapped, so Archive stayed lit beside the open Move.
 it.each([
   ['src/styles/reader-chrome.css', /\.email-action-/],
