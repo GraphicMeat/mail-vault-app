@@ -61,6 +61,15 @@ it('waits for a body still downloading, and never forwards a mail without it', a
   await expect(prepareMessage({ replyTo, mode: 'forward', accountId: 'a' })).rejects.toThrow('compose.preparationUnavailable');
 });
 
+// Sender switched to another of the user's accounts: the original is still where it was. Asked of the
+// new sender's account, uid 7 there is another mail, or none, and Send stayed off.
+it('reads the original from its own account when another account answers', async () => {
+  rpc.mockResolvedValueOnce(prepared);
+  const result = await prepareMessage({ replyTo, mode: 'reply', accountId: 'b' });
+  expect(rpc.mock.calls[0]).toEqual(['mobile.compose.prepare', { accountId: 'a', mode: 'reply', folder: 'INBOX', uid: 7 }]);
+  expect(result.accountId).toBe('b');
+});
+
 // ── Forwarded files ──
 // ComposeModal lists the original's parts by where they came from (`_source`), with no file: the
 // engine copies each into the phone's outgoing files, once it is downloaded.

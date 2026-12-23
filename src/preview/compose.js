@@ -41,7 +41,8 @@ const PREPARE_TRIES=5;
 export async function prepareMessage({replyTo,mode,accountId},{isCurrent=()=>true}={}){
   let original;
   for(let i=0;i<PREPARE_TRIES&&(!original||original.quotePending);i++){
-    original=await daemonCall('mobile.compose.prepare',{accountId,mode,folder:replyTo._mailbox||replyTo.folder,uid:replyTo.uid});
+    // `accountId` is who answers, which may be another of the user's accounts.
+    original=await daemonCall('mobile.compose.prepare',{accountId:replyTo._accountId||accountId,mode,folder:replyTo._mailbox||replyTo.folder,uid:replyTo.uid});
     if(!isCurrent())throw new Error('compose.preparationUnavailable');
   }
   // A reply can go without the quote; a forward without the original's text would say nothing.
