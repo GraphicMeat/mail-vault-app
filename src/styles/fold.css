@@ -21,6 +21,7 @@
                     status cluster while the keyboard is up (--strip-inset)
      lead           the bar's leading button, top left               (the folders)
      lead-bar       a bar under that button, which starts after it   (the list header)
+     search         the search panel, top of the list while typing on a low screen
      bar            a reader bar that lines up with lead-bar          (the thread toolbar)
      tools          the reader's message tools, finger sized
      pane           the panes beside the strip, which keep clear of it
@@ -305,6 +306,10 @@
   }
   :root[data-fold][data-phone-keyboard] [data-fold-slot=lead] {
     display: none;
+  }
+  /* The list's header is away too (ui/mail/search.css): the search comes up beside the camera. */
+  :root[data-fold][data-phone-keyboard] [data-fold-slot=search] {
+    padding-left: var(--hole-start);
   }
 }
 /* The outer display on its side has no status rail. Reserve the strip for Compose on the other

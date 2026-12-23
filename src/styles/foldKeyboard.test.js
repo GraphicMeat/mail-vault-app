@@ -60,3 +60,24 @@ it('continues the top bar under the clock at the bar\'s own height', () => {
   // The bar: the corner slot's top padding (corner - 2px), a 44pt button, 4px below it.
   expect(phone.match(/calc\(var\(--mv-corner\) \+ \d+px\)/g)).toEqual(Array(2).fill('calc(var(--mv-corner) + 46px)'));
 });
+
+it('keeps the search clear of the camera and leaves room for its results', () => {
+  const search = readFileSync('src/ui/mail/search.css', 'utf8');
+  // Typing on a phone on its side hides the list's header: the folder tabs came up under the camera.
+  expect(search).toMatch(/\[data-phone-keyboard\] \.mail-list:has\(#mail-search-panel\) :is\(\.mail-list-header, \.folder-strip\) \{\s*display: none;/);
+  expect(readFileSync('src/components/EmailList.jsx', 'utf8')).toMatch(/id="mail-search-panel" data-fold-slot="search"/);
+  expect(fold).toMatch(/\[data-phone-keyboard\] \[data-fold-slot=search\] \{\s*padding-left: var\(--hole-start\);/);
+  // The chips beside the text, the counts beside the summary.
+  expect(search).toMatch(/\.desk-search-found \{\s*display: flex;/);
+  expect(search).toMatch(/form:has\(> \.desk-selected-terms\) \{[^}]*\}\s*& > \.desk-selected-terms \{ grid-column: 1; \}/);
+  expect(readFileSync('src/components/SearchBar.jsx', 'utf8')).toMatch(/className="desk-search-found"/);
+});
+
+it('leaves no blank band under a list without its vault line', () => {
+  const search = readFileSync('src/ui/mail/search.css', 'utf8');
+  expect(search).toMatch(/:not\(:has\(\[data-fold-slot=select-bar\]\)\) \.mail-list:has\(#mail-search-panel\) \{\s*padding-bottom: 0;/);
+});
+
+it('keeps the search suggestions as wide as their field', () => {
+  expect(readFileSync('src/ui/workspace/lists.css', 'utf8')).toMatch(/\.review-suggestions\.review-popover \{[^}]*width: min\(380px, max\(240px, var\(--trigger-width, 380px\)\)\);/);
+});

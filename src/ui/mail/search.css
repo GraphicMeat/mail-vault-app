@@ -20,14 +20,28 @@ html[data-shell='mobile'] #mail-search-panel form:has(.review-search) {
   /* The search summary already reports storage locations. Keep a full
      result visible on a phone turned sideways. */
   html[data-shell='mobile'] .mail-list:has(#mail-search-panel) .desk-storage,
-  html[data-shell='mobile'][data-phone-keyboard] .mail-list:has(#mail-search-panel) .mail-list-header {
+  html[data-shell='mobile'][data-phone-keyboard] .mail-list:has(#mail-search-panel) :is(.mail-list-header, .folder-strip) {
     display: none;
   }
-  html[data-shell='mobile'] #mail-search-panel {
-    max-height: max(75px, calc(var(--phone-height, 100dvh) - 225px));
+  /* The room under the list was for that line; the results scroll to the edge. */
+  html[data-shell='mobile']:not(:has([data-fold-slot=select-bar])) .mail-list:has(#mail-search-panel) {
+    padding-bottom: 0;
   }
-  html[data-shell='mobile'][data-phone-keyboard] #mail-search-panel {
-    max-height: calc(var(--phone-height, 100dvh) - 70px);
+  /* One line each: the chips and the text, the summary and the counts. */
+  #mail-search-panel .desk-search-found {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 14px;
+    & > :first-child { display: contents; }
+    & > :first-child > .ml-auto { order: 1; }
+    & > * { margin-top: 0; }
+  }
+  #mail-search-panel form:has(> .desk-selected-terms) {
+    grid-template-columns: fit-content(40%) minmax(0, 1fr) auto auto;
+    & > * { grid-row: 1; }
+    & > .desk-selected-terms { grid-column: 1; }
+    & > .review-search { grid-column: 2; }
   }
 }
 #mail-search-panel .review-search,

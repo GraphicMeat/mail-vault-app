@@ -702,7 +702,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            id="mail-search-panel" className="border-b border-mail-border bg-mail-surface/50 relative z-20 flex-shrink-0"
+            id="mail-search-panel" data-fold-slot="search" className="border-b border-mail-border bg-mail-surface/50 relative z-20 flex-shrink-0"
           >
             <div className="px-4 py-3">
               <SearchBar

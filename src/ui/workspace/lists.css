@@ -107,7 +107,8 @@
   padding: 4px;
 }
 .review-suggestions.review-popover {
-  width: min(380px, 90vw);
+  /* As wide as the field (React Aria's --trigger-width): wider it lay over the reader. */
+  width: min(380px, max(240px, var(--trigger-width, 380px)));
   padding: 10px;
 }
 .review-history {

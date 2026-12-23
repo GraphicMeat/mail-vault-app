@@ -672,7 +672,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
                 : t('search.searchingLocalCacheArchivedEmails')}
             </span>
           ) : (
-            <>
+            <div className="desk-search-found">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="min-w-0" data-testid="search-summary">
                   {shown < searchResults.length
@@ -739,7 +739,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
                   {t('search.indexBuilding', { percent: Math.floor((100 * searchIndexCoverage.indexed) / searchIndexCoverage.total) })}
                 </div>
               )}
-            </>
+            </div>
           )}
           {searchFallback && (
             <div className="mt-1 flex flex-wrap items-center gap-2" data-testid={`search-fallback-${searchFallback}`}>
