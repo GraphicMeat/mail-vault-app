@@ -297,3 +297,37 @@ it('shows the first, empty line of a letter under its formatting bar', () => {
   page.stop();
   vi.unstubAllGlobals();
 });
+
+it('sends the window its size when only the page itself says it changed', () => {
+  // Unfolding with the keyboard up in the search field: no window or viewport event came at all.
+  let changed;
+  const win = Object.assign(new EventTarget(), {
+    innerWidth: 678, visualViewport: new EventTarget(),
+    ResizeObserver: class { constructor(fn) { changed = fn; } observe() {} disconnect() { changed = () => {}; } },
+  });
+  const root = { clientHeight: 466 };
+  const seen = [];
+  const stop = watchLateSize(win, root);
+  win.addEventListener('resize', () => seen.push(win.innerWidth));
+  changed();
+  expect(seen).toEqual([]);
+  win.innerWidth = 669;
+  changed();
+  expect(seen).toEqual([669]);
+  stop();
+  win.innerWidth = 951;
+  changed();
+  expect(seen).toEqual([669]);
+});
+
+it('ends typing in any field on a fold, a search too', () => {
+  const page = typingPage();
+  page.root.dataset.fold = 'closed';
+  page.field('host').focus();
+  window.dispatchEvent(new Event('resize'));
+  expect(document.activeElement).toBe(page.field('host'));
+  page.size.width = 669;
+  window.dispatchEvent(new Event('resize'));
+  expect(document.activeElement).not.toBe(page.field('host'));
+  page.stop();
+});

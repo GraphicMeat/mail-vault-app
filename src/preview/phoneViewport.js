@@ -33,13 +33,13 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
   let idle = false;
   let width = root.clientWidth;
   // A fold (the screen switches) can leave WebKit reporting the previous keyboard's
-  // geometry indefinitely. End editing, preserving the mounted draft.
+  // geometry indefinitely. End editing: the field keeps its text.
   const resize = () => {
     const next = root.clientWidth;
     if (next !== width && root.hasAttribute('data-fold')) {
       width = next;
       const field = root.ownerDocument.activeElement;
-      if (field?.closest('.compose-window')) field.blur();
+      if (types(field)) field.blur();
     }
     update();
   };
@@ -162,7 +162,8 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
 }
 
 /** Sends `win` another resize when its size changes after the event: unfolding while typing, WebKit
- *  fires it with the folded width and gives the open one later, in a visual viewport event alone.
+ *  fires it with the folded width and gives the open one later, in a visual viewport event alone or
+ *  in none: then only the page's own box tells.
  *  Returns a stop. */
 export function watchLateSize(win, root) {
   const size = () => `${win.innerWidth}x${root.clientHeight}`;
@@ -172,10 +173,13 @@ export function watchLateSize(win, root) {
   win.addEventListener('resize', heard);
   win.visualViewport?.addEventListener('resize', late);
   win.visualViewport?.addEventListener('scroll', late);
+  const box = win.ResizeObserver && new win.ResizeObserver(late);
+  box?.observe(root);
   return () => {
     win.removeEventListener('resize', heard);
     win.visualViewport?.removeEventListener('resize', late);
     win.visualViewport?.removeEventListener('scroll', late);
+    box?.disconnect();
   };
 }
 

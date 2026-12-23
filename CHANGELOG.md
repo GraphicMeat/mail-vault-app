@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- Unfolding an iPhone while typing a search no longer leaves the page in its folded size.
 - On a folded or turned iPhone, search takes less height, stays clear of the camera and its results reach the bottom edge.
 - VoiceOver no longer reaches the mail page behind Settings.
 - On iPhone, Settings no longer offers a reading pane position the phone cannot use.
