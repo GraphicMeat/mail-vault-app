@@ -3576,8 +3576,9 @@ mod tests {
         }
 
         /// A launch refresh of a large mailbox lists every uid for most of a
-        /// minute: its newest rows reach the lists first, and its banner is
-        /// still raised once.
+        /// minute: its newest rows reach the lists first, and their banner with
+        /// them. A run that ends there (quit, a failed write) finds the rows
+        /// cached the next time and could not tell them as new any more.
         #[tokio::test]
         async fn a_refresh_shows_its_newest_mail_before_a_slow_reconcile_finishes() {
             let _env_lock = crate::credentials::test_env_lock().lock()
@@ -3601,8 +3602,9 @@ mod tests {
             }))).await.result.unwrap();
             assert_eq!(early["changes"].as_array().unwrap().len(), 1,
                 "the lists hear of the row while the listing is stalled: {early:?}");
-            assert_eq!(early["changes"][0]["newEmails"], json!(0));
+            assert_eq!(early["changes"][0]["arrivalUids"], json!([2]));
             assert!(early["changes"][0]["sourceRef"].is_string(), "bound to its source: {early:?}");
+            assert_eq!(early["notifications"].as_array().unwrap().len(), 1, "the banner: {early:?}");
             assert_eq!(refresh_cached_headers(&state, "acc1", "INBOX").unwrap()["totalCached"], json!(2));
             let status = boxed_request(&state, req("sync.refresh_status", json!({
                 "requestId":"newest-first",
@@ -3612,8 +3614,8 @@ mod tests {
             let done = boxed_request(&state, req("sync.events", json!({
                 "since":early["gen"],"timeoutMs":0,
             }))).await.result.unwrap();
-            assert_eq!(done["changes"][0]["arrivalUids"], json!([2]));
-            assert_eq!(done["notifications"].as_array().unwrap().len(), 1, "one banner: {done:?}");
+            assert_eq!(done["changes"][0]["newEmails"], json!(0), "counted once: {done:?}");
+            assert!(done["notifications"].as_array().unwrap().is_empty(), "one banner: {done:?}");
         }
 
         #[tokio::test]
@@ -3977,8 +3979,7 @@ mod tests {
                 "since":since,"timeoutMs":1000,
             }))).await.result.unwrap();
             let change = reply["changes"].as_array().unwrap().iter()
-                .find(|row| row["accountId"] == json!("acc1") && row["mailbox"] == json!("INBOX")
-                    && row["newEmails"] != json!(0))
+                .find(|row| row["accountId"] == json!("acc1") && row["mailbox"] == json!("INBOX"))
                 .expect("the real batch must publish its INBOX change");
             assert_eq!(change["newEmails"], json!(2));
             let sorted_uids = |value: &Value| {
@@ -4234,6 +4235,42 @@ mod tests {
             let new = current.await.unwrap().result.unwrap();
             assert!(!new["changes"].as_array().unwrap().is_empty(), "{new:?}");
             assert_eq!((notices(old), notices(new)), (0, 1));
+        }
+
+        /// The page reloads and has not polled yet: its old poll is still the newest, and
+        /// nobody reads its answer. The next page gets what that answer held, once.
+        #[tokio::test]
+        async fn a_reply_nobody_read_is_handed_to_the_next_page() {
+            let _env_lock = crate::credentials::test_env_lock().lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let _env = CredentialsEnv::capture();
+            let dir = tempfile::tempdir().unwrap();
+            let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
+            let state = DaemonState::for_test(dir.path().to_path_buf(), dir.path().to_path_buf(), true);
+            let account = bind_account(&state, &server);
+            seed_refresh_imap(&state, account).await;
+            append_refresh_imap(&server, "While it reloads");
+            let poll = |since: Value| {
+                let state = Arc::clone(&state);
+                async move {
+                    boxed_request(&state, req("sync.events", json!({"since":since, "timeoutMs":0})))
+                        .await.result.unwrap()
+                }
+            };
+            poll(json!(state.sync_engine.change_gen())).await;
+            let accepted = boxed_request(&state, req("sync.refresh", json!({
+                "requestId":"while-reloading", "accountId":"acc1", "mailbox":"INBOX", "reason":"manual",
+            }))).await;
+            assert!(accepted.error.is_none(), "{:?}", accepted.error);
+            terminal_refresh(&state, "while-reloading").await;
+            let unread = poll(json!(state.sync_engine.acked_gen())).await;
+            assert_eq!(unread["notifications"].as_array().unwrap().len(), 1, "{unread:?}");
+            let next_page = poll(Value::Null).await;
+            assert_eq!(next_page["notifications"], unread["notifications"], "handed on as it was");
+            let after = poll(next_page["gen"].clone()).await;
+            assert!(after["notifications"].as_array().unwrap().is_empty(), "read now: {after:?}");
+            let relaunched = poll(Value::Null).await;
+            assert!(relaunched["notifications"].as_array().unwrap().is_empty(), "{relaunched:?}");
         }
 
         #[tokio::test]
@@ -4862,6 +4899,7 @@ mod tests {
             let account = bind_account(&state, &server);
             seed_refresh_imap(&state, account).await;
             append_refresh_imap(&server, "held before publication");
+            let before = state.sync_engine.change_gen();
             let (entered, release) = crate::refresh_worker::test_hold_before_publication(&state);
             let accepted = boxed_request(&state, req("sync.refresh", json!({
                 "requestId":"imap-stale-publication", "accountId":"acc1",
@@ -4871,7 +4909,9 @@ mod tests {
             tokio::time::timeout(std::time::Duration::from_secs(10), entered)
                 .await.expect("real native write must reach final publication gate")
                 .expect("publication gate must signal");
-            let before = state.sync_engine.change_gen();
+            let (at_gate, early) = state.sync_engine.wait_changes(before, 0).await;
+            assert_eq!(early.iter().map(|change| change.arrival_uids.clone()).collect::<Vec<_>>(), vec![vec![2]],
+                "the row is told once, while its source stands: {early:?}");
             let written = refresh_cached_headers(&state, "acc1", "INBOX").unwrap();
             assert_eq!(written["totalCached"], json!(2),
                 "the provider header must be saved before the final source gate");
@@ -4887,8 +4927,14 @@ mod tests {
             let settled = terminal_refresh(&state, "imap-stale-publication").await;
             assert_eq!(settled["status"], json!("failed"));
             assert_eq!(settled["accountResults"][0]["errorKey"], json!("errors.bulkIdentityChanged"));
-            let (_, changes) = state.sync_engine.wait_changes(before, 0).await;
+            let (_, changes) = state.sync_engine.wait_changes(at_gate, 0).await;
             assert!(changes.is_empty(), "a retired source may not publish an arrival: {changes:?}");
+            let told = boxed_request(&state, req("sync.events", json!({
+                "since":before,"timeoutMs":0,
+            }))).await.result.unwrap();
+            assert!(told["changes"].as_array().unwrap().is_empty()
+                && told["notifications"].as_array().unwrap().is_empty(),
+                "the early record of a retired source reaches nobody: {told:?}");
             assert_eq!(refresh_cached_headers(&state, "acc1", "INBOX"), Some(written),
                 "the final gate may not issue a second cache write");
         }
@@ -5132,6 +5178,7 @@ mod tests {
             seed_refresh_imap(&state, account).await;
             let _ = state.auto_tag_worker.notify.notified().now_or_never();
             append_refresh_imap(&server, "held after effect read");
+            let before_gen = state.sync_engine.change_gen();
             let (entered, release) = crate::refresh_worker::test_hold_after_effect_read(&state);
             let request_id = format!("r3-late-{mode}");
             let accepted = boxed_request(&state, req("sync.refresh", json!({
@@ -5141,7 +5188,9 @@ mod tests {
             tokio::time::timeout(std::time::Duration::from_secs(10), entered).await
                 .expect("actual refresh must finish effect read before test mutation")
                 .expect("post-effect gate signal");
-            let before_gen = state.sync_engine.change_gen();
+            let (at_gate, early) = state.sync_engine.wait_changes(before_gen, 0).await;
+            assert_eq!(early.iter().map(|change| change.arrival_uids.clone()).collect::<Vec<_>>(), vec![vec![2]],
+                "the row is told once, before the effect read: {early:?}");
             let written = refresh_cached_headers(&state, "acc1", "INBOX").unwrap();
             assert_eq!(written["totalCached"], json!(2), "real provider write must precede race gate");
             match mode {
@@ -5163,7 +5212,14 @@ mod tests {
             let woke = state.auto_tag_worker.notify.notified().now_or_never().is_some();
             release.send(()).unwrap();
             let settled = terminal_refresh(&state, &format!("r3-late-{mode}")).await;
-            let (_, changes) = state.sync_engine.wait_changes(before_gen, 0).await;
+            let (_, changes) = state.sync_engine.wait_changes(at_gate, 0).await;
+            if mode != "ticket" {
+                let told = boxed_request(&state, req("sync.events", json!({
+                    "since":before_gen,"timeoutMs":0,
+                }))).await.result.unwrap();
+                assert!(told["changes"].as_array().unwrap().is_empty(),
+                    "the early record of a replaced {mode} reaches nobody: {told:?}");
+            }
             (settled, changes.len(), woke)
         }
 

@@ -52,6 +52,19 @@ describe('prepared arrival display', () => {
     expect(mockNotify).not.toHaveBeenCalled();
   });
 
+  // The daemon hands an unread reply's notices on to the next page. The page before may
+  // have shown one already and reloaded before its next poll said so.
+  it('shows one notice once, across a reload', async () => {
+    const kept = new Map();
+    vi.stubGlobal('localStorage', { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) });
+    try {
+      await deliverPreparedNotice({ ...base, id: 'handed-on' });
+      await deliverPreparedNotice({ ...base, id: 'handed-on' });
+      await deliverPreparedNotice({ ...base, id: 'another' });
+      expect(mockNotify).toHaveBeenCalledTimes(2);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('logs a prepared muted decision without asking JS to decide policy', async () => {
     await deliverPreparedNotice({ ...base, banner: false, logPolicy: true,
       deliver: false, reason: 'account-muted' });

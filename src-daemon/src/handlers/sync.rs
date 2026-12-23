@@ -172,8 +172,8 @@ pub(crate) async fn handle_sync_unwatch(state: Arc<DaemonState>, params: Value, 
 /// it was handed, so nothing is lost between polls. No `since` = a new app:
 /// resume after what the previous one acknowledged.
 pub(crate) async fn handle_sync_events(state: Arc<DaemonState>, params: Value, id: Value) -> RpcResponse {
-    let since = params.get("since").and_then(|v| v.as_u64())
-        .unwrap_or_else(|| state.sync_engine.acked_gen());
+    let cursor = params.get("since").and_then(|v| v.as_u64());
+    let since = cursor.unwrap_or_else(|| state.sync_engine.acked_gen());
     let timeout_ms = params.get("timeoutMs").and_then(|v| v.as_u64())
         .unwrap_or(25_000).min(60_000);
     let poll = state.sync_engine.begin_poll();
@@ -201,10 +201,14 @@ pub(crate) async fn handle_sync_events(state: Arc<DaemonState>, params: Value, i
         }
         current_changes.push(change);
     }
-    // A page that reloaded left its poll here. Only the newest poll has a
-    // reader, so only that one spends an arrival's single banner.
+    // A page that reloaded left its poll here. Only the newest poll can have a
+    // reader, so only that one spends an arrival's single banner. If it was the
+    // left one after all, the next page is handed the notices.
     let notifications = if resync_required || !state.sync_engine.is_newest_poll(poll) { Vec::new() }
-        else { crate::arrival::prepare_changes(&state, &current_changes).await };
+        else {
+            let fresh = crate::arrival::prepare_changes(&state, &current_changes).await;
+            state.sync_engine.hand_on_notices(cursor.is_none().then_some(since), gen, fresh)
+        };
     let visible_changes: Vec<Value> = current_changes.iter().filter_map(|change| {
         let mut value = serde_json::to_value(change).ok()?;
         if let Some(reference) = change.source.as_ref().and_then(crate::arrival::source_ref) {

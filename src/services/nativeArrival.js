@@ -51,10 +51,23 @@ export function offerPreparedCode(ready) {
   return true;
 }
 
+// The daemon hands the notices of a reply nobody read on to the next page. A page that
+// showed one and reloaded before it could say so leaves its id here.
+const SHOWN_KEY = 'mailvault-shown-notices';
+function shownBefore(id) {
+  if (!text(id)) return false;
+  try {
+    const shown = JSON.parse(localStorage.getItem(SHOWN_KEY)) || [];
+    if (shown.includes(id)) return true;
+    localStorage.setItem(SHOWN_KEY, JSON.stringify([...shown, id].slice(-50)));
+  } catch { /* no storage: the daemon's own claim stands alone */ }
+  return false;
+}
+
 /** A prepared mail enters the existing Focus/privacy chokepoint once. */
 export async function deliverPreparedNotice(notice) {
   const rendered = renderPreparedNotice(notice);
-  if (!rendered) return false;
+  if (!rendered || shownBefore(notice.id)) return false;
   if (notice.banner || notice.logPolicy) {
     const mailCtx = { accountId: notice.accountId, folder: notice.mailbox,
       from: text(notice.fromAddress), viewIds: [] };

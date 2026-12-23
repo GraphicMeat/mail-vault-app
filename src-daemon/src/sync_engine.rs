@@ -172,6 +172,9 @@ pub struct SyncEngine {
     next_ticket: std::sync::atomic::AtomicU64,
     /// The last `sync.events` poll started.
     last_poll: std::sync::atomic::AtomicU64,
+    /// The notices of the last reply, under its generation, until a poll from
+    /// that generation says a page read them (`hand_on_notices`).
+    unread_notices: std::sync::Mutex<(u64, Vec<serde_json::Value>)>,
     contacts: Arc<ContactsState>,
     /// `account_id\x01mailbox` keys with a backfill IN FLIGHT right now.
     /// The app pauses its own pagination while this is set, so it must clear
@@ -268,6 +271,7 @@ impl SyncEngine {
             tickets: std::sync::Mutex::new(HashMap::new()),
             next_ticket: std::sync::atomic::AtomicU64::new(1),
             last_poll: std::sync::atomic::AtomicU64::new(0),
+            unread_notices: std::sync::Mutex::new((0, Vec::new())),
             contacts,
             backfilling: Mutex::new(HashSet::new()),
             fills: Arc::new(std::sync::Mutex::new(HashMap::new())),
@@ -514,6 +518,19 @@ impl SyncEngine {
         self.last_poll.load(std::sync::atomic::Ordering::Relaxed) == poll
     }
 
+    /// `fresh` for the newest poll. A page that just started (`resumed_at`, it
+    /// has no cursor of its own) gets what the reply before held too, if no
+    /// page read that one: their claims are spent, so nothing else would raise
+    /// them. A page asking twice from one cursor may have shown them: it does not.
+    pub(crate) fn hand_on_notices(&self, resumed_at: Option<u64>, gen: u64, fresh: Vec<serde_json::Value>)
+        -> Vec<serde_json::Value> {
+        let mut unread = self.unread_notices.lock().unwrap_or_else(|error| error.into_inner());
+        let mut notices = if resumed_at.is_some_and(|since| unread.0 > since) { std::mem::take(&mut unread.1) } else { Vec::new() };
+        notices.extend(fresh);
+        *unread = (gen, notices.clone());
+        notices
+    }
+
     /// Issue a ticket for a sync that is about to start.
     ///
     /// Sync callable on purpose: the RPC handler takes the ticket *before* it
@@ -639,10 +656,11 @@ impl SyncEngine {
     /// `sync_account` that publishes its arrivals (`note_change`) the moment
     /// their headers are cached, before the flag step and the reconcile — on
     /// a 4000-message INBOX whose counts disagree, the reconcile alone took
-    /// 51 s, and the new message waited behind it. The IDLE watcher's sync:
-    /// the app's own `sync.now` reports through its result, and counting them
-    /// there too would be a second banner for one message. It still tells the
-    /// lists to repaint, with a record that counts none.
+    /// 51 s, and the new message waited behind it. The IDLE watcher's sync and
+    /// a refresh: a run that ended before the check did would find the rows
+    /// cached the next time, and their banner lost. The app's own `sync.now`
+    /// is a folder being opened: it raises no banner, and tells the lists to
+    /// repaint with a record that counts none.
     pub async fn sync_account_announcing(&self, account: &SyncAccount, mailbox: &str) -> SyncResult {
         self.sync_account_with(account, mailbox, true).await
     }
@@ -661,20 +679,13 @@ impl SyncEngine {
         self.sync_account_with_stamp(account, mailbox, announce, stamp, false, None).await
     }
 
-    /// The IDLE watcher retains its entry stamp and ticket through provider IO,
-    /// early arrival publication and the final flag/repaint record.
+    /// The IDLE watcher and an admitted refresh retain their entry stamp and
+    /// ticket through provider IO, every lock wait and cache write, the early
+    /// arrival publication and the final flag/repaint record.
     pub(crate) async fn sync_account_announcing_with_original(&self, account: &SyncAccount,
         mailbox: &str, stamp: crate::account_lifecycle::AccountStamp,
         evidence: &crate::sync_observation::TicketEvidence) -> SyncResult {
         self.sync_account_with_stamp(account, mailbox, true, stamp, true, Some(evidence)).await
-    }
-
-    /// An admitted refresh keeps its original account epoch across every lock
-    /// wait and cache write. Legacy entries still capture at their old entry.
-    pub(crate) async fn sync_account_with_original(&self, account: &SyncAccount, mailbox: &str,
-        stamp: crate::account_lifecycle::AccountStamp,
-        evidence: &crate::sync_observation::TicketEvidence) -> SyncResult {
-        self.sync_account_with_stamp(account, mailbox, false, stamp, true, Some(evidence)).await
     }
 
     async fn sync_account_with_stamp(&self, account: &SyncAccount, mailbox: &str,
@@ -1116,9 +1127,8 @@ impl SyncEngine {
         // below — see `sync_account_announcing`. The headers go in first, so
         // the app's repaint finds the rows; the meta waits for the end as
         // before, so a sync that fails later is retried from the same place.
-        // A folder just opened (`sync.now`) and a refresh report the arrivals
-        // when they end, so this record counts none: the lists read the cache
-        // again, no banner.
+        // For a folder just opened (`sync.now`) this record counts none: the
+        // lists read the cache again, no banner.
         let mut announced = false;
         let written = arrivals > 0;
         if written {
@@ -1130,8 +1140,9 @@ impl SyncEngine {
                     if let Some(source) = crate::sync_observation::complete_ticket_in_mailbox(
                         &state, evidence, mailbox).await {
                         let counted = if announce { arrival_uids.clone() } else { Vec::new() };
-                        announced = crate::sync_observation::publish_sources(&state, evidence,
-                            vec![(source, counted, 0)]).await.is_ok() && announce;
+                        announced = crate::sync_observation::retry_busy(||
+                            crate::sync_observation::publish_sources(&state, evidence,
+                                vec![(source.clone(), counted.clone(), 0)])).await.is_ok() && announce;
                     }
                 }
             } else {

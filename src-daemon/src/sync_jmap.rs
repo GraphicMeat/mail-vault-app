@@ -171,7 +171,8 @@ pub async fn sync_jmap(engine: &SyncEngine, account: &SyncAccount, mailbox: &str
         error: None,
         offline: false,
         error_code: None,
-        announced: !arrival_uids.is_empty(),
+        // A strict run leaves the requested folder's own record to its caller.
+        announced: !strict_origin && !arrival_uids.is_empty(),
         arrival_uids,
     };
     info!(

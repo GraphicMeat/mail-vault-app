@@ -957,7 +957,7 @@ async fn run_unit(state: Arc<DaemonState>, unit: &Unit) -> AccountResult {
     }
     let before_uids = sync_observation::cached_uids(&state, id, &unit.key.mailbox).await.ok();
     let account = SyncAccount { id: id.into(), email: config.email.clone(), imap_config: config };
-    let result = state.sync_engine.sync_account_with_original(&account, &unit.key.mailbox,
+    let result = state.sync_engine.sync_account_announcing_with_original(&account, &unit.key.mailbox,
         current.original.clone(), &evidence).await;
     if !result.success {
         return failed(if result.offline { "errors.syncOffline" } else { "errors.syncFailed" });
@@ -987,7 +987,9 @@ async fn run_unit(state: Arc<DaemonState>, unit: &Unit) -> AccountResult {
     let changed = result.arrivals > 0 || result.updated_flags > 0 || cache_changed || result.new_emails > 0;
     #[cfg(test)]
     test_pause_after_effect_read(&state).await;
-    let changes = if changed { vec![(source, result.arrival_uids.clone(), result.updated_flags)] }
+    // Told already, with the rows: this record is the repaint after the flags.
+    let arrivals = if result.announced { Vec::new() } else { result.arrival_uids.clone() };
+    let changes = if changed { vec![(source, arrivals, result.updated_flags)] }
         else { Vec::new() };
     if sync_observation::publish_sources(&state, &evidence, changes).await.is_err() {
         return failed("errors.bulkIdentityChanged");
