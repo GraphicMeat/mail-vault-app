@@ -2382,6 +2382,12 @@ describe('a saved view drives the grouping', () => {
       await settle();
       expect(container.querySelector('[data-testid="email-list-skeleton"]')).toBeNull();
       expect(container.textContent).toContain('No unread mail');
+      // Rows on screen are no better a count than none: "1 unread" of a view that holds more.
+      Object.assign(search, { searchResults: makeEmails(1).map(email => ({ ...email, flags: [] })) });
+      act(() => { useViewStore.setState({ refiltering: true }); useMailStore.setState({ unreadKeep: new Set() }); });
+      await settle();
+      expect(container.querySelector('[data-testid="email-list-skeleton"]')).toBeNull();
+      expect(container.querySelector('[data-testid="email-list-count"]').textContent).toBe('');
     } finally {
       Object.assign(search, { searchActive: false, searchResults: [] });
       act(() => { useMailStore.setState({ unreadOnly: false }); useViewStore.setState({ refiltering: false }); });

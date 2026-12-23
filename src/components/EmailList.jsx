@@ -628,7 +628,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const total = searchActive ? (viewTotal ?? loaded) : Math.max(loaded, viewMode === 'local' ? 0 : shownTotal);
   // A message read since the filter went on is still on screen, and not unread.
   const count = rows => (unreadOnly ? rows.filter(isUnread) : rows).length;
-  const mailboxSummary = viewLoading || ((loading || refiltering) && rowCount === 0) ? ''
+  const mailboxSummary = viewLoading || refiltering || (loading && rowCount === 0) ? ''
     : ReviewMailList ? listCount(t, count(selectionRows), loaded, total, unreadOnly)
     // A view's rows are its own: the folder behind it has no say in the count.
     : activeView && searchActive ? formatListCount({ shown: count(displayEmails), loaded: searchResults.length, total: viewTotal ?? searchResults.length, unreadOnly })
