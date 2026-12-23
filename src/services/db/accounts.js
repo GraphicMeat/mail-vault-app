@@ -57,6 +57,8 @@ async function ensureDir(rel) {
 
 // The daemon's own errors (`accounts_doc::AccountsError`): it answered and
 // refused or failed this one, so the shell is not tried instead.
+// The mail server's refusal (the phone signs in before it keeps a password): no write was tried.
+const serverRefused = message => typeof message === 'string' && message.startsWith('errors.conn.');
 const ACCOUNTS_ERRORS = ['errors.accountsConflict', 'errors.accountsInvalid', 'errors.accountsWriteFailed', 'errors.keychainUnavailable', 'errors.keychainBusy', 'errors.keychainWriteFailed', 'errors.credentialsInvalid', 'errors.daemonOutdated'];
 // How long a read waits for a daemon not yet seen to answer before the shell
 // reads the file instead (a cold daemon is still starting; quick load paints
@@ -155,7 +157,8 @@ async function accountsCall(method, params = {}, { strictRead = false } = {}) {
     } catch (error) {
       if (strictRead) throw new Error(errText(error));
       if (!read) {
-        const workflowRefusal = workflowMethod(method) && ['errors.duplicateAccount', 'errors.accountNotFound'].includes(error?.message ?? error);
+        const workflowRefusal = (workflowMethod(method) && ['errors.duplicateAccount', 'errors.accountNotFound'].includes(error?.message ?? error))
+          || serverRefused(error?.message);
         const message = error?.code === 'DAEMON_OUTDATED' ? 'errors.daemonOutdated' : workflowRefusal ? (error?.message ?? error) : errText(error);
         if (!['errors.accountsConflict', 'errors.accountsInvalid', 'errors.keychainBusy', 'errors.keychainUnavailable', 'errors.credentialsInvalid', 'errors.daemonOutdated'].includes(message) && !workflowRefusal) markNativeMutationUncertain();
         throw new Error(message);
@@ -384,8 +387,7 @@ export async function saveAccounts(entries) {
 function accountsWriteError(error) {
   const message = error?.message ?? error;
   if (message === keychainSession.E_KEYCHAIN_UNAVAILABLE || message === 'errors.keychainUnavailable') return new Error(keychainSession.E_KEYCHAIN_UNAVAILABLE);
-  // The mail server's refusal (the phone signs in before it keeps a password): no write was tried.
-  if (typeof message === 'string' && message.startsWith('errors.conn.')) return new Error(message);
+  if (serverRefused(message)) return new Error(message);
   const key = ACCOUNTS_ERRORS.includes(message) ? message : 'errors.keychainWriteFailed';
   return new Error(`${keychainSession.E_KEYCHAIN_WRITE}: ${key}`);
 }

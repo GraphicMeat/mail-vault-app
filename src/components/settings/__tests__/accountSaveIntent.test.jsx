@@ -107,7 +107,9 @@ it.each(['errors.conn.problem.serverRejectedEmailAddressPassword','errors.conn.c
   fireEvent.change(screen.getByLabelText(t('settings.accounts.newPassword')),{target:{value:'synthetic-new-password'}});
   fireEvent.click(screen.getByRole('button',{name:t('settings.accounts.savePassword')}));
   await waitFor(()=>expect(window.alert).toHaveBeenCalled());
-  expect(window.alert).toHaveBeenCalledWith(t(key));
+  expect.soft(window.alert).toHaveBeenCalledWith(t(key));
+  // Nothing was written, so adding an account is not blocked as after a write that may have landed.
+  expect(()=>keychain.assertAccountCreateOutcomeKnown()).not.toThrow();
 });
 it('failed optional compose persistence retains the current send path without marking the account saved',async()=>{
   h.boxes=[];const real=h.handler;h.handler=async(cmd,args)=>{if(cmd==='accounts.save')throw new Error('errors.accountsWriteFailed');return real(cmd,args);};
