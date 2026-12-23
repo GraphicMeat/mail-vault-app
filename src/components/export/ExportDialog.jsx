@@ -64,8 +64,8 @@ export function ExportDialog({ open, messages, account, mailbox, social, files, 
   return (
     <Dialog open={open} onClose={onClose} dismissable={!opts.busy} z={Z.dialog} portal
       size={isPremium ? 'custom' : 'md'}
-      className={isPremium ? 'p-8' : ''}
-      panelClassName={isPremium ? 'w-full h-full overflow-y-auto rounded-2xl p-6 flex flex-col' : ''}
+      className={isPremium ? 'p-4 md:p-8' : ''}
+      panelClassName={isPremium ? 'w-full h-full overflow-y-auto rounded-2xl p-4 md:p-6 flex flex-col' : ''}
       title={isThread ? t('export.dialog.exportMessagesTitle', { count: messages.length }) : t('export.dialog.exportMessageTitle')}
       headerActions={offerWindow ? <span ref={setPopOutSlot} className="contents" /> : null}
       panelBg="bg-mail-surface" data-capture-exclude="" data-theme={liveTheme} data-palette={palette}>
@@ -81,7 +81,7 @@ export function ExportDialog({ open, messages, account, mailbox, social, files, 
           </div>
         </>
       ) : (
-        <div className="flex-1 min-h-0 flex flex-col gap-4">
+        <div className="flex-1 md:min-h-0 flex flex-col gap-4">
           <ExportFormatTabs value={format} onChange={setFormat} />
 
           {isSocial ? (

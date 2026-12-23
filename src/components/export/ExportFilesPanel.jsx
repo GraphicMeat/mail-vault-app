@@ -6,6 +6,7 @@ import { saveOneFile, saveFilesToDirectory } from '../../services/export/exportS
 import { sidecarName } from '../../services/export/exportNaming';
 import { buildLocal } from '../../services/export/exportSource';
 import { EMAIL_WIDTH } from '../../services/export/social/socialLayout';
+import { EXPORT_BODY, EXPORT_OPTIONS } from './exportLayout';
 import { useT } from '../../i18n/index.js';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { usePrivacyStore } from '../../stores/privacyStore';
@@ -99,9 +100,9 @@ export function ExportFilesPanel({ opts, format, messages, account, mailbox, bui
   return (
     <>
       {headerSlot && windowButton && createPortal(windowButton, headerSlot)}
-      <div className="flex-1 min-h-80 flex gap-5">
+      <div className={EXPORT_BODY}>
         <ExportPreview preview={preview} />
-        <div className="relative w-80 shrink-0 space-y-4 min-w-0 overflow-y-auto pr-1">
+        <div className={`${EXPORT_OPTIONS} space-y-4 pr-1`}>
           {showLayout && (
             <div className="grid grid-cols-2 gap-2">
               <Choice name="mv-export-layout" value="single" checked={layout === 'single'} onChange={opts.setLayout}

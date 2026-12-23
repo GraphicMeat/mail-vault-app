@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { EXPORT_BODY, EXPORT_OPTIONS, EXPORT_PREVIEW } from '../../components/export/exportLayout';
 import { readFileSync } from 'node:fs';
 
 // The declarations of the first rule whose selector list is exactly `selector`.
@@ -59,9 +60,16 @@ describe('boxes that scroll', () => {
   // whole export dialog scroll as well, a second bar beside the first.
   it('holds the export options in one scroller', () => {
     for (const file of ['SocialExportPanel', 'ExportFilesPanel']) {
-      const classes = readFileSync(`src/components/export/${file}.jsx`, 'utf8').match(/[^'"`]*w-80 shrink-0[^'"`]*overflow-y-auto[^'"`]*/)[0];
-      expect(classes, file).toMatch(/(^|\s)relative(\s|$)/);
+      expect(readFileSync(`src/components/export/${file}.jsx`, 'utf8'), file).toMatch(/\$\{EXPORT_OPTIONS\} /);
     }
+    expect(EXPORT_OPTIONS.split(' ')).toEqual(expect.arrayContaining(['relative', 'md:overflow-y-auto']));
+  });
+
+  // On a phone the 320px options column left the preview 18px and lay over its buttons.
+  it('puts the export options under the preview where both do not fit', () => {
+    expect(EXPORT_BODY.split(' ')).toEqual(expect.arrayContaining(['flex-col', 'md:flex-row']));
+    for (const classes of [EXPORT_BODY, EXPORT_OPTIONS, EXPORT_PREVIEW])
+      for (const name of classes.split(' ')) expect(name).not.toMatch(/^(w-80|flex-1|min-h-0|overflow-y-auto|flex-row)$/);
   });
 });
 

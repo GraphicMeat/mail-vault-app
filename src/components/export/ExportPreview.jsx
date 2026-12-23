@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Loader } from 'lucide-react';
+import { EXPORT_PREVIEW } from './exportLayout';
 import { useT } from '../../i18n/index.js';
 import { buildLocal } from '../../services/export/exportSource';
 
@@ -122,7 +123,7 @@ export function ExportPreview({ preview }) {
   const t = useT();
   const { shown, failed, pending } = preview;
   return (
-    <div className="relative min-w-0 flex-1 min-h-0 flex flex-col">
+    <div className={`relative ${EXPORT_PREVIEW}`}>
       <div aria-busy={pending} className="flex flex-col gap-2 overflow-auto rounded-xl bg-mail-bg border border-mail-border p-2 flex-1 min-h-0">
         {shown?.html != null && (
           <iframe sandbox="" srcDoc={shown.html} title={t('export.social.preview')}

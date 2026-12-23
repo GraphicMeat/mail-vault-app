@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Loader, ImagePlus, Minus, Plus, ExternalLink, PictureInPicture2, Sun, Moon, Palette, EyeOff } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
+import { EXPORT_BODY, EXPORT_OPTIONS, EXPORT_PREVIEW } from './exportLayout';
 import { useT } from '../../i18n/index.js';
 import { useSettingsStore, DEFAULT_SOCIAL_EXPORT } from '../../stores/settingsStore';
 import { buildSocialContent, buildSocialExport, chromeTheme } from '../../services/export/social/buildSocialExport';
@@ -408,7 +409,7 @@ export function SocialExportPanel({ message, onDone, source, detached = false, i
   const hasWords = content?.mvWords?.length > 0;
   const zoomButton = 'h-7 min-w-7 px-1.5 rounded-md border border-mail-border text-xs text-mail-text-muted hover:text-mail-text hover:border-mail-accent/50 flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed';
   const preview = (
-    <div className={`flex flex-col gap-2 min-w-0 ${filled ? 'flex-1 min-h-0' : ''}`}>
+    <div className={`gap-2 ${filled ? EXPORT_PREVIEW : 'flex flex-col min-w-0'}`}>
       {/* The sun/moon sits outside the scrolling box, so it stays put while a zoomed preview scrolls. */}
       <div className={`relative ${filled ? 'flex-1 min-h-0 flex flex-col' : ''}`}>
         {/* margin:auto, not flex centering: a centered box clips the top and left of a zoomed preview. */}
@@ -467,11 +468,11 @@ export function SocialExportPanel({ message, onDone, source, detached = false, i
     <>
       {headerSlot && windowButton && createPortal(windowButton, headerSlot)}
       <div className={filled
-        ? 'flex-1 min-h-80 flex gap-5'
+        ? EXPORT_BODY
         : 'grid grid-cols-1 sm:grid-cols-[minmax(0,360px)_minmax(0,1fr)] gap-5'}>
         {preview}
 
-        <div className={`space-y-3 min-w-0 ${filled ? 'relative w-80 shrink-0 overflow-y-auto px-1' : ''}`}>
+        <div className={`space-y-3 ${filled ? `${EXPORT_OPTIONS} px-1` : 'min-w-0'}`}>
           <Field label={t('export.social.content')}>
             <Chips label={t('export.social.content')} value={prefs.content} onChange={v => update({ content: v })}
               options={[{ value: 'card', label: t('export.social.contentCard') }, { value: 'app', label: t('export.social.contentApp') }]} />
