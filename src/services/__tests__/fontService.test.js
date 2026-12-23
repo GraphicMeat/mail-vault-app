@@ -51,6 +51,37 @@ const faces = family => ({
   ],
 });
 
+describe('the font the app is set to', () => {
+  const daemon = (installed) => daemonCall.mockImplementation(async (method) => ({
+    'fonts.list': installed && { installed, downloading: [] },
+    'fonts.read': installed?.includes('Lora') ? faces('Lora') : { faces: [] },
+    'fonts.download': { state: 'downloading' },
+  })[method] ?? Promise.reject(new Error('down')));
+
+  // Settings brought from another computer name a font this device never downloaded.
+  it('downloads a family this device does not hold, and draws it once it is here', async () => {
+    daemon([]);
+    void mod.loadAppFont('Lora');
+    await answered();
+    expect(FakeFontFace.made).toHaveLength(0);
+    daemon(['Lora']);
+    fire('font-download', { family: 'Lora', state: 'ready' });
+    await vi.waitFor(() => expect(FakeFontFace.made).toHaveLength(2));
+  });
+
+  it('downloads nothing it holds, and asks again once the daemon is up', async () => {
+    daemon(['Lora']);
+    await mod.loadAppFont('Lora');
+    expect(daemonCall).not.toHaveBeenCalledWith('fonts.download', expect.anything());
+    daemon(null);
+    await mod.loadAppFont('Roboto');
+    expect(daemonCall).not.toHaveBeenCalledWith('fonts.download', expect.anything());
+    daemon([]);
+    fire('daemon-reconnected');
+    await vi.waitFor(() => expect(daemonCall).toHaveBeenCalledWith('fonts.download', { family: 'Roboto' }));
+  });
+});
+
 describe('loading a downloaded family into this window', () => {
   it('adds one FontFace per file, from bytes, with its weight and unicode-range', async () => {
     daemonCall.mockResolvedValue(faces('Lora'));

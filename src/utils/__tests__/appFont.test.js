@@ -7,7 +7,7 @@ const invoke = vi.fn(() => Promise.resolve());
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 const scalesSent = () => invoke.mock.calls.filter(([command]) => command === 'set_text_scale').map(([, args]) => args.scale);
 const loadFontFaces = vi.fn(() => Promise.resolve(true));
-vi.mock('../../services/fontService', () => ({ loadFontFaces: (...args) => loadFontFaces(...args) }));
+vi.mock('../../services/fontService', () => ({ loadAppFont: (...args) => loadFontFaces(...args) }));
 
 import { APP_FONTS, DEFAULT_APP_FONT, applyAppFont, applyTextScale, fontStack, normalizeAppFont, watchTextAppearance } from '../appFont';
 

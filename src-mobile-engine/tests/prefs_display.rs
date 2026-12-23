@@ -111,7 +111,7 @@ fn each_new_pref_takes_only_its_own_values() {
     assert!(!e.notification_sound());
     // A Google font the phone downloads (`mobile.fonts.*`).
     e.rpc("mobile.prefs.set", json!({ "appFont": "google:Roboto" })).unwrap();
-    assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap()["prefs"]["appFont"], "google:Roboto");
+    assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap()["appFont"], "google:Roboto");
     e.rpc("mobile.prefs.set", json!({ "appFont": "atkinson" })).unwrap();
     for bad in [
         json!({ "textScale": 1.3 }),
@@ -171,8 +171,8 @@ fn a_desktop_value_the_phone_has_not_is_left_out() {
     let tmp = tempfile::tempdir().unwrap();
     let e = open(tmp.path());
     let s = PhoneSettings {
-        // A downloaded Google font: the phone fetches no fonts.
-        app_font: Some("google:Lobster".into()),
+        // A font installed on the Mac: the phone has no such file.
+        app_font: Some("local:Avenir Next".into()),
         text_scale: Some(3.0),
         list_preview_lines: Some(9),
         // Any Mac sound is the system's sound on the phone.
@@ -190,6 +190,15 @@ fn a_desktop_value_the_phone_has_not_is_left_out() {
     assert_eq!(p["notificationSound"], true);
     assert_eq!(p["badgeMode"], "unread");
     assert_eq!(p["listDensity"], "compact");
+}
+
+/// A Google font comes over by name; the phone downloads it itself (`mobile.fonts.*`).
+#[test]
+fn a_google_font_comes_over_with_the_settings() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = open(tmp.path());
+    import(&e, &code(vec![imap("ann@example.test")], Some(PhoneSettings { app_font: Some("google:Lobster".into()), ..PhoneSettings::default() })));
+    assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap()["appFont"], "google:Lobster");
 }
 
 fn add_row(dir: &Path, account: &str, folder: &str, uid: i64, seen: bool) {

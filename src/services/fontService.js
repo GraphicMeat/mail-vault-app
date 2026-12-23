@@ -232,9 +232,11 @@ const loaded = new Map();
 // daemon not up yet at launch, not downloaded yet) is asked again when the
 // daemon connects, and when a download of it finishes.
 const wanted = new Set();
+// The family the app itself is set in.
+let appFamily = null;
 
 function retryWanted() {
-  for (const family of wanted) if (!loaded.has(family)) void loadFontFaces(family);
+  for (const family of wanted) if (!loaded.has(family)) void (family === appFamily ? loadAppFont(family) : loadFontFaces(family));
 }
 
 const bytesOf = base64 => Uint8Array.from(atob(base64), c => c.charCodeAt(0)).buffer;
@@ -290,6 +292,19 @@ export function loadFontFaces(family) {
     faces.then(made => { if (!made) loaded.delete(family); });
   }
   return faces.then(made => !!made);
+}
+
+/**
+ * The family the app is set in: loaded, or downloaded first when this device
+ * does not hold it (settings brought from another one name it). A daemon that
+ * cannot say yet is asked again when it connects.
+ */
+export async function loadAppFont(family) {
+  appFamily = family;
+  if (await loadFontFaces(family)) return;
+  const answer = await refreshFonts();
+  if (!answer || useFontStore.getState().installed.includes(family)) return;
+  await downloadFont(family).catch(() => { /* the fallback draws; Settings shows the failure */ });
 }
 
 // The daemon's list, read once. A failed read (the daemon not up yet) is
