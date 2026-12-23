@@ -354,6 +354,20 @@ describe('KeepDockView', () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  // In the built apps a pill is a React Aria button (src/ui/aria/reviewElements.js), which keeps
+  // the press to itself: the dock never heard it, and a bookmark stayed where it covered the reader.
+  it('a finger moves the dock from a pill that keeps its presses to itself', () => {
+    const { onMove, onOpen } = setup();
+    const pill = lenaBubble();
+    for (const type of ['pointerdown', 'pointermove', 'pointerup']) pill.addEventListener(type, e => e.stopPropagation());
+    fireEvent.pointerDown(pill, { pointerType: 'touch', pointerId: 1, clientX: 900, clientY: 300 });
+    fireEvent.pointerMove(pill, { pointerType: 'touch', pointerId: 1, clientX: 900, clientY: 420 });
+    fireEvent.pointerUp(pill, { pointerType: 'touch', pointerId: 1, clientX: 900, clientY: 420 });
+    fireEvent.click(pill);
+    expect(onMove).toHaveBeenCalledTimes(1);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it('a finger that barely moves on a pill still taps it', () => {
     const { onMove, onOpen } = setup();
     fireEvent.pointerDown(lenaBubble(), { pointerType: 'touch', clientX: 300, clientY: 300, pointerId: 4 });

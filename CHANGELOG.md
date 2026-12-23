@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- iPhone: a bookmark bubble moves when you drag it, instead of staying over the message's buttons
 - iPhone: removing an account goes back to the list of accounts instead of the next account's page
 - iPhone: refreshing Sent or another folder across accounts works when an account names it differently, and hidden accounts are no longer checked
 - iPhone: All Inboxes, account groups and the account switcher show their unread counts, not only the account opened last

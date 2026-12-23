@@ -82,12 +82,13 @@ function usePillDrag(rootRef, onMove, off) {
     drag.current = null;
     if (rootRef.current) rootRef.current.style.transform = '';
   };
+  // Capture: a pill is a React Aria button in the built apps, and its presses do not bubble here.
   return {
-    onPointerDown: event => {
+    onPointerDownCapture: event => {
       if (!isTouch(event.pointerType) || !event.target.closest?.('.keep-bubble')) return;
       drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moving: false };
     },
-    onPointerMove: event => {
+    onPointerMoveCapture: event => {
       const d = drag.current;
       if (!d || event.pointerId !== d.id) return;
       const dx = event.clientX - d.x;
@@ -99,7 +100,7 @@ function usePillDrag(rootRef, onMove, off) {
       }
       shiftDock(rootRef.current, dx, dy);
     },
-    onPointerUp: event => {
+    onPointerUpCapture: event => {
       const d = drag.current;
       if (!d || event.pointerId !== d.id) return;
       drag.current = null;
@@ -107,7 +108,7 @@ function usePillDrag(rootRef, onMove, off) {
       swallowUntil.current = Date.now() + CLICK_SWALLOW_MS;
       dropDock(rootRef.current, onMove);
     },
-    onPointerCancel: reset,
+    onPointerCancelCapture: reset,
     onClickCapture: event => {
       if (Date.now() >= swallowUntil.current) return;
       swallowUntil.current = 0;
