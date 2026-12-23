@@ -855,7 +855,7 @@ function App() {
 
       {/* Minimized windows share one stack so their restore buttons never overlap. */}
       {(settingsMinimized || abdMinimized || codeBubblesShown || composeWindows.some(w => w.minimized)) && (
-        <div data-minimized-stack="" className="fixed top-16 right-4 z-40 flex flex-col gap-2">
+        <div data-minimized-stack="" data-fold-slot="bubbles" className="fixed top-16 right-4 z-40 flex flex-col gap-2">
           <CodeBubbles
             onOpen={(target) => openNotificationTarget(target, useMailStore.getState)}
             onDelete={({ uid, accountId, mailbox }) => useMailStore.getState().deleteEmailFromServer(uid, { accountId, mailboxOverride: mailbox })}

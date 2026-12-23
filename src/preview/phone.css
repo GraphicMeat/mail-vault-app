@@ -67,6 +67,11 @@ html[data-shell=mobile][data-controls] .fixed:has(> .compose-window) {
   overscroll-behavior: none;
   overflow: hidden;
 }
+/* A foldable's rail stays the letter's own on its side too: its Close and Minimize are there, and
+   the clock over them. Run on under it, the formatting bar lay over Close. */
+html[data-shell=mobile][data-controls][data-rail] .fixed:has(> .compose-window) {
+  padding-right: max(var(--phone-right), var(--mv-rail)) !important;
+}
 html[data-shell=mobile][data-controls] .fixed > .compose-window {
   width: 100% !important;
   height: 100% !important;

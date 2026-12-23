@@ -17,10 +17,15 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- iPhone Duo: writing a message on the open screen keeps its fields clear of the clock, and Close and Minimize are no longer hidden behind the formatting bar
+- iPhone Duo: a minimized message no longer covers the Compose button
+- iPhone Duo: the message list and the open email stop short of the clock
+- iPhone Duo: Settings on the open screen shows its rows in cards, as the folded one does, and Unsubscribe lists no longer break words in two
+- With Reduce Motion on, a menu or the action wheel opened near a screen edge stays on screen; it was moved twice and ran off the other side
 - Phone: Settings, Data Usage shows what each account downloaded and uploaded instead of an error, and its daily limits warn and pause offline downloads.
 - Phone: a delete, move or other change the server refuses now says so, and so does a change to the outbox that fails. The message came back into the list without a word.
-- - iPhone and Android: Settings > Behavior > Send Delay works: the message waits that long and Undo opens it again as a draft. It used to go out at once.
-- - iPhone and Android: Settings > Behavior > Auto-refresh interval now refreshes the open folder as often as you choose. It did nothing before.
+- iPhone and Android: Settings > Behavior > Send Delay works: the message waits that long and Undo opens it again as a draft. It used to go out at once.
+- iPhone and Android: Settings > Behavior > Auto-refresh interval now refreshes the open folder as often as you choose. It did nothing before.
 - iPhone: bookmarks, privacy mode and a running Focus session are still there when the app is opened again
 - iPhone: a bookmark bubble moves when you drag it, instead of staying over the message's buttons
 - iPhone: removing an account goes back to the list of accounts instead of the next account's page

@@ -23,6 +23,7 @@
      pane           the panes beside the strip, which keep clear of it
      glass          a group of buttons drawn as the strip's           (the drawer header's)
      toasts-top, toasts-bottom          the toast docks, which stop short of it
+     bubbles        the minimized windows, which stop short of it too
    Over the page, wherever the rail is:
      sheet          a layer (bottom sheet, menu, dialog) whose content stays clear of the status
                     cluster: every such layer carries it; its surface still reaches the edge
@@ -88,7 +89,7 @@
    edge, under the status cluster, and the panes beside it make room. --fold-edge is the strip's
    width, never less than the right safe area. */
 :root[data-fold] {
-  --fold-edge: max(var(--mv-edge), var(--safe-right, 0px));
+  --fold-edge: max(var(--mv-edge), var(--safe-right, env(safe-area-inset-right, 0px)));
 }
 :root[data-fold] #root:has([data-fold-slot=strip]) {
   padding-right: 0;
@@ -105,7 +106,7 @@
 }
 :root[data-fold] [data-fold-slot=edge] {
   position: fixed;
-  top: max(18px, var(--safe-top, 0px));
+  top: max(18px, var(--safe-top, env(safe-area-inset-top, 0px)));
   bottom: max(22px, var(--phone-bottom, 0px));
   right: 0;
   z-index: 14;
@@ -197,10 +198,14 @@
 :root[data-fold] [data-fold-slot=toasts-bottom] {
   bottom: max(16px, var(--phone-bottom, 0px));
 }
+/* So do the minimized windows: over it they lay on Compose. */
+:root[data-fold]:has([data-fold-slot=strip]) [data-fold-slot=bubbles] {
+  right: calc(var(--fold-edge) + 12px);
+}
 /* A layer over the page. The clock can be there without an OS right inset, so the rail's own
    width is the least. Popovers at their button step aside too (hooks/useViewportShift.js). */
 :root[data-rail] {
-  --fold-clear: max(var(--mv-rail), var(--safe-right, 0px));
+  --fold-clear: max(var(--mv-rail), var(--safe-right, env(safe-area-inset-right, 0px)));
 }
 :root[data-rail] [data-fold-slot=sheet] {
   padding-right: var(--fold-clear);

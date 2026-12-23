@@ -303,15 +303,27 @@ describe('workspace action strip (fold slots)', () => {
     for (const file of readdirSync(root, { recursive: true }).filter((f) => /\.jsx$/.test(f) && !f.includes('__tests__'))) {
       for (const tag of readFileSync(resolve(root, file), 'utf8').match(/<\w+[^>]*className="filter-sheet"[^>]*>/g) || []) expect(tag, file).toContain('data-fold-slot="sheet"');
     }
-    expect(fold).toMatch(/:root\[data-rail\] \{[^}]*--fold-clear: max\(var\(--mv-rail\), var\(--safe-right, 0px\)\)/);
+    expect(fold).toMatch(/:root\[data-rail\] \{[^}]*--fold-clear: max\(var\(--mv-rail\), var\(--safe-right, env\(safe-area-inset-right, 0px\)\)\)/);
     expect(fold).toMatch(/:root\[data-rail\] \[data-fold-slot=sheet\] \{[^}]*padding-right: var\(--fold-clear\)/);
   });
 
   it('sizes the strip from the device profile and gates it on the fold, not on the desk build', () => {
-    expect(fold).toMatch(/:root\[data-fold\] \{[^}]*--fold-edge: max\(var\(--mv-edge\), var\(--safe-right, 0px\)\)/);
+    expect(fold).toMatch(/:root\[data-fold\] \{[^}]*--fold-edge: max\(var\(--mv-edge\), var\(--safe-right, env\(safe-area-inset-right, 0px\)\)\)/);
     expect(fold).toMatch(/:root\[data-fold\]\[data-rail\] \[data-fold-slot=edge\] \{[^}]*top: var\(--mv-edge-top\)/);
     expect(fold).not.toMatch(/data-desk/);
   });
+});
+
+// Only the browser preview's frame sets --safe-*; on a device they are unset and the system's own
+// inset is the value. A plain 0px there drew the strip 72pt wide on a screen that keeps 84pt clear.
+it('a safe area falls back to the one the system reports, never to nothing', () => {
+  const files = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((f) => {
+    const path = resolve(dir, f.name);
+    return f.isDirectory() ? files(path) : path.endsWith('.css') ? [path] : [];
+  });
+  const bare = files(resolve(__dirname, '../..')).flatMap((path) => (
+    (readFileSync(path, 'utf8').match(/var\(--safe-(?:top|right|bottom|left)(?:,\s*0(?:px)?)?\)/g) || []).map((use) => `${path.split('/src/')[1]}: ${use}`)));
+  expect(bare).toEqual([]);
 });
 
 describe('drawer rows', () => {

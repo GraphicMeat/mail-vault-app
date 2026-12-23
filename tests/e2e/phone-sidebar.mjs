@@ -592,6 +592,138 @@ async function checkPhone(browser, url, width, height, layout) {
   }
 }
 
+// Folding and unfolding a running app as the device does: `window.screen` stays the outer display,
+// open on its side reports a rotation, and the insets come from the system (env(), not --safe-*).
+const FOLDABLE = {
+  closed: { width: 466, height: 678, angle: 0, safe: { right: 84, bottom: 34 } },
+  open: { width: 951, height: 669, angle: 270, safe: { right: 84, bottom: 34 } },
+  openUpright: { width: 669, height: 951, angle: 0, safe: { right: 84, bottom: 34 } },
+  closedSide: { width: 678, height: 466, angle: 90, safe: { bottom: 21 } },
+};
+async function checkFolding(browser, url) {
+  const context = await browser.newContext({
+    reducedMotion: 'reduce', viewport: { width: 466, height: 678 }, screen: { width: 466, height: 678 },
+    deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US',
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  await page.addInitScript(() => {
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+    // Headless Chromium keeps the angle at 0.
+    const angle = () => (innerWidth < innerHeight ? 0 : innerWidth > 800 ? 270 : 90);
+    Object.defineProperty(ScreenOrientation.prototype, 'angle', { configurable: true, get: angle });
+  });
+  const cdp = await context.newCDPSession(page);
+  const fold = async (posture) => {
+    const { width, height, angle, safe } = FOLDABLE[posture];
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, left: 0, right: 0, ...safe } });
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width, height, deviceScaleFactor: 2, mobile: true, screenWidth: 466, screenHeight: 678,
+      screenOrientation: { type: angle === 90 ? 'landscapePrimary' : angle ? 'landscapeSecondary' : 'portraitPrimary', angle },
+    });
+    if (page.url() !== 'about:blank') await page.waitForFunction((w) => window.innerWidth === w, width);
+    await page.waitForTimeout(300);
+  };
+  const clock = 227;
+  const failures = [];
+  const check = (ok, message) => { if (!ok) failures.push(message); };
+  try {
+    await fold('closed');
+    await page.goto(url);
+    await page.getByTestId('email-row').first().waitFor();
+
+    for (const posture of ['closed', 'open', 'openUpright']) {
+      await fold(posture);
+      const strip = await bounds(page.locator('.duo-rail'));
+      const list = await bounds(page.locator('[data-mail-list]'));
+      check(strip.width === 84, `${posture}: the strip is ${strip.width}pt, the safe area 84pt`);
+      check(list.right <= FOLDABLE[posture].width - 84, `${posture}: the list ends at ${list.right}, under the clock`);
+    }
+
+    // The wheel at a row's button, beside the clock: all of it on screen.
+    await fold('closed');
+    await page.getByTestId('email-row').nth(1).getByRole('button', { name: 'Quick actions' }).tap();
+    await page.waitForTimeout(300);
+    const wheel = await bounds(page.locator('.quick-actions-radial'));
+    check(wheel.x >= 0 && wheel.right <= 466 - 84, `The wheel runs from ${wheel.x} to ${wheel.right}`);
+    await page.keyboard.press('Escape');
+    await page.locator('.quick-actions-radial').waitFor({ state: 'hidden' });
+
+    // A letter being written keeps its text and its buttons through a fold, both ways.
+    await page.getByTestId('duo-compose').tap();
+    await page.getByTestId('compose-subject').fill('Half written');
+    for (const posture of ['open', 'openUpright', 'closedSide', 'closed', 'open']) {
+      await fold(posture);
+      assert.equal(await page.getByTestId('compose-subject').inputValue(), 'Half written');
+      const { width } = FOLDABLE[posture];
+      for (const id of ['compose-close', 'compose-minimize']) {
+        const covered = await page.getByTestId(id).evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return [0.25, 0.5, 0.75].flatMap((share) => {
+            const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height * share);
+            return el.contains(top) ? [] : [top?.className || String(top)];
+          });
+        });
+        check(!covered.length, `${posture}: ${id} lies under ${covered}`);
+      }
+      if (posture !== 'closedSide') for (const id of ['compose-to', 'compose-subject']) {
+        const field = await bounds(page.getByTestId(id));
+        check(field.y > clock || field.right <= width - 84, `${posture}: ${id} runs under the clock, to ${field.right}`);
+      }
+    }
+
+    // Minimized, it leaves the strip's own Compose to press.
+    await page.getByTestId('compose-minimize').click({ force: true, position: { x: 24, y: 40 } });
+    await page.locator('.duo-rail').waitFor();
+    for (const posture of ['open', 'closedSide', 'openUpright', 'closed']) {
+      await fold(posture);
+      const bubble = await bounds(page.locator('[data-minimized-stack]'));
+      const strip = await bounds(page.locator('.duo-rail'));
+      check(bubble.x >= 0 && bubble.right <= strip.x, `${posture}: the minimized letter ends at ${bubble.right}, over the strip at ${strip.x}`);
+    }
+
+    // Settings looks the same open as folded: its rows in cards, no word broken in two.
+    const settings = page.getByTestId('settings-page');
+    const entry = (name) => settings.locator('.settings-nav-item', { hasText: name }).first();
+    const back = () => settings.getByRole('button', { name: 'Back', exact: true }).tap();
+    await page.locator('.duo-rail').getByRole('button', { name: 'Settings' }).tap();
+    for (const posture of ['closed', 'open', 'openUpright']) {
+      await fold(posture);
+      const bare = () => settings.locator('.settings-row-group:visible').evaluateAll((groups) =>
+        groups.filter((el) => parseFloat(getComputedStyle(el).borderTopWidth) === 0).length);
+      check(await bare() === 0, `${posture}: ${await bare()} groups of settings have no card`);
+      const edges = await settings.locator('.settings-search:visible, .settings-mode-toggle:visible, .settings-row-group:visible')
+        .evaluateAll((els) => [...new Set(els.map((el) => { const box = el.getBoundingClientRect(); return `${box.left}-${box.right}`; }))]);
+      check(edges.length === 1, `${posture}: the search, the switch and the cards are not in line: ${edges}`);
+      await entry('Appearance').tap();
+      await entry('Colors').waitFor();
+      check(await bare() === 0, `${posture}: the Appearance rows have no card`);
+      await back();
+      await entry('Unsubscribe').tap();
+      const broken = await settings.locator('.unsubscribe-table').first().evaluate((table) =>
+        [...table.querySelectorAll('th, td:last-child button')].filter((el) => el.checkVisibility()).flatMap((el) => {
+          const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          const words = [];
+          while (walk.nextNode()) for (const { 0: word, index } of walk.currentNode.data.matchAll(/\S+/g)) {
+            const range = document.createRange();
+            range.setStart(walk.currentNode, index);
+            range.setEnd(walk.currentNode, index + word.length);
+            if (range.getClientRects().length > 1) words.push(word);
+          }
+          return words;
+        }));
+      check(!broken.length, `${posture}: broken in two: ${broken}`);
+      check(await settings.locator('.unsubscribe-table').first().evaluate((el) =>
+        el.getBoundingClientRect().right <= el.parentElement.getBoundingClientRect().right), `${posture}: the table is wider than its card`);
+      await back();
+    }
+    assert.deepEqual(failures, []);
+    console.log('Passed phone folding');
+  } finally {
+    await context.close();
+  }
+}
+
 const outDir = await mkdtemp(join(tmpdir(), 'mailvault-phone-'));
 let server, browser;
 try {
@@ -614,6 +746,7 @@ try {
   server = await preview({ configFile: false, build: { outDir }, preview: { host: '127.0.0.1', port: 0 } });
   const url = new URL('mobile.html', server.resolvedUrls.local[0]).href;
   browser = await chromium.launch();
+  await checkFolding(browser, url);
   await checkPhone(browser, url, 466, 678, 'closed');
   await checkPhone(browser, url, 951, 669, 'open');
   await checkPhone(browser, url, 375, 667, 'regular');
