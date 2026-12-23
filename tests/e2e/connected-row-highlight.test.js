@@ -52,7 +52,9 @@ const threadRows = () => browser.execute((subj) => {
     style.textContent = '.ios-row, .ios-face { transition: none !important; }';
     document.head.appendChild(style);
   }
-  const hoverRules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
+  // The desktop styles are grouped (@media, @layer): the rules inside count.
+  const flat = (rules) => [...rules].flatMap((rule) => [rule, ...(rule.cssRules ? flat(rule.cssRules) : [])]);
+  const hoverRules = [...document.styleSheets].flatMap((sheet) => flat(sheet.cssRules))
     .map((rule) => rule.selectorText).filter((s) => s?.includes('data-hovered') && s.includes('.ios-face:hover'))
     .map((s) => s.replace('.ios-face:hover', '.ios-face'));
   if (!hoverRules.length) throw new Error('no hover rule for a list row in the stylesheets');

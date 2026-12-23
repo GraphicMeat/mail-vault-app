@@ -130,7 +130,7 @@ describe('Link alerts are scoped to one mailbox', function () {
     const modalText = await browser.execute(() => {
       const heading = [...document.querySelectorAll('h3')]
         .find((h) => (h.textContent || '').includes('Dangerous links detected'));
-      return heading ? (heading.closest('[role="dialog"]')?.innerText || '') : null;
+      return heading ? (heading.closest('[role="dialog"], [role="alertdialog"]')?.innerText || '') : null;
     });
 
     expect(modalText).not.toBe(null);
@@ -141,7 +141,7 @@ describe('Link alerts are scoped to one mailbox', function () {
     await browser.execute(() => {
       const heading = [...document.querySelectorAll('h3')]
         .find((h) => (h.textContent || '').includes('Dangerous links detected'));
-      heading?.closest('[role="dialog"]')?.querySelector('button')?.click();
+      heading?.closest('[role="dialog"], [role="alertdialog"]')?.querySelector('button')?.click();
     });
     await browser.pause(300);
   });

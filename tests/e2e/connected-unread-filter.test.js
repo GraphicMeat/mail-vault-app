@@ -3,8 +3,8 @@
  *
  * The mock IMAP fixture makes odd UIDs unread and even UIDs read
  * (tests/e2e/mockImap.js `mailbox`), so a warm INBOX always renders both kinds
- * of row. `bg-mail-surface` on the row root is the unread marker — EmailRow
- * and ThreadRow both paint it, and both render under the same testid.
+ * of row. The row's dot (`data-unread`, src/ui/aria/MailCell.jsx) is the unread
+ * marker, on message and conversation rows alike.
  *
  * What this exists to catch: a filter wired to the header button but not to
  * the virtualizer's row source (or vice versa) — the list would keep drawing
@@ -13,13 +13,14 @@
  */
 
 import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
+import { setListSwitch, listChips } from './listTools.js';
 
 describe('Unread-only filter', function () {
   this.timeout(120_000);
 
   const rowStates = () => browser.execute(() =>
     [...document.querySelectorAll('[data-testid="email-row"]')]
-      .map(row => row.classList.contains('bg-mail-surface')));
+      .map(row => !!row.querySelector('.ios-dot[data-unread]')));
 
   const countRows = async () => {
     const states = await rowStates();
@@ -29,15 +30,10 @@ describe('Unread-only filter', function () {
   const headerCount = () => browser.execute(() =>
     document.querySelector('[data-testid="email-list-count"]')?.textContent?.trim() || '');
 
-  const toggle = () => browser.execute(() => {
-    const btn = document.querySelector('[data-testid="unread-filter-toggle"]');
-    if (!btn) return false;
-    btn.click();
-    return true;
-  });
+  // The switch sits in "Filters and view"; while it is on, the list says so in a chip.
+  const toggle = async () => setListSwitch('Unread', !(await filterIsOn()));
 
-  const filterIsOn = () => browser.execute(() =>
-    document.querySelector('[data-testid="unread-filter-toggle"]')?.getAttribute('aria-pressed') === 'true');
+  const filterIsOn = async () => (await listChips()).includes('Unread');
 
   before(async function () {
     await waitForApp();
@@ -58,7 +54,7 @@ describe('Unread-only filter', function () {
   });
 
   it('hides read mail when switched on', async function () {
-    expect(await toggle()).toBe(true);
+    await toggle();
 
     await browser.waitUntil(async () => {
       const { total, unread } = await countRows();
@@ -90,7 +86,7 @@ describe('Unread-only filter', function () {
   });
 
   it('brings read mail back when switched off', async function () {
-    expect(await toggle()).toBe(true);
+    await toggle();
 
     await browser.waitUntil(async () => {
       const { total, unread } = await countRows();

@@ -1,14 +1,17 @@
 /** Reader layouts against the real WebKit view and mock IMAP bodies. */
 import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
+import { openThreadOptions, threadCount } from './threadView.js';
+import { clickInSheet, openSheet } from './listTools.js';
 import { CROSS_FOLDER_SUBJECT, CROSS_FOLDER_INBOX_BODY, CROSS_FOLDER_SENT_BODY } from './mockImap.js';
 
+const LAYOUTS = { timeline: 'Timeline', compact: 'Compact', split: 'Split' };
+
+/** Thread options, then the layout, as a user picks it; the sheet closes and marks the choice. */
 async function chooseLayout(layout) {
-  await browser.execute(value => {
-    const select = document.querySelector('#thread-reader-layout');
-    select.value = value;
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  }, layout);
-  await browser.waitUntil(async () => browser.execute(value => document.querySelector('#thread-reader-layout')?.value === value, layout));
+  expect(await openThreadOptions()).toBe(true);
+  await clickInSheet(LAYOUTS[layout]);
+  await browser.waitUntil(async () => (await openSheet()) === null, { timeoutMsg: 'the layout did not close Thread options' });
+  await browser.waitUntil(async () => browser.execute(value => window.__SETTINGS_STORE__.getState().threadReaderLayout === value, layout));
   await expectSeparatedRows();
 }
 const bodies = () => browser.execute(() => [...document.querySelectorAll('.thread-reader .email-content')].map(node => node.textContent).join('\n'));
@@ -46,7 +49,7 @@ describe('Thread reader layouts', function () {
       row.click();
       return true;
     }, CROSS_FOLDER_SUBJECT), { timeout: 45000 });
-    await $('#thread-reader-layout').waitForExist({ timeout: 15000 });
+    await browser.waitUntil(async () => (await threadCount()) > 1, { timeout: 15000, timeoutMsg: 'the conversation never opened' });
   });
 
   it('timeline reads the correct bodies from INBOX and Sent', async () => {

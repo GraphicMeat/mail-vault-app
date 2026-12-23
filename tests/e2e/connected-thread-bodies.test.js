@@ -11,7 +11,7 @@
  * holding "Body of mock message N".
  */
 
-import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder, clickSidebarItem } from './helpers.js';
 import {
   SENT_THREAD_SUBJECT,
   SENT_THREAD_BODY,
@@ -145,18 +145,8 @@ describe('Thread bodies resolve to their own mailbox', function () {
     expect(inUnified).toBe(true);
     await browser.pause(2000);
 
-    const pickedSent = await browser.execute(() => {
-      const sidebar = document.querySelector('[data-testid="sidebar"]');
-      if (!sidebar) return false;
-      for (const el of sidebar.querySelectorAll('div, button')) {
-        if ((el.textContent || '').trim() === 'Sent' && el.offsetHeight > 0) {
-          el.click();
-          return true;
-        }
-      }
-      return false;
-    });
-    expect(pickedSent).toBe(true);
+    // All Inboxes folds the folder block; the helper opens it.
+    await browser.waitUntil(() => clickSidebarItem('Sent'), { timeout: 15_000, timeoutMsg: 'All Inboxes lists no Sent folder' });
     await browser.pause(3000);
 
     await openThread(SENT_THREAD_SUBJECT);

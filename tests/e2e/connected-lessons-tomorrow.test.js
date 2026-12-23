@@ -28,6 +28,9 @@ describe('Lessons through Tomorrow: one thread of all 25, each live', function (
     // The top account's inbox: the lessons' thread is drawn among the mail at the time it came, and
     // All Inboxes holds a screenful of fixtures dated 2028 above it.
     await switchToFolder('luke@mock.test', 'INBOX');
+    // The seed groups threads, where a row has no chevron: lessons unfold in the list in the app's
+    // own default.
+    await browser.execute(() => window.__SETTINGS_STORE__.getState().setThreadMode('expandable'));
     await browser.execute(() => window.__SETTINGS_STORE__.getState().setLessonLeaveAsked(true));
     titles = await openLessonsCard();
     await closeSettings();
