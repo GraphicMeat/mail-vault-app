@@ -21,6 +21,13 @@
 - Fixed: on a phone the export options covered the preview and its buttons. They now sit under it.
 - Fixed: a saved view counted an email once for every folder that holds it, so its badge and header showed more than its list. Badge, header, list and the Unread filter now count each email once.
 - Fixed: a saved view stopped at its newest 500 emails. Scrolling now loads the rest.
+- Fixed: scrolling a saved view after reading emails under the Unread filter, or deleting some, skipped as many emails further down.
+- Fixed: a saved view scrolled past 2,000 emails jumped back to 2,000 when its count changed.
+- Fixed: a saved view shown as folders stopped loading for good when one page failed. It is asked for again now.
+- Fixed: a saved view grouped by a field showed emails past the first 500 under "no value" for a moment.
+- Fixed: a saved view's total was off after deleting emails that have copies in other folders, and on a phone while Undo was offered. Undo in a view now brings its emails back into the list.
+- Fixed: clicking two new-mail notifications in a row could open neither the view nor the second email. The last one clicked opens now, and an email or folder you open meanwhile stays open.
+- Fixed: on a phone, tapping a notification with Insights, Notes to Self or Contacts open left the email hidden behind that page.
 - Fixed: Delete everywhere left the copies an email had in other folders, so a view showed them right after the delete. Every copy that is proved to be the same email goes now, and the view and its count update without switching away.
 - Delete everywhere now tells you when it kept an email in another folder because it could not be proved to be a copy, and its confirmation says that only proved copies go. On Gmail and JMAP the provider's own message ID decides; an email with the same sender, subject and date but another ID is never deleted or hidden with it.
 - Fixed: rows in the message list show the tracker and Reply-To warnings again.
