@@ -104,7 +104,8 @@
   "phone": [
     "archive-progress",
     "attachment-export-progress",
-    "insights-build-progress"
+    "insights-build-progress",
+    "settings-changed"
   ],
   "demo": [
     "demo:state",
