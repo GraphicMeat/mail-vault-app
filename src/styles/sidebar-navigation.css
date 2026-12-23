@@ -100,7 +100,7 @@
 .sidebar-find-field input::placeholder { color: var(--mail-text-muted); opacity: 1; }
 .sidebar-find-field:focus-within { outline: 2px solid var(--mail-accent); outline-offset: 2px; }
 .sidebar-find-field input:focus-visible { outline: none; }
-.sidebar-account-chooser { display: flex; flex-direction: column; gap: 0; max-width: calc(100vw - 16px); max-height: min(460px, calc(100vh - 16px)); padding: 10px; }
+.sidebar-account-chooser { display: flex; flex-direction: column; gap: 0; max-width: calc(100vw - 16px); max-height: min(460px, calc(var(--phone-height, 100vh) - 16px)); padding: 10px; }
 .sidebar-chooser-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .sidebar-account-chooser .sidebar-account-name, .sidebar-account-chooser .sidebar-account-address { white-space: normal; overflow-wrap: anywhere; }
 .sidebar-account-chooser .sidebar-account-row { align-items: center; }

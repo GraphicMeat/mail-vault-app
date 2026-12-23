@@ -59,3 +59,10 @@ it('still lights the open Move button on a phone', () => {
   });
   expect(lit).toEqual(['root']);
 });
+
+// The account switcher opens with its search field focused: as tall as the whole screen, its Add
+// Account sat under the keyboard (useViewportShift can only move a panel that fits).
+it('keeps the account switcher as tall as what the keyboard leaves', () => {
+  const css = readFileSync('src/styles/sidebar-navigation.css', 'utf8');
+  expect(css).toMatch(/\.sidebar-account-chooser \{[^}]*max-height: min\(460px, calc\(var\(--phone-height, 100vh\) - 16px\)\)/);
+});

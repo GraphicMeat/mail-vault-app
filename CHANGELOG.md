@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- - **Add Account stays in view in the account switcher** while the phone's keyboard is up.
 - - **An open conversation shows all its messages on the phone.** One opened from All Inboxes held only the messages the list had loaded so far.
 - - **On its side, an iPhone no longer hides labels under the camera.** Settings and the message editor start beside it.
 - - **Messages show while Settings is open.** A result, an undo or a warning no longer hides behind the Settings window.
