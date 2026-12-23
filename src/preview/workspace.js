@@ -17,6 +17,7 @@ import {body,connection,deskAccount,header,notSent,phoneAccount,refusal,sentHead
 import {createManualRefreshThrottle} from '../utils/manualRefreshThrottle';
 import {bindWorkflowPorts} from '../stores/workflowPorts';
 import {useScheduledStore} from '../stores/scheduledStore';
+import {recountNativeInbox} from '../stores/unreadCounts';
 import {UNDO_TOAST_MS} from '../stores/slices/undoSlice';
 import {mailboxLabel} from '../utils/imapUtf7';
 import {errorCodeOf,errorKey} from '../mobile/errors';
@@ -172,6 +173,9 @@ async function navigate(accountId,folder='INBOX',unified=false,group=null,refres
     if(token===navigation){
       set({sentEmails:sent});
       void showFound(sent);
+      // Every account's unread badge. A list of one account counts itself (updateSortedEmails);
+      // All Inboxes and the other folders do not.
+      if(accountId)void recountNativeInbox(accountId);
     }
   }
 }
@@ -192,15 +196,14 @@ export async function reloadAccounts(preferred){
   const {accounts:raw}=await rpc('mobile.accounts.list');
   // With each account's Sent folder pick (sentFolderOverride), which sentHeaders reads.
   const accounts=await Promise.all(raw.map(deskAccount));
-  const accountMailboxes={},unreadPerAccount={},folderStatus={};
+  const accountMailboxes={},folderStatus={};
   await Promise.all(accounts.map(async a=>{
     const {folders}=await rpc('mobile.folders.list',{accountId:a.id});
     accountMailboxes[a.id]=folders;
-    unreadPerAccount[a.id]=folders.find(f=>f.path.toUpperCase()==='INBOX')?.unseen||0;
     folderStatus[a.id]=Object.fromEntries(folders.map(f=>[f.path,{...f,messages:f.total}]));
   }));
   const id=accounts.find(a=>a.id===preferred)?.id||accounts[0]?.id||null;
-  set({accounts,accountMailboxes,unreadPerAccount,folderStatus,activeAccountId:id,mailboxes:accountMailboxes[id]||[]});
+  set({accounts,accountMailboxes,folderStatus,activeAccountId:id,mailboxes:accountMailboxes[id]||[]});
   return navigate(id,'INBOX',!preferred&&accounts.length>1);
 }
 // Resolve against the live reader only after the engine accepts the delete.

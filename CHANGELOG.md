@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- iPhone: All Inboxes, account groups and the account switcher show their unread counts, not only the account opened last
 - iPhone: writing a message with the phone on its side shows the text over the keyboard; the formatting bar and Send are back when the keyboard goes
 - iPhone: a message that could not be downloaded says why, with Try again, instead of showing No content as if it were empty
 - iPhone and narrow windows: Change server opened from the sidebar's connection notice, and a scheduled message opened for editing, no longer sit dead behind the open sidebar
