@@ -609,7 +609,7 @@ fn a_terminal_smtp_refusal_fails_without_retrying() {
     let from = f.events.len();
     let id = f.send(json!({ "to": "nobody-reject@example.test", "subject": "Refused" })).unwrap()["id"].as_str().unwrap().to_string();
     let failed = f.events.send_result(from, &id, "failed");
-    assert_eq!(failed["reason"], "REFUSED", "{failed}");
+    assert_eq!(failed["reason"], "RECIPIENT_REFUSED", "{failed}");
     std::thread::sleep(Duration::from_secs(2));
     let rcpts = server.smtp_commands().into_iter().filter(|c| c.to_ascii_uppercase().starts_with("RCPT")).count();
     assert_eq!(rcpts, 1, "a refused send is not retried: {:?}", server.smtp_commands());
@@ -617,7 +617,7 @@ fn a_terminal_smtp_refusal_fails_without_retrying() {
     let listed = f.outbox();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0]["state"], "failed");
-    assert_eq!(listed[0]["lastError"], "REFUSED");
+    assert_eq!(listed[0]["lastError"], "RECIPIENT_REFUSED");
     assert!(!f.events.all().iter().any(|(n, v)| n == "mobile.send.result" && v["id"] == id.as_str() && v["outcome"] == "queued"));
     // Discard removes it.
     f.engine.rpc("mobile.outbox.discard", json!({ "id": id })).unwrap();

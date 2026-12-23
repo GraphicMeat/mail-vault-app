@@ -269,7 +269,7 @@ export function ScheduledFolderModal({ onClose, onEdit, onOpenSettings }) {
                 {row.status === 'failed' && (
                   <div className="flex items-center gap-1 text-xs text-mail-danger">
                     <AlertTriangle size={12} />
-                    {row.lastError || t('scheduled.row.failedGeneric')}
+                    {row.lastError ? tErr(row.lastError) : t('scheduled.row.failedGeneric')}
                   </div>
                 )}
                 {row.status === 'uncertain' && (

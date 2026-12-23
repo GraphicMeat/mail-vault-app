@@ -76,6 +76,8 @@ fn a_staged_send_refused_at_rcpt_is_not_sent() {
     let err = rt().block_on(smtp::send_staged_phased(&acc, &mail, staged(&acc, &mail))).err().expect("refused");
     assert_eq!(err.phase, SendPhase::NotSent, "{err:?}");
     assert!(err.permanent, "a 550 is a permanent answer: {err:?}");
+    // Whose address it was, not "the connection failed".
+    assert!(err.message.starts_with("E_RECIPIENT_REFUSED: The server refused the recipient nobody@example.test: 550"), "{}", err.message);
     assert!(server.sent_messages().is_empty());
 }
 

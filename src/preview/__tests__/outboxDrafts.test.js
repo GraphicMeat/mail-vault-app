@@ -74,6 +74,11 @@ it('says a message was not sent, and offers to send it again', async () => {
   await vi.waitFor(() => expect(calls).toContainEqual(['mobile.outbox.retry', { id: 'out_1' }]));
 });
 
+it('says when it was a recipient the server refused', async () => {
+  useMobileStore.setState({ outbox: [{ ...refused, lastError: 'RECIPIENT_REFUSED' }] });
+  expect(current().outboxItems[0].error).toBe('The server refused a recipient. Check the addresses, then retry.');
+});
+
 it('says a message may have gone out, and drops it on Discard', async () => {
   unsent = [{ ...refused, state: 'uncertain' }];
   useMobileStore.setState({ outbox: unsent });

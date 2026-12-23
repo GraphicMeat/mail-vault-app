@@ -655,6 +655,22 @@ fn friendly_smtp_error(host: &str, port: u16, from_addr: &str, err_str: &str) ->
     }
 }
 
+/// The code a refused recipient's message starts with: the app has words for it
+/// (`errors.E_RECIPIENT_REFUSED`), and the phone's outbox keeps its own code for it.
+pub const RECIPIENT_REFUSED: &str = "E_RECIPIENT_REFUSED";
+
+/// A 5xx at RCPT TO is about that address, not the connection: its words name the address and
+/// carry the server's reply. What reads as a sign-in or send-as problem keeps its own.
+fn recipient_error(friendly: String, to: &lettre::Address, e: &lettre::transport::smtp::Error) -> String {
+    match e.status() {
+        Some(code) if e.is_permanent() && friendly.starts_with("SMTP connection to ") => {
+            let said = std::error::Error::source(e).map(|s| s.to_string()).unwrap_or_default();
+            format!("{RECIPIENT_REFUSED}: The server refused the recipient {to}: {code} {said}").trim_end().to_string()
+        }
+        _ => friendly,
+    }
+}
+
 /// What a send says when only a new sign-in can help (a Graph token Microsoft
 /// refused, a scheduled send's expired token that could not be renewed). Also
 /// the marker `is_terminal_send_error` reads, so the two never drift.
@@ -1578,7 +1594,10 @@ async fn smtp_phased(
         }
         conn.command(Mail::new(envelope.from().cloned(), options)).await.map_err(before)?;
         for to in envelope.to() {
-            conn.command(Rcpt::new(to.clone(), vec![])).await.map_err(before)?;
+            conn.command(Rcpt::new(to.clone(), vec![])).await.map_err(|e| PhasedSendError {
+                message: recipient_error(friendly(&e), to, &e),
+                ..before(e)
+            })?;
         }
         conn.command(Data).await.map_err(before)?;
         // The payload: from here a broken connection may follow an acceptance.

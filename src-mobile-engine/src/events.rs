@@ -28,7 +28,7 @@ pub const ATTACHMENT_FAILED: &str = "mobile.attachment.failed";
 
 /// `{id, accountId, outcome: "sent"|"queued"|"failed"|"uncertain", reason?}`: one attempt at an
 /// outbox row ended. `reason` is a code: an accounts error code for `queued` (it waits and tries
-/// again), `REFUSED`, `AUTH_FAILED`, `ATTACHMENT_MISSING` or `INVALID` for `failed`, and for
+/// again), `REFUSED`, `RECIPIENT_REFUSED`, `AUTH_FAILED`, `ATTACHMENT_MISSING` or `INVALID` for `failed`, and for
 /// `uncertain` (the connection broke after the server may have taken it) the accounts error code.
 pub const SEND_RESULT: &str = "mobile.send.result";
 

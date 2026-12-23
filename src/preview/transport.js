@@ -136,8 +136,8 @@ async function scheduledRow(r){
     lastError:r.lastError&&t(notSent(r))};
 }
 /** Why an outbox row is still here, as a catalog key. Its code says more only when the server refused the sign-in or
- *  was not reached. */
-export const notSent=r=>['AUTH_FAILED','NEEDS_AUTH','HOST_UNREACHABLE','TLS_FAILED','TIMEOUT'].includes(r.lastError)?errorKey(r.lastError):'mobile.outbox.state.failed';
+ *  a recipient, or was not reached. */
+export const notSent=r=>r.lastError==='RECIPIENT_REFUSED'?'errors.E_RECIPIENT_REFUSED':['AUTH_FAILED','NEEDS_AUTH','HOST_UNREACHABLE','TLS_FAILED','TIMEOUT'].includes(r.lastError)?errorKey(r.lastError):'mobile.outbox.state.failed';
 const item=i=>({accountId:i.accountId,folder:i.folder??i.mailbox,uid:i.uid});
 const field=k=>r=>r?.[k];
 const net=reply=>({to:'mobile.netActivity.list',params:p=>({...p}),reply});

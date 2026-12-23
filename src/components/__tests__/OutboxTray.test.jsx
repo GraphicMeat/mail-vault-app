@@ -86,6 +86,12 @@ it('words a JMAP refusal in the catalog, not the daemon code', () => {
   expect(screen.queryByText(/E_JMAP_NO_IDENTITY/)).toBeNull();
 });
 
+it('says the server refused a recipient, and which one', () => {
+  useMailStore.setState({ outboxItems: [item('E_RECIPIENT_REFUSED: The server refused the recipient nobody@example.test: 550 5.1.1 no such user')] });
+  render(<OutboxTray onRestoreDraft={vi.fn()} />);
+  expect(screen.getByText('The server refused the recipient nobody@example.test: 550 5.1.1 no such user')).toBeTruthy();
+});
+
 it('names the recipient without the comma the To field ends with', () => {
   const failed = item('550');
   failed.composeState.initialData.to = 'them@example.test, ';

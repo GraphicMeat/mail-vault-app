@@ -49,7 +49,7 @@ use base64::Engine as _;
 use mailvault_core::backoff::RetryPolicy;
 use mailvault_core::send::classify::SendVerdict;
 use mailvault_core::send::outbox::{self as core_outbox, finish, OutboxState, OutboxStore};
-use mailvault_core::smtp::OutgoingAttachment;
+use mailvault_core::smtp::{OutgoingAttachment, RECIPIENT_REFUSED};
 use rusqlite::{Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -840,6 +840,7 @@ fn send_one(shared: &Shared, cache_dir: &Path, backend: &mut dyn Backend, accoun
             true
         }
         Err(SendFail { fail, verdict }) => {
+            let recipient = matches!(&fail, Fail::Code(_, why) if why.starts_with(RECIPIENT_REFUSED));
             let code = match &fail {
                 Fail::Code(code, why) => {
                     shared.log(&format!("[outbox] {account} {id}: {} {why}", code.as_str()));
@@ -847,10 +848,11 @@ fn send_one(shared: &Shared, cache_dir: &Path, backend: &mut dyn Backend, accoun
                 }
                 Fail::Gone | Fail::Closing => Code::HostUnreachable,
             };
-            // `lastError` is a code: a final refusal says whether the sign-in or the message was
-            // refused, anything else the failure's code.
+            // `lastError` is a code: a final refusal says whether the sign-in, a recipient or the
+            // message was refused, anything else the failure's code.
             let reason = match verdict {
                 SendVerdict::Terminal if code == Code::AuthFailed => "AUTH_FAILED",
+                SendVerdict::Terminal if recipient => "RECIPIENT_REFUSED",
                 SendVerdict::Terminal => "REFUSED",
                 _ => code.as_str(),
             };

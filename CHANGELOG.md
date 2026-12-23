@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- - **A refused recipient says so.** When the mail server turns an address down, the unsent message names that address and the server's reply instead of a failed connection. On the phone the Outbox says the server refused a recipient.
 - - **Settings search opens the right tab.** Finding Selection bar or Email reader opens that part of Settings > Appearance > Quick actions.
 - - **Make a tag where you look for one.** The search box's Tags sheet has New tag name and Create tag, on desktop and phone. Quick actions now say Tag instead of Local label, so searching for tag finds Apply tag.
 - - **AI: Check status is a real check.** Settings > AI > Check status asks the address you typed and says when nothing answers or it is not an AI server. The page names where your text goes, and keeps the provider while AI features are off, because Auto Tags rules use it.
