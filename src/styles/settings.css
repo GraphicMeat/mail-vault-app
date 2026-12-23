@@ -315,16 +315,18 @@ body.is-resizing-columns { cursor: col-resize; user-select: none; }
 :is(.mv-shared-ui, .settings-phone) .net-activity-filters select { width: 100%; min-width: 0; min-height: 44px; padding: 0 10px; font-size: 0.875rem; border-radius: 8px; }
 :is(.mv-shared-ui, .settings-phone) .net-activity-filters > label > select { flex: 1; width: auto; }
 :is(.mv-shared-ui, .settings-phone) .net-map-tooltip { display: none; }
-@media (max-width: 600px) {
+@media (max-width: 700px) {
   :is(.mv-shared-ui, .settings-phone) .net-activity-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   :is(.mv-shared-ui, .settings-phone) .net-activity-table, :is(.mv-shared-ui, .settings-phone) .net-activity-table tbody { display: block; }
   :is(.mv-shared-ui, .settings-phone) .net-activity-table tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; padding: 8px 4px; }
   :is(.mv-shared-ui, .settings-phone) .net-activity-table td { padding: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   :is(.mv-shared-ui, .settings-phone) .net-activity-table td.net-activity-host { order: -1; flex: 1 1 100%; max-width: 100%; white-space: normal; overflow-wrap: anywhere; font-weight: 500; font-size: 0.8125rem; }
 }
+/* The sender's column gives way, never a word: a heading or a button keeps its line. */
+.unsubscribe-table :is(th, td:last-child button) { white-space: nowrap; }
 /* Settings > Unsubscribe (views/UnsubscribeView.jsx), on the phone's narrow screen: each row wraps
    under its sender instead of five columns side by side. Desktop keeps its table. */
-@media (max-width: 600px) {
+@media (max-width: 700px) {
   :is(.mv-shared-ui, .settings-phone) .unsubscribe-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   :is(.mv-shared-ui, .settings-phone) .unsubscribe-table, :is(.mv-shared-ui, .settings-phone) .unsubscribe-table tbody { display: block; }
   :is(.mv-shared-ui, .settings-phone) .unsubscribe-table tr { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; padding: 6px 0; }
@@ -334,7 +336,7 @@ body.is-resizing-columns { cursor: col-resize; user-select: none; }
 }
 /* Settings > Storage > Deleted emails (views/DeletedEmailsView.jsx): the same on the phone, each
    row's account, dates and buttons wrapping under its subject. */
-@media (max-width: 600px) {
+@media (max-width: 700px) {
   :is(.mv-shared-ui, .settings-phone) .deleted-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   :is(.mv-shared-ui, .settings-phone) .deleted-table, :is(.mv-shared-ui, .settings-phone) .deleted-table tbody { display: block; }
   :is(.mv-shared-ui, .settings-phone) .deleted-table tr { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; padding: 6px 0; }

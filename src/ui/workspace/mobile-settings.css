@@ -121,6 +121,34 @@ html:where([data-compact-workspace], :has(.settings-phone)) {
        tiles, iOS-sized switches; settings.css gives every target 44pt on a touch screen. */
     & .settings-nav-item { min-height: 52px; font-size: 1.125rem; & .settings-nav-label { font-size: inherit; } }
     & .settings-nav-tile { width: 30px; height: 30px; }
+    /* The first screen and its rows in cards, at any width: review.css draws them only in a narrow
+       viewport. */
+    & .settings-sidebar[data-home] {
+      & .settings-navigation { display: block; overflow-y: auto; padding: 5px 14px calc(18px + var(--phone-bottom, 0px)); }
+      & .settings-search { margin: 0 0 12px; min-height: 42px; padding-inline: 12px; }
+      & .settings-nav-pages { overflow: visible; padding: 0; }
+      & .settings-nav-heading { padding: 20px 10px 7px; font-size: 13px; }
+      & .settings-nav-footer { margin-top: 20px; }
+      & .settings-mode-toggle-copy { font-size: 15px; }
+    }
+    & :is(.settings-sidebar[data-home] .settings-mode-toggle, .settings-row-group, .settings-nav-footer) {
+      overflow: hidden;
+      padding: 0;
+      border: var(--group-border);
+      border-radius: 14px;
+      background: var(--mail-surface);
+    }
+    & .settings-sidebar[data-home] .settings-mode-toggle { min-height: 50px; padding: 10px 13px; }
+    & .settings-submenu { margin: 14px; flex-shrink: 0; }
+    & .quick-actions-settings-simple .settings-submenu { margin: 0; }
+    & .settings-nav-item {
+      position: relative; margin: 0; gap: 12px; border-radius: 0;
+      color: var(--mail-text); background: transparent;
+      &:is([data-pressed], :active) { background: color-mix(in srgb, var(--mail-text) 10%, transparent); }
+      & + .settings-nav-item::before {
+        content: ''; position: absolute; inset: 0 0 auto; height: 1px; background: var(--mail-border); pointer-events: none;
+      }
+    }
     & .toggle-switch { width: 51px; height: 31px; border-radius: 16px; &::after { width: 27px; height: 27px; } }
     & :is(.setting-row-copy, .settings-editor-field-copy) > :first-child { font-size: 17px; font-weight: 500; }
     & :is(.setting-row-copy p, .settings-editor-field-copy small) { font-size: 15px; line-height: 1.4; }
