@@ -7,6 +7,7 @@ import tailwindcss from 'tailwindcss';
 import autoprefixer from 'autoprefixer';
 import { readFileSync } from 'node:fs';
 import tailwindConfig from './tailwind.config.js';
+import { hoverNeedsAPointer } from './postcss.config.js';
 import { MOBILE_TAILWIND_CONTENT } from './src/mobile/tailwindContent.js';
 
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
@@ -69,10 +70,12 @@ export const deviceConfig = defineConfig({
       plugins: [
         // Only what the phone renders (src/mobile/tailwindContent.js), not desktop's whole src/.
         // hover: only where the pointer can hover: iOS keeps :hover on the last thing tapped, so
-        // a Button's hover fill would stick after a tap. Desktop's config is left as it is.
+        // a Button's hover fill would stick after a tap. The stylesheets' own :hover rules get the
+        // same from hoverNeedsAPointer.
         tailwindcss({ ...tailwindConfig, content: [...MOBILE_TAILWIND_CONTENT], future: { ...tailwindConfig.future, hoverOnlyWhenSupported: true } }),
         scopePreflight(),
         autoprefixer(),
+        hoverNeedsAPointer(),
       ],
     },
   },
@@ -124,6 +127,7 @@ export const phoneConfig = defineConfig({
     tailwindcss({ ...tailwindConfig, future: { ...tailwindConfig.future, hoverOnlyWhenSupported: true } }),
     textInRem(),
     autoprefixer(),
+    hoverNeedsAPointer(),
   ] } },
   plugins: [
     ...desktop.plugins,
