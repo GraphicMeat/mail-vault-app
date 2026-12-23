@@ -38,7 +38,7 @@ export const LEGEND_ENTRIES = () => ([
   },
   {
     id: 'legend-backed-up',
-    glyph: <span className="w-[6px] h-[6px] rounded-full border bg-mail-text border-mail-text" />,
+    glyph: <span className="w-3 h-3 grid place-items-center flex-none"><span className="w-[6px] h-[6px] rounded-full border bg-mail-text border-mail-text" /></span>,
     text: tr('list.backupDrive'),
     label: tr('list.backupDrive2'),
     detail: tr('list.filledMeansBackupDriveToo'),

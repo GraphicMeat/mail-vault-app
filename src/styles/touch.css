@@ -13,6 +13,16 @@
   /* Icons side by side would share their rings: they stand 44pt apart. Not in a row of the list or
      inside a label, where the ring has to do. */
   html button:has(> svg:only-child):not(.mail-list button, .local-mail-label button, .view-query-key button) { min-width: 44px; }
+  /* A list row ends in three of them, two lines 25pt apart: the storage icon goes to the edge, below
+     the chevron, and Actions stands 44pt before both. That icon only names a state, on hover: a tap
+     on it is a tap on the row. Whatever comes before Actions keeps the same distance. */
+  html .ios-line > .ios-storage { order: 1; pointer-events: none; }
+  html .ios-line > .quick-actions { margin-inline-end: 17px; }
+  html .ios-line > button:not(.ios-storage, .ios-expand) { margin-inline-end: 25px; }
+  /* A tag is removed in the open mail or in Actions: in a row its cross has no room. */
+  html .mail-list .local-mail-label button { display: none; }
+  html :is(.local-mail-labels, .quick-actions-label-list):not(.mail-list *) { max-width: none; flex-wrap: wrap; row-gap: 20px; overflow: visible; }
+  html .local-mail-label:not(.mail-list *) { min-width: 44px; min-height: 24px; }
   /* A sheet's header is dragged, never panned (mobile/gestures/useSheetDrag.js). */
   [data-mv-sheet-handle] { touch-action: none; }
   /* Rows of a pop-up list touch each other: a ring would reach into the next one. */

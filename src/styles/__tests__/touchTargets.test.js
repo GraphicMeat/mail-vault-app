@@ -29,3 +29,23 @@ it('pins no smaller button on a foldable', () => {
     .map((rule) => Number(rule.match(/\d+/)[0])).filter((px) => px >= 30 && px < 44);
   expect(buttons).toEqual([]);
 });
+
+// Chevron, storage icon and Actions stand at the end of a row, two lines apart by 25pt: their rings
+// overlapped, and the last one painted took its neighbour's tap.
+it('gives the buttons of a list row targets that do not meet', () => {
+  // The icon only names a state, in a hover tooltip: the tap belongs to the row.
+  expect(touch).toMatch(/\.ios-line > \.ios-storage \{ order: 1; pointer-events: none; \}/);
+  // 22px button, 5px gap, 22px icon: Actions stands 44px before the chevron above it.
+  expect(touch).toMatch(/\.ios-line > \.quick-actions \{ margin-inline-end: 17px; \}/);
+  expect(touch).toMatch(/\.ios-line > button:not\(\.ios-storage, \.ios-expand\) \{ margin-inline-end: 25px; \}/);
+});
+
+it('removes a tag in the open mail, where its cross has the room', () => {
+  expect(touch).toMatch(/\.mail-list \.local-mail-label button \{ display: none; \}/);
+  expect(touch).toMatch(/:is\(\.local-mail-labels, \.quick-actions-label-list\):not\(\.mail-list \*\) \{[^}]*flex-wrap: wrap;[^}]*row-gap: 20px;[^}]*overflow: visible;/);
+  expect(touch).toMatch(/\.local-mail-label:not\(\.mail-list \*\) \{ min-width: 44px; min-height: 24px; \}/);
+});
+
+it('stands every storage explanation on one line, the small backup dot too', () => {
+  expect(read('src/components/email/stateLegend.jsx')).toMatch(/w-3 h-3 grid place-items-center[^>]*><span className="w-\[6px\] h-\[6px\]/);
+});
