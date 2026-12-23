@@ -6,6 +6,7 @@ import { createInsightsReaderScope } from '../../services/insightsReaderScope';
 import { useMailStore } from '../../stores/mailStore';
 import * as selectionWorkflow from '../../services/workflows/selectEmail';
 import { openNotified } from '../../services/workflows/openNotified';
+import { onLeaveOverlayPage } from '../../services/overlayPages';
 import { goToMessage } from '../../services/workflows/goToMessage';
 
 // Leaving Insights or Notes for the mail the user picked: never bring the
@@ -72,6 +73,7 @@ export function useOverlayPages() {
     if (contacts) { selectionWorkflow.cancelInsightsSelection?.(); useContactsViewStore.getState().close(); }
     void insightsReaderScope.current.exit(KEEP_NO_SELECTION);
   }, []);
+  useEffect(() => onLeaveOverlayPage(openMailFromSidebar), [openMailFromSidebar]);
   // Leave the overlay page, then show one message, in its view if it is in one: a banner click.
   const openMailTarget = useCallback(target => {
     openMailFromSidebar();

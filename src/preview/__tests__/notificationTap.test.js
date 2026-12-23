@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 import { beforeAll, expect, it, vi } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { useOverlayPages } from '../../hooks/app/useOverlayPages';
+import { useNotesStore } from '../../stores/notesStore';
 import { installMockEngine } from '../../mobile/__tests__/fixtures/mockEngine';
 import { useMobileStore as phone } from '../../mobile/store';
 import { useMailStore as mail } from '../../stores/mailStore';
@@ -47,4 +50,16 @@ it('opens one no view holds in its folder', async () => {
   await vi.waitFor(() => expect(mail.getState().selectedEmail).toMatchObject({ uid: 1, _accountId: first }));
   expect(useViewStore.getState().activeViewId).toBe(null);
   expect(mail.getState()).toMatchObject({ activeAccountId: first, activeMailbox: 'INBOX', unifiedInbox: false });
+});
+
+it('leaves the page open over the mail first, as a desktop click does', async () => {
+  const second = mail.getState().accounts[1].id;
+  const { result, unmount } = renderHook(() => useOverlayPages());
+  act(() => useNotesStore.setState({ isOpen: true }));
+  expect(result.current.overlayOpen).toBe(true);
+  taps.push({ accountId: second, folder: 'INBOX', uid: 7 });
+  await act(async () => { emit('mobile.notification.open', null); });
+  await vi.waitFor(() => expect(mail.getState().selectedEmail).toMatchObject({ uid: 7, _accountId: second }));
+  expect(result.current.overlayOpen).toBe(false);
+  unmount();
 });

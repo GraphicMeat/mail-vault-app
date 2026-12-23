@@ -11,6 +11,7 @@ import {patchEverywhere} from '../stores/messageRows';
 import {pruneSelectedThread} from '../stores/slices/readerThread';
 import {openAfterDelete} from '../services/workflows/messageMutations';
 import {openNotified} from '../services/workflows/openNotified';
+import {leaveOverlayPage} from '../services/overlayPages';
 import {serverUids} from '../stores/slices/serverUids';
 import {accountsInScope} from '../services/accountGroups';
 import {useMobileStore as phone,MAX_APPLY} from '../mobile/store';
@@ -647,7 +648,9 @@ export async function connectPhone(){
   // shell says so with the app already open.
   async function openTap(){
     const tap=await takeNotificationTap();
-    if(tap)await openNotified({accountId:tap.accountId,mailbox:tap.folder,uid:tap.uid});
+    if(!tap)return;
+    leaveOverlayPage();
+    await openNotified({accountId:tap.accountId,mailbox:tap.folder,uid:tap.uid});
   }
   listen('mobile.notification.open',()=>openTap().catch(fail));
   document.addEventListener('visibilitychange',()=>resume().catch(fail));
