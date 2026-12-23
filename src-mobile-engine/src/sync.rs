@@ -1848,10 +1848,9 @@ fn rank(f: &ListedFolder) -> u8 {
     }
 }
 
-/// The rows (`m`, of folder `f`) the folder's stored unread count is corrected by: only those a full
-/// pass lists, whose flags the next one reads again.
-pub(crate) const COUNTED: &str = "m.uid < 3221225472 AND m.out_of_window_ms IS NULL
-  AND m.date_ms >= COALESCE((SELECT full_from_ms FROM folders WHERE account_id = m.account_id AND path = m.folder), 0)";
+/// The rows (`m`) a folder's stored unread count is corrected by: every one the server counts, so
+/// one from beyond the synced window too, but not a row the server has not (a staged one).
+pub(crate) const COUNTED: &str = "m.uid < 3221225472";
 
 /// Named index: SQLite would walk every row of the folder by its key instead.
 const FOLDERS_SQL: &str = "
@@ -1861,8 +1860,7 @@ SELECT path, name, special_use, delimiter, noselect,
          FROM messages m INDEXED BY messages_overridden
          WHERE m.account_id = f.account_id AND m.folder = f.path
            AND (m.local_seen IS NOT NULL OR m.local_deleted IS NOT NULL)
-           AND m.uid < 3221225472 AND m.out_of_window_ms IS NULL
-           AND m.date_ms >= COALESCE(f.full_from_ms, 0)), 0)),
+           AND m.uid < 3221225472), 0)),
        total
 FROM folders f WHERE account_id = ?1";
 

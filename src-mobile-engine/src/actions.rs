@@ -1281,7 +1281,7 @@ fn remove_rows(shared: &Shared, account: &str, folder: &str, uids: &[u32]) -> Re
             c.query_row(
                 &format!(
                     "SELECT COUNT(*) FROM messages WHERE account_id = ?1 AND folder = ?2 AND uid IN ({}) AND seen = 0
-                       AND uid < 3221225472 AND out_of_window_ms IS NULL",
+                       AND uid < 3221225472",
                     sync::uid_list(uids)
                 ),
                 (account, folder),
