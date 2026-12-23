@@ -64,7 +64,7 @@ const normalizeTab = tab => tab === 'general' ? 'appearance' : tab === 'language
   : settingsHosts[tab]?.pages[0] || tab;
 
 export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAccounts, onImportAccounts, onReportBug, onLessonAction, initialTab, initialAccountId, initialSection,
-  initialPeek = false, initialSessionAdvanced = false, initialLabelKey = null, minimized = false, onMinimize, onDetach, onNavigationLabelChange }) {
+  initialPeek = false, initialSessionAdvanced = false, initialFromList = false, initialLabelKey = null, minimized = false, onMinimize, onDetach, onNavigationLabelChange }) {
   const t = useT();
   const accounts = useAccountStore(s => s.accounts);
   const activeAccountId = useAccountStore(s => s.activeAccountId);
@@ -111,7 +111,9 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
     languageWanted ? 'language' : initialPageSection || (initialAccountId && knownInitialTab === 'accounts' ? 'accounts' : null), advanced, hostOf[knownInitialTab]));
   // Where a link from outside the list of settings landed (compose's Upgrade opens Billing). On the
   // phone Back returns there, and from there closes Settings: the list was never on the way in.
-  const [entry, setEntry] = useState(() => (showIndex ? null : { tab: activeTab, depth, peek }));
+  const [entry, setEntry] = useState(() => (showIndex || initialFromList ? null : { tab: activeTab, depth, peek }));
+  // A window that takes Settings' place comes back to this page: whether the list led to it.
+  const detour = open => open && (() => open({ fromList: !entry }));
   const [sectionTitle, setSectionTitle] = useState('');
   const lastRow = useRef(null);
   const backRef = useRef(null);
@@ -334,7 +336,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
       )}
 
       {activeTab === 'accounts' && (
-        <AccountSettings accounts={accounts} onUpgrade={() => handleTabChange('billing')} onAddAccount={onAddAccount} onSetupPhone={onSetupPhone} onExportAccounts={onExportAccounts} onImportAccounts={onImportAccounts} initialAccountId={initialAccountId}
+        <AccountSettings accounts={accounts} onUpgrade={() => handleTabChange('billing')} onAddAccount={detour(onAddAccount)} onSetupPhone={detour(onSetupPhone)} onExportAccounts={detour(onExportAccounts)} onImportAccounts={detour(onImportAccounts)} initialAccountId={initialAccountId}
           initialSection={accountSection} onSectionChange={setAccountSection} />
       )}
 
@@ -416,7 +418,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
     : activeTab === 'mail-preferences' ? <RegularMail onEnableAdvanced={enableAdvanced} />
     : activeTab === 'backup' ? <RegularBackup onEnableAdvanced={enableAdvanced} onUpgrade={() => handleTabChange('billing')} />
     : activeTab === 'accounts' && !phone ? (
-      <AccountSettings accounts={accounts} onUpgrade={() => handleTabChange('billing')} onAddAccount={onAddAccount} initialAccountId={initialAccountId}
+      <AccountSettings accounts={accounts} onUpgrade={() => handleTabChange('billing')} onAddAccount={detour(onAddAccount)} initialAccountId={initialAccountId}
         initialSection={accountSection} onSectionChange={setAccountSection} sections={REGULAR_SECTIONS.accounts}
         footer={<MoreInAdvanced pageId="accounts" onEnable={enableAdvanced} />} />
     ) : null;

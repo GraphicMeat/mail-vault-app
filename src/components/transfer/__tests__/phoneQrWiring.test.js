@@ -25,6 +25,6 @@ it('the detached Settings window hands the phone set-up to the main window', () 
 });
 
 it('Settings passes onSetupPhone down to the accounts section', () => {
-  expect(src('src/components/SettingsPage.jsx')).toMatch(/onSetupPhone=\{onSetupPhone\}/);
+  expect(src('src/components/SettingsPage.jsx')).toMatch(/onSetupPhone=\{detour\(onSetupPhone\)\}/);
   expect(src('src/components/settings/AccountSettings.jsx')).toMatch(/<AccountTransfer [^>]*onSetupPhone=\{onSetupPhone\}/);
 });

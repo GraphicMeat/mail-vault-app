@@ -22,6 +22,8 @@ function transition(state, action) {
           // A lesson's link to an Advanced page: Advanced for this visit only (SettingsPage
           // `initialSessionAdvanced`). The next request, or a reopened Settings, has none.
           sessionAdvanced: !!action.sessionAdvanced,
+          // The page was reached from the list of settings, so Back leads there (useSettingsDetour).
+          fromList: !!action.fromList,
         },
       };
     }
@@ -40,8 +42,8 @@ const leave = action => useUnsavedStore.getState().leave(action);
 /** Owns Settings visibility separately from the lifetime of its form state. */
 export function useSettingsWindow() {
   const [state, dispatch] = useReducer(transition, INITIAL_STATE);
-  const openSettings = useCallback(({ tab, accountId, section, labelKey, sessionAdvanced } = {}) => {
-    const open = () => dispatch({ type: 'open', tab, accountId, section, labelKey, sessionAdvanced });
+  const openSettings = useCallback(({ tab, accountId, section, labelKey, sessionAdvanced, fromList } = {}) => {
+    const open = () => dispatch({ type: 'open', tab, accountId, section, labelKey, sessionAdvanced, fromList });
     if (tab) leave(open);
     else open();
   }, []);
@@ -62,14 +64,15 @@ export function useSettingsWindow() {
 
 /**
  * A window opened from a Settings page takes Settings' place, and gives it back when it closes.
- * `leaveSettingsFor(to, show)` is the page's button (`to`: the page to come back to), `backFrom(show)`
+ * `leaveSettingsFor(to, show)` is the page's button (`to`: the page to come back to; the page says
+ * whether the list of settings led to it), `backFrom(show)`
  * the window's close, `stayOut()` for when it finished (an account was added): nothing to go back to.
  */
 export function useSettingsDetour({ openSettings, closeSettings }) {
   const back = useRef(null);
-  const leaveSettingsFor = useCallback((to, show) => () => leave(() => {
+  const leaveSettingsFor = useCallback((to, show) => ({ fromList = false } = {}) => leave(() => {
     closeSettings();
-    back.current = to;
+    back.current = { ...to, fromList };
     show(true);
   }), [closeSettings]);
   const stayOut = useCallback(() => { back.current = null; }, []);

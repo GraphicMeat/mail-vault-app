@@ -86,6 +86,23 @@ it('returns to the list of settings from a page opened there', async () => {
   expect(screen.getByRole('button', { name: /^Appearance/ })).toBeTruthy();
 });
 
+// Add account takes Settings' place and gives it back on its page. The list was on the way in, so
+// Back leads there; it closed Settings instead.
+it('returns to the list of settings after a window opened from a page closes', async () => {
+  const onAddAccount = vi.fn();
+  const { unmount } = render(<SettingsPage onClose={() => {}} onAddAccount={onAddAccount} />);
+  fireEvent.click(screen.getByRole('button', { name: /^Accounts/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /Add Account/ }));
+  expect(onAddAccount).toHaveBeenCalledWith({ fromList: true });
+  unmount();
+
+  const onClose = vi.fn();
+  render(<SettingsPage onClose={onClose} initialTab="accounts" initialFromList />);
+  await back();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: /^Appearance/ })).toBeTruthy();
+});
+
 // Removing an account left the next account's Advanced page open under the finger, its own
 // Remove button in the same place. The list of accounts is what is left to see.
 it('returns to the list of accounts after one is removed', async () => {

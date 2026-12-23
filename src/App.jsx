@@ -604,6 +604,7 @@ function App() {
             initialAccountId={settingsWindowRequest.accountId}
             initialSection={settingsWindowRequest.section}
             initialSessionAdvanced={settingsWindowRequest.sessionAdvanced}
+            initialFromList={settingsWindowRequest.fromList}
             initialLabelKey={settingsWindowRequest.labelKey} />
         )}
       </AnimatePresence>
