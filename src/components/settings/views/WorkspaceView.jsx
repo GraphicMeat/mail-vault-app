@@ -183,6 +183,7 @@ export function WorkspaceView({ values, onChange, rows = WORKSPACE_ROWS, windowI
   // The sidebar's Structure and Look subheads, only when this page holds rows of both.
   const firstStructure = known.find(key => SIDEBAR_STRUCTURE_ROWS.includes(key));
   const firstLook = known.find(key => SIDEBAR_LOOK_ROWS.includes(key));
+  const firstOff = chat ? known.find(key => GROUPS.find(group => group.key === key).chatDisables) : null;
   const renderRow = ({ key, titleKey, options, disabled }) => {
     if (key === 'listPreviewLines') return <SettingRow key={key} label={t('listPreview.title')}
       description={disabled ? undefined : <StableHint hints={[t('listPreview.linesHint'), t('listPreview.offHint')]} current={t(previewLines ? 'listPreview.linesHint' : 'listPreview.offHint')} />}
@@ -227,10 +228,11 @@ export function WorkspaceView({ values, onChange, rows = WORKSPACE_ROWS, windowI
           : key === firstStructure ? t('workspace.sidebarStructure') : key === firstLook ? t('workspace.sidebarLook') : null;
         return <React.Fragment key={key}>
           {subhead && <h5 className="settings-subhead">{subhead}</h5>}
+          {/* Why the rows from here on take no choice, before the first of them. */}
+          {key === firstOff && <p role="note" className="mt-2 text-sm text-mail-text-muted">{t('workspace.emailViewOnly')}</p>}
           {renderRow({ ...group, disabled: group.chatDisables && chat })}
         </React.Fragment>;
       })}
-      {chat && known.some(key => GROUPS.find(group => group.key === key).chatDisables) && <p className="mt-2 text-xs text-mail-text-muted">{t('workspace.emailViewOnly')}</p>}
       {shown.has('showMenuBar') && <SettingRow label={t('workspace.menuBar')} description={t('workspace.menuBarHint')}>
         <ToggleSwitch active={values.showMenuBar !== false} testId="show-menu-bar"
           onClick={() => onChange('showMenuBar', values.showMenuBar === false)} />

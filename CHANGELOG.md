@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- - **Settings > Appearance > Message list says why its choices are off.** In Chat view the note now stands above the first choice that is off, not below the last.
 - - **Drafts name who they are for.** Rows in Drafts show the recipients, as Sent does, and say when a draft has none. This holds for Drafts and Sent folders with a name of their own too, on the desktop and on the phone.
 - - **Folders with the same name are told apart.** The folder tabs, the Sent folder list, the Move action in Settings > Appearance > Quick actions and the archive setup in Settings > Backup write the parent before a name that repeats, and the import dialogs show accented folder names as you typed them.
 - - **Settings buttons answer every time.** Test Connection in Settings > Diagnostics shows its result and when it ran, and Auto-detect or create under Settings > Accounts > Connection names the Sent folder in use.

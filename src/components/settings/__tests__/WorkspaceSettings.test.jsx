@@ -28,7 +28,11 @@ describe('workspace choices', () => {
     expect(below.disabled).toBe(true);
     fireEvent.click(below);
     expect(useSettingsStore.getState().layoutMode).toBe('three-column');
-    expect(screen.getAllByText(/Chat uses its own conversation layout/).length).toBe(1);
+    // Once, before the first row it is about: under the last one it was off the screen.
+    const [note, ...more] = screen.getAllByText(/Chat uses its own conversation layout/);
+    expect(more).toEqual([]);
+    expect(note.compareDocumentPosition(below) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(note.compareDocumentPosition(screen.getByRole('button', { name: 'Chat' })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Email' }));
     expect(below.disabled).toBe(false);
   });
