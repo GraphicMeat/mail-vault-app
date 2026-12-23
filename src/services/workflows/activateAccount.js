@@ -29,6 +29,7 @@ import { createPerfTrace } from '../../utils/perfTrace';
 import { countMailboxes, isMailboxTreeComplete, pickMailboxList, INBOX_PLACEHOLDER, retryOnce, isLocalMailbox } from './mailboxTree';
 import { loadLocalFolders } from './folderOps';
 import { openFolder } from './loadSubtree';
+import { readArchivedRows } from './readArchivedRows';
 import { adoptGraphFolderKeys, adoptGraphFolderKeysFromListing } from './adoptGraphFolderKeys';
 import { takeForcedMailboxRefetch } from './helpers/mailboxRefetch';
 import { refreshFolderStatus } from './folderStatus';
@@ -969,11 +970,10 @@ export async function activateAccount(accountId, mailbox, options = {}) {
       if (archivedEmailIds.size > 0) {
         const archivedAccount = accountId;
         // The daemon takes this folder's bare uids, not the store's keys.
-        db.getArchivedEmails(accountId, effectiveMailbox, rawArchivedEmailIds ?? vaultUids(archivedEmailIds, accountId, effectiveMailbox), (batchEmails) => {
-          if (signal.aborted || get().activeAccountId !== archivedAccount) return;
-          useMailStore.setState({ localEmails: projectDraftRows(batchEmails, accountId, effectiveMailbox, draftFrame) });
-          get().updateSortedEmails();
-        }, draftFrame).catch(e => console.warn('[activateAccount] getArchivedEmails failed:', e));
+        readArchivedRows(useMailStore, accountId, effectiveMailbox, rawArchivedEmailIds ?? vaultUids(archivedEmailIds, accountId, effectiveMailbox), {
+          here: () => !signal.aborted && get().activeAccountId === archivedAccount,
+          project: rows => projectDraftRows(rows, accountId, effectiveMailbox, draftFrame), draftFrame,
+        }).catch(e => console.warn('[activateAccount] getArchivedEmails failed:', e));
       }
 
       localTrace.end('done');

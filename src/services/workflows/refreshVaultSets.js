@@ -4,6 +4,7 @@
 // archived sets. The visible rows are NEVER written back to a header cache here
 // (a list can hold rows from several folders; the daemon owns those caches).
 import * as db from '../db';
+import { readArchivedRows } from './readArchivedRows';
 import { useMailStore } from '../../stores/mailStore';
 import { setArchivedGroup } from '../../stores/slices/messageListSlice';
 import { spansMailboxes, vaultKeys, vaultUids } from '../../stores/slices/unifiedHelpers';
@@ -29,12 +30,8 @@ export async function refreshVaultSets(accountId, mailbox) {
       archivedEmailIds: vaultKeys(accountId, mailbox, vault?.archived) ?? live.archivedEmailIds,
     });
     if (archived.size > 0) {
-      db.getArchivedEmails(accountId, mailbox, archived, (batch) => {
-        // Batches arrive after the read yielded: only the folder they were read for takes them.
-        if (!onThisFolder(useMailStore.getState(), accountId, mailbox)) return;
-        useMailStore.setState({ localEmails: batch });
-        useMailStore.getState().updateSortedEmails();
-      }).catch(() => {});
+      // Rows arrive after the read yielded: only the folder they were read for takes them.
+      readArchivedRows(useMailStore, accountId, mailbox, archived, { here: () => onThisFolder(useMailStore.getState(), accountId, mailbox) }).catch(() => {});
     }
     useMailStore.getState().updateSortedEmails();
     return true;

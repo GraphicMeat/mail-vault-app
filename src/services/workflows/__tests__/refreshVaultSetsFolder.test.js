@@ -27,6 +27,21 @@ describe('refreshVaultSets archived batches', () => {
     expect(state.localEmails).toEqual([{ uid: 2 }]);
   });
 
+  // The vault is read in steps (header cache, index, files). A message whose
+  // server copy is gone has no cached header: it left the list until the next
+  // step was in, and an "All" picked in that moment did not select it.
+  it('keeps a shown vault row the read has not come to yet, and drops one the vault lost', async () => {
+    let settle;
+    db.getVaultUidSets.mockResolvedValueOnce({ saved: new Set([1, 2, 3]), archived: new Set([1, 2, 3, 4]) });
+    db.getArchivedEmails.mockImplementationOnce((_account, _mailbox, _uids, onBatch) => { batchCallback = onBatch; return new Promise(done => { settle = done; }); });
+    state.localEmails = [{ uid: 1, old: true }, { uid: 3 }, { uid: 4 }, { uid: 9 }];
+    await refreshVaultSets('a', 'INBOX');
+    batchCallback([{ uid: 2 }, { uid: 1 }]);
+    expect(state.localEmails).toEqual([{ uid: 2 }, { uid: 1 }, { uid: 3 }, { uid: 4 }]);
+    settle([{ uid: 2 }, { uid: 1 }, { uid: 3 }]);
+    await vi.waitFor(() => expect(state.localEmails).toEqual([{ uid: 2 }, { uid: 1 }, { uid: 3 }]));
+  });
+
   it('drops a batch that arrives after the same account switched to another folder', async () => {
     await refreshVaultSets('a', 'INBOX');
     Object.assign(state, { activeMailbox: 'Archive' });
