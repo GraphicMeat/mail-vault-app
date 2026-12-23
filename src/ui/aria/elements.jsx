@@ -4,7 +4,7 @@ import { Field, CheckLabel } from './fields';
 import { motion } from 'framer-motion';
 import {
   Checkbox,
-  Dialog,
+  Dialog as AriaDialog,
   Disclosure,
   DisclosurePanel,
   Pressable,
@@ -30,6 +30,13 @@ import {
   TextArea,
 } from 'react-aria-components';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+
+// React Aria hands no drag handler on: a file dragged over compose has to reach it.
+const Dialog = forwardRef(function DropDialog(props, ref) {
+  const drops = Object.entries(props).filter(([name]) => /^onDr(ag(Enter|Over|Leave)|op)/.test(name));
+  if (!drops.length) return <AriaDialog {...props} ref={ref} />;
+  return <AriaDialog {...props} ref={ref} render={(dom) => <section {...dom} {...Object.fromEntries(drops)} />} />;
+});
 
 export const dialog = Dialog;
 export const animatedDialog = motion(Dialog);
