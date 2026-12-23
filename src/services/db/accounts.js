@@ -384,6 +384,8 @@ export async function saveAccounts(entries) {
 function accountsWriteError(error) {
   const message = error?.message ?? error;
   if (message === keychainSession.E_KEYCHAIN_UNAVAILABLE || message === 'errors.keychainUnavailable') return new Error(keychainSession.E_KEYCHAIN_UNAVAILABLE);
+  // The mail server's refusal (the phone signs in before it keeps a password): no write was tried.
+  if (typeof message === 'string' && message.startsWith('errors.conn.')) return new Error(message);
   const key = ACCOUNTS_ERRORS.includes(message) ? message : 'errors.keychainWriteFailed';
   return new Error(`${keychainSession.E_KEYCHAIN_WRITE}: ${key}`);
 }

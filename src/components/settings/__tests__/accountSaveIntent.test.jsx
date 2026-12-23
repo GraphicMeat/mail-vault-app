@@ -98,6 +98,17 @@ it('password edit patches only the new secret without store_password or stale to
   await waitFor(()=>expect(JSON.parse(h.blob.g).password==='synthetic-new-password').toBe(true));expect(pairSurvived()).toBe(true);expect(h.calls.some(([cmd])=>cmd==='store_password')).toBe(false);
   const patch=h.calls.find(([cmd])=>cmd==='accounts.save')[1].patch;expect(Object.keys(patch.fields)).toEqual(['password']);expect(patch.expected.fields.authType).toBe('password');
 });
+// The phone signs in with a new password before it keeps it: its refusal is the server's.
+it.each(['errors.conn.problem.serverRejectedEmailAddressPassword','errors.conn.couldConnectMailServerCheck'])('blames the server, not the keychain, when a new password ends in %s',async key=>{
+  const account={...stale(),authType:'password',password:'synthetic-old-password'};h.blob.g=JSON.stringify(fresh(account));h.file=JSON.stringify([metadata(account)]);
+  const real=h.handler;h.handler=async(cmd,args)=>{if(cmd==='accounts.save')throw new Error(key);return real(cmd,args);};
+  render(<AccountSettings accounts={[account]} initialSection="connection"/>);
+  fireEvent.click(screen.getByRole('button',{name:t('settings.accounts.update')}));
+  fireEvent.change(screen.getByLabelText(t('settings.accounts.newPassword')),{target:{value:'synthetic-new-password'}});
+  fireEvent.click(screen.getByRole('button',{name:t('settings.accounts.savePassword')}));
+  await waitFor(()=>expect(window.alert).toHaveBeenCalled());
+  expect(window.alert).toHaveBeenCalledWith(t(key));
+});
 it('failed optional compose persistence retains the current send path without marking the account saved',async()=>{
   h.boxes=[];const real=h.handler;h.handler=async(cmd,args)=>{if(cmd==='accounts.save')throw new Error('errors.accountsWriteFailed');return real(cmd,args);};
   const result=await resolveSentMailboxForAccount(stale());expect(result.path).toBe('Sent created');expect(useMailStore.getState().accounts[0].sentFolderOverride).toBeUndefined();expect(JSON.parse(h.file)[0].sentFolderOverride).toBeUndefined();expect(pairSurvived()).toBe(true);

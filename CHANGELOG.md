@@ -8,6 +8,7 @@
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
 - New: use a font already installed on your computer as the app font. Settings > Appearance > Text > Fonts on this computer lists them all, each previewed as an email in the message list, with search. Nothing is downloaded.
 - Fixed: a drop-down list, such as the account picker, could open again right after you picked from it.
+- - iPhone: a new password the mail server refuses says so in front of Settings, instead of naming the keychain behind it
 - - iPhone: an account's name, signature, colour, picture and hidden state, message templates, and other choices in Settings are kept when the app is opened again
 - - iPhone: an account's Connection page says its password is stored, not "Not configured"
 - - iPhone: a failed password change or Sent folder choice says so, and Clear log clears the log

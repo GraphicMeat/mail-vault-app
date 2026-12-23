@@ -181,7 +181,7 @@ async function saveAccount({patch}){
   if(!patch||patch.unset)throw unsupported('accounts.save');
   if(keys.length===1&&keys[0]==='password'){
     const r=await rpc('mobile.accounts.update',{accountId:patch.id,password:fields.password,...serverForm(await engineAccount(patch.id))});
-    if(!r.ok)throw new DaemonError(r.code==='AUTH_FAILED'?'errors.credentialsInvalid':r.message||r.code,r.code);
+    if(!r.ok)throw new DaemonError(r.code==='AUTH_FAILED'?'errors.conn.problem.serverRejectedEmailAddressPassword':'errors.conn.couldConnectMailServerCheck',r.code);
     return saved(await deskAccount(r.account));
   }
   if(keys.some(k=>k!=='sentFolderOverride'))throw unsupported('accounts.save');

@@ -198,10 +198,14 @@ it('accounts.save changes a password through the engine\'s account edit, which s
   expect(await daemonCall('accounts.save', { patch: { id: 'a', fields: { password: 'new' }, expected: { fields: {} } } }))
     .toEqual({ accounts: [deskAccount], accepted: ['a'], skipped: {}, version: 0, credentialVersion: 0, hostChanged: false });
   expect(rpc).toHaveBeenNthCalledWith(2, 'mobile.accounts.update', { accountId: 'a', password: 'new', imapHost: 'imap.x', imapPort: 993, security: 'ssl', smtpHost: 'smtp.x', smtpPort: 465, smtpSecurity: 'ssl' });
-  // A refused password is the desktop's catalog error, not a write failure.
+  // A refused password is the server's answer, not a write failure.
   accountList();
   rpc.mockResolvedValueOnce({ ok: false, code: 'AUTH_FAILED', message: 'no' });
-  await expect(daemonCall('accounts.save', { patch: { id: 'a', fields: { password: 'bad' } } })).rejects.toThrow('errors.credentialsInvalid');
+  await expect(daemonCall('accounts.save', { patch: { id: 'a', fields: { password: 'bad' } } })).rejects.toThrow('errors.conn.problem.serverRejectedEmailAddressPassword');
+  // A server that did not answer is not a keychain that refused.
+  accountList();
+  rpc.mockResolvedValueOnce({ ok: false, code: 'CONNECT_FAILED', message: 'connection refused' });
+  await expect(daemonCall('accounts.save', { patch: { id: 'a', fields: { password: 'new' } } })).rejects.toThrow('errors.conn.couldConnectMailServerCheck');
 });
 
 it('accounts.update sends the engine form and answers the desktop workflow reply', async () => {

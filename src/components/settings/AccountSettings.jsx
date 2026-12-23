@@ -477,6 +477,11 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
     } catch (error) {
       console.error('Failed to update password:', error);
       const key = error?.message;
+      // The mail server refused or did not answer: the keychain was never asked.
+      if (typeof key === 'string' && key.startsWith('errors.conn.')) {
+        alert(t(key));
+        return;
+      }
       // A catalog key reads as its text; anything else shows only its stable code, never the raw text.
       const details = typeof key === 'string' && key.startsWith('errors.') ? t(key) : (typeof key === 'string' && /^E_[A-Z_]+/.exec(key)?.[0]) || 'E_KEYCHAIN_WRITE';
       alert((jmapToken ? t('account.jmapCouldNotSaveToken') : t('settings.accounts.couldSaveNewPasswordKeychain')) + details);
