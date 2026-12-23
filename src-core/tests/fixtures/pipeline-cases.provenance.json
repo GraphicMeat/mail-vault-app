@@ -8,7 +8,7 @@
   "src/services/EmailPipelineManager.js": "57cfd7bcad6f75c4ab15010c5db21204e007e02ffa51415dd841561666cbe946",
   "src/services/AccountPipeline.js": "8028886fc6eba8c946ad40ad0b6a0da27d7a4bae77191629f074b1d9a53308b7",
   "src/services/accountPolicy.js": "845344391fd72c47e24077ac42f66eac3e89f451288ba48f8a597ae755329406",
-  "src/utils/sentFolder.js": "d92e7e358c0630b8575263bdf6f3faf1730585ac2f72bc1f48b93780be3b22fe",
+  "src/utils/sentFolder.js": "e227b521aa52a7f7b37756083f5d1512e8dd64147820e1c528b83855361cb09f",
   "src/stores/slices/unifiedHelpers.js": "073c31bff0fcfff3503b454eaf5dd23ce19bec71047e5aa16221931dbab1bf1a"
  },
  "retiredSources": {

@@ -8,7 +8,7 @@
 // same rule and why (TipTap must stay out of the eagerly-loaded App chunk).
 
 import { formatDateTime } from './dateFormat';
-import { senderLine } from './emailParser';
+import { isMissingSender } from './emailParser';
 import { textToHtml } from './textToHtml';
 
 // Fields of a received message go into the quote's HTML as text.
@@ -17,7 +17,9 @@ const escapeHtml = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<
 export function originalHtml(message, label) {
   const originalDate = message.date ? formatDateTime(message.date) : '';
   const originalTo = message.to?.map(recipient => recipient.address).join(', ') || '';
-  const header = `<p><strong>${label}</strong><br>From: ${escapeHtml(senderLine(message.from))}<br>Date: ${escapeHtml(originalDate)}<br>Subject: ${escapeHtml(message.subject || '')}<br>To: ${escapeHtml(originalTo)}</p>`;
+  // As the daemon writes it (compose_prep `original_html`): a missing sender by name, without the stand-in's address.
+  const address = isMissingSender(message.from) ? '' : ` &lt;${escapeHtml(message.from?.address || '')}&gt;`;
+  const header = `<p><strong>${label}</strong><br>From: ${escapeHtml(message.from?.name || '')}${address}<br>Date: ${escapeHtml(originalDate)}<br>Subject: ${escapeHtml(message.subject || '')}<br>To: ${escapeHtml(originalTo)}</p>`;
   return header + (message.html || textToHtml(message.text || ''));
 }
 
