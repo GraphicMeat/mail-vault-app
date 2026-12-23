@@ -3,7 +3,8 @@ import React, { useId } from 'react';
 /** A consistent label/control pair that stacks inside narrow settings panes. */
 export function SettingRow({ label, description, children, preview, className = '' }) {
   const id = useId();
-  const isField = ['select', 'input', 'textarea'].includes(children.type);
+  // The build draws native fields as its own controls, marked `labelable` (src/ui/aria/elements.jsx).
+  const isField = ['select', 'input', 'textarea'].includes(children.type) || !!children.type?.labelable;
   const Label = isField ? 'label' : 'div';
   return (
     <div className={`setting-row ${className}`}>

@@ -267,6 +267,9 @@ export const select = function ReviewSelect({
       );
     };
 
+// A label's `htmlFor` reaches these as it does the native fields they stand for (SettingRow).
+for (const field of [input, select, textarea]) field.labelable = true;
+
 export { actionMenu } from './panels';
 export { segments } from './sharedControls';
 
