@@ -19,6 +19,7 @@
   "compose.draftCleanupStorageFailed": "復元用に下書きの後処理を保存できませんでした。再試行してください。",
   "compose.sentCleanupPending": "メールを送信しました。下書きの後処理はまだ完了していません。",
   "compose.scheduledCleanupPending": "メールの送信を予約しました。下書きの後処理はまだ完了していません。",
+  "compose.draft": "下書き",
   "compose.draftStateUnavailable": "保存した下書きを利用できません。再試行してください。",
   "settings.icons.title": "アプリアイコン",
   "settings.icons.purple": "パープル",

@@ -19,6 +19,7 @@
   "compose.draftCleanupStorageFailed": "Die Bereinigung des Entwurfs konnte nicht für die Wiederherstellung gespeichert werden. Bitte erneut versuchen.",
   "compose.sentCleanupPending": "E-Mail gesendet. Die Bereinigung des Entwurfs steht noch aus.",
   "compose.scheduledCleanupPending": "E-Mail geplant. Die Bereinigung des Entwurfs steht noch aus.",
+  "compose.draft": "Entwurf",
   "compose.draftStateUnavailable": "Der gespeicherte Entwurf ist nicht verfügbar. Bitte erneut versuchen.",
   "settings.icons.title": "App-Symbol",
   "settings.icons.purple": "Violett",

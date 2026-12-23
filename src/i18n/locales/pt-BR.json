@@ -19,6 +19,7 @@
   "compose.draftCleanupStorageFailed": "Não foi possível salvar a limpeza do rascunho para recuperação. Tente novamente.",
   "compose.sentCleanupPending": "E-mail enviado. A limpeza do rascunho ainda está pendente.",
   "compose.scheduledCleanupPending": "E-mail agendado. A limpeza do rascunho ainda está pendente.",
+  "compose.draft": "Rascunho",
   "compose.draftStateUnavailable": "O rascunho salvo não está disponível. Tente novamente.",
   "settings.icons.title": "Ícone do app",
   "settings.icons.purple": "Roxo",

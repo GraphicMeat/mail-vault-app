@@ -607,6 +607,8 @@ describe('a draft opened again', () => {
     ['a reply', { inReplyTo: '<m@x>' }, 'chat.bubble.reply'],
     ['a forward', { _forward: true, _quotedHtml: '<p>Old</p>' }, 'settings.shortcuts.forward'],
     ['a new message', {}, 'compose.newMessage'],
+    ['a draft, saved on this device', { _draftId: 'd1', _draftRevision: 3, _draftAcceptedRevision: 3 }, 'compose.draft'],
+    ['a draft, from the server', { _draftUid: 7, _draftMailbox: 'Drafts' }, 'compose.draft'],
   ])('is titled as %s', async (_, extra, key) => {
     render(<ComposeModal initialData={{ to: 'you@example.test', cc: '', bcc: '', subject: 'S', body: '<p>B</p>', attachments: [], _accountId: 'acct-1', ...extra }} onClose={() => {}} onSaveState={() => {}} />);
     await screen.findByTestId('compose-send');

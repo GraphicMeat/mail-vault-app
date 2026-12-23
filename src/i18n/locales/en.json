@@ -19,6 +19,7 @@
   "compose.draftCleanupStorageFailed": "Draft cleanup could not be saved for recovery. Please retry.",
   "compose.sentCleanupPending": "Email sent. Draft cleanup is still pending.",
   "compose.scheduledCleanupPending": "Email scheduled. Draft cleanup is still pending.",
+  "compose.draft": "Draft",
   "compose.draftStateUnavailable": "The saved draft is unavailable. Please retry.",
   "settings.icons.title": "App icon",
   "settings.icons.purple": "Purple",

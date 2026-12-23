@@ -19,6 +19,7 @@
   "compose.draftCleanupStorageFailed": "Impossibile salvare la pulizia della bozza per il ripristino. Riprova.",
   "compose.sentCleanupPending": "Email inviata. La pulizia della bozza è ancora in sospeso.",
   "compose.scheduledCleanupPending": "Email programmata. La pulizia della bozza è ancora in sospeso.",
+  "compose.draft": "Bozza",
   "compose.draftStateUnavailable": "La bozza salvata non è disponibile. Riprova.",
   "settings.icons.title": "Icona dell'app",
   "settings.icons.purple": "Viola",

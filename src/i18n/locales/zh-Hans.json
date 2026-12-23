@@ -19,6 +19,7 @@
   "compose.draftCleanupStorageFailed": "无法保存草稿清理状态以供恢复。请重试。",
   "compose.sentCleanupPending": "邮件已发送，草稿清理仍在等待中。",
   "compose.scheduledCleanupPending": "邮件已安排发送，草稿清理仍在等待中。",
+  "compose.draft": "草稿",
   "compose.draftStateUnavailable": "已保存的草稿不可用。请重试。",
   "settings.icons.title": "应用图标",
   "settings.icons.purple": "紫色",

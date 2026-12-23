@@ -908,13 +908,15 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   };
   const backdrop = useBackdropDismiss(handleBackdropClick);
 
+  // A message saved before this window opened; one saved while it is open keeps its title.
+  const [reopened] = useState(() => Boolean(initialData?._draftUid || initialData?._draftAcceptedRevision > 0));
   const getTitle = () => {
     switch (mode) {
       case 'reply': return t('chat.bubble.reply');
       case 'replyAll': return t('compose.replyAll');
       case 'forward': return t('settings.shortcuts.forward');
       // A draft reopened: what it answers or forwards is in the draft itself.
-      default: return t(isForward ? 'settings.shortcuts.forward' : initialData?.inReplyTo ? 'chat.bubble.reply' : 'compose.newMessage');
+      default: return t(isForward ? 'settings.shortcuts.forward' : initialData?.inReplyTo ? 'chat.bubble.reply' : reopened ? 'compose.draft' : 'compose.newMessage');
     }
   };
   useDetachedWindowTitle(detached, formData.subject, getTitle());
