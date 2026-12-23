@@ -6,7 +6,7 @@ import { useSearchStore } from '../../stores/searchStore';
 import { emailKey } from '../../stores/slices/unifiedHelpers';
 import { shouldPrefetch } from '../../services/cachePressure';
 
-export function useListScrollEffects({ loading, rowCount, scrollContainerRef, activeMailbox, activeAccountId, viewMode, isExplorer, searchActive, loadingMore, hasMoreEmails, virtualizer, threadedDisplay, loadMoreEmails, ROW_HEIGHT_DEFAULT }) {
+export function useListScrollEffects({ loading, rowCount, scrollContainerRef, activeMailbox, activeAccountId, viewMode, isExplorer, grouped = false, searchActive, loadingMore, hasMoreEmails, virtualizer, threadedDisplay, loadMoreEmails, ROW_HEIGHT_DEFAULT }) {
   // Diagnostic: trace loading spinner condition
   useEffect(() => {
     if (loading && rowCount === 0) {
@@ -46,23 +46,24 @@ export function useListScrollEffects({ loading, rowCount, scrollContainerRef, ac
   }, [isExplorer, virtualizer, threadedDisplay.length, hasMoreEmails, loadingMore, searchActive, viewMode, loadMoreEmails]);
 
   // A saved view pages on its own cursor. The explorer has no end to scroll
-  // to (its folders are built from the rows), so it asks for all of them. A
-  // page that did not come is asked for again, less often each time: no scroll
-  // would ask for it in the explorer.
+  // to (its folders are built from the rows), and under recipient headings
+  // (`grouped`) older mail belongs above the end, so both ask for all of them.
+  // A page that did not come is asked for again, less often each time: no
+  // scroll would ask for it there.
   const viewCursor = useViewStore(s => (s.activeViewId ? s.moreCursor : null));
   const viewPaging = useViewStore(s => s.loadingMore);
   const [failed, setFailed] = useState({ cursor: null, times: 0 });
   useEffect(() => {
     if (!searchActive || !viewCursor || viewPaging) return;
     const last = virtualizer.getVirtualItems().at(-1);
-    if (isExplorer || (last ? last.index : 0) >= rowCount - 20) {
+    if (isExplorer || grouped || (last ? last.index : 0) >= rowCount - 20) {
       const times = failed.cursor === viewCursor ? failed.times : 0;
       const timer = setTimeout(async () => {
         if (!await useViewStore.getState().loadMore()) setFailed({ cursor: viewCursor, times: times + 1 });
       }, times ? Math.min(1000 * 2 ** (times - 1), 30_000) : 100);
       return () => clearTimeout(timer);
     }
-  }, [isExplorer, virtualizer, rowCount, searchActive, viewCursor, viewPaging, failed]);
+  }, [isExplorer, grouped, virtualizer, rowCount, searchActive, viewCursor, viewPaging, failed]);
 
   // Tracker verdicts for rows nobody has opened. The scan needs a body and the
   // header cache has none, so the glyph used to appear only on messages that

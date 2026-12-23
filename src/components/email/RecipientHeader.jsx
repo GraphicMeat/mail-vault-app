@@ -11,7 +11,7 @@ export function RecipientHeader({ group }) {
   // Counted on each paint: the store marks a message read on the row's own object.
   const emails = group.rows.flatMap(row => (row.type === 'thread-member' ? [] : row.thread?.emails || [row.email]));
   const unread = emails.filter(email => !email._fromSentFolder && !email.flags?.includes('\\Seen')).length;
-  const newest = group.rows[0].thread?.lastDate || group.rows[0].email?.date;
+  const newest = group.rows[0].thread?.lastDate || (group.rows[0].email?.date || group.rows[0].email?.internalDate);
   return (
     <div data-testid="list-recipient-header" data-recipient={group.address} className={`${HEADER_CLASS} justify-between gap-2`} style={{ height: MONTH_HEADER_H }}>
       <span className="truncate" dir="auto">{group.address ? <Private kind="email">{group.address}</Private> : t('list.otherRecipients')}</span>

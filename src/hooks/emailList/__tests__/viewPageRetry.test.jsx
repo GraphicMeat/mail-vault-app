@@ -51,3 +51,17 @@ it('asks for the page a view opened meanwhile needs once the one before is out o
   expect(ask).toHaveBeenCalledTimes(1);
   expect(useViewStore.getState().moreCursor).toBe(null);
 });
+
+// Older mail joins a heading the reader has passed: read short, a group said it held less than it does.
+it('asks for every page of a view grouped by recipient, wherever the reader is', async () => {
+  const ask = vi.fn(async () => { useViewStore.setState({ moreCursor: null }); return true; });
+  const top = { getVirtualItems: () => [{ index: 0 }, { index: 9 }], scrollToIndex: vi.fn() };
+  const list = { ...props, isExplorer: false, virtualizer: top, rowCount: 500 };
+  useViewStore.setState({ activeViewId: 'v', moreCursor: { date: 1, rowId: 1 }, loadMore: ask });
+  const { rerender } = renderHook(p => useListScrollEffects(p), { initialProps: list });
+  await pass(1000);
+  expect(ask, 'a plain list waits for the scroll').not.toHaveBeenCalled();
+  rerender({ ...list, grouped: true });
+  await pass(200);
+  expect(ask).toHaveBeenCalledTimes(1);
+});

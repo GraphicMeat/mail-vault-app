@@ -597,7 +597,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
       scrollContainerRef.current.scrollTop = 0;
     }
   }, [searchRun, activeViewId]);
-  useListScrollEffects({ loading, rowCount, scrollContainerRef, activeMailbox, activeAccountId, viewMode, isExplorer, searchActive, loadingMore, hasMoreEmails, virtualizer, threadedDisplay, loadMoreEmails, ROW_HEIGHT_DEFAULT });
+  useListScrollEffects({ loading, rowCount, scrollContainerRef, activeMailbox, activeAccountId, viewMode, isExplorer, grouped: !!recipientGroups, searchActive, loadingMore, hasMoreEmails, virtualizer, threadedDisplay, loadMoreEmails, ROW_HEIGHT_DEFAULT });
 
   const { pullDistance, isRefreshing, handleTouchStart, handleTouchMove, handleTouchEnd, handleTouchCancel, PULL_THRESHOLD } = usePullToRefresh({ scrollContainerRef });
 
