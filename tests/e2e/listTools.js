@@ -4,7 +4,7 @@
  *
  * The header holds two buttons a spec needs: "Filters and view", whose sheet
  * carries the source (All mail, Server, Vault), the view (List, Senders,
- * Timeline, Explorer) and the Unread/Starred/With attachments switches, all
+ * Explorer) and the Unread/Starred/With attachments/Timeline switches, all
  * applied by its "Show N emails" button; and "Select messages", whose edit bar
  * opens "By date", the way into Bulk Email Operations.
  */
@@ -52,7 +52,7 @@ export async function applyFilters() {
   await sheetGone('Filters and view did not close');
 }
 
-/** @param {'List'|'Senders'|'Timeline'|'Explorer'} name */
+/** @param {'List'|'Senders'|'Explorer'} name */
 export async function setListView(name) {
   await openFilters();
   await clickInSheet('View');
@@ -68,7 +68,7 @@ export async function setListSource(name) {
   await applyFilters();
 }
 
-/** Set one of the sheet's switches ("Unread", "Starred", "With attachments"). */
+/** Set one of the sheet's switches ("Unread", "Starred", "With attachments", "Timeline"). */
 export async function setListSwitch(label, on) {
   await openFilters();
   const read = () => browser.execute((sel, wanted) => {

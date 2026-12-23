@@ -153,6 +153,8 @@
 - Added: Hide quoted text in the Social export. The image leaves out the earlier emails quoted in a reply, the way the open email does.
 - Fixed: on the phone, tapping a link in an email did nothing. It now opens in your browser, and so do the links in Help and Settings.
 - Fixed: a link in an email did nothing until every image in the email had loaded. It now works as soon as you can see it.
+- Added: search forgives typing mistakes. When nothing matches as typed, it looks for the closest sender or subject words ("tailesyn" finds "TaliesynD"), or for your words apart from each other, and says which words it used. Put a phrase in quotes to keep it exact.
+- Changed: Timeline is a switch in Filters and view, not a separate view next to List, Senders and Explorer. Changing the view no longer turns it off.
 
 ## [2.28.1] - 2026-12-21
 

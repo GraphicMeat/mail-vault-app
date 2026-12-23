@@ -129,7 +129,7 @@ export async function searchPhone({ rpc, query, filters, mail, prefs, active }) 
   // A field with the same name can denote different IDs in different accounts.
   // A saved view can apply only one field condition to all its accounts.
   const fields = [...fieldSets.values()];
-  const definition = fields.some((set) => set.some((f, i) => f.fieldId !== fields[0][i].fieldId))
+  const define = () => fields.some((set) => set.some((f, i) => f.fieldId !== fields[0][i].fieldId))
     ? { unsupported: ['fields'] }
     : viewDefFromRequest(
         {
@@ -176,10 +176,10 @@ export async function searchPhone({ rpc, query, filters, mail, prefs, active }) 
     for (const row of kept) rows.set(JSON.stringify([row.accountId, row.folder, row.uid]), row);
     sources++;
   }
-  async function worker() {
-    while (active() && tasks.length) {
-      const target = tasks.shift();
-      for (const server of [false, true]) {
+  async function worker(queue, lanes) {
+    while (active() && queue.length) {
+      const target = queue.shift();
+      for (const server of lanes) {
         if (!active() || (server ? location === 'local' : location === 'server')) continue;
         try {
           await collect(target, server);
@@ -189,7 +189,29 @@ export async function searchPhone({ rpc, query, filters, mail, prefs, active }) 
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(count, tasks.length) }, worker));
+  const readAll = (lanes) => {
+    const queue = [...tasks];
+    return Promise.all(Array.from({ length: Math.min(count, queue.length) }, () => worker(queue, lanes)));
+  };
+  await readAll([false, true]);
+  // Nothing as typed: the closest words the index holds, as desktop's daemon does.
+  let closeMatch = null;
+  if (!rows.size && active() && location !== 'server' && (criteria.query || criteria.sender)) {
+    const near = (
+      await rpc('mobile.search.close', {
+        targets: targets.map((t) => ({ accountId: t.accountId, folders: t.localMailboxes })),
+        query: criteria.query,
+        sender: criteria.sender,
+      }).catch(() => null)
+    )?.closeMatch;
+    if (near) {
+      const typed = { query: criteria.query, sender: criteria.sender };
+      Object.assign(criteria, { query: near.query, sender: near.sender || undefined });
+      await readAll([false]);
+      if (rows.size) closeMatch = near;
+      else Object.assign(criteria, typed);
+    }
+  }
   const error =
     location === 'server' && !word
       ? 'mobile.search.serverWords'
@@ -201,5 +223,5 @@ export async function searchPhone({ rpc, query, filters, mail, prefs, active }) 
   const sorted = [...rows.values()].sort((a, b) => b.dateMs - a.dateMs);
   // `matched` is what was read, a floor once a folder was cut at the limit.
   const coverage = sorted.length > SEARCH_LIMIT ? { matched: sorted.length, shown: SEARCH_LIMIT } : null;
-  return { rows: sorted.slice(0, SEARCH_LIMIT), error, definition, coverage };
+  return { rows: sorted.slice(0, SEARCH_LIMIT), error, definition: define(), coverage, closeMatch };
 }

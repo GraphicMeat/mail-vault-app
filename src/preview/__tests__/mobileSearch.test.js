@@ -134,3 +134,29 @@ it('stops paging the local index past the newest rows a search shows and says it
   expect(result.coverage).toEqual({ matched: 550, shown: 500 });
   expect(rpc.mock.calls.filter(([m]) => m === 'mobile.search.local').length).toBeLessThan(40);
 });
+
+it('searches the closest words when nothing matches, and saves those as the view', async () => {
+  const f = fixture();
+  const closeMatch = { query: 'taliesyn', sender: null, label: 'taliesyn' };
+  const asked = [];
+  const rpc = vi.fn(async (method, args) => {
+    if (method === 'mobile.search.close') return asked.push(args), { closeMatch };
+    if (method === 'mobile.search.server') return { rows: [] };
+    if (method === 'mobile.search.local' && args.query !== 'taliesyn') return { rows: [] };
+    return f.rpc(method, args);
+  });
+  const run = (query, location = 'all') =>
+    searchPhone({ mail: f.mail, prefs: f.prefs, query, filters: { location }, active: () => true, rpc });
+  const result = await run('tailesyn');
+  expect(result.rows).toHaveLength(6);
+  expect(result.closeMatch).toEqual(closeMatch);
+  expect(result.definition.query).toBe('taliesyn');
+  expect(asked).toEqual([{
+    targets: ['a', 'b', 'c', 'd', 'e', 'f'].map((accountId) => ({ accountId, folders: ['INBOX'] })),
+    query: 'tailesyn',
+    sender: undefined,
+  }]);
+  expect((await run('taliesyn')).closeMatch).toBeNull();
+  await run('tailesyn', 'server');
+  expect(asked).toHaveLength(1);
+});

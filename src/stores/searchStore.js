@@ -151,6 +151,9 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
     searchSnapshot: null,
     searchFallback: null,
     searchError: null,
+    // { query, sender, label } when nothing matched as typed and the rows are for the closest
+    // words instead (core `close_match`), else null.
+    searchCloseMatch: null,
     // { done, total } while either daemon lane is in flight, else null.
     searchProgress: null,
     // { indexed, total, complete, matched, shown } when the offline index answered the vault
@@ -197,6 +200,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
         isSearching: false,
         searchProgress: null,
         searchError: null,
+        searchCloseMatch: null,
         searchFallback: null,
         searchIndexCoverage: null,
         searchStartedAt: null,
@@ -255,6 +259,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
           searchIndexCoverage: frame.coverage ?? state.searchIndexCoverage,
           searchFallback: frame.fallbackReason ?? state.searchFallback,
           searchError: frame.errorKey || state.searchError,
+          searchCloseMatch: frame.closeMatch ?? state.searchCloseMatch,
           isSearching: !terminal,
           searchDurationMs: terminal && state.searchStartedAt != null
             ? Math.max(0, Date.now() - state.searchStartedAt)
@@ -350,6 +355,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
         searchIndexCoverage: null,
         searchFallback: null,
         searchError: null,
+        searchCloseMatch: null,
       });
       if (!hasCriteria) return;
 
@@ -388,6 +394,11 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
         let ordered = Promise.resolve();
         const narrows = tagIds.length || fieldConditions.length;
         const onFrame = frame => {
+          // Saved as a view, the search keeps the words that found something.
+          if (frame.closeMatch && get().activeSearchId === searchId) {
+            const { query: closeQuery, sender } = frame.closeMatch;
+            set({ searchViewDefinition: viewDefFromRequest({ ...request, query: closeQuery, sender }, tagIds, fieldConditions) });
+          }
           if (!narrows) return get().handleSearchProgress(frame);
           // Frames are sequenced and a later one is dropped once an earlier
           // sequence has landed, so the awaited filtering has to stay in order.
@@ -450,6 +461,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
         searchIndexCoverage: null,
         searchFallback: null,
         searchError: null,
+        searchCloseMatch: null,
         searchStartedAt: null,
         searchDurationMs: null,
         searchSearched: null,

@@ -5716,5 +5716,6 @@
   "desk.outsideThisFolder": "폴더 외부",
   "search.showingResults_one": "{{count}}개 중 {{shown}}개 표시",
   "search.showingResults_other": "{{count}}개 중 {{shown}}개 표시",
-  "search.foundOneResult": "결과 1개를 찾았습니다"
+  "search.foundOneResult": "결과 1개를 찾았습니다",
+  "search.closeMatch": "정확히 일치하는 결과가 없습니다. “{{query}}”에 대한 결과를 표시합니다."
 }

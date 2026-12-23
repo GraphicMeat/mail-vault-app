@@ -137,6 +137,48 @@ it('applies a list filter before selecting by date and excludes filtered sibling
   expect([...useMailStore.getState().selectedEmailIds]).toEqual(['account:INBOX:2']);
 });
 
+it('turns the timeline on and off with a switch that leaves the view alone', () => {
+  useSettingsStore.setState({
+    emailListView: 'list', emailListGrouping: 'chronological', threadMode: 'flat', listTimelineVisible: false,
+  });
+  useMailStore.setState({
+    accounts: [{ id: 'account', email: 'account@example.test' }],
+    sortedEmails: messages, emails: messages, totalEmails: messages.length, loading: false,
+  });
+  render(<EmailList />);
+  const open = () => fireEvent.click(screen.getByRole('button', { name: 'Filters and view' }));
+  const show = () => fireEvent.click(screen.getByRole('button', { name: 'Show 3 emails' }));
+  const timeline = () => within(screen.getByRole('dialog')).queryByRole('switch', { name: 'Timeline' });
+  open();
+  expect(timeline().getAttribute('aria-checked')).toBe('false');
+  fireEvent.click(timeline());
+  show();
+  expect(useSettingsStore.getState().listTimelineVisible).toBe(true);
+  // The views offered are ways to arrange the list; the timeline is not one of them.
+  open();
+  expect(timeline().getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: /^View\s*List/ }));
+  expect(within(screen.getByRole('dialog')).queryByText('Timeline')).toBeNull();
+  // Senders has no months to run beside: no switch there, and the choice is kept for the list.
+  fireEvent.click(screen.getByRole('button', { name: 'Senders' }));
+  expect(timeline()).toBeNull();
+  show();
+  expect(useSettingsStore.getState()).toMatchObject({ emailListGrouping: 'sender', listTimelineVisible: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Clear Senders' }));
+  expect(useSettingsStore.getState()).toMatchObject({ emailListGrouping: 'chronological', listTimelineVisible: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Clear Timeline' }));
+  expect(useSettingsStore.getState().listTimelineVisible).toBe(false);
+});
+
+it('says which close words a search with no exact match shows', () => {
+  useSearchStore.setState({
+    searchActive: true, isSearching: false, searchQuery: 'tailesyn', searchResults: messages,
+    searchCloseMatch: { query: 'taliesyn', sender: null, label: 'taliesyn' },
+  });
+  render(<SearchBar />);
+  expect(screen.getByTestId('search-close-match').textContent).toBe('No exact match. Showing results for “taliesyn”.');
+});
+
 // The filter preview counts the list the person will see, so it follows the hide state while open.
 it('recounts the filter preview when the hidden view mail changes', () => {
   const hide = useViewHideStore.getState();

@@ -523,6 +523,12 @@ pub(crate) fn search_page_reply(
     Ok(Ok(reply))
 }
 
+/// The closest search to one that found nothing (core `close_match`); `None`
+/// too when the index cannot say.
+pub(crate) fn close_match(st: &SearchIndexState, scope: &[core::query::SearchedFolders], query: &str, sender: Option<&str>) -> Option<core::query::CloseMatch> {
+    with_ready_index(st, |conn| core::query::close_match(conn, scope, query, sender)).ok()?.ok()?
+}
+
 /// One page and its total, with no coverage: what a saved view reads, over
 /// every account `request.account_ids` names in a single statement.
 pub(crate) fn search_page(

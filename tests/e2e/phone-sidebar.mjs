@@ -221,6 +221,10 @@ async function checkClear(page, name, layer) {
 async function checkLayersClear(page, menu, drawer) {
   await page.locator('[data-mail-list]').getByRole('button', { name: 'Filters and view' }).tap();
   await checkClear(page, 'filters', page.locator('.desk-sheet'));
+  const timeline = page.locator('.desk-sheet').getByRole('switch', { name: 'Timeline' });
+  const before = await timeline.getAttribute('aria-checked');
+  await timeline.tap();
+  assert.notEqual(await timeline.getAttribute('aria-checked'), before, 'Timeline is a switch in the sheet');
   await page.locator('.desk-sheet header').getByRole('button', { name: 'Close' }).tap();
   await page.locator('.desk-sheet').waitFor({ state: 'hidden' });
   await menu.tap();

@@ -261,6 +261,20 @@ fn local_search_matches_like_desktop() {
 }
 
 #[test]
+fn close_words_are_offered_for_a_misspelled_search() {
+    let server = MockImap::start(Scenario::new().mailbox(mailbox("INBOX", vec![mail(1, "Quarterly report draft", "x", 1)])));
+    let f = setup(&server);
+    f.sync(None);
+    assert!(f.search("quartelry").is_empty());
+    let close = |params: Value| f.engine.rpc("mobile.search.close", params).unwrap();
+    assert_eq!(
+        close(json!({ "targets": [{ "accountId": f.account, "folders": ["INBOX"] }], "query": "quartelry" })),
+        json!({ "closeMatch": { "query": "quarterly", "sender": null, "label": "quarterly" } })
+    );
+    assert_eq!(close(json!({ "targets": [{ "accountId": f.account, "folders": null }], "query": "kubernetes" })), json!({ "closeMatch": null }));
+}
+
+#[test]
 fn local_search_takes_desktops_filters_with_or_without_words() {
     let server = MockImap::start(Scenario::new().mailbox(mailbox(
         "INBOX",

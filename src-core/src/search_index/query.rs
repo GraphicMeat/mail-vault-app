@@ -731,6 +731,163 @@ pub fn search(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<Search
     Ok(SearchPage { hits, total: u64::try_from(total).unwrap_or(0), needles: plan.needles })
 }
 
+/// What to search instead of a search that found nothing (`close_match`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct CloseMatch {
+    pub query: String,
+    pub sender: Option<String>,
+    /// The words of both, as the note over the results shows them.
+    pub label: String,
+}
+
+/// How many letters a word of `len` may be off by: none under four, where
+/// every other word is one letter away.
+fn max_edits(len: usize) -> usize {
+    match len {
+        0..=3 => 0,
+        4..=7 => 1,
+        _ => 2,
+    }
+}
+
+/// How far `word` is from the start of `token` (added, missing, wrong and
+/// swapped letters, one each): the edits, how much of the token is left over,
+/// and the part that matched. A search word matches inside a longer one, so a
+/// misspelled one may be a beginning too. The first letter has to be right.
+fn nearest(word: &[char], token: &str) -> Option<(usize, usize, String)> {
+    let max = max_edits(word.len());
+    // Before the copy: most tokens end here.
+    if token.chars().next().as_ref() != word.first() {
+        return None;
+    }
+    let token: Vec<char> = token.chars().collect();
+    if token.len() + max < word.len() {
+        return None;
+    }
+    let width = token.len().min(word.len() + max);
+    let mut rows: Vec<Vec<usize>> = vec![(0..=width).collect()];
+    for i in 1..=word.len() {
+        let mut row = vec![i; width + 1];
+        for j in 1..=width {
+            let wrong = usize::from(word[i - 1] != token[j - 1]);
+            row[j] = (rows[i - 1][j] + 1).min(row[j - 1] + 1).min(rows[i - 1][j - 1] + wrong);
+            if i > 1 && j > 1 && word[i - 1] == token[j - 2] && word[i - 2] == token[j - 1] {
+                row[j] = row[j].min(rows[i - 2][j - 2] + 1);
+            }
+        }
+        rows.push(row);
+    }
+    let (edits, left) = (1..=width).map(|j| (rows[word.len()][j], token.len() - j)).min()?;
+    (edits <= max).then(|| (edits, left, token[..token.len() - left].iter().collect()))
+}
+
+/// An account and the folders (server paths) of it a search read, `None` for all.
+pub type SearchedFolders = (String, Option<Vec<String>>);
+
+/// The search closest to one that found nothing in `scope`: each word no
+/// message of those accounts holds anywhere becomes the nearest sender or
+/// subject word of the folders searched, and words that never stand together
+/// are looked for one by one. `None` when that is the search already made, and
+/// for a quoted one, which is meant as typed. Numbers, short words and CJK are
+/// left as they are.
+/// ponytail: one scan of `messages`, so only ask once the exact search came
+/// back empty; and body words are no spelling to offer (a trigram index keeps
+/// no word list), they stay as typed.
+pub fn close_match(conn: &rusqlite::Connection, scope: &[SearchedFolders], query: &str, sender: Option<&str>) -> Result<Option<CloseMatch>, String> {
+    let accounts: Vec<&String> = scope.iter().map(|(account, _)| account).collect();
+    let query = query.trim().to_lowercase();
+    let sender = sender.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
+    if query.contains('"') {
+        return Ok(None);
+    }
+    let split = |c: char| !c.is_alphanumeric();
+    let mut unknown: Vec<(String, Vec<char>)> = Vec::new();
+    for word in query.split(split).chain(sender.iter().flat_map(|s| s.split(split))) {
+        let chars: Vec<char> = word.chars().collect();
+        if max_edits(chars.len()) > 0 && chars.iter().all(|&c| c.is_alphabetic() && !is_cjk(c)) && !unknown.iter().any(|(w, _)| w == word) {
+            unknown.push((word.to_string(), chars));
+        }
+    }
+    // A word some message holds, body and file names too, is spelled right.
+    let marks = vec!["?"; accounts.len()].join(",");
+    let mut misspelled = Vec::new();
+    for (word, chars) in unknown {
+        let mut args: Vec<Value> = accounts.iter().map(|account| Value::Text(account.to_string())).collect();
+        let holds = word_clause(&word, &mut args);
+        let found: bool = conn
+            .query_row(
+                &format!("SELECT EXISTS (SELECT 1 FROM messages m WHERE m.account_id IN ({marks}) AND {holds})"),
+                rusqlite::params_from_iter(args.iter()),
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if !found {
+            misspelled.push((word, chars));
+        }
+    }
+    let unknown = misspelled;
+    // Per word, the spellings near it: edits, letters left over, how often seen.
+    let mut near: std::collections::HashMap<String, std::collections::HashMap<String, (usize, usize, u64)>> = Default::default();
+    if !unknown.is_empty() {
+        let mut args: Vec<Value> = Vec::new();
+        let mut searched: Vec<String> = Vec::new();
+        for (account, folders) in scope {
+            args.push(Value::Text(account.clone()));
+            searched.push(match folders {
+                None => "account_id = ?".into(),
+                Some(folders) => {
+                    args.extend(folders.iter().map(|folder| Value::Text(vault_dir_name(folder))));
+                    format!("(account_id = ? AND vault_dir IN ({}))", vec!["?"; folders.len()].join(","))
+                }
+            });
+        }
+        let mut st = conn
+            .prepare(&format!(
+                "SELECT from_name_lc || char(10) || from_addr_lc || char(10) || subject_lc FROM messages WHERE {}",
+                searched.join(" OR ")
+            ))
+            .map_err(|e| e.to_string())?;
+        let mut rows = st.query(rusqlite::params_from_iter(args.iter())).map_err(|e| e.to_string())?;
+        while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+            let text = row.get_ref(0).map_err(|e| e.to_string())?.as_str().unwrap_or_default();
+            for token in text.split(split) {
+                for (word, chars) in &unknown {
+                    if let Some((edits, left, found)) = nearest(chars, token) {
+                        let seen = near.entry(word.clone()).or_default().entry(found).or_insert((edits, left, 0));
+                        seen.1 = seen.1.min(left);
+                        seen.2 += 1;
+                    }
+                }
+            }
+        }
+    }
+    let fixes: std::collections::HashMap<&str, &str> = unknown
+        .iter()
+        .filter_map(|(word, _)| {
+            let best = near.get(word)?.iter().min_by_key(|(found, (edits, left, seen))| (*edits, *left, std::cmp::Reverse(*seen), *found))?;
+            Some((word.as_str(), best.0.as_str()))
+        })
+        .collect();
+    let fix = |text: &str| -> String {
+        text.split_inclusive(split)
+            .map(|piece| {
+                let word = piece.trim_end_matches(split);
+                format!("{}{}", fixes.get(word).unwrap_or(&word), &piece[word.len()..])
+            })
+            .collect()
+    };
+    let mut close = fix(&query);
+    if boolean_groups(&close).is_none() {
+        close = close.split_whitespace().collect::<Vec<_>>().join(" && ");
+    }
+    let close_sender = sender.as_deref().map(fix);
+    if close == query && close_sender == sender {
+        return Ok(None);
+    }
+    let label = [close.replace(" && ", " "), close_sender.clone().unwrap_or_default()].join(" ").trim().to_string();
+    Ok(Some(CloseMatch { query: close, sender: close_sender, label }))
+}
+
 /// Every `(account_id, vault_dir, uid)` the request matches: the same filters
 /// as `search`, with no page cap, no row JSON and no snippet or column probes.
 /// For a caller that needs a view's whole membership as keys, not rows to show.
@@ -1213,6 +1370,68 @@ mod tests {
         let cur = root.join("Maildir").join(acct).join(dir).join("cur");
         std::fs::rename(cur.join(format!("{uid}{INFO_PREFIX}.eml")), cur.join(format!("{uid}{INFO_PREFIX}{letters}.eml"))).unwrap();
         reconcile_mailbox(db, &root.join("Maildir"), acct, dir, IndexConfig { bodies: true, attachments: false, image_text: false }, &parse, &|| true, &mut |_| {}).unwrap();
+    }
+
+    /// `close_match` on the fixture index, as `(query, sender, label)`.
+    fn close(db: &SharedConn, account: &str, query: &str, sender: Option<&str>) -> Option<(String, Option<String>, String)> {
+        let g = crate::search_index::lock(db);
+        close_match(g.as_ref().unwrap(), &[(account.to_string(), None)], query, sender).unwrap().map(|m| (m.query, m.sender, m.label))
+    }
+
+    #[test]
+    fn a_misspelled_word_becomes_the_closest_sender_or_subject_word() {
+        let (_tmp, db) = indexed(&addressed_parse, [
+            ("luke", "INBOX", 1, eml("Your invoices for May", "TaliesynD <notifications@github.test>", "Mon, 07 Sep 2026 10:00:00 +0000", "x")),
+            ("vader", "INBOX", 1, eml("Tailesyn", "Sid <sid@x.test>", "Mon, 07 Sep 2026 10:00:00 +0000", "x")),
+        ]);
+        let query = |q: &str| close(&db, "luke", q, None).map(|m| m.0);
+        assert!(uids(&db, req("luke", "tailesyn")).is_empty(), "the exact search finds nothing");
+        assert_eq!(query("tailesyn").as_deref(), Some("taliesyn"), "swapped letters, the name only partly typed");
+        assert_eq!(uids(&db, req("luke", "taliesyn")).len(), 1);
+        assert_eq!(query("Invocie").as_deref(), Some("invoice"), "a subject word too");
+        assert_eq!(query("tailesyn && invocie").as_deref(), Some("taliesyn && invoice"), "joiners stay");
+        assert_eq!(close(&db, "luke", "", Some("tailesyn")), Some((String::new(), Some("taliesyn".into()), "taliesyn".into())), "the from: filter");
+        // Another account's mail is no spelling to offer, and neither is a word that is there.
+        assert_eq!(query("taliesyn"), None);
+        // Nothing near, too short to judge, or a number: left alone.
+        for word in ["kubernetes", "myy", "4471", "a4471b", ""] {
+            assert_eq!(query(word), None, "{word}");
+        }
+    }
+
+    #[test]
+    fn words_that_never_stand_together_are_looked_for_one_by_one() {
+        let (_tmp, db) = addressed_fixture();
+        assert!(uids(&db, req("luke", "invoice billing")).is_empty());
+        let (query, _, label) = close(&db, "luke", "invoice billing", None).unwrap();
+        assert_eq!((query.as_str(), label.as_str()), ("invoice && billing", "invoice billing"));
+        assert_eq!(uids(&db, req("luke", &query)), vec![("INBOX".to_string(), 2)]);
+        assert_eq!(close(&db, "luke", "\"invoice billing\"", None), None, "a quoted phrase is meant as typed");
+        assert_eq!(close(&db, "luke", "\"invocie\"", None), None, "and so is a quoted word");
+    }
+
+    #[test]
+    fn a_word_only_a_body_or_a_recipient_holds_is_spelled_right() {
+        let (_tmp, db) = indexed(&addressed_parse, [
+            ("luke", "INBOX", 1, eml("Contact form", "Acme <hello@acme.test>", "Mon, 07 Sep 2026 10:00:00 +0000", "The signed contract")),
+        ]);
+        assert_eq!(close(&db, "luke", "acme contract", None).unwrap().0, "acme && contract", "not contact");
+    }
+
+    #[test]
+    fn close_words_come_from_the_folders_searched() {
+        let mail = |subject: &str| eml(subject, "Ann <ann@x.test>", "Mon, 07 Sep 2026 10:00:00 +0000", "x");
+        let (_tmp, db) = indexed(&addressed_parse, [
+            ("luke", "INBOX", 1, mail("Quarterly")),
+            ("luke", "Archive_2026", 1, mail("Quartelly")),
+        ]);
+        let within = |folder: &str, query: &str| {
+            let g = crate::search_index::lock(&db);
+            close_match(g.as_ref().unwrap(), &[("luke".into(), Some(vec![folder.into()]))], query, None).unwrap().map(|m| m.query)
+        };
+        assert_eq!(within("INBOX", "quartelry").as_deref(), Some("quarterly"));
+        assert_eq!(within("Archive/2026", "quartelry").as_deref(), Some("quartelly"));
+        assert_eq!(within("INBOX", "quartelly"), None, "spelled right, only filed elsewhere");
     }
 
     #[test]

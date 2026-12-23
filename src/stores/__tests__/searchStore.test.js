@@ -238,6 +238,19 @@ describe('daemon-backed search lifecycle', () => {
     expect(run.unlisten).toHaveBeenCalledOnce();
   });
 
+  it('names the close words a search fell back to, saves them as the view, and forgets them on the next', async () => {
+    const run = await startSearch('tailesyn');
+    const closeMatch = { query: 'taliesyn', sender: null, label: 'taliesyn' };
+    progress(run, 1, { rows: [result(7, 'hit')] });
+    progress(run, 2, { closeMatch });
+    progress(run, 3, { terminal: 'complete' });
+    expect(useSearchStore.getState().searchCloseMatch).toEqual(closeMatch);
+    expect(useSearchStore.getState().searchQuery).toBe('tailesyn');
+    expect(useSearchStore.getState().searchViewDefinition.query).toBe('taliesyn');
+    await startSearch('other');
+    expect(useSearchStore.getState().searchCloseMatch).toBeNull();
+  });
+
   it('releases a listener when terminal progress races the start acknowledgement', async () => {
     let acknowledgeStart;
     harness.startMailSearch.mockImplementation((request, onProgress) => {

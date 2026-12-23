@@ -211,7 +211,7 @@ function bindSearch(){
     const {searchFilters:f,searchQuery:text}=search.getState();
     const state=current();
     const {accounts}=state;
-    search.setState({searchActive:true,isSearching:true,searchError:null,searchResults:[],searchViewDefinition:null});
+    search.setState({searchActive:true,isSearching:true,searchError:null,searchCloseMatch:null,searchResults:[],searchViewDefinition:null});
     try{
       const result=await searchPhone({rpc,query:text,filters:f,mail:state,prefs:settings.getState(),active:()=>token===query});
       if(token!==query)return;
@@ -220,7 +220,7 @@ function bindSearch(){
         return account?[header(row,account,row.folder)]:[];
       });
       search.getState().showRows(rows);
-      search.setState({searchViewDefinition:result.definition,searchError:result.error,searchIndexCoverage:result.coverage});
+      search.setState({searchViewDefinition:result.definition,searchError:result.error,searchIndexCoverage:result.coverage,searchCloseMatch:result.closeMatch});
       if(!result.error||rows.length)settings.getState().addSearchToHistory(text);
     }catch(error){if(token===query){search.setState({isSearching:false,searchError:error.message});fail(error)}}
   }});

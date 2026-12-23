@@ -98,6 +98,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
   const searchIndexCoverage = useSearchStore(s => s.searchIndexCoverage);
   const searchFallback = useSearchStore(s => s.searchFallback);
   const searchError = useSearchStore(s => s.searchError);
+  const searchCloseMatch = useSearchStore(s => s.searchCloseMatch);
   const searchResults = useSearchStore(s => s.searchResults);
   const shown = shownCount ?? searchResults.length;
   const searchDurationMs = useSearchStore(s => s.searchDurationMs);
@@ -691,6 +692,11 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
                 </span>
                 {shown > 0 && (!SearchControls || !isSearching) && <span className="ml-auto max-w-full"><SaveSearchAsView listFilters={listFilters} /></span>}
               </div>
+              {searchCloseMatch && searchResults.length > 0 && (
+                <div className="mt-0.5 text-mail-text" role="status" data-testid="search-close-match">
+                  {t('search.closeMatch', { query: pa(searchCloseMatch.label) })}
+                </div>
+              )}
               {(lanes.length > 0 || serverPending || searchDurationMs != null) && (
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-0.5 tabular-nums" data-testid="search-lanes">
                   {lanes.map(({ id, text }) => {

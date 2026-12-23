@@ -42,7 +42,6 @@ const sources = [
 const modes = [
   ['list', 'List', List],
   ['sender', 'Senders', Users],
-  ['timeline', 'Timeline', CalendarDays],
   ['explorer', 'Explorer', Network],
 ];
 const modeOf = (opts) =>
@@ -50,9 +49,7 @@ const modeOf = (opts) =>
     ? 'explorer'
     : opts.emailListGrouping === 'sender'
       ? 'sender'
-      : opts.timelineVisible
-        ? 'timeline'
-        : 'list';
+      : 'list';
 const labelOf = (items, key) => items.find(([id]) => id === key)?.[1];
 const empty = { starred: false, attachments: false };
 function matching(rows, { starred, attachments }) {
@@ -120,9 +117,10 @@ export function ActiveFilters(props) {
       () => {
         showList();
         setEmailListGrouping('chronological');
-        if (props.timelineVisible) toggleTimelineVisible();
       },
     ],
+    // Beside the list only: Senders and Explorer have no months to run along.
+    mode === 'list' && props.timelineVisible && ['Timeline', toggleTimelineVisible],
   ].filter(Boolean);
   return !items.length ? null : (
     <div className="desk-active">
@@ -222,7 +220,13 @@ export function DeskFilters(props) {
 function FilterSheet(props) {
   const { extra, close, searchActive, viewConfig, unreadOnly, viewMode, hideToggleOffered } = props;
   const [page, show] = useState('');
-  const [draft, setDraft] = useState({ ...extra, unread: unreadOnly, source: viewMode, mode: modeOf(props) });
+  const [draft, setDraft] = useState({
+    ...extra,
+    unread: unreadOnly,
+    source: viewMode,
+    mode: modeOf(props),
+    timeline: !!props.timelineVisible,
+  });
   const change = (patch) => setDraft((current) => ({ ...current, ...patch }));
   const views = useViewStore((s) => s.views);
   const members = useViewStore((s) => s.pickerMembers);
@@ -369,12 +373,12 @@ function FilterSheet(props) {
     if (draft.mode !== modeOf(props)) {
       props.switchMode(draft.mode === 'explorer' ? 'explorer' : 'list');
       props.setEmailListGrouping(draft.mode === 'sender' ? 'sender' : 'chronological');
-      if ((draft.mode === 'timeline') !== props.timelineVisible) props.toggleTimelineVisible();
     }
+    if (draft.timeline !== !!props.timelineVisible) props.toggleTimelineVisible();
     close();
   }
   function reset() {
-    setDraft({ ...empty, unread: false, source: searchActive ? viewMode : 'all', mode: 'list' });
+    setDraft({ ...empty, unread: false, source: searchActive ? viewMode : 'all', mode: 'list', timeline: false });
     setPicks({ ...picks, enabled: false });
   }
   const main = !page;
@@ -427,6 +431,14 @@ function FilterSheet(props) {
               />
             )}
             <Choice icon={List} label="View" value={deskText(labelOf(modes, draft.mode))} open={show} />
+            {draft.mode === 'list' && (
+              <Switch
+                icon={CalendarDays}
+                label={deskText('Timeline')}
+                on={draft.timeline}
+                toggle={() => change({ timeline: !draft.timeline })}
+              />
+            )}
             {canHide && (
               <Choice
                 icon={EyeOff}

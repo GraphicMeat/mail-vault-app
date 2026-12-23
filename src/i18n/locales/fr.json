@@ -5716,5 +5716,6 @@
   "desk.outsideThisFolder": "Hors de ce dossier",
   "search.showingResults_one": "Affichage de {{shown}} sur {{count}} résultat",
   "search.showingResults_other": "Affichage de {{shown}} sur {{count}} résultats",
-  "search.foundOneResult": "1 résultat trouvé"
+  "search.foundOneResult": "1 résultat trouvé",
+  "search.closeMatch": "Aucune correspondance exacte. Résultats pour « {{query}} »."
 }

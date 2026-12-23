@@ -1419,6 +1419,35 @@ struct SuggestParams {
     limit: Option<usize>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CloseParams {
+    targets: Vec<CloseTarget>,
+    query: String,
+    #[serde(default)]
+    sender: Option<String>,
+}
+
+/// An account and the folders of it that were searched, none named for all.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CloseTarget {
+    account_id: String,
+    folders: Option<Vec<String>>,
+}
+
+/// `mobile.search.close {targets: [{accountId, folders}], query, sender?}` -> `{closeMatch: {query, sender, label} |
+/// null}`: what to search instead of a search that found nothing (core `close_match`), null when
+/// no other words come close.
+pub(crate) fn close_words(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: CloseParams = parse(params)?;
+    let scope: Vec<_> = p.targets.into_iter().map(|t| (t.account_id, t.folders)).collect();
+    let guard = search_index::lock(&engine.shared().search.conn);
+    let c = guard.as_ref().ok_or(RpcError::SearchUnavailable)?;
+    let found = query::close_match(c, &scope, &p.query, p.sender.as_deref()).map_err(internal)?;
+    Ok(json!({ "closeMatch": found }))
+}
+
 /// `mobile.search.suggest {prefix, accounts?, mailboxes?, limit?}` -> `[{kind: "sender", address,
 /// name, count} | {kind: "term", term, count}]`: desktop's search bar typeahead (`search.suggest`,
 /// core `suggest_search`), at most `limit` (10, at most 20). No accounts named is every account, no

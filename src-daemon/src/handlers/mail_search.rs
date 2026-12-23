@@ -102,6 +102,9 @@ pub(crate) struct MailSearchProgress {
     /// time is "until the server's answers were in", not bare IMAP time.
     pub local_ms: Option<u64>,
     pub server_ms: Option<u64>,
+    /// On the terminal frame, when nothing matched as typed: the words the
+    /// rows are for instead.
+    pub close_match: Option<core_search::query::CloseMatch>,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
@@ -354,6 +357,7 @@ fn progress(search_id: &str) -> MailSearchProgress {
         server_searched: None,
         local_ms: None,
         server_ms: None,
+        close_match: None,
     }
 }
 
@@ -434,6 +438,12 @@ async fn run_search(state: Arc<DaemonState>, mut request: MailSearchStart, guard
     let local_ran = report.total_sources > 0;
     // A server lane that reached no folder searched nothing it can count.
     let server_ran = server_report.successful_sources > 0;
+    // Both lanes came back with nothing, so "no exact match" is true.
+    let close_match = if local_ran && report.found + server_report.found == 0 {
+        search_close_words(&state, &request, &run).await
+    } else {
+        None
+    };
     let local_searched = local_ran.then_some(report.searched);
     let server_searched = server_ran.then_some(server_report.searched);
     report.total_sources += server_report.total_sources;
@@ -450,6 +460,7 @@ async fn run_search(state: Arc<DaemonState>, mut request: MailSearchStart, guard
     terminal.server_searched = server_searched;
     terminal.local_ms = local_ran.then_some(local_ms);
     terminal.server_ms = server_ran.then_some(server_ms);
+    terminal.close_match = close_match;
     if run.is_cancelled() {
         terminal.terminal = Some(SearchTerminal::Cancelled);
     } else if report.total_sources > 0 && report.successful_sources == 0 {
@@ -460,6 +471,25 @@ async fn run_search(state: Arc<DaemonState>, mut request: MailSearchStart, guard
     }
     emit_progress(&state, &run, terminal);
     drop(guard);
+}
+
+/// Nothing matched as typed: look in the vault for the closest words it does
+/// hold and publish those rows. What was searched, once it found some.
+async fn search_close_words(state: &Arc<DaemonState>, request: &MailSearchStart, run: &Arc<SearchRun>) -> Option<core_search::query::CloseMatch> {
+    if run.is_cancelled() {
+        return None;
+    }
+    let scope: Vec<_> = request.targets.iter().map(|target| (target.account_id.clone(), target.local_mailboxes.clone())).collect();
+    let (index_state, query, sender) = (Arc::clone(state), request.query.clone(), request.sender.clone());
+    let close = tokio::task::spawn_blocking(move || {
+        let _gate = index_state.vault_gate.read().unwrap_or_else(|p| p.into_inner());
+        crate::search_index::close_match(&index_state.search_index, &scope, &query, sender.as_deref())
+    })
+    .await
+    .ok()??;
+    let request = MailSearchStart { query: close.query.clone(), sender: close.sender.clone(), ..request.clone() };
+    let report = run_local_lane(Arc::clone(state), request, Arc::clone(run), watch::channel(false).0).await;
+    (report.found > 0 && !run.is_cancelled()).then_some(close)
 }
 
 fn elapsed_ms(started: Instant) -> u64 {
@@ -474,6 +504,8 @@ struct SearchReport {
     total: usize,
     failures: Vec<SearchFailure>,
     searched: u64,
+    /// Rows published.
+    found: usize,
 }
 
 struct InitialSnapshot {
@@ -1047,6 +1079,7 @@ async fn run_local_lane(
             emit_progress(&state, &run, frame);
         }
     }
+    report.found = indexed_shown + fallback_shown;
     report
 }
 
@@ -1214,6 +1247,7 @@ async fn run_server_lane(
                 })
                 .await
                 .unwrap_or_default();
+                report.found += frame.rows.len();
             }
             Err(error) => {
                 let failure = server_failure(&outcome.job.account_id, &outcome.job.mailbox, &error);
@@ -1964,6 +1998,27 @@ mod tests {
         let mut omitted = request_with_targets("omitted", 3, targets);
         omitted.as_object_mut().unwrap().remove("concurrency");
         assert_eq!(parse(omitted), 1);
+    }
+
+    #[tokio::test]
+    async fn a_search_the_index_cannot_match_shows_the_closest_words_instead() {
+        let (_tmp, state) = state();
+        let row = indexed_row("Quarterly report");
+        enable_index(&state, &[("INBOX", 1, "Quarterly report", &row)], &[("INBOX", 1)]);
+        let mut rx = state.events.subscribe();
+        for (id, query, found, close) in [
+            ("typo", "quartelry", true, json!({ "query": "quarterly", "sender": null, "label": "quarterly" })),
+            ("exact", "quarterly", true, Value::Null),
+            ("nothing", "kubernetes", false, Value::Null),
+        ] {
+            let mut req = request(id, 1);
+            req["query"] = json!(query);
+            assert_eq!(call(&state, "mail_search_start", req).await.result.unwrap()["started"], true);
+            let frames = collect_until_terminal(&mut rx, id).await;
+            assert_eq!(frames.iter().any(|f| f["rows"][0]["subject"] == "Quarterly report"), found, "{id}: {frames:?}");
+            let said = frames.iter().map(|f| f["closeMatch"].clone()).find(|v| !v.is_null()).unwrap_or_default();
+            assert_eq!(said, close, "{id}");
+        }
     }
 
     #[tokio::test]
@@ -3412,6 +3467,38 @@ mod tests {
             let frames = collect_until_terminal(&mut rx, "server-after-local").await;
             assert_eq!(frames[0]["lane"], "local");
             assert!(frames.iter().any(|frame| frame["lane"] == "server"));
+        }
+
+        #[tokio::test]
+        async fn close_words_wait_for_the_server_to_find_nothing_either() {
+            plaintext();
+            for (id, on_server, close) in [("exact", 1, false), ("neither", 0, true)] {
+                let server = MockImap::start(
+                    Scenario::new()
+                        .mailbox(synthetic_mailbox("INBOX", on_server))
+                        .fault(Trigger::on("SEARCH"), Action::Delay(Duration::from_millis(300))),
+                );
+                let (_tmp, state) = state();
+                let row = indexed_row("Massage booking");
+                enable_index(&state, &[("INBOX", 1, "Massage booking", &row)], &[("INBOX", 1)]);
+                let mut rx = state.events.subscribe();
+                let started = call(
+                    &state,
+                    "mail_search_start",
+                    json!({
+                        "searchId": id, "query": "Message", "location": "all", "concurrency": 1,
+                        "targets": [{
+                            "accountId": "acct", "account": account(&server), "localMailboxes": ["INBOX"],
+                            "knownMailboxes": ["INBOX"], "serverMailboxes": ["INBOX"]
+                        }]
+                    }),
+                )
+                .await;
+                assert_eq!(started.result.unwrap()["started"], true);
+                let frames = collect_until_terminal(&mut rx, id).await;
+                assert_eq!(frames.iter().any(|f| f["closeMatch"]["query"] == "massage"), close, "{id}: {frames:?}");
+                assert_eq!(frames.iter().any(|f| f["rows"][0]["subject"] == "Massage booking"), close, "{id}: {frames:?}");
+            }
         }
 
         #[tokio::test]

@@ -5716,5 +5716,6 @@
   "desk.outsideThisFolder": "他のフォルダ",
   "search.showingResults_one": "{{count}} 件中 {{shown}} 件を表示",
   "search.showingResults_other": "{{count}} 件中 {{shown}} 件を表示",
-  "search.foundOneResult": "1 件見つかりました"
+  "search.foundOneResult": "1 件見つかりました",
+  "search.closeMatch": "完全に一致するものはありません。「{{query}}」の結果を表示しています。"
 }

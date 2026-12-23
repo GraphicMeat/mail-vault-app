@@ -5716,5 +5716,6 @@
   "desk.outsideThisFolder": "此文件夹之外",
   "search.showingResults_one": "显示 {{count}} 个结果中的 {{shown}} 个",
   "search.showingResults_other": "显示 {{count}} 个结果中的 {{shown}} 个",
-  "search.foundOneResult": "找到 1 个结果"
+  "search.foundOneResult": "找到 1 个结果",
+  "search.closeMatch": "没有完全匹配的结果。正在显示“{{query}}”的结果。"
 }
