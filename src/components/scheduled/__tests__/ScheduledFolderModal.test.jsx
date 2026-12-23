@@ -90,7 +90,8 @@ describe('Scheduled folder rows', () => {
     state.rows = [row('q1', 'queued')];
     getLocalEmailFull.mockResolvedValue({ subject: 'Later' });
     const onClose = vi.fn();
-    render(<ScheduledFolderModal onClose={onClose} />);
+    const onEdit = vi.fn();
+    render(<ScheduledFolderModal onClose={onClose} onEdit={onEdit} />);
 
     fireEvent.click(screen.getByTestId('scheduled-row-open-q1'));
 
@@ -98,6 +99,8 @@ describe('Scheduled folder rows', () => {
     expect(getLocalEmailFull).toHaveBeenCalledWith('acct-1', 'Scheduled', 7);
     expect(cancel).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
+    // The drawer it was opened from must go too: compose opens outside it.
+    expect(onEdit).toHaveBeenCalledOnce();
   });
 
   it('Reschedule opens the picker under the row, with no upgrade prompt', () => {

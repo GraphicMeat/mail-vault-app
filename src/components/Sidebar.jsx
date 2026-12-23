@@ -712,7 +712,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
         <div className="pt-3 border-t border-mail-border">
           <p className="text-xs text-mail-text-muted mb-2">{t('sidebar.switchedProviders')}</p>
           <Button variant="secondary" size="sm" title={t('sidebar.repointAccount')}
-            onClick={() => { setShowErrorModal(false); useSettingsStore.getState().openChangeServer(activeAccount.id); }}>
+            onClick={() => { setShowErrorModal(false); onDismissDrawer?.(); useSettingsStore.getState().openChangeServer(activeAccount.id); }}>
             {t('sidebar.changeServer')}
           </Button>
         </div>
@@ -984,7 +984,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
         {folderOpsUi}
         {moreMenuUi}
         {hiddenFocusDialog}
-        {showScheduled && <ScheduledFolderModal onClose={() => setShowScheduled(false)} onOpenSettings={openSettingsFromScheduled} />}
+        {showScheduled && <ScheduledFolderModal onClose={() => setShowScheduled(false)} onEdit={onDismissDrawer} onOpenSettings={openSettingsFromScheduled} />}
       </div>
     );
   }
@@ -1321,7 +1321,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
       {folderOpsUi}
       {moreMenuUi}
       {hiddenFocusDialog}
-      {showScheduled && <ScheduledFolderModal onClose={() => setShowScheduled(false)} onOpenSettings={openSettingsFromScheduled} />}
+      {showScheduled && <ScheduledFolderModal onClose={() => setShowScheduled(false)} onEdit={onDismissDrawer} onOpenSettings={openSettingsFromScheduled} />}
     </div>
   );
 }

@@ -152,7 +152,7 @@ function RowActions({ row, onReschedule, onCancel, onSendNow }) {
  * and Retry are not, so a lapsed subscriber can still get their mail out or
  * stop it.
  */
-export function ScheduledFolderModal({ onClose, onOpenSettings }) {
+export function ScheduledFolderModal({ onClose, onEdit, onOpenSettings }) {
   const t = useT();
   const pa = usePrivateAttr();
   const rows = useScheduledStore(s => s.rows);
@@ -205,6 +205,7 @@ export function ScheduledFolderModal({ onClose, onOpenSettings }) {
       // (composeSend.js); closing the window leaves it exactly as it was.
       openCompose({ initialData: scheduledEmlToInitialData({ row, eml }) });
       onClose?.();
+      onEdit?.();
     } catch (err) {
       setError(String(err?.message || err));
     }

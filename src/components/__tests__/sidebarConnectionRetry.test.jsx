@@ -117,3 +117,18 @@ describe('connection notice Retry', () => {
     expect(details()).toBeNull();
   });
 });
+
+// The open drawer makes everything outside it inert. Change server is drawn by App: it opened over
+// the drawer and every tap went through it to the rows underneath.
+it('closes the drawer as Change server opens', () => {
+  vi.useFakeTimers();
+  const onDismissDrawer = vi.fn();
+  render(<Sidebar onDismissDrawer={onDismissDrawer} />);
+  act(() => vi.advanceTimersByTime(3000));
+  fireEvent.click(details());
+  expect(onDismissDrawer).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: t('sidebar.changeServer') }));
+  expect(useSettingsStore.getState().changeServerAccountId).toBe('studio');
+  expect(onDismissDrawer).toHaveBeenCalledOnce();
+  useSettingsStore.getState().closeChangeServer();
+});
