@@ -1,4 +1,4 @@
-// ── fontService — Google Fonts on demand, the app's half ──
+// ── fontService — Google Fonts and Nerd Fonts on demand, the app's half ──
 //
 // The daemon downloads a catalogue family once and keeps it
 // (`fonts.download` / `fonts.list` / `fonts.read` / `fonts.remove`,
@@ -11,6 +11,10 @@
 // so has every mail frame: attachMailFonts registers the families a received
 // mail is written in into its frame's own document, downloading a catalogue
 // family it does not have yet unless tracker blocking is on.
+// A mail or a piece of HTML only ever gets Google Fonts; a Nerd Font is the app's own text only.
+//
+// A preview (`previewFont`) is a download of its own, kept a week by the daemon and never listed
+// as installed. It draws under a name of its own until `clearFontPreviews`.
 // Nothing here throws at a caller that did not ask to download: a family that
 // cannot load leaves the stack's fallback drawing.
 
@@ -18,6 +22,7 @@ import { create } from 'zustand';
 import { listen } from '@tauri-apps/api/event';
 import { daemonCall } from './daemonClient';
 import { findGoogleFont } from '../utils/googleFonts';
+import { findDownloadableFont } from '../utils/downloadableFonts';
 import { fontSourcesOf, mailFontFamilies } from '../utils/mailFonts';
 
 export const FONT_EVENT = 'font-download';
@@ -25,9 +30,15 @@ export const FONT_EVENT = 'font-download';
 // on a reconnect or a lag, and every so often while one is pending.
 const POLL_MS = 15_000;
 
+// A preview's key in `progress`, `errors` and `pending`; an install's is the family itself.
+export const previewKey = family => `preview:${family}`;
+/** The name a previewed family's faces are registered under in this window. */
+export const previewFamily = family => `${family} preview`;
+
 /**
  * installed: families downloaded whole; progress: `{done, total}` per family
- * downloading; errors: the last failure's code per family.
+ * downloading; errors: the last failure's code per family. Both hold previews
+ * too, under `previewKey`.
  */
 export const useFontStore = create(() => ({ installed: [], progress: {}, errors: {} }));
 
@@ -49,8 +60,11 @@ const fontError = code => Object.assign(new Error(code), { code });
 function markDownloading(family, done = 0, total = 0) {
   useFontStore.setState(s => ({ progress: { ...s.progress, [family]: { done, total } }, errors: without(s.errors, family) }));
 }
-function markReady(family) {
-  useFontStore.setState(s => ({
+function markReady(family, preview = false) {
+  useFontStore.setState(s => (preview ? {
+    progress: without(s.progress, previewKey(family)),
+    errors: without(s.errors, previewKey(family)),
+  } : {
     installed: s.installed.includes(family) ? s.installed : [...s.installed, family].sort(),
     progress: without(s.progress, family),
     errors: without(s.errors, family),
@@ -60,34 +74,42 @@ function markFailed(family, code) {
   useFontStore.setState(s => ({ progress: without(s.progress, family), errors: { ...s.errors, [family]: code } }));
 }
 
-// family -> { promise, resolve, reject, answered }
+// family or previewKey -> { family, preview, promise, resolve, reject, answered }
 const pending = new Map();
 let poll = null;
 let listed = null;
 
-function settle(family, error) {
-  const entry = pending.get(family);
+function settle(key, error) {
+  const entry = pending.get(key);
   if (!entry) return;
-  pending.delete(family);
+  pending.delete(key);
   if (!pending.size) { clearInterval(poll); poll = null; }
   if (error) entry.reject(error);
-  else void loadFontFaces(family).finally(() => entry.resolve());
+  else if (entry.preview) {
+    void loadPreviewFaces(entry.family).then(ok => {
+      if (ok) return entry.resolve();
+      markFailed(key, 'E_FONT_INVALID');
+      return entry.reject(fontError('E_FONT_INVALID'));
+    });
+  } else void loadFontFaces(entry.family).finally(() => entry.resolve());
 }
 
 function onEvent(payload) {
   const family = payload?.family;
-  if (!findGoogleFont(family)) return;
-  if (payload.state === 'downloading') markDownloading(family, payload.done || 0, payload.total || 0);
+  if (!findDownloadableFont(family)) return;
+  const preview = !!payload.preview;
+  const key = preview ? previewKey(family) : family;
+  if (payload.state === 'downloading') markDownloading(key, payload.done || 0, payload.total || 0);
   else if (payload.state === 'ready') {
-    markReady(family);
-    settle(family);
+    markReady(family, preview);
+    settle(key);
     // Downloaded in another window, for a font this one draws with.
-    if (wanted.has(family)) void loadFontFaces(family);
+    if (!preview && wanted.has(family)) void loadFontFaces(family);
   }
   else if (payload.state === 'failed') {
     const code = payload.errorCode || 'E_FONT_NETWORK';
-    markFailed(family, code);
-    settle(family, fontError(code));
+    markFailed(key, code);
+    settle(key, fontError(code));
   }
 }
 
@@ -106,13 +128,14 @@ function wire() {
 }
 
 function applyList(answer) {
-  const installed = (answer?.fonts || []).map(font => font.family).filter(findGoogleFont).sort();
-  const downloading = (answer?.downloading || []).filter(findGoogleFont);
+  const installed = (answer?.fonts || []).map(font => font.family).filter(findDownloadableFont).sort();
+  const downloading = [...(answer?.downloading || []).filter(findDownloadableFont),
+    ...(answer?.previewing || []).filter(findDownloadableFont).map(previewKey)];
   useFontStore.setState(s => ({
     installed,
     progress: Object.fromEntries(downloading.map(family => [family, s.progress[family] || { done: 0, total: 0 }])),
   }));
-  return { installed, downloading };
+  return { ready: [...installed, ...[...installed, ...(answer?.previews || [])].map(previewKey)], downloading };
 }
 
 /** Reads what the daemon holds and is downloading. `null` when it cannot say. */
@@ -131,15 +154,39 @@ async function reconcile() {
   if (!pending.size) return;
   let list;
   try { list = applyList(await daemonCall('fonts.list')); } catch { return; }
-  for (const [family, entry] of [...pending]) {
-    if (list.installed.includes(family)) { markReady(family); settle(family); }
+  for (const [key, entry] of [...pending]) {
+    if (list.ready.includes(key)) { markReady(entry.family, entry.preview); settle(key); }
     // The daemon said it was downloading and no longer is, with no outcome
     // heard: it restarted, or the event was lost with a failure.
-    else if (entry.answered && !list.downloading.includes(family)) {
-      markFailed(family, 'E_FONT_NETWORK');
-      settle(family, fontError('E_FONT_NETWORK'));
+    else if (entry.answered && !list.downloading.includes(key)) {
+      markFailed(key, 'E_FONT_NETWORK');
+      settle(key, fontError('E_FONT_NETWORK'));
     }
   }
+}
+
+async function request(family, preview) {
+  if (!findDownloadableFont(family)) throw fontError('E_FONT_UNKNOWN');
+  const key = preview ? previewKey(family) : family;
+  if (pending.has(key)) return pending.get(key).promise;
+  await wire();
+  if (pending.has(key)) return pending.get(key).promise;
+  const entry = { family, preview, answered: false };
+  entry.promise = new Promise((resolve, reject) => Object.assign(entry, { resolve, reject }));
+  pending.set(key, entry);
+  // One already here answers `ready` at once: no spinner flash for it.
+  if (!useFontStore.getState().installed.includes(family)) markDownloading(key);
+  if (!poll) poll = setInterval(() => { void reconcile(); }, POLL_MS);
+
+  let answer;
+  try {
+    answer = await daemonCall('fonts.download', preview ? { family, preview } : { family });
+  } catch {
+    answer = { state: 'failed', errorCode: 'E_FONT_NETWORK' };
+  }
+  if (answer?.state === 'downloading') entry.answered = true;
+  else onEvent({ family, preview, state: answer?.state === 'ready' ? 'ready' : 'failed', errorCode: answer?.errorCode });
+  return entry.promise;
 }
 
 /**
@@ -147,27 +194,36 @@ async function reconcile() {
  * loads it into this window. Resolves when it is ready; rejects with an
  * Error whose `code` is the daemon's (`E_FONT_OFFLINE`, `E_FONT_NETWORK`, ...).
  */
-export async function downloadFont(family) {
-  if (!findGoogleFont(family)) throw fontError('E_FONT_UNKNOWN');
-  if (pending.has(family)) return pending.get(family).promise;
-  await wire();
-  if (pending.has(family)) return pending.get(family).promise;
-  const entry = { answered: false };
-  entry.promise = new Promise((resolve, reject) => Object.assign(entry, { resolve, reject }));
-  pending.set(family, entry);
-  // One already here answers `ready` at once: no spinner flash for it.
-  if (!useFontStore.getState().installed.includes(family)) markDownloading(family);
-  if (!poll) poll = setInterval(() => { void reconcile(); }, POLL_MS);
+export const downloadFont = family => request(family, false);
 
-  let answer;
-  try {
-    answer = await daemonCall('fonts.download', { family });
-  } catch {
-    answer = { state: 'failed', errorCode: 'E_FONT_NETWORK' };
-  }
-  if (answer?.state === 'downloading') entry.answered = true;
-  else onEvent({ family, state: answer?.state === 'ready' ? 'ready' : 'failed', errorCode: answer?.errorCode });
-  return entry.promise;
+// family -> FontFace[]: the previews this window draws.
+const previews = new Map();
+// Up by one at each clear, so a preview still being read then is not registered after it.
+let previewRound = 0;
+
+/**
+ * Has the daemon fetch `family` as a preview (at once for one it has, installed or previewed) and
+ * registers it as `previewFamily(family)`. Rejects as `downloadFont` does.
+ */
+export const previewFont = async family => (previews.has(family) ? undefined : request(family, true));
+
+async function loadPreviewFaces(family) {
+  const round = previewRound;
+  const read = await requestFaces({ family, preview: true });
+  if (!read) return false;
+  if (round !== previewRound || previews.has(family) || typeof FontFace !== 'function' || !document.fonts) return true;
+  const made = read.map(face => new FontFace(previewFamily(family), face.data, face.descriptors));
+  made.forEach(face => document.fonts.add(face));
+  previews.set(family, made);
+  return true;
+}
+
+/** Drops every previewed face and preview failure from this window. The files stay with the daemon. */
+export function clearFontPreviews() {
+  previewRound += 1;
+  for (const faces of previews.values()) faces.forEach(face => document.fonts.delete(face));
+  previews.clear();
+  useFontStore.setState(s => ({ errors: Object.fromEntries(Object.entries(s.errors).filter(([key]) => !key.startsWith(previewKey('')))) }));
 }
 
 // family -> Promise<FontFace[] | null>; a failure is not kept.
@@ -188,21 +244,23 @@ const bytesOf = base64 => Uint8Array.from(atob(base64), c => c.charCodeAt(0)).bu
 // reads and decodes a family once). A failure is not kept.
 const decoded = new Map();
 
+async function requestFaces(params) {
+  try {
+    const answer = await daemonCall('fonts.read', params);
+    const faces = (answer?.faces || []).map(face => ({
+      data: bytesOf(face.data),
+      descriptors: { weight: String(face.weight), style: face.style || 'normal', unicodeRange: face.unicodeRange },
+    }));
+    return faces.length ? faces : null;
+  } catch {
+    return null;
+  }
+}
+
 function readFaces(family) {
   let read = decoded.get(family);
   if (!read) {
-    read = (async () => {
-      try {
-        const answer = await daemonCall('fonts.read', { family });
-        const faces = (answer?.faces || []).map(face => ({
-          data: bytesOf(face.data),
-          descriptors: { weight: String(face.weight), style: face.style || 'normal', unicodeRange: face.unicodeRange },
-        }));
-        return faces.length ? faces : null;
-      } catch {
-        return null;
-      }
-    })();
+    read = requestFaces({ family });
     decoded.set(family, read);
     read.then(faces => { if (!faces && decoded.get(family) === read) decoded.delete(family); });
   }
@@ -215,7 +273,7 @@ function readFaces(family) {
  * has no FontFace.
  */
 export function loadFontFaces(family) {
-  if (!findGoogleFont(family) || typeof FontFace !== 'function' || typeof document === 'undefined' || !document.fonts) {
+  if (!findDownloadableFont(family) || typeof FontFace !== 'function' || typeof document === 'undefined' || !document.fonts) {
     return Promise.resolve(false);
   }
   wanted.add(family);
@@ -248,7 +306,7 @@ function listOnce() {
 // The first family a style names: the one the author chose.
 const STYLE_FAMILY = /font-family\s*:\s*(?:&quot;|&#39;|["'])?([^,;"'&]+)/gi;
 
-/** Loads every downloaded catalogue family a piece of HTML is drawn in. */
+/** Loads every downloaded Google family a piece of HTML is drawn in. */
 export async function loadFontFacesForHtml(html) {
   if (typeof html !== 'string' || !html.includes('font-family')) return;
   const families = [...new Set([...html.matchAll(STYLE_FAMILY)].map(m => m[1].trim()))].filter(findGoogleFont);
@@ -260,7 +318,7 @@ export async function loadFontFacesForHtml(html) {
 
 /** Deletes a downloaded family, and its faces from this window. */
 export async function removeFont(family) {
-  if (!findGoogleFont(family)) return false;
+  if (!findDownloadableFont(family)) return false;
   let answer;
   try {
     answer = await daemonCall('fonts.remove', { family });

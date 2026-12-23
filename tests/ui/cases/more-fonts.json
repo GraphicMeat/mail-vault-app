@@ -1,0 +1,51 @@
+{
+  "title": "Find a Nerd Font in More fonts",
+  "covers": {
+    "src/components/settings/FontPicker.jsx": "9-7dca0df2ab2e3311b2d8",
+    "src/components/settings/TextSettings.jsx": "8-b1d504b5c53413bf603c"
+  },
+  "desktop": {
+    "route": "settings=appearance&section=text",
+    "steps": [
+      {
+        "selector": "button:text-is(\"More fonts…\")",
+        "action": "click"
+      },
+      {
+        "selector": "button:text-is(\"Nerd Fonts\")",
+        "action": "click"
+      },
+      {
+        "selector": "input[aria-label=\"Search fonts\"]",
+        "action": "fill",
+        "value": "Hasklig"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=\"nerd-font-Hasklug Nerd Font\"]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=appearance&section=text",
+    "steps": [
+      {
+        "selector": "button:text-is(\"More fonts…\")",
+        "action": "click"
+      },
+      {
+        "selector": "button:text-is(\"Nerd Fonts\")",
+        "action": "click"
+      },
+      {
+        "selector": "input[aria-label=\"Search fonts\"]",
+        "action": "fill",
+        "value": "Hasklig"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=\"nerd-font-Hasklug Nerd Font\"]",
+      "state": "visible"
+    }
+  }
+}

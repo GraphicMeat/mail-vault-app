@@ -3,15 +3,15 @@
 // Every bundled family is SIL OFL 1.1, self-hosted in styles/fonts.css with
 // its license under public/licenses/fonts/. `system` bundles nothing.
 //
-// `appFont` may also be `google:<Family>`, a catalogue family the daemon
-// downloads once (utils/googleFonts.js, services/fontService.js). Until its
+// `appFont` may also be `google:<Family>` or `nerd:<Family>`, a catalogue
+// family the daemon downloads once (utils/downloadableFonts.js, services/fontService.js). Until its
 // faces are loaded in a window, that window draws the stack's fallback.
 //
 // Or `local:<Family>`, a family installed on this computer
 // (components/settings/LocalFontPicker.jsx), drawn by its name. It is kept
 // unchecked: on a computer without it the stack's fallback draws.
 
-import { findGoogleFont, googleFamilyOf, uiFontStack } from './googleFonts';
+import { downloadedFamilyOf, downloadedFontStack } from './downloadableFonts';
 import { loadFontFaces } from '../services/fontService';
 
 export const APP_FONTS = [
@@ -39,27 +39,27 @@ export function localFamilyOf(id) {
   return family.trim() && family.length <= 200 && !/\p{Cc}/u.test(family) ? family : null;
 }
 
-export const normalizeAppFont = id => (localFamilyOf(id) || APP_FONTS.some(font => font.id === id) || findGoogleFont(googleFamilyOf(id))
+export const normalizeAppFont = id => (localFamilyOf(id) || APP_FONTS.some(font => font.id === id) || downloadedFamilyOf(id)
   ? id : DEFAULT_APP_FONT);
 export const normalizeTextScale = value => TEXT_SCALES.includes(Number(value)) ? Number(value) : 1;
 
 export function fontStack(id) {
   const local = localFamilyOf(id);
   if (local) return `'${local.replace(/['\\]/g, '\\$&')}', system-ui, sans-serif`;
-  const google = googleFamilyOf(normalizeAppFont(id));
-  if (google) return uiFontStack(google);
+  const downloaded = downloadedFamilyOf(id);
+  if (downloaded) return downloadedFontStack(downloaded);
   const font = APP_FONTS.find(entry => entry.id === normalizeAppFont(id));
   if (!font.family) return SYSTEM_STACK;
   return `'${font.family}', ${font.mono ? 'ui-monospace, monospace' : 'system-ui, sans-serif'}`;
 }
 
 // body, .email-content and Tailwind's font-display read this.
-// A Google font's faces are registered in this window (never rejects); the
+// A downloaded font's faces are registered in this window (never rejects); the
 // fallback draws meanwhile, and for good if the family is not downloaded.
 export function applyAppFont(id) {
   document.documentElement.style.setProperty('--app-font', fontStack(id));
-  const google = googleFamilyOf(normalizeAppFont(id));
-  if (google) void loadFontFaces(google);
+  const downloaded = downloadedFamilyOf(id);
+  if (downloaded) void loadFontFaces(downloaded);
 }
 
 // Native webview zoom, not a root font-size: the CSS mixes rem with ~250 px

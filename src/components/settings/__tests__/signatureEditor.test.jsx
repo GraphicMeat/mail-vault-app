@@ -151,6 +151,16 @@ describe('SignatureEditor font', () => {
     useFontStore.setState({ installed: [] });
   });
 
+  // Recipients have no such font and a signature has no stack for one.
+  it('does not offer a downloaded Nerd Font', () => {
+    useFontStore.setState({ installed: ['Hack Nerd Font', 'Lora'], progress: {}, errors: {} });
+    open();
+    const items = within(menu());
+    expect(items.getByRole('menuitem', { name: 'Lora' })).toBeTruthy();
+    expect(items.queryByRole('menuitem', { name: 'Hack Nerd Font' })).toBeNull();
+    useFontStore.setState({ installed: [] });
+  });
+
   it('goes back to the default font', () => {
     open({ initial: `<p><span style="font-family: Georgia, serif">Ann</span></p>` });
     fireEvent.click(within(menu()).getByRole('menuitem', { name: 'Default font' }));
@@ -161,6 +171,8 @@ describe('SignatureEditor font', () => {
     open();
     fireEvent.click(within(menu()).getByRole('menuitem', { name: 'More fonts…' }));
     expect(await screen.findByRole('dialog', { name: 'More fonts' })).toBeTruthy();
+    // Nerd Fonts are for the app's own text: a signature chooses among Google Fonts only.
+    expect(screen.queryByRole('button', { name: 'Nerd Fonts' })).toBeNull();
   });
 
   it('is not offered in Code view', () => {

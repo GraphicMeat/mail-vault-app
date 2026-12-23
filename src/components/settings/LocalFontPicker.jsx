@@ -8,12 +8,11 @@ import { useT } from '../../i18n/index.js';
 import { daemonCall } from '../../services/daemonClient';
 import { DEFAULT_APP_FONT, fontStack, localFontId } from '../../utils/appFont';
 import { DesktopViewEnv } from './DesktopViewEnv';
-import { SAMPLE_DATE, SampleRows } from './views/PreviewViews';
+import { FontSample } from './FontSample';
 
 // A card and the gap under it (.local-font in settings.css). Fixed, so a font
 // with huge metrics cannot move the others.
 const ROW = 117;
-const SAMPLE = [{ id: 'nell', sender: 'Nell Okafor', subjectKey: 'settings.preview.subject', date: SAMPLE_DATE }];
 
 // All but the previews is in the default font, whatever the app's: with a symbol or script font in
 // use the names must still read, to get back out of it.
@@ -35,12 +34,9 @@ function LocalFontList({ families, current, onPick }) {
       {rows.getVirtualItems().map(({ index, start }) => {
         const family = families[index];
         const selected = family === current;
-        const stack = fontStack(localFontId(family));
         return <li key={family} data-testid={`local-font-${family}`} className="local-font" style={{ transform: `translateY(${start}px)` }}>
           <div className="choice-card" data-selected={selected || undefined}>
-            <div data-font-preview aria-hidden="true" className="local-font-preview" style={{ fontFamily: stack, '--app-font': stack }}>
-              <SampleRows messages={SAMPLE} density="comfortable" previewLines={1} />
-            </div>
+            <FontSample stack={fontStack(localFontId(family))} />
             <button type="button" className="choice-card-button" aria-pressed={selected} onClick={() => onPick(family)}>
               <span className="truncate">{family}</span><Check size={14} aria-hidden="true" />
             </button>

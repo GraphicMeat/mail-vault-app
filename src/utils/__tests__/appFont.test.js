@@ -61,6 +61,20 @@ describe('a downloaded Google font as the app font', () => {
   });
 });
 
+describe('a downloaded Nerd Font as the app font', () => {
+  it('is kept only when the catalogue lists it, and only under its own prefix', () => {
+    expect(normalizeAppFont('nerd:Hack Nerd Font')).toBe('nerd:Hack Nerd Font');
+    for (const bad of ['nerd:Hack', 'nerd:', 'nerd:Roboto', 'google:Hack Nerd Font']) expect(normalizeAppFont(bad), bad).toBe(DEFAULT_APP_FONT);
+  });
+
+  it('stacks the family over its category fallback and registers the face', () => {
+    expect(fontStack('nerd:Hack Nerd Font')).toBe("'Hack Nerd Font', ui-monospace, monospace");
+    expect(fontStack('nerd:Arimo Nerd Font')).toBe("'Arimo Nerd Font', system-ui, sans-serif");
+    applyAppFont('nerd:Hack Nerd Font');
+    expect(loadFontFaces).toHaveBeenCalledWith('Hack Nerd Font');
+  });
+});
+
 describe('a font installed on this computer as the app font', () => {
   it('is kept by its name alone: another computer may not have it, and the list is not read here', () => {
     expect(normalizeAppFont('local:Avenir Next')).toBe('local:Avenir Next');

@@ -91,8 +91,8 @@ const ALLOWLIST = new Set([
   'settings.searchIndex.indexing', // progress status text, not a setting
   'settings.storage.localStorageUsage', // a usage readout (StorageUsageRow's label), not a setting
   'settings.transfer.password', // the export file's password field, found as settings.transfer.title
-  // the Google Fonts picker's own search box and category tabs, and the signature editor's Rendered/Code switch: controls inside a setting already indexed, not settings
-  'fonts.picker.search', 'fonts.picker.categories',
+  // the font picker's own search box, provider and category tabs, and preview buttons, and the signature editor's Rendered/Code switch: controls inside a setting already indexed, not settings
+  'fonts.picker.search', 'fonts.picker.categories', 'fonts.picker.provider', 'fonts.picker.previewFamily',
   'settings.accounts.signatureSourceLabel', 'settings.accounts.signatureView',
   // choices for one MBOX import in its options dialog, not settings
   'settings.backup.restore.mboxAccount', 'settings.backup.restore.mboxUseLabels',

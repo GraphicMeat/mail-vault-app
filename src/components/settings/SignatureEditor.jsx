@@ -4,7 +4,8 @@ import { RichTextEditor } from '../RichTextEditor';
 import { SegmentedControl } from '../ui/SettingsForm';
 import { Popover, MenuItem } from '../ui/Popover';
 import { FIELD_TRIGGER, anchorTo } from '../ui/field';
-import { GoogleFontPicker } from './GoogleFontPicker';
+import { FontPicker } from './FontPicker';
+import { findGoogleFont } from '../../utils/googleFonts';
 import { initialSignatureSource, setSignatureFont, signatureSourceReducer } from '../../utils/signatureSource';
 import { SIGNATURE_FONTS, signatureFontStack } from '../../utils/signatureFonts';
 import { isHtmlSignature } from '../../utils/htmlSignature';
@@ -30,7 +31,9 @@ function SignatureFontControl({ html, disabled, onChoose }) {
   const trigger = useRef(null);
   const [menu, setMenu] = useState(null);
   const [picking, setPicking] = useState(false);
-  const installed = useFontStore(s => s.installed);
+  const downloaded = useFontStore(s => s.installed);
+  // A Nerd Font is the app's own only: a signature has no stack for one.
+  const installed = downloaded.filter(findGoogleFont);
   useEffect(() => { void refreshFonts(); }, []);
   const current = firstFamily(html);
   const choose = family => { setMenu(null); onChoose(family ? signatureFontStack(family) : ''); };
@@ -59,7 +62,7 @@ function SignatureFontControl({ html, disabled, onChoose }) {
         {installed.map(item)}
         <MenuItem onClick={() => { setMenu(null); setPicking(true); }}>{t('settings.accounts.signatureFontMore')}</MenuItem>
       </Popover>
-      <GoogleFontPicker open={picking} onClose={() => setPicking(false)}
+      <FontPicker providers={['google']} open={picking} onClose={() => setPicking(false)}
         onPick={family => { setPicking(false); onChoose(signatureFontStack(family)); }} />
     </>
   );

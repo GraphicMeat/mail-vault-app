@@ -1,17 +1,20 @@
-//! Google Fonts on demand: the curated catalogue, the css2 request, the
-//! parse of its `@font-face` blocks, and the install of one family's woff2
-//! files under `<app_dir>/fonts/<slug>/`.
+//! Google Fonts and Nerd Fonts on demand: the two catalogues, the css2 request,
+//! the parse of its `@font-face` blocks, and the install of one family's files
+//! under `<app_dir>/fonts/<slug>/`, or `<app_dir>/font-previews/<slug>/` for a
+//! preview, which is deleted after `PREVIEW_MAX_AGE` unless the font is chosen.
 //!
-//! Only a family in the catalogue (`src/data/googleFonts.json`, the same file
-//! the app browses) is ever requested, and only `https://fonts.gstatic.com/`
-//! files are fetched, so no caller can make the daemon fetch a URL of its
-//! choosing. The network is behind `Fetch`: the daemon supplies the real one
+//! Only a family in a catalogue (`src/data/googleFonts.json` and
+//! `src/data/nerdFonts.json`, the same files the app browses) is ever
+//! requested. A Google family's files come from `https://fonts.gstatic.com/`
+//! only; a Nerd Fonts family's are the ones the catalogue lists, at the one
+//! commit it pins, with its licence kept beside them. So no caller can make the
+//! daemon fetch a URL of its choosing. The network is behind `Fetch`: the daemon supplies the real one
 //! (`handlers::fonts`), the tests a fake.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// The Network Activity purpose of every font request.
 pub const PURPOSE: &str = "fonts";
@@ -25,15 +28,34 @@ pub const SUBSETS: [&str; 2] = ["latin", "latin-ext"];
 pub const MAX_FILE_BYTES: usize = 1_500_000;
 pub const MAX_CSS_BYTES: usize = 256 * 1024;
 pub const MANIFEST: &str = "manifest.json";
+/// A Nerd Fonts family's licence, kept beside its files.
+pub const LICENSE: &str = "LICENSE.txt";
+/// How long a previewed font is kept when it is not chosen.
+pub const PREVIEW_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 const CATALOGUE_JSON: &str = include_str!("../../src/data/googleFonts.json");
+const NERD_CATALOGUE_JSON: &str = include_str!("../../src/data/nerdFonts.json");
 
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+/// A Google family names its weights and subsets (css2 names the files); a
+/// Nerd Fonts family names its files and its licence.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
 pub struct CatalogueEntry {
     pub family: String,
     pub category: String,
     pub weights: Vec<u16>,
     pub subsets: Vec<String>,
+    pub files: Vec<SourceFile>,
+    pub license_file: Option<SourceFile>,
+}
+
+/// A file of the Nerd Fonts repository, under `patched-fonts/`.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+#[serde(default)]
+pub struct SourceFile {
+    pub path: String,
+    pub weight: u16,
+    pub size: usize,
 }
 
 #[derive(Deserialize)]
@@ -46,9 +68,38 @@ pub fn catalogue() -> &'static [CatalogueEntry] {
     CAT.get_or_init(|| serde_json::from_str::<Catalogue>(CATALOGUE_JSON).map(|c| c.families).unwrap_or_default())
 }
 
-/// The catalogue entry named exactly `family`.
+#[derive(Default, Deserialize)]
+struct NerdCatalogue {
+    commit: String,
+    families: Vec<CatalogueEntry>,
+}
+
+fn nerd() -> &'static NerdCatalogue {
+    static CAT: OnceLock<NerdCatalogue> = OnceLock::new();
+    CAT.get_or_init(|| serde_json::from_str(NERD_CATALOGUE_JSON).unwrap_or_default())
+}
+
+/// The Nerd Fonts families.
+pub fn nerd_catalogue() -> &'static [CatalogueEntry] {
+    &nerd().families
+}
+
+/// The entry named exactly `family`, in either catalogue.
 pub fn find(family: &str) -> Option<&'static CatalogueEntry> {
-    catalogue().iter().find(|e| e.family == family)
+    entries().find(|e| e.family == family)
+}
+
+fn entries() -> impl Iterator<Item = &'static CatalogueEntry> {
+    catalogue().iter().chain(nerd_catalogue())
+}
+
+/// Where a Nerd Fonts file is served from, at the pinned commit.
+pub fn nerd_url(path: &str) -> String {
+    let mut url = url::Url::parse("https://raw.githubusercontent.com/ryanoasis/nerd-fonts").expect("a valid base");
+    if let Ok(mut segments) = url.path_segments_mut() {
+        segments.push(&nerd().commit).push("patched-fonts").extend(path.split('/'));
+    }
+    url.into()
 }
 
 /// `Open Sans` -> `open-sans`: the family's directory name.
@@ -173,9 +224,14 @@ pub fn is_woff2(bytes: &[u8]) -> bool {
     bytes.len() > 4 && &bytes[..4] == b"wOF2"
 }
 
-/// A manifest's file name: `<subset>-<weight>.woff2`, never a path.
+/// A TrueType or OpenType file, the formats Nerd Fonts come in.
+pub fn is_sfnt(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0, 1, 0, 0]) || bytes.starts_with(b"OTTO") || bytes.starts_with(b"true")
+}
+
+/// A manifest's file name: `<subset>-<weight>` and a font extension, never a path.
 fn is_font_file_name(name: &str) -> bool {
-    name.strip_suffix(".woff2").is_some_and(|stem| {
+    [".woff2", ".ttf", ".otf"].iter().find_map(|ext| name.strip_suffix(ext)).is_some_and(|stem| {
         !stem.is_empty() && !stem.starts_with('.') && stem.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
     })
 }
@@ -204,6 +260,38 @@ pub fn fonts_root(app_dir: &Path) -> PathBuf {
     app_dir.join("fonts")
 }
 
+/// `<app_dir>/font-previews`: a second root laid out as `fonts_root`, for fonts
+/// looked at and not chosen.
+pub fn previews_root(app_dir: &Path) -> PathBuf {
+    app_dir.join("font-previews")
+}
+
+/// Moves a previewed family among the installed ones, with no download.
+/// `None` when it was not previewed whole or could not be moved.
+pub fn promote(previews: &Path, root: &Path, entry: &CatalogueEntry) -> Option<Manifest> {
+    read_manifest(previews, entry)?;
+    std::fs::create_dir_all(root).ok()?;
+    let dir = family_dir(root, entry);
+    // Whatever is there is a download cut off earlier: the caller found no family.
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::rename(family_dir(previews, entry), &dir).ok()?;
+    read_manifest(root, entry)
+}
+
+/// Deletes every preview older than `PREVIEW_MAX_AGE` at `now`, counted from
+/// the end of its download (its manifest) or, for one cut off, its last change.
+pub fn purge_previews(previews: &Path, now: SystemTime) -> usize {
+    let Ok(dirs) = std::fs::read_dir(previews) else { return 0 };
+    dirs.flatten()
+        .filter(|d| d.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|d| {
+            let dated = std::fs::metadata(d.path().join(MANIFEST)).or_else(|_| d.metadata()).and_then(|m| m.modified());
+            dated.is_ok_and(|at| now.duration_since(at).is_ok_and(|age| age > PREVIEW_MAX_AGE))
+        })
+        .filter(|d| std::fs::remove_dir_all(d.path()).is_ok())
+        .count()
+}
+
 pub fn family_dir(root: &Path, entry: &CatalogueEntry) -> PathBuf {
     root.join(slug(&entry.family))
 }
@@ -229,7 +317,7 @@ pub fn list(root: &Path) -> Vec<Manifest> {
         .filter(|d| d.file_type().is_ok_and(|t| t.is_dir()))
         .filter_map(|d| {
             let name = d.file_name().into_string().ok()?;
-            let entry = catalogue().iter().find(|e| slug(&e.family) == name)?;
+            let entry = entries().find(|e| slug(&e.family) == name)?;
             read_manifest(root, entry)
         })
         .collect();
@@ -356,6 +444,9 @@ fn install_into(
     progress: &mut dyn FnMut(usize, usize),
     between: &mut dyn FnMut(),
 ) -> Result<Manifest, FontError> {
+    if !entry.files.is_empty() {
+        return install_listed(dir, entry, fetch, options, progress, between);
+    }
     let mut weights = download_weights(entry);
     let css = match get_with_retry(fetch, &css2_url(&entry.family, &weights), MAX_CSS_BYTES, options) {
         // css2 refuses the whole request when one listed weight does not
@@ -407,6 +498,57 @@ fn install_into(
         progress(i + 1, total);
     }
 
+    write_manifest(dir, entry, files, bytes)
+}
+
+/// A Nerd Fonts family: the files its catalogue entry lists, whole, each of
+/// exactly the size listed, and its licence.
+fn install_listed(
+    dir: &Path,
+    entry: &CatalogueEntry,
+    fetch: &dyn Fetch,
+    options: &InstallOptions,
+    progress: &mut dyn FnMut(usize, usize),
+    between: &mut dyn FnMut(),
+) -> Result<Manifest, FontError> {
+    let license = entry.license_file.as_ref().ok_or_else(|| FontError::Invalid("no licence is listed".into()))?;
+    let total = entry.files.len();
+    let mut get = |source: &SourceFile| {
+        between();
+        let body = get_with_retry(fetch, &nerd_url(&source.path), source.size, options).map_err(font_error)?;
+        if body.len() != source.size {
+            return Err(FontError::Invalid(format!("{} is {} bytes, not {}", source.path, body.len(), source.size)));
+        }
+        Ok(body)
+    };
+    let write = |file: &str, body: &[u8]| crate::fsx::write_atomic(&dir.join(file), body).map_err(|e| FontError::Disk(e.to_string()));
+
+    progress(0, total);
+    write(LICENSE, &get(license)?)?;
+    let mut files = Vec::new();
+    let mut bytes = 0u64;
+    for source in &entry.files {
+        let body = get(source)?;
+        if !is_sfnt(&body) {
+            return Err(FontError::Invalid(format!("{} is not a font file", source.path)));
+        }
+        let file = format!("all-{}.{}", source.weight, if source.path.ends_with(".otf") { "otf" } else { "ttf" });
+        write(&file, &body)?;
+        bytes += body.len() as u64;
+        files.push(ManifestFile {
+            file,
+            weight: source.weight,
+            style: "normal".into(),
+            subset: "all".into(),
+            unicode_range: "U+0000-10FFFF".into(),
+        });
+        progress(files.len(), total);
+    }
+    write_manifest(dir, entry, files, bytes)
+}
+
+/// Last, so a family with a manifest is whole.
+fn write_manifest(dir: &Path, entry: &CatalogueEntry, files: Vec<ManifestFile>, bytes: u64) -> Result<Manifest, FontError> {
     let manifest = Manifest { family: entry.family.clone(), category: entry.category.clone(), files, bytes };
     let json = serde_json::to_vec_pretty(&manifest).map_err(|e| FontError::Disk(e.to_string()))?;
     crate::fsx::write_atomic(&dir.join(MANIFEST), &json).map_err(|e| FontError::Disk(e.to_string()))?;
@@ -533,7 +675,7 @@ mod tests {
         assert_eq!(download_weights(roboto()), vec![400, 500, 600, 700]);
         assert_eq!(download_weights(find("PT Sans").unwrap()), vec![400, 700]);
         assert_eq!(download_weights(find("Lobster").unwrap()), vec![400]);
-        let light = CatalogueEntry { family: "X".into(), category: "sans".into(), weights: vec![100, 300], subsets: vec![] };
+        let light = CatalogueEntry { family: "X".into(), category: "sans".into(), weights: vec![100, 300], ..Default::default() };
         assert_eq!(download_weights(&light), vec![300]);
     }
 
@@ -746,5 +888,108 @@ mod tests {
         assert!(!remove(&root, roboto()).unwrap());
         assert!(read_files(&root, roboto()).is_none());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn hack() -> &'static CatalogueEntry {
+        find("Hack Nerd Font").expect("Hack is in the Nerd Fonts catalogue")
+    }
+
+    /// Each listed file at its listed size, `font` first in the font files.
+    fn nerd_files(entry: &CatalogueEntry, font: &[u8]) -> Fake {
+        let sized = |start: &[u8], size: usize| {
+            let mut body = start.to_vec();
+            body.resize(size, b'x');
+            body
+        };
+        let license = entry.license_file.as_ref().unwrap();
+        entry.files.iter().fold(Fake::new().with(&nerd_url(&license.path), vec![Ok(sized(b"licence", license.size))]), |fake, f| {
+            fake.with(&nerd_url(&f.path), vec![Ok(sized(font, f.size))])
+        })
+    }
+
+    const TTF: &[u8] = &[0, 1, 0, 0];
+
+    #[test]
+    fn every_nerd_font_lists_a_regular_face_a_licence_and_a_directory_of_its_own() {
+        assert!(nerd_catalogue().len() >= 60, "{} families", nerd_catalogue().len());
+        assert!(nerd().commit.len() == 40 && nerd().commit.chars().all(|c| c.is_ascii_hexdigit()), "pinned to a commit");
+        let mut dirs = std::collections::HashSet::new();
+        for e in entries() {
+            assert!(dirs.insert(slug(&e.family)), "{} shares a directory", e.family);
+        }
+        for e in nerd_catalogue() {
+            assert!(e.family.ends_with(" Nerd Font") && !e.family.contains(['/', '\\', '.']), "{}", e.family);
+            assert!(e.license_file.as_ref().is_some_and(|l| l.size > 0), "{}", e.family);
+            assert!(e.files.iter().any(|f| f.weight == 400), "{}", e.family);
+            assert!(e.files.iter().all(|f| f.size > 0 && (f.path.ends_with(".ttf") || f.path.ends_with(".otf"))), "{}", e.family);
+        }
+    }
+
+    #[test]
+    fn a_nerd_font_url_is_the_pinned_commit_with_its_path_encoded() {
+        assert_eq!(
+            nerd_url("Lekton/SIL Open Font License.txt"),
+            format!("https://raw.githubusercontent.com/ryanoasis/nerd-fonts/{}/patched-fonts/Lekton/SIL%20Open%20Font%20License.txt", nerd().commit)
+        );
+    }
+
+    #[test]
+    fn installs_a_nerd_font_whole_with_its_licence() {
+        let root = scratch("nerd");
+        let fake = nerd_files(hack(), TTF);
+        let mut seen = Vec::new();
+        let manifest = install(&root, hack(), &fake, &NO_WAIT, &mut |done, total| seen.push((done, total)), &mut || {}).unwrap();
+        assert_eq!(seen, [(0, 2), (1, 2), (2, 2)]);
+        assert_eq!(manifest.files.iter().map(|f| (f.file.as_str(), f.weight)).collect::<Vec<_>>(), [("all-400.ttf", 400), ("all-700.ttf", 700)]);
+        assert!(manifest.files.iter().all(|f| is_valid_unicode_range(&f.unicode_range)));
+        assert!(std::fs::read(root.join("hack-nerd-font").join(LICENSE)).unwrap().starts_with(b"licence"));
+        assert_eq!(list(&root), vec![manifest]);
+        assert_eq!(read_files(&root, hack()).unwrap()[0].1.len(), hack().files[0].size);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_nerd_font_of_another_size_or_format_or_without_its_licence_is_refused() {
+        let license = nerd_url(&hack().license_file.as_ref().unwrap().path);
+        let cases = [
+            ("format", nerd_files(hack(), b"<html>"), "E_FONT_INVALID"),
+            ("size", nerd_files(hack(), TTF).with(&nerd_url(&hack().files[1].path), vec![Ok(TTF.to_vec())]), "E_FONT_INVALID"),
+            ("licence", nerd_files(hack(), TTF).with(&license, vec![Err(FetchError::Status(404))]), "E_FONT_REFUSED"),
+        ];
+        for (tag, fake, code) in cases {
+            let root = scratch(tag);
+            assert_eq!(run(&root, hack(), &fake).unwrap_err().code(), code, "{tag}");
+            assert!(!root.join("hack-nerd-font").exists(), "{tag}: a half-installed family stayed");
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+
+    #[test]
+    fn choosing_a_previewed_font_moves_it_with_no_download() {
+        let app = scratch("promote");
+        let (previews, root) = (previews_root(&app), fonts_root(&app));
+        assert_eq!(promote(&previews, &root, hack()), None, "nothing was previewed");
+        let manifest = run(&previews, hack(), &nerd_files(hack(), TTF)).unwrap();
+        // A download cut off earlier is in the way.
+        std::fs::create_dir_all(root.join("hack-nerd-font")).unwrap();
+        assert_eq!(promote(&previews, &root, hack()), Some(manifest.clone()));
+        assert_eq!(list(&root), vec![manifest]);
+        assert!(list(&previews).is_empty());
+        let _ = std::fs::remove_dir_all(&app);
+    }
+
+    #[test]
+    fn previews_are_deleted_a_week_after_their_download_whole_or_cut_off() {
+        let app = scratch("purge");
+        let previews = previews_root(&app);
+        assert_eq!(purge_previews(&previews, SystemTime::now()), 0, "no previews yet");
+        run(&previews, hack(), &nerd_files(hack(), TTF)).unwrap();
+        std::fs::create_dir_all(previews.join("lato")).unwrap();
+        let day = Duration::from_secs(24 * 60 * 60);
+        assert_eq!(purge_previews(&previews, SystemTime::now() + 6 * day), 0);
+        assert_eq!(list(&previews).len(), 1);
+        assert_eq!(purge_previews(&previews, SystemTime::now() + 8 * day), 2);
+        assert_eq!(std::fs::read_dir(&previews).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&app);
     }
 }

@@ -1,0 +1,50 @@
+{
+  "title": "Find a Google font for a signature",
+  "covers": {
+    "src/components/settings/SignatureEditor.jsx": "10-1a032c12639740a503c8"
+  },
+  "desktop": {
+    "route": "settings=accounts&section=profile",
+    "steps": [
+      {
+        "selector": "button[aria-haspopup=menu]:has-text(\"Signature font\")",
+        "action": "click"
+      },
+      {
+        "selector": "[role=menuitem]:has-text(\"More fonts…\")",
+        "action": "click"
+      },
+      {
+        "selector": "input[aria-label=\"Search fonts\"]",
+        "action": "fill",
+        "value": "Lora"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=\"google-font-Lora\"]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=accounts&section=profile",
+    "steps": [
+      {
+        "selector": "button[aria-haspopup=menu]:has-text(\"Signature font\")",
+        "action": "click"
+      },
+      {
+        "selector": "[role=menuitem]:has-text(\"More fonts…\")",
+        "action": "click"
+      },
+      {
+        "selector": "input[aria-label=\"Search fonts\"]",
+        "action": "fill",
+        "value": "Lora"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=\"google-font-Lora\"]",
+      "state": "visible"
+    }
+  }
+}

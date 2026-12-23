@@ -105,6 +105,8 @@ pub(crate) fn steps() -> Vec<Step> {
         now("eviction_worker", BeforeSocket, |state| { eviction_worker::start(Arc::clone(state)); Ok(()) }),
         // The deleted-mail bin's purge: hourly, past the Settings retention.
         now("deleted_purge", BeforeSocket, |state| { crate::handlers::deleted::start(Arc::clone(state)); Ok(()) }),
+        // Fonts previewed and not chosen: deleted after a week.
+        now("font_preview_purge", BeforeSocket, |state| { crate::handlers::fonts::start_preview_purge(state); Ok(()) }),
         // Hoarder (Track H4, Premium): downloads every folder's full history
         // in the background for Hoarder accounts with `fetchModePremium`.
         // Paced, one message at a time on the background lane.
@@ -259,6 +261,7 @@ mod tests {
                 ("auto_tag_worker", B),
                 ("eviction_worker", B),
                 ("deleted_purge", B),
+                ("font_preview_purge", B),
                 ("hoarder_worker", B),
                 ("abd_worker", B),
                 ("cleanup_worker", B),

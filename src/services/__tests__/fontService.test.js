@@ -224,6 +224,71 @@ describe('the list and removal', () => {
 
 // Mail renders in srcdoc frames, each with its own document.fonts: a face in
 // this window's never draws there.
+describe('a Nerd Font', () => {
+  it('is downloaded, listed, loaded and removed like a Google font', async () => {
+    const family = 'Hack Nerd Font';
+    daemonCall.mockImplementation(async (method, params) => {
+      if (method === 'fonts.download') return { family: params.family, state: 'downloading' };
+      if (method === 'fonts.list') return { fonts: [{ family }], downloading: [] };
+      if (method === 'fonts.read') return faces(params.family);
+      return { removed: true };
+    });
+    const done = mod.downloadFont(family);
+    await vi.waitFor(() => expect(daemonCall).toHaveBeenCalledWith('fonts.download', { family }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    fire('font-download', { family, state: 'ready' });
+    await done;
+    expect(FakeFontFace.made.map(face => face.family)).toEqual([family, family]);
+    await mod.refreshFonts();
+    expect(mod.useFontStore.getState().installed).toEqual([family]);
+    expect(await mod.removeFont(family)).toBe(true);
+    expect(mod.useFontStore.getState().installed).toEqual([]);
+  });
+});
+
+describe('previewing a font', () => {
+  const read = vi.fn();
+  beforeEach(() => {
+    read.mockClear();
+    daemonCall.mockImplementation(async (method, params) => {
+      if (method === 'fonts.download') return { family: params.family, state: 'downloading' };
+      if (method === 'fonts.read') { read(params); return faces(params.family); }
+      return { fonts: [], downloading: [], previews: [], previewing: [] };
+    });
+  });
+  const asked = params => vi.waitFor(() => expect(daemonCall).toHaveBeenCalledWith('fonts.download', params));
+
+  it('draws under a name of its own and leaves the family not installed', async () => {
+    const shown = mod.previewFont('Lora');
+    await asked({ family: 'Lora', preview: true });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    fire('font-download', { family: 'Lora', state: 'ready', preview: true });
+    await shown;
+    expect(read).toHaveBeenCalledWith({ family: 'Lora', preview: true });
+    expect(FakeFontFace.made.map(face => face.family)).toEqual([mod.previewFamily('Lora'), mod.previewFamily('Lora')]);
+    expect(mod.previewFamily('Lora')).not.toBe('Lora');
+    expect(mod.useFontStore.getState().installed).toEqual([]);
+    mod.clearFontPreviews();
+    expect(FakeFontFace.made.every(face => !document.fonts.has(face))).toBe(true);
+  });
+
+  it('and the same family being installed are two downloads: neither outcome settles the other', async () => {
+    const shown = mod.previewFont('Lora');
+    const installed = mod.downloadFont('Lora');
+    let previewed = false;
+    void shown.then(() => { previewed = true; }, () => {}); // its rejection is asserted below
+    await asked({ family: 'Lora', preview: true });
+    await asked({ family: 'Lora' });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    fire('font-download', { family: 'Lora', state: 'ready' });
+    await installed;
+    expect(previewed).toBe(false);
+    fire('font-download', { family: 'Lora', state: 'failed', errorCode: 'E_FONT_NETWORK', preview: true });
+    await expect(shown).rejects.toMatchObject({ code: 'E_FONT_NETWORK' });
+    expect(mod.useFontStore.getState().errors).toEqual({ [mod.previewKey('Lora')]: 'E_FONT_NETWORK' });
+  });
+});
+
 describe('fonts a received mail is written in', () => {
   class FrameFontFace {
     constructor(family, source, descriptors) {
@@ -290,6 +355,15 @@ describe('fonts a received mail is written in', () => {
     expect(calls('fonts.download')).toEqual([]);
     expect(calls('fonts.read')).toEqual(['Lora']);
     expect(FrameFontFace.made.every(face => face.family === 'Lora')).toBe(true);
+  });
+
+  it('never fetches or registers a Nerd Font for a mail: those are the app font only', async () => {
+    daemon({ installed: ['Hack Nerd Font', 'Lora'] });
+    const { doc } = loadedFrame('<p style="font-family: \'Agave Nerd Font\'">a</p><p style="font-family: \'Hack Nerd Font\'">b</p><p style="font-family: Lora">c</p>');
+    await vi.waitFor(() => expect(doc.fonts.add).toHaveBeenCalledTimes(2));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(calls('fonts.download')).toEqual([]);
+    expect(calls('fonts.read')).toEqual(['Lora']);
   });
 
   it('does not register into a document the frame no longer shows', async () => {

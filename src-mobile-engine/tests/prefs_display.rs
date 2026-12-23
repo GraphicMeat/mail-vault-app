@@ -113,6 +113,7 @@ fn each_new_pref_takes_only_its_own_values() {
         json!({ "textScale": 1.3 }),
         json!({ "textScale": "1" }),
         json!({ "appFont": "google:Roboto" }),
+        json!({ "appFont": "nerd:Hack Nerd Font" }),
         json!({ "appFont": "comic-sans" }),
         json!({ "listDensity": "cosy" }),
         json!({ "listPreviewLines": 4 }),

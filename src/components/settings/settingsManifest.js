@@ -151,7 +151,7 @@ export const settingSearchGroups = [
   ] },
   { id: 'appearance', section: 'text', sectionKey: 'settings.appearance.section.text', settings: [
     ['settings.text.size', 'text size font size zoom bigger larger smaller scale accessibility'],
-    ['settings.text.font', 'font typeface family monospace coding developer dyslexia legibility installed'],
+    ['settings.text.font', 'font typeface family monospace coding developer dyslexia legibility installed google nerd fonts icons download preview'],
   ] },
   { id: 'appearance', section: 'window', sectionKey: 'settings.appearance.section.window', settings: [
     ['workspace.mailExperience', 'mail view email chat'],

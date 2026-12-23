@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  GOOGLE_FONTS, GOOGLE_FONT_CATEGORIES, findGoogleFont, googleFontId, googleFamilyOf, uiFontStack,
+  GOOGLE_FONTS, GOOGLE_FONT_CATEGORIES, findGoogleFont, googleFontId, googleFamilyOf,
   emailFontStack, searchGoogleFonts,
 } from '../googleFonts';
 import { SIGNATURE_FONTS, signatureFontStack } from '../signatureFonts';
 import { APP_FONTS } from '../appFont';
+import { downloadedFontStack as uiFontStack } from '../downloadableFonts';
 
 describe('Google Fonts catalogue', () => {
   it('lists about a hundred families, each in a known category', () => {

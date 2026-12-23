@@ -138,6 +138,9 @@
 .local-font > .choice-card { height: 100%; }
 .local-font-preview { height: 68px; overflow: hidden; background: var(--mail-bg); color: var(--mail-text); font-size: 12px; line-height: 18px; }
 .local-font-preview strong { font-weight: 600; }
+.font-picker-sample { margin-top: 6px; overflow: hidden; border: 1px solid var(--mail-border); border-radius: 8px; }
+.font-picker-sample > .local-font-preview { height: auto; }
+.font-picker-icons { padding: 4px 12px 8px; font-size: 18px; letter-spacing: 0.35em; }
 .font-options { display: grid; gap: 12px; min-width: 0; }
 .font-options-heading { margin-bottom: 6px; color: var(--mail-text-muted); font-size: 12px; font-weight: 500; }
 .settings-visual-option-label { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px; font-size: 13px; font-weight: 500; }

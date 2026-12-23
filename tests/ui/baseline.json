@@ -517,7 +517,6 @@
     "src/components/settings/EncryptionSettings.jsx": "2-20c872976cb2cd8f12d4",
     "src/components/settings/FieldsSettings.jsx": "1-3994e20cae0828e53784",
     "src/components/settings/GeneralSettings.jsx": "1-8d12dae48bcd933d47b8",
-    "src/components/settings/GoogleFontPicker.jsx": "7-41b81df251737fa793b3",
     "src/components/settings/GroupCloud.jsx": "1-247b63851e7af6319354",
     "src/components/settings/GroupsSettings.jsx": "2-dddc3b645be3a219e7f8",
     "src/components/settings/HelpSettings.jsx": "9-9b77f25b6ff287eed189",

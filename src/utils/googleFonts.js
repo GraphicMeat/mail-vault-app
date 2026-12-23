@@ -24,7 +24,7 @@ export function searchGoogleFonts(query = '', category = null) {
     && (!needle || font.family.toLowerCase().includes(needle)));
 }
 
-const UI_FALLBACK = {
+export const UI_FALLBACK = {
   sans: 'system-ui, sans-serif',
   serif: 'Georgia, serif',
   mono: 'ui-monospace, monospace',
@@ -39,12 +39,6 @@ export const EMAIL_FALLBACK = {
   display: 'Arial, Helvetica, sans-serif',
   handwriting: "Georgia, 'Times New Roman', serif",
 };
-
-/** The app's UI stack for a catalogue family ('' for any other). */
-export function uiFontStack(family) {
-  const font = findGoogleFont(family);
-  return font ? `'${font.family}', ${UI_FALLBACK[font.category]}` : '';
-}
 
 // A family name in a stack: quoted only when it is not a plain word. The
 // editor rewrites a signature's list into its own form (utils/fontFamilyMark.js).

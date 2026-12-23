@@ -1,0 +1,32 @@
+{
+  "title": "Say so when the fonts on this computer cannot be read",
+  "covers": {
+    "src/components/settings/LocalFontPicker.jsx": "5-883182403c8214a39d0c"
+  },
+  "desktop": {
+    "route": "settings=appearance&section=text",
+    "steps": [
+      {
+        "selector": "button:text-is(\"Fonts on this computer…\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[role=alert]:has(button:text-is(\"Retry\"))",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=appearance&section=text",
+    "steps": [
+      {
+        "selector": "button:text-is(\"Fonts on this computer…\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[role=alert]:has(button:text-is(\"Retry\"))",
+      "state": "visible"
+    }
+  }
+}

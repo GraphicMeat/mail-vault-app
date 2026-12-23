@@ -12,7 +12,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 const daemonCall = vi.fn();
 vi.mock('../../../services/daemonClient', () => ({ daemonCall: (...args) => daemonCall(...args) }));
 
-import { GoogleFontPicker } from '../GoogleFontPicker';
+import { FontPicker } from '../FontPicker';
 import { AppearanceSettings } from '../AppearanceSettings';
 import { useSettingsStore } from '../../../stores/settingsStore';
 import { useFontStore } from '../../../services/fontService';
@@ -31,7 +31,7 @@ beforeEach(() => {
     if (method === 'fonts.list') return { fonts: installed.map(family => ({ family })), downloading: [] };
     if (method === 'fonts.download') return { family: params.family, ...(installed.includes(params.family) ? { state: 'ready' } : downloadAnswer) };
     if (method === 'fonts.remove') { installed = installed.filter(f => f !== params.family); return { removed: true }; }
-    return { family: params?.family, faces: [] };
+    return { family: params?.family, faces: params?.preview ? [{ weight: 400, data: btoa('font') }] : [] };
   });
   useFontStore.setState({ installed: [], progress: {}, errors: {} });
   useSettingsStore.setState({ appFont: 'instrument-sans', textScale: 1 });
@@ -42,10 +42,10 @@ const fire = (name, payload) => act(() => { listeners.get(name)?.({ payload }); 
 const row = family => screen.getByTestId(`google-font-${family}`);
 const search = text => fireEvent.change(screen.getByRole('searchbox', { name: t('fonts.picker.search') }), { target: { value: text } });
 
-describe('GoogleFontPicker', () => {
+describe('FontPicker, on Google Fonts', () => {
   function open(props = {}) {
     const onPick = vi.fn();
-    render(<GoogleFontPicker open onClose={() => {}} onPick={onPick} {...props} />);
+    render(<FontPicker open onClose={() => {}} onPick={onPick} {...props} />);
     return onPick;
   }
 
@@ -117,10 +117,57 @@ describe('GoogleFontPicker', () => {
   });
 });
 
+describe('previewing a font', () => {
+  // The preview's files are the daemon's own answer to `fonts.read` with `preview`.
+  const calls = method => daemonCall.mock.calls.filter(([m]) => m === method).map(([, params]) => params);
+
+  it('downloads it as a preview, shows a message in it, and neither picks nor installs it', async () => {
+    const onPick = vi.fn();
+    render(<FontPicker open onClose={() => {}} onPick={onPick} />);
+    search('Pacifico');
+    const button = within(row('Pacifico')).getByRole('button', { name: t('fonts.picker.previewFamily', { family: 'Pacifico' }) });
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(button);
+    await waitFor(() => expect(calls('fonts.download')).toEqual([{ family: 'Pacifico', preview: true }]));
+    expect(within(row('Pacifico')).getByRole('status').textContent).toContain(t('fonts.picker.downloading'));
+    fire('font-download', { family: 'Pacifico', state: 'ready', preview: true });
+    const sample = await waitFor(() => {
+      const el = row('Pacifico').querySelector('[data-font-preview]');
+      expect(el).toBeTruthy();
+      return el;
+    });
+    expect(sample.style.fontFamily).toContain('Pacifico');
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(onPick).not.toHaveBeenCalled();
+    expect(useFontStore.getState().installed).not.toContain('Pacifico');
+    expect(within(row('Pacifico')).queryByText(t('fonts.picker.downloaded'))).toBeNull();
+    fireEvent.click(button);
+    expect(row('Pacifico').querySelector('[data-font-preview]')).toBeNull();
+  });
+
+  it('says why a preview failed, and its retry previews again rather than picks', async () => {
+    downloadAnswer = { state: 'failed', errorCode: 'E_FONT_OFFLINE' };
+    const onPick = vi.fn();
+    render(<FontPicker open onClose={() => {}} onPick={onPick} />);
+    search('Pacifico');
+    fireEvent.click(within(row('Pacifico')).getByRole('button', { name: t('fonts.picker.previewFamily', { family: 'Pacifico' }) }));
+    await waitFor(() => expect(within(row('Pacifico')).getByText(t('fonts.error.offline'))).toBeTruthy());
+    downloadAnswer = { state: 'ready' };
+    fireEvent.click(within(row('Pacifico')).getByRole('button', { name: t('common.retry') }));
+    await waitFor(() => expect(row('Pacifico').querySelector('[data-font-preview]')).toBeTruthy());
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('says previews are kept a week', () => {
+    render(<FontPicker open onClose={() => {}} onPick={() => {}} />);
+    expect(screen.getByText(t('fonts.picker.previewNote'))).toBeTruthy();
+  });
+});
+
 describe('Text settings with Google Fonts', () => {
   it('opens the picker and makes a downloaded family the app font', async () => {
     render(<AppearanceSettings initialSection="text" />);
-    expect(screen.getByText(t('settings.text.googleFontsNote'))).toBeTruthy();
+    expect(screen.getByText(t('settings.text.moreFontsNote'))).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: t('settings.text.moreFonts') }));
     await waitFor(() => expect(within(row('Lora')).getByText(t('fonts.picker.downloaded'))).toBeTruthy());
     fireEvent.click(within(row('Lora')).getByRole('button', { name: /^Lora/ }));
@@ -168,16 +215,18 @@ describe('Text settings with Google Fonts', () => {
 
 describe('Google Fonts tracking notice', () => {
   it('warns in the picker that Google can see the download', () => {
-    render(<GoogleFontPicker open onClose={() => {}} onPick={vi.fn()} />);
+    render(<FontPicker open onClose={() => {}} onPick={vi.fn()} />);
     const note = screen.getByRole('note');
     expect(note.textContent).toContain(t('settings.text.googleFontsTracking'));
     expect(document.body.textContent).not.toMatch(/no personal data/i);
   });
 
-  it('warns beside More fonts in Text settings', () => {
+  it('warns beside More fonts in Text settings, naming both providers', () => {
     render(<AppearanceSettings initialSection="text" />);
     const note = screen.getByRole('note');
-    expect(note.textContent).toContain(t('settings.text.googleFontsTracking'));
+    expect(note.textContent).toContain(t('settings.text.fontDownloadTracking'));
+    expect(note.textContent).toContain('Google');
+    expect(note.textContent).toContain('GitHub');
     expect(document.body.textContent).not.toMatch(/no personal data/i);
   });
 });
