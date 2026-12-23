@@ -10,7 +10,15 @@ import { DaemonAlwaysOn } from './DaemonAlwaysOn';
 import { DesktopNoticeCard } from './views/DesktopNoticeView';
 import { SettingsPageLayout } from '../ui/SettingsForm';
 
-export function DaemonSettings({ initialSection = null } = {}) {
+// The phone's engine runs in the app: there is no helper to report on, and its action queue is its
+// own (mobile.actions.*), not the desktop helper's.
+export function DaemonSettings(props) {
+  const t = useT();
+  if (!import.meta.env.ARIA_PHONE) return <HelperSettings {...props} />;
+  return <SettingsPageLayout><DesktopNoticeCard feature={t('settings.pendingActions.title')} /></SettingsPageLayout>;
+}
+
+function HelperSettings({ initialSection = null } = {}) {
   const t = useT();
   const alwaysOn = useSettingsStore((s) => s.daemonAlwaysOn);
   const isDemo = typeof window !== 'undefined' && !!window.__MAILVAULT_DEMO__;
@@ -78,14 +86,11 @@ export function DaemonSettings({ initialSection = null } = {}) {
         </button>
       </div>
 
-      {/* Keep running in the background (the phone has no background helper to keep) */}
-      {!isDemo && !import.meta.env.ARIA_PHONE && <DaemonAlwaysOn />}
+      {/* Keep running in the background */}
+      {!isDemo && <DaemonAlwaysOn />}
 
-      {/* What the helper still owes the server. The phone's engine keeps its own queue
-          (mobile.actions.*), not the desktop helper's delete queue. */}
-      {!isDemo && (import.meta.env.ARIA_PHONE
-        ? <DesktopNoticeCard feature={t('settings.pendingActions.title')} />
-        : <PendingActionsSettings focus={initialSection === 'pending-actions'} />)}
+      {/* What the helper still owes the server. */}
+      {!isDemo && <PendingActionsSettings focus={initialSection === 'pending-actions'} />}
 
       {/* About */}
       <div className="text-xs text-mail-text-muted space-y-1">
