@@ -55,9 +55,10 @@ function bridge(listen, event, drainWith) {
 /**
  * Switches only when the folder is not already the plain view on screen: a
  * reactivation of the open folder would wipe the list the message is in.
- * An account removed since the banner fired opens nothing.
+ * An account removed since the banner fired opens nothing. `wanted` says, once
+ * the folder is there, whether the message still is.
  */
-export async function openNotificationTarget({ accountId, mailbox, uid }, getState) {
+export async function openNotificationTarget({ accountId, mailbox, uid }, getState, wanted = () => true) {
   const state = getState();
   if (!state.accounts?.some(a => a.id === accountId)) return;
   // A folded account would hide the folder opened from outside the sidebar: the store unfolds it.
@@ -65,5 +66,5 @@ export async function openNotificationTarget({ accountId, mailbox, uid }, getSta
   const onScreen = state.activeAccountId === accountId && state.activeMailbox === mailbox
     && !state.unifiedInbox && !state.mailboxScope;
   if (!onScreen) await state.activateAccount(accountId, mailbox);
-  if (uid != null) await getState().selectEmail(uid);
+  if (uid != null && wanted()) await getState().selectEmail(uid);
 }

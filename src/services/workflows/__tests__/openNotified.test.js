@@ -189,4 +189,42 @@ describe('openNotified', () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(useViewStore.getState().activeViewId).toBe('v1');
   });
+
+  // Two banners clicked one after the other: only the last one counts.
+  describe('when a second notification is clicked meanwhile', () => {
+    const second = { ...target, uid: 9 };
+
+    it('opens the second one, both mails sitting in one view', async () => {
+      const answers = [];
+      daemonCall.mockImplementation((method) => {
+        if (method === 'views.holding') return Promise.resolve(holding[0]);
+        if (method === 'views.evaluate') return new Promise(resolve => { answers.push(() => resolve(pages[0])); });
+        return Promise.resolve({ available: true, folders: [] });
+      });
+      const first = openNotified(target);
+      await vi.waitFor(() => expect(answers).toHaveLength(1));
+      const next = openNotified(second);
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      answers[0]();
+      await first;
+      answers[1]();
+      await next;
+      expect(useViewStore.getState()).toMatchObject({ activeViewId: 'v1', reveal: 'a1|INBOX|9' });
+      expect(mail().selectedEmailId).toBe('a1:INBOX:9');
+      expect(mail().activateAccount).not.toHaveBeenCalled();
+    });
+
+    it('never picks the first mail once its folder is there', async () => {
+      holding = [{ available: true, viewIds: [], messageId: '<7@x>' }, { available: true, viewIds: ['v1'], messageId: '<9@x>' }];
+      let arrive;
+      useMailStore.setState({ activateAccount: vi.fn(() => new Promise(resolve => { arrive = resolve; })) });
+      const first = openNotified(target);
+      await vi.waitFor(() => expect(mail().activateAccount).toHaveBeenCalled());
+      await openNotified(second);
+      arrive();
+      await first;
+      expect(mail().selectedEmailId).toBe('a1:INBOX:9');
+      expect(mail().selectEmail).toHaveBeenCalledTimes(1);
+    });
+  });
 });

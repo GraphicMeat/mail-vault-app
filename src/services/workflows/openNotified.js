@@ -22,18 +22,21 @@ let clicks = 0;
 /** `target`: { accountId, mailbox, uid? }. */
 export async function openNotified(target) {
   const mine = ++clicks;
+  // A later click owns the screen: this one does nothing more.
+  const current = () => mine === clicks;
   const state = useMailStore.getState();
   if (!state.accounts?.some(a => a.id === target.accountId)) return;
   const inViews = target.uid != null && !useSettingsStore.getState().sidebarHidden?.views
     && !state.deleteTombstones?.has(emailKey({ uid: target.uid, _accountId: target.accountId, _mailbox: target.mailbox }));
   const asked = inViews ? viewsHolding(target) : null;
   const reply = asked && await Promise.race([asked, wait(ANSWER_MS)]);
-  if (mine !== clicks) return;
-  if (reply?.viewIds?.length && await openInView(target, reply)) return;
+  if (!current()) return;
+  if (reply?.viewIds?.length && await openInView(target, reply, current)) return;
+  if (!current()) return;
   // The folder is behind whatever view is open.
   if (useViewStore.getState().activeViewId) useViewStore.getState().closeView();
-  await openNotificationTarget(target, useMailStore.getState);
-  if (asked && !settled(reply)) void followLater(target, asked, () => mine === clicks);
+  await openNotificationTarget(target, useMailStore.getState, current);
+  if (asked && !settled(reply) && current()) void followLater(target, asked, current);
 }
 
 /** Nothing more to learn: the daemon answered, or its index is turned off. */
@@ -49,9 +52,9 @@ async function followLater(target, asked, current) {
     reply = await viewsHolding(target);
   }
   if (!reply?.viewIds?.length || !current() || place() !== opened) return;
-  if (!await openInView(target, reply)) {
+  if (!await openInView(target, reply, current) && current()) {
     useViewStore.getState().closeView();
-    await openNotificationTarget(target, useMailStore.getState);
+    await openNotificationTarget(target, useMailStore.getState, current);
   }
 }
 
@@ -64,9 +67,10 @@ function place() {
 
 /**
  * Shows the first of the views, in sidebar order, with the message open in its list. False when the
- * view does not list the message (or cannot open): its folder is the place for it then.
+ * view does not list the message (or cannot open): its folder is the place for it then. True too
+ * when the person moved on meanwhile: nothing is left to do.
  */
-async function openInView(target, { viewIds: [viewId], messageId }) {
+async function openInView(target, { viewIds: [viewId], messageId }, current) {
   const views = useViewStore.getState;
   const find = () => {
     const rows = useSearchStore.getState().searchResults;
@@ -79,12 +83,13 @@ async function openInView(target, { viewIds: [viewId], messageId }) {
   if (!row) {
     const shown = await views().openView(viewId, { folder: null });
     // Another place opened meanwhile: that is where the person wants to be.
-    if (views().activeViewId !== viewId) return true;
+    const moved = () => !current() || views().activeViewId !== viewId;
+    if (moved()) return true;
     if (!shown) return false;
     for (row = find(); !row && views().moreCursor; row = find()) {
       if (views().loadingMore) await wait(50);
       else if (!await views().loadMore() && !views().loadingMore) break;
-      if (views().activeViewId !== viewId) return true;
+      if (moved()) return true;
     }
     if (!row) return false;
   }
