@@ -836,7 +836,14 @@ export async function activateAccount(accountId, mailbox, options = {}) {
       // The listing landed after the rows: the same marks, on what is shown by now.
       const paintVault = async () => {
         if (vault !== PENDING) return;
+        let shown = get();
         vault = await vaultRead;
+        // Mail saved or removed meanwhile is newer than this listing: list again.
+        while (!signal.aborted && vault
+          && (get().savedEmailIds !== shown.savedEmailIds || get().archivedEmailIds !== shown.archivedEmailIds)) {
+          shown = get();
+          vault = await db.getVaultUidSets(accountId, effectiveMailbox, draftFrame).catch(() => null);
+        }
         if (signal.aborted || !vault) return;
         readVaultIds();
         setArchivedGroup(accountId, effectiveMailbox, rawArchivedEmailIds);
