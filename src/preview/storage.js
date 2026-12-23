@@ -28,6 +28,12 @@ export const SHARED_SETTINGS=['customCategories','notesHiddenAccounts','lastComp
   'expandedFolders','listPaneSize','listPaneHeight','viewerPaneSize','searchOperatorsHintSeen','localMailLabels','localMailLabelAssignments',
   'keyboardShortcuts','keyboardShortcutsEnabled','tipMessages','tipsStartedAt','tipsDone','lessonLeaveAsked','linkAlerts','trackerAlerts',
   'transferLimits','transferHoverEnabled'];
+// Stores with a document of their own: bookmarks, privacy mode and the Focus session. Each is kept
+// whole under its name, beside the shared settings. The unfinished compose windows
+// (composeSession.js) are not: the engine saves the phone's drafts itself.
+export const OTHER_STORES=['mailvault-keep','mailvault-privacy','mailvault-focus'];
+// What `sharedSettings` holds, as last read or written: it is replaced whole on each write.
+let shared={};
 const NOTIFY={enabled:'notify',folders:'notifyFolders',quietHours:'quietHours'};
 // Fetch the notification rules with the account's sending identities. If one
 // account disappears during startup, keep the others' settings intact.
@@ -145,6 +151,11 @@ export async function hydratePhone() {
   }
   Object.assign(settings, searchPrefs(prefs));
   for(const key of SHARED_SETTINGS)if(prefs.sharedSettings&&key in prefs.sharedSettings)settings[key]=prefs.sharedSettings[key];
+  shared=prefs.sharedSettings||{};
+  for(const name of OTHER_STORES){
+    if(shared[name])stores.set(name,JSON.stringify(shared[name]));
+    else stores.delete(name);
+  }
   // The engine keeps a template's name and text (a desktop import writes them); the store adds an id.
   settings.emailTemplates=(Array.isArray(prefs.templates)?prefs.templates:[]).map((t,i)=>({id:`template-${i}`,name:t?.name??'',body:t?.body??''}));
   // The desktop fresh-install preset hides Views. Respect the phone's own pick.
@@ -248,7 +259,9 @@ async function commit(name,rawBefore,rawAfter) {
     // Only what is not at its default, so a default the app changes later still reaches the phone.
     const chosen=state=>Object.fromEntries(SHARED_SETTINGS.filter(k=>k in state&&JSON.stringify(state[k])!==JSON.stringify(initial[k])).map(k=>[k,state[k]]));
     const next=chosen(rawAfter);
-    if(JSON.stringify(chosen(rawBefore))!==JSON.stringify(next))delta.sharedSettings=next;
+    if(JSON.stringify(chosen(rawBefore))!==JSON.stringify(next)){
+      delta.sharedSettings=shared={...Object.fromEntries(OTHER_STORES.filter(k=>k in shared).map(k=>[k,shared[k]])),...next};
+    }
   }
   const trimSearches = delta.searchHistoryLimit < before.searchHistoryLimit;
   if (name === settingsKey && ('searchHistory' in delta || 'filterUsageHistory' in delta || trimSearches)) {
@@ -279,8 +292,15 @@ export const safeStorage={
   setItem(name,value){
     const previous=stores.get(name);
     stores.set(name,value);
-    if(!writable||!previous||![themeKey,settingsKey].includes(name))return;
-    queue=queue.then(()=>commit(name,JSON.parse(previous).state,JSON.parse(value).state)).catch(error=>{
+    if(!writable)return;
+    let write;
+    if(OTHER_STORES.includes(name)){
+      if(previous===value)return;
+      write=()=>daemonCall('mobile.prefs.set',{sharedSettings:shared={...shared,[name]:JSON.parse(value)}});
+    }else if(previous&&[themeKey,settingsKey].includes(name)){
+      write=()=>commit(name,JSON.parse(previous).state,JSON.parse(value).state);
+    }else return;
+    queue=queue.then(write).catch(error=>{
       failure=error;
       window.dispatchEvent(new CustomEvent('aria-phone-error',{detail:error.message}));
     });

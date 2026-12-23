@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 // Every choice the phone's Settings lets the user make is there after the app is opened again.
+import { globSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { installMockEngine } from '../../mobile/__tests__/fixtures/mockEngine';
 import { PREF_DEFAULTS } from '../../mobile/prefs';
 import { daemonCall } from '../../mobile/transport';
 import { useSettingsStore } from '../../stores/settingsStore';
-import { SHARED_SETTINGS, flushSafeStorage, hydratePhone, safeStorage, setSafeStorageWriteEnabled } from '../storage';
+import { useFocusStore } from '../../stores/focusStore';
+import { useKeepStore } from '../../stores/keepStore';
+import { usePrivacyStore } from '../../stores/privacyStore';
+import { OTHER_STORES, SHARED_SETTINGS, flushSafeStorage, hydratePhone, safeStorage, setSafeStorageWriteEnabled } from '../storage';
 
 vi.mock('../../stores/safeStorage', () => import('../storage'));
 vi.mock('../../services/daemonClient', () => import('../../mobile/transport'));
@@ -93,4 +97,37 @@ it('places every persisted setting: kept on the phone, or named as not the phone
   const placed = [...MAPPED, ...NOT_KEPT, ...SHARED_SETTINGS];
   expect(keys.filter(k => !placed.includes(k))).toEqual([]);
   expect(placed.filter((k, i) => placed.indexOf(k) !== i)).toEqual([]);
+});
+
+// Bookmarks, privacy mode and the Focus session keep a document of their own beside the settings.
+const others = [useKeepStore, usePrivacyStore, useFocusStore];
+async function relaunchOthers() {
+  await relaunch();
+  for (const other of others) {
+    setSafeStorageWriteEnabled(false);
+    other.setState(other.getInitialState(), true);
+    safeStorage.removeItem(other.persist.getOptions().name);
+  }
+  await hydratePhone();
+  for (const other of others) await other.persist.rehydrate();
+}
+it('keeps bookmarks, privacy mode and the Focus session', async () => {
+  const kept = { accountId: 'a1', mailbox: 'INBOX', uid: 7, subject: 'Later', sender: { name: 'Ann', address: 'ann@example.test' } };
+  useKeepStore.getState().toggle(kept);
+  useKeepStore.getState().moveDock({ side: 'left', top: 0.7 });
+  usePrivacyStore.setState({ enabled: true });
+  useFocusStore.setState({ durationMin: 45 });
+  // A setting changed later is saved beside them, not over them.
+  useSettingsStore.setState({ autoSaveInterval: 60 });
+  await relaunchOthers();
+  expect(useKeepStore.getState().items).toMatchObject([{ uid: 7, subject: 'Later' }]);
+  expect(useKeepStore.getState().dock).toEqual({ side: 'left', top: 0.7 });
+  expect(usePrivacyStore.getState().enabled).toBe(true);
+  expect(useFocusStore.getState().durationMin).toBe(45);
+  expect(store().autoSaveInterval).toBe(60);
+});
+
+it('places every store the app keeps', () => {
+  const names = globSync('src/stores/*.js').flatMap(f => [...readFileSync(f, 'utf8').matchAll(/^\s+name: '(mailvault-[a-z-]+)',$/gm)].map(m => m[1]));
+  expect(names.sort()).toEqual([...OTHER_STORES, 'mailvault-settings', 'mailvault-theme'].sort());
 });
