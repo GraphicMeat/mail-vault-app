@@ -118,6 +118,15 @@ function showUnsent(){
   });
   paint(phone.getState().outbox);
 }
+/** What the phone store has to say in one line (a change the server refused, a daily limit near): the
+ *  desktop's toast. An unsent message has its bubble (showUnsent). */
+function showNotices(){
+  phone.subscribe(({notice},prev)=>{
+    if(!notice||notice===prev.notice||notice.key.startsWith('mobile.outbox.toast.'))return;
+    const error=t(notice.key,notice.params);
+    set({error,errorType:notice.key.startsWith('transferLimit.')?'warning':'error',errorTypeFor:error});
+  });
+}
 /** Asks the engine to check each folder on screen, under the name its account has for it. */
 const refreshPages=()=>Promise.all(pages.map(p=>rpc('mobile.sync.refresh',{accountId:p.account.id,folder:p.folder})));
 async function loadMore(first=false){
@@ -473,6 +482,7 @@ export async function connectPhone(){
   watchConnection();
   phone.setState({appState:reportScreen});
   showUnsent();
+  showNotices();
   followRefreshInterval();
   window.addEventListener('aria-phone-compose',()=>{if(pages.some(isDrafts))void refresh();void phone.getState().loadOutbox()});
   window.addEventListener('aria-phone-error',e=>fail(new Error(e.detail)));
