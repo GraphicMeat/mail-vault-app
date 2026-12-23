@@ -1,4 +1,5 @@
 import { retainSelectionSnapshots } from '../headerIdentity.js';
+import { READER_CLOSED } from '../../stores/slices/readerThread';
 // ── Snooze ──
 //
 // A snooze is the app's own move into the account's Snoozed folder — through
@@ -134,7 +135,7 @@ export async function snoozeEmails(keys, wakeAt) {
       useMailStore.setState({
         selectedEmailIds: new Set([...(live.selectedEmailIds || [])].filter(k => !held.has(k))),
         selectedEmailSnapshots: retainSelectionSnapshots(live.selectedEmailSnapshots, [...(live.selectedEmailIds || [])].filter(k => !held.has(k))),
-        ...(held.has(live.selectedEmailId) ? { selectedEmailId: null, selectedEmail: null, selectedEmailSource: null, selectedThread: null } : {}),
+        ...(held.has(live.selectedEmailId) ? READER_CLOSED : {}),
       });
     }
     if (created.length) {

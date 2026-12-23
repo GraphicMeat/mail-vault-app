@@ -50,7 +50,7 @@
 //
 // This module imports no store, so every store can import it.
 
-import { emailScopeKey } from './slices/unifiedHelpers';
+import { emailScopeKey, selectionKey } from './slices/unifiedHelpers';
 
 const containers = new Map();
 let mailStore = null;
@@ -95,6 +95,13 @@ export function resolvePool(state = mailStore?.getState()) {
     for (const row of container.rows(own) || []) if (row) pool.push(row);
   }
   return pool;
+}
+
+/// The open message: the reader's copy, or its list row while the body is still
+/// on the way. For what acts on a message without needing its body.
+export function openMessage(state = mailStore?.getState()) {
+  if (state.selectedEmail || state.selectedEmailId == null) return state.selectedEmail ?? null;
+  return resolvePool(state).find(row => selectionKey(row, state) === state.selectedEmailId) ?? null;
 }
 
 /// `rows` as a Map from `keyOf(row)`, the first row of a key winning.

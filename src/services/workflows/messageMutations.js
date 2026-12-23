@@ -11,7 +11,7 @@ import { isGraphAccount } from '../graphConfig';
 import { isJmapAccount } from '../providerKind';
 import { resolveGraphMessageId } from '../cacheManager';
 import { _resolveUnifiedContext, requireUnifiedContext, _selKey, _parseSelKey, spansMailboxes, resolveEmailLocation, emailKey, emailScopeKey, sameMessage, rowIdentity, selectionKey, nextAfterRemoval, afterDeleteRule, viewId, vaultKey, vaultKeys } from '../../stores/slices/unifiedHelpers';
-import { pruneSelectedThread } from '../../stores/slices/readerThread';
+import { pruneSelectedThread, READER_CLOSED } from '../../stores/slices/readerThread';
 import { filterUnread, isUnread } from '../../utils/emailParser';
 import { visibleMail } from '../../utils/visibleMail';
 import { isLocalMailbox } from './mailboxTree';
@@ -753,14 +753,14 @@ async function _publishRemoval(useMailStore, { accountId, mailbox, uids }) {
       savedEmailIds: nextSavedEmailIds,
       archivedEmailIds,
       localEmails: nextLocalEmails,
-      ...(readerStillNames ? { selectedEmailId: null, selectedEmail: null, selectedEmailSource: null, selectedThread: null } : {}),
+      ...(readerStillNames ? READER_CLOSED : {}),
     });
     get().updateSortedEmails();
     return;
   }
 
   if (readerStillNames) {
-    useMailStore.setState({ selectedEmailId: null, selectedEmail: null, selectedEmailSource: null, selectedThread: null });
+    useMailStore.setState(READER_CLOSED);
   }
 }
 
@@ -806,7 +806,6 @@ export function openAfterDelete(state, isOpenRow, isRemoved) {
 //
 // A target is `{ accountId, mailbox, uid }`, and a row is matched by where it
 // lives, never by its bare uid — the same key the tombstone filter uses.
-const READER_CLOSED = { selectedEmailId: null, selectedEmail: null, selectedEmailSource: null, selectedThread: null };
 const _targetId = ({ accountId, mailbox, uid }) => `${accountId}|${mailbox}|${uid}`;
 // A row whose location cannot be resolved has no id, and so is no target's row:
 // it used to be read as an INBOX row of its own account.

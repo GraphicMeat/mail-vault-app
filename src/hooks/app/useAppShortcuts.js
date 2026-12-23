@@ -3,6 +3,7 @@ import { currentListView } from '../../stores/viewStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useMailStore } from '../../stores/mailStore';
 import { selectionKey, stepThroughList, viewId } from '../../stores/slices/unifiedHelpers';
+import { openMessage } from '../../stores/messageRows';
 import { filterUnread } from '../../utils/emailParser';
 import { visibleMail, visibleExplorer } from '../../utils/visibleMail';
 import { useKeyboardShortcuts } from '../useKeyboardShortcuts';
@@ -75,7 +76,7 @@ export function useAppShortcuts({ setComposeState, composeState, insightsOpen, n
     // The open message's own row knows where it lives; the id alone does not
     // once the list spans mailboxes.
     archive: () => {
-      const email = useMailStore.getState().selectedEmail;
+      const email = openMessage(useMailStore.getState());
       if (email) useMailStore.getState().saveEmailsLocally([email]);
     },
     delete: () => {

@@ -2,6 +2,7 @@ import React from 'react';
 import { Sparkles } from 'lucide-react';
 import { useT } from '../i18n/index.js';
 import { useMailStore } from '../stores/mailStore';
+import { READER_CLOSED } from '../stores/slices/readerThread';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey, leaveLesson, collapseTips, tipThreadTarget, tipThreadMembers, topAccountId } from '../stores/lifecycleStore';
 import { formatEmailDate } from '../utils/dateFormat';
@@ -21,7 +22,7 @@ export function openLifecycleRow(shown) {
   const row = shown.threadIds ? tipThreadTarget(useLifecycleStore.getState().rows) || shown : shown;
   const go = () => {
     // The reader shows one thing: leave the selected email so the note replaces it.
-    useMailStore.setState({ selectedEmailId: null, selectedEmail: null, selectedEmailSource: null, selectedThread: null });
+    useMailStore.setState(READER_CLOSED);
     useLifecycleStore.getState().open(row.id);
   };
   if (useLifecycleStore.getState().openId === row.id) go();

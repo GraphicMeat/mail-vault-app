@@ -4,6 +4,7 @@ import { useSettingsStore } from './settingsStore';
 import { showsFollowUps } from './followUpStore';
 import { IS_APPSTORE_BUILD } from '../utils/buildFlags';
 import { TIPS, TIPS_READY, tipForRow } from '../data/tips.js';
+import { READER_CLOSED } from './slices/readerThread';
 
 /**
  * In-app lifecycle messages: short notes from MailVault about Premium, pinned
@@ -201,7 +202,7 @@ export const useLifecycleStore = create((set, get) => ({
     set({ rows, peek: null });
     // Loaded late: mailStore reaches for `window` as it loads, and this store loads without one too.
     const { useMailStore } = await import('./mailStore');
-    useMailStore.setState({ selectedEmailId: null, selectedEmail: null, selectedEmailSource: null, selectedThread: null });
+    useMailStore.setState(READER_CLOSED);
     get().open(res.id);
   },
 

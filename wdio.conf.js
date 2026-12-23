@@ -172,6 +172,8 @@ let MOCK_ACCOUNTS = [
     abdMailboxes: [
       { name: 'AbdBackup', count: 3, subjectPrefix: 'ABD job backup', uidStart: 9701 },
       { name: 'AbdArchive', count: 2, subjectPrefix: 'ABD job archive', uidStart: 9751 },
+      // connected-delete-while-loading's own folder: 9761's body takes 12 s.
+      { name: 'SlowOpen', count: 2, subjectPrefix: 'Slow open', uidStart: 9761 },
     ],
     // connected-blitz-surfaces and connected-blitz-preview read this folder:
     // uids 9801 to 9905, nothing else uses the range. Only wdio.blitz.conf.js
@@ -183,6 +185,7 @@ let MOCK_ACCOUNTS = [
     faults: [
       ...bodyFetchDropsAlways(9301),
       ...slowBodyFetch(9702, 8000),
+      ...slowBodyFetch(9761, 12_000),
       // connected-sent-single-copy: one reply's Sent APPEND is stored only
       // after the client gave up on it, and answered after the old 30 s
       // compose listener. Scoped to that message by its Subject token.

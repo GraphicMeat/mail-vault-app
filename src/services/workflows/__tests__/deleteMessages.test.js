@@ -126,6 +126,7 @@ await import('../bindStoreActions');
 const { invalidateChatAndThreadCaches } = await import('../../../stores/slices/messageListSlice');
 const { deleteMessages, onDeleteQueueLanded, onDeleteQueueChanged, onDeleteQueueStatus, hideQueuedDeletes, __resetDeleteQueueForTests } = await import('../messageMutations');
 const { useSettingsStore } = await import('../../../stores/settingsStore');
+const { fetchEmailLight } = await import('../../api');
 
 // What the daemon answers for a group that landed whole.
 const landedAll = async ({ uids }) => ({
@@ -964,5 +965,60 @@ describe('the generation of the rows a delete was chosen from', () => {
 
     expect(mockSubmit).toHaveBeenCalledTimes(2);
     for (const [, options] of mockSubmit.mock.calls) expect(options).not.toHaveProperty('shownUidValidity');
+  });
+});
+
+// Delete pressed while the message's body is still on its way: the server may
+// take most of a minute to answer that fetch, and nothing of the delete waits
+// for it or is undone by it.
+describe('a delete while the body still loads', () => {
+  const opening = async (key) => {
+    const body = deferred();
+    fetchEmailLight.mockReturnValueOnce(body.promise);
+    const opened = useMailStore.getState().selectEmail(key);
+    await vi.waitFor(() => expect(fetchEmailLight).toHaveBeenCalled());
+    expect(useMailStore.getState().loadingEmail).toBe(true);
+    return { body, opened };
+  };
+
+  it.each([
+    ['deleteEmailFromServer', () => useMailStore.getState().deleteEmailFromServer(7)],
+    ['the selection', () => {
+      useMailStore.setState({ selectedEmailIds: new Set([7]) });
+      return useMailStore.getState().deleteSelectedFromServer();
+    }],
+  ])('by %s: the row goes at once and the late body reopens nothing', async (_, run) => {
+    prime({ emails: [row(7), row(8)] });
+    const { body, opened } = await opening(7);
+    const server = deferred();
+    mockSubmit.mockReturnValue(server.promise);
+
+    const deleted = run();
+    // Neither the body nor the delete has answered.
+    await vi.waitFor(() => expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([8]));
+    expect(useMailStore.getState().selectedEmailId).toBeNull();
+    expect(useMailStore.getState().loadingEmail).toBe(false);
+
+    body.resolve({ ...row(7), html: '<p>late</p>' });
+    await opened;
+    expect(useMailStore.getState().selectedEmail).toBeNull();
+
+    server.resolve(await landedAll({ uids: [7] }));
+    await deleted;
+    expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([8]);
+  });
+
+  it('a body that fails late puts no error and no message in the closed reader', async () => {
+    prime({ emails: [row(7), row(8)] });
+    const failing = {};
+    fetchEmailLight.mockReturnValueOnce(new Promise((_, reject) => { failing.reject = reject; }));
+    const opened = useMailStore.getState().selectEmail(7);
+    await vi.waitFor(() => expect(fetchEmailLight).toHaveBeenCalled());
+    await useMailStore.getState().deleteEmailFromServer(7);
+
+    failing.reject(new Error('Server cannot read that message'));
+    await opened;
+    expect(useMailStore.getState().selectedEmail).toBeNull();
+    expect(useMailStore.getState().error).toBeNull();
   });
 });

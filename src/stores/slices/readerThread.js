@@ -1,6 +1,12 @@
 import { rowIdentity, selectionKey } from './unifiedHelpers';
 import { normalizeMessageId } from '../../utils/emailParser';
 
+/** The reader with nothing in it. `loadingEmail` too: the message may be closed while its body is
+ *  still on the way, and a spinner left standing would be the whole pane. */
+export const READER_CLOSED = Object.freeze({
+  selectedEmailId: null, selectedEmail: null, selectedEmailSource: null, selectedThread: null, loadingEmail: false,
+});
+
 /** Open the conversation when a reply to the single message joins the list. */
 export function promoteOpenEmail(state, threads) {
   const follow = state.followReply;

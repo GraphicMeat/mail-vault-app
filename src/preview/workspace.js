@@ -35,6 +35,7 @@ const lookup=key=>[...allRows(),current().selectedEmail].find(row=>row&&keyOf(ro
 // `asked`: when the server was asked for the folders on screen; 0 = not yet (they were just opened).
 let navigation=0,selection=0,query=0,pages=[],asked=0;
 let readTimer;
+const PREVIEW_AFTER_MS=150;
 function cancel(){selection++;clearTimeout(readTimer)}
 /** A folder no pass has fetched (`synced`), and the pass asked for it has not ended: its mail is on
  *  the way, so an empty list says loading, never "no emails". */
@@ -199,6 +200,11 @@ async function showFound(rows){
   showArchived();
   current().updateSortedEmails();
 }
+/** The list from the rows already read, for a change that must not wait for the engine. */
+function repaint(){
+  publish(pages.flatMap(p=>p.rows).sort((a,b)=>b.dateMs-a.dateMs));
+  set({sentEmails:current().sentEmails.filter(notWaiting)});
+}
 function refresh(){
   const {activeAccountId,activeMailbox,unifiedInbox,unifiedGroup}=current();
   return navigate(activeAccountId,activeMailbox,unifiedInbox,unifiedGroup,true);
@@ -247,8 +253,10 @@ async function apply(groups,kind,target){
 }
 // A delete or move waits here while its Undo toast shows, its rows (`hidden`) already off the list:
 // in the other folder a message has another uid, so once sent there is nothing to take back. One at
-// a time; the next one, leaving the app or removing an account sends it at once.
+// a time; the next one, leaving the app or removing an account sends it at once. `sending` ends when
+// every one sent so far has: the next delete does not wait for it.
 let waiting=null;
+let sending=Promise.resolve();
 const hidden=new Set();
 const notWaiting=r=>!hidden.has(rowId(r._accountId,r._mailbox,r.uid));
 function hold(groups,kind,target,count){
@@ -267,14 +275,25 @@ function hold(groups,kind,target,count){
     }});
   mine.undoId=current().undo?.id;
 }
-async function sendWaiting(){
+function sendWaiting(){
   const held=waiting;
-  if(!held)return;
-  waiting=null;
-  clearTimeout(held.timer);
-  if(current().undo?.id===held.undoId)current().clearUndo();
+  if(held){
+    waiting=null;
+    clearTimeout(held.timer);
+    if(current().undo?.id===held.undoId)current().clearUndo();
+    sending=sending.then(()=>send(held)).catch(fail);
+  }
+  return sending;
+}
+async function send(held){
   let refused;
   try{await apply(held.groups,held.kind,held.target)}catch(error){refused=error}
+  // Gone from the rows read before too, or a repaint ahead of the refresh would show them again.
+  const gone=new Set(held.ids);
+  if(!refused)pages=pages.map(p=>{
+    const rows=p.rows.filter(r=>!gone.has(rowId(r._accountId,r._mailbox,r.uid)));
+    return {...p,rows,total:p.total-(p.rows.length-rows.length)};
+  });
   held.ids.forEach(id=>hidden.delete(id));
   await refresh();
   if(refused)fail(refused);
@@ -295,12 +314,13 @@ async function act(rows,kind,target,{clearSelection=true}={}){
   }
   const places=[...groups.values()];
   try{
-    if(kind==='delete'||kind==='move')while(waiting)await sendWaiting();
+    if(kind==='delete'||kind==='move')void sendWaiting();
     if(rows.length&&(kind==='move'||kind==='delete'&&!places.some(inTrash)))hold(places,kind,target,rows.length);
     else await apply(places,kind,target);
     if(kind==='delete'||kind==='purge')afterDelete(rows);
     if(kind==='move'&&rows.some(r=>keyOf(r)===current().selectedEmailId))current().closeEmail();
     if(clearSelection)current().clearSelection();
+    if(kind==='delete'||kind==='move')repaint();
   }finally{await refresh()}
 }
 // The Notes board deletes each copy of a note by its place, all in one go: one delete, one Undo.
@@ -336,6 +356,11 @@ async function selectEmail(key,source,mailbox,location,clicked){
   }
   set({selectedEmailId:keyOf(row),selectedEmail:row,selectedThread:null,loadingEmail:true,
     lastSelectedAccountId:row._accountId,selectedEmailSource:row.source||'server'});
+  // The preview stands in while the body downloads, as on the desktop (selectEmail.js): the message is
+  // on screen with its actions. One already on the phone answers sooner than that.
+  if(row.previewText)setTimeout(()=>{
+    if(token===selection&&current().loadingEmail)set({selectedEmail:{...row,text:row.previewText,_bodyLoading:true},loadingEmail:false});
+  },PREVIEW_AFTER_MS);
   try{
     const message=await body(row._accountId,row._mailbox,row.uid);
     if(token!==selection)return false;

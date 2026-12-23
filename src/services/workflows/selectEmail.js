@@ -300,7 +300,10 @@ async function _selectExplicitEmail(uid, source, mailboxOverride, location) {
   const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
   const openedView = get();
+  let shown = false;
+  // Closed meanwhile (deleted, moved, snoozed): what still arrives is nobody's.
   const isCurrent = () => generation === _insightsSelectionGeneration
+    && !(shown && get().selectedEmailId == null)
     && get().activeAccountId === openedView.activeAccountId
     && get().activeMailbox === openedView.activeMailbox
     && get().mailboxScope === openedView.mailboxScope;
@@ -325,6 +328,7 @@ async function _selectExplicitEmail(uid, source, mailboxOverride, location) {
   const publish = patch => { if (isCurrent()) useMailStore.setState(patch); };
   publish({ selectedThread: null, selectedEmailId, selectedEmail: null, loadingEmail: true, readerAnchor: null,
     selectedEmailSource: source, lastSelectedAccountId: accountId, error: null });
+  shown = true;
   try {
     if (!localOnly && header.uidValidity != null) {
       const meta = await db.getEmailHeadersMeta(accountId, mailbox);
@@ -422,7 +426,10 @@ export async function selectEmail(uid, source = 'server', mailboxOverride = null
   const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
   const openedView = get();
+  let shown = false;
+  // Closed meanwhile (deleted, moved, snoozed): what still arrives is nobody's.
   const isCurrent = () => generation === _insightsSelectionGeneration
+    && !(shown && get().selectedEmailId == null)
     && get().activeAccountId === openedView.activeAccountId
     && get().activeMailbox === openedView.activeMailbox
     && get().mailboxScope === openedView.mailboxScope;
@@ -556,6 +563,7 @@ export async function selectEmail(uid, source = 'server', mailboxOverride = null
   // fix; this is the click path agreeing with it.
   const selectedEmailId = selectionKey({ _accountId: accountId, _mailbox: mailbox, uid: realUid }, get());
   publish({ selectedThread: null, selectedEmailId, loadingEmail: true, selectedEmail: null, selectedEmailSource: source, lastSelectedAccountId: accountId });
+  shown = true;
 
   try {
     let email;

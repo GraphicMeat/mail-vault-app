@@ -53,6 +53,7 @@ import { remoteAllowed, scanForFrame, scanHead, refusalHead, getCachedTrackers, 
 import { ExternalContentBar } from './email/ExternalContentBar';
 import { recordTrackerSummary, recordLinkAlert } from '../services/rowVerdicts';
 import { emailScopeKey, selectionKey, resolveEmailLocation, inLocalFolder, vaultHas } from '../stores/slices/unifiedHelpers';
+import { openMessage } from '../stores/messageRows';
 import { isRowArchived, withArchivedState } from '../utils/quickActionFacts';
 import { viewportShift } from '../hooks/useViewportShift';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -103,7 +104,8 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
   const selectedEmailSource = useSelectionStore(s => s.selectedEmailSource);
   const selectedThread = useSelectionStore(s => s.selectedThread);
   const threadFocusKey = useSelectionStore(s => s.threadFocusKey);
-  const loadingEmail = useSelectionStore(s => s.loadingEmail);
+  // Only while a message is open: a folder switched mid-load leaves no spinner.
+  const loadingEmail = useSelectionStore(s => s.loadingEmail && s.selectedEmailId != null);
   const savedEmailIds = useMessageListStore(s => s.savedEmailIds);
   const archivedEmailIds = useMessageListStore(s => s.archivedEmailIds);
   const saveEmailsLocally = useSelectionStore(s => s.saveEmailsLocally);
@@ -384,13 +386,15 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
   };
 
   useDeleteShortcut('message', () => {
-    if (!selectedEmail || loadingEmail) return false;
-    if (selectedEmail.source === 'local-only' || selectedEmail._origin === 'local-only') {
-      handleRemoveLocal(selectedEmail);
-    } else if (deletesEverywhere(useSettingsStore.getState().deleteAction, { localFolder: inLocalFolder(selectedEmail, useMailStore.getState()) })) {
-      handleDeleteEverywhere(selectedEmail);
+    // Its row is enough: a delete never waits for the body.
+    const open = openMessage(useMailStore.getState());
+    if (!open) return false;
+    if (open.source === 'local-only' || open._origin === 'local-only') {
+      handleRemoveLocal(open);
+    } else if (deletesEverywhere(useSettingsStore.getState().deleteAction, { localFolder: inLocalFolder(open, useMailStore.getState()) })) {
+      handleDeleteEverywhere(open);
     } else {
-      handleDelete(selectedEmail);
+      handleDelete(open);
     }
     return true;
   });
@@ -737,8 +741,12 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
     );
   }
 
+  // One place in both branches below, so a confirmation raised over the loader
+  // is the same one when the body arrives under it.
+  const confirmDelete = <DeleteConfirmModal {...deleteConfirmation.modalProps} />;
+
   if (loadingEmail) {
-    return (
+    return (<>
       <div
         data-testid="email-viewer-loading"
         role="status"
@@ -763,10 +771,11 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
         </svg>
         <p className="text-sm text-mail-text-muted">{t('viewer.loadingMessage')}</p>
       </div>
-    );
+      {confirmDelete}
+    </>);
   }
 
-  return (
+  return (<>
     <div className="email-reader flex-1 flex flex-col bg-mail-bg overflow-hidden min-h-0 min-w-0 h-full relative">
       <ReadDelayProgress />
       {/* Drag region: this strip and the subject band under it (`deep`: its text too; its buttons stay buttons). */}
@@ -1057,11 +1066,10 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
         })()}
       </div>
 
-      <DeleteConfirmModal {...deleteConfirmation.modalProps} />
-
       <LinkSafetyModal {...linkSafetyModal} />
     </div>
-  );
+    {confirmDelete}
+  </>);
 }
 
 export const EmailViewer = memo(EmailViewerComponent);

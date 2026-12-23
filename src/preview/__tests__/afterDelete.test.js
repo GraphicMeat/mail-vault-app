@@ -25,6 +25,8 @@ let fail;
 let applied = [];
 let noBody = null;
 let gone = null;
+// Holds the engine's answers to a method until released: `{ [method]: promise }`.
+let stalled = {};
 
 // Use the production phone bindings, including the native refresh that follows
 // a delete. Only the engine controls which rows come back on the next page.
@@ -34,6 +36,7 @@ beforeAll(async () => {
   window.__TAURI__.core.invoke = async (command, args) => {
     if (command === 'daemon_rpc') {
       const { method, params } = args;
+      await stalled[method];
       if (method === 'mobile.message.body' && params.uid === 4) return {
         html: '<img src="cid:logo@x">', attachments: [{ section: '2', mime: 'image/png', contentId: '<logo@x>', size: 3 }],
       };
@@ -78,6 +81,7 @@ afterEach(() => {
   vi.useRealTimers();
   release?.();
   release = null;
+  stalled = {};
 });
 
 it('marks the newly opened message read without clearing a selection made during the delay', async () => {
@@ -274,4 +278,56 @@ it('deletes every copy of a note, and Undo keeps them all', async () => {
   await useNotesStore.getState().deleteCard(card);
   await toastEnds();
   expect(applied).toEqual([['delete', 'INBOX', [2]], ['delete', 'Sent', [9]]]);
+});
+
+// ── Nothing waits ── The row goes on the tap: not after the engine reads the list again, not after the
+// delete before it is sent, not after the open message's body.
+const stall = (method) => {
+  let resolve;
+  stalled[method] = new Promise((r) => { resolve = r; });
+  return () => { delete stalled[method]; resolve(); };
+};
+
+it.each([
+  ['delete', () => current().deleteEmailFromServer(key(2))],
+  ['move', () => current().moveEmails([key(2)], 'Work/Clients')],
+])('a %s takes the row off the list before the engine lists the folder again', async (_, run) => {
+  const answer = stall('mobile.messages.page');
+  const done = run();
+  await new Promise(r => setTimeout(r));
+  expect(uids()).toEqual([5, 4, 3, 1]);
+  expect(current().totalEmails).toBe(4);
+  answer();
+  await done;
+  expect(uids()).toEqual([5, 4, 3, 1]);
+});
+
+it('a second delete does not wait for the first to be sent, and neither row comes back', async () => {
+  await current().deleteEmailFromServer(key(2));
+  const answer = stall('mobile.actions.apply');
+  const done = current().deleteEmailFromServer(key(1));
+  await new Promise(r => setTimeout(r));
+  expect(uids()).toEqual([5, 4, 3]);
+  const seen = [];
+  const stop = mail.subscribe(s => seen.push(...s.emails.map(e => e.uid)));
+  answer();
+  await done;
+  await vi.waitFor(() => expect(applied).toEqual([['delete', 'INBOX', [2]]]));
+  await new Promise(r => setTimeout(r, 20));
+  stop();
+  expect(seen).not.toContain(2);
+  expect(seen).not.toContain(1);
+  expect(uids()).toEqual([5, 4, 3]);
+});
+
+it('shows the message with its preview while the body loads, so its Delete is there', async () => {
+  rows = rows.map(r => ({ ...r, snippet: 'First line' }));
+  await reloadAccounts();
+  const answer = stall('mobile.message.body');
+  const opened = current().selectEmail(key(2));
+  await vi.waitFor(() => expect(current().selectedEmail).toMatchObject({ uid: 2, text: 'First line', _bodyLoading: true }));
+  expect(current().loadingEmail).toBe(false);
+  answer();
+  await opened;
+  expect(current().selectedEmail._bodyLoading).toBeUndefined();
 });
