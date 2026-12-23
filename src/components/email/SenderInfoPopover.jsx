@@ -52,33 +52,29 @@ export const SenderInfoPopover = memo(function SenderInfoPopover({
     if (match) listName = match[1].trim();
   }
 
-  // Calculate position based on anchor rect, with viewport edge detection
+  // Under the anchor, or ending right above it when the window has more room there: anchored by its
+  // own edge, so no height is guessed. ui/Popover nudges it inside the window.
   const position = useMemo(() => {
     if (!anchorRect) return { top: 0, left: 0 };
-
-    const POPOVER_WIDTH = 280; // estimated
-    const POPOVER_HEIGHT = 200; // estimated
-    const MARGIN = 8;
-
-    let top = anchorRect.bottom + MARGIN;
-    let left = anchorRect.left;
-
-    // Flip above if would overflow bottom
-    if (top + POPOVER_HEIGHT > window.innerHeight) {
-      top = anchorRect.top - POPOVER_HEIGHT - MARGIN;
-    }
-
-    // Flip left if would overflow right
-    if (left + POPOVER_WIDTH > window.innerWidth) {
-      left = window.innerWidth - POPOVER_WIDTH - MARGIN;
-    }
-
-    // Clamp to viewport
-    if (left < MARGIN) left = MARGIN;
-    if (top < MARGIN) top = MARGIN;
-
-    return { top, left };
+    const GAP = 8;
+    const ROOM = 200; // enough under the anchor to stay there
+    const below = window.innerHeight - anchorRect.bottom;
+    return {
+      left: anchorRect.left,
+      ...(below >= ROOM + GAP || below >= anchorRect.top
+        ? { top: anchorRect.bottom + GAP }
+        : { bottom: window.innerHeight - anchorRect.top + GAP }),
+    };
   }, [anchorRect]);
+
+  // A fold, a rotation or a resized window moves the anchor from under it.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const close = () => closeRef.current?.();
+    window.addEventListener('resize', close);
+    return () => window.removeEventListener('resize', close);
+  }, []);
 
   // Focus trap: capture previous focus and focus popover on mount
   useEffect(() => {
@@ -98,7 +94,7 @@ export const SenderInfoPopover = memo(function SenderInfoPopover({
       ref={popoverRef}
       tabIndex={-1}
       className="min-w-[240px] max-w-[320px] outline-none"
-      style={{ top: position.top, left: position.left }}
+      style={position}
     >
         {/* Heading */}
         <div className="text-xs font-semibold text-mail-text mb-2">{t('email.senderPopover.senderDetails')}</div>

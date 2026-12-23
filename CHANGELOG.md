@@ -17,6 +17,7 @@
 - - iPhone: Unsubscribe in Settings unsubscribes; the button did nothing
 - - iPhone: pulling down a long mail list refreshes it
 - - iPhone: Settings lists (deleted emails, unsubscribe, network activity) fit the screen, with their buttons in reach
+- Sender details open right beside the avatar near the bottom of the screen, and close when you fold, turn or resize.
 - On an unfolded iPhone, Snooze, Send later and menus open at the side, the selection bar stays over the list without covering it, and Snooze has a Close button.
 - The server name fields no longer capitalize or guess words, and an empty password field shows no bullets.
 - Search opens with the cursor in its field, says it is still searching instead of "No results found", and its field no longer grows to two lines while it searches.
