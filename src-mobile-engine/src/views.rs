@@ -172,6 +172,11 @@ fn accounts(engine: &Engine) -> Result<Vec<ViewAccount>, RpcError> {
             let ids: Vec<String> = rows.iter().map(|(id, _)| id.clone()).collect();
             let own = crate::account_settings::own_addresses(c, &ids);
             let mut st = c.prepare_cached("SELECT path, special_use FROM folders WHERE account_id = ?1 AND special_use IS NOT NULL")?;
+            let mut hidden = c.prepare_cached(
+                "SELECT m.folder, m.uid FROM pending_actions p, json_each(p.uids_json) j
+                 JOIN messages m ON m.account_id = p.account_id AND m.folder = p.folder AND m.uid = j.value
+                 WHERE p.account_id = ?1 AND m.local_deleted = 1",
+            )?;
             let mut out = Vec::with_capacity(rows.len());
             for (id, email) in rows {
                 let mut aliases: Vec<String> = own["aliases"][&id].as_array().map(Vec::as_slice).unwrap_or_default().iter().filter_map(|a| a["address"].as_str().map(str::to_string)).collect();
@@ -183,7 +188,14 @@ fn accounts(engine: &Engine) -> Result<Vec<ViewAccount>, RpcError> {
                     let (path, use_) = found?;
                     special_use.entry(use_).or_insert(path);
                 }
-                out.push(ViewAccount { account_id: id, address: email, aliases, known_mailboxes: Vec::new(), special_use, ..ViewAccount::default() });
+                // Hidden from the lists the moment it is deleted or moved, while the index keeps it
+                // until the server has done it. Through the queue: `local_deleted` has no index.
+                let mut gone: HashMap<String, Vec<u32>> = HashMap::new();
+                for found in hidden.query_map([&id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?)))? {
+                    let (path, uid) = found?;
+                    gone.entry(path).or_default().push(uid);
+                }
+                out.push(ViewAccount { gone, account_id: id, address: email, aliases, known_mailboxes: Vec::new(), special_use, ..ViewAccount::default() });
             }
             Ok(out)
         })

@@ -427,3 +427,19 @@ fn the_unread_filter_finds_what_the_badge_counts() {
     assert_eq!(uids(&r).len() as u64, badge);
     assert!(eval(&e, json!({ "viewId": "v" }))["total"].as_u64().unwrap() > badge, "a read one the filter left out");
 }
+
+/// A message deleted on the phone is off its list before the server answers; the index holds it
+/// until then, and no view counts or shows it.
+#[test]
+fn a_message_deleted_here_leaves_the_view_and_its_badge_at_once() {
+    let (_tmp, e) = sample();
+    e.rpc("mobile.views.save", json!({ "view": { "id": "v", "name": "V", "icon": "tag", "position": 9, "builtin": null, "def": {} } })).unwrap();
+    let before = eval(&e, json!({ "viewId": "v", "onlyUnread": true }));
+    // No server to reach: the delete stays queued.
+    e.rpc("mobile.actions.apply", json!({ "accountId": "acc_a", "folder": "INBOX", "uids": [2], "kind": "delete" })).unwrap();
+    let after = eval(&e, json!({ "viewId": "v", "onlyUnread": true }));
+    let badge = e.rpc("mobile.views.counts", json!({})).unwrap()["unread"]["v"].clone();
+    assert_eq!(json!(uids(&after).len()), badge, "{after}");
+    assert_eq!(after["total"], badge);
+    assert_eq!(uids(&after).len() + 1, uids(&before).len());
+}
