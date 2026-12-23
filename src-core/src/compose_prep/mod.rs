@@ -196,7 +196,10 @@ enum ReplyMode {
     Forward,
 }
 fn addr(a: Option<&Address>) -> &str {
-    a.and_then(|a| a.address.as_deref()).filter(|a| *a != crate::imap::NO_SENDER).unwrap_or("")
+    a.filter(|a| !no_from(a)).and_then(|a| a.address.as_deref()).unwrap_or("")
+}
+fn no_from(a: &Address) -> bool {
+    crate::imap::is_missing_sender(a.name.as_deref(), a.address.as_deref().unwrap_or(""))
 }
 fn addresses(list: &Option<Vec<Address>>) -> Vec<String> {
     list.iter()
@@ -352,7 +355,7 @@ fn original_html(m: &Original, label: &str, date_label: &str) -> String {
             })
         });
     let from = match addr(h.from.as_ref()) {
-        "" if h.from.as_ref().is_some_and(|a| a.address.as_deref() == Some(crate::imap::NO_SENDER)) => String::new(),
+        "" if h.from.as_ref().is_some_and(no_from) => String::new(),
         address => format!(" &lt;{}&gt;", escape(address)),
     };
     // The catalog label is inserted verbatim in the source. Bodies remain untrusted

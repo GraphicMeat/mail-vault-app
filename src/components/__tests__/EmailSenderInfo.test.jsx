@@ -321,6 +321,12 @@ it('shows a mail without a From line as Unknown, with no address', () => {
   expect(document.body.textContent).not.toContain('unknown@unknown.com');
 });
 
+// Anybody can write the stand-in's address: only the whole stand-in hides it.
+it('shows the address of a sender who wrote the stand-in address under a name', () => {
+  render(<EmailSenderInfo email={{ ...EMAIL, from: { name: 'Swedbank', address: 'unknown@unknown.com' } }} variant="single" />);
+  expect(document.body.textContent).toContain('unknown@unknown.com');
+});
+
 it('dates a mail without a Date line by when it arrived', () => {
   render(<EmailSenderInfo email={{ ...EMAIL, date: null, internalDate: EMAIL.date }} variant="single" />);
   expect(document.body.textContent).toContain('Sep 2, 2026');

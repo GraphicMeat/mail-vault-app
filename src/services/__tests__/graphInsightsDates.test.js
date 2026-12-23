@@ -27,3 +27,15 @@ it('retains BCC correspondents in sent Graph messages', () => {
   const row = graphMessageToEmail({ bccRecipients: [{ emailAddress: { address: 'hidden@example.test', name: 'Hidden' } }] }, 17);
   expect(row.bcc).toEqual([{ address: 'hidden@example.test', name: 'Hidden' }]);
 });
+
+it('gives a message with no From the stand-in every parser gives it, in any language', async () => {
+  const { setLocale } = await import('../../i18n/index.js');
+  const { getSenderName, hasDistinctSenderName } = await import('../../utils/emailParser.js');
+  await setLocale('de');
+  try {
+    const row = graphMessageToEmail({}, 17);
+    expect(row.from).toEqual({ name: 'Unknown', address: 'unknown@unknown.com' });
+    expect(hasDistinctSenderName(row)).toBe(false);
+    expect(getSenderName(row)).toBe('Unbekannt');
+  } finally { await setLocale('en'); }
+});

@@ -95,7 +95,7 @@ export function graphFoldersToMailboxes(graphFolders) {
 export function graphMessageToEmail(graphMsg, uid) {
   const from = graphMsg.from
     ? { name: graphMsg.from.emailAddress?.name || null, address: graphMsg.from.emailAddress?.address || '' }
-    : { name: t('settings.cleanup.unknown'), address: 'unknown@unknown.com' };
+    : { name: 'Unknown', address: 'unknown@unknown.com' };
 
   const to = (graphMsg.toRecipients || []).map(r => ({
     name: r.emailAddress?.name || null,

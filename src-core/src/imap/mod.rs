@@ -285,6 +285,11 @@ pub struct EmailAddress {
 /// Stands in for a missing `From:`. Never somebody to write to.
 pub const NO_SENDER: &str = "unknown@unknown.com";
 
+/// Whether a sender is the stand-in, whole: anybody can write its address under a name of their own.
+pub fn is_missing_sender(name: Option<&str>, address: &str) -> bool {
+    address == NO_SENDER && name == Some("Unknown")
+}
+
 impl Default for EmailAddress {
     fn default() -> Self {
         Self {

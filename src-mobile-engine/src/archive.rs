@@ -736,9 +736,10 @@ fn found(path: &Path, file: String, folder: String) -> Option<Found> {
     let flags = parse_flags_from_filename(file.rsplit('/').next()?);
     let mail = mailvault_core::vault_eml::parse_eml_bytes_light(&raw, 0, flags).ok()?;
     // The parser's stand-in for no `From:`.
-    let from = match mail.from.address.as_str() {
-        "unknown@unknown.com" => EmailAddress { name: None, address: String::new() },
-        _ => EmailAddress { name: mail.from.name, address: mail.from.address },
+    let from = if mailvault_core::imap::is_missing_sender(mail.from.name.as_deref(), &mail.from.address) {
+        EmailAddress { name: None, address: String::new() }
+    } else {
+        EmailAddress { name: mail.from.name, address: mail.from.address }
     };
     let people = |l: Vec<mailvault_core::vault_eml::MaildirAddress>| l.into_iter().map(|a| EmailAddress { name: a.name, address: a.address }).collect::<Vec<_>>();
     let snippet = mailvault_core::vault_eml::preview_snippet(mail.text.as_deref(), mail.html.as_deref());

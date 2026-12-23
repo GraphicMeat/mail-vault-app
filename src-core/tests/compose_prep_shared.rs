@@ -98,3 +98,14 @@ fn a_mail_without_a_from_line_is_not_answered_to_the_stand_in_address() {
         assert!(!out.to_string().contains(mailvault_core::imap::NO_SENDER), "{mode}: {out}");
     }
 }
+
+#[test]
+fn a_sender_who_wrote_the_stand_in_address_under_a_name_is_quoted_with_it() {
+    // Only the whole stand-in means "no From": the address alone is anybody's to write.
+    let from = json!({"name": "Swedbank", "address": mailvault_core::imap::NO_SENDER});
+    for (mode, to) in [("reply", mailvault_core::imap::NO_SENDER), ("forward", "")] {
+        let out = reply_context(&request(mode, "x", "Re: x", json!({"from": from})), &ctx()).unwrap();
+        assert_eq!(out["to"], to, "{mode}");
+        assert!(out.to_string().contains("From: Swedbank &lt;unknown@unknown.com&gt;"), "{mode}: {out}");
+    }
+}

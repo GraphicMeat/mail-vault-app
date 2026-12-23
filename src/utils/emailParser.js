@@ -134,7 +134,7 @@ function addressDisplayName(addr) {
   let name = /^".*"$/.test(rawName) ? rawName.slice(1, -1) : rawName;
   name = name.replace(/\\"/g, '"').trim();
   const address = addr?.address || '';
-  if (!name && !address) return tr('settings.cleanup.unknown');
+  if ((!name && !address) || isMissingSender(addr)) return tr('settings.cleanup.unknown');
   if (!name) return address;
   // If name looks like an email address (contains @), use the local part from the actual address instead
   if (name.includes('@')) return address.split('@')[0] || name;
@@ -146,10 +146,13 @@ export function getSenderName(email) {
   return addressDisplayName(email?.from);
 }
 
-/** A sender whose address is worth showing beside the name. The second address is the parsers' stand-in for a missing From (`NO_SENDER` in src-core). */
+/** The parsers' stand-in for a missing From (`is_missing_sender` in src-core): the whole of it, since a sender can write either half. */
+const isMissingSender = (from) => from?.name === 'Unknown' && from.address === 'unknown@unknown.com';
+
+/** A sender whose address is worth showing beside the name. */
 export function hasDistinctSenderName(email) {
   const { name, address } = email?.from || {};
-  return !!name && name !== address && address !== 'unknown@unknown.com';
+  return !!name && name !== address && !isMissingSender(email.from);
 }
 
 /**
