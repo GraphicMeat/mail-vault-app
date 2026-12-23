@@ -19,6 +19,11 @@ it('spaces icon buttons 44pt apart outside a list row, and fills a scrolling str
   expect(read('src/ui/aria/sharedControls.css')).toMatch(/min-height: var\(--segment-height, 28px\)/);
 });
 
+it('makes every row of a pop-up list 44pt tall', () => {
+  // The choices of a select (Security in Add Account) stood 35pt high, each touching the next.
+  expect(touch).toMatch(/html :is\(\[role='option'\], \[role\^='menuitem'\]\):where\(\.review-popover \*\) \{ min-height: 44px; \}/);
+});
+
 it('pins no smaller button on a foldable', () => {
   const buttons = read('src/styles/fold.css').match(/(?:min-)?(?:width|height): \d+px/g)
     .map((rule) => Number(rule.match(/\d+/)[0])).filter((px) => px >= 30 && px < 44);

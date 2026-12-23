@@ -15,6 +15,8 @@
   html button:has(> svg:only-child):not(.mail-list button, .local-mail-label button, .view-query-key button) { min-width: 44px; }
   /* A sheet's header is dragged, never panned (mobile/gestures/useSheetDrag.js). */
   [data-mv-sheet-handle] { touch-action: none; }
+  /* Rows of a pop-up list touch each other: a ring would reach into the next one. */
+  html :is([role='option'], [role^='menuitem']):where(.review-popover *) { min-height: 44px; }
   /* A strip that scrolls sideways clips the ring: its buttons are as tall as the target. */
   html :is([role='toolbar'], [data-testid='editor-toolbar']) button { min-height: 44px; }
 }
