@@ -19,7 +19,7 @@ import { rowWindow, rowPosition } from './rowWindow';
 import { ChevronDown, ChevronRight, Cloud } from 'lucide-react';
 import { threadRowMembers, getSenderName } from '../../utils/emailParser';
 import { cleanPreviewText } from '../../utils/previewText';
-import { formatEmailDate } from '../../utils/dateFormat';
+import { formatEmailDate, formatRowDateTime } from '../../utils/dateFormat';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { useT } from '../../i18n';
 import { describeMessageState, StateGlyph, useBackedUp } from '../../components/email/MessageStateIcon';
@@ -76,6 +76,7 @@ function Cell({
   renderActions,
   itemProps,
   position,
+  showTime = false,
   sample = false,
 }) {
   const { email, thread, members, sender, subject, id } = row;
@@ -207,7 +208,7 @@ function Cell({
         count={thread?.messageCount}
         picked={editing && thread ? row.picked : null}
         attachment={members.some((m) => m.has_attachments)}
-        date={row.time ?? (email.date && formatEmailDate(new Date(email.date)))}
+        date={row.time ?? (email.date && (showTime ? formatRowDateTime : formatEmailDate)(new Date(email.date)))}
         disclosure={
           expandable && thread && !editing ? (
             <Button

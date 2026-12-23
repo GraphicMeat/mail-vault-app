@@ -21,7 +21,7 @@ import { RowQuickActions } from './RowQuickActions';
 import { useMenuAtPointer } from '../hooks/useMenuAtPointer';
 import { openEmailInWindow } from '../services/workflows/readerWindow';
 import { TagChips } from './TagChips';
-import { formatEmailDate, intlLocale, hour12For } from '../utils/dateFormat';
+import { formatEmailDate, formatRowDateTime, intlLocale, hour12For } from '../utils/dateFormat';
 import { useSnoozeStore, wakeAtFor } from '../stores/snoozeStore';
 import { ConnectedStateIcon, describeMessageState } from './email/MessageStateIcon';
 import { isRowArchived } from '../utils/quickActionFacts';
@@ -230,11 +230,11 @@ export function RowGutter({ stacked, threadSlot, disclosure = null, checked, onT
 
 // A snoozed message (it sits in Snoozed) shows when it comes back instead of
 // when it arrived.
-function RowDate({ email }) {
+function RowDate({ email, showTime }) {
   const t = useT();
   const timeFormat = useSettingsStore(s => s.timeFormat);
   const wakeAt = useSnoozeStore(s => wakeAtFor(s.rows, email._accountId || useMailStore.getState().activeAccountId, email.messageId));
-  if (wakeAt == null) return formatEmailDate(email.date);
+  if (wakeAt == null) return showTime ? formatRowDateTime(email.date) : formatEmailDate(email.date);
   const when = new Intl.DateTimeFormat(intlLocale(), { weekday: 'short', hour: 'numeric', minute: '2-digit', hour12: hour12For(timeFormat) }).format(wakeAt);
   return (
     <span data-testid="row-snoozed-until" title={t('snooze.until', { time: when })} className="inline-flex items-center gap-1">
@@ -268,7 +268,7 @@ function openRowInWindow(email, onSelect) {
 
 // `pinActions` shows the quick actions without a hover; `preview` and
 // `configOverride` pass through to them (Settings' sample rows).
-export const EmailRow = React.memo(function EmailRow({ rowId, email, isSelected, isRelated = false, onSelect, onToggleSelection, isChecked, style, actions, unifiedInbox, accountColors, menuOpen, onOpenMenu, onCloseMenu, onRequestDelete, onActionStart, isSaving, onStartSaving, onStopSaving, threadSlot = false, pinActions = false, preview = false, configOverride }) {
+export const EmailRow = React.memo(function EmailRow({ rowId, email, isSelected, isRelated = false, onSelect, onToggleSelection, isChecked, style, actions, unifiedInbox, accountColors, menuOpen, onOpenMenu, onCloseMenu, onRequestDelete, onActionStart, isSaving, onStartSaving, onStopSaving, threadSlot = false, showTime = false, pinActions = false, preview = false, configOverride }) {
   const t = useT();
   // Preview lines make this a row of several lines: its gutter stacks.
   const stacked = useRowPreviewLines() > 0;
@@ -377,7 +377,7 @@ export const EmailRow = React.memo(function EmailRow({ rowId, email, isSelected,
         <TagChips email={email} />
         <AttachmentGlyph email={email} size={14} />
         <span className="ml-auto text-xs text-mail-text-muted whitespace-nowrap flex-shrink-0">
-          <RowDate email={email} />
+          <RowDate email={email} showTime={showTime} />
         </span>
       </div>
       </WithSnippet>
@@ -391,7 +391,7 @@ export const EmailRow = React.memo(function EmailRow({ rowId, email, isSelected,
   );
 });
 
-export const CompactEmailRow = React.memo(function CompactEmailRow({ rowId, email, isSelected, isRelated = false, onSelect, onToggleSelection, isChecked, style, actions, unifiedInbox, accountColors, menuOpen, onOpenMenu, onCloseMenu, onRequestDelete, onActionStart, isSaving, onStartSaving, onStopSaving, threadSlot = false, pinActions = false, preview = false, configOverride }) {
+export const CompactEmailRow = React.memo(function CompactEmailRow({ rowId, email, isSelected, isRelated = false, onSelect, onToggleSelection, isChecked, style, actions, unifiedInbox, accountColors, menuOpen, onOpenMenu, onCloseMenu, onRequestDelete, onActionStart, isSaving, onStartSaving, onStopSaving, threadSlot = false, showTime = false, pinActions = false, preview = false, configOverride }) {
   const t = useT();
   const dense = useRowDense();
   // Scan results are cached per `accountId-mailbox-uid`; a bare uid would pull
@@ -469,7 +469,7 @@ export const CompactEmailRow = React.memo(function CompactEmailRow({ rowId, emai
           <LinkAlertIcon level={email._linkAlert} size={12} alerts={alerts} />
           <TrackerAlertIcon info={email._trackerInfo} blocked={trackerBlocking} size={12} />
           <span className="text-xs text-mail-text-muted whitespace-nowrap ml-auto">
-            <RowDate email={email} />
+            <RowDate email={email} showTime={showTime} />
           </span>
         </div>
         {/* Line 2: Subject + attachment. Nothing before the subject, so its

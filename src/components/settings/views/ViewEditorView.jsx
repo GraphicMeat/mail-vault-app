@@ -50,7 +50,7 @@ const TERM_PAGE = 20;
 /// it. The time range is four keys and one control, so one line.
 const CHANGE_LABELS = {
   name: 'views.name', icon: 'views.icon', query: 'views.filter.query', sender: 'views.filter.sender',
-  subject: 'compose.subject', to: 'common.to', excludeTerms: 'views.filter.query',
+  subject: 'compose.subject', to: 'views.filter.recipient', excludeTerms: 'views.filter.query',
   unread: 'views.filter.unread', starred: 'views.filter.starred', answered: 'views.filter.answered',
   hasAttachments: 'views.filter.attachments', toMe: 'views.filter.toMe', notFromMe: 'views.filter.notFromMe',
   accounts: 'views.filter.accounts', range: 'views.filter.within', withinDays: 'views.filter.within',
@@ -271,7 +271,7 @@ export function ViewEditorView({
   onSave, onDelete, onGuard, renderPreview, renderConfirm, errorText = cause => cause?.message || String(cause),
 }) {
   const t = useT();
-  const { Private } = useViewEnv();
+  const { Private, privateInputClass } = useViewEnv();
 
   const def = view.def || {};
   // A new view opens with its stand-in name as the placeholder, not the text:
@@ -282,11 +282,10 @@ export function ViewEditorView({
   const [groups, setGroups] = useState(() => parseGroups(def.query));
   const [queryInput, setQueryInput] = useState('');
   const [subject, setSubject] = useState(def.subject);
-  const [to, setTo] = useState(def.to);
+  const [to, setTo] = useState(def.to || '');
   const [excludedTerms, setExcludedTerms] = useState(def.excludeTerms || []);
   const searchRules = [
     ...(subject ? [[`subject:${subject}`, () => setSubject(null)]] : []),
-    ...(to ? [[`to:${to}`, () => setTo(null)]] : []),
     ...excludedTerms.map((term, i) => [`-${term}`, () => setExcludedTerms(terms => terms.filter((_, n) => n !== i))]),
   ];
   /// Senders in the query's notation: `acme || billing && stripe`. A sender
@@ -354,7 +353,7 @@ export function ViewEditorView({
   const editedDef = () => ({
     ...def,
     ...(def.subject && { subject }),
-    ...(def.to && { to }),
+    ...((def.to || to.trim()) && { to: to.trim() || null }),
     ...(def.excludeTerms && { excludeTerms: excludedTerms }),
     accounts: chosenAccounts,
     query: serializeQuery(addTyped(groups, queryInput)),
@@ -516,6 +515,12 @@ export function ViewEditorView({
       hint={t('views.sender.hint')} groups={senderGroups} setGroups={setSenderGroups} input={senderInput} setInput={setSenderInput}
       suggest={sendersFor} people privateTag={privateTag} />
 
+    <div className="view-choice-field">
+      <label htmlFor="view-recipient">{t('views.filter.recipient')}</label>
+      <input id="view-recipient" type="text" data-testid="view-recipient" value={to} className={privateInputClass} placeholder={t('views.recipient.placeholder')}
+        autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={event => setTo(event.target.value)} />
+    </div>
+
     {(allowedSenders.length > 0 || blockedSenders.length > 0 || blockedRecipients.length > 0 || keptOut.length > 0) && <div className="view-choice-field" data-testid="view-sender-rules">
       <span>{t('views.senderRules.title')}</span>
       <div className="view-query-groups">
@@ -608,6 +613,8 @@ export function ViewEditorView({
           onChange={event => setGroup(event.target.value)}>
           <option value="">{t('views.group.none')}</option>
           <option value="sender">{t('views.group.sender')}</option>
+          <option value="recipient">{t('views.group.recipient')}</option>
+          <option value="recipient:recent">{t('views.group.recipientRecent')}</option>
           <option value="date">{t('views.group.date')}</option>
           {schema.map(field => <option key={field.id} value={`field:${field.id}`}>{field.name}</option>)}
         </select>

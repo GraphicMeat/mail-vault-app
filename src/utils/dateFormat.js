@@ -58,6 +58,10 @@ export function formatDateTime(dateInput) {
   return `${datePart}, ${formatTime(date)}`;
 }
 
+/** A list row's date with its time, for a list that is not in date order. */
+export const formatRowDateTime = (dateInput) =>
+  [formatDateOnly(dateInput), formatTime(dateInput)].filter(Boolean).join(', ');
+
 /**
  * Format a date-only string (no time), respecting the dateFormat setting.
  * @param {Date|string|number} dateInput

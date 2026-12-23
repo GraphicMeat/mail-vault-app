@@ -116,6 +116,7 @@ vi.mock('../../services/db', async (importOriginal) => ({
 vi.mock('../../utils/dateFormat', () => ({
   formatEmailDate: (d) => String(d),
   formatDateOnly: (d) => String(d),
+  formatRowDateTime: (d) => `${d} with time`,
   formatMonthYear: (y, m) => `${y}-${m}`,
   // A real Intl formatter, not a stub: DateScrubber also calls
   // `.formatToParts()`, which a hand-rolled `{ format }` object lacks.
@@ -2217,13 +2218,13 @@ describe('select messages while a search is on', () => {
 describe('a saved view drives the grouping', () => {
   const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
 
-  const mount = async ({ def = null, fields = {}, byRow = {} } = {}) => {
+  const mount = async ({ def = null, fields = {}, byRow = {}, emails = makeEmails(2) } = {}) => {
     const { useMailStore } = await import('../../stores/mailStore');
     const { useSettingsStore } = await import('../../stores/settingsStore');
     const { useViewStore } = await import('../../stores/viewStore');
     const { useFieldStore } = await import('../../stores/fieldStore');
     useMailStore.setState({
-      sortedEmails: makeEmails(2), totalEmails: 2,
+      sortedEmails: emails, totalEmails: emails.length,
       activeMailbox: 'INBOX', activeAccountId: 'acc1',
       unreadOnly: false, selectedEmailIds: new Set(), selectedThread: null,
     });
@@ -2356,6 +2357,62 @@ describe('a saved view drives the grouping', () => {
     // The field's own name, which only the schema knows: without it the memo
     // fell back to ''.
     expect(groups[0].dataset.detail).toBe('Priority');
+  });
+
+  // Grouped by recipient a view is one list to read through: a heading per
+  // address, never the Explorer's folders and never the Senders tree, whatever
+  // the app's own list modes are.
+  describe('grouped by recipient', () => {
+    const to = (uid, address, day, extra = {}) => ({ ...makeEmails(1)[0], uid, subject: `Mail ${uid}`, flags: ['\\Seen'],
+      messageId: `<m${uid}@x.test>`, date: new Date(2024, 0, day, 14, 5).toISOString(), to: [{ address }], ...extra });
+    const MAIL = [
+      to(1, 'Tom@mine.test', 20), to(2, 'amazon@mine.test', 19, { flags: [] }), to(3, 'someone@else.test', 18),
+      to(4, 'tom@mine.test', 17),
+    ];
+    const mountMail = async (def, settings = {}) => {
+      const { useSettingsStore } = await import('../../stores/settingsStore');
+      const utils = await mount({ def, emails: MAIL });
+      act(() => useSettingsStore.setState(settings));
+      await settle();
+      return utils;
+    };
+    const heads = container => [...container.querySelectorAll('[data-testid="list-recipient-header"]')].map(n => n.dataset.recipient);
+    const subjects = container => [...container.querySelectorAll('[data-testid="email-row"]')].map(n => n.textContent.match(/Mail \d/)?.[0]);
+
+    it('heads each address A to Z, keeps its mail newest first, and puts mail to others last', async () => {
+      const { container } = await mountMail({ group: 'recipient', to: '@mine.test' }, { emailListView: 'explorer', emailListGrouping: 'sender' });
+      expect(container.querySelector('[data-testid="explorer-view"]')).toBeNull();
+      expect(container.querySelector('[data-testid="sender-group-row"]')).toBeNull();
+      expect(heads(container)).toEqual(['amazon@mine.test', 'tom@mine.test', '']);
+      expect(subjects(container)).toEqual(['Mail 2', 'Mail 1', 'Mail 4', 'Mail 3']);
+      expect(container.querySelector('[data-testid="view-reset-layout"]').disabled).toBe(true);
+    });
+
+    it('orders the addresses by their newest mail when the view says so', async () => {
+      const { container } = await mountMail({ group: 'recipient:recent', to: '@mine.test' });
+      expect(heads(container)).toEqual(['tom@mine.test', 'amazon@mine.test', '']);
+    });
+
+    it('says when each message arrived, date and time', async () => {
+      const { container } = await mountMail({ group: 'recipient', to: '@mine.test' });
+      expect(container.querySelector('[data-testid="email-row"]').textContent).toContain(`${MAIL[1].date} with time`);
+    });
+
+    it('offers no timeline: its rows are not in date order', async () => {
+      const { container } = await mountMail({ group: 'recipient', to: '@mine.test', showTimeline: true });
+      expect(heads(container)).toHaveLength(3);
+      expect(container.querySelector('[data-testid="timeline-toggle"]')).toBeNull();
+      expect(container.querySelector('[data-testid="list-month-header"]')).toBeNull();
+    });
+
+    it('groups the Explorer by recipient too, for a reader who switches to it', async () => {
+      const { container } = await mountMail({ group: 'recipient', to: '@mine.test' });
+      fireEvent.click(container.querySelector('[data-testid="mail-view-explorer"]'));
+      await settle();
+      expect([...container.querySelectorAll('[data-testid="explorer-group-row"]')].map(n => n.dataset.label))
+        .toEqual(['amazon@mine.test', 'tom@mine.test', '-']);
+      expect(container.querySelector('[data-testid="explorer-grouping"]').value).toBe('recipient');
+    });
   });
 
   // Both buttons were disabled while a grouped view was open: a saved view

@@ -8,6 +8,7 @@ import { useViewHideStore } from './viewHideStore';
 import { ownAddresses } from '../utils/ownAddresses';
 import { getAccountCacheMailboxes } from '../services/cacheManager';
 import { flattenMailboxes, resolveEmailLocation, rowIdentity, selectionKey, emailKey } from './slices/unifiedHelpers.js';
+import { groupsByRecipient } from '../utils/recipientGroups.js';
 import { normalizeSender } from '../utils/senderRules';
 import { appendTerms, parseGroups, serializeGroups } from '../utils/queryGroups';
 import { runAttachmentExport, startExportJob, viewExportKey } from '../services/attachmentExport';
@@ -21,11 +22,12 @@ export { viewLabel, viewFolderLabel } from '../utils/viewLabel.js';
 export const viewPresentationStamp = def => JSON.stringify([def?.group || null, !!def?.showTimeline]);
 
 /// How a saved view shows when nothing was changed for it. A view that saved
-/// no grouping follows the app's own list mode.
+/// no grouping follows the app's own list mode. By recipient is a list to read
+/// through under headings, not folders to open.
 export function viewDefaults(view, settings) {
   const def = view?.def || {};
   return {
-    listView: def.group ? 'explorer' : settings.emailListView,
+    listView: groupsByRecipient(def.group) ? 'list' : def.group ? 'explorer' : settings.emailListView,
     grouping: def.group || null,
     timeline: !!def.showTimeline,
   };

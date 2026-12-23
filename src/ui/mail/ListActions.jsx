@@ -22,6 +22,7 @@ export function ListHeaderActions({
   toggleUnreadOnly,
   timelineVisible,
   toggleTimelineVisible,
+  noTimeline,
   emailListGrouping,
   setEmailListGrouping,
   viewConfig,
@@ -77,6 +78,7 @@ export function ListHeaderActions({
             isExplorer,
             timelineVisible,
             toggleTimelineVisible,
+            noTimeline,
             emailListGrouping,
             setEmailListGrouping,
             viewConfig,
@@ -107,6 +109,7 @@ export function ListToolbar({
   toggleUnreadOnly,
   timelineVisible,
   toggleTimelineVisible,
+  noTimeline,
   emailListGrouping,
   setEmailListGrouping,
   viewConfig,
@@ -177,7 +180,7 @@ export function ListToolbar({
           <span className="mail-toolbar-label">{t('workspace.senders')}</span>
         </ControlToggle>
       )}
-      {!isExplorer && emailListGrouping === 'chronological' && (
+      {!isExplorer && !noTimeline && emailListGrouping === 'chronological' && (
         <TimelineToggle on={timelineVisible} onToggle={toggleTimelineVisible} />
       )}
       {/* Every mode: the hide filters the folder's rows, which the explorer

@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { setLocale } from '../../i18n/index.js';
-import { formatDateOnly } from '../dateFormat.js';
+import { formatDateOnly, formatRowDateTime, formatTime } from '../dateFormat.js';
 
 afterEach(async () => { await setLocale('en'); vi.unstubAllGlobals(); });
 
@@ -31,6 +31,11 @@ describe('dateFormat follows the app language', () => {
     await setLocale('de'); const de = only();
     await setLocale('ja'); const ja = only();
     expect(new Set([en, de, ja]).size).toBe(3);
+  });
+
+  it('puts the time after the date on a row that shows both', () => {
+    expect(formatRowDateTime(JAN_5)).toBe(`${formatDateOnly(JAN_5)}, ${formatTime(JAN_5)}`);
+    expect(formatRowDateTime('no date')).toBe('');
   });
 
   it('does not throw when navigator.language is the POSIX "C" locale', () => {

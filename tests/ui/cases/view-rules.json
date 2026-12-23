@@ -1,7 +1,7 @@
 {
-  "title": "Remove a saved search rule",
+  "title": "Remove a saved search rule and group by recipient",
   "covers": {
-    "src/components/settings/views/ViewEditorView.jsx": "49-a8b9f4a5ae1877b515b0"
+    "src/components/settings/views/ViewEditorView.jsx": "52-664f2446cfec94b5c722"
   },
   "desktop": {
     "route": "settings=views&action=saved-rules",
@@ -13,12 +13,33 @@
       {
         "selector": "[data-testid=view-search-rules] .view-query-key:has-text(\"subject:Statement\") button",
         "action": "click"
+      },
+      {
+        "selector": "[data-testid=view-recipient]",
+        "action": "fill",
+        "value": "@primecut.studio"
+      },
+      {
+        "selector": "[data-testid=view-group]",
+        "action": "click"
+      },
+      {
+        "selector": "[role=option]:has-text(\"Recipient (A to Z)\")",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=view-editor-form] button[type=submit]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=views-row-demo-invoices]",
+        "action": "click"
       }
     ],
     "expect": {
-      "selector": "[data-testid=view-search-rules]",
-      "state": "text",
-      "value": "-void"
+      "selector": "[data-testid=view-editor-form]:not(:has(.view-query-key:has-text(\"subject:Statement\"))):has([data-testid=view-group]:has-text(\"Recipient (A to Z)\")) [data-testid=view-recipient]",
+      "state": "value",
+      "value": "@primecut.studio"
     }
   },
   "mobile": {
@@ -31,12 +52,33 @@
       {
         "selector": "[data-testid=view-search-rules] .view-query-key:has-text(\"subject:Statement\") button",
         "action": "click"
+      },
+      {
+        "selector": "[data-testid=view-recipient]",
+        "action": "fill",
+        "value": "@primecut.studio"
+      },
+      {
+        "selector": "[data-testid=view-group]",
+        "action": "click"
+      },
+      {
+        "selector": "[role=option]:has-text(\"Recipient (A to Z)\")",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=view-editor-form] button[type=submit]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=views-row-demo-invoices]",
+        "action": "click"
       }
     ],
     "expect": {
-      "selector": "[data-testid=view-search-rules]",
-      "state": "text",
-      "value": "-void"
+      "selector": "[data-testid=view-editor-form]:not(:has(.view-query-key:has-text(\"subject:Statement\"))):has([data-testid=view-group]:has-text(\"Recipient (A to Z)\")) [data-testid=view-recipient]",
+      "state": "value",
+      "value": "@primecut.studio"
     }
   }
 }

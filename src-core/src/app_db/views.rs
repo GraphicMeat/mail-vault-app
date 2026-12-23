@@ -77,7 +77,8 @@ pub struct ViewDef {
     /// Custom field conditions a message must satisfy, all of them. Combined
     /// with `tags` as an AND: a view narrows, it never piles up.
     pub fields: Vec<crate::app_db::fields::FieldFilter>,
-    /// `null`, `sender`, `date`, `tag` or `field:<id>`.
+    /// `null`, `sender`, `date`, `tag`, `field:<id>`, or by the address the mail
+    /// was sent to: `recipient` (A to Z) or `recipient:recent` (newest mail first).
     pub group: Option<String>,
     /// `date`, `sender` or `subject`.
     pub sort: Option<String>,

@@ -12,9 +12,8 @@ import { useAccountStore } from '../stores/accountStore';
 import { useMessageListStore } from '../stores/messageListStore';
 import { useSelectionStore } from '../stores/selectionStore';
 import { useSyncStore } from '../stores/syncStore';
-import { selectionKey, emailScopeKey, resolveEmailLocation, viewOwnAddresses } from '../stores/slices/unifiedHelpers';
+import { selectionKey, emailScopeKey, viewOwnAddresses } from '../stores/slices/unifiedHelpers';
 import { mergesSentIntoThreads } from '../utils/sentFolder';
-import { useFieldStore, fieldRowKey } from '../stores/fieldStore';
 import { useUiStore } from '../stores/uiStore';
 import { FolderTabs } from './FolderTabs';
 import { EmailListSkeleton } from './EmailListSkeleton';
@@ -36,6 +35,9 @@ import { SearchBar } from './SearchBar';
 import { ExplorerView } from './ExplorerView';
 import { ViewUnavailableState } from './ViewUnavailableState';
 import { LEGEND_ENTRIES } from './email/stateLegend.jsx';
+import { RecipientHeader } from './email/RecipientHeader';
+import { groupsByRecipient } from '../utils/recipientGroups';
+import { useRecipientGroups, useViewFieldGroup } from '../hooks/emailList/useViewGrouping';
 import { DateScrubber, MonthHeader, MONTH_HEADER_H, useDateScrubber, useMonthBuckets } from './email/DateScrubber';
 import { bucketAtIndex, firstRowOfMonth } from '../utils/dateBuckets';
 import {
@@ -252,10 +254,13 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const overrideView = patch => setViewOverride(activeView.id, viewPresentationStamp(activeView.def), patch,
     viewDefaults(activeView, { emailListView }));
 
+  const byRecipient = groupsByRecipient(activeView?.def?.group);
+  // A view grouped by recipient is that list, not the app's Senders.
+  const defaultGrouping = byRecipient ? 'chronological' : globalGrouping;
   const savedSenderOrder = activeView && viewOverrides?.[activeView.id];
   const emailListGrouping = (savedSenderOrder?.stamp === viewPresentationStamp(activeView?.def)
-    && savedSenderOrder?.listGrouping) || globalGrouping;
-  if (viewConfig && emailListGrouping !== globalGrouping) viewConfig.overridden = true;
+    && savedSenderOrder?.listGrouping) || defaultGrouping;
+  if (viewConfig && emailListGrouping !== defaultGrouping) viewConfig.overridden = true;
   const timelineVisible = viewConfig ? viewConfig.timeline : listTimelineVisible;
   const toggleTimelineVisible = () => {
     if (activeView) overrideView({ timeline: !timelineVisible });
@@ -276,40 +281,13 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     if (activeView) closeView();
     useSearchStore.getState().setSearchInList?.(true); setShowSearch(true);
   };
-  const fieldSchemas = useFieldStore(s => s.fields);
-  const fieldValues = useFieldStore(s => s.byRow);
-  // Grouping by a custom field: the value of a row, as the word to group it
-  // under. Subscribed, not read once — the view store fills this cache while
-  // the rows are being shown.
-  // From the saved grouping, not the one on screen: the explorer offers it as
-  // a choice even after the reader has browsed by something else.
-  const savedGrouping = activeView?.def?.group || null;
-  const viewFieldGroup = useMemo(() => {
-    const fieldId = savedGrouping?.startsWith('field:') ? savedGrouping.slice('field:'.length) : null;
-    if (!fieldId) return null;
-    const fieldIn = accountId => (fieldSchemas[accountId] || []).find(field => field.id === fieldId);
-    return {
-      value: savedGrouping,
-      label: fieldIn(activeAccountId)?.name || '',
-      valueOf: (email) => {
-        const location = resolveEmailLocation(email, useMailStore.getState());
-        if (!location) return null;
-        const raw = fieldValues[fieldRowKey(location.accountId, location.mailbox, email.uid)]?.[fieldId];
-        const field = fieldIn(location.accountId);
-        const labelOf = value => field?.options?.find(option => option.id === value)?.label || String(value);
-        if (Array.isArray(raw)) return raw.map(labelOf).join(', ') || null;
-        if (raw === true) return t('views.tristate.yes');
-        if (raw === null || raw === undefined || raw === '' || raw === false) return null;
-        return labelOf(raw);
-      },
-    };
-  }, [savedGrouping, fieldSchemas, fieldValues, activeAccountId, t]);
+  const viewFieldGroup = useViewFieldGroup(activeView?.def, activeAccountId);
   const explorerContext = useMemo(() => ({ activeAccountId, activeMailbox, viewMode, unifiedInbox, unifiedGroup, mailboxScope }),
     [activeAccountId, activeMailbox, viewMode, unifiedInbox, unifiedGroup, mailboxScope]);
 
   const setGlobalGrouping = useSettingsStore(s => s.setEmailListGrouping);
   const setEmailListGrouping = mode => activeView
-    ? setViewOverride(activeView.id, viewPresentationStamp(activeView.def), { listGrouping: mode }, { listGrouping: globalGrouping })
+    ? setViewOverride(activeView.id, viewPresentationStamp(activeView.def), { listGrouping: mode }, { listGrouping: defaultGrouping })
     : setGlobalGrouping(mode);
   const threadMode = useSettingsStore(s => s.threadMode);
   const emailRowHighlight = useSettingsStore(s => s.emailRowHighlight);
@@ -538,8 +516,10 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [isExplorer, searchActive, displayEmails, sentEmails, emailListGrouping, archivedSize, userAddress, mergesSent, activeMailbox, alertCount, unreadOnly, unreadKeep, selectedEmailId, extra]);
 
-  const { displayRowCache, emailKey, threadedDisplay } = useThreadedDisplay({ displayEmails, searchActive, deferredThreads, expandedThreads, threadMode, threadSortOrder, visibleOnly: !!ReviewMailList });
+  const { displayRowCache, emailKey, threadedDisplay: dateRows } = useThreadedDisplay({ displayEmails, searchActive, deferredThreads, expandedThreads, threadMode, threadSortOrder, visibleOnly: !!ReviewMailList });
 
+  const recipientGroups = useRecipientGroups(activeView?.def, dateRows, !isExplorer && emailListGrouping !== 'sender');
+  const threadedDisplay = recipientGroups?.rows || dateRows;
 
   const { rowKeyOf, isFreshRow } = useRowAppearance({ threadedDisplay, emailKey });
 
@@ -585,9 +565,9 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
 
   // Date scrubber (list mode only): a header band on each month's first row.
   // Heights change, indices do not — rows stay 1:1 with threadedDisplay.
-  const monthList = useMonthBuckets(threadedDisplay, !isExplorer && emailListGrouping !== 'sender');
+  const monthList = useMonthBuckets(threadedDisplay, !recipientGroups && !isExplorer && emailListGrouping !== 'sender');
   const showScrubber = timelineVisible && emailListGrouping === 'chronological' && monthList.length >= 2;
-  const monthHeaders = useMemo(() => (showScrubber ? firstRowOfMonth(monthList) : EMPTY_SET), [showScrubber, monthList]);
+  const monthHeaders = useMemo(() => recipientGroups?.heads || (showScrubber ? firstRowOfMonth(monthList) : EMPTY_SET), [recipientGroups, showScrubber, monthList]);
   // A saved view's timeline: every month header saves that month's
   // attachments, and the first header of each year that year's. Only a view
   // carries a definition the daemon can narrow to a month; a mailbox has none.
@@ -602,6 +582,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   ), [firstOfYear, timelineDownload]);
   const headerActions = hasViewDef && showScrubber ? monthActions : null;
   const monthHeaderAt = index => {
+    if (recipientGroups) return <RecipientHeader group={recipientGroups.heads.get(index)} />;
     const bucket = bucketAtIndex(monthList, index);
     return <MonthHeader bucket={bucket} actions={bucket && headerActions ? headerActions(bucket) : null} />;
   };
@@ -693,12 +674,12 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
             select={setEmailsSelected} openEmail={selectEmailRow} openThread={openThread}
             expandable={threadMode === 'expandable'} expanded={expandedThreads}
             expand={toggleThreadExpanded} toggleStar={toggleFlagged}
-            monthHeaders={itemProps ? new Set() : monthHeaders} monthHeaderAt={monthHeaderAt} label={shownTitle} />
+            monthHeaders={itemProps ? new Set() : monthHeaders} monthHeaderAt={monthHeaderAt} showTime={!!recipientGroups} label={shownTitle} />
   ));
 
   const skeletonRows = <EmailListSkeleton rowHeight={ROW_HEIGHT} />;
 
-  const listActions = { isExplorer, searchActive, viewMode, unreadOnly, toggleUnreadOnly, timelineVisible, toggleTimelineVisible, emailListGrouping, setEmailListGrouping, viewConfig, activeView, hideToggleOffered, clearViewOverride, setListView, setShowSearch, selectedEmailIds, clearSelection, setEditingList, editingList,
+  const listActions = { isExplorer, searchActive, viewMode, unreadOnly, toggleUnreadOnly, timelineVisible, toggleTimelineVisible, noTimeline: byRecipient, emailListGrouping, setEmailListGrouping, viewConfig, activeView, hideToggleOffered, clearViewOverride, setListView, setShowSearch, selectedEmailIds, clearSelection, setEditingList, editingList,
     leaveSearch: () => useSearchStore.getState().setSearchInList?.(false) };
   return (
     <div data-stacked={stacked || undefined} className="mail-list flex flex-col h-full min-h-0 overflow-hidden">
@@ -728,7 +709,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
         dateRange={isExplorer ? null : dateRange} onClose={() => setDatesOpen(false)}
         onSelect={setEmailsSelected} onReplace={setSelection} />}
       {ReviewMailList && <ActiveFilters {...{ unreadOnly, toggleUnreadOnly, viewMode, extra, setExtra, isExplorer,
-        timelineVisible, emailListGrouping, setEmailListGrouping, toggleTimelineVisible }}
+        timelineVisible, emailListGrouping, setEmailListGrouping, toggleTimelineVisible, noTimeline: byRecipient }}
         showList={() => setListView('list')} />}
       {/* Search Bar */}
       <AnimatePresence>
@@ -1247,6 +1228,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                     // The thread rows' disclosure column, reserved on every
                     // row of an unfolding list so the text lines up.
                     threadSlot={threadMode === 'expandable' && !searchActive}
+                    showTime={!!recipientGroups}
                   />
                 </div>
               );

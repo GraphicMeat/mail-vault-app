@@ -18,7 +18,7 @@ const EDGE_PX = RAIL_W;
 const RAIL_IDLE_MS = 1200;
 const PILL_IDLE_MS = 800;
 const PENDING_MS = 1500;
-const HEADER_CLASS = 'flex items-end px-4 pb-1 text-xs font-semibold text-mail-text-muted bg-mail-surface';
+export const HEADER_CLASS = 'flex items-end px-4 pb-1 text-xs font-semibold text-mail-text-muted bg-mail-surface';
 
 /** The band drawn above the first row of a month, inside that row's wrapper.
  *  `actions` (a saved view's downloads) sit at its far end. */

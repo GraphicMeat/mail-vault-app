@@ -2,6 +2,7 @@ import { t } from '../i18n/index.js';
 import { buildThreads, getSenderName } from './emailParser.js';
 import { emailKey } from '../stores/slices/unifiedHelpers.js';
 import { compareNames } from './collation.js';
+import { groupsByRecipient } from './recipientGroups.js';
 
 const UNKNOWN_DATE_KEY = 'unknown';
 const anonymousIdentity = new WeakMap();
@@ -466,7 +467,7 @@ export function buildExplorerTree(emails, {
 
   if (grouping === 'sender') {
     children = buildSenderChildren(scoped, { scope, context, locale, dateDepth });
-  } else if (grouping?.startsWith('field:') && fieldGroup) {
+  } else if (fieldGroup && (grouping?.startsWith('field:') || groupsByRecipient(grouping))) {
     children = buildFieldChildren(scoped, { scope, context, fieldGroup });
   } else if (grouping === 'conversation') {
     children = dateChildren(scoped, {

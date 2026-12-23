@@ -134,7 +134,7 @@ export const FEATURES = Object.freeze({
   },
   views: {
     status: 'on', title: 'Saved views',
-    desktop: C('SidebarViews.jsx', 'sidebar/SectionFold.jsx', 'sidebar/FoldGlyph.jsx', 'ViewIcon.jsx', 'ViewEditor.jsx', 'ViewPreview.jsx', 'ViewUnavailableState.jsx'),
+    desktop: C('SidebarViews.jsx', 'sidebar/SectionFold.jsx', 'sidebar/FoldGlyph.jsx', 'ViewIcon.jsx', 'ViewEditor.jsx', 'ViewPreview.jsx', 'ViewUnavailableState.jsx', 'email/RecipientHeader.jsx'),
     phone: ['src/mobile/ViewResults.jsx', 'src/mobile/settings/Views.jsx'],
   },
   quickActions: {

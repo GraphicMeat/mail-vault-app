@@ -120,7 +120,7 @@ export function ActiveFilters(props) {
       },
     ],
     // Beside the list only: Senders and Explorer have no months to run along.
-    mode === 'list' && props.timelineVisible && ['Timeline', toggleTimelineVisible],
+    mode === 'list' && !props.noTimeline && props.timelineVisible && ['Timeline', toggleTimelineVisible],
   ].filter(Boolean);
   return !items.length ? null : (
     <div className="desk-active">
@@ -431,7 +431,7 @@ function FilterSheet(props) {
               />
             )}
             <Choice icon={List} label="View" value={deskText(labelOf(modes, draft.mode))} open={show} />
-            {draft.mode === 'list' && (
+            {draft.mode === 'list' && !props.noTimeline && (
               <Switch
                 icon={CalendarDays}
                 label={deskText('Timeline')}

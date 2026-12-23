@@ -76,12 +76,27 @@ describe('the sender rules a view carries', () => {
     const def = { to: 'finance@x.test', subject: 'March', excludeTerms: ['old', 'paid'] };
     render(<ViewEditor view={{ ...VIEW, def }} onClose={() => {}} showPreview={false} />);
     const rules = screen.getByTestId('view-search-rules');
-    expect(rules.textContent).toContain('to:finance@x.test');
+    expect(screen.getByTestId('view-recipient').value).toBe('finance@x.test');
     expect(rules.textContent).toContain('subject:March');
     fireEvent.click(within(rules).getByRole('button', { name: /-old/ }));
     expect(useUnsavedStore.getState().guard).not.toBeNull();
     submit();
     expect(saved().def).toMatchObject({ ...def, excludeTerms: ['paid'] });
+  });
+
+  it('sets, changes and clears the recipient, and groups by it', () => {
+    render(<ViewEditor view={{ ...VIEW, def: { query: 'x' } }} onClose={() => {}} showPreview={false} />);
+    fireEvent.change(screen.getByTestId('view-recipient'), { target: { value: ' @mine.test ' } });
+    fireEvent.change(screen.getByTestId('view-group'), { target: { value: 'recipient:recent' } });
+    submit();
+    expect(saved().def).toMatchObject({ to: '@mine.test', group: 'recipient:recent' });
+  });
+
+  it('clears a recipient', () => {
+    render(<ViewEditor view={{ ...VIEW, def: { to: '@mine.test' } }} onClose={() => {}} showPreview={false} />);
+    fireEvent.change(screen.getByTestId('view-recipient'), { target: { value: '' } });
+    submit();
+    expect(saved().def.to).toBeNull();
   });
 
   it('saves a rule removed, and leaves the others alone', () => {

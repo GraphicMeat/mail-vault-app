@@ -112,7 +112,7 @@ const ALLOWLIST = new Set([
   // Views page itself is indexed (views.section, views.new, views.showTimeline)
   'views.name', 'views.icon', 'views.senderRules.clearKeptOut', 'views.filter.within', 'common.to',
   'views.filter.accounts', 'views.filter.group', 'views.filter.sort', 'views.filter.direction', 'views.filter.op',
-  'views.filter.query', 'views.filter.sender', 'views.filter.tags', 'views.preview.title',
+  'views.filter.query', 'views.filter.sender', 'views.filter.recipient', 'views.filter.tags', 'views.preview.title',
 ]);
 
 function labelKeysIn(file) {
