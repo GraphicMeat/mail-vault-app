@@ -126,13 +126,13 @@ async function evaluateView({accounts=[],viewId,def,limit,members,folder,onlyUnr
 const strip=({accounts,account,ownAddresses,...data})=>data;
 const unsent=async id=>(await rpc('mobile.outbox.list')).find(r=>r.id===id);
 // An outbox row as the daemon's `scheduled.list` rows: the time as a wall clock and its zone, the
-// recipients in an envelope. `fireAt` is what that clock says, or the launch pass moves it.
+// recipients and subject in an envelope. `fireAt` is what that clock says, or the launch pass moves it.
 async function scheduledRow(r){
   // Not at the top: the catalog's settings store reads through this module.
   const {t}=await import('../i18n');
   const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
   const localTime=wallClockAt(r.scheduledMs||r.notBeforeMs||Date.now(),tz);
-  return {...r,status:r.state,tz,localTime,fireAt:zonedTimeToEpoch(localTime,tz),envelope:JSON.stringify({to:r.to||''}),
+  return {...r,status:r.state,tz,localTime,fireAt:zonedTimeToEpoch(localTime,tz),envelope:JSON.stringify({to:r.to||'',subject:r.subject||''}),
     lastError:r.lastError&&t(notSent(r))};
 }
 /** Why an outbox row is still here, as a catalog key. Its code says more only when the server refused the sign-in or

@@ -395,6 +395,45 @@ pub(crate) fn undo(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     Ok(json!({ "undone": undone, "state": state }))
 }
 
+/// Whether a row's message can still be changed: it waits, or it failed. One being sent, sent or of
+/// unknown fate may be with its recipient already.
+fn editable(state: &str) -> bool {
+    [OutboxState::Queued, OutboxState::Failed].iter().any(|s| s.as_str() == state)
+}
+
+/// `mobile.outbox.get {id}` -> `{id, accountId, scheduledMs, ...the message's fields}`: a waiting
+/// message, whole, to be edited. It stays where it is: the edit takes its place when it is sent
+/// (`mobile.compose.send {replaces}`). `INVALID` for one that is not [`editable`].
+pub(crate) fn get(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: IdParams = parse(params)?;
+    let row: Option<(String, String, String, Option<i64>)> = engine
+        .read(|c| {
+            c.query_row("SELECT state, account_id, draft_json, scheduled_ms FROM outbox WHERE id = ?1", [&p.id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
+            .optional()
+        })
+        .map_err(internal)?;
+    let Some((_, account, json, scheduled)) = row.filter(|(state, ..)| editable(state)) else {
+        return Err(RpcError::Invalid("the message is not waiting to be sent".into()));
+    };
+    let mut v = serde_json::to_value(Fields::read(&json)).map_err(internal)?;
+    v["id"] = json!(p.id);
+    v["accountId"] = json!(account);
+    v["scheduledMs"] = json!(scheduled);
+    Ok(v)
+}
+
+/// The edit's half of [`get`], inside its send's transaction: the row it replaces goes, and its
+/// fields are answered (for their files). `None` when it can no longer be changed.
+pub(crate) fn take_replaced(c: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
+    let row: Option<(String, String)> =
+        c.query_row("SELECT state, draft_json FROM outbox WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    let Some((_, json)) = row.filter(|(state, _)| editable(state)) else { return Ok(None) };
+    c.execute("DELETE FROM outbox WHERE id = ?1", [id])?;
+    Ok(Some(json))
+}
+
 /// `mobile.outbox.toDraft {id}` -> `{id}`: a message the server refused (`failed`) leaves the
 /// outbox and is a draft again, its files with it, to be corrected and sent anew. `INVALID` for
 /// any other row: one of unknown fate may have gone out ([`undo`]).

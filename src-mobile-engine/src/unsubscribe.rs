@@ -75,6 +75,14 @@ fn headers(json_text: &str) -> Option<Headers> {
     Some(Headers { list_unsubscribe: text("listUnsubscribe")?, post: text("listUnsubscribePost"), auth: text("authenticationResults") })
 }
 
+/// A message's `List-Unsubscribe` and `-Post` when the phone can unsubscribe with them ([`phone_plan`]).
+pub(crate) fn offered(unsub_json: Option<&str>) -> (Option<String>, Option<String>) {
+    match unsub_json.and_then(headers) {
+        Some(h) if phone_plan(&h.list_unsubscribe, h.post.as_deref(), h.auth.as_deref()).0.is_some() => (Some(h.list_unsubscribe), h.post),
+        _ => (None, None),
+    }
+}
+
 fn internal(e: impl ToString) -> RpcError {
     RpcError::Internal(e.to_string())
 }

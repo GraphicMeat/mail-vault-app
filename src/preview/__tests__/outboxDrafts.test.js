@@ -8,7 +8,7 @@ import { useMailStore as mail } from '../../stores/mailStore';
 import { useViewStore } from '../../stores/viewStore';
 import { registerComposeOpener } from '../../utils/composeOpener';
 import { useScheduledStore } from '../../stores/scheduledStore';
-import { saveDraft, submit } from '../compose';
+import { composeData, saveDraft, scheduledData, submit } from '../compose';
 import { connectPhone, reloadAccounts } from '../workspace';
 
 vi.mock('../../services/transport', () => import('../transport'));
@@ -20,6 +20,9 @@ const opened = vi.fn();
 let calls = [];
 let drafts = [];
 let unsent = [];
+const saved = { to: 'ann@x.test', cc: '', bcc: '', subject: 'Re: Plans', text: 'Yes\n\nOld words', from: 'me@x.test', inReplyTo: '<m@x>', references: '<m@x>',
+  html: '<p><b>Yes</b></p><hr data-mailvault-quote="reply"><blockquote><p>Old words</p></blockquote>',
+  attachments: [{ handle: 'h1', name: 'a.txt', size: 3, mime: 'text/plain' }] };
 
 beforeAll(async () => {
   installMockEngine();
@@ -32,6 +35,7 @@ beforeAll(async () => {
       if (method === 'mobile.messages.page') return { rows: [], total: 0, nextCursor: null };
       if (method === 'mobile.outbox.list') return unsent;
       if (method === 'mobile.compose.send') { unsent = [{ ...refused, id: 'out_2', state: 'queued', lastError: null, scheduledMs: 9e12 }]; return { id: 'out_2' }; }
+      if (method === 'mobile.outbox.get') return { ...saved, id: params.id, accountId: 'a1', scheduledMs: 9e12, remindAfterDays: 3 };
       if (method === 'mobile.outbox.toDraft') { unsent = []; return { id: DRAFT }; }
       if (method === 'mobile.outbox.retry' || method === 'mobile.outbox.discard') { unsent = []; return {}; }
       if (method === 'mobile.drafts.list') return drafts;
@@ -142,4 +146,28 @@ it('keeps the Scheduled folder in step with the outbox', async () => {
   unsent = [];
   useMobileStore.setState({ outbox: [] });
   await vi.waitFor(() => expect(listed()).toEqual([]));
+});
+
+// A saved draft came back as one flat text: its quote was words to edit, its bold gone.
+it('keeps a draft\'s formatting and its quote apart from its text', async () => {
+  await saveDraft({ draftId: 'ui-9', revision: 1, accountId: 'a1', fromAddress: 'me@x.test', snapshot: { ...saved, attachments: [] } });
+  expect(calls.findLast(([m]) => m === 'mobile.drafts.save')[1].html).toBe(saved.html);
+  expect(composeData({ ...saved, id: DRAFT, accountId: 'a1' })).toMatchObject({ body: '<p><b>Yes</b></p>', _quotedHtml: '<p>Old words</p>', _forward: false });
+  // Pictures in a quote can be megabytes: past a point the text alone is kept.
+  await saveDraft({ draftId: 'ui-9', revision: 2, accountId: 'a1', fromAddress: 'me@x.test', snapshot: { ...saved, html: 'x'.repeat(2e6), attachments: [] } });
+  expect(calls.findLast(([m]) => m === 'mobile.drafts.save')[1].html).toBeUndefined();
+});
+
+it('opens a scheduled message for editing, and sends the edit in its place', async () => {
+  const data = await scheduledData({ id: 'out_2', accountId: 'a1', localTime: '2030-01-02T09:00', tz: 'Europe/Vilnius' });
+  expect(calls).toContainEqual(['mobile.outbox.get', { id: 'out_2' }]);
+  expect(data).toMatchObject({ to: 'ann@x.test', subject: 'Re: Plans', body: '<p><b>Yes</b></p>', _quotedHtml: '<p>Old words</p>',
+    _baseline: { to: 'ann@x.test', subject: 'Re: Plans', body: '<p><b>Yes</b></p>' }, _remindDays: 3,
+    _editScheduledId: 'out_2', _scheduleDraft: { localTime: '2030-01-02T09:00', tz: 'Europe/Vilnius' },
+    _editScheduledRow: { accountId: 'a1', localTime: '2030-01-02T09:00', tz: 'Europe/Vilnius' } });
+  expect(data.attachments).toEqual([expect.objectContaining({ handle: 'h1', filename: 'a.txt', isFromOriginal: true })]);
+  // No draft of its own: closing it changes nothing.
+  expect(data._draftId).toBeUndefined();
+  await submit({ ...data, _sendPlan: { kind: 'at' } }, { id: 'a1', email: 'me@x.test' });
+  expect(calls.findLast(([m]) => m === 'mobile.compose.send')[1]).toMatchObject({ replaces: 'out_2', subject: 'Re: Plans', remindAfterDays: 3 });
 });

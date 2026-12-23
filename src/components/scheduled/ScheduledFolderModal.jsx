@@ -195,6 +195,13 @@ export function ScheduledFolderModal({ onClose, onEdit, onOpenSettings }) {
     if (!isPremium) { setLockedId(row.id); return; }
     try {
       if (!getAccounts().some(a => a.id === row.accountId)) throw new Error(t('scheduled.errors.accountGone'));
+      if (import.meta.env.ARIA_PHONE) {
+        const { scheduledData } = await import('../../preview/compose');
+        openCompose({ initialData: await scheduledData(row) });
+        onClose?.();
+        onEdit?.();
+        return;
+      }
       // The frozen message lives only in the vault's `Scheduled` mailbox
       // (daemon `scheduled.create`); the server has never seen it, so this
       // reads the vault copy, not IMAP.
@@ -231,10 +238,13 @@ export function ScheduledFolderModal({ onClose, onEdit, onOpenSettings }) {
       ) : (
         <ul className="divide-y divide-mail-border">
           {visible.map(row => {
-            const recipient = recipientsText(parseEnvelope(row).to);
+            const { to, subject } = parseEnvelope(row);
+            const recipient = recipientsText(to);
             const summary = (
               <>
                 <div className="text-sm text-mail-text truncate">{recipient ? <Private kind="name">{recipient}</Private> : t('scheduled.row.noRecipient')}</div>
+                {/* One scheduled before the subject was kept with it has none to show. */}
+                {subject != null && <div className="text-xs text-mail-text truncate"><Private kind="text">{subject.trim() || t('common.noSubject')}</Private></div>}
                 <div className="text-xs text-mail-text-muted">
                   {pa(accountEmail(row.accountId), 'email')}, {formatWallClock(row.localTime, getLocale())} ({row.tz})
                 </div>
@@ -244,9 +254,8 @@ export function ScheduledFolderModal({ onClose, onEdit, onOpenSettings }) {
               <li key={row.id} data-testid={`scheduled-row-${row.id}`} className="py-2.5 flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-3">
                   {/* The row itself opens the email for editing. A sending
-                      row is not a button: the message is already on its way.
-                      Nor is one with no vault copy (the phone's outbox). */}
-                  {row.uid != null && (row.status === 'queued' || row.status === 'failed') ? (
+                      row is not a button: the message is already on its way. */}
+                  {(row.status === 'queued' || row.status === 'failed') ? (
                     <button type="button" data-testid={`scheduled-row-open-${row.id}`} title={t('scheduled.row.edit')}
                       className="min-w-0 flex-1 text-left -mx-2 px-2 py-1 rounded-md hover:bg-mail-surface-hover transition-colors"
                       onClick={() => handleEdit(row)}>

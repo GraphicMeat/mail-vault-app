@@ -1,6 +1,7 @@
 import {daemonCall,pickFiles,openFile,shareFile} from '../mobile/transport';
 import {ensureAttachmentEvents,watchJob} from '../mobile/attachmentJobs';
 import {zonedTimeToEpoch} from '../utils/scheduledTime';
+import {replyWireHtml,splitWireHtml} from '../utils/quoteWire';
 import {flushSafeStorage} from './storage';
 import {t} from '../i18n';
 import {useMailStore} from '../stores/mailStore';
@@ -111,16 +112,20 @@ export async function checkCompose(input,{isCurrent=()=>true}={}){
   return {kind:'ready',route:{delay:null}};
 }
 
-export function fields(snapshot,text){
+// ponytail: a quote with pictures in it can be megabytes, written again on each autosave. Past this
+// the draft keeps its text alone.
+const MAX_HTML=1_000_000;
+/** `html`: the body and quote as Compose has them, so a draft or a scheduled message reopens with its
+ *  formatting and its quote. What goes out is `text`. */
+export function fields(snapshot,text,html=''){
   return {to:snapshot.to||'',cc:snapshot.cc||'',bcc:snapshot.bcc||'',subject:snapshot.subject||'',
-    text,inReplyTo:snapshot.inReplyTo||'',references:snapshot.references||'',
+    text,html:html&&html.length<=MAX_HTML?html:undefined,inReplyTo:snapshot.inReplyTo||'',references:snapshot.references||'',
     attachments:(snapshot.attachments||[]).map(a=>{
       if(!a.handle)throw new Error('Please reattach the file using the phone file picker.');
       return {handle:a.handle,name:a.filename||a.name,size:a.size,mime:a.contentType||a.mime};
     })};
 }
 export async function submit(snapshot,account){
-  if(snapshot._editScheduledId)throw new Error('Use the mobile outbox to edit scheduled messages.');
   if(/<img\b/i.test(snapshot.body||''))throw new Error('Attach pictures as files on mobile.');
   const {htmlToText}=await import('../utils/editorHtml');
   const text=htmlToText(snapshot.body||'')+(snapshot._quotedHtml?'\n\n'+htmlToText(snapshot._quotedHtml):'');
@@ -133,9 +138,9 @@ export async function submit(snapshot,account){
     :delay?Date.now()+delay*1000:undefined;
   if(draft&&!(sendAtMs>Date.now()))throw new Error('scheduled.picker.pastTime');
   const message={accountId:account.id,from:snapshot._fromAddress||account.email,
-    ...fields(await withFiles(snapshot,snapshot._draftId,{required:true}),text)};
+    ...fields(await withFiles(snapshot,snapshot._draftId,{required:true}),text,replyWireHtml(snapshot.body||'',snapshot._quotedHtml,snapshot._forward))};
   const result=await daemonCall('mobile.compose.send',{...message,sendAtMs,remindAfterDays:snapshot._remindDays||undefined,
-    draftId:engineId(snapshot._draftId)});
+    draftId:engineId(snapshot._draftId),replaces:snapshot._editScheduledId||undefined});
   ids.delete(snapshot._draftId);
   // The Undo offer ends when the message is due, however long handing it over took.
   if(delay)useMailStore.getState().holdSend({composeState:{initialData:snapshot},delay:Math.max(0,(sendAtMs-Date.now())/1000),
@@ -160,20 +165,35 @@ const composeChanged=()=>window.dispatchEvent(new Event('aria-phone-compose'));
 // The engine's id for a compose's draft: one reopened from Drafts has it already.
 const engineId=id=>ids.get(id)??(String(id).startsWith('drf_')?id:undefined);
 const escapeHtml=text=>text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+/** The engine's message fields as Compose opens them. */
+export function composeData(d){
+  const {body,quotedHtml,forward}=splitWireHtml(d.html||'');
+  return {to:d.to,cc:d.cc,bcc:d.bcc,subject:d.subject,body:body||escapeHtml(d.text||'').replace(/\r?\n/g,'<br>'),
+    ...(quotedHtml&&{_quotedHtml:quotedHtml,_contextHtml:quotedHtml,_forward:forward,...(forward&&{_showContext:true})}),
+    inReplyTo:d.inReplyTo,references:d.references,
+    attachments:(d.attachments||[]).map(a=>({...a,filename:a.name,contentType:a.mime})),
+    _accountId:d.accountId,_fromAddress:d.from||''};
+}
+/** A scheduled message as Compose opens it for editing (desktop: `scheduledEmlToInitialData`). It
+ *  stays scheduled as it is until the edit is sent or scheduled in its place (`replaces`). */
+export async function scheduledData({id,accountId,localTime,tz}){
+  const d=await daemonCall('mobile.outbox.get',{id});
+  const data=composeData(d);
+  return {...data,attachments:data.attachments.map(a=>({...a,isFromOriginal:true})),
+    _baseline:{to:data.to,subject:data.subject,body:data.body},_remindDays:d.remindAfterDays||0,
+    _scheduleDraft:{localTime,tz},_editScheduledId:id,_editScheduledRow:{accountId,localTime,tz}};
+}
 /** A saved draft as Compose opens it. */
 export async function draftData(id){
   const d=await daemonCall('mobile.drafts.get',{id});
   // The compose it was written in, when that is still open: it comes forward.
   const draftId=[...ids].find(([,saved])=>saved===id)?.[0]??id;
   const revision=d.updatedMs||1;
-  return {to:d.to,cc:d.cc,bcc:d.bcc,subject:d.subject,body:escapeHtml(d.text||'').replace(/\r?\n/g,'<br>'),
-    inReplyTo:d.inReplyTo,references:d.references,
-    attachments:(d.attachments||[]).map(a=>({...a,filename:a.name,contentType:a.mime})),
-    _accountId:d.accountId,_fromAddress:d.from||'',_draftId:draftId,_draftAccountId:d.accountId,
+  return {...composeData(d),_draftId:draftId,_draftAccountId:d.accountId,
     _draftRevision:revision,_draftAcceptedRevision:revision};
 }
 export async function saveDraft({draftId,revision,accountId,fromAddress,snapshot}){
-  const result=await daemonCall('mobile.drafts.save',{id:engineId(draftId),accountId,from:fromAddress,...fields(await withFiles(snapshot,draftId,{required:false}),snapshot.text)});
+  const result=await daemonCall('mobile.drafts.save',{id:engineId(draftId),accountId,from:fromAddress,...fields(await withFiles(snapshot,draftId,{required:false}),snapshot.text,snapshot.html)});
   ids.set(draftId,result.id);
   composeChanged();
   return {draftId,revision,disposition:'saved',accountId};

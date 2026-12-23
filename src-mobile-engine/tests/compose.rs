@@ -672,7 +672,7 @@ fn drafts_save_and_reload_with_handles() {
         .engine
         .rpc(
             "mobile.drafts.save",
-            json!({ "id": id, "accountId": f.account, "to": "rcpt@example.test", "subject": "Draft two", "text": "More written", "mode": "forward", "attachments": [{ "handle": handle }] }),
+            json!({ "id": id, "accountId": f.account, "to": "rcpt@example.test", "subject": "Draft two", "text": "More written", "html": "<b>More</b> written", "mode": "forward", "attachments": [{ "handle": handle }] }),
         )
         .unwrap();
     assert_eq!(again["id"], id.as_str(), "saving with an id updates that draft");
@@ -687,6 +687,7 @@ fn drafts_save_and_reload_with_handles() {
     assert_eq!(d["accountId"], f.account.as_str());
     assert_eq!(d["to"], "rcpt@example.test");
     assert_eq!(d["text"], "More written");
+    assert_eq!(d["html"], "<b>More</b> written", "and its formatting: {d}");
     assert_eq!(d["mode"], "forward", "a reopened draft keeps what it was started as: {d}");
     assert_eq!(d["attachments"][0]["handle"], handle.as_str(), "{d}");
     assert_eq!(d["attachments"][0]["name"], "plan.pdf");
@@ -1196,4 +1197,41 @@ fn reply_all_also_leaves_out_the_other_accounts_addresses() {
     let all = f.prepare("replyAll", 1);
     assert_eq!(all["to"], "alice@example.com", "{all}");
     assert_eq!(all["cc"], "carol@example.com", "{all}");
+}
+
+/// A scheduled message opened for editing stays scheduled as it was until its edit is sent or
+/// scheduled in its place (`replaces`), in one step: never two of them, never none.
+#[test]
+fn an_edited_scheduled_message_takes_the_old_ones_place() {
+    let server = MockImap::start(scenario());
+    let f = setup(&server);
+    let handle = f.pick("cdcdcdcdcdcdcdcd", "plan.pdf", b"%PDF-1.4 kept");
+    let at = now_ms() + 4 * MIN;
+    let first = json!({ "to": "rcpt@example.test", "subject": "Before", "text": "Words", "attachments": [{ "handle": handle }], "sendAtMs": at });
+    let id = f.send(first).unwrap()["id"].as_str().unwrap().to_string();
+    let open = f.engine.rpc("mobile.outbox.get", json!({ "id": id })).unwrap();
+    assert_eq!((&open["accountId"], &open["subject"], &open["text"]), (&json!(f.account), &json!("Before"), &json!("Words")), "{open}");
+    assert_eq!(open["attachments"][0]["handle"], handle.as_str());
+    assert_eq!(open["scheduledMs"], at);
+    assert_eq!(f.outbox().len(), 1, "opening it takes nothing out");
+
+    // An edit the engine refuses leaves the old one waiting.
+    assert_eq!(code(f.send(json!({ "to": "not an address", "subject": "After", "sendAtMs": at, "replaces": id }))), "INVALID");
+    assert_eq!(f.outbox()[0]["subject"], "Before");
+
+    let edit = json!({ "to": "rcpt@example.test", "subject": "After", "text": "New words", "attachments": [{ "handle": handle }], "sendAtMs": at, "replaces": id });
+    let new = f.send(edit).unwrap()["id"].as_str().unwrap().to_string();
+    let rows = f.outbox();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!((&rows[0]["id"], &rows[0]["subject"]), (&json!(new), &json!("After")));
+    assert!(f.cache().join(&handle).is_file(), "the new one holds the file");
+
+    // Once it is on its way (or may have gone out), an edit would send it twice.
+    for state in ["sending", "uncertain", "sent"] {
+        f.db().execute("UPDATE outbox SET state = ?2 WHERE id = ?1", (&new, state)).unwrap();
+        assert_eq!(code(f.engine.rpc("mobile.outbox.get", json!({ "id": new }))), "INVALID", "{state}");
+        assert_eq!(code(f.send(json!({ "to": "rcpt@example.test", "subject": "Late", "sendAtMs": at, "replaces": new }))), "INVALID", "{state}");
+    }
+    let n: i64 = f.db().query_row("SELECT count(*) FROM outbox", [], |r| r.get(0)).unwrap();
+    assert_eq!(n, 1);
 }

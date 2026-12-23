@@ -103,6 +103,10 @@ pub(crate) struct Fields {
     pub(crate) subject: String,
     #[serde(deserialize_with = "nullable")]
     pub(crate) text: String,
+    /// The body and quote as compose had them, so a reopened message keeps its formatting and its
+    /// quote apart. Not used for sending: what goes out is `text`.
+    #[serde(deserialize_with = "nullable", skip_serializing_if = "String::is_empty")]
+    pub(crate) html: String,
     #[serde(deserialize_with = "nullable")]
     pub(crate) in_reply_to: String,
     #[serde(deserialize_with = "nullable")]
@@ -272,17 +276,21 @@ struct SendParams {
     /// until the send went out, then a `follow_ups` row (`followup.rs`).
     #[serde(default)]
     remind_after_days: Option<i64>,
+    /// The outbox row this message is the edit of (`mobile.outbox.get`): it goes as this one comes.
+    #[serde(default)]
+    replaces: Option<String>,
     #[serde(flatten)]
     fields: Fields,
 }
 
 /// `mobile.compose.send {accountId, draftId?, from?, to, cc, bcc, subject, text, inReplyTo?, references?,
-/// attachments: [{handle}], sendAtMs?, remindAfterDays?}` -> `{id, state: "queued", scheduledMs}` (`scheduledMs`:
+/// attachments: [{handle}], sendAtMs?, remindAfterDays?, replaces?}` -> `{id, state: "queued", scheduledMs}` (`scheduledMs`:
 /// the send time when held back, else null). `INVALID` (no To, an address that does not read, an
 /// unknown account), `ATTACHMENT_MISSING`, `TOO_LARGE`, `PREMIUM_REQUIRED` (`sendAtMs` more than
 /// 5 minutes ahead without Premium, or `remindAfterDays` without Premium), `SCHEDULE_TOO_FAR`
 /// (more than a day ahead), `INVALID` for `remindAfterDays` other than 1, 3, 7 or on a Graph
 /// account, `INVALID` for a `from` the account does not send from (`account_settings::may_send_from`),
+/// `INVALID` for a `replaces` that is being sent or was sent,
 /// all before any write. No `from` is the account's default From of now, stored in the row.
 pub(crate) fn send(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: SendParams = parse(params)?;
@@ -324,9 +332,16 @@ pub(crate) fn send(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let message_id = new_message_id(&acct.email);
     let json = serde_json::to_string(&fields).map_err(internal)?;
     let account_id = p.account_id;
-    let old_draft: Option<String> = shared
+    let old: Option<Vec<String>> = shared
         .write(|c| {
-            let old: Option<String> = match &p.draft_id {
+            let replaced = match &p.replaces {
+                Some(id) => match outbox::take_replaced(c, id)? {
+                    Some(json) => Some(json),
+                    None => return Ok(None),
+                },
+                None => None,
+            };
+            let draft: Option<String> = match &p.draft_id {
                 Some(d) => c.query_row("SELECT json FROM drafts WHERE id = ?1", [d], |r| r.get(0)).optional()?,
                 None => None,
             };
@@ -339,11 +354,12 @@ pub(crate) fn send(engine: &Engine, params: Value) -> Result<Value, RpcError> {
             if let Some(d) = &p.draft_id {
                 c.execute("DELETE FROM drafts WHERE id = ?1", [d])?;
             }
-            Ok(old)
+            Ok(Some(draft.into_iter().chain(replaced).collect()))
         })
         .map_err(internal)?;
-    // A file the draft held that the send left out is no longer anyone's.
-    if let Some(old) = old_draft {
+    let old = old.ok_or_else(|| RpcError::Invalid("the message is being sent or was sent".into()))?;
+    // A file the draft or the replaced row held that the send left out is no longer anyone's.
+    for old in old {
         outbox::release_dirs(shared, engine.cache_dir(), &Fields::read(&old).dirs());
     }
     engine.outbox().wake(shared, Some(&account_id));

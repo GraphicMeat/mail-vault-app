@@ -913,7 +913,8 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       case 'reply': return t('chat.bubble.reply');
       case 'replyAll': return t('compose.replyAll');
       case 'forward': return t('settings.shortcuts.forward');
-      default: return t('compose.newMessage');
+      // A draft reopened: what it answers or forwards is in the draft itself.
+      default: return t(isForward ? 'settings.shortcuts.forward' : initialData?.inReplyTo ? 'chat.bubble.reply' : 'compose.newMessage');
     }
   };
   useDetachedWindowTitle(detached, formData.subject, getTitle());

@@ -45,6 +45,8 @@ vi.mock('../../../services/localDrafts', () => ({
 }));
 vi.mock('../../../utils/composeOpener', () => ({ openCompose: (...args) => openCompose(...args) }));
 
+vi.mock('../../../preview/compose', () => ({ scheduledData: async ({ id }) => ({ fromOutbox: id }) }));
+
 const { ScheduledFolderModal } = await import('../ScheduledFolderModal');
 
 const row = (id, status, over = {}) => ({
@@ -84,6 +86,26 @@ describe('Scheduled folder rows', () => {
     state.rows = [row('q1', 'queued', { envelope: JSON.stringify({ to: 'ann@example.com, ' }) })];
     render(<ScheduledFolderModal onClose={vi.fn()} />);
     expect(screen.getByTestId('scheduled-row-open-q1').firstChild.textContent).toBe('ann@example.com');
+  });
+
+  it('names the message by its subject', () => {
+    const envelope = subject => ({ envelope: JSON.stringify({ to: 'ann@example.com', subject }) });
+    state.rows = [row('q1', 'queued', envelope('Quarterly plan')), row('q2', 'queued', envelope('')), row('q3', 'queued')];
+    render(<ScheduledFolderModal onClose={vi.fn()} />);
+    expect(screen.getByTestId('scheduled-row-q1').textContent).toContain('Quarterly plan');
+    expect(screen.getByTestId('scheduled-row-q2').textContent).toContain('common.noSubject');
+    // Scheduled before the subject was kept with it: nothing is claimed.
+    expect(screen.getByTestId('scheduled-row-q3').textContent).not.toContain('common.noSubject');
+  });
+
+  it('opens a queued row on the phone from its outbox', async () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
+    state.rows = [row('q1', 'queued', { uid: undefined, mailbox: undefined })];
+    render(<ScheduledFolderModal onClose={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('scheduled-row-open-q1'));
+    await waitFor(() => expect(openCompose).toHaveBeenCalledWith({ initialData: { fromOutbox: 'q1' } }));
+    expect(getLocalEmailFull).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
   });
 
   it('opens a queued row for editing from the vault copy, and leaves the schedule in place', async () => {
@@ -229,14 +251,6 @@ describe('Scheduled folder background card', () => {
     expect(screen.queryByTestId('scheduled-background-turn-on')).toBeNull();
     expect(screen.getByTestId('scheduled-background-settings')).toBeTruthy();
   });
-});
-
-// The phone keeps a scheduled message in its outbox: no vault copy to open, so nothing offers to.
-it('does not offer to edit a row that has no vault copy', () => {
-  state.rows = [row('phone', 'queued', { mailbox: undefined, uid: undefined })];
-  render(<ScheduledFolderModal />);
-  expect(screen.getByText('phone@example.com')).toBeTruthy();
-  expect(screen.queryByTestId('scheduled-row-open-phone')).toBeNull();
 });
 
 it('says nothing of the background helper on the phone, which has none', () => {

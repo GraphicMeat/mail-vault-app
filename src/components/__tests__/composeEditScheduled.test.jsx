@@ -116,7 +116,7 @@ vi.mock('../../stores/accountStore', () => ({ useAccountStore: (selector) => sel
 vi.mock('../../stores/settingsStore', () => {
   const hook = vi.fn((selector) => selector(settings));
   hook.getState = () => settings;
-  return { useSettingsStore: hook, hasPremiumAccess: (profile) => !!profile?.premiumAccess };
+  return { useSettingsStore: hook, hasPremiumAccess: (profile) => !!profile?.premiumAccess, isTrackerBlockingActive: () => false };
 });
 
 // ComposeModal imports the read-only ThreadView for a reply's original; this
@@ -124,6 +124,7 @@ vi.mock('../../stores/settingsStore', () => {
 vi.mock('../email/ThreadView', () => ({ ThreadView: () => null }));
 
 const { ComposeModal } = await import('../ComposeModal');
+const { t } = await import('../../i18n');
 const { zonedTimeToEpoch } = await import('../../utils/scheduledTime');
 
 const initialData = {
@@ -597,5 +598,18 @@ describe('compose send later', () => {
   it('Discard reads as destructive', async () => {
     render(<ComposeModal initialData={fresh} onClose={() => {}} onSaveState={() => {}} />);
     expect((await screen.findByTestId('compose-discard')).className).toContain('text-mail-danger');
+  });
+});
+
+describe('a draft opened again', () => {
+  const title = () => screen.getByRole('dialog').querySelector('h2').textContent;
+  it.each([
+    ['a reply', { inReplyTo: '<m@x>' }, 'chat.bubble.reply'],
+    ['a forward', { _forward: true, _quotedHtml: '<p>Old</p>' }, 'settings.shortcuts.forward'],
+    ['a new message', {}, 'compose.newMessage'],
+  ])('is titled as %s', async (_, extra, key) => {
+    render(<ComposeModal initialData={{ to: 'you@example.test', cc: '', bcc: '', subject: 'S', body: '<p>B</p>', attachments: [], _accountId: 'acct-1', ...extra }} onClose={() => {}} onSaveState={() => {}} />);
+    await screen.findByTestId('compose-send');
+    expect(title()).toBe(t(key));
   });
 });

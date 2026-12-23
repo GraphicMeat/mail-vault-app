@@ -182,3 +182,21 @@ fn an_unknown_sender_is_refused() {
     let (_tmp, e, account) = synced(&server);
     assert!(e.rpc("mobile.unsubscribe.run", json!({ "accountId": account, "address": "friend@example.com" })).is_err());
 }
+
+/// The reader's and the rows' Unsubscribe show on a message that carries the header, as on desktop;
+/// one the phone could not act on (no https page, no mailto) carries none.
+#[test]
+fn a_list_row_says_how_to_unsubscribe() {
+    let mut inbox = Mailbox::new("INBOX");
+    inbox.add(msg(1, "news@news.test", ONE_CLICK, 5));
+    inbox.add(msg(2, "friend@example.com", "", 1));
+    inbox.add(msg(3, "old@old.test", "List-Unsubscribe: <http://old.test/u>\n", 2));
+    let server = MockImap::start(Scenario::new().mailbox(inbox));
+    let (_tmp, e, account) = synced(&server);
+    let page = e.rpc("mobile.messages.page", json!({ "accountId": account, "folder": "INBOX", "limit": 10 })).unwrap();
+    let row = |uid: i64| page["rows"].as_array().unwrap().iter().find(|r| r["uid"] == uid).unwrap().clone();
+    assert_eq!(row(1)["listUnsubscribe"], "<mailto:leave@news.test>, <https://127.0.0.1:9/u/abc>", "{}", row(1));
+    assert_eq!(row(1)["listUnsubscribePost"], "List-Unsubscribe=One-Click");
+    assert_eq!(row(2)["listUnsubscribe"], Value::Null);
+    assert_eq!(row(3)["listUnsubscribe"], Value::Null, "nothing the phone can open");
+}

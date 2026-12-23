@@ -218,6 +218,7 @@ const TABLE: &[(&str, Handler)] = &[
     ("mobile.offline.get", crate::offline::get),
     ("mobile.offline.set", crate::offline::set),
     ("mobile.outbox.discard", crate::outbox::discard),
+    ("mobile.outbox.get", crate::outbox::get),
     ("mobile.outbox.list", crate::outbox::list),
     ("mobile.outbox.reschedule", crate::outbox::reschedule),
     ("mobile.outbox.retry", crate::outbox::retry),
@@ -422,6 +423,7 @@ const TABLE: &[(&str, Handler)] = &[
     ("mobile.offline.get", crate::offline::get),
     ("mobile.offline.set", crate::offline::set),
     ("mobile.outbox.discard", crate::outbox::discard),
+    ("mobile.outbox.get", crate::outbox::get),
     ("mobile.outbox.list", crate::outbox::list),
     ("mobile.outbox.reschedule", crate::outbox::reschedule),
     ("mobile.outbox.retry", crate::outbox::retry),
@@ -605,21 +607,25 @@ struct CursorPageParams {
 /// stored (it shows in search results, not in the folder).
 pub(crate) const LISTED: &str = "account_id = ?1 AND folder = ?2 AND COALESCE(local_deleted, 0) = 0 AND out_of_window_ms IS NULL";
 pub(crate) const ROW_COLUMNS: &str = "uid, subject, from_name, from_address, date_ms, snippet,
-    COALESCE(local_seen, seen), COALESCE(local_flagged, flagged), has_attachments, to_json, message_id, thread_json";
+    COALESCE(local_seen, seen), COALESCE(local_flagged, flagged), has_attachments, to_json, message_id, thread_json, unsub_json";
 
 /// `senderAlert` (`alerts.rs`): `"red"` | `"yellow"` | null, desktop's impersonation check.
 /// `messageId`, `inReplyTo` and `references`: the phone's desktop UI threads the list itself.
-/// `authenticationResults`: what the list's BIMI logo lookup needs.
+/// `authenticationResults`: what the list's BIMI logo lookup needs. `listUnsubscribe` and
+/// `listUnsubscribePost`: the message's own Unsubscribe, null when the phone could open neither.
 pub(crate) fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     let from_name = r.get::<_, String>(2)?;
     let from_address = r.get::<_, String>(3)?;
     let ancestry = serde_json::from_str::<Value>(&r.get::<_, String>(11)?).unwrap_or(Value::Null);
+    let (list_unsubscribe, list_unsubscribe_post) = crate::unsubscribe::offered(r.get::<_, Option<String>>(12)?.as_deref());
     Ok(json!({
         "messageId": r.get::<_, Option<String>>(10)?.filter(|id| !id.is_empty()),
         "inReplyTo": ancestry.get("inReplyTo").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null),
         "references": ancestry.get("references").filter(|v| v.is_array()).cloned().unwrap_or_else(|| json!([])),
         // The receiving server's verdict: the list asks for the sender's BIMI logo with it.
         "authenticationResults": ancestry.get("authResults").filter(|v| v.is_string()).cloned().unwrap_or(Value::Null),
+        "listUnsubscribe": list_unsubscribe,
+        "listUnsubscribePost": list_unsubscribe_post,
         "uid": r.get::<_, i64>(0)?,
         "subject": r.get::<_, String>(1)?,
         "senderAlert": crate::alerts::sender_alert(&from_name, &from_address),
