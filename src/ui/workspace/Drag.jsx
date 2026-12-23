@@ -139,7 +139,7 @@ export const QueryDrop = function QueryDrop({
                 >
                   {label}
                 </Button>
-                {hint && <Tooltip className="ios-tooltip">{hint}</Tooltip>}
+                {hint && <Tooltip className="ios-tooltip" offset={10}>{hint}</Tooltip>}
               </TooltipTrigger>
             </span>
           )}

@@ -141,6 +141,8 @@ try {
       await tip.waitFor();
       assert.match(await tip.innerText(), /new group.*drag/i);
       await shot('or-tooltip');
+      const [hint, pill] = await Promise.all([tip.boundingBox(), or.boundingBox()]);
+      assert.ok(hint.y + hint.height <= pill.y || hint.y >= pill.y + pill.height, `the hint covers OR: ${JSON.stringify([hint, pill])}`);
       await page.mouse.move(2, 2);
       await tip.waitFor({ state: 'hidden' });
       await query.focus();
