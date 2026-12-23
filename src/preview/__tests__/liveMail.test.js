@@ -3,18 +3,21 @@ import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { installMockEngine } from '../../mobile/__tests__/fixtures/mockEngine';
 import { useMobileStore as phone } from '../../mobile/store';
 import { useMailStore as mail } from '../../stores/mailStore';
+import { useSettingsStore as settings } from '../../stores/settingsStore';
 import { useViewStore } from '../../stores/viewStore';
 import { connectPhone } from '../workspace';
 
 // The engine listens for new mail on the accounts it is told are on screen. It only ever heard of
 // the first one: mail for any other came with a refresh by hand, All Inboxes included.
 let states;
+const refreshed = [];
 beforeAll(async () => {
   installMockEngine();
   const invoke = window.__TAURI__.core.invoke;
   states = [];
   window.__TAURI__.core.invoke = async (command, args) => {
     if (args?.method === 'mobile.app.state') states.push(args.params);
+    if (args?.method === 'mobile.sync.refresh') refreshed.push(args.params);
     if (args?.method === 'mobile.messages.page') return { rows: [], total: 0, nextCursor: null, synced: true };
     return invoke(command, args);
   };
@@ -50,4 +53,25 @@ it('names what is on screen as the app comes back, whoever reports it', async ()
   await vi.waitFor(() => expect(states).toEqual([{ foreground: true, accountId: second, resumed: true }]));
   await phone.getState().appState();
   expect(states.at(-1)).toEqual({ foreground: true, accountId: second });
+});
+
+// Refresh asked every account for the open account's folder path: a hidden account synced on, and
+// an account that names the folder otherwise was asked for one it lacks, which failed the refresh.
+it('refreshes the folders on screen, each by its own name, and no hidden account', async () => {
+  const [first, second, ...others] = ids();
+  settings.setState({ hiddenAccounts: Object.fromEntries(others.map(id => [id, true])) });
+  mail.setState(s => ({ accountMailboxes: { ...s.accountMailboxes,
+    [first]: [{ path: 'Sent', name: 'Sent', specialUse: '\\Sent' }], [second]: [{ path: 'Gesendet', name: 'Gesendet', specialUse: '\\Sent' }] } }));
+  await mail.getState().setUnifiedInbox(true);
+  await mail.getState().switchUnifiedFolder('Sent');
+  refreshed.length = 0;
+  await mail.getState().refreshAllAccounts();
+  expect(refreshed).toEqual([{ accountId: first, folder: 'Sent' }, { accountId: second, folder: 'Gesendet' }]);
+
+  settings.setState({ hiddenAccounts: Object.fromEntries([second, ...others].map(id => [id, true])) });
+  await mail.getState().setUnifiedInbox(true);
+  refreshed.length = 0;
+  await mail.getState().refreshAllAccounts();
+  expect(refreshed.map(p => p.accountId)).toEqual([first]);
+  settings.setState({ hiddenAccounts: {} });
 });

@@ -118,6 +118,8 @@ function showUnsent(){
   });
   paint(phone.getState().outbox);
 }
+/** Asks the engine to check each folder on screen, under the name its account has for it. */
+const refreshPages=()=>Promise.all(pages.map(p=>rpc('mobile.sync.refresh',{accountId:p.account.id,folder:p.folder})));
 async function loadMore(first=false){
   if(!first && (current().loadingMore||current().loading))return;
   const token=navigation;
@@ -137,7 +139,7 @@ async function loadMore(first=false){
     // A folder is checked each time it is opened, and one no pass has fetched until one does.
     if(!asked){
       asked=Date.now();
-      Promise.all(pages.map(p=>rpc('mobile.sync.refresh',{accountId:p.account.id,folder:p.folder}))).catch(fail);
+      refreshPages().catch(fail);
     }
     publish(next.flatMap(p=>p.rows).sort((a,b)=>b.dateMs-a.dateMs));
   }catch(error){if(token===navigation)fail(error)}
@@ -408,8 +410,7 @@ export async function connectPhone(){
     await reloadAccounts(id);
   };
   async function sync(){
-    try{await Promise.all(current().accounts.filter(a=>current().unifiedInbox||a.id===active()).map(a=>
-      rpc('mobile.sync.refresh',{accountId:a.id,folder:current().activeMailbox})));await refresh()}catch(error){fail(error)}
+    try{await refreshPages();await refresh()}catch(error){fail(error)}
   }
   // The engine queues the pass and answers at once: the icon follows its sync reports.
   const refreshNow=createManualRefreshThrottle(sync,syncSpinner());
