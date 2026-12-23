@@ -129,52 +129,32 @@ describe('View query OR groups', function () {
       return subjects !== null && !subjects.includes(a) && !subjects.includes(b);
     }, { timeout: 30_000, interval: 500, timeoutMsg: `"${a} && ${b}" should find neither message` });
 
-    // tauri-wd's performActions dispatches MouseEvents only, and no driver
-    // starts a native drag, so the events below are what WebKit delivers for
-    // one: dragstart on the word, then enter, over and drop on whatever is
-    // under the pointer, all with one data transfer. WebKit reports a page's
-    // own drag as "copyMove" and lets go of it only where the target accepts
-    // it; a transfer made by a script keeps neither value, so both are set here.
-    const lifted = await browser.execute((word) => {
-      const chip = [...document.querySelectorAll('.view-query-key')].find((n) => n.textContent.trim() === word);
-      const grip = chip?.querySelector('[draggable="true"]');
-      if (!grip) return false;
-      chip.scrollIntoView({ block: 'center' });
-      const data = new DataTransfer();
-      for (const [name, value] of [['effectAllowed', 'copyMove'], ['dropEffect', 'none']]) {
-        Object.defineProperty(data, name, { value, writable: true });
-      }
-      const fire = (el, type, x, y) => {
-        const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
-        Object.defineProperty(event, 'dataTransfer', { value: data });
-        el.dispatchEvent(event);
-      };
-      window.__e2eDrag = { data, fire, grip };
-      const r = grip.getBoundingClientRect();
-      fire(grip, 'dragstart', r.left + r.width / 3, r.top + r.height / 2);
-      return true;
-    }, b);
-    expect(lifted).toBe(true);
-    // The word is marked as carried a frame after the drag starts.
-    await browser.waitUntil(() => browser.execute(() => !!document.querySelector('.view-query-key.is-dragging')),
-      { timeout: 5_000, interval: 100, timeoutMsg: `"${b}" was never picked up` });
-    const accepted = await browser.execute(() => {
-      const { data, fire, grip } = window.__e2eDrag;
-      delete window.__e2eDrag;
-      const o = document.querySelector('[data-testid="view-query-or"]').getBoundingClientRect();
-      const x = o.left + o.width / 2;
-      const y = o.top + o.height / 2;
-      // The drop target is whatever WebKit puts under the release point.
-      const target = document.elementFromPoint(x, y);
-      if (!target?.closest('[data-testid="view-query-or"]')) return 'OR is not under the pointer';
-      fire(target, 'dragenter', x, y);
-      fire(target, 'dragover', x, y);
-      const effect = data.dropEffect;
-      if (effect !== 'none') fire(target, 'drop', x, y);
-      if (grip.isConnected) fire(grip, 'dragend', x, y);
-      return effect;
-    });
-    expect(accepted).toBe('move');
+    // tauri-wd's performActions dispatches MouseEvents only, so the pointer's
+    // events are sent here; WebKit says what is under it. OR is dropped on B
+    // first (A || B), B back on A (B && A), then B on the OR button.
+    const carry = (from, to) => browser.execute((a, b) => {
+      const find = (what) => (what === 'OR' ? document.querySelector('[data-testid="view-query-or"]')
+        : [...document.querySelectorAll('.view-query-key')].find((n) => n.textContent.trim() === what));
+      const start = find(a).querySelector('button');
+      find(b).scrollIntoView({ block: 'center' });
+      const middle = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+      const fire = (type, [x, y], buttons) => (document.elementFromPoint(x, y) || document.body).dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, width: 1, height: 1, pressure: 0.5, button: type === 'pointermove' ? -1 : 0, buttons, clientX: x, clientY: y,
+      }));
+      const p = middle(start);
+      const q = middle(find(b));
+      fire('pointerdown', p, 1);
+      fire('pointermove', [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], 1);
+      fire('pointermove', q, 1);
+      fire('pointerup', q, 0);
+    }, from, to);
+    const words = () => browser.execute(() => [...document.querySelectorAll('[data-testid^="view-query-group-"]')]
+      .map((g) => [...g.querySelectorAll('.view-query-key')].map((n) => n.textContent.trim())));
+    await carry('OR', b);
+    expect(await words()).toEqual([[a], [b]]);
+    await carry(b, a);
+    expect(await words()).toEqual([[b, a]]);
+    await carry(b, 'OR');
 
     const groups = await browser.execute(() => [...document.querySelectorAll('[data-testid^="view-query-group-"]')]
       .map((g) => [...g.querySelectorAll('.view-query-key')].map((n) => n.textContent.trim())));
