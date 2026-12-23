@@ -49,13 +49,22 @@ export function FolderOps({ onOpenSettings }) {
   const importRunning = mboxImporting || runningAccounts.has(menuAccount);
   const pins = useSettingsStore(s => s.pinnedFolders?.[menuAccount]) || NO_PINS;
 
-  const submitFolderName = (name) => {
+  // A refusal goes back to the dialog, which keeps the typed name. Once the dialog is gone, or the
+  // server already renamed the folder, it is the app's own message instead.
+  const submitFolderName = async (name) => {
     const dialog = nameDialog;
-    ops.closeNameDialog();
-    if (!dialog) return;
-    runFolderOp(() => (dialog.mode === 'rename'
-      ? useMailStore.getState().renameFolder(dialog.node.path, name)
-      : useMailStore.getState().createFolder(dialog.node?.path || null, name)));
+    const rename = dialog.mode === 'rename';
+    const open = () => useFolderOpsStore.getState().nameDialog === dialog;
+    try {
+      await (rename
+        ? useMailStore.getState().renameFolder(dialog.node.path, name)
+        : useMailStore.getState().createFolder(dialog.node?.path || null, name));
+    } catch (e) {
+      const landed = rename && !useMailStore.getState().mailboxes.some(m => m.path === dialog.node.path);
+      if (open() && !landed) throw e;
+      useMailStore.setState({ error: e?.message || String(e) });
+    }
+    if (open()) ops.closeNameDialog();
   };
 
   const deleteFolder = (node, { permanent } = {}) => {
