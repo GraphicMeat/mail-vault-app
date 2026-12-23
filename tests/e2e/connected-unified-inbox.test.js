@@ -15,6 +15,7 @@ import {
   waitForApp,
   waitForEmails,
   pressKey,
+  reloadApp,
   switchToFolder,
 } from './helpers.js';
 
@@ -25,6 +26,36 @@ describe('Unified Inbox', function () {
     await waitForApp();
     // Wait for emails to load from the active account
     await waitForEmails();
+  });
+
+  // The specs that need one folder open it themselves; this is the view a launch gives.
+  it('opens All Inboxes at launch, newest first, with mail of more than one account', async function () {
+    // From a folder: the launch, not the view it left, has to choose.
+    await switchToFolder(browser.testEnv.TEST_EMAIL2, 'INBOX');
+    await reloadApp();
+    await browser.waitUntil(async () => browser.execute(() => {
+      const s = window.__MAIL_STORE__?.getState?.();
+      return !!s && s.unifiedInbox === true && s.activeMailbox === 'UNIFIED' && !s.loadingProgress
+        && new Set(s.sortedEmails.map((e) => e._accountId).filter(Boolean)).size >= 2;
+    }), { timeout: 60_000, interval: 300, timeoutMsg: 'the launch did not open All Inboxes with mail of two accounts' });
+    const shown = await browser.execute(() => {
+      const s = window.__MAIL_STORE__.getState();
+      const first = document.querySelector('.mail-list [data-testid="email-row"]');
+      return {
+        // Folded, or with no folders under it, the row is marked; else the open folder below it.
+        marked: [...document.querySelectorAll('[data-testid="sidebar"] [aria-current="true"], [data-testid="sidebar"] [aria-current="page"]')]
+          .filter((el) => el.offsetHeight > 0).map((el) => (el.textContent || '').trim()),
+        folders: [...new Set(s.sortedEmails.map((e) => e._mailbox))],
+        newest: Math.max(...s.sortedEmails.map((e) => new Date(e.date).getTime())),
+        top: new Date(s.sortedEmails[0].date).getTime(),
+        firstRow: (first?.querySelector('[data-testid="row-subject"]')?.textContent || '').trim(),
+        topSubject: s.sortedEmails[0].subject,
+      };
+    });
+    expect(shown.folders).toEqual(['INBOX']);
+    expect(shown.top).toBe(shown.newest);
+    expect(shown.firstRow).toBe(shown.topSubject);
+    expect(shown.marked.some((text) => /^(All Inboxes|Inbox)/i.test(text))).toBe(true);
   });
 
   it('should show the "All Inboxes" button in the sidebar', async function () {

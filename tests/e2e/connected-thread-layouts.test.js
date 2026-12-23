@@ -12,6 +12,14 @@ async function chooseLayout(layout) {
   await clickInSheet(LAYOUTS[layout]);
   await browser.waitUntil(async () => (await openSheet()) === null, { timeoutMsg: 'the layout did not close Thread options' });
   await browser.waitUntil(async () => browser.execute(value => window.__SETTINGS_STORE__.getState().threadReaderLayout === value, layout));
+  // The control shows the choice, and no other.
+  expect(await openThreadOptions()).toBe(true);
+  expect(await browser.execute(names => [...[...document.querySelectorAll('dialog.desk-sheet[open]')].at(-1)
+    .querySelectorAll('button[aria-pressed="true"]')].map(button => button.textContent.trim()).filter(text => names.includes(text)),
+  Object.values(LAYOUTS))).toEqual([LAYOUTS[layout]]);
+  await browser.execute(() => [...document.querySelectorAll('dialog.desk-sheet[open]')].at(-1)
+    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+  await browser.waitUntil(async () => (await openSheet()) === null, { timeoutMsg: 'Thread options did not close' });
   await expectSeparatedRows();
 }
 const bodies = () => browser.execute(() => [...document.querySelectorAll('.thread-reader .email-content')].map(node => node.textContent).join('\n'));

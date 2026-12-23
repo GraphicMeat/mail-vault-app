@@ -302,9 +302,9 @@ describe('Connected native unread projection', function () {
         .find(row => (row.textContent || '').includes('S3 A 3'));
       row.click();
     });
-    await browser.waitUntil(async () => browser.execute(() =>
+    await browser.waitUntil(async () => browser.execute((key) =>
       // A selection names the account and folder with the uid (selectionKey).
-      String(window.__MAIL_STORE__.getState().selectedEmailId).endsWith(':INBOX:3')),
+      window.__MAIL_STORE__.getState().selectedEmailId === key, `${A.id}:INBOX:3`),
     { timeout: 10_000, interval: 200, timeoutMsg: 'A unread row was not selected' });
     await pressKey('b');
     await browser.waitUntil(async () => browser.execute(() =>

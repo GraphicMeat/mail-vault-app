@@ -140,9 +140,15 @@ describe('Tracker blocking', function () {
       const row = mail.emails.find((e) => (e.subject || '').includes(subject));
       mail.toggleFlagged(`${mail.activeAccountId}:${mail.activeMailbox}:${row.uid}`);
     }, TRACKER_SUBJECT);
+    const starShown = () => browser.execute((subject) => {
+      const row = [...document.querySelectorAll('[data-testid="email-row"]')].find(node => node.textContent.includes(subject));
+      return row ? !!row.querySelector('.ios-star') : null;
+    }, TRACKER_SUBJECT);
     let starred = false;
     try {
       await browser.setWindowSize(1440, 900);
+      await browser.waitUntil(async () => (await starShown()) !== null, { timeout: 15000, timeoutMsg: 'the tracker row is not drawn' });
+      expect(await starShown()).toBe(false);
       await toggleStar();
       starred = true;
       for (const style of ['default', 'compact']) {
@@ -172,7 +178,10 @@ describe('Tracker blocking', function () {
           || state.star.top >= state.tracker.bottom || state.tracker.top >= state.star.bottom).toBe(true);
       }
     } finally {
-      if (starred) await toggleStar();
+      if (starred) {
+        await toggleStar();
+        await browser.waitUntil(async () => (await starShown()) === false, { timeout: 15000, timeoutMsg: 'the row kept its star after it was taken off' });
+      }
       await browser.execute(settings => window.__SETTINGS_STORE__.setState(settings), original);
       await browser.setWindowSize(originalWindow.width, originalWindow.height);
     }

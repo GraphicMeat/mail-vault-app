@@ -47,13 +47,14 @@ export async function pickEmail(sel, value) {
   return ok;
 }
 
-/** Every row as { value, address, text, kind, selected }; closes the list again if it opened it. */
+/** Every row as { value, address, text, kind, selected, group }, `group` the name the row stands under or null; closes the list again if it opened it. */
 export async function emailRows(sel) {
   const wasOpen = await isOpen(sel);
   if (!(await openAndWait(sel))) return null;
   const rows = await inPage(`return rows.map(row => {
     const text = (row.querySelector('.sender-copy') || row).textContent.trim();
-    return { value: valueOf(row), text, kind: row.dataset.kind, selected: row.getAttribute('aria-selected') === 'true',
+    return { value: valueOf(row), text, kind: row.dataset.kind,
+      group: row.closest('.sender-group')?.querySelector('.sender-group-name')?.textContent.trim() ?? null, selected: row.getAttribute('aria-selected') === 'true',
       address: row.querySelector('.sender-copy span')?.textContent ?? text.split(' · ').pop() };
   });`, sel);
   if (!wasOpen) {

@@ -11,8 +11,9 @@
  *     archived out of INBOX by Gmail, moved to a label, or sitting in the Bin
  *     is absent from that set and entirely alive. This file reproduces exactly
  *     that with a MOVE by another mail client: the message leaves INBOX for the
- *     Bin, stays on the server, and the vault row must stay quiet. (A Move in
- *     this app takes the vault copy along, see connected-row-menu-move.)
+ *     Bin, stays on the server, and the vault row must stay quiet. A Move in
+ *     this app takes the vault copy along; its row must stay quiet too while
+ *     the server is slow to answer.
  *
  *  2. The BAND could not reach the alarm at all. It read `source` off the
  *     viewer's own copy of the message (in-memory cache / vault `.eml` / server
@@ -42,7 +43,8 @@ describe('Custody claims', function () {
   this.timeout(240000);
 
   const LUKE = 'luke@mock.test';
-  // Account 3. Nothing else reads its folders.
+  // Account 3. Nothing else reads its folders, and its server takes 4 s for a
+  // MOVE (wdio.conf.js).
   const YODA = 'yoda@mock.test';
 
   const rowFor = async (subject) => (await listRows()).find((r) => r.subject === subject);
@@ -352,6 +354,53 @@ describe('Custody claims', function () {
         // glyphs, so a zero here cannot be a testid that stopped matching.
         expect(await totalIconCount()).toBeGreaterThan(0);
         expect(await viewerIconCount()).toBe(0);
+      });
+
+      it('never flashes gold while a Move in this app is on its way to the server', async function () {
+        await openOldest(account);
+        const candidates = (await listRows()).filter((r) => subjectRe.test(r.subject) && !r.state?.startsWith('archived'));
+        expect(candidates.length).toBeGreaterThan(0);
+        const subject = candidates[candidates.length - 1].subject;
+        await archive(subject);
+
+        await pickRow(subject);
+        expect(await clickSelectionAction('move')).toBe(true);
+        await browser.waitUntil(async () => browser.execute(() =>
+          !!document.querySelector('[data-testid="move-to-folder-dropdown"]')), {
+          timeout: 10_000, interval: 200, timeoutMsg: 'Move-to-folder dropdown never opened',
+        });
+        // Every frame of the source list from the click on, read in the page: a
+        // state that lives for one frame is what this looks for.
+        const picked = await browser.execute((wanted) => {
+          const seen = window.__MOVE_ICONS__ = [];
+          const read = () => {
+            for (const row of document.querySelectorAll('[data-testid="email-row"]')) {
+              if ((row.querySelector('[data-testid="row-subject"]')?.textContent || '').trim() !== wanted) continue;
+              const state = row.querySelector('[data-testid="msg-state-icon"]')?.dataset.state;
+              if (state && !seen.includes(state)) seen.push(state);
+            }
+            if (window.__MOVE_ICONS__ === seen) requestAnimationFrame(read);
+          };
+          read();
+          const bin = document.querySelector('[data-testid="move-folder-option"][data-path="Trash"]');
+          bin?.click();
+          return !!bin;
+        }, subject);
+        expect(picked).toBe(true);
+        // The message is in the Bin when the server has answered, and its vault copy with it.
+        const settled = await iconsSeenFor(subject, 6_000);
+        await switchToFolder(account, 'Trash');
+        await browser.waitUntil(async () => !!(await rowFor(subject))?.state?.startsWith('archived'), {
+          timeout: 60_000, interval: 300, timeoutMsg: `"${subject}" never arrived in the Bin with its vault copy`,
+        });
+        const seen = await browser.execute(() => {
+          const all = window.__MOVE_ICONS__;
+          delete window.__MOVE_ICONS__;
+          return all;
+        });
+        // Read at least once, on the row as it was when Move was chosen.
+        expect(seen.some((id) => id.startsWith('archived'))).toBe(true);
+        expect([...seen, ...settled].filter((id) => id.startsWith('local-only'))).toEqual([]);
       });
     });
   }
