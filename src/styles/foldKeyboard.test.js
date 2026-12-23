@@ -55,3 +55,8 @@ it('keeps the selection bar over the list, and the list above the bar', () => {
   expect(phone).toMatch(/html\[data-shell=mobile\]:has\(\[data-fold-slot=select-bar\]\) \[data-mail-list\] \.mail-list \{\s*padding-bottom: calc\(var\(--phone-bottom\) \+ 12px \+ var\(--toast-dock-height, 0px\)\);/);
   expect(readFileSync('src/components/SelectionActionBar.jsx', 'utf8')).toMatch(/<DockSlot [^>]*foldSlot="select-bar"/);
 });
+
+it('continues the top bar under the clock at the bar\'s own height', () => {
+  // The bar: the corner slot's top padding (corner - 2px), a 44pt button, 4px below it.
+  expect(phone.match(/calc\(var\(--mv-corner\) \+ \d+px\)/g)).toEqual(Array(2).fill('calc(var(--mv-corner) + 46px)'));
+});

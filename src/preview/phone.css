@@ -46,8 +46,8 @@ html[data-shell=mobile] #root:has([data-fold-slot=corner]) {
    takes its surface and its rule. */
 html[data-shell=mobile][data-rail] #root:has([data-fold-slot=corner]) {
   background:
-    linear-gradient(var(--mail-border), var(--mail-border)) right calc(var(--mv-corner) + 44px) / var(--mv-rail) 1px no-repeat,
-    linear-gradient(var(--mail-surface), var(--mail-surface)) top right / var(--mv-rail) calc(var(--mv-corner) + 44px) no-repeat,
+    linear-gradient(var(--mail-border), var(--mail-border)) right calc(var(--mv-corner) + 46px) / var(--mv-rail) 1px no-repeat,
+    linear-gradient(var(--mail-surface), var(--mail-surface)) top right / var(--mv-rail) calc(var(--mv-corner) + 46px) no-repeat,
     var(--mail-bg);
 }
 /* A page without the strip stops short of the clock, on its side too: under the top bar, and the
