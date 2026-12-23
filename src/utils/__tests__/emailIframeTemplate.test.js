@@ -256,10 +256,14 @@ describe('attachEmailIframeAutoSize', () => {
     // Deliver the observer synchronously while the measure is reading, the
     // way a re-entrant callback would.
     fireObserverOnRead = false,
+    // How wide the frame is, and what the mail in it takes.
+    frameWidth = 380,
+    contentWidth = 380,
   } = {}) => {
     const writes = [];
     const sawFrameHeight = [];
-    const state = { contentHeight };
+    const state = { contentHeight, contentWidth };
+    const marks = new Set();
     const frameHeight = () => parseFloat(iframe.style.height) || 0;
     const bodyHeight = () => (viewportBound
       ? Math.max(state.contentHeight, frameHeight())
@@ -276,6 +280,8 @@ describe('attachEmailIframeAutoSize', () => {
     };
     const doc = {
       body: {
+        get scrollWidth() { return state.contentWidth; },
+        clientWidth: frameWidth,
         get scrollHeight() { return bodyHeight(); },
         get offsetHeight() { return bodyHeight(); },
         getBoundingClientRect: () => ({ height: bodyHeight() }),
@@ -285,6 +291,8 @@ describe('attachEmailIframeAutoSize', () => {
         get offsetHeight() { return rootHeight(); },
         getBoundingClientRect: () => ({ height: rootHeight() }),
         style: rootStyle,
+        toggleAttribute(name, on) { if (on) marks.add(name); else marks.delete(name); },
+        hasAttribute: (name) => marks.has(name),
       },
     };
     const listeners = {};
@@ -306,6 +314,7 @@ describe('attachEmailIframeAutoSize', () => {
       _writes: writes,
       _sawFrameHeight: sawFrameHeight,
       _setContent: (h) => { state.contentHeight = h; },
+      _setWidth: (w) => { state.contentWidth = w; },
     };
     return iframe;
   };
@@ -362,6 +371,31 @@ describe('attachEmailIframeAutoSize', () => {
     attachEmailIframeAutoSize(iframe, { minHeight: 300 });
     const { props } = iframe._doc.documentElement.style;
     expect(props['overflow']).toEqual({ v: 'hidden', prio: 'important' });
+  });
+
+  // A table that will not fold was cut at the frame's edge, its last columns out of reach.
+  it('marks a mail wider than its frame, and only then', () => {
+    const iframe = makeIframe(500, { frameWidth: 380, contentWidth: 900 });
+    attachEmailIframeAutoSize(iframe, { minHeight: 300 });
+    const root = iframe._doc.documentElement;
+    expect(root.hasAttribute('data-mv-wide')).toBe(true);
+    expect(root.style.props.overflow).toEqual({ v: 'auto hidden', prio: 'important' });
+    // The window got wider: it all fits, and a sideways move is the swipe back again.
+    iframe._setWidth(380);
+    observers.at(-1).fire();
+    expect(root.hasAttribute('data-mv-wide')).toBe(false);
+    expect(root.style.props.overflow.v).toBe('hidden');
+    // A pixel or two is rounding, not content.
+    iframe._setWidth(382);
+    observers.at(-1).fire();
+    expect(root.hasAttribute('data-mv-wide')).toBe(false);
+  });
+
+  it('lets a marked mail scroll sideways and leaves the others to the swipe back', () => {
+    const html = buildEmailIframeHtml({ bodyHtml: '<p>x</p>' });
+    expect(html).toMatch(/html, body \{[^}]*touch-action: pan-y pinch-zoom;/);
+    expect(html).toMatch(/html\[data-mv-wide\], html\[data-mv-wide\] body \{ touch-action: pan-x pan-y pinch-zoom; \}/);
+    expect(html).toMatch(/html\[data-mv-wide\] body \{ overflow: visible !important; \}/);
   });
 
   it('re-locks the root after a reload swaps the document in', () => {

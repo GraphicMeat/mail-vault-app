@@ -538,7 +538,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
 
   // Auto-resize iframe and apply dark mode overrides
   useFrameEffect(iframeRef, (iframe) => {
-    const detachAutoSize = attachEmailIframeAutoSize(iframe, { minHeight: 300 });
+    const detachAutoSize = attachEmailIframeAutoSize(iframe, { minHeight: 100 });
 
     // Inline images open in the system viewer and save like an attachment.
     // Read at event time: the inline parts' bytes can arrive after the body.
@@ -949,7 +949,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
                   ref={iframeRef}
                   srcDoc={iframeContent}
                   className="w-full border-0 h-full"
-                  style={{ minHeight: '300px', display: 'block', maxWidth: '100%' }}
+                  style={{ minHeight: '100px', display: 'block', maxWidth: '100%' }}
                   sandbox="allow-same-origin allow-popups allow-scripts"
                   title={t('viewer.emailContent')}
                   onContextMenu={e => e.preventDefault()}

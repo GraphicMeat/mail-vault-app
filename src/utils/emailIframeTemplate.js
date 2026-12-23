@@ -242,7 +242,8 @@ export function buildEmailIframeHtml({ bodyHtml, themeTag = 'light', extraHead =
         padding: 0;
         background: #ffffff;
         color: #333333;
-        /* Nothing here pans sideways: that move is the phone's swipe back. */
+        /* Nothing here pans sideways: that move is the phone's swipe back. A mail wider than its
+           frame does (data-mv-wide, emailIframeAutoSize.js). */
         touch-action: pan-y pinch-zoom;
       }
       body {
@@ -255,6 +256,8 @@ export function buildEmailIframeHtml({ bodyHtml, themeTag = 'light', extraHead =
         overflow-x: hidden;
         max-width: 100%;
       }
+      html[data-mv-wide], html[data-mv-wide] body { touch-action: pan-x pan-y pinch-zoom; }
+      html[data-mv-wide] body { overflow: visible !important; }
       @media (max-width: 480px) { body { padding: 16px; } }
       img { max-width: 100%; height: auto; }
       * { overflow-wrap: break-word; word-wrap: break-word; }

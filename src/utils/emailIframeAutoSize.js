@@ -13,7 +13,7 @@
 //
 // What breaks that loop is measuring at a height we did NOT derive from the
 // content — not reaching zero. The caller writes `1px`, but the frame's own
-// inline `min-height` (300 in the viewer, 100 in a thread) floors it there, so
+// inline `min-height` (100 in the viewer and in a thread) floors it there, so
 // a `%` body reports that same floor on every pass instead of the number we
 // just wrote, and the height settles. Don't "fix" the floor away on the
 // strength of the word collapsed: a real 1px frame would be a much larger
@@ -46,9 +46,16 @@ export function measureCollapsedEmailIframeHeight(doc) {
 // Every measure collapses the frame first, so the document is never measured
 // against a height we wrote ourselves — see measureCollapsedEmailIframeHeight.
 //
+// A mail wider than the frame (a table that will not fold) is marked `data-mv-wide` on its root:
+// its root then scrolls sideways (emailIframeTemplate.js too), and only there, as the same move on
+// any other mail is the phone's swipe back.
+//
 // Returns a detach function. `pad` covers sub-pixel rounding in the measure.
 // `scrollX` locks only the vertical axis: a mail wider than a phone's screen
 // still pans sideways inside its frame while the page scrolls it down.
+const WIDE_SLACK = 4; // rounding, a stray border
+const isWide = (body) => !!body && body.scrollWidth - body.clientWidth > WIDE_SLACK;
+
 export function attachEmailIframeAutoSize(iframe, { minHeight = 0, pad = 8, scrollX = false } = {}) {
   if (!iframe) return () => {};
   let observer = null;
@@ -76,6 +83,7 @@ export function attachEmailIframeAutoSize(iframe, { minHeight = 0, pad = 8, scro
     const doc = docOf();
     if (!doc?.documentElement) return;
     measuring = true;
+    lockRoot(doc);
     const was = iframe.style.height;
     // A pane that shrinks clamps its own scrollTop, and the restore does not
     // bring it back — without this the reader is thrown to the top of the
@@ -108,8 +116,14 @@ export function attachEmailIframeAutoSize(iframe, { minHeight = 0, pad = 8, scro
   // without this lock that overflow is a scrollbar inside the pane's scrollbar.
   // Locked on the root, `!important`, so the mail's own `html { overflow }`
   // cannot undo it. Per document: a reload brings a fresh root.
+  // A wide mail pans sideways on the root: WebKit gives the finger to no other box in a frame.
   const lockRoot = (doc) => {
-    doc?.documentElement?.style?.setProperty(scrollX ? 'overflow-y' : 'overflow', 'hidden', 'important');
+    const root = doc?.documentElement;
+    if (!root?.style) return;
+    const wide = isWide(doc.body);
+    root.toggleAttribute?.('data-mv-wide', wide);
+    if (scrollX) root.style.setProperty('overflow-y', 'hidden', 'important');
+    else root.style.setProperty('overflow', wide ? 'auto hidden' : 'hidden', 'important');
   };
 
   // Re-point the observer at whichever document the frame is showing now.
