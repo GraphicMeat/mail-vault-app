@@ -1275,8 +1275,29 @@ fn remove_rows(shared: &Shared, account: &str, folder: &str, uids: &[u32]) -> Re
         return Ok(());
     }
     let gen = shared.list_gen(account, folder)? + 1;
+    // The unread ones leave the folder's stored count with their rows, until a pass counts again.
+    let unread = || {
+        shared.read(|c| {
+            c.query_row(
+                &format!(
+                    "SELECT COUNT(*) FROM messages WHERE account_id = ?1 AND folder = ?2 AND uid IN ({}) AND seen = 0
+                       AND uid < 3221225472 AND out_of_window_ms IS NULL",
+                    sync::uid_list(uids)
+                ),
+                (account, folder),
+                |r| r.get::<_, i64>(0),
+            )
+        })
+    };
+    let before = unread()?;
     let removed = sync::delete_uids(shared, account, folder, uids, true)?;
     if removed > 0 {
+        let left = before - unread()?;
+        if left > 0 {
+            sync::write_for(shared, account, |c| {
+                c.execute("UPDATE folders SET unseen = MAX(0, unseen - ?3) WHERE account_id = ?1 AND path = ?2", (account, folder, left))
+            })?;
+        }
         emit_folder_changed(shared, account, folder, gen, removed, 0);
     }
     Ok(())

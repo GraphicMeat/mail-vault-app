@@ -1836,13 +1836,24 @@ fn rank(f: &ListedFolder) -> u8 {
 /// `mobile.folders.list {accountId}` -> `{folders: [{path, name, specialUse, delimiter, unseen, total, depth,
 /// noselect}]}`: the folder tree flattened depth first, each level sorted by [`rank`] and then by
 /// name. A folder sits under its parent when the parent is listed; a special-use folder is never
-/// hoisted out of its parent.
+/// hoisted out of its parent. `unseen` is the server's count at the last pass, corrected by what was
+/// read, marked unread or deleted here since: only rows that pass listed, whose flags the next one
+/// reads again.
 pub(crate) fn folders_list(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: FoldersParams = parse(params)?;
     let folders: Vec<ListedFolder> = engine
         .read(|c| {
             let mut st = c.prepare_cached(
-                "SELECT path, name, special_use, delimiter, noselect, unseen, total FROM folders WHERE account_id = ?1",
+                "SELECT path, name, special_use, delimiter, noselect,
+                        MAX(0, unseen + COALESCE((
+                          SELECT SUM((m.local_deleted IS NULL AND COALESCE(m.local_seen, m.seen) = 0) - (m.seen = 0))
+                          FROM messages m
+                          WHERE m.account_id = f.account_id AND m.folder = f.path
+                            AND (m.local_seen IS NOT NULL OR m.local_deleted IS NOT NULL)
+                            AND m.uid < 3221225472 AND m.out_of_window_ms IS NULL
+                            AND m.date_ms >= COALESCE(f.full_from_ms, 0)), 0)),
+                        total
+                 FROM folders f WHERE account_id = ?1",
             )?;
             let rows = st
                 .query_map([&p.account_id], |r| {

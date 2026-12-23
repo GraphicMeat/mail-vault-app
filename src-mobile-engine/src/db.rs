@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub const DB_FILE: &str = "mobile.db";
-pub const SCHEMA_VERSION: u32 = 12;
+pub const SCHEMA_VERSION: u32 = 13;
 const READERS: usize = 2;
 /// The longest a bulk writer waits for waiting taps to go first ([`Shared::let_writers_in`]).
 const LET_IN_MAX: std::time::Duration = std::time::Duration::from_millis(20);
@@ -247,6 +247,14 @@ ALTER TABLE messages ADD COLUMN unsub_json TEXT;
 const V9_TO_V10: &str = "
 ALTER TABLE messages ADD COLUMN answered INTEGER NOT NULL DEFAULT 0;
 DELETE FROM sync_state WHERE folder <> '#limits' AND account_id IN (SELECT id FROM accounts WHERE kind = 'jmap');
+";
+
+/// Schema 12 to 13, the rows an action changed that no sync has confirmed yet, by folder: the folder
+/// list corrects the server's unread counts by them (`sync::folders_list`). Few rows, so a small
+/// index beside a table whose rows are wide.
+const V12_TO_V13: &str = "
+CREATE INDEX IF NOT EXISTS messages_overridden ON messages (account_id, folder)
+  WHERE local_seen IS NOT NULL OR local_deleted IS NOT NULL;
 ";
 
 /// Every table any schema version created; a rebuild drops them all (their indexes go with them).
@@ -842,6 +850,9 @@ fn try_open(path: &Path, rebuilt: bool) -> Result<Db, OpenFail> {
         }
         if found < 12 {
             tx.execute_batch(crate::archive::V11_TO_V12)?;
+        }
+        if found < 13 {
+            tx.execute_batch(V12_TO_V13)?;
         }
         // In the same transaction, so a crash cannot leave a new store without it (a later open
         // would take it for one from before the setting). A new file (version 0) is a new install,

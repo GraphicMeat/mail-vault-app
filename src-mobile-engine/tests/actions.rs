@@ -193,6 +193,12 @@ impl Fixture {
             .unwrap()
     }
 
+    /// The unread count of INBOX, as the folder list and every badge show it.
+    fn unread(&self) -> i64 {
+        let r = self.engine.rpc("mobile.folders.list", json!({ "accountId": self.account })).unwrap();
+        r["folders"].as_array().unwrap().iter().find(|f| f["path"] == "INBOX").unwrap()["unseen"].as_i64().unwrap()
+    }
+
     fn row(&self, uid: i64) -> Option<Value> {
         self.page("INBOX")["rows"].as_array().unwrap().iter().find(|r| r["uid"] == uid).cloned()
     }
@@ -294,6 +300,55 @@ fn sync_does_not_undo_pending_seen() {
     f.sync(Some("INBOX"));
     assert_eq!(f.row(1).unwrap()["seen"], true);
     assert_eq!(f.overrides(1), Some((None, None, None)), "a later sync that agrees clears the override");
+}
+
+/// The folder's unread count is what its rows show, not what the server last said: a mail read in a
+/// view or a search took the count down only once a later sync had read that folder again.
+#[test]
+fn the_unread_count_follows_an_action_at_once() {
+    let server = MockImap::start(scenario(&[1, 2, 3]));
+    let f = setup(&server);
+    f.sync(None);
+    assert_eq!(f.unread(), 3);
+    let mut pause = server.pause_command("STORE");
+    let seq = f.apply("seen", "INBOX", &[1], None);
+    assert_eq!(f.unread(), 2, "read here");
+    f.apply("seen", "INBOX", &[1], None);
+    assert_eq!(f.unread(), 2, "read twice is read once");
+    assert!(pause.entered(WAIT), "replay never reached STORE");
+    f.sync(Some("INBOX"));
+    assert_eq!(f.unread(), 2, "a sync that read the old flags does not bring it back");
+    pause.release();
+    f.events.final_result(seq);
+    f.wait_pending_empty();
+    assert_eq!(f.unread(), 2, "done on the server, not synced yet");
+    f.sync(Some("INBOX"));
+    assert_eq!(f.unread(), 2);
+
+    f.apply("unseen", "INBOX", &[1], None);
+    assert_eq!(f.unread(), 3);
+    f.wait_pending_empty();
+    let seq = f.apply("delete", "INBOX", &[2], None);
+    assert_eq!(f.unread(), 2, "an unread mail deleted");
+    assert_eq!(f.events.final_result(seq)["outcome"], "done");
+    f.wait_pending_empty();
+    assert_eq!(f.unread(), 2, "its row has left the phone");
+    f.sync(Some("INBOX"));
+    assert_eq!(f.unread(), 2);
+}
+
+/// An action given up shows its rows again, and counts them.
+#[test]
+fn the_unread_count_comes_back_with_a_discarded_action() {
+    let server = MockImap::start(scenario(&[1, 2]));
+    let f = setup(&server);
+    f.sync(None);
+    server.reset_scenario(scenario(&[1, 2]).fault(Trigger::OnConnect, Action::DropConnection));
+    let seq = f.apply("delete", "INBOX", &[1], None);
+    assert_eq!(f.unread(), 1);
+    f.events.result(0, seq);
+    f.engine.rpc("mobile.actions.discard", json!({ "seq": seq })).unwrap();
+    assert_eq!(f.unread(), 2);
 }
 
 /// Review focus 3: deleting a message another client already expunged drops with GONE.
