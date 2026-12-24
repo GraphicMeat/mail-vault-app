@@ -10,7 +10,7 @@
  */
 
 import { waitForApp, waitForEmails, closeSettings } from './helpers.js';
-import { THREAD, wait, setting, click, reader, settingsOpen, settingsPage, openLessonsCard, pick, exerciseLesson, threadRows, threadRow } from './lessonHelpers.js';
+import { THREAD, wait, setting, click, reader, settingsOpen, settingsPage, openLessonsCard, pick, exerciseLesson, threadRows, threadRow, openThread } from './lessonHelpers.js';
 
 /** What the app holds when a thread lookup fails: the lifecycle rows, the open one, the view. */
 const why = () => browser.execute(() => {
@@ -121,14 +121,18 @@ describe('Lessons picked in Settings, and every action in them', function () {
   });
 
   it('the thread unfolds in the list with every lesson and when it came; a click, Previous and Next move through them', async function () {
-    expect(await threadRow()).toBeTruthy();
-    await browser.execute((subject) => [...document.querySelectorAll('[data-testid="lifecycle-list-row"], [data-testid="lifecycle-pinned-row"]')]
-      .find((r) => r.innerText.includes(subject))?.click(), THREAD);
-    await wait(async () => !!(await reader()), 'the thread did not open');
-    const items = await browser.execute(() => [...document.querySelectorAll('[data-testid="lesson-thread-item"]')].map((i) => i.innerText));
+    await openThread();
+    // They are drawn with the thread's row, which a reload of All inboxes takes off screen for a moment
+    // (openThread, lessonHelpers.js): looked for again, in the list, until a look finds them.
+    let items = [];
+    await wait(async () => {
+      if (!(await threadRow())) return false;
+      items = await browser.execute(() => [...document.querySelectorAll('[data-testid="lesson-thread-item"]')].map((i) => i.innerText));
+      return items.length > 0;
+    }, 'the open thread drew no lessons under its row', 30_000);
     expect(items).toHaveLength(25);
     items.forEach((text) => expect(text).toMatch(/\d{1,2}:\d{2}/));
-    await click('[data-testid="lesson-thread-item"]', 4);
+    await wait(async () => (await threadRow()) !== null && click('[data-testid="lesson-thread-item"]', 4), 'lesson 5 is not in the thread', 30_000);
     await wait(async () => (await reader())?.title === titles[4], 'a click on lesson 5 in the thread did not open it');
     await click('[data-testid="lesson-thread-next"]');
     await wait(async () => (await reader())?.title === titles[5], 'Next did not open lesson 6');
@@ -151,9 +155,7 @@ describe('Lessons picked in Settings, and every action in them', function () {
 
     await browser.execute(() => window.__SETTINGS_STORE__.setState({ tipMessages: true }));
     await waitThread(async () => (await threadRow()) !== null, 'the thread is not in All inboxes', 60_000);
-    await browser.execute((subject) => [...document.querySelectorAll('[data-testid="lifecycle-list-row"], [data-testid="lifecycle-pinned-row"]')]
-      .find((r) => r.innerText.includes(subject))?.click(), THREAD);
-    await waitThread(async () => !!(await reader()), 'the thread did not open again');
+    await openThread();
     // Stop asks first: Keep one a day changes nothing, Stop the lessons turns them off.
     await click('[data-testid="tip-stop"]');
     await wait(() => browser.execute(() => !!document.querySelector('[data-testid="lessons-stop"]')), 'Stop these tips did not ask');
@@ -167,10 +169,10 @@ describe('Lessons picked in Settings, and every action in them', function () {
   });
 
   it('Delete on the thread removes every lesson', async function () {
-    await waitThread(async () => (await threadRow()) !== null, 'the thread is not in All inboxes to delete', 60_000);
     // No Delete button of its own: the row's actions are the user's row actions for mail (this
     // harness: a favourite and a menu), offering only Mark as read and Delete.
-    const offered = await browser.execute((subject) => {
+    let offered = null;
+    await waitThread(async () => (await threadRow()) !== null && (offered = await browser.execute((subject) => {
       const row = [...document.querySelectorAll('[data-testid="lifecycle-list-row"]')].find((r) => r.innerText.includes(subject));
       const box = row?.querySelector('[data-testid="lifecycle-row-actions"]');
       if (!box) return null;
@@ -180,7 +182,7 @@ describe('Lessons picked in Settings, and every action in them', function () {
         own: !!row.querySelector('[data-testid="lifecycle-list-delete"]'),
         buttons: [...box.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')).filter(Boolean),
       };
-    }, THREAD);
+    }, THREAD)) !== null, 'the thread is not in All inboxes to delete, or has no actions', 60_000);
     expect(offered).toBeTruthy();
     expect(offered.own).toBe(false);
     await browser.pause(300);
