@@ -127,6 +127,8 @@ try {
     await check(at('OR pressed starts one empty box'), async () => {
       const now = await words('view-query');
       if (phone) await or.locator('button').tap(); else await or.locator('button').click();
+      // A tap is a press only once its click has come, some 80 ms after the finger is up.
+      await page.getByTestId(`view-query-group-${now.length}`).waitFor();
       assert.deepEqual(await words('view-query'), [...now, []]);
     });
     await check(at('OR says what it does'), async () => {
