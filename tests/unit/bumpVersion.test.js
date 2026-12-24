@@ -186,7 +186,7 @@ describe.skipIf(process.platform !== 'darwin')('mobile build number', () => {
 describe('mobile-release.sh dry run', () => {
   const dry = (platform, env = {}) => {
     const base = { ...process.env, ...env };
-    for (const k of ['MV_BUILD', 'APPLE_TEAM_ID', 'MV_ANDROID_KEYSTORE', 'MV_ANDROID_KEYSTORE_PASSWORD', 'MV_ANDROID_KEY_ALIAS', 'MV_ANDROID_KEY_PASSWORD']) {
+    for (const k of ['MV_BUILD', 'MV_NIGHTLY', 'APPLE_TEAM_ID', 'MV_ANDROID_KEYSTORE', 'MV_ANDROID_KEYSTORE_PASSWORD', 'MV_ANDROID_KEY_ALIAS', 'MV_ANDROID_KEY_PASSWORD']) {
       if (!(k in env)) delete base[k];
     }
     return spawnSync('bash', ['scripts/mobile-release.sh', platform, '--dry-run'], { encoding: 'utf8', env: base });
@@ -207,6 +207,28 @@ describe('mobile-release.sh dry run', () => {
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout).toContain(`dist-release/MailVault-${version}-${number + 7}.aab`);
     expect(run.stdout).toContain('UNSIGNED');
+  });
+
+  // The stamped version's release (build 0 and up) has to stay uploadable after its nightlies.
+  it('gives a nightly a number below its own release and above every build of the one before', () => {
+    const run = dry('ios', { MV_NIGHTLY: '41.2' });
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toContain(`dist-release/MailVault-${version}-${number - 1}.41.2.ipa`);
+    expect(number - 1).toBe(number - 100 + 99);
+  });
+
+  it('refuses a malformed nightly, one with MV_BUILD, and one for Android', () => {
+    expect(dry('ios', { MV_NIGHTLY: 'x' }).status).toBe(64);
+    expect(dry('ios', { MV_NIGHTLY: '1.2.3' }).status).toBe(64);
+    expect(dry('ios', { MV_NIGHTLY: '1', MV_BUILD: '1' }).status).toBe(64);
+    expect(dry('android', { MV_NIGHTLY: '1' }).status).toBe(64);
+  });
+
+  // Tauri's --build-number appends to the version (2.28.1.2280100) and Apple ignores a fourth part.
+  it('hands Tauri the whole build number, never one to append', () => {
+    const script = readFileSync('scripts/mobile-release.sh', 'utf8');
+    expect(script).not.toContain('--build-number');
+    expect(script).toContain(String.raw`\"bundleVersion\":\"$number\"`);
   });
 
   it('rejects a build outside 0..99', () => {

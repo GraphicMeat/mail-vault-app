@@ -192,6 +192,10 @@ xcrun altool --upload-app -f "path/to/MailVault.pkg" -t macos \
 - **Bundle id collision**. The MAS build keeps `com.mailvault.app` for keychain compatibility with the Developer ID build — installing both side-by-side on the same Mac will cause keychain prompts.
 
 
+### iPhone nightly (TestFlight)
+
+`.github/workflows/nightly-testflight.yml` builds `main` every night when it changed, and by hand with `gh workflow run nightly-testflight.yml --ref main` (`-f upload=false` builds and signs only). It needs the app record for `com.mailvault.app` in App Store Connect and these secrets: `APPLE_TEAM_ID`, `ASC_API_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID` (a key with the Admin role; Apple signs in its cloud, so there is no certificate to store) and the Google OAuth client. The build carries the next patch version. Once a version is on sale, Apple refuses nightlies of it until the bump reaches `main`.
+
 ### Unsigned Builds (Development Only)
 
 For local testing without signing:

@@ -10,6 +10,12 @@
 #                                  rejected upload of the same version.
 #   iOS (macOS only):
 #     APPLE_TEAM_ID                developer team id, injected into the export options. Required to build.
+#     MV_NIGHTLY                   <run> or <run>.<attempt>: a TestFlight nightly of this version. The build
+#                                  number is one below the version's own build 0, then these numbers, so the
+#                                  release of the same version still uploads after any nightly.
+#     APPLE_API_KEY, APPLE_API_ISSUER, APPLE_API_KEY_PATH
+#                                  App Store Connect key id, issuer and .p8 path. All set: Apple's cloud
+#                                  signing (CI, no certificate). None: the certificates in the keychain.
 #   Android:
 #     MV_ANDROID_KEYSTORE          path to the upload keystore
 #     MV_ANDROID_KEYSTORE_PASSWORD
@@ -39,6 +45,12 @@ case $build in
 esac
 if [ "$build" -gt 99 ]; then echo "mobile-release: MV_BUILD must be an integer from 0 to 99" >&2; exit 64; fi
 number=$((major * 1000000 + minor * 10000 + patch * 100 + 10#$build))
+if [ -n "${MV_NIGHTLY:-}" ]; then
+    if [ "$platform" != ios ] || [ -n "${MV_BUILD:-}" ] || ! [[ $MV_NIGHTLY =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+        echo "mobile-release: MV_NIGHTLY is for iOS, without MV_BUILD, as <run> or <run>.<attempt>" >&2; exit 64
+    fi
+    number=$((number - 1)).$MV_NIGHTLY
+fi
 out=dist-release
 if [ "$platform" = ios ]; then ext=ipa; else ext=aab; fi
 artifact="$out/MailVault-$version-$number.$ext"
@@ -77,18 +89,29 @@ if [ "$platform" = ios ]; then
     [ "$(uname -s)" = Darwin ] || { echo "mobile-release: the iOS build needs macOS" >&2; exit 2; }
     [ -n "${APPLE_TEAM_ID:-}" ] || { echo "mobile-release: set APPLE_TEAM_ID to build the iOS app" >&2; exit 2; }
     echo "mobile-release: archiving iOS $version ($number)" >&2
+    # The whole CFBundleVersion goes in the config: Tauri's own build number flag appends to the
+    # version (2.28.1.2280100), and Apple ignores a fourth part.
     APPLE_DEVELOPMENT_TEAM=$APPLE_TEAM_ID npm run mobile:tauri -- ios build --target aarch64 \
-        --build-number "$number" --archive-only >&2
+        --config "{\"bundle\":{\"iOS\":{\"bundleVersion\":\"$number\"}}}" --archive-only >&2
     archive=$(find src-tauri-mobile/gen/apple/build -type d -name '*.xcarchive' | head -n 1)
     [ -n "$archive" ] || { echo "mobile-release: no .xcarchive under src-tauri-mobile/gen/apple/build" >&2; exit 2; }
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
     cp src-tauri-mobile/gen/apple/ExportOptions.appstore.plist "$work/ExportOptions.plist"
     /usr/libexec/PlistBuddy -c "Add :teamID string $APPLE_TEAM_ID" "$work/ExportOptions.plist"
+    auth=()
+    if [ -n "${APPLE_API_KEY_PATH:-}" ]; then
+        auth=(-authenticationKeyPath "$APPLE_API_KEY_PATH" -authenticationKeyID "$APPLE_API_KEY"
+            -authenticationKeyIssuerID "$APPLE_API_ISSUER")
+    fi
     xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$work/ExportOptions.plist" \
-        -exportPath "$work/export" -allowProvisioningUpdates >&2
+        -exportPath "$work/export" -allowProvisioningUpdates ${auth[@]+"${auth[@]}"} >&2
     ipa=$(find "$work/export" -name '*.ipa' | head -n 1)
     [ -n "$ipa" ] || { echo "mobile-release: export produced no .ipa" >&2; exit 2; }
+    unzip -q "$ipa" 'Payload/*.app/Info.plist' -d "$work/ipa"
+    plist=$(find "$work/ipa/Payload" -maxdepth 2 -name Info.plist | head -n 1)
+    got="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist") $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")"
+    [ "$got" = "$version $number" ] || { echo "mobile-release: the .ipa says $got, expected $version $number" >&2; exit 2; }
     cp "$ipa" "$artifact"
 else
     if [ "$signed" = 0 ]; then

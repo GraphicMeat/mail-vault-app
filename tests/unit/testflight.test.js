@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { generateKeyPairSync, verify } from 'node:crypto';
+import { buildOutcome, nextPatch, token } from '../../scripts/testflight.mjs';
+
+const workflow = readFileSync('.github/workflows/nightly-testflight.yml', 'utf8');
+
+describe('TestFlight helper', () => {
+  it('names the version after this one, since a version on sale takes no more builds', () => {
+    expect(nextPatch('2.28.1')).toBe('2.28.2');
+    expect(() => nextPatch('2.28')).toThrow();
+  });
+
+  it('waits while Apple processes, ends on valid, and fails on a refusal', () => {
+    expect(buildOutcome([])).toBe('wait');
+    expect(buildOutcome([{ attributes: { processingState: 'PROCESSING' } }])).toBe('wait');
+    expect(buildOutcome([{ attributes: { processingState: 'VALID' } }])).toBe('ready');
+    expect(buildOutcome([{ attributes: { processingState: 'INVALID' } }])).toBe('refused');
+    expect(buildOutcome([{ attributes: { processingState: 'FAILED' } }])).toBe('refused');
+  });
+
+  it('signs a short-lived ES256 token', () => {
+    const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const jwt = token({ key: privateKey.export({ type: 'pkcs8', format: 'pem' }), id: 'KEY', issuer: 'ISS' }, 1000);
+    const [head, body, sig] = jwt.split('.');
+    const read = (s) => JSON.parse(Buffer.from(s, 'base64url'));
+    expect(read(head)).toEqual({ alg: 'ES256', kid: 'KEY', typ: 'JWT' });
+    expect(read(body)).toEqual({ iss: 'ISS', iat: 1000, exp: 1600, aud: 'appstoreconnect-v1' });
+    expect(verify('sha256', Buffer.from(`${head}.${body}`), { key: publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64url'))).toBe(true);
+  });
+});
+
+describe('nightly TestFlight workflow', () => {
+  it('runs nightly and by hand, on an image whose Xcode Apple accepts', () => {
+    expect(workflow).toMatch(/^ {4}- cron: '\d+ \d+ \* \* \*'/m);
+    expect(workflow).toMatch(/^ {2}workflow_dispatch:/m);
+    expect(workflow).toMatch(/runs-on: macos-26$/m);
+  });
+
+  it('asks Apple for the app before it compiles anything', () => {
+    expect(workflow.indexOf('testflight.mjs check')).toBeGreaterThan(0);
+    expect(workflow.indexOf('testflight.mjs check')).toBeLessThan(workflow.indexOf('npm ci'));
+  });
+});
