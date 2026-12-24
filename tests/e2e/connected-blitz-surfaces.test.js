@@ -21,7 +21,7 @@ import { waitForApp, waitForEmails, switchToFolder, pressKey } from './helpers.j
 import { closeComposeHard, modalOpen } from './composeHelpers.js';
 import {
   BLITZ_FOLDER, BLITZ_THREAD_SUBJECT, BLITZ_CHAT_NAME, BLITZ_CHAT_COUNT, BLITZ_TALL_SUBJECT,
-  BLITZ_LONG_ATTACHMENT_NAME, appDataDir,
+  BLITZ_LONG_ATTACHMENT_NAME, CROSS_FOLDER_SUBJECT, SENT_THREAD_SUBJECT, appDataDir,
 } from './mockImap.js';
 import { getEmailColors } from '../../src/utils/mailChrome.js';
 import { raise, shootModes, windowShot, writeShot, setMode, readMode, restoreMode } from './blitzSurfaceShots.js';
@@ -72,7 +72,7 @@ async function clickRow(subject, thread = false) {
 }
 
 /** Chat view: pick the correspondent, then the topic. */
-async function openChat(name, subject) {
+async function openChat(name, subject, ready = '[data-blitz-surface="bubble"], [role="group"] iframe') {
   await browser.waitUntil(() => browser.execute((name) => {
     const hit = [...document.querySelectorAll('[data-testid="sender-row"]')].find(el => el.offsetHeight > 0 && (el.textContent || '').includes(name));
     if (hit) hit.click();
@@ -84,7 +84,7 @@ async function openChat(name, subject) {
     if (hit) hit.click();
     return !!hit;
   }, subject), { timeout: 30_000, interval: 300, timeoutMsg: `chat topic ${subject} not found` });
-  await browser.waitUntil(() => browser.execute(() => !!document.querySelector('[data-blitz-surface="bubble"], [role="group"] iframe')), { timeout: 30_000, interval: 300, timeoutMsg: 'no bubble mounted' });
+  await browser.waitUntil(() => browser.execute((ready) => !!document.querySelector(ready), ready), { timeout: 30_000, interval: 300, timeoutMsg: 'no bubble mounted' });
 }
 
 /** The card the social export builds, with the numbers the assertions read. */
@@ -166,6 +166,88 @@ const attachmentBubble = () => browser.execute((needle) => {
   };
 }, BLITZ_LONG_ATTACHMENT_NAME.slice(0, 16));
 
+/**
+ * Point at a chat bubble, or stop. React derives mouseenter and mouseleave from these. `which` names the bubble:
+ * 'attachment' (the long file name), 'plain' (the one before it), 'own' and 'other' (the last of each), or 'frames'
+ * (every bubble with a body).
+ */
+const hoverBubble = (which, on) => browser.execute((which, on, needle) => {
+  const all = [...document.querySelectorAll('[data-index] [role="group"]')];
+  const named = all.findIndex(g => (g.textContent || '').includes(needle));
+  const hit = which === 'frames' ? all.filter(g => g.querySelector('[data-renderer="blitz"], iframe'))
+    : [which === 'attachment' ? all[named] : which === 'plain' ? all[named - 1]
+      : all.filter(g => g.classList.contains(which === 'own' ? 'chat-bubble-sent' : 'chat-bubble-received')).at(-1)];
+  if (!hit[0]) return 0;
+  for (const g of on ? hit : all) g.dispatchEvent(new MouseEvent(on ? 'mouseover' : 'mouseout', { bubbles: true, cancelable: true, view: window, relatedTarget: document.body }));
+  if (which !== 'frames') { document.querySelectorAll('[data-e2e-bubble]').forEach(el => el.removeAttribute('data-e2e-bubble')); hit[0].setAttribute('data-e2e-bubble', ''); }
+  return hit.length;
+}, which, on, BLITZ_LONG_ATTACHMENT_NAME.slice(0, 16));
+
+/** The bubble hoverBubble named, its neighbours and its action bar, in CSS px from the top of the chat. */
+const bubbleGeometry = () => browser.execute(() => {
+  const g = document.querySelector('[data-e2e-bubble]');
+  if (!g) return null;
+  const row = g.closest('[data-index]');
+  const list = row.parentElement;
+  const view = list.parentElement.getBoundingClientRect();
+  const at = (el) => { const r = el.getBoundingClientRect(); return { w: r.width, h: r.height, x: r.left - view.left, y: r.top - list.getBoundingClientRect().top }; };
+  const near = (n) => { const el = list.querySelector(`[data-index="${Number(row.dataset.index) + n}"]`); return el ? at(el) : null; };
+  const body = g.querySelector('[data-renderer="blitz"], iframe');
+  const bar = row.querySelector('.email-action-chat');
+  const buttons = bar ? [...bar.querySelectorAll('button')] : [];
+  const reach = (b) => {
+    const r = b.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return {
+      inside: r.width > 0 && r.left >= view.left - 1 && r.right <= Math.min(view.right, window.innerWidth) + 1 && r.top >= view.top - 1 && r.bottom <= Math.min(view.bottom, window.innerHeight) + 1,
+      hit: !!hit && b.contains(hit), label: b.getAttribute('aria-label') || b.textContent, x: Math.round(r.left - view.left), y: Math.round(r.top - view.top),
+    };
+  };
+  return {
+    sizes: { body: body && at(body), group: at(g), row: at(row), before: near(-1), after: near(1), list: at(list), scroll: list.parentElement.scrollHeight },
+    view: { w: view.width, h: view.height, top: row.getBoundingClientRect().top - view.top },
+    busy: body?.getAttribute('aria-busy') === 'true',
+    bar: bar && { ...at(bar), buttons: buttons.length, first: reach(buttons[0]), last: reach(buttons.at(-1)) },
+  };
+});
+
+/** The bubble with no pointer on it, then with: nothing may move, and the bar must be in reach. `top` puts the row that far below the top of the chat. */
+async function checkHover(tag, which, top) {
+  let last = null;
+  const still = async (barWanted) => {
+    last = null;
+    await browser.waitUntil(async () => {
+      await hoverBubble(which, barWanted);
+      if (!barWanted && top != null) {
+        await browser.execute((top) => {
+          const row = document.querySelector('[data-e2e-bubble]')?.closest('[data-index]');
+          const sc = row?.parentElement.parentElement;
+          if (sc) sc.scrollTop += Math.round(row.getBoundingClientRect().top - sc.getBoundingClientRect().top - top);
+        }, top);
+      }
+      await browser.pause(350); // the bar fades for 150 ms
+      const g = await bubbleGeometry();
+      const same = g && last && !g.busy && !!g.bar === barWanted && JSON.stringify(g) === JSON.stringify(last);
+      last = g;
+      return same;
+    }, { timeout: 20_000, interval: 50, timeoutMsg: `${tag}: the ${barWanted ? 'hovered' : 'resting'} bubble never held still` })
+      .catch(e => { log(`hover-stuck-${tag}`, last); throw e; });
+    return last;
+  };
+  const rest = await still(false);
+  const over = await still(true);
+  windowShot(`hover-${tag}`);
+  await hoverBubble(which, false);
+  log(`hover-${tag}`, { rest, over });
+  const flat = (o, path = '') => Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' ? flat(v, `${path}${k}.`) : [[path + k, v]]));
+  const now = Object.fromEntries(flat(over.sizes));
+  const moved = flat(rest.sizes).filter(([k, v]) => (typeof v === 'number' ? !(Math.abs(now[k] - v) <= 1) : now[k] !== v)).map(([k, v]) => `${k} ${v} -> ${now[k]}`);
+  expect(moved).toEqual([]);
+  expect(over.bar.first).toEqual(expect.objectContaining({ inside: true, hit: true }));
+  expect(over.bar.last).toEqual(expect.objectContaining({ inside: true, hit: true }));
+  return { rest, over };
+}
+
 describe('Blitz on every surface', function () {
   this.timeout(900_000);
   const luke = () => browser.mockAccounts[0].email;
@@ -185,13 +267,6 @@ describe('Blitz on every surface', function () {
     // The what's-new popover sits over the reading pane in every shot.
     await browser.pause(2500);
     await browser.execute(() => [...document.querySelectorAll('button')].find(b => (b.textContent || '').trim() === 'Dismiss')?.click());
-    // A hovered chat bubble gets an action bar that widens it, in either engine, and the machine's own mouse pointer
-    // can rest where the chat opens: a width read then is the bar's, not the body's.
-    await browser.execute(() => {
-      const style = document.createElement('style');
-      style.textContent = '.email-action-chat { display: none !important; }';
-      document.head.append(style);
-    });
     await setStore({ emailRenderer: 'blitz', viewStyle: 'list' });
     await switchToFolder(luke(), BLITZ_FOLDER);
   });
@@ -307,6 +382,9 @@ describe('Blitz on every surface', function () {
     await setStore({ viewStyle: 'chat', emailRenderer: 'web' });
     await openChat(BLITZ_CHAT_NAME, 'Blitz chat check');
     await browser.waitUntil(async () => (await attachmentBubble())?.body != null, { timeout: 30_000, interval: 300, timeoutMsg: 'the attachment bubble never mounted its iframe' });
+    // With the action bar on every bubble: it must not take part in any width.
+    expect(await hoverBubble('frames', true)).toBeGreaterThan(0);
+    await browser.pause(400);
     const web = await browser.execute(() => [...document.querySelectorAll('iframe')].slice(-3).map(f => Math.round(f.getBoundingClientRect().width)));
     const webAtt = await attachmentBubble();
     await setStore({ emailRenderer: 'blitz' });
@@ -318,9 +396,12 @@ describe('Blitz on every surface', function () {
     try {
       await browser.waitUntil(async () => { await toBottom(); const a = await attachmentBubble(); return a && a.kind === 'blitz' && !a.busy; }, { timeout: 30_000, interval: 300, timeoutMsg: 'the attachment bubble never drew through Blitz' });
     } catch (e) { log('attachment-bubble-stuck', await attachmentBubble()); throw e; }
+    expect(await hoverBubble('frames', true)).toBeGreaterThan(0);
+    await browser.pause(400);
     const blitzAtt = await attachmentBubble();
     log('bubble-width', { web, blitz: s.widths.slice(-3) });
     log('bubble-attachment-width', { web: webAtt, blitz: blitzAtt });
+    await hoverBubble('attachment', false);
     await shootModes('bubble', settled(null, 'bubble'));
     expect(s.iframes).toBe(0);
     // The bubbles without the long attachment name (the last one is checked on its own below).
@@ -328,6 +409,34 @@ describe('Blitz on every surface', function () {
     // A bubble that grows past 300 px (a long attachment name) widens the iframe; the Blitz body must follow it, neither narrower nor wider.
     expect(Math.abs(blitzAtt.body - webAtt.body)).toBeLessThanOrEqual(2);
   });
+
+  for (const engine of ['web', 'blitz']) {
+    it(`chat: pointing at a bubble moves nothing and its actions are in reach (${engine})`, async () => {
+      await setMode('light');
+      await setStore({ viewStyle: 'chat', emailRenderer: engine });
+      const kind = engine === 'web' ? 'iframe' : '[data-blitz-surface="bubble"]';
+      await browser.waitUntil(() => browser.execute((k) => !!document.querySelector(`[role="group"] ${k}`), kind), { timeout: 20_000, timeoutMsg: `no ${engine} bubble` });
+      // The other renderer's bodies mount at other heights: the place in the chat moves, and the newest bubbles with it.
+      await browser.waitUntil(async () => {
+        await browser.execute(() => { const sc = document.querySelector('[data-index] [role="group"]')?.closest('.overflow-y-auto'); if (sc) sc.scrollTop = sc.scrollHeight; });
+        const a = await attachmentBubble();
+        return a?.kind === (engine === 'web' ? 'iframe' : 'blitz') && !a.busy;
+      }, { timeout: 30_000, interval: 300, timeoutMsg: `the newest ${engine} bubble never drew` });
+      try {
+        const plain = await checkHover(`${engine}-plain`, 'plain', 120);
+        // The bar takes the room of the row, not of the 300 px bubble: it does not fold its buttons into More.
+        expect(plain.over.bar.w).toBeGreaterThan(plain.rest.sizes.group.w + 100);
+        await checkHover(`${engine}-attachment`, 'attachment', 120);
+        // The top of the bubble scrolled out of the chat: the bar stays at the edge.
+        await checkHover(`${engine}-cut`, 'plain', -150);
+        await browser.execute(() => { document.documentElement.dir = 'rtl'; });
+        await checkHover(`${engine}-rtl`, 'plain', 120);
+      } finally {
+        await browser.execute(() => { document.documentElement.removeAttribute('dir'); });
+        await setStore({ emailRenderer: 'blitz' });
+      }
+    });
+  }
 
   it('100-message chat scroll keeps the worker bounded (Review Focus 1)', async () => {
     await browser.execute(async () => {
@@ -355,7 +464,16 @@ describe('Blitz on every surface', function () {
       const s = await waitPainted(null, 'bubble', 1);
       expect(Math.min(...s.widths)).toBeGreaterThan(0);
       expect(await dbg('failures')).toEqual([]);
-    } finally { await browser.setWindowSize(width, height); }
+      await browser.setWindowSize(600, 800);
+      await browser.pause(1000);
+      await checkHover('narrow-blitz', 'attachment', 120);
+      await setStore({ emailRenderer: 'web' });
+      await browser.waitUntil(() => browser.execute(() => !!document.querySelector('[role="group"] iframe')), { timeout: 20_000, timeoutMsg: 'no iframe bubble' });
+      await checkHover('narrow-web', 'attachment', 120);
+    } finally {
+      await setStore({ emailRenderer: 'blitz' });
+      await browser.setWindowSize(width, height);
+    }
   });
 
   it('full view: double-click a bubble, Blitz fills the dialog', async () => {
@@ -371,6 +489,26 @@ describe('Blitz on every surface', function () {
     await browser.execute(() => [...document.querySelectorAll('[role="dialog"] button')].find(b => b.getAttribute('aria-label') === 'Close')?.click());
     await browser.waitUntil(() => browser.execute(() => !document.querySelector('[role="dialog"] [data-blitz-surface="fullView"]')), { timeout: 8000, timeoutMsg: 'full view did not close' });
     await setStore({ viewStyle: 'list' });
+  });
+
+  it('chat: the actions of a one-line message, and of my own on the right, are in reach too', async () => {
+    const open = async (folder, name, subject, bubble) => {
+      await setStore({ viewStyle: 'list' });
+      await switchToFolder(luke(), folder);
+      await setStore({ viewStyle: 'chat' });
+      await openChat(name, subject, bubble);
+    };
+    try {
+      await open('INBOX', 'Partner', CROSS_FOLDER_SUBJECT, '.chat-bubble-received');
+      await checkHover('one-line', 'other', null);
+      await open('Sent', 'luke', SENT_THREAD_SUBJECT, '.chat-bubble-sent');
+      const { rest, over } = await checkHover('own', 'own', null);
+      // Right-aligned with the bubble.
+      expect(Math.abs((over.bar.x + over.bar.w) - (rest.sizes.group.x + rest.sizes.group.w))).toBeLessThanOrEqual(1);
+    } finally {
+      await setStore({ viewStyle: 'list' });
+      await switchToFolder(luke(), BLITZ_FOLDER);
+    }
   });
 
   /** Select `email` in the store and open the reply (the shortcut reads selectedEmail at press time, as connected-compose-reply-modes seeds it). */

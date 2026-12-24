@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -269,6 +270,74 @@ describe('chat bubble configurable actions', () => {
     fireEvent.mouseEnter(screen.getByRole('group').parentElement.parentElement);
     for (const name of ['deleteServer', 'move', 'markRead', 'star']) expect(screen.queryByTestId(`chat-action-${name}`)).toBeNull();
     expect(screen.queryByTestId('chat-action-unarchive')).not.toBeNull();
+  });
+});
+
+// The bar is wider than most bubbles. In the bubble's column it widened the bubble under the pointer,
+// re-wrapped the mail and pushed the messages below it down.
+describe('the action bar lies over the row, out of its layout', () => {
+  const css = readFileSync('src/styles/reader-chrome.css', 'utf8');
+  const rule = selector => css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.[\]]/g, '\\$&')} \\{([^}]*)\\}`))?.[1] ?? '';
+  const rowOf = () => screen.getByRole('group').parentElement.parentElement;
+  const bar = () => document.querySelector('.email-action-chat');
+
+  it('takes no width or height from the bubble, and is placed by the row, not by the bubble', () => {
+    expect(rule('.email-action-chat')).toMatch(/position: absolute/);
+    expect(rule('.email-action-chat')).toMatch(/max-width: calc\(100% - 40px\)/);
+    setActions(action('archive'));
+    renderChat(email());
+    fireEvent.mouseEnter(rowOf());
+    expect(rowOf().classList.contains('relative')).toBe(true);
+    for (let el = bar().parentElement; el !== rowOf(); el = el.parentElement) expect(el.className).not.toMatch(/\b(relative|absolute|sticky)\b/);
+  });
+
+  it('starts at the side its bubble is on', () => {
+    expect(rule('.email-action-chat')).toMatch(/inset-inline-start: 40px/);
+    expect(rule('.chat-row[data-from-me] .email-action-chat')).toMatch(/inset-inline: auto 0/);
+    setActions(action('archive'));
+    renderChat(email());
+    expect(rowOf().matches('.chat-row:not([data-from-me])')).toBe(true);
+    cleanup();
+    renderChat(email({ from: { name: 'Me', address: 'self@example.test' } }));
+    expect(rowOf().matches('.chat-row[data-from-me]')).toBe(true);
+  });
+
+  it('comes down to the edge of the chat where the top of the bubble is scrolled out, and no lower than the bubble', () => {
+    let rowTop = 20;
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function height() { return this.classList.contains('email-action-chat') ? 32 : 0; });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect() {
+      const top = this.classList.contains('overflow-y-auto') ? 0 : rowTop;
+      return { top, bottom: top + 200, height: 200, width: 0, left: 0, right: 0 };
+    });
+    try {
+      setActions(action('archive'));
+      renderChat(email());
+      fireEvent.mouseEnter(rowOf());
+      const drop = () => rowOf().style.getPropertyValue('--chat-actions-drop');
+      const scroll = (top) => { rowTop = top; fireEvent.scroll(rowOf().closest('.overflow-y-auto')); };
+      expect(drop()).toBe('12px');
+      scroll(100);
+      expect(drop()).toBe('0px');
+      scroll(-50);
+      expect(drop()).toBe('82px');
+      scroll(-190);
+      expect(drop()).toBe('200px');
+    } finally { vi.restoreAllMocks(); }
+  });
+
+  it('goes with the pointer after a click, and stays for the keyboard', () => {
+    setActions(action('archive'));
+    renderChat(email());
+    const bubble = screen.getByRole('group');
+    const visible = vi.spyOn(bubble, 'matches').mockReturnValue(false);
+    fireEvent.mouseEnter(rowOf());
+    fireEvent.focus(bubble);
+    fireEvent.mouseLeave(rowOf());
+    expect(bar()).toBeNull();
+    fireEvent.blur(bubble);
+    visible.mockImplementation(selector => selector === ':focus-visible');
+    fireEvent.focus(bubble);
+    expect(bar()).not.toBeNull();
   });
 });
 

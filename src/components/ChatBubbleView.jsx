@@ -1,5 +1,5 @@
 import { Button } from './ui/Button';
-import React, { memo, useMemo, useRef, useEffect, useState, useCallback } from 'react';
+import React, { memo, useMemo, useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
 import { useMailStore } from '../stores/mailStore';
 import { useMessageListStore } from '../stores/messageListStore';
 import { useAccountStore } from '../stores/accountStore';
@@ -341,6 +341,7 @@ export function ChatBubbleView({ correspondent, threadId, threadsMap, userEmail,
                   }}
                   bodiesMapRef={bodiesMapRef}
                   registerListener={registerListener}
+                  scrollRef={scrollRef}
                 />
               </div>
             );
@@ -374,7 +375,30 @@ export function ChatBubbleView({ correspondent, threadId, threadsMap, userEmail,
   );
 }
 
-const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avatarColor, initials, isOriginalVisible, onToggleOriginal, onReply, onReplyAll, onForward, onOpenFullView, bodiesMapRef, registerListener }) {
+// The actions lie over the row, on top of the bubble (reader-chrome.css), so they take no part in
+// its size. Where the bubble's top is scrolled out of the chat they come down to the chat's edge,
+// as far as the bubble goes: the line under it has buttons of its own.
+function useActionsInView(shown, rowRef, bubbleRef, scrollRef) {
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    const scroller = scrollRef?.current;
+    const bar = row?.querySelector('.email-action-chat');
+    if (!shown || !bar || !scroller) return undefined;
+    const place = () => {
+      const box = row.getBoundingClientRect();
+      // Boxes are measured as painted, lengths are not: the text size zooms the page.
+      const zoom = row.offsetWidth ? box.width / row.offsetWidth : 1;
+      const cut = scroller.getBoundingClientRect().top - (box.top - bar.offsetHeight * zoom);
+      const most = bubbleRef.current.getBoundingClientRect().bottom - box.top;
+      row.style.setProperty('--chat-actions-drop', `${Math.max(0, Math.min(cut, most)) / zoom}px`);
+    };
+    place();
+    scroller.addEventListener('scroll', place, { passive: true });
+    return () => scroller.removeEventListener('scroll', place);
+  }, [shown, rowRef, bubbleRef, scrollRef]);
+}
+
+const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avatarColor, initials, isOriginalVisible, onToggleOriginal, onReply, onReplyAll, onForward, onOpenFullView, bodiesMapRef, registerListener, scrollRef }) {
   const t = useT();
   const iframeRef = useRef(null);
   // The alternative renderer drawing this bubble's body, or null for the iframe.
@@ -393,6 +417,10 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
   const [showMoveDropdown, setShowMoveDropdown] = useState(false);
   const moveButtonRef = useRef(null);
   const [senderPopover, setSenderPopover] = useState(null);
+  const rowRef = useRef(null);
+  const bubbleRef = useRef(null);
+  const showActions = hovered || focused || !!pendingDelete || showMoveDropdown;
+  useActionsInView(showActions, rowRef, bubbleRef, scrollRef);
 
   const archivedEmailIds = useMessageListStore(s => s.archivedEmailIds);
   const backedUpKeys = useMailStore(s => s.backedUpKeys);
@@ -699,16 +727,21 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
 
   return (
     <motion.div
+      ref={rowRef}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      className={`flex gap-2 ${fromUser ? 'flex-row-reverse' : 'flex-row'}`}
+      data-from-me={fromUser || undefined}
+      className={`chat-row relative flex gap-2 ${fromUser ? 'flex-row-reverse' : 'flex-row'}`}
       /* A tap sends mouseenter and focus before its click: opening the bar then moves what is under the
          finger, and iOS drops the click. A tap opens it by its click instead. */
       onPointerDownCapture={event => { touched.current = event.pointerType === 'touch'; }}
       onMouseEnter={() => { if (!touched.current) setHovered(true); }}
       onClick={event => { if (touched.current && event.currentTarget.contains(event.target)) setHovered(true); }}
       onMouseLeave={() => setHovered(false)}
-      onFocusCapture={() => { if (!touched.current) setFocused(true); }}
+      /* A click focuses the bubble too, and its actions would then stay over the message above it. */
+      onFocusCapture={event => {
+        if (!touched.current && (event.target !== bubbleRef.current || event.target.matches(':focus-visible'))) setFocused(true);
+      }}
       onBlurCapture={event => {
         if (!menuOpenRef.current && !event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       }}
@@ -730,9 +763,9 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
 
       {/* Bubble */}
       <div className={`max-w-[80%] ${fromUser ? 'items-end' : 'items-start'}`}>
-        {/* Hover action toolbar — near top, below sender area */}
+        {/* Hover action toolbar, over the row and out of its layout */}
         <AnimatePresence>
-          {(hovered || focused || pendingDelete || showMoveDropdown) && (
+          {showActions && (
             <EmailActionBar
               email={email}
               variant="chat"
@@ -774,6 +807,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
         )}
 
         <div
+          ref={bubbleRef}
           tabIndex={0}
           role="group"
           aria-label={t('chat.bubble.emailContent')}

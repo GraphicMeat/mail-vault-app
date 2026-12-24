@@ -411,6 +411,7 @@
 - Fixed: what you type in a new email stays in the field you are in. A reply took the cursor to its text while it opened, a dialog that closed or a picture still being added could take it from another field.
 - Fixed: an email whose only copy is in your vault could lose its "only copy" mark when its folder was opened again.
 - Fixed: such an email also lost its "only copy" mark in All Inboxes.
+- Fixed: in chat view, pointing at a message widened its bubble, wrapped its text anew and pushed the messages below it down. Its actions now lie over the chat, just above the bubble, and stay in sight when the top of a long message is scrolled away. After a click on a message they go when the pointer leaves.
 
 ## [2.28.1] - 2026-12-21
 
