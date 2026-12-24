@@ -185,6 +185,13 @@ describe('Blitz on every surface', function () {
     // The what's-new popover sits over the reading pane in every shot.
     await browser.pause(2500);
     await browser.execute(() => [...document.querySelectorAll('button')].find(b => (b.textContent || '').trim() === 'Dismiss')?.click());
+    // A hovered chat bubble gets an action bar that widens it, in either engine, and the machine's own mouse pointer
+    // can rest where the chat opens: a width read then is the bar's, not the body's.
+    await browser.execute(() => {
+      const style = document.createElement('style');
+      style.textContent = '.email-action-chat { display: none !important; }';
+      document.head.append(style);
+    });
     await setStore({ emailRenderer: 'blitz', viewStyle: 'list' });
     await switchToFolder(luke(), BLITZ_FOLDER);
   });
