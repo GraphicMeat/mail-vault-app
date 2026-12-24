@@ -211,6 +211,8 @@ export function useListTipBands({
   showSkeleton, loading, viewLoading, hasMoreEmails, monthHeaders, monthHeaderHeight, rowHeight, isCompact, listDensity, threadMode,
 }) {
   const allListTips = useListTips();
+  // All inboxes is put on screen 50 rows at a time, each reload anew: until the last, its list is cut short.
+  const cutShort = useMailStore(s => s.activeMailbox === 'UNIFIED' && !!s.loadingProgress);
   const openLifecycleId = useLifecycleStore(s => s.openId);
   const lifecycleRows = useLifecycleStore(s => s.rows);
   const threadSlot = threadMode === 'expandable' && !searchActive;
@@ -222,9 +224,9 @@ export function useListTipBands({
   const tipsInList = tipsTimeOrdered && rowCount > 0 && !(showSkeleton && loading) && !viewLoading;
   const pinTips = !tipsTimeOrdered || (rowCount === 0 && !loading);
   const tipPlacement = React.useMemo(
-    () => (tipsInList && listTips.length ? placeTips(threadedDisplay, listTips, { complete: !hasMoreEmails }) : NO_TIPS),
+    () => (tipsInList && listTips.length ? placeTips(threadedDisplay, listTips, { complete: !hasMoreEmails && !cutShort }) : NO_TIPS),
     // `unfolded` and the rows: a new placement re-measures the list for the lessons drawn or folded.
-    [tipsInList, listTips, threadedDisplay, hasMoreEmails, unfolded, lifecycleRows],
+    [tipsInList, listTips, threadedDisplay, hasMoreEmails, cutShort, unfolded, lifecycleRows],
   );
   const rowProps = { height: rowHeight, compact: isCompact, dense: listDensity === 'compact', threadSlot };
   // The rows a placed tip takes: its own, and an unfolded thread's lessons under it.
