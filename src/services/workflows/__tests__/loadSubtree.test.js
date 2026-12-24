@@ -248,6 +248,57 @@ describe('loadSubtree', () => {
     expect(state.localEmails).toEqual([]);
   });
 
+  // Refresh, a sync that ended and a move out of the branch all read it again through here.
+  describe('read again while it is on screen', () => {
+    const open = async () => {
+      emailsByMailbox = {
+        'Kunden': [msg(1, 1), msg(2, 2)],
+        'Kunden/Company XY': [msg(3, 3)],
+        'Kunden/Company XY/Invoices': [msg(4, 4), msg(5, 5)],
+      };
+      statusByMailbox = { 'Kunden': 2, 'Kunden/Company XY': 1, 'Kunden/Company XY/Invoices': 2 };
+      await loadSubtree(ACCOUNT.id, 'Kunden');
+      setCalls = [];
+    };
+    const lengths = () => setCalls.filter(p => p.emails).map(p => p.emails.length);
+
+    it('keeps its rows, the open message and the selection, and takes in new mail', async () => {
+      await open();
+      const reading = { selectedEmailId: 'x', selectedEmail: { uid: 3 }, selectedThread: { threadId: 't' }, selectedEmailIds: new Set(['x']) };
+      state = { ...state, ...reading };
+      emailsByMailbox['Kunden/Company XY'] = [msg(3, 3), msg(6, 6)];
+
+      await loadSubtree(ACCOUNT.id, 'Kunden');
+
+      expect(Math.min(...lengths())).toBe(5);
+      expect(state.emails.map(e => e.uid)).toEqual([6, 5, 4, 3, 2, 1]);
+      expect(state).toMatchObject(reading);
+      expect(setCalls.some(p => p.loading || p.totalEmails === 0)).toBe(false);
+    });
+
+    it('takes out what a folder no longer lists, and keeps a folder that did not answer', async () => {
+      await open();
+      emailsByMailbox['Kunden'] = [msg(2, 2)];
+      failIn = new Set(['Kunden/Company XY/Invoices']);
+
+      await loadSubtree(ACCOUNT.id, 'Kunden');
+
+      expect(state.emails.map(e => e.uid)).toEqual([5, 4, 3, 2]);
+    });
+
+    it('starts over when another branch is opened', async () => {
+      await open();
+      let release;
+      gate = { mailbox: 'Kunden/Company XY', promise: new Promise(r => { release = r; }) };
+      const run = loadSubtree(ACCOUNT.id, 'Kunden/Company XY');
+      await vi.waitFor(() => expect(fetchCalls.at(-1)).toBe('Kunden/Company XY'));
+      expect(state.emails).toEqual([]);
+      release();
+      await run;
+      expect(state.emails.map(e => e.uid)).toEqual([5, 4, 3]);
+    });
+  });
+
   it('clears the scope when an ordinary folder is opened again', async () => {
     await loadSubtree(ACCOUNT.id, 'Kunden');
     expect(state.mailboxScope).not.toBe(null);

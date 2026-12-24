@@ -48,7 +48,11 @@ export async function loadSubtree(accountId, rootPath, { limitPerFolder = HEADER
   const generation = ++_generation;
   const isStale = () => get().activeAccountId !== accountId || _generation !== generation;
 
-  set({
+  // The branch on screen read again (Refresh, a sync that ended, a move out of it): its rows, the
+  // open message and the selection stay, and each folder's rows are replaced as it answers.
+  const again = get().activeMailbox === rootPath && get().mailboxScope?.root === rootPath && get().emails.length > 0;
+  if (again) set({ mailboxScope: { root: rootPath, paths }, subtreeProgress: { done: 0, total: paths.length } });
+  else set({
     activeMailbox: rootPath,
     mailboxScope: { root: rootPath, paths },
     emails: [],
@@ -81,6 +85,7 @@ export async function loadSubtree(accountId, rootPath, { limitPerFolder = HEADER
 
   const merged = [];
   const seen = new Set();
+  const answered = new Set();
   // The list this load last wrote: the base a later commit diffs the live
   // store against, to find a flag the user wrote since.
   let onScreen = get().emails;
@@ -88,6 +93,7 @@ export async function loadSubtree(accountId, rootPath, { limitPerFolder = HEADER
     if (isStale()) return;
     try {
       const result = await api.fetchEmails(fresh, path, 1, limitPerFolder);
+      answered.add(path);
       const savedEmailIds = get().savedEmailIds;
       for (const email of result.emails || []) {
         // A uid names a message only inside its own folder, so the folder is
@@ -121,8 +127,10 @@ export async function loadSubtree(accountId, rootPath, { limitPerFolder = HEADER
       const at = new Map(merged.map((row, k) => [row, k]));
       rows.forEach((row, k) => { if (rebased[k] !== row) merged[at.get(row)] = rebased[k]; });
     }
-    onScreen = rebased;
-    set({ emails: rebased, subtreeProgress: { done: i + 1, total: paths.length } });
+    // The rows on screen of a folder that has not answered yet, or could not.
+    const waiting = get().emails.filter(e => !answered.has(e._mailbox) && paths.includes(e._mailbox));
+    onScreen = waiting.length ? newestFirst([...rebased, ...waiting]) : rebased;
+    set({ emails: onScreen, subtreeProgress: { done: i + 1, total: paths.length } });
     // sortedEmails is recomputed by an explicit call, not derived: writing
     // `emails` and stopping leaves the list painting the folder before.
     get().updateSortedEmails();
