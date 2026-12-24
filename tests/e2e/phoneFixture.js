@@ -30,6 +30,8 @@ window.__TAURI__.core.invoke = async (command, args) => {
     case 'mobile.messages.page':
       for (const row of reply.rows) row.subject = args.params.accountId + ' ' + row.subject;
       break;
+    // An address typed in a letter asks for contacts.
+    case 'mobile.people.contacts.search': return [];
     case 'mobile.message.body':
       window.lastBodyRequest = args.params;
       reply.html += '<p><a href="https://example.com/page">Open the page</a></p>';
