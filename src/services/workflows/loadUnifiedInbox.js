@@ -55,20 +55,28 @@ function reach(rows, shown) {
   return Math.max(CHUNK_SIZE, rows.findLastIndex(e => keys.has(rowKey(e))) + 1);
 }
 
+// When the rows on screen of an account's folder were last read: `<account> <folder>` -> ms.
+const _readAt = new Map();
+// A row written as the last read ran may not be in it.
+const WRITE_SKEW_MS = 5000;
+
 // `held`: an account's rows on screen that `read`, the newest rows of its cache, does not have.
-// Mail that is gone, unless the read failed or the cache holds more than it brought: those are
-// asked for by uid. What cannot be read stays.
+// Mail that is gone, unless the read failed or the cache holds more than it brought: then its
+// list of uids says which are, and only the rows written since the last read are read again (a
+// list can hold a whole mailbox, and every new mail comes through here). What cannot be read
+// stays, and `whole` is false.
 async function stillCached(accountId, mailbox, read, held) {
-  if (!read?.emails) return held;
-  if (!held.length || !(read.totalCached > read.emails.length)) return [];
-  const uids = held.map(e => e.uid).filter(uid => Number.isInteger(uid) && uid > 0);
-  const cached = await db.getEmailHeadersByUids(accountId, mailbox, uids);
-  if (cached.length) return cached;
-  // None of them, or a read that failed: the two answer alike.
-  const listed = await db.listCachedUids(accountId, mailbox);
-  if (!listed) return held;
+  if (!read?.emails) return { rows: held, whole: false };
+  if (!held.length || !(read.totalCached > read.emails.length)) return { rows: [], whole: true };
+  const readAt = _readAt.get(`${accountId} ${mailbox}`);
+  const listed = await db.listCachedUids(accountId, mailbox, readAt === undefined ? null : readAt - WRITE_SKEW_MS);
+  if (!listed) return { rows: held, whole: false };
   const there = new Set(listed.uids);
-  return held.filter(e => there.has(e.uid));
+  const rows = held.filter(e => there.has(e.uid));
+  const changed = new Set(listed.changed);
+  const stale = rows.map(e => e.uid).filter(uid => readAt === undefined || changed.has(uid));
+  const fresh = new Map((stale.length ? await db.getEmailHeadersByUids(accountId, mailbox, stale) : []).map(e => [e.uid, e]));
+  return { rows: rows.map(e => fresh.get(e.uid) ?? e), whole: fresh.size === stale.length };
 }
 
 // The seed's store write. The account being left's local rows carry no
@@ -223,6 +231,10 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   // flag the user writes while the load runs, and each commit would put the
   // old state back.
   let onScreen = get().emails;
+  const startedAt = Date.now();
+  const readWhole = [];
+  // Wider than its opening window as the load begins.
+  const wide = onScreen.length > CHUNK_SIZE;
   // Not a refresh of a list that is whole already: that one stays whole.
   const isOpening = !onScreen.length || !!get().loadingProgress;
 
@@ -278,7 +290,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
     setTimeout(() => {
       paintQueued = false;
       const live = get();
-      if (settled || left() || live.activeMailbox !== 'UNIFIED' || live.emails.length > CHUNK_SIZE) return;
+      if (settled || left() || live.activeMailbox !== 'UNIFIED' || wide) return;
       const seen = new Set();
       // The seed on screen stays (it holds the rows of the account just left).
       const rows = [...allEmails, ...diskSoFar.flat(), ...live.emails].filter(e => {
@@ -314,7 +326,8 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
       db.getEmailHeadersPartial(account.id, resolvedPath, 500).catch(() => null).then(async read => {
         const found = new Set(read?.emails?.map(e => e.uid));
         const held = get().emails.filter(e => e._accountId === account.id && e._mailbox === resolvedPath && !found.has(e.uid));
-        const kept = await stillCached(account.id, resolvedPath, read, held).catch(() => held);
+        const { rows: kept, whole } = await stillCached(account.id, resolvedPath, read, held).catch(() => ({ rows: held, whole: false }));
+        if (whole) readWhole.push(`${account.id} ${resolvedPath}`);
         return [...(read?.emails || []), ...kept]
           .map(email => ({ ...email, _accountEmail: account.email, _accountId: account.id, _mailbox: resolvedPath }));
       }).then(rows => {
@@ -441,6 +454,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   }
 
   if (left()) return;
+  for (const key of readWhole) _readAt.set(key, startedAt);
 
   // Same tick as the last commit: `allEmails` now holds every row with the
   // local writes of the whole load folded in (commitPrefix), so it cannot put an

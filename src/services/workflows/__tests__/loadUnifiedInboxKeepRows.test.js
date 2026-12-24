@@ -26,6 +26,9 @@ const readPartial = vi.fn(async (id, box, limit) => {
   return rows ? { emails: newest(rows).slice(0, limit), totalEmails: rows.length, totalCached: rows.length } : null;
 });
 
+// Says a failed read and "none of them" the same way, like the real one.
+const readByUids = vi.fn(async (id, box, uids) => (broken.has('byUids') ? [] : (at(id, box) || []).filter((r) => uids.includes(r.uid))));
+
 vi.mock('../../db', () => ({
   getCachedMailboxes: vi.fn().mockResolvedValue([{ path: 'INBOX' }, { path: 'Sent' }]),
   getCachedMailboxEntry: vi.fn().mockResolvedValue(null),
@@ -36,9 +39,11 @@ vi.mock('../../db', () => ({
   getLocalEmails: vi.fn().mockResolvedValue([]),
   getArchivedEmails: vi.fn().mockResolvedValue([]),
   saveEmailHeaders: vi.fn().mockResolvedValue(undefined),
-  listCachedUids: async (id, box) => (broken.has('byUids') ? null : { uids: (at(id, box) || []).map((r) => r.uid), changed: [] }),
-  // Says a failed read and "none of them" the same way, like the real one.
-  getEmailHeadersByUids: async (id, box, uids) => (broken.has('byUids') ? [] : (at(id, box) || []).filter((r) => uids.includes(r.uid))),
+  listCachedUids: async (id, box, since) => (broken.has('list') ? null : {
+    uids: (at(id, box) || []).map((r) => r.uid),
+    changed: since === null ? [] : (at(id, box) || []).filter((r) => r.writtenAt >= since).map((r) => r.uid),
+  }),
+  getEmailHeadersByUids: (...a) => readByUids(...a),
   saveMailboxes: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../../api', () => ({
@@ -183,12 +188,34 @@ describe('a refresh of All Inboxes', () => {
     expect(Math.min(...lengths())).toBe(160);
   });
 
-  it('keeps the rows past the 500 when they could not be read', async () => {
+  it.each(['list', 'byUids'])('keeps the rows past the 500 when they could not be read (%s)', async (what) => {
     disk.set('acct-1 INBOX', upTo(600));
     show(upTo(600));
-    broken.add('byUids');
+    broken.add(what);
     await refresh();
     expect(uids()).toHaveLength(600);
+  });
+
+  it('asks again only for the rows past the 500 that were written since, a missed one until it comes', async () => {
+    const seen = (uid) => store().emails.find((e) => e.uid === uid).flags;
+    const write = (uid) => disk.set('acct-1 INBOX', at('acct-1', 'INBOX').map((r) => (r.uid === uid ? { ...r, flags: ['\\Seen'], writtenAt: Date.now() + 60_000 } : r)));
+    disk.set('acct-1 INBOX', upTo(2500));
+    show(upTo(2500));
+    await refresh();
+    readByUids.mockClear();
+    await refresh();
+    expect(readByUids).not.toHaveBeenCalled();
+
+    write(7);
+    broken.add('byUids');
+    await refresh();
+    expect(seen(7)).toEqual([]);
+    broken.clear();
+    readByUids.mockClear();
+    await refresh();
+    expect(readByUids.mock.calls.map(([, , asked]) => asked)).toEqual([[7]]);
+    expect(seen(7)).toEqual(['\\Seen']);
+    expect(uids()).toHaveLength(2500);
   });
 
   it('drops the rows of an account no longer in the view', async () => {
@@ -230,6 +257,25 @@ describe('a refresh of All Inboxes', () => {
     await done;
     expect(upTo(45).every((r) => early.includes(r.uid))).toBe(true);
     expect(uids()).toHaveLength(60);
+  });
+
+  it('shows each account as it is read while the view opens, past the 50th row too', async () => {
+    const C = { id: 'acct-3', email: 'three@mock.test', password: 'pw' };
+    const older = (r, i) => ({ ...r, date: new Date(1_600_000_000_000 - i * 1000).toISOString() });
+    disk.set('acct-1 INBOX', upTo(60));
+    disk.set('acct-2 INBOX', upTo(5, B).map((r) => ({ ...r, date: new Date(1_800_000_000_000 + r.uid).toISOString() })));
+    disk.set('acct-3 INBOX', []);
+    show(upTo(3).map(older), [A, B, C]);
+    disk.set('acct-1 INBOX', [...upTo(60).slice(0, 57), ...upTo(3).map(older)]);
+    const open = {};
+    gate = (id) => (id === A.id ? null : new Promise((r) => { open[id] = r; }));
+    const done = refresh();
+    await vi.waitFor(() => expect(uids().length).toBeGreaterThan(50));
+    open[B.id]();
+    await vi.waitFor(() => expect(store().emails.some((e) => e._accountId === B.id)).toBe(true));
+    open[C.id]();
+    await done;
+    expect(uids()).toHaveLength(65);
   });
 
   it.each([0, 1, 30])('reads a list of %i again as it is', async (n) => {
