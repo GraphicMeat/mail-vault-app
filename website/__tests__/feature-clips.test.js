@@ -52,7 +52,10 @@ const GROUPS = [
   ['unified-inbox', 'undo-send', 'scheduled-send', 'insights'],
   ['templates', 'tags', 'radial-menu', 'snooze', 'focus-session'],
 ];
-const load = (file) => new JSDOM(readFileSync(file, 'utf8')).window.document;
+// Fragments, not a `new JSDOM` per page: jsdom lets go of a window only once the running task has
+// ended, and the locale tests read hundreds of pages in one (2 GB and more, out of heap).
+const parse = (html) => JSDOM.fragment(html);
+const load = (file) => parse(readFileSync(file, 'utf8'));
 const home = load('website/index.html');
 const visible = (els) => [...els].filter((el) => !el.closest('[hidden]'));
 
@@ -169,7 +172,7 @@ describe.each(Object.entries(CLIPS))('feature page for %s', (clip, page) => {
 
 describe('locale pages carry their own clips', () => {
   const pages = ['index.html', ...Object.values(CLIPS).map((p) => `features/${p}.html`)];
-  const clipsOf = (html) => [...new JSDOM(html).window.document.querySelectorAll('figure.mv-clip')];
+  const clipsOf = (html) => [...parse(html).querySelectorAll('figure.mv-clip')];
   const caption = (fig) => fig.querySelector('figcaption')?.textContent.replace(/\s+/g, ' ').trim() ?? '';
 
   it.each(LOCALES.map((l) => l.dir))('%s renders every clip from its own folder with the caption translated', (dir) => {
