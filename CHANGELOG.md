@@ -10,6 +10,7 @@
 - Fixed: each check for new mail cut All Inboxes back to its first 50 emails and filled it again, so a list you had scrolled down jumped and flickered. The list now keeps every email it had loaded and your place in it. The same is fixed for a folder shown together with its subfolders, and for every list on the phone, which went back to its first 100 emails.
 - Fixed: new mail no longer pushes the emails you are reading down the list. When you have scrolled down, the rows stay where they are; at the top, new mail appears on top as before.
 - Fixed: a folder shown together with its subfolders stopped at the newest 200 emails of each, and each new email took the oldest one off the list. Scrolling now loads the rest, and a check for new mail keeps what was loaded.
+- Fixed: in a folder shown together with its subfolders, two emails with the same number in two folders could act as one: the menu opened on both rows, the keyboard stopped at the first of them in the list by sender, and one kept only in the vault was missing.
 - Fixed: after the computer woke or the connection came back, All Inboxes could show an email that had been deleted on another device meanwhile.
 - Fixed: after adding your accounts, All Inboxes said there were no emails, with the daily lesson pinned on top, until the first check brought your mail. It now shows that it is loading.
 - Clicking a new-mail notification still opens the email, and when a saved view holds that email the list and the sidebar now go to that view, with the email selected and scrolled into sight.

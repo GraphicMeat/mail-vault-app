@@ -11,7 +11,7 @@ export function useMailRowsVirtualizer({ scope, threadedDisplay, rowKeyOf, scrol
     if (item.type === 'thread') return `th-${item.thread.threadId}`;
     // A Sent copy can share its uid with a message of this folder in the same thread.
     if (item.type === 'thread-member') return `tm-${item.threadId}-${emailKey(item.email)}`;
-    return `em-${item.email._accountId || ''}:${item.email.uid}`;
+    return `em-${emailKey(item.email)}`;
   }, [threadedDisplay]);
 
   const virtualizer = useAnchoredVirtualizer({

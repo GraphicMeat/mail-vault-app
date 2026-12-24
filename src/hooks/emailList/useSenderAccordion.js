@@ -41,7 +41,7 @@ export function useSenderAccordion({ senderGroups, isExplorer, emailListGrouping
               items.push({ type: 'topic', senderEmail: sender.senderEmail, topicKey });
               if (expandedTopicsRef.current.has(topicKey)) {
                 topic.emails.forEach(email => {
-                  items.push({ type: 'email', senderEmail: sender.senderEmail, topicKey, emailUid: email.uid });
+                  items.push({ type: 'email', senderEmail: sender.senderEmail, topicKey, emailKey: selectionKey(email, useMailStore.getState()) });
                 });
               }
             });
@@ -53,7 +53,7 @@ export function useSenderAccordion({ senderGroups, isExplorer, emailListGrouping
           item.type === current.type &&
           item.senderEmail === current.senderEmail &&
           item.topicKey === current.topicKey &&
-          item.emailUid === current.emailUid
+          item.emailKey === current.emailKey
         ) : -1;
 
         const nextIdx = e.key === 'j'
@@ -80,15 +80,15 @@ export function useSenderAccordion({ senderGroups, isExplorer, emailListGrouping
           });
           setExpandedEmail(null);
         } else if (fr.type === 'email') {
-          if (expandedEmailRef.current === fr.emailUid) {
+          if (expandedEmailRef.current === fr.emailKey) {
             setExpandedEmail(null);
           } else {
-            setExpandedEmail(fr.emailUid);
+            setExpandedEmail(fr.emailKey);
             const groups = senderGroupsRef.current;
             const sender = groups.find(s => s.senderEmail === fr.senderEmail);
             const topic = sender?.topics.find(t => `${fr.senderEmail}-${t.topicId}` === fr.topicKey);
-            const email = topic?.emails.find(e => e.uid === fr.emailUid);
-            if (email) selectEmailRow(selectionKey(email, useMailStore.getState()), email);
+            const email = topic?.emails.find(e => selectionKey(e, useMailStore.getState()) === fr.emailKey);
+            if (email) selectEmailRow(fr.emailKey, email);
           }
         }
       }

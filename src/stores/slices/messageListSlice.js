@@ -290,9 +290,13 @@ export function deriveDisplayRows({
       }
     }
   } else {
-    const loadedKeys = new Set(emails.map(e => uidKey(e)));
+    // By where they live, like the rows above; by uid only against a row that names no place.
+    const loadedKeys = new Set();
+    const loadedUnplaced = new Set();
     for (const e of emails) {
       const key = vaultKeyOf(e);
+      if (key) loadedKeys.add(key);
+      else loadedUnplaced.add(uidKey(e));
       e.isLocal = key !== null && savedEmailIds.has(key);
       e.isArchived = key !== null && archivedEmailIds.has(key);
       // Rows saved before a delete landed (header memo, restore window) still
@@ -303,7 +307,7 @@ export function deriveDisplayRows({
     result = [...emails];
 
     for (const localEmail of localEmails) {
-      if (!loadedKeys.has(uidKey(localEmail)) && vaulted(archivedEmailIds, localEmail)) {
+      if (!loadedKeys.has(vaultKeyOf(localEmail)) && !loadedUnplaced.has(uidKey(localEmail)) && vaulted(archivedEmailIds, localEmail)) {
         localEmail.isLocal = true;
         localEmail.isArchived = true;
         // Not "missing from this mailbox" — see custodySource. A vault row the

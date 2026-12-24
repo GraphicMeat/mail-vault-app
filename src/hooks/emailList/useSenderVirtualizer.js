@@ -15,8 +15,8 @@ export function useSenderVirtualizer({ scope, ariaRows, senderFlatItems, scrollC
     switch (item.type) {
       case 'sender': return `s-${item.sender.senderEmail}`;
       case 'topic': return `t-${item.topicKey}`;
-      case 'sender-email': return `e-${item.email._accountId || ''}:${item.email.uid}`;
-      case 'email-body': return `b-${item.email._accountId || ''}:${item.email.uid}`;
+      case 'sender-email': return `e-${emailKey(item.email)}`;
+      case 'email-body': return `b-${emailKey(item.email)}`;
       default: return index;
     }
   }, [senderFlatItems]);
@@ -44,8 +44,7 @@ export function useSenderVirtualizer({ scope, ariaRows, senderFlatItems, scrollC
     // New mail moves its sender and topic to the top: those are not followed, a mail being read is.
     rowId: (index) => {
       const item = senderFlatItems[index];
-      if (item.email) return `${item.type} ${emailKey(item.email)}`;
-      return `${getSenderItemKey(index)} ${+((item.topic || item.sender).lastDate || 0)}`;
+      return item.email ? getSenderItemKey(index) : `${getSenderItemKey(index)} ${+((item.topic || item.sender).lastDate || 0)}`;
     },
   });
 

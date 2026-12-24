@@ -561,6 +561,32 @@ describe('EmailList virtualization', () => {
     }
   });
 
+  it('opens the menu of one row alone when two folders gave their mail the same uid', async () => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    const { useSearchStore } = await import('../../stores/searchStore');
+    const { EmailList } = await import('../EmailList.jsx');
+    const mail = useMailStore.getState();
+    const search = useSearchStore.getState();
+    const previousMail = { ...mail };
+    const previousSearch = { ...search };
+    const hits = ['Kunden', 'Kunden/A'].map(_mailbox => ({ ...makeEmails(1)[0], _accountId: 'acc1', _mailbox, messageId: `<${_mailbox}@example.test>` }));
+    try {
+      Object.assign(mail, { sortedEmails: [], sentEmails: [] });
+      Object.assign(search, { searchActive: true, searchResults: hits });
+      const { container } = render(React.createElement(EmailList));
+      const rows = container.querySelectorAll('[data-testid="email-row"]');
+      expect(rows).toHaveLength(2);
+      const live = () => [...rows].map(row => !!row.querySelector('div.absolute.right-2'));
+      fireEvent.contextMenu(rows[0], { clientX: 5, clientY: 5 });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+      expect(live()).toEqual([true, false]);
+    } finally {
+      cleanup();
+      Object.assign(mail, previousMail);
+      Object.assign(search, previousSearch);
+    }
+  });
+
   it('passes a sender-group search row through Enter when results arrive after the listener', async () => {
     const { useMailStore } = await import('../../stores/mailStore');
     const { useSearchStore } = await import('../../stores/searchStore');

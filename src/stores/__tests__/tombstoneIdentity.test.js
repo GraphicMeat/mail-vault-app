@@ -54,6 +54,24 @@ describe('delete tombstones in a folder-branch view', () => {
   });
 });
 
+// "Is this vault row in the server's list already" was asked by uid alone in a one-account view.
+describe('a mail only the vault holds, in a list that spans folders', () => {
+  const held = new Set([vaultKey('a1', 'Projects/Alpha', 34)]);
+  const places = (emails, localEmails, extra = {}) => deriveDisplayRows({
+    emails, localEmails, archivedEmailIds: held, activeAccountId: 'a1', activeMailbox: 'Projects', ...extra,
+  }).map(e => `${e._mailbox}|${e.uid}`).sort();
+
+  it('is listed beside another folder\'s mail with its uid', () => {
+    expect(places([row(34, 'Projects')], [row(34, 'Projects/Alpha')])).toEqual(['Projects/Alpha|34', 'Projects|34']);
+  });
+
+  it('is listed once when the server has it too, stamped or not', () => {
+    expect(places([row(34, 'Projects/Alpha')], [row(34, 'Projects/Alpha')])).toEqual(['Projects/Alpha|34']);
+    expect(deriveDisplayRows({ emails: [row(5, 'Projects')], localEmails: [{ uid: 5, flags: [] }], archivedEmailIds: new Set([vaultKey('a1', 'Projects', 5)]),
+      activeAccountId: 'a1', activeMailbox: 'Projects' })).toHaveLength(1);
+  });
+});
+
 describe('a server row the app already deleted', () => {
   const vault = new Set([vaultKey('a1', 'Projects', 8), vaultKey('a1', 'Projects', 9)]);
   const sources = (emails) => deriveDisplayRows({

@@ -69,3 +69,17 @@ it('stays by the message being read in an unfolded conversation that got a reply
   view.rerender({ threadedDisplay: [...thread([mail(1), mail(2), mail(3)]), ...flat] });
   expect(at(view.result.current, 1)).toBe(before);
 });
+
+// React keeps a row, its open menu and its focus by this key.
+it('gives two mails that share a uid in two folders a key each, by date and by sender', () => {
+  const pair = [mail(5, 'Kunden'), mail(5, 'Kunden/A')];
+  const { list } = bySender([...senders(['read', 5, pair]), { type: 'email-body', email: pair[0] }, { type: 'email-body', email: pair[1] }]);
+  const keysOf = (virtualizer, n) => Array.from({ length: n }, (_, i) => virtualizer.options.getItemKey(i));
+  expect(new Set(keysOf(list(), 6)).size).toBe(6);
+
+  const monthHeaders = new Set();
+  const threadedDisplay = pair.map((email) => ({ type: 'email', email }));
+  const { result } = renderHook(() => useMailRowsVirtualizer({ scope: 's', threadedDisplay, rowKeyOf: (r) => emailKey(r.email),
+    scrollContainerRef: { current: box }, enabled: true, rowHeight: 50, headerHeight: 26, monthHeaders, tipBandPx: () => 0 }));
+  expect(new Set([0, 1].map(result.current.getChronoItemKey)).size).toBe(2);
+});

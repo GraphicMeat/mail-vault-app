@@ -956,7 +956,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                           selectedEmailId === selKey(item.email)
                             ? ''
                             : (expandedEmail === selKey(item.email) ? 'bg-mail-accent/10' : 'bg-mail-surface')
-                        } ${focusedRow?.type === 'email' && focusedRow?.emailUid === item.email.uid ? 'ring-2 ring-mail-accent ring-inset' : ''}`}
+                        } ${focusedRow?.type === 'email' && focusedRow?.emailKey === selKey(item.email) ? 'ring-2 ring-mail-accent ring-inset' : ''}`}
                       >
                         {GroupCell ? <GroupCell title={item.email._fromSentFolder ? t('list.you') : pa(getSenderName(item.email), 'name')}
                           detail={pa(cleanPreviewText(item.email.previewText || item.email.snippet || item.email.subject || ''))}
@@ -1111,8 +1111,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                   {bands?.below}
                   {swipe?.index === vr.index && <SwipeBackdrop side={swipe.side} action={swipe.action} height={ROW_HEIGHT} />}
                   <RowComponent
-                    key={item.email.uid}
-                    rowId={item.email.uid}
+                    key={vr.key}
+                    rowId={vr.key}
                     email={item.email}
                     isSelected={selectedEmailId === selKey(item.email)}
                     isRelated={relatedKeys.has(selKey(item.email))}
@@ -1123,12 +1123,12 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
                     actions={rowActions}
                     unifiedInbox={unifiedInbox}
                     accountColors={accountColors}
-                    menuOpen={activeMenuRowId === item.email.uid}
+                    menuOpen={activeMenuRowId === vr.key}
                     onOpenMenu={openRowMenu}
                     onCloseMenu={closeRowMenu}
                     onRequestDelete={requestRowDelete}
                     onActionStart={handleRowActionStart}
-                    isSaving={savingRowIds.has(item.email.uid)}
+                    isSaving={savingRowIds.has(vr.key)}
                     onStartSaving={startSaving}
                     onStopSaving={stopSaving}
                     stamp={rowStamp(item.email)}
