@@ -33,7 +33,7 @@ import { ImapFlow } from 'imapflow';
 import { waitForApp, reloadApp, waitForEmails, switchToFolder } from './helpers.js';
 import { MOCK_PASSWORD } from './mockImap.js';
 import { CONFIRM_DIALOG, clickSelectionAction, confirmSelectionDialog } from './selectionBar.js';
-import { clearSelection, listRows, toggleRows } from './listRows.js';
+import { clearSelection, listRows, showRow, toggleRows } from './listRows.js';
 import { wakeRows } from './rowMenu.js';
 
 // Not 1 to 5: Luke's Sent folder holds other mail under the same Message-IDs.
@@ -236,13 +236,18 @@ describe('Custody claims', function () {
     });
   }
 
-  /** Another mail client moves the message to the Bin — still on the server, just not in INBOX. */
-  async function moveToBinBehindTheApp(user, subject) {
+  /** Our own IMAP connection to an account's server, as another mail client has. */
+  async function asAnotherClient(user, run) {
     const { host, port } = browser.mockImap[(browser.mockAccounts || []).findIndex((a) => a.email === user)];
     const client = new ImapFlow({
       host, port, secure: false, auth: { user, pass: MOCK_PASSWORD }, logger: false,
     });
     await client.connect();
+    try { return await run(client); } finally { await client.logout(); }
+  }
+
+  /** Another mail client moves the message to the Bin — still on the server, just not in INBOX. */
+  const moveToBinBehindTheApp = (user, subject) => asAnotherClient(user, async (client) => {
     const lock = await client.getMailboxLock('INBOX');
     // SUBJECT searches for a part: "Luke message 7" is in "Luke message 70" too.
     const uidsOf = async () => {
@@ -255,11 +260,33 @@ describe('Custody claims', function () {
       expect(uids.length).toBe(1);
       expect(await client.messageMove(uids, 'Trash', { uid: true })).toBeTruthy();
       expect(await uidsOf()).toEqual([]);
-    } finally {
-      lock.release();
-      await client.logout();
+    } finally { lock.release(); }
+  });
+
+  /**
+   * A message of this file's own, older than every fixture, so the end of the
+   * list draws it. One mock server serves the whole run: a fixture this file
+   * takes is one a later spec misses, and yoda's few are all somebody's
+   * (connected-delete-undo and connected-storage-matrix need 903).
+   */
+  const OWN_SUBJECT = 'Custody claims move this';
+  const deliverOwn = (user) => asAnotherClient(user, (client) => {
+    const date = new Date(Date.UTC(2025, 11, 1));
+    return client.append('INBOX', Buffer.from([
+      'From: Mover <mover@mock.test>', `To: ${user}`, `Subject: ${OWN_SUBJECT}`,
+      `Date: ${date.toUTCString()}`, `Message-ID: <custody-claims-move-${user}>`,
+      'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', '', 'Moved by this app.', '',
+    ].join('\r\n')), [], date);
+  });
+  const removeOwn = (user) => asAnotherClient(user, async (client) => {
+    for (const mailbox of ['INBOX', 'Trash']) {
+      const lock = await client.getMailboxLock(mailbox);
+      try {
+        const uids = await client.search({ subject: OWN_SUBJECT }, { uid: true });
+        if (uids.length) await client.messageDelete(uids, { uid: true });
+      } finally { lock.release(); }
     }
-  }
+  });
 
   before(async function () {
     await waitForApp();
@@ -267,6 +294,9 @@ describe('Custody claims', function () {
   });
 
   after(async function () {
+    for (const user of [LUKE, YODA]) {
+      try { await removeOwn(user); } catch (e) { console.warn(`[custody-claims] could not remove the own message of ${user}:`, e.message); }
+    }
     try { await switchToFolder(LUKE, 'INBOX'); } catch { /* best effort */ }
   });
 
@@ -357,10 +387,13 @@ describe('Custody claims', function () {
       });
 
       it('never flashes gold while a Move in this app is on its way to the server', async function () {
-        await openOldest(account);
-        const candidates = (await listRows()).filter((r) => subjectRe.test(r.subject) && !r.state?.startsWith('archived'));
-        expect(candidates.length).toBeGreaterThan(0);
-        const subject = candidates[candidates.length - 1].subject;
+        const subject = OWN_SUBJECT;
+        await deliverOwn(account);
+        await browser.waitUntil(async () => {
+          await openOldest(account);
+          await browser.execute(() => window.__MAIL_STORE__.getState().loadEmails());
+          return !!(await rowFor(subject));
+        }, { timeout: 60_000, interval: 500, timeoutMsg: `"${subject}" never reached ${account}'s INBOX` });
         await archive(subject);
 
         await pickRow(subject);
@@ -390,6 +423,7 @@ describe('Custody claims', function () {
         // The message is in the Bin when the server has answered, and its vault copy with it.
         const settled = await iconsSeenFor(subject, 6_000);
         await switchToFolder(account, 'Trash');
+        await showRow(subject);
         await browser.waitUntil(async () => !!(await rowFor(subject))?.state?.startsWith('archived'), {
           timeout: 60_000, interval: 300, timeoutMsg: `"${subject}" never arrived in the Bin with its vault copy`,
         });
