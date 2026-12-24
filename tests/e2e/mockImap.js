@@ -1051,7 +1051,8 @@ export function slowCommand(command, ms) {
   };
 }
 
-/** Stall command occurrences whose arguments contain `needle`. */
+/** Stall command occurrences whose arguments contain `needle`. An APPEND is also matched on the
+ *  message it uploads, and a FETCH of one message's whole body on that message's Subject. */
 export function slowCommandWith(command, needle, ms) {
   return {
     trigger: { OnCommandWith: [command.toUpperCase(), needle.toUpperCase()] },

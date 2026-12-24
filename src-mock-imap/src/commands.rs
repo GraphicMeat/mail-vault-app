@@ -487,6 +487,20 @@ fn selected_mut<'a>(state: &'a mut ServerState, sess: &Session) -> Option<&'a mu
     state.find_mut(&name)
 }
 
+/// The Subject of the one message whose whole body this command reads, for a fault aimed at the
+/// message and not at its uid (`Trigger::OnCommandWith`). The Subject alone: a needle such as
+/// "MESSAGE-ID" names a kind of FETCH and must not find it in a header.
+pub(crate) fn fetched_subject(cmd: &Command, state: &ServerState, sess: &Session) -> Option<String> {
+    if cmd.name != "FETCH" || !cmd.args.to_uppercase().contains("BODY.PEEK[]") {
+        return None;
+    }
+    let id: u32 = cmd.args.split_whitespace().next()?.parse().ok()?;
+    let mb = selected(state, sess)?;
+    let msg = if cmd.is_uid { mb.by_uid(id) } else { mb.messages.get((id as usize).checked_sub(1)?) }?;
+    use mailparse::MailHeaderMap;
+    mailparse::parse_headers(&msg.raw).ok()?.0.get_first_value("Subject")
+}
+
 // ── SEARCH ──────────────────────────────────────────────────────────────────
 
 fn header_value(raw: &[u8], name: &str) -> Option<String> {

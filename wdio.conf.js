@@ -213,6 +213,9 @@ let MOCK_ACCOUNTS = [
     faults: [
       slowCommandWith('APPEND', 'MIGRATION DAEMON PAUSEB', 10),
       slowCommandWith('APPEND', 'RESTORE DAEMON CANCEL', 100),
+      // connected-folder-move (b) cancels a move of its 40 messages midway. The job reports at most
+      // every 500 ms, and an optimized daemon copied all 40 before the first report.
+      slowCommandWith('APPEND', 'MOVECANCELE2E', 100),
     ],
   },
   // Account 3 exists to carry faults. Faults are per-account with no
@@ -282,6 +285,9 @@ let MOCK_ACCOUNTS = [
     faults: [
       slowCommand('MOVE', 4000),
       slowCommand('EXPUNGE', 4000),
+      // connected-archive-daemon (c) cancels an archive of its 30 messages midway. Its uids are the
+      // server's to give, so the body fetches are named by Subject.
+      slowCommandWith('FETCH', 'ARCHIVE DAEMON CANCEL', 300),
       // Only these search shapes are slowed/dropped, so unrelated specs using
       // yoda's otherwise-dedicated server do not pay for search race fixtures.
       slowCommandWith('SEARCH', 'TEXT "BODY"', 5000),

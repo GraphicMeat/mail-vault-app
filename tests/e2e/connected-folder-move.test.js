@@ -19,6 +19,8 @@
  *     hits reliably, so the start and the cancel are one in-page script: the
  *     cancel goes out on the event that says some messages are copied, so it
  *     lands mid-folder, and the destination holds exactly what was copied.
+ *     vader's server stalls each upload of this folder (wdio.conf.js): the job
+ *     reports at most every 500 ms, and the copy has to outlast the first report.
  * (c) a move inside one account to the top level is one native RENAME:
  *     nothing copied, nothing in Trash.
  *
@@ -114,8 +116,7 @@ async function withServer(serverIndex, email, fn) {
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
-// `pad` grows the body: (b)'s copy has to last long enough to be cancelled.
-const rfc822 = (subject, i, pad = 0) => Buffer.from([
+const rfc822 = (subject, i) => Buffer.from([
   'From: Folder Move Fixture <fixture@mock.test>',
   `To: ${LUKE}`,
   `Subject: ${subject}`,
@@ -125,15 +126,14 @@ const rfc822 = (subject, i, pad = 0) => Buffer.from([
   'Content-Type: text/plain; charset=utf-8',
   '',
   `${subject} - body`,
-  ...Array.from({ length: pad }, (_, n) => `padding line ${n} ${'x'.repeat(60)}`),
   '',
 ].join('\r\n'));
 
 /** Create `folder` on luke (idempotent) and APPEND `count` messages `${folder} N`. */
-async function seedFolder(folder, count, pad = 0) {
+async function seedFolder(folder, count) {
   await withServer(LUKE_SERVER, LUKE, async (client) => {
     try { await client.mailboxCreate(folder); } catch { /* already there */ }
-    for (let i = 1; i <= count; i++) await client.append(folder, rfc822(`${folder} ${i}`, i, pad), [], new Date());
+    for (let i = 1; i <= count; i++) await client.append(folder, rfc822(`${folder} ${i}`, i), [], new Date());
   });
 }
 
@@ -217,7 +217,7 @@ describe('Move folder through the daemon', function () {
 
     await seedFolder(MOVE_ROOT, MOVE_ROOT_COUNT);
     await seedFolder(MOVE_SUB, MOVE_SUB_COUNT);
-    await seedFolder(CANCEL_FOLDER, CANCEL_COUNT, 3000);
+    await seedFolder(CANCEL_FOLDER, CANCEL_COUNT);
     await withServer(LUKE_SERVER, LUKE, (client) => client.mailboxCreate(RENAME_HOST).catch(() => {}));
     await seedFolder(RENAME_SOURCE, RENAME_COUNT);
 

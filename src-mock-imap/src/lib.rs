@@ -388,7 +388,11 @@ fn handle_conn(
             continue;
         }
 
-        let actions = match_faults(&faults.lock().unwrap(), &cmd.name, &fault_haystack(&cmd.args, &cmd.literal), &counts);
+        let mut haystack = fault_haystack(&cmd.args, &cmd.literal);
+        if let Some(subject) = commands::fetched_subject(&cmd, &state.lock().unwrap(), &sess) {
+            haystack = format!("{haystack} {subject}");
+        }
+        let actions = match_faults(&faults.lock().unwrap(), &cmd.name, &haystack, &counts);
 
         if actions.contains(&Action::DropConnection) {
             return Ok(());
