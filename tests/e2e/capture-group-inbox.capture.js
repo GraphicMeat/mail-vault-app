@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { waitForApp, systemDark } from './helpers.js';
+import { setFolderDrawer, waitForApp, systemDark } from './helpers.js';
 
 const wait = (predicate, message) => browser.waitUntil(predicate, { timeout: 60000, interval: 200, timeoutMsg: message });
 const out = resolve(process.env.HARNESS_SHOTS_OUT || '.artifacts');
@@ -88,16 +88,20 @@ describe('Group inbox capture', function () {
       capture(`group-folded-${theme}`);
     }
     await browser.setWindowSize(375, 800);
-    await wait(() => browser.execute(() => window.innerWidth <= 375
-      && window.__SETTINGS_STORE__.getState().collapsedAccountGroups.Work === true
-      && !!document.querySelector('.sidebar-collapsed-accounts .sidebar-collapsed-group[aria-label="Work inbox"]')
-      && document.querySelectorAll('.sidebar-collapsed-accounts button[aria-label*="@mock.test"]').length === 3),
-    '375 px group rail did not render');
-    await browser.$('.sidebar-collapsed-accounts .sidebar-collapsed-group[aria-label="Work inbox"]').click();
+    await wait(() => browser.execute(() => window.innerWidth <= 375 && !!document.querySelector('.compact-actions')), '375 px layout did not render');
+    // Under 600 px the sidebar is a drawer.
+    await setFolderDrawer(true);
+    await wait(() => browser.execute(() => window.__SETTINGS_STORE__.getState().collapsedAccountGroups.Work === true
+      && !!document.querySelector('.compact-drawer button[aria-label="Work inbox"]')), '375 px group drawer did not render');
+    process.env.MAILVAULT_MIN_WINDOW_WIDTH = '300';
+    await browser.pause(400);
+    capture('group-drawer-375');
+    await browser.$('.compact-drawer button[aria-label="Work inbox"]').click();
     await wait(() => browser.execute(() => window.__MAIL_STORE__.getState().unifiedGroup === 'Work'
       && document.querySelector('[data-testid="mailbox-title"]')?.textContent.trim() === 'Work'),
     '375 px group inbox did not open');
-    process.env.MAILVAULT_MIN_WINDOW_WIDTH = '300';
+    await setFolderDrawer(false);
+    await browser.pause(400);
     capture('group-inbox-375');
   });
 });

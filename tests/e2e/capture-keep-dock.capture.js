@@ -1,5 +1,5 @@
 // Captures bookmarks ("Keep in bubble" before): keeping from the reader, one bubble per sender with its count centred,
-// the group panel, the single-bubble hover, reopening from another folder, moving the dock, the narrow
+// the group panel, the single bubble's X, reopening from another folder, moving the dock, the narrow
 // window, and the toggle in the thread, Notes and Insights readers. Mock account 1 (INBOX seeded over
 // IMAP append, dated after the fixture's newest mail so the rows sit at the top of the list). Driven by .harness/capture.sh.
 import assert from 'node:assert/strict';
@@ -7,6 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ImapFlow } from 'imapflow';
 import { waitForApp, waitForEmails, switchToFolder, visibleRowSubjects, systemDark } from './helpers.js';
+import { onlyReaderActions } from './readerBar.js';
 import { trackMailbox, MOCK_PASSWORD } from './mockImap.js';
 import { clickReachable, setControl, waitForInsights, nativeDaemonInvoke, openInsights, setInsightsRange } from './insightsHelpers.js';
 
@@ -119,12 +120,6 @@ async function shoot(name, selector) {
   writeFileSync(resolve(out, `${name}.reached`), `${selector}\n`);
 }
 
-/** A mouse pointer entering (or leaving) the element: tauri-wd's moveTo does not hover WKWebView. */
-const pointerOver = (selector, entering) => browser.execute((sel, enter) => {
-  const el = document.querySelector(sel);
-  el.dispatchEvent(new PointerEvent(enter ? 'pointerover' : 'pointerout', { bubbles: true, pointerType: 'mouse', relatedTarget: enter ? null : document.body }));
-}, selector, entering);
-
 /** Escape from the focused control (the driver's key actions do not reach this webview's handlers). */
 const pressEscape = () => browser.execute(() => (document.activeElement || document.body)
   .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
@@ -164,6 +159,7 @@ describe('Keep in bubble capture', function () {
       window.__SETTINGS_STORE__.setState({ language: 'en', threadMode: 'grouped' });
       window.__SETTINGS_STORE__.getState().setLocalCacheDurationMonths(0);
     });
+    restores.push(await onlyReaderActions('keep', 'reply', 'archive', 'delete')); // else Bookmark sits behind More
     await browser.pause(1_500);
     await switchToFolder(account().email, 'INBOX');
     // Mail delivered while the folder is open arrives on its own (as in connected-code-bubble.test.js).
@@ -205,13 +201,18 @@ describe('Keep in bubble capture', function () {
     await wait(() => browser.execute(() => !document.querySelector('[data-testid="keep-panel"]')), 'Escape did not fold the group');
     assert.equal(await browser.execute(() => document.querySelectorAll('[data-testid="keep-stack"]').length), 2, 'Escape removes nothing');
 
-    // Single pill: hover shows its own X and no panel (the pill already names its subject).
-    await pointerOver(bubble('Lena Ortiz'), true);
+    // Single pill: its own X (shown on hover or keyboard focus; no driver event sets :hover, so it takes focus)
+    // and no panel, as the pill already names its subject.
+    const focusClose = on => browser.execute((sel, wanted) => {
+      const x = document.querySelector(sel).closest('[data-testid="keep-stack"]').querySelector('[data-testid="keep-bubble-close"]');
+      if (wanted) x.focus({ focusVisible: true }); else x.blur();
+    }, bubble('Lena Ortiz'), on);
+    await focusClose(true);
     await wait(() => browser.execute(() => [...document.querySelectorAll('[data-testid="keep-bubble-close"]')]
-      .some(x => getComputedStyle(x).opacity === '1')), 'Hover close');
+      .some(x => getComputedStyle(x).opacity === '1')), 'The single pill did not show its X');
     assert.equal(await browser.execute(() => !document.querySelector('[data-testid="keep-panel"]')), true, 'no panel for one email');
-    await shoot('keep-dock-single-hover', '[data-testid="keep-dock"]');
-    await pointerOver(bubble('Lena Ortiz'), false);
+    await shoot('keep-dock-single-close', '[data-testid="keep-dock"]');
+    await focusClose(false);
 
     // Reopen from another folder: Sent is active, a Sam row brings back INBOX and that email.
     await switchToFolder(account().email, 'Sent', { requireRows: false });

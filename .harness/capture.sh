@@ -52,7 +52,7 @@ PY
     export HARNESS_SHOTS_OUT="$out"
     mkdir -p "$out"
     [ -d node_modules ] || npm ci
-    desktop_shots="keep-reader-kept keep-dock-group-expanded keep-dock-single-hover keep-dock-reopened keep-dock-left keep-dock-narrow keep-thread-reader keep-notes-reader keep-insights-reader"
+    desktop_shots="keep-reader-kept keep-dock-group-expanded keep-dock-single-close keep-dock-reopened keep-dock-left keep-dock-narrow keep-thread-reader keep-notes-reader keep-insights-reader"
     for shot in $desktop_shots keep-phone-viewer-group; do
       rm -f "$out/$shot.reached" "$out/$shot-light.png" "$out/$shot-dark.png"
     done

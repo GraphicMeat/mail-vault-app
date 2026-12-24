@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closeSettings, switchToFolder, waitForApp, waitForEmails, systemDark } from './helpers.js';
+import { closeSettings, setFolderDrawer, switchToFolder, waitForApp, waitForEmails, systemDark } from './helpers.js';
 import { openTab } from './mockBilling.js';
 import { usePremiumPlan } from './premiumPlan.js';
 
@@ -103,8 +103,12 @@ describe('Mail import capture', function () {
       await browser.setWindowRect(0, 0, w, h);
       for (const theme of ['light', 'dark']) {
         await setMode(theme);
-        await browser.execute(() => document.querySelector('[data-testid="local-folders"]')?.scrollIntoView({ block: 'center', behavior: 'instant' }));
-        await shot(`mail-import-tree-${w}-${theme}`, w > 600 ? '[data-testid="local-folders"]' : 'body', capture, activateAppWindow);
+        // Under 600 px the sidebar is a drawer.
+        const tree = w > 600 ? '[data-testid="local-folders"]' : '.compact-drawer [data-testid="local-folders"]';
+        if (w <= 600) await setFolderDrawer(true);
+        await browser.execute((s) => document.querySelector(s)?.scrollIntoView({ block: 'center', behavior: 'instant' }), tree);
+        await shot(`mail-import-tree-${w}-${theme}`, tree, capture, activateAppWindow);
+        if (w <= 600) await setFolderDrawer(false);
         await openOptions();
         await shot(`mail-import-dialog-${w}-${theme}`, '[data-testid="mail-import-dialog"]', capture, activateAppWindow);
         await browser.execute(() => [...document.querySelectorAll('[data-testid="mail-import-dialog"] button')].find((b) => b.textContent.trim() === 'Cancel')?.click());

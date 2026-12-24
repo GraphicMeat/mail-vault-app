@@ -227,7 +227,12 @@ export async function clickSettingsNav(label) {
       };
       const button = [...root.querySelectorAll('.settings-nav-item, [role="tab"]')]
         .find(element => visible(element) && nameOf(element) === name);
-      if (button) { button.click(); return button.getAttribute('role') === 'tab' ? 'tab' : 'page'; }
+      if (button) {
+        button.click();
+        // At phone width Settings is a list that opens one page at a time, named in the header.
+        if (document.querySelector('.settings-window.settings-phone')) return 'phone';
+        return button.getAttribute('role') === 'tab' ? 'tab' : 'page';
+      }
       // The same destinations move into a native select in narrow windows.
       const select = root.querySelector('.settings-mobile-navigation select');
       const option = visible(select) && [...select.options].find(item => item.textContent.trim() === name);
@@ -240,6 +245,7 @@ export async function clickSettingsNav(label) {
     await browser.waitUntil(() => browser.execute((name, type) => {
       const root = document.querySelector('[data-testid="settings-page"][role="dialog"]');
       if (!root) return false;
+      if (type === 'phone') return document.querySelector('.settings-phone .settings-header-title h3')?.textContent.trim() === name;
       if (type === 'mobile') return root.querySelector('.settings-mobile-navigation select')?.selectedOptions[0]?.textContent.trim() === name;
       const selector = type === 'tab' ? '[role="tab"][aria-selected="true"]' : '.settings-nav-item[aria-current="page"]';
       const nameOf = element => {
@@ -260,6 +266,21 @@ export async function clickSettingsNav(label) {
   }[destination];
   if (host && !(await navigate(host))) return false;
   return navigate(destination);
+}
+
+/**
+ * The folder drawer that takes the sidebar's place in a window under 600 px. `false` closes it.
+ */
+export async function setFolderDrawer(open = true) {
+  const shown = () => browser.execute(() => (document.querySelector('.compact-drawer')?.getBoundingClientRect().width || 0) > 0);
+  if (await shown() !== open) {
+    await browser.execute((wanted) => {
+      if (wanted) document.querySelector('.compact-actions [aria-haspopup="dialog"]')?.click();
+      else document.querySelector('.compact-drawer-body')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    }, open);
+  }
+  await browser.waitUntil(async () => (await shown()) === open,
+    { timeout: 10_000, interval: 100, timeoutMsg: `The folder drawer did not ${open ? 'open' : 'close'}` });
 }
 
 /**
