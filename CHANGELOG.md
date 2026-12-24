@@ -9,6 +9,8 @@
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
 - Fixed: each check for new mail cut All Inboxes back to its first 50 emails and filled it again, so a list you had scrolled down jumped and flickered. The list now keeps every email it had loaded and your place in it. The same is fixed for a folder shown together with its subfolders, and for every list on the phone, which went back to its first 100 emails.
 - Clicking a new-mail notification still opens the email, and when a saved view holds that email the list and the sidebar now go to that view, with the email selected and scrolled into sight.
+- Changed: when more than one saved view holds the email of a clicked notification, MailVault stays in the view you are in if it is one of them. Otherwise it opens the first of them in the sidebar.
+- Fixed: on Windows and Linux, clicking a new-mail notification did not open the email. While MailVault is running, the click now brings its window forward and opens the email, as on the Mac.
 - Fixed: on a phone, tapping a notification while MailVault was already open did nothing until you left the app and came back.
 - Fixed: opening a folder, or the first check after launch, showed its newest mail only once the whole check had ended, up to a minute later in a large mailbox. The newest mail now shows first and the rest of the check follows, on the phone too, and never waits for older mail to be read.
 - Fixed: an account that was saving an email at that moment could keep an old unread number on its badge, lose the notification of a new email, or show a failed check for new mail. MailVault now waits for the save to end.

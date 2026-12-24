@@ -47,7 +47,8 @@ pub(crate) fn send_notification(
             .and_then(|dir| app_icon::icon_file(dir, icon, true).ok());
         return notification_open::mac::show(&title, &body, sound, target.as_ref(), actions.as_ref(), thumbnail);
     }
-    let _ = (target, actions);
+    // The other two show a code in the text alone, with no buttons.
+    let _ = actions;
 
     #[cfg(not(target_os = "macos"))]
     let icon_path = cache.and_then(|dir| match app_icon::icon_file(&dir, icon, false) {
@@ -61,27 +62,29 @@ pub(crate) fn send_notification(
     #[cfg(windows)]
     {
         let _ = sound;
-        windows_toast(&app_handle, &title, &body, icon_path.as_deref())
+        windows_toast(&app_handle, &title, &body, icon_path.as_deref(), target)
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     {
+        let _ = sound;
+        let icon = icon_path.map(|path| path.to_string_lossy().into_owned());
+        notification_open::linux::show(app_handle, title, body, icon, target);
+        Ok(())
+    }
+
+    // `tauri dev`: no bundle, so no clicks (`mac::available`).
+    #[cfg(target_os = "macos")]
+    {
+        let _ = target;
         use tauri_plugin_notification::NotificationExt;
         let notification = app_handle
             .notification()
             .builder()
             .title(&title)
             .body(&body);
-        #[cfg(target_os = "macos")]
         let notification = match notification_sound::sound_name(sound.as_deref()) {
             Some(name) => notification.sound(name),
-            None => notification,
-        };
-        #[cfg(not(target_os = "macos"))]
-        let _ = sound;
-        #[cfg(not(target_os = "macos"))]
-        let notification = match icon_path {
-            Some(path) => notification.icon(path.to_string_lossy().into_owned()),
             None => notification,
         };
         notification
@@ -94,13 +97,15 @@ pub(crate) fn send_notification(
 /// notify-rust drops the icon on Windows, so the toast is built here with the
 /// chosen icon as its app logo. Same AppUserModelID rule as the plugin: the
 /// identifier only when installed, or a toast from `target/debug|release`
-/// vanishes.
+/// vanishes. A click, from the notification center too, comes to `Activated`
+/// while this process runs.
 #[cfg(windows)]
 pub(crate) fn windows_toast(
     app: &tauri::AppHandle,
     title: &str,
     body: &str,
     icon: Option<&std::path::Path>,
+    target: Option<notification_open::NotificationTarget>,
 ) -> Result<(), String> {
     use tauri_winrt_notification::{IconCrop, Toast};
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -110,7 +115,13 @@ pub(crate) fn windows_toast(
         || dir.ends_with(&format!("{sep}target{sep}release")));
     let identifier = app.config().identifier.clone();
     let app_id = if installed { identifier.as_str() } else { Toast::POWERSHELL_APP_ID };
-    let mut toast = Toast::new(app_id).title(title).text1(body);
+    let mut toast = Toast::new(app_id).title(title).text1(body).on_activated({
+        let app = app.clone();
+        move |_| {
+            notification_open::clicked(&app, target.clone());
+            Ok(())
+        }
+    });
     if let Some(icon) = icon {
         toast = toast.icon(icon, IconCrop::Square, "");
     }

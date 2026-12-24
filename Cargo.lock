@@ -5219,6 +5219,7 @@ dependencies = [
  "chrono",
  "cocoa",
  "dirs 5.0.1",
+ "gtk",
  "hostname",
  "keyring",
  "libc",
@@ -5260,6 +5261,7 @@ dependencies = [
  "uuid",
  "webkit2gtk",
  "windows-registry 0.6.1",
+ "zbus",
 ]
 
 [[package]]

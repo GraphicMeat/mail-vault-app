@@ -14,13 +14,12 @@
 //! webview may be in the background), and both queue the message for the
 //! frontend to delete, the same queue-plus-wake-up shape as a click.
 //!
-//! Other platforms keep the plugin path, so their banners still open nothing.
-//! The code still shows in their banner's text; it just has no buttons.
-//! On Windows that means tauri-plugin-notification's WinRT toast: it shows —
-//! title, body, sound all work — but a click on it reaches nobody, because the
-//! plugin drops the result exactly as it does everywhere it isn't macOS.
-//! Click-to-open is a macOS-only capability here; nothing is wired up on
-//! Windows to receive it.
+//! Windows and Linux end in the same queue (`clicked`). There the target stays
+//! in this process: on Windows in the toast's `Activated` handler
+//! (`os_integration::windows_toast`), on Linux by the banner's id (`linux`). So
+//! a click after the app quit has no target: Windows can only start the app,
+//! and a Linux click then reaches nobody. Neither has the code banner's
+//! buttons; the code is in the banner's text.
 
 use std::sync::Mutex;
 
@@ -33,6 +32,9 @@ pub struct NotificationTarget {
     pub mailbox: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uid: Option<u64>,
+    /// The saved view the banner was raised for, if any: the click prefers it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view_id: Option<String>,
     /// The one-time code the banner shows, for its Copy & delete.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
@@ -53,7 +55,6 @@ pub struct CodeActions {
 pub struct PendingNotificationOpen(Mutex<Option<NotificationTarget>>);
 
 impl PendingNotificationOpen {
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn set(&self, target: NotificationTarget) {
         if let Ok(mut slot) = self.0.lock() {
             *slot = Some(target);
@@ -97,9 +98,236 @@ pub fn take_notification_open(
     state.take()
 }
 
+/// A banner was clicked, on any platform and from any thread: the window comes
+/// forward and the frontend opens the target. A banner that named nothing
+/// (focus-session summary, backup result) only brings the window forward.
+pub fn clicked(app: &tauri::AppHandle, target: Option<NotificationTarget>) {
+    use tauri::{Emitter, Manager};
+    if let Some(window) = app.get_webview_window("main") {
+        crate::show_main_window(&window);
+    }
+    if let Some(target) = target {
+        app.state::<PendingNotificationOpen>().set(target);
+        let _ = app.emit("notification-open", ());
+    }
+}
+
+/// The desktop's notification service over D-Bus, spoken to directly: the
+/// plugin drops the handle its click would come through. One connection and one
+/// listening thread serve every banner, however many sit unanswered.
+#[cfg(target_os = "linux")]
+pub mod linux {
+    use super::NotificationTarget;
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use tauri::Manager;
+    use tracing::warn;
+    use zbus::blocking::{connection, Connection, MessageIterator};
+    use zbus::zvariant::Value;
+
+    const SERVICE: &str = "org.freedesktop.Notifications";
+    const PATH: &str = "/org/freedesktop/Notifications";
+
+    /// Banners on screen or in the tray, by the id the service gave them.
+    type Shown = Arc<Mutex<HashMap<u32, Option<NotificationTarget>>>>;
+
+    struct Banners {
+        connection: Connection,
+        shown: Shown,
+    }
+
+    impl Banners {
+        /// `on_click` gets the clicked banner's target and the token that lets
+        /// this app take the focus, when the desktop sent one.
+        fn listen(
+            connection: Connection,
+            on_click: impl Fn(Option<NotificationTarget>, Option<String>) + Send + 'static,
+        ) -> zbus::Result<Self> {
+            let shown = Shown::default();
+            let rule = zbus::MatchRule::builder()
+                .msg_type(zbus::message::Type::Signal)
+                .interface(SERVICE)?
+                .path(PATH)?
+                .build();
+            let signals = MessageIterator::for_match_rule(rule, &connection, Some(64))?;
+            let mine = shown.clone();
+            std::thread::Builder::new()
+                .name("mv-banner-clicks".into())
+                .spawn(move || {
+                    // The token comes right before the click it belongs to.
+                    let mut token: Option<(u32, String)> = None;
+                    for signal in signals {
+                        let Ok(signal) = signal else { break };
+                        let header = signal.header();
+                        let (member, body) = (header.member().map(|m| m.as_str()), signal.body());
+                        match member {
+                            Some("ActivationToken") => token = body.deserialize().ok(),
+                            Some("ActionInvoked") => {
+                                let Ok((id, _action)) = body.deserialize::<(u32, String)>() else { continue };
+                                // Another app's banner is not in the map.
+                                let target = mine.lock().ok().and_then(|mut shown| shown.remove(&id));
+                                let token = token.take().filter(|(of, _)| *of == id).map(|(_, token)| token);
+                                if let Some(target) = target {
+                                    on_click(target, token);
+                                }
+                            }
+                            // Expired, swiped away: not a click.
+                            Some("NotificationClosed") => {
+                                let Ok((id, _reason)) = body.deserialize::<(u32, u32)>() else { continue };
+                                if let Ok(mut shown) = mine.lock() {
+                                    shown.remove(&id);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                })
+                .map_err(|e| zbus::Error::InputOutput(Arc::new(e)))?;
+            Ok(Self { connection, shown })
+        }
+
+        fn show(&self, title: &str, body: &str, icon: &str, target: Option<NotificationTarget>) -> zbus::Result<()> {
+            // Held over the call: a click can come before its answer is read.
+            let mut shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
+            // The key "default" is the click on the banner itself. The spec lets
+            // a desktop show its label, so it is the app's name.
+            let id: u32 = self
+                .connection
+                .call_method(
+                    Some(SERVICE),
+                    PATH,
+                    Some(SERVICE),
+                    "Notify",
+                    &("mailvault", 0u32, icon, title, body, ["default", "MailVault"].as_slice(), HashMap::<&str, Value>::new(), -1i32),
+                )?
+                .body()
+                .deserialize()?;
+            shown.insert(id, target);
+            Ok(())
+        }
+    }
+
+    /// Posts the banner off the calling thread: the desktop may take its time.
+    pub fn show(app: tauri::AppHandle, title: String, body: String, icon: Option<String>, target: Option<NotificationTarget>) {
+        static BANNERS: Mutex<Option<Banners>> = Mutex::new(None);
+        std::thread::spawn(move || {
+            let mut banners = BANNERS.lock().unwrap_or_else(|e| e.into_inner());
+            let icon = icon.unwrap_or_else(|| "mailvault".into());
+            let sent = (|| {
+                if banners.is_none() {
+                    let connection = connection::Builder::session()?.method_timeout(Duration::from_secs(10)).build()?;
+                    *banners = Some(Banners::listen(connection, move |target, token| opened(&app, target, token))?);
+                }
+                banners.as_ref().expect("set above").show(&title, &body, &icon, target)
+            })();
+            if let Err(e) = sent {
+                warn!("[notification] banner not shown: {e}");
+                // The next banner connects again.
+                *banners = None;
+            }
+        });
+    }
+
+    fn opened(app: &tauri::AppHandle, target: Option<NotificationTarget>, token: Option<String>) {
+        super::clicked(app, target);
+        // Wayland gives the focus only to the holder of the click's token. A
+        // desktop that raised the app itself for a banner with no action (GNOME)
+        // leaves it to the app now that there is one.
+        let (Some(token), Some(window)) = (token, app.get_webview_window("main")) else { return };
+        let _ = app.run_on_main_thread(move || {
+            use gtk::prelude::*;
+            let Ok(window) = window.gtk_window() else { return };
+            window.show();
+            if let Some(surface) = window.window() {
+                surface.set_startup_id(&token);
+            }
+        });
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::sync::mpsc;
+
+        type Notified = (String, Vec<String>);
+
+        /// The desktop's side: numbers the banners and remembers what was asked.
+        struct Desktop(mpsc::Sender<Notified>, u32);
+
+        #[zbus::interface(name = "org.freedesktop.Notifications")]
+        impl Desktop {
+            #[allow(clippy::too_many_arguments)]
+            fn notify(&mut self, _app: String, _replaces: u32, _icon: String, summary: String, _body: String,
+                actions: Vec<String>, _hints: HashMap<String, zbus::zvariant::OwnedValue>, _timeout: i32) -> u32 {
+                self.1 += 1;
+                let _ = self.0.send((summary, actions));
+                self.1
+            }
+        }
+
+        type Click = (Option<NotificationTarget>, Option<String>);
+
+        fn desktop() -> (Connection, Banners, mpsc::Receiver<Notified>, mpsc::Receiver<Click>) {
+            // On tauri's runtime, whose threads drive the sockets.
+            let (ours, theirs) = tauri::async_runtime::block_on(async { tokio::net::UnixStream::pair() }).unwrap();
+            let (asked, notified) = mpsc::channel();
+            let server = std::thread::spawn(move || {
+                connection::Builder::unix_stream(theirs)
+                    .server(zbus::Guid::generate()).unwrap()
+                    .p2p()
+                    .serve_at(PATH, Desktop(asked, 0)).unwrap()
+                    .build().unwrap()
+            });
+            let client = connection::Builder::unix_stream(ours).p2p().build().unwrap();
+            let (click, clicks) = mpsc::channel();
+            let banners = Banners::listen(client, move |target, token| { let _ = click.send((target, token)); }).unwrap();
+            (server.join().unwrap(), banners, notified, clicks)
+        }
+
+        fn emit<B: serde::Serialize + zbus::zvariant::DynamicType>(desktop: &Connection, signal: &str, body: &B) {
+            desktop.emit_signal(None::<&str>, PATH, SERVICE, signal, body).unwrap();
+        }
+
+        fn mail(uid: u64) -> Option<NotificationTarget> {
+            Some(NotificationTarget { account_id: "a".into(), mailbox: "INBOX".into(), uid: Some(uid), view_id: None, code: None })
+        }
+
+        const SOON: Duration = Duration::from_secs(5);
+
+        #[test]
+        fn a_click_names_its_own_banner_with_the_focus_token() {
+            let (desktop, banners, notified, clicks) = desktop();
+            banners.show("One", "", "mailvault", mail(1)).unwrap();
+            banners.show("Two", "", "mailvault", mail(2)).unwrap();
+            // Without a "default" action the desktop reports no click.
+            assert_eq!(notified.recv_timeout(SOON).unwrap(), ("One".into(), vec!["default".into(), "MailVault".into()]));
+            emit(&desktop, "ActivationToken", &(2u32, "tok"));
+            emit(&desktop, "ActionInvoked", &(2u32, "default"));
+            assert_eq!(clicks.recv_timeout(SOON).unwrap(), (mail(2), Some("tok".into())));
+            emit(&desktop, "ActionInvoked", &(1u32, "default"));
+            assert_eq!(clicks.recv_timeout(SOON).unwrap(), (mail(1), None));
+        }
+
+        #[test]
+        fn a_banner_that_expired_or_is_another_apps_is_no_click() {
+            let (desktop, banners, _notified, clicks) = desktop();
+            banners.show("Expires", "", "mailvault", mail(1)).unwrap();
+            banners.show("Backup done", "", "mailvault", None).unwrap();
+            emit(&desktop, "NotificationClosed", &(1u32, 1u32));
+            emit(&desktop, "ActionInvoked", &(77u32, "default"));
+            emit(&desktop, "ActionInvoked", &(2u32, "default"));
+            // The first click reported is the last signal: the other two were none.
+            assert_eq!(clicks.recv_timeout(SOON).unwrap(), (None, None));
+            assert!(banners.shown.lock().unwrap().is_empty());
+        }
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub mod mac {
-    use super::{CodeActions, NotificationTarget, PendingNotificationDeletes, PendingNotificationOpen};
+    use super::{clicked, CodeActions, NotificationTarget, PendingNotificationDeletes};
     use std::sync::OnceLock;
 
     use block2::RcBlock;
@@ -293,19 +521,7 @@ pub mod mac {
             return;
         }
         // No dismiss action is asked for, so anything else is a click.
-        opened(app, target);
-    }
-
-    fn opened(app: &tauri::AppHandle, target: Option<NotificationTarget>) {
-        if let Some(window) = app.get_webview_window("main") {
-            crate::show_main_window(&window);
-        }
-        // A banner that named nothing (focus-session summary, backup result)
-        // still brings the window forward; it just opens no message.
-        if let Some(target) = target {
-            app.state::<PendingNotificationOpen>().set(target);
-            let _ = app.emit("notification-open", ());
-        }
+        clicked(app, target);
     }
 }
 
@@ -338,10 +554,18 @@ mod tests {
         );
     }
 
+    /// The view the banner was raised for reaches the frontend with the click.
+    #[test]
+    fn a_target_keeps_its_view() {
+        let json = r#"{"accountId":"a1","mailbox":"INBOX","uid":7,"viewId":"v2"}"#;
+        let t: NotificationTarget = serde_json::from_str(json).unwrap();
+        assert_eq!(serde_json::to_string(&t).unwrap(), json);
+    }
+
     #[test]
     fn every_queued_delete_is_taken_once() {
         let q = PendingNotificationDeletes::default();
-        let t = |uid| NotificationTarget { account_id: "a".into(), mailbox: "INBOX".into(), uid: Some(uid), code: None };
+        let t = |uid| NotificationTarget { account_id: "a".into(), mailbox: "INBOX".into(), uid: Some(uid), view_id: None, code: None };
         q.push(t(1));
         q.push(t(2));
         assert_eq!(q.take(), vec![t(1), t(2)]);
@@ -351,7 +575,7 @@ mod tests {
     #[test]
     fn take_empties_the_slot_and_a_later_click_wins() {
         let q = PendingNotificationOpen::default();
-        let t = |uid| NotificationTarget { account_id: "a".into(), mailbox: "INBOX".into(), uid: Some(uid), code: None };
+        let t = |uid| NotificationTarget { account_id: "a".into(), mailbox: "INBOX".into(), uid: Some(uid), view_id: None, code: None };
         q.set(t(1));
         q.set(t(2));
         assert_eq!(q.take(), Some(t(2)));
