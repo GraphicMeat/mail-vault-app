@@ -213,7 +213,10 @@ export async function typeInBody(text) {
   if (!result.found) throw new Error(`typeInBody: no editor at ${EDITOR}`);
   await browser.pause(250);
   const now = await editorText();
-  if (!(now || '').includes(text)) {
+  // The editor makes a paragraph of each line, and how many line breaks innerText writes between two
+  // paragraphs is WebKit's: one on macOS 26, two on macOS 27. The lines and their order are the text.
+  const lines = (s) => (s || '').replace(/\n+/g, '\n');
+  if (!lines(now).includes(lines(text))) {
     throw new Error(
       `typeInBody: "${text}" never landed in the editor (execCommand ok=${result.ok}) — ` +
       `ProseMirror did not read the DOM change back. Editor holds ${JSON.stringify(now)}`,
