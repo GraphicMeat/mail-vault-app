@@ -64,7 +64,7 @@ describe('buildEmailPreviewHtml', () => {
   });
 
   it('refuses remote images for a body the daemon could not scan', () => {
-    expect(buildEmailPreviewHtml('<p>x</p>', false, UNSCANNED_HEAD)).toContain('content="img-src data: blob: cid:"');
+    expect(buildEmailPreviewHtml('<p>x</p>', false, UNSCANNED_HEAD)).toContain('content="img-src data: blob: cid:;');
     expect(buildEmailPreviewHtml('<p>x</p>', false)).not.toContain('img-src');
   });
 });

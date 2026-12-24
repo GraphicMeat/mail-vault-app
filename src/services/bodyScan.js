@@ -16,7 +16,7 @@ import { useSettingsStore } from '../stores/settingsStore';
  * chat, full view, the pop-out windows, previews) frames what comes back.
  *
  * Google Font imports leave the body here, before the scan: the webview would
- * fetch them itself, unseen (the families come through fontService).
+ * fetch them itself, unseen (an installed family comes through fontService).
  *
  * One answer per (message key, body, language, blocking, links), kept for the
  * session, so a re-render or a theme toggle never asks again. A failed call is
@@ -51,17 +51,18 @@ export const BODY_TEXT_KEYS = [
 export const bodyTexts = () => Object.fromEntries(BODY_TEXT_KEYS.map(k => [k, t(k)]));
 
 /**
- * For a body the daemon could not scan: no remote image loads, so no beacon
- * fires. A second CSP <meta>: policies intersect, so it only narrows.
- */
-export const UNSCANNED_HEAD = '<meta http-equiv="Content-Security-Policy" content="img-src data: blob: cid:">';
-
-/**
  * While a body's external content is held back: everything a frame can fetch,
  * because a pop-out window loads from file:// and inherits no app CSP. Not
  * default-src, which would reach script-src and stop our own nonced scripts.
+ * A second CSP <meta>: policies intersect, so it only narrows.
  */
 export const EXTERNAL_HELD_HEAD = `<meta http-equiv="Content-Security-Policy" content="img-src data: blob: cid:; media-src data: blob:; font-src data: blob:; style-src 'unsafe-inline'; frame-src 'none'; object-src 'none'; connect-src data: blob:">`;
+
+/**
+ * For a body the daemon could not scan: no remote image loads, so no beacon
+ * fires, and no remote font or stylesheet does either: a request is a request.
+ */
+export const UNSCANNED_HEAD = EXTERNAL_HELD_HEAD;
 
 /** The marks on a flagged link, placed in the frame's <head> when any link is flagged. */
 export const LINK_ALERT_STYLE = `

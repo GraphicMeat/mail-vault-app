@@ -69,6 +69,14 @@ describe('external content held back', () => {
     expect(scanHead({ ...answer, holding: true, alerts: [alert] })).toContain('data-link-alert');
   });
 
+  // A pop-out window loads from file:// with no app CSP: this head is all that refuses.
+  it('refuses remote fonts and styles wherever it refuses remote images', () => {
+    for (const head of [refusalHead({ ...answer, scanned: false }), refusalHead({ ...answer, holding: true })]) {
+      for (const directive of ['img-src data: blob: cid:', 'font-src data: blob:', "style-src 'unsafe-inline'"]) expect(head).toContain(directive);
+      expect(head).not.toContain('https:');
+    }
+  });
+
   it('scanForFrame says so, per message, and the scan itself is not asked twice', async () => {
     const first = await scanForFrame(MAIL, { key: 'a-INBOX-40' });
     expect(first.holding).toBe(true);

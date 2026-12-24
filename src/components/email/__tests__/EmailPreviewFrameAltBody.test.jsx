@@ -48,7 +48,7 @@ describe('EmailPreviewFrame on the body seam', () => {
     for (const privacy of [false, true]) {
       expect(norm(buildEmailPreviewHtml(body, privacy))).toBe(norm(buildEmailIframeHtml({ bodyHtml: body, privacy })));
     }
-    expect(buildEmailPreviewHtml(body, false, UNSCANNED_HEAD)).toContain('content="img-src data: blob: cid:"');
+    expect(buildEmailPreviewHtml(body, false, UNSCANNED_HEAD)).toContain('content="img-src data: blob: cid:;');
   });
 
   it('switching blitz to web attaches the mail fonts to the fresh iframe', () => {
