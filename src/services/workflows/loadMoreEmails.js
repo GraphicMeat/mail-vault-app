@@ -10,6 +10,7 @@ import { graphCursorAfter, graphPageArgs, sameGraphCursor } from '../graphCursor
 import { _buildRestoreDescriptor, ensureIdentity } from '../../stores/slices/unifiedHelpers';
 import { serverUids } from '../../stores/slices/serverUids';
 import { isLocalMailbox } from './mailboxTree';
+import { loadMoreSubtree } from './loadSubtree';
 import {
   getLoadMoreTimer, setLoadMoreTimer,
 } from '../../stores/slices/messageListSlice';
@@ -222,6 +223,8 @@ export async function loadMoreEmails() {
   let account = accounts.find(a => a.id === activeAccountId);
 
   if (!account || loadingMore || !hasMoreEmails) return;
+  // A folder shown with its subfolders: activeMailbox names only the first of them.
+  if (get().mailboxScope) return loadMoreSubtree();
   // A vault-only folder has no server to page: its one vault read is the list.
   if (isLocalMailbox(get().localFolders, activeAccountId, activeMailbox)) return;
 

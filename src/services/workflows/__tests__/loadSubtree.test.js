@@ -46,18 +46,22 @@ let failIn;
 let gate;
 let statusCalls;
 let fetchCalls;
+let limits;
 vi.mock('../../api', () => ({
   checkMailboxStatus: async (_a, mailbox) => {
     statusCalls.push(mailbox);
     if (failIn.has(mailbox)) throw new Error(`SELECT ${mailbox} failed`);
     return { exists: statusByMailbox[mailbox] ?? 0, uidValidity: 1, uidNext: 99 };
   },
-  fetchEmails: async (_a, mailbox) => {
+  // Newest first, a page at a time, as the server reads it.
+  fetchEmails: async (_a, mailbox, page = 1, limit = 200) => {
     fetchCalls.push(mailbox);
+    limits.push([mailbox, page, limit]);
     if (gate && gate.mailbox === mailbox) await gate.promise;
     if (failIn.has(mailbox)) throw new Error(`SELECT ${mailbox} failed`);
-    const emails = emailsByMailbox[mailbox] || [];
-    return { emails, total: emails.length, has_more: false };
+    const all = emailsByMailbox[mailbox] || [];
+    const emails = all.slice((page - 1) * limit, page * limit);
+    return { emails, total: all.length, hasMore: all.length > page * limit };
   },
 }));
 
@@ -66,7 +70,7 @@ const msg = (uid, day) => ({
   date: `2026-08-${String(day).padStart(2, '0')}T10:00:00Z`,
 });
 
-const { loadSubtree, openFolder } = await import('../loadSubtree');
+const { loadSubtree, loadMoreSubtree, openFolder } = await import('../loadSubtree');
 
 beforeEach(() => {
   statusByMailbox = {};
@@ -75,6 +79,7 @@ beforeEach(() => {
   gate = null;
   statusCalls = [];
   fetchCalls = [];
+  limits = [];
   setCalls = [];
   state = {
     accounts: [ACCOUNT],
@@ -296,6 +301,121 @@ describe('loadSubtree', () => {
       release();
       await run;
       expect(state.emails.map(e => e.uid)).toEqual([5, 4, 3]);
+    });
+  });
+
+  // One folder gives 200 rows at first. Read again, its list ended at the 200th once more: every new
+  // mail took the oldest row out from under whoever was reading there.
+  describe('with a folder longer than one read', () => {
+    const minute = (uid) => ({ ...msg(uid, 1), date: new Date(1_700_000_000_000 + uid * 60_000).toISOString() });
+    const upTo = (n) => Array.from({ length: n }, (_, i) => minute(n - i));
+    const held = (path = 'Kunden') => state.emails.filter((e) => e._mailbox === path).map((e) => e.uid);
+    const refresh = () => loadSubtree(ACCOUNT.id, 'Kunden');
+    const open = async (n) => { emailsByMailbox.Kunden = upTo(n); await refresh(); };
+
+    it('keeps the rows at its end when new mail arrives', async () => {
+      await open(200);
+      emailsByMailbox.Kunden = upTo(205);
+      await refresh();
+      // Rows 176 to 200 of the list that was being read.
+      expect(held()).toEqual(expect.arrayContaining(upTo(25).map((r) => r.uid)));
+      expect(held()).toHaveLength(205);
+      await refresh();
+      expect(held()).toEqual(upTo(205).map((r) => r.uid));
+      expect(state.hasMoreEmails).toBe(false);
+    });
+
+    it('takes out what is gone, past the 200th row too, and grows with the new mail alone', async () => {
+      await open(1000);
+      emailsByMailbox.Kunden = upTo(1005).filter((r) => r.uid !== 803);
+      await refresh();
+      await refresh();
+      expect(held()).not.toContain(803);
+      expect(held()).toHaveLength(205);
+      expect(held().at(-1)).toBe(800);
+    });
+
+    it('reads 200 more of the folder that ends first, and a refresh keeps them', async () => {
+      emailsByMailbox['Kunden/Company XY'] = upTo(300).map((r) => ({ ...r, date: '2020-01-01T00:00:00Z' }));
+      await open(450);
+      expect(state.hasMoreEmails).toBe(true);
+      expect([held().length, held('Kunden/Company XY').length]).toEqual([200, 200]);
+
+      await loadMoreSubtree();
+      expect([held().length, held('Kunden/Company XY').length]).toEqual([400, 200]);
+      await loadMoreSubtree();
+      expect(held()).toEqual(upTo(450).map((r) => r.uid));
+      expect(state.hasMoreEmails).toBe(true);
+
+      emailsByMailbox.Kunden = upTo(451);
+      await refresh();
+      expect(held()).toEqual(upTo(451).map((r) => r.uid));
+      await loadMoreSubtree();
+      expect(held('Kunden/Company XY')).toHaveLength(300);
+      expect(state).toMatchObject({ hasMoreEmails: false, loadingMore: false });
+    });
+
+    it('skips no mail when rows were deleted from the list meanwhile', async () => {
+      await open(450);
+      const gone = new Set([450, 449, 448]);
+      emailsByMailbox.Kunden = upTo(450).filter((r) => !gone.has(r.uid));
+      state = { ...state, emails: state.emails.filter((e) => !gone.has(e.uid)) };
+      for (let i = 0; i < 5 && state.hasMoreEmails; i++) await loadMoreSubtree();
+      expect(held()).toEqual(emailsByMailbox.Kunden.map((r) => r.uid));
+    });
+
+    it('drops a page that a refresh overtook, and reads none while one runs', async () => {
+      await open(450);
+      let release;
+      gate = { mailbox: 'Kunden', promise: new Promise((r) => { release = r; }) };
+      const page = loadMoreSubtree();
+      await vi.waitFor(() => expect(limits.at(-1)).toEqual(['Kunden', 2, 200]));
+      const again = refresh();
+      await vi.waitFor(() => expect(limits.at(-1)).toEqual(['Kunden', 1, 200]));
+      const asked = limits.length;
+      await loadMoreSubtree();
+      expect(limits).toHaveLength(asked);
+      release();
+      await Promise.all([page, again]);
+      expect(held()).toHaveLength(200);
+      expect(state).toMatchObject({ hasMoreEmails: true, loadingMore: false });
+    });
+
+    it('asks again for a page that could not be read', async () => {
+      await open(450);
+      failIn = new Set(['Kunden']);
+      await loadMoreSubtree();
+      expect(state).toMatchObject({ hasMoreEmails: true, loadingMore: false });
+      expect(held()).toHaveLength(200);
+      failIn = new Set();
+      // Not at once: the list asks again as soon as a page ended.
+      await loadMoreSubtree();
+      expect(held()).toHaveLength(200);
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6000);
+      await loadMoreSubtree();
+      vi.restoreAllMocks();
+      expect(held()).toHaveLength(400);
+    });
+
+    it('starts at 200 again once another folder was opened', async () => {
+      await open(450);
+      await loadMoreSubtree();
+      await loadSubtree(ACCOUNT.id, 'Kunden/Sammelmappe');
+      state = { ...state, activeMailbox: 'INBOX', mailboxScope: null, emails: [] };
+      await refresh();
+      expect(held()).toHaveLength(200);
+    });
+
+    it('leaves the folder opened while the branch was still read alone', async () => {
+      let release;
+      gate = { mailbox: 'Kunden', promise: new Promise((r) => { release = r; }) };
+      emailsByMailbox.Kunden = upTo(3);
+      const run = refresh();
+      await vi.waitFor(() => expect(fetchCalls).toContain('Kunden'));
+      state = { ...state, activeMailbox: 'INBOX', mailboxScope: null, emails: [minute(9)] };
+      release();
+      await run;
+      expect(state.emails.map((e) => e.uid)).toEqual([9]);
     });
   });
 
