@@ -912,6 +912,30 @@ describe('activateAccount header memo', () => {
     expect(useMailStore.getState().emails.map(e => e.uid).sort()).toEqual([1, 2]);
   });
 
+  // The network retry timer, a repaired connection and a settings save all open the folder on screen
+  // again. Without a restore window (every change drops it) the list was emptied first.
+  it('never empties the view on screen while it is read again', async () => {
+    primeOnInbox();
+    await useMailStore.getState().activateAccount(ACCOUNT.id, 'INBOX', { _backgroundRefresh: true });
+    useMailStore.setState({ connectionError: 'old', connectionErrorType: 'timeout', error: 'old' });
+    const lengths = [];
+    const stop = useMailStore.subscribe((s, prev) => {
+      if (s.emails !== prev.emails || s.sortedEmails !== prev.sortedEmails) lengths.push(Math.min(s.emails.length, s.sortedEmails.length));
+    });
+    const loading = vi.fn();
+    const stopLoading = useMailStore.subscribe((s) => { if (s.loading) loading(); });
+
+    const done = useMailStore.getState().activateAccount(ACCOUNT.id, 'INBOX');
+    await vi.waitFor(() => expect(useMailStore.getState().connectionError).toBeNull());
+    await done;
+    stop();
+    stopLoading();
+
+    expect(lengths.filter(n => n < 2)).toEqual([]);
+    expect(loading).not.toHaveBeenCalled();
+    expect(useMailStore.getState().error).toBeNull();
+  });
+
   // The usual case: a refresh of the open list rewrote every row it holds and
   // moved the meta, so the stamp no longer matches and every row reads as moved.
   it('keeps the rows after a write restamped all of them', async () => {

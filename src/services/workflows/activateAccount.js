@@ -695,7 +695,11 @@ export async function activateAccount(accountId, mailbox, options = {}) {
     return;
   }
 
-  if (!isBackgroundRefresh) {
+  if (reactivatesView && currentEmails.length && !isBackgroundRefresh) {
+    // The folder on screen read again (the network retry, a repaired connection, a settings save):
+    // its rows stay until the ones read take their place.
+    useMailStore.setState({ connectionError: null, connectionErrorType: null, error: null });
+  } else if (!isBackgroundRefresh) {
     // The reader is cleared only when this really is a move to another view —
     // Refresh and the network retry come through here for the folder already
     // on screen, and closing the open message on one of those reads as the app
