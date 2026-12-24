@@ -150,6 +150,19 @@ const observed = () => browser.execute(id => {
     bubbleCode: document.querySelector('[data-testid="code-bubble-code"]')?.textContent || null };
 }, A.id);
 
+/**
+ * The app's own change feed, read off its long polls. The spec never calls
+ * `sync.events` itself: the daemon gives a banner to the newest poll only, as
+ * an older one was left by a page that reloaded (c3f9abb13), so a poll from
+ * here would take the banner from the app, or hide a second one.
+ */
+const feedGen = async () => Math.max(...(await observed()).feed.map(poll => poll.gen ?? poll.since ?? 0));
+const feedAfter = async gen => {
+  const polls = (await observed()).feed.filter(poll => poll.gen > gen);
+  return { resyncRequired: polls.some(poll => poll.resyncRequired),
+    changes: polls.flatMap(poll => poll.changes).filter(change => change.gen > gen) };
+};
+
 describe('Connected native arrival owner', function () {
   this.timeout(240_000);
   let server, account, B, uid, added = false, bCount;
@@ -178,6 +191,9 @@ describe('Connected native arrival owner', function () {
     expect(Number.isSafeInteger(bCount)).toBe(true);
     await watchReady();
     await observeShell();
+    // The poll parked since before the observer is not in its trace; the one after it is.
+    await wait(async () => (await observed()).feed.some(poll => Number.isSafeInteger(poll.since)),
+      'the app never polled its change feed again', 60_000);
   });
 
   after(async function () {
@@ -231,7 +247,7 @@ describe('Connected native arrival owner', function () {
 
   it('delivers a real off-screen unique code once through native cache, feed and OS', async function () {
     expect((await visibleRowSubjects()).some(subject => subject.includes(SUBJECT))).toBe(false);
-    const baselineGen = (await rpc('sync.events', { timeoutMs: 0 })).gen;
+    const baselineGen = await feedGen();
     uid = await withClient(server, async client => {
       const box = await client.mailboxOpen('INBOX');
       const next = box.uidNext;
@@ -252,27 +268,15 @@ describe('Connected native arrival owner', function () {
         call.args?.target?.accountId === A.id && call.args?.target?.uid === uid),
       'the native-prepared arrival never reached the real shell notification command');
     } catch (error) {
-      const [feed, status] = await Promise.allSettled([
-        rpc('sync.events', { since: baselineGen, timeoutMs: 0 }),
-        rpc('sync.refresh_status'),
-      ]);
-      const nativeFeed = feed.status === 'fulfilled' ? {
-        gen: feed.value.gen, instanceId: feed.value.instanceId,
-        resyncRequired: feed.value.resyncRequired,
-        changes: feed.value.changes?.map(row => ({ accountId: row.accountId,
-          mailbox: row.mailbox, arrivalUids: row.arrivalUids,
-          newEmails: row.newEmails, sourceRef: row.sourceRef })),
-        notifications: feed.value.notifications?.map(row => ({ id: row.id,
-          accountId: row.accountId, target: row.target, reason: row.reason })),
-      } : String(feed.reason);
+      const [status] = await Promise.allSettled([rpc('sync.refresh_status')]);
       const nativeStatus = status.status === 'fulfilled' ? {
         instanceId: status.value.instanceId,
         contextRevision: status.value.contextRevision,
         automaticEnabled: status.value.automaticEnabled,
       } : String(status.reason);
-      throw Error(`${error.message}; observed=${JSON.stringify(await observed())}; nativeFeed=${JSON.stringify(nativeFeed)}; nativeStatus=${JSON.stringify(nativeStatus)}`);
+      throw Error(`${error.message}; observed=${JSON.stringify(await observed())}; nativeStatus=${JSON.stringify(nativeStatus)}`);
     }
-    const feedReply = await rpc('sync.events', { since: baselineGen, timeoutMs: 0 });
+    const feedReply = await feedAfter(baselineGen);
     expect(feedReply.changes).toEqual(expect.arrayContaining([
       expect.objectContaining({ accountId: A.id, mailbox: 'INBOX',
         arrivalUids: [uid], sourceRef: expect.any(String) }),
@@ -310,7 +314,7 @@ describe('Connected native arrival owner', function () {
     const before = await observed();
     expect(before.count).toBe(2);
     await watchReady();
-    const baselineGen = (await rpc('sync.events', { timeoutMs: 0 })).gen;
+    const baselineGen = await feedGen();
     await withClient(server, async client => {
       const lock = await client.getMailboxLock('INBOX');
       try { await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true }); }
@@ -318,7 +322,7 @@ describe('Connected native arrival owner', function () {
     });
     await wait(async () => (await observed()).count === 1,
       'the off-screen native count did not reflect the flag');
-    const feedReply = await rpc('sync.events', { since: baselineGen, timeoutMs: 0 });
+    const feedReply = await feedAfter(baselineGen);
     expect(feedReply.changes).toEqual(expect.arrayContaining([
       expect.objectContaining({ accountId: A.id, mailbox: 'INBOX',
         newEmails: 0, updatedFlags: expect.any(Number), sourceRef: expect.any(String) }),
