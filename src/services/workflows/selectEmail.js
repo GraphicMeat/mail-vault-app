@@ -411,7 +411,7 @@ async function _selectExplicitEmail(uid, source, mailboxOverride, location) {
 // quiet retry is worth it before showing the user an error. A gone uid throws
 // MessageGoneError instead of either of these messages, so it never matches
 // here — retrying it would only re-ask a question the server already
-// answered (see AccountPipeline's own gone-uid fix, same root cause).
+// answered.
 function _isRetryableBodyFetchError(error) {
   const msg = String(error?.message || error || '').toLowerCase();
   return msg.includes('timed out') || msg.includes('timeout') || msg.includes('connection lost') || msg.includes('e_conn_lost');

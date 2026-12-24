@@ -73,7 +73,6 @@ import { ExportUpsellModal } from './components/export/ExportUpsellModal.jsx';
 import { useExportStore } from './stores/exportStore.js';
 import RestoreModal from './components/RestoreModal.jsx';
 import ChangeServerModal from './components/ChangeServerModal.jsx';
-// BackupToast removed — backup progress now shows in sidebar via BackupIndicator
 import { useEmailScheduler } from './hooks/useEmailScheduler';
 import { useLifecycleMail } from './hooks/useLifecycleMail';
 import { useLifecycleStore, runLessonAction } from './stores/lifecycleStore';

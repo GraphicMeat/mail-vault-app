@@ -1,7 +1,6 @@
 import { t } from '../i18n/index.js';
 // ── Graph transport configuration ─────────────────────────────────────────
 // Single source of truth for Graph API constants and helpers.
-// Previously duplicated in mailStore.js, AccountPipeline.js, EmailPipelineManager.js.
 
 export function isGraphAccount(account) {
   return account?.oauth2Transport === 'graph';

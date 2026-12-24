@@ -320,16 +320,6 @@ export async function fetchEmailLight(account, uid, mailbox = 'INBOX', accountId
   return email;
 }
 
-/**
- * Write every real attachment of a mailbox's cached .eml files to the
- * attachment cache, newest first, on a Rust thread. Fire-and-forget: the
- * pipeline calls it after the body pass and nothing waits on it.
- */
-export function prefetchAttachments(accountId, mailbox) {
-  if (!IS_TAURI) return Promise.resolve(0);
-  return tauriInvoke('prefetch_attachments', { accountId, mailbox });
-}
-
 export async function updateEmailFlags(account, uid, flags, action = 'add', mailbox = 'INBOX') {
   if (IS_TAURI) {
     return tauriInvoke('imap_set_flags', { account, uid, mailbox, flags, action });
@@ -550,13 +540,6 @@ export async function findMessageId(account, messageId, { stopOnFirst = true } =
 // app's own row knows, for a message the custody store has no entry for.
 export async function probeServerCopy(account, { accountId, mailbox, uid, messageId = null, fallbackEntry = null }) {
   return tauriInvoke('custody.probe_server_copy', { account, accountId, mailbox, uid, messageId, fallbackEntry });
-}
-
-// The one-time code in a mail's subject and text (`message.code`):
-// `{code, needsBody}`, `needsBody` when the subject talks about a code that
-// neither held, so the body is worth reading for it.
-export async function messageCode(subject, text) {
-  return tauriInvoke('message.code', { subject: subject || '', text: text || '' });
 }
 
 // Billing's code sign-in watch (`message.signin_watch.*`): the daemon looks for

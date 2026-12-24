@@ -27,7 +27,6 @@ export function withOAuth2Exchange(base, tokenData) {
 
 /**
  * Check if an account has valid credentials (password or OAuth2).
- * Shared by mailStore, AccountPipeline, and EmailPipelineManager.
  *
  * Note: This checks for presence, not correctness. A non-empty token passes
  * even if it has expired: renewing it is the daemon's job.

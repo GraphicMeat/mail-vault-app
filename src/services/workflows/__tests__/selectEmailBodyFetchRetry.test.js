@@ -214,7 +214,7 @@ describe('selectEmail — one quiet retry on a timed-out or dropped body fetch',
     await useMailStore.getState().selectEmail(500, 'server');
 
     // Retrying a proven-gone uid would only re-ask the question the server
-    // already answered — see AccountPipeline's own fix for the same fact.
+    // already answered.
     expect(mockFetchEmailLight).toHaveBeenCalledTimes(1);
     expect(useMailStore.getState().selectedEmail?._bodyGone).toBe(true);
   });

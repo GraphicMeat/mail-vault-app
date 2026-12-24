@@ -55,7 +55,6 @@ describe('download mode, transfer limits and vault folder names live in the daem
 
   it('the surfaces ask the daemon', () => {
     expect(code(read('src/services/accountPolicy.js'))).toContain("'policy.accounts'");
-    expect(code(read('src/services/EmailPipelineManager.js'))).toMatch(/accountPolicies\(/);
     expect(code(read('src/components/settings/VaultGapRow.jsx'))).toMatch(/useAccountPolicy\(/);
     expect(code(read('src/components/settings/DataUsageAccountCard.jsx'))).toMatch(/useAccountPolicy\(/);
     expect(code(read('src/services/db/emails.js'))).toContain("'policy.vault_mailboxes'");

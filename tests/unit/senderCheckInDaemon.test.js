@@ -54,7 +54,6 @@ describe('sender verdicts and one-time codes live in the daemon', () => {
   it('the surfaces ask the daemon', () => {
     expect(code(read('src/services/senderVerdict.js'))).toContain("'message.verify_sender'");
     expect(code(read('src/services/api.js'))).toContain("'message.code'");
-    expect(code(read('src/services/codeBubble.js'))).toMatch(/messageCode\(/);
     expect(code(read('src/components/email/EmailHeaderComponent.jsx'))).toMatch(/useSenderVerdict\(/);
     expect(code(read('src/services/export/exportService.js'))).toMatch(/verifySender\(/);
   });
