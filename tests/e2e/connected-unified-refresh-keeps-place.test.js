@@ -4,6 +4,8 @@
  * scrolled to, so the browser moved it up.
  */
 
+import { ImapFlow } from 'imapflow';
+import { MOCK_PASSWORD } from './mockImap.js';
 import { waitForApp, waitForEmails } from './helpers.js';
 
 describe('All Inboxes refreshed while scrolled down', function () {
@@ -49,5 +51,70 @@ describe('All Inboxes refreshed while scrolled down', function () {
     const lengths = await browser.execute(() => { window.__REFRESH_STOP__(); return window.__REFRESH_LENGTHS__; });
     expect(Math.min(...lengths)).toBeGreaterThanOrEqual(had);
     expect((await place()).top).toBe(before.top);
+  });
+
+  // The place it keeps is the rows', not the scroll offset's: new mail on top used to push the rows
+  // down under whoever read them.
+  describe('when new mail arrives above', () => {
+    const YODA = 'yoda@mock.test';
+    const SUBJECT = 'Arrived above the rows being read';
+
+    async function withInbox(fn) {
+      const { host, port } = browser.mockImap[2]; // MOCK_ACCOUNTS order: luke, vader, yoda
+      const client = new ImapFlow({ host, port, secure: false, auth: { user: YODA, pass: MOCK_PASSWORD }, logger: false });
+      await client.connect();
+      const lock = await client.getMailboxLock('INBOX');
+      try { return await fn(client); } finally { lock.release(); await client.logout(); }
+    }
+
+    after(async () => {
+      await withInbox(async (client) => {
+        const uids = await client.search({ subject: SUBJECT }, { uid: true });
+        if (uids?.length) await client.messageDelete(uids, { uid: true });
+      });
+    });
+
+    /** The first row wholly in sight, by its message, and its offset from the top of the box. */
+    const firstRow = () => browser.execute(() => {
+      let box = document.querySelector('.mail-list [data-testid="email-row"]');
+      while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+      const edge = box.getBoundingClientRect().top;
+      const row = [...box.querySelectorAll('[data-testid="email-row"]')]
+        .map(el => ({ el, at: el.getBoundingClientRect().top - edge }))
+        .filter(r => r.at >= 0).sort((a, b) => a.at - b.at)[0];
+      return { id: row.el.textContent, at: row.at, top: box.scrollTop };
+    });
+
+    it('keeps the first row in sight where it is on screen', async function () {
+      const newest = await browser.execute(() => {
+        let box = document.querySelector('.mail-list [data-testid="email-row"]');
+        while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+        box.scrollTop = Math.round(box.scrollHeight * 0.5) + 17;
+        return Math.max(...window.__MAIL_STORE__.getState().emails.map(e => new Date(e.date).getTime()).filter(Number.isFinite));
+      });
+      await browser.pause(800);
+      const before = await firstRow();
+      expect(before.top).toBeGreaterThan(1000);
+
+      const date = new Date(newest + 60_000);
+      await withInbox(client => client.append('INBOX', Buffer.from([
+        'From: Postman <postman@mock.test>', `To: ${YODA}`, `Subject: ${SUBJECT}`,
+        `Date: ${date.toUTCString().replace('GMT', '+0000')}`, `Message-ID: <above-${Date.now()}@mock.test>`,
+        'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', '', 'Hello', '',
+      ].join('\r\n')), [], date));
+
+      await browser.waitUntil(() => browser.execute((subject) => {
+        const { sortedEmails } = window.__MAIL_STORE__.getState();
+        const at = sortedEmails.findIndex(e => e.subject === subject);
+        return at >= 0 && at < 5;
+      }, SUBJECT), { timeout: 60_000, interval: 200, timeoutMsg: 'the new mail never came to the top of the list' });
+      await browser.pause(800);
+
+      const now = await firstRow();
+      // The list did grow above the rows: without this the case proves nothing.
+      expect(now.top).toBeGreaterThan(before.top + 20);
+      expect(now.id).toBe(before.id);
+      expect(Math.abs(now.at - before.at)).toBeLessThanOrEqual(2);
+    });
   });
 });

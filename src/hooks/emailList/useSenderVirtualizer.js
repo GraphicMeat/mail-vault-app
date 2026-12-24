@@ -1,7 +1,8 @@
 import { useCallback } from 'react';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { emailKey } from '../../stores/slices/unifiedHelpers';
+import { useAnchoredVirtualizer } from './useAnchoredVirtualizer';
 
-export function useSenderVirtualizer({ ariaRows, senderFlatItems, scrollContainerRef, isExplorer, emailListGrouping }) {
+export function useSenderVirtualizer({ scope, ariaRows, senderFlatItems, scrollContainerRef, isExplorer, emailListGrouping }) {
   const SENDER_ROW_HEIGHT = 56;
   const TOPIC_ROW_HEIGHT = 52;
   const SENDER_EMAIL_ROW_HEIGHT = 44;
@@ -20,7 +21,7 @@ export function useSenderVirtualizer({ ariaRows, senderFlatItems, scrollContaine
     }
   }, [senderFlatItems]);
 
-  const senderVirtualizer = useVirtualizer({
+  const senderVirtualizer = useAnchoredVirtualizer({
     count: senderFlatItems.length,
     getScrollElement: () => scrollContainerRef.current,
     estimateSize: (index) => {
@@ -38,6 +39,14 @@ export function useSenderVirtualizer({ ariaRows, senderFlatItems, scrollContaine
     getItemKey: getSenderItemKey,
     overscan: 5,
     enabled: !isExplorer && emailListGrouping === 'sender',
+  }, {
+    scope,
+    // New mail moves its sender and topic to the top: those are not followed, a mail being read is.
+    rowId: (index) => {
+      const item = senderFlatItems[index];
+      if (item.email) return `${item.type} ${emailKey(item.email)}`;
+      return `${getSenderItemKey(index)} ${+((item.topic || item.sender).lastDate || 0)}`;
+    },
   });
 
   return { senderVirtualizer };

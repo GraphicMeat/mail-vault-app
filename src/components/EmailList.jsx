@@ -50,7 +50,6 @@ import { useListTipBands } from './LifecycleListRows';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { BulkSelectionBubble } from './BulkSelectionBubble';
 import { BulkOperationProgress } from './BulkOperationProgress';
-import { useVirtualizer } from '@tanstack/react-virtual';
 import { EmailRow, CompactEmailRow, listRowHeight } from './EmailRow';
 import { ThreadRow, CompactThreadRow } from './ThreadRow';
 import { RowQuickActions } from './RowQuickActions';
@@ -74,6 +73,7 @@ import { useSenderAccordion } from '../hooks/emailList/useSenderAccordion';
 import { useListHeaderMetrics } from '../hooks/emailList/useListHeaderMetrics';
 import { useRowSelection } from '../hooks/emailList/useRowSelection';
 import { useSelectAll } from '../hooks/emailList/useSelectAll';
+import { useMailRowsVirtualizer } from '../hooks/emailList/useMailRowsVirtualizer';
 import { useSenderVirtualizer } from '../hooks/emailList/useSenderVirtualizer';
 import { useSenderFlatItems } from '../hooks/emailList/useSenderFlatItems';
 import { useListScrollEffects } from '../hooks/emailList/useListScrollEffects';
@@ -533,17 +533,13 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const { senderFlatItems, selectedSenderLocus } = useSenderFlatItems({ senderGroups, emailListGrouping, expandedSender, expandedTopics,
     expandedEmail, layoutMode, selectedEmailId, selKey });
 
-  const { senderVirtualizer } = useSenderVirtualizer({ ariaRows: !!SenderCollection, senderFlatItems, scrollContainerRef, isExplorer, emailListGrouping });
+  // Which list is on screen: another one starts at its top (useAnchoredVirtualizer). A subfolder
+  // made meanwhile does not make it another one, so the branch goes by its root.
+  const listScope = JSON.stringify([activeAccountId, activeMailbox, mailboxScope?.root, unifiedInbox, unifiedFolder, unifiedGroup,
+    activeViewId, activeViewFolder?.key, searchActive, searchRun, viewMode, hideViewMail, unreadOnly, extra.starred,
+    extra.attachments, emailListGrouping]);
 
-  const getChronoItemKey = useCallback((index) => {
-    const item = threadedDisplay[index];
-    if (!item) return index;
-    if (item.type === 'thread') return `th-${item.thread.threadId}`;
-    // A Sent copy can share its uid with a message of this folder in the same thread.
-    if (item.type === 'thread-member') return `tm-${item.threadId}-${emailKey(item.email)}`;
-    return `em-${item.email._accountId || ''}:${item.email.uid}`;
-  }, [threadedDisplay]);
-
+  const { senderVirtualizer } = useSenderVirtualizer({ scope: listScope, ariaRows: !!SenderCollection, senderFlatItems, scrollContainerRef, isExplorer, emailListGrouping });
 
   // Date scrubber (list mode only): a header band on each month's first row.
   // Heights change, indices do not — rows stay 1:1 with threadedDisplay.
@@ -574,16 +570,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     isExplorer, emailListGrouping, activeViewId, searchActive, showSkeleton, loading, viewLoading,
     hasMoreEmails: hasMoreEmails || threadsBehind, monthHeaders, monthHeaderHeight: MONTH_HEADER_H, rowHeight: ROW_HEIGHT, isCompact, listDensity, threadMode });
 
-  const virtualizer = useVirtualizer({
-    count: rowCount,
-    getScrollElement: () => scrollContainerRef.current,
-    estimateSize: (i) => (monthHeaders.has(i) ? ROW_HEIGHT + MONTH_HEADER_H : ROW_HEIGHT) + tipBandPx(i),
-    getItemKey: getChronoItemKey,
-    overscan: 5,
-    enabled: !isExplorer && emailListGrouping !== 'sender',
-  });
-
-  useEffect(() => { virtualizer.measure(); }, [virtualizer, ROW_HEIGHT, monthHeaders, tipPlacement]);
+  const { virtualizer, getChronoItemKey } = useMailRowsVirtualizer({ scope: listScope, threadedDisplay, rowKeyOf, scrollContainerRef,
+    enabled: !isExplorer && emailListGrouping !== 'sender', rowHeight: ROW_HEIGHT, headerHeight: MONTH_HEADER_H, monthHeaders, tipBandPx, tipPlacement });
 
   // After the measure above: a jump's scroll must land on the new heights.
   const scrubber = useDateScrubber({
@@ -729,6 +717,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
       <LifecyclePinnedRows hidden={searchActive || isExplorer} tips={pinTips} />
       <div
         ref={scrollContainerRef}
+        // The list keeps its own place (useAnchoredVirtualizer): Chromium would move it a second time.
+        style={{ overflowAnchor: 'none' }}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
