@@ -34,7 +34,7 @@ vi.mock('../../db', () => ({
   getCachedMailboxEntry: vi.fn().mockResolvedValue(null),
   getEmailHeadersMeta: vi.fn().mockResolvedValue(null),
   getEmailHeadersPartial: (...a) => readPartial(...a),
-  getVaultUidSets: async () => ({ saved: new Set(), archived: new Set() }),
+  getVaultUidSets: vi.fn(async () => ({ saved: new Set(), archived: new Set() })),
   readLocalEmailIndex: vi.fn().mockResolvedValue([]),
   getLocalEmails: vi.fn().mockResolvedValue([]),
   getArchivedEmails: vi.fn().mockResolvedValue([]),
@@ -325,5 +325,94 @@ describe('a refresh that is under way when the view moves', () => {
     release();
     await old;
     expect(uids()).toEqual([]);
+  });
+});
+
+// At a first launch no account has a cache yet: All Inboxes said "no mail" (and pinned the daily
+// lesson over the empty list) until the first check brought some, seconds later.
+describe('All Inboxes before the first check of an account has ended', () => {
+  let n = 0;
+  const fresh = () => ({ id: `new-${++n}`, email: `new-${n}@mock.test`, password: 'pw' });
+  const open = (...accounts) => {
+    show([], accounts);
+    useMailStore.setState({ sortedEmails: [], loading: true, failingAccounts: {}, viewMode: 'all' });
+    return refresh();
+  };
+  const waits = () => ({ loading: store().loading, pending: store().firstCheckPending });
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => {
+    useMailStore.setState({ unifiedInbox: false });
+    vi.useRealTimers();
+    vi.stubGlobal('navigator', { onLine: true });
+  });
+
+  it('says loading, not "no mail", and shows the mail once it is there', async () => {
+    const one = fresh();
+    const states = [];
+    await open(one);
+    const off = useMailStore.subscribe((s) => states.push([s.emails.length, s.loading]));
+    expect(waits()).toEqual({ loading: true, pending: true });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(waits()).toEqual({ loading: true, pending: true });
+    disk.set(`${one.id} INBOX`, upTo(3, one));
+    await vi.advanceTimersByTimeAsync(1500);
+    off();
+    expect(uids()).toEqual([3, 2, 1]);
+    expect(waits()).toEqual({ loading: false, pending: false });
+    expect(states.filter(([rows, loading]) => !rows && !loading)).toEqual([]);
+  });
+
+  it('says "no mail" once the check found an empty inbox', async () => {
+    const one = fresh();
+    await open(one);
+    disk.set(`${one.id} INBOX`, []);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(waits()).toEqual({ loading: false, pending: false });
+  });
+
+  it('stops waiting for an account that cannot be reached', async () => {
+    const one = fresh();
+    await open(one);
+    store().noteAccountResults([{ accountId: one.id, success: false }]);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(waits()).toEqual({ loading: false, pending: false });
+  });
+
+  it('stops waiting when no check comes, and does not start over', async () => {
+    const one = fresh();
+    await open(one);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await refresh();
+    expect(waits()).toEqual({ loading: true, pending: true });
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(waits()).toEqual({ loading: false, pending: false });
+    await refresh();
+    expect(waits()).toEqual({ loading: false, pending: false });
+  });
+
+  it('does not wait offline', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    await open(fresh());
+    expect(waits()).toEqual({ loading: false, pending: false });
+  });
+
+  it('shows the mail of one account while another is still waited for', async () => {
+    const [one, two] = [fresh(), fresh()];
+    disk.set(`${one.id} INBOX`, upTo(3, one));
+    await open(one, two);
+    expect(uids()).toEqual([3, 2, 1]);
+    expect(waits()).toEqual({ loading: false, pending: true });
+  });
+
+  it('shows what the vault holds meanwhile', async () => {
+    const one = fresh();
+    const { readLocalEmailIndex, getVaultUidSets } = await import('../../db');
+    getVaultUidSets.mockResolvedValueOnce({ saved: new Set([7]), archived: new Set([7]) });
+    readLocalEmailIndex.mockResolvedValueOnce([{ ...row(7, one), isLocal: true }]);
+    const opened = open(one);
+    useMailStore.setState({ viewMode: 'local' });
+    await opened;
+    expect(store().sortedEmails).toHaveLength(1);
+    expect(waits()).toEqual({ loading: false, pending: true });
   });
 });

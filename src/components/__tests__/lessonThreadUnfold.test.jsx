@@ -98,6 +98,17 @@ describe('the lessons\' thread unfolds in the list', () => {
     expect(result.current.tipBandPx(0)).toBe(200);
   });
 
+  it('waits for its place in All Inboxes while an account has not been checked once', () => {
+    const newer = [{ type: 'email', email: { uid: 1, date: new Date(T0 + 90 * DAY).toISOString() } }];
+    const bands = () => renderHook(() => useListTipBands({ threadedDisplay: newer, rowCount: 1, unreadOnly: false, isExplorer: false,
+      emailListGrouping: 'chronological', activeViewId: null, searchActive: false, showSkeleton: false, loading: false, viewLoading: false,
+      hasMoreEmails: false, monthHeaders: new Map(), monthHeaderHeight: 30, rowHeight: 52, isCompact: true, listDensity: 'default', threadMode: 'expandable' }));
+    useMailStore.setState({ activeMailbox: 'UNIFIED', unifiedInbox: true, unifiedFolder: 'INBOX', loadingProgress: null, firstCheckPending: true });
+    expect(bands().result.current.tipPlacement.tail).toHaveLength(0);
+    act(() => { useMailStore.setState({ firstCheckPending: false }); });
+    expect(bands().result.current.tipPlacement.tail).toHaveLength(1);
+  });
+
   it('pinned, the thread unfolds too', () => {
     render(<LifecyclePinnedRows tips />);
     expect(items()).toHaveLength(0);

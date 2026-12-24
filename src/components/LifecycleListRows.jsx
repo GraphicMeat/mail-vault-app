@@ -211,8 +211,9 @@ export function useListTipBands({
   showSkeleton, loading, viewLoading, hasMoreEmails, monthHeaders, monthHeaderHeight, rowHeight, isCompact, listDensity, threadMode,
 }) {
   const allListTips = useListTips();
-  // All inboxes opens 50 rows at a time: until the last, its list is cut short.
-  const cutShort = useMailStore(s => s.activeMailbox === 'UNIFIED' && !!s.loadingProgress);
+  // All inboxes opens 50 rows at a time: until the last, its list is cut short. So it is while an
+  // account's first mail is still on its way.
+  const cutShort = useMailStore(s => s.activeMailbox === 'UNIFIED' && (!!s.loadingProgress || !!s.firstCheckPending));
   const openLifecycleId = useLifecycleStore(s => s.openId);
   const lifecycleRows = useLifecycleStore(s => s.rows);
   const threadSlot = threadMode === 'expandable' && !searchActive;

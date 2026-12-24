@@ -9,6 +9,7 @@ export const createSyncSlice = (set, get) => ({
   _loadMorePausedOffline: false,
   suspectEmptyServerData: null, // null | { accountId, type: 'mailboxes'|'emails', message, timestamp }
   loadingProgress: null, // { loaded: N, total: M } during background loading
+  firstCheckPending: false, // All Inboxes shows an account whose inbox no check has fetched yet
 });
 
 // State patch for any path that ends with the server verified as consistent

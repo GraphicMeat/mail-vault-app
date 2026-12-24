@@ -79,6 +79,33 @@ async function stillCached(accountId, mailbox, read, held) {
   return { rows: rows.map(e => fresh.get(e.uid) ?? e), whole: fresh.size === stale.length };
 }
 
+// An inbox no check has fetched yet has no cache at all: its mail is on the way, so an empty list
+// says loading, never "no mail". `<account> <folder>` -> when that was first seen (ms).
+const _missingSince = new Map();
+// A check that never comes (none at launch, a daemon that is gone) must not keep the list loading.
+const FIRST_CHECK_MS = 30_000;
+const FIRST_CHECK_POLL_MS = 1000;
+
+function awaitsFirstCheck(state, { accountId, path }) {
+  if (navigator.onLine === false || state.failingAccounts?.[accountId]) return false;
+  const key = `${accountId} ${path}`;
+  if (!_missingSince.has(key)) _missingSince.set(key, Date.now());
+  return Date.now() - _missingSince.get(key) < FIRST_CHECK_MS;
+}
+
+// A check that found nothing, or failed, reports no change that would load the list again. So look
+// for the caches waited for, and load once one is there or no longer waited for.
+async function watchFirstCheck(pending, folder, get, left) {
+  for (;;) {
+    await new Promise(r => setTimeout(r, FIRST_CHECK_POLL_MS));
+    if (left()) return;
+    const ended = await Promise.all(pending.map(async at =>
+      !awaitsFirstCheck(get(), at) || !!(await db.getEmailHeadersPartial(at.accountId, at.path, 1).catch(() => null))));
+    if (left()) return;
+    if (ended.some(Boolean)) { await get().loadUnifiedInbox(null, folder); return; }
+  }
+}
+
 // The seed's store write. The account being left's local rows carry no
 // account and would draw unscoped here; the load's last step puts every
 // account's back.
@@ -282,6 +309,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   // for the slowest one. Only while the view still shows its opening window:
   // a refresh of a list already widened past it is left alone until the end.
   const diskSoFar = [];
+  const missing = [];
   let paintQueued = false;
   let settled = false;
   const paintSoFar = () => {
@@ -328,6 +356,8 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
         const held = get().emails.filter(e => e._accountId === account.id && e._mailbox === resolvedPath && !found.has(e.uid));
         const { rows: kept, whole } = await stillCached(account.id, resolvedPath, read, held).catch(() => ({ rows: held, whole: false }));
         if (whole) readWhole.push(`${account.id} ${resolvedPath}`);
+        if (read) _missingSince.delete(`${account.id} ${resolvedPath}`);
+        else if (targetFolder === 'INBOX' && !kept.length && !restored?.firstWindow?.length) missing.push({ accountId: account.id, path: resolvedPath });
         return [...(read?.emails || []), ...kept]
           .map(email => ({ ...email, _accountEmail: account.email, _accountId: account.id, _mailbox: resolvedPath }));
       }).then(rows => {
@@ -387,6 +417,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   // body cache, a search hit) have not heard of.
   const shownBefore = get().emails;
   const first = reach(allEmails, shownBefore);
+  const pending = missing.filter(at => awaitsFirstCheck(get(), at));
   const firstBatch = commitPrefix(first);
 
   const allServerUids = new Set();
@@ -410,10 +441,12 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
     _graphCursor: null,
     hasMoreEmails: false,
     currentPage: 1,
-    loading: false,
+    loading: total === 0 && pending.length > 0,
+    firstCheckPending: pending.length > 0,
     loadingProgress: total > first ? { loaded: first, total } : null,
   });
   get().updateSortedEmails();
+  if (pending.length) void watchFirstCheck(pending, targetFolder, get, left);
 
   // Each visible account's Sent, threaded into its INBOX conversations the way
   // one account's INBOX does. From the cache: the pipelines fetch from the
@@ -515,4 +548,6 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
     archivedEmailIds,
   });
   get().updateSortedEmails();
+  // The vault's own mail shows while the first check is still waited for.
+  if (total === 0 && pending.length && get().sortedEmails.length) useMailStore.setState({ loading: false });
 }
