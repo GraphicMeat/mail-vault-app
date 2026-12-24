@@ -235,3 +235,13 @@ describe('while a finger or the wheel scrolls', () => {
     expect(box.scrollTop).toBe(0);
   });
 });
+
+it('a finger lifted off a list that is gone starts nothing', () => {
+  const row = box.appendChild(document.createElement('div'));
+  const view = renderHook(() => useAnchoredVirtualizer({ count: 5, getScrollElement: () => box, estimateSize: () => HEIGHT, enabled: true },
+    { scope: 's', rowId: (i) => i }));
+  touch('touchstart', row, [{}]);
+  view.unmount();
+  touch('touchend', row);
+  expect(vi.getTimerCount()).toBe(0);
+});

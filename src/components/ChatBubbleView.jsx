@@ -3,7 +3,7 @@ import React, { memo, useMemo, useRef, useEffect, useState, useCallback } from '
 import { useMailStore } from '../stores/mailStore';
 import { useMessageListStore } from '../stores/messageListStore';
 import { useAccountStore } from '../stores/accountStore';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useMeasuredVirtualizer } from '../hooks/useMeasuredVirtualizer';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   getAvatarColor,
@@ -193,7 +193,7 @@ export function ChatBubbleView({ correspondent, threadId, threadsMap, userEmail,
   }, [topic.emails]);
 
   const BUBBLE_ROW_HEIGHT = 96;
-  const virtualizer = useVirtualizer({
+  const virtualizer = useMeasuredVirtualizer({
     count: displayItems.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => BUBBLE_ROW_HEIGHT,

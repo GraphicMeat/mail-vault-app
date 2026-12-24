@@ -19,6 +19,7 @@ function useScrollGesture(getElement, enabled, onRest) {
       clearTimeout(g.timer);
       g.timer = setTimeout(() => { g.active = false; onRest(); }, REST_MS);
     };
+    const touches = new AbortController();
     const up = (event) => {
       if (event.touches?.length) return;
       g.down = false;
@@ -28,7 +29,7 @@ function useScrollGesture(getElement, enabled, onRest) {
       g.active = g.down = true;
       clearTimeout(g.timer);
       // On what was touched: a row scrolled far out leaves the page, and its touch then ends unheard here.
-      for (const type of ['touchend', 'touchcancel']) event.target.addEventListener(type, up, { passive: true });
+      for (const type of ['touchend', 'touchcancel']) event.target.addEventListener(type, up, { passive: true, signal: touches.signal });
     };
     const wheel = () => { g.active = true; if (!g.down) settle(); };
     const scroll = () => { if (g.active && !g.down) settle(); };
@@ -51,6 +52,7 @@ function useScrollGesture(getElement, enabled, onRest) {
     for (const [type, listener] of Object.entries(listeners)) el.addEventListener(type, listener, { passive: true });
     return () => {
       clearTimeout(g.timer);
+      touches.abort();
       Object.assign(g, { active: false, down: false });
       for (const type of LET_GO) window.removeEventListener(type, letGo, true);
       for (const [type, listener] of Object.entries(listeners)) el.removeEventListener(type, listener);

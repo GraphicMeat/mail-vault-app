@@ -3,7 +3,7 @@ import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallba
 import { useMailStore } from '../../stores/mailStore';
 import { useMessageListStore } from '../../stores/messageListStore';
 import { useSelectionStore } from '../../stores/selectionStore';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useMeasuredVirtualizer } from '../../hooks/useMeasuredVirtualizer';
 import { AnimatePresence } from 'framer-motion';
 import { useChatBodyLoader, emailKey } from '../../hooks/useChatBodyLoader';
 import * as db from '../../services/db';
@@ -882,7 +882,7 @@ export function ThreadView({ thread, onComposeReply, readOnly = false, emailThem
     return () => registerActiveReply(null);
   }, [selectedEmail, sortedEmails, bodiesMapRef, onComposeReply, readOnly]);
   const THREAD_ROW_HEIGHT = readerLayout === 'timeline' ? 72 : 56;
-  const virtualizer = useVirtualizer({
+  const virtualizer = useMeasuredVirtualizer({
     count: sortedEmails.length,
     getItemKey: index => emailKey(sortedEmails[index]),
     getScrollElement: () => scrollContainerRef.current,
