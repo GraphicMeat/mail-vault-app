@@ -5,6 +5,7 @@ import { beforeAll, expect, it, vi } from 'vitest';
 import { installMockEngine } from '../../mobile/__tests__/fixtures/mockEngine';
 import { useMobileStore as phone } from '../../mobile/store';
 import { useMailStore as mail } from '../../stores/mailStore';
+import { useSearchStore as search } from '../../stores/searchStore';
 import { useViewStore } from '../../stores/viewStore';
 import { useSettingsStore as settings } from '../../stores/settingsStore';
 import { connectPhone } from '../workspace';
@@ -76,7 +77,18 @@ it('opens a row whose older messages are not loaded as its conversation', async 
     await mail.getState().selectEmail(`${only._accountId}:${only.uid}`, null, only._mailbox, null, only);
     await new Promise((r) => setTimeout(r, 30));
     expect(open()).toBe(null);
+    // A search, and a saved view (one in the store's words), lists messages: a hit opens alone too.
+    settings.getState().setThreadMode('expandable');
+    mail.getState().closeEmail();
+    asked.length = 0;
+    search.setState({ searchActive: true, searchResults: [only] });
+    await mail.getState().selectEmail(`${only._accountId}:${only.uid}`, null, only._mailbox, null, only);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(open()).toBe(null);
+    expect(mail.getState().selectedEmail.uid).toBe(9);
+    expect(asked).toEqual([]);
   } finally {
+    search.setState({ searchActive: false, searchResults: [] });
     settings.getState().setThreadMode('expandable');
     window.__TAURI__.core.invoke = page;
   }

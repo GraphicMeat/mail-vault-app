@@ -2061,6 +2061,53 @@ describe('Explorer search conversation scope', () => {
     }
   });
 
+  // The Explorer keeps the loaded conversations for its "Open full conversation" and for an open
+  // one. A hit clicked opens alone in both layouts: the same answer, the message that matched.
+  it.each([
+    ['list', false], ['list', true], ['explorer', false], ['explorer', true],
+  ])('opens a hit alone in the %s (saved view: %s)', async (layout, inView) => {
+    const { useMailStore } = await import('../../stores/mailStore');
+    const { useSettingsStore } = await import('../../stores/settingsStore');
+    const { useSearchStore } = await import('../../stores/searchStore');
+    const { useViewStore } = await import('../../stores/viewStore');
+    const { EmailList } = await import('../EmailList.jsx');
+    const [mail, settings, search] = [useMailStore.getState(), useSettingsStore.getState(), useSearchStore.getState()];
+    const previous = [{ ...mail }, { ...settings }, { ...search }];
+    const previousChat = mail.getChatEmails.getMockImplementation();
+    const members = makeEmails(2).map(e => ({ ...e, subject: 'Shared conversation', _accountId: 'acc1', _mailbox: 'INBOX' }));
+    const clickRow = async (container) => {
+      // Year, then month.
+      for (let i = 0; i < 2; i++) {
+        const group = container.querySelector('button[aria-label^="Open group "]');
+        if (group) fireEvent.click(group);
+      }
+      fireEvent.click(container.querySelector('[data-testid="email-row"]'));
+      await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    };
+    try {
+      Object.assign(settings, { emailListView: layout, explorerGrouping: 'date', explorerPaths: {}, threadMode: 'grouped',
+        setExplorerPath: (scope, path) => useSettingsStore.setState(s => ({ explorerPaths: { ...s.explorerPaths, [scope]: path } })) });
+      Object.assign(mail, { sortedEmails: members, selectedEmailIds: new Set(), activeMailbox: 'INBOX', unreadOnly: false });
+      mail.getChatEmails.mockReturnValue(members);
+      Object.assign(search, { searchActive: true, searchResults: [members[0]] });
+      if (inView) useViewStore.setState({ views: [{ id: 'v1', name: 'Shared', def: { listView: layout } }], activeViewId: 'v1' });
+      mail.selectEmail.mockClear();
+      mail.selectThread.mockClear();
+      const { container } = render(React.createElement(EmailList));
+      expect(!!container.querySelector('.explorer-summary')).toBe(layout === 'explorer');
+      await clickRow(container);
+      expect(mail.selectThread).not.toHaveBeenCalled();
+      expect(mail.selectEmail).toHaveBeenLastCalledWith(expect.anything(), members[0].source, 'INBOX', null, members[0]);
+    } finally {
+      cleanup();
+      useViewStore.setState({ views: [], activeViewId: null });
+      Object.assign(mail, previous[0]);
+      useSettingsStore.setState(previous[1], true);
+      Object.assign(search, previous[2]);
+      mail.getChatEmails.mockImplementation(previousChat);
+    }
+  });
+
   // A lesson's Show more opens its search in the List for as long as the search lasts, the saved
   // List / Explorer choice untouched (`searchInList`): the box shows, the Explorer does not.
   it('shows a search opened in the List as the List, the Explorer kept for afterwards', async () => {
