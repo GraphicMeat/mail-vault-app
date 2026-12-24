@@ -11,7 +11,7 @@ import { viewLabel } from '../../../utils/viewLabel.js';
 import { Button } from '../../ui/Button';
 import { SettingsSection } from '../../ui/SettingsForm';
 import { TypeaheadChipsView } from './TypeaheadChipsView';
-import { committingBlur } from './chipBlur';
+import { committingBlur } from '../../../utils/chipBlur';
 import { ViewIcon, VIEW_ICON_PRESETS } from '../../ViewIcon';
 import { SettingRow } from '../../ui/SettingRow';
 import { ToggleSwitch } from '../../ui/ToggleSwitch';

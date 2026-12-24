@@ -4,6 +4,7 @@ import { ContactsPickerButton, ContactsAutocomplete } from './ContactsPicker';
 import { Private } from './privacy/Private';
 import { usePrivateAttr, usePrivateInputClass } from '../hooks/usePrivacy';
 import { useT } from '../i18n/index.js';
+import { committingBlur } from '../utils/chipBlur';
 import {
   addRecipients, isValidRecipient, joinRecipients, parseRecipientPaste, recipientDisplay, removeRecipients,
   replaceRecipient, splitRecipientField,
@@ -305,6 +306,7 @@ export function RecipientField({ name, label, placeholder, value, setValue, test
                 <button
                   type="button"
                   tabIndex={-1}
+                  data-chip-remove=""
                   data-testid="recipient-chip-remove"
                   aria-label={t('search.tags.remove', { tag: pa(chip, 'email') })}
                   onClick={() => {
@@ -334,12 +336,12 @@ export function RecipientField({ name, label, placeholder, value, setValue, test
             onChange={onChange}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
-            onBlur={() => {
+            onBlur={committingBlur(() => {
               // Out of the field nothing is being typed, so the committed value
               // needs no trailing comma to stay chips: it reads like a list.
               if (draft.trim()) setValue(addRecipients(chipsValue, draft).replace(/,\s*$/, ''));
               setTyping(false);
-            }}
+            })}
             placeholder={chips.length ? undefined : placeholder}
             className={`${privateInput} flex-1 min-w-[8rem] bg-transparent text-mail-text placeholder-mail-text-muted
                       outline-none text-sm py-1`}

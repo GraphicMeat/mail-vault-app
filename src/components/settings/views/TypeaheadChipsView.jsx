@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useId, useState } from 'react';
 import { X } from 'lucide-react';
 import { useT, useViewEnv } from './viewContext';
-import { committingBlur } from './chipBlur';
+import { committingBlur } from '../../../utils/chipBlur';
 
 /**
  * Tom Select's typeahead multi-select, without the library: chips, an input,

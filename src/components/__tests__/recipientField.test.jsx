@@ -141,6 +141,17 @@ describe('RecipientField chips', () => {
     expect(input().value).toBe('x');
   });
 
+  it('keeps what is being typed when a press on an x takes the focus first', () => {
+    render(<Harness initial="a@b.de, b@b.de, " />);
+    input().focus();
+    type('ann');
+    const remove = screen.getAllByTestId('recipient-chip-remove')[0];
+    remove.focus();
+    fireEvent.click(remove);
+    expect(input().value).toBe('ann');
+    expect(chips()).toEqual(['b@b.de']);
+  });
+
   it('Backspace in an empty input selects the last chip, a second one removes it', () => {
     render(<Harness initial="a@b.de, c@d.de, " />);
     fireEvent.keyDown(input(), { key: 'Backspace' });

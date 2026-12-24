@@ -31,7 +31,7 @@ import { wallClockAt } from '../../utils/scheduledTime';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { useT } from '../../i18n';
 import { selectableRows } from '../../components/ui/emailSelectorModel';
-import { committingBlur } from '../../components/settings/views/chipBlur';
+import { committingBlur } from '../../utils/chipBlur';
 import '../../ui/aria/screens.css';
 
 export { choiceFromKey } from '../../components/ui/SegmentedChoice.jsx?baseline';
