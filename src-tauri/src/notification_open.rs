@@ -149,11 +149,6 @@ pub mod linux {
             .replace('\'', "&apos;")
     }
 
-    /// The summary is plain text by the spec: one line, with no control characters.
-    fn one_line(text: &str) -> String {
-        text.split(char::is_control).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
-    }
-
     impl Banners {
         /// `on_click` gets the clicked banner's target and the token that lets
         /// this app take the focus, when the desktop sent one.
@@ -210,8 +205,7 @@ pub mod linux {
         }
 
         fn show(&self, title: &str, body: &str, icon: &str, target: Option<NotificationTarget>) -> zbus::Result<()> {
-            // Both carry what a sender wrote.
-            let title = one_line(title);
+            // The summary is plain text by the spec: `banner_text::title` made it one line.
             let body = if self.markup { escaped(body) } else { body.to_string() };
             // Held over the call: a click can come before its answer is read.
             let mut shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
@@ -224,7 +218,7 @@ pub mod linux {
                     PATH,
                     Some(SERVICE),
                     "Notify",
-                    &("mailvault", 0u32, icon, title.as_str(), body.as_str(), ["default", "MailVault"].as_slice(), HashMap::<&str, Value>::new(), -1i32),
+                    &("mailvault", 0u32, icon, title, body.as_str(), ["default", "MailVault"].as_slice(), HashMap::<&str, Value>::new(), -1i32),
                 )?
                 .body()
                 .deserialize()?;
@@ -392,11 +386,11 @@ pub mod linux {
             assert_eq!(calls.load(Ordering::SeqCst), 1);
         }
 
-        /// The summary is plain text by the spec: one line, and not escaped.
+        /// The summary is plain text by the spec.
         #[test]
-        fn the_summary_is_one_plain_line() {
+        fn the_summary_is_not_escaped() {
             let (_desktop, banners, notified, _clicks, _) = desktop_that(Some(&["body-markup"]));
-            banners.show("Tom & <b>\r\nJo\u{1b}\u{7}", "", "mailvault", None).unwrap();
+            banners.show("Tom & <b> Jo", "", "mailvault", None).unwrap();
             assert_eq!(notified.recv_timeout(SOON).unwrap().0, "Tom & <b> Jo");
         }
 

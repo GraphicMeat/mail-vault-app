@@ -25,6 +25,7 @@ pub mod js_value;
 pub mod windows_mailto;
 pub mod window_zoom;
 pub mod backup;
+pub mod banner_text;
 pub mod backup_access;
 pub mod fetch_mode;
 pub mod follow_up;

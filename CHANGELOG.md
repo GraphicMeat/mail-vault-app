@@ -18,6 +18,7 @@
 - Fixed: on Linux, a new-mail notification could show links or pictures that a sender wrote into the subject or the first line. The text now always shows as written.
 - Changed: opening an email no longer downloads the Google Font it is written in. A sender could otherwise make MailVault contact Google and save files just by being read. Emails still use the fonts you downloaded in Settings > Appearance > Text > More fonts, and another font in place of the rest.
 - Fixed: an email opened in its own window, when MailVault could not check it for trackers, held back remote images but still loaded remote fonts and styles.
+- Fixed: on Windows, control characters in a subject could keep the notification of that email from showing. They are now left out.
 - Fixed: on a phone, tapping a notification while MailVault was already open did nothing until you left the app and came back.
 - Fixed: opening a folder, or the first check after launch, showed its newest mail only once the whole check had ended, up to a minute later in a large mailbox. The newest mail now shows first and the rest of the check follows, on the phone too, and never waits for older mail to be read.
 - Fixed: an account that was saving an email at that moment could keep an old unread number on its badge, lose the notification of a new email, or show a failed check for new mail. MailVault now waits for the save to end.

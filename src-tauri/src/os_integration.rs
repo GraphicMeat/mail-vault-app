@@ -28,6 +28,8 @@ pub(crate) fn send_notification(
     // Title and body carry the subject and sender: Verbose logs only.
     info!("send_notification called");
     tracing::debug!("send_notification: {} - {}", title, body);
+    // Both carry what a sender wrote.
+    let (title, body) = (mailvault_core::banner_text::title(&title), mailvault_core::banner_text::body(&body));
 
     // The banner shows the icon picked in Settings (`app_icon::SelectedAppIcon`).
     // The file lives in the app cache dir: a snapped Linux app has a private
