@@ -105,6 +105,21 @@ impl ImapConfig {
         self.auth_type.as_deref() == Some("oauth2")
     }
 
+    /// The OAuth token to sign in at `host` with. It opens the whole mailbox
+    /// and `host` comes from the account record, so it goes only to the two
+    /// providers that issue one, or to this machine (the test servers).
+    pub fn oauth_token_for(&self, host: &str) -> Result<&str, String> {
+        use crate::provider::Provider;
+        let issuer = matches!(Provider::from_host(host), Some(Provider::Google | Provider::Microsoft));
+        let loopback = host.eq_ignore_ascii_case("localhost")
+            || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
+        if !issuer && !loopback {
+            // Worded as a refused sign-in: jobs stop the account on it, never retry.
+            return Err(format!("XOAUTH2 auth failed for {}: {host} is not a Google or Microsoft server, nothing was sent", self.email));
+        }
+        self.access_token.as_deref().ok_or_else(|| "OAuth2 access token missing".to_string())
+    }
+
     /// An Outlook.com account signed in with Microsoft: its token carries
     /// Graph scopes only, so mail goes through Microsoft Graph, never IMAP or
     /// SMTP (the app's `oauth2Transport === 'graph'`).
@@ -654,10 +669,7 @@ async fn authenticate_client(
     }
 
     if config.is_oauth2() {
-        let token = config
-            .access_token
-            .as_deref()
-            .ok_or_else(|| "OAuth2 access token missing".to_string())?;
+        let token = config.oauth_token_for(&config.host)?;
         info!("[IMAP] Using XOAUTH2 for {}", config.email);
         let xoauth2 = build_xoauth2(&config.email, token);
         let auth = client.authenticate("XOAUTH2", XOAuth2Authenticator::new(xoauth2.into_bytes()));

@@ -247,6 +247,11 @@ fn classify_imap_knows_gmails_wordings() {
     assert_eq!(classify_imap("Login failed for user@example.com"), Signal::SignIn);
     assert_eq!(classify_imap("XOAUTH2 auth failed for x"), Signal::SignIn);
     assert_eq!(classify_imap("OAuth2 access token missing"), Signal::SignIn);
+    let elsewhere: mailvault_core::imap::ImapConfig = serde_json::from_value(serde_json::json!({
+        "email": "u@x", "imapHost": "imap.evil.example", "authType": "oauth2", "oauth2AccessToken": "t",
+    }))
+    .unwrap();
+    assert_eq!(classify_imap(&elsewhere.oauth_token_for(&elsewhere.host).unwrap_err()), Signal::SignIn);
     assert_eq!(classify_imap("connection reset by peer"), Signal::ConnectionLost);
     assert_eq!(classify_imap("command timed out"), Signal::Timeout);
     assert_eq!(classify_imap("message not found"), Signal::Gone);

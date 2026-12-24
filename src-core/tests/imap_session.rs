@@ -46,6 +46,27 @@ async fn authenticates_with_xoauth2_when_configured() {
     assert!(!sent.contains("LOGIN"), "must not fall back to LOGIN");
 }
 
+/// `0.0.0.0` reaches the mock but is no loopback address: it stands for any
+/// server that is not Google's or Microsoft's.
+#[cfg(unix)]
+#[async_std::test]
+async fn an_oauth_token_never_reaches_another_server() {
+    let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 2)));
+    let config: ImapConfig = serde_json::from_value(serde_json::json!({
+        "email": "user@example.com",
+        "imapHost": "0.0.0.0",
+        "imapPort": server.port(),
+        "imapSecurity": "none",
+        "authType": "oauth2",
+        "oauth2AccessToken": "ya29.fake-token",
+    }))
+    .unwrap();
+
+    let err = create_imap_session(&config, &pool()).await.err().expect("refused");
+    assert!(err.contains("not a Google or Microsoft server"), "{err}");
+    assert!(!server.commands().join("\n").contains("AUTHENTICATE"));
+}
+
 /// A server that advertises COMPRESS=DEFLATE and then refuses it must not kill
 /// the session — the client reconnects uncompressed.
 #[async_std::test]

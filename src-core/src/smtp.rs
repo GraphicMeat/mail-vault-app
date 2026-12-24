@@ -589,10 +589,7 @@ fn check_loopback_pin(
 /// send-as override.
 fn smtp_credentials(account: &ImapConfig) -> Result<(Credentials, Vec<Mechanism>), String> {
     if account.is_oauth2() {
-        let token = account
-            .access_token
-            .as_deref()
-            .ok_or_else(|| "OAuth2 access token missing for SMTP".to_string())?;
+        let token = account.oauth_token_for(account.smtp_host.as_deref().unwrap_or_default())?;
         Ok((Credentials::new(account.email.clone(), token.to_string()), vec![Mechanism::Xoauth2]))
     } else {
         let password = account
@@ -1185,10 +1182,7 @@ fn build_transport(
     };
 
     let transport = if account.is_oauth2() {
-        let token = account
-            .access_token
-            .as_deref()
-            .ok_or_else(|| "OAuth2 access token missing for SMTP".to_string())?;
+        let token = account.oauth_token_for(account.smtp_host.as_deref().unwrap_or_default())?;
         // Login address, deliberately NOT from_address() — a send-as override
         // changes the identity on the envelope, never who we authenticate as.
         transport
@@ -1940,6 +1934,35 @@ mod tests {
         use mailparse::MailHeaderMap;
         assert!(mail.headers.get_first_value("X-Injected").is_none());
         assert_eq!(local_draft_recipients(&raw).unwrap()["to"], "a@x.com  X-Injected: 1   z");
+    }
+
+    /// An OAuth token opens the whole mailbox: the account's own host field must
+    /// not be able to send it anywhere but Google, Microsoft or this machine.
+    #[test]
+    fn an_oauth_token_goes_only_to_google_microsoft_or_loopback() {
+        let mut acct = account("me@gmail.com", None);
+        acct.auth_type = Some("oauth2".to_string());
+        acct.access_token = Some("ya29.token".to_string());
+        for (host, allowed) in [
+            ("smtp.gmail.com", true),
+            ("SMTP.office365.com.", true),
+            ("127.0.0.1", true),
+            ("::1", true),
+            ("localhost", true),
+            ("smtp.gmail.com.evil.example", false),
+            ("127.0.0.1.evil.example", false),
+            ("smtp.fastmail.com", false),
+            ("", false),
+        ] {
+            acct.smtp_host = Some(host.to_string());
+            assert_eq!(smtp_credentials(&acct).is_ok(), allowed, "{host}");
+            assert_eq!(acct.oauth_token_for(host).is_ok(), allowed, "{host}");
+            if !host.is_empty() {
+                assert_eq!(build_transport(&acct, Duration::from_secs(1), None).is_ok(), allowed, "{host}");
+            }
+        }
+        // A password is the account's own for that server: not restricted.
+        assert!(smtp_credentials(&account("me@x.com", None)).is_ok());
     }
 
     #[test]
