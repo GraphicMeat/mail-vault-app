@@ -15,11 +15,13 @@
  * select is driven through the store.
  */
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { waitForApp, waitForEmails, switchToFolder, pressKey } from './helpers.js';
 import { closeComposeHard, modalOpen } from './composeHelpers.js';
 import {
   BLITZ_FOLDER, BLITZ_THREAD_SUBJECT, BLITZ_CHAT_NAME, BLITZ_CHAT_COUNT, BLITZ_TALL_SUBJECT,
-  BLITZ_LONG_ATTACHMENT_NAME,
+  BLITZ_LONG_ATTACHMENT_NAME, appDataDir,
 } from './mockImap.js';
 import { getEmailColors } from '../../src/utils/mailChrome.js';
 import { raise, shootModes, windowShot, writeShot, setMode, readMode, restoreMode } from './blitzSurfaceShots.js';
@@ -513,28 +515,39 @@ describe('Blitz on every surface', function () {
     }
   });
 
-  // The window closes while its open is in flight (aria-busy). The doc is a
-  // mid-size one that lands well inside installWindowDocCleanup's 1 s wait, so
-  // this proves the pending-close path. An open slower than 1 s at close is
-  // the accepted, untested residue (Review Focus 5).
-  it('pop-out closed mid-render: the worker still idles out (Review Focus 5)', async () => {
-    const workers = () => { try { return execFileSync('pgrep', ['-f', '--', 'mailvault-daemon --render-worker'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean); } catch { return []; } };
-    expect(workers().length).toBeGreaterThan(0); // earlier tests left a worker running; "none" must mean it exited
+  // The window closes while its open is in flight, and the open outlasts
+  // installWindowDocCleanup's 1 s wait: the window is destroyed first and the
+  // open lands with nobody left to close it. The daemon drops the doc of a
+  // window that is gone (src-daemon/src/blitz/mod.rs). The workers are paused
+  // to hold the open: how long a big doc takes varies too much to time.
+  it('pop-out closed mid-render: the worker still idles out', async function () {
+    if (process.platform === 'win32') this.skip(); // no SIGSTOP
+    const daemonPid = Number(readFileSync(join(appDataDir(browser.testDataDir), 'daemon.pid'), 'utf8').trim());
+    const workers = () => execFileSync('ps', ['-axo', 'pid=,ppid=,command='], { encoding: 'utf8' }).split('\n')
+      .map(l => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l)).filter(m => m && Number(m[2]) === daemonPid && m[3].includes('--render-worker')).map(m => Number(m[1]));
+    // Both workers up, so the pop-out's open lands on a paused one whichever it is given.
+    await browser.executeAsync((done) => {
+      const rpc = (method, params) => window.__TAURI_INTERNALS__.invoke('daemon_rpc', { method, params });
+      Promise.all(Array.from({ length: 12 }, () => rpc('render.open', { html: '<p>warm', cssWidth: 300 }).then(d => rpc('render.close', { docId: d.docId }))))
+        .then(() => done(null), e => done(String(e)));
+    }).then(error => expect(error).toBe(null));
+    const paused = workers();
+    expect(paused.length).toBe(2);
     const main = await browser.getWindowHandle();
-    const midHtml = (rows) => Array.from({ length: rows }, (_, i) => `<table><tr><td>Row ${i}</td><td>${'x'.repeat(120)}</td></tr></table>`).join('');
-    const busyNow = () => browser.execute(() => !!document.querySelector('[data-renderer="blitz"][aria-busy="true"]'));
-    // Calibrate: how long this machine's open of the mid doc stays in flight. The close must land inside the cleanup's 1 s wait, so the doc is sized to open in about 400 ms.
-    await openPopout(main, { html: midHtml(400), dark: false, title: 'Mid calibration' });
-    await browser.waitUntil(busyNow, { timeout: 10_000, interval: 10 });
-    const c0 = Date.now();
-    await browser.waitUntil(async () => !(await busyNow()), { timeout: 20_000, interval: 25 });
-    const openMs = Date.now() - c0;
-    await closePopout(main);
-    const rows = Math.max(40, Math.min(400, Math.round(400 * (400 / Math.max(openMs, 50)))));
-    log('mid-calibration', { rows400OpenMs: openMs, rows });
-    await openPopout(main, { html: midHtml(rows), dark: false, title: 'Mid' });
-    await browser.waitUntil(busyNow, { timeout: 10_000, interval: 10, timeoutMsg: 'the mid doc was never seen in flight' });
-    await closePopout(main);
+    const heldAt = Date.now();
+    for (const pid of paused) process.kill(pid, 'SIGSTOP');
+    try {
+      await openPopout(main, { html: '<p>Held open</p>', dark: false, title: 'Held' });
+      // Sent, not only wanted: the page draws busy before it has asked for the doc.
+      await browser.waitUntil(() => browser.execute(() => window.__MV_BLITZ_DEBUG__?.pendingOpens() === 1), { timeout: 5_000, interval: 10, timeoutMsg: 'the held doc was never seen in flight' });
+      await browser.pause(200);
+      await closePopout(main); // the window is gone, its open still unanswered
+    } finally {
+      for (const pid of paused) process.kill(pid, 'SIGCONT');
+    }
+    log('held', { ms: Date.now() - heldAt });
+    await browser.pause(1000);
+    expect(workers()).toEqual(paused); // the same workers answered it: neither was replaced as hung
     await setStore({ emailRenderer: 'web' }); // main's bodies unmount; deferred docs close (F19: a tick later)
     const t0 = Date.now();
     try {
