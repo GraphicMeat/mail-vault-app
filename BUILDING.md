@@ -37,7 +37,7 @@ npm run tauri:dev
 npm run dev
 ```
 
-The Rust Tauri process handles IMAP/SMTP/OAuth2 directly — no Node.js sidecar to start separately.
+The app starts the Rust daemon, which handles IMAP, SMTP and OAuth2. There is no Node.js sidecar.
 
 ## Building for Production
 
@@ -284,19 +284,19 @@ npx wdio run wdio.screenshots.conf.js
 │                  │ tauri::invoke()       │
 │                  ▼                       │
 │  ┌─────────────────────────────────┐    │
-│  │   Rust Tauri Process (main)     │    │
-│  │  - IMAP (async-imap)            │    │
-│  │  - SMTP (lettre)                │    │
-│  │  - OAuth2 + loopback callback   │    │
+│  │   Rust Tauri Process (shell)    │    │
+│  │  - Windows, menus, dialogs      │    │
+│  │  - Folder access, forwarding    │    │
 │  │  - StoreKit IAP (MAS builds)    │    │
 │  └─────────────────────────────────┘    │
 │                  │                       │
-│                  │ Unix socket JSON-RPC  │
+│                  │ Socket / pipe JSON-RPC│
 │                  ▼                       │
 │  ┌─────────────────────────────────┐    │
 │  │  mailvault-daemon (Rust sidecar)│    │
-│  │  - Maildir I/O                  │    │
-│  │  - Contacts index               │    │
+│  │  - IMAP, SMTP, Graph, JMAP      │    │
+│  │  - OAuth2 + loopback callback   │    │
+│  │  - Maildir I/O, search, backup  │    │
 │  │  - Background sync              │    │
 │  └─────────────────────────────────┘    │
 └──────────────────│───────────────────────┘
@@ -308,7 +308,7 @@ npx wdio run wdio.screenshots.conf.js
            └──────────────┘
 ```
 
-> The legacy Bun-compiled `mailvault-server` Node sidecar was removed in 2026-05. All IMAP/SMTP/OAuth2 logic now lives in the Rust Tauri process (`src-tauri/src/commands.rs`, `src-tauri/src/oauth2.rs`). The daemon owns local Maildir state.
+The shell does no mail work: the daemon owns the network, the vault and every long job. See `architecture.md`.
 
 ## Platform-Specific Notes
 
@@ -323,9 +323,9 @@ npx wdio run wdio.screenshots.conf.js
 - Target triple: `x86_64-pc-windows-msvc`.
 - The daemon sidecar must be named `mailvault-daemon-x86_64-pc-windows-msvc.exe` in `src-tauri/binaries/` — Tauri appends the target triple to the `externalBin` name itself.
 - Bundle target is `nsis` (see `tauri.conf.json`'s `bundle.targets`).
-- There is no CI job for Windows yet, and no code signing (`certificateThumbprint` stays `null`) — both are out of scope until a later task sets them up.
+- Releases build and sign the installer in `.github/workflows/build-windows.yml` (Azure signing through `scripts/windows-sign-setup.ps1`; `certificateThumbprint` stays `null` in `tauri.conf.json`). CI tests only the `mailvault-render` crate on Windows.
 - A vault written on macOS or Linux uses `:` in its `.eml` filenames (colon is valid on those filesystems) and **cannot be opened on Windows at all**, where `:` is an illegal filename character. Copying a vault across is a one-way trip from Windows to unix, never the other way.
-- Cross-compiling from macOS to check Windows compiles (no toolchain, no execution — proves compilation only, nothing about runtime behavior since nobody has run this build):
+- Cross-compiling from macOS to check Windows compiles (proves compilation only, nothing about runtime behavior):
   ```bash
   brew install llvm
   cargo install cargo-xwin
@@ -341,16 +341,6 @@ npx wdio run wdio.screenshots.conf.js
   a file that doesn't exist rather than on anything in our code. This proves
   the code compiles for the target and nothing more: no linking of the app
   binary (`check` skips that), no execution, no proof the daemon or app runs.
-- **`cargo xwin check --tests` does not pass.** Test code does not compile for
-  Windows: five `UnixListener`/`std::os::unix` sites in
-  `src-tauri/src/main.rs` (lines 4023, 4048, 4069, 4093, 4122), three
-  `tokio::net::unix`/`UnixStream` sites in `src-daemon/src/server.rs`
-  (lines 660, 978, 1053), and two `std::os::unix::fs::PermissionsExt::set_mode`
-  calls in `src-daemon/src/classification_worker.rs` (lines 537, 564). None of
-  these are gated behind `#[cfg(unix)]` on the test itself. A Windows CI job
-  cannot run `cargo test` until those test modules are gated — that gating was
-  deliberately left out of this pass; it is follow-up work, not a check that
-  silently regressed.
 - **Schema-regeneration trap.** A Windows-target `cargo build` of the
   `mailvault` crate rewrites tracked files under `src-tauri/gen/schemas/`:
   `desktop-schema.json` is regenerated from the Windows feature set and loses
@@ -385,9 +375,9 @@ report of results:
 8. Quit the app; daemon exits; the named pipe disappears.
 9. Relaunch; account, mail and search index are all still there.
 
-### Linux (future)
-- Will require webkit2gtk and related libraries
-- Update `tauri.conf.json` targets to include "deb" or "appimage"
+### Linux
+- Releases ship a `.deb` (`.github/workflows/release.yml`) and the Snap (`.github/workflows/build-snap.yml`), each for x86_64 and aarch64.
+- Needs the webkit2gtk 4.1 development libraries.
 
 ## Billing server: phone store purchases
 
