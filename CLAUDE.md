@@ -1,10 +1,10 @@
 # MailVault Local Notes
 
-This file is for local agent guidance and repo-specific working rules. Stable architecture belongs in `architecture.md`.
+This file is for local agent guidance and repo-specific working rules. Stable architecture belongs in `architecture.md` and the area files in `architecture/`.
 
 ## Read First
 
-- Read `architecture.md` before making structural changes.
+- Read `architecture.md` before making structural changes, then the files in its map that your change touches (`architecture/*.md`).
 - Treat `README.md` as user-facing product documentation.
 - Treat `BUILDING.md` and release scripts as the source for packaging and distribution mechanics, but verify commands against `package.json` before trusting prose docs.
 
@@ -22,7 +22,7 @@ This file is for local agent guidance and repo-specific working rules. Stable ar
 - All heavy logic and actions (IMAP/Graph sync, fetch, delete, backup, archive, indexing, import/export, vault and cache writes) live in the daemon, each long-running job on its own thread/worker so it never blocks RPC handling or other jobs.
 - New features go straight into the daemon (logic in `src-core/` where testable). Do not add work to `src-tauri` commands; when touching an existing one that does real work, move it to the daemon rather than extending it.
 - The daemon reports progress back via events; the app renders state and never computes it.
-- Background work never degrades the UI. Selecting, opening, deleting or flagging a message must feel instant while indexing, sync, backup or extraction runs; a lagging click is a defect. Background threads run at background QoS in small units, yield to foreground RPCs, and never hold a lock a foreground read waits on for more than one unit. Progress is a non-blocking chip, never a modal. Details in `architecture.md` (Process and Thread Model).
+- Background work never degrades the UI. Selecting, opening, deleting or flagging a message must feel instant while indexing, sync, backup or extraction runs; a lagging click is a defect. Background threads run at background QoS in small units, yield to foreground RPCs, and never hold a lock a foreground read waits on for more than one unit. Progress is a non-blocking chip, never a modal. Details in `architecture/processes.md` (Process and Thread Model).
 
 ## Shared UI Between Desktop and Phone
 
@@ -30,7 +30,7 @@ This file is for local agent guidance and repo-specific working rules. Stable ar
 - When touching a phone screen that duplicates a desktop component, move it onto the shared one in the same change where applicable. An ongoing goal: refactor the phone UI onto shared components as much as possible; only the platform shell (sheets, touch targets, safe areas) stays phone-only.
 - A feature added on one side lands on the other in the same change (parity), through the shared component.
 - Every Back button carries `data-nav-back`: the phone's back swipe and Android Back press the one on screen (`src/preview/swipeBack.js`; an open mail follows the finger, from anywhere in it, other screens swipe from the edge). `swipeBack.test.js` fails for a shared file whose Back has no marker.
-- Layout that differs by device goes through capabilities, never a device name: `src/mobile/duo.js` alone knows the foldable and sets `data-fold`, `data-rail` and the rail and corner sizes on the root. An element that sits elsewhere on a foldable is marked `data-fold-slot` (`rail-top`, `rail-bottom`, `corner`, ...; `src/styles/fold.css`); do not write a device rule for one component. Details in `architecture.md` (Layout by device).
+- Layout that differs by device goes through capabilities, never a device name: `src/mobile/duo.js` alone knows the foldable and sets `data-fold`, `data-rail` and the rail and corner sizes on the root. An element that sits elsewhere on a foldable is marked `data-fold-slot` (`rail-top`, `rail-bottom`, `corner`, ...; `src/styles/fold.css`); do not write a device rule for one component. Details in `architecture/mobile.md` (Layout by device).
 - The phone runs the desktop UI (`src/preview/phone.js`); every desktop daemon call reaches the phone engine through the bridge registry in `src/preview/transport.js`: `PHONE` (mapped, with its param and reply shaping), `DESKTOP_ONLY`, or `MISSING` (the backlog). `bridgeCoverage.test.js` fails until a new daemon method is placed. Engine handlers reject unknown fields, so map desktop shapes (`mailbox` -> `folder`, wrapped replies) in the entry and pin it in `bridge.test.js`.
 
 ## Canonical Commands
@@ -57,8 +57,8 @@ This file is for local agent guidance and repo-specific working rules. Stable ar
 
 - `app.html` is the desktop window entry point.
 - Root `package.json` uses `"type": "module"`; Node scripts using `require()` should use `.cjs`.
-- `CLAUDE.md` and `architecture.md` are tracked so every worktree gets them.
-- Update `architecture.md` when architectural boundaries or core data flow change.
+- `CLAUDE.md`, `architecture.md` and `architecture/` are tracked so every worktree gets them.
+- Update `architecture.md` or the area file that covers it when architectural boundaries or core data flow change. No file over 60 KB (`tests/unit/docsMatchTree.test.js`): split by topic and add it to the map.
 - Do not store secrets, account credentials, provider hostnames, or signing identities in local guidance docs.
 
 ## Product and UX Rules

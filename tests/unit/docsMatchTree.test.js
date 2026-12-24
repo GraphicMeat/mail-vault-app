@@ -2,9 +2,10 @@
 // file fails here until the sentence that names it is fixed.
 import { describe, it, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
-const DOCS = ['architecture.md', 'CLAUDE.md', 'BUILDING.md', 'README.md'];
+const AREAS = readdirSync('architecture').map((f) => `architecture/${f}`);
+const DOCS = ['architecture.md', ...AREAS, 'CLAUDE.md', 'BUILDING.md', 'README.md'];
 const tracked = execFileSync('git', ['ls-files'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\n');
 const files = new Set(tracked);
 const names = new Set(tracked.map((f) => f.split('/').pop()));
@@ -28,5 +29,14 @@ describe('docs match the tree', () => {
 
   it('sees a missing path, component and script', () => {
     expect(missing('`src/nope.js` `Nope.jsx` npm run nope `src/main.jsx`')).toEqual(['src/nope.js', 'Nope.jsx', 'nope']);
+  });
+
+  // One read has to fit the whole file, or nobody reads it.
+  it('keeps architecture.md a map of area files, each small enough to read at once', () => {
+    const map = readFileSync('architecture.md', 'utf8');
+    const linked = [...map.matchAll(/\]\((architecture\/[\w-]+\.md)\)/g)].map((m) => m[1]);
+    expect([...new Set(linked)].sort()).toEqual([...AREAS].sort());
+    const tooBig = ['architecture.md', ...AREAS].filter((f) => Buffer.byteLength(readFileSync(f)) > 60_000);
+    expect(tooBig, 'split it by topic').toEqual([]);
   });
 });
