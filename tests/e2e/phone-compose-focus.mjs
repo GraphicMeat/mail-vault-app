@@ -1,4 +1,4 @@
-// npm run test:e2e:phone — in the phone's composer the letters go to the field the user is in, in
+// npm run test:e2e:phone : in the phone's composer the letters go to the field the user is in, in
 // WebKit (the iPhone's engine) and Chromium. The page takes the focus itself as a letter opens, and
 // the editor mounts later: neither may take it from a field tapped meanwhile.
 // ROUNDS=20 repeats every case.
