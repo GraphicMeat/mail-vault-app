@@ -97,6 +97,7 @@ vi.mock('../../syncService', () => ({
 const { useMailStore } = await import('../../../stores/mailStore');
 await import('../bindStoreActions');
 const { clearUnifiedFolders } = await import('../unifiedFolderCache');
+const { getRestoreDescriptor } = await import('../../cacheManager');
 
 const A = { id: 'acct-1', email: 'me@mock.test', password: 'pw' };
 const B = { id: 'acct-2', email: 'two@mock.test', password: 'pw' };
@@ -292,6 +293,63 @@ describe('a refresh of All Inboxes', () => {
     show(upTo(30));
     await refresh();
     expect(uids()).toEqual([]);
+  });
+});
+
+// An account's restore window is a copy in memory of its newest 50 rows, from when it was last open.
+// Mail deleted elsewhere while the Mac slept was still in it, and came back into the list.
+describe('a refresh after a wake, with a restore window older than the cache', () => {
+  const windows = (of) => getRestoreDescriptor.mockImplementation((id, box) => (of[`${id} ${box}`] ? { firstWindow: of[`${id} ${box}`] } : null));
+  afterEach(() => getRestoreDescriptor.mockImplementation(() => null));
+  const everShown = (uid) => painted.some((s) => s.emails.some((e) => e.uid === uid));
+
+  it.each([40, 120])('never shows mail that is gone (a list of %i)', async (n) => {
+    const now = upTo(n).filter((r) => r.uid !== n - 2);
+    disk.set('acct-1 INBOX', now);
+    windows({ 'acct-1 INBOX': upTo(n).slice(0, 50) });
+    show(now);
+    painted.length = 0;
+    await refresh();
+    expect(painted.length).toBeGreaterThan(0);
+    expect(everShown(n - 2)).toBe(false);
+    expect(uids()).toEqual(now.map((r) => r.uid));
+  });
+
+  it('adds nothing from the window of an account whose cache cannot be read', async () => {
+    broken.add('partial');
+    windows({ 'acct-1 INBOX': upTo(40) });
+    show(upTo(40).slice(3));
+    painted.length = 0;
+    await refresh();
+    expect(everShown(40)).toBe(false);
+    expect(uids()).toEqual(upTo(37).map((r) => r.uid));
+  });
+
+  it('takes a gone row off as soon as its account answered, not when the last one did', async () => {
+    disk.set('acct-1 INBOX', upTo(30).filter((r) => r.uid !== 7));
+    disk.set('acct-2 INBOX', []);
+    show(upTo(30), [A, B]);
+    let release;
+    gate = (id) => (id === B.id ? new Promise((r) => { release = r; }) : null);
+    painted.length = 0;
+    const done = refresh();
+    await vi.waitFor(() => expect(painted.length).toBeGreaterThan(0));
+    const early = uids();
+    release();
+    await done;
+    expect(early).toHaveLength(29);
+    expect(early).not.toContain(7);
+  });
+
+  it('keeps what no cache of the server\'s rows can hold: mail only in the vault, and mail being sent', async () => {
+    const vaultOnly = { ...row(50), source: 'local', isArchived: true };
+    const sending = { ...row(51), _optimistic: true };
+    disk.set('acct-1 INBOX', upTo(40));
+    windows({ 'acct-1 INBOX': [sending, vaultOnly, ...upTo(40)] });
+    show([sending, vaultOnly, ...upTo(40)]);
+    painted.length = 0;
+    await refresh();
+    expect(Math.min(...lengths())).toBe(42);
   });
 });
 

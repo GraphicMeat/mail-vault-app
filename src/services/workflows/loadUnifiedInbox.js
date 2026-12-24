@@ -106,6 +106,11 @@ async function watchFirstCheck(pending, folder, get, left) {
   }
 }
 
+// A restore window is a copy from when its account was last open, and mail may be gone since: the
+// cache answers for the server's rows in it. It cannot answer for mail only the vault holds, nor for
+// a message still being sent.
+const onlyInWindow = (e) => e._optimistic || e.source === 'local' || e.source === 'local-only';
+
 // The seed's store write. The account being left's local rows carry no
 // account and would draw unscoped here; the load's last step puts every
 // account's back.
@@ -289,10 +294,9 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   for (const { id } of scoped) if (id !== activeAccountId) void loadAccountMailboxes(id);
 
   const allEmails = [];
-  // Three sources feed this list and they overlap: the restore descriptor's
-  // 50-row window (the prewarm writes one per account from the same cache the
-  // disk read below returns), those disk headers, and the pre-unified
-  // snapshot. Only the snapshot used to dedupe, so every row the descriptor
+  // Three sources feed this list and they overlap: what an account's restore
+  // window holds that no cache of the server's rows does (`onlyInWindow`),
+  // the disk headers, and the pre-unified snapshot. Only the snapshot used to dedupe, so every row the descriptor
   // held arrived twice — a doubled list, doubled counters, and two identical
   // copies of every message inside the threads built from it. UID alone is not
   // a key across accounts; account + uid is, within one folder.
@@ -309,6 +313,9 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   // for the slowest one. Only while the view still shows its opening window:
   // a refresh of a list already widened past it is left alone until the end.
   const diskSoFar = [];
+  // The accounts whose read says which of their rows on screen are still there. Not the account just
+  // left: its rows come from the snapshot too.
+  const answered = new Set();
   const missing = [];
   let paintQueued = false;
   let settled = false;
@@ -321,7 +328,8 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
       if (settled || left() || live.activeMailbox !== 'UNIFIED' || wide) return;
       const seen = new Set();
       // The seed on screen stays (it holds the rows of the account just left).
-      const rows = [...allEmails, ...diskSoFar.flat(), ...live.emails].filter(e => {
+      const waiting = live.emails.filter(e => !answered.has(e._accountId));
+      const rows = [...allEmails, ...diskSoFar.flat(), ...waiting].filter(e => {
         const key = rowKey(e);
         return !seen.has(key) && seen.add(key);
       }).sort(byDateDesc);
@@ -345,7 +353,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
 
     const restored = _getRestore(account.id, resolvedPath, get().viewMode || 'all');
     if (restored?.firstWindow?.length) {
-      for (const email of restored.firstWindow) {
+      for (const email of restored.firstWindow.filter(onlyInWindow)) {
         pushUnique({ ...email, _accountEmail: account.email, _accountId: account.id, _mailbox: resolvedPath });
       }
     }
@@ -357,11 +365,12 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
         const { rows: kept, whole } = await stillCached(account.id, resolvedPath, read, held).catch(() => ({ rows: held, whole: false }));
         if (whole) readWhole.push(`${account.id} ${resolvedPath}`);
         if (read) _missingSince.delete(`${account.id} ${resolvedPath}`);
-        else if (targetFolder === 'INBOX' && !kept.length && !restored?.firstWindow?.length) missing.push({ accountId: account.id, path: resolvedPath });
+        else if (targetFolder === 'INBOX' && !kept.length) missing.push({ accountId: account.id, path: resolvedPath });
         return [...(read?.emails || []), ...kept]
           .map(email => ({ ...email, _accountEmail: account.email, _accountId: account.id, _mailbox: resolvedPath }));
       }).then(rows => {
         diskSoFar[slot] = rows;
+        if (account.id !== preUnifiedSnapshot?.activeAccountId) answered.add(account.id);
         if (rows.length) paintSoFar();
         return rows;
       })

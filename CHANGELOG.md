@@ -8,6 +8,7 @@
 - New: preview a font before choosing it. Preview in More fonts shows an email from the message list in that font, under its name. A previewed font is not added to your fonts and is deleted after a week, unless you choose it.
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
 - Fixed: each check for new mail cut All Inboxes back to its first 50 emails and filled it again, so a list you had scrolled down jumped and flickered. The list now keeps every email it had loaded and your place in it. The same is fixed for a folder shown together with its subfolders, and for every list on the phone, which went back to its first 100 emails.
+- Fixed: after the computer woke or the connection came back, All Inboxes could show an email that had been deleted on another device meanwhile.
 - Fixed: after adding your accounts, All Inboxes said there were no emails, with the daily lesson pinned on top, until the first check brought your mail. It now shows that it is loading.
 - Clicking a new-mail notification still opens the email, and when a saved view holds that email the list and the sidebar now go to that view, with the email selected and scrolled into sight.
 - Changed: when more than one saved view holds the email of a clicked notification, MailVault stays in the view you are in if it is one of them. Otherwise it opens the first of them in the sidebar.

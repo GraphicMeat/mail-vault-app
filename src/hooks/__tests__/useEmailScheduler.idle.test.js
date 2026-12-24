@@ -81,6 +81,7 @@ vi.mock('../../stores/notesStore', () => ({ scheduleNotesReload: (...args) => no
 vi.mock('../../services/workflows/replayOps', () => ({ replayOps: vi.fn(async () => {}),
   wireReplayOnReconnect: vi.fn() }));
 
+const { putUnifiedFolder, getUnifiedFolder } = await import('../../services/workflows/unifiedFolderCache.js');
 const { useEmailScheduler } = await import('../useEmailScheduler.js');
 const tick = async () => { await act(async () => { await Promise.resolve(); }); };
 const nextPoll = async () => {
@@ -285,6 +286,20 @@ describe('S4 native change feed consumer', () => {
     await answer({ gen: 65, changes: [], notifications: [], resyncRequired: true });
     await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(2));
     expect(deliver).not.toHaveBeenCalled();
+  });
+
+  // What changed while nobody listened is not said one by one: a row deleted meanwhile was still in
+  // the copies a list is painted from before any read.
+  it('drops every copy of rows in memory once changes may have been missed, not at the first connect', async () => {
+    putUnifiedFolder('Sent', [{ uid: 1, _accountId: 'a', _mailbox: 'Sent' }]);
+    renderHook(() => useEmailScheduler());
+    await ready();
+    expect(invalidateRestore).not.toHaveBeenCalled();
+    expect(getUnifiedFolder('Sent')).toBeTruthy();
+    listeners.get('daemon-reconnected')({ payload: {} });
+    await vi.waitFor(() => expect(loadEmails).toHaveBeenCalledTimes(2));
+    expect(invalidateRestore.mock.calls).toEqual([['a'], ['b']]);
+    expect(getUnifiedFolder('Sent')).toBeUndefined();
   });
 
   it('repaints unified current folder once, and ignores an unrelated folder', async () => {

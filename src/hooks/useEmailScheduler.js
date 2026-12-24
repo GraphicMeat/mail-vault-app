@@ -8,6 +8,7 @@ import { useViewHideStore } from '../stores/viewHideStore';
 import { recountNativeInbox, unreadPresentation } from '../stores/unreadCounts';
 import { invalidateUnreadConnection } from '../services/unreadCountsClient';
 import { invalidateRestoreDescriptors } from '../services/cacheManager';
+import { clearUnifiedFolders } from '../services/workflows/unifiedFolderCache.js';
 import { waitForSyncChanges } from '../services/syncService';
 import { accountExpectedContext } from '../services/db/accounts';
 import { connectNativeSync, observeNativeView, currentNativeView, nativeInstanceId } from '../services/nativeSyncContext.js';
@@ -189,6 +190,12 @@ export function useEmailScheduler() {
       invalidateUnreadConnection();
       const status = await connectNativeSync({ channelChanged });
       if (stopped) return;
+      // A change nobody heard of names no account: every copy of rows a list is painted from before
+      // it is read may hold mail that is gone. At the first connect nothing was missed.
+      if (processId !== null) {
+        for (const account of useMailStore.getState().accounts) invalidateRestoreDescriptors(account.id);
+        clearUnifiedFolders();
+      }
       processId = status.instanceId;
       for (const account of useMailStore.getState().accounts) {
         void recountNativeInbox(account.id).catch(() => {});
