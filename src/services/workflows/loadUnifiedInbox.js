@@ -18,6 +18,7 @@ import { putUnifiedFolder, getUnifiedFolder, clearUnifiedFolders } from './unifi
 
 
 const CHUNK_SIZE = 50;
+const rowKey = (e) => `${e._accountId}:${e.uid}`;
 const byDateDesc = (a, b) => (b.date ? new Date(b.date).getTime() : 0) - (a.date ? new Date(a.date).getTime() : 0);
 
 // What All Inboxes can draw before any disk read: each visible account's
@@ -46,6 +47,29 @@ export function unifiedSeed(state, folder, snapshot = null) {
 // The rows on screen while the view opens are not its whole list: the load
 // behind them brings the rest and clears this with its last commit.
 const opening = (rows) => ({ loaded: rows.length, total: null });
+
+// How many of `rows`, newest first, hold every row of `shown` still among them: a reload puts at
+// least these on screen at once, so the list never goes back to its first rows to grow again.
+function reach(rows, shown) {
+  const keys = new Set(shown.map(rowKey));
+  return Math.max(CHUNK_SIZE, rows.findLastIndex(e => keys.has(rowKey(e))) + 1);
+}
+
+// `held`: an account's rows on screen that `read`, the newest rows of its cache, does not have.
+// Mail that is gone, unless the read failed or the cache holds more than it brought: those are
+// asked for by uid. What cannot be read stays.
+async function stillCached(accountId, mailbox, read, held) {
+  if (!read?.emails) return held;
+  if (!held.length || !(read.totalCached > read.emails.length)) return [];
+  const uids = held.map(e => e.uid).filter(uid => Number.isInteger(uid) && uid > 0);
+  const cached = await db.getEmailHeadersByUids(accountId, mailbox, uids);
+  if (cached.length) return cached;
+  // None of them, or a read that failed: the two answer alike.
+  const listed = await db.listCachedUids(accountId, mailbox);
+  if (!listed) return held;
+  const there = new Set(listed.uids);
+  return held.filter(e => there.has(e.uid));
+}
 
 // The seed's store write. The account being left's local rows carry no
 // account and would draw unscoped here; the load's last step puts every
@@ -176,7 +200,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   const { useMailStore } = await import('./boundStore');
   const get = () => useMailStore.getState();
 
-  const { accounts, unifiedFolder, unifiedGroup } = get();
+  const { accounts, unifiedInbox, unifiedFolder, unifiedGroup } = get();
   const targetFolder = mailbox || unifiedFolder || 'INBOX';
   const scoped = accountsInScope(accounts, { ...useSettingsStore.getState(), group: unifiedGroup });
 
@@ -185,8 +209,13 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   _loadAbortController = new AbortController();
   setLoadAbortController(_loadAbortController);
   const signal = _loadAbortController.signal;
+  // The view moved on: the load behind the new one stops this one, but only a moment later.
+  const left = () => {
+    const now = get();
+    return signal.aborted || now.unifiedInbox !== unifiedInbox || now.unifiedFolder !== unifiedFolder || now.unifiedGroup !== unifiedGroup;
+  };
   const draftFrame = await refreshDraftProjection();
-  if (signal.aborted) return;
+  if (left()) return;
 
   // The rows on screen as this load begins: the base every commit below merges
   // local flag writes against, advanced to what each commit puts in the store.
@@ -210,7 +239,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
     })
   );
 
-  if (signal.aborted) return;
+  if (left()) return;
 
   // A launch opens this view without opening an account, so nothing else reads the lists that Move
   // and Spam take their folders from.
@@ -230,7 +259,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   // a key across accounts; account + uid is, within one folder.
   const seenKeys = new Set();
   const pushUnique = (email) => {
-    const key = `${email._accountId}:${email.uid}`;
+    const key = rowKey(email);
     if (seenKeys.has(key)) return;
     seenKeys.add(key);
     allEmails.push(email);
@@ -249,13 +278,14 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
     setTimeout(() => {
       paintQueued = false;
       const live = get();
-      if (settled || signal.aborted || live.activeMailbox !== 'UNIFIED' || live.emails.length > CHUNK_SIZE) return;
+      if (settled || left() || live.activeMailbox !== 'UNIFIED' || live.emails.length > CHUNK_SIZE) return;
       const seen = new Set();
       // The seed on screen stays (it holds the rows of the account just left).
       const rows = [...allEmails, ...diskSoFar.flat(), ...live.emails].filter(e => {
-        const key = `${e._accountId}:${e.uid}`;
+        const key = rowKey(e);
         return !seen.has(key) && seen.add(key);
-      }).sort(byDateDesc).slice(0, CHUNK_SIZE);
+      }).sort(byDateDesc);
+      rows.length = Math.min(rows.length, reach(rows, live.emails));
       const merged = onScreen = rebaseFlags(onScreen, live.emails, rows, live);
       useMailStore.setState({
         emails: merged,
@@ -281,10 +311,13 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
     }
     const slot = diskFetchPromises.length;
     diskFetchPromises.push(
-      db.getEmailHeadersPartial(account.id, resolvedPath, 500).then(diskData => {
-        if (!diskData || !diskData.emails) return [];
-        return diskData.emails.map(email => ({ ...email, _accountEmail: account.email, _accountId: account.id, _mailbox: resolvedPath }));
-      }).catch(() => []).then(rows => {
+      db.getEmailHeadersPartial(account.id, resolvedPath, 500).catch(() => null).then(async read => {
+        const found = new Set(read?.emails?.map(e => e.uid));
+        const held = get().emails.filter(e => e._accountId === account.id && e._mailbox === resolvedPath && !found.has(e.uid));
+        const kept = await stillCached(account.id, resolvedPath, read, held).catch(() => held);
+        return [...(read?.emails || []), ...kept]
+          .map(email => ({ ...email, _accountEmail: account.email, _accountId: account.id, _mailbox: resolvedPath }));
+      }).then(rows => {
         diskSoFar[slot] = rows;
         if (rows.length) paintSoFar();
         return rows;
@@ -300,7 +333,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
     }
   }
 
-  if (signal.aborted) return;
+  if (left()) return;
 
   if (preUnifiedSnapshot) {
     const activeAccount = scoped.find(a => a.id === preUnifiedSnapshot.activeAccountId);
@@ -340,7 +373,8 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   // changed are the ones the OTHER containers (the reader, the open thread, the
   // body cache, a search hit) have not heard of.
   const shownBefore = get().emails;
-  const firstBatch = commitPrefix(CHUNK_SIZE);
+  const first = reach(allEmails, shownBefore);
+  const firstBatch = commitPrefix(first);
 
   const allServerUids = new Set();
   for (const e of firstBatch) allServerUids.add(e.uid);
@@ -364,7 +398,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
     hasMoreEmails: false,
     currentPage: 1,
     loading: false,
-    loadingProgress: total > CHUNK_SIZE ? { loaded: Math.min(CHUNK_SIZE, total), total } : null,
+    loadingProgress: total > first ? { loaded: first, total } : null,
   });
   get().updateSortedEmails();
 
@@ -379,19 +413,17 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
     }
   }
 
-  if (total > CHUNK_SIZE) {
-    let offset = CHUNK_SIZE;
+  if (total > first) {
+    let offset = first;
     while (offset < total) {
-      if (signal.aborted) break;
+      if (left()) break;
       await new Promise(r => setTimeout(r, 0));
 
       offset += CHUNK_SIZE;
-      if (signal.aborted) break;
+      if (left()) break;
       const chunk = commitPrefix(Math.min(offset, total));
       const chunkServerUids = new Set();
       for (const e of chunk) chunkServerUids.add(e.uid);
-
-      if (signal.aborted) break;
 
       useMailStore.setState({
         emails: chunk,
@@ -405,10 +437,10 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
       });
       get().updateSortedEmails();
     }
-    if (!signal.aborted) useMailStore.setState({ loadingProgress: null });
+    if (!left()) useMailStore.setState({ loadingProgress: null });
   }
 
-  if (signal.aborted) return;
+  if (left()) return;
 
   // Same tick as the last commit: `allEmails` now holds every row with the
   // local writes of the whole load folded in (commitPrefix), so it cannot put an
@@ -459,7 +491,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
     });
   await Promise.all(localPromises);
 
-  if (signal.aborted) return;
+  if (left()) return;
   const live = get();
   const archivedEmailIds = deriveArchivedUnion(live.archivedEmailIds, viewPairs);
   const kept = (live.localEmails || []).filter(e => localsUnknown.some(([a, m]) => e._accountId === a && e._mailbox === m));

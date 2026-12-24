@@ -1,0 +1,283 @@
+// Every refresh of All Inboxes (the timer, new mail, Refresh, a sync that ended) read the accounts'
+// caches again and put the list back on screen from its first 50 rows, 50 at a time: whoever had
+// scrolled down was moved, and the rows flickered. What a 500-row read of an account does not reach
+// was gone for good.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { serverUids } from '../../../stores/slices/serverUids';
+
+if (!globalThis.window) {
+  globalThis.window = { addEventListener: () => {}, removeEventListener: () => {} };
+} else {
+  globalThis.window.addEventListener = globalThis.window.addEventListener || (() => {});
+}
+vi.stubGlobal('navigator', { onLine: true });
+
+// The header cache on disk: `<account> <folder>` -> rows. `broken`: reads that fail; `gate`: a read waits on it.
+let disk;
+let broken;
+let gate;
+const at = (id, box) => disk.get(`${id} ${box}`);
+const newest = (rows) => [...rows].sort((a, b) => b.uid - a.uid);
+const readPartial = vi.fn(async (id, box, limit) => {
+  const waits = gate?.(id, box);
+  if (waits) await waits;
+  if (broken.has('partial')) return null;
+  const rows = at(id, box);
+  return rows ? { emails: newest(rows).slice(0, limit), totalEmails: rows.length, totalCached: rows.length } : null;
+});
+
+vi.mock('../../db', () => ({
+  getCachedMailboxes: vi.fn().mockResolvedValue([{ path: 'INBOX' }, { path: 'Sent' }]),
+  getCachedMailboxEntry: vi.fn().mockResolvedValue(null),
+  getEmailHeadersMeta: vi.fn().mockResolvedValue(null),
+  getEmailHeadersPartial: (...a) => readPartial(...a),
+  getVaultUidSets: async () => ({ saved: new Set(), archived: new Set() }),
+  readLocalEmailIndex: vi.fn().mockResolvedValue([]),
+  getLocalEmails: vi.fn().mockResolvedValue([]),
+  getArchivedEmails: vi.fn().mockResolvedValue([]),
+  saveEmailHeaders: vi.fn().mockResolvedValue(undefined),
+  listCachedUids: async (id, box) => (broken.has('byUids') ? null : { uids: (at(id, box) || []).map((r) => r.uid), changed: [] }),
+  // Says a failed read and "none of them" the same way, like the real one.
+  getEmailHeadersByUids: async (id, box, uids) => (broken.has('byUids') ? [] : (at(id, box) || []).filter((r) => uids.includes(r.uid))),
+  saveMailboxes: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../../api', () => ({
+  vaultApplyFlags: vi.fn().mockResolvedValue({}),
+  fetchMailboxes: vi.fn().mockResolvedValue([]),
+  // The daemon lists (and stores) IMAP/JMAP folders: the server's answer, as fetchMailboxes was before.
+  loadMailboxes: vi.fn().mockResolvedValue({ mailboxes: [], source: 'server', suspectEmpty: false, changed: true }),
+}));
+vi.mock('../../authUtils', () => ({
+  ensureFreshToken: (a) => Promise.resolve(a),
+  resolveServerAccount: (id, account) => Promise.resolve({ ok: true, account }),
+  hasValidCredentials: () => true,
+}));
+vi.mock('../../graphConfig', () => ({
+  isGraphAccount: () => false,
+  graphFoldersToMailboxes: () => [],
+  graphMessageToEmail: (m) => m,
+  isPersonalMicrosoftEmail: () => false,
+}));
+vi.mock('../../cacheManager', () => ({
+  saveRestoreDescriptor: vi.fn(),
+  getRestoreDescriptor: vi.fn().mockReturnValue(null),
+  getAccountCacheMailboxes: vi.fn().mockReturnValue([{ path: 'INBOX' }, { path: 'Sent' }]),
+  listGraphMessages: vi.fn().mockResolvedValue({ headers: [], graphMessageIds: [] }),
+  getGraphMessageId: vi.fn().mockReturnValue(null),
+  restoreGraphIdMap: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../../../stores/settingsStore', () => ({
+  useSettingsStore: {
+    getState: () => ({
+      hiddenAccounts: {}, setLastMailbox: vi.fn(), setUnreadForAccount: vi.fn(), getLastMailbox: () => 'INBOX',
+    }),
+  },
+}));
+vi.mock('../../transport', () => ({
+  getDaemonHealth: () => ({ alive: false }),
+  send: async (method, params) => {
+    if (method === 'get_app_data_dir') return '/synthetic';
+    if (method === 'folders.status' && params?.op === 'refresh') return { rows: [] };
+    if (method === 'folders.status' && params?.op === 'invalidate') return { invalidated: true };
+    throw new Error(`unexpected native transport method: ${method}`);
+  },
+}));
+vi.mock('../../syncProbe', () => ({
+  mailboxIsUnchanged: vi.fn(), markVerified: vi.fn(), invalidate: vi.fn(),
+}));
+vi.mock('../../syncService', () => ({
+  syncNow: vi.fn(), waitForSync: vi.fn(), toSyncAccount: (a) => a, watchAccount: vi.fn(), unwatchAccount: vi.fn(),
+}));
+
+const { useMailStore } = await import('../../../stores/mailStore');
+await import('../bindStoreActions');
+const { clearUnifiedFolders } = await import('../unifiedFolderCache');
+
+const A = { id: 'acct-1', email: 'me@mock.test', password: 'pw' };
+const B = { id: 'acct-2', email: 'two@mock.test', password: 'pw' };
+const row = (uid, account = A, mailbox = 'INBOX') => ({
+  uid, subject: `Msg ${uid}`, flags: [], date: new Date(1_700_000_000_000 + uid * 1000).toISOString(),
+  _accountId: account.id, _accountEmail: account.email, _mailbox: mailbox,
+});
+const upTo = (n, ...of) => Array.from({ length: n }, (_, i) => row(n - i, ...of));
+const store = () => useMailStore.getState();
+const uids = () => store().emails.map((e) => e.uid);
+const refresh = () => store().loadUnifiedInbox(null, 'INBOX');
+
+/** All Inboxes on screen with `rows`, whole. */
+function show(rows, accounts = [A]) {
+  useMailStore.setState({
+    accounts, activeAccountId: A.id, activeMailbox: 'UNIFIED', unifiedInbox: true, unifiedGroup: null, unifiedFolder: 'INBOX',
+    emails: rows, localEmails: [], sentEmails: [], savedEmailIds: new Set(), archivedEmailIds: new Set(),
+    serverUids: serverUids(new Set(), { complete: false }), deleteTombstones: new Set(), totalEmails: rows.length,
+    loading: false, loadingProgress: null, loadSentHeaders: vi.fn(),
+  });
+}
+
+let painted;
+let stop;
+beforeEach(() => {
+  vi.clearAllMocks();
+  clearUnifiedFolders();
+  disk = new Map();
+  broken = new Set();
+  gate = null;
+  painted = [];
+  stop = useMailStore.subscribe((s, prev) => { if (s.emails !== prev.emails) painted.push(s); });
+});
+afterEach(() => stop());
+const lengths = () => painted.map((s) => s.emails.length);
+
+describe('a refresh of All Inboxes', () => {
+  it('never cuts the list back to its first 50 rows', async () => {
+    disk.set('acct-1 INBOX', upTo(120));
+    show(upTo(120));
+    painted.length = 0;
+    await refresh();
+    expect(Math.min(...lengths())).toBe(120);
+    expect(uids()).toEqual(upTo(120).map((r) => r.uid));
+  });
+
+  it('keeps the rows past the 500 one read brings', async () => {
+    disk.set('acct-1 INBOX', upTo(620));
+    show(upTo(600));
+    painted.length = 0;
+    await refresh();
+    // The 20 new ones too, in one go.
+    expect(new Set(lengths())).toEqual(new Set([620]));
+    expect(uids().at(-1)).toBe(1);
+  });
+
+  it('puts new mail on top and lets no row go, nor calls the list cut short', async () => {
+    disk.set('acct-1 INBOX', upTo(121));
+    show(upTo(120));
+    painted.length = 0;
+    await refresh();
+    expect(painted.every((s) => s.emails.length === 121 && !s.loadingProgress)).toBe(true);
+    expect(uids()[0]).toBe(121);
+  });
+
+  it('takes out mail that is gone, far down too', async () => {
+    const gone = new Set([90, 10]);
+    disk.set('acct-1 INBOX', upTo(600).filter((r) => !gone.has(r.uid)));
+    show(upTo(600));
+    painted.length = 0;
+    await refresh();
+    expect(Math.min(...lengths())).toBe(598);
+    expect(uids().filter((uid) => gone.has(uid))).toEqual([]);
+  });
+
+  it('takes out the only row past the 500 when it is gone', async () => {
+    disk.set('acct-1 INBOX', upTo(620).filter((r) => r.uid !== 120));
+    show(upTo(620).filter((r) => r.uid >= 120));
+    await refresh();
+    expect(uids()).not.toContain(120);
+    expect(uids()).toHaveLength(500);
+  });
+
+  it('keeps an account whose cache could not be read', async () => {
+    disk.set('acct-1 INBOX', upTo(80));
+    show([...upTo(80), ...upTo(80, B)].sort((x, y) => y.uid - x.uid), [A, B]);
+    painted.length = 0;
+    await refresh();
+    expect(Math.min(...lengths())).toBe(160);
+  });
+
+  it('keeps the rows past the 500 when they could not be read', async () => {
+    disk.set('acct-1 INBOX', upTo(600));
+    show(upTo(600));
+    broken.add('byUids');
+    await refresh();
+    expect(uids()).toHaveLength(600);
+  });
+
+  it('drops the rows of an account no longer in the view', async () => {
+    disk.set('acct-1 INBOX', upTo(60));
+    show([...upTo(60), ...upTo(60, B)].sort((x, y) => y.uid - x.uid), [A]);
+    await refresh();
+    expect(store().emails.every((e) => e._accountId === A.id)).toBe(true);
+    expect(uids()).toHaveLength(60);
+  });
+
+  it('that lands while the list is still filling keeps what is there and fills the rest', async () => {
+    disk.set('acct-1 INBOX', upTo(400));
+    show([]);
+    const filling = new Promise((r) => {
+      const off = useMailStore.subscribe((s) => { if (s.emails.length >= 150) { off(); r(); } });
+    });
+    const opening = refresh();
+    await filling;
+    const had = store().emails.length;
+    expect(had).toBeLessThan(400);
+    painted.length = 0;
+    await Promise.all([opening, refresh()]);
+    expect(Math.min(...lengths())).toBeGreaterThanOrEqual(had);
+    expect(uids()).toHaveLength(400);
+    expect(store().loadingProgress).toBeNull();
+  });
+
+  it('keeps every row of a short list while one account is still read', async () => {
+    disk.set('acct-1 INBOX', upTo(60));
+    disk.set('acct-2 INBOX', []);
+    show(upTo(45), [A, B]);
+    let release;
+    gate = (id) => (id === B.id ? new Promise((r) => { release = r; }) : null);
+    painted.length = 0;
+    const done = refresh();
+    await vi.waitFor(() => expect(painted.length).toBeGreaterThan(0));
+    const early = uids();
+    release();
+    await done;
+    expect(upTo(45).every((r) => early.includes(r.uid))).toBe(true);
+    expect(uids()).toHaveLength(60);
+  });
+
+  it.each([0, 1, 30])('reads a list of %i again as it is', async (n) => {
+    disk.set('acct-1 INBOX', upTo(n));
+    show(upTo(n));
+    painted.length = 0;
+    await refresh();
+    expect(lengths().every((length) => length === n)).toBe(true);
+    expect(store()).toMatchObject({ loading: false, loadingProgress: null });
+  });
+
+  it('empties a list whose mail is all gone', async () => {
+    disk.set('acct-1 INBOX', []);
+    show(upTo(30));
+    await refresh();
+    expect(uids()).toEqual([]);
+  });
+});
+
+describe('a refresh that is under way when the view moves', () => {
+  const sentOnly = () => painted.filter((s) => s.unifiedFolder === 'Sent')
+    .every((s) => s.emails.every((e) => e._mailbox === 'Sent'));
+
+  it('puts no row of the folder left into the one opened', async () => {
+    disk.set('acct-1 INBOX', upTo(120));
+    disk.set('acct-1 Sent', upTo(70, A, 'Sent'));
+    show(upTo(120));
+    let release;
+    gate = (id, box) => (box === 'INBOX' ? new Promise((r) => { release = r; }) : null);
+    const old = refresh();
+    await vi.waitFor(() => expect(release).toBeTruthy());
+    const opened = store().switchUnifiedFolder('Sent');
+    release();
+    await Promise.all([old, opened]);
+    await vi.waitFor(() => expect(uids()).toHaveLength(70));
+    expect(sentOnly()).toBe(true);
+  });
+
+  it('writes nothing once the folder changed, whoever stops it', async () => {
+    disk.set('acct-1 INBOX', upTo(120));
+    show(upTo(120));
+    let release;
+    gate = () => new Promise((r) => { release = r; });
+    const old = refresh();
+    await vi.waitFor(() => expect(release).toBeTruthy());
+    useMailStore.setState({ unifiedFolder: 'Sent', emails: [] });
+    release();
+    await old;
+    expect(uids()).toEqual([]);
+  });
+});

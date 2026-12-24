@@ -211,7 +211,7 @@ export function useListTipBands({
   showSkeleton, loading, viewLoading, hasMoreEmails, monthHeaders, monthHeaderHeight, rowHeight, isCompact, listDensity, threadMode,
 }) {
   const allListTips = useListTips();
-  // All inboxes is put on screen 50 rows at a time, each reload anew: until the last, its list is cut short.
+  // All inboxes opens 50 rows at a time: until the last, its list is cut short.
   const cutShort = useMailStore(s => s.activeMailbox === 'UNIFIED' && !!s.loadingProgress);
   const openLifecycleId = useLifecycleStore(s => s.openId);
   const lifecycleRows = useLifecycleStore(s => s.rows);
