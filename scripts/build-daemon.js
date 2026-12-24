@@ -45,8 +45,10 @@ const cargoTarget = tauriTarget || '';
 const cargoTargetFlag = cargoTarget ? `--target ${cargoTarget}` : '';
 // `debug` is cargo's default profile and has no flag of its own.
 const cargoProfileFlag = cargoProfile === 'debug' ? '' : `--${cargoProfile}`;
+// A cargo config file on top of the workspace's profiles (scripts/build-e2e.js).
+const cargoConfigFlag = process.env.DAEMON_CARGO_CONFIG ? `--config ${process.env.DAEMON_CARGO_CONFIG}` : '';
 execSync(
-  `cargo build -p mailvault-daemon ${cargoProfileFlag} ${cargoTargetFlag}`.replace(/\s+/g, ' ').trim(),
+  `cargo build -p mailvault-daemon ${cargoProfileFlag} ${cargoTargetFlag} ${cargoConfigFlag}`.replace(/\s+/g, ' ').trim(),
   { stdio: 'inherit', cwd: rootDir }
 );
 

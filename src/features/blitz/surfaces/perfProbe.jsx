@@ -142,11 +142,14 @@ export async function runPerf({ htmls: all, width, mode, surface, limit = null }
   const visible = visibleBodies().length;
   const out = { ms, longestGapMs: Math.round(longest), visible };
   if (blitz) {
-    // Untimed: let the near-but-not-visible bodies finish opening so `drawn` and `opens` can be compared.
+    // Untimed: let the near-but-not-visible bodies finish opening, and React commit the last of them, so `drawn`
+    // and `opens` can be compared. Bodies that never draw run into the deadline and fail the comparison.
+    const opens = () => registry.docIds().filter((id) => !idsBefore.has(id)).length;
+    const drawn = () => box.querySelectorAll('[data-perf-body] [data-blitz-doc]').length;
     const settleBy = performance.now() + 15_000;
-    while (registry.pendingCount() > 0 && performance.now() < settleBy) await tick();
-    out.opens = registry.docIds().filter((id) => !idsBefore.has(id)).length;
-    out.drawn = box.querySelectorAll('[data-perf-body] [data-blitz-doc]').length;
+    while ((registry.pendingCount() > 0 || drawn() < opens()) && performance.now() < settleBy) await tick();
+    out.opens = opens();
+    out.drawn = drawn();
     out.visibleDocs = visibleBodies().filter((el) => el.querySelector('[data-blitz-doc]')).length;
   }
   root.unmount();

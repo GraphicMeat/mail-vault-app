@@ -455,8 +455,8 @@ export const config = {
     // Measurement, not a test: 45 minutes of deliberate idling, asserts
     // nothing. wdio.ram.conf.js selects it by name.
     './tests/e2e/ram-*.test.js',
-    // Measures the iframe and Blitz side by side: a fold-paint gate a debug
-    // build always misses, and a Google Fonts download (sections 8a-8c).
+    // Measures the iframe and Blitz side by side: a fold-paint timing gate,
+    // and a Google Fonts download (sections 8a-8c).
     // wdio.blitz.conf.js selects it by name.
     './tests/e2e/connected-blitz-interactions.test.js',
     // Every Blitz surface (a 100-message chat, a 240 s idle-out wait) and the
@@ -464,7 +464,7 @@ export const config = {
     // battery. wdio.blitz.conf.js selects them by name.
     './tests/e2e/connected-blitz-surfaces.test.js',
     './tests/e2e/connected-blitz-preview.test.js',
-    // The thread and chat perf gate: it is a debug-build timing gate, so it
+    // The thread and chat perf gate: timings need a quiet machine, so it
     // stays out of the battery. wdio.blitz.conf.js selects it by name.
     './tests/e2e/connected-blitz-perf.test.js',
     // The graphics-card switch: needs a real GPU (the mini's Metal), so CI's

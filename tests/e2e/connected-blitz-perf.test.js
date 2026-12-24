@@ -1,13 +1,13 @@
 /**
- * E2E: the Blitz thread and chat perf gate (plan D Task 14). It decides whether
- * the render worker pool grows to two (Task 15).
+ * E2E: the Blitz thread and chat perf gate.
  *
  * 20 corpus bodies stacked in a scroll box (thread 680 px wide, chat 300 px),
  * timed from mount until every body in the box's viewport has painted, once
  * through the iframe and once through Blitz. One cold run per mode is
- * discarded, then 7 runs per mode, alternating. Pass needs all three:
+ * discarded, then 7 runs per mode, alternating. Pass needs all four:
  *   Blitz p50 <= max(1.25 x iframe p50, iframe p50 + 150 ms)
  *   Blitz p50 <= 1500 ms
+ *   Blitz p50 <= the control's Blitz p50 + 100 ms
  *   Blitz longest main-thread gap <= max(iframe longest gap, 50 ms)
  *
  * The probe (src/features/blitz/surfaces/perfProbe.jsx) must not time registry
@@ -22,16 +22,17 @@
  * An iframe counts as painted only once its srcdoc document has loaded (not the
  * initial about:blank).
  *
- * Each surface also runs a DIAGNOSTIC control, logged as `[blitzperf-control]`
- * and not part of the gate: only the bodies that intersect the box mount (the
- * count the gate saw visible), so no body below the fold opens.
+ * The control, logged as `[blitzperf-control]`: only the bodies that intersect
+ * the box mount (the count the gate saw visible), so no body below the fold
+ * opens. What the reader sees must not wait for what they do not.
  *
- * A debug build (build:e2e): the numbers are debug numbers, as plan C's fold
- * perf numbers were. Every measurement is logged as `[blitzperf] <tag> <json>`
- * because the job clone is deleted after the run.
+ * Needs `npm run build:e2e`, whose daemon draws with the renderer optimized
+ * (scripts/e2e-cargo.toml). A daemon built any other debug way draws about 15
+ * times slower and fails here. Every measurement is logged as
+ * `[blitzperf] <tag> <json>` because the job clone is deleted after the run.
  *
- * Out of connected-ci (the shared conf's `exclude`): a debug-build timing gate.
- * wdio.blitz.conf.js selects it by name.
+ * Out of connected-ci (the shared conf's `exclude`): timings need a quiet
+ * machine. wdio.blitz.conf.js selects it by name.
  */
 import { waitForApp } from './helpers.js';
 import { readFileSync } from 'node:fs';
@@ -77,8 +78,8 @@ describe('Blitz thread and chat perf gate', function () {
       const gate = await series(null);
       log(`${surface}-cold`, gate.cold);
       log(surface, { ...gate.sum, runs: gate.res });
-      // The diagnostic control, NOT part of the gate: only the bodies that intersect the box mount (what the gate
-      // saw visible), so nothing below the fold opens. Logged before any assertion so a gate failure still reports it.
+      // The control: only the bodies that intersect the box mount (what the gate saw visible), so nothing below the
+      // fold opens. Logged before any assertion so a gate failure still reports it.
       const control = await series(gate.res.blitz[0].visible);
       console.log(`[blitzperf-control] ${surface}-cold ${JSON.stringify(control.cold)}`);
       console.log(`[blitzperf-control] ${surface} ${JSON.stringify({ ...control.sum, runs: control.res })}`);
@@ -95,6 +96,7 @@ describe('Blitz thread and chat perf gate', function () {
       const { iframeP50: ip, blitzP50: bp, iframeGap: ig, blitzGap: bg } = gate.sum;
       expect(bp).toBeLessThanOrEqual(Math.max(1.25 * ip, ip + 150));
       expect(bp).toBeLessThanOrEqual(1500);
+      expect(bp).toBeLessThanOrEqual(control.sum.blitzP50 + 100);
       expect(bg).toBeLessThanOrEqual(Math.max(ig, 50));
     });
   }

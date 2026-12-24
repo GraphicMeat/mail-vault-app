@@ -7,12 +7,12 @@
 // flips the graphics-card switch mid-session (needs a real GPU).
 //
 // Out of the `connected-ci` selection on purpose: interactions carries a
-// perf.foreground fold-paint gate a debug build misses on every run (a known,
-// permanent red that would hide the reds that rotate between battery runs) and
+// perf.foreground fold-paint timing gate and
 // downloads Lora and Merriweather from fonts.googleapis.com, which that suite's
 // "no real credentials or network" promise rules out; surfaces scrolls a
-// 100-message chat and waits out a 240 s worker idle-out; perf is a debug-build
-// timing gate. The shared conf's
+// 100-message chat and waits out a 240 s worker idle-out; perf is a
+// timing gate. Both gates need the optimized renderer build:e2e stages
+// (scripts/e2e-cargo.toml) and a quiet machine. The shared conf's
 // `exclude` keeps `--suite connected-ci` and the full run off them; this conf
 // clears that list and selects the specs by name.
 //

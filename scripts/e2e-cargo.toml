@@ -1,0 +1,10 @@
+# Extra cargo config for the daemon `npm run build:e2e` stages (scripts/build-e2e.js).
+# The email renderer and every dependency are optimized as in a release build, so the Blitz
+# timing gates hold the shipped bounds (tests/e2e/connected-blitz-perf.test.js, interactions 11b):
+# unoptimized, a tile paints about 25 times slower. The daemon's own code stays a debug build
+# (assertions on, seams in, quick to rebuild).
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev.package.mailvault-render]
+opt-level = 3

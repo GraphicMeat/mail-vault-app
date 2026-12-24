@@ -2031,6 +2031,9 @@ describe('Blitz plan C: interactions, iframe vs Blitz', function () {
       ck(loaded.folds.length > 0 && loaded.folds.every((f) => f.ms > 0), `a fold click never repainted: ${JSON.stringify(loaded.folds)}`);
       ck(loaded.folds.every((f) => f.ms <= 150), `a fold click took over 150 ms under load: ${JSON.stringify(loaded.folds)}`);
       ck(loaded.folds.every((f) => f.paintMs > 0 && f.paintMs <= 150), `a fold click was not painted within 150 ms under load (height ${loaded.folds.map((f) => f.ms)}, paint ${loaded.folds.map((f) => f.paintMs)})`);
+      // Against the same clicks with the daemon idle: the load itself must cost next to nothing.
+      const paintP50 = (t) => t.folds.map((f) => f.paintMs).sort((a, b) => a - b)[Math.floor(t.folds.length / 2)];
+      ck(paintP50(loaded) <= paintP50(idle) + 50, `the load slowed a fold's paint from ${paintP50(idle)} to ${paintP50(loaded)} ms`);
       ck(loaded.folds.every((f) => f.index === 'indexing') || during0.state === 'indexing', 'the index was not busy while the timings ran (the numbers say nothing about load)');
     });
   });
