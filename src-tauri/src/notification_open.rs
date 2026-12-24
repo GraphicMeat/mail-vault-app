@@ -136,6 +136,22 @@ pub mod linux {
     struct Banners {
         connection: Connection,
         shown: Shown,
+        /// The desktop renders the body as markup, links and images included.
+        markup: bool,
+    }
+
+    /// Mail text for a body rendered as markup: it shows as written.
+    fn escaped(text: &str) -> String {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+            .replace('\'', "&apos;")
+    }
+
+    /// The summary is plain text by the spec: one line, with no control characters.
+    fn one_line(text: &str) -> String {
+        text.split(char::is_control).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
     }
 
     impl Banners {
@@ -185,10 +201,18 @@ pub mod linux {
                     }
                 })
                 .map_err(|e| zbus::Error::InputOutput(Arc::new(e)))?;
-            Ok(Self { connection, shown })
+            // Asked once per connection. No answer: taken for a desktop with markup.
+            let markup = connection
+                .call_method(Some(SERVICE), PATH, Some(SERVICE), "GetCapabilities", &())
+                .and_then(|reply| reply.body().deserialize::<Vec<String>>())
+                .map_or(true, |known| known.iter().any(|c| c == "body-markup"));
+            Ok(Self { connection, shown, markup })
         }
 
         fn show(&self, title: &str, body: &str, icon: &str, target: Option<NotificationTarget>) -> zbus::Result<()> {
+            // Both carry what a sender wrote.
+            let title = one_line(title);
+            let body = if self.markup { escaped(body) } else { body.to_string() };
             // Held over the call: a click can come before its answer is read.
             let mut shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
             // The key "default" is the click on the banner itself. The spec lets
@@ -200,7 +224,7 @@ pub mod linux {
                     PATH,
                     Some(SERVICE),
                     "Notify",
-                    &("mailvault", 0u32, icon, title, body, ["default", "MailVault"].as_slice(), HashMap::<&str, Value>::new(), -1i32),
+                    &("mailvault", 0u32, icon, title.as_str(), body.as_str(), ["default", "MailVault"].as_slice(), HashMap::<&str, Value>::new(), -1i32),
                 )?
                 .body()
                 .deserialize()?;
@@ -249,27 +273,51 @@ pub mod linux {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use std::sync::atomic::{AtomicU32, Ordering};
         use std::sync::mpsc;
 
-        type Notified = (String, Vec<String>);
+        /// Summary, body, actions.
+        type Notified = (String, String, Vec<String>);
 
         /// The desktop's side: numbers the banners and remembers what was asked.
-        struct Desktop(mpsc::Sender<Notified>, u32);
+        struct Desktop {
+            asked: mpsc::Sender<Notified>,
+            last: u32,
+            /// None: the desktop refuses to say.
+            capabilities: Option<&'static [&'static str]>,
+            capability_calls: Arc<AtomicU32>,
+        }
 
         #[zbus::interface(name = "org.freedesktop.Notifications")]
         impl Desktop {
+            fn get_capabilities(&self) -> zbus::fdo::Result<Vec<String>> {
+                self.capability_calls.fetch_add(1, Ordering::SeqCst);
+                let known = self.capabilities.ok_or_else(|| zbus::fdo::Error::Failed("no".into()))?;
+                Ok(known.iter().map(|c| c.to_string()).collect())
+            }
+
             #[allow(clippy::too_many_arguments)]
-            fn notify(&mut self, _app: String, _replaces: u32, _icon: String, summary: String, _body: String,
+            fn notify(&mut self, _app: String, _replaces: u32, _icon: String, summary: String, body: String,
                 actions: Vec<String>, _hints: HashMap<String, zbus::zvariant::OwnedValue>, _timeout: i32) -> u32 {
-                self.1 += 1;
-                let _ = self.0.send((summary, actions));
-                self.1
+                self.last += 1;
+                let _ = self.asked.send((summary, body, actions));
+                self.last
             }
         }
 
         type Click = (Option<NotificationTarget>, Option<String>);
 
         fn desktop() -> (Connection, Banners, mpsc::Receiver<Notified>, mpsc::Receiver<Click>) {
+            let (desktop, banners, notified, clicks, _) = desktop_that(Some(&["actions", "body"]));
+            (desktop, banners, notified, clicks)
+        }
+
+        #[allow(clippy::type_complexity)]
+        fn desktop_that(
+            capabilities: Option<&'static [&'static str]>,
+        ) -> (Connection, Banners, mpsc::Receiver<Notified>, mpsc::Receiver<Click>, Arc<AtomicU32>) {
+            let calls = Arc::new(AtomicU32::new(0));
+            let capability_calls = calls.clone();
             // On tauri's runtime, whose threads drive the sockets.
             let (ours, theirs) = tauri::async_runtime::block_on(async { tokio::net::UnixStream::pair() }).unwrap();
             let (asked, notified) = mpsc::channel();
@@ -277,13 +325,13 @@ pub mod linux {
                 connection::Builder::unix_stream(theirs)
                     .server(zbus::Guid::generate()).unwrap()
                     .p2p()
-                    .serve_at(PATH, Desktop(asked, 0)).unwrap()
+                    .serve_at(PATH, Desktop { asked, last: 0, capabilities, capability_calls }).unwrap()
                     .build().unwrap()
             });
             let client = connection::Builder::unix_stream(ours).p2p().build().unwrap();
             let (click, clicks) = mpsc::channel();
             let banners = Banners::listen(client, move |target, token| { let _ = click.send((target, token)); }).unwrap();
-            (server.join().unwrap(), banners, notified, clicks)
+            (server.join().unwrap(), banners, notified, clicks, calls)
         }
 
         fn emit<B: serde::Serialize + zbus::zvariant::DynamicType>(desktop: &Connection, signal: &str, body: &B) {
@@ -302,12 +350,54 @@ pub mod linux {
             banners.show("One", "", "mailvault", mail(1)).unwrap();
             banners.show("Two", "", "mailvault", mail(2)).unwrap();
             // Without a "default" action the desktop reports no click.
-            assert_eq!(notified.recv_timeout(SOON).unwrap(), ("One".into(), vec!["default".into(), "MailVault".into()]));
+            assert_eq!(notified.recv_timeout(SOON).unwrap(), ("One".into(), String::new(), vec!["default".into(), "MailVault".into()]));
             emit(&desktop, "ActivationToken", &(2u32, "tok"));
             emit(&desktop, "ActionInvoked", &(2u32, "default"));
             assert_eq!(clicks.recv_timeout(SOON).unwrap(), (mail(2), Some("tok".into())));
             emit(&desktop, "ActionInvoked", &(1u32, "default"));
             assert_eq!(clicks.recv_timeout(SOON).unwrap(), (mail(1), None));
+        }
+
+        /// A subject and preview as a hostile sender writes them.
+        const HOSTILE: &str = r#"<a href="http://x">Tom & 'Jo'</a><img src="http://x/p.png">"#;
+        const ESCAPED: &str = "&lt;a href=&quot;http://x&quot;&gt;Tom &amp; &apos;Jo&apos;&lt;/a&gt;&lt;img src=&quot;http://x/p.png&quot;&gt;";
+
+        fn body_shown(capabilities: Option<&'static [&'static str]>) -> String {
+            let (_desktop, banners, notified, _clicks, _) = desktop_that(capabilities);
+            banners.show("New mail", HOSTILE, "mailvault", mail(1)).unwrap();
+            notified.recv_timeout(SOON).unwrap().1
+        }
+
+        #[test]
+        fn a_mails_text_is_never_markup() {
+            assert_eq!(body_shown(Some(&["actions", "body", "body-markup"])), ESCAPED);
+        }
+
+        #[test]
+        fn a_mails_text_is_escaped_when_the_desktop_does_not_say() {
+            assert_eq!(body_shown(None), ESCAPED);
+        }
+
+        #[test]
+        fn a_desktop_without_markup_gets_the_text_as_it_is() {
+            assert_eq!(body_shown(Some(&["actions", "body"])), HOSTILE);
+        }
+
+        #[test]
+        fn the_desktop_is_asked_for_its_capabilities_once() {
+            let (_desktop, banners, notified, _clicks, calls) = desktop_that(Some(&["body-markup"]));
+            banners.show("One", "", "mailvault", None).unwrap();
+            banners.show("Two", "", "mailvault", None).unwrap();
+            notified.recv_timeout(SOON).unwrap();
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+        }
+
+        /// The summary is plain text by the spec: one line, and not escaped.
+        #[test]
+        fn the_summary_is_one_plain_line() {
+            let (_desktop, banners, notified, _clicks, _) = desktop_that(Some(&["body-markup"]));
+            banners.show("Tom & <b>\r\nJo\u{1b}\u{7}", "", "mailvault", None).unwrap();
+            assert_eq!(notified.recv_timeout(SOON).unwrap().0, "Tom & <b> Jo");
         }
 
         #[test]
