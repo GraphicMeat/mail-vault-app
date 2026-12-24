@@ -931,11 +931,15 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   const handleMinimize = async () => {
     if (detaching || terminalIntentRef.current) return;
     invalidate();
+    // The pause autosave waits for would end after this window is gone.
+    if (!sending) void saveDraftNow();
     const snapshot = snapshotRef?.current ? await snapshotRef.current() : latestSnapshotRef.current();
     if (onSaveState) {
       onSaveState(snapshot);
     }
     if (onMinimize) onMinimize(snapshot);
+    // The window closes at once; its bubble hears how the save ended.
+    if (!snapshotRef) void saveChainRef.current.then(() => onSaveState?.(latestSnapshotRef.current()));
   };
 
   const handleDetach = async () => {

@@ -234,6 +234,35 @@ describe('complete draft revisions at the actual component boundary', () => {
   });
 });
 
+// The bubble keeps the words in the session; the vault's draft has to get them too, though the window is gone.
+describe('minimizing right after typing', () => {
+  function Bubble({ states }) {
+    const [open, setOpen] = React.useState(true);
+    return open ? <ComposeModal {...props} initialData={seed} onSaveState={data => states.push(data)} onMinimize={() => setOpen(false)} /> : null;
+  }
+  const minimize = async () => { await act(async () => { fireEvent.click(screen.getByTestId('compose-minimize')); }); };
+  it('saves words typed less than a pause ago', async () => {
+    const states = [];
+    render(<Bubble states={states} />); await tick();
+    fireEvent.change(screen.getByTestId('editor-stub'), { target: { value: '<p>last words</p>' } });
+    await minimize(); await pass(1000);
+    expect(screen.queryByTestId('editor-stub')).toBeNull();
+    expect(saveLocalDraft.mock.calls.at(-1)[0].payload.html).toBe('<p>last words</p>');
+    expect(saveLocalDraft).toHaveBeenCalledTimes(2);
+    expect(states.at(-1)).toMatchObject({ body: '<p>last words</p>', _draftRevision: 2, _draftAcceptedRevision: 2 });
+  });
+  it('closes at once and records a save that ends later', async () => {
+    const save = deferred(); saveLocalDraft.mockReturnValueOnce(save.promise);
+    const states = [];
+    render(<Bubble states={states} />); await tick();
+    await minimize();
+    expect(screen.queryByTestId('editor-stub')).toBeNull();
+    expect(states.at(-1)).toMatchObject({ _draftRevision: 1, _draftAcceptedRevision: 0 });
+    await act(async () => { save.resolve(accepted(saveLocalDraft.mock.calls[0][0])); });
+    expect(states.at(-1)).toMatchObject({ _draftRevision: 1, _draftAcceptedRevision: 1, _draftUid: 42 });
+  });
+});
+
 describe('revision recovery at the actual component boundary', () => {
   it('separates newer issued content from an older accepted save reply', async () => {
     const first = deferred(); const second = deferred();
@@ -382,10 +411,30 @@ function HydrationHarness({ loader, persist, controls, initial = [], focus, term
   controls.current = { ...owner, windows, fresh: (mode = 'new') => setWindows(prev => [...prev, { id: ++idRef.current, mode,
     ...(mode === 'reply' ? { replyTo: { uid: 9, from: { address: 'them@example.test' }, subject: 'Question', html: '<p>Q</p>' } } : {}) }]) };
   return <>{showOutbox && <OutboxTray onRestoreDraft={owner.restoreCompose} />}{windows.filter(w => !w.minimized && !w.detached && owner.canMount(w)).map(w => <ComposeModal {...props} key={w.id}
-    mode={w.mode || 'new'} replyTo={w.replyTo} initialData={w.initialData} onSaveState={data => owner.saveState(w.id, data)} onDiscard={data => owner.terminalCleanup(data, 'discard', w.id)} />)}</>;
+    mode={w.mode || 'new'} replyTo={w.replyTo} initialData={w.initialData} onSaveState={data => owner.saveState(w.id, data)} onDiscard={data => owner.terminalCleanup(data, 'discard', w.id)}
+    onMinimize={() => setWindows(prev => prev.map(x => x.id === w.id ? { ...x, initialData: x.snapshot || x.initialData, minimized: true } : x))} />)}</>;
 }
 const nativeDraft = { ...seed, _draftId: 'managed', _draftRevision: 2, _draftAcceptedRevision: 2, _draftUid: 22, _draftAccountId: 'acct-1' };
 describe('App production hydration owner with the real editor', () => {
+  it('keeps words typed in a reopened bubble when the save from before Minimize ends last', async () => {
+    const save = deferred(); saveLocalDraft.mockReturnValueOnce(save.promise);
+    const controls = { current: null }; const loader = async () => []; const persist = vi.fn();
+    render(<HydrationHarness {...{ loader, persist, controls }} initial={[{ id: 1, minimized: false, initialData: seed }]} />); await tick();
+    const first = saveLocalDraft.mock.calls[0][0];
+    await act(async () => { fireEvent.click(screen.getByTestId('compose-minimize')); });
+    expect(controls.current.windows[0].minimized).toBe(true);
+    await act(async () => { controls.current.openDraft(controls.current.windows[0].snapshot); });
+    fireEvent.change(screen.getByTestId('editor-stub'), { target: { value: '<p>newer words</p>' } }); await tick();
+    const newest = saveLocalDraft.mock.calls.at(-1)[0];
+    expect(newest.payload.html).toBe('<p>newer words</p>');
+    expect(newest.revision).toBeGreaterThan(first.revision);
+    await act(async () => { save.resolve(accepted(first)); }); await tick();
+    expect(screen.getByTestId('editor-stub').value).toBe('<p>newer words</p>');
+    expect(controls.current.windows).toHaveLength(1);
+    expect(controls.current.windows[0].snapshot).toMatchObject({ body: '<p>newer words</p>',
+      _draftRevision: newest.revision, _draftAcceptedRevision: newest.revision });
+    expect(saveLocalDraft.mock.calls.at(-1)[0].payload.html).toBe('<p>newer words</p>');
+  });
   it('waits for newer complete session content before mounting one native-reopen editor', async () => {
     const load = deferred(); const loader = vi.fn(() => load.promise); const persist = vi.fn(); const controls = { current: null };
     render(<HydrationHarness {...{ loader, persist, controls }} />);

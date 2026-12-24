@@ -388,6 +388,7 @@
 - Added: a setting for whether Delete everywhere asks first. It asks until you turn that off.
 - Fixed: Delete everywhere on a Microsoft 365 or Outlook account left the email in Deleted Items. It is now deleted for good.
 - Fixed: while All Inboxes was loading or refreshing, the MailVault onboarding row could show for a moment under the last email loaded so far, then move to its place. It now waits until the list is there.
+- Fixed: words typed right before a compose window was minimized reached the saved draft only once its bubble was opened again. They are saved at once now.
 
 ## [2.28.1] - 2026-12-21
 
