@@ -27,6 +27,7 @@ import { useSearchHighlight } from '../../hooks/useSearchHighlight';
 import { useBodyPrivacy, usePrivacyFrameGate } from '../../hooks/useBodyPrivacy';
 import { useFrameEffect } from '../../hooks/useFrameEffect';
 import { useMailFonts } from '../../hooks/useMailFonts';
+import { useFrameDocument } from '../../hooks/useFrameDocument';
 import { t as tr, useT  } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
@@ -263,6 +264,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
   // follows the message, not the pane it is drawn in. Privacy masking first:
   // it must run on `load` before the highlight.
   useBodyPrivacy(iframeRef, iframeContent, { message: email });
+  useFrameDocument(iframeRef, iframeContent);
   useSearchHighlight(iframeRef, iframeContent);
   useMailFonts(iframeRef);
   useFrameLinks(iframeRef, iframeContent, onFrameClick);

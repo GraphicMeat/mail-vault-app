@@ -19,6 +19,7 @@ import { useCaptureSenderDetails } from '../../hooks/useCaptureSenderDetails';
 import { Private } from '../privacy/Private';
 import { SourceBlocked } from '../privacy/SourceBlocked';
 import { useMailFonts } from '../../hooks/useMailFonts';
+import { useFrameDocument } from '../../hooks/useFrameDocument';
 import { splitQuotedContent } from '../../utils/quoteFolding';
 import { splitSignature, hashSignature } from '../../utils/signatureFolding';
 import { useSettingsStore, isTrackerBlockingActive } from '../../stores/settingsStore';
@@ -165,6 +166,7 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
   // Privacy masking first: it must run on `load` before the search highlight.
   // The loaded body may carry no headers: the row's parties go in too (as ChatBubbleView merges).
   useBodyPrivacy(iframeRef, iframeContent, { message: loadedEmail ? { ...email, ...loadedEmail } : email });
+  useFrameDocument(iframeRef, iframeContent);
   // The thread is a second reader of the same body — including for the search
   // highlight, or a hit opened in thread mode is marked nowhere.
   useSearchHighlight(iframeRef, iframeContent);

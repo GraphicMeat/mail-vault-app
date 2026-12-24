@@ -5,6 +5,7 @@ import { ExternalContentBar } from './ExternalContentBar';
 import { useSettingsStore, isTrackerBlockingActive } from '../../stores/settingsStore';
 import { useBodyPrivacy, usePrivacyFrameGate } from '../../hooks/useBodyPrivacy';
 import { useMailFonts } from '../../hooks/useMailFonts';
+import { useFrameDocument } from '../../hooks/useFrameDocument';
 import { useThemeStore } from '../../stores/themeStore';
 import { useAltBodyRenderer } from './bodyRendererRegistry';
 
@@ -40,6 +41,7 @@ export function EmailPreviewFrame({ html, title, message = null }) {
   const doc = useMemo(() => (scan ? buildEmailPreviewHtml(body, privacyOn, refusalHead(scan)) : ''), [scan, body, privacyOn]);
   // No scripts in here, but same-origin: the parent's masking pass reaches it.
   useBodyPrivacy(frameRef, doc, { message });
+  useFrameDocument(frameRef, doc);
   const fitHeight = (frame) => {
     try {
       const h = frame?.contentDocument?.body?.scrollHeight;

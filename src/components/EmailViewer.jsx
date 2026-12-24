@@ -32,6 +32,7 @@ import { usePrivacySourceBlocked } from '../hooks/usePrivacy';
 import { Private } from './privacy/Private';
 import { SourceBlocked } from './privacy/SourceBlocked';
 import { useMailFonts } from '../hooks/useMailFonts';
+import { useFrameDocument } from '../hooks/useFrameDocument';
 import { MoveToFolderDropdown } from './MoveToFolderDropdown';
 import { SenderInsightsPanel } from './SenderInsightsPanel';
 import { ViewBuilderPanel } from './email/ViewBuilderPanel';
@@ -508,6 +509,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
 
   // Privacy masking first: it must run on `load` before the search highlight.
   useBodyPrivacy(iframeRef, iframeContent, { message: selectedEmail });
+  useFrameDocument(iframeRef, iframeContent);
   // Terms from the open search, painted into the body the results list opened.
   useSearchHighlight(iframeRef, iframeContent);
   // The Google Fonts the mail is written in, from the daemon.

@@ -10,6 +10,7 @@ import { getEmailColors } from '../utils/mailChrome';
 import { useBodyPrivacy, usePrivacyFrameGate } from '../hooks/useBodyPrivacy';
 import { useT } from '../i18n/index.js';
 import { useMailFonts } from '../hooks/useMailFonts';
+import { useFrameDocument } from '../hooks/useFrameDocument';
 import { useAltBodyRenderer } from './email/bodyRendererRegistry';
 
 // The theme the reading pane opens a message in: the email theme setting, or
@@ -86,6 +87,7 @@ export function OriginalFrame({ html, dark, padding = '12px 16px', title, classN
   // so does the one that comes with a new body.
   useEffect(() => (autoSize && frameRef.current ? attachEmailIframeAutoSize(frameRef.current) : undefined), [autoSize, !!Alt, !!srcDoc]);
   useBodyPrivacy(frameRef, srcDoc, { message });
+  useFrameDocument(frameRef, srcDoc);
   if (Alt) {
     // Blitz fetches images itself: an unscanned body is drawn with remote content off (remoteAllowed).
     if (!scan) return null;

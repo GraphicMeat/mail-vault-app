@@ -19,6 +19,7 @@ import { useChatBodyLoader, emailKey } from '../hooks/useChatBodyLoader';
 import { useBodyPrivacy, usePrivacyFrameGate } from '../hooks/useBodyPrivacy';
 import { useFrameEffect } from '../hooks/useFrameEffect';
 import { useMailFonts } from '../hooks/useMailFonts';
+import { useFrameDocument } from '../hooks/useFrameDocument';
 import { resolveEmailLocation, selectionKey, emailScopeKey, inLocalFolder } from '../stores/slices/unifiedHelpers';
 import { isRowArchived } from '../utils/quickActionFacts';
 import {
@@ -609,6 +610,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
   const iframeHtmlContent = iframeContent?.html || '';
   // One ref for both frames (original and cleaned): the hook follows whichever is mounted.
   useBodyPrivacy(iframeRef, iframeHtmlContent, { message: mergedEmail });
+  useFrameDocument(iframeRef, iframeHtmlContent);
   // Blitz draws the very document the iframe gets (the privacy gate included: its
   // pre-pass releases it when privacy is inactive), always light, on a transparent canvas.
   // The alternative renderer fetches images itself: an unscanned body takes the
