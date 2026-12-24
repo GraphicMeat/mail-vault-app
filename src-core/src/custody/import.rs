@@ -247,6 +247,19 @@ fn sort_key(row: &Value, uid: u32) -> i64 {
         .unwrap_or(i64::MIN + i64::from(uid))
 }
 
+/// A legacy row's JSON as every other writer stores it: naming its message
+/// (`row_identity::stored_fields`). The import runs on its own thread, and the
+/// row-identity walk may already have passed the still empty table and marked
+/// it done, so nothing names these rows later.
+fn stored_json(row: &Value, account: &str, mailbox: &str, uid: u32) -> Result<String, String> {
+    let mut row = row.clone();
+    crate::row_identity::stored_fields(&mut row, account, mailbox);
+    if let Some(object) = row.as_object_mut() {
+        object.entry("uid").or_insert_with(|| uid.into());
+    }
+    serde_json::to_string(&row).map_err(|e| e.to_string())
+}
+
 fn import_monolithic_header_cache(
     tx: &Connection,
     path: &Path,
@@ -281,7 +294,7 @@ fn import_monolithic_header_cache(
         for row in value.get("emails").and_then(Value::as_array).into_iter().flatten() {
             let Some(uid) = row.get("uid").and_then(Value::as_u64).and_then(|u| u32::try_from(u).ok()) else { continue };
             let sort_ms = sort_key(row, uid);
-            let wrote = stmt.execute(params![account, mailbox, uid, sort_ms, serde_json::to_string(row).map_err(|e| e.to_string())?])
+            let wrote = stmt.execute(params![account, mailbox, uid, sort_ms, stored_json(row, account, mailbox, uid)?])
                 .map_err(|e| e.to_string())?;
             if wrote > 0 {
                 crate::people::message_addr::index_row(tx, account, mailbox, uid, sort_ms, row)?;
@@ -334,7 +347,8 @@ fn import_header_dir(
         let text = match std::fs::read_to_string(&path) { Ok(v) => v, Err(e) => { errors.push((path, e.to_string())); continue; } };
         let row: Value = match serde_json::from_str(&text) { Ok(v) => v, Err(e) => { errors.push((path, e.to_string())); continue; } };
         let sort_ms = sort_key(&row, uid);
-        match stmt.execute(params![account, mailbox, uid, sort_ms, 0, text]) {
+        let json = match stored_json(&row, account, mailbox, uid) { Ok(v) => v, Err(e) => { errors.push((path, e)); continue; } };
+        match stmt.execute(params![account, mailbox, uid, sort_ms, 0, json]) {
             Ok(n) => {
                 if n > 0 {
                     if let Err(e) = crate::people::message_addr::index_row(tx, account, mailbox, uid, sort_ms, &row) {
@@ -367,7 +381,7 @@ pub fn import_file(conn: &Connection, account_id: &str, mailbox: &str, path: &Pa
                 no_uid += 1;
                 continue;
             };
-            let json = serde_json::to_string(entry).map_err(|e| e.to_string())?;
+            let json = stored_json(entry, account_id, mailbox, uid)?;
             match stmt.execute(params![account_id, mailbox, uid, json]).map_err(|e| e.to_string())? {
                 0 => existing += 1,
                 _ => new += 1,
@@ -492,6 +506,14 @@ mod tests {
         json!({"uid": 11, "source": "local_draft", "flags": ["draft", "seen"], "inReplyTo": "<x@y>", "references": ["<a@b>"]})
     }
 
+    /// The record as the file had it plus exactly the fields that name its message.
+    fn named(mut entry: Value, account: &str, mailbox: &str) -> Value {
+        entry["accountId"] = account.into();
+        entry["mailbox"] = mailbox.into();
+        if entry.get("message_id").is_none() { entry["messageId"] = Value::Null; }
+        entry
+    }
+
     fn write(root: &Path, rel: &str, body: &str) -> PathBuf {
         let p = root.join(rel);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -534,11 +556,49 @@ mod tests {
         let report = import_legacy(&conn, tmp.path());
         assert_eq!(report.errors, vec![]);
         assert_eq!((report.files, report.imported, report.kept_existing, report.skipped_no_uid, report.renamed_caches), (3, 5, 0, 0, 1));
-        assert_eq!(by_uid(&conn, "acct-a", "INBOX"), vec![entry_7(), entry_9(), entry_11()]);
-        assert_eq!(by_uid(&conn, "acct-a", "Projects/2026"), vec![json!({"uid": 3, "source": "local"})]);
-        assert_eq!(by_uid(&conn, "acct-b", "INBOX"), vec![json!({"uid": 7, "source": "local"})]);
+        assert_eq!(by_uid(&conn, "acct-a", "INBOX"), [entry_7(), entry_9(), entry_11()].map(|e| named(e, "acct-a", "INBOX")));
+        assert_eq!(by_uid(&conn, "acct-a", "Projects/2026"), vec![named(json!({"uid": 3, "source": "local"}), "acct-a", "Projects/2026")]);
+        assert_eq!(by_uid(&conn, "acct-b", "INBOX"), vec![named(json!({"uid": 7, "source": "local"}), "acct-b", "INBOX")]);
         assert!(by_uid(&conn, "acct-a", "INBOX").iter().all(|e| e["uid"] != 999), "cur/ was walked");
         assert_eq!(entries::read(&conn, "acct-a", "INBOX/cur").unwrap(), None);
+    }
+
+    /// The walk that names stored rows (`row_identity::migrate`) marks a table
+    /// done for good. On an upgrade it can pass the still empty tables before
+    /// the import has written a row: every imported row names its message anyway.
+    #[test]
+    fn rows_imported_after_the_identity_walk_ended_still_name_their_message() {
+        use crate::row_identity::migrate::{self, Table};
+        let tmp = legacy_vault();
+        let root = tmp.path();
+        write(root, "mailboxes/acct-a/mailboxes.json", &json!({"mailboxes": [{"path": "INBOX"}, {"path": "Sent"}]}).to_string());
+        write(&crate::header_cache::sidecar_dir(root, "acct-a", "INBOX"), "1.json", &json!({"subject": "sidecar"}).to_string());
+        let monolith = format!("email_cache/{}.json", crate::header_cache::cache_base_name("acct-a", "Sent"));
+        write(root, &monolith, &json!({"emails": [{"uid": 2, "subject": "monolith"}]}).to_string());
+        let conn = open(root).unwrap();
+        for table in [Table::HeaderCache, Table::VaultEntries] {
+            while migrate::unit(&conn, table).unwrap().is_some() {}
+            assert_eq!(migrate::cursor(&conn, table).unwrap(), None, "done before the import");
+        }
+
+        assert_eq!(import_legacy(&conn, root).errors, vec![]);
+        for table in [Table::HeaderCache, Table::VaultEntries] {
+            while migrate::unit(&conn, table).unwrap().is_some() {}
+        }
+
+        let header = |mailbox: &str, uid: u32| -> Value {
+            let text: String = conn
+                .query_row("SELECT header_json FROM header_cache WHERE account_id='acct-a' AND mailbox_path=?1 AND uid=?2", params![mailbox, uid], |r| r.get(0))
+                .unwrap();
+            serde_json::from_str(&text).unwrap()
+        };
+        let got = (by_uid(&conn, "acct-a", "Projects/2026"), header("INBOX", 1), header("Sent", 2));
+        let want = (
+            vec![named(json!({"uid": 3, "source": "local"}), "acct-a", "Projects/2026")],
+            named(json!({"uid": 1, "subject": "sidecar"}), "acct-a", "INBOX"),
+            named(json!({"uid": 2, "subject": "monolith"}), "acct-a", "Sent"),
+        );
+        assert_eq!(got, want);
     }
 
     #[test]
@@ -582,7 +642,7 @@ mod tests {
         assert_eq!(newer["probe"], "written by the newer app");
         let report = import_legacy(&conn, tmp.path());
         assert_eq!((report.imported, report.kept_existing), (4, 1));
-        assert_eq!(by_uid(&conn, "acct-a", "INBOX"), vec![newer, entry_9(), entry_11()]);
+        assert_eq!(by_uid(&conn, "acct-a", "INBOX"), vec![newer, named(entry_9(), "acct-a", "INBOX"), named(entry_11(), "acct-a", "INBOX")]);
     }
 
     #[test]
@@ -597,7 +657,7 @@ mod tests {
         assert_eq!(report.errors, vec![]);
         assert_eq!(report.kept_existing, 3, "the rows were already there");
         assert!(!file.exists(), "renamed on the second run");
-        assert_eq!(by_uid(&conn, "acct-a", "INBOX"), vec![entry_7(), entry_9(), entry_11()]);
+        assert_eq!(by_uid(&conn, "acct-a", "INBOX"), [entry_7(), entry_9(), entry_11()].map(|e| named(e, "acct-a", "INBOX")));
     }
 
     #[test]
@@ -789,7 +849,7 @@ mod tests {
         let report = import_legacy(&conn, r);
         assert_eq!(report.errors, vec![]);
         assert_eq!(report.files, 1, "the walk followed the symlink");
-        assert_eq!(by_uid(&conn, "acct-a", "INBOX"), vec![entry_7()]);
+        assert_eq!(by_uid(&conn, "acct-a", "INBOX"), vec![named(entry_7(), "acct-a", "INBOX")]);
     }
 
     #[cfg(unix)]
