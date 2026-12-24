@@ -40,7 +40,8 @@ describe('nightly TestFlight workflow', () => {
   it('runs nightly and by hand, on an image whose Xcode Apple accepts', () => {
     expect(workflow).toMatch(/^ {4}- cron: '\d+ \d+ \* \* \*'/m);
     expect(workflow).toMatch(/^ {2}workflow_dispatch:/m);
-    expect(workflow).toMatch(/runs-on: macos-26$/m);
+    expect(workflow).toContain('options: [macos-26, macos-26-intel]');
+    expect(workflow).toContain("runs-on: ${{ inputs.runner || 'macos-26' }}\n");
   });
 
   it('asks Apple for the app before it compiles anything', () => {
