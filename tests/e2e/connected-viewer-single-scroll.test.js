@@ -98,6 +98,92 @@ async function waitForFrame(ready, timeoutMsg = 'email frame never settled') {
   await browser.pause(800);
 }
 
+/** Click the first visible element at `selector` that holds `text`, once it is there. */
+async function click(selector, text) {
+  await browser.waitUntil(() => browser.execute((at, wanted) => {
+    const hit = [...document.querySelectorAll(at)].find((el) => el.offsetHeight > 0 && (el.textContent || '').includes(wanted));
+    hit?.click();
+    return !!hit;
+  }, selector, text), { timeout: 30_000, interval: 300, timeoutMsg: `${text} not found` });
+}
+
+/** The theme toggled twice, `rounds` times, on the mail scrolled to 600 in the frame at `selector`. */
+async function toggleTwice(selector, { rounds, inside }) {
+  await browser.execute((count, selector) => {
+    window.__THEME_RUN__ = null;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const store = window.__SETTINGS_STORE__;
+    const frame = document.querySelector(selector);
+    const theme = () => frame.contentDocument?.documentElement?.dataset.mvTheme;
+    const build = (text) => text?.match(/script-src 'nonce-[^']+'/)?.[0];
+    const live = () => frame.contentDocument?.querySelector('meta[http-equiv]')?.content;
+    const long = (el) => el.scrollHeight > el.clientHeight + 700;
+    let pane = frame.parentElement;
+    while (pane && !(['auto', 'scroll'].includes(getComputedStyle(pane).overflowY) && long(pane))) pane = pane.parentElement;
+    // No pane around it scrolls: the frame scrolls inside itself, in whichever document it shows.
+    const inside = !pane && long(frame.contentDocument.documentElement);
+    const scroller = () => pane || frame.contentDocument.documentElement;
+    let writes = 0;
+    let onWrite = () => {};
+    const seen = new MutationObserver((records) => { writes += records.length; onWrite(); });
+    seen.observe(frame, { attributes: true, attributeFilter: ['srcdoc'] });
+    const change = (to) => new Promise((resolve) => {
+      onWrite = resolve;
+      store.setState({ emailViewerTheme: to });
+    });
+    const settled = async (ms) => {
+      const end = performance.now() + ms;
+      while (performance.now() < end) {
+        if (live() === build(frame.getAttribute('srcdoc')) && frame.contentDocument.readyState === 'complete') return true;
+        await sleep(10);
+      }
+      return false;
+    };
+    (async () => {
+      const out = { inside, pairs: 0, wrong: [], moved: [], again: 0, sameFrame: true };
+      await change(theme() === 'dark' ? 'light' : 'dark');
+      await settled(3000);
+      await sleep(300);
+      scroller().scrollTop = 600;
+      out.start = scroller().scrollTop;
+      const gaps = [0, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30];
+      for (let i = 0; i < count; i++) {
+        const last = theme();
+        writes = 0;
+        await change(last === 'dark' ? 'light' : 'dark');
+        await sleep(gaps[i % gaps.length]);
+        await change(last);
+        if (writes === 2) out.pairs++;
+        const ok = await settled(2000);
+        await sleep(60);
+        if (!ok || theme() !== last || !frame.contentDocument.body.innerText.includes('Pabaiga')) {
+          out.wrong.push({ i, gap: gaps[i % gaps.length], want: last, got: theme() || 'blank' });
+          // Start the next pair from a settled document.
+          await change(last === 'dark' ? 'light' : 'dark');
+          await settled(3000);
+        }
+        if (writes > 2) out.again++;
+        if (Math.abs(scroller().scrollTop - 600) > 1) { out.moved.push({ i, top: scroller().scrollTop }); scroller().scrollTop = 600; }
+        out.sameFrame &&= document.querySelector(selector) === frame;
+      }
+      seen.disconnect();
+      store.setState({ emailViewerTheme: 'system' });
+      return out;
+    })().then((out) => { window.__THEME_RUN__ = out; }, (e) => { window.__THEME_RUN__ = { failed: String(e?.stack || e) }; });
+  }, rounds, selector);
+  await browser.waitUntil(() => browser.execute(() => !!window.__THEME_RUN__), { timeout: 300_000, interval: 500, timeoutMsg: 'theme run never ended' });
+  const run = await browser.execute(() => window.__THEME_RUN__);
+  console.log('[theme run]', JSON.stringify(run));
+  expect(run.failed).toBe(undefined);
+  // Controls: the reader was scrolled, and every round really wrote two documents.
+  expect(run.start).toBe(600);
+  expect(run.inside).toBe(inside);
+  expect(run.pairs).toBe(rounds);
+  expect(run.sameFrame).toBe(true);
+  expect(run.wrong).toEqual([]);
+  expect(run.moved).toEqual([]);
+}
+
 describe('Connected viewer single scroll view', function () {
   this.timeout(90_000);
 
@@ -154,76 +240,35 @@ describe('Connected viewer single scroll view', function () {
   // timed from the first one itself, as the window is a few ms wide. Read from the live document: the
   // attribute holds the last one either way.
   it('ends on the last of two quick theme changes, where the reader had scrolled to', async function () {
-    const rounds = 120;
     await showBody(`<div>${'<p>Eilute ilgame laiske.</p>'.repeat(150)}<p>Pabaiga</p></div>`);
     await browser.waitUntil(() => browser.execute(() => !!document.querySelector('iframe[sandbox]')
       ?.contentDocument?.body?.innerText.includes('Pabaiga')), { timeout: 10_000, timeoutMsg: 'long body never rendered' });
     await browser.pause(800);
-    await browser.execute((count) => {
-      window.__THEME_RUN__ = null;
-      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      const store = window.__SETTINGS_STORE__;
-      const frame = document.querySelector('iframe[sandbox]');
-      const theme = () => frame.contentDocument?.documentElement?.dataset.mvTheme;
-      const build = (text) => text?.match(/script-src 'nonce-[^']+'/)?.[0];
-      const live = () => frame.contentDocument?.querySelector('meta[http-equiv]')?.content;
-      let pane = frame.parentElement;
-      while (pane && !(['auto', 'scroll'].includes(getComputedStyle(pane).overflowY) && pane.scrollHeight > pane.clientHeight + 700)) pane = pane.parentElement;
-      let writes = 0;
-      let onWrite = () => {};
-      const seen = new MutationObserver((records) => { writes += records.length; onWrite(); });
-      seen.observe(frame, { attributes: true, attributeFilter: ['srcdoc'] });
-      const change = (to) => new Promise((resolve) => {
-        onWrite = resolve;
-        store.setState({ emailViewerTheme: to });
-      });
-      const settled = async (ms) => {
-        const end = performance.now() + ms;
-        while (performance.now() < end) {
-          if (live() === build(frame.getAttribute('srcdoc')) && frame.contentDocument.readyState === 'complete') return true;
-          await sleep(10);
-        }
-        return false;
-      };
-      (async () => {
-        const out = { pairs: 0, wrong: [], moved: [], again: 0, sameFrame: true };
-        await change(theme() === 'dark' ? 'light' : 'dark');
-        await settled(3000);
-        await sleep(300);
-        pane.scrollTop = 600;
-        const gaps = [0, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30];
-        for (let i = 0; i < count; i++) {
-          const last = theme();
-          writes = 0;
-          await change(last === 'dark' ? 'light' : 'dark');
-          await sleep(gaps[i % gaps.length]);
-          await change(last);
-          if (writes === 2) out.pairs++;
-          const ok = await settled(2000);
-          await sleep(60);
-          if (!ok || theme() !== last || !frame.contentDocument.body.innerText.includes('Pabaiga')) {
-            out.wrong.push({ i, gap: gaps[i % gaps.length], want: last, got: theme() || 'blank' });
-            // Start the next pair from a settled document.
-            await change(last === 'dark' ? 'light' : 'dark');
-            await settled(3000);
-          }
-          if (writes > 2) out.again++;
-          if (Math.abs(pane.scrollTop - 600) > 1) { out.moved.push({ i, top: pane.scrollTop }); pane.scrollTop = 600; }
-          out.sameFrame &&= document.querySelector('iframe[sandbox]') === frame;
-        }
-        seen.disconnect();
-        store.setState({ emailViewerTheme: 'system' });
-        return out;
-      })().then((out) => { window.__THEME_RUN__ = out; }, (e) => { window.__THEME_RUN__ = { failed: String(e?.stack || e) }; });
-    }, rounds);
-    await browser.waitUntil(() => browser.execute(() => !!window.__THEME_RUN__), { timeout: 300_000, interval: 500, timeoutMsg: 'theme run never ended' });
-    const run = await browser.execute(() => window.__THEME_RUN__);
-    console.log('[theme run]', JSON.stringify(run));
-    expect(run.failed).toBe(undefined);
-    // Control: every round really wrote two documents.
-    expect(run.pairs).toBe(rounds);
-    expect(run.sameFrame).toBe(true);
-    expect(run.wrong).toEqual([]);
-    expect(run.moved).toEqual([]);
+    await toggleTwice('iframe[sandbox]', { rounds: 120, inside: false });
+  }).timeout(330_000);
+
+  // The full view's frame is as tall as its window and scrolls inside itself: each new document
+  // starts at the top, and has to be put back where the reader was.
+  it('keeps the place in the full view, which scrolls inside its frame, over two quick theme changes', async function () {
+    await browser.execute(() => {
+      window.__FULL_MAIL__ = window.__MAIL_STORE__.getState().selectedEmail;
+      window.__SETTINGS_STORE__.setState({ viewStyle: 'chat' });
+    });
+    await click('[data-testid="sender-row"]', 'Quoting Sender');
+    await click('.chat-content-column [role="row"], .chat-content-column [role="button"]:not([data-testid="sender-row"])', HTML_QUOTED_SUBJECT);
+    await browser.waitUntil(() => browser.execute(() => {
+      const bubble = [...document.querySelectorAll('[role="group"]')].find((el) => el.querySelector('iframe'));
+      bubble?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      return !!bubble;
+    }), { timeout: 30_000, interval: 300, timeoutMsg: 'no bubble to open' });
+    await browser.waitUntil(() => browser.execute(() => !!document.querySelector('[role="dialog"] iframe')?.contentDocument?.body?.innerText.trim()),
+      { timeout: 30_000, timeoutMsg: 'the full view never drew its mail' });
+    await browser.execute((html) => {
+      window.__MAIL_STORE__.setState({ selectedEmail: { ...window.__FULL_MAIL__, html } });
+    }, `<div>${'<p>Eilute ilgame laiske.</p>'.repeat(150)}<p>Pabaiga</p></div>`);
+    await browser.waitUntil(() => browser.execute(() => !!document.querySelector('[role="dialog"] iframe')
+      ?.contentDocument?.body?.innerText.includes('Pabaiga')), { timeout: 10_000, timeoutMsg: 'long body never rendered' });
+    await browser.pause(800);
+    await toggleTwice('[role="dialog"] iframe', { rounds: 120, inside: true });
   }).timeout(330_000);
 });

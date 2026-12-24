@@ -610,7 +610,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
   const iframeHtmlContent = iframeContent?.html || '';
   // One ref for both frames (original and cleaned): the hook follows whichever is mounted.
   useBodyPrivacy(iframeRef, iframeHtmlContent, { message: mergedEmail });
-  useFrameDocument(iframeRef, iframeHtmlContent);
+  useFrameDocument(iframeRef, iframeHtmlContent, chatScopeKey);
   // Blitz draws the very document the iframe gets (the privacy gate included: its
   // pre-pass releases it when privacy is inactive), always light, on a transparent canvas.
   // The alternative renderer fetches images itself: an unscanned body takes the

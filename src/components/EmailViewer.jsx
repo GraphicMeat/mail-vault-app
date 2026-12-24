@@ -509,7 +509,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
 
   // Privacy masking first: it must run on `load` before the search highlight.
   useBodyPrivacy(iframeRef, iframeContent, { message: selectedEmail });
-  useFrameDocument(iframeRef, iframeContent);
+  useFrameDocument(iframeRef, iframeContent, scopeKey);
   // Terms from the open search, painted into the body the results list opened.
   useSearchHighlight(iframeRef, iframeContent);
   // The Google Fonts the mail is written in, from the daemon.

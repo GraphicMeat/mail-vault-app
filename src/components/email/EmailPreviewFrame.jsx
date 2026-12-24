@@ -41,7 +41,7 @@ export function EmailPreviewFrame({ html, title, message = null }) {
   const doc = useMemo(() => (scan ? buildEmailPreviewHtml(body, privacyOn, refusalHead(scan)) : ''), [scan, body, privacyOn]);
   // No scripts in here, but same-origin: the parent's masking pass reaches it.
   useBodyPrivacy(frameRef, doc, { message });
-  useFrameDocument(frameRef, doc);
+  useFrameDocument(frameRef, doc, html);
   const fitHeight = (frame) => {
     try {
       const h = frame?.contentDocument?.body?.scrollHeight;

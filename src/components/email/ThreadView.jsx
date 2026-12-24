@@ -166,7 +166,7 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
   // Privacy masking first: it must run on `load` before the search highlight.
   // The loaded body may carry no headers: the row's parties go in too (as ChatBubbleView merges).
   useBodyPrivacy(iframeRef, iframeContent, { message: loadedEmail ? { ...email, ...loadedEmail } : email });
-  useFrameDocument(iframeRef, iframeContent);
+  useFrameDocument(iframeRef, iframeContent, scopeKey);
   // The thread is a second reader of the same body — including for the search
   // highlight, or a hit opened in thread mode is marked nowhere.
   useSearchHighlight(iframeRef, iframeContent);

@@ -264,7 +264,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
   // follows the message, not the pane it is drawn in. Privacy masking first:
   // it must run on `load` before the highlight.
   useBodyPrivacy(iframeRef, iframeContent, { message: email });
-  useFrameDocument(iframeRef, iframeContent);
+  useFrameDocument(iframeRef, iframeContent, fullKey);
   useSearchHighlight(iframeRef, iframeContent);
   useMailFonts(iframeRef);
   useFrameLinks(iframeRef, iframeContent, onFrameClick);

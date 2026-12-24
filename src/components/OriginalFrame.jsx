@@ -87,7 +87,7 @@ export function OriginalFrame({ html, dark, padding = '12px 16px', title, classN
   // so does the one that comes with a new body.
   useEffect(() => (autoSize && frameRef.current ? attachEmailIframeAutoSize(frameRef.current) : undefined), [autoSize, !!Alt, !!srcDoc]);
   useBodyPrivacy(frameRef, srcDoc, { message });
-  useFrameDocument(frameRef, srcDoc);
+  useFrameDocument(frameRef, srcDoc, html);
   if (Alt) {
     // Blitz fetches images itself: an unscanned body is drawn with remote content off (remoteAllowed).
     if (!scan) return null;

@@ -76,11 +76,30 @@ it('gives up on a frame that takes no document', () => {
   expect(mail.writes).toBeLessThan(10);
 });
 
+it('opens another mail in the same frame at its top, and a rebuild of one where it was', () => {
+  const mail = (html, dark = false) => <OriginalFrame html={html} dark={dark} title="t" />;
+  const view = render(mail('<p>One</p>'));
+  let live = null;
+  const own = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentDocument');
+  Object.defineProperty(HTMLIFrameElement.prototype, 'contentDocument', { configurable: true, get: () => live });
+  const show = (next) => {
+    if (next) view.rerender(next);
+    live = parse(document.querySelector('iframe').getAttribute('srcdoc'));
+    fireEvent.load(document.querySelector('iframe'));
+    return live.documentElement;
+  };
+  try {
+    show().scrollTop = 240;
+    expect(show(mail('<p>One</p>', true)).scrollTop).toBe(240);
+    expect(show(mail('<p>Two</p>', true)).scrollTop).toBe(0);
+  } finally { Object.defineProperty(HTMLIFrameElement.prototype, 'contentDocument', own); }
+});
+
 it('every reader that writes srcdoc into a frame of its own checks it', () => {
   for (const file of ['EmailViewer', 'OriginalFrame', 'ChatBubbleView', 'email/ThreadView', 'email/FullViewEmailModal', 'email/EmailPreviewFrame']) {
     const source = readFileSync(`src/components/${file}.jsx`, 'utf8');
     const docs = new Set([...source.matchAll(/<iframe\n[\s\S]*?srcDoc=\{(\w+)\}/g)].map((m) => m[1]));
     expect(docs.size, file).toBeGreaterThan(0);
-    for (const doc of docs) expect(source, file).toMatch(new RegExp(`useFrameDocument\\(\\w+, ${doc}\\)`));
+    for (const doc of docs) expect(source, file).toMatch(new RegExp(`useFrameDocument\\(\\w+, ${doc}, \\w+\\)`));
   }
 });

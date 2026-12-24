@@ -407,6 +407,7 @@
 - Fixed: typing in an account's Group field and then clicking the X on its group made an empty group of what was typed, and the X did nothing.
 - Fixed: removing a recipient with its X while typing another one turned the half-typed text into a recipient. It stays in the field.
 - Fixed: at the narrowest window width on macOS, the window's buttons covered the menu and back buttons of the toolbar, and the title of a new email.
+- Fixed: changing the theme or link safety while an email was open in full view or in a chat bubble threw it back to its top. It now stays where you had scrolled to.
 - Fixed: what you type in a new email stays in the field you are in. A reply took the cursor to its text while it opened, a dialog that closed or a picture still being added could take it from another field.
 
 ## [2.28.1] - 2026-12-21
