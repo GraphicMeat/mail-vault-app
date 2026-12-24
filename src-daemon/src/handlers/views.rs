@@ -1255,7 +1255,7 @@ async fn gmail_ids(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, ui
 }
 
 /// Which of `uids` the IMAP server lists in `mailbox` now, in which generation.
-async fn listed_on_server(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uids: &[u32]) -> Result<(Option<u32>, Vec<crate::imap::abd_cmds::ListedRow>), String> {
+pub(crate) async fn listed_on_server(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uids: &[u32]) -> Result<(Option<u32>, Vec<crate::imap::abd_cmds::ListedRow>), String> {
     let config = crate::oauth_tokens::resolve(state, account_id, crate::oauth_tokens::Read::Quiet).await?;
     if config.transport() != mailvault_core::imap::Transport::Imap {
         return Err("not an IMAP account".into());

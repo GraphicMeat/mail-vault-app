@@ -1,7 +1,7 @@
 use mailvault_core::bulk::{Action, FrozenIntent, Group, Scope};
 use mailvault_core::bulk_worker::{
     self, ArchiveOutcome, CopyProof, Identity, Ports, StoredProof, Workflow,
-    PurgeTarget,PurgeProof,PurgeEffect,PurgeMirror,
+    KeptTwin,PurgeTarget,PurgeProof,PurgeEffect,PurgeMirror,
 };
 use serde_json::{json, Value};
 use std::{
@@ -38,6 +38,7 @@ struct Fake {
     purge_local_conflict: bool,
     purge_prepare_error: Option<&'static str>,
     purge_server_gone: bool,
+    kept_twins: Vec<KeptTwin>,
     prepared_override: Option<bulk_worker::Prepared>,
 }
 impl Ports for Fake {
@@ -209,6 +210,7 @@ impl Ports for Fake {
         self.trace.push(json!({"effect":"vault-delete","accountId":t.account_id,"mailbox":t.mailbox,"uids":[t.uid]}));
         if self.fail_stage==Some("local") {Err("local IO".into())} else {Ok(PurgeEffect::Complete)}
     }
+    fn take_kept_twins(&mut self)->Vec<KeptTwin> {self.kept_twins.clone()}
     async fn purge_mirror(&mut self,t:&PurgeTarget)->Result<PurgeMirror,String> {
         self.trace.push(json!({"effect":"mirror-purge","email":"me@mock.test","mailbox":t.mailbox,"uids":[t.uid]}));
         Ok(PurgeMirror{outcome:PurgeEffect::Complete,removed:1,issue:None})
@@ -346,6 +348,20 @@ async fn purge_server_failure_and_local_conflict_never_reach_mirror() {
 /// Every checkpoint is what the progress window shows. A delete that was sent
 /// and not answered yet is in progress, not failed: the window said "4 email(s)
 /// failed" in the middle of a run that removed all of them.
+/// Two of the run's messages may each have found the same unproved copy: one copy stayed.
+#[tokio::test]
+async fn a_copy_two_messages_left_is_kept_once() {
+    let hint=|uid:u32|json!({"accountId":"acc1","mailbox":"INBOX","uid":uid,"messageIdPresent":true,"messageId":format!("{uid}@test"),
+        "nativeIdentity":{"accountId":"acc1","mailbox":"INBOX","uidValidity":1,"originHash":"fake-origin"}});
+    let scope:Scope=serde_json::from_value(json!({"accountId":"acc1","mailbox":"INBOX","keys":[1,2],"targetHints":[hint(1),hint(2)]})).unwrap();
+    let mut w=Workflow::new(FrozenIntent::freeze(Action::DeleteEverywhere,scope,&["acc1".into()],&[]));
+    let twin=|uid|KeptTwin{mailbox:"[Gmail]/All Mail".into(),uid};
+    let mut f=Fake{kept_twins:vec![twin(7),twin(8)],..Default::default()};
+    run(&mut w,&mut f).await.unwrap();
+    assert_eq!(w.purge_targets.iter().map(|t|t.kept_twins.len()).collect::<Vec<_>>(),[2,2]);
+    assert_eq!(json!(w.purge_result)["copiesKept"],json!(2));
+}
+
 #[tokio::test]
 async fn a_clean_purge_never_shows_a_failure_while_it_runs() {
     let mut w=purge_work();

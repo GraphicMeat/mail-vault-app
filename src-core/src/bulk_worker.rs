@@ -162,6 +162,10 @@ pub struct PurgeCounts {
     /// Gone from the server, local copy kept: its bytes could not be proved.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub kept_local: usize,
+    /// Copies in other folders that stayed since nothing proved them to be a
+    /// deleted message (`PurgeTarget::kept_twins`), each counted once.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub copies_kept: usize,
     pub queued_backup: usize,
     pub needs_resync: usize,
 }
@@ -215,6 +219,17 @@ pub struct PurgeTarget {
     // (`bulk::Pending::parse`), which would refuse every bulk start after it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub already_gone: bool,
+    /// Possible vault copies of the message in the account's other folders that
+    /// the local step left, since nothing proved them. Written only when set,
+    /// as `already_gone` is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_twins: Vec<KeptTwin>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct KeptTwin {
+    pub mailbox: String,
+    pub uid: u32,
 }
 impl PurgeTarget {
     pub fn group(&self) -> Group {
@@ -272,7 +287,7 @@ impl Workflow {
             crate::bulk::group_targets(intent.scope()).groups.into_iter().flat_map(|g| {
                 g.uids.into_iter().map(move |uid| PurgeTarget {account_id:g.account_id.clone(),mailbox:g.mailbox.clone(),uid,
                     proof:None,server:PurgeEffect::Pending,local:PurgeEffect::Pending,mirror:PurgeEffect::Pending,mirror_removed:0,mirror_issue:None,
-                    refused:false,skipped:false,needs_resync:false,last_error:None,already_gone:false})
+                    refused:false,skipped:false,needs_resync:false,last_error:None,already_gone:false,kept_twins:vec![]})
             }).collect()
         } else { vec![] };
         Self {
@@ -475,6 +490,8 @@ pub trait Ports {
         answers
     }
     async fn purge_local(&mut self, _target: &PurgeTarget) -> Result<PurgeEffect,String> { Err("errors.bulkUnsupported".into()) }
+    /// The possible copies the last `purge_local` left, handed over once.
+    fn take_kept_twins(&mut self) -> Vec<KeptTwin> { vec![] }
     async fn purge_mirror(&mut self, _target: &PurgeTarget) -> Result<PurgeMirror,String> { Err("errors.bulkUnsupported".into()) }
 }
 fn exact(asked: &[u32], proof: &[u32]) -> Vec<u32> {
@@ -488,6 +505,7 @@ fn exact(asked: &[u32], proof: &[u32]) -> Vec<u32> {
 fn purge_counts(w: &mut Workflow) {
     let mut result = PurgeCounts::default();
     let mut resync = HashSet::new();
+    let mut kept = HashSet::new();
     // Sent and not answered yet: in progress while the server phase runs, and a
     // failure only once that phase is over and no answer ever came (a resume).
     let sending = w.phase == "delete";
@@ -499,7 +517,9 @@ fn purge_counts(w: &mut Workflow) {
         else if t.refused || t.server == PurgeEffect::Failed || (t.server == PurgeEffect::Attempted && !sending) || t.local == PurgeEffect::Conflict { result.failed += 1; }
         if t.mirror == PurgeEffect::Queued { result.queued_backup += 1; }
         if t.needs_resync { resync.insert((&t.account_id,&t.mailbox)); }
+        kept.extend(t.kept_twins.iter().map(|twin|(&t.account_id,twin)));
     }
+    result.copies_kept = kept.len();
     result.needs_resync = resync.len();
     w.errors = result.failed;
     w.purge_result = Some(result);
@@ -610,6 +630,7 @@ async fn run_purge(p: &mut impl Ports,w: &mut Workflow,cancel: Arc<AtomicBool>,r
             Ok(PurgeEffect::Conflict) => w.purge_targets[i].local = PurgeEffect::Conflict,
             Ok(_) | Err(_) => w.purge_targets[i].local = PurgeEffect::Failed,
         }
+        w.purge_targets[i].kept_twins = p.take_kept_twins();
         purge_checkpoint(p,w).await?;
     }
     w.phase = "backup".into();

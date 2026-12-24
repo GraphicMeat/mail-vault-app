@@ -10,7 +10,7 @@ use mailvault_core::{
     bulk::{FrozenIntent, Group, Mailbox, Scope},
     bulk_worker::{
         self, ArchiveOutcome, CopyProof, Identity, Ports, Selected, StoredProof, Workflow,
-        PurgeTarget, PurgeProof, PurgeEffect, PurgeMirror, Prepared,
+        KeptTwin, PurgeTarget, PurgeProof, PurgeEffect, PurgeMirror, Prepared,
     },
 };
 use mailvault_core::imap::Transport;
@@ -270,7 +270,16 @@ struct PurgeReads {
     /// A failed read is kept too: each of its targets refuses with it, and a
     /// failed read is never an absent uid.
     live:HashMap<(String,String),Result<LiveFolder,String>>,
+    /// Gmail's id of each target with a possible vault copy, and of those
+    /// copies, read before anything was deleted (`read_gmail_ids`).
+    gmail:GmailIds,
+    /// The copies the last `purge_local` left (`Ports::take_kept_twins`).
+    kept:Vec<KeptTwin>,
 }
+/// What Gmail said of an (account, mailbox, uid): its X-GM-MSGID, or `None`
+/// when it lists no such uid. One that is not here could not be asked, or its
+/// folder is of another generation than the vault's files.
+type GmailIds=HashMap<(String,String,u32),Option<u64>>;
 const READ_RETRY_WAITS:[std::time::Duration;2]=[std::time::Duration::from_secs(1),std::time::Duration::from_secs(4)];
 /// A failure of the connection rather than of the account or the request.
 fn read_may_pass(error:&str)->bool {
@@ -940,8 +949,10 @@ impl Ports for MailPorts {
             ((group.account_id,group.mailbox),result)
         }).collect()).await?;
         self.inventories=inventories;
+        self.reads.gmail=self.read_gmail_ids(targets).await;
         Ok(())
     }
+    fn take_kept_twins(&mut self)->Vec<KeptTwin> { std::mem::take(&mut self.reads.kept) }
     async fn purge_prepare(&mut self,t:&PurgeTarget,hint:&mailvault_core::bulk::TargetHint)->Result<Prepared,String> {
         let prepared=self.prepare_target(t,hint).await;
         // Nothing left to delete: no server copy and no file. A view or search
@@ -1066,14 +1077,65 @@ impl MailPorts {
     /// lookup (`vault_flags::apply_to_twins`), each removed only when its bytes
     /// are the bytes the purge proved (`StoredProof`). A Trash copy is not a
     /// label twin, and a twin the run targets itself is left to its own purge.
-    /// Best effort: a twin that cannot be looked up or proved stays.
-    async fn purge_twins(&self,t:&PurgeTarget) {
+    /// Gmail's own ids come first (`twin_verdict`): bytes alone cannot tell a
+    /// message from one sent again byte for byte.
+    /// Best effort: a twin that cannot be looked up or proved stays, and one
+    /// with a file here is told as kept (`take_kept_twins`).
+    async fn purge_twins(&mut self,t:&PurgeTarget) {
         let Some(PurgeProof::Server{stored,..})=&t.proof else { return };
         if t.server!=PurgeEffect::Complete { return; }
         // A target held only as a header row has no bytes to prove a twin by.
         let sha=stored.as_ref().map(|stored|stored.sha256.clone());
-        let (state,target,targets)=(self.state.clone(),t.clone(),self.reads.targets.clone());
-        let _=self.blocking(move||purge_local_twins(&state,&target,sha.as_deref(),&targets)).await;
+        let (state,target,targets,ids)=(self.state.clone(),t.clone(),self.reads.targets.clone(),std::mem::take(&mut self.reads.gmail));
+        if let Ok((ids,kept))=self.blocking(move||{let kept=purge_local_twins(&state,&target,sha.as_deref(),&targets,&ids);(ids,kept)}).await {
+            self.reads.gmail=ids;
+            self.reads.kept=kept;
+        }
+    }
+    /// Gmail's ids for every target the server is to be proved for that has a
+    /// possible copy in the vault, and for those copies. Asked before any
+    /// delete: afterwards the message, and its id with it, is gone.
+    async fn read_gmail_ids(&self,targets:&[PurgeTarget])->GmailIds {
+        let mut groups:std::collections::BTreeMap<(String,String),Vec<u32>>=Default::default();
+        for t in targets.iter().filter(|t|!t.refused&&!t.skipped&&!t.local_only()) {
+            groups.entry((t.account_id.clone(),t.mailbox.clone())).or_default().push(t.uid);
+        }
+        let (state,own)=(self.state.clone(),self.reads.targets.clone());
+        let ask=self.blocking(move||{
+            let mut ask:std::collections::BTreeMap<(String,String),std::collections::BTreeSet<u32>>=Default::default();
+            let Ok(root)=common::vault_root(&state) else {return ask;};
+            for ((account,mailbox),uids) in groups {
+                for (of,folder,uid) in label_twins(&state,&account,&mailbox,&uids,&own) {
+                    // A header row alone has no file to remove, so nothing to prove.
+                    if state.vault_registry.resolve(&root,&account,&folder,uid)==Some(None) {continue;}
+                    ask.entry((account.clone(),mailbox.clone())).or_default().insert(of);
+                    ask.entry((account.clone(),folder)).or_default().insert(uid);
+                }
+            }
+            ask
+        }).await.unwrap_or_default();
+        let mut out=GmailIds::new();
+        for ((account,mailbox),uids) in ask {
+            let uids:Vec<u32>=uids.into_iter().collect();
+            for page in uids.chunks(500) {
+                let (generation,rows)=match crate::handlers::views::listed_on_server(&self.state,&account,&mailbox,page).await {
+                    Ok(listed)=>listed,
+                    Err(error)=>{tracing::info!("bulk purge: Gmail's ids in {mailbox} were not read: {error}");break;}
+                };
+                let (state,at)=(self.state.clone(),(account.clone(),mailbox.clone()));
+                if !self.blocking(move||is_vault_generation(&state,&at.0,&at.1,generation)).await.unwrap_or(false) {break;}
+                let listed:HashMap<u32,Option<u64>>=rows.into_iter().map(|row|(row.uid,row.gm_msgid)).collect();
+                for uid in page {
+                    match listed.get(uid) {
+                        None=>{out.insert((account.clone(),mailbox.clone(),*uid),None);}
+                        Some(Some(id))=>{out.insert((account.clone(),mailbox.clone(),*uid),Some(*id));}
+                        // Listed without an id: not told what it is.
+                        Some(None)=>{}
+                    }
+                }
+            }
+        }
+        out
     }
     async fn purge_local_copy(&mut self,t:&PurgeTarget)->Result<PurgeEffect,String> {
         if let Some(PurgeProof::Server{origin,email,..})=&t.proof {
@@ -1360,40 +1422,89 @@ fn forget_local_uid(state:&Arc<DaemonState>,c:&rusqlite::Connection,account_id:&
     }
     Ok(())
 }
-/// `MailPorts::purge_twins`' blocking half. Returns how many twin copies went.
-fn purge_local_twins(state:&Arc<DaemonState>,t:&PurgeTarget,sha256:Option<&str>,targets:&HashSet<(String,String,u32)>)->usize {
+/// Whether uids the server listed in `generation` are the vault's uids there:
+/// its folder's stamp, else the header cache's, names no other one.
+fn is_vault_generation(state:&Arc<DaemonState>,account_id:&str,mailbox:&str,generation:Option<u32>)->bool {
+    let Ok(root)=common::vault_root(state) else {return false;};
+    let stamp=mailvault_core::maildir::read_generation(&mailvault_core::message_store::mailbox_dir(&root,account_id,mailbox));
+    let known=stamp.or_else(||crate::custody::with_conn(state,|c|mailvault_core::custody::cache::native_identity(c,account_id,mailbox)).ok().flatten().and_then(|i|i.uid_validity));
+    known.is_none_or(|known|generation==Some(known))
+}
+/// The Gmail label twins of `uids` in `mailbox`: `(uid, folder, twin uid)` for
+/// each row of another folder with the same Message-ID, but for Trash and the
+/// messages the run targets itself. None on an account without labels.
+fn label_twins(state:&Arc<DaemonState>,account_id:&str,mailbox:&str,uids:&[u32],targets:&HashSet<(String,String,u32)>)->Vec<(u32,String,u32)> {
     use mailvault_core::search_index::text::{mailboxes_from_vault_dirs,vault_dir_name};
-    if !crate::handlers::vault_flags::shares_flags_across_folders(state,&t.account_id) { return 0; }
-    let mid=match crate::search_index::known_message_ids(&state.search_index,&t.account_id,&t.mailbox,&[t.uid]) {
-        Ok(ids)=>ids.get(&t.uid).cloned().flatten().filter(|id|!id.trim().is_empty()),
-        Err(e)=>{tracing::info!("bulk purge: twins of uid {} in {} not looked up: {e}",t.uid,t.mailbox);return 0;}
+    if !crate::handlers::vault_flags::shares_flags_across_folders(state,account_id) { return vec![]; }
+    let found=crate::search_index::known_message_ids(&state.search_index,account_id,mailbox,uids).and_then(|ids| {
+        let mut of:HashMap<String,Vec<u32>>=HashMap::new();
+        for (uid,id) in ids { if let Some(id)=id.filter(|id|!id.trim().is_empty()) { of.entry(id).or_default().push(uid); } }
+        let mids:Vec<String>=of.keys().cloned().collect();
+        if mids.is_empty() { return Ok((of,vec![])); }
+        crate::search_index::message_id_twins(&state.search_index,account_id,&vault_dir_name(mailbox),&mids).map(|twins|(of,twins))
+    });
+    let (of,twins)=match found {
+        Ok(found)=>found,
+        Err(e)=>{tracing::info!("bulk purge: twins in {mailbox} not looked up: {e}");return vec![];}
     };
-    let Some(mid)=mid else { return 0 };
-    let twins=match crate::search_index::message_id_twins(&state.search_index,&t.account_id,&vault_dir_name(&t.mailbox),&[mid]) {
-        Ok(twins)=>twins,
-        Err(e)=>{tracing::info!("bulk purge: twins of uid {} in {} not looked up: {e}",t.uid,t.mailbox);return 0;}
-    };
-    if twins.is_empty() { return 0; }
+    if twins.is_empty() { return vec![]; }
     let dirs:Vec<String>=twins.iter().map(|(dir,_,_)|dir.clone()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
-    let folder_of:HashMap<String,String>=dirs.iter().cloned().zip(mailboxes_from_vault_dirs(&dirs,&crate::handlers::vault_flags::known_mailboxes(state,&t.account_id))).collect();
-    let trash=trash_folders(state,&t.account_id);
-    let mut removed=0;
-    for (dir,uid,_) in &twins {
-        let folder=&folder_of[dir];
-        if folder.eq_ignore_ascii_case(&t.mailbox) || trash.iter().any(|f|f.eq_ignore_ascii_case(folder))
-            || targets.contains(&(t.account_id.clone(),folder.clone(),*uid)) { continue; }
-        match remove_proved_twin(state,&t.account_id,folder,*uid,sha256) {
-            Ok(true)=>{
+    let folder_of:HashMap<String,String>=dirs.iter().cloned().zip(mailboxes_from_vault_dirs(&dirs,&crate::handlers::vault_flags::known_mailboxes(state,account_id))).collect();
+    let trash=trash_folders(state,account_id);
+    twins.into_iter().filter_map(|(dir,uid,mid)|Some((folder_of.get(&dir)?.clone(),uid,mid)))
+        .filter(|(folder,uid,_)|!folder.eq_ignore_ascii_case(mailbox) && !trash.iter().any(|f|f.eq_ignore_ascii_case(folder))
+            && !targets.contains(&(account_id.to_string(),folder.clone(),*uid)))
+        .flat_map(|(folder,uid,mid)|of.get(&mid).into_iter().flatten().map(move|one|(*one,folder.clone(),uid)).collect::<Vec<_>>())
+        .collect()
+}
+/// What Gmail's ids say of a vault copy found by its Message-ID.
+#[derive(Clone,Copy,PartialEq)]
+enum TwinVerdict {
+    /// One id: the purged message.
+    Same,
+    /// Two ids: two messages, whatever their bytes say.
+    Other,
+    /// Gmail no longer lists the copy, so no id says what it was: its bytes
+    /// may, if there is a body to go by.
+    Bytes,
+    /// Still listed, or not asked, with no id to compare: nothing proves it.
+    Unknown,
+}
+fn twin_verdict(ids:&GmailIds,target:(&str,&str,u32),twin:(&str,&str,u32))->TwinVerdict {
+    let of=|(account,mailbox,uid):(&str,&str,u32)|ids.get(&(account.to_string(),mailbox.to_string(),uid)).copied();
+    match (of(target),of(twin)) {
+        (Some(Some(a)),Some(Some(b))) if a==b=>TwinVerdict::Same,
+        (Some(Some(_)),Some(Some(_)))=>TwinVerdict::Other,
+        (_,Some(None))=>TwinVerdict::Bytes,
+        _=>TwinVerdict::Unknown,
+    }
+}
+/// `MailPorts::purge_twins`' blocking half. Returns the copies it left that may
+/// be the purged message all the same.
+fn purge_local_twins(state:&Arc<DaemonState>,t:&PurgeTarget,sha256:Option<&str>,targets:&HashSet<(String,String,u32)>,ids:&GmailIds)->Vec<KeptTwin> {
+    let (mut removed,mut kept)=(0,vec![]);
+    for (_,folder,uid) in label_twins(state,&t.account_id,&t.mailbox,&[t.uid],targets) {
+        let verdict=twin_verdict(ids,(&t.account_id,&t.mailbox,t.uid),(&t.account_id,&folder,uid));
+        match remove_proved_twin(state,&t.account_id,&folder,uid,sha256,verdict) {
+            Ok(Twin::Removed)=>{
                 removed+=1;
-                crate::search_index::forget_uids(&state.search_index,&t.account_id,folder,&[*uid]);
-                crate::search_index::nudge(&state.search_index,&t.account_id,folder);
+                crate::search_index::forget_uids(&state.search_index,&t.account_id,&folder,&[uid]);
+                crate::search_index::nudge(&state.search_index,&t.account_id,&folder);
             }
-            Ok(false)=>tracing::info!("bulk purge: kept twin uid {uid} in {folder}: its bytes are not the purged message's"),
-            Err(e)=>tracing::warn!("bulk purge: kept twin uid {uid} in {folder}: {e}"),
+            Ok(Twin::NoFile)=>{}
+            Ok(Twin::Another)=>tracing::info!("bulk purge: twin uid {uid} in {folder} is another message by Gmail's id"),
+            Ok(Twin::Unproved)=>{
+                tracing::info!("bulk purge: kept twin uid {uid} in {folder}: nothing proves it is the purged message");
+                kept.push(KeptTwin{mailbox:folder,uid});
+            }
+            Err(e)=>{
+                tracing::warn!("bulk purge: kept twin uid {uid} in {folder}: {e}");
+                kept.push(KeptTwin{mailbox:folder,uid});
+            }
         }
     }
     if removed>0 { tracing::info!("bulk purge: removed {removed} label twin cop(ies) of uid {} in {}",t.uid,t.mailbox); }
-    removed
+    kept
 }
 /// The account's Trash folders as its cached folder listing names them, by
 /// declared role, else by the well-known names.
@@ -1414,23 +1525,37 @@ pub(crate) fn same_message_headers(a:&Value,b:&Value)->bool {
     let eq=|f:&dyn Fn(&Value)->Option<String>|matches!((f(a),f(b)),(Some(x),Some(y)) if x==y);
     eq(&from) && eq(&subject) && eq(&date)
 }
+/// What `remove_proved_twin` made of a copy.
+enum Twin {
+    Removed,
+    /// Only a header row, whose headers the sender wrote: left alone. The delete
+    /// names such a copy as a target of its own once the provider's id proves it
+    /// (`views.copies`), and the folder's next sync drops the row of a gone one.
+    NoFile,
+    Another,
+    Unproved,
+}
 /// Remove `uid` of `mailbox` when every artifact it has is exactly the bytes
-/// hashed `sha256`. `Ok(false)`: other bytes, or none to prove against (a
-/// header-only row, whose headers the sender wrote); left alone. The delete
-/// names such a copy as a target of its own once the provider's id proves it
-/// (`views.copies`), and the folder's next sync drops the row of a gone one.
-fn remove_proved_twin(state:&Arc<DaemonState>,account_id:&str,mailbox:&str,uid:u32,sha256:Option<&str>)->Result<bool,String> {
+/// hashed `sha256` and Gmail's ids do not speak against it (`TwinVerdict`).
+fn remove_proved_twin(state:&Arc<DaemonState>,account_id:&str,mailbox:&str,uid:u32,sha256:Option<&str>,verdict:TwinVerdict)->Result<Twin,String> {
+    use mailvault_core::maildir::same_body;
     common::with_mailbox_write(state,account_id,mailbox,|root| crate::custody::with_conn(state,|c| {
         let wanted:HashSet<u32>=[uid].into_iter().collect();
         let found=mailvault_core::message_store::inventory_uid_artifacts(root,account_id,mailbox,&wanted,&AtomicBool::new(false)).map_err(|e|e.to_string())?;
-        let Some(candidates)=found.get(&uid).filter(|c|!c.is_empty()) else { return Ok(false) };
-        let Some(sha256)=sha256 else { return Ok(false) };
+        let Some(candidates)=found.get(&uid).filter(|c|!c.is_empty()) else { return Ok(Twin::NoFile) };
+        match verdict {
+            TwinVerdict::Other=>return Ok(Twin::Another),
+            TwinVerdict::Unknown=>return Ok(Twin::Unproved),
+            TwinVerdict::Same|TwinVerdict::Bytes=>{}
+        }
+        let Some(sha256)=sha256 else { return Ok(Twin::Unproved) };
         let artifacts=mailvault_core::message_store::read_uid_candidates(root,account_id,mailbox,uid,candidates).map_err(|e|e.to_string())?;
-        if artifacts.is_empty() || artifacts.iter().any(|(_,raw)|bulk_worker::bytes_hash(raw)!=sha256) { return Ok(false); }
+        // An empty body is every contentless message's: it proves nothing.
+        if artifacts.is_empty() || artifacts.iter().any(|(_,raw)|bulk_worker::bytes_hash(raw)!=sha256 || (verdict==TwinVerdict::Bytes && !same_body(raw,raw))) { return Ok(Twin::Unproved); }
         let outcome=mailvault_core::vault_files::delete_uid_candidates(&state.vault_registry,root,account_id,mailbox,uid,candidates)?;
         if outcome.failed { return Err("a twin file could not be removed".into()); }
         forget_local_uid(state,c,account_id,mailbox,uid)?;
-        Ok(true)
+        Ok(Twin::Removed)
     }))
 }
 
@@ -3593,6 +3718,7 @@ mod tests {
         assert!(!kept(GMAIL_ALL,1),"the All Mail twin with the same bytes goes");
         assert!(!row(GMAIL_ALL,1),"and its header row");
         assert!(kept(GMAIL_ALL,2) && row(GMAIL_ALL,2),"a twin whose bytes differ stays");
+        assert_eq!(pending["result"]["copiesKept"],json!(1),"and is told as kept, not only logged: {pending}");
         assert!(kept(GMAIL_BIN,5),"the Trash copy is not a label twin");
         let indexed=|mailbox:&str,uid:u32|lock(&state.search_index.db).as_ref().unwrap().query_row(
             "SELECT count(*) FROM messages WHERE account_id='acc' AND vault_dir=?1 AND uid=?2",
@@ -3600,6 +3726,87 @@ mod tests {
         assert!(!indexed("INBOX",1) && !indexed("INBOX",2),"views read the index: the purged copies leave it");
         assert!(!indexed(GMAIL_ALL,1),"the removed twin leaves the index although All Mail is only partly cached");
         assert!(indexed(GMAIL_ALL,2) && indexed(GMAIL_BIN,5),"copies that stay keep their rows");
+    }
+    fn index_rows(state:&Arc<DaemonState>,rows:&[(&str,u32,&str)]) {
+        use mailvault_core::search_index::{db as index_db, lock};
+        let conn=index_db::open(&state.data_dir).unwrap();
+        for (mailbox,uid,id) in rows {
+            conn.execute("INSERT INTO messages (account_id, vault_dir, uid, filename, size, mtime_ns, message_id, date_utc) VALUES ('acc',?1,?2,?3,0,0,?4,0)",
+                rusqlite::params![mailvault_core::search_index::text::vault_dir_name(mailbox),uid,format!("{uid}.eml"),id]).unwrap();
+        }
+        *lock(&state.search_index.db)=Some(conn);
+    }
+    /// What this Mac holds of a copy: its file, its custody entry, its index row.
+    fn held_here(state:&Arc<DaemonState>,mailbox:&str,uid:u32)->(bool,bool,bool) {
+        use mailvault_core::search_index::lock;
+        (mailvault_core::message_store::read_raw(&state.data_dir,"acc",mailbox,uid).unwrap().is_some(),
+            crate::custody::with_conn(state,|c|mailvault_core::custody::entries::get(c,"acc",mailbox,uid)).unwrap().is_some(),
+            lock(&state.search_index.db).as_ref().unwrap().query_row("SELECT count(*) FROM messages WHERE account_id='acc' AND vault_dir=?1 AND uid=?2",
+                rusqlite::params![mailvault_core::search_index::text::vault_dir_name(mailbox),uid],|r|r.get::<_,i64>(0)).unwrap()>0)
+    }
+    /// Anyone who got a mail can send it again byte for byte: Gmail gives the
+    /// second one another id, and Gmail's ids decide (`views.copies`). Deleting
+    /// one everywhere took the other's vault copy by its bytes. `gone`: the
+    /// deleted message left the server before, so its id cannot be read any
+    /// more, and the other is still listed. `unread`: All Mail does not answer.
+    #[tokio::test(flavor="multi_thread")]
+    async fn bulk_purge_on_gmail_keeps_the_vault_copy_of_another_message_with_the_same_bytes() {
+        let _env=crate::credentials::test_env_lock().lock().unwrap_or_else(|e|e.into_inner());
+        for case in ["live","gone","unread"] {
+            let dir=tempfile::tempdir().unwrap();let state=DaemonState::for_test(dir.path().into(),dir.path().into(),true);
+            seed_gmail_account(&state);
+            let mut scenario=Scenario::gmail()
+                .gmail_message(mock_imap::state::GmailMsg::new(numbered(1)).labels(&["\\Inbox"]))
+                .gmail_message(mock_imap::state::GmailMsg::new(numbered(1)));
+            if case=="unread" { scenario=scenario.fault(mock_imap::Trigger::with("FETCH","X-GM-MSGID"),mock_imap::Action::RespondRaw("{tag} NO [UNAVAILABLE] try later\r\n".into())); }
+            let provider=MockImap::start(scenario);
+            {
+                let ids:Vec<_>=provider.state().find(GMAIL_ALL).unwrap().messages.iter().map(|m|(m.uid,m.gm_msgid)).collect();
+                assert!(ids.len()==2 && ids[0].0==1 && ids[1].0==2 && ids[0].1!=ids[1].1,"precondition: two messages, two ids: {ids:?}");
+            }
+            if case=="gone" { provider.mutate(|s| {s.expunge("INBOX",&[1]);s.expunge(GMAIL_ALL,&[1]);}); }
+            let cfg=purge_credentials(&state,&provider);
+            if case=="gone" {
+                // The cached INBOX says uid 1 was m1: a uid gone from that generation is that message, gone.
+                let owner=mailvault_core::imap::NativeHeaderIdentity::new(&cfg,"acc","INBOX",Some(1));
+                crate::custody::with_conn(&state,|c|mailvault_core::custody::cache::save_headers(c,"acc","INBOX",&json!({"nativeIdentity":owner,"nativeExpectedIdentity":null,"uidValidity":1,
+                    "emails":[{"uid":1,"messageId":"<m1@test>"}]}).to_string())).unwrap();
+            }
+            for (mailbox,uid) in [("INBOX",1),(GMAIL_ALL,1),(GMAIL_ALL,2)] { seed_vault_copy(&state,mailbox,uid,&numbered(1),"m1@test"); }
+            index_rows(&state,&[("INBOX",1,"<m1@test>"),(GMAIL_ALL,1,"<m1@test>"),(GMAIL_ALL,2,"<m1@test>")]);
+            let pending=run_purge_rpc(&state,"replica",folder_scope(&cfg,"INBOX",&[1],false)).await;
+            std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+            assert_eq!((&pending["result"]["deleted"],&pending["result"]["failed"]),(&json!(1),&json!(0)),"{case}: {pending}");
+            assert_eq!(held_here(&state,"INBOX",1),(false,false,false),"{case}: the deleted message goes");
+            assert_eq!(held_here(&state,GMAIL_ALL,2),(true,true,true),"{case}: the other message keeps its file, custody and index row");
+            assert!(provider.state().find(GMAIL_ALL).unwrap().by_uid(2).is_some(),"{case}: and its server copy");
+            // Its own All Mail copy goes, but for a folder that could not be asked.
+            assert_eq!(held_here(&state,GMAIL_ALL,1).0,case=="unread","{case}");
+            // Another message is no kept copy; one nothing could tell of is.
+            let kept=match case {"live"=>Value::Null,"gone"=>json!(1),_=>json!(2)};
+            assert_eq!(pending["result"]["copiesKept"],kept,"{case}: {pending}");
+        }
+    }
+    /// Two messages with nothing under their headers have equal bytes whatever
+    /// they are (SEC9): with no id to go by, an empty body proves no copy.
+    #[tokio::test(flavor="multi_thread")]
+    async fn bulk_purge_on_gmail_takes_no_twin_on_an_empty_body() {
+        let _env=crate::credentials::test_env_lock().lock().unwrap_or_else(|e|e.into_inner());
+        for (raw,kept) in [("From: a@example.test\r\nSubject: n1\r\nMessage-ID: <m1@test>\r\n\r\n\r\n".to_string(),true),(numbered(1),false)] {
+            let dir=tempfile::tempdir().unwrap();let state=DaemonState::for_test(dir.path().into(),dir.path().into(),true);
+            seed_gmail_account(&state);
+            let provider=MockImap::start(Scenario::gmail().gmail_message(mock_imap::state::GmailMsg::new(raw.clone()).labels(&["\\Inbox"])));
+            let cfg=purge_credentials(&state,&provider);
+            // All Mail uid 9 is no longer on the server: no id says what it was.
+            for (mailbox,uid) in [("INBOX",1),(GMAIL_ALL,9)] { seed_vault_copy(&state,mailbox,uid,&raw,"m1@test"); }
+            index_rows(&state,&[("INBOX",1,"<m1@test>"),(GMAIL_ALL,9,"<m1@test>")]);
+            let pending=run_purge_rpc(&state,"empty",folder_scope(&cfg,"INBOX",&[1],false)).await;
+            std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+            assert_eq!(pending["result"]["deleted"],json!(1),"{pending}");
+            assert_eq!(held_here(&state,GMAIL_ALL,9),(kept,kept,kept),"{pending}");
+            assert_eq!(pending["result"]["copiesKept"],if kept {json!(1)} else {Value::Null},"{pending}");
+            assert_eq!(pending["worker"]["purgeTargets"][0]["keptTwins"],if kept {json!([{"mailbox":GMAIL_ALL,"uid":9}])} else {Value::Null},"{pending}");
+        }
     }
     /// A view of Gmail mail with an All Mail row that holds no file (header
     /// cache and index rows only). Its headers are the sender's words, so they
