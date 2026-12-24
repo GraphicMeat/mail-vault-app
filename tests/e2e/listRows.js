@@ -84,10 +84,11 @@ export const showRow = (subject) => browser.waitUntil(() => browser.execute((wan
   return false;
 }, subject), { timeout: 30_000, interval: 250, timeoutMsg: `the list never drew "${subject}"` });
 
-/** Subjects in the open mailbox the vault has never held, newest first, drawn or not. */
-export const freshSubjects = (pattern) => browser.execute((source) => {
+/** Subjects in the open mailbox the vault has never held, newest first, drawn or not. `unread` leaves out the read ones. */
+export const freshSubjects = (pattern, { unread = false } = {}) => browser.execute((source, onlyUnread) => {
   const re = new RegExp(source);
   return (window.__MAIL_STORE__?.getState?.().sortedEmails || [])
-    .filter((e) => re.test(e.subject || '') && !e.isArchived && e.source !== 'local-only')
+    .filter((e) => re.test(e.subject || '') && !e.isArchived && e.source !== 'local-only'
+      && !(onlyUnread && (e.flags || []).includes('\\Seen')))
     .map((e) => e.subject);
-}, pattern.source);
+}, pattern.source, unread);

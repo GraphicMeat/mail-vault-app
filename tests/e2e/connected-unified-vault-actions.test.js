@@ -15,7 +15,7 @@
 
 import { waitForApp, waitForEmails, switchToFolder } from './helpers.js';
 import { clickSelectionAction } from './selectionBar.js';
-import { listRows, toggleRows, clearSelection } from './listRows.js';
+import { listRows, toggleRows, clearSelection, freshSubjects, showRow } from './listRows.js';
 
 describe('All inboxes — acting on a vault-only row', function () {
   this.timeout(240_000);
@@ -33,11 +33,11 @@ describe('All inboxes — acting on a vault-only row', function () {
    * wrap, the same way connected-backup-dot does; vader's 700 newer messages
    * are about a hundred screens, hence the short interval.
    */
-  async function findRow(subject, timeoutMsg) {
+  async function findRow(subject, timeoutMsg, ready = () => true, timeout = 90_000) {
     let found = null;
     await browser.waitUntil(async () => {
       found = await rowFor(subject);
-      if (found) return true;
+      if (found) return ready(found);
       await browser.execute(() => {
         const list = [...document.querySelectorAll('div')]
         // The list is the div with the LARGEST scrollable range, not the
@@ -50,9 +50,18 @@ describe('All inboxes — acting on a vault-only row', function () {
         list.scrollTop = next >= list.scrollHeight - list.clientHeight ? 0 : next;
       });
       return false;
-    }, { timeout: 90_000, interval: 200, timeoutMsg });
+    }, { timeout, interval: 200, timeoutMsg });
     return found;
   }
+
+  /**
+   * Pick the row, looking for it again if it went. The merged list lands in
+   * chunks of 500 (loadUnifiedInbox.js) while a vault row is in it from the
+   * start, so the last chunk goes in above the row and pushes it out of the
+   * drawn window: between finding it and clicking it, if it lands then.
+   */
+  const pickRow = (subject) => findRow(subject, `"${subject}" was never picked in the unified list`,
+    async (row) => row.selected || (await toggleRows(subject)) === 1);
 
   const clickAllInboxes = () => browser.execute(() => {
     const btn = document.querySelector('[data-testid="all-inboxes-btn"]');
@@ -135,10 +144,15 @@ describe('All inboxes — acting on a vault-only row', function () {
   it('puts a message in the vault', async function () {
     await switchToFolder(LUKE, 'INBOX');
 
-    const candidates = (await listRows())
-      .filter((r) => /^Luke message \d+$/.test(r.subject) && !r.state?.startsWith('archived') && r.unread);
+    // From the store: earlier specs of a full run take the unread messages of
+    // the first screen (connected-search-read-delay says which).
+    const candidates = await freshSubjects(/^Luke message \d\d$/, { unread: true });
     expect(candidates.length).toBeGreaterThan(0);
-    vaultOnlySubject = candidates[candidates.length - 1].subject;
+    vaultOnlySubject = candidates[candidates.length - 1];
+    await showRow(vaultOnlySubject);
+    const picked = await rowFor(vaultOnlySubject);
+    expect(picked.unread).toBe(true);
+    expect(picked.state?.startsWith('archived')).toBe(false);
 
     expect(await toggleRows(vaultOnlySubject)).toBe(1);
     expect(await clickSelectionAction('archive')).toBe(true);
@@ -165,12 +179,11 @@ describe('All inboxes — acting on a vault-only row', function () {
     expect((await storeView()).localSubjects.some((s) => (s || '').includes(vaultOnlySubject))).toBe(true);
     expect(await localFlagsFor(vaultOnlySubject)).not.toContain('\\Seen');
 
-    expect(await toggleRows(vaultOnlySubject)).toBe(1);
+    await pickRow(vaultOnlySubject);
     expect(await clickSelectionAction('markRead')).toBe(true);
 
     try {
-      await browser.waitUntil(async () => (await rowFor(vaultOnlySubject))?.unread === false,
-        { timeout: 30_000, interval: 300 });
+      await findRow(vaultOnlySubject, 'still unread', (row) => row.unread === false, 30_000);
     } catch {
       throw new Error(`"${vaultOnlySubject}" stayed unread after Mark as read. State: ${
         await diagnose(vaultOnlySubject)}`);

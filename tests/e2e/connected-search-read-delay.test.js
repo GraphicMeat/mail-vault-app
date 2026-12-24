@@ -22,6 +22,7 @@
  */
 
 import { waitForApp, waitForEmails, reloadApp, switchToFolder } from './helpers.js';
+import { freshSubjects, showRow } from './listRows.js';
 
 const LUKE = 'luke@mock.test';
 const DELAY_SECONDS = 3;
@@ -130,24 +131,18 @@ describe('A search hit answered from the vault marks itself read', function () {
       settings?.setMarkAsReadDelay?.(seconds);
     }, DELAY_SECONDS);
 
-    // Oldest first, the convention the other custody specs follow, so the
-    // newest fixtures stay free. Unread, and not already claimed by a spec
-    // that archived or emptied it.
-    // On screen AND unread. The list is virtualized, so a subject the store
-    // holds is not necessarily a row anything can click; and which class means
-    // "unread" depends on the row style, so the flags come from the store.
-    const fresh = await browser.execute(() => {
-      const state = window.__MAIL_STORE__.getState();
-      const unread = new Set((state.sortedEmails || [])
-        .filter((e) => !(e.flags || []).includes('\\Seen') && !e.isArchived && e.source !== 'local-only')
-        .map((e) => e.subject));
-      return [...document.querySelectorAll('[data-testid="email-row"]')]
-        .map((row) => ((row.innerText || '').match(/Luke message \d+/) || [null])[0])
-        .filter((subject) => subject && unread.has(subject));
-    });
+    // Unread, and not already claimed by a spec that archived or emptied it.
+    // From the store, not from the rows on screen: the special fixtures fill
+    // most of the first screen, and connected-cleanup and
+    // connected-delete-confirm take the unread numbered ones under them off the
+    // server earlier in a full run. Two digits, for rows are found by text and
+    // "Luke message 1" is in "Luke message 12" too.
+    const fresh = await freshSubjects(/^Luke message \d\d$/, { unread: true });
     expect(fresh.length).toBeGreaterThan(0);
-    // Oldest of the rendered window, so the newest fixtures stay free.
+    // Oldest, the convention the other custody specs follow, so the newest
+    // fixtures stay free. The list is virtualized: scroll until it is a row.
     subject = fresh[fresh.length - 1];
+    await showRow(subject);
 
     // Archive puts the body in the vault. It is not an open, so the message
     // stays unread — which the assertion below depends on.
