@@ -34,7 +34,7 @@ import { join, resolve } from 'node:path';
 import { ImapFlow } from 'imapflow';
 import { MOCK_PASSWORD, appDataDir, seedIndexBacklog } from './mockImap.js';
 import {
-  waitForApp, waitForEmails, switchToFolder, openSettings, closeSettings, clickSettingsNav, startBackup,
+  waitForApp, waitForEmails, switchToFolder, openSettings, closeSettings, clickSettingsNav, startBackup, installFont,
 } from './helpers.js';
 import { closeComposeHard, modalOpen, editorText, editorHtml } from './composeHelpers.js';
 import { onlyReaderActions } from './readerBar.js';
@@ -58,7 +58,6 @@ const MSGIDS = ['blitzc-a', 'blitzc-b', 'blitzc-c', 'blitzc-d', 'blitzc-e', 'bli
 
 const PROBE = 'Sphinx of black quartz, judge my vow 0123456789';
 const PROBE_STYLE = 'font-size: 24px; white-space: nowrap; display: inline-block';
-const PREMIUM = { hasSubscription: true, premiumAccess: true, status: 'active', clientAccessGranted: true };
 const LINK_HREF = 'https://example.com/blitz-c';
 const BIG_N = 3000;
 
@@ -1040,42 +1039,26 @@ describe('Blitz plan C: interactions, iframe vs Blitz', function () {
     log('summary', { issues: fails });
   });
 
-  // ── Fonts: Blitz FIRST, so the Lora download lands while the body is open ──
+  // ── Fonts: a mail downloads none; one installed in Settings draws ──
 
-  it('8a. Google font arrives late: same doc, new rev, probe reflows without a re-open', async function () {
-    await section('gfont.late', async (ck) => {
-      const list0 = await rpc('fonts.list');
-      const installed0 = (list0.fonts || []).map((f) => f.family);
-      ck(!installed0.includes('Lora'), 'precondition: Lora already installed');
-      await setRenderer('blitz');
-      await switchToFolder(YODA, 'INBOX');
-      await openRow(SUBJECT_B);
-      const samples = [];
-      const t0 = Date.now();
-      for (let i = 0; i < 120; i += 1) {
-        const b = await kit('blitz');
-        const w = await kit('probeWidth', PROBE);
-        if (w.groups >= 2 && b.docId) samples.push({ t: Date.now() - t0, docId: b.docId, rev: b.rev, lora: Math.round(w.lora * 100) / 100, georgia: Math.round(w.georgia * 100) / 100 });
-        const tail = samples.slice(-8);
-        if (samples.length > 8 && tail.every((x) => x.rev === tail.at(-1).rev && x.lora === tail.at(-1).lora)
-          && (tail.at(-1).rev !== samples[0].rev || Date.now() - t0 > 40_000)) break;
-        await browser.pause(250);
-      }
-      const list1 = await rpc('fonts.list');
-      const changes = samples.filter((x, i) => i === 0 || x.rev !== samples[i - 1].rev || x.lora !== samples[i - 1].lora || x.docId !== samples[i - 1].docId || i === samples.length - 1);
-      log('gfont.late', { samples: samples.length, changes, installedAfter: (list1.fonts || []).map((f) => f.family), downloading: list1.downloading });
-      ck(samples.length > 0, 'the probe was never drawn');
-      if (!samples.length) return;
-      const last = samples.at(-1);
-      // A doc can be re-opened once while the pane settles (a width change); the font must then reflow THAT doc in place.
-      const seg = samples.filter((x) => x.docId === last.docId);
-      const first = seg[0];
-      log('gfont.late.segments', { docIds: [...new Set(samples.map((x) => x.docId))], lastSegment: seg.length });
-      base.loraBlitz = last.lora;
-      ck(last.rev !== first.rev, `rev never bumped (${first.rev}); first sample may already hold the font: ${JSON.stringify(first)}`);
-      ck(Math.abs(last.lora - first.lora) > 3, `probe did not reflow (${first.lora} -> ${last.lora})`);
-      ck(Math.abs(last.lora - last.georgia) > 3, `final Lora probe is as wide as the Georgia control (${last.lora} vs ${last.georgia})`);
-      ck((list1.fonts || []).some((f) => f.family === 'Lora'), 'Lora never installed');
+  it('8a. a mail never downloads its Google font; once installed, a re-open draws in it', async function () {
+    await section('gfont.installed', async (ck) => {
+      const fontsNow = async () => { const l = await rpc('fonts.list'); return { installed: (l.fonts || []).map((f) => f.family), downloading: l.downloading || [] }; };
+      ck(!(await fontsNow()).installed.includes('Lora'), 'precondition: Lora already installed');
+      await openFixture('blitz', SUBJECT_B);
+      await browser.pause(8000);
+      const opened = await fontsNow();
+      const fallback = await kit('probeWidth', PROBE);
+      ck(!opened.installed.includes('Lora') && !opened.downloading.includes('Lora'), 'opening the mail downloaded Lora');
+      await installFont('Lora');
+      await openFixture('blitz', SUBJECT_E);
+      await openFixture('blitz', SUBJECT_B);
+      await browser.pause(2500);
+      const drawn = await kit('probeWidth', PROBE);
+      log('gfont.installed', { opened, fallback, drawn });
+      base.loraBlitz = drawn.lora;
+      ck(Math.abs(drawn.lora - fallback.lora) > 3, `probe did not change (${fallback.lora} -> ${drawn.lora})`);
+      ck(Math.abs(drawn.lora - drawn.georgia) > 3, `Lora probe is as wide as the Georgia control (${drawn.lora} vs ${drawn.georgia})`);
     });
   });
 
@@ -1113,32 +1096,16 @@ describe('Blitz plan C: interactions, iframe vs Blitz', function () {
     });
   });
 
-  it('8c. tracker blocking: neither renderer downloads a new family (Merriweather), blocking off does', async function () {
-    await section('gfont.blocking', async (ck) => {
-      await browser.execute((billing) => window.__SETTINGS_STORE__.setState({ billingProfile: billing, trackerBlockingEnabled: true }), PREMIUM);
-      try {
-        const fontsNow = async () => { const l = await rpc('fonts.list'); return { installed: (l.fonts || []).map((f) => f.family), downloading: l.downloading || [] }; };
-        const before = await fontsNow();
-        ck(!before.installed.includes('Merriweather'), 'precondition: Merriweather already installed');
-        for (const mode of ['blitz', 'web']) {
-          await openFixture(mode, SUBJECT_C);
-          await browser.pause(8000);
-          const after = await fontsNow();
-          const faces = mode === 'web'
-            ? await browser.execute(() => { const f = [...document.querySelectorAll('iframe')].find((x) => x.offsetHeight > 0); return f ? [...f.contentDocument.fonts].map((x) => x.family) : null; })
-            : null;
-          log(`gfont.blocking.${mode}`, { fonts: after, ifameFaces: faces });
-          ck(!after.installed.includes('Merriweather') && !after.downloading.includes('Merriweather'), `${mode}: Merriweather fetched under tracker blocking`);
-        }
-        await browser.execute((prior) => window.__SETTINGS_STORE__.setState({ billingProfile: prior.billingProfile, trackerBlockingEnabled: prior.trackerBlockingEnabled }), priorSettings);
-        await openFixture('web', SUBJECT_E);
-        await openFixture('blitz', SUBJECT_C);
-        let fonts = null;
-        await browser.waitUntil(async () => { fonts = await fontsNow(); return fonts.installed.includes('Merriweather'); }, { timeout: 45_000, interval: 1000 }).catch(() => {});
-        log('gfont.blocking.control', fonts);
-        ck(!!fonts && fonts.installed.includes('Merriweather'), 'control: with blocking off Blitz did not download Merriweather');
-      } finally {
-        await browser.execute((prior) => window.__SETTINGS_STORE__.setState({ billingProfile: prior.billingProfile, trackerBlockingEnabled: prior.trackerBlockingEnabled }), priorSettings);
+  it('8c. neither renderer downloads a family the mail names (Merriweather), tracker blocking off', async function () {
+    await section('gfont.none', async (ck) => {
+      const fontsNow = async () => { const l = await rpc('fonts.list'); return { installed: (l.fonts || []).map((f) => f.family), downloading: l.downloading || [] }; };
+      ck(!(await fontsNow()).installed.includes('Merriweather'), 'precondition: Merriweather already installed');
+      for (const mode of ['blitz', 'web']) {
+        await openFixture(mode, SUBJECT_C);
+        await browser.pause(8000);
+        const after = await fontsNow();
+        log(`gfont.none.${mode}`, after);
+        ck(!after.installed.includes('Merriweather') && !after.downloading.includes('Merriweather'), `${mode}: opening the mail downloaded Merriweather`);
       }
     });
   });

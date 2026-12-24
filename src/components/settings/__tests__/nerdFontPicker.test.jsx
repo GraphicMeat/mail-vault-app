@@ -75,7 +75,7 @@ describe('Nerd Fonts in Text settings', () => {
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'hack' } });
     fireEvent.click(within(row(HACK)).getByRole('button', { name: /^Hack/ }));
     await waitFor(() => expect(useSettingsStore.getState().appFont).toBe(`nerd:${HACK}`));
-    expect(daemonCall).toHaveBeenCalledWith('fonts.download', { family: HACK });
+    expect(daemonCall).toHaveBeenCalledWith('fonts.download', { family: HACK, origin: 'settings' });
     const group = screen.getByRole('group', { name: t('settings.text.downloadedFonts') });
     expect(within(group).getByTestId(`font-nerd:${HACK}`).getAttribute('aria-pressed')).toBe('true');
   });

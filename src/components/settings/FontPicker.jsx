@@ -62,7 +62,7 @@ export const fontErrorText = (t, code) => t(ERROR_KEYS[code] || 'fonts.error.fai
 export function useFontChoice(apply) {
   return async family => {
     try {
-      await downloadFont(family);
+      await downloadFont(family, 'settings');
     } catch {
       return;
     }
@@ -157,7 +157,7 @@ export function FontPicker({ open, onClose, onPick, onChoose, onRemoved, provide
     if (previewed.includes(family)) { setPreviewed(list => list.filter(f => f !== family)); return; }
     const opening = opened.current;
     try {
-      await previewFont(family);
+      await previewFont(family, 'settings');
     } catch {
       return; // its row says why
     }

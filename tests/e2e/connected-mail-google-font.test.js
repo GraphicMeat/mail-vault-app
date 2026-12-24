@@ -1,23 +1,21 @@
 /**
- * E2E: received mail draws in its Google Font, fetched by the daemon.
+ * E2E: received mail draws in an installed Google Font, and never downloads one.
  *
- * A mail styled in a Google Font links Google's stylesheet. The webview used to
- * fetch it itself: past Network Activity and past tracker blocking. Now
- * the body scan (services/bodyScan.js) strips the link and every @import of it, the app CSP no longer
- * allows Google's hosts, and `attachMailFonts` reads the family the rendered
- * frame names, has the daemon download it (`fonts.download`, unless tracker
- * blocking is on) and registers its faces into the frame's own
- * `document.fonts`. Unit tests mock the daemon and the frame; only this run
- * proves the real webview, the real daemon and the real network agree:
+ * A mail styled in a Google Font links Google's stylesheet. The body scan
+ * (services/bodyScan.js) strips the link and every @import of it, the app CSP
+ * allows none of Google's hosts, and `attachMailFonts` registers the families
+ * the rendered frame names into the frame's own `document.fonts`, only those the
+ * user installed. Unit tests mock the daemon and the frame; only this run proves
+ * the real webview, the real daemon and the real network agree:
  *
- *   1. a mail naming Lora draws in Lora (a loaded FontFace in the FRAME's
- *      fonts, and a width no Georgia fallback has);
- *   2. the frame holds no Google stylesheet link or @import, while a non-Google
+ *   1. opening a mail that names Lora downloads nothing;
+ *   2. with Lora installed as Settings installs it, the mail draws in it (a
+ *      loaded FontFace in the FRAME's fonts, and a width no Georgia has);
+ *   3. the frame holds no Google stylesheet link or @import, while a non-Google
  *      link and @import beside them survive (so the strip is what removed them);
- *   3. the webview cannot load a Google stylesheet into a mail frame (CSP);
- *   4. the download is in Network Activity under purpose "fonts";
- *   5. with tracker blocking on, a family not yet downloaded is not fetched,
- *      while a downloaded one still draws; turned off again, it is fetched.
+ *   4. the webview cannot load a Google stylesheet into a mail frame (CSP);
+ *   5. the Settings download is in Network Activity under purpose "fonts";
+ *   6. a mail naming Merriweather and Lora draws Lora and downloads nothing.
  *
  * Fixture: two HTML messages appended to yoda's INBOX in `before` (dated 2020,
  * removed in `after`), so no mailbox count another spec reads ever changes.
@@ -32,7 +30,7 @@ import { existsSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { ImapFlow } from 'imapflow';
 import { MOCK_PASSWORD, appDataDir } from './mockImap.js';
-import { waitForApp, waitForEmails, switchToFolder, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder, openSettings, closeSettings, clickSettingsNav, installFont } from './helpers.js';
 
 const YODA = 'yoda@mock.test';
 const YODA_SERVER = 2; // MOCK_ACCOUNTS order: luke, vader, yoda
@@ -50,7 +48,6 @@ const LORA2_PROBE = 'mv-gfont-lora2-probe';
 const CONTROL_HOST = 'mv-control.invalid';
 const PROBE_TEXT = 'Sphinx of black quartz, judge my vow 0123456789';
 const PROBE_STYLE = 'font-size: 24px; white-space: nowrap; display: inline-block';
-const PREMIUM = { hasSubscription: true, premiumAccess: true, status: 'active', clientAccessGranted: true };
 
 const log = (tag, value) => console.log(`[gfont] ${tag} ${JSON.stringify(value)}`);
 
@@ -174,14 +171,11 @@ const readFonts = (markerId, family, probeId, controlId) => browser.execute((id,
 describe('Received mail draws in its Google Font, through the daemon', function () {
   this.timeout(300_000);
 
-  let priorSettings = null;
-
   before(async function () {
     await waitForApp();
     await waitForEmails();
 
-    // Precondition: neither family is here yet, so whatever loads below was
-    // downloaded by this run.
+    // Precondition: no family is here yet.
     const list = await fontList();
     log('precondition fonts.list', list);
     expect(list.installed).not.toContain('Lora');
@@ -198,11 +192,6 @@ describe('Received mail draws in its Google Font, through the daemon', function 
 
   after(async function () {
     try {
-      if (priorSettings) {
-        await browser.execute((prior) => window.__SETTINGS_STORE__.setState(prior), priorSettings);
-      }
-    } catch { /* app already gone */ }
-    try {
       await inInbox(async (client) => {
         for (const id of [LORA_MSGID, MERRI_MSGID]) {
           const uids = await client.search({ header: { 'message-id': `<${id}@mock.test>` } }, { uid: true });
@@ -214,8 +203,24 @@ describe('Received mail draws in its Google Font, through the daemon', function 
     }
   });
 
-  it('draws the mail in Lora, downloaded by the daemon and registered in the frame', async function () {
+  it('downloads nothing for a mail that names a font', async function () {
+    await browser.waitUntil(async () => (await readFonts(LORA_ID, 'Lora', LORA_PROBE, GEORGIA_PROBE))?.readyState === 'complete',
+      { timeout: 45_000, interval: 500, timeoutMsg: 'the Lora mail never opened' });
+    await browser.pause(10_000); // every chance for a download to start
+    const frame = await readFonts(LORA_ID, 'Lora', LORA_PROBE, GEORGIA_PROBE);
+    const list = await fontList();
+    log('opened, nothing installed', { frame, list });
+    expect(frame.faces.filter((f) => f.family === 'Lora')).toEqual([]);
+    expect(list).toEqual({ installed: [], downloading: [] });
+  });
+
+  it('draws the mail in Lora once it is installed, registered in the frame', async function () {
     let frame = null;
+    await installFont('Lora');
+    await openRow(MERRI_SUBJECT);
+    await browser.waitUntil(async () => !!(await readFonts(MERRI_ID, 'Lora', LORA2_PROBE, null)),
+      { timeout: 30_000, interval: 500, timeoutMsg: 'the Merriweather mail never opened' });
+    await openRow(LORA_SUBJECT);
     try {
       await browser.waitUntil(async () => {
         frame = await readFonts(LORA_ID, 'Lora', LORA_PROBE, GEORGIA_PROBE);
@@ -395,24 +400,7 @@ describe('Received mail draws in its Google Font, through the daemon', function 
     }
   });
 
-  it('with tracker blocking on, draws a downloaded family but fetches no new one', async function () {
-    const before = await fontList();
-    log('blocking precondition fonts.list', before);
-    expect(before.installed).toContain('Lora');
-    expect(before.installed).not.toContain('Merriweather');
-
-    priorSettings = await browser.execute(() => {
-      const s = window.__SETTINGS_STORE__.getState();
-      return { billingProfile: s.billingProfile ?? null, trackerBlockingEnabled: !!s.trackerBlockingEnabled };
-    });
-    const on = await browser.execute((billing) => {
-      window.__SETTINGS_STORE__.setState({ billingProfile: billing, trackerBlockingEnabled: true });
-      const s = window.__SETTINGS_STORE__.getState();
-      return { trackerBlockingEnabled: s.trackerBlockingEnabled, premiumAccess: s.billingProfile?.premiumAccess };
-    }, PREMIUM);
-    log('blocking on', on);
-    expect(on.trackerBlockingEnabled).toBe(true);
-
+  it('draws the installed family of a mail and downloads the other one never', async function () {
     await openRow(MERRI_SUBJECT);
     let frame = null;
     try {
@@ -421,38 +409,16 @@ describe('Received mail draws in its Google Font, through the daemon', function 
         return !!frame && frame.familyLoaded > 0;
       }, { timeout: 30_000, interval: 500 });
     } finally {
-      log('blocking frame (Lora)', frame);
+      log('merri frame (Lora)', frame);
     }
-    // The downloaded family still draws: proves this document was scanned.
+    // The installed family draws: proves this document was read for its fonts.
     expect(frame.familyLoaded).toBeGreaterThan(0);
 
-    // Give a download every chance to start, then prove none did.
     await browser.pause(10_000);
     const merri = await readFonts(MERRI_ID, 'Merriweather', MERRI_ID, null);
     const after = await fontList();
-    log('blocking after 10s', { merriFaces: merri?.faces?.filter((f) => f.family === 'Merriweather'), fontsList: after });
-    expect(after.installed).not.toContain('Merriweather');
-    expect(after.downloading).not.toContain('Merriweather');
+    log('after 10s', { merriFaces: merri?.faces?.filter((f) => f.family === 'Merriweather'), fontsList: after });
+    expect(after).toEqual({ installed: ['Lora'], downloading: [] });
     expect(merri.faces.filter((f) => f.family === 'Merriweather')).toEqual([]);
-
-    // Control: blocking off, the same mail reopened downloads Merriweather.
-    // Without this, "not fetched" could mean the scan never saw the family.
-    await browser.execute((prior) => window.__SETTINGS_STORE__.setState(prior), priorSettings);
-    await openRow(LORA_SUBJECT);
-    await browser.waitUntil(() => browser.execute((id) => [...document.querySelectorAll('iframe')]
-      .some((f) => { try { return !!f.contentDocument?.getElementById(id); } catch { return false; } }), LORA_ID),
-    { timeout: 30_000, interval: 500, timeoutMsg: 'the Lora mail never reopened' });
-    await openRow(MERRI_SUBJECT);
-    let control = null;
-    try {
-      await browser.waitUntil(async () => {
-        control = await readFonts(MERRI_ID, 'Merriweather', MERRI_ID, null);
-        return !!control && control.familyLoaded > 0;
-      }, { timeout: 45_000, interval: 500 });
-    } finally {
-      log('blocking off control', { control, fontsList: await fontList().catch((e) => e.message) });
-    }
-    expect(control.familyLoaded).toBeGreaterThan(0);
-    expect((await fontList()).installed).toContain('Merriweather');
   });
 });

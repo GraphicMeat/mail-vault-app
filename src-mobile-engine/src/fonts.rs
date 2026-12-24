@@ -1,9 +1,10 @@
 //! `mobile.fonts.{list,download,read,remove}`: the desktop's `fonts.*` (daemon `handlers/fonts.rs`)
-//! on the phone, for Settings > Text and the fonts received mail is written in. Both run core's
+//! on the phone, for Settings > Text; received mail draws in the ones already here. Both run core's
 //! `google_fonts_job`; the files live under `<data_dir>/fonts/`, a preview's under
 //! `<data_dir>/font-previews/` for a week ([`purge_previews`], run by the bin's hourly sweep).
-//! `download` answers at once and reports on `mobile.fonts.download`. Only catalogue families; no
-//! font installed on the phone.
+//! `download` answers at once and reports on `mobile.fonts.download`; it needs `origin: "settings"`
+//! ([`job::FromSettings`]), so a mail never downloads a font. Only catalogue families; no font
+//! installed on the phone.
 
 use crate::db::{Engine, Shared};
 use crate::events::FONTS_DOWNLOAD;
@@ -23,14 +24,28 @@ struct Family {
     preview: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Download {
+    family: String,
+    #[serde(default)]
+    preview: bool,
+    #[serde(default)]
+    origin: Option<String>,
+}
+
 fn root(engine: &Engine) -> Result<&Path, RpcError> {
     engine.shared().data_dir().ok_or_else(|| RpcError::Internal("no data dir".into()))
+}
+
+fn find(family: &str) -> Result<&'static CatalogueEntry, RpcError> {
+    gf::find(family).ok_or_else(|| RpcError::Invalid(FontError::Unknown.code().into()))
 }
 
 /// The family named, and whether as a preview.
 fn entry(params: Value) -> Result<(&'static CatalogueEntry, bool), RpcError> {
     let p: Family = parse(params)?;
-    Ok((gf::find(&p.family).ok_or_else(|| RpcError::Invalid(FontError::Unknown.code().into()))?, p.preview))
+    Ok((find(&p.family)?, p.preview))
 }
 
 /// Deletes the previews over a week old.
@@ -45,8 +60,11 @@ pub(crate) fn list(engine: &Engine, _params: Value) -> Result<Value, RpcError> {
 }
 
 pub(crate) fn download(engine: &Engine, params: Value) -> Result<Value, RpcError> {
-    let (entry, preview) = entry(params)?;
-    Ok(job::download(root(engine)?, entry, preview, crate::sync::background_qos, Host(Arc::downgrade(engine.shared()))))
+    let p: Download = parse(params)?;
+    let entry = find(&p.family)?;
+    let asked = job::FromSettings::check(p.origin.as_deref())
+        .ok_or_else(|| RpcError::Invalid(job::FromSettings::REFUSED.into()))?;
+    Ok(job::download(asked, root(engine)?, entry, p.preview, crate::sync::background_qos, Host(Arc::downgrade(engine.shared()))))
 }
 
 pub(crate) fn read(engine: &Engine, params: Value) -> Result<Value, RpcError> {
@@ -131,7 +149,7 @@ mod tests {
 
         let family = json!({ "family": "Roboto" });
         assert_eq!(e.rpc("mobile.fonts.list", json!({})).unwrap()["fonts"][0]["family"], "Roboto");
-        assert_eq!(e.rpc("mobile.fonts.download", family.clone()).unwrap()["state"], "ready");
+        assert_eq!(e.rpc("mobile.fonts.download", json!({ "family": "Roboto", "origin": "settings" })).unwrap()["state"], "ready");
         assert_eq!(e.rpc("mobile.fonts.read", family.clone()).unwrap()["faces"].as_array().unwrap().len(), 4);
         assert_eq!(e.rpc("mobile.fonts.remove", family.clone()).unwrap(), json!({ "removed": true }));
         assert_eq!(e.rpc("mobile.fonts.read", family).unwrap()["errorCode"], "E_FONT_MISSING");
@@ -164,9 +182,15 @@ mod tests {
         let list = e.rpc("mobile.fonts.list", json!({})).unwrap();
         assert_eq!((&list["fonts"], &list["previews"]), (&json!([]), &json!(["Hack Nerd Font"])));
         assert_eq!(e.rpc("mobile.fonts.read", family.clone()).unwrap()["errorCode"], "E_FONT_MISSING", "a preview is not installed");
-        assert_eq!(e.rpc("mobile.fonts.read", preview.clone()).unwrap()["faces"].as_array().unwrap().len(), 2);
-        assert_eq!(e.rpc("mobile.fonts.download", preview).unwrap()["state"], "ready");
-        assert_eq!(e.rpc("mobile.fonts.download", family).unwrap()["state"], "ready", "chosen: moved, not fetched");
+        assert_eq!(e.rpc("mobile.fonts.read", preview).unwrap()["faces"].as_array().unwrap().len(), 2);
+        // A mail names a font, so nothing but Settings may ask for one: refused, the preview stays one.
+        let refused = Err(RpcError::Invalid("E_FONT_ORIGIN".into()));
+        assert_eq!(e.rpc("mobile.fonts.download", family), refused, "no origin");
+        assert_eq!(e.rpc("mobile.fonts.download", json!({ "family": hack.family, "origin": "mail" })), refused);
+        assert!(!data.join("fonts").exists(), "nothing was written");
+        let choose = |preview: bool| json!({ "family": hack.family, "preview": preview, "origin": "settings" });
+        assert_eq!(e.rpc("mobile.fonts.download", choose(true)).unwrap()["state"], "ready");
+        assert_eq!(e.rpc("mobile.fonts.download", choose(false)).unwrap()["state"], "ready", "chosen: moved, not fetched");
         let list = e.rpc("mobile.fonts.list", json!({})).unwrap();
         assert_eq!((&list["fonts"][0]["family"], &list["previews"]), (&json!("Hack Nerd Font"), &json!([])));
     }

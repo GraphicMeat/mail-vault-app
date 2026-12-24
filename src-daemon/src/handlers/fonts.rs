@@ -1,10 +1,11 @@
-//! `fonts.*`: Google Fonts and Nerd Fonts on demand, for the app's UI font,
-//! signatures and the fonts received mail is written in.
+//! `fonts.*`: Google Fonts and Nerd Fonts on demand, for the app's UI font and
+//! signatures. Received mail draws in the ones already installed.
 //!
-//! - `fonts.download {family}` answers at once (`ready`, `downloading`, or
-//!   `failed` with an `errorCode` if it could not start) and runs it on a
+//! - `fonts.download {family, origin}` answers at once (`ready`, `downloading`,
+//!   or `failed` with an `errorCode` if it could not start) and runs it on a
 //!   `font-download` thread of its own at background QoS, one per family;
-//!   progress and the outcome arrive as `font-download` events.
+//!   progress and the outcome arrive as `font-download` events. `origin` must
+//!   be `settings` (`job::FromSettings`): a mail never downloads a font.
 //! - `fonts.list` answers the families installed whole plus the ones
 //!   downloading, so a window opened mid-download shows it.
 //! - `fonts.read {family}` answers each face's bytes (base64) with its
@@ -51,14 +52,18 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
         return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, FontError::Unknown.code()));
     }
     let preview = params.get("preview").and_then(Value::as_bool).unwrap_or(false);
+    let asked = job::FromSettings::check(params.get("origin").and_then(Value::as_str));
+    if method == "fonts.download" && asked.is_none() {
+        return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, job::FromSettings::REFUSED));
+    }
     // File work off the tokio workers.
     let (host, name) = (Host(Arc::clone(state)), method.to_string());
     let done = tokio::task::spawn_blocking(move || {
         let app = host.0.app_dir.clone();
-        match (name.as_str(), entry) {
-            ("fonts.download", Some(entry)) => job::download(&app, entry, preview, crate::mbox_upload_job::background_qos, host),
-            ("fonts.read", Some(entry)) => job::read(&app, entry, preview),
-            ("fonts.remove", Some(entry)) => job::remove(&app, entry),
+        match (name.as_str(), entry, asked) {
+            ("fonts.download", Some(entry), Some(asked)) => job::download(asked, &app, entry, preview, crate::mbox_upload_job::background_qos, host),
+            ("fonts.read", Some(entry), _) => job::read(&app, entry, preview),
+            ("fonts.remove", Some(entry), _) => job::remove(&app, entry),
             _ => job::list(&app),
         }
     });
@@ -191,16 +196,38 @@ mod tests {
 
         let family = json!({ "family": "Hack Nerd Font" });
         let previewed = json!({ "family": "Hack Nerd Font", "preview": true });
+        let choose = |preview: bool| json!({ "family": "Hack Nerd Font", "preview": preview, "origin": "settings" });
         let list = call(&state, "fonts.list", json!({})).await;
         assert_eq!((list["fonts"].clone(), list["previews"].clone()), (json!([]), json!(["Hack Nerd Font"])));
         assert_eq!(call(&state, "fonts.read", family.clone()).await["errorCode"], json!("E_FONT_MISSING"));
         assert_eq!(call(&state, "fonts.read", previewed.clone()).await["faces"].as_array().unwrap().len(), 2);
-        assert_eq!(call(&state, "fonts.download", previewed.clone()).await["state"], json!("ready"), "previewed once");
+        assert_eq!(call(&state, "fonts.download", choose(true)).await["state"], json!("ready"), "previewed once");
 
-        assert_eq!(call(&state, "fonts.download", family.clone()).await["state"], json!("ready"), "chosen: moved, not fetched");
+        assert_eq!(call(&state, "fonts.download", choose(false)).await["state"], json!("ready"), "chosen: moved, not fetched");
         let list = call(&state, "fonts.list", json!({})).await;
         assert_eq!((list["fonts"][0]["family"].clone(), list["previews"].clone()), (json!("Hack Nerd Font"), json!([])));
         assert_eq!(call(&state, "fonts.read", previewed).await["faces"].as_array().unwrap().len(), 2, "an installed font previews too");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A mail names a font, so nothing but Settings may ask for one. The font is here as a preview:
+    /// a download that went through would install it with no network.
+    #[tokio::test]
+    async fn only_settings_can_download_a_font() {
+        let (dir, state) = scratch("origin");
+        let mut rx = state.events.subscribe();
+        start(&state, hack(), true, fixture(None)).unwrap();
+        next_event(&mut rx, "ready").await;
+        for params in [json!({}), json!({ "origin": "mail" }), json!({ "origin": true }), json!({ "preview": true })] {
+            let mut params = params;
+            params["family"] = json!("Hack Nerd Font");
+            let v = serde_json::to_value(handle_request_for_test(&state, "fonts.download", params.clone()).await).unwrap();
+            assert_eq!(v["error"]["message"], json!("E_FONT_ORIGIN"), "{params}: {v}");
+            assert!(!dir.join("fonts").exists(), "{params}: nothing was written");
+        }
+        let chosen = call(&state, "fonts.download", json!({ "family": "Hack Nerd Font", "origin": "settings" })).await;
+        assert_eq!(chosen["state"], json!("ready"));
+        assert_eq!(call(&state, "fonts.list", json!({})).await["fonts"][0]["family"], json!("Hack Nerd Font"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -258,7 +285,7 @@ mod tests {
         let list = serde_json::to_value(handle_request_for_test(&state, "fonts.list", json!({})).await).unwrap();
         assert_eq!(list["result"]["downloading"], json!([]));
         assert_eq!(list["result"]["fonts"][0]["family"], json!("Roboto"));
-        let again = serde_json::to_value(handle_request_for_test(&state, "fonts.download", json!({ "family": "Roboto" })).await).unwrap();
+        let again = serde_json::to_value(handle_request_for_test(&state, "fonts.download", json!({ "family": "Roboto", "origin": "settings" })).await).unwrap();
         assert_eq!(again["result"]["state"], json!("ready"), "an installed family is not fetched again");
         let _ = std::fs::remove_dir_all(&dir);
     }

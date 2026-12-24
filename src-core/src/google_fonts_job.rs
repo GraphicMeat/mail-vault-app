@@ -71,11 +71,26 @@ pub trait Host: Send + 'static {
 
 pub type MakeFetch = Box<dyn FnOnce() -> Result<Box<dyn Fetch>, String> + Send>;
 
+/// Proof that a download was asked for in Settings. A mail names the font it is written in, so a
+/// download for one would let its sender cause a request and files by being read: [`download`]
+/// takes nothing without this.
+pub struct FromSettings(());
+
+impl FromSettings {
+    /// What a host answers when [`check`](Self::check) refuses.
+    pub const REFUSED: &'static str = "E_FONT_ORIGIN";
+
+    /// `origin`: the call's own field, which only the font controls in Settings send.
+    pub fn check(origin: Option<&str>) -> Option<Self> {
+        (origin == Some("settings")).then_some(FromSettings(()))
+    }
+}
+
 /// Answers at once: `ready`, `downloading`, or `failed` when the download could not start.
 /// No offline refusal up front: the user asked for this, and a gate still closed after a blip
 /// must not stop it. A failure says offline only if the host agrees then (`outcome_code`).
 /// A font chosen after its preview is moved among the installed ones, not fetched again.
-pub fn download(app: &Path, entry: &'static CatalogueEntry, preview: bool, qos: fn(), host: impl Host) -> Value {
+pub fn download(_asked: FromSettings, app: &Path, entry: &'static CatalogueEntry, preview: bool, qos: fn(), host: impl Host) -> Value {
     let (root, previews) = (gf::fonts_root(app), gf::previews_root(app));
     let here = gf::read_manifest(&root, entry).is_some()
         || if preview { gf::read_manifest(&previews, entry).is_some() } else { gf::promote(&previews, &root, entry).is_some() };

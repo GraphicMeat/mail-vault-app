@@ -465,10 +465,13 @@ it('unsubscribe.senders and .history answer one account\'s rows from the engine 
 it('downloads a Google font in the engine and passes its frames on as the daemon sends them', async () => {
   rpc.mockResolvedValue({ family: 'Lato', state: 'downloading' });
   expect(await daemonCall('fonts.download', { family: 'Lato' })).toEqual({ family: 'Lato', state: 'downloading' });
+  await daemonCall('fonts.download', { family: 'Lato', origin: 'settings' });
+  expect(rpc).toHaveBeenLastCalledWith('mobile.fonts.download', { family: 'Lato', origin: 'settings' });
+  await daemonCall('fonts.download', { family: 'Lato', preview: true, origin: 'settings' });
+  expect(rpc).toHaveBeenLastCalledWith('mobile.fonts.download', { family: 'Lato', preview: true, origin: 'settings' });
+  // Who asked is the caller's to say: the engine refuses a call that does not (a mail being opened).
   await daemonCall('fonts.download', { family: 'Lato' });
-  expect(rpc).toHaveBeenCalledWith('mobile.fonts.download', { family: 'Lato' });
-  await daemonCall('fonts.download', { family: 'Lato', preview: true });
-  expect(rpc).toHaveBeenLastCalledWith('mobile.fonts.download', { family: 'Lato', preview: true });
+  expect(rpc).toHaveBeenLastCalledWith('mobile.fonts.download', { family: 'Lato' });
   const heard = listen.mock.calls.filter(([name]) => name === 'mobile.fonts.download');
   expect(heard).toHaveLength(1);
   heard[0][1]({ family: 'Lato', state: 'ready' });

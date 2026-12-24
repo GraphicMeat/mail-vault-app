@@ -10,7 +10,7 @@ import { runPrepass } from './prepass';
 import { imageSrcAt } from './prepass/images';
 import { imageFileFromSrc, openImageFromMail } from '../../utils/emailImages';
 import { usePrivacyDict } from './prepass/privacyDict';
-import { prepareMailFonts, useBlitzMailFonts } from './fonts/useBlitzMailFonts';
+import { prepareMailFonts } from './fonts/mailFonts';
 import BlitzTiles from './BlitzTiles';
 import FailureBubble from './FailureBubble';
 import { boxStyle, MIN_OPEN_WIDTH, LAZY_SURFACES } from './surfaces/sizing';
@@ -86,7 +86,6 @@ const BlitzBody = forwardRef(function BlitzBody(props, ref) {
   const [failure, setFailure] = useState(null); // { key, code }
   const [bubble, setBubble] = useState(null); // key whose bubble is open
   const [prepassed, setPrepassed] = useState(null); // { key, html, masked }
-  const [pendingFonts, setPendingFonts] = useState(null); // { key, list }: mail fonts not installed yet
   const failed = failure?.key === key;
 
   // Leaving a message forgets its failure, so coming back to it tries Blitz again.
@@ -148,10 +147,9 @@ const BlitzBody = forwardRef(function BlitzBody(props, ref) {
     const masked = priv.active;
     runPrepass({ ...props, theme, searchQuery: query }, { privacy: priv, openFolds: folds.current.open })
       // Installed mail fonts reach the worker before the body is handed to the tiles (capped at 300 ms),
-      // so the first layout uses them. The rest download after open and reflow the doc when they land.
-      .then(async r => ({ ...r, fonts: await prepareMailFonts(r.doc) }))
+      // so the first layout uses them. A mail never downloads one.
+      .then(async r => { await prepareMailFonts(r.doc); return r; })
       .then(r => {
-        if (live) setPendingFonts(f => (f && f.key === key && f.list.join('|') === r.fonts.pending.join('|') ? f : { key, list: r.fonts.pending }));
         // Same HTML again keeps the old state object, so an identical re-run renders nothing.
         // `masked` is part of the match: a body with nothing to mask gives the same HTML
         // either way, and must still be served once privacy is on.
@@ -160,8 +158,6 @@ const BlitzBody = forwardRef(function BlitzBody(props, ref) {
       .catch(err => { console.error('[blitz] pre-pass failed; the body stays hidden', err); if (live) setPrepassed(null); });
     return () => { live = false; };
   }, [key, bodyHtml, documentHtml, indicatorCss, theme?.tableMode, theme?.dark, theme?.palette, customKey, props.signatureDisplay, props.foldQuotes, query, priv.active, priv.dict, priv.hold, gateOpen]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useBlitzMailFonts({ families: pendingFonts?.key === key ? pendingFonts.list : [], messageKey: key });
 
   const onFailure = (code) => {
     recordFailure(code);

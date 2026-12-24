@@ -3,14 +3,11 @@
 // A mail styled in a Google Font links Google's stylesheet. Left in, the
 // webview fetches it and the font files itself: past Network Activity, and
 // past tracker blocking. stripGoogleFontImports takes those links out of every
-// framed body (services/bodyScan.js scanBody); the families the mail
-// chose come from the daemon instead (services/fontService.js attachMailFonts),
-// read off the rendered frame with fontSourcesOf + mailFontFamilies.
+// framed body (services/bodyScan.js scanBody). The families the mail chose, read
+// off the rendered frame with fontSourcesOf + mailFontFamilies, draw if they are
+// installed (services/fontService.js attachMailFonts); none is ever downloaded.
 
 import { GOOGLE_FONTS } from './googleFonts';
-
-// More than this in one message is decoration, not a typeface worth fetching.
-export const MAX_MAIL_FONTS = 4;
 
 const FONT_HOST = /^\s*(?:https?:)?\/\/fonts\.(?:googleapis|gstatic)\.com(?:[/?#:]|\s*$)/i;
 const LINK_TAG = /<link\b[^>]*>/gi;
@@ -58,23 +55,22 @@ function familyOf(prop, value) {
 /**
  * The catalogue families (catalogue spelling) a mail chose: the first family
  * of each `font-family` and `font` declaration in `cssTexts`, and of each
- * `<font face>` in `faceNames`. Deduped, at most MAX_MAIL_FONTS.
+ * `<font face>` in `faceNames`. Deduped.
  */
 export function mailFontFamilies(cssTexts = [], faceNames = []) {
   const found = [];
   const take = name => {
     const family = CATALOGUE.get(name.toLowerCase());
     if (family && !found.includes(family)) found.push(family);
-    return found.length >= MAX_MAIL_FONTS;
   };
   for (const css of cssTexts) {
     if (!css || !/font/i.test(css)) continue;
     for (const [, , prop, value] of css.matchAll(FONT_PROP)) {
-      if (take(familyOf(prop, value))) return found;
+      take(familyOf(prop, value));
     }
   }
   for (const face of faceNames) {
-    if (face && take(firstFamily(face))) return found;
+    if (face) take(firstFamily(face));
   }
   return found;
 }

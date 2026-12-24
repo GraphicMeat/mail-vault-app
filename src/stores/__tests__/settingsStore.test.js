@@ -16,7 +16,6 @@ vi.mock('../safeStorage', () => {
 const {
   useSettingsStore,
   isTrackerBlockingActive,
-  refusesMailFontDownloads,
   DEFAULT_SHORTCUTS,
   _mergePersistedSettings,
   effectiveSearchMailboxConcurrency,
@@ -49,15 +48,6 @@ describe('ask before loading external content', () => {
     useSettingsStore.setState({ billingProfile: FREE, shareGrant: null, holdExternalContent: false });
     useSettingsStore.getState().setHoldExternalContent(true);
     expect(useSettingsStore.getState().holdExternalContent).toBe(true);
-  });
-
-  it('refuses a mail font download, which is a request a mail would cause', () => {
-    useSettingsStore.setState({ billingProfile: FREE, shareGrant: null, trackerBlockingEnabled: true, holdExternalContent: false });
-    expect(refusesMailFontDownloads()).toBe(false);
-    useSettingsStore.setState({ holdExternalContent: true });
-    expect(refusesMailFontDownloads()).toBe(true);
-    useSettingsStore.setState({ billingProfile: PREMIUM, shareGrant: null, holdExternalContent: false });
-    expect(refusesMailFontDownloads()).toBe(true);
   });
 });
 

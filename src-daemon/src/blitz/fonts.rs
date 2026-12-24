@@ -1,8 +1,7 @@
 //! `render.fonts`: the mail's Google Fonts for the Blitz worker. Reads the
 //! installed faces through the same core functions as `fonts.read`
 //! (handlers/fonts.rs) and hands them to the worker's font library. Families
-//! not installed are skipped: the frontend downloads them first
-//! (fontService familyForMail) and asks again when they are ready.
+//! not installed are skipped: a mail never downloads a font.
 //!
 //! The worker keeps the first faces it sees for a family and ignores later
 //! ones, so a family is sent once, with every installed face in one frame; the

@@ -2200,15 +2200,6 @@ export function isTrackerBlockingActive(state) {
   return !!s?.trackerBlockingEnabled && hasPremiumAccess(s?.billingProfile);
 }
 
-/**
- * Is a mail frame kept from downloading the Google Fonts its mail chose?
- * Installed ones draw either way: this is the request opening a mail would cause.
- */
-export function refusesMailFontDownloads(state) {
-  const s = state || useSettingsStore.getState();
-  return isTrackerBlockingActive(s) || !!s?.holdExternalContent;
-}
-
 function rememberPremiumEmail(email, profile) {
   return email && profile?.hasSubscription ? { billingLastPremiumEmail: email } : {};
 }

@@ -81,7 +81,7 @@ describe('FontPicker, on Google Fonts', () => {
     const onPick = open();
     search('Pacifico');
     fireEvent.click(within(row('Pacifico')).getByRole('button', { name: /^Pacifico/ }));
-    await waitFor(() => expect(daemonCall).toHaveBeenCalledWith('fonts.download', { family: 'Pacifico' }));
+    await waitFor(() => expect(daemonCall).toHaveBeenCalledWith('fonts.download', { family: 'Pacifico', origin: 'settings' }));
     expect(within(row('Pacifico')).getByRole('status').textContent).toContain(t('fonts.picker.downloading'));
     expect(onPick).not.toHaveBeenCalled();
     fire('font-download', { family: 'Pacifico', state: 'ready' });
@@ -128,7 +128,7 @@ describe('previewing a font', () => {
     const button = within(row('Pacifico')).getByRole('button', { name: t('fonts.picker.previewFamily', { family: 'Pacifico' }) });
     expect(button.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(button);
-    await waitFor(() => expect(calls('fonts.download')).toEqual([{ family: 'Pacifico', preview: true }]));
+    await waitFor(() => expect(calls('fonts.download')).toEqual([{ family: 'Pacifico', preview: true, origin: 'settings' }]));
     expect(within(row('Pacifico')).getByRole('status').textContent).toContain(t('fonts.picker.downloading'));
     fire('font-download', { family: 'Pacifico', state: 'ready', preview: true });
     const sample = await waitFor(() => {
@@ -212,7 +212,7 @@ describe('Text settings with Google Fonts', () => {
     expect(status.textContent).toContain(family);
     expect(daemonCall).not.toHaveBeenCalledWith('fonts.download', expect.anything());
     fireEvent.click(within(status).getByRole('button', { name: t('email.attachments.download') }));
-    await waitFor(() => expect(daemonCall).toHaveBeenCalledWith('fonts.download', { family }));
+    await waitFor(() => expect(daemonCall).toHaveBeenCalledWith('fonts.download', { family, origin: 'settings' }));
     expect(screen.getByTestId('font-download-status').textContent).toContain(t('fonts.picker.downloading'));
     fire('font-download', { family, state: 'ready' });
     await waitFor(() => expect(screen.queryByTestId('font-download-status')).toBeNull());

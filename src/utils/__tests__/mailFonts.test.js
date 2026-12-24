@@ -2,7 +2,7 @@
 // Received mail in a Google Font: the families it chose, and the stylesheet
 // links that would have the webview fetch them from Google itself.
 import { describe, expect, it } from 'vitest';
-import { stripGoogleFontImports, mailFontFamilies, fontSourcesOf, MAX_MAIL_FONTS } from '../mailFonts';
+import { stripGoogleFontImports, mailFontFamilies, fontSourcesOf } from '../mailFonts';
 
 describe('stripGoogleFontImports', () => {
   it('drops a Google Fonts stylesheet link, whatever its quoting', () => {
@@ -83,10 +83,9 @@ describe('mailFontFamilies', () => {
     expect(mailFontFamilies(['font-family: Lora', 'font-family: lora, serif', 'font: 12px Lora'], ['Lora'])).toEqual(['Lora']);
   });
 
-  it(`stops at ${MAX_MAIL_FONTS} families a message`, () => {
-    const css = ['Lora', 'Lato', 'Roboto', 'Pacifico', 'Merriweather', 'Montserrat'].map(f => `font-family: ${f}`);
-    expect(MAX_MAIL_FONTS).toBe(4);
-    expect(mailFontFamilies(css)).toEqual(['Lora', 'Lato', 'Roboto', 'Pacifico']);
+  it('answers every family a message names', () => {
+    const names = ['Lora', 'Lato', 'Roboto', 'Pacifico', 'Merriweather', 'Montserrat'];
+    expect(mailFontFamilies(names.map(f => `font-family: ${f}`))).toEqual(names);
   });
 });
 

@@ -311,6 +311,17 @@ describe('previewing a font', () => {
   });
 });
 
+it('passes on who asked for a download, and never says so itself', async () => {
+  daemonCall.mockImplementation(async (method, p) => (method === 'fonts.read' ? faces(p.family) : { family: p?.family, state: 'ready' }));
+  const asked = () => daemonCall.mock.calls.filter(([m]) => m === 'fonts.download').at(-1)[1];
+  await mod.downloadFont('Lora', 'settings');
+  expect(asked()).toEqual({ family: 'Lora', origin: 'settings' });
+  await mod.previewFont('Lato', 'settings');
+  expect(asked()).toEqual({ family: 'Lato', preview: true, origin: 'settings' });
+  await mod.downloadFont('Roboto');
+  expect(asked().origin).toBeUndefined();
+});
+
 describe('fonts a received mail is written in', () => {
   class FrameFontFace {
     constructor(family, source, descriptors) {
@@ -360,23 +371,23 @@ describe('fonts a received mail is written in', () => {
     expect(calls('fonts.download')).toEqual([]);
   });
 
-  it('downloads a catalogue family the mail uses, then registers it', async () => {
-    daemon({ installed: [] });
-    const { doc } = loadedFrame("<style>p { font: italic 14px/1.4 'lora', serif }</style><p>a</p>");
-    await vi.waitFor(() => expect(doc.fonts.add).toHaveBeenCalledTimes(2));
-    expect(calls('fonts.download')).toEqual(['Lora']);
-    // An ordinary downloaded font: the pickers list it.
-    expect(mod.useFontStore.getState().installed).toContain('Lora');
-  });
-
-  it('downloads nothing because of a mail while blocking is on, and still draws one already here', async () => {
+  // The sender names the font: opening their mail must reach no third party and write no file.
+  it('never downloads a family a mail names, and draws the ones already here', async () => {
     daemon({ installed: ['Lora'] });
-    const { doc } = loadedFrame('<p style="font-family: Pacifico">a</p><p style="font-family: Lora">b</p>', { blocking: () => true });
+    const { doc } = loadedFrame("<style>p { font: italic 14px/1.4 'pacifico', serif }</style><p>a</p><p style=\"font-family: Lora\">b</p>");
     await vi.waitFor(() => expect(doc.fonts.add).toHaveBeenCalledTimes(2));
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(calls('fonts.download')).toEqual([]);
     expect(calls('fonts.read')).toEqual(['Lora']);
     expect(FrameFontFace.made.every(face => face.family === 'Lora')).toBe(true);
+  });
+
+  it('draws an installed family a mail names after many that are not here', async () => {
+    daemon({ installed: ['Lora'] });
+    const html = ['Lato', 'Roboto', 'Pacifico', 'Merriweather', 'Montserrat', 'Lora'].map(f => `<p style="font-family: ${f}">a</p>`).join('');
+    const { doc } = loadedFrame(html);
+    await vi.waitFor(() => expect(doc.fonts.add).toHaveBeenCalledTimes(2));
+    expect(calls('fonts.read')).toEqual(['Lora']);
   });
 
   it('never fetches or registers a Nerd Font for a mail: those are the app font only', async () => {
@@ -420,11 +431,11 @@ describe('fonts a received mail is written in', () => {
 
   it('asks the list again after a failed first answer, and never throws', async () => {
     daemonCall.mockRejectedValueOnce(new Error('daemon not running'));
-    const first = loadedFrame('<p style="font-family: Lora">a</p>', { blocking: () => true });
+    const first = loadedFrame('<p style="font-family: Lora">a</p>');
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(first.doc.fonts.add).not.toHaveBeenCalled();
     daemon({ installed: ['Lora'] });
-    const second = loadedFrame('<p style="font-family: Lora">a</p>', { blocking: () => true });
+    const second = loadedFrame('<p style="font-family: Lora">a</p>');
     await vi.waitFor(() => expect(second.doc.fonts.add).toHaveBeenCalledTimes(2));
   });
 

@@ -9,8 +9,10 @@
 //
 // Every window has its own copy (each webview has its own document.fonts), and
 // so has every mail frame: attachMailFonts registers the families a received
-// mail is written in into its frame's own document, downloading a catalogue
-// family it does not have yet unless tracker blocking is on.
+// mail is written in into its frame's own document, if they are installed. A
+// mail never downloads a font: its sender names it, so opening a mail would
+// reach a third party and write files. Only Settings downloads one, and says so
+// (`origin: 'settings'`); the daemon and the phone engine refuse any other call.
 // A mail or a piece of HTML only ever gets Google Fonts; a Nerd Font is the app's own text only.
 //
 // A preview (`previewFont`) is a download of its own, kept a week by the daemon and never listed
@@ -165,7 +167,7 @@ async function reconcile() {
   }
 }
 
-async function request(family, preview) {
+async function request(family, preview, origin) {
   if (!findDownloadableFont(family)) throw fontError('E_FONT_UNKNOWN');
   const key = preview ? previewKey(family) : family;
   if (pending.has(key)) return pending.get(key).promise;
@@ -180,7 +182,7 @@ async function request(family, preview) {
 
   let answer;
   try {
-    answer = await daemonCall('fonts.download', preview ? { family, preview } : { family });
+    answer = await daemonCall('fonts.download', { family, ...(preview ? { preview } : {}), origin });
   } catch {
     answer = { state: 'failed', errorCode: 'E_FONT_NETWORK' };
   }
@@ -193,8 +195,9 @@ async function request(family, preview) {
  * Downloads `family` once (the daemon answers at once for one it has) and
  * loads it into this window. Resolves when it is ready; rejects with an
  * Error whose `code` is the daemon's (`E_FONT_OFFLINE`, `E_FONT_NETWORK`, ...).
+ * `origin` is 'settings', given by the control the user pressed.
  */
-export const downloadFont = family => request(family, false);
+export const downloadFont = (family, origin) => request(family, false, origin);
 
 // family -> FontFace[]: the previews this window draws.
 const previews = new Map();
@@ -205,7 +208,7 @@ let previewRound = 0;
  * Has the daemon fetch `family` as a preview (at once for one it has, installed or previewed) and
  * registers it as `previewFamily(family)`. Rejects as `downloadFont` does.
  */
-export const previewFont = async family => (previews.has(family) ? undefined : request(family, true));
+export const previewFont = async (family, origin) => (previews.has(family) ? undefined : request(family, true, origin));
 
 async function loadPreviewFaces(family) {
   const round = previewRound;
@@ -303,6 +306,12 @@ function listOnce() {
   return listed;
 }
 
+/** The families installed here, asked of the daemon once and kept by its events after that. */
+export async function installedFonts() {
+  await listOnce();
+  return useFontStore.getState().installed;
+}
+
 // The first family a style names: the one the author chose.
 const STYLE_FAMILY = /font-family\s*:\s*(?:&quot;|&#39;|["'])?([^,;"'&]+)/gi;
 
@@ -311,8 +320,7 @@ export async function loadFontFacesForHtml(html) {
   if (typeof html !== 'string' || !html.includes('font-family')) return;
   const families = [...new Set([...html.matchAll(STYLE_FAMILY)].map(m => m[1].trim()))].filter(findGoogleFont);
   if (!families.length) return;
-  await listOnce();
-  const { installed } = useFontStore.getState();
+  const installed = await installedFonts();
   await Promise.all(families.filter(family => installed.includes(family)).map(loadFontFaces));
 }
 
@@ -335,32 +343,14 @@ export async function removeFont(family) {
   return true;
 }
 
-// Families a mail asked for whose download failed this session: asked once,
-// so a font that cannot be fetched is not fetched again on every open. Offline
-// is not a failure of the font; it is asked again.
-const mailFailed = new Set();
-
-export async function familyForMail(family, blocking) {
-  if (useFontStore.getState().installed.includes(family)) return true;
-  if (blocking() || mailFailed.has(family)) return false;
-  try {
-    await downloadFont(family);
-    return true;
-  } catch (e) {
-    if (e?.code !== 'E_FONT_OFFLINE') mailFailed.add(family);
-    return false;
-  }
-}
-
-async function drawMailFonts(iframe, doc, blocking, onFonts) {
+async function drawMailFonts(iframe, doc, onFonts) {
   try {
     const view = doc.defaultView;
     if (typeof view?.FontFace !== 'function' || !doc.fonts) return;
-    const families = mailFontFamilies(...fontSourcesOf(doc));
-    if (!families.length) return;
-    await listOnce();
-    const added = await Promise.all(families.map(async family => {
-      if (!(await familyForMail(family, blocking))) return [];
+    const named = mailFontFamilies(...fontSourcesOf(doc));
+    if (!named.length) return;
+    const installed = await installedFonts();
+    const added = await Promise.all(named.filter(family => installed.includes(family)).map(async family => {
       const read = await readFaces(family);
       // The srcDoc may have been replaced (or the frame removed) meanwhile.
       if (!read || iframe.contentDocument !== doc) return [];
@@ -377,13 +367,13 @@ async function drawMailFonts(iframe, doc, blocking, onFonts) {
 
 /**
  * Draws a mail frame in the Google Fonts its mail chose: on every document the
- * frame loads (and the one it shows now), the catalogue families its rendered
- * styles name first are registered into that document's own fonts, downloaded
- * by the daemon first unless `blocking()` is true. `onFonts` runs once a
+ * frame loads (and the one it shows now), the installed families its rendered
+ * styles name first are registered into that document's own fonts; one that is
+ * not installed is left to the stack's fallback. `onFonts` runs once a
  * document's faces are in (text metrics changed). Returns a detach function.
  * All after load: opening a message never waits for a font.
  */
-export function attachMailFonts(iframe, { blocking = () => false, onFonts } = {}) {
+export function attachMailFonts(iframe, { onFonts } = {}) {
   if (!iframe) return () => {};
   const seen = new WeakSet();
   const run = () => {
@@ -391,7 +381,7 @@ export function attachMailFonts(iframe, { blocking = () => false, onFonts } = {}
     try { doc = iframe.contentDocument; } catch { return; }
     if (!doc || seen.has(doc) || doc.readyState === 'loading') return;
     seen.add(doc);
-    void drawMailFonts(iframe, doc, blocking, onFonts);
+    void drawMailFonts(iframe, doc, onFonts);
   };
   iframe.addEventListener('load', run);
   run();

@@ -790,3 +790,15 @@ export async function startBackup(args) {
     },
   };
 }
+
+/** Installs a font as Settings does (`origin: 'settings'`; the daemon refuses a call without it), over the real network. */
+export async function installFont(family) {
+  const rpc = (method, params) => browser.executeAsync((m, p, done) => {
+    window.__TAURI__.core.invoke('daemon_rpc', { method: m, params: p })
+      .then(done).catch((e) => done({ __error: String((e && e.message) || e) }));
+  }, method, params);
+  const answer = await rpc('fonts.download', { family, origin: 'settings' });
+  if (answer?.__error || answer?.state === 'failed') throw new Error(`fonts.download ${family}: ${JSON.stringify(answer)}`);
+  await browser.waitUntil(async () => ((await rpc('fonts.list', {}))?.fonts || []).some((f) => f.family === family),
+    { timeout: 60_000, interval: 500, timeoutMsg: `${family} was never installed` });
+}

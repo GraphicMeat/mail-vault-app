@@ -31,7 +31,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ImapFlow } from 'imapflow';
 import { PNG } from 'pngjs';
-import { waitForApp, waitForEmails, switchToFolder, reloadApp, expecting } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder, reloadApp, expecting, installFont } from './helpers.js';
 import { MOCK_PASSWORD } from './mockImap.js';
 import { windowId } from '../../scripts/screenshots/capture.js';
 import { raiseWindow } from '../../scripts/screenshots/window.js';
@@ -77,9 +77,9 @@ const EXPECTED_CASES = READER_CASES + SURFACE_CASES;
 
 // The catalogue families a fixture is drawn in, as the reader picks them
 // (utils/mailFonts.js mailFontFamilies: the first family of each font-family /
-// font declaration and <font face>, catalogue spelling, at most 4). The app
-// registers them in the frame after load (fontService attachMailFonts), so the
-// frame is measured only once they are in. Read from the raw fixture: that
+// font declaration and <font face>, catalogue spelling). The app registers the
+// installed ones in the frame after load (fontService attachMailFonts), so the
+// matrix installs them first and measures the frame only once they are in. Read from the raw fixture: that
 // module imports JSON, which the node runner cannot load.
 const CATALOGUE = new Map(JSON.parse(readFileSync(join(REPO, 'src/data/googleFonts.json'), 'utf8')).families.map((f) => [f.family.toLowerCase(), f.family]));
 function mailFontsOf(html) {
@@ -98,7 +98,6 @@ function mailFontsOf(html) {
   for (const n of names) {
     const family = CATALOGUE.get(n.toLowerCase());
     if (family && !found.includes(family)) found.push(family);
-    if (found.length >= 4) break;
   }
   return found;
 }
@@ -612,6 +611,11 @@ describe('Blitz parity', function () {
   describe('reader matrix', function () {
     this.timeout(30 * 60_000);
     if (MATRIX === 'surfaces') return;
+    // A mail never downloads a font, so its fonts are installed before it is opened.
+    before(async function () {
+      if (process.env.MV_PARITY !== '1') this.skip(); // the outer before has already skipped without it
+      for (const family of new Set(FIXTURES.flatMap((f) => mailFontsOf(readFileSync(join(CORPUS, f.file), 'utf8'))))) await installFont(family);
+    });
     for (const mode of MODES) {
       for (const width of WIDTHS) {
         for (const f of FIXTURES) {
