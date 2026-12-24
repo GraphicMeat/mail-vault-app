@@ -19,19 +19,27 @@ const RETRIES = 20;
 const wait = ms => new Promise(resolve => { setTimeout(resolve, ms); });
 let clicks = 0;
 
-/** `target`: { accountId, mailbox, uid? }. */
+/**
+ * Which of the views that hold the message to show it in: the one on screen, so nobody is moved
+ * without need; else the one the notification was raised for; else the first in the sidebar.
+ */
+const pickView = (viewIds, here, raisedFor) => [here, raisedFor].find(id => viewIds.includes(id)) ?? viewIds[0];
+
+/** `target`: { accountId, mailbox, uid?, viewId? }, `viewId` the view the notification was raised for. */
 export async function openNotified(target) {
   const mine = ++clicks;
   // A later click owns the screen: this one does nothing more.
   const current = () => mine === clicks;
   const state = useMailStore.getState();
   if (!state.accounts?.some(a => a.id === target.accountId)) return;
+  // The view open at the click: the wait for a late answer leaves it for the folder.
+  const here = useViewStore.getState().activeViewId;
   const inViews = target.uid != null && !useSettingsStore.getState().sidebarHidden?.views
     && !state.deleteTombstones?.has(emailKey({ uid: target.uid, _accountId: target.accountId, _mailbox: target.mailbox }));
   const asked = inViews ? viewsHolding(target) : null;
   const reply = asked && await Promise.race([asked, wait(ANSWER_MS)]);
   if (!current()) return;
-  if (reply?.viewIds?.length && await openInView(target, reply, current)) return;
+  if (reply?.viewIds?.length && await openInView(target, reply, here, current)) return;
   if (!current()) return;
   // The folder is behind whatever view is open.
   if (useViewStore.getState().activeViewId) useViewStore.getState().closeView();
@@ -39,14 +47,14 @@ export async function openNotified(target) {
   await openNotificationTarget(target, useMailStore.getState, () => current() && inFolder(target));
   if (useSearchStore.getState().searchActive && !searching) return;
   // The mail can take seconds to load: one the person left meanwhile is not followed.
-  if (asked && !settled(reply) && current() && inFolder(target) && isOpen(target)) void followLater(target, asked, current);
+  if (asked && !settled(reply) && current() && inFolder(target) && isOpen(target)) void followLater(target, asked, here, current);
 }
 
 /** Nothing more to learn: the daemon answered, or its index is turned off. */
 const settled = reply => !!reply && (reply.available || reply.reason === 'off');
 
 /** The list moves to the message's view once the daemon can say, unless the person moved on. */
-async function followLater(target, asked, current) {
+async function followLater(target, asked, here, current) {
   const opened = place();
   let reply = await asked;
   for (let i = 0; i < RETRIES && !settled(reply); i++) {
@@ -55,7 +63,7 @@ async function followLater(target, asked, current) {
     reply = await viewsHolding(target);
   }
   if (!reply?.viewIds?.length || !current() || place() !== opened) return;
-  if (!await openInView(target, reply, current) && current()) {
+  if (!await openInView(target, reply, here, current) && current()) {
     useViewStore.getState().closeView();
     await openNotificationTarget(target, useMailStore.getState, () => current() && inFolder(target));
   }
@@ -82,11 +90,12 @@ function place() {
 }
 
 /**
- * Shows the first of the views, in sidebar order, with the message open in its list. False when the
+ * Shows the view `pickView` names, with the message open in its list. False when the
  * view does not list the message (or cannot open): its folder is the place for it then. True too
  * when the person moved on meanwhile: nothing is left to do.
  */
-async function openInView(target, { viewIds: [viewId], messageId }, current) {
+async function openInView(target, { viewIds, messageId }, here, current) {
+  const viewId = pickView(viewIds, here, target.viewId);
   const views = useViewStore.getState;
   const find = () => {
     const rows = useSearchStore.getState().searchResults;

@@ -119,8 +119,8 @@ export async function closeAuthSheet(url) {
   }
 }
 
-// A tapped new-mail notification, `{ accountId, folder, uid? }` (`uid` absent for a summary), or
-// null. The shell holds the latest tap until it is taken, so the page asks on mount (a cold
+// A tapped new-mail notification, `{ accountId, folder, uid?, viewId? }` (`uid` absent for a
+// summary, `viewId` the view it was raised for, if any), or null. The shell holds the latest tap until it is taken, so the page asks on mount (a cold
 // launch's tap came before it) and on each `mobile.notification.open`; each tap is answered once.
 // Only the listed fields are passed on. Rejects with the shell's code: `INTERNAL`.
 export async function takeNotificationTap() {
@@ -132,9 +132,8 @@ export async function takeNotificationTap() {
     throw shellError(error);
   }
   if (!tap || typeof tap.accountId !== 'string' || typeof tap.folder !== 'string') return null;
-  return Number.isInteger(tap.uid)
-    ? { accountId: tap.accountId, folder: tap.folder, uid: tap.uid }
-    : { accountId: tap.accountId, folder: tap.folder };
+  return { accountId: tap.accountId, folder: tap.folder,
+    ...(Number.isInteger(tap.uid) && { uid: tap.uid }), ...(typeof tap.viewId === 'string' && { viewId: tap.viewId }) };
 }
 
 // The system's notification permission prompt (iOS; Android 13 and later), answered

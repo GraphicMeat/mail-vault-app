@@ -518,6 +518,9 @@ pub(crate) struct Tap {
     pub folder: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uid: Option<u32>,
+    /// The view the notification was raised for, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view_id: Option<String>,
 }
 
 /// The last tap the page has not taken.
@@ -1128,9 +1131,9 @@ mod tests {
     #[test]
     fn a_tap_is_taken_once_and_the_latest_wins() {
         tapped(r#"{"accountId":"a","folder":"INBOX","uid":3}"#);
-        tapped(r#"{"accountId":"b","folder":"INBOX","uid":9}"#);
+        tapped(r#"{"accountId":"b","folder":"INBOX","uid":9,"viewId":"v2"}"#);
         tapped("not json");
-        assert_eq!(take_tap(), Some(Tap { account_id: "b".into(), folder: "INBOX".into(), uid: Some(9) }));
+        assert_eq!(take_tap(), Some(Tap { account_id: "b".into(), folder: "INBOX".into(), uid: Some(9), view_id: Some("v2".into()) }));
         assert_eq!(take_tap(), None);
         tapped(r#"{"accountId":"a","folder":"INBOX"}"#);
         assert_eq!(serde_json::to_value(take_tap().unwrap()).unwrap(), json!({ "accountId": "a", "folder": "INBOX" }));

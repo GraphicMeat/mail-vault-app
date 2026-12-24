@@ -8,12 +8,18 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import '../bindStoreActions';
 
 vi.mock('../../daemonClient', () => ({ daemonCall: vi.fn() }));
+// Used by the cases that run the real reader only.
+vi.mock('../../api', async original => ({ ...await original(), fetchEmailLight: vi.fn() }));
+vi.mock('../../db', async original => ({ ...await original(), getLocalEmailLight: vi.fn(async () => null) }));
+vi.mock('../../authUtils', async original => ({ ...await original(), resolveServerAccount: async (_, account) => ({ ok: true, account }) }));
 
 const { daemonCall } = await import('../../daemonClient');
+const api = await import('../../api');
 const { useMailStore } = await import('../../../stores/mailStore');
 const { useViewStore } = await import('../../../stores/viewStore');
 const { useSearchStore } = await import('../../../stores/searchStore');
 const { useSettingsStore } = await import('../../../stores/settingsStore');
+const { useViewHideStore } = await import('../../../stores/viewHideStore');
 const { openNotified } = await import('../openNotified');
 
 const row = (uid, extra = {}) => ({ uid, _accountId: 'a1', _mailbox: 'INBOX', messageId: `<${uid}@x>`, source: 'server', subject: `m${uid}`, date: '2026-12-23', ...extra });
@@ -62,6 +68,41 @@ describe('openNotified', () => {
     expect(mail().selectEmail).toHaveBeenCalledTimes(1);
     expect(mail().selectEmail).toHaveBeenCalledWith('a1:INBOX:7', 'server', 'INBOX', null, expect.objectContaining({ uid: 7 }));
     expect(mail().activateAccount).not.toHaveBeenCalled();
+  });
+
+  // Which view, when more than one holds the message.
+  describe('when several views hold the message', () => {
+    const opened = viewId => {
+      expect(useViewStore.getState()).toMatchObject({ activeViewId: viewId, reveal: 'a1|INBOX|7' });
+      expect(mail().selectedEmailId).toBe('a1:INBOX:7');
+    };
+
+    it('stays in the open view when that is one of them', async () => {
+      useViewStore.setState({ activeViewId: 'v2' });
+      await openNotified({ ...target, viewId: 'v1' });
+      opened('v2');
+    });
+
+    it('comes back to the view that was open when the answer is late', async () => {
+      vi.useFakeTimers();
+      holding = [{ available: false, reason: 'notIndexed', viewIds: [] }, holding[0]];
+      useViewStore.setState({ activeViewId: 'v2' });
+      await openNotified(target);
+      openedInFolder();
+      await vi.advanceTimersByTimeAsync(5000);
+      opened('v2');
+    });
+
+    it('goes to the view the notification was raised for', async () => {
+      await openNotified({ ...target, viewId: 'v2' });
+      opened('v2');
+    });
+
+    it('goes to the first in the sidebar when neither view holds the message', async () => {
+      useViewStore.setState({ activeViewId: 'v3' });
+      await openNotified({ ...target, viewId: 'v4' });
+      opened('v1');
+    });
   });
 
   it('opens the folder when no view holds the message, leaving the view that was open', async () => {
@@ -297,6 +338,43 @@ describe('openNotified', () => {
       expect(mail().selectEmail).not.toHaveBeenCalled();
       expect(mail().activateAccount).not.toHaveBeenCalled();
       expect(useViewStore.getState().activeViewId).toBe('v1');
+    });
+  });
+
+  // What the reader ends up showing: `selectEmail` is the real one here.
+  describe('with the real reader', () => {
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      api.fetchEmailLight.mockReset();
+      useSettingsStore.setState({ markAsReadMode: 'manual' });
+      useMailStore.setState({ selectEmail: actions.selectEmail, emails: [], sortedEmails: [], localEmails: [], sentEmails: [],
+        emailCache: new Map(), selectedEmail: null, error: null, loadingEmail: false });
+    });
+
+    it('says a mail deleted before the click could not be opened, in its folder', async () => {
+      holding = [{ available: true, viewIds: [], messageId: null }];
+      api.fetchEmailLight.mockRejectedValue(Object.assign(new Error('gone'), { messageGone: true }));
+      await openNotified(target);
+      expect(mail()).toMatchObject({ activeAccountId: 'a1', activeMailbox: 'INBOX', selectedEmail: null, loadingEmail: false });
+      expect(mail().error).toContain('INBOX');
+    });
+
+    it('shows a mail its folder leaves out because a view holds it', async () => {
+      const answer = daemonCall.getMockImplementation();
+      daemonCall.mockImplementation(async (method, p) => (method === 'views.hidden_members'
+        ? { available: true, members: { a1: { INBOX: { uids: [7], unread: 1 } } } } : answer(method, p)));
+      useSettingsStore.setState({ hideViewMail: true, hideViewMailViews: ['v1'], sidebarHidden: { views: true } });
+      await vi.waitFor(() => expect(useViewHideStore.getState().keys?.has('a1|INBOX|7')).toBe(true));
+      api.fetchEmailLight.mockResolvedValue({ uid: 7, messageId: '<7@x>', subject: 'm7', html: '<p>hi</p>', flags: [] });
+      useMailStore.setState({ activateAccount: vi.fn(async (activeAccountId, activeMailbox) => {
+        useMailStore.setState({ activeAccountId, activeMailbox, emails: [row(7), row(9)] });
+        useMailStore.getState().updateSortedEmails();
+      }) });
+      await openNotified(target);
+      expect(mail().sortedEmails.map(e => e.uid)).toEqual([9]);
+      expect(mail().selectedEmail).toMatchObject({ uid: 7, html: '<p>hi</p>' });
+      useSettingsStore.setState({ hideViewMail: false, hideViewMailViews: [] });
+      useViewHideStore.getState().clear();
     });
   });
 });

@@ -670,7 +670,7 @@ export async function connectPhone(){
     const tap=await takeNotificationTap();
     if(!tap)return;
     leaveOverlayPage();
-    await openNotified({accountId:tap.accountId,mailbox:tap.folder,uid:tap.uid});
+    await openNotified({accountId:tap.accountId,mailbox:tap.folder,uid:tap.uid,viewId:tap.viewId});
   }
   listen('mobile.notification.open',()=>openTap().catch(fail));
   document.addEventListener('visibilitychange',()=>resume().catch(fail));
