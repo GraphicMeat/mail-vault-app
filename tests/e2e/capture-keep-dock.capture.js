@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ImapFlow } from 'imapflow';
-import { waitForApp, waitForEmails, switchToFolder, visibleRowSubjects } from './helpers.js';
+import { waitForApp, waitForEmails, switchToFolder, visibleRowSubjects, systemDark } from './helpers.js';
 import { trackMailbox, MOCK_PASSWORD } from './mockImap.js';
 import { clickReachable, setControl, waitForInsights, nativeDaemonInvoke, openInsights, setInsightsRange } from './insightsHelpers.js';
 
@@ -64,11 +64,7 @@ async function seed() {
 }
 
 async function setMode(theme) {
-  await browser.execute(value => {
-    if (document.documentElement.getAttribute('data-theme') === value) return;
-    [...document.querySelectorAll('button')]
-      .find(button => /^switch to (light|dark) mode$/i.test((button.getAttribute('aria-label') || button.title || '').trim()))?.click();
-  }, theme);
+  assert.equal(await systemDark(theme === 'dark'), null);
   await wait(() => browser.execute(value => document.documentElement.getAttribute('data-theme') === value, theme), `Theme ${theme} did not apply`, 5000);
 }
 

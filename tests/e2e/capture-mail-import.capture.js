@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closeSettings, switchToFolder, waitForApp, waitForEmails } from './helpers.js';
+import { closeSettings, switchToFolder, waitForApp, waitForEmails, systemDark } from './helpers.js';
 import { openTab } from './mockBilling.js';
 import { usePremiumPlan } from './premiumPlan.js';
 
@@ -38,11 +38,7 @@ function writeProfile(dir) {
 }
 
 async function setMode(theme) {
-  await browser.execute((value) => {
-    if (document.documentElement.getAttribute('data-theme') === value) return;
-    [...document.querySelectorAll('button')]
-      .find((b) => /^switch to (light|dark) mode$/i.test((b.getAttribute('aria-label') || b.title || '').trim()))?.click();
-  }, theme);
+  assert.equal(await systemDark(theme === 'dark'), null);
   await wait(() => browser.execute((v) => document.documentElement.getAttribute('data-theme') === v, theme), `Theme ${theme} did not apply`);
 }
 

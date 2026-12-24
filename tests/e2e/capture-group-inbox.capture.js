@@ -1,17 +1,13 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { waitForApp } from './helpers.js';
+import { waitForApp, systemDark } from './helpers.js';
 
 const wait = (predicate, message) => browser.waitUntil(predicate, { timeout: 60000, interval: 200, timeoutMsg: message });
 const out = resolve(process.env.HARNESS_SHOTS_OUT || '.artifacts');
 
 async function setMode(theme) {
-  await browser.execute(value => {
-    if (document.documentElement.getAttribute('data-theme') === value) return;
-    [...document.querySelectorAll('button')].find(button =>
-      /^switch to (light|dark) mode$/i.test((button.getAttribute('aria-label') || button.title || '').trim()))?.click();
-  }, theme);
+  assert.equal(await systemDark(theme === 'dark'), null);
   await wait(() => browser.execute(value => document.documentElement.getAttribute('data-theme') === value, theme), `Theme ${theme} did not apply`);
 }
 

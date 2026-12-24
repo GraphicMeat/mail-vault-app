@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ImapFlow } from 'imapflow';
-import { waitForApp, waitForEmails } from './helpers.js';
+import { waitForApp, waitForEmails, systemDark } from './helpers.js';
 import { trackMailbox, MOCK_PASSWORD } from './mockImap.js';
 import { clickReachable, nativeDaemonInvoke } from './insightsHelpers.js';
 import { raiseWindow } from '../../scripts/screenshots/window.js';
@@ -63,12 +63,7 @@ async function waitForCard(subject) {
 }
 
 async function setMode(theme) {
-  await browser.execute((value) => {
-    if (document.documentElement.getAttribute('data-theme') === value) return;
-    [...document.querySelectorAll('button')]
-      .find((button) => /^switch to (light|dark) mode$/i.test((button.getAttribute('aria-label') || button.title || '').trim()))
-      ?.click();
-  }, theme);
+  assert.equal(await systemDark(theme === 'dark'), null);
   await browser.waitUntil(() => browser.execute((value) => document.documentElement.getAttribute('data-theme') === value, theme),
     { timeout: 5_000, interval: 100, timeoutMsg: `App did not switch to ${theme}` });
 }

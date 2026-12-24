@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { waitForApp, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
+import { waitForApp, openSettings, closeSettings, clickSettingsNav, systemDark } from './helpers.js';
 
 const wait = (predicate, message) => browser.waitUntil(predicate, { timeout: 15000, interval: 100, timeoutMsg: message });
 
@@ -20,12 +20,7 @@ async function assignedGroup(accountId, expected) {
 }
 
 async function setMode(theme) {
-  await browser.execute(value => {
-    if (document.documentElement.getAttribute('data-theme') === value) return;
-    [...document.querySelectorAll('button')]
-      .find(button => /^switch to (light|dark) mode$/i.test((button.getAttribute('aria-label') || button.title || '').trim()))
-      ?.click();
-  }, theme);
+  assert.equal(await systemDark(theme === 'dark'), null);
   await wait(() => browser.execute(value => document.documentElement.getAttribute('data-theme') === value, theme), `Theme ${theme} did not apply`);
 }
 
