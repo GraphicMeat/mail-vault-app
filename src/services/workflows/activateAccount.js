@@ -36,6 +36,7 @@ import { refreshFolderStatus } from './folderStatus';
 import { refreshFolderActivity } from './folderActivity';
 import { _buildRestoreDescriptor, _resolveUnifiedContext, _selKey, _parseSelKey, readerClearOnNavigation, rebaseFlags, vaultKey, vaultKeys, vaultUids } from '../../stores/slices/unifiedHelpers';
 import { serverVerifiedPatch, shortWindowPatch } from '../../stores/slices/syncSlice';
+import { isVaultRow } from '../../stores/slices/custody';
 import { serverUids, NO_SERVER_UIDS } from '../../stores/slices/serverUids';
 import {
   _resetNetworkRetry, _scheduleNetworkRetry,
@@ -562,8 +563,10 @@ export async function activateAccount(accountId, mailbox, options = {}) {
     const optimistic = memoPainted
       ? restored.firstWindow.filter(e => e._optimistic)
       : [];
+    // The window is the list as drawn, mail only the vault holds included. Painted as a server row,
+    // such a mail lost its "only copy" mark and counted as mail the server has.
     const restoredPaint = !memoPainted
-      ? restored.firstWindow
+      ? restored.firstWindow.filter(e => !isVaultRow(e))
       : optimistic.length
         ? [...optimistic, ...memoPainted]
         : memoPainted;
@@ -622,6 +625,8 @@ export async function activateAccount(accountId, mailbox, options = {}) {
       mailboxScope: null,
       unifiedGroup: null,
       emails: painted,
+      localEmails: reactivatesView ? get().localEmails
+        : projectDraftRows(restored.firstWindow.filter(isVaultRow), accountId, restoredFolder, draftFrame),
       totalEmails: ownPaint ? currentTotalEmails : restored.totalEmails,
       // All three were previously left at the OUTGOING account's values, so
       // pagination and range loading ran against a window that no longer

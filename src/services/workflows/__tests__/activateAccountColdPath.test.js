@@ -138,6 +138,7 @@ vi.mock('../../syncService', () => ({
 }));
 
 const { useMailStore } = await import('../../../stores/mailStore');
+const { _buildRestoreDescriptor } = await import('../../../stores/slices/unifiedHelpers');
 await import('../bindStoreActions');
 // Real module — an in-memory, module-level cache (see headerMemo.js). Not
 // mocked, but explicitly cleared per test below so a header set memoized by
@@ -934,6 +935,60 @@ describe('activateAccount header memo', () => {
     expect(lengths.filter(n => n < 2)).toEqual([]);
     expect(loading).not.toHaveBeenCalled();
     expect(useMailStore.getState().error).toBeNull();
+  });
+
+  // A restore window is the list as drawn, vault rows and all. Painted into `emails`, a mail whose
+  // server copy is proven gone was derived as a server row and lost its "only copy" mark.
+  describe('a mail only the vault holds, in the restore window', () => {
+    const GOLD = { ...mkHeader(5), _accountId: ACCOUNT.id, _mailbox: 'INBOX', isArchived: true, _origin: 'local', serverAbsent: true };
+
+    // INBOX on screen with two server rows and the vault's one, and the window built from it.
+    function windowWithGold() {
+      primeOnInbox();
+      mockGetArchivedEmailIds.mockResolvedValue(new Set([5]));
+      mockGetSavedEmailIds.mockResolvedValue(new Set([5]));
+      mockGetArchivedEmails.mockResolvedValue([{ ...GOLD }]);
+      const keys = new Set([`${ACCOUNT.id}:INBOX:5`]);
+      useMailStore.setState({ emails: [mkHeader(2), mkHeader(1)], localEmails: [{ ...GOLD }], savedEmailIds: keys, archivedEmailIds: keys });
+      useMailStore.getState().updateSortedEmails();
+      const window = _buildRestoreDescriptor(useMailStore.getState());
+      expect(window.firstWindow.map(e => [e.uid, e.source]).sort()).toEqual([[1, 'server'], [2, 'server'], [5, 'local-only']]);
+      mockGetRestoreDescriptor.mockImplementation((id, mailbox) => (mailbox === 'INBOX' ? window : null));
+    }
+
+    // Everything INBOX showed for that mail while `run` went on, and whether it was ever a server row.
+    async function watch(run) {
+      const seen = { sources: new Set(), inEmails: false, missing: false };
+      const stop = useMailStore.subscribe((s) => {
+        if (s.activeMailbox !== 'INBOX' || !s.sortedEmails.length) return;
+        if (s.emails.some(e => e.uid === 5)) seen.inEmails = true;
+      });
+      const stopSorted = useMailStore.subscribe((s, prev) => {
+        if (s.activeMailbox !== 'INBOX' || s.sortedEmails === prev.sortedEmails || !s.sortedEmails.length) return;
+        const row = s.sortedEmails.find(e => e.uid === 5);
+        if (row) seen.sources.add(row.source); else seen.missing = true;
+      });
+      await run();
+      await new Promise(r => setTimeout(r, 50));
+      stop(); stopSorted();
+      const row = useMailStore.getState().sortedEmails.find(e => e.uid === 5);
+      return { ...seen, sources: [...seen.sources], last: row?.source };
+    }
+
+    it('stays the only copy when the folder on screen is opened again', async () => {
+      windowWithGold();
+      const seen = await watch(() => useMailStore.getState().activateAccount(ACCOUNT.id, 'INBOX'));
+      expect(seen).toMatchObject({ inEmails: false, missing: false, last: 'local-only' });
+      expect(seen.sources.filter(source => source !== 'local-only')).toEqual([]);
+    });
+
+    it('is the only copy from the first paint when the folder is switched back to', async () => {
+      windowWithGold();
+      useMailStore.setState({ activeMailbox: 'Archive', emails: [mkHeader(9)], localEmails: [], archivedEmailIds: new Set(), savedEmailIds: new Set() });
+      useMailStore.getState().updateSortedEmails();
+      const seen = await watch(() => useMailStore.getState().activateAccount(ACCOUNT.id, 'INBOX'));
+      expect(seen).toMatchObject({ inEmails: false, missing: false, sources: ['local-only'], last: 'local-only' });
+    });
   });
 
   // The usual case: a refresh of the open list rewrote every row it holds and

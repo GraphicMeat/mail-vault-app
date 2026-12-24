@@ -409,6 +409,7 @@
 - Fixed: at the narrowest window width on macOS, the window's buttons covered the menu and back buttons of the toolbar, and the title of a new email.
 - Fixed: changing the theme or link safety while an email was open in full view or in a chat bubble threw it back to its top. It now stays where you had scrolled to.
 - Fixed: what you type in a new email stays in the field you are in. A reply took the cursor to its text while it opened, a dialog that closed or a picture still being added could take it from another field.
+- Fixed: an email whose only copy is in your vault could lose its "only copy" mark when its folder was opened again.
 
 ## [2.28.1] - 2026-12-21
 

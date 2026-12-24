@@ -63,6 +63,9 @@ export function custodySource(email) {
   return custodyProof(email) ? 'local-only' : 'local';
 }
 
+/** Whether the list drew this row from the vault, no server row standing for it: the source custodySource gave it. */
+export const isVaultRow = (row) => row?.source === 'local' || row?.source === 'local-only';
+
 /**
  * The row the list is showing for this message, so the viewer's custody band
  * and the row's own glyph cannot disagree.

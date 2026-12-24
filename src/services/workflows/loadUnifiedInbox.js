@@ -9,6 +9,7 @@ import { loadAccountMailboxes } from './accountMailboxes';
 import { abortActiveActivation } from './activateAccount';
 import { _buildRestoreDescriptor, _resolveMailboxPath, readerClearOnNavigation, rebaseFlags, emailScopeKey, vaultKey } from '../../stores/slices/unifiedHelpers';
 import { paintFlags } from '../../stores/messageRows';
+import { isVaultRow } from '../../stores/slices/custody';
 import { serverUids } from '../../stores/slices/serverUids';
 import { getRestoreDescriptor as _getRestore, getAccountCacheMailboxes as _getAccountMailboxes } from '../cacheManager';
 import {
@@ -110,7 +111,7 @@ async function watchFirstCheck(pending, folder, get, left) {
 // A restore window is a copy from when its account was last open, and mail may be gone since: the
 // cache answers for the server's rows in it. It cannot answer for mail only the vault holds, nor for
 // a message still being sent.
-const onlyInWindow = (e) => e._optimistic || e.source === 'local' || e.source === 'local-only';
+const onlyInWindow = (e) => e._optimistic || isVaultRow(e);
 
 // The seed's store write. The account being left's local rows carry no
 // account and would draw unscoped here; the load's last step puts every
