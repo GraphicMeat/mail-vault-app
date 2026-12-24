@@ -99,6 +99,33 @@ describe('Delete everywhere from a view on a Gmail account', function () {
 
   const ACCOUNTS = [{ accountId: GMAIL_ACCOUNT_ID, address: GMAIL_EMAIL }];
   const evaluate = () => rpc('views.evaluate', { viewId: VIEW_ID, accounts: ACCOUNTS });
+  /**
+   * Anti-vacuity: the view lists a message once, so its rows cannot say that
+   * the other copies are there to be deleted. Each copy is asked for itself, by
+   * folder and uid: the Message-ID its index row holds (`views.holding` reads
+   * only), the uids the server lists, and its vault file (an index row may be a
+   * header alone). A copy and its twins are one message.
+   */
+  const indexedAs = async ({ mailbox, uid }) => {
+    const reply = await rpc('views.holding', { accounts: ACCOUNTS, accountId: GMAIL_ACCOUNT_ID, mailbox, uid });
+    return reply.value?.available ? reply.value.messageId : null;
+  };
+  const inVault = ({ mailbox, uid }) => {
+    const root = join(appDataDir(browser.testDataDir), 'Maildir', GMAIL_ACCOUNT_ID);
+    const dir = readdirSync(root).find((d) => (mailbox === 'INBOX' ? d === 'INBOX' : /All_Mail/i.test(d)));
+    const cur = dir && join(root, dir, 'cur');
+    return !!cur && existsSync(cur) && readdirSync(cur).some((name) => parseInt(name, 10) === uid);
+  };
+  async function expectCopiesPresent(copies, why) {
+    const ids = await Promise.all(copies.map(indexedAs));
+    const held = await serverHolds(copies[0].subject);
+    const files = copies.map(inVault);
+    console.log(`[view-gmail] ${why}: indexed ${JSON.stringify(ids)}, server ${JSON.stringify(held)}, vault ${JSON.stringify(files)}`);
+    expect(ids[0]).toBeTruthy();
+    expect(ids).toEqual(copies.map(() => ids[0]));
+    for (const c of copies) expect(held[c.mailbox]).toEqual([c.uid]);
+    expect(files).toEqual(copies.map((c) => Object.values(COPIES).includes(c)));
+  }
   const daemonCount = async () => (await rpc('views.counts', { accounts: ACCOUNTS })).value?.[VIEW_ID] ?? 0;
   const badge = () => browser.execute((id) => {
     const el = document.querySelector(`[data-testid="view-count-${id}"]`);
@@ -417,6 +444,16 @@ describe('Delete everywhere from a view on a Gmail account', function () {
     }, { timeout: 180_000, interval: 2000 }).catch(() => {
       throw new Error(`the view never held exactly its ${LISTED.length} messages, each once: ${JSON.stringify(evaluated?.value?.rows?.map((r) => [r.subject, r._mailbox, r.uid]) ?? evaluated)}`);
     });
+    // Every copy has a row of its own in the index, drawn by the view or not.
+    const everyCopy = [...Object.values(COPIES), ...Object.values(LISTED_ONLY)];
+    let missing = everyCopy;
+    await browser.waitUntil(async () => {
+      const ids = await Promise.all(everyCopy.map(indexedAs));
+      missing = everyCopy.filter((_, i) => !ids[i]);
+      return missing.length === 0;
+    }, { timeout: 60_000, interval: 1000 }).catch(() => {
+      throw new Error(`the index never held ${JSON.stringify(missing)}`);
+    });
 
     await reloadApp();
     await waitForEmails();
@@ -464,6 +501,7 @@ describe('Delete everywhere from a view on a Gmail account', function () {
   });
 
   it('deletes an uncached, unstamped All Mail copy everywhere: no resync, gone from the view and the server', async function () {
+    await expectCopiesPresent([COPIES.allMailAll], 'before the all mail delete');
     await deleteEverywhere([COPIES.allMailAll], [COPIES.allMailAll], 'all mail copy');
     let held = null;
     await browser.waitUntil(async () => {
@@ -475,6 +513,7 @@ describe('Delete everywhere from a view on a Gmail account', function () {
   });
 
   it('deletes an INBOX copy everywhere: its partly cached All Mail twin leaves the view for good', async function () {
+    await expectCopiesPresent([COPIES.twinInbox, COPIES.twinAll], 'before the twin delete');
     await deleteEverywhere([COPIES.twinInbox], [COPIES.twinInbox, COPIES.twinAll], 'inbox copy with an all mail twin');
     let held = null;
     await browser.waitUntil(async () => {
@@ -494,6 +533,8 @@ describe('Delete everywhere from a view on a Gmail account', function () {
   });
 
   it('deletes a vault INBOX copy whose server copy is already in Trash: gone from the view', async function () {
+    // Asked before the move: a sync after it may drop the listed copy's row.
+    await expectCopiesPresent([COPIES.trashedInbox, LISTED_ONLY.trashedAll], 'before another client trashes it');
     // Another client moves it to the Bin: Gmail takes every label copy with it.
     await withServer(async (client) => {
       const lock = await client.getMailboxLock('INBOX');
