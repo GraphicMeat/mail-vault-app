@@ -139,3 +139,25 @@ it('opens another folder at its first page, whatever was read of the last', asyn
   expect(uids()).toHaveLength(100);
   expect(mail.getState().emails.every((e) => e._accountId === b)).toBe(true);
 });
+
+// The phone holds no second copy of a list: coming back to it reads the engine again.
+it('shows no mail that was deleted while the app was away, in a folder or in All Inboxes', async () => {
+  const wake = () => document.dispatchEvent(new Event('visibilitychange'));
+  const shown = [];
+  const stop = mail.subscribe((s, prev) => { if (s.emails !== prev.emails) shown.push(s.emails.map((e) => e.uid)); });
+  folders[a] = upTo(450).filter((uid) => uid !== 440);
+  wake();
+  await vi.waitFor(() => expect(shown.length).toBeGreaterThan(0));
+  expect(shown.some((ids) => ids.includes(440))).toBe(false);
+
+  await mail.getState().setUnifiedInbox(true);
+  shown.length = 0;
+  folders[a] = folders[a].filter((uid) => uid !== 445);
+  wake();
+  await vi.waitFor(() => expect(shown.length).toBeGreaterThan(0));
+  expect(shown.some((ids) => ids.includes(445))).toBe(false);
+  await mail.getState().activateAccount(a, 'INBOX');
+  await mail.getState().setUnifiedInbox(true);
+  expect(shown.some((ids) => ids.includes(445))).toBe(false);
+  stop();
+});

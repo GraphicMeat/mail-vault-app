@@ -282,6 +282,13 @@ export function mailboxDescendants(path, mailboxes = []) {
   return out;
 }
 
+/** The folders of that branch a list can be read from: a \Noselect container holds no mail, and a
+ *  parent the tree made up for a lone leaf is no folder at all. */
+export function selectableUnder(path, mailboxes = []) {
+  const real = new Set((mailboxes || []).filter(m => !m.noselect).map(m => m.path));
+  return mailboxDescendants(path, mailboxes).filter(p => real.has(p));
+}
+
 /**
  * Every folder that has to be open for `path` to be on screen, outermost first.
  *

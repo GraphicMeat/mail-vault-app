@@ -12,7 +12,7 @@
 
 import * as api from '../api';
 import { hasValidCredentials } from '../authUtils';
-import { mailboxDescendants } from './mailboxTree';
+import { selectableUnder } from './mailboxTree';
 import { vaultKey, rebaseFlags } from '../../stores/slices/unifiedHelpers';
 
 // One read of a folder: what it opens with, and what each scroll to the end adds (loadMoreSubtree).
@@ -68,8 +68,7 @@ export async function loadSubtree(accountId, rootPath, { limitPerFolder = HEADER
 
   // The branch, minus the containers the server refuses to SELECT — their
   // children are still perfectly listable.
-  const selectable = new Set((get().mailboxes || []).filter(m => !m.noselect).map(m => m.path));
-  const paths = mailboxDescendants(rootPath, get().mailboxes).filter(p => selectable.has(p));
+  const paths = selectableUnder(rootPath, get().mailboxes);
 
   // A leaf is an ordinary folder, and leaving a stale scope behind would tell
   // every row action to resolve per-row in a list where activeMailbox is the
@@ -259,8 +258,7 @@ export async function openFolder(accountId, path) {
   // one of the branch made a lone real child look like a two-folder branch,
   // loadSubtree then filtered the root away, found one path, and opened
   // nothing — a blank list under a folder that does not exist.
-  const real = new Set(mailboxes.filter(m => !m.noselect).map(m => m.path));
-  const branch = mailboxDescendants(path, mailboxes).filter(p => real.has(p));
+  const branch = selectableUnder(path, mailboxes);
 
   if (branch.length > 1) return get().loadSubtree(accountId, path);
   // One real folder under it (or the folder itself): open that one.

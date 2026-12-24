@@ -11,6 +11,7 @@ import {patchEverywhere} from '../stores/messageRows';
 import {pruneSelectedThread} from '../stores/slices/readerThread';
 import {openAfterDelete} from '../services/workflows/messageMutations';
 import {useViewStore,scheduleViewCountsRefresh} from '../stores/viewStore';
+import {selectableUnder} from '../services/workflows/mailboxTree';
 import {openNotified} from '../services/workflows/openNotified';
 import {leaveOverlayPage} from '../services/overlayPages';
 import {serverUids} from '../stores/slices/serverUids';
@@ -188,11 +189,13 @@ async function loadMore(first=false,from=pages){
 // Tells the engine what is on screen: it listens for new mail there while the app is in front
 // (src-mobile-engine/src/live.rs), and none of it notifies once the app leaves.
 async function reportScreen(foreground=!document.hidden,resumed=false){
-  const ids=pages.map(p=>p.account.id);
+  const ids=[...new Set(pages.map(p=>p.account.id))];
   await rpc('mobile.app.state',{foreground,...(ids.length&&{accountId:ids[0]}),...(ids.length>1&&{shownAccountIds:ids}),
     ...(foreground&&resumed&&{resumed:true})}).catch(()=>{});
 }
-async function navigate(accountId,folder='INBOX',unified=false,group=null,refresh=false){
+/** `branch`: `folder` with the folders under it ({root,paths}, the desktop's loadSubtree), each read a
+ *  page at a time like the accounts of All Inboxes. */
+async function navigate(accountId,folder='INBOX',unified=false,group=null,refresh=false,branch=null){
   const token=++navigation;
   const accounts=current().accounts;
   const scope=unified?accountsInScope(accounts,{...settings.getState(),group}):accounts.filter(a=>a.id===accountId);
@@ -202,12 +205,13 @@ async function navigate(accountId,folder='INBOX',unified=false,group=null,refres
     current().clearSelection();
     search.getState().clearSearch();
     set({emails:[],sortedEmails:[],localEmails:[],loading:true,activeAccountId:accountId,
-      activeMailbox:folder,unifiedFolder:unified?folder:null,unifiedInbox:unified,unifiedGroup:group,mailboxes:current().accountMailboxes[accountId]||[]});
+      activeMailbox:folder,mailboxScope:branch,unifiedFolder:unified?folder:null,unifiedInbox:unified,unifiedGroup:group,mailboxes:current().accountMailboxes[accountId]||[]});
   }
-  const start=scope.map(account=>({account,folder:unified?_resolveMailboxPath(current().accountMailboxes[account.id],folder):folder,
-    rows:[],cursor:null,total:0,
+  const places=branch?branch.paths.map(path=>[scope[0],path])
+    :scope.map(account=>[account,unified?_resolveMailboxPath(current().accountMailboxes[account.id],folder):folder]);
+  const start=places.map(([account,folder])=>({account,folder,rows:[],cursor:null,total:0,
     // Kept while a refresh reads again: a pass that ends meanwhile still asks for one more read.
-    synced:refresh?pages.find(p=>p.account.id===account.id)?.synced:undefined}));
+    synced:refresh?pages.find(p=>p.account.id===account.id&&p.folder===folder)?.synced:undefined}));
   if(!refresh){
     pages=start;
     void reportScreen();
@@ -266,8 +270,8 @@ function repaint(){
   set({sentEmails:current().sentEmails.filter(notWaiting)});
 }
 function refresh(){
-  const {activeAccountId,activeMailbox,unifiedInbox,unifiedGroup}=current();
-  return navigate(activeAccountId,activeMailbox,unifiedInbox,unifiedGroup,true);
+  const {activeAccountId,activeMailbox,unifiedInbox,unifiedGroup,mailboxScope}=current();
+  return navigate(activeAccountId,activeMailbox,unifiedInbox,unifiedGroup,true,mailboxScope);
 }
 /** The folders and their counts as the engine has them now. */
 async function readFolders(ids){
@@ -580,6 +584,7 @@ export async function connectPhone(){
   // A phone has no backup drive to ask about.
   set({backupConfigured:false,refreshBackedUpUids:async()=>{}});
   set({init:async()=>{},activateAccount:(id,path,{_backgroundRefresh:retry}={})=>retry?sync():navigate(id,path||'INBOX'),setActiveAccount:id=>navigate(id),
+    loadSubtree:(id,root)=>navigate(id,root,false,null,false,{root,paths:selectableUnder(root,current().accountMailboxes[id])}),
     setUnifiedInbox:(enabled,group)=>navigate(active(),'INBOX',enabled,group),
     switchUnifiedFolder:path=>navigate(active(),path,true,current().unifiedGroup),
     loadUnifiedInbox:refresh,loadEmails:refresh,loadMoreEmails:()=>loadMore(),refreshCurrentView:refreshNow,refreshAllAccounts:sync,
