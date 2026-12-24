@@ -69,7 +69,7 @@ describe('OriginalFrame', () => {
   });
 
   it('frames a body the daemon could not scan with remote images refused', () => {
-    expect(renderFrame(FREE, true, `${MAIL}UNSCANNED`)).toContain('content="img-src data: blob: cid:"');
+    expect(renderFrame(FREE, true, `${MAIL}UNSCANNED`)).toContain('content="img-src data: blob: cid:;');
   });
 });
 
