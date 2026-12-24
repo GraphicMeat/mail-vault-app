@@ -306,8 +306,13 @@ export const threadRowNow = () => browser.execute((subject) => {
 
 /** Open the lessons' thread from its row in the list (it opens the oldest unread lesson, else the newest). */
 export async function openThread() {
-  await wait(async () => (await threadRow()) !== null, `the "${THREAD}" row is not in the list`, 30_000);
-  await browser.execute((subject) => [...document.querySelectorAll('[data-testid="lifecycle-list-row"], [data-testid="lifecycle-pinned-row"]')]
-    .find((r) => r.innerText.includes(subject))?.click(), THREAD);
+  // A reload of All Inboxes puts the list on screen anew, 50 rows at a time, so a row found by one
+  // call can be gone in the next: the click says whether it had a row, and one that had none is made again.
+  await wait(async () => (await threadRow()) !== null && browser.execute((subject) => {
+    const row = [...document.querySelectorAll('[data-testid="lifecycle-list-row"], [data-testid="lifecycle-pinned-row"]')]
+      .find((r) => r.innerText.includes(subject));
+    row?.click();
+    return !!row;
+  }, THREAD), `the "${THREAD}" row is not in the list`, 30_000);
   await wait(async () => !!(await reader()), 'the lessons\' thread did not open');
 }

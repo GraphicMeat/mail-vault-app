@@ -42,8 +42,9 @@ describe('Daily lessons', function () {
   it('delivers lesson 1 the day after the first account, as the onboarding thread in the inbox list, not pinned', async function () {
     expect(await setting('tipMessages')).toBe(true);
     await wait(async () => (await threadRows()).some((r) => r.id === 'tip:1'), 'the daemon did not deliver lesson 1', 30_000);
-    await wait(async () => (await threadRow()) !== null, 'the onboarding thread never appeared in the inbox list', 30_000);
-    const row = await threadRowNow();
+    // The row as it was found: a reload of the list can take it off screen before a second look.
+    let row = null;
+    await wait(async () => (row = await threadRow()) !== null, 'the onboarding thread never appeared in the inbox list', 30_000);
     expect(row).toEqual({ count: '1', unread: 'true', pinned: false, inSlot: true });
   });
 
@@ -76,8 +77,9 @@ describe('Daily lessons', function () {
     writeFileSync(lifecycleFile(), JSON.stringify(store));
     await askAgain();
     await wait(async () => (await threadRows()).some((r) => r.id === 'tip:2'), 'the daemon did not deliver lesson 2', 30_000);
-    await wait(async () => (await threadRow())?.count === '2', 'the thread does not count two lessons', 30_000);
-    expect((await threadRowNow()).unread).toBe('true');
+    let row = null;
+    await wait(async () => (row = await threadRow())?.count === '2', 'the thread does not count two lessons', 30_000);
+    expect(row.unread).toBe('true');
   });
 
   it('lesson 2, opened from the thread: Tabs, List and Tree each change the folders at once, and Reset goes back to Tabs', async function () {
