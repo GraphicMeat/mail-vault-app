@@ -63,7 +63,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 if let Some(on) = gpu {
                     super::set_gpu_wanted(on);
                 }
-                pool.open(frame).await
+                pool.open_for(params["owner"].as_str(), frame).await
             }
             (Err(msg), _) => return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, &msg)),
             (_, Err(msg)) => return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, msg)),

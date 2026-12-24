@@ -37,6 +37,13 @@ pub(crate) async fn dispatch(state: &Arc<DaemonState>, method: &str, params: Val
                 crate::search_index::sweep_soon(&state.search_index);
             }
         }
+        // The shell destroyed a window: nothing is left to close the render docs it opened.
+        #[cfg(feature = "blitz-render")]
+        "render.window_gone" => {
+            if let Some(owner) = params["owner"].as_str() {
+                state.blitz.window_gone(owner);
+            }
+        }
         // The app shell's own HTTP (GitHub sign-in), fire and forget.
         "net.report" => {
             if let Err(e) = mailvault_core::net_activity::record_reported(params["event"].clone()) {
@@ -230,6 +237,16 @@ mod tests {
         assert_eq!(rx.try_recv().unwrap(), Signal::Nudge { account_id: "a1".into(), vault_dir: mailvault_core::search_index::text::vault_dir_name("Projects/2026") });
         assert_eq!(rx.try_recv().unwrap(), Signal::Sweep);
         assert!(rx.try_recv().is_err());
+    }
+
+    #[cfg(feature = "blitz-render")]
+    #[tokio::test]
+    async fn a_window_gone_notification_reaches_the_render_pool() {
+        let tmp = tempfile::tempdir().unwrap();
+        let state = crate::state::DaemonState::for_test(tmp.path().to_path_buf(), tmp.path().to_path_buf(), true);
+        dispatch(&state, "render.window_gone", json!({"owner": "shell:original-1"})).await;
+        let open = crate::blitz::routes::route(&state, "render.open", &json!({"html": "<p>x", "cssWidth": 200, "owner": "shell:original-1"}), json!(1)).await.unwrap();
+        assert!(serde_json::to_string(&open).unwrap().contains("render_window_gone"), "an open for a closed window is refused");
     }
 
     /// Addendum C1 (Phase 0 carry): the two index-notification arms must never

@@ -36,8 +36,8 @@ export async function openBlitzWindow({ html, dark, title }, deps = defaults) {
 // (preventDefault), the registry closes every doc (live ones, and ones still
 // opening for up to `waitMs`), and only then is the window destroyed. The wait
 // is bounded by closeAll's own `waitMs`; a failing cleanup still closes the
-// window. A doc that lands later stays in the worker until it restarts (the
-// accepted residue of Review Focus 5).
+// window. A doc that lands later is closed by the daemon, which the shell tells
+// about every destroyed window (blitz_tiles.rs, render.window_gone).
 export function installWindowDocCleanup(registry, { win, waitMs = 1000 }) {
   let closing = false;
   return win.onCloseRequested(async (event) => {

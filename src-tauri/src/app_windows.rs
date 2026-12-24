@@ -323,6 +323,8 @@ pub(crate) fn handle_window_event(window: &tauri::Window, event: &tauri::WindowE
     if matches!(event, tauri::WindowEvent::Destroyed) {
         backup::retire_surface(window.label());
         zoom::forget_window(window);
+        #[cfg(feature = "blitz-render")]
+        crate::blitz_tiles::window_destroyed(window.label());
     }
     // Paths from the latest native drop are the only ones the
     // webview may read back through read_dropped_files.

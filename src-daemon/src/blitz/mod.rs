@@ -15,10 +15,11 @@
 //! least recently used others, and an evicted doc answers `render_unknown_doc`
 //! like a closed one (the body reopens it quietly).
 //!
-//! A doc closes only on a close request or an eviction: the reaper never closes one, so it
-//! cannot blank a body that is still on screen. A webview destroyed without a close request
-//! (a detached compose window) leaves its docs open, and the worker does not idle out, until
-//! the daemon quits or the worker restarts; MAX_OPEN_DOCS bounds what they hold.
+//! A doc closes on a close request, an eviction, or when its window goes: the reaper never
+//! closes one, so it cannot blank a body that is still on screen. The shell names the window
+//! on every `render.open` (`owner`) and says when it is destroyed (`render.window_gone` on the
+//! channel). The page cannot do that itself: one destroyed while its open is in flight never
+//! learns the doc's id, and the doc would hold the worker until the daemon quits.
 //!
 //! The worker survives a panic in one document: each operation runs under
 //! `catch_unwind`, which needs panic=unwind. The `[profile.release]
@@ -40,7 +41,7 @@ use crate::events::EventBus;
 use inflight::{FetchGuard, InFlight};
 use base64::Engine;
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -372,16 +373,67 @@ pub struct RenderPool {
     /// Starts at a per-boot seed (`next_doc_id_seed`), never at 1: the shell caches
     /// tiles by docId as immutable, so ids must not repeat across daemon boots.
     next_doc: AtomicU64,
+    /// Windows that are gone, newest last. An open of theirs that is still in flight, or that
+    /// arrives after the notice (another connection), must not leave a doc.
+    gone: StdMutex<VecDeque<String>>,
 }
+
+/// An open lives seconds, so only the last few closed windows matter.
+const GONE_WINDOWS: usize = 256;
+const WINDOW_GONE: &str = "render_window_gone";
 
 impl RenderPool {
     pub fn new(make: impl Fn() -> RenderHost) -> Self {
-        Self { hosts: (0..WORKERS).map(|_| Arc::new(make())).collect(), next_doc: AtomicU64::new(next_doc_id_seed()) }
+        Self {
+            hosts: (0..WORKERS).map(|_| Arc::new(make())).collect(),
+            next_doc: AtomicU64::new(next_doc_id_seed()),
+            gone: StdMutex::default(),
+        }
     }
 
+    #[cfg(test)]
     pub async fn open(&self, p: Value) -> Result<Value, String> {
+        self.open_for(None, p).await
+    }
+
+    /// Opens a doc for the window `owner` (absent from an older shell).
+    pub async fn open_for(&self, owner: Option<&str>, p: Value) -> Result<Value, String> {
+        if self.is_gone(owner) {
+            return Err(WINDOW_GONE.into());
+        }
         let doc = self.next_doc.fetch_add(1, Ordering::Relaxed);
-        self.for_doc(doc).open_as(doc, p).await
+        let host = self.for_doc(doc);
+        let opened = host.open_as(doc, owner, p).await?;
+        // Asked after the doc is listed: `window_gone` marks the window before it reads the
+        // list, so one of the two sees the other.
+        if self.is_gone(owner) {
+            host.close(doc).await;
+            return Err(WINDOW_GONE.into());
+        }
+        Ok(opened)
+    }
+
+    fn is_gone(&self, owner: Option<&str>) -> bool {
+        owner.is_some_and(|o| self.gone.lock().unwrap().iter().any(|g| g == o))
+    }
+
+    /// The window `owner` was destroyed: its docs close, and so does any open of its still in
+    /// flight. The close frames go out on a task, so the channel that brought the news never
+    /// waits for a busy worker.
+    pub fn window_gone(&self, owner: &str) {
+        {
+            let mut gone = self.gone.lock().unwrap();
+            if gone.iter().any(|g| g == owner) {
+                return;
+            }
+            if gone.len() == GONE_WINDOWS {
+                gone.pop_front();
+            }
+            gone.push_back(owner.to_string());
+        }
+        for h in &self.hosts {
+            h.close_all_of(owner);
+        }
     }
 
     /// The worker that holds `doc` (or would, were it open).
@@ -459,6 +511,12 @@ struct Worker {
     gpu: bool,
 }
 
+/// An open doc: when it was last used (`touch`), and the window it was opened for.
+struct OpenDoc {
+    used: Instant,
+    owner: Option<String>,
+}
+
 pub struct RenderHost {
     events: EventBus,
     cmd: WorkerCommand,
@@ -466,8 +524,8 @@ pub struct RenderHost {
     epoch: AtomicU64,
     next_req: AtomicU64,
     next_doc: AtomicU64,
-    /// Open docs and when each was last used (`touch`). Eviction reads the stamps.
-    open_docs: StdMutex<HashMap<u64, Instant>>,
+    /// Eviction reads the stamps, `close_all_of` the owners.
+    open_docs: StdMutex<HashMap<u64, OpenDoc>>,
     last_used: StdMutex<Instant>,
     fetch_slots: Arc<Semaphore>,
     /// Fetches still running per doc, for `image` to wait on.
@@ -495,11 +553,11 @@ impl RenderHost {
     /// Opens a doc under this host's own id counter (a lone host; a pool allocates ids itself).
     pub async fn open(self: &Arc<Self>, p: Value) -> Result<Value, String> {
         let doc = self.next_doc.fetch_add(1, Ordering::Relaxed);
-        self.open_as(doc, p).await
+        self.open_as(doc, None, p).await
     }
 
-    /// Opens a doc under the id the caller chose.
-    pub async fn open_as(self: &Arc<Self>, doc: u64, p: Value) -> Result<Value, String> {
+    /// Opens a doc under the id the caller chose, for the window `owner`.
+    pub async fn open_as(self: &Arc<Self>, doc: u64, owner: Option<&str>, p: Value) -> Result<Value, String> {
         let mut frame = json!({"op": "open", "doc": doc});
         for k in ["html", "cssWidth", "scale", "allowRemote", "theme"] {
             frame[k] = p.get(k).cloned().unwrap_or(Value::Null);
@@ -520,27 +578,48 @@ impl RenderHost {
         // open does not wait for them or see their errors.
         let victims = {
             let mut docs = self.open_docs.lock().unwrap();
-            docs.insert(doc, Instant::now());
+            docs.insert(doc, OpenDoc { used: Instant::now(), owner: owner.map(str::to_owned) });
             Self::lru_victims(&mut docs, doc)
         };
-        if !victims.is_empty() {
-            let host = Arc::clone(self);
-            tokio::spawn(async move {
-                for victim in victims {
-                    debug!("render doc {victim} evicted: over {MAX_OPEN_DOCS} open");
-                    let _ = host.send(json!({"op": "close", "doc": victim})).await;
-                }
-            });
+        for victim in &victims {
+            debug!("render doc {victim} evicted: over {MAX_OPEN_DOCS} open");
         }
+        self.send_closes(victims);
         Ok(json!({"docId": doc, "rev": ok["rev"], "meta": ok["meta"]}))
+    }
+
+    /// Close frames for docs already off `open_docs`, in order, on a task.
+    fn send_closes(self: &Arc<Self>, docs: Vec<u64>) {
+        if docs.is_empty() {
+            return;
+        }
+        let host = Arc::clone(self);
+        tokio::spawn(async move {
+            for doc in docs {
+                let _ = host.send(json!({"op": "close", "doc": doc})).await;
+            }
+        });
+    }
+
+    /// Closes every doc opened for the window `owner`.
+    fn close_all_of(self: &Arc<Self>, owner: &str) {
+        let mut closed = Vec::new();
+        self.open_docs.lock().unwrap().retain(|doc, d| {
+            let keep = d.owner.as_deref() != Some(owner);
+            if !keep {
+                closed.push(*doc);
+            }
+            keep
+        });
+        self.send_closes(closed);
     }
 
     /// Removes and returns the least recently used docs (oldest first, ties by id)
     /// other than `keep` until at most MAX_OPEN_DOCS remain. The caller closes them.
-    fn lru_victims(docs: &mut HashMap<u64, Instant>, keep: u64) -> Vec<u64> {
+    fn lru_victims(docs: &mut HashMap<u64, OpenDoc>, keep: u64) -> Vec<u64> {
         let mut victims = Vec::new();
         while docs.len() > MAX_OPEN_DOCS {
-            let oldest = docs.iter().filter(|(d, _)| **d != keep).min_by_key(|(d, t)| (**t, **d));
+            let oldest = docs.iter().filter(|(d, _)| **d != keep).min_by_key(|(d, o)| (o.used, **d));
             let Some((&victim, _)) = oldest else { break };
             docs.remove(&victim);
             victims.push(victim);
@@ -553,7 +632,7 @@ impl RenderHost {
     /// asking the worker, which may not have read its close frame yet.
     async fn doc_call(&self, doc: u64, frame: Value, timeout: Duration) -> Result<Value, String> {
         match self.open_docs.lock().unwrap().get_mut(&doc) {
-            Some(t) => *t = Instant::now(),
+            Some(d) => d.used = Instant::now(),
             None => return Err("render_unknown_doc".to_string()),
         }
         self.call(frame, timeout).await
@@ -613,7 +692,7 @@ impl RenderHost {
         // Touched now, not only when the frame is sent: opens during the settle
         // wait must not evict the doc being exported.
         match self.open_docs.lock().unwrap().get_mut(&doc) {
-            Some(t) => *t = Instant::now(),
+            Some(d) => d.used = Instant::now(),
             None => return Err("render_unknown_doc".to_string()),
         }
         let _ = self.inflight.settled(doc, IMAGE_SETTLE).await;
@@ -626,7 +705,7 @@ impl RenderHost {
     /// meta: `open`'s predates the images, which relayout the doc.
     pub async fn settle(&self, doc: u64) -> Result<Value, String> {
         match self.open_docs.lock().unwrap().get_mut(&doc) {
-            Some(t) => *t = Instant::now(),
+            Some(d) => d.used = Instant::now(),
             None => return Err("render_unknown_doc".to_string()),
         }
         let settled = self.inflight.settled(doc, IMAGE_SETTLE).await;
@@ -1064,8 +1143,8 @@ mod tests {
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         let h = Arc::new(RenderHost::new(crate::events::EventBus::new(16), WorkerCommand::exe(&script)));
-        h.open_docs.lock().unwrap().insert(7, Instant::now());
-        h.open_docs.lock().unwrap().insert(8, Instant::now());
+        h.open_docs.lock().unwrap().insert(7, OpenDoc { used: Instant::now(), owner: None });
+        h.open_docs.lock().unwrap().insert(8, OpenDoc { used: Instant::now(), owner: None });
         let painter = {
             let h = h.clone();
             tokio::spawn(async move { h.image(7).await })
@@ -1549,9 +1628,10 @@ mod tests {
     #[test]
     fn victims_are_the_oldest_stamps_ties_by_id_and_never_the_kept_doc() {
         let t0 = Instant::now();
-        let mut docs: HashMap<u64, Instant> = (1..=MAX_OPEN_DOCS as u64 + 2).map(|d| (d, t0)).collect();
+        let at = |used| OpenDoc { used, owner: None };
+        let mut docs: HashMap<u64, OpenDoc> = (1..=MAX_OPEN_DOCS as u64 + 2).map(|d| (d, at(t0))).collect();
         // The kept doc is the oldest stamp of all; it must still survive.
-        docs.insert(1, t0 - Duration::from_secs(5));
+        docs.insert(1, at(t0 - Duration::from_secs(5)));
         assert_eq!(RenderHost::lru_victims(&mut docs, 1), vec![2, 3], "equal stamps go by id");
         assert_eq!(docs.len(), MAX_OPEN_DOCS);
         assert!(docs.contains_key(&1));
@@ -1668,6 +1748,91 @@ mod pool_tests {
         assert_eq!(err, "render_unavailable");
         assert!(pool.for_doc(a).tile(a, 0).await.is_ok(), "doc a lives on the healthy worker");
         assert_eq!(pool.for_doc(a).spawned(), 1, "the healthy worker was not respawned");
+    }
+
+    /// A pool whose workers answer an open only once `gate` exists. Every frame they read goes to `log`.
+    #[cfg(unix)]
+    fn gated_pool(dir: &std::path::Path) -> (RenderPool, std::path::PathBuf, std::path::PathBuf) {
+        const WORKER: &str = r#"while IFS= read -r l; do
+printf '%s\n' "$l" >> "$2"
+case "$l" in *'"op":"open"'*)
+while [ ! -e "$1" ]; do sleep 0.02; done
+r=${l#*'"req":'}; r=${r%%[,\}]*}
+printf '{"kind":"reply","req":%s,"ok":{}}\n' "$r";;
+esac
+done"#;
+        let (gate, log) = (dir.join("gate"), dir.join("frames"));
+        let paths = (gate.clone(), log.clone());
+        let cmd = WorkerCommand(Arc::new(move || {
+            let mut c = Command::new("/bin/sh");
+            c.args(["-c", WORKER, "sh"]).arg(&paths.0).arg(&paths.1);
+            c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).kill_on_drop(true);
+            c
+        }));
+        (RenderPool::new(move || RenderHost::new(crate::events::EventBus::new(16), cmd.clone())), gate, log)
+    }
+
+    async fn no_worker_left(pool: &RenderPool) -> bool {
+        for h in &pool.hosts {
+            assert!(h.open_docs.lock().unwrap().is_empty(), "a doc nobody can close stayed open");
+            *h.last_used.lock().unwrap() = Instant::now() - IDLE_EXIT - Duration::from_secs(1);
+        }
+        pool.reap_idle().await;
+        let mut none = true;
+        for h in &pool.hosts {
+            none &= h.worker.lock().await.is_none();
+        }
+        none
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_window_closed_before_its_open_finished_leaves_no_worker() {
+        let dir = tempfile::tempdir().unwrap();
+        let (pool, gate, log) = gated_pool(dir.path());
+        let pool = Arc::new(pool);
+        let opening = tokio::spawn({
+            let pool = pool.clone();
+            async move { pool.open_for(Some("shell:original-1"), open_p(P)).await }
+        });
+        // The worker has read the open and has not answered it: the window goes now.
+        for _ in 0..500 {
+            if log.exists() { break; }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(log.exists(), "the worker never got the open");
+        pool.window_gone("shell:original-1");
+        std::fs::write(&gate, "").unwrap();
+        assert!(opening.await.unwrap().is_err(), "nobody is left to hold the doc");
+        assert!(no_worker_left(&pool).await, "the worker idles out once its window is gone");
+    }
+
+    #[tokio::test]
+    async fn a_closed_window_takes_its_own_docs_and_nobody_elses() {
+        let pool = pool();
+        let mut ids = Vec::new();
+        for owner in ["shell:original-1", "shell:main", "shell:original-1", "shell:main"] {
+            ids.push(pool.open_for(Some(owner), open_p(P)).await.unwrap()["docId"].as_u64().unwrap());
+        }
+        pool.window_gone("shell:original-1");
+        for id in [ids[0], ids[2]] {
+            assert_eq!(pool.for_doc(id).tile(id, 0).await.unwrap_err(), "render_unknown_doc");
+        }
+        for id in [ids[1], ids[3]] {
+            assert!(pool.for_doc(id).tile(id, 0).await.is_ok(), "the main window still draws");
+        }
+        pool.window_gone("shell:main");
+        assert!(no_worker_left(&pool).await);
+    }
+
+    #[tokio::test]
+    async fn an_open_that_arrives_after_its_window_went_starts_no_worker() {
+        // The open and the notice travel on different connections, so either can come first.
+        let pool = pool();
+        pool.window_gone("shell:original-1");
+        assert!(pool.open_for(Some("shell:original-1"), open_p(P)).await.is_err());
+        assert_eq!(pool.hosts.iter().map(|h| h.spawned()).sum::<u64>(), 0);
+        assert!(pool.open_for(Some("shell:original-2"), open_p(P)).await.is_ok());
     }
 
     #[tokio::test]

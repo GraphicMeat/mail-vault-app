@@ -244,6 +244,8 @@ pub(crate) async fn daemon_rpc(
     mut params: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     if method == "backup.context" { params = backup::surface_params(window.label(), params)?; }
+    #[cfg(feature = "blitz-render")]
+    crate::blitz_tiles::stamp_owner(window.label(), &method, &mut params);
     let fast_token = webview_rpc_token(
         &method,
         daemon_channel::is_connected(),

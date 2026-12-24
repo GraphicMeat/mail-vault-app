@@ -99,6 +99,8 @@ async fn run(app: tauri::AppHandle, mut rx: UnboundedReceiver<String>) {
                 crate::bulk::reconcile_after_channel_change(&app);
                 crate::backup::access_connected(&app, owner.clone());
                 crate::backup::reconcile_surface_retirement();
+                #[cfg(feature = "blitz-render")]
+                crate::blitz_tiles::replay_destroyed_windows();
                 // Nudges dropped while disconnected: one full pass catches them (spec §3.2).
                 // Runs on the first connect too (CONNECTED is already true above, addendum
                 // C3). Harmless on a fresh daemon (unconfigured until 1.8's re-push); catches
