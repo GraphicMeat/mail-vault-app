@@ -1116,7 +1116,7 @@ impl Drop for Control {
 /// was quiet (p99 under 10 ms and none at 50 ms: at most 7 and 9.4 ms measured) has no excuse to give,
 /// and the test fails, as it does for an apply made 90 ms slower. One busy every time can judge
 /// nobody, and says so: with 8 spinning processes and a disk writer on 16 cores the plain writes
-/// alone stalled for 150 ms to 1.3 s in every run.
+/// alone stalled for 150 ms to 1.8 s in every run.
 fn assert_taps_fast(p99_bound: Duration, rows: i64, measure: impl Fn() -> (Vec<Duration>, Vec<Duration>)) {
     let mut over = Vec::new();
     let mut quiet = false;
