@@ -474,3 +474,54 @@ describe('All Inboxes before the first check of an account has ended', () => {
     expect(waits()).toEqual({ loading: false, pending: true });
   });
 });
+
+// Coming from an account's inbox, All Inboxes takes that list over: it is as old as the account's
+// last read, and what was deleted elsewhere since came along with it.
+describe('All Inboxes opened from an account whose list is older than the cache', () => {
+  const openFrom = async (rows, accounts = [A]) => {
+    show(rows, accounts);
+    useMailStore.setState({ activeMailbox: 'INBOX', unifiedInbox: false });
+    painted.length = 0;
+    await store().loadUnifiedInbox({ activeAccountId: A.id, emails: rows }, 'INBOX');
+  };
+
+  it.each([30, 700])('leaves out mail that is gone (a list of %i)', async (n) => {
+    const now = upTo(n).filter((r) => r.uid !== 7);
+    disk.set('acct-1 INBOX', now);
+    await openFrom(upTo(n));
+    expect(uids()).toEqual(now.map((r) => r.uid));
+  });
+
+  it('takes a gone row off as soon as that account answered', async () => {
+    disk.set('acct-1 INBOX', upTo(30).filter((r) => r.uid !== 7));
+    disk.set('acct-2 INBOX', []);
+    show(upTo(30), [A, B]);
+    let release;
+    gate = (id) => (id === B.id ? new Promise((r) => { release = r; }) : null);
+    const done = store().loadUnifiedInbox({ activeAccountId: A.id, emails: upTo(30) }, 'INBOX');
+    await vi.waitFor(() => expect(uids()).toHaveLength(29));
+    release();
+    await done;
+    expect(uids()).not.toContain(7);
+  });
+
+  it('keeps the rows past what one read of the cache brings, and reads none of them again', async () => {
+    disk.set('acct-1 INBOX', upTo(700));
+    await openFrom(upTo(700).map((r) => ({ ...r, _mailbox: undefined })));
+    expect(uids()).toEqual(upTo(700).map((r) => r.uid));
+    expect(store().emails.every((e) => e._mailbox === 'INBOX')).toBe(true);
+    expect(readByUids).not.toHaveBeenCalled();
+  });
+
+  it('keeps every row when the cache cannot be read', async () => {
+    broken.add('partial');
+    await openFrom(upTo(80));
+    expect(uids()).toEqual(upTo(80).map((r) => r.uid));
+  });
+
+  it('keeps mail only in the vault and mail being sent', async () => {
+    disk.set('acct-1 INBOX', upTo(10));
+    await openFrom([{ ...row(50), source: 'local', isArchived: true }, { ...row(49), _optimistic: true }, ...upTo(10)]);
+    expect(uids().slice(0, 3)).toEqual([50, 49, 10]);
+  });
+});

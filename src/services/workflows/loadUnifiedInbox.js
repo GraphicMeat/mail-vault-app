@@ -64,8 +64,9 @@ const WRITE_SKEW_MS = 5000;
 // Mail that is gone, unless the read failed or the cache holds more than it brought: then its
 // list of uids says which are, and only the rows written since the last read are read again (a
 // list can hold a whole mailbox, and every new mail comes through here). What cannot be read
-// stays, and `whole` is false.
-async function stillCached(accountId, mailbox, read, held) {
+// stays, and `whole` is false. `asRead`: uids whose row is as its own account's list had it, to read
+// again only when written since.
+async function stillCached(accountId, mailbox, read, held, asRead) {
   if (!read?.emails) return { rows: held, whole: false };
   if (!held.length || !(read.totalCached > read.emails.length)) return { rows: [], whole: true };
   const readAt = _readAt.get(`${accountId} ${mailbox}`);
@@ -74,7 +75,7 @@ async function stillCached(accountId, mailbox, read, held) {
   const there = new Set(listed.uids);
   const rows = held.filter(e => there.has(e.uid));
   const changed = new Set(listed.changed);
-  const stale = rows.map(e => e.uid).filter(uid => readAt === undefined || changed.has(uid));
+  const stale = rows.map(e => e.uid).filter(uid => (readAt === undefined ? !asRead.has(uid) : changed.has(uid)));
   const fresh = new Map((stale.length ? await db.getEmailHeadersByUids(accountId, mailbox, stale) : []).map(e => [e.uid, e]));
   return { rows: rows.map(e => fresh.get(e.uid) ?? e), whole: fresh.size === stale.length };
 }
@@ -294,9 +295,9 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   for (const { id } of scoped) if (id !== activeAccountId) void loadAccountMailboxes(id);
 
   const allEmails = [];
-  // Three sources feed this list and they overlap: what an account's restore
-  // window holds that no cache of the server's rows does (`onlyInWindow`),
-  // the disk headers, and the pre-unified snapshot. Only the snapshot used to dedupe, so every row the descriptor
+  // Two sources feed this list and they overlap: the disk headers, and what an
+  // account's restore window, or the list of the account just left, holds that no
+  // cache of the server's rows does (`onlyInWindow`). Undeduped, every row both
   // held arrived twice — a doubled list, doubled counters, and two identical
   // copies of every message inside the threads built from it. UID alone is not
   // a key across accounts; account + uid is, within one folder.
@@ -313,8 +314,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   // for the slowest one. Only while the view still shows its opening window:
   // a refresh of a list already widened past it is left alone until the end.
   const diskSoFar = [];
-  // The accounts whose read says which of their rows on screen are still there. Not the account just
-  // left: its rows come from the snapshot too.
+  // The accounts whose read says which of their rows on screen are still there.
   const answered = new Set();
   const missing = [];
   let paintQueued = false;
@@ -352,17 +352,20 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
     resolvedPathsByAccount.set(account.id, resolvedPath);
 
     const restored = _getRestore(account.id, resolvedPath, get().viewMode || 'all');
-    if (restored?.firstWindow?.length) {
-      for (const email of restored.firstWindow.filter(onlyInWindow)) {
-        pushUnique({ ...email, _accountEmail: account.email, _accountId: account.id, _mailbox: resolvedPath });
-      }
+    // The list of the account just left is as old as its last read: the cache answers for its rows
+    // as for those on screen, which its first ones are by now.
+    const before = preUnifiedSnapshot?.activeAccountId === account.id ? preUnifiedSnapshot.emails : [];
+    for (const email of [...(restored?.firstWindow || []), ...before].filter(onlyInWindow)) {
+      pushUnique({ ...email, _accountEmail: account.email, _accountId: account.id, _mailbox: resolvedPath });
     }
     const slot = diskFetchPromises.length;
     diskFetchPromises.push(
       db.getEmailHeadersPartial(account.id, resolvedPath, 500).catch(() => null).then(async read => {
         const found = new Set(read?.emails?.map(e => e.uid));
-        const held = get().emails.filter(e => e._accountId === account.id && e._mailbox === resolvedPath && !found.has(e.uid));
-        const { rows: kept, whole } = await stillCached(account.id, resolvedPath, read, held).catch(() => ({ rows: held, whole: false }));
+        const onList = get().emails.filter(e => e._accountId === account.id && e._mailbox === resolvedPath && !found.has(e.uid));
+        const listed = new Set(onList.map(e => e.uid));
+        const held = [...onList, ...before.filter(e => !found.has(e.uid) && !listed.has(e.uid))];
+        const { rows: kept, whole } = await stillCached(account.id, resolvedPath, read, held, new Set(before.map(e => e.uid))).catch(() => ({ rows: held, whole: false }));
         if (whole) readWhole.push(`${account.id} ${resolvedPath}`);
         if (read) _missingSince.delete(`${account.id} ${resolvedPath}`);
         else if (targetFolder === 'INBOX' && !kept.length) missing.push({ accountId: account.id, path: resolvedPath });
@@ -370,7 +373,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
           .map(email => ({ ...email, _accountEmail: account.email, _accountId: account.id, _mailbox: resolvedPath }));
       }).then(rows => {
         diskSoFar[slot] = rows;
-        if (account.id !== preUnifiedSnapshot?.activeAccountId) answered.add(account.id);
+        answered.add(account.id);
         if (rows.length) paintSoFar();
         return rows;
       })
@@ -386,24 +389,6 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   }
 
   if (left()) return;
-
-  if (preUnifiedSnapshot) {
-    const activeAccount = scoped.find(a => a.id === preUnifiedSnapshot.activeAccountId);
-    if (activeAccount) {
-      const snapshotMailbox = _resolveMailboxPath(
-        mailboxesByAccount.get(preUnifiedSnapshot.activeAccountId) || [],
-        targetFolder
-      );
-      for (const email of preUnifiedSnapshot.emails) {
-        pushUnique({
-          ...email,
-          _accountEmail: activeAccount.email,
-          _accountId: activeAccount.id,
-          _mailbox: email._mailbox || snapshotMailbox,
-        });
-      }
-    }
-  }
 
   allEmails.sort(byDateDesc);
 
