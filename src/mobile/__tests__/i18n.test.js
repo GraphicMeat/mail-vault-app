@@ -1,6 +1,6 @@
 // @vitest-environment node
-import { describe, it, expect, afterEach, vi } from 'vitest';
-import { pickLocale, loadMobileLocale, getMobileLocale, startMobileLocale, subscribeLocale, t } from '../i18n.js';
+import { describe, it, expect, afterEach } from 'vitest';
+import { pickLocale, loadMobileLocale, getMobileLocale, subscribeLocale, t } from '../i18n.js';
 import en from '../../i18n/locales/en.json';
 import de from '../../i18n/locales/de.json';
 import ja from '../../i18n/locales/ja.json';
@@ -53,41 +53,6 @@ describe('mobile locale', () => {
     expect(getMobileLocale()).toBe('fr');
     await loadMobileLocale(['fr-FR'], null);
     expect(getMobileLocale()).toBe('fr');
-  });
-
-  it('starts with the stored language, and with the system one when the engine has none or fails', async () => {
-    await startMobileLocale(async () => ({ language: 'ja' }), ['de']);
-    expect(getMobileLocale()).toBe('ja');
-    await startMobileLocale(async () => ({ language: null }), ['de']);
-    expect(getMobileLocale()).toBe('de');
-    await startMobileLocale(async () => { throw new Error('no engine'); }, ['ko']);
-    expect(getMobileLocale()).toBe('ko');
-  });
-
-  it('does not wait long for a slow engine before the first paint', async () => {
-    const started = Date.now();
-    await startMobileLocale(() => new Promise(() => {}), ['it'], 30);
-    expect(getMobileLocale()).toBe('it');
-    expect(Date.now() - started).toBeLessThan(1000);
-  });
-
-  it('still applies a stored language that arrives after the first paint', async () => {
-    let answer;
-    const slow = new Promise((resolve) => { answer = resolve; });
-    await startMobileLocale(() => slow, ['it'], 10);
-    expect(getMobileLocale()).toBe('it');
-    answer({ language: 'ja' });
-    await vi.waitFor(() => expect(getMobileLocale()).toBe('ja'));
-  });
-
-  it('a late stored language never overrides one picked meanwhile', async () => {
-    let answer;
-    const slow = new Promise((resolve) => { answer = resolve; });
-    await startMobileLocale(() => slow, ['it'], 10);
-    await loadMobileLocale(['it'], 'de');
-    answer({ language: 'ja' });
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(getMobileLocale()).toBe('de');
   });
 
   it('tells subscribers when the language changes; the last pick wins', async () => {

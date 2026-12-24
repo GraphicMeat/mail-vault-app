@@ -1,5 +1,5 @@
 //! `mobile.focus.*`: desktop's Focus session (focusStore.js) on the phone: a countdown that covers
-//! the app while it runs (src/mobile/FocusLock.jsx). Kept here, not in the page, so a restart
+//! the app while it runs. Kept here, not in the page, so a restart
 //! comes back covered and the background run holds new-mail notifications while it runs
 //! ([`holding`]: background.rs posts nothing and keeps its watermarks, so the mail is announced
 //! by the first run after it).

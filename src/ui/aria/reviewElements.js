@@ -19,10 +19,7 @@ export function reviewElements({ types: t }) {
       Program: {
         enter(path, state) {
           const file = state.filename || '';
-          if (
-            (state.opts.mobile && file.includes('/src/mobile/')) ||
-            /\/src\/((components|features)\/.*|App|demo\/DemoShell)\.jsx$/.test(file)
-          ) {
+          if (/\/src\/((components|features)\/.*|App|demo\/DemoShell)\.jsx$/.test(file)) {
             state.review = path.scope.generateUidIdentifier('review');
             state.used = false;
           }
@@ -46,9 +43,7 @@ export function reviewElements({ types: t }) {
         const animated =
           opening.name.object?.name === 'motion' && opening.name.property.name === 'div';
         const css = opening.attributes.find((a) => a.name?.name === 'className')?.value?.value;
-        if (css === 'mv-toast') {
-          name = 'notice';
-        } else if (css === 'folder-tabs-scroll' || css === 'mv-folder-tabs') {
+        if (css === 'folder-tabs-scroll') {
           name = 'folderStrip';
         } else if (name === 'tr' && path.parentPath.node.openingElement?.name?.name !== 'thead') {
           name = 'tableRow';

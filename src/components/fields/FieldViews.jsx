@@ -1,7 +1,6 @@
 // The custom-field piece both apps render in the reader, as a view: props in, callbacks out, no
-// store, no service, no Tauri (fields/__tests__/fieldViewsPurity.test.js). Desktop's container is
-// FieldStrip.jsx (the reader and the full-view modal); the phone's is src/mobile/FieldStrip.jsx
-// in its viewer. The translator is the rendering app's, from settings/views/viewContext.
+// store, no service, no Tauri (fields/__tests__/fieldViewsPurity.test.js). The container is
+// FieldStrip.jsx (the reader and the full-view modal). The translator is the rendering app's, from settings/views/viewContext.
 //
 // - FieldStripView: the fields an account has (`schema`), each with its value from `values`
 //   (`{ fieldId: value }`), editable in place: `onChange(field, value)`, `null` to clear. Nothing

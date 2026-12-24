@@ -1,7 +1,7 @@
 // Settings > Mail preferences > Fields, as a view: the custom fields of one account, what they are
 // called, what kind of answer they take, whether every account shares them, their choices, and a
-// copy from another account. Desktop's container is FieldsSettings.jsx (the field store, the
-// active account); the phone's is src/mobile/settings/Fields.jsx (`mobile.fields.*`).
+// copy from another account. The container is FieldsSettings.jsx (the field store, the
+// active account).
 //
 // Props: `accountId` (the account whose fields these are), `accounts` (`[{ id, email }]`, for the
 // copy), `fields` (account id -> its fields, the shared ones first), and the callbacks

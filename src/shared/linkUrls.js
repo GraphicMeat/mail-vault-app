@@ -23,5 +23,3 @@ export const hasAddressBody = (url) => /[a-z0-9]/i.test(url.replace(START, ''));
 
 /// `www.x.com` gets a scheme; an `http(s)://` start is returned as is.
 export const hrefForUrl = (url) => (/^www\./i.test(url) ? `https://${url}` : url);
-
-export const isUrlStart = (s) => START.test(s);

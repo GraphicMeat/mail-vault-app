@@ -61,7 +61,7 @@ export async function registry() {
   }
   for (const [key, feature] of Object.entries(FEATURES)) {
     const mobile =
-      feature.status === 'on' ? (feature.shippingPhone || feature.phone)?.length > 0 : feature.why;
+      feature.status === 'on' ? (feature.phone || feature.desktop)?.length > 0 : feature.why;
     register('feature/' + key, feature.desktop?.join(', '), mobile);
   }
   for (const page of allTabs) register('page/' + page.id, page.id, MOBILE_PAGES[page.id]);

@@ -159,11 +159,11 @@ describe('watchTapHaptics', () => {
   });
 });
 
-describe('main.jsx', () => {
+describe('phone.js', () => {
   it('ticks every tap from the first paint', async () => {
     const { readFileSync } = await import('node:fs');
     const { resolve } = await import('node:path');
-    const main = readFileSync(resolve(__dirname, '../main.jsx'), 'utf8');
+    const main = readFileSync(resolve(__dirname, '../../preview/phone.js'), 'utf8');
     expect(main).toMatch(/watchTapHaptics\(\);/);
     expect(main).not.toMatch(/watchSwitchHaptics/);
   });

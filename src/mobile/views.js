@@ -77,14 +77,6 @@ export const useViewStore = create((set, get) => ({
 
 let loading = null;
 
-/** Loads the view list once; a failed load is asked again by the next call. */
-export function ensureViews() {
-  if (!loading) {
-    loading = useViewStore.getState().loadViews().catch(() => { loading = null; });
-  }
-  return loading;
-}
-
 /** After an import brought views: the list again. */
 export function refreshViews() {
   loading = useViewStore.getState().loadViews().catch(() => { loading = null; });

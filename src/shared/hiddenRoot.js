@@ -96,13 +96,6 @@ function collect(decls, found) {
   }
 }
 
-/** Whether a `style` attribute's declarations hide the element. */
-export function hidesElement(style) {
-  const found = new Set();
-  collect(style || '', found);
-  return found.size > 0;
-}
-
 /** The rules that show a page its own mail hides, or '' (nearly every mail). */
 export function revealRootCss(source) {
   const html = source?.slice(0, MAX_READ);

@@ -9,7 +9,7 @@ export const mobileComparison = {
   112: [
     'Added',
     'The shared phone screen showed a desktop notice. The mobile index can include message bodies. Turn this off to keep subject and sender search while excluding text inside messages.',
-    'src/mobile/settings/Storage.jsx:165 · src-mobile-engine/src/search.rs:291',
+    'src-mobile-engine/src/search.rs:291',
   ],
   113: [
     'Added',
@@ -19,12 +19,12 @@ export const mobileComparison = {
   115: [
     'Added',
     'The phone can rebuild its own search database from downloaded mail. The demo shows the rebuild progress and returns to the current offline message count.',
-    'src/mobile/settings/Storage.jsx:165 · src-mobile-engine/src/rpc.rs:239–246',
+    'src-mobile-engine/src/rpc.rs:239–246',
   ],
   118: [
     'Added',
     'The shared form hid this inside desktop download modes. On mobile each account keeps 1, 3, 6 or 12 months, or all mail with Premium. The demo also offers background downloads and Download now.',
-    'src/mobile/settings/Storage.jsx:78–164 · src-mobile-engine/src/offline.rs:38–95',
+    'src-mobile-engine/src/offline.rs:38–95',
   ],
 
   10: [

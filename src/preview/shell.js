@@ -128,7 +128,7 @@ export function wrapGlobal(w=window){
 }
 
 /** Settings > Accounts > Export on the phone: the engine seals the accounts into a file the share
- * sheet takes (as src/mobile/settings/Transfer.jsx does), gone again once the sheet answers. */
+ * sheet takes, gone again once the sheet answers. */
 export async function shareTransfer({password,accountIds}){
   let path=null;
   try{

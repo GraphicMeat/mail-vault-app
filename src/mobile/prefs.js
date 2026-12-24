@@ -151,9 +151,6 @@ export const THREAD_ORDERS = ['oldest-first', 'newest-first'];
 /** Whether the list shows conversations (`threadMode` grouped or expandable). */
 export const threadedList = (prefs) => (prefs || PREF_DEFAULTS).threadMode !== 'flat';
 
-/** The messages a list row stands for: a conversation's every message, else its own. */
-export const rowUids = (row) => (Array.isArray(row?.threadUids) && row.threadUids.length ? row.threadUids : [row.uid]);
-
 /** What a swipe may do on the phone (the engine's SWIPES). */
 export const SWIPE_ACTIONS = ['toggleRead', 'delete', 'flag', 'move', 'none'];
 export const THEMES = ['system', 'light', 'dark'];
@@ -209,32 +206,6 @@ export function rowHeight(prefs) {
   return Math.ceil(text) + (p.listDensity === 'compact' ? 10 : 18);
 }
 
-/**
- * A view's drawer badge by desktop's `viewCountMode` (SidebarViews.jsx ViewCount): `unread` the
- * unread count (none at zero), `total` every message (none at zero), `both` `unread/total`, or the
- * total alone while nothing is unread. `{ text, unread }` (`unread`: drawn as an unread count), or null.
- */
-export function viewBadge(mode, total, unread) {
-  const cap = (n) => (n > 99 ? '99+' : String(n));
-  const all = Number(total) || 0;
-  const fresh = Number(unread) || 0;
-  if (mode === 'total' || (mode === 'both' && !fresh)) return all ? { text: cap(all), unread: false } : null;
-  if (!fresh) return null;
-  return { text: mode === 'both' ? `${cap(fresh)}/${cap(all)}` : cap(fresh), unread: true };
-}
-
-/**
- * The theme a message is shown in, as desktop decides it: the email viewer's own choice, else the
- * app's theme, else the system's (`systemLight`).
- */
-export function viewerTheme(systemLight, prefs) {
-  const own = prefs?.emailViewerTheme;
-  if (own === 'light' || own === 'dark') return own;
-  const app = prefs?.theme;
-  if (app === 'light' || app === 'dark') return app;
-  return systemLight ? 'light' : 'dark';
-}
-
 // A switcher has no account row to nest folders in. Use the same fallback
 // as the shared settings store when restoring an older or imported layout.
 export function readSidebarPrefs(reply) {
@@ -273,17 +244,6 @@ export function orderedAccounts(accounts, order = []) {
   const rank = new Map(order.map((id, i) => [id, i]));
   const at = (a) => (rank.has(a.id) ? rank.get(a.id) : order.length);
   return list.map((a, i) => [a, i]).sort(([x, i], [y, j]) => at(x) - at(y) || i - j).map(([a]) => a);
-}
-
-/**
- * When opening a message marks it read: `{ now: true }` (auto), `{ afterMs }` (delay) or
- * `{ never: true }` (manual, the toolbar's read button only).
- */
-export function markReadPlan(prefs) {
-  const p = prefs || PREF_DEFAULTS;
-  if (p.markAsReadMode === 'manual') return { never: true };
-  if (p.markAsReadMode === 'delay' && p.markAsReadDelay > 0) return { afterMs: p.markAsReadDelay * 1000 };
-  return { now: true };
 }
 
 /**
@@ -329,17 +289,6 @@ export function afterDeletePick(mode, index, rowAt, same, accountId = null) {
   return adjacent(order[0]) || adjacent(order[1]);
 }
 
-/** A swipe action as the row runs it: `{ kind }` for the store's act, `move`, or null for none. */
-export function swipeKind(action, row) {
-  switch (action) {
-    case 'toggleRead': return row.seen ? 'unseen' : 'seen';
-    case 'delete': return 'delete';
-    case 'flag': return row.flagged ? 'unflag' : 'flag';
-    case 'move': return 'move';
-    default: return null;
-  }
-}
-
 /** HTML to plain text, for a signature in the plain-text compose. */
 export function htmlToText(html) {
   if (!html) return '';
@@ -364,13 +313,6 @@ export function signatureFor(accountSettings) {
   const sig = accountSettings?.signature;
   if (!sig || sig.enabled === false) return '';
   return (sig.text && sig.text.trim()) || htmlToText(sig.html);
-}
-
-/** `body` with `signature` under it, after the "-- " separator. Unchanged without one. */
-export function withSignature(body, signature) {
-  if (!signature) return body;
-  const sep = signature.startsWith('--') ? '' : '-- \n';
-  return `${body || ''}\n\n${sep}${signature}`;
 }
 
 const LIGHT_QUERY = '(prefers-color-scheme: light)';
@@ -404,16 +346,4 @@ export function applyLook(prefs, root = typeof document !== 'undefined' ? docume
     root.style.setProperty('font-size', `${16 * textScale(p)}px`);
     root.style.setProperty('--app-font', fontStack(p.appFont));
   }
-}
-
-/**
- * Re-applies the look (`getPrefs()`, the current preferences) whenever the system switches between
- * light and dark, so `system` follows it live. Returns the unsubscribe.
- */
-export function watchSystemTheme(getPrefs) {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
-  const query = window.matchMedia(LIGHT_QUERY);
-  const onChange = () => applyLook(getPrefs());
-  query.addEventListener?.('change', onChange);
-  return () => query.removeEventListener?.('change', onChange);
 }

@@ -1,6 +1,5 @@
 // What a view's definition would find, right now: the view editor's preview, as a view both apps
-// render. Desktop's container is components/ViewPreview.jsx (the view store's `previewDef`); the
-// phone's is in src/mobile/settings/Views.jsx (`mobile.views.evaluate` with the definition).
+// render. The container is components/ViewPreview.jsx (the view store's `previewDef`).
 //
 // `run(def, limit)` answers `{ available, reason, total, rows: [{ key, sender, subject, date }] }`
 // (`date` anything `new Date` reads, or empty), or null when a newer run made this one stale.

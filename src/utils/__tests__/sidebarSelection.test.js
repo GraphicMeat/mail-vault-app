@@ -1,6 +1,6 @@
 // The one selection rule the desktop sidebar and the phone drawer share (utils/sidebarSelection.js).
 import { describe, it, expect } from 'vitest';
-import { sidebarSelection, folderMarked, showAllInboxesRow, sectionAccounts, launchTarget } from '../sidebarSelection.js';
+import { sidebarSelection, folderMarked, showAllInboxesRow, launchTarget } from '../sidebarSelection.js';
 
 describe('sidebarSelection', () => {
   it('an account folder marks the account and the folder, nothing unified', () => {
@@ -45,13 +45,6 @@ describe('the rows drawn', () => {
     expect(showAllInboxesRow(1)).toBe(false);
     expect(showAllInboxesRow(2)).toBe(true);
     expect(showAllInboxesRow(3, { allInboxes: true })).toBe(false);
-  });
-
-  it('a folded group draws none of its accounts, the active one included; ungrouped always draws', () => {
-    const accounts = [{ id: 'a1' }, { id: 'a2' }];
-    expect(sectionAccounts({ name: 'Work', accounts }, true)).toEqual([]);
-    expect(sectionAccounts({ name: 'Work', accounts }, false)).toBe(accounts);
-    expect(sectionAccounts({ name: null, accounts }, true)).toBe(accounts);
   });
 });
 

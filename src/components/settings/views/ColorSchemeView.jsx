@@ -1,5 +1,5 @@
 // Settings > Appearance > Colors as a view: theme, palette, the app icon (a slot) and the email
-// viewer's theme. Desktop: ColorSchemeSettings.jsx; phone: src/mobile/settings/ColorScheme.jsx.
+// viewer's theme. Container: ColorSchemeSettings.jsx.
 import React from 'react';
 import { Check, Moon, Smartphone, Sun } from 'lucide-react';
 import { SettingRow } from '../../ui/SettingRow';

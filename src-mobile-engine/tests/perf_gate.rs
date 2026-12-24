@@ -266,7 +266,7 @@ fn ping_says_perf_gate() {
 
 /// B4 (shared-core Ruling P19): with Premium the strip re-parses the cached html on every open.
 /// The large newsletter (about 250 KB, one pixel) opened as free and as Premium; the Premium open
-/// must stay inside the viewer-open budget (`TAP_LIMIT_MS` in src/mobile/gate.js, 100 ms), else
+/// must stay inside the viewer-open budget (`TAP_LIMIT_MS` in src/preview/gate.js, 100 ms), else
 /// the cleaned html belongs in the cache. Prints the medians (`cargo test ... -- --nocapture`).
 #[test]
 fn a_premium_open_of_a_large_body_with_a_pixel_stays_inside_the_open_budget() {

@@ -6,14 +6,11 @@
 // Every account's fields load once at launch (App.jsx `requestFields` per account; the settings
 // page loads its own), and again after every change, so opening a message asks for nothing more
 // unless its account has a field: then its values load when the viewer opens it. A value change shows at once and goes back if the engine refuses it.
-import { useEffect } from 'react';
 import { create } from 'zustand';
 import { daemonCall } from './transport.js';
 import { rowKey } from './tags.js';
 
 const EMPTY = Object.freeze({});
-const NONE = Object.freeze([]);
-
 const item = (r) => ({ accountId: r.accountId, folder: r.folder, uid: r.uid });
 
 export const useFieldStore = create((set, get) => ({
@@ -137,24 +134,6 @@ export function refreshFields(removed = null) {
   useFieldStore.setState({ fields: {}, byRow: {} });
   asked.clear();
   for (const id of known) requestFields(id);
-}
-
-/**
- * An open message's fields (`schema`, its account's, as loaded at launch) and its `values`, asked
- * for once the account has a field.
- */
-export function useRowFields(accountId, folder, uid) {
-  const key = rowKey(accountId, folder, uid);
-  const schema = useFieldStore((s) => s.fields[accountId] || NONE);
-  const values = useFieldStore((s) => s.byRow[key] || EMPTY);
-  const cached = useFieldStore((s) => key in s.byRow);
-  const has = schema.length > 0;
-  useEffect(() => {
-    if (has && !cached && accountId && folder && uid != null) {
-      useFieldStore.getState().loadRows([{ accountId, folder, uid }]).catch(() => {});
-    }
-  }, [has, cached, accountId, folder, uid]);
-  return { schema, values };
 }
 
 /** Tests: back to a phone that has asked for nothing. */

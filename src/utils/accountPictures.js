@@ -1,7 +1,7 @@
 // Account pictures looked up by address (Gravatar, through the daemon or the phone engine), kept
 // for the session: a list or sidebar that remounts asks once per address. An answer, picture or
-// none, is kept; a failed call is not an answer and is asked again on the next mount. Both apps
-// build one of these over their own call (src/hooks/useAccountImages.js, src/mobile/accountImages.js).
+// none, is kept; a failed call is not an answer and is asked again on the next mount. Built
+// over its call in src/hooks/useAccountImages.js.
 import { useEffect, useSyncExternalStore } from 'react';
 
 const keyOf = address => String(address || '').trim().toLowerCase();

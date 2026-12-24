@@ -3,8 +3,8 @@ import { Calendar, Paperclip, Star, User, X } from 'lucide-react';
 import { useT, useViewEnv } from './settings/views/viewContext';
 
 /**
- * The Search Filters panel's fields, shared by desktop's search (SearchFilterFields.jsx, SearchBar's
- * funnel, a lesson's sample) and the phone's (src/mobile/Search.jsx, its Filters sheet): pure props,
+ * The Search Filters panel's fields, as SearchFilterFields.jsx draws them (SearchBar's funnel, a
+ * lesson's sample): pure props,
  * no store. The translator and the class that masks the From field under the privacy switch come
  * from the app's SettingsViewProvider (settings/views/viewContext). `folderField` (the list's folder pick, none in a lesson or on the
  * phone), From (sender), the date range with its Week, Month, 3 Months and Year presets and its

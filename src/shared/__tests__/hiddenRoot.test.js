@@ -2,28 +2,14 @@
 import { describe, it, expect } from 'vitest';
 import { revealRootCss } from '../hiddenRoot.js';
 import { buildEmailIframeHtml, getEmailBodyContent } from '../../utils/emailIframeTemplate.js';
-import { buildMailFrame } from '../../mobile/mailFrame.js';
 
 // A mail whose own CSS hides its page opens blank. Only the hiding is taken back.
 const HIDDEN = '<style>body{display:none}</style><p>hello</p>';
 const shows = (html) => /:root:not\(#[^{]*body\{[^}]*display:block!important/.test(html);
 
 describe('a mail that hides its own page', () => {
-  it('desktop frame shows it', () => {
+  it('the frame shows it', () => {
     expect(shows(buildEmailIframeHtml({ bodyHtml: getEmailBodyContent(HIDDEN) }))).toBe(true);
-  });
-
-  it('phone frame shows it', () => {
-    expect(shows(buildMailFrame({ html: HIDDEN }))).toBe(true);
-    expect(shows(buildMailFrame({ html: `<html><head><style>body{display:none}</style></head><body><p>hello</p></body></html>` }))).toBe(true);
-  });
-
-  it('phone frame: an inline style on <body>, !important or not', () => {
-    const out = buildMailFrame({ html: '<body style="display:none!important;color:red"><p>hello</p></body>' });
-    expect(shows(out)).toBe(true);
-    const body = new DOMParser().parseFromString(out, 'text/html').body;
-    expect(body.style.getPropertyPriority('display')).toBe('');
-    expect(body.style.color).toBe('red');
   });
 
   it.each([
@@ -63,7 +49,7 @@ describe('a mail that hides its own page', () => {
     ['a <style> that is never closed', fill('<style>')],
     ['a body of many classes under many selectors', `<body class="${fill('ab ')}"><style>${fill('.x,')}{color:red}</style>`],
   ])('reads %s quickly', (_, html) => {
-    for (const read of [revealRootCss, getEmailBodyContent, (h) => buildMailFrame({ html: h })]) {
+    for (const read of [revealRootCss, getEmailBodyContent]) {
       const t = performance.now();
       read(html);
       expect(performance.now() - t).toBeLessThan(1000);

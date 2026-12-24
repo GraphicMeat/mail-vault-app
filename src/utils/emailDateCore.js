@@ -1,7 +1,6 @@
 // The pure half of the list's date column: no settings store, no locale state. The caller passes
 // the date settings, the app language, a `translate(key)` for the one label, and `now`. Desktop
-// `src/utils/dateFormat.js` supplies them from the settings store and the active catalog; the
-// mobile shell (`src/mobile/format.js`) supplies its defaults.
+// `src/utils/dateFormat.js` supplies them from the settings store and the active catalog.
 import { format, isSameDay, isSameWeek, subDays } from 'date-fns';
 import { es, fr, it as itIT, de, ptBR, ja, ko, zhCN } from 'date-fns/locale';
 

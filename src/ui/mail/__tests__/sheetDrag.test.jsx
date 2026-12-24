@@ -8,10 +8,8 @@ globalThis.CSS ??= {};
 globalThis.CSS.escape ??= (value) => String(value);
 vi.mock('../../workspace/useNarrow', () => ({ useNarrow: () => true, useFoldSplit: () => false, useFoldable: () => false }));
 import { Sheet } from '../Sheet';
-import PhoneSheet from '../../../mobile/Sheet';
 import { PanelSheet } from '../../workspace/ResponsiveNavigation';
 
-const declined = vi.fn();
 let phone;
 beforeEach(() => {
   phone = true;
@@ -60,20 +58,16 @@ it('closes a panel sheet the same way', async () => {
 
 // Import while it saves, the storage question while it deletes: the sheet does not close, and off the
 // screen it still held every tap.
-it.each([
-  ['a dialog sheet', () => <Sheet title="Import" onClose={declined}><p>body</p></Sheet>, () => screen.getByRole('dialog', { hidden: true }), 'Import'],
-  ['a phone sheet', () => <PhoneSheet label="Import" onClose={declined}><h2 className="mv-sheet__title">Import</h2></PhoneSheet>, () => screen.getByRole('dialog'), 'Import'],
-])('comes back when %s stays open', async (_, view, panel, title) => {
-  declined.mockClear();
-  render(view());
-  drag(panel(), screen.getByText(title));
+it('comes back when it stays open', async () => {
+  const declined = vi.fn();
+  const panel = () => screen.getByRole('dialog', { hidden: true });
+  render(<Sheet title="Import" onClose={declined}><p>body</p></Sheet>);
+  drag(panel(), screen.getByText('Import'));
   await waitFor(() => expect(declined).toHaveBeenCalledTimes(1));
   expect(panel().style.transform).toContain('400px');
   await waitFor(() => expect(panel().style.transform).toBe(''));
-  const backdrop = document.querySelector('.mv-overlay__backdrop');
-  if (backdrop) expect(backdrop.style.opacity).toBe('');
   // It can be dragged away again.
   await new Promise((done) => setTimeout(done, 350));
-  drag(panel(), screen.getByText(title));
+  drag(panel(), screen.getByText('Import'));
   await waitFor(() => expect(declined).toHaveBeenCalledTimes(2));
 });

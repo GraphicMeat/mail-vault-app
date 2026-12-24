@@ -30,16 +30,6 @@ const manifest = (extra = {}) => ({
 });
 
 describe('settings parity', () => {
-  it('keeps the separate device probe independent of desktop settings and catalogs', async () => {
-    const legacy = fileURLToPath(new URL('../main.jsx', import.meta.url));
-    const src = renderingSource((await analyzeSeam(legacy)).modules);
-    expect(src.length).toBeGreaterThan(10000);
-    // Only the manifest and the catalog name these desktop-only labels.
-    expect(names(src, 'settings.backup.schedule.automaticBackup')).toBe(false);
-    expect(names(src, 'settings.storage.formatLabel')).toBe(false);
-    expect(names(src, 'settings.security.linkSafetyScanning')).toBe(true);
-  });
-
   it('every desktop page and setting has a phone decision, and every phone setting is rendered', async () => {
     const gaps = parityGaps(manifest({ source: await phoneSource() }));
     expect(gaps.undecidedPages).toEqual([]);

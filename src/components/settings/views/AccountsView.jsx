@@ -1,7 +1,7 @@
 // Settings > Accounts as views: the account list, one account's page (its name and status over the
 // four sections as tabs) and each section: Profile, Connection and Advanced here, Aliases in
-// AliasesView.jsx. Both apps feed them: desktop from its stores (AccountSettings.jsx), the phone
-// from its engine (src/mobile/settings/Accounts.jsx). Whatever only one app can do arrives as a
+// AliasesView.jsx. Fed from the stores by AccountSettings.jsx.
+// Whatever only one app can do arrives as a
 // node (desktop's rich signature editor, account group, Microsoft transport and Google sign-in
 // switches, download mode; the phone's server form) or is left out when its callback is absent.
 import React, { useEffect, useRef, useState } from 'react';
@@ -563,57 +563,6 @@ export function AccountConnectionView({
         </div>
       )}
     </>
-  );
-}
-
-/**
- * The phone's mail server form (desktop changes servers in its own account dialog): the password
- * (blank keeps the saved one) and the IMAP and SMTP servers. `values`: `{ password, imapHost,
- * imapPort, security, smtpHost, smtpPort, smtpSecurity }`; `onChange(patch)`; `onSave`,
- * `onCancel`; `busy`; `note`: the outcome (`{ error, text }`).
- */
-export function AccountServerFormView({ values, onChange, onSave, onCancel, busy = false, note = null }) {
-  const t = useT();
-  const digits = v => v.replace(/\D/g, '').slice(0, 5);
-  const ready = values.imapHost.trim() && Number(values.imapPort) > 0 && values.smtpHost.trim() && Number(values.smtpPort) > 0;
-  const text = (key, label, extra = {}) => (
-    <div>
-      <label className="block text-sm font-medium text-mail-text mb-2">{label}</label>
-      <input aria-label={label} autoCapitalize="none" autoCorrect="off" spellCheck={false} value={values[key]} disabled={busy}
-        onChange={e => onChange({ [key]: extra.inputMode === 'numeric' ? digits(e.target.value) : e.target.value })}
-        className={`${FIELD} text-mail-text placeholder-mail-text-muted focus:border-mail-accent transition-all`} {...extra} />
-    </div>
-  );
-  const pick = (key, label, options) => (
-    <div>
-      <label className="block text-sm font-medium text-mail-text mb-2">{label}</label>
-      <select aria-label={label} value={values[key]} disabled={busy} onChange={e => onChange({ [key]: e.target.value })}
-        className={`${FIELD} text-mail-text focus:border-mail-accent transition-all`}>
-        {options.map(([v, k]) => <option key={v} value={v}>{t(k)}</option>)}
-      </select>
-    </div>
-  );
-  return (
-    <div className="space-y-4" data-testid="account-server-form">
-      {text('password', t('settings.accounts.password'), { type: 'password', autoComplete: 'current-password', placeholder: t('mobile.accounts.server.keepPassword') })}
-      {text('imapHost', t('mobile.add.host'), { inputMode: 'url' })}
-      {text('imapPort', t('mobile.add.port'), { inputMode: 'numeric' })}
-      {pick('security', t('account.security'), [['ssl', 'account.sslTls'], ['starttls', 'account.starttls'], ['none', 'account.none']])}
-      {text('smtpHost', t('mobile.add.smtpHost'), { inputMode: 'url' })}
-      {text('smtpPort', t('mobile.add.smtpPort'), { inputMode: 'numeric' })}
-      {pick('smtpSecurity', t('mobile.add.smtpSecurity'), [['ssl', 'account.sslTls'], ['starttls', 'account.starttls']])}
-      {note && <p role={note.error ? 'alert' : 'status'} className={`text-sm ${note.error ? 'text-mail-danger' : 'text-mail-text-muted'}`}>{note.text}</p>}
-      <div className="flex gap-2">
-        <button onClick={onSave} disabled={busy || !ready} aria-busy={busy || undefined}
-          className="px-4 py-2 bg-mail-accent-fill hover:bg-mail-accent-hover text-white rounded-lg transition-colors disabled:opacity-50">
-          {busy ? t('mobile.add.signingIn') : t('mobile.accounts.server.save')}
-        </button>
-        <button onClick={onCancel} disabled={busy}
-          className="px-4 py-2 bg-mail-surface-hover hover:bg-mail-border text-mail-text rounded-lg transition-colors">
-          {t('common.cancel')}
-        </button>
-      </div>
-    </div>
   );
 }
 

@@ -124,12 +124,6 @@ export function addRecipients(value, text) {
   return joinRecipients(list);
 }
 
-/// Drops chip `index`. By default the whole value is chips; `keepDraft` keeps
-/// the text after the last separator as the draft instead.
-export function removeRecipient(value, index, options) {
-  return removeRecipients(value, [index], options);
-}
-
 /// A pasted mailto: link can carry Cc, Bcc and further To addresses in its
 /// ?query: those come back under their own header.
 export function parseRecipientPaste(text) {

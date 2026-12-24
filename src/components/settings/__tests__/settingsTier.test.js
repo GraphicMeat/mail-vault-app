@@ -23,11 +23,10 @@ describe('the tier map', () => {
     expect([...manifest.REGULAR_SETTINGS].filter(key => !indexed.has(key))).toEqual([]);
   });
 
-  it('keeps the everyday pages in Regular, on desktop and on the phone', () => {
+  it('keeps the everyday pages in Regular', () => {
     expect(manifest.REGULAR_PAGES).toEqual(['appearance', 'mail-preferences', 'accounts', 'backup', 'billing', 'help']);
     expect(manifest.regularSections.flatMap(section => section.ids)).toEqual(['appearance', 'mail-preferences', 'accounts', 'backup']);
     expect(manifest.regularFooterTabs.map(tab => tab.id)).toEqual(['billing', 'help']);
-    expect(manifest.REGULAR_PHONE_PAGES).toEqual(['appearance', 'mail-preferences', 'accounts', 'billing', 'help']);
   });
 
   it('heads the Regular nav General, Accounts and Vault, and calls Mail preferences Mail', () => {

@@ -1,5 +1,5 @@
 // Settings > Appearance as a view: its section tabs and the intro, around the section the app
-// renders (`children`). Desktop: AppearanceSettings.jsx; phone: src/mobile/settings/Appearance.jsx.
+// renders (`children`). Container: AppearanceSettings.jsx.
 import React from 'react';
 import { SettingsTabs } from '../../ui/SettingsTabs';
 import { useT } from './viewContext';

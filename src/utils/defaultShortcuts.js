@@ -1,5 +1,5 @@
-// Desktop's keyboard shortcuts, action -> binding ("g i" is a sequence, "Meta+," a combo). Shared
-// with the phone (src/mobile/shortcuts.js: an iPad keyboard).
+// Desktop's keyboard shortcuts, action -> binding ("g i" is a sequence, "Meta+," a combo). An iPad
+// keyboard uses them too.
 export const DEFAULT_SHORTCUTS = {
   nextEmail: 'j',
   prevEmail: 'k',

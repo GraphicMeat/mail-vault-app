@@ -1,7 +1,5 @@
 // The selection bar's frame: the count, the actions between, a divider and the clear button.
-// Presentational and store-free, so the desktop bar (SelectionActionBar.jsx) and the phone's
-// (src/mobile/selection/SelectionBar.jsx) draw one bar. `children` is the quick actions
-// (QuickActions on desktop, QuickActionsConfigured on the phone).
+// Presentational and store-free (container: SelectionActionBar.jsx). `children` is the quick actions.
 import React from "react";
 import { X } from "lucide-react";
 import { Button } from "./ui/Button";

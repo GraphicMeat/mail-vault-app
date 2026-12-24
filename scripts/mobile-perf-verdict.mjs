@@ -7,7 +7,7 @@
 // whatever precedes `MV_MOBILE ` on a line is ignored. The LAST `MV_MOBILE {"perf":…}` line is the
 // record; earlier ones (a first launch) are reported under `runs` but do not decide.
 //
-// The verdict is recomputed from the numbers with src/mobile/gate.js, the same limits the app
+// The verdict is recomputed from the numbers with src/preview/gate.js, the same limits the app
 // uses, and the app's own `pass` must agree with it.
 //
 // Exit 0: pass. Exit 1: a full measurement fails the gate (or the app and the numbers disagree);
@@ -29,7 +29,7 @@ process.on('uncaughtException', fatal);
 process.on('unhandledRejection', fatal);
 
 // Loaded after the handlers above, so a missing or broken gate.js exits 2 like any other crash.
-const { gateVerdict, wholeRunReasons } = await import('../src/mobile/gate.js');
+const { gateVerdict, wholeRunReasons } = await import('../src/preview/gate.js');
 
 function parseArgs(argv) {
   const args = { expect: 1, runStatus: 0 };

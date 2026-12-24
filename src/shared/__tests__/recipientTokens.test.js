@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  parseRecipientText, parseRecipientPaste, splitRecipientField, addRecipients, removeRecipient,
+  parseRecipientText, parseRecipientPaste, splitRecipientField, addRecipients,
   removeRecipients, removeRecipientToken, replaceRecipient, isValidRecipient, recipientAddress,
   recipientDisplay, invalidRecipients, withoutRecipients,
 } from '../recipientTokens';
@@ -95,18 +95,6 @@ describe('addRecipients', () => {
   it('adds nothing for empty input', () => {
     expect(addRecipients('', '')).toBe('');
     expect(addRecipients('a@b.de, ', '  ,; ')).toBe('a@b.de, ');
-  });
-});
-
-describe('removeRecipient', () => {
-  it('removes one chip by index', () => {
-    expect(removeRecipient('a@b.de, c@d.de, ', 0)).toBe('c@d.de, ');
-    expect(removeRecipient('a@b.de, c@d.de, ', 1)).toBe('a@b.de, ');
-    expect(removeRecipient('a@b.de, ', 0)).toBe('');
-  });
-
-  it('keeps the draft after the chips', () => {
-    expect(removeRecipient('a@b.de, c@d.de, x', 0, { keepDraft: true })).toBe('c@d.de, x');
   });
 });
 

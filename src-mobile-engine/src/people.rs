@@ -1,5 +1,5 @@
 //! `mobile.people.*`: desktop's Contacts workspace (components/contacts/, daemon `people.*`) on the
-//! phone (src/mobile/Contacts.jsx). The people store is core's (`people::store`, the `person`,
+//! phone. The people store is core's (`people::store`, the `person`,
 //! `source_record`, `person_link` and `record_address` tables of core's custody store), kept in
 //! `<data_dir>/custody/custody.db`, so a person, their addresses, VIP and notes follow desktop's
 //! rules and journal as desktop's do. The phone's senders come from its own mail

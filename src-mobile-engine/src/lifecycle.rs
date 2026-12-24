@@ -1,5 +1,5 @@
-//! `mobile.lifecycle.*`: desktop's notes from MailVault about Premium, pinned above the inbox
-//! (src/mobile/LifecycleNotes.jsx). Core decides what is due (`mailvault_core::lifecycle_mail`,
+//! `mobile.lifecycle.*`: desktop's notes from MailVault about Premium, pinned above the inbox.
+//! Core decides what is due (`mailvault_core::lifecycle_mail`,
 //! the same rules as desktop's `lifecycle.sync`); the phone's facts come from the engine itself:
 //! Premium from `premium::active`, signed in from a web customer on file, the tour from
 //! `onboardingComplete`, the switch from the `lifecycleMessages` pref. The phone has no trial or

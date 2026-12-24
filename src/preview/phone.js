@@ -63,6 +63,8 @@ async function boot(){
     if(s.language!==prev.language)setLocale(s.language);
     if(s.appFont!==prev.appFont||s.textScale!==prev.textScale)apply(s);
   });
+  // A build constant (vite.mobile.config.js): a shipping bundle has neither the branch nor the module.
+  if(import.meta.env.MV_PERF_GATE==='1')import('./deviceHooks').then(m=>m.runDeviceHooks(new URLSearchParams(location.search),log)).catch(error=>log({error:String(error)}));
   createRoot(document.getElementById('root')).render(React.createElement(AppErrorBoundary,null,React.createElement(App),React.createElement(PhoneAlerts)));
 }
 boot().catch(error=>{

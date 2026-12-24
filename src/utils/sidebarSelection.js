@@ -1,7 +1,5 @@
-// What the sidebar marks as selected, and which account rows it draws. One rule for the desktop
-// sidebar (Sidebar.jsx, useAccountGroupNav, SidebarViews) and the phone's drawer and switcher
-// (src/mobile/FolderDrawer.jsx, drawer/AccountGroups.jsx); pure, so both sides feed it their own
-// state: desktop its stores, the phone its mobile store.
+// What the sidebar marks as selected, and which account rows it draws. One rule for
+// Sidebar.jsx, useAccountGroupNav and SidebarViews; pure, fed from the stores.
 //
 // Desktop is the truth:
 // - A full page over the mail (Insights, Notes to Self, Contacts: `mailHidden`) marks nothing.
@@ -35,11 +33,6 @@ export function folderMarked(selection, accountId, path) {
 /** All Inboxes has a row once two accounts are shown, unless Customize Sidebar hides it. */
 export function showAllInboxesRow(accountCount, hidden = {}) {
   return accountCount >= 2 && hidden?.allInboxes !== true;
-}
-
-/** The accounts a group section draws: none while the group is folded (desktop keeps no account out). */
-export function sectionAccounts(section, folded) {
-  return section.name !== null && folded ? [] : section.accounts;
 }
 
 /**

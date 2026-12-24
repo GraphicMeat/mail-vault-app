@@ -1,14 +1,12 @@
 // Run with Node and ImageMagick 7. The full-bleed Blue catalog image is the master.
-// Only the Settings thumbnails carry a mask. iOS masks the opaque catalog artwork.
+// No mask: iOS masks the opaque catalog artwork.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { APP_ICON_NAMES } from '../src/utils/appIconOptions.js';
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const catalog = 'src-tauri-mobile/gen/apple/Assets.xcassets';
-const previews = 'src/mobile/ios-icons';
-mkdirSync(previews, { recursive: true });
 function magick(args, input) {
   return execFileSync('magick', args, { input, maxBuffer: 8 * 1024 * 1024 });
 }
@@ -47,7 +45,4 @@ for (const name of APP_ICON_NAMES) {
     const width = parseFloat(size) * parseFloat(scale);
     magick([...raw, '-resize', String(width), '-strip', 'PNG24:' + dir + '/' + filename], pixels);
   }
-  magick([...raw, '-resize', '192', '(', '-size', '768x768', 'xc:black', '-fill', 'white',
-    '-draw', 'roundrectangle 0,0 767,767 174,174', '-resize', '192', '-alpha', 'off', ')',
-    '-compose', 'CopyOpacity', '-composite', '-strip', 'PNG32:' + previews + '/' + name + '.png'], pixels);
 }

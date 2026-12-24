@@ -2,9 +2,8 @@
 //!
 //! Which loaded rows a focused view may queue, which of them the account still
 //! needs, how background header work is chunked and which folder is an account's
-//! Sent folder. No I/O. The JS owners (`EmailPipelineManager`, `AccountPipeline`,
-//! `usePipelineCoordinator`, `findSentMailboxPath`) stay in production until S7;
-//! `tests/fixtures/pipeline-cases.json` holds what they answer, and the parity
+//! Sent folder. No I/O. `tests/fixtures/pipeline-cases.json` holds what the JS
+//! owners this replaced answered, and the parity
 //! tests below read it. Deliberate corrections of the JS are separate, named
 //! tests, never edits of the corpus.
 

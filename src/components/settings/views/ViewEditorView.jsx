@@ -1,9 +1,8 @@
 import { QueryDrop } from '../../ui/primitives.js';
 // The view editor, as a view both apps render: a saved view's name, icon, words, senders, flags,
-// time range, accounts, presentation, tags and custom fields. Desktop's container is
+// time range, accounts, presentation, tags and custom fields. The container is
 // components/ViewEditor.jsx (the view, tag, field and mail stores, the daemon's typeaheads, the
-// unsaved-changes prompt, ViewPreview and ConfirmDialog); the phone's is
-// src/mobile/settings/Views.jsx (`mobile.views.*`, `mobile.tags.list`, `mobile.fields.list`).
+// unsaved-changes prompt, ViewPreview and ConfirmDialog).
 import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Trash2, X } from 'lucide-react';

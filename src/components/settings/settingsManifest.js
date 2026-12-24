@@ -1,7 +1,5 @@
-// The settings navigation both apps render: desktop's SettingsPage and the phone's Settings shell
-// (src/mobile/Settings.jsx). Pages, the nav sections and footer, hosts (one nav entry over several
-// pages, shown as tabs), and the setting search index. Pure: React-free, store-free, so the phone
-// bundle can import it (src/mobile/__tests__/seam.test.js).
+// The settings navigation SettingsPage renders on desktop and the phone. Pages, the nav sections and footer, hosts (one nav entry over several
+// pages, shown as tabs), and the setting search index. Pure: React-free, store-free.
 //
 // Every page and every searchable setting carries a phone decision (`MOBILE_PAGES`,
 // `MOBILE_SETTINGS`): `true`, `'desktopNotice'` (a page: in the phone's navigation, opening a
@@ -519,9 +517,7 @@ const ENGINE_GAPS = {
   'engine: AI provider choice (the phone has one endpoint)': ['ai.settings.provider'],
   'engine: hiding auto-tagged mail from the Inbox (the phone list does not hide tagged mail; a rule keeps its Inbox action for desktop)': ['autoTag.inboxAction'],
 };
-// The performance probe uses src/mobile/Settings.jsx. Its older controls are
-// independent of the production workspace mounted by src/preview/phone.js.
-const WORKSPACE_ONLY = [
+const ON_PHONE = [
   'settings.accounts.group', 'settings.accounts.groupColor', 'settings.groups.tabGroups', 'settings.groups.newGroup', 'settings.groups.changeIcon',
   'settings.behavior.search', 'settings.behavior.searchHistoryLimit', 'settings.behavior.popularFiltersPeriod', 'settings.behavior.numberPopularFiltersShow',
   'workspace.sidebarAccounts', 'workspace.sidebarItems', 'sidebar.customize.position', 'sidebar.customize.progressPosition', 'workspace.navigation',
@@ -536,9 +532,6 @@ const WORKSPACE_ONLY = [
   'settings.phoneSetup.title',
   'settings.behavior.previewTextRecognition',
   'settings.notifications.previewSound',
-];
-const ON_PHONE = [
-  ...WORKSPACE_ONLY,
   'workspace.sidebarFolders',
   'lifecycle.setting.label',
   'settings.appearance.theme', 'settings.colors.palette', 'settings.icons.title', 'settings.appearance.emailViewerTheme',
@@ -593,10 +586,6 @@ export const MOBILE_SETTINGS = Object.freeze({
   ...Object.fromEntries(Object.entries(NOT_ON_PHONE).flatMap(([reason, keys]) => keys.map(key => [key, reason]))),
   ...Object.fromEntries(Object.entries(ENGINE_GAPS).flatMap(([reason, keys]) => keys.map(key => [key, reason]))),
 });
-export const PROBE_SETTINGS = Object.freeze({
-  ...MOBILE_SETTINGS,
-  ...Object.fromEntries(WORKSPACE_ONLY.map(key => [key, 'shared workspace only'])),
-});
 /** Every key listed in more than one of the three lists above (a guard test keeps it empty). */
 export const MOBILE_SETTINGS_DUPLICATES = (() => {
   const all = [...ON_PHONE, ...Object.values(NOT_ON_PHONE).flat(), ...Object.values(ENGINE_GAPS).flat()];
@@ -627,9 +616,6 @@ export const onPhone = decision => decision === true;
 export const onPhoneNotice = decision => decision === DESKTOP_NOTICE;
 /** The page is in the phone's navigation: on the phone, or its desktop notice. */
 export const inPhoneNav = decision => onPhone(decision) || onPhoneNotice(decision);
-/** A nav entry is in the phone's navigation when any of its pages is. */
-export const navEntryOnPhone = entry => (entry.pages || [entry.id]).some(id => inPhoneNav(MOBILE_PAGES[id]));
-
 // ---- Regular and Advanced -------------------------------------------------------------------
 //
 // Settings opens in Regular: a few destinations, each with its everyday controls only (curated
@@ -638,8 +624,6 @@ export const navEntryOnPhone = entry => (entry.pages || [entry.id]).some(id => i
 
 /** The pages Regular's navigation lists on desktop, in order. */
 export const REGULAR_PAGES = ['appearance', 'mail-preferences', 'accounts', 'backup', 'billing', 'help'];
-/** The phone's: no Backup (a desktop notice there); Billing is the phone's Premium. */
-export const REGULAR_PHONE_PAGES = ['appearance', 'mail-preferences', 'accounts', 'billing', 'help'];
 /**
  * The sections a Regular page shows whole: a destination on one of them opens the Regular page,
  * any other section of it opens the full page as a peek. An empty list: the Regular page is
@@ -760,9 +744,6 @@ export const mobileSearchPages = searchPages.filter(page => (page.keywords
   })
   // A page renamed after its one setting is found once, as that setting.
   .filter((page, _, all) => page.keywords || !all.some(other => other.keywords && other.id === page.id && other.labelKey === page.labelKey));
-
-export const probeSearchPages = mobileSearchPages.filter(page =>
-  !page.keywords || onPhone(PROBE_SETTINGS[page.settingKey || page.labelKey]));
 
 const CONTROL = 'input, select, textarea, button, [tabindex]';
 export const FOCUSABLE = 'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex="0"]';

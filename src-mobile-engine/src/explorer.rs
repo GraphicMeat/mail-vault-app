@@ -1,5 +1,5 @@
 //! `mobile.explorer.browse`: desktop's Explorer (components/ExplorerView.jsx, utils/explorer.js) on
-//! the phone (src/mobile/Explorer.jsx). One folder's listed mail (as the list shows it: not deleted
+//! the phone. One folder's listed mail (as the list shows it: not deleted
 //! here, in the window, Hide view mail applied) as a tree the page walks one level at a time:
 //!
 //! - `date`: year, month (and day when `dateDepth` is `day`), then the messages.

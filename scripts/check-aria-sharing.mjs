@@ -142,7 +142,7 @@ function rendered(files, paths) {
 for (const [key, feature] of Object.entries(FEATURES)) {
   if (feature.status !== 'on') continue;
   if (!rendered(mac, feature.desktop)) missing.push(key + ' (desktop destination)');
-  if (!rendered(ios, feature.shippingPhone || feature.desktop)) missing.push(key + ' (mobile destination)');
+  if (!rendered(ios, feature.phone || feature.desktop)) missing.push(key + ' (mobile destination)');
 }
 for (const path of union) {
   if (!mac.has(path) && !phoneShell.has(path)) missing.push(path + ' (desktop)');

@@ -5,8 +5,8 @@
 // Escape stack, `registerPopoverLayer(onClose)` returning its removal: an open typeahead list
 // is peeled by Escape before the Settings dialog; the phone has none), and the account picker
 // (`AccountPicker`: desktop's EmailSelector; the phone's and the default a native select,
-// NativeAccountPicker). Desktop containers provide them from
-// src/i18n and utils/dateFormat; the phone's from src/mobile/i18n.js and src/mobile/format.js.
+// NativeAccountPicker). The containers provide them from
+// src/i18n and utils/dateFormat.
 // A view never imports a store, a service, src/i18n/index.js or a Tauri module
 // (views/__tests__/viewsPurity.test.js): it is rendered by both apps.
 //

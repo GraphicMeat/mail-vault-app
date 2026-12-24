@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 import {
   allTabs, settingSearchGroups, settingsSections, footerIds, settingsHosts,
   MOBILE_PAGES, MOBILE_SETTINGS, MOBILE_SETTINGS_DUPLICATES, MOBILE_LABELS, mobileSearchPages, onPhone,
-  onPhoneNotice, navEntryOnPhone, DESKTOP_NOTICE, lessonSettingsRequest,
+  onPhoneNotice, DESKTOP_NOTICE, lessonSettingsRequest,
 } from '../settingsManifest';
 
 const decided = (value) => value === true || (typeof value === 'string' && value.trim().length > 0);
@@ -51,7 +51,6 @@ describe('settings manifest', () => {
     expect(notice).toEqual(['backup', 'cleanup', 'migration', 'time-capsule']);
     for (const id of notice) {
       expect(onPhone(MOBILE_PAGES[id]), id).toBe(false);
-      expect(navEntryOnPhone({ id }), id).toBe(true);
     }
     const settings = settingSearchGroups.filter((g) => notice.includes(g.id)).flatMap((g) => g.settings.map(([key]) => key));
     expect(settings.length).toBeGreaterThan(5);

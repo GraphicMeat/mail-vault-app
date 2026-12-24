@@ -3,8 +3,6 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 
 /** The fold chevron's size: desktop's sidebar, and the phone's drawer and switcher (44pt rows). */
 export const FOLD_SIZE = 14;
-export const PHONE_FOLD_SIZE = 16;
-
 /**
  * The one fold chevron of the sidebar, desktop's and the phone's: a section heading's
  * (SectionFold), an account's and a group's (FoldChevron, the phone's GroupRow and AccountSection)

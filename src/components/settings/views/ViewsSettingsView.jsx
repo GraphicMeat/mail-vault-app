@@ -1,7 +1,7 @@
 // Settings > Views, as a view both apps render: the saved views in order (dragged or moved with
 // the arrow keys), New, the free plan's cap and its upgrade, and the editor of the view picked
-// (`children`). Desktop's container is ViewsSettings.jsx (the view and settings stores, the
-// unsaved-changes prompt); the phone's is src/mobile/settings/Views.jsx (`mobile.views.*`).
+// (`children`). The container is ViewsSettings.jsx (the view and settings stores, the
+// unsaved-changes prompt).
 //
 // Props: `views`, `editingId` (the view whose editor is open), `premium`, `full` (no room for
 // one more), `max` (the free plan's cap), `refused` (New was refused by the cap), `error` (a

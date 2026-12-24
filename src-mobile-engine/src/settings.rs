@@ -243,7 +243,7 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     ("badgeEnabled", Kind::Bool, "true"),
     ("badgeMode", Kind::OneOf(&["unread", "total"]), "\"unread\""),
     // The viewer's bar, in order (Settings > Appearance > Quick actions; the page keeps the
-    // phone's actions only, at most four: src/mobile/quickActions.js). The rest are under More.
+    // phone's actions only, at most four). The rest are under More.
     ("quickActionsReader", Kind::List(1024), "[\"toggleRead\",\"flag\",\"move\",\"delete\"]"),
     // The list row's wheel and the selection bar (Settings > Appearance > Quick actions): desktop's
     // `quickActions` (`{ defaults: { row, selection, reader }, overrides, styleLinks }`, normalized

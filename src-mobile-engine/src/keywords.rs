@@ -1,5 +1,5 @@
 //! `mobile.views.keywords` and `mobile.views.keywordDetail`: desktop's view builder on the phone
-//! (src/mobile/ViewBuilder.jsx; desktop `views.keywords` / `views.keyword_detail`). The open
+//! (desktop `views.keywords` / `views.keyword_detail`). The open
 //! message's distinctive terms, ranked against how much of the phone's mail uses them (core
 //! `search_index::keywords`, the same rules as desktop), and for one term who sends it and about
 //! what, from the phone's search index.

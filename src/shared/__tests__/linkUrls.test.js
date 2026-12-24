@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hasAddressBody, hrefForUrl, isUrlStart, trimUrl } from '../linkUrls';
+import { hasAddressBody, hrefForUrl, trimUrl } from '../linkUrls';
 
 describe('linkUrls', () => {
   it('trims sentence punctuation and unopened closers', () => {
@@ -8,11 +8,9 @@ describe('linkUrls', () => {
     expect(trimUrl('https://x.com/a_(b)')).toBe('https://x.com/a_(b)');
     expect(trimUrl('https://x.com/a?!.')).toBe('https://x.com/a');
   });
-  it('knows an address body and a scheme start', () => {
+  it('knows an address body', () => {
     expect(hasAddressBody('www.')).toBe(false);
     expect(hasAddressBody('https://x')).toBe(true);
-    expect(isUrlStart('WWW.x.com')).toBe(true);
-    expect(isUrlStart('x@y.com')).toBe(false);
   });
   it('adds https to www links only', () => {
     expect(hrefForUrl('www.x.com')).toBe('https://www.x.com');

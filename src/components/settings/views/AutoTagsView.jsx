@@ -1,8 +1,7 @@
 // Settings > Auto Tags as a view both apps render: the rule list, the editor (name, instruction,
 // tag, inbox action, the prefilter, confidence, the remote opt-in, enabled), the preview and the
-// backfill with its undo. Everything an app does is a prop: desktop's container
-// (AutoTagSettings.jsx) asks the daemon's `auto_tags.*` through its stores, the phone's
-// (src/mobile/settings/AutoTags.jsx) the engine's `mobile.autoTags.*`. The confirmation that names
+// backfill with its undo. Everything an app does is a prop: the container
+// (AutoTagSettings.jsx) asks `auto_tags.*` through its stores. The confirmation that names
 // where a rule's mail goes is the app's own sheet (`renderRemoteConfirm`).
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';

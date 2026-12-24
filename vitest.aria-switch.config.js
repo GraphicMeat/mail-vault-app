@@ -1,4 +1,4 @@
-// Run the same desktop and phone interaction tests against the approval
+// Run the same interaction tests against the approval
 // switch. The native build uses a button and the Aria build uses a checkbox.
 import { resolve } from 'node:path';
 import base from './vitest.config.js';
@@ -18,7 +18,6 @@ export default {
       'src/components/export/__tests__/SocialExportPanel.test.jsx',
       'src/components/settings/__tests__/{DataUsageAccountCard,SecuritySettingsExternalContent,quickActionsSimple,mboxImportDialog,lessonSettingsLanding}.test.jsx',
       'src/components/settings/views/__tests__/AppearanceView.test.jsx',
-      'src/mobile/__tests__/{settingsControls,settingsParityRender}.test.jsx',
     ],
   },
 };

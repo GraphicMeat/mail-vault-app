@@ -1,5 +1,5 @@
-//! `mobile.insights.*`: desktop's Insights (components/insights/, daemon `insights.*`) on the phone
-//! (src/mobile/Insights.jsx). Core's model (`insights_model`, the one desktop's daemon answers
+//! `mobile.insights.*`: desktop's Insights (components/insights/, daemon `insights.*`) on the phone.
+//! Core's model (`insights_model`, the one desktop's daemon answers
 //! from) over the phone's own headers: every listed message of every account, a copy each, with
 //! its folder's special use and the account's own addresses (login, send-as, aliases), so sent,
 //! received, the automated senders and the date buckets are decided exactly as on desktop.

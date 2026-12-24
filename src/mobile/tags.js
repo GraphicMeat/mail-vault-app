@@ -8,9 +8,8 @@
 // (`ensureTags`, also on opening the label sheet or Quick actions), and again after every change.
 // A tag change shows at once and goes back if the engine refuses it. A tag the engine assigns on
 // its own (an auto-tag rule, `mobile.tags.assigned`) joins the rows on screen (`followAssignments`).
-import { useEffect } from 'react';
 import { create } from 'zustand';
-import { daemonCall, listen } from './transport.js';
+import { daemonCall } from './transport.js';
 
 /** One row's place in the render cache. */
 export function rowKey(accountId, folder, uid) {
@@ -122,17 +121,6 @@ export const useTagStore = create((set, get) => ({
 
 let loading = null;
 
-/** Loads the tag list once; a failed load is asked again by the next call. */
-export function ensureTags() {
-  if (!loading) {
-    loading = useTagStore.getState().loadTags().catch(() => {
-      loading = null;
-      return [];
-    });
-  }
-  return loading;
-}
-
 /** After an import brought tags: the list again, and every row's chips asked for again. */
 export function refreshTags() {
   useTagStore.setState({ byRow: {} });
@@ -170,25 +158,6 @@ export function requestRowTags(accountId, folder, uid) {
 }
 
 /**
- * The tags (`{ id, name, color }`) a row carries, in display order (empty for none). Asks for the
- * row's tags whenever the phone has tags and the cache does not hold the row's (the first render,
- * a tag list that just arrived, a cache emptied by an import). The list itself loads once, at
- * launch (App.jsx `ensureTags`).
- */
-export function useRowTags(accountId, folder, uid) {
-  const key = rowKey(accountId, folder, uid);
-  const ids = useTagStore((s) => s.byRow[key] || EMPTY);
-  const cached = useTagStore((s) => key in s.byRow);
-  const tags = useTagStore((s) => s.tags);
-  const hasTags = tags.length > 0;
-  useEffect(() => {
-    if (hasTags && !cached) requestRowTags(accountId, folder, uid);
-  }, [hasTags, cached, accountId, folder, uid]);
-  if (!ids.length || !hasTags) return EMPTY;
-  return tags.filter((tag) => ids.includes(tag.id));
-}
-
-/**
  * `mobile.tags.assigned` (`{tagId, items: [{accountId, folder, uid}]}`): the engine tagged rows on
  * its own (an auto-tag rule). A row the cache holds shows the chip at once; the counts reload.
  */
@@ -201,15 +170,6 @@ export function applyAssigned(payload) {
     return keys.length ? { byRow: withTag(state.byRow, keys, tagId) } : state;
   });
   useTagStore.getState().loadTags().catch(() => {});
-}
-
-/** Follows the engine's own assignments; returns the stop. Without the shell's bridge, none. */
-export function followAssignments() {
-  try {
-    return listen('mobile.tags.assigned', applyAssigned);
-  } catch {
-    return () => {};
-  }
 }
 
 /** Tests: back to a phone that has asked for nothing. */

@@ -1,5 +1,5 @@
 //! `mobile.export.file {name, mime, base64}` -> `{path, name, mime}`: desktop's Export message on the
-//! phone (src/mobile/ExportMessage.jsx). The page renders the message as desktop does (an HTML page
+//! phone. The page renders the message as desktop does (an HTML page
 //! or a PNG, both drawn in the web view), and this writes the bytes as `<cache>/att/<sha-256>`, the
 //! one place the share sheet takes a file from (`mobile_share_file`), where the attachment cache's
 //! LRU ages it out like any other file. An archived message's own `.eml` (`message/rfc822`) goes the

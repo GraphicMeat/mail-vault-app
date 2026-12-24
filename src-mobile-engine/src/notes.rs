@@ -1,5 +1,5 @@
 //! `mobile.notes.*`: desktop's Notes to Self board (components/notes/, daemon `handlers/notes.rs`)
-//! on the phone (src/mobile/NotesBoard.jsx). A note is mail an account sent to its own addresses
+//! on the phone. A note is mail an account sent to its own addresses
 //! only (core `notes_to_self::is_note_to_self`: from one of the account's own addresses, every To
 //! recipient one of them; the phone keeps To, not Cc or Bcc); its column is core's `classify`
 //! (`#tag` in the subject, Photos, Files, Links, Notes). Copies of one note (Sent and Inbox) are

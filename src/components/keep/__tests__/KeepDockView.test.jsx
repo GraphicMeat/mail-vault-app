@@ -307,8 +307,6 @@ describe('KeepDockView', () => {
     expect(screen.getByTestId('keep-dock').style.getPropertyValue('--keep-top')).toBe('40vh');
     const css = readFileSync(resolve(process.cwd(), 'src/styles/keep.css'), 'utf8');
     expect(css.match(/\n\.keep-dock\s*\{[^}]*\}/)[0]).toMatch(/top:\s*max\(var\(--keep-top\),\s*var\(--keep-top-inset,\s*0px\)\)/);
-    const phone = readFileSync(resolve(process.cwd(), 'src/mobile/mobile.css'), 'utf8');
-    expect(phone).toMatch(/\.mv-app \.keep-dock\s*\{[^}]*--keep-top-inset:\s*var\(--mv-safe-top\)/);
   });
 
   it('the grip moves the dock with arrow keys', () => {

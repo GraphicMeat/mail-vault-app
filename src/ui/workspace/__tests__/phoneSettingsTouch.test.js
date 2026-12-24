@@ -10,8 +10,8 @@ const phone = css.slice(css.indexOf('.settings-window.settings-phone {'));
 
 it('gives the phone settings the phone touch targets', () => {
   const block = touch.slice(touch.indexOf('@media (pointer: coarse) {'));
-  expect(block).toMatch(/:is\(\.mv-shared-ui, \.settings-phone\) :is\(\.settings-nav-item,/);
-  expect(block).toMatch(/:is\(\.mv-shared-ui, \.settings-phone\) :is\(button, select,/);
+  expect(block).toMatch(/\.settings-phone :is\(\.settings-nav-item,/);
+  expect(block).toMatch(/\.settings-phone :is\(button, select,/);
 });
 
 it('sizes rows, tiles, copy and switches as the sidebar', () => {

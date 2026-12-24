@@ -1,6 +1,6 @@
 // The dock of kept emails (bookmarks), as a view both apps render: props in, callbacks out, no
-// store, no service, no Tauri (keep/__tests__/keepViewPurity.test.js). Desktop's container is
-// components/KeepDock.jsx; the phone's is mobile/KeepDock.jsx. The rules are shared/keep.js.
+// store, no service, no Tauri (keep/__tests__/keepViewPurity.test.js). The container is
+// components/KeepDock.jsx. The rules are shared/keep.js.
 //
 // - `stacks`: `keptStacks(...)`, one pill per sender drawn like a minimized compose, a bookmark where
 //   compose has its avatar: one email shows its subject over its sender, a group its sender over the

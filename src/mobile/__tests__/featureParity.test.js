@@ -3,8 +3,8 @@
 // have their own guard (settingsParity.test.js); this one covers everything else desktop draws.
 //
 // - Every desktop component file has a phone decision, so a new desktop screen turns this red.
-// - The performance probe exercises its own modules. Production-only replacements
-//   must be reachable from the shared app. check-aria-sharing also checks built chunks.
+// - Every feature marked `on` is reachable from the shipped phone app. check-aria-sharing also
+//   checks built chunks.
 // - Every feature the phone should get (`todo`) is an expected failure: it asserts the phone renders
 //   the desktop label. Building the feature flips it, and the test then asks to mark it `on`.
 // - Every feature left off the phone (`skip`, `platform`) says why.
@@ -17,7 +17,7 @@ import { renderingSource, names } from '../parity.js';
 import { FEATURES, STATUSES, desktopFiles, coverageGaps, featuresBy } from '../featureParity.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const ENTRY = fileURLToPath(new URL('../main.jsx', import.meta.url));
+const ENTRY = fileURLToPath(new URL('../../preview/phone.js', import.meta.url));
 let seam;
 const phone = async () => {
   if (!seam) {
@@ -64,18 +64,13 @@ describe('desktop feature parity', () => {
       expect(f.desktop.length, id).toBeGreaterThan(0);
       if (f.status !== 'on') expect(f.why, id).toMatch(/\S/);
       if (f.status === 'todo') expect(f.label, id).toMatch(/\S/);
-      if (f.status === 'on') expect((f.shippingPhone || f.phone)?.length, id).toBeGreaterThan(0);
     }
   });
 
-  it('checks dedicated phone components in the app entry that renders them', async () => {
+  it('every feature on the phone is reachable from the app it ships', async () => {
     const { modules } = await phone();
-    const app = fileURLToPath(new URL('../../preview/phone.js', import.meta.url));
-    const production = new Set((await analyzeSeam(app)).modules);
-    const missing = featuresBy('on').flatMap(([id, f]) => [
-      ...(f.phone || []).filter(m => !modules.has(m)).map(m => `${id} (probe): ${m}`),
-      ...(f.shippingPhone || []).filter(m => !production.has(m)).map(m => `${id} (shipping): ${m}`),
-    ]);
+    const reached = (path) => (path.endsWith('/') ? [...modules].some((m) => m.startsWith(path)) : modules.has(path));
+    const missing = featuresBy('on').filter(([, f]) => !(f.phone || f.desktop).some(reached)).map(([id]) => id);
     expect(missing).toEqual([]);
   });
 

@@ -1,18 +1,18 @@
 // No dead settings: every phone preference (PREF_DEFAULTS) changes something. A key counts as read
-// when phone code outside the settings pages and prefs.js reads it (`x.key` or a 'key' string),
+// when a module of the shipped phone app reads it (`x.key` or a 'key' string) outside the settings
+// pages, the settings store that holds it, and prefs.js,
 // or when a prefs.js helper that reads it is used by such code (applyLook, markReadPlan, ...).
 // A key only the engine or the shell acts on is listed in ENGINE_READ and must be read there
 // (outside the PREFS table and the desktop import mapping).
 import { describe, it, expect } from 'vitest';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { analyzeSeam } from '../seam.js';
 import { PREF_DEFAULTS } from '../prefs.js';
 
 const ROOT = resolve(process.cwd(), 'src/mobile');
-// Where a key is set or merely listed, not acted on.
-const NOT_READERS = new Set(['prefs.js', 'Settings.jsx']);
-// The settings containers (src/mobile/settings/) set the preferences too.
-const NOT_READER_DIRS = ['settings/'];
+// Where a key is set, stored or merely listed, not acted on.
+const NOT_READERS = /^raw:|^node_modules\/|\.json$|^src\/i18n\/|^src\/components\/settings\/|^src\/stores\/settings|^src\/mobile\/prefs\.js$/;
 
 // Acted on by the engine or the shell, not by the page:
 const ENGINE_READ = {
@@ -37,32 +37,12 @@ const ENGINE_READ = {
   deletedRetentionDays: true,
 };
 
-function files(dir) {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return name === '__tests__' || name === 'fixtures' ? [] : files(path);
-    return /\.(jsx?|mjs)$/.test(name) ? [path] : [];
-  });
-}
-
 const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
 const reads = (src, key) => new RegExp(`(\\.|['"\`])${key}\\b`).test(src);
 
-// Production uses the shared workspace. Limit additional sources to code
-// that hydrates preferences or applies them outside the settings screens.
-const readers = [
-  ...files(ROOT),
-  ...files(resolve(ROOT, '../preview')),
-  resolve(ROOT, '../components/email/AttachmentPreviewDialog.jsx'),
-  resolve(ROOT, '../components/DeleteConfirmModal.jsx'),
-  resolve(ROOT, '../components/EmailList.jsx'),
-  resolve(ROOT, '../components/RowQuickActions.jsx'),
-  resolve(ROOT, '../components/SearchBar.jsx'),
-  resolve(ROOT, '../components/Sidebar.jsx'),
-  resolve(ROOT, '../components/SidebarViews.jsx'),
-]
-  .filter((p) => !NOT_READERS.has(relative(ROOT, p)) && !NOT_READER_DIRS.some((d) => relative(ROOT, p).startsWith(d)))
-  .map((p) => ({ path: relative(ROOT, p), src: stripComments(readFileSync(p, 'utf8')) }));
+const { modules } = await analyzeSeam(resolve(ROOT, '../preview/phone.js'));
+const readers = modules.filter((m) => !NOT_READERS.test(m))
+  .map((path) => ({ path, src: stripComments(readFileSync(path, 'utf8')) }));
 
 /** prefs.js's exported functions (`function` or arrow), each with its body. */
 function helpers() {

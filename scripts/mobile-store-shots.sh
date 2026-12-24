@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Store screenshots of the phone app, light appearance, from the perf-gate build's `?ui=` hooks
-# (src/mobile/App.jsx): list, viewer, compose, search, settings, premium.
+# (src/preview/deviceHooks.js): list, viewer, compose, search, settings, premium.
 #   iOS: simulator "iPhone 17 Pro Max" (6.9 inch, 1320x2868)
 #   Android: emulator whose screen is 1080x2400 (create the AVD once, see MV_AVD)
 # Runs on the Mac mini, through the queue, from a worktree:
@@ -18,10 +18,6 @@
 #   MV_SHOT_QUERY    the search word typed for the search screen (default "report"; pick one the seed
 #                    mail or the demo mailbox contains)
 #   MV_SHOT_OUT      output folder (default ~/Movies/_clipwork/mv-store-shots)
-# Known gap: the premium screen shows the store's products, which the simulator/emulator cannot
-# serve to a plain run (iOS needs the app started from Xcode with MailVault.storekit, Android a
-# Play-installed test build). Without them the shot shows "Plans aren't available right now."; the
-# owner takes that one by hand from a TestFlight / internal-testing build.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -40,7 +36,7 @@ case $word in *[!A-Za-z0-9._-]*) echo "mobile-store-shots: MV_SHOT_QUERY must be
 
 query_of() {
     case $1 in
-        list) echo "" ;;
+        list) echo "ui=list" ;;
         viewer) echo "ui=viewer" ;;
         compose) echo "ui=compose" ;;
         search) echo "ui=search&q=$word" ;;
@@ -68,9 +64,9 @@ shoot() { # <platform> <screen>
         xcrun simctl boot "$MV_IOS_SIM" 2>/dev/null || true
         xcrun simctl ui "$MV_IOS_SIM" appearance light 2>/dev/null || true
     fi
-    local args=("$platform" --features perf-gate)
-    [ -n "$q" ] && args+=(--url-query "$q")
-    MV_MOBILE_SHOT=$png bash scripts/mobile-run.sh "${args[@]}" >/dev/null
+    # Shoot once the page says the screen is open, not at its first ping.
+    MV_MOBILE_UNTIL='^MV_MOBILE \{"(screen|error|engineError)"' MV_MOBILE_SHOT=$png \
+        bash scripts/mobile-run.sh "$platform" --features perf-gate --url-query "$q" >/dev/null
     got=$(size_of "$platform" "$png")
     if [ "$got" != "$want" ]; then
         echo "mobile-store-shots: $png is $got, the store wants $want" >&2

@@ -3,10 +3,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   EDGE_ZONE, LONG_PRESS_MS, LONG_PRESS_SLOP,
-  inEdgeZone, backOutcome, sheetOutcome, stepOutcome, createVelocityTracker, createAxisLock,
-  createLongPress, findScrollableX, pullMayStart,
+  inEdgeZone, backOutcome, sheetOutcome, createVelocityTracker, createAxisLock,
+  createLongPress, findScrollableX,
 } from '../gestures/recognizers.js';
-import { neighborRow } from '../gestures/neighbors.js';
 
 afterEach(() => vi.useRealTimers());
 
@@ -43,13 +42,6 @@ describe('outcomes', () => {
     expect(sheetOutcome({ dy: 80, height: 300, velocity: 0 })).toBe('cancel');
     expect(sheetOutcome({ dy: 30, height: 300, velocity: 0.7 })).toBe('commit');
     expect(sheetOutcome({ dy: -90, height: 300, velocity: 0 })).toBe('cancel');
-  });
-  it('a step needs 60px or a flick, left is next, and right-to-left flips it', () => {
-    expect(stepOutcome({ dx: -70 })).toBe('next');
-    expect(stepOutcome({ dx: 70 })).toBe('prev');
-    expect(stepOutcome({ dx: -40 })).toBe(null);
-    expect(stepOutcome({ dx: -25, velocity: -0.8 })).toBe('next');
-    expect(stepOutcome({ dx: -70, rtl: true })).toBe('prev');
   });
 });
 
@@ -126,15 +118,6 @@ describe('long press', () => {
   });
 });
 
-describe('pull-to-refresh start', () => {
-  it('counts only from the very top with one finger', () => {
-    expect(pullMayStart(0, 1)).toBe(true);
-    expect(pullMayStart(-4, 1)).toBe(true);
-    expect(pullMayStart(1, 1)).toBe(false);
-    expect(pullMayStart(0, 2)).toBe(false);
-  });
-});
-
 describe('findScrollableX', () => {
   const el = (over = {}) => ({ scrollWidth: 100, clientWidth: 100, parentElement: null, ...over });
   const style = (map) => (n) => ({ overflowX: map.get(n) || 'visible' });
@@ -150,18 +133,5 @@ describe('findScrollableX', () => {
     const root = el();
     const narrow = el({ parentElement: root });
     expect(findScrollableX(narrow, root, style(new Map([[narrow, 'auto']])))).toBe(null);
-  });
-});
-
-describe('neighborRow', () => {
-  const rows = [{ uid: 1 }, { uid: 2 }, { uid: 3 }];
-  const list = { total: 3, rowAt: (i) => rows[i], keyFor: (a, u) => `${a}/${u}`, indexOf: (k) => rows.findIndex((r) => `a/${r.uid}` === k) };
-  it('is the row after or before the open one, undefined at the ends or when not loaded', () => {
-    expect(neighborRow(list, 'a', 2, 'next')).toEqual({ row: rows[2], index: 2 });
-    expect(neighborRow(list, 'a', 2, 'prev')).toEqual({ row: rows[0], index: 0 });
-    expect(neighborRow(list, 'a', 3, 'next')).toBe(null);
-    expect(neighborRow(list, 'a', 1, 'prev')).toBe(null);
-    expect(neighborRow({ ...list, rowAt: () => undefined }, 'a', 2, 'next')).toBe(null);
-    expect(neighborRow(null, 'a', 2, 'next')).toBe(null);
   });
 });

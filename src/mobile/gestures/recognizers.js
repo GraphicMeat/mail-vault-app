@@ -47,15 +47,6 @@ export function sheetOutcome({ dy, height, velocity = 0 }) {
   return dismiss(dy, height, velocity, SHEET_FRACTION);
 }
 
-/** Left is the next message and right the previous one; right-to-left layouts flip that. */
-export function stepOutcome({ dx, velocity = 0, rtl = false }) {
-  const far = Math.abs(dx) >= STEP_DISTANCE;
-  const flick = Math.abs(velocity) >= FLICK_VELOCITY && Math.abs(dx) >= FLICK_MIN && Math.sign(velocity) === Math.sign(dx);
-  if (!far && !flick) return null;
-  const left = dx < 0;
-  return left !== rtl ? 'next' : 'prev';
-}
-
 /** Samples closer than this (ms) say nothing about speed (events can share a frame). */
 const MIN_DT = 5;
 
@@ -141,9 +132,4 @@ export function findScrollableX(el, root, styleOf = (n) => (typeof getComputedSt
     if (n.scrollWidth > n.clientWidth && /auto|scroll/.test(styleOf(n).overflowX || '')) return n;
   }
   return null;
-}
-
-/** A pull-to-refresh starts only from the very top (an iOS bounce reads negative) with one finger. */
-export function pullMayStart(scrollTop, touches = 1) {
-  return scrollTop <= 0 && touches === 1;
 }

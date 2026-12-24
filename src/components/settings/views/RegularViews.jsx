@@ -1,8 +1,7 @@
 // Settings' Regular tier as views, shared by both apps: the curated pages (Appearance, Mail), the
 // "Show advanced settings" switch, the line under a Regular page that says how much more Advanced
-// has, and the banner over an Advanced page opened from a search in Regular (a peek). Desktop:
-// settings/regular/RegularSettings.jsx and SettingsPage.jsx; phone: src/mobile/settings/Regular.jsx
-// and src/mobile/Settings.jsx. Each Regular row is the same setting (same label key, same store
+// has, and the banner over an Advanced page opened from a search in Regular (a peek). Containers:
+// settings/regular/RegularSettings.jsx and SettingsPage.jsx. Each Regular row is the same setting (same label key, same store
 // setter) as its row on the full page, so search lands on it in either tier.
 import React from 'react';
 import { SlidersHorizontal } from 'lucide-react';
