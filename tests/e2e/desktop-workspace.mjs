@@ -132,6 +132,26 @@ try {
     await bar.getByRole('button', { name: 'Clear selection', exact: true }).click();
     await bar.waitFor({ state: 'hidden' });
     assert.notEqual(await artwork.getAttribute('aria-selected'), 'true');
+
+    // The narrowest window still gets the compact toolbar. On macOS the window's buttons float over
+    // its corner (x 16-76, y 21-35, window-frame.css), so nothing to press may sit under them.
+    await page.setViewportSize({ width: 600, height: 700 });
+    await page.locator('.compact-actions').waitFor();
+    const corner = (mac) => page.evaluate(async (on) => {
+      document.documentElement.classList.toggle('platform-mac', on);
+      // Reduced motion is a 0.01ms transition: the new padding is there a frame later.
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const row = document.querySelector('.compact-actions').getBoundingClientRect();
+      const left = Math.min(...[...document.querySelectorAll('.compact-actions button')].map((b) => b.getBoundingClientRect().left));
+      return { left, middle: (row.top + row.bottom) / 2, main: document.documentElement.classList.contains('main-window') };
+    }, mac);
+    const mac = await corner(true);
+    assert.ok(mac.main);
+    assert.ok(mac.left >= 80, `the first compact toolbar button starts at ${mac.left}, under the macOS window buttons`);
+    assert.equal(mac.middle, 28, 'the compact toolbar is centred on the macOS window buttons');
+    const plain = await corner(false);
+    assert.ok(plain.left < 20, `an inset of ${plain.left} where nothing floats over the page`);
+
     assert.deepEqual(errors, []);
     console.log(
       `Passed desktop entry, reader, search sheet, attachment filter (${matches}), and date selection (${count}).`,

@@ -9,6 +9,8 @@ html.platform-mac.main-window [data-sidebar-density="compact"] .sidebar-header {
 html.platform-mac.main-window .sidebar-brand { display: none; }
 html.platform-mac.main-window .sidebar-header-tools { flex: 1; }
 html.platform-mac.main-window .sidebar-collapse-toggle { order: -1; margin-right: auto; }
+/* The narrowest window (600px) has no sidebar: the compact toolbar is the top row. */
+html.platform-mac.main-window .compact-actions { min-height: 56px; padding-left: 88px; }
 /* The collapsed rail widens to hold the lights, which sit above its first button. */
 html.platform-mac.main-window .sidebar-collapsed-rail { width: 92px; }
 html.platform-mac.main-window .sidebar-rail-header { padding-top: 40px; }
