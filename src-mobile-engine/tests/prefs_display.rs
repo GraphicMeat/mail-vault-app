@@ -195,7 +195,8 @@ fn a_desktop_value_the_phone_has_not_is_left_out() {
     assert_eq!(p["listDensity"], "compact");
 }
 
-/// A Google font comes over by name; the phone downloads it itself (`mobile.fonts.*`).
+/// A Google font comes over by name alone: a phone without it says so in Settings and offers the
+/// download, and fetches nothing until asked (`mobile.fonts.*`).
 #[test]
 fn a_google_font_comes_over_with_the_settings() {
     let tmp = tempfile::tempdir().unwrap();
