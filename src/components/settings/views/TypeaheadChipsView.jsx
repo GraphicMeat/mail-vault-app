@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useId, useState } from 'react';
 import { X } from 'lucide-react';
 import { useT, useViewEnv } from './viewContext';
+import { committingBlur } from './chipBlur';
 
 /**
  * Tom Select's typeahead multi-select, without the library: chips, an input,
@@ -21,6 +22,8 @@ import { useT, useViewEnv } from './viewContext';
  *
  * `onLoadMore` pages the list: called when it is scrolled to its end, or when
  * ArrowDown is pressed on its last option (a keyboard cannot scroll it).
+ *
+ * `onBlur` is where a field commits its typed text: a press on a chip's X does not call it.
  *
  * @param {Array<{key: string, label: string, color?: string, testId?: string}>} chips
  * @param {Array<{value: string, label: string, detail?: string, count?: number, color?: string, testId?: string}>} options
@@ -81,7 +84,7 @@ export function TypeaheadChipsView({
     {chips.map(chip => <span key={chip.key} className="view-query-key typeahead-chip">
       {chip.color && <span className="typeahead-dot" style={{ background: chip.color }} aria-hidden="true" />}
       {chip.label}
-      <button type="button" className="view-query-key-remove" data-testid={chip.testId}
+      <button type="button" className="view-query-key-remove" data-chip-remove="" data-testid={chip.testId}
         aria-label={`${t('common.remove')} ${chip.label}`}
         onMouseDown={event => event.preventDefault()}
         // The input keeps focus, so the list would stay open over whatever sits below the field.
@@ -98,7 +101,7 @@ export function TypeaheadChipsView({
         onFocus={() => setOpen(true)}
         onClick={() => setOpen(true)}
         onKeyDown={onKeyDown}
-        onBlur={event => { close(); onBlur?.(event); }} />
+        onBlur={event => { close(); committingBlur(onBlur)(event); }} />
       {listed && <ul id={listId} role="listbox" aria-label={label} className="typeahead-list"
         onScroll={event => {
           const list = event.currentTarget;

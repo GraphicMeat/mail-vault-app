@@ -1,0 +1,42 @@
+{
+  "title": "The X on an account's group chip clears the group, and what was typed makes no group",
+  "covers": {
+    "src/ui/workspace/screens.jsx": "23-13e1fbdab510b4d9971e"
+  },
+  "desktop": {
+    "route": "settings=accounts&section=profile",
+    "steps": [
+      {
+        "selector": ".account-group-field input",
+        "action": "fill",
+        "value": "Draft"
+      },
+      {
+        "selector": "[data-testid=account-group-chip]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=account-group-chip]",
+      "state": "hidden"
+    }
+  },
+  "mobile": {
+    "route": "settings=accounts&section=profile",
+    "steps": [
+      {
+        "selector": ".account-group-field input",
+        "action": "fill",
+        "value": "Draft"
+      },
+      {
+        "selector": "[data-testid=account-group-chip]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=account-group-chip]",
+      "state": "hidden"
+    }
+  }
+}

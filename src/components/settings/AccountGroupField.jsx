@@ -40,9 +40,7 @@ export function AccountGroupField({ accountId }) {
       onChange={value => setDraft(value.slice(0, 40))}
       chips={current ? [{ key: current, label: privateAttr(current, 'name'), testId: 'account-group-chip' }] : []}
       onRemove={clear} options={options} onPick={option => assign(option.value)}
-      onEnterText={assign} onBlur={event => {
-        if (draft.trim() && !event.relatedTarget?.matches?.('.view-query-key-remove')) assign(draft);
-      }}
+      onEnterText={assign} onBlur={() => { if (draft.trim()) assign(draft); }}
       inputClassName={`${privateInput} w-full px-4 py-2.5 bg-mail-bg border border-mail-border rounded-lg text-mail-text placeholder-mail-text-muted focus:border-mail-accent transition-all`} />
     <GroupCloud groups={groups.map(group => ({ ...group, label: privateAttr(group.name, 'name') }))}
       current={current} onPick={assign} onClear={clear} />

@@ -31,6 +31,7 @@ import { wallClockAt } from '../../utils/scheduledTime';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { useT } from '../../i18n';
 import { selectableRows } from '../../components/ui/emailSelectorModel';
+import { committingBlur } from '../../components/settings/views/chipBlur';
 import '../../ui/aria/screens.css';
 
 export { choiceFromKey } from '../../components/ui/SegmentedChoice.jsx?baseline';
@@ -326,7 +327,7 @@ export const TypeaheadChipsView = function TypeaheadChipsView({
                     className="view-query-key typeahead-chip"
                   >
                     {c.label}
-                    <Button slot="remove" data-testid={c.testId}>
+                    <Button slot="remove" data-chip-remove="" data-testid={c.testId}>
                       <X size={12} />
                     </Button>
                   </Tag>
@@ -343,7 +344,7 @@ export const TypeaheadChipsView = function TypeaheadChipsView({
             selectedKey={null}
             allowsCustomValue
             items={options}
-            onBlur={onBlur}
+            onBlur={committingBlur(onBlur)}
             onSelectionChange={(key) => {
               const option = options.find((o) => o.value === key);
               if (option) pick(option);

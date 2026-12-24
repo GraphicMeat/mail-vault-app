@@ -11,6 +11,7 @@ import { viewLabel } from '../../../utils/viewLabel.js';
 import { Button } from '../../ui/Button';
 import { SettingsSection } from '../../ui/SettingsForm';
 import { TypeaheadChipsView } from './TypeaheadChipsView';
+import { committingBlur } from './chipBlur';
 import { ViewIcon, VIEW_ICON_PRESETS } from '../../ViewIcon';
 import { SettingRow } from '../../ui/SettingRow';
 import { ToggleSwitch } from '../../ui/ToggleSwitch';
@@ -211,7 +212,7 @@ function QueryGroupsField({ prefix, label, placeholder, hint, groups, setGroups,
           className={`view-query-group${isOver({ g }) ? ' is-over' : ''}`} data-drop={`g:${g}`}
           data-testid={`${prefix}-group-${g}`} role="group" aria-label={t('views.query.group', { n: g + 1 })}>
           {!group.length && <span className="view-query-empty">{t('views.query.empty')}</span>}
-          {!group.length && groups.length > 1 && <button type="button" className="view-query-key-remove"
+          {!group.length && groups.length > 1 && <button type="button" className="view-query-key-remove" data-chip-remove=""
             data-testid={`${prefix}-remove-group-${g}`} aria-label={`${t('common.remove')} ${t('views.query.group', { n: g + 1 })}`}
             onClick={() => setGroups(current => removeGroup(current, g))}>
             <X size={12} aria-hidden="true" />
@@ -223,13 +224,13 @@ function QueryGroupsField({ prefix, label, placeholder, hint, groups, setGroups,
             {QueryDrop ? <QueryDrop {...reviewDrop} target={{ g, i }} item={{ kind: 'word', g, i }} label={shownKey(key)}
               hint={t('views.query.dragHint')} onCarry={startDrag({ kind: 'word', g, i }, key)}
               className={`view-query-key${isOver({ g, i }) ? ' is-over' : ''}${isCarried(g, i) ? ' is-dragging' : ''}`} data-drop={`w:${g}:${i}`}>
-              <button type="button" className="view-query-key-remove" aria-label={`${t('common.remove')} ${shownKey(key)}`}
+              <button type="button" className="view-query-key-remove" data-chip-remove="" aria-label={`${t('common.remove')} ${shownKey(key)}`}
                 onClick={() => setGroups(current => removeWord(current, g, i))}><X size={12} aria-hidden /></button>
             </QueryDrop> : <span className={`view-query-key${isOver({ g, i }) ? ' is-over' : ''}${isCarried(g, i) ? ' is-dragging' : ''}`}
               data-drop={`w:${g}:${i}`} title={t('views.query.dragHint')}
               onPointerDown={startDrag({ kind: 'word', g, i }, key)}>
               {shownKey(key)}
-              <button type="button" className="view-query-key-remove" aria-label={`${t('common.remove')} ${shownKey(key)}`}
+              <button type="button" className="view-query-key-remove" data-chip-remove="" aria-label={`${t('common.remove')} ${shownKey(key)}`}
                 onPointerDown={event => event.stopPropagation()}
                 onClick={() => setGroups(current => removeWord(current, g, i))}>
                 <X size={12} aria-hidden="true" />
@@ -251,7 +252,7 @@ function QueryGroupsField({ prefix, label, placeholder, hint, groups, setGroups,
           aria-describedby={`${prefix}-hint`}
           onChange={event => setInput(event.target.value)}
           onKeyDown={event => { if (event.key === 'Enter' && input.trim()) { event.preventDefault(); addKeys(); } }}
-          onBlur={addKeys} />}
+          onBlur={committingBlur(addKeys)} />}
       {QueryDrop ? <QueryDrop {...reviewDrop} item={{ kind: 'or' }} target={{ g: 'new' }} label={`|| ${t('views.query.or')}`}
         hint={t('views.query.orHint')} onCarry={startDrag({ kind: 'or' }, `|| ${t('views.query.or')}`)}
         className={`view-query-or-token${isOver({ g: 'new' }) ? ' is-over' : ''}`} data-drop="new" data-testid={`${prefix}-or`}
@@ -529,7 +530,7 @@ export function ViewEditorView({
     {searchRules.length > 0 && <div className="view-query-groups" data-testid="view-search-rules">
       {searchRules.map(([rule, remove], i) => <span className="view-query-key" key={i}>
         {privateTag(rule)}
-        <button type="button" className="view-query-key-remove" aria-label={t('search.tags.remove', { tag: privateTag(rule) })} onClick={remove}>
+        <button type="button" className="view-query-key-remove" data-chip-remove="" aria-label={t('search.tags.remove', { tag: privateTag(rule) })} onClick={remove}>
           <X size={12} aria-hidden="true" />
         </button>
       </span>)}
@@ -552,14 +553,14 @@ export function ViewEditorView({
           <span key={`${kind}-${sender}`} className="view-query-key" style={{ cursor: 'default' }}>
             <span className="view-sender-rule-kind">{t(`views.senderRules.${kind}`)}</span>
             <Private kind="email">{sender}</Private>
-            <button type="button" className="view-query-key-remove" data-testid={`view-${kind}-sender-${i}-remove`}
+            <button type="button" className="view-query-key-remove" data-chip-remove="" data-testid={`view-${kind}-sender-${i}-remove`}
               aria-label={`${t('common.remove')} ${sender}`} onClick={() => setList(current => current.filter(item => item !== sender))}>
               <X size={12} aria-hidden="true" />
             </button>
           </span>))}
         {keptOut.length > 0 && <span className="view-query-key" style={{ cursor: 'default' }} data-testid="view-kept-out">
           {t('views.senderRules.keptOut', { count: keptOut.length })}
-          <button type="button" className="view-query-key-remove" data-testid="view-kept-out-clear"
+          <button type="button" className="view-query-key-remove" data-chip-remove="" data-testid="view-kept-out-clear"
             aria-label={t('views.senderRules.clearKeptOut')} onClick={() => setKeptOut([])}>
             <X size={12} aria-hidden="true" />
           </button>
