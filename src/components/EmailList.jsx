@@ -132,6 +132,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const loadedMessages = useMessageListStore(s => s.sortedEmails);
   const sentEmails = useMessageListStore(s => s.sentEmails);
   const hasMoreEmails = useMessageListStore(s => s.hasMoreEmails);
+  // All inboxes is put on screen 50 rows at a time, each reload anew: until the last, its list is cut short.
+  const unifiedCutShort = useMailStore(s => s.activeMailbox === 'UNIFIED' && !!s.loadingProgress);
   const unreadOnly = useUiStore(s => s.unreadOnly);
   // Messages read earlier in this filter session — they stay on screen until
   // the filter is toggled. See uiSlice's `unreadKeep`.
@@ -463,7 +465,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     [mergedEmails, flagSeq, viewMode, archivedSize, alertCount, activeAccountId, activeMailbox]
   );
 
-  const { threadCache, deferredThreads, setDeferredThreads } = useDeferredThreads({ isExplorer, mergedEmails, threadFingerprint, searchActive, activeViewId, viewMode, threadMode, emailRowHighlight, syncSelectedThread });
+  const { threadCache, deferredThreads, setDeferredThreads, threadsBehind } = useDeferredThreads({ isExplorer, mergedEmails, threadFingerprint, searchActive, activeViewId, viewMode, threadMode, emailRowHighlight, syncSelectedThread });
 
   // Deferred sender grouping computation
   useEffect(() => {
@@ -571,8 +573,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
 
   // The daily tips among the mail of a time-ordered inbox list, or pinned above it (useListTipBands).
   const { pinTips, tipPlacement, tipBandPx, tipBandsAt, tail: tipTail } = useListTipBands({ threadedDisplay, rowCount, unreadOnly,
-    isExplorer, emailListGrouping, activeViewId, searchActive, showSkeleton, loading, viewLoading, hasMoreEmails, monthHeaders,
-    monthHeaderHeight: MONTH_HEADER_H, rowHeight: ROW_HEIGHT, isCompact, listDensity, threadMode });
+    isExplorer, emailListGrouping, activeViewId, searchActive, showSkeleton, loading, viewLoading,
+    hasMoreEmails: hasMoreEmails || unifiedCutShort || threadsBehind, monthHeaders, monthHeaderHeight: MONTH_HEADER_H, rowHeight: ROW_HEIGHT, isCompact, listDensity, threadMode });
 
   const virtualizer = useVirtualizer({
     count: rowCount,

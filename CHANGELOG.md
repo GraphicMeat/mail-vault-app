@@ -386,6 +386,7 @@
 - Added: choose what Delete does in Settings > Mail preferences > Behavior > Deleting: move the email to Trash (as before), or delete it everywhere, from the server, your vault and your backup at once. The Delete button, a swipe and the Delete key all follow it, on desktop and phone.
 - Added: a setting for whether Delete everywhere asks first. It asks until you turn that off.
 - Fixed: Delete everywhere on a Microsoft 365 or Outlook account left the email in Deleted Items. It is now deleted for good.
+- Fixed: while All Inboxes was loading or refreshing, the MailVault onboarding row could show for a moment under the last email loaded so far, then move to its place. It now waits until the list is there.
 
 ## [2.28.1] - 2026-12-21
 

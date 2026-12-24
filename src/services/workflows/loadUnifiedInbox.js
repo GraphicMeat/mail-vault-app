@@ -43,6 +43,10 @@ export function unifiedSeed(state, folder, snapshot = null) {
     .map(({ e, account, mailbox }) => ({ ...e, _accountEmail: account.email, _accountId: account.id, _mailbox: mailbox }));
 }
 
+// The rows on screen while the view opens are not its whole list: the load
+// behind them brings the rest and clears this with its last commit.
+const opening = (rows) => ({ loaded: rows.length, total: null });
+
 // The seed's store write. The account being left's local rows carry no
 // account and would draw unscoped here; the load's last step puts every
 // account's back.
@@ -52,6 +56,7 @@ function paintSeed(seed) {
     localEmails: [],
     serverUids: serverUids(new Set(seed.map(e => e.uid)), { complete: false }),
     totalEmails: seed.length,
+    loadingProgress: opening(seed),
     _sortedEmailsFingerprint: '',
   };
 }
@@ -125,6 +130,7 @@ export async function switchUnifiedFolder(mailbox) {
       // not inherit a stale `true` from the single-account view left behind.
       serverUids: serverUids(allServerUids, { complete: false }),
       totalEmails: cached.emails.length,
+      loadingProgress: null,
       _sortedEmailsFingerprint: '',
       selectedEmailId: null,
       selectedEmail: null,
@@ -188,6 +194,8 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   // flag the user writes while the load runs, and each commit would put the
   // old state back.
   let onScreen = get().emails;
+  // Not a refresh of a list that is whole already: that one stays whole.
+  const isOpening = !onScreen.length || !!get().loadingProgress;
 
   const mailboxesByAccount = new Map();
   await Promise.all(
@@ -253,6 +261,7 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
         emails: merged,
         serverUids: serverUids(new Set(merged.map(e => e.uid)), { complete: false }),
         totalEmails: Math.max(merged.length, live.totalEmails || 0),
+        loadingProgress: isOpening ? opening(merged) : null,
         _sortedEmailsFingerprint: '',
       });
       settleLoading(get, useMailStore);

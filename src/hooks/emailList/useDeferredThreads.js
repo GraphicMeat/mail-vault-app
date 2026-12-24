@@ -44,5 +44,8 @@ export function useDeferredThreads({ isExplorer, mergedEmails, threadFingerprint
     return () => { cancelled = true; clearTimeout(timer); };
   }, [isExplorer, mergedEmails, threadFingerprint, searchActive, activeViewId, viewMode, threadMode, emailRowHighlight, syncSelectedThread]);
 
-  return { threadCache, deferredThreads, setDeferredThreads };
+  // Mail that came into the list is not in its rows until the threads are built again.
+  const threadsBehind = !!deferredThreads && (threadCache.current.emails?.length ?? 0) < (mergedEmails?.length ?? 0);
+
+  return { threadCache, deferredThreads, setDeferredThreads, threadsBehind };
 }

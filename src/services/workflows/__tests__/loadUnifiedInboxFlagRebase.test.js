@@ -229,6 +229,59 @@ describe('loadUnifiedInbox — a flag written while the disk read is on the wire
   });
 });
 
+// The inbox list places a lesson older than its last row only once the list is whole.
+describe('All Inboxes says while its list is not whole yet', () => {
+  const uids = Array.from({ length: 120 }, (_, i) => 120 - i);
+  // Every list put on screen by `run` until `count` rows are in: its rows, and whether it said more come.
+  const painted = async (count, run) => {
+    const seen = [];
+    const unsubscribe = useMailStore.subscribe((s, prev) => {
+      if (s.activeMailbox === 'UNIFIED' && s.emails !== prev.emails) seen.push([s.emails.length, !!s.loadingProgress]);
+    });
+    await run();
+    await vi.waitFor(() => {
+      expect(useMailStore.getState().emails).toHaveLength(count);
+      expect(useMailStore.getState().loadingProgress).toBeNull();
+    });
+    unsubscribe();
+    return seen;
+  };
+
+  it('from the rows it opens with until the last are in', async () => {
+    primeUnified([]);
+    useMailStore.setState({ activeMailbox: 'INBOX', unifiedInbox: false, loadingProgress: null, emails: uids.slice(0, 10).map(u => stamped(u)) });
+    mockGetEmailHeadersPartial.mockResolvedValue({ emails: uids.map(u => stamped(u)), totalEmails: 120 });
+    const seen = await painted(120, () => useMailStore.getState().setUnifiedInbox(true));
+    expect(seen[0]).toEqual([10, true]);
+    expect(seen.filter(([n, more]) => n < 120 && !more)).toEqual([]);
+  });
+
+  it('at launch too, while one account is still read', async () => {
+    primeUnified([]);
+    const two = { ...ACCOUNT, id: 'acct-2', email: 'two@mock.test' };
+    useMailStore.setState({ accounts: [ACCOUNT, two], loadingProgress: null });
+    const late = parked();
+    mockGetEmailHeadersPartial.mockImplementation((id) => (id === ACCOUNT.id
+      ? Promise.resolve({ emails: [stamped(30)], totalEmails: 1 }) : late.promise));
+    const seen = await painted(2, async () => {
+      const done = useMailStore.getState().loadUnifiedInbox(null, 'INBOX');
+      await vi.waitFor(() => expect(useMailStore.getState().emails).toHaveLength(1));
+      expect(useMailStore.getState().loadingProgress).toBeTruthy();
+      late.resolve({ emails: [stamped(29)], totalEmails: 1 });
+      await done;
+    });
+    expect(seen[0]).toEqual([1, true]);
+  });
+
+  it('and not when a short list that is whole is read again', async () => {
+    primeUnified([30, 29, 28]);
+    useMailStore.setState({ loadingProgress: null });
+    mockGetEmailHeadersPartial.mockResolvedValue({ emails: [30, 29, 28].map(u => stamped(u)), totalEmails: 3 });
+    const seen = await painted(3, () => useMailStore.getState().loadUnifiedInbox(null, 'INBOX'));
+    expect(seen.filter(([, more]) => more)).toEqual([]);
+  });
+});
+
 // The daemon announced a flag another device changed, and All Inboxes re-reads
 // every account's cache. The list took the new flags; the open message, its
 // thread, the cached body and a search hit kept the old ones.

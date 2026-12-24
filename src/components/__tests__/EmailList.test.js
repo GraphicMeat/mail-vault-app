@@ -3617,7 +3617,7 @@ describe('daily tips sit in the inbox list among the mail', () => {
     ...makeEmails(1)[0], uid: 100 + i, subject: `Mail ${i}`, date: new Date(NOW - (2 * i + 1) * H).toISOString(),
   }));
   const tip = (n, hoursAgo, seen = false) => ({ id: `tip:${n}`, kind: 'tip', atMs: NOW - hoursAgo * H, seen, dismissed: false });
-  const KEYS = ['sortedEmails', 'totalEmails', 'hasMoreEmails', 'activeMailbox', 'unifiedFolder', 'unifiedInbox', 'selectedEmailIds', 'selectedEmailId', 'unreadOnly'];
+  const KEYS = ['sortedEmails', 'totalEmails', 'hasMoreEmails', 'loadingProgress', 'activeMailbox', 'unifiedFolder', 'unifiedInbox', 'selectedEmailIds', 'selectedEmailId', 'unreadOnly'];
   let previous;
   let mail;
   let lifecycle;
@@ -3705,6 +3705,40 @@ describe('daily tips sit in the inbox list among the mail', () => {
     mail.hasMoreEmails = true;
     await drawList();
     expect(tipRows()).toHaveLength(0);
+  });
+
+  it('waits too while All inboxes is still being put on screen, and follows the list once it all is', async () => {
+    lifecycle.setState({ rows: [tip(1, 30)] });
+    Object.assign(mail, { activeMailbox: 'UNIFIED', unifiedFolder: 'INBOX', unifiedInbox: true, loadingProgress: { loaded: 6, total: 200 } });
+    const view = await drawList();
+    expect(tipRows()).toHaveLength(0);
+    view.unmount();
+    mail.loadingProgress = null;
+    await drawList();
+    expect(present(document.querySelector('[data-testid="lifecycle-list-tail"] [data-testid="lifecycle-list-row"]'))).toBeTruthy();
+  });
+
+  it('waits while mail that came into the list is not in its rows yet', async () => {
+    const chat = mail.getChatEmails;
+    try {
+      lifecycle.setState({ rows: [tip(1, 4)] });
+      mail.sortedEmails = MAIL.slice(0, 2);
+      mail.getChatEmails = () => mail.sortedEmails;
+      const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+      const { EmailList } = await import('../EmailList.jsx');
+      const view = render(React.createElement(EmailList));
+      await settle();
+      expect(tipRows()).toHaveLength(1);
+      expect(wrapperOf(tipRows()[0])).toBeNull();
+      mail.sortedEmails = MAIL;
+      view.rerender(React.createElement(EmailList, { stacked: true }));
+      // The rows are still the two of before: the tip is not the oldest of the list.
+      expect(tipRows()).toHaveLength(0);
+      await settle();
+      expect(wrapperOf(tipRows()[0]).dataset.index).toBe('2');
+    } finally {
+      mail.getChatEmails = chat;
+    }
   });
 
   it('is not counted with the mail', async () => {
