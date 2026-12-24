@@ -6,8 +6,8 @@ import { anchorShift } from '../../utils/listAnchor';
 const REST_MS = 150;
 
 /**
- * True in `gesture.current.active` from a touch or a turn of the wheel until the list came to rest;
- * then `onRest`. Scrolling alone starts none: the list's own scrolling must not count as one.
+ * True in `gesture.current.active` from a touch, a turn of the wheel or a press on the scrollbar until
+ * the list came to rest; then `onRest`. Scrolling alone starts none: the list's own scrolling must not count as one.
  */
 function useScrollGesture(getElement, enabled, onRest) {
   const gesture = useRef({ active: false, down: false, timer: null });
@@ -32,11 +32,27 @@ function useScrollGesture(getElement, enabled, onRest) {
     };
     const wheel = () => { g.active = true; if (!g.down) settle(); };
     const scroll = () => { if (g.active && !g.down) settle(); };
-    const listeners = { touchstart: down, wheel, scroll };
+    // The scrollbar is the box itself: a press on anything in the list lands on a row. The box may
+    // never hear the button come up, so any move of the mouse without it says so too.
+    const LET_GO = ['pointerup', 'pointercancel', 'pointermove'];
+    const letGo = (event) => {
+      if (event.type === 'pointermove' && event.buttons) return;
+      for (const type of LET_GO) window.removeEventListener(type, letGo, true);
+      g.down = false;
+      settle();
+    };
+    const pointerdown = (event) => {
+      if (event.target !== el || event.pointerType === 'touch') return;
+      g.active = g.down = true;
+      clearTimeout(g.timer);
+      for (const type of LET_GO) window.addEventListener(type, letGo, true);
+    };
+    const listeners = { touchstart: down, wheel, scroll, pointerdown };
     for (const [type, listener] of Object.entries(listeners)) el.addEventListener(type, listener, { passive: true });
     return () => {
       clearTimeout(g.timer);
       Object.assign(g, { active: false, down: false });
+      for (const type of LET_GO) window.removeEventListener(type, letGo, true);
       for (const [type, listener] of Object.entries(listeners)) el.removeEventListener(type, listener);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

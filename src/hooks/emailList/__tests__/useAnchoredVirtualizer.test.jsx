@@ -184,6 +184,45 @@ describe('while a finger or the wheel scrolls', () => {
     expect(list.at(100)).toBe(0);
   });
 
+  // Pressed on the box itself, beside its rows: the scrollbar.
+  const press = (type, target, more = {}) => act(() => {
+    target.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { pointerType: 'mouse', buttons: 1, ...more }));
+  });
+
+  it.each([
+    ['is let go of', () => press('pointerup', window, { buttons: 0 })],
+    ['is let go of and only a later move of the mouse says so', () => press('pointermove', window, { buttons: 0 })],
+    ['is taken away', () => press('pointercancel', window)],
+  ])('holds the rows under a scrollbar being dragged until it %s', (_, letGo) => {
+    const list = mount(upTo(100));
+    scrollTo(1020);
+    press('pointerdown', box);
+    scrollTo(1100);
+    list.show(upTo(105));
+    expect(list.at(80)).toBe(-100);
+    // The hand rests with the button down, then drags on.
+    rest();
+    press('pointermove', window);
+    rest();
+    expect(writes).toEqual([]);
+    scrollTo(1200);
+    expect(list.at(80)).toBe(-200);
+    letGo();
+    rest();
+    expect(writes).toEqual([1450]);
+    expect(list.at(80)).toBe(-200);
+  });
+
+  it('does not take a press on a row for one on the scrollbar', () => {
+    const rowEl = document.createElement('div');
+    box.append(rowEl);
+    const list = mount(upTo(100));
+    scrollTo(1020);
+    press('pointerdown', rowEl);
+    list.show(upTo(105));
+    expect(writes).toEqual([1270]);
+  });
+
   it('forgets what it held when another list opens', () => {
     const list = mount(upTo(100));
     scrollTo(1020);
