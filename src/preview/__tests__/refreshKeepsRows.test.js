@@ -71,6 +71,13 @@ it('takes in new mail and still reaches the last row, without a page more each t
   expect(uids().length).toBeLessThan(360);
 });
 
+it('reaches the last row in a few reads however much mail came', async () => {
+  folders[a] = upTo(1450);
+  await refresh();
+  expect(uids()).toContain(151);
+  expect(limits.length).toBeLessThan(18);
+});
+
 it('takes out mail that is gone, the last row of the list too', async () => {
   folders[a] = upTo(450).filter((uid) => ![400, 200, 151].includes(uid));
   await refresh();

@@ -142,14 +142,15 @@ function showNotices(){
 }
 /** Asks the engine to check each folder on screen, under the name its account has for it. */
 const refreshPages=()=>Promise.all(pages.map(p=>rpc('mobile.sync.refresh',{accountId:p.account.id,folder:p.folder})));
-/** What is left to read of a folder read again, down to the last row the list holds of it by now (a
- *  page may come in meanwhile): how many rows, or 0. */
+/** How many rows to read next of a folder read again, or 0 once it reaches the last row the list holds
+ *  of it by now (a page may come in meanwhile): what it lacks, then for the new mail above a few,
+ *  twice as many each time (a whole page would make the list that much longer with every refresh). */
 function short(p){
   const held=pages.find(q=>q.account.id===p.account.id&&q.folder===p.folder)?.rows.filter(r=>!r.draftId)||[];
   const last=held.at(-1),end=p.rows.at(-1);
   if(!p.cursor||!last||!end||end.dateMs<last.dateMs||(end.dateMs===last.dateMs&&end.uid<=last.uid))return 0;
-  // Past as many rows as before (new mail came), a few at a time: a page would add its whole length.
-  return Math.max(10,held.length-p.rows.length);
+  const past=p.rows.length-held.length;
+  return past<0?-past:Math.max(10,past);
 }
 /** Reads the next page of each folder, or the `first`: of `from`, which is the list once it is read.
  *  Until then, and when it cannot be read, the list stays what it was. */
