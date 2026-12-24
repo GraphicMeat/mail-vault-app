@@ -7,6 +7,7 @@
 import { ImapFlow } from 'imapflow';
 import { MOCK_PASSWORD } from './mockImap.js';
 import { waitForApp, waitForEmails } from './helpers.js';
+import { setListView } from './listTools.js';
 
 describe('All Inboxes refreshed while scrolled down', function () {
   this.timeout(180_000);
@@ -74,6 +75,22 @@ describe('All Inboxes refreshed while scrolled down', function () {
       });
     });
 
+    /** Delivers `subject`, newer than `newest`, and waits until the list has it on top. */
+    async function arrive(subject, newest) {
+      const date = new Date(newest + 60_000);
+      await withInbox(client => client.append('INBOX', Buffer.from([
+        'From: Postman <postman@mock.test>', `To: ${YODA}`, `Subject: ${subject}`,
+        `Date: ${date.toUTCString().replace('GMT', '+0000')}`, `Message-ID: <above-${Date.now()}@mock.test>`,
+        'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', '', 'Hello', '',
+      ].join('\r\n')), [], date));
+      await browser.waitUntil(() => browser.execute((name) => {
+        const { sortedEmails } = window.__MAIL_STORE__.getState();
+        const at = sortedEmails.findIndex(e => e.subject === name);
+        return at >= 0 && at < 5;
+      }, subject), { timeout: 60_000, interval: 200, timeoutMsg: 'the new mail never came to the top of the list' });
+      await browser.pause(800);
+    }
+
     /** The first row wholly in sight, by its message, and its offset from the top of the box. */
     const firstRow = () => browser.execute(() => {
       let box = document.querySelector('.mail-list [data-testid="email-row"]');
@@ -96,25 +113,70 @@ describe('All Inboxes refreshed while scrolled down', function () {
       const before = await firstRow();
       expect(before.top).toBeGreaterThan(1000);
 
-      const date = new Date(newest + 60_000);
-      await withInbox(client => client.append('INBOX', Buffer.from([
-        'From: Postman <postman@mock.test>', `To: ${YODA}`, `Subject: ${SUBJECT}`,
-        `Date: ${date.toUTCString().replace('GMT', '+0000')}`, `Message-ID: <above-${Date.now()}@mock.test>`,
-        'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', '', 'Hello', '',
-      ].join('\r\n')), [], date));
-
-      await browser.waitUntil(() => browser.execute((subject) => {
-        const { sortedEmails } = window.__MAIL_STORE__.getState();
-        const at = sortedEmails.findIndex(e => e.subject === subject);
-        return at >= 0 && at < 5;
-      }, SUBJECT), { timeout: 60_000, interval: 200, timeoutMsg: 'the new mail never came to the top of the list' });
-      await browser.pause(800);
+      await arrive(SUBJECT, newest);
 
       const now = await firstRow();
       // The list did grow above the rows: without this the case proves nothing.
       expect(now.top).toBeGreaterThan(before.top + 20);
       expect(now.id).toBe(before.id);
       expect(Math.abs(now.at - before.at)).toBeLessThanOrEqual(2);
+    });
+
+    // Up to 60 rows the Explorer draws them all, in the page's own flow, so the place it keeps is
+    // right only when each is as high as the arithmetic says.
+    it('keeps it in the Explorer too, in a list short enough to be drawn whole', async function () {
+      try {
+        await setListView('Explorer');
+        await browser.waitUntil(() => browser.execute(() => !!document.querySelector('[data-testid="explorer-search"]')),
+          { timeout: 15_000, timeoutMsg: 'the Explorer never opened' });
+        const rows = () => browser.execute(() => document.querySelectorAll('[data-testid="explorer-scroll"] [data-testid="email-row"]').length);
+        const words = await browser.execute(() => {
+          const count = new Map();
+          for (const e of window.__MAIL_STORE__.getState().sortedEmails) {
+            for (const word of new Set((e.subject || '').toLowerCase().match(/[a-z0-9]{2,}/g))) count.set(word, (count.get(word) || 0) + 1);
+          }
+          return [...count].filter(([, n]) => n >= 25 && n <= 55).map(([word]) => word);
+        });
+        let word;
+        for (word of words) {
+          await browser.execute((text) => {
+            const input = document.querySelector('[data-testid="explorer-search"]');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, text);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          }, word);
+          await browser.pause(400);
+          if (await rows() >= 25 && await rows() < 60) break;
+        }
+        const had = await rows();
+        console.log(`[explorer] "${word}" of ${words.length} words lists ${had} rows`);
+        expect(had).toBeGreaterThanOrEqual(25);
+        expect(had).toBeLessThan(60);
+
+        const newest = await browser.execute(() => {
+          const box = document.querySelector('[data-testid="explorer-scroll"]');
+          box.scrollTop = Math.round((box.scrollHeight - box.clientHeight) * 0.5) + 17;
+          return Math.max(...window.__MAIL_STORE__.getState().emails.map(e => new Date(e.date).getTime()).filter(Number.isFinite));
+        });
+        await browser.pause(800);
+        const at = () => browser.execute(() => {
+          const box = document.querySelector('[data-testid="explorer-scroll"]');
+          const edge = box.getBoundingClientRect().top;
+          const row = [...box.querySelectorAll('[data-testid="email-row"]')]
+            .map(el => ({ el, at: el.getBoundingClientRect().top - edge }))
+            .filter(r => r.at >= 0).sort((a, b) => a.at - b.at)[0];
+          return { id: row.el.textContent, at: row.at, top: box.scrollTop };
+        });
+        const before = await at();
+        expect(before.top).toBeGreaterThan(100);
+        await arrive(`${SUBJECT} ${word}`, newest);
+        const now = await at();
+        expect(await rows()).toBe(had + 1);
+        expect(now.top).toBeGreaterThan(before.top + 20);
+        expect(now.id).toBe(before.id);
+        expect(Math.abs(now.at - before.at)).toBeLessThanOrEqual(2);
+      } finally {
+        await setListView('List');
+      }
     });
   });
 });

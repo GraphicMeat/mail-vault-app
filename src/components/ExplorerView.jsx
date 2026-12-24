@@ -1,6 +1,5 @@
 import { ExplorerCollection, ExplorerRow, GroupCell } from './ui/primitives.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowLeft, ChevronRight, Folder, MessagesSquare, MoreHorizontal, Search, X } from 'lucide-react';
 import { buildExplorerTree, resolveExplorerPath } from '../utils/explorer';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -10,6 +9,7 @@ import { formatEmailDate } from '../utils/dateFormat';
 import { displayText } from '../utils/bidiText';
 import { backfillTrackerVerdicts } from '../services/rowVerdicts';
 import { filterUnread } from '../utils/emailParser';
+import { useAnchoredVirtualizer } from '../hooks/emailList/useAnchoredVirtualizer';
 import { usePrivateAttr, usePrivacyActive } from '../hooks/usePrivacy';
 import '../styles/explorer.css';
 
@@ -107,8 +107,18 @@ export function ExplorerView({
   const itemHeight = showGroups ? 64 : rowHeight;
   const virtualized = entries.length > 60;
   const getItemKey = useCallback(index => entries[index]?.group?.id || getSelectionKey(entries[index].email), [entries, getSelectionKey]);
-  const virtualizer = useVirtualizer({ count: entries.length, getScrollElement: () => scrollRef.current,
-    estimateSize: () => itemHeight, getItemKey, overscan: 5, enabled: virtualized });
+  // It places the rows of a short list too, which are drawn in the page's own flow: they are as high,
+  // so what is read keeps its place there as well.
+  const virtualizer = useAnchoredVirtualizer({ count: entries.length, getScrollElement: () => scrollRef.current,
+    estimateSize: () => itemHeight, getItemKey, overscan: 5 }, {
+    scope: JSON.stringify([location, normalizedQuery, unreadOnly]),
+    // A sender or a conversation that gets mail goes to the top: another row then, not followed there.
+    rowId: index => {
+      const { group } = entries[index];
+      return group ? `${group.id} ${+(group.lastDate || 0)}` : getItemKey(index);
+    },
+  });
+  const flowStyle = virtualized ? undefined : { marginTop: virtualizer.options?.paddingStart };
   const items = virtualized ? virtualizer.getVirtualItems()
     : entries.map((_, index) => ({ index, key: getItemKey(index) }));
 
@@ -254,7 +264,8 @@ export function ExplorerView({
       {node.thread && onOpenThread && <button type="button" data-testid="explorer-open-thread" className="explorer-mailbox-search"
         onClick={() => onOpenThread(node.thread)}>{t('explorer.openThread')}</button>}
     </div>
-    <div ref={scrollRef} data-testid="explorer-scroll" className="explorer-scroll">
+    <div ref={scrollRef} data-testid="explorer-scroll" className="explorer-scroll" style={{ overflowAnchor: 'none' }}>
+      <div style={flowStyle}>
       {entries.length === 0 ? <p data-testid="explorer-empty" className="explorer-empty">
         {t(loading ? 'explorer.loading' : normalizedQuery ? 'explorer.noMatches' : unreadOnly ? 'explorer.noUnread' : 'explorer.empty')}</p>
         : !showGroups && renderMailGrid ? renderMailGrid(entries, getItemKey, focusProps, virtualized ? virtualizer : undefined)
@@ -293,6 +304,7 @@ export function ExplorerView({
             </ExplorerRow>;
           })}
         </ExplorerCollection>}
+      </div>
     </div>
     <footer className="explorer-footer">
       <span>{t('explorer.vaultCount', { count: vaultCount })}{selectedEmailIds.size > 0 && <> · {t('explorer.selected', { count: selectedEmailIds.size })}</>}</span>

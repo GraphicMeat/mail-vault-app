@@ -204,6 +204,45 @@ describe('Explorer browsing', () => {
     } finally { HTMLElement.prototype.scrollIntoView = previous; }
   });
 
+  // New mail on top pushed the rows down under whoever had scrolled, here as in the list.
+  describe.each([200, 50])('scrolled down in a list of %i', (n) => {
+    const day = (i) => new Date(Date.UTC(2026, 0, 1) + i * 86_400_000).toISOString();
+    const upTo = (count) => Array.from({ length: count }, (_, i) => count - i).map(uid => ({ uid, _accountId: 'a', _mailbox: 'INBOX',
+      from: { name: `S${uid}`, address: `s${uid}@example.test` }, subject: `Mail ${uid}`, date: day(uid), flags: [], messageId: `<${uid}@test>` }));
+    const view = (list, extra = {}) => <explorerModule.ExplorerView emails={list} conversationEmails={list} context={context} rootLabel="Inbox"
+      selectedEmailIds={new Set()} getSelectionKey={keyOf} onSetSelection={() => {}} renderEmail={renderEmail} rowHeight={50} {...extra} />;
+    const box = () => screen.getByTestId('explorer-scroll');
+
+    it('keeps the mail being read where it is', () => {
+      const { rerender } = render(view(upTo(n)));
+      fireEvent.change(screen.getByTestId('explorer-search'), { target: { value: 'mail' } });
+      box().scrollTop = 1010;
+      rerender(view(upTo(n + 3)));
+      expect(box().scrollTop).toBe(1160);
+    });
+
+    it('keeps the groups where they are, and does not follow one that gets mail to the top', () => {
+      const groups = { groupingOverride: 'sender' };
+      const { rerender } = render(view(upTo(n), groups));
+      box().scrollTop = 640 + 10;
+      rerender(view(upTo(n + 2), groups));
+      expect(box().scrollTop).toBe(650 + 128);
+      const first = upTo(n + 2)[12];
+      rerender(view([{ ...first, uid: 999, date: day(900), messageId: '<999@test>' }, ...upTo(n + 2)], groups));
+      expect(box().scrollTop).toBe(650 + 128);
+    });
+
+    it('starts at the top of what is opened next, and stays there', () => {
+      const { rerender } = render(view(upTo(n)));
+      fireEvent.change(screen.getByTestId('explorer-search'), { target: { value: 'mail' } });
+      box().scrollTop = 1010;
+      fireEvent.change(screen.getByTestId('explorer-search'), { target: { value: 'mail 1' } });
+      expect(box().scrollTop).toBe(0);
+      rerender(view(upTo(n + 3)));
+      expect(box().scrollTop).toBe(0);
+    });
+  });
+
   it('keeps the focused message visible when the reader later shrinks the list pane', async () => {
     const observers = [];
     vi.stubGlobal('ResizeObserver', class {
