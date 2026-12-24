@@ -1322,6 +1322,7 @@
   "list.deleteKeptLocal_other": "{{count}} wurden vom Server gelöscht, aber lokal behalten.",
   "list.copiesKept_one": "{{count}} mögliche Kopie in einem anderen Ordner wurde behalten: Es ließ sich nicht nachweisen, dass es dieselbe E-Mail ist.",
   "list.copiesKept_other": "{{count}} mögliche Kopien in anderen Ordnern wurden behalten: Es ließ sich nicht nachweisen, dass es dieselben E-Mails sind.",
+  "list.copiesUnchecked": "Kopien in anderen Ordnern konnten nicht geprüft werden, daher wurden sie behalten.",
   "list.emails": "{{shown}} von {{total}} E-Mails",
   "list.emails2": "{{total}} E-Mails",
   "list.filledMeansBackupDriveToo": "Ausgefüllt heißt, dein Sicherungslaufwerk hat es auch. Hohl heißt, das Laufwerk ist nicht verbunden: Es gibt also keine Antwort.",

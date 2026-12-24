@@ -285,13 +285,19 @@ pub(crate) fn apply(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     };
     let account = params["accountId"].clone();
     let out = apply_in_folder(engine, params, &[], unproved)?;
+    let mut unqueued = 0;
     for (folder, copies) in copies {
         for copies in copies.chunks(MAX_UIDS) {
             let uids: Vec<u32> = copies.iter().map(|c| c.uid).collect();
             if let Err(e) = apply_in_folder(engine, json!({ "accountId": account, "folder": folder, "uids": uids, "kind": "purge" }), copies, 0) {
-                eprintln!("[actions] purge: copies in another folder were not queued: {e:?}");
+                engine.shared().log(&format!("[actions] purge: copies in another folder were not queued: {e:?}"));
+                unqueued += uids.len() as u32;
             }
         }
+    }
+    // They stay, and no action of theirs will ever say so.
+    if unqueued > 0 {
+        engine.shared().emit(ACTION_RESULT, json!({ "seq": null, "accountId": account, "outcome": "kept", "copiesKept": unqueued }));
     }
     Ok(out)
 }

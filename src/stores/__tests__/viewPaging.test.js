@@ -168,7 +168,7 @@ it('names the copies a message has in other folders', async () => {
   ]);
   expect(daemonCall).toHaveBeenLastCalledWith('views.copies', expect.objectContaining({ messages: [{ accountId: 'a', mailbox: 'INBOX', uid: 1 }] }));
   daemonCall.mockRejectedValue(new Error('down'));
-  expect(await otherCopies([{ accountId: 'a', mailbox: 'INBOX', uid: 1 }])).toEqual({ rows: [], unproved: 0 });
+  expect(await otherCopies([{ accountId: 'a', mailbox: 'INBOX', uid: 1 }])).toEqual({ rows: [], unproved: 0, unchecked: true });
 });
 
 // The re-run answers from what the vault held when it was asked. A mark made

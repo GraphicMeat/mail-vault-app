@@ -1322,6 +1322,7 @@
   "list.deleteKeptLocal_other": "{{count}} 件をサーバーから削除しましたが、ローカルには残しました。",
   "list.copiesKept_one": "別のフォルダにあるコピーの可能性がある {{count}} 件は残しました。同じメールだと確認できませんでした。",
   "list.copiesKept_other": "別のフォルダにあるコピーの可能性がある {{count}} 件は残しました。同じメールだと確認できませんでした。",
+  "list.copiesUnchecked": "別のフォルダにあるコピーを確認できなかったため、残しました。",
   "list.emails": "{{total}} 件中 {{shown}} 件",
   "list.emails2": "{{total}} 件",
   "list.filledMeansBackupDriveToo": "塗りつぶしはバックアップドライブにもあることを示します。中抜きはドライブが未接続で判断できないことを示します。",

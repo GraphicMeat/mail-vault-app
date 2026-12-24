@@ -8,8 +8,8 @@ import { t } from '../i18n/index.js';
 // null: there's nothing to warn about, the list already reflects the delete.
 export function formatPurgeEverywhereOutcome(result) {
   if (!result) return null;
-  const { deleted = 0, failed = 0, changed = 0, keptLocal = 0, queuedBackup = 0, needsResync = 0, copiesKept = 0 } = result;
-  if (!failed && !changed && !keptLocal && !queuedBackup && !needsResync && !copiesKept) return null;
+  const { deleted = 0, failed = 0, changed = 0, keptLocal = 0, queuedBackup = 0, needsResync = 0, copiesKept = 0, copiesUnchecked = false } = result;
+  if (!failed && !changed && !keptLocal && !queuedBackup && !needsResync && !copiesKept && !copiesUnchecked) return null;
 
   const clauses = [`${deleted} removed.`];
   if (failed > 0) {
@@ -37,6 +37,7 @@ export function formatPurgeEverywhereOutcome(result) {
   }
   // The confirm promised the copies that can be proved; these could not be.
   if (copiesKept > 0) clauses.push(t('list.copiesKept', { count: copiesKept }));
+  if (copiesUnchecked) clauses.push(t('list.copiesUnchecked'));
   return clauses.join(' ');
 }
 

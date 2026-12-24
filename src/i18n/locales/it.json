@@ -1322,6 +1322,7 @@
   "list.deleteKeptLocal_other": "{{count}} sono stati eliminati dal server ma conservati in locale.",
   "list.copiesKept_one": "{{count}} possibile copia in un’altra cartella è stata conservata: non è stato possibile verificare che sia la stessa email.",
   "list.copiesKept_other": "{{count}} possibili copie in altre cartelle sono state conservate: non è stato possibile verificare che siano le stesse email.",
+  "list.copiesUnchecked": "Non è stato possibile controllare le copie in altre cartelle, quindi sono state conservate.",
   "list.emails": "{{shown}} di {{total}} email",
   "list.emails2": "{{total}} email",
   "list.filledMeansBackupDriveToo": "Pieno significa che anche il disco di backup lo ha. Vuoto significa che il disco non è collegato, quindi non c'è risposta.",

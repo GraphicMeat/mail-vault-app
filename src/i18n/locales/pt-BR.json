@@ -1322,6 +1322,7 @@
   "list.deleteKeptLocal_other": "{{count}} foram excluídos do servidor, mas mantidos localmente.",
   "list.copiesKept_one": "{{count}} possível cópia em outra pasta foi mantida: não foi possível comprovar que é o mesmo e-mail.",
   "list.copiesKept_other": "{{count}} possíveis cópias em outras pastas foram mantidas: não foi possível comprovar que são os mesmos e-mails.",
+  "list.copiesUnchecked": "Não foi possível verificar as cópias em outras pastas, por isso elas foram mantidas.",
   "list.emails": "{{shown}} de {{total}} e-mails",
   "list.emails2": "{{total}} e-mails",
   "list.filledMeansBackupDriveToo": "Preenchido significa que seu disco de backup também tem. Vazado significa que o disco não está conectado, então não há resposta.",

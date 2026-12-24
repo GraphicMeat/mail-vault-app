@@ -168,6 +168,34 @@ it('tells how many possible copies stayed because nothing proved them', async ()
   views.otherCopies.mockResolvedValue({ rows: [copyOf(1)], unproved: 3 });
   expect(await purgeEverywhere([k(1)])).toMatchObject({ deleted: 1, failed: 0, copiesKept: 3 });
 });
+it('says so when the copies could not be looked up', async () => {
+  views.otherCopies.mockResolvedValue({ rows: [], unproved: 0, unchecked: true });
+  expect(await purgeEverywhere([k(1)])).toMatchObject({ deleted: 1, failed: 0, copiesUnchecked: true });
+  views.otherCopies.mockResolvedValue({ rows: [], unproved: 0 });
+  expect(await purgeEverywhere([k(2)])).not.toHaveProperty('copiesUnchecked');
+});
+// The vault's own copies: the daemon names the ones it left with each message (`keptTwins`).
+it('tells of the vault copies the daemon left, each once and none that went after all', async () => {
+  const kept = (...twins) => native.start.mockImplementation(async ({ scope }) => {
+    const run = outcome(scope);
+    // The daemon's own figure is of one run: the copy below was still there in the first.
+    run.result.copiesKept = twins.length;
+    for (const { target } of run.outcomes) target.keptTwins = twins;
+    return run;
+  });
+  kept({ mailbox: 'All', uid: 40 }, { mailbox: 'All', uid: 50 });
+  views.otherCopies.mockResolvedValue({ rows: [copyOf(1)], unproved: 0 });
+  expect(await purgeEverywhere([k(1), k(2)])).toMatchObject({ deleted: 2, copiesKept: 1 });
+  // The look-up counted the same copy: not one more.
+  prime({ emails: [row(1), row(2)] });
+  views.otherCopies.mockResolvedValue({ rows: [], unproved: 1 });
+  kept({ mailbox: 'All', uid: 50 });
+  expect(await purgeEverywhere([k(1)])).toMatchObject({ copiesKept: 1 });
+  prime({ emails: [row(1), row(2)] });
+  views.otherCopies.mockResolvedValue({ rows: [copyOf(1)], unproved: 0 });
+  kept({ mailbox: 'All', uid: 40 });
+  expect(await purgeEverywhere([k(1)])).not.toHaveProperty('copiesKept');
+});
 it('looks up copies only of the messages the purge acts on', async () => {
   // Row 2 is another message now than the one captured: it is not a target.
   const scope = captureBulkScope([k(1), k(2)], useMailStore.getState());

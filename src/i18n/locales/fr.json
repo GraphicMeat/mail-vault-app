@@ -1322,6 +1322,7 @@
   "list.deleteKeptLocal_other": "{{count}} ont été supprimés du serveur mais conservés en local.",
   "list.copiesKept_one": "{{count}} copie possible dans un autre dossier a été conservée : rien n’a prouvé qu’il s’agit du même e-mail.",
   "list.copiesKept_other": "{{count}} copies possibles dans d’autres dossiers ont été conservées : rien n’a prouvé qu’il s’agit des mêmes e-mails.",
+  "list.copiesUnchecked": "Les copies dans d’autres dossiers n’ont pas pu être vérifiées : elles ont été conservées.",
   "list.emails": "{{shown}} sur {{total}} e-mails",
   "list.emails2": "{{total}} e-mails",
   "list.filledMeansBackupDriveToo": "Plein signifie que votre disque de sauvegarde l'a aussi. Creux signifie que le disque n'est pas connecté, donc aucune réponse possible.",

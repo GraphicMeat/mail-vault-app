@@ -11,6 +11,11 @@ vi.mock('../../BulkOperationManager.js', async (original) => ({
   ...(await original()),
   bulkOperationManager: { start: (...a) => native.start(...a) },
 }));
+// No message here has a copy in another folder.
+vi.mock('../../../stores/viewStore', async (original) => ({
+  ...(await original()),
+  otherCopies: async () => ({ rows: [], unproved: 0 }),
+}));
 import {
   ACCOUNT,
   prime,

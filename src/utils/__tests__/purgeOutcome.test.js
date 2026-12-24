@@ -61,3 +61,10 @@ it('tells of possible copies that stayed, on a run that otherwise went clean', (
   expect(formatPurgeEverywhereOutcome({ deleted: 2, copiesKept: 3 }))
     .toBe('2 removed. 3 possible copies in other folders were kept: they could not be proved to be the same emails.');
 });
+
+it('tells that the copies were not looked up at all, next to any that are known to have stayed', () => {
+  expect(formatPurgeEverywhereOutcome({ deleted: 2, copiesUnchecked: true }))
+    .toBe('2 removed. Copies in other folders could not be checked, so any there were kept.');
+  expect(formatPurgeEverywhereOutcome({ deleted: 2, copiesKept: 1, copiesUnchecked: true }))
+    .toBe('2 removed. 1 possible copy in another folder was kept: it could not be proved to be the same email. Copies in other folders could not be checked, so any there were kept.');
+});

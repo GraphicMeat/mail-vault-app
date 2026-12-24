@@ -212,14 +212,15 @@ const memberRows = members => (members || [])
 /// nativeIdentity }`) have in the other folders of their accounts, as
 /// `memberRows` with the message each is a copy of (`copyOf`): what a delete
 /// everywhere takes with them, and how many possible copies nothing proved
-/// (`unproved`): those stay. Empty when the daemon cannot say.
+/// (`unproved`): those stay. `unchecked` when the daemon could not say: any there
+/// are stay too, and the delete tells of it.
 export async function otherCopies(messages) {
   try {
     const reply = await daemonCall('views.copies', { accounts: accountsPayload(), messages });
     return { rows: memberRows(reply?.copies), unproved: reply?.unproved || 0 };
   } catch (error) {
     console.warn('[views] could not look up the other copies:', error?.message || error);
-    return { rows: [], unproved: 0 };
+    return { rows: [], unproved: 0, unchecked: true };
   }
 }
 

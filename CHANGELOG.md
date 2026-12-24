@@ -33,6 +33,7 @@
 - Fixed: Delete everywhere left the copies an email had in other folders, so a view showed them right after the delete. Every copy that is proved to be the same email goes now, and the view and its count update without switching away.
 - Delete everywhere now tells you when it kept an email in another folder because it could not be proved to be a copy, and its confirmation says that only proved copies go. On Gmail and JMAP the provider's own message ID decides; an email with the same sender, subject and date but another ID is never deleted or hidden with it.
 - Fixed: on Gmail, Delete everywhere could remove the saved copy of another email with exactly the same content, such as one sent to you twice. Gmail's own message ID now decides for saved copies too.
+- Fixed: Delete everywhere said nothing when copies in other folders could not be checked, could not be queued for deletion on a phone, or stayed in your vault. It now tells you they were kept.
 - Fixed: rows in the message list show the tracker and Reply-To warnings again.
 - Fixed: with the account switcher, the account's name in the sidebar lines up with the rows below it.
 - Fixed: a setting's name belongs to its menu or field again, so a click on it reaches the control.

@@ -1322,6 +1322,7 @@
   "list.deleteKeptLocal_other": "有 {{count}} 封已从服务器删除，但本地仍保留。",
   "list.copiesKept_one": "其他文件夹中有 {{count}} 封可能的副本已保留：无法确认它是同一封邮件。",
   "list.copiesKept_other": "其他文件夹中有 {{count}} 封可能的副本已保留：无法确认它们是同一封邮件。",
+  "list.copiesUnchecked": "无法检查其他文件夹中的副本，因此已将其保留。",
   "list.emails": "{{total}} 封中的 {{shown}} 封",
   "list.emails2": "{{total}} 封邮件",
   "list.filledMeansBackupDriveToo": "实心表示备份盘中也有。空心表示备份盘未连接，因此无法判断。",

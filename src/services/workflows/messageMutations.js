@@ -3344,7 +3344,8 @@ function _purgeInTurn(run) {
 
 // The proved copies (`views.copies`) the messages a purge names have in other
 // folders, `{ hint, of }`: `of` is the hint each is a copy of; `unproved`
-// counts the possible ones nothing proved, which stay. The daemon is
+// counts the possible ones nothing proved, which stay, and `unchecked` says
+// the look-up failed, so all of them do. The daemon is
 // told which message was read under each uid, and a copy that does not carry
 // that message's id is not one.
 async function _otherCopies(hints) {
@@ -3353,11 +3354,20 @@ async function _otherCopies(hints) {
   const asked = hints.filter(messageId);
   if (!asked.length) return { copies: [], unproved: 0 };
   const { otherCopies } = await _viewStore();
-  const { rows, unproved } = await otherCopies(asked.map(({ accountId, mailbox, uid, messageId, nativeIdentity }) => ({ accountId, mailbox, uid, messageId, nativeIdentity })));
+  const { rows, unproved, unchecked } = await otherCopies(asked.map(({ accountId, mailbox, uid, messageId, nativeIdentity }) => ({ accountId, mailbox, uid, messageId, nativeIdentity })));
   const copies = rows.map(row => ({ hint: captureSelectionSnapshot(row, row.accountId, row.mailbox),
     of: row.copyOf && named.get(_targetId({ accountId: row.accountId, ...row.copyOf })) }))
     .filter(({ hint, of }) => hint && of && !named.has(_targetId(hint)) && messageId(hint) === messageId(of));
-  return { copies, unproved };
+  return { copies, unproved, unchecked };
+}
+
+// The vault copies the daemon left with these messages (`keptTwins`), each once,
+// but for those in `gone`: a copy the look-up proved goes in a run of its own.
+function _keptTwins(hints, outcomes, gone) {
+  const kept = new Set(hints.flatMap(hint => (outcomes.get(originalTargetId(hint))?.keptTwins || [])
+    .map(twin => _targetId({ ...twin, accountId: hint.accountId }))));
+  for (const hint of gone) kept.delete(_targetId(hint));
+  return kept.size;
 }
 
 async function _nativePurge(originalScope, { onProgress, panel = originalScope.keys.length > 1 } = {}) {
@@ -3442,7 +3452,7 @@ async function _nativePurge(originalScope, { onProgress, panel = originalScope.k
   // there is a message to compare them with, and hide with it (a view lists the
   // next copy of a message whose listed one went).
   const messages = scope.keys.length;
-  const { copies, unproved } = await _otherCopies(targets.map(target => hintsById.get(_targetId(target))));
+  const { copies, unproved, unchecked } = await _otherCopies(targets.map(target => hintsById.get(_targetId(target))));
   if (copies.length) {
     const more = copies.map(({ hint }) => ({ ...hint, tombstone: _targetId(hint) }));
     for (const { hint } of copies) hintsById.set(_targetId(hint), hint);
@@ -3634,8 +3644,12 @@ async function _nativePurge(originalScope, { onProgress, panel = originalScope.k
   void _viewStore().then(({ useViewStore }) => useViewStore.getState().refreshOpenView?.()).catch(() => {});
   viewCountsStale();
   if (failure && !queued.size) throw failure;
-  const settled = { ...splitChangedOutcome(result || { deleted: 0, failed: messages, queuedBackup: 0, needsResync: messages },
-    originals.map(hint => outcomes.get(originalTargetId(hint)))), ...(unproved ? { copiesKept: unproved } : {}) };
+  // What stayed is told at the end: the daemon's figure for one run counts copies the next one took,
+  // and the look-up and the delete each count a copy nothing proved.
+  const copiesKept = Math.max(unproved, _keptTwins(originals, outcomes, proved));
+  const { copiesKept: _ofOneRun, ...told } = result || { deleted: 0, failed: messages, queuedBackup: 0, needsResync: messages };
+  const settled = { ...splitChangedOutcome(told, originals.map(hint => outcomes.get(originalTargetId(hint)))),
+    ...(copiesKept ? { copiesKept } : {}), ...(unchecked ? { copiesUnchecked: true } : {}) };
   if (!queued.size) return settled;
   // A queued target is owed, not failed, and its resync is the queue's to
   // wait for: the toast counts both only over the targets that came back.

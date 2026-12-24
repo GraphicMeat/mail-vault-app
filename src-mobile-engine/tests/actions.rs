@@ -608,11 +608,16 @@ fn a_purge_on_gmail_goes_by_its_message_ids() {
     }
     f.db().execute("UPDATE messages SET gm_msgid = NULL WHERE folder = 'Work'", []).unwrap();
     f.sync(Some("Work"));
+    // The replica's file, kept on the phone, has the deleted message's very bytes.
+    let bank = json!({ "accountId": f.account, "folder": "Bank", "uids": [1] });
+    assert_eq!(f.engine.rpc("mobile.archive.add", bank).unwrap(), json!({ "archived": [1], "failed": [] }));
     f.apply("purge", "INBOX", &[1], None);
     assert_eq!((f.uids("Work"), f.uids("Bank"), f.uids(GMAIL_ALL_MAIL)), (vec![], vec![1], vec![2]), "the replica is never hidden");
     f.wait_pending_empty();
     assert_eq!((left(&server, "Work"), left(&server, "Bank")), (vec![], vec![1]));
     assert!(left(&server, GMAIL_ALL_MAIL).contains(&2), "the replica stays");
+    let held = f.engine.rpc("mobile.archive.list", json!({ "accountId": f.account, "folder": "Bank" })).unwrap();
+    assert_eq!(held["uids"], json!([1]), "and so does the phone's own file of it");
     told_kept(&f, 0);
     let dropped = f.events.all().iter().filter(|(n, v)| n == "mobile.action.result" && v["outcome"] == "dropped").count();
     assert_eq!(dropped, 0, "a label that went with the message is no failure to tell of");
@@ -634,6 +639,27 @@ fn a_gmail_copy_without_its_id_is_kept_and_told() {
     f.wait_pending_empty();
     assert_eq!((left(&server, "Bank"), f.uids("Bank")), (vec![1], vec![1]));
     told_kept(&f, 1);
+}
+
+/// The message's own delete was queued, its copies' was not (the disk was full, say): they stay,
+/// and that is told, not only logged.
+#[test]
+fn copies_a_purge_could_not_queue_are_told_as_kept() {
+    let at = (now_ms() / DAY - 2) * DAY;
+    let copy = |uid: u32| Message::new(uid, String::from_utf8(msg_at(1, "m1", at).raw).unwrap()).with_internal_ms(at);
+    let server = MockImap::start(
+        Scenario::new().mailbox(mailbox("INBOX", &[], vec![copy(1)])).mailbox(mailbox("Work", &[], vec![copy(7), copy(8)])).mailbox(mailbox("Trash", &["\\Trash"], vec![])),
+    );
+    let f = setup(&server);
+    f.sync(None);
+    f.sync(Some("Work"));
+    f.db()
+        .execute_batch("CREATE TRIGGER full BEFORE INSERT ON pending_actions WHEN NEW.folder = 'Work' BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+        .unwrap();
+    f.apply("purge", "INBOX", &[1], None);
+    f.wait_pending_empty();
+    assert_eq!((left(&server, "INBOX"), left(&server, "Work"), f.uids("Work").len()), (vec![], vec![7, 8], 2));
+    told_kept(&f, 2);
 }
 
 /// Two messages with nothing under their headers have equal bodies whatever they are (SEC9).

@@ -1322,6 +1322,7 @@
   "list.deleteKeptLocal_other": "{{count}} were deleted from the server but kept locally.",
   "list.copiesKept_one": "{{count}} possible copy in another folder was kept: it could not be proved to be the same email.",
   "list.copiesKept_other": "{{count}} possible copies in other folders were kept: they could not be proved to be the same emails.",
+  "list.copiesUnchecked": "Copies in other folders could not be checked, so any there were kept.",
   "list.emails": "{{shown}} of {{total}} emails",
   "list.emails2": "{{total}} emails",
   "list.filledMeansBackupDriveToo": "Filled means your backup drive has it too. Hollow means the drive is not connected, so there is no answer either way.",

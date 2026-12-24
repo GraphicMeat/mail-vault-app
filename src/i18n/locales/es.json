@@ -1322,6 +1322,7 @@
   "list.deleteKeptLocal_other": "Se eliminaron {{count}} del servidor, pero se conservaron en local.",
   "list.copiesKept_one": "Se conservó {{count}} posible copia en otra carpeta: no se pudo comprobar que fuera el mismo correo.",
   "list.copiesKept_other": "Se conservaron {{count}} posibles copias en otras carpetas: no se pudo comprobar que fueran los mismos correos.",
+  "list.copiesUnchecked": "No se pudieron comprobar las copias en otras carpetas, así que se conservaron.",
   "list.emails": "{{shown}} de {{total}} correos",
   "list.emails2": "{{total}} correos",
   "list.filledMeansBackupDriveToo": "Relleno significa que tu unidad de copia también lo tiene. Hueco significa que la unidad no está conectada, así que no hay respuesta.",
