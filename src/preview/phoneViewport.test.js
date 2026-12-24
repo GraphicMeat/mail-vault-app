@@ -499,6 +499,17 @@ it('puts away the bar iOS strands when a turn ends the typing', () => {
     expect(document.activeElement).toBe(document.body);
     expect(document.querySelectorAll('input')).toHaveLength(1);
     root.prepend(to);
+    // Subject tapped in the moment the old field has it back: the letters are Subject's.
+    tap(to);
+    vi.advanceTimersByTime(700);
+    turn();
+    vi.advanceTimersByTime(701);
+    expect(document.activeElement).toBe(to);
+    tap(other);
+    vi.advanceTimersByTime(1500);
+    expect(document.activeElement).toBe(other);
+    other.blur();
+    vi.advanceTimersByTime(1500);
     // A field taken meanwhile keeps the focus.
     tap(to);
     vi.advanceTimersByTime(700);

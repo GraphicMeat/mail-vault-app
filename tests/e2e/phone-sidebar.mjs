@@ -397,6 +397,32 @@ async function checkReportBug(drawer) {
   assert.deepEqual(await scroll(), before);
 }
 
+// The letters are the tapped field's, from the first one. To takes the focus as the letter opens, the
+// editor and its parts mount after it, and each may take it once more: Subject is tapped the moment
+// it is drawn, `wait` ms after, and typed into for longer than any of them needs.
+const SUBJECT = 'Quarterly numbers for Tuesday, room four';
+async function typeSubject(page, what) {
+  const subject = page.getByTestId('compose-subject');
+  const box = await bounds(subject);
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  // Real keys, to whatever has the focus: `fill` would name the field.
+  await page.keyboard.type(SUBJECT, { delay: 30 });
+  const to = page.getByTestId('compose-to');
+  assert.deepEqual({ subject: await subject.inputValue(), to: await to.inputValue(), recipients: await to.getAttribute('data-value') },
+    { subject: SUBJECT, to: '', recipients: '' }, what);
+}
+async function checkSubjectTyping(page, compose) {
+  for (const wait of [0, 60, 250, 700]) {
+    await compose.tap();
+    await page.getByTestId('compose-subject').waitFor();
+    await page.waitForTimeout(wait);
+    await typeSubject(page, `Subject tapped ${wait} ms after the letter opened`);
+    await page.getByTestId('compose-subject').fill('');
+    await page.getByTestId('compose-close').tap();
+    await page.getByTestId('compose-modal').waitFor({ state: 'hidden' });
+  }
+}
+
 // Upgrade in compose opens Billing; Back returns to the letter, not to the list of settings.
 async function checkUpgradeBack(page, compose) {
   await compose.tap();
@@ -473,6 +499,8 @@ async function checkPhone(browser, url, width, height, layout) {
       assert.ok(menuBox.x < 20 && (await bounds(compose)).x < width - 42);
     }
 
+    // First of all, while the editor's code still loads.
+    await checkSubjectTyping(page, compose);
     await compose.tap();
     await page.getByTestId('compose-subject').waitFor();
     assert.equal(await page.getByTestId('compose-subject').inputValue(), '');
@@ -747,6 +775,26 @@ async function checkFolding(browser, url) {
     while (await opened.count() > 1) {
       await page.getByTestId('compose-close').last().evaluate((el) => el.click());
       await page.waitForTimeout(300);
+    }
+    // Folded or unfolded while To is typed in with a hardware keyboard: the page ends the typing and
+    // takes To's focus once more to put the keyboard's bar away (phoneViewport.js). Subject tapped
+    // before that keeps its letters, and so does one tapped in the middle of it.
+    for (const during of [false, true]) for (const posture of ['open', 'closed']) {
+      const to = page.getByTestId('compose-to');
+      await to.tap();
+      await page.keyboard.press('Shift');
+      await page.locator('html[data-key-bar]').waitFor();
+      await page.evaluate(() => {
+        const field = document.querySelector('[data-testid="compose-to"]');
+        window.refocused = false;
+        window.addEventListener('resize', () => field.addEventListener('focus', () => { window.refocused = true; }, { once: true }), { once: true });
+      });
+      await fold(posture);
+      assert.ok(await to.evaluate((el) => document.activeElement !== el), 'A fold ends the typing');
+      if (during) await page.waitForFunction(() => window.refocused, null, { polling: 'raf' });
+      await typeSubject(page, `Subject tapped ${during ? 'while To had the focus back' : 'right'} after the turn to ${posture}`);
+      if (!during) assert.equal(await page.evaluate(() => window.refocused), false, 'To took the focus from Subject');
+      await opened.fill('');
     }
     await opened.fill('Half written');
     await checkHole('a letter');
