@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { generateKeyPairSync, verify } from 'node:crypto';
-import { buildOutcome, nextPatch, token } from '../../scripts/testflight.mjs';
+import { buildOutcome, groupsToAdd, nextPatch, token } from '../../scripts/testflight.mjs';
 
 const workflow = readFileSync('.github/workflows/nightly-testflight.yml', 'utf8');
 
@@ -17,6 +17,12 @@ describe('TestFlight helper', () => {
     expect(buildOutcome([{ attributes: { processingState: 'VALID' } }])).toBe('ready');
     expect(buildOutcome([{ attributes: { processingState: 'INVALID' } }])).toBe('refused');
     expect(buildOutcome([{ attributes: { processingState: 'FAILED' } }])).toBe('refused');
+  });
+
+  it('adds the build by hand only to internal groups Apple does not feed itself', () => {
+    const group = (id, isInternalGroup, hasAccessToAllBuilds) => ({ id, attributes: { isInternalGroup, hasAccessToAllBuilds } });
+    const groups = [group('auto', true, true), group('manual', true, false), group('public', false, false)];
+    expect(groupsToAdd(groups).map((g) => g.id)).toEqual(['manual']);
   });
 
   it('signs a short-lived ES256 token', () => {

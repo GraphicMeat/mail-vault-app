@@ -2,7 +2,8 @@
 // Talks to App Store Connect for the TestFlight workflow. No dependencies, so it runs before `npm ci`.
 //   node scripts/testflight.mjs next-version             the version after package.json's
 //   node scripts/testflight.mjs check                    the key works and the iOS app record exists
-//   node scripts/testflight.mjs wait <version> <build>   until Apple has processed that build
+//   node scripts/testflight.mjs wait <version> <build>   until Apple has processed that build, then
+//                                                        give it to the internal testers
 // Environment (check, wait): APPLE_API_KEY (key id), APPLE_API_ISSUER, APPLE_API_KEY_PATH (.p8 file).
 import { sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -24,18 +25,31 @@ export function buildOutcome(builds) {
   return state === 'VALID' ? 'ready' : 'refused';
 }
 
+/** Internal groups without automatic distribution. External ones need Apple's review: never from here. */
+export const groupsToAdd = (groups) => groups.filter((g) => g.attributes.isInternalGroup && !g.attributes.hasAccessToAllBuilds);
+
 export function token({ key, id, issuer }, now = Math.floor(Date.now() / 1000)) {
   const part = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
   const body = `${part({ alg: 'ES256', kid: id, typ: 'JWT' })}.${part({ iss: issuer, iat: now, exp: now + 600, aud: 'appstoreconnect-v1' })}`;
   return `${body}.${sign('sha256', Buffer.from(body), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
 }
 
-async function get(path, params) {
+async function call(path, params, body) {
   const { APPLE_API_KEY: id, APPLE_API_ISSUER: issuer, APPLE_API_KEY_PATH: file } = process.env;
-  const url = `${API}/${path}?${new URLSearchParams(params)}`;
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${token({ key: readFileSync(file, 'utf8'), id, issuer })}` } });
+  const res = await fetch(`${API}/${path}?${new URLSearchParams(params)}`, {
+    method: body ? 'POST' : 'GET',
+    headers: { Authorization: `Bearer ${token({ key: readFileSync(file, 'utf8'), id, issuer })}`, 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body),
+  });
   if (!res.ok) throw new Error(`App Store Connect answered ${res.status} for ${path}: ${(await res.text()).slice(0, 500)}`);
-  return (await res.json()).data;
+  return res.status === 204 ? null : (await res.json()).data;
+}
+const get = (path, params) => call(path, params);
+
+async function deliver(app, build) {
+  const groups = (await get('betaGroups', { 'filter[app]': app.id })).filter((g) => g.attributes.isInternalGroup);
+  for (const g of groupsToAdd(groups)) await call(`betaGroups/${g.id}/relationships/builds`, {}, { data: [{ type: 'builds', id: build.id }] });
+  console.log(groups.length ? `Internal groups with this build: ${groups.length}` : '::warning::No internal TestFlight group, so nobody is offered this build');
 }
 
 async function findApp() {
@@ -59,14 +73,19 @@ async function main([command, version, build]) {
     const deadline = Date.now() + 45 * 60_000;
     while (Date.now() < deadline) {
       let outcome = 'wait';
+      let builds = [];
       try {
-        outcome = buildOutcome(await get('builds', {
+        builds = await get('builds', {
           'filter[app]': app.id, 'filter[version]': build, 'filter[preReleaseVersion.version]': version,
-        }));
+        });
+        outcome = buildOutcome(builds);
       } catch (e) {
         console.log(`retrying: ${e.message}`);
       }
-      if (outcome === 'ready') return console.log(`TestFlight has ${version} (${build})`);
+      if (outcome === 'ready') {
+        console.log(`TestFlight has ${version} (${build})`);
+        return deliver(app, builds[0]);
+      }
       if (outcome === 'refused') throw new Error(`Apple refused ${version} (${build}); the reason is in the mail it sent and in App Store Connect`);
       console.log('Apple is still processing the build');
       await new Promise((r) => setTimeout(r, 60_000));
