@@ -513,16 +513,17 @@ describe('Blitz on every surface', function () {
     }
   });
 
-  // The window closes while its open is in flight (aria-busy), so this proves the
-  // pending-close path: installWindowDocCleanup hides the window and waits for the
-  // open to land. An open slower than its 10 s is the accepted residue (Review Focus 5).
+  // The window closes while its open is in flight (aria-busy). The doc is a
+  // mid-size one that lands well inside installWindowDocCleanup's 1 s wait, so
+  // this proves the pending-close path. An open slower than 1 s at close is
+  // the accepted, untested residue (Review Focus 5).
   it('pop-out closed mid-render: the worker still idles out (Review Focus 5)', async () => {
     const workers = () => { try { return execFileSync('pgrep', ['-f', '--', 'mailvault-daemon --render-worker'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean); } catch { return []; } };
     expect(workers().length).toBeGreaterThan(0); // earlier tests left a worker running; "none" must mean it exited
     const main = await browser.getWindowHandle();
     const midHtml = (rows) => Array.from({ length: rows }, (_, i) => `<table><tr><td>Row ${i}</td><td>${'x'.repeat(120)}</td></tr></table>`).join('');
     const busyNow = () => browser.execute(() => !!document.querySelector('[data-renderer="blitz"][aria-busy="true"]'));
-    // Calibrate: how long this machine's open of the mid doc stays in flight. The close must land while the doc opens, so it is sized to open in about 400 ms.
+    // Calibrate: how long this machine's open of the mid doc stays in flight. The close must land inside the cleanup's 1 s wait, so the doc is sized to open in about 400 ms.
     await openPopout(main, { html: midHtml(400), dark: false, title: 'Mid calibration' });
     await browser.waitUntil(busyNow, { timeout: 10_000, interval: 10 });
     const c0 = Date.now();

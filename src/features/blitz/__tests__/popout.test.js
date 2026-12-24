@@ -1,6 +1,4 @@
 import { describe, it, expect, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { openBlitzWindow, installWindowDocCleanup, READY_TIMEOUT_MS } from '../surfaces/popout';
 
 describe('openBlitzWindow', () => {
@@ -75,12 +73,12 @@ describe('installWindowDocCleanup (Review Focus 5, F21)', () => {
     const win = { onCloseRequested: vi.fn(async (fn) => { onClose = fn; return () => {}; }) };
     let finish;
     const registry = { closeAll: vi.fn(() => new Promise((r) => { finish = r; })) };
-    await installWindowDocCleanup(registry, { win });
+    await installWindowDocCleanup(registry, { win, waitMs: 1000 });
     const calls = [];
     const event = { preventDefault: vi.fn(() => calls.push('prevent')) };
     win.destroy = vi.fn(async () => { calls.push('destroy'); });
     const pending = onClose(event);
-    await vi.waitFor(() => expect(registry.closeAll).toHaveBeenCalled());
+    await Promise.resolve();
     expect(registry.closeAll).toHaveBeenCalledWith({ waitMs: 1000 });
     expect(event.preventDefault).toHaveBeenCalledTimes(1);
     expect(win.destroy).not.toHaveBeenCalled();
@@ -88,36 +86,6 @@ describe('installWindowDocCleanup (Review Focus 5, F21)', () => {
     await pending;
     expect(win.destroy).toHaveBeenCalledTimes(1);
     expect(calls).toEqual(['prevent', 'destroy']);
-  });
-
-  // A body that takes over a second to open stayed in the render worker for good, which then never idled out.
-  it('hides the window at once and gives a body that opens slowly the time to land', async () => {
-    let onClose;
-    const calls = [];
-    const win = { onCloseRequested: vi.fn(async (fn) => { onClose = fn; return () => {}; }),
-      hide: vi.fn(async () => { calls.push('hide'); }), destroy: vi.fn(async () => { calls.push('destroy'); }) };
-    const registry = { closeAll: vi.fn(async () => { calls.push('closeAll'); return 1; }) };
-    await installWindowDocCleanup(registry, { win });
-    await onClose({ preventDefault: vi.fn() });
-    expect(calls).toEqual(['hide', 'closeAll', 'destroy']);
-    expect(registry.closeAll).toHaveBeenCalledWith({ waitMs: 10_000 });
-  });
-
-  it('a window that cannot hide is not held on screen for that long', async () => {
-    let onClose;
-    const win = { onCloseRequested: vi.fn(async (fn) => { onClose = fn; return () => {}; }),
-      hide: vi.fn(async () => { throw new Error('denied'); }), destroy: vi.fn(async () => {}) };
-    const registry = { closeAll: vi.fn(async () => 1) };
-    await installWindowDocCleanup(registry, { win });
-    await onClose({ preventDefault: vi.fn() });
-    expect(registry.closeAll).toHaveBeenCalledWith({ waitMs: 1000 });
-    expect(win.destroy).toHaveBeenCalledTimes(1);
-  });
-
-  it('may hide its own window', () => {
-    const { windows, permissions } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../src-tauri/capabilities/default.json'), 'utf8'));
-    expect(windows).toContain('original-*');
-    expect(permissions).toContain('core:window:allow-hide');
   });
 
   it('still destroys the window when the cleanup throws', async () => {
@@ -136,7 +104,6 @@ describe('installWindowDocCleanup (Review Focus 5, F21)', () => {
     await installWindowDocCleanup(registry, { win });
     const a = onClose({ preventDefault: vi.fn() });
     const b = onClose({ preventDefault: vi.fn() });
-    await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
     finish(0);
     await Promise.all([a, b]);
     expect(win.destroy).toHaveBeenCalledTimes(1);

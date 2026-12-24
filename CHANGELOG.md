@@ -11,7 +11,7 @@
 - Fixed: opening a folder, or the first check after launch, showed its newest mail only once the whole check had ended, up to a minute later in a large mailbox. The newest mail now shows first and the rest of the check follows, on the phone too, and never waits for older mail to be read.
 - Fixed: an account that was saving an email at that moment could keep an old unread number on its badge, lose the notification of a new email, or show a failed check for new mail. MailVault now waits for the save to end.
 - Fixed: Import Backup could say the backup could not be read when an account was checking for new mail at that moment. It now waits for it.
-- Fixed: with the Blitz renderer, closing an email's own window while the email was still being drawn could leave the renderer running until the app closed. The window now closes at once.
+- Fixed: with the Blitz renderer, closing an email's own window while the email was still being drawn could leave the renderer running until the app closed.
 - Fixed: an email downloaded ahead while its account was being checked for new mail could be thrown away and downloaded a second time.
 - Fixed: mail that came while the window reloaded, as an import does, or just before a check for new mail was cut short, could arrive without its notification.
 - Fixed: on a phone, Back closed Settings after you left Add account, instead of returning to the list of settings.

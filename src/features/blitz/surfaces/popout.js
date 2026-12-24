@@ -33,23 +33,17 @@ export async function openBlitzWindow({ html, dark, title }, deps = defaults) {
 
 // A destroyed webview runs no React cleanup, and a doc's close is an IPC write
 // that must leave before the webview goes. So the close request is held
-// (preventDefault), the window leaves the screen, the registry closes every doc
-// (live ones, and ones still opening for up to the wait), and only then is the
-// window destroyed. Off the screen the wait costs nobody anything, so a slow
-// open has time to land; a window that cannot hide waits a second. A failing
-// cleanup still closes the window. A doc that lands later than that stays in
-// the worker until it restarts.
-const HIDDEN_WAIT_MS = 10_000;
-const VISIBLE_WAIT_MS = 1000;
-
-export function installWindowDocCleanup(registry, { win }) {
+// (preventDefault), the registry closes every doc (live ones, and ones still
+// opening for up to `waitMs`), and only then is the window destroyed. The wait
+// is bounded by closeAll's own `waitMs`; a failing cleanup still closes the
+// window. A doc that lands later stays in the worker until it restarts (the
+// accepted residue of Review Focus 5).
+export function installWindowDocCleanup(registry, { win, waitMs = 1000 }) {
   let closing = false;
   return win.onCloseRequested(async (event) => {
     event.preventDefault();
     if (closing) return;
     closing = true;
-    let waitMs = HIDDEN_WAIT_MS;
-    try { await win.hide(); } catch { waitMs = VISIBLE_WAIT_MS; }
     try { await registry.closeAll({ waitMs }); } catch { /* close the window regardless */ }
     try { await win.destroy(); } catch { closing = false; } // a later close request must still get through
   });
