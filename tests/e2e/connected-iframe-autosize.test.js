@@ -113,6 +113,16 @@ describe('Email iframe auto-size', function () {
     });
     expect(clicked).toBe(true);
 
+    // The frame is mounted, empty and at its floor height, seconds before a
+    // body this size is in it: two equal reads of that are not "settled".
+    await browser.waitUntil(async () => browser.execute(() => {
+      try {
+        return !!document.querySelector('iframe[sandbox]')?.contentDocument?.getElementById('mv-big-body');
+      } catch {
+        return false;
+      }
+    }), { timeout: 45_000, interval: 250, timeoutMsg: 'the big body never reached the email iframe' });
+
     await waitForSettled('the email iframe never settled on a height');
   });
 
