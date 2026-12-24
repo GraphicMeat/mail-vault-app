@@ -74,8 +74,6 @@ export function OriginalFrame({ html, dark, padding = '12px 16px', title, classN
   // The compose pane's quoted original is a reader too, often in a detached
   // window (the gate holds there until the persisted choice is read).
   const privacyOn = usePrivacyFrameGate();
-  // !!Alt: switching the renderer swaps the iframe in or out, and a fresh iframe needs its auto-size.
-  useEffect(() => (autoSize && frameRef.current ? attachEmailIframeAutoSize(frameRef.current) : undefined), [autoSize, !!Alt]);
   useMailFonts(frameRef);
   // Nothing is drawn until the daemon's scan is in (no key: an original has
   // no scoped message key here).
@@ -84,6 +82,9 @@ export function OriginalFrame({ html, dark, padding = '12px 16px', title, classN
     () => (scan ? buildOriginalFrameHtml({ html: scan.html, dark, palette, padding, privacy: privacyOn, refusal: refusalHead(scan) }) : ''),
     [scan, dark, palette, customKey, padding, privacyOn],
   );
+  // !!Alt: switching the renderer swaps the iframe in or out, and a fresh iframe needs its auto-size;
+  // so does the one that comes with a new body.
+  useEffect(() => (autoSize && frameRef.current ? attachEmailIframeAutoSize(frameRef.current) : undefined), [autoSize, !!Alt, !!srcDoc]);
   useBodyPrivacy(frameRef, srcDoc, { message });
   if (Alt) {
     // Blitz fetches images itself: an unscanned body is drawn with remote content off (remoteAllowed).
@@ -110,14 +111,16 @@ export function OriginalFrame({ html, dark, padding = '12px 16px', title, classN
   return (
     <>
     <ExternalContentBar scan={scan} className="mb-2 shrink-0" />
-    <iframe
-      ref={frameRef}
-      sandbox={dark ? 'allow-same-origin allow-scripts' : 'allow-same-origin'}
-      srcDoc={srcDoc}
-      title={title}
-      style={{ backgroundColor: getEmailColors(dark ? 'dark' : 'light', palette).background }}
-      className={`block w-full border-0 rounded-md ${className}`}
-    />
+    {srcDoc && (
+      <iframe
+        ref={frameRef}
+        sandbox={dark ? 'allow-same-origin allow-scripts' : 'allow-same-origin'}
+        srcDoc={srcDoc}
+        title={title}
+        style={{ backgroundColor: getEmailColors(dark ? 'dark' : 'light', palette).background }}
+        className={`block w-full border-0 rounded-md ${className}`}
+      />
+    )}
     </>
   );
 }

@@ -793,7 +793,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
               {mergedEmail.html ? (
                 altProps ? (
                   <div><div aria-hidden="true" data-bubble-strut style={BUBBLE_STRUT_STYLE} /><Alt {...altProps} style={{ width: '100%', maxWidth: '100%', minHeight: 100 }} /></div>
-                ) : (
+                ) : !iframeHtmlContent ? null : (
                   <iframe
                     ref={iframeRef}
                     srcDoc={iframeHtmlContent}
@@ -814,7 +814,7 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
               <ExternalContentBar scan={chatScan} className="m-2" />
               {altProps ? (
                 <div><div aria-hidden="true" data-bubble-strut style={BUBBLE_STRUT_STYLE} /><Alt {...altProps} style={{ width: '100%', maxWidth: '100%', minHeight: 50 }} /></div>
-              ) : (
+              ) : !iframeHtmlContent ? null : (
                 <iframe
                   ref={iframeRef}
                   srcDoc={iframeHtmlContent}

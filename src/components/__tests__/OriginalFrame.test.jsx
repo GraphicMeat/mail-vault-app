@@ -44,7 +44,7 @@ const MAIL = `<p>Hi</p><img src="${BEACON}" width="1" height="1">`;
 function renderFrame(billingProfile, trackerBlockingEnabled = true, html = MAIL) {
   useSettingsStore.setState({ billingProfile, trackerBlockingEnabled });
   const { container } = render(<OriginalFrame html={html} dark={false} title="Original Message" />);
-  return container.querySelector('iframe').getAttribute('srcdoc');
+  return container.querySelector('iframe')?.getAttribute('srcdoc');
 }
 
 afterEach(() => cleanup());
@@ -65,7 +65,7 @@ describe('OriginalFrame', () => {
   });
 
   it('frames nothing while the scan is asked', () => {
-    expect(renderFrame(PREMIUM, true, `${MAIL}PENDING`)).toBe('');
+    expect(renderFrame(PREMIUM, true, `${MAIL}PENDING`)).toBe(undefined);
   });
 
   it('frames a body the daemon could not scan with remote images refused', () => {

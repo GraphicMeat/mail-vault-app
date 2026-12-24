@@ -936,6 +936,8 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
                 backgroundColor: emailColors.background,
               }}
             >
+              {/* No frame until its document is there, so a new body gets a new frame: WKWebView drops a srcdoc
+                  change made while the one before (the '' of a pending scan) still loads, and the mail stays blank. */}
               {/* Blitz fetches images itself: an unscanned body is drawn with remote content off (remoteAllowed). */}
               {AltBody ? (!bodyScan ? null : (
                 <AltBody
@@ -944,7 +946,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
                   foldQuotes privacy={privacyOn} searchQuery={searchQueryForHighlight} accountId={selectedEmail._accountId}
                   message={selectedEmail} onLink={onAltLink} sizing="content" allowRemote={remoteAllowed(bodyScan)}
                 />
-              )) : (
+              )) : !iframeContent ? null : (
                 <iframe
                   ref={iframeRef}
                   srcDoc={iframeContent}

@@ -76,16 +76,18 @@ export function EmailPreviewFrame({ html, title, message = null }) {
   return (
     <>
     <ExternalContentBar scan={scan} className="mb-2" />
-    <iframe
-      ref={frameRef}
-      srcDoc={doc}
-      // On the element, not an effect: React binds it at creation, so a
-      // srcdoc that loads before a passive effect runs can't be missed.
-      onLoad={(e) => fitHeight(e.currentTarget)}
-      sandbox="allow-same-origin"
-      style={{ width: '100%', height, border: 'none' }}
-      title={title}
-    />
+    {doc && (
+      <iframe
+        ref={frameRef}
+        srcDoc={doc}
+        // On the element, not an effect: React binds it at creation, so a
+        // srcdoc that loads before a passive effect runs can't be missed.
+        onLoad={(e) => fitHeight(e.currentTarget)}
+        sandbox="allow-same-origin"
+        style={{ width: '100%', height, border: 'none' }}
+        title={title}
+      />
+    )}
     </>
   );
 }

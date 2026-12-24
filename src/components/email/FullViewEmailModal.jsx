@@ -399,7 +399,7 @@ export function FullViewEmailModal({ email: initialEmail, onClose }) {
               onLink={onLink} indicatorCss={fullScan.alerts.length > 0 ? LINK_ALERT_STYLE : ''}
               sizing="fill" className="w-full h-full" allowRemote={remoteAllowed(fullScan)}
             />
-          )) : (
+          )) : !iframeContent ? null : (
             <iframe
               ref={iframeRef}
               srcDoc={iframeContent}

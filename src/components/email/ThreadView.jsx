@@ -210,7 +210,8 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
     // Theme is NOT a dep: DR is inlined into the iframe HTML (see useMemo),
     // so theme toggles don't need to tear down the load listener.
   // !!Alt: switching the renderer swaps the iframe in or out, and a fresh iframe needs its handlers.
-  }, [loadedEmail?.html, readOnly, !!Alt]);
+  // So does the one that comes with the scan's answer.
+  }, [loadedEmail?.html, readOnly, !!Alt, !!iframeContent]);
 
   // The search index's snippet stands in while the body downloads
   // (useChatBodyLoader); replies still wait for the real body.
@@ -269,7 +270,7 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
               onLink={onLink}
               sizing="content" style={{ minHeight: 100 }} allowRemote={remoteAllowed(bodyScan)}
             />
-          )) : (
+          )) : !iframeContent ? null : (
             <iframe
               ref={iframeRef}
               srcDoc={iframeContent}

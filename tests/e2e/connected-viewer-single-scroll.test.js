@@ -44,7 +44,7 @@ async function openHtmlMessage() {
     return false;
   }, HTML_QUOTED_SUBJECT);
   expect(clicked).toBe(true);
-  await waitForFrame((f) => f.frameHeight > 0 && f.hasBody);
+  await waitForFrame((f) => f.frameHeight > 0 && f.hasText);
 }
 
 /** Replace the open message's HTML, the way a different mail would arrive. */
@@ -79,7 +79,7 @@ function readFrame() {
       if (scrolls(el)) ancestors.push(el.className);
     }
     return {
-      hasBody: !!doc.body,
+      hasText: !!doc.body?.innerText.trim(),
       hasMarker: !!doc.getElementById(marker),
       frameHeight: Math.round(iframe.getBoundingClientRect().height),
       rootOverflowY: rootCs.overflowY,
@@ -137,5 +137,16 @@ describe('Connected viewer single scroll view', function () {
     const f = await readFrame();
     expect(f.rootOverflowY).toBe('hidden');
     expect(f.scrollViews).toBe(1);
+  });
+
+  // WKWebView drops a document given to a frame that still loads the one before: the reader stayed
+  // blank for one swap in three.
+  it('shows every next message, not a blank one', async function () {
+    for (let i = 0; i < 15; i++) {
+      const text = `Laiskas numeris ${i}.`;
+      await showBody(VH_BODY.replace('Pagarbiai', text));
+      await browser.waitUntil(() => browser.execute((want) => !!document.querySelector('iframe[sandbox]')
+        ?.contentDocument?.body?.innerText.includes(want), text), { timeout: 5000, interval: 50, timeoutMsg: `body ${i} never rendered` });
+    }
   });
 });
