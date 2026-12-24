@@ -97,7 +97,8 @@ jobs:
     needs: gate
     if: needs.gate.outputs.changed == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # All green it needs about 75 minutes on a slow runner: 220 journeys, 325 checks, five layouts.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
