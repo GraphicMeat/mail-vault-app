@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { takesTyping, typingOutside } from '../utils/typingField';
 
 const FOCUSABLE = [
   'a[href]',
@@ -44,7 +45,8 @@ export function registerPopoverLayer(onClose, { handlesTab = false } = {}) {
  * Returns a ref to put on the dialog panel. While `isOpen`:
  *
  * - focus moves into the dialog (the element marked `data-autofocus`, else the
- *   first focusable one), and returns to whatever had it when the dialog closes;
+ *   first focusable one), and returns to whatever had it when the dialog closes.
+ *   Neither takes it from a field the user got to first;
  * - Tab and Shift+Tab cycle inside the dialog instead of walking the list behind it;
  * - Escape closes it.
  *
@@ -82,7 +84,7 @@ export function useDialogA11y(isOpen, onClose, { preventScroll = false, skipInit
     const token = {};
     openDialogs.push(token);
     restoreRef.current = document.activeElement;
-    if (!skipInitialFocus) {
+    if (!skipInitialFocus && !(panel.contains(document.activeElement) && takesTyping(document.activeElement))) {
       const initial = panel.querySelector('[data-autofocus]') || [...panel.querySelectorAll(FOCUSABLE)].find(el => {
         if (el.closest('[hidden], [inert]')) return false;
         for (let node = el; node && node !== panel; node = node.parentElement) {
@@ -137,7 +139,7 @@ export function useDialogA11y(isOpen, onClose, { preventScroll = false, skipInit
       const at = openDialogs.indexOf(token);
       if (at !== -1) openDialogs.splice(at, 1);
       const restore = restoreRef.current;
-      if (restore && document.contains(restore)) restore.focus({ preventScroll });
+      if (restore && document.contains(restore) && !typingOutside(panel)) restore.focus({ preventScroll });
     };
   }, [isOpen, preventScroll, skipInitialFocus]);
 

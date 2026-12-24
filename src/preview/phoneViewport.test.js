@@ -510,6 +510,16 @@ it('puts away the bar iOS strands when a turn ends the typing', () => {
     expect(document.activeElement).toBe(other);
     other.blur();
     vi.advanceTimersByTime(1500);
+    // The old field itself tapped in that moment: it is typed in, and keeps the focus.
+    tap(to);
+    vi.advanceTimersByTime(700);
+    turn();
+    vi.advanceTimersByTime(701);
+    tap(to);
+    vi.advanceTimersByTime(1500);
+    expect(document.activeElement).toBe(to);
+    to.blur();
+    vi.advanceTimersByTime(1500);
     // A field taken meanwhile keeps the focus.
     tap(to);
     vi.advanceTimersByTime(700);

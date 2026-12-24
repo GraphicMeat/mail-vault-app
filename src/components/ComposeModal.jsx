@@ -1,5 +1,6 @@
 import { AttachmentDrop, PanelSheet, RecipientCopies } from './ui/primitives.js';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, lazy, Suspense, memo } from 'react';
+import { Selection } from '@tiptap/pm/state';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { useBackdropDismiss } from '../hooks/useBackdropDismiss';
 import { useOriginalPictures } from '../hooks/useOriginalPictures';
@@ -36,6 +37,7 @@ import { isGraphAccount } from '../services/graphConfig';
 import { firstRecipient } from '../utils/mailto';
 import { AiComposeActions } from './ai/AiComposeActions';
 import { signatureCaretPos, swapSignature } from '../utils/signatureCaret';
+import { offerEditorFocus } from '../utils/typingField';
 import { replyWireHtml } from '../utils/quoteWire';
 import { useSendState } from './compose/useSendState';
 import { useComposeSize } from './compose/useComposeSize';
@@ -1295,8 +1297,10 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
                 // is nothing to undo either way.
                 const editor = editorRef.current;
                 const html = textToHtml(text);
-                if (editor?.chain) editor.chain().focus().setContent(html).run();
-                else setFormData(prev => ({ ...prev, body: html }));
+                if (editor?.chain) {
+                  editor.chain().setContent(html).run();
+                  offerEditorFocus(editor); // the answer took a while
+                } else setFormData(prev => ({ ...prev, body: html }));
                 setError(null);
               }}
             />
@@ -1348,7 +1352,10 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               // when the body lands after the editor was built — see the
               // immediatelyRender note in RichTextEditor.jsx.
               placeCaret={(mode === 'reply' || mode === 'replyAll')
-                ? (editor) => editor.commands.focus(signatureCaretPos(editor.state.doc) ?? 'start')
+                ? (editor) => {
+                  editor.commands.setTextSelection(signatureCaretPos(editor.state.doc) ?? Selection.atStart(editor.state.doc).from);
+                  offerEditorFocus(editor);
+                }
                 : undefined}
               onUpdate={(html) => {
                 if (terminalIntentRef.current) return;

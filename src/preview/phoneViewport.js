@@ -1,3 +1,5 @@
+import { takesTyping as types } from '../utils/typingField';
+
 // WKWebView pans the visual viewport as well as shrinking it for the keyboard.
 // Keep the application frame attached to the visible area without fighting zoom.
 // While a hardware keyboard types, iOS draws its own bar (previous, next, done) over the foot of the
@@ -14,8 +16,6 @@ const KEYBOARD_MS = 600;
 const GONE_MS = 700;
 // How long a pan must rest before it is taken back.
 const PAN_MS = 150;
-const types = (el) => !!el && (el.isContentEditable || el.getAttribute?.('contenteditable') === 'true' || el.tagName === 'TEXTAREA'
-  || (el.tagName === 'INPUT' && !/^(button|checkbox|color|file|image|radio|range|reset|submit)$/.test(el.type)));
 // A mail or a preview types in a frame of its own.
 const writes = (el) => types(el) || el?.tagName === 'IFRAME';
 
@@ -34,6 +34,8 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
   let frame, settle, gone, rest, strand;
   let typing = false;
   let tapped = null; // where the last finger went down, or what the screen keyboard typed in
+  // The field `unstrand` holds the focus in, until a finger takes it over.
+  let held = null;
   // Watches for the field to leave the page while it types: no event says so.
   let left;
   // The last text field let go, and the keyboard had its time to leave.
@@ -54,8 +56,9 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
         stand.style.cssText = 'position:fixed;top:0;opacity:0;pointer-events:none';
         doc.body.append(stand);
       }
+      held = field;
       field.focus({ preventScroll: true });
-      strand = setTimeout(() => { field.blur(); stand?.remove(); }, 60);
+      strand = setTimeout(() => { held?.blur(); held = null; stand?.remove(); }, 60);
     }, GONE_MS);
   };
   const resize = () => {
@@ -179,6 +182,7 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
   // The field may have the focus already, from a script.
   const touched = (event) => {
     tapped = event.target;
+    if (held?.contains(tapped)) held = null;
     if (!writes(root.ownerDocument.activeElement)) return;
     clearTimeout(settle);
     settle = setTimeout(settled, KEYBOARD_MS);

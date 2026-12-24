@@ -1,13 +1,9 @@
 // npm run test:e2e:phone — production phone entry, isolated fixture data and browser profiles.
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { build, preview } from 'vite';
-import { phoneConfig } from '../../vite.mobile.config.js';
 import { assertSidebarFooter } from './sidebarFooter.js';
 import { assertReaderActions, pageExecutor, pageShots } from './readerActions.js';
+import { servePhone } from './phoneServer.js';
 
 async function bounds(locator) {
   await locator.waitFor();
@@ -945,27 +941,10 @@ async function checkFolding(browser, url) {
   }
 }
 
-const outDir = await mkdtemp(join(tmpdir(), 'mailvault-phone-'));
-let server, browser;
+const phone = await servePhone();
+const { url } = phone;
+let browser;
 try {
-  await build({
-    ...phoneConfig,
-    configFile: false,
-    logLevel: 'error',
-    build: { ...phoneConfig.build, outDir },
-    plugins: [
-      ...phoneConfig.plugins,
-      {
-        name: 'phone-e2e',
-        transformIndexHtml: {
-          order: 'pre',
-          handler: (html) => html.replace('/src/preview/phone.js', '/tests/e2e/phoneFixture.js'),
-        },
-      },
-    ],
-  });
-  server = await preview({ configFile: false, build: { outDir }, preview: { host: '127.0.0.1', port: 0 } });
-  const url = new URL('mobile.html', server.resolvedUrls.local[0]).href;
   browser = await chromium.launch();
   await checkFolding(browser, url);
   await checkPhone(browser, url, 466, 678, 'closed');
@@ -975,6 +954,5 @@ try {
   await checkPhone(browser, url, 669, 951, 'open');
 } finally {
   await browser?.close();
-  await server?.close();
-  await rm(outDir, { recursive: true, force: true });
+  await phone.close();
 }

@@ -115,7 +115,7 @@ jobs:
           name: ui-cases-for-review
           path: tests/ui/cases/
           retention-days: 7
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium webkit
       - run: npm run test:ui
         env:
           JOBS: 2

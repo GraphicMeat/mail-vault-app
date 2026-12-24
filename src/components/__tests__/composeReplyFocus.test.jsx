@@ -8,7 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { render, screen, cleanup, waitFor, within } from '@testing-library/react';
+import { act, render, screen, cleanup, waitFor, within } from '@testing-library/react';
 import { signatureCaretPos } from '../../utils/signatureCaret';
 
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
@@ -119,6 +119,7 @@ vi.mock('../../stores/settingsStore', () => {
 vi.mock('../email/ThreadView', () => ({ ThreadView: () => null }));
 
 const { ComposeModal } = await import('../ComposeModal');
+const { insertImages } = await import('../RichTextEditor');
 
 const parent = {
   uid: 10,
@@ -161,6 +162,31 @@ describe('compose focus on open', () => {
     render(<ComposeModal mode="forward" replyTo={parent} {...baseProps} />);
     const to = await screen.findByTestId('compose-to');
     await waitFor(() => expect(document.activeElement).toBe(to));
+  });
+
+  // The editor is built after the letter is drawn, and TipTap focuses it a frame later still.
+  const frames = () => act(() => new Promise(done => setTimeout(done, 100)));
+  it('leaves Subject alone when it is tapped before the editor is there', async () => {
+    render(<ComposeModal mode="reply" replyTo={parent} {...baseProps} />);
+    const subject = screen.getByTestId('compose-subject');
+    act(() => subject.focus());
+    await within(screen.getByTestId('compose-body')).findByRole('textbox');
+    await frames();
+    expect(document.activeElement).toBe(subject);
+  });
+
+  it('leaves Subject alone when something lands in the text late', async () => {
+    render(<ComposeModal mode="reply" replyTo={parent} {...baseProps} />);
+    const editor = await within(await screen.findByTestId('compose-body')).findByRole('textbox');
+    await waitFor(() => expect(document.activeElement).toBe(editor));
+    await frames();
+    act(() => { latestEditorRef.current.commands.insertContent('x'); });
+    const subject = screen.getByTestId('compose-subject');
+    act(() => subject.focus());
+    act(() => insertImages(latestEditorRef.current, [{ src: 'data:image/png;base64,AA==', name: 'a.png' }], null));
+    await frames();
+    expect(document.activeElement).toBe(subject);
+    expect(latestEditorRef.current.getHTML()).toContain('a.png');
   });
 
   it('lands the caret above the signature, not at the very top of an empty document', async () => {

@@ -28,6 +28,7 @@ import { SIGNATURE_HTML_SELECTOR } from '../utils/htmlSignature';
 import { editorExtensions, padEmptyLines } from '../utils/editorHtml';
 export { editorExtensions, padEmptyLines, isPaddingBreak } from '../utils/editorHtml';
 import { loadFontFacesForHtml } from '../services/fontService';
+import { offerEditorFocus, typingOutside } from '../utils/typingField';
 
 // The catalog says Ctrl; a Mac presses Command.
 const keyHint = text => (/^Mac/.test(navigator.platform) ? text.replace(/(Ctrl|Strg)\+/, '\u2318') : text);
@@ -267,7 +268,8 @@ export function insertImages(editor, images, pos) {
   if (!images.length || !editor) return;
   // `alt` is the filename on purpose: the send-time extractor uses it as the MIME part filename.
   const nodes = images.map(({ src, name }) => ({ type: 'image', attrs: { src, alt: name, title: name } }));
-  editor.chain().focus().insertContentAt(pos ?? editor.state.selection.to, nodes).run();
+  editor.chain().insertContentAt(pos ?? editor.state.selection.to, nodes).run();
+  offerEditorFocus(editor); // the files took a while to read
 }
 
 async function insertImageFiles(editor, files, pos) {
@@ -459,9 +461,7 @@ export function RichTextEditor({ content, onUpdate, placeholder = 'Write your me
       editor.chain().setMeta('addToHistory', false).setContent(content).run();
       // An external swap is not a resize: the next drag compares against this.
       if (imageTools) pictures.current = imageList(editor.state.doc);
-      const active = document.activeElement;
-      if (placeCaret && !(active && !editor.view.dom.contains(active)
-        && active.matches?.('input, textarea, select, [contenteditable="true"]'))) placeCaret(editor);
+      if (placeCaret && !typingOutside(editor.view.dom)) placeCaret(editor);
     }
   }, [content, editor]);
 
