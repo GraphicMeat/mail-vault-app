@@ -113,6 +113,17 @@ describe.each(messageRows)('%s names the right party', (_name, Row) => {
     expect(party()).toBe('To: Padme Amidala, arnas@mock.test');
   });
 
+  // Never the sender (that is you), nor a dangling "To:": the same words a draft gets.
+  it('says a Sent message with an empty To has no recipient', () => {
+    renderMessage(Row, email({ _mailbox: 'Sent', to: [] }));
+    expect(party()).toBe('(no recipient)');
+  });
+
+  it('names the sender of a Sent row that came without its recipients', () => {
+    renderMessage(Row, email({ _mailbox: 'Sent', to: undefined }));
+    expect(party()).toBe('Rare');
+  });
+
   it('names the recipient of a draft, and says when it has none yet', () => {
     renderMessage(Row, email({ _mailbox: 'Drafts' }));
     expect(party()).toBe('To: Padme Amidala');
