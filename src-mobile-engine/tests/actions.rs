@@ -985,6 +985,12 @@ fn apply_refuses_bad_params() {
 #[test]
 #[cfg_attr(windows, ignore = "the engine does not ship on Windows; NTFS commit cost is not the phone's")]
 fn apply_returns_fast_while_sync_writes() {
+    // Each apply may wait behind one 200-row batch (Windows p99 7 to 8.5 ms, the mini 1 to 3 ms).
+    assert_taps_fast(Duration::from_millis(15), 400, taps_beside_sync);
+}
+
+/// One run of it: the latencies of `apply`, sorted, and of the plain writes taken in turn.
+fn taps_beside_sync() -> (Vec<Duration>, Vec<Duration>) {
     let server = MockImap::start(scenario(&[1]));
     let f = setup(&server);
     f.sync(None);
@@ -1049,9 +1055,8 @@ fn apply_returns_fast_while_sync_writes() {
         lat[lat.len() / 2]
     );
     assert!(totals.len() >= 4, "applies did not overlap the batch commits: totals {totals:?}");
-    // Each apply may wait behind one 200-row batch (Windows p99 7 to 8.5 ms, the mini 1 to 3 ms).
-    assert_taps_fast(&lat, plain, Duration::from_millis(15));
     assert_eq!(f.page("INBOX")["total"], 5_001);
+    (lat, plain)
 }
 
 /// What the host makes of the design without the engine: a plain SQLite log behind a mutex, one thread
@@ -1105,16 +1110,55 @@ impl Drop for Control {
     }
 }
 
+/// `measure` within the bound ([`taps_fast`]) in one of three runs: a burst of other work on the
+/// machine slows a run, a slow engine every run. When all three are over it, the host is asked alone,
+/// after each run, with the engine at rest, so nothing the engine does can speak for it. One that
+/// was quiet (p99 under 10 ms and none at 50 ms: at most 7 and 9.4 ms measured) has no excuse to give,
+/// and the test fails, as it does for an apply made 90 ms slower. One busy every time can judge
+/// nobody, and says so: with 8 spinning processes and a disk writer on 16 cores the plain writes
+/// alone stalled for 150 ms to 1.3 s in every run.
+fn assert_taps_fast(p99_bound: Duration, rows: i64, measure: impl Fn() -> (Vec<Duration>, Vec<Duration>)) {
+    let mut over = Vec::new();
+    let mut quiet = false;
+    for _ in 0..3 {
+        let (lat, plain) = measure();
+        match taps_fast(&lat, plain, p99_bound) {
+            Ok(()) => return,
+            Err(why) => over.push(why),
+        }
+        let control = Control::start(rows);
+        // Long enough to meet the stalls a busy disk has a few of a second.
+        let (from, mut alone) = (Instant::now(), Vec::new());
+        while from.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(1));
+            alone.push(control.write());
+        }
+        alone.sort();
+        let (p99, max) = (alone[alone.len() * 99 / 100], alone[alone.len() - 1]);
+        eprintln!("the host alone: p99 {p99:?}, max {max:?}");
+        quiet |= p99 < Duration::from_millis(10) && max < Duration::from_millis(50);
+    }
+    assert!(!quiet, "slow in every run: {over:#?}");
+    eprintln!("not judged, the host was too busy in every run: {over:#?}");
+}
+
 /// The bound on `apply` latencies (sorted) measured beside a writer: p99 under `p99_bound` (what
 /// the writer's design lets an apply wait), at most 0.1% of the samples (at least 3) at 20 ms or
-/// more, none at 150 ms; each over twice what `plain` writes took beside it ([`Control`]: under a
-/// millisecond on an idle host). However busy the host, p99 stays under 100 ms, where a tap no
-/// longer feels instant, and none takes a second. A lock or transaction the writer held across its work would slow
-/// every apply that meets it: hundreds of samples and a high p99. What the count and the cap allow
-/// is the file system's own write latency, with no lock waited on: on Windows (NTFS) an apply's
-/// COMMIT, its WAL append, now and then took 27 to 50 ms with BEGIN at 0 ms and no checkpoint
-/// running (measured with every phase timed: about three such samples in 37,000 applies a run).
-fn assert_taps_fast(lat: &[Duration], mut plain: Vec<Duration>, p99_bound: Duration) {
+/// more, none at 150 ms; each over twice what `plain` writes took beside it ([`Control`]). A lock or
+/// transaction the writer held across its work would slow every apply that meets it: hundreds of
+/// samples and a high p99.
+///
+/// The plain writes share the disk and the cores with the engine, so a slow engine slows them too:
+/// what they excuse is capped, at 25 ms of p99, 150 ms of the slowest and 2% of the samples. Fourteen
+/// runs on a quiet 16-core Studio VM gave a p99 of 3.4 to 5.6 ms beside sync (plain 4.0 to 6.0) and
+/// of 0.2 to 0.6 ms beside the downloader (plain 0.4 to 0.6), the slowest at 73 ms: 30 and 40 ms
+/// at most leave a real run five times its p99, and a p99 of 90 ms never passes.
+///
+/// What the count allows is the file system's own write latency, with no lock waited on: on Windows
+/// (NTFS) an apply's COMMIT, its WAL append, now and then took 27 to 50 ms with BEGIN at 0 ms and no
+/// checkpoint running (measured with every phase timed: about three such samples in 37,000 applies a
+/// run).
+fn taps_fast(lat: &[Duration], mut plain: Vec<Duration>, p99_bound: Duration) -> Result<(), String> {
     plain.sort();
     let of = |l: &[Duration]| {
         let slow = l.iter().filter(|d| **d >= Duration::from_millis(20)).count();
@@ -1123,10 +1167,29 @@ fn assert_taps_fast(lat: &[Duration], mut plain: Vec<Duration>, p99_bound: Durat
     let (apply, host) = (of(lat), of(&plain));
     let all = format!("{} applies {apply:?}, plain writes {host:?} (p99, max, 20 ms or more)", lat.len());
     eprintln!("{all}");
-    assert!(apply.0 < p99_bound + 2 * host.0, "p99 over {p99_bound:?}: {all}");
-    assert!(apply.2 <= (lat.len() / 1000).max(3) + 2 * host.2, "too many slow ones: {all}");
-    assert!(apply.1 < Duration::from_millis(150) + 2 * host.1, "one took too long: {all}");
-    assert!(apply.0 < Duration::from_millis(100) && apply.1 < Duration::from_secs(1), "over the ceiling: {all}");
+    let check = |ok: bool, what: &str| if ok { Ok(()) } else { Err(format!("{what}: {all}")) };
+    let ms = Duration::from_millis;
+    check(apply.0 < p99_bound + (2 * host.0).min(ms(25)), &format!("p99 over {p99_bound:?}"))?;
+    check(apply.2 <= (lat.len() / 1000).max(3) + (2 * host.2).min(lat.len() / 50), "too many slow ones")?;
+    check(apply.1 < ms(150) + (2 * host.1).min(ms(150)), "one took too long")
+}
+
+/// `n` samples, sorted: `slow` of them took `ms`, the rest half a millisecond.
+fn samples(n: usize, slow: usize, ms: u64) -> Vec<Duration> {
+    (0..n).map(|i| if i < n - slow { Duration::from_micros(500) } else { Duration::from_millis(ms) }).collect()
+}
+
+/// What the bound lets through. A lock held too long slows the host's own plain writes as well (one
+/// disk, the same cores), so what they took may excuse only so much.
+#[test]
+fn the_tap_bound_tells_a_slow_engine_from_a_busy_host() {
+    let judge = |apply: (usize, u64), host: (usize, u64)| taps_fast(&samples(2_000, apply.0, apply.1), samples(2_000, host.0, host.1), Duration::from_millis(5)).is_ok();
+    assert!(judge((3, 30), (0, 0)), "a quiet host, the file system's few outliers");
+    assert!(!judge((60, 90), (0, 0)), "a quiet host, p99 90 ms");
+    assert!(!judge((60, 90), (60, 45)), "p99 90 ms beside plain writes at 45 ms");
+    assert!(!judge((60, 90), (60, 400)), "p99 90 ms, whatever the plain writes took");
+    assert!(judge((30, 25), (30, 22)), "a busy host slows both a little");
+    assert!(!judge((1, 900), (1, 400)), "one tap of 900 ms");
 }
 
 /// The amplified variant against the foreground downloader (`offline.rs`): with the app in front
@@ -1136,6 +1199,11 @@ fn assert_taps_fast(lat: &[Duration], mut plain: Vec<Duration>, p99_bound: Durat
 /// file system's own outliers): the apply writes no search index, and no commit checkpoints.
 #[test]
 fn apply_returns_fast_while_the_foreground_downloader_writes() {
+    // One short transaction per body: an apply waits for no batch (p99 1.3 ms Windows, 0.4 ms mini).
+    assert_taps_fast(Duration::from_millis(5), 50, taps_beside_the_downloader);
+}
+
+fn taps_beside_the_downloader() -> (Vec<Duration>, Vec<Duration>) {
     let server = MockImap::start(scenario(&[1]));
     let f = setup(&server);
     f.sync(None);
@@ -1197,9 +1265,8 @@ fn apply_returns_fast_while_the_foreground_downloader_writes() {
         lat[lat.len() / 2]
     );
     assert!(seen.len() >= 20, "applies did not overlap the body writes: {} distinct counts", seen.len());
-    // One short transaction per body: an apply waits for no batch (p99 1.3 ms Windows, 0.4 ms mini).
-    assert_taps_fast(&lat, plain, Duration::from_millis(5));
     assert_eq!(bodies(), 601, "the downloader did not finish the window");
+    (lat, plain)
 }
 
 /// `mobile.db-wal` stays bounded while the foreground downloader writes a window larger than the
