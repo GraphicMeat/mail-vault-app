@@ -234,6 +234,35 @@ describe('complete draft revisions at the actual component boundary', () => {
   });
 });
 
+// The bubble keeps the words in the session; the vault's draft has to get them too, though the window is gone.
+describe('minimizing right after typing', () => {
+  function Bubble({ states }) {
+    const [open, setOpen] = React.useState(true);
+    return open ? <ComposeModal {...props} initialData={seed} onSaveState={data => states.push(data)} onMinimize={() => setOpen(false)} /> : null;
+  }
+  const minimize = async () => { await act(async () => { fireEvent.click(screen.getByTestId('compose-minimize')); }); };
+  it('saves words typed less than a pause ago', async () => {
+    const states = [];
+    render(<Bubble states={states} />); await tick();
+    fireEvent.change(screen.getByTestId('editor-stub'), { target: { value: '<p>last words</p>' } });
+    await minimize(); await pass(1000);
+    expect(screen.queryByTestId('editor-stub')).toBeNull();
+    expect(saveLocalDraft.mock.calls.at(-1)[0].payload.html).toBe('<p>last words</p>');
+    expect(saveLocalDraft).toHaveBeenCalledTimes(2);
+    expect(states.at(-1)).toMatchObject({ body: '<p>last words</p>', _draftRevision: 2, _draftAcceptedRevision: 2 });
+  });
+  it('closes at once and records a save that ends later', async () => {
+    const save = deferred(); saveLocalDraft.mockReturnValueOnce(save.promise);
+    const states = [];
+    render(<Bubble states={states} />); await tick();
+    await minimize();
+    expect(screen.queryByTestId('editor-stub')).toBeNull();
+    expect(states.at(-1)).toMatchObject({ _draftRevision: 1, _draftAcceptedRevision: 0 });
+    await act(async () => { save.resolve(accepted(saveLocalDraft.mock.calls[0][0])); });
+    expect(states.at(-1)).toMatchObject({ _draftRevision: 1, _draftAcceptedRevision: 1, _draftUid: 42 });
+  });
+});
+
 describe('revision recovery at the actual component boundary', () => {
   it('separates newer issued content from an older accepted save reply', async () => {
     const first = deferred(); const second = deferred();

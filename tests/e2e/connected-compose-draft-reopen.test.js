@@ -234,6 +234,19 @@ describe('Connected Compose Draft Reopen — a draft row goes back into compose'
       .toContain('notes.pdf');
   });
 
+  it('saves words typed right before Minimize, though the window is gone', async function () {
+    const SUBJECT = 'Minimized mid-sentence';
+    await closeComposeHard();
+    await openComposeFresh();
+    await setField('compose-subject', SUBJECT);
+    await waitForLocalDraft(account.id, SUBJECT);
+    await typeInBody('typed at the last moment');
+    expect(await clickButtonTitle('Minimize')).toBe(true);
+    const saved = await persistedComposeData(SUBJECT);
+    expect(saved.body).toContain('typed at the last moment');
+    expect(flatten(readDrafts(account.id).find((t) => t.includes(SUBJECT)))).toContain('typed at the last moment');
+  });
+
   it('reopens another account\'s draft as that account', async function () {
     const SUBJECT = 'Written from the other account';
     await orphanedDraft(SUBJECT, {
