@@ -142,6 +142,15 @@ function showNotices(){
 }
 /** Asks the engine to check each folder on screen, under the name its account has for it. */
 const refreshPages=()=>Promise.all(pages.map(p=>rpc('mobile.sync.refresh',{accountId:p.account.id,folder:p.folder})));
+/** What is left to read of a folder read again, down to the last row the list holds of it by now (a
+ *  page may come in meanwhile): how many rows, or 0. */
+function short(p){
+  const held=pages.find(q=>q.account.id===p.account.id&&q.folder===p.folder)?.rows.filter(r=>!r.draftId)||[];
+  const last=held.at(-1),end=p.rows.at(-1);
+  if(!p.cursor||!last||!end||end.dateMs<last.dateMs||(end.dateMs===last.dateMs&&end.uid<=last.uid))return 0;
+  // Past as many rows as before (new mail came), a few at a time: a page would add its whole length.
+  return Math.max(10,held.length-p.rows.length);
+}
 /** Reads the next page of each folder, or the `first`: of `from`, which is the list once it is read.
  *  Until then, and when it cannot be read, the list stays what it was. */
 async function loadMore(first=false,from=pages){
@@ -151,14 +160,19 @@ async function loadMore(first=false,from=pages){
   try {
     const archived=loadArchived(from.map(p=>[p.account.id,p.folder]));
     const drafts=first?await draftRows(from):()=>[];
-    const next=await Promise.all(from.map(async p=>{
-      if(!first&&!p.cursor)return p;
-      const mine=drafts(p);
-      const result=await rpc('mobile.messages.page',{accountId:p.account.id,folder:p.folder,cursor:p.cursor,limit:100});
-      return {...p,total:result.total+(first?mine.length:p.drafts),drafts:first?mine.length:p.drafts,synced:result.synced,older:result.older||0,cursor:result.nextCursor,rows:[...p.rows,...mine,...result.rows.map(row=>header(row,p.account,p.folder))]};
-    }));
+    const read=async(p,mine,limit=100)=>{
+      const result=await rpc('mobile.messages.page',{accountId:p.account.id,folder:p.folder,cursor:p.cursor,limit});
+      const written=mine?mine.length:p.drafts;
+      return {...p,total:result.total+written,drafts:written,synced:result.synced,older:result.older||0,cursor:result.nextCursor,rows:[...p.rows,...(mine||[]),...result.rows.map(row=>header(row,p.account,p.folder))]};
+    };
+    let next=await Promise.all(from.map(p=>first?read(p,drafts(p)):p.cursor?read(p):p));
     await archived;
     if(token!==navigation)return;
+    // Read again, a list keeps every page it had.
+    while(first&&next.some(short)){
+      next=await Promise.all(next.map(p=>{const left=short(p);return left?read(p,null,left):p}));
+      if(token!==navigation)return;
+    }
     // The list was read again meanwhile: this page followed the old one.
     if(!first&&shown!==pages)return set({loadingMore:false});
     pages=next;
