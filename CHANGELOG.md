@@ -401,6 +401,9 @@
 - Fixed: while All Inboxes was loading or refreshing, the MailVault onboarding row could show for a moment under the last email loaded so far, then move to its place. It now waits until the list is there.
 - Fixed: words typed right before a compose window was minimized reached the saved draft only once its bubble was opened again. They are saved at once now.
 - Fixed: an open email could turn blank when its content was replaced while it was on screen.
+- Fixed: switching an open email between light and dark twice in quick succession could leave it blank or in the wrong one.
+- Fixed: typing in an account's Group field and then clicking the X on its group made an empty group of what was typed, and the X did nothing.
+- Fixed: at the narrowest window width on macOS, the window's buttons covered the menu and back buttons of the toolbar.
 - Fixed: what you type in a new email stays in the field you are in. A reply took the cursor to its text while it opened, a dialog that closed or a picture still being added could take it from another field.
 
 ## [2.28.1] - 2026-12-21
