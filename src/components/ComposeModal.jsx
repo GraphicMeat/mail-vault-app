@@ -1091,7 +1091,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
             sibling of the complete working surface, not only its editor. */}
         {/* A detached window has no native title bar: this header moves it and
             makes room for the macOS traffic lights (window-frame.css). */}
-        <div {...(detached ? { 'data-tauri-drag-region': true, 'data-window-titlebar': true } : {})}
+        <div {...(detached ? { 'data-tauri-drag-region': true, 'data-window-titlebar': true } : { 'data-window-corner': true })}
           className="flex items-center justify-between px-4 py-3 border-b border-mail-border shrink-0">
           <h2 id={titleId} className="font-semibold text-mail-text">{getTitle()}</h2>
           <div className="flex items-center gap-1">

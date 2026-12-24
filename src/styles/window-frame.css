@@ -1,16 +1,23 @@
 /* Every app window draws into its own title bar (see main.jsx).
    macOS: titleBarStyle Overlay, trafficLightPosition x 16 / y 30 (tauri.conf.json).
    AppKit keeps the buttons 9px above that y, so they span x 16-76, y 21-35:
-   centred on the sidebar's 56px top row.
+   centred on the sidebar's 56px top row. --lights-w and --lights-row are the room they take: a row
+   that runs into the window's top-left corner starts after the first and is as tall as the second.
    Windows: decorations off, WindowCaption draws a 32px strip with the buttons. */
 
+html.platform-mac.tauri-window { --lights-w: 88px; --lights-row: 56px; }
 html.platform-mac.main-window .sidebar-header,
-html.platform-mac.main-window [data-sidebar-density="compact"] .sidebar-header { min-height: 56px; padding-left: 88px; }
+html.platform-mac.main-window [data-sidebar-density="compact"] .sidebar-header,
+/* The narrowest window (600px) has no sidebar: the compact toolbar is the top row. */
+html.platform-mac.main-window .compact-actions,
+/* The attachment preview fills the window at any width (AttachmentPreviewDialog.jsx). */
+html.platform-mac.tauri-window .attachment-preview-header { min-height: var(--lights-row); padding-left: var(--lights-w); }
+/* Compose and Settings fill the main window only while it is narrow (responsive.css). Their own
+   header rules are longer than this one. */
+html.platform-mac.main-window[data-compact-workspace] [data-window-corner] { min-height: var(--lights-row); padding-left: var(--lights-w) !important; }
 html.platform-mac.main-window .sidebar-brand { display: none; }
 html.platform-mac.main-window .sidebar-header-tools { flex: 1; }
 html.platform-mac.main-window .sidebar-collapse-toggle { order: -1; margin-right: auto; }
-/* The narrowest window (600px) has no sidebar: the compact toolbar is the top row. */
-html.platform-mac.main-window .compact-actions { min-height: 56px; padding-left: 88px; }
 /* The collapsed rail widens to hold the lights, which sit above its first button. */
 html.platform-mac.main-window .sidebar-collapsed-rail { width: 92px; }
 html.platform-mac.main-window .sidebar-rail-header { padding-top: 40px; }
@@ -37,12 +44,10 @@ html.platform-win .onboarding-page { height: calc(100dvh - var(--window-caption-
 /* Pop-out windows (compose, settings, original, export; app_windows.rs) have no
    native title bar either. macOS: the lights sit at x 16-76 over the header
    marked data-window-titlebar, at a y per window. Windows: WindowCaption, as above. */
-html.platform-mac.tauri-window:not(.main-window) [data-window-titlebar] { padding-left: 88px; }
+html.platform-mac.tauri-window:not(.main-window) [data-window-titlebar] { padding-left: var(--lights-w); }
 html.platform-win body[data-auxiliary-window="settings"] .fixed:has(.settings-window) { top: var(--window-caption-h); }
 html.platform-win body[data-auxiliary-window="settings"] .settings-window { height: calc(100dvh - var(--window-caption-h)); }
 html.platform-win .compose-bridge-error { top: calc(var(--window-caption-h) + 8px); }
 
-/* The attachment preview fills the window (AttachmentPreviewDialog.jsx): its header clears the
-   macOS lights and centres them in a 56px row; on Windows it starts below WindowCaption. */
-html.platform-mac.tauri-window .attachment-preview-header { padding-left: 88px; min-height: 56px; }
+/* On Windows the attachment preview starts below WindowCaption. */
 html.platform-win .attachment-preview-overlay { top: var(--window-caption-h); }

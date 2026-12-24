@@ -31,7 +31,8 @@ try {
             handler: (html) =>
               html.replace(
                 '</body>',
-                '<script type="module">window.loadSettingsStore = () => import("/src/stores/settingsStore.js");</script></body>',
+                '<script type="module">window.loadSettingsStore = () => import("/src/stores/settingsStore.js");' +
+                  'window.loadStore = { focus: () => import("/src/stores/focusStore.js"), mail: () => import("/src/stores/mailStore.js"), view: () => import("/src/stores/viewStore.js") };</script></body>',
               ),
           },
         },
@@ -151,6 +152,93 @@ try {
     assert.equal(mac.middle, 28, 'the compact toolbar is centred on the macOS window buttons');
     const plain = await corner(false);
     assert.ok(plain.left < 20, `an inset of ${plain.left} where nothing floats over the page`);
+
+    // Every other screen that can fill the narrowest window: no text and no control under the buttons.
+    await page.setViewportSize({ width: 600, height: 600 });
+    const underButtons = (mac = true) => page.evaluate(async (on) => {
+      document.documentElement.classList.toggle('platform-mac', on);
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const lights = { left: 16, right: 76, top: 21, bottom: 35 };
+      const found = [];
+      const look = (el, name, rects) => {
+        for (const r of rects) {
+          const [left, right] = [Math.max(r.left, lights.left), Math.min(r.right, lights.right)];
+          const [top, bottom] = [Math.max(r.top, lights.top), Math.min(r.bottom, lights.bottom)];
+          if (left >= right || top >= bottom) continue;
+          // A screen in front covers what is under it.
+          if (el.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))) found.push(name);
+        }
+      };
+      for (const el of document.querySelectorAll('button, input, select, a[href], [role="button"]'))
+        look(el, el.getAttribute('aria-label') || el.innerText || el.tagName, [el.getBoundingClientRect()]);
+      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) {
+        if (!walk.currentNode.data.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(walk.currentNode);
+        look(walk.currentNode.parentElement, walk.currentNode.data.trim(), range.getClientRects());
+      }
+      return [...new Set(found)];
+    }, mac);
+    // Each problem is collected, so one run names them all.
+    const covered = [];
+    const clear = async (name) => {
+      // A dialog opens a little smaller than it ends.
+      await page.waitForTimeout(400);
+      const names = await underButtons();
+      if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `corner-${name.replaceAll(' ', '-')}.png`) });
+      if (names.length) covered.push(`${name}: ${names.join(', ')}`);
+      console.log(`Window buttons, ${name}: ${names.length ? names.join(', ') : 'clear'}`);
+    };
+    const toolbar = page.locator('.compact-actions');
+    await clear('open mail');
+    await toolbar.locator('[data-nav-back]').click();
+    await artwork.waitFor();
+    await clear('mail list');
+    await toolbar.locator('[aria-haspopup=dialog]').click();
+    await page.locator('.compact-drawer .sidebar-header').waitFor();
+    await clear('folder drawer');
+    await page.keyboard.press('Escape');
+    await page.locator('.compact-drawer').waitFor({ state: 'hidden' });
+    await page.locator('.compact-compose').click();
+    await page.getByTestId('compose-subject').waitFor();
+    await clear('compose');
+    // The check sees what it is for: without the class the title is where the buttons would be.
+    assert.deepEqual(await underButtons(false), ['New Message']);
+    await page.getByTestId('compose-content').getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByTestId('compose-subject').waitFor({ state: 'hidden' });
+    if (!process.env.MV_DESKTOP_DIST) {
+      const set = (store, state) => page.evaluate(async ([name, next]) => {
+        const loaded = name === 'settings' ? await window.loadSettingsStore() : await window.loadStore[name]();
+        loaded[`use${name[0].toUpperCase()}${name.slice(1)}Store`].setState(next);
+      }, [store, state]);
+      // Settings opens in the page only for WebDriver; on macOS it has a window of its own.
+      await page.evaluate(() => { window.__WEBDRIVER__ = true; });
+      await toolbar.getByRole('button', { name: /settings/i }).click();
+      const settings = page.getByTestId('settings-page');
+      await settings.waitFor();
+      await clear('settings');
+      await set('view', { views: [{ id: 'v1', name: 'Invoices', def: {} }] });
+      await set('mail', { settingsRequest: { tab: 'views' } });
+      await page.getByTestId('views-row-v1').click();
+      await page.getByTestId('view-sender').waitFor();
+      await clear('view editor');
+      await settings.getByRole('button', { name: 'Close', exact: true }).first().click();
+      await settings.waitFor({ state: 'hidden' });
+      await page.evaluate(async () => { (await window.loadStore.focus()).useFocusStore.getState().start(25); });
+      await page.getByTestId('focus-lock').waitFor();
+      await clear('focus lock');
+      await set('focus', { endsAt: null });
+      await page.getByTestId('focus-lock').waitFor({ state: 'hidden' });
+      // Last: it takes the accounts away, which is what gives the tour its Back.
+      await set('mail', { accounts: [] });
+      await page.getByTestId('welcome-screen').waitFor();
+      await clear('no accounts');
+      await set('settings', { onboardingComplete: false, onboardingSkippedAt: 'account' });
+      await page.getByTestId('onboarding-back').waitFor();
+      await clear('onboarding');
+    }
+    assert.deepEqual(covered, [], 'text or controls under the macOS window buttons');
 
     assert.deepEqual(errors, []);
     console.log(

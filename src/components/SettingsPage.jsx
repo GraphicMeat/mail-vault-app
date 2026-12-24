@@ -468,7 +468,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
       <DesktopViewEnv>
         {/* Sidebar */}
         <div className="settings-sidebar" data-home={home || undefined}>
-          <div {...titlebar} data-window-titlebar={windowed || undefined} className="settings-sidebar-heading">
+          <div {...titlebar} data-window-titlebar={windowed || undefined} data-window-corner={windowed ? undefined : true} className="settings-sidebar-heading">
             <h2 id={titleId} className="text-lg font-semibold text-mail-text">{t('settingsPage.settings')}</h2>
             {home && closeButton}
           </div>
@@ -493,7 +493,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
         {/* Content */}
         {!home && <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
           {/* Header */}
-          <div {...titlebar} className="settings-header">
+          <div {...titlebar} data-window-corner={windowed ? undefined : true} className="settings-header">
             <div className="settings-header-context flex items-center gap-3 min-w-0">
               {backButton}
               <div className="settings-header-title min-w-0"><h3 className="text-lg font-semibold text-mail-text truncate">
