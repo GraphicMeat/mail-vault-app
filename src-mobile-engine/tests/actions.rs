@@ -1234,7 +1234,8 @@ fn taps_beside_the_downloader() -> (Vec<Duration>, Vec<Duration>) {
     let control = Control::start(50);
     f.engine.rpc("mobile.app.state", json!({ "foreground": true })).unwrap();
     // The downloader is under way.
-    let deadline = Instant::now() + WAIT;
+    // Twice as long as elsewhere: a slow CI host had stored 592 of the 601 bodies after 60 s.
+    let deadline = Instant::now() + WAIT * 2;
     while bodies() == 0 {
         assert!(Instant::now() < deadline, "the foreground downloader never stored a body");
         std::thread::sleep(Duration::from_millis(5));
