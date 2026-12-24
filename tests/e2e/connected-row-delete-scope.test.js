@@ -120,9 +120,9 @@ describe('Row menu delete scope', function () {
     // Singular or plural depending on what this row covers — the first row is
     // a thread in these fixtures, so it speaks for every message in it. Which
     // form goes with which count is pinned in custodyCopy's unit tests; what
-    // matters here is that the dialog is about the whole row and says nothing
-    // survives.
-    expect(dialog.body).toMatch(/^(This email|These \d+ emails) will be gone\./m);
+    // matters here is that the dialog is about the whole row and says which
+    // copies go: every one that can be proved to be the same email.
+    expect(dialog.body).toMatch(/^(This email will be gone, with every copy of it|These \d+ emails will be gone, with every copy of them) that can be proved\./m);
     expect(dialog.body).toContain('cannot be undone');
 
     expect(await clickDialogButton('Cancel')).toBe(true);
