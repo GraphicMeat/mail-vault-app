@@ -250,7 +250,7 @@ fn sort_key(row: &Value, uid: u32) -> i64 {
 /// A legacy row's JSON as every other writer stores it: naming its message
 /// (`row_identity::stored_fields`). The import runs on its own thread, and the
 /// row-identity walk may already have passed the still empty table and marked
-/// it done, so nothing names these rows later.
+/// it done.
 fn stored_json(row: &Value, account: &str, mailbox: &str, uid: u32) -> Result<String, String> {
     let mut row = row.clone();
     crate::row_identity::stored_fields(&mut row, account, mailbox);

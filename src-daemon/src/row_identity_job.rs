@@ -10,7 +10,10 @@
 //! the same transaction), takes the store's lock for that one unit only,
 //! waits for a quiet UI before each unit (`search_index::yield_to_foreground`)
 //! and sleeps a little between units. A restart resumes at the last committed
-//! cursor; a table walked to its end is marked done and never walked again.
+//! cursor; a table walked to its end is marked done and never walked again. A
+//! custody table marked by an earlier build is walked once more: that mark could
+//! be set before the legacy import had filled the table
+//! (`migrate::DONE_AFTER_IMPORT`).
 //! No reader waits on it: rows are stamped at read time whatever is stored.
 use crate::state::DaemonState;
 use mailvault_core::row_identity::migrate::{self, Table};
@@ -182,6 +185,25 @@ mod tests {
         let totals = run_until_done(&s, false, || {}, |_| {});
         assert_eq!(totals[0], (Table::HeaderCache, 100), "the second start does only what is left");
         assert_eq!(header(&s, 250)["accountId"], "a");
+    }
+
+    /// Records an earlier build imported after it had marked the tables done.
+    #[test]
+    fn a_start_names_records_left_behind_an_earlier_builds_done_mark_and_the_next_does_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let s = DaemonState::for_test(d.path().to_path_buf(), d.path().to_path_buf(), true);
+        crate::custody::with_conn(&s, |c| {
+            mailvault_core::custody::db::meta_set(c, Table::HeaderCache.cursor_key(), "done")?;
+            mailvault_core::custody::db::meta_set(c, Table::VaultEntries.cursor_key(), "done")
+        })
+        .unwrap();
+        seed(&s, 250);
+        let mut yields = 0;
+        let totals = run_until_done(&s, false, || yields += 1, |_| {});
+        assert_eq!(totals[..2], [(Table::HeaderCache, 250), (Table::VaultEntries, 250)]);
+        assert!(yields >= 4, "yielded to the UI before every unit, got {yields}");
+        assert_eq!(header(&s, 250)["accountId"], "a");
+        assert_eq!(run_until_done(&s, false, || {}, |_| {})[..2], [(Table::HeaderCache, 0), (Table::VaultEntries, 0)]);
     }
 
     /// The index opens only once the app configures it, after this job has

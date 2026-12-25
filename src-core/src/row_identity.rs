@@ -162,7 +162,7 @@ pub fn is_complete(row: &Value) -> bool {
 
 /// The stored-row convergence: one table at a time, one unit at a time.
 ///
-/// Each unit is ONE `UPDATE` (a `json_set` over at most `UNIT_ROWS` rows past
+/// Each unit is ONE `UPDATE` (over at most `UNIT_ROWS` rows past
 /// the table's cursor) in its own short `BEGIN IMMEDIATE` transaction, with
 /// the cursor written in the same transaction, so a concurrent writer never
 /// has its row overwritten with stale JSON and a restart resumes where the
@@ -172,8 +172,13 @@ pub mod migrate {
     use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
     pub const UNIT_ROWS: i64 = 200;
-    /// The cursor value once a table has been walked to its end.
+    /// The cursor value once the index has been walked to its end.
     pub const DONE: &str = "done";
+    /// The same for the custody tables. Not `DONE`: earlier builds could write
+    /// that over a table the legacy import had yet to fill, and imported the
+    /// records without their names. `cursor` reads any other text as the
+    /// start, so a table with the old mark is walked once more.
+    pub const DONE_AFTER_IMPORT: &str = "done.2";
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Table {
@@ -197,32 +202,23 @@ pub mod migrate {
                 Table::IndexMessages => crate::search_index::db::ROW_IDENTITY_CURSOR,
             }
         }
-        fn update(self) -> &'static str {
-            // Only valid JSON objects missing one of the fields: a malformed row
-            // is skipped (never aborts the unit), a converged one is not rewritten.
-            // A row naming its Message-ID in the snake spelling keeps that one key
-            // (the second path/value pair then rewrites `uid` with itself), so no
-            // reader gets the field twice (`stored_fields`).
+        fn done(self) -> &'static str {
             match self {
-                Table::HeaderCache => "UPDATE header_cache SET header_json = json_set(header_json, '$.accountId', account_id, '$.mailbox', mailbox_path, '$.uid', uid, \
-                    CASE WHEN json_type(header_json, '$.message_id') IS NULL THEN '$.messageId' ELSE '$.uid' END, \
-                    CASE WHEN json_type(header_json, '$.message_id') IS NULL THEN json_extract(header_json, '$.messageId') ELSE uid END) \
-                    WHERE rowid BETWEEN ?1 AND ?2 AND json_valid(header_json) AND json_type(header_json) = 'object' \
-                    AND (json_type(header_json, '$.accountId') IS NULL OR json_type(header_json, '$.mailbox') IS NULL OR json_type(header_json, '$.uid') IS NULL \
-                    OR (json_type(header_json, '$.messageId') IS NULL AND json_type(header_json, '$.message_id') IS NULL))",
-                Table::VaultEntries => "UPDATE vault_entries SET entry_json = json_set(entry_json, '$.accountId', account_id, '$.mailbox', mailbox_path, '$.uid', uid, \
-                    CASE WHEN json_type(entry_json, '$.message_id') IS NULL THEN '$.messageId' ELSE '$.uid' END, \
-                    CASE WHEN json_type(entry_json, '$.message_id') IS NULL THEN json_extract(entry_json, '$.messageId') ELSE uid END) \
-                    WHERE rowid BETWEEN ?1 AND ?2 AND json_valid(entry_json) AND json_type(entry_json) = 'object' \
-                    AND (json_type(entry_json, '$.accountId') IS NULL OR json_type(entry_json, '$.mailbox') IS NULL OR json_type(entry_json, '$.uid') IS NULL \
-                    OR (json_type(entry_json, '$.messageId') IS NULL AND json_type(entry_json, '$.message_id') IS NULL))",
+                Table::HeaderCache | Table::VaultEntries => DONE_AFTER_IMPORT,
+                Table::IndexMessages => DONE,
+            }
+        }
+        fn update(self) -> String {
+            match self {
+                Table::HeaderCache => custody_update("header_cache", "header_json"),
+                Table::VaultEntries => custody_update("vault_entries", "entry_json"),
                 // The folder is the vault dir's mailbox, known only at read time.
                 Table::IndexMessages => "UPDATE messages SET row_json = json_set(row_json, '$.accountId', account_id, '$.uid', uid, \
                     CASE WHEN json_type(row_json, '$.message_id') IS NULL THEN '$.messageId' ELSE '$.uid' END, \
                     CASE WHEN json_type(row_json, '$.message_id') IS NULL THEN COALESCE(json_extract(row_json, '$.messageId'), message_id) ELSE uid END) \
                     WHERE id BETWEEN ?1 AND ?2 AND json_valid(row_json) AND json_type(row_json) = 'object' \
                     AND (json_type(row_json, '$.accountId') IS NULL OR json_type(row_json, '$.uid') IS NULL \
-                    OR (json_type(row_json, '$.messageId') IS NULL AND json_type(row_json, '$.message_id') IS NULL))",
+                    OR (json_type(row_json, '$.messageId') IS NULL AND json_type(row_json, '$.message_id') IS NULL))".into(),
             }
         }
         fn next_bound(self) -> &'static str {
@@ -234,12 +230,35 @@ pub mod migrate {
         }
     }
 
+    /// Names the custody rows of a unit that miss a field, from the key they
+    /// are stored under. `json_insert` only adds: a name a row has is kept. A
+    /// malformed row is skipped (never aborts the unit), a converged one is
+    /// not rewritten, and one whose own names say another message than its key
+    /// is left as it is. A row naming its Message-ID in the snake spelling
+    /// keeps that one key (the last pair then adds a `uid` that is there), so
+    /// no reader gets the field twice (`stored_fields`).
+    fn custody_update(table: &str, json: &str) -> String {
+        format!(
+            "UPDATE {table} SET {json} = json_insert({json}, '$.accountId', account_id, '$.mailbox', mailbox_path, '$.uid', uid, \
+             CASE WHEN json_type({json}, '$.message_id') IS NULL THEN '$.messageId' ELSE '$.uid' END, NULL) \
+             WHERE rowid BETWEEN ?1 AND ?2 AND json_valid({json}) AND json_type({json}) = 'object' \
+             AND (json_type({json}, '$.accountId') IS NULL OR json_type({json}, '$.mailbox') IS NULL OR json_type({json}, '$.uid') IS NULL \
+             OR (json_type({json}, '$.messageId') IS NULL AND json_type({json}, '$.message_id') IS NULL)) \
+             AND COALESCE(json_extract({json}, '$.accountId'), account_id) = account_id \
+             AND COALESCE(json_extract({json}, '$._accountId'), account_id) = account_id \
+             AND COALESCE(json_extract({json}, '$.mailbox'), mailbox_path) = mailbox_path \
+             AND COALESCE(json_extract({json}, '$._mailbox'), mailbox_path) = mailbox_path \
+             AND COALESCE(json_extract({json}, '$.uid'), uid) = uid"
+        )
+    }
+
     /// Where the table's walk stands: `None` when it is done (or the store
     /// never had the cursor, which a store without the step cannot have).
     pub fn cursor(conn: &Connection, table: Table) -> Result<Option<i64>, String> {
         let value = crate::sqlite_meta::meta_get_checked(conn, table.cursor_key())?;
         Ok(match value.as_deref() {
-            None | Some(DONE) => None,
+            None => None,
+            Some(text) if text == table.done() => None,
             Some(text) => Some(text.parse::<i64>().unwrap_or(0)),
         })
     }
@@ -252,11 +271,11 @@ pub mod migrate {
         let Some(from) = cursor(&tx, table)? else { return Ok(None) };
         let upto: Option<i64> = tx.query_row(table.next_bound(), params![from, UNIT_ROWS], |r| r.get(0)).optional().map_err(err)?.flatten();
         let Some(upto) = upto else {
-            crate::sqlite_meta::meta_set(&tx, table.cursor_key(), DONE)?;
+            crate::sqlite_meta::meta_set(&tx, table.cursor_key(), table.done())?;
             tx.commit().map_err(err)?;
             return Ok(None);
         };
-        let rewritten = tx.execute(table.update(), params![from + 1, upto]).map_err(err)?;
+        let rewritten = tx.execute(&table.update(), params![from + 1, upto]).map_err(err)?;
         crate::sqlite_meta::meta_set(&tx, table.cursor_key(), &upto.to_string())?;
         tx.commit().map_err(err)?;
         Ok(Some(rewritten))
@@ -498,6 +517,92 @@ mod tests {
             let row = header(&c, 300);
             assert_eq!(row["subject"], "fresh", "the concurrent write survives");
             assert_eq!(row["accountId"], "acc");
+        }
+
+        fn texts(c: &rusqlite::Connection) -> Vec<String> {
+            c.prepare("SELECT header_json FROM header_cache ORDER BY uid").unwrap().query_map([], |r| r.get(0)).unwrap()
+                .chain(c.prepare("SELECT entry_json FROM vault_entries ORDER BY uid").unwrap().query_map([], |r| r.get(0)).unwrap())
+                .map(Result::unwrap).collect()
+        }
+
+        /// Both custody tables walked as a start does: the rows rewritten, and the units it took.
+        fn walk(c: &rusqlite::Connection) -> (usize, usize) {
+            let (mut rows, mut units) = (0, 0);
+            for table in [Table::HeaderCache, Table::VaultEntries] {
+                while let Some(n) = migrate::unit(c, table).unwrap() { rows += n; units += 1; }
+            }
+            (rows, units)
+        }
+
+        /// The mark the builds before this one left on a table walked to its end.
+        fn mark_done_as_before(c: &rusqlite::Connection) {
+            for table in [Table::HeaderCache, Table::VaultEntries] {
+                crate::sqlite_meta::meta_set(c, table.cursor_key(), "done").unwrap();
+            }
+        }
+
+        /// An earlier build could mark the still empty tables done, then import
+        /// the legacy records without their names: nothing named them again.
+        #[test]
+        fn records_imported_after_an_earlier_build_marked_the_tables_done_are_named() {
+            let (tmp, c) = seeded(250);
+            mark_done_as_before(&c);
+            drop(c);
+            let c = custody_db::open(tmp.path()).unwrap();
+            assert_eq!(walk(&c), (500, 4), "every record, in units of 200");
+            for text in texts(&c) {
+                let row: Value = serde_json::from_str(&text).unwrap();
+                assert_eq!(row["accountId"], "acc", "{row}");
+                assert!(row["mailbox"] == "INBOX" || row["mailbox"] == "Archive", "{row}");
+            }
+            // Once: the next start does nothing.
+            let changes = c.total_changes();
+            assert_eq!(walk(&c), (0, 0));
+            assert_eq!(c.total_changes(), changes);
+        }
+
+        #[test]
+        fn a_healthy_vault_is_looked_over_once_and_no_record_is_written() {
+            let (_t, c) = seeded(250);
+            walk(&c);
+            mark_done_as_before(&c);
+            let before = texts(&c);
+            assert_eq!(walk(&c), (0, 4));
+            assert_eq!(texts(&c), before);
+            let changes = c.total_changes();
+            assert_eq!(walk(&c), (0, 0), "and never again");
+            assert_eq!(c.total_changes(), changes, "not even its mark");
+        }
+
+        #[test]
+        fn a_name_a_record_has_is_kept_and_a_record_naming_another_message_is_left_alone() {
+            let (_t, c) = seeded(0);
+            let kept = [
+                (1, r#"{"uid":1,"accountId":"other"}"#),
+                (2, r#"{"uid":2,"_accountId":"other"}"#),
+                (3, r#"{"uid":3,"mailbox":"Sent"}"#),
+                (4, r#"{"uid":4,"_mailbox":"Sent"}"#),
+                (5, r#"{"uid":55}"#),
+            ];
+            for (uid, json) in kept {
+                c.execute("INSERT INTO header_cache VALUES ('acc', 'INBOX', ?1, 0, 0, ?2)", rusqlite::params![uid, json]).unwrap();
+                c.execute("INSERT INTO vault_entries VALUES ('acc', 'INBOX', ?1, ?2)", rusqlite::params![uid, json]).unwrap();
+            }
+            c.execute("INSERT INTO header_cache VALUES ('acc', 'INBOX', 6, 0, 0, ?1)", [r#"{"uid":6,"accountId":"acc","messageId":"<k@k>"}"#]).unwrap();
+            assert_eq!(walk(&c).0, 1);
+            let texts = texts(&c);
+            assert_eq!(texts[..5], kept.map(|(_, json)| json.to_string()));
+            assert_eq!(texts[6..], kept.map(|(_, json)| json.to_string()));
+            assert_eq!(header(&c, 6), serde_json::json!({"uid": 6, "accountId": "acc", "mailbox": "INBOX", "messageId": "<k@k>"}));
+        }
+
+        /// The import never wrote the search index: its walk is not repeated.
+        #[test]
+        fn an_index_marked_done_stays_done() {
+            let tmp = tempfile::tempdir().unwrap();
+            let c = crate::search_index::db::open(tmp.path()).unwrap();
+            crate::sqlite_meta::meta_set(&c, Table::IndexMessages.cursor_key(), "done").unwrap();
+            assert_eq!(migrate::cursor(&c, Table::IndexMessages).unwrap(), None);
         }
 
         #[test]
