@@ -270,20 +270,10 @@ describe('spacers and dividers', () => {
   });
 });
 
-it('leaves Reply to the foldable\'s own strip, folding or unfolding after the reader opened', async () => {
+it('keeps Reply in the bar on a foldable, whose edge strip has it too', async () => {
   bar();
-  expect(shown()).toContain('reply');
   await React.act(async () => document.documentElement.setAttribute('data-fold', 'open'));
-  await waitFor(() => expect(shown()).toEqual(DEFAULT_IDS.filter(id => id !== 'reply')));
-});
-
-it('still lists Reply in the sheet of a foldable, whose strip has it', async () => {
-  document.documentElement.setAttribute('data-fold', 'open');
-  room = 300;
-  bar();
-  expect(shown()).not.toContain('reply');
-  fireEvent.click(more());
-  expect(inSheet().map(row => row.dataset.quickAction).sort()).toEqual([...DEFAULT_IDS].sort());
+  expect(shown()).toEqual(DEFAULT_IDS);
 });
 
 it('rounds the first and last row of a card like the card, so the focus ring follows it', () => {

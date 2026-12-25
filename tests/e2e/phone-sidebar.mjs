@@ -49,6 +49,8 @@ async function checkMoreSheet(page) {
   const bar = page.locator('[data-mail-reader] .email-action-bar');
   await bar.locator('[data-quick-action]').first().waitFor();
   await page.waitForTimeout(100);
+  // Reply stands in the bar on every phone, the foldable's rail having its own as well.
+  assert.ok(await bar.locator('[data-quick-action=reply]').isVisible(), 'No Reply in the reader bar');
   const more = bar.locator('.quick-actions-trigger');
   // A wide bar holds them all and has no "…".
   if (!await more.count()) return assert.ok(page.viewportSize().width > 600, 'No More in the reader');
@@ -526,6 +528,8 @@ async function checkPhone(browser, url, width, height, layout) {
     await drawer.waitFor({ state: 'hidden' });
     await subject.filter({ hasText: /^Archived invoice$/ }).waitFor();
     assert.deepEqual(await subject.allTextContents(), ['Archived invoice']);
+    // Turning read midway changes "Mark read" to a longer word, and with it how many actions fit.
+    await page.evaluate(async () => (await window.loadSettingsStore()).useSettingsStore.setState({ markAsReadMode: 'manual' }));
     await subject.tap();
     await page.waitForFunction(() => !!window.lastBodyRequest);
     const request = await page.evaluate(() => window.lastBodyRequest);

@@ -1,5 +1,4 @@
 import { SheetMessage } from '../../ui/mail/Reader.jsx';
-import { useFoldable } from '../../ui/workspace/useNarrow';
 import React, { memo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useUnsubscribeStore, unsubscribeTarget } from '../../stores/unsubscribeStore';
@@ -86,12 +85,9 @@ export const EmailActionBar = memo(function EmailActionBar({
       .catch(error => useMailStore.setState({ error: t('list.moveFailed', { err: error?.message || error }) })),
   };
 
-  // A foldable's own strip (DuoBar) carries Reply for the open message: the bar leaves it to the sheet.
-  const foldable = useFoldable() && variant !== 'chat' && !preview;
   const shownConfig = withNotSpam(config, facts.inSpam);
   const descriptors = shownConfig.entries.map(entry => ({
     ...describeQuickAction('reader', entry, facts, ctx),
-    ...(foldable && entry.action === 'reply' && { sheetOnly: true }),
     buttonRef: entry.action === 'move' ? moveButtonRef : undefined,
     expanded: entry.action === 'move' ? moveDropdownOpen : undefined,
     onActivate: async (event) => {
