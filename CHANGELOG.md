@@ -22,7 +22,7 @@
 - Fixed: new mail no longer pushes the emails you are reading down the list. When you have scrolled down, the rows stay where they are; at the top, new mail appears on top as before. The same holds in the Explorer, and while you drag the scrollbar.
 - Fixed: a folder shown together with its subfolders stopped at the newest 200 emails of each, and each new email took the oldest one off the list. Scrolling now loads the rest, and a check for new mail keeps what was loaded.
 - Fixed: in a folder shown together with its subfolders, two emails with the same number in two folders could act as one: the menu opened on both rows, the keyboard stopped at the first of them in the list by sender, and one kept only in the vault was missing.
-- Fixed: on a phone, the ring on an attachment was full from the start of its download. It now fills as the file arrives, and a long download is no longer given up after 90 seconds while it is still arriving.
+- Fixed: on a phone, the ring on an attachment was full from the start of its download. It now fills as the file arrives and reaches the end before the file opens, and a long download is no longer given up after 90 seconds while it is still arriving.
 - Fixed: selecting text in an open email stopped at the edge of the screen. The email now scrolls while you drag the selection past its top or bottom, on the computer and on the phone.
 - Fixed: on a phone, tapping a folder that has folders under it opened nothing. It now lists the mail of all of them, as on the desktop.
 - Fixed: after the computer woke or the connection came back, All Inboxes could show an email that had been deleted on another device meanwhile.
