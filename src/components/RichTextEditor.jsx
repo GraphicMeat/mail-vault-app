@@ -304,6 +304,9 @@ export function RichTextEditor({ content, onUpdate, placeholder = 'Write your me
     // Compose of a session committed an editor the timer had already destroyed.
     // `editor` is null for the first render instead.
     immediatelyRender: false,
+    // The toolbar reads isActive() as it renders. Bold on an empty line, or a
+    // caret moved into bold text, changes no content, so onUpdate redraws nothing.
+    shouldRerenderOnTransaction: true,
     extensions: [
       ...editorExtensions(placeholder, { resizeImages: imageTools }),
       SlashMenuTrigger.configure({ onChange: setSlash, onKey: (name) => slashKeys.current?.(name) ?? false }),
