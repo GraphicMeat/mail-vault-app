@@ -161,7 +161,7 @@ This will:
 
 #### CI
 
-The `Release (App Store)` workflow (`.github/workflows/release-appstore.yml`) ships the iPhone app, the Mac app or both. Run it on the release branch after the bump: `gh workflow run release-appstore.yml --ref release/vX.Y.Z -f platform=iphone -f upload=true`. Without `upload` it only builds and signs, and the file is a run artifact. `submit=true` also sends the build to App Review with the notes in `store/apple/<locale>/release_notes.txt`; after approval a person presses Release in App Store Connect. The first version of an app has to be submitted there by hand, with its screenshots and subscriptions. `build=1` re-sends a version Apple refused.
+The `Release (App Store)` workflow (`.github/workflows/release-appstore.yml`) ships the iPhone app, the Mac app or both. Run it on the version's tag (pushing a tag starts nothing here, and there is no release branch): `gh workflow run release-appstore.yml --ref vX.Y.Z -f platform=iphone -f upload=true`. Without `upload` it only builds and signs, and the file is a run artifact. `submit=true` also sends the build to App Review with the notes in `store/apple/<locale>/release_notes.txt`; after approval a person presses Release in App Store Connect. The first version of an app has to be submitted there by hand, with its screenshots and subscriptions. `build=1` re-sends a Mac version Apple refused; the iPhone build needs nothing, its number is the date and time.
 
 | Secret | Purpose |
 |---|---|

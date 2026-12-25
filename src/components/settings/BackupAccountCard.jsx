@@ -2,6 +2,7 @@ import { Button } from '../ui/Button';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSettingsStore, getAccountInitial, getAccountColor, hasPremiumAccess } from '../../stores/settingsStore';
 import { useBackupStore } from '../../stores/backupStore';
+import { formatCount } from '../../utils/formatCount';
 import { backupScheduler } from '../../services/backupScheduler';
 import * as api from '../../services/api';
 import { resolveServerAccount } from '../../services/authUtils';
@@ -26,6 +27,7 @@ import { decodeImapUtf7 } from '../../utils/imapUtf7';
 import { t as tr, t, tErr, useT   } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
+import { useBackupPause } from '../../hooks/useBackupPause';
 import { useAccountImage } from '../../hooks/useAccountImages';
 import { AccountAvatar } from '../ui/AccountAvatar';
 
@@ -92,6 +94,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
 
   const config = backupSchedules[account.id] || { enabled: false, interval: 'daily', hourlyInterval: 1, timeOfDay: '03:00', dayOfWeek: 1 };
   const state = backupState[account.id] || {};
+  const paused = useBackupPause(account.id);
   const history = (backupHistory[account.id] || []).slice(0, 5);
 
   const [runningManual, setRunningManual] = useState(false);
@@ -116,7 +119,11 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
     totalFolders: activeBackup.totalFolders,
     completedEmails: activeBackup.completedEmails,
     missingInFolder: activeBackup.missingInFolder || 0,
+    checkedInFolder: activeBackup.checkedInFolder || 0,
+    toCheckInFolder: activeBackup.toCheckInFolder || 0,
   };
+  const verifying = live?.toCheckInFolder > 0
+    && t('settings.backup.account.verifying', { checked: formatCount(live.checkedInFolder), total: formatCount(live.toCheckInFolder) });
   const barPercent = live && live.totalFolders > 0
     ? Math.round((live.completedFolders / live.totalFolders) * 100)
     : null;
@@ -175,10 +182,8 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
         setManualStatus('success');
         setTimeout(() => setManualStatus('idle'), 2000);
       } else if (result.status === 'limit_reached') {
-        // Not a failure: the account's daily download limit is spent and the
-        // backup carries on after midnight UTC. Shown as a notice, not an error.
-        setManualStatus('error');
-        setManualError(result.message);
+        // Not a failure: the pause notice says why and when it goes on.
+        setManualStatus('idle');
       } else if (result.status === 'degraded') {
         setManualStatus('degraded');
         setManualError(result.message || 'Backed up locally, but external backup failed for some emails.');
@@ -251,10 +256,10 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
       {state.lastStatus === 'failed' && state.lastError && (
         <div className="text-mail-danger text-xs" data-testid="backup-failed-notice">{tErr(state.lastError)}</div>
       )}
-      {state.lastStatus === 'limit' && state.lastError && (
+      {paused && (
         <div className="flex items-start gap-2 text-xs text-mail-warning bg-mail-warning-tint border border-mail-warning/20 rounded-lg p-2" data-testid="backup-limit-notice">
           <AlertCircle size={14} className="flex-shrink-0 mt-0.5" />
-          <span>{tErr(state.lastError)}</span>
+          <span>{paused}</span>
         </div>
       )}
       {state.lastStatus === 'degraded' && (
@@ -331,7 +336,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
                     <CheckCircle2 size={12} /> {t('settings.backup.account.success')}
                   </span>
                 ) : entry.success && entry.externalCopyOk === false ? (
-                  <span className="text-mail-warning flex items-center gap-1" title={entry.externalCopyError || 'External copy failed'}>
+                  <span className="text-mail-warning flex items-center gap-1" title={entry.externalCopyError ? tErr(entry.externalCopyError) : 'External copy failed'}>
                     <AlertCircle size={12} /> {t('settings.backup.account.partial')}
                   </span>
                 ) : (
@@ -357,7 +362,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
                 {live.totalFolders > 0 && ` (${live.completedFolders}/${live.totalFolders} folders)`}
               </span>
               <span className="text-mail-text-muted">
-                {t('settings.backup.account.emailsBackedUp', { count: live.completedEmails || 0 })}
+                {verifying || t('settings.backup.account.emailsBackedUp', { count: live.completedEmails || 0 })}
                 {live.missingInFolder > 0 && t('settings.backup.account.toDownloadSuffix', { count: live.missingInFolder })}
               </span>
             </div>
@@ -525,7 +530,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
                     {decodeImapUtf7(live.folder) || tr('settings.migration.starting')}
                     {live.totalFolders > 0 && ` (${live.completedFolders}/${live.totalFolders})`}
                   </span>
-                  <span className="text-mail-text-muted">{tr('common.emailCount', { count: live.completedEmails || 0 })}</span>
+                  <span className="text-mail-text-muted">{verifying || tr('common.emailCount', { count: live.completedEmails || 0 })}</span>
                 </div>
                 <div className="h-1 rounded-full bg-mail-border overflow-hidden">
                   {barPercent === null ? (

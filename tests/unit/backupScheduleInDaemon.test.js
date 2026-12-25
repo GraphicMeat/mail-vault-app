@@ -112,6 +112,34 @@ it('does not let a stale Done timer hide a new execution', async () => {
   emit('backup-schedule-changed', { ...host.view,revision:4,active:{accountId:'one',runId:'r2',executionId:'e2',stage:'running'} });
   await vi.advanceTimersByTimeAsync(3000); expect(store.activeBackup.executionId).toBe('e2'); dispose();
 });
+it('shows the step from verifying to downloading at once, and paces the counts between', async () => {
+  const dispose=scheduler.observe({present:false});await flush();
+  emit('backup-schedule-changed',{...host.view,revision:2,active:{accountId:'one',runId:'r',executionId:'e',stage:'running'}});
+  const frame=extra=>emit('backup-progress',{account_id:'one',runId:'r',executionId:'e',active:true,folder:'INBOX',missing_in_folder:0,checked_in_folder:0,to_check_in_folder:0,...extra});
+  frame({});frame({to_check_in_folder:5000});
+  expect(store.activeBackup).toMatchObject({checkedInFolder:0,toCheckInFolder:5000});
+  frame({checked_in_folder:9,to_check_in_folder:5000});expect(store.activeBackup.checkedInFolder).toBe(0);
+  frame({missing_in_folder:40});expect(store.activeBackup).toMatchObject({toCheckInFolder:0,missingInFolder:40});dispose();
+});
+it('leaves a run held at a download limit out of the line', async () => {
+  const dispose=scheduler.observe({present:false});await flush();store.setQueue.mockClear();
+  emit('backup-schedule-changed',{...host.view,revision:2,queue:[{accountId:'one',stage:'limit',hold:true},{accountId:'two',stage:'queued',hold:false}]});
+  expect(store.setQueue).toHaveBeenLastCalledWith(['two']);dispose();
+});
+it('words a pause the provider asked for', async () => {
+  const dispose=scheduler.observe({present:false});await flush();
+  const promise=scheduler.triggerManualBackup('one');await flush();
+  const request=send.mock.calls.find(([m])=>m==='backup.run_now')[1].requestId;
+  emit('backup-schedule-changed',terminal(request,2,{status:'limit_reached',message:'errors.backupProviderLimit',result:{success:false}}));await flush();
+  const actual=await promise;expect(actual.status).toBe('limit_reached');expect(actual.message).toMatch(/^Download limit reached/);dispose();
+});
+it('says in words that the backup folder did not answer', async () => {
+  const dispose=scheduler.observe({present:false});await flush();
+  const promise=scheduler.triggerManualBackup('one');await flush();
+  const request=send.mock.calls.find(([m])=>m==='backup.run_now')[1].requestId;
+  emit('backup-schedule-changed',terminal(request,2,{status:'success',result:{success:true,emails_backed_up:3,errors:0,external_copy_ok:false,external_copy_error:'errors.backupDriveStuck'}}));await flush();
+  const actual=await promise;expect(actual.status).toBe('degraded');expect(actual.message).toMatch(/^Your emails are saved in the vault/);dispose();
+});
 it.each([
   ['missing_account', null, null, 'failed'],
   ['limit_reached', {success:false}, {limit_bytes:104857600}, 'limit_reached'],

@@ -118,8 +118,9 @@
   padding-right: 0;
   background: var(--mail-bg);
 }
-/* The list's width beside the reader (slot pane). */
-:root[data-fold='open'] { --list: clamp(300px, .42 * (100vw - var(--strip-room)), 392px); }
+/* The list's width beside the reader (slot pane). The keyboard moves the strip, not the list: its
+   rows would wrap anew as search opens. */
+:root[data-fold='open'] { --list: clamp(300px, .42 * (100vw - var(--fold-edge)), 392px); }
 /* Open and upright the clock runs across the top: over the list that band is the list's. */
 :root[data-fold='open'] #root:has([data-fold-slot=strip]:not([data-wide])) {
   --band: var(--safe-top, env(safe-area-inset-top, 0px));
@@ -170,7 +171,7 @@
   display: none;
 }
 :root[data-fold] [data-fold-slot=pane][data-split-mail] > [data-mail-list] {
-  flex-basis: clamp(300px, 42%, 392px);
+  flex-basis: var(--list);
 }
 /* A bar under the leading button starts after it. */
 :root[data-fold]:has([data-fold-slot=strip]) [data-fold-slot=lead-bar] {

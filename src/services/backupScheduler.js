@@ -4,7 +4,7 @@ import { useSettingsStore, hasPremiumAccess } from '../stores/settingsStore';
 import { useBackupStore } from '../stores/backupStore';
 import { useMailStore } from '../stores/mailStore';
 import { IS_APPSTORE_BUILD } from '../utils/buildFlags';
-import { t } from '../i18n/index.js';
+import { t, tErr } from '../i18n/index.js';
 
 const terminal = new Set(['success', 'degraded', 'failed', 'failed_credentials', 'cancelled', 'limit_reached', 'missing_account']);
 const pending = new Map();
@@ -60,10 +60,12 @@ function resultFor(receipt) {
   if (!receipt || !terminal.has(receipt.status)) return null;
   if (receipt.status === 'success' && receipt.result?.success !== true) return null;
   if (receipt.status === 'missing_account') return { status: 'failed', message: t('errors.accountNotFound') };
-  if (receipt.status === 'limit_reached') return { status: 'limit_reached', message: receipt.message || t('svc.backupScheduler.stoppedAtDailyLimit', { limit: Number.isFinite(receipt.terminal?.limit_bytes) ? Math.round(receipt.terminal.limit_bytes / (1024 * 1024)) : '' }) };
+  if (receipt.status === 'limit_reached') return { status: 'limit_reached', message: receipt.message ? tErr(receipt.message) : t('svc.backupScheduler.stoppedAtDailyLimit', { limit: Number.isFinite(receipt.terminal?.limit_bytes) ? Math.round(receipt.terminal.limit_bytes / (1024 * 1024)) : '' }) };
   const result = receipt.result;
   const degraded = receipt.status === 'success' && (result.errors > 0 || result.external_copy_ok === false || result.external_copy_failed_count > 0);
-  return { status: degraded ? 'degraded' : receipt.status, message: receipt.message || result?.error_message || result?.external_copy_error || (degraded ? partialNotice(result) : null) };
+  // The daemon's words, or a key of ours for them.
+  const why = receipt.message || result?.error_message || result?.external_copy_error;
+  return { status: degraded ? 'degraded' : receipt.status, message: why ? tErr(why) : degraded ? partialNotice(result) : null };
 }
 function present(outcome) {
   if (!outcome.applied) return;
@@ -103,7 +105,9 @@ function offerAfterBackup(round) {
 }
 function project(view) {
   const store = useBackupStore.getState();
-  store.setQueue((view.queue || []).map(i => i.accountId));
+  // A run held at a download limit is paused, not in line.
+  const waiting = (view.queue || []).filter(i => !i.hold);
+  store.setQueue(waiting.map(i => i.accountId));
   useBackupStore.setState({ nativeStatus: view });
   const active = view.active || view.pendingAccess?.[0];
   if (active) {
@@ -112,7 +116,7 @@ function project(view) {
     if (old?.executionId !== active.executionId || old?.status !== active.stage) store.setActiveBackup({
       accountId: active.accountId, runId: active.runId, executionId: active.executionId,
       accountEmail: useMailStore.getState().accounts.find(a => a.id === active.accountId)?.email,
-      active: true, done: false, status: active.stage, queueLength: view.queue?.length || 0,
+      active: true, done: false, status: active.stage, queueLength: waiting.length,
       completedEmails: 0, completedFolders: 0, totalFolders: 0,
     });
   } else {
@@ -173,12 +177,15 @@ function requestRefresh() {
 function progress(payload) {
   const active = current?.active;
   if (!active || payload.account_id !== active.accountId || payload.runId !== active.runId || payload.executionId !== active.executionId) return;
-  if (payload.active !== false && Date.now() - lastProgressAt < 2000) return;
-  lastProgressAt = Date.now();
   const old = useBackupStore.getState().activeBackup;
+  // The step from verifying to downloading, or back, shows at once.
+  const sameStep = !payload.to_check_in_folder === !old?.toCheckInFolder;
+  if (payload.active !== false && sameStep && Date.now() - lastProgressAt < 2000) return;
+  lastProgressAt = Date.now();
   if (!old || old.executionId !== active.executionId) return;
   useBackupStore.getState().setActiveBackup({ ...old, folder: payload.folder, totalFolders: payload.total_folders,
     completedFolders: payload.completed_folders, completedEmails: payload.completed_emails, missingInFolder: payload.missing_in_folder,
+    checkedInFolder: payload.checked_in_folder || 0, toCheckInFolder: payload.to_check_in_folder || 0,
     // A terminal progress frame is display data, never a completion receipt.
     active: true, done: false,
   });

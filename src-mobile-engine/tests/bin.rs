@@ -65,6 +65,8 @@ fn scenario(inbox: &[u32], trash: &[u32]) -> Scenario {
 struct Events {
     list: Mutex<Vec<(String, Value)>>,
     cv: Condvar,
+    /// Runs inside the engine's emit, before the engine goes on: what is true as an event goes out.
+    hook: Mutex<Option<Box<dyn Fn(&str, &Value) + Send>>>,
 }
 
 impl Events {
@@ -118,6 +120,9 @@ fn open(dir: &Path, secrets: &Arc<MemorySecrets>) -> (Arc<Engine>, Arc<Events>) 
     let events = Arc::new(Events::default());
     let sink = Arc::clone(&events);
     assert!(engine.set_event_sink(move |name, payload| {
+        if let Some(hook) = sink.hook.lock().unwrap().as_ref() {
+            hook(name, &payload);
+        }
         sink.list.lock().unwrap().push((name.to_string(), payload));
         sink.cv.notify_all();
     }));
@@ -580,10 +585,21 @@ fn a_late_landing_delete_counts_its_retention_from_the_landing() {
     f.app_db().execute("UPDATE deleted_messages SET deleted_at = ?2 WHERE id = ?1", (&id, now_ms() - 2 * DAY)).unwrap();
     assert_eq!(f.bin().len(), 1, "the owed delete's capture stays");
 
+    // The journal lets go of the row as the result goes out: a sweep then must find it fresh.
+    let (db, row) = (f.app_db(), id.clone());
+    let stamped = Arc::new(Mutex::new(None));
+    let seen = Arc::clone(&stamped);
+    *f.events.hook.lock().unwrap() = Some(Box::new(move |name, v| {
+        if name == "mobile.action.result" && v["seq"] == seq && v["outcome"] == "done" {
+            *seen.lock().unwrap() = Some(db.query_row("SELECT deleted_at FROM deleted_messages WHERE id = ?1", [&row], |r| r.get::<_, i64>(0)).unwrap());
+        }
+    }));
     heal(&server);
     f.engine.rpc("mobile.actions.retry", json!({})).unwrap();
     assert_eq!(f.events.final_result(seq)["outcome"], "done");
     assert_eq!(copies(&server, "Trash", 5), 0);
+    let at = stamped.lock().unwrap().expect("the done result was seen");
+    assert!(at > now_ms() - DAY, "the retention counts from the landing before the result goes out");
     let bin = f.bin();
     assert_eq!(bin.len(), 1, "kept for its retention after the landing: {bin:?}");
     assert!(bin[0]["deletedAt"].as_i64().unwrap() > now_ms() - DAY);

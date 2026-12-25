@@ -80,6 +80,23 @@ impl<'a> Gap<'a> {
     }
 }
 
+/// The dates `dated_page` reads, for these uids alone, in their order. A uid
+/// the cache no longer lists is left out.
+pub fn dates_of(
+    conn: &Connection,
+    account: &str,
+    mailbox: &str,
+    uids: &[u32],
+) -> Result<Vec<(u32, Option<String>, Option<String>)>, String> {
+    let mut out = Vec::with_capacity(uids.len());
+    for &uid in uids {
+        // The page of one that starts at `uid`.
+        let row = dated_page(conn, account, mailbox, uid.checked_sub(1), 1)?;
+        out.extend(row.into_iter().filter(|(found, ..)| *found == uid));
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,5 +201,10 @@ mod tests {
             ]
         );
         assert_eq!(dated_page(&conn, "a", "INBOX", Some(3), 1).unwrap().iter().map(|r| r.0).collect::<Vec<_>>(), vec![4]);
+        assert_eq!(
+            dates_of(&conn, "a", "INBOX", &[0, 2, 3, 9]).unwrap(),
+            vec![(2, s("Fri, 02 Jan 2015 00:00:00 +0000"), None), (3, None, s("2026-09-02T00:00:00Z"))],
+            "0 and 9 are not listed"
+        );
     }
 }

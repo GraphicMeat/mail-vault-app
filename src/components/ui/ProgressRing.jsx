@@ -1,5 +1,8 @@
 import React from 'react';
 
+/** How long the arc takes to reach a new value. */
+export const RING_FILL_MS = 300;
+
 /**
  * A download in the space of an icon: the arc is the share that has arrived
  * (`value`, 0 to 1). With no value yet, or none to be had, a quarter arc turns.
@@ -28,7 +31,7 @@ export function ProgressRing({ value = null, size = 16, label, className = '' })
         pathLength={100}
         strokeDasharray={`${pct} 100`}
         transform="rotate(-90 8 8)"
-        style={{ transition: 'stroke-dasharray 200ms linear' }}
+        style={{ transition: `stroke-dasharray ${RING_FILL_MS}ms linear` }}
       />
     </svg>
   );

@@ -4,6 +4,7 @@ import {zonedTimeToEpoch} from '../utils/scheduledTime';
 import {replyWireHtml,splitWireHtml} from '../utils/quoteWire';
 import {flushSafeStorage} from './storage';
 import {t} from '../i18n';
+import {RING_FILL_MS} from '../components/ui/ProgressRing';
 import {useMailStore} from '../stores/mailStore';
 import {useSettingsStore} from '../stores/settingsStore';
 
@@ -46,6 +47,11 @@ export async function handOff({accountId,mailbox,uid},attachment,share,onProgres
     file=await daemonCall('mobile.attachment.local',key);
   }
   if(!file?.path)throw new Error('Attachment unavailable');
+  if(onProgress){
+    // The system viewer covers the row: the ring gets to the end first (50 ms for its first frame).
+    onProgress(1);
+    await new Promise(resolve=>setTimeout(resolve,RING_FILL_MS+50));
+  }
   return (share?shareFile:openFile)({path:file.path,name:attachment.filename||'',mime:attachment.mime||''});
 }
 

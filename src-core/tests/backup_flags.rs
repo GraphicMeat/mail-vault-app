@@ -65,6 +65,7 @@ async fn run_with(
         app_dir: app.path().to_path_buf(),
         mirror_root: None,
         cancel: cancel.clone(),
+        watch: Default::default(),
         skip_folders: 0,
         mailbox_concurrency: 1,
         archive_ctx: Arc::new(ArchiveCtx {

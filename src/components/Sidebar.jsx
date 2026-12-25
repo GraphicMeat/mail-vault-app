@@ -51,6 +51,7 @@ import { connectionFailureStatus } from '../utils/connectionError';
 import { isJmapAccount } from '../services/providerKind';
 import { Private } from './privacy/Private';
 import { usePrivateAttr } from '../hooks/usePrivacy';
+import { useBackupEmail } from '../hooks/useBackupEmail';
 import { appLink } from '../services/appLink.js';
 import { usePrivacyStore } from '../stores/privacyStore';
 import { useFocusStore } from '../stores/focusStore';
@@ -92,9 +93,10 @@ function refreshCurrentView() {
 function CollapsedBackupIcon({ onOpenBackup }) {
   const pa = usePrivateAttr();
   const ab = useBackupStore(s => s.activeBackup);
+  const email = useBackupEmail(ab);
   if (!ab?.active) return null;
   return (
-    <button onClick={onOpenBackup} className="p-2 hover:bg-mail-accent/10 rounded-lg transition-colors" title={`Backing up ${pa(ab.accountEmail, 'email')}...`}>
+    <button onClick={onOpenBackup} className="p-2 hover:bg-mail-accent/10 rounded-lg transition-colors" title={`Backing up ${pa(email, 'email')}...`}>
       <HardDrive size={16} className="text-mail-accent-text animate-pulse" />
     </button>
   );
@@ -104,6 +106,7 @@ function BackupIndicator({ onOpenBackup }) {
   const t = useT();
   const pa = usePrivateAttr();
   const activeBackup = useBackupStore(s => s.activeBackup);
+  const email = useBackupEmail(activeBackup);
   if (!activeBackup || !activeBackup.active) return null;
 
   const isDone = activeBackup.done;
@@ -125,7 +128,7 @@ function BackupIndicator({ onOpenBackup }) {
       )}
       <div className="flex-1 min-w-0">
         <div className="truncate">
-          {isDone ? t('sidebar.backupComplete') : t('sidebar.backingUp', { activeBackup: pa(activeBackup.accountEmail, 'email') })}
+          {isDone ? t('sidebar.backupComplete') : t('sidebar.backingUp', { activeBackup: pa(email, 'email') })}
           {!isDone && activeBackup.queueLength > 0 && <span className="text-mail-text-muted"> +{activeBackup.queueLength}</span>}
         </div>
         {!isDone && activeBackup.totalFolders > 0 && (

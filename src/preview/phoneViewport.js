@@ -1,3 +1,4 @@
+import { AXIS_SLOP } from '../mobile/gestures/recognizers.js';
 import { takesTyping as types } from '../utils/typingField';
 
 // WKWebView pans the visual viewport as well as shrinking it for the keyboard.
@@ -19,13 +20,13 @@ const PAN_MS = 150;
 // A mail or a preview types in a frame of its own.
 const writes = (el) => types(el) || el?.tagName === 'IFRAME';
 
+const scrolls = (el) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY);
+
 /** What scrolls to bring `field` into view: the letter's own box, else the nearest one around it. */
 function scrollerOf(field) {
   const letter = field.closest('.compose-scroll');
   if (letter) return letter;
-  for (let el = field.parentElement; el; el = el.parentElement) {
-    if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
-  }
+  for (let el = field.parentElement; el; el = el.parentElement) if (scrolls(el)) return el;
   return null;
 }
 
@@ -167,6 +168,29 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     }
     window.scrollTo(0, 0);
   };
+  // With the keyboard up WebKit pans the page for a finger on anything that does not scroll itself:
+  // the whole app moved with a swipe and sprang back. A list at its end keeps the swipe by CSS
+  // (phone.css). Not while panned: then only the pan shows the field.
+  // ponytail: a mail's own frame is not heard here; a mail too short to scroll still pans the page.
+  let finger = null;
+  const landed = (event) => {
+    const [touch] = event.touches;
+    finger = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY, off: false } : null;
+  };
+  const dragged = (event) => {
+    if (!finger || event.touches.length !== 1 || !event.cancelable || event.defaultPrevented) return;
+    if (!root.hasAttribute('data-phone-keyboard') || viewport.scale !== 1 || viewport.offsetTop > 0) return;
+    const { target, touches: [touch] } = event;
+    const down = Math.abs(touch.clientY - finger.y);
+    // Before the slop, where WebKit's pan starts; less than this is a tap.
+    if (down < AXIS_SLOP / 2 || down <= Math.abs(touch.clientX - finger.x)) return;
+    if (types(target) || scrolls(target) || scrollerOf(target)) return;
+    event.preventDefault();
+    // A pan would have taken the press off the row under the finger.
+    if (finger.off || down < AXIS_SLOP) return;
+    finger.off = true;
+    target.dispatchEvent(new (window.PointerEvent || Event)('pointercancel', { bubbles: true, pointerType: 'touch' }));
+  };
   // Asked a moment after a field takes the focus, when a screen keyboard would have come up, and
   // right after one lets go, unless the next field has it by then.
   const focusMoved = (event) => {
@@ -209,6 +233,8 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
   root.addEventListener('focusout', focusMoved);
   root.addEventListener('pointerdown', touched, true);
   root.addEventListener('keydown', pressed, true);
+  root.addEventListener('touchstart', landed, { passive: true });
+  root.addEventListener('touchmove', dragged, { passive: false });
   // Each typed line too: WebKit scrolls the caret into the layout viewport, which the
   // keyboard does not shrink, so a new line can go on under the keyboard.
   root.addEventListener('input', revealFocus);
@@ -230,6 +256,8 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     root.removeEventListener('focusout', focusMoved);
     root.removeEventListener('pointerdown', touched, true);
     root.removeEventListener('keydown', pressed, true);
+    root.removeEventListener('touchstart', landed);
+    root.removeEventListener('touchmove', dragged);
     root.removeEventListener('input', revealFocus);
     root.removeAttribute('data-phone-keyboard');
     root.removeAttribute('data-key-bar');

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { daemonCall as rpc, listen } from '../../mobile/transport';
+import { daemonCall as rpc, listen, openFile } from '../../mobile/transport';
 import { handOff, prepareMessage, saveDraft, submit } from '../compose';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { t } from '../../i18n';
+import { RING_FILL_MS } from '../../components/ui/ProgressRing';
 
 vi.mock('../../mobile/transport', () => ({ daemonCall: vi.fn(async () => ({ id: 1 })), pickFiles: vi.fn(), openFile: vi.fn(), shareFile: vi.fn(), listen: vi.fn() }));
 beforeEach(() => { rpc.mockReset(); rpc.mockResolvedValue({ id: 1 }); });
@@ -156,7 +157,25 @@ describe('a tapped attachment', () => {
     here = true;
     tick('done', {});
     await done;
-    expect(seen).toEqual([0.25, 0.8, 1]);
+    // The end is always told, whatever the last chunk said.
+    expect(seen).toEqual([0.25, 0.8, 1, 1]);
+  });
+
+  // A small file sends no progress, and one already on the phone downloads nothing.
+  it.each([['just downloaded', false], ['already on the phone', true]])('lets the ring fill before it opens a file %s', async (_, there) => {
+    vi.useFakeTimers();
+    openFile.mockClear();
+    here = there;
+    const seen = [];
+    const done = handOff(at, file, false, (part) => seen.push(part));
+    await vi.advanceTimersByTimeAsync(0);
+    if (!there) { here = true; tick('done', {}); }
+    await vi.advanceTimersByTimeAsync(RING_FILL_MS);
+    expect(seen).toEqual([1]);
+    expect(openFile).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(100);
+    await done;
+    expect(openFile).toHaveBeenCalledTimes(1);
   });
 
   it('gives up on silence, not on a long download', async () => {

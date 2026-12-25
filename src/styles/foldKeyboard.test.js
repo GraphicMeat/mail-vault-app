@@ -92,3 +92,10 @@ it('leaves no blank band under a list without its vault line', () => {
 it('keeps the search suggestions as wide as their field', () => {
   expect(readFileSync('src/ui/workspace/lists.css', 'utf8')).toMatch(/\.review-suggestions\.review-popover \{[^}]*width: min\(380px, max\(240px, var\(--trigger-width, 380px\)\)\);/);
 });
+
+it('keeps the width of the list when the keyboard comes, so opening search rewraps no row', () => {
+  const width = fold.match(/--list: ([^;]+);/)[1];
+  expect(width).toContain('var(--fold-edge)');
+  expect(width).not.toMatch(/--strip-(room|inset)/);
+  expect(fold).toMatch(/\[data-split-mail\] > \[data-mail-list\] \{\s*flex-basis: var\(--list\);/);
+});

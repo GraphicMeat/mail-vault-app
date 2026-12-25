@@ -284,9 +284,9 @@ pub fn apply_mirror(_writer: &FlagWriter, dirs: &Dirs, changes: &[FlagChange]) -
     let mut mirrored = 0;
     let mut files = std::collections::HashMap::new();
     let mut next = None;
-    // Reuse one listing unless a different native unit changed the root.
+    // Reuse one listing unless another unit changed this folder.
     for change in changes {
-        let result: Result<usize, String> = handle.mutate_versioned(|_, revision| {
+        let result: Result<usize, String> = handle.mutate_versioned(&cur, |_, revision| {
             if next != Some(revision) { files = mirror_file_map(&cur); }
             next = Some(revision.wrapping_add(1));
             let Some(path) = files.get(&change.uid).cloned() else { return Ok(0) };
