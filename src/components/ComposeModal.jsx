@@ -1297,10 +1297,9 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
                 // is nothing to undo either way.
                 const editor = editorRef.current;
                 const html = textToHtml(text);
-                if (editor?.chain) {
-                  editor.chain().setContent(html).run();
-                  offerEditorFocus(editor); // the answer took a while
-                } else setFormData(prev => ({ ...prev, body: html }));
+                // The answer took a while: focus is offered, not taken.
+                if (editor?.chain) { editor.chain().setContent(html).run(); offerEditorFocus(editor); }
+                else setFormData(prev => ({ ...prev, body: html }));
                 setError(null);
               }}
             />
