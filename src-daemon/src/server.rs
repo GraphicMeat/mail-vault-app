@@ -2429,6 +2429,7 @@ mod tests {
 
         #[tokio::test]
         async fn s4_held_a_source_change_keeps_real_b_cache_count_and_foreground_live() {
+            let _serial=crate::handlers::counts::serialize_cache_gate_for_test();
             let dir=tempfile::tempdir().unwrap();
             let state=DaemonState::for_test(dir.path().to_path_buf(),dir.path().to_path_buf(),true);
             let a=json!({"id":"acc1","email":"one@example.test","authType":"password",
