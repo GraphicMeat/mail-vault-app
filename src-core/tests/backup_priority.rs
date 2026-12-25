@@ -39,6 +39,7 @@ async fn full_backup_fetches_on_background_with_all_priority_leases_held() {
         app_dir: app.path().into(),
         mirror_root: None,
         cancel: Arc::new(AtomicBool::new(false)),
+        watch: Default::default(),
         skip_folders: 0,
         mailbox_concurrency: 1,
         limit: None,

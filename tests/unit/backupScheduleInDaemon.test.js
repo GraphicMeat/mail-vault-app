@@ -112,6 +112,13 @@ it('does not let a stale Done timer hide a new execution', async () => {
   emit('backup-schedule-changed', { ...host.view,revision:4,active:{accountId:'one',runId:'r2',executionId:'e2',stage:'running'} });
   await vi.advanceTimersByTimeAsync(3000); expect(store.activeBackup.executionId).toBe('e2'); dispose();
 });
+it('says in words that the backup folder stopped responding', async () => {
+  const dispose=scheduler.observe({present:false});await flush();
+  const promise=scheduler.triggerManualBackup('one');await flush();
+  const request=send.mock.calls.find(([m])=>m==='backup.run_now')[1].requestId;
+  emit('backup-schedule-changed',terminal(request,2,{status:'success',result:{success:true,emails_backed_up:3,errors:0,external_copy_ok:false,external_copy_error:'errors.backupDriveStuck'}}));await flush();
+  const actual=await promise;expect(actual.status).toBe('degraded');expect(actual.message).toMatch(/^The backup folder stopped responding/);dispose();
+});
 it.each([
   ['missing_account', null, null, 'failed'],
   ['limit_reached', {success:false}, {limit_bytes:104857600}, 'limit_reached'],

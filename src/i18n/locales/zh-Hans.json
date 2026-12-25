@@ -4339,6 +4339,7 @@
   "errors.E_ABD_JOB_EXISTS": "此账户已有一个任务正在运行。",
   "errors.E_ABD_PREVIEW_EXPIRED": "摘要已过期。请重新查看。",
   "errors.E_ABD_NO_BACKUP_DRIVE": "备份驱动器不可用。",
+  "errors.backupDriveStuck": "备份文件夹停止响应。您的邮件已保存在保险库中，下次备份时会复制到该文件夹。",
   "errors.E_ABD_CANNOT_DELETE": "此服务器无法安全地移除邮件。",
   "errors.E_ABD_NOT_CONFIRMED": "请先勾选确认框。",
   "errors.E_ABD_JOB_UNFINISHED": "任务仍在运行。请先停止它。",

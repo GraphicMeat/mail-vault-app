@@ -4344,6 +4344,7 @@
   "errors.E_ABD_JOB_EXISTS": "Ya hay un trabajo en curso para esta cuenta.",
   "errors.E_ABD_PREVIEW_EXPIRED": "El resumen está desactualizado. Revísalo de nuevo.",
   "errors.E_ABD_NO_BACKUP_DRIVE": "La unidad de respaldo no está disponible.",
+  "errors.backupDriveStuck": "La carpeta de respaldo dejó de responder. Tus correos están guardados en la bóveda y el próximo respaldo los copiará a la carpeta.",
   "errors.E_ABD_CANNOT_DELETE": "Este servidor no puede eliminar correos de forma segura.",
   "errors.E_ABD_NOT_CONFIRMED": "Marca primero la casilla de confirmación.",
   "errors.E_ABD_JOB_UNFINISHED": "El trabajo sigue en curso. Deténlo primero.",

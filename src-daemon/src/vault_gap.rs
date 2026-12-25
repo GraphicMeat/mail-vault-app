@@ -84,7 +84,7 @@ pub(crate) const E_VAULT_GAP_GRAPH: &str = "E_VAULT_GAP_GRAPH";
 
 /// Header-cache uids per custody unit.
 const CACHE_CHUNK: usize = 1000;
-/// A Keep Recent page parses each row's JSON for its dates inside SQLite:
+/// Keep Recent parses a missing row's JSON for its dates inside SQLite:
 /// header rows, which cost about 6 ms each on an external drive.
 const DATED_PAGE: usize = 100;
 
@@ -244,31 +244,35 @@ fn folder_gap(state: &DaemonState, account_id: &str, mailbox: &str, policy: &Fet
     let mut walk = Gap::new(&held);
     let (mut rows, mut below_next) = (0i64, 0i64);
     let mut after = None;
-    let chunk = if dated { chunk.min(DATED_PAGE) } else { chunk };
     loop {
-        if dated && after.is_some() {
-            // Let a waiting request in: the mutex is not fair.
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        let page: Vec<(u32, Option<i64>)> = if dated {
-            crate::custody::with_conn(state, |c| core_gap::dated_page(c, account_id, mailbox, after, chunk))
-                .map_err(Unknown::Cache)?
-                .into_iter()
-                .map(|(uid, date, internal)| (uid, email_date_ms(date.as_deref(), internal.as_deref())))
-                .collect()
-        } else {
-            crate::custody::with_conn(state, |c| cache::uid_dates_after(c, account_id, mailbox, after, chunk))
-                .map_err(Unknown::Cache)?
-                .into_iter()
-                .map(|(uid, _)| (uid, None))
-                .collect()
-        };
+        let page: Vec<(u32, Option<i64>)> = crate::custody::with_conn(state, |c| cache::uid_dates_after(c, account_id, mailbox, after, chunk))
+            .map_err(Unknown::Cache)?
+            .into_iter()
+            .map(|(uid, _)| (uid, None))
+            .collect();
         rows += page.len() as i64;
         below_next += page.iter().filter(|(uid, _)| uid_next.is_some_and(|next| i64::from(*uid) < next)).count() as i64;
-        walk.feed(&page, |date| policy.promises_copy(date, now_ms));
+        walk.feed(&page, |_| true);
         match page.last() {
             Some(&(last, _)) if page.len() == chunk => after = Some(last),
             _ => break,
+        }
+    }
+    let mut missing = walk.missing;
+    if dated {
+        // Only what the vault lacks: reading the dates of a 215,000-message
+        // folder it nearly holds took longer than the app waits for the count.
+        let lacking = std::mem::take(&mut missing);
+        for page in lacking.chunks(chunk.min(DATED_PAGE)) {
+            let dates = crate::custody::with_conn(state, |c| core_gap::dates_of(c, account_id, mailbox, page)).map_err(Unknown::Cache)?;
+            missing.extend(
+                dates
+                    .into_iter()
+                    .filter(|(_, date, internal)| policy.promises_copy(email_date_ms(date.as_deref(), internal.as_deref()), now_ms))
+                    .map(|(uid, ..)| uid),
+            );
+            // Let a waiting request in: the mutex is not fair.
+            std::thread::sleep(Duration::from_millis(2));
         }
     }
     // `folder_listing`'s rule: only rows below the recorded UIDNEXT are
@@ -276,7 +280,7 @@ fn folder_gap(state: &DaemonState, account_id: &str, mailbox: &str, policy: &Fet
     // listing.
     let judged = if server.is_some() && uid_next.is_some() { below_next } else { rows };
     let partial = server.is_some_and(|total| judged < total);
-    Ok(Folder { mailbox: mailbox.to_string(), missing: walk.missing, partial })
+    Ok(Folder { mailbox: mailbox.to_string(), missing, partial })
 }
 
 /// Every cached folder of `account_id` with the uids its vault folder is
@@ -895,6 +899,21 @@ mod tests {
         let recent = (chrono::Utc::now() - chrono::Duration::days(1)).to_rfc2822();
         rows(&r.s, "INBOX", (1..=(DATED_PAGE as u32 * 2 + 1)).map(|uid| json!({"uid": uid, "date": recent})).collect());
         assert_eq!(count_of(&r.s).await["count"], json!(DATED_PAGE * 2 + 1));
+    }
+
+    /// A row's date takes parsing its JSON. In a folder of 200,000 the vault
+    /// nearly holds, that is minutes for rows whose answer changes nothing.
+    #[tokio::test]
+    async fn keep_recent_reads_the_date_of_a_missing_message_only() {
+        let r = rig();
+        mode(&r.s, json!({"fetchMode": "keepRecent", "localCacheDurationMonths": 3}));
+        let recent = (chrono::Utc::now() - chrono::Duration::days(1)).to_rfc3339();
+        cache_rows(&r.s, "INBOX", &[(1, Some(&recent)), (2, Some(&recent)), (3, Some("2015-01-01T00:00:00+00:00"))], json!({}));
+        in_vault(&r.s, "INBOX", &[1]);
+        // A date that is not UTF-8: reading it fails.
+        let touched = crate::custody::with_conn(&r.s, |c| c.execute("UPDATE header_cache SET header_json=CAST(x'7b22696e7465726e616c44617465223a22ff227d' AS TEXT) WHERE uid=1", []).map_err(|e| e.to_string())).unwrap();
+        assert_eq!(touched, 1);
+        assert_eq!(count_of(&r.s).await["count"], json!(1));
     }
 
     /// A folder the account's cached folder list no longer has (deleted or

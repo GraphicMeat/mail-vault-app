@@ -331,7 +331,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
                     <CheckCircle2 size={12} /> {t('settings.backup.account.success')}
                   </span>
                 ) : entry.success && entry.externalCopyOk === false ? (
-                  <span className="text-mail-warning flex items-center gap-1" title={entry.externalCopyError || 'External copy failed'}>
+                  <span className="text-mail-warning flex items-center gap-1" title={entry.externalCopyError ? tErr(entry.externalCopyError) : 'External copy failed'}>
                     <AlertCircle size={12} /> {t('settings.backup.account.partial')}
                   </span>
                 ) : (

@@ -652,10 +652,8 @@ async fn fetch_and_store(
     let gate = Arc::clone(&ctx.gate);
     let registry = Arc::clone(&ctx.registry);
     let account_key = account_id.to_string();
-    let (_filename, external_copy_failed, write_ms,stored_proof) = tokio::task::spawn_blocking(
-        move || -> Result<(String, bool, u64,Option<crate::bulk_worker::StoredProof>), String> {
-            use std::fs;
-
+    let (filename, raw_bytes, vault_ms, stored_proof) = tokio::task::spawn_blocking(
+        move || -> Result<(String, Vec<u8>, u64, Option<crate::bulk_worker::StoredProof>), String> {
             // Each write is held under the gate across its `create_dir_all`
             // and the write itself, not merely checked before them (Phase 2
             // Task 2.6 review I1); the vault write and the mirror write take
@@ -666,12 +664,7 @@ async fn fetch_and_store(
             // `migrate_json_to_eml` already use around their own per-file work.
             let mut filename = String::new();
             let mut stored_proof=None;
-            let mut external_copy_failed = false;
-            let mut write_ms: u64 = 0;
 
-            // Both writes together: the mirror is the external drive, and how
-            // long the pair takes is the only honest reading of how the drive
-            // the user is backing up to is actually behaving.
             let mut started = std::time::Instant::now();
 
             // The mailbox's registry lock first, then the gate (the lock
@@ -720,30 +713,42 @@ async fn fetch_and_store(
                 Ok(())
             }))?;
 
-            // The local write completed and every local lock has returned.
-            // Hold only root exclusion across the bounded external write.
-            if let (Some(mirror_root), Some(backup_dir)) = (&mirror_root, &mirror) {
-                let mirrored = crate::mirror_mutation::mutate_at(mirror_root, backup_dir, |backup_dir| {
-                    fs::create_dir_all(backup_dir).map_err(|e| format!("external mkdir failed: {e}"))?;
-                    if !in_mirror {
-                        crate::fsx::write_atomic(&backup_dir.join(&filename), &raw_bytes)
-                            .map_err(|e| format!("external copy failed: {e}"))?;
-                    }
-                    Ok(())
-                });
-                if let Err(e) = mirrored {
-                    warn!("archive_emails: external copy refused for UID {}: {}", uid, e);
-                    external_copy_failed = true;
-                }
-            }
-
-            write_ms = started.elapsed().as_millis() as u64;
-
-            Ok((filename, external_copy_failed, write_ms,stored_proof))
+            Ok((filename, raw_bytes, started.elapsed().as_millis() as u64, stored_proof))
         },
     )
     .await
     .map_err(|e| format!("store UID {} panicked: {}", uid, e))??;
+
+    // The local write completed and every local lock has returned. Hold only
+    // root exclusion across the external write, and wait for it only so long:
+    // the message is saved, and a backup folder that hangs inside a system
+    // call would hold this run's five workers for good.
+    let started = std::time::Instant::now();
+    let mut external_copy_failed = false;
+    if let (Some(mirror_root), Some(backup_dir)) = (mirror_root, mirror) {
+        let copy = tokio::task::spawn_blocking(move || {
+            crate::mirror_mutation::mutate_at(&mirror_root, &backup_dir, |backup_dir| {
+                std::fs::create_dir_all(backup_dir).map_err(|e| format!("external mkdir failed: {e}"))?;
+                if !in_mirror {
+                    crate::fsx::write_atomic(&backup_dir.join(&filename), &raw_bytes)
+                        .map_err(|e| format!("external copy failed: {e}"))?;
+                }
+                Ok(())
+            })
+        });
+        let copied = match tokio::time::timeout(crate::mirror_mutation::UNIT_LIMIT, copy).await {
+            Ok(done) => done.map_err(|e| format!("external copy panicked: {e}")).and_then(|r| r),
+            Err(_) => Err("Backup folder is not responding".to_string()),
+        };
+        if let Err(e) = copied {
+            warn!("archive_emails: external copy refused for UID {}: {}", uid, e);
+            external_copy_failed = true;
+        }
+    }
+    // Both writes together: the mirror is the external drive, and how long the
+    // pair takes is the only honest reading of how the drive the user is
+    // backing up to is actually behaving.
+    let write_ms = vault_ms + started.elapsed().as_millis() as u64;
 
     pace.record(write_ms);
     if write_ms >= SLOW_WRITE_MS {

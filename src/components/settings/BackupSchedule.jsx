@@ -13,6 +13,7 @@ import {
 import { decodeImapUtf7 } from '../../utils/imapUtf7';
 import { t as tr, useT  } from '../../i18n/index.js';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
+import { useBackupEmail } from '../../hooks/useBackupEmail';
 
 const selectClass = 'w-full px-4 py-2 text-sm bg-mail-surface border border-mail-border rounded-lg text-mail-text focus:outline-none focus:ring-1 focus:ring-mail-accent';
 
@@ -37,6 +38,7 @@ export default function BackupSchedule({ initialAccountId, onUpgrade }) {
   const mailboxConcurrency = isPaidUser ? savedMailboxConcurrency : 1;
 
   const activeBackup = useBackupStore(s => s.activeBackup);
+  const backupEmail = useBackupEmail(activeBackup);
   const queue = useBackupStore(s => s.queue);
 
   const visibleAccounts = getOrderedAccounts(accounts || []).filter(a => !hiddenAccounts?.[a.id]);
@@ -161,7 +163,7 @@ export default function BackupSchedule({ initialAccountId, onUpgrade }) {
               <div className="flex items-center gap-2">
                 <Loader size={14} className="text-mail-accent-text animate-spin flex-shrink-0" />
                 <span className="text-xs font-semibold text-mail-text truncate">
-                  {t('settings.backup.schedule.backingUpAccount', { email: pa(activeBackup.accountEmail, 'email') })}
+                  {t('settings.backup.schedule.backingUpAccount', { email: pa(backupEmail, 'email') })}
                 </span>
                 {activeBackup.queueLength > 0 && (
                   <span className="text-xs text-mail-text-muted">{t('settings.backup.schedule.plusQueued', { count: activeBackup.queueLength })}</span>

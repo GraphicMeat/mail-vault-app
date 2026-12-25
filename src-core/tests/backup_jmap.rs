@@ -49,6 +49,7 @@ impl Run {
             app_dir: self._app.path().to_path_buf(),
             mirror_root: Some(self.mirror.to_string_lossy().into_owned()),
             cancel: Arc::default(),
+            watch: Default::default(),
             skip_folders: 0,
             mailbox_concurrency: 1,
             archive_ctx: Arc::new(ArchiveCtx {
