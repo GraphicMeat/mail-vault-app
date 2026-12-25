@@ -1,65 +1,118 @@
-name: Release (Mac App Store)
+name: Release (App Store)
 
-# Builds a sandboxed, IAP-gated MAS .pkg and (optionally) uploads it to
-# App Store Connect. Triggered manually because MAS submissions are not
-# fire-and-forget — Apple review happens after upload.
+# Builds a release for the App Store (iPhone, Mac or both), uploads it, and on request sends it
+# to App Review. Run it on the release branch, after the version bump:
+#   gh workflow run release-appstore.yml --ref release/vX.Y.Z -f platform=iphone -f upload=true
+# A TestFlight nightly is never promoted: it was built before the bump.
 #
-# Required repository secrets:
-#   APPLE_APPSTORE_CERT             Apple Distribution cert (.p12, base64)
-#   APPLE_APPSTORE_CERT_PASSWORD    .p12 password
-#   APPLE_INSTALLER_CERT            Mac Installer Distribution cert (.p12, base64)
-#   APPLE_INSTALLER_CERT_PASSWORD   .p12 password
-#   APPLE_PROVISIONING_PROFILE      MAS provisioning profile (.provisionprofile, base64)
-#   APPLE_TEAM_ID                   10-char team identifier
-#   APP_STORE_CONNECT_API_KEY       App Store Connect API private key (.p8 contents)
-#   APP_STORE_CONNECT_API_KEY_ID    API key id (e.g. ABCDEF1234)
-#   APP_STORE_CONNECT_API_ISSUER    API issuer uuid
-#   MAILVAULT_GOOGLE_OAUTH_CLIENT_ID / _SECRET   MailVault's Google OAuth client (compiled in)
+# Secrets (GraphicMeat organization): APPLE_TEAM_ID, ASC_API_KEY_P8, ASC_KEY_ID, ASC_ISSUER_ID (Admin key),
+# MailVault's Google OAuth client, and for the Mac APPLE_DISTRIBUTION_CERT and _PASSWORD plus
+# APPLE_INSTALLER_CERT and _PASSWORD (Mac Installer Distribution), both .p12 files as base64.
+# No provisioning profile is stored: scripts/app-store-connect.mjs fetches or makes it.
 
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Release version (must match tauri.conf.json, e.g. 2.6.0)'
+      platform:
+        description: 'What to ship'
         required: true
+        type: choice
+        options: [iphone, mac, both]
+        default: iphone
+      build:
+        description: 'Raise by one to send the same version again after Apple refused it (0 to 99)'
+        required: false
         type: string
+        default: '0'
       upload:
-        description: 'Upload to App Store Connect after build'
+        description: 'Upload to App Store Connect (off: build and sign only, the file is a run artifact)'
+        required: false
+        type: boolean
+        default: false
+      submit:
+        description: 'Also send it to App Review. Needs upload. After approval a person presses Release'
         required: false
         type: boolean
         default: false
 
+concurrency:
+  group: release-appstore
+  cancel-in-progress: false
+
+env:
+  MAILVAULT_GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.MAILVAULT_GOOGLE_OAUTH_CLIENT_ID }}
+  MAILVAULT_GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.MAILVAULT_GOOGLE_OAUTH_CLIENT_SECRET }}
+  APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+  APPLE_API_KEY: ${{ secrets.ASC_KEY_ID }}
+  APPLE_API_ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+
 jobs:
-  build-mas:
-    # The environment gives the run graph its "Deploying to …" step progress bar.
-    environment: release
+  version:
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
-    runs-on: macos-latest
-    timeout-minutes: 90
-    env:
-      MAILVAULT_GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.MAILVAULT_GOOGLE_OAUTH_CLIENT_ID }}
-      MAILVAULT_GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.MAILVAULT_GOOGLE_OAUTH_CLIENT_SECRET }}
-
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      number: ${{ steps.version.outputs.number }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      # A shipped build without our Google client would quietly sign new Gmail
-      # accounts in with Thunderbird's, so fail before compiling anything.
-      - name: Require MailVault's Google OAuth client
+      - name: Take the version from the release branch
+        id: version
+        env:
+          BUILD: ${{ inputs.build }}
+          UPLOAD: ${{ inputs.upload }}
+          SUBMIT: ${{ inputs.submit }}
         run: |
-          if [ -z "$MAILVAULT_GOOGLE_OAUTH_CLIENT_ID" ] || [ -z "$MAILVAULT_GOOGLE_OAUTH_CLIENT_SECRET" ]; then
-            echo "::error::MAILVAULT_GOOGLE_OAUTH_CLIENT_ID and MAILVAULT_GOOGLE_OAUTH_CLIENT_SECRET must both be set, or this build would fall back to Thunderbird's Google client"
-            exit 1
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          if [ "$UPLOAD" = true ] && [ "$GITHUB_REF" != "refs/heads/release/v$version" ]; then
+            echo "::error::uploads run on release/v$version, this is $GITHUB_REF"; exit 1
           fi
+          if [ "$SUBMIT" = true ] && [ "$UPLOAD" != true ]; then echo "::error::submit needs upload"; exit 1; fi
+          number=$(MV_BUILD="$BUILD" bash scripts/mobile-release.sh ios --dry-run | sed -n 's/^  build number  \([0-9]*\) .*/\1/p')
+          [ -n "$number" ]
+          { echo "version=$version"; echo "number=$number"; } | tee -a "$GITHUB_OUTPUT"
+
+  iphone:
+    needs: version
+    if: inputs.platform != 'mac'
+    # The environment allows release branches only, once they are listed there.
+    environment: release
+    # See nightly-testflight.yml: the iPhone Duo needs the iOS 27.1 SDK.
+    runs-on: xcode-27
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      # The image also holds betas and release candidates. One can hide behind a plain name, so links are followed.
+      - name: Select the newest Xcode
+        run: |
+          set -euo pipefail
+          app=$(for a in /Applications/Xcode_27*.app; do readlink -f "$a"; done | grep -viE 'beta|candidate' | sed 's/\.app$//' | sort -uV | tail -n 1).app
+          sudo xcode-select -s "$app"
+          xcodebuild -version
+
+      - name: Write the App Store Connect key
+        env:
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+        run: bash scripts/ci-apple-key.sh
+
+      - name: Install Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: 'npm'
+
+      - name: Check the App Store Connect app
+        run: node scripts/app-store-connect.mjs check
 
       - name: Install Rust stable
-        run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
-          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
-          source "$HOME/.cargo/env"
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+        run: rustup toolchain install stable --profile minimal --target aarch64-apple-ios && rustup default stable
 
       - name: Cache Rust dependencies
         uses: actions/cache@v5
@@ -68,9 +121,82 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: macos-mas-cargo-${{ hashFiles('Cargo.lock') }}
+          key: ios-cargo-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
-            macos-mas-cargo-
+            ios-cargo-${{ runner.arch }}-
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build and sign the .ipa
+        id: ipa
+        env:
+          MV_BUILD: ${{ inputs.build }}
+        run: |
+          set -euo pipefail
+          bash scripts/mobile-release.sh ios
+          echo "path=$(ls dist-release/MailVault-*.ipa)" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Keep the .ipa
+        uses: actions/upload-artifact@v6
+        with:
+          name: mailvault-ios-${{ needs.version.outputs.version }}
+          path: ${{ steps.ipa.outputs.path }}
+          retention-days: 14
+
+      - name: Upload to App Store Connect
+        if: inputs.upload
+        env:
+          NEXT: ${{ inputs.submit && 'submit' || 'uploaded' }}
+        run: |
+          set -euo pipefail
+          xcrun altool --upload-app -f "${{ steps.ipa.outputs.path }}" -t ios --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"
+          node scripts/app-store-connect.mjs "$NEXT" "${{ needs.version.outputs.version }}" "${{ needs.version.outputs.number }}" IOS
+
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$HOME/.appstoreconnect/private_keys"
+
+  mac:
+    needs: version
+    if: inputs.platform != 'iphone'
+    environment: release
+    runs-on: macos-26-intel
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Write the App Store Connect key
+        env:
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+        run: bash scripts/ci-apple-key.sh
+
+      - name: Import the certificates
+        env:
+          APP_CERT: ${{ secrets.APPLE_DISTRIBUTION_CERT }}
+          APP_CERT_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_CERT_PASSWORD }}
+          INSTALLER_CERT: ${{ secrets.APPLE_INSTALLER_CERT }}
+          INSTALLER_CERT_PASSWORD: ${{ secrets.APPLE_INSTALLER_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for v in APP_CERT APP_CERT_PASSWORD INSTALLER_CERT INSTALLER_CERT_PASSWORD; do
+            [ -n "${!v}" ] || { echo "::error::the secret behind $v is empty"; exit 1; }
+          done
+          keychain="$RUNNER_TEMP/mas-signing.keychain-db"
+          echo "KEYCHAIN_PATH=$keychain" >> "$GITHUB_ENV"
+          security create-keychain -p actions "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p actions "$keychain"
+          printf '%s' "$APP_CERT" | base64 --decode > "$RUNNER_TEMP/app.p12"
+          printf '%s' "$INSTALLER_CERT" | base64 --decode > "$RUNNER_TEMP/installer.p12"
+          security import "$RUNNER_TEMP/app.p12" -P "$APP_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security import "$RUNNER_TEMP/installer.p12" -P "$INSTALLER_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          rm "$RUNNER_TEMP/app.p12" "$RUNNER_TEMP/installer.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign:,productbuild: -k actions "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
 
       - name: Install Node.js
         uses: actions/setup-node@v5
@@ -78,127 +204,70 @@ jobs:
           node-version: 24
           cache: 'npm'
 
+      - name: Fetch the provisioning profile
+        run: |
+          set -euo pipefail
+          serial=$(security find-certificate -c "Apple Distribution" -p "$KEYCHAIN_PATH" | openssl x509 -noout -serial | cut -d= -f2)
+          dir="$HOME/Library/MobileDevice/Provisioning Profiles"
+          mkdir -p "$dir"
+          node scripts/app-store-connect.mjs check
+          node scripts/app-store-connect.mjs mac-profile "$serial" "$dir/mailvault-mas.provisionprofile"
+
+      - name: Install Rust stable
+        run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin --target x86_64-apple-darwin && rustup default stable
+
+      - name: Cache Rust dependencies
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: macos-mas-cargo-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            macos-mas-cargo-${{ runner.arch }}-
+
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Verify version matches tauri.conf.json
-        run: |
-          TAURI_VERSION=$(grep '"version"' src-tauri/tauri.conf.json | head -1 | sed 's/.*: "\(.*\)".*/\1/')
-          if [ "$TAURI_VERSION" != "${{ inputs.version }}" ]; then
-            echo "::error::Version mismatch — input=${{ inputs.version }} tauri.conf.json=$TAURI_VERSION"
-            exit 1
-          fi
-          echo "Version $TAURI_VERSION confirmed"
-
-      - name: Import Apple Distribution + Installer certificates
-        env:
-          APPSTORE_CERT: ${{ secrets.APPLE_APPSTORE_CERT }}
-          APPSTORE_CERT_PASSWORD: ${{ secrets.APPLE_APPSTORE_CERT_PASSWORD }}
-          INSTALLER_CERT: ${{ secrets.APPLE_INSTALLER_CERT }}
-          INSTALLER_CERT_PASSWORD: ${{ secrets.APPLE_INSTALLER_CERT_PASSWORD }}
+      - name: Build the daemon for both processors
         run: |
           set -euo pipefail
-          KEYCHAIN_PATH=$RUNNER_TEMP/mas-signing.keychain-db
-          security create-keychain -p "actions" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "actions" "$KEYCHAIN_PATH"
+          for arch in aarch64 x86_64; do TAURI_TARGET=$arch-apple-darwin npm run build:daemon; done
+          cd src-tauri/binaries
+          lipo -create mailvault-daemon-aarch64-apple-darwin mailvault-daemon-x86_64-apple-darwin -output mailvault-daemon-universal-apple-darwin
 
-          APP_CERT_PATH=$RUNNER_TEMP/appstore-cert.p12
-          INST_CERT_PATH=$RUNNER_TEMP/installer-cert.p12
-          echo -n "$APPSTORE_CERT" | base64 --decode -o "$APP_CERT_PATH"
-          echo -n "$INSTALLER_CERT" | base64 --decode -o "$INST_CERT_PATH"
-
-          security import "$APP_CERT_PATH"  -P "$APPSTORE_CERT_PASSWORD"  -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security import "$INST_CERT_PATH" -P "$INSTALLER_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -k "actions" "$KEYCHAIN_PATH"
-          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
-          security default-keychain -s "$KEYCHAIN_PATH"
-          security find-identity -v -p codesigning
-
-          echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
-
-      - name: Install MAS provisioning profile
-        env:
-          PROFILE_B64: ${{ secrets.APPLE_PROVISIONING_PROFILE }}
-        run: |
-          set -euo pipefail
-          PROFILE_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
-          mkdir -p "$PROFILE_DIR"
-          PROFILE_PATH="$PROFILE_DIR/mailvault-mas.provisionprofile"
-          echo -n "$PROFILE_B64" | base64 --decode -o "$PROFILE_PATH"
-          ls -la "$PROFILE_DIR"
-
-      - name: Build daemon (universal2)
-        run: |
-          set -euo pipefail
-          for ARCH in aarch64-apple-darwin x86_64-apple-darwin; do
-            TAURI_TARGET=$ARCH npm run build:daemon
-          done
-          BIN_DIR=src-tauri/binaries
-          if [ -f "$BIN_DIR/mailvault-daemon-aarch64-apple-darwin" ] && [ -f "$BIN_DIR/mailvault-daemon-x86_64-apple-darwin" ]; then
-            lipo -create -output "$BIN_DIR/mailvault-daemon-universal-apple-darwin" \
-              "$BIN_DIR/mailvault-daemon-aarch64-apple-darwin" \
-              "$BIN_DIR/mailvault-daemon-x86_64-apple-darwin"
-            cp "$BIN_DIR/mailvault-daemon-universal-apple-darwin" "$BIN_DIR/mailvault-daemon-aarch64-apple-darwin"
-            cp "$BIN_DIR/mailvault-daemon-universal-apple-darwin" "$BIN_DIR/mailvault-daemon-x86_64-apple-darwin"
-          fi
-
-      - name: Build MAS .pkg
-        env:
-          APPSTORE_CERT_PASSWORD: ${{ secrets.APPLE_APPSTORE_CERT_PASSWORD }}
-        run: |
-          set -euo pipefail
-          security unlock-keychain -p "actions" "$KEYCHAIN_PATH"
-          export VITE_MV_APPSTORE=1
-          # The build script signs and packages; it locates the certs from the keychain.
-          bash scripts/build-appstore.sh <<< "n"
-
-      - name: Locate built .pkg
+      - name: Build and sign the .pkg
         id: pkg
+        env:
+          BUILD_TARGET: universal-apple-darwin
+          SKIP_SERVER_BUILD: 'true'
+          BUNDLE_VERSION: ${{ needs.version.outputs.number }}
         run: |
-          PKG=$(ls src-tauri/target/release/bundle/MailVault-${{ inputs.version }}-appstore.pkg 2>/dev/null | head -1)
-          if [ -z "$PKG" ]; then
-            echo "::error::No .pkg found in src-tauri/target/release/bundle/"
-            ls -R src-tauri/target/release/bundle/ || true
-            exit 1
-          fi
-          echo "path=$PKG" >> "$GITHUB_OUTPUT"
-          echo "Built $PKG"
+          set -euo pipefail
+          # The cache can bring back the previous release's bundle.
+          rm -rf target/universal-apple-darwin/release/bundle
+          bash scripts/build-appstore.sh <<< "n"
+          echo "path=$(ls target/universal-apple-darwin/release/bundle/MailVault-*-appstore.pkg)" | tee -a "$GITHUB_OUTPUT"
 
-      - name: Upload artifact
+      - name: Keep the .pkg
         uses: actions/upload-artifact@v6
         with:
-          name: mailvault-mas-${{ inputs.version }}
+          name: mailvault-mas-${{ needs.version.outputs.version }}
           path: ${{ steps.pkg.outputs.path }}
           retention-days: 14
 
-      - name: Validate with App Store Connect
-        if: ${{ inputs.upload }}
-        env:
-          API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
-          API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
-          API_ISSUER: ${{ secrets.APP_STORE_CONNECT_API_ISSUER }}
-        run: |
-          set -euo pipefail
-          KEY_DIR="$HOME/.appstoreconnect/private_keys"
-          mkdir -p "$KEY_DIR"
-          KEY_PATH="$KEY_DIR/AuthKey_${API_KEY_ID}.p8"
-          echo -n "$API_KEY" > "$KEY_PATH"
-          xcrun altool --validate-app -f "${{ steps.pkg.outputs.path }}" -t macos \
-            --apiKey "$API_KEY_ID" --apiIssuer "$API_ISSUER"
-
       - name: Upload to App Store Connect
-        if: ${{ inputs.upload }}
+        if: inputs.upload
         env:
-          API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
-          API_ISSUER: ${{ secrets.APP_STORE_CONNECT_API_ISSUER }}
+          NEXT: ${{ inputs.submit && 'submit' || 'uploaded' }}
         run: |
           set -euo pipefail
-          xcrun altool --upload-app -f "${{ steps.pkg.outputs.path }}" -t macos \
-            --apiKey "$API_KEY_ID" --apiIssuer "$API_ISSUER"
-          echo "Submitted to App Store Connect. Open https://appstoreconnect.apple.com to start review."
+          xcrun altool --upload-app -f "${{ steps.pkg.outputs.path }}" -t macos --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"
+          node scripts/app-store-connect.mjs "$NEXT" "${{ needs.version.outputs.version }}" "${{ needs.version.outputs.number }}" MAC_OS
 
-      - name: Clean up keychain
+      - name: Remove the key and the certificates
         if: always()
         run: |
+          rm -rf "$HOME/.appstoreconnect/private_keys"
           security delete-keychain "$KEYCHAIN_PATH" || true

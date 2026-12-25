@@ -1,5 +1,6 @@
-// Sizing an email iframe to its document (no imports: the phone's reader
-// uses it too, and its bundle must not reach desktop modules).
+// Sizing an email iframe to its document (no desktop imports: the phone's
+// reader uses it too, and its bundle must not reach desktop modules).
+import { watchSelectionDrag } from './selectionAutoscroll.js';
 
 // Content height of an email iframe document, VALID ONLY WITH THE FRAME
 // COLLAPSED. That precondition is the whole contract — see
@@ -69,6 +70,7 @@ export function attachEmailIframeAutoSize(iframe, { minHeight = 0, pad = 8, scro
   let observer = null;
   let applied = -1;
   let measuring = false;
+  let watched = null; // the document whose selection drags scroll the pane
 
   const docOf = () => {
     try {
@@ -140,6 +142,7 @@ export function attachEmailIframeAutoSize(iframe, { minHeight = 0, pad = 8, scro
     lockRoot(doc);
     const body = doc?.body;
     if (!body) return;
+    if (watched !== doc) { watched = doc; watchSelectionDrag(iframe, doc); }
     observer?.disconnect();
     const Observer = globalThis.ResizeObserver;
     if (!Observer) return;

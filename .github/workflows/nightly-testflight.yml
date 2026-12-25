@@ -73,7 +73,7 @@ jobs:
         run: bash scripts/ci-apple-key.sh
 
       - name: Print the state
-        run: node scripts/testflight.mjs status
+        run: node scripts/app-store-connect.mjs status
 
   build:
     needs: check
@@ -114,7 +114,7 @@ jobs:
           cache: 'npm'
 
       - name: Check the App Store Connect app
-        run: node scripts/testflight.mjs check
+        run: node scripts/app-store-connect.mjs check
 
       - name: Install Rust stable
         run: rustup toolchain install stable --profile minimal --target aarch64-apple-ios && rustup default stable
@@ -137,7 +137,7 @@ jobs:
         id: ipa
         run: |
           set -euo pipefail
-          version=$(node scripts/testflight.mjs next-version)
+          version=$(node scripts/app-store-connect.mjs next-version)
           bash scripts/stamp-version.sh "$version"
           export MV_NIGHTLY="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
           bash scripts/mobile-release.sh ios
@@ -159,7 +159,7 @@ jobs:
 
       - name: Wait until Apple has processed it
         if: github.event_name != 'workflow_dispatch' || inputs.upload
-        run: node scripts/testflight.mjs wait "${{ steps.ipa.outputs.version }}" "${{ steps.ipa.outputs.build }}"
+        run: node scripts/app-store-connect.mjs wait "${{ steps.ipa.outputs.version }}" "${{ steps.ipa.outputs.build }}"
 
       - name: Remove the key
         if: always()

@@ -161,29 +161,16 @@ This will:
 
 #### CI
 
-The `Release (Mac App Store)` workflow (`.github/workflows/release-appstore.yml`) automates all of the above on `macos-latest`. Trigger via `gh workflow run release-appstore.yml -f version=2.6.0 -f upload=true`. Required secrets:
+The `Release (App Store)` workflow (`.github/workflows/release-appstore.yml`) ships the iPhone app, the Mac app or both. Run it on the release branch after the bump: `gh workflow run release-appstore.yml --ref release/vX.Y.Z -f platform=iphone -f upload=true`. Without `upload` it only builds and signs, and the file is a run artifact. `submit=true` also sends the build to App Review with the notes in `store/apple/<locale>/release_notes.txt`; after approval a person presses Release in App Store Connect. The first version of an app has to be submitted there by hand, with its screenshots and subscriptions. `build=1` re-sends a version Apple refused.
 
 | Secret | Purpose |
 |---|---|
-| `APPLE_APPSTORE_CERT` | Apple Distribution cert (.p12 base64) |
-| `APPLE_APPSTORE_CERT_PASSWORD` | .p12 password |
-| `APPLE_INSTALLER_CERT` | Mac Installer Distribution cert (.p12 base64) |
-| `APPLE_INSTALLER_CERT_PASSWORD` | .p12 password |
-| `APPLE_PROVISIONING_PROFILE` | MAS provisioning profile (.provisionprofile base64) |
 | `APPLE_TEAM_ID` | 10-char team identifier |
-| `APP_STORE_CONNECT_API_KEY` | `.p8` private key contents |
-| `APP_STORE_CONNECT_API_KEY_ID` | API key id |
-| `APP_STORE_CONNECT_API_ISSUER` | API issuer uuid |
+| `ASC_API_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID` | App Store Connect API key, Admin role: signs the iPhone app, makes the Mac profile, uploads |
+| `APPLE_DISTRIBUTION_CERT`, `APPLE_DISTRIBUTION_CERT_PASSWORD` | Apple Distribution cert (.p12 base64), Mac only |
+| `APPLE_INSTALLER_CERT`, `APPLE_INSTALLER_CERT_PASSWORD` | Mac Installer Distribution cert (.p12 base64), Mac only |
 
 Generate `.p12` exports from Keychain Access → My Certificates → right-click → Export. Use `base64 -i cert.p12 | pbcopy` to encode for GitHub Secrets.
-
-#### Submit to App Store
-The workflow's `upload: true` step uploads via `xcrun altool` with App Store Connect API key. Local equivalent:
-```bash
-xcrun altool --upload-app -f "path/to/MailVault.pkg" -t macos \
-  --apiKey "$API_KEY_ID" --apiIssuer "$API_ISSUER"
-# Or use the Transporter app from the Mac App Store.
-```
 
 #### Known gotchas
 
