@@ -206,6 +206,30 @@ async fn backup_worker_manual_join_claim_and_retained_completion() {
     assert!(r.calls.try_recv().is_err());
     finish(r).await;
 }
+/// Gmail refuses downloads for a while: a pause with its reason, not a failed
+/// backup, and the account runs again when the frame says.
+#[tokio::test]
+async fn backup_worker_a_provider_limit_is_a_pause_with_its_reason() {
+    let mut r = rig();
+    manual(&r.state, "one", "provider").await;
+    let c = call(&mut r).await;
+    let mut terminal = frame(&c.ctx);
+    terminal.cancelled = true;
+    terminal.stop_reason = Some("limit_reached");
+    terminal.resume_after_ms = Some((NOW + 1000) as u64);
+    (c.ctx.on_progress)(terminal);
+    let mut out = result(3);
+    out.cancelled = true;
+    out.success = false;
+    out.error_message = Some("errors.backupProviderLimit".into());
+    c.reply.send(Ok(out)).ok().unwrap();
+    let s = wait(&r.state, |s| s["requests"]["provider"]["status"] == "limit_reached").await;
+    assert_eq!(s["requests"]["provider"]["message"], "errors.backupProviderLimit");
+    assert_eq!(s["queue"][0]["notBefore"], NOW + 31_000);
+    let kept = &settings(&r.state)["backupState"]["one"];
+    assert_eq!((&kept["lastStatus"], &kept["lastError"]), (&json!("limit"), &json!("errors.backupProviderLimit")));
+    finish(r).await;
+}
 #[tokio::test]
 async fn backup_worker_terminal_limit_waits_for_real_join_and_captures_metadata() {
     let mut r = rig();

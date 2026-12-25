@@ -118,6 +118,8 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
     totalFolders: activeBackup.totalFolders,
     completedEmails: activeBackup.completedEmails,
     missingInFolder: activeBackup.missingInFolder || 0,
+    checkedInFolder: activeBackup.checkedInFolder || 0,
+    toCheckInFolder: activeBackup.toCheckInFolder || 0,
   };
   const barPercent = live && live.totalFolders > 0
     ? Math.round((live.completedFolders / live.totalFolders) * 100)
@@ -261,10 +263,10 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
       {state.lastStatus === 'failed' && state.lastError && (
         <div className="text-mail-danger text-xs" data-testid="backup-failed-notice">{tErr(state.lastError)}</div>
       )}
-      {state.lastStatus === 'limit' && state.lastError && (
+      {state.lastStatus === 'limit' && (
         <div className="flex items-start gap-2 text-xs text-mail-warning bg-mail-warning-tint border border-mail-warning/20 rounded-lg p-2" data-testid="backup-limit-notice">
           <AlertCircle size={14} className="flex-shrink-0 mt-0.5" />
-          <span>{tErr(state.lastError)}</span>
+          <span>{state.lastError ? tErr(state.lastError) : t('sidebar.backupPausedAtDailyLimit')}</span>
         </div>
       )}
       {state.lastStatus === 'degraded' && (
@@ -409,7 +411,9 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
                 {live.totalFolders > 0 && ` (${live.completedFolders}/${live.totalFolders} folders)`}
               </span>
               <span className="text-mail-text-muted">
-                {t('settings.backup.account.emailsBackedUp', { count: live.completedEmails || 0 })}
+                {live.toCheckInFolder > 0
+                  ? t('settings.backup.account.verifying', { checked: live.checkedInFolder.toLocaleString(), total: live.toCheckInFolder.toLocaleString() })
+                  : t('settings.backup.account.emailsBackedUp', { count: live.completedEmails || 0 })}
                 {live.missingInFolder > 0 && t('settings.backup.account.toDownloadSuffix', { count: live.missingInFolder })}
               </span>
             </div>

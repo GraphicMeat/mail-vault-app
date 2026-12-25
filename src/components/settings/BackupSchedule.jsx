@@ -171,7 +171,11 @@ export default function BackupSchedule({ initialAccountId, onUpgrade }) {
               </div>
               <div className="flex items-center justify-between text-xs text-mail-text-muted">
                 <span>{decodeImapUtf7(activeBackup.folder) || 'Starting...'} {activeBackup.totalFolders > 0 && `(${activeBackup.completedFolders}/${activeBackup.totalFolders})`}</span>
-                <span>{activeBackup.completedEmails > 0 && `${activeBackup.completedEmails} emails`}</span>
+                <span>
+                  {activeBackup.toCheckInFolder > 0
+                    ? t('settings.backup.account.verifying', { checked: activeBackup.checkedInFolder.toLocaleString(), total: activeBackup.toCheckInFolder.toLocaleString() })
+                    : activeBackup.completedEmails > 0 && `${activeBackup.completedEmails} emails`}
+                </span>
               </div>
               <div className="h-1.5 rounded-full bg-mail-border overflow-hidden">
                 {activeBackup.totalFolders > 0 ? (
