@@ -18,6 +18,9 @@ const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 // (Task 2.1); delegate to the same dispatcher so every existing
 // invoke.mockImplementation(...) above still drives their responses.
 vi.mock('../../services/transport', () => ({ send: (...args) => invoke(...args) }));
+// The phone's fetch-and-open, played by hand.
+const { handOff } = vi.hoisted(() => ({ handOff: vi.fn() }));
+vi.mock('../../preview/compose', () => ({ handOff }));
 
 // The Download button writes into the user's Downloads folder — the sandbox
 // entitlement covers it, so no save dialog and no second click.
@@ -711,5 +714,41 @@ describe('DownloadAllButton', () => {
     expect(exportFolderName('   ', 'Attachments')).toBe('Attachments');
     expect(exportFolderName('a'.repeat(200), 'Attachments').length).toBeLessThan(80);
     expect(exportFolderName('Re: budget\nQ3', 'Attachments')).toBe('Re- budget Q3 - Attachments');
+  });
+});
+
+describe('the ring while a phone attachment downloads', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('fills with what has arrived, and never starts full', async () => {
+    vi.stubEnv('ARIA_PHONE', 'true');
+    let report, end;
+    handOff.mockImplementation((_at, _file, _share, onProgress) => {
+      report = onProgress;
+      return new Promise((resolve) => { end = resolve; });
+    });
+    renderItem(ZIP);
+    fireEvent.click(screen.getByTestId('attachment-download'));
+    await waitFor(() => expect(report).toBeTypeOf('function'));
+
+    const ring = screen.getByRole('progressbar');
+    const arc = () => ring.querySelector('[data-arc]').getAttribute('stroke-dasharray');
+    // Nothing known yet: a quarter turning, no value.
+    expect(ring.getAttribute('aria-valuenow')).toBeNull();
+    expect(arc()).toBe('25 100');
+
+    act(() => report(0.4));
+    expect(ring.getAttribute('aria-valuenow')).toBe('40');
+    expect(arc()).toBe('40 100');
+    act(() => report(0.9));
+    expect(arc()).toBe('90 100');
+
+    await act(async () => end());
+    expect(screen.queryByRole('progressbar')).toBeNull();
+
+    // A second download starts over, not at the last one's 90%.
+    fireEvent.click(screen.getByTestId('attachment-download'));
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBeNull();
+    await act(async () => end());
   });
 });

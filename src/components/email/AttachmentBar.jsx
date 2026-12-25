@@ -3,6 +3,7 @@ import { displayText } from '../../utils/bidiText';
 import { AnimatePresence } from 'framer-motion';
 import { Popover, MenuItem } from '../ui/Popover';
 import { Button } from '../ui/Button';
+import { ProgressRing } from '../ui/ProgressRing';
 import { previewKind, safeLeaf, getCleanBase64 } from '../../services/attachmentUtils';
 import {
   Download,
@@ -201,6 +202,8 @@ function AttachmentContextMenu({ x, y, downloadedPath, canPreview, onPreview, on
 export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountId, mailbox, compact, listIndex = 0 }) {
   const t = useT();
   const [downloading, setDownloading] = useState(false);
+  // Share arrived, 0 to 1; null until the first bytes, and where the bytes are already on disk.
+  const [progress, setProgress] = useState(null);
   const [error, setError] = useState(null);
   const [downloadedPath, setDownloadedPath] = useState(null);
   const [justDownloaded, setJustDownloaded] = useState(false);
@@ -261,11 +264,12 @@ export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountI
     event?.stopPropagation();
     if (downloading) return;
     setDownloading(true);
+    setProgress(null);
     setContextMenu(null);
     setError(null);
     try {
       const { handOff } = await import('../../preview/compose');
-      await handOff(location, attachment, share);
+      await handOff(location, attachment, share, setProgress);
     } catch (error) { setError(error.message); }
     finally { setDownloading(false); }
   }
@@ -560,7 +564,7 @@ export function AttachmentItem({ attachment, attachmentIndex, emailUid, accountI
             </button>
           )}
           {downloading ? (
-            <div className={`${compact ? 'w-3 h-3' : 'w-4 h-4'} m-1 border-2 border-mail-accent border-t-transparent rounded-full animate-spin`} />
+            <ProgressRing value={progress} size={badgeIconSize} label={t('email.attachments.download')} className="m-1" />
           ) : justDownloaded ? (
             <Check size={badgeIconSize} className="m-1 text-mail-success" />
           ) : downloadedPath && isTauri ? null /* the Open button above already is this row's open, and two identical
