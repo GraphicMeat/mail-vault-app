@@ -79,6 +79,12 @@ describe('nightly TestFlight workflow', () => {
     }
   });
 
+  it('tries twice a night, and skips a commit that a scheduled run already built', () => {
+    expect(workflow.match(/^ {4}- cron:/gm)).toHaveLength(2);
+    expect(workflow).toContain('runs?event=schedule&status=success');
+    expect(workflow).toMatch(/group: nightly-testflight\n {2}cancel-in-progress: false/);
+  });
+
   it('asks Apple for the app before it compiles anything', () => {
     expect(workflow.indexOf('testflight.mjs check')).toBeGreaterThan(0);
     expect(workflow.indexOf('testflight.mjs check')).toBeLessThan(workflow.indexOf('npm ci'));

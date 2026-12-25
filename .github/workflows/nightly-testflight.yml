@@ -12,6 +12,8 @@ on:
   schedule:
     # Scheduled runs start hours late here (see nightly.yml); this lands before 08:00 in Lithuania.
     - cron: '13 23 * * *'
+    # Second try: GitHub drops a job when it has no Apple silicon machine free. Skipped when the first one built.
+    - cron: '43 1 * * *'
   workflow_dispatch:
     inputs:
       status_only:
