@@ -51,9 +51,11 @@ vi.mock('../../../services/transport', () => ({ send: (...a) => sendMock(...a) }
 const { default: BackupAccountCard } = await import('../BackupAccountCard');
 const { useBackupStore } = await import('../../../stores/backupStore');
 const { useSettingsStore } = await import('../../../stores/settingsStore');
+const { formatDateTime } = await import('../../../utils/dateFormat');
 
 const ACCOUNT = { id: 'acc-luke', email: 'luke@mock.test' };
 const OTHER = 'acc-vader';
+const PAID = { premiumAccess: true, clientAccessGranted: true, hasSubscription: true, status: 'active' };
 
 /** The store's shape for a run that has started but reported no totals yet. */
 const activeRun = (over = {}) => ({
@@ -250,6 +252,31 @@ describe('BackupAccountCard - why the last run did not finish', () => {
     render(<BackupAccountCard account={ACCOUNT} isPaidUser globalEnabled />);
 
     expect(screen.getByTestId('backup-limit-notice').textContent).toContain('Paused at the daily limit');
+  });
+
+  it('says when a paused scheduled backup tries again', () => {
+    const at = Date.now() + 3_600_000;
+    useSettingsStore.setState({ billingProfile: PAID, backupGlobalEnabled: true, backupState: { [ACCOUNT.id]: { lastStatus: 'limit', lastError: 'errors.backupProviderLimit' } } });
+    useBackupStore.setState({ nativeStatus: { queue: [{ accountId: ACCOUNT.id, stage: 'limit', hold: true, notBefore: at }] } });
+    render(<BackupAccountCard account={ACCOUNT} isPaidUser globalEnabled />);
+
+    expect(screen.getByTestId('backup-limit-notice').textContent)
+      .toBe(`Download limit reached: your mail provider allows no more for now. Next try: ${formatDateTime(at)}.`);
+  });
+
+  it('promises no next try for a backup nobody scheduled', () => {
+    useSettingsStore.setState({ billingProfile: PAID, backupGlobalEnabled: false, backupSchedules: {}, backupState: { [ACCOUNT.id]: { lastStatus: 'limit', lastError: null } } });
+    useBackupStore.setState({ nativeStatus: { queue: [{ accountId: ACCOUNT.id, stage: 'limit', hold: true, notBefore: Date.now() + 3_600_000 }] } });
+    render(<BackupAccountCard account={ACCOUNT} isPaidUser />);
+
+    expect(screen.getByTestId('backup-limit-notice').textContent)
+      .toBe('Backup paused at your daily download limit. Run the backup again later to continue where it stopped.');
+  });
+
+  it.each([false, true])('shows the verified count (global schedule: %s)', globalEnabled => {
+    useBackupStore.setState({ activeBackup: { active: true, done: false, accountId: ACCOUNT.id, folder: 'INBOX', checkedInFolder: 1200, toCheckInFolder: 5000 } });
+    render(<BackupAccountCard account={ACCOUNT} isPaidUser globalEnabled={globalEnabled} />);
+    expect(screen.getByTestId('backup-card-progress').textContent).toContain('Verifying 1,200 of 5,000 emails');
   });
 });
 

@@ -105,7 +105,9 @@ function offerAfterBackup(round) {
 }
 function project(view) {
   const store = useBackupStore.getState();
-  store.setQueue((view.queue || []).map(i => i.accountId));
+  // A run held at a download limit is paused, not in line.
+  const waiting = (view.queue || []).filter(i => !i.hold);
+  store.setQueue(waiting.map(i => i.accountId));
   useBackupStore.setState({ nativeStatus: view });
   const active = view.active || view.pendingAccess?.[0];
   if (active) {
@@ -114,7 +116,7 @@ function project(view) {
     if (old?.executionId !== active.executionId || old?.status !== active.stage) store.setActiveBackup({
       accountId: active.accountId, runId: active.runId, executionId: active.executionId,
       accountEmail: useMailStore.getState().accounts.find(a => a.id === active.accountId)?.email,
-      active: true, done: false, status: active.stage, queueLength: view.queue?.length || 0,
+      active: true, done: false, status: active.stage, queueLength: waiting.length,
       completedEmails: 0, completedFolders: 0, totalFolders: 0,
     });
   } else {

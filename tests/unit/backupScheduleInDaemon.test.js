@@ -121,6 +121,11 @@ it('shows the step from verifying to downloading at once, and paces the counts b
   frame({checked_in_folder:9,to_check_in_folder:5000});expect(store.activeBackup.checkedInFolder).toBe(0);
   frame({missing_in_folder:40});expect(store.activeBackup).toMatchObject({toCheckInFolder:0,missingInFolder:40});dispose();
 });
+it('leaves a run held at a download limit out of the line', async () => {
+  const dispose=scheduler.observe({present:false});await flush();store.setQueue.mockClear();
+  emit('backup-schedule-changed',{...host.view,revision:2,queue:[{accountId:'one',stage:'limit',hold:true},{accountId:'two',stage:'queued',hold:false}]});
+  expect(store.setQueue).toHaveBeenLastCalledWith(['two']);dispose();
+});
 it('words a pause the provider asked for', async () => {
   const dispose=scheduler.observe({present:false});await flush();
   const promise=scheduler.triggerManualBackup('one');await flush();

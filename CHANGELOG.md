@@ -11,7 +11,8 @@
 - Fixed: Stop now ends a backup while it is copying to the backup folder. Before, every new attempt had to wait for the old one.
 - Fixed: a backup in progress said "Backing up undefined" after its window reloaded, and "Starting..." with 0 emails until a whole folder was done. It now shows the account, the folder, and the count while emails are saved.
 - New: while a backup compares your emails with the backup folder, it shows how many are verified: "Verifying 120,000 of 196,829 emails".
-- Changed: when your mail provider limits downloads for the day, as Gmail does, the backup is shown as paused, not failed. MailVault tries again every hour and continues where it stopped.
+- Changed: when your mail provider limits downloads for the day, as Gmail does, the backup is shown as paused, not failed. A scheduled backup tries again every hour and continues where it stopped.
+- New: a backup paused at a download limit shows the time of its next try, on the account's backup card and on its sign in the sidebar. While it waits you can still start it yourself.
 - Fixed: with several folders backing up at once, each email copied to the backup folder made MailVault read the whole folder's list again.
 - Fixed: in a very large mailbox, the number of copies not yet in the vault and the vault's size could take so long that nothing was shown.
 - Fixed: on a phone, a permanent delete that had waited past the bin's keeping time could lose its kept copy in the moment it went through. The copy now stays for the full time after the delete.
