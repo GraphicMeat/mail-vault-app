@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSettingsStore, hasPremiumAccess } from '../../stores/settingsStore';
 import { useBackupStore } from '../../stores/backupStore';
+import { formatCount } from '../../utils/formatCount';
 import { useAccountStore } from '../../stores/accountStore';
 import { backupScheduler } from '../../services/backupScheduler';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
@@ -173,7 +174,7 @@ export default function BackupSchedule({ initialAccountId, onUpgrade }) {
                 <span>{decodeImapUtf7(activeBackup.folder) || 'Starting...'} {activeBackup.totalFolders > 0 && `(${activeBackup.completedFolders}/${activeBackup.totalFolders})`}</span>
                 <span>
                   {activeBackup.toCheckInFolder > 0
-                    ? t('settings.backup.account.verifying', { checked: activeBackup.checkedInFolder.toLocaleString(), total: activeBackup.toCheckInFolder.toLocaleString() })
+                    ? t('settings.backup.account.verifying', { checked: formatCount(activeBackup.checkedInFolder), total: formatCount(activeBackup.toCheckInFolder) })
                     : activeBackup.completedEmails > 0 && `${activeBackup.completedEmails} emails`}
                 </span>
               </div>

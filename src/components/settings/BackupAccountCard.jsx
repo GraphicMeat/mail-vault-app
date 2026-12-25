@@ -2,6 +2,7 @@ import { Button } from '../ui/Button';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSettingsStore, getAccountInitial, getAccountColor, hasPremiumAccess } from '../../stores/settingsStore';
 import { useBackupStore } from '../../stores/backupStore';
+import { formatCount } from '../../utils/formatCount';
 import { backupScheduler } from '../../services/backupScheduler';
 import * as api from '../../services/api';
 import { resolveServerAccount } from '../../services/authUtils';
@@ -360,7 +361,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
               </span>
               <span className="text-mail-text-muted">
                 {live.toCheckInFolder > 0
-                  ? t('settings.backup.account.verifying', { checked: live.checkedInFolder.toLocaleString(), total: live.toCheckInFolder.toLocaleString() })
+                  ? t('settings.backup.account.verifying', { checked: formatCount(live.checkedInFolder), total: formatCount(live.toCheckInFolder) })
                   : t('settings.backup.account.emailsBackedUp', { count: live.completedEmails || 0 })}
                 {live.missingInFolder > 0 && t('settings.backup.account.toDownloadSuffix', { count: live.missingInFolder })}
               </span>

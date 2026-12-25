@@ -65,6 +65,12 @@ describe('BackupSchedule - the Back up all panel', () => {
     expect(screen.getByTestId('backup-all-progress').textContent).toContain(ACCOUNT.email);
   });
 
+  it('shows how many emails are verified while a run compares them', () => {
+    useBackupStore.setState({ activeBackup: { active: true, done: false, accountId: ACCOUNT.id, folder: 'INBOX', completedEmails: 0, checkedInFolder: 120000, toCheckInFolder: 196829 } });
+    render(<BackupSchedule />);
+    expect(screen.getByTestId('backup-all-progress').textContent).toContain('Verifying 120,000 of 196,829 emails');
+  });
+
   it('lets premium users select 1 to 5 concurrent mailboxes', () => {
     render(<BackupSchedule />);
     const picker = screen.getByTestId('backup-mailbox-concurrency');
