@@ -52,12 +52,19 @@ const focusThisWindow = () => browser.executeAsync((done) => {
   window.__TAURI__.window.getCurrentWindow().setFocus().then(() => done(true), e => done(String(e)));
 });
 
+// What the desktop looks like when the key cannot go to MailVault.
+function desktopState() {
+  const read = (script) => { try { return execFileSync('sh', ['-c', script], { encoding: 'utf8', timeout: 15_000 }).trim().replace(/\s*\n\s*/g, ' | '); } catch (e) { return `unreadable: ${e.message.slice(0, 80)}`; } };
+  return `Front: ${read('lsappinfo front')}; visible: ${read('lsappinfo visibleProcessList')}; `
+    + `screen locked: ${read('ioreg -n Root -d1 -a | grep -c CGSSessionScreenIsLocked || true')}; display: ${read("pmset -g log | grep -i 'display is turned' | tail -1")}`;
+}
+
 function press(key) {
   if (IS_MAC) {
     const tell = (script) => execFileSync('osascript', ['-e', `tell application "System Events" to ${script}`], { encoding: 'utf8', timeout: 15_000 }).trim();
     tell('set frontmost of first process whose name is "mailvault" to true');
-    const front = tell('name of first process whose frontmost is true');
-    if (!/mailvault/i.test(front)) throw new Error(`MailVault is not in front (${front}): the key would go elsewhere`);
+    const front = tell('name of every process whose frontmost is true');
+    if (!/mailvault/i.test(front)) throw new Error(`MailVault is not in front (${front || 'no app is'}): the key would go elsewhere. ${desktopState()}`);
     tell(`keystroke "${key}" using command down`);
     return browser.pause(300);
   }
