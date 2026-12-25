@@ -171,33 +171,42 @@ describe('Lessons picked in Settings, and every action in them', function () {
   it('Delete on the thread removes every lesson', async function () {
     // No Delete button of its own: the row's actions are the user's row actions for mail (this
     // harness: a favourite and a menu), offering only Mark as read and Delete.
+    // A reload of All inboxes draws the list 50 rows at a time, and newer mail pushes the thread's row
+    // out of the drawn part: the row goes, its open menu with it. So opening the menu and reading it
+    // is one step, made again until a look finds the menu open.
     let offered = null;
-    await waitThread(async () => (await threadRow()) !== null && (offered = await browser.execute((subject) => {
-      const row = [...document.querySelectorAll('[data-testid="lifecycle-list-row"]')].find((r) => r.innerText.includes(subject));
-      const box = row?.querySelector('[data-testid="lifecycle-row-actions"]');
-      if (!box) return null;
-      const trigger = [...box.querySelectorAll('button[aria-haspopup]')][0];
-      trigger?.click();
-      return {
-        own: !!row.querySelector('[data-testid="lifecycle-list-delete"]'),
-        buttons: [...box.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')).filter(Boolean),
-      };
-    }, THREAD)) !== null, 'the thread is not in All inboxes to delete, or has no actions', 60_000);
-    expect(offered).toBeTruthy();
+    const openMenu = async () => {
+      if ((await threadRow()) === null) return false;
+      const row = await browser.execute((subject) => {
+        const found = [...document.querySelectorAll('[data-testid="lifecycle-list-row"]')].find((r) => r.innerText.includes(subject));
+        const box = found?.querySelector('[data-testid="lifecycle-row-actions"]');
+        if (!box) return null;
+        if (!document.querySelector('[role="menuitem"]')) box.querySelector('button[aria-haspopup]')?.click();
+        return {
+          own: !!found.querySelector('[data-testid="lifecycle-list-delete"]'),
+          buttons: [...box.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')).filter(Boolean),
+        };
+      }, THREAD);
+      if (!row) return false;
+      await browser.pause(300);
+      // A wheel's wedges are icon-only: their name is the aria-label.
+      const items = await browser.execute(() => [...document.querySelectorAll('[role="menuitem"]')]
+        .map((i) => i.textContent.trim() || i.getAttribute('aria-label') || '').filter(Boolean));
+      offered = { ...row, items };
+      return items.length > 0;
+    };
+    await waitThread(openMenu, 'the thread is not in All inboxes to delete, or its menu does not open', 60_000);
     expect(offered.own).toBe(false);
-    await browser.pause(300);
-    // A wheel's wedges are icon-only: their name is the aria-label.
-    const items = await browser.execute(() => [...document.querySelectorAll('[role="menuitem"]')]
-      .map((i) => i.textContent.trim() || i.getAttribute('aria-label') || '').filter(Boolean));
-    const all = [...new Set([...offered.buttons, ...items])].filter((l) => !/quick actions/i.test(l));
+    const all = [...new Set([...offered.buttons, ...offered.items])].filter((l) => !/quick actions/i.test(l));
     expect(all.length).toBeGreaterThan(0);
     all.forEach((label) => expect(['Mark as read', 'Delete']).toContain(label));
     expect(all).toContain('Delete');
-    await browser.execute(() => {
+    const clickDelete = () => browser.execute(() => {
       const item = [...document.querySelectorAll('[role="menuitem"]')].find((i) => (i.textContent.trim() || i.getAttribute('aria-label')) === 'Delete');
-      if (item) { item.click(); return; }
-      [...document.querySelectorAll('[data-testid="lifecycle-row-actions"] button')].find((b) => b.getAttribute('aria-label') === 'Delete')?.click();
+      item?.click();
+      return !!item;
     });
+    await waitThread(async () => (await clickDelete()) || ((await openMenu()) && clickDelete()), 'the menu\'s Delete could not be clicked', 60_000);
     await waitThread(async () => (await threadRow()) === null, 'Delete left the lessons\' thread in All inboxes', 60_000);
   });
 
