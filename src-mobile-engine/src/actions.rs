@@ -1007,7 +1007,6 @@ fn drain(shared: &Shared, backend: &mut dyn Backend, account: &str) -> Result<bo
             // A kind this build does not know: nothing can replay it.
             None => Outcome::Dropped { reason: Reason::Gone, uids_gone: false },
         };
-        let restored = a.name == crate::bin::RESTORE && matches!(outcome, Outcome::Done { .. });
         if let Outcome::Refused(why) = outcome {
             if !refuse(shared, account, &a, &why)? {
                 return Ok(false);
@@ -1034,11 +1033,6 @@ fn drain(shared: &Shared, backend: &mut dyn Backend, account: &str) -> Result<bo
         };
         record(shared, account, &a, outcome)?;
         crate::bin::landed(shared, &landed);
-        // Back on the server: the bin row goes after the journal row, so a crash between leaves a
-        // row whose recover finds the message there already.
-        if let (true, Some(id)) = (restored, a.arg.bin_id.as_deref()) {
-            crate::bin::remove(shared, id);
-        }
     }
 }
 
@@ -1570,6 +1564,12 @@ fn record(shared: &Shared, account: &str, a: &Journaled, outcome: Outcome) -> Re
                 }
                 Ok(Some(shown))
             })?;
+            // Back on the server: the bin row goes after the journal row, so a crash between leaves
+            // a row whose recover finds the message there already, and before the result, so a
+            // listener that lists the bin on it never sees the recovered message still there.
+            if let (crate::bin::RESTORE, Some(id)) = (a.name.as_str(), a.arg.bin_id.as_deref()) {
+                crate::bin::remove(shared, id);
+            }
             let Some(shown) = settled else {
                 return Ok(());
             };
