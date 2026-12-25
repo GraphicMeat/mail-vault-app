@@ -186,7 +186,7 @@ describe.skipIf(process.platform !== 'darwin')('mobile build number', () => {
 describe('mobile-release.sh dry run', () => {
   const dry = (platform, env = {}) => {
     const base = { ...process.env, ...env };
-    for (const k of ['MV_BUILD', 'MV_NIGHTLY', 'APPLE_TEAM_ID', 'MV_ANDROID_KEYSTORE', 'MV_ANDROID_KEYSTORE_PASSWORD', 'MV_ANDROID_KEY_ALIAS', 'MV_ANDROID_KEY_PASSWORD']) {
+    for (const k of ['MV_BUILD', 'APPLE_TEAM_ID', 'MV_ANDROID_KEYSTORE', 'MV_ANDROID_KEYSTORE_PASSWORD', 'MV_ANDROID_KEY_ALIAS', 'MV_ANDROID_KEY_PASSWORD']) {
       if (!(k in env)) delete base[k];
     }
     return spawnSync('bash', ['scripts/mobile-release.sh', platform, '--dry-run'], { encoding: 'utf8', env: base });
@@ -198,7 +198,7 @@ describe('mobile-release.sh dry run', () => {
   it('lists the .ipa it would produce without any secret in the environment', () => {
     const run = dry('ios');
     expect(run.status, run.stderr).toBe(0);
-    expect(run.stdout).toContain(`dist-release/MailVault-${version}-${number}.ipa`);
+    expect(run.stdout).toMatch(/dist-release\/MailVault-[\d.]+-\d{12}\.ipa/);
     expect(run.stdout).toContain('APPLE_TEAM_ID');
   });
 
@@ -209,19 +209,15 @@ describe('mobile-release.sh dry run', () => {
     expect(run.stdout).toContain('UNSIGNED');
   });
 
-  // The stamped version's release (build 0 and up) has to stay uploadable after its nightlies.
-  it('gives a nightly a number below its own release and above every build of the one before', () => {
-    const run = dry('ios', { MV_NIGHTLY: '41.2' });
-    expect(run.status, run.stderr).toBe(0);
-    expect(run.stdout).toContain(`dist-release/MailVault-${version}-${number - 1}.41.2.ipa`);
-    expect(number - 1).toBe(number - 100 + 99);
-  });
-
-  it('refuses a malformed nightly, one with MV_BUILD, and one for Android', () => {
-    expect(dry('ios', { MV_NIGHTLY: 'x' }).status).toBe(64);
-    expect(dry('ios', { MV_NIGHTLY: '1.2.3' }).status).toBe(64);
-    expect(dry('ios', { MV_NIGHTLY: '1', MV_BUILD: '1' }).status).toBe(64);
-    expect(dry('android', { MV_NIGHTLY: '1' }).status).toBe(64);
+  // UTC, because a local clock goes back an hour in autumn and Apple refuses a lower number.
+  it('numbers an iPhone build by the UTC date and time, above every number used before', () => {
+    const stamp = () => Number(new Date().toISOString().replace(/\D/g, '').slice(0, 12));
+    const before = stamp();
+    const run = dry('ios', { TZ: 'Pacific/Kiritimati' });
+    const got = Number(/^ {2}build number {2}(\d{12})$/m.exec(run.stdout)?.[1]);
+    expect(got).toBeGreaterThanOrEqual(before);
+    expect(got).toBeLessThanOrEqual(stamp());
+    expect(got).toBeGreaterThan(99_999_999);
   });
 
   // Tauri's --build-number appends to the version (2.28.1.2280100) and Apple ignores a fourth part.
@@ -238,10 +234,10 @@ describe('mobile-release.sh dry run', () => {
       const stub = (name, body) => writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
       stub('uname', 'echo Darwin');
       stub('xcrun', `echo ${sdk}`);
+      stub('rustup', 'echo "RUSTUP $*" >&2');
       stub('npm', 'echo BUILDING >&2; exit 9');
       const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, APPLE_TEAM_ID: 'TEAM' };
       delete env.MV_BUILD;
-      delete env.MV_NIGHTLY;
       return spawnSync('bash', ['scripts/mobile-release.sh', 'ios'], { encoding: 'utf8', env });
     };
     try {
@@ -251,7 +247,10 @@ describe('mobile-release.sh dry run', () => {
         expect(run.stderr).not.toContain('BUILDING');
         expect(run.status).toBe(2);
       }
-      for (const sdk of ['27.1', '27.10', '28.0']) expect(build(sdk).stderr).toContain('BUILDING');
+      for (const sdk of ['27.1', '27.10', '28.0']) {
+        // Without llvm-tools the Swift plugins do not link under Xcode 27.
+        expect(build(sdk).stderr).toMatch(/RUSTUP component add llvm-tools[\s\S]*BUILDING/);
+      }
     } finally {
       rmSync(bin, { recursive: true, force: true });
     }

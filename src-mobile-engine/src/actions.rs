@@ -1031,8 +1031,10 @@ fn drain(shared: &Shared, backend: &mut dyn Backend, account: &str) -> Result<bo
         } else {
             Vec::new()
         };
-        record(shared, account, &a, outcome)?;
+        // Before `record` takes the action off the journal: from then on nothing but the new date
+        // keeps a sweep from purging a copy that waited past its retention.
         crate::bin::landed(shared, &landed);
+        record(shared, account, &a, outcome)?;
     }
 }
 

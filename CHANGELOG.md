@@ -14,6 +14,7 @@
 - Changed: when your mail provider limits downloads for the day, as Gmail does, the backup is shown as paused, not failed. MailVault tries again every hour and continues where it stopped.
 - Fixed: with several folders backing up at once, each email copied to the backup folder made MailVault read the whole folder's list again.
 - Fixed: in a very large mailbox, the number of copies not yet in the vault and the vault's size could take so long that nothing was shown.
+- Fixed: on a phone, a permanent delete that had waited past the bin's keeping time could lose its kept copy in the moment it went through. The copy now stays for the full time after the delete.
 - Fixed: in Compose, Bold and the other format buttons could stay unlit after you turned them on, until you typed. They now always show what is on where the caret is.
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
 - Fixed: each check for new mail cut All Inboxes back to its first 50 emails and filled it again, so a list you had scrolled down jumped and flickered. The list now keeps every email it had loaded and your place in it. The same is fixed for a folder shown together with its subfolders, and for every list on the phone, which went back to its first 100 emails.
