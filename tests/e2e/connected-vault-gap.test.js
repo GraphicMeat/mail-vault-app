@@ -143,6 +143,15 @@ describe('Settings > Backup - copies not yet in the vault', function () {
     lukeId = (browser.mockAccounts || []).find((a) => a.email === LUKE)?.id;
     assert.ok(lukeId, 'luke is not among the mock accounts');
 
+    // Sent's headers first: the daemon asks for them only once INBOX's are in, and
+    // pausing takes the app offline, so a Sent not cached by then never would be.
+    let sentMeta = null;
+    await wait(async () => {
+      sentMeta = await daemonRpc('load_email_cache_meta', { accountId: lukeId, mailbox: SENT });
+      return sentMeta.ok && (JSON.parse(sentMeta.v || 'null')?.totalCached || 0) > 0;
+    }, 60_000, `luke's ${SENT} headers never reached the cache`)
+      .catch((e) => { throw new Error(`${e.message}: ${JSON.stringify(sentMeta)}`); });
+
     // Pause the app's body pipelines. Not a hold (see the header): INBOX may
     // still fill, so the spec relies on Sent, which nothing fetches ahead.
     await browser.execute(() => window.__PIPELINE_CONTROL__.pauseAll());
@@ -160,8 +169,7 @@ describe('Settings > Backup - copies not yet in the vault', function () {
     assert.notEqual(diskSettings()?.fetchModePremium, true,
       'With Premium the Hoarder worker would fill the vault behind the spec');
 
-    // The header cache may still be landing (Sent for threading) and the app's
-    // pipeline may still be filling INBOX: take the count once two reads a
+    // The app's pipeline may still be filling INBOX: take the count once two reads a
     // second apart agree and neither is a floor. Every read is logged in full,
     // so a run that fails here shows which folder moved.
     let last = null;
