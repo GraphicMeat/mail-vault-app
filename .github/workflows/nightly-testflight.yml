@@ -14,6 +14,11 @@ on:
     - cron: '13 23 * * *'
   workflow_dispatch:
     inputs:
+      status_only:
+        description: 'Build nothing: print the groups, testers and builds App Store Connect has'
+        required: false
+        type: boolean
+        default: false
       upload:
         description: 'Upload to TestFlight (off: build and sign only, the .ipa is a run artifact)'
         required: false
@@ -51,9 +56,32 @@ jobs:
           fi
           echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
 
+  status:
+    if: inputs.status_only
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      MAILVAULT_GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.MAILVAULT_GOOGLE_OAUTH_CLIENT_ID }}
+      MAILVAULT_GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.MAILVAULT_GOOGLE_OAUTH_CLIENT_SECRET }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_API_KEY: ${{ secrets.ASC_KEY_ID }}
+      APPLE_API_ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Write the App Store Connect key
+        env:
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+        run: bash scripts/ci-apple-key.sh
+
+      - name: Print the state
+        run: node scripts/testflight.mjs status
+
   build:
     needs: check
-    if: needs.check.outputs.changed == 'true'
+    if: needs.check.outputs.changed == 'true' && !inputs.status_only
     # Apple takes only iOS builds made with Xcode 26 or later.
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 150
@@ -69,24 +97,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Require the secrets
+      - name: Write the App Store Connect key
         env:
           ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
-        run: |
-          set -euo pipefail
-          for v in MAILVAULT_GOOGLE_OAUTH_CLIENT_ID MAILVAULT_GOOGLE_OAUTH_CLIENT_SECRET APPLE_TEAM_ID APPLE_API_KEY APPLE_API_ISSUER ASC_API_KEY_P8; do
-            [ -n "${!v}" ] || { echo "::error::$v is empty"; exit 1; }
-          done
-          # altool looks for the key in this folder by its id. The secret may be the file or its base64.
-          dir="$HOME/.appstoreconnect/private_keys"
-          mkdir -p "$dir"
-          key="$dir/AuthKey_$APPLE_API_KEY.p8"
-          case $ASC_API_KEY_P8 in
-            *'BEGIN PRIVATE KEY'*) printf '%s\n' "$ASC_API_KEY_P8" > "$key" ;;
-            *) printf '%s' "$ASC_API_KEY_P8" | base64 --decode > "$key" ;;
-          esac
-          chmod 600 "$key"
-          echo "APPLE_API_KEY_PATH=$key" >> "$GITHUB_ENV"
+        run: bash scripts/ci-apple-key.sh
 
       - name: Install Node.js
         uses: actions/setup-node@v5
