@@ -74,3 +74,12 @@ it('keeps the attachments of a letter on one line that scrolls sideways', () => 
   expect(css).toMatch(/\[data-testid='compose-attachment'\] \{[^}]*flex: none;[^}]*max-width: 85%;/);
   expect(css).toMatch(/\[data-testid='compose-attachment'\] button \{ min-height: 44px; \}/);
 });
+
+// At its end a list hands the swipe on, and WebKit pans the whole page over the keyboard with it.
+it('keeps a swipe inside the list it began in while the keyboard is up', () => {
+  const kept = [];
+  parse('src/preview/phone.css').walkDecls('overscroll-behavior-y', d => {
+    if (d.value === 'contain') kept.push(`${flat(d.parent.parent.selector || '')} ${flat(d.parent.selector)}`);
+  });
+  expect(kept).toEqual(['html[data-shell=mobile][data-phone-keyboard] & .overflow-y-auto']);
+});

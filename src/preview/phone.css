@@ -128,6 +128,8 @@ html[data-shell=mobile][data-phone-keyboard] {
     max-height: calc(var(--phone-height) - var(--safe-top, env(safe-area-inset-top)));
     padding-bottom: 14px;
   }
+  /* A list at its end hands the swipe on, and WebKit pans the page with it (phoneViewport.js). */
+  & .overflow-y-auto { overscroll-behavior-y: contain; }
   /* Typing needs the height: the original is back when the keyboard goes. */
   &:not([data-key-bar]) .compose-context-aside { display: none; }
   & .compose-window .compose-footer { padding: 4px 8px; gap: 2px; }

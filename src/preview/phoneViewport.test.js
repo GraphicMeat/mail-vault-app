@@ -533,3 +533,40 @@ it('puts away the bar iOS strands when a turn ends the typing', () => {
     vi.useRealTimers();
   }
 });
+
+// Search open with the keyboard up: a swipe on the list's end, on the header or on a short result
+// list dragged the whole app up and down, and it sprang back when the finger let go.
+it('keeps the page still under a finger while the keyboard is up, and leaves what scrolls alone', () => {
+  const page = typingPage();
+  page.root.insertAdjacentHTML('beforeend', '<header id="bar"></header><div id="list" style="overflow-y:auto"><p id="row"></p></div>');
+  const [bar, list, row] = ['bar', 'list', 'row'].map(page.field);
+  const cancelled = vi.fn();
+  page.root.addEventListener('pointercancel', cancelled);
+  const swipe = (el, dx, dy, fingers = 1) => {
+    const send = (type, x, y) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      event.touches = Array.from({ length: fingers }, () => ({ clientX: x, clientY: y }));
+      el.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    send('touchstart', 100, 100);
+    return send('touchmove', 100 + dx, 100 + dy);
+  };
+  expect(swipe(bar, 0, 40)).toBe(false); // no keyboard, nothing to pan
+  page.field('to').focus();
+  page.set({ height: 337 });
+  expect([swipe(bar, 0, 40), swipe(bar, 0, -40), swipe(row, 0, 40)]).toEqual([true, true, true]);
+  expect(cancelled).toHaveBeenCalledTimes(3); // no row opens where the finger lifts
+  // A tap that slips, a sideways strip, a pinch, the caret in a field.
+  expect([swipe(bar, 0, 2), swipe(bar, 40, 5), swipe(bar, 0, 40, 2), swipe(page.field('to'), 0, 40)]).toEqual([false, false, false, false]);
+  Object.defineProperties(list, { scrollHeight: { value: 900 }, clientHeight: { value: 60 } });
+  expect([swipe(row, 0, 40), swipe(list, 0, 40)]).toEqual([false, false]);
+  // Panned for a field under the keyboard, or pinched in: the finger may move it.
+  page.set({ offsetTop: 40 });
+  expect(swipe(bar, 0, 40)).toBe(false);
+  page.set({ offsetTop: 0, scale: 2 });
+  expect(swipe(bar, 0, 40)).toBe(false);
+  page.set({ scale: 1 });
+  page.stop();
+  expect(swipe(bar, 0, 40)).toBe(false);
+});
