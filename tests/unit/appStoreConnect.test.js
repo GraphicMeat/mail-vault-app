@@ -181,8 +181,8 @@ describe('App Store workflow', () => {
     expect(store.match(/- name: Upload to App Store Connect\n {8}if: inputs\.upload$/gm)).toHaveLength(2);
   });
 
-  it('uploads only from the branch of the version it ships', () => {
-    expect(store).toContain('"$GITHUB_REF" != "refs/heads/release/v$version"');
+  it('uploads only from the tag of the version it ships', () => {
+    expect(store).toContain('"$GITHUB_REF" != "refs/tags/v$version"');
   });
 
   it('looks for the Mac build where the workspace puts it', () => {

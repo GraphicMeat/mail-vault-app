@@ -1,8 +1,8 @@
 name: Release (App Store)
 
 # Builds a release for the App Store (iPhone, Mac or both), uploads it, and on request sends it
-# to App Review. Run it on the release branch, after the version bump:
-#   gh workflow run release-appstore.yml --ref release/vX.Y.Z -f platform=iphone -f upload=true
+# to App Review. Run it on the version's tag. A tag alone starts nothing:
+#   gh workflow run release-appstore.yml --ref vX.Y.Z -f platform=iphone -f upload=true
 # A TestFlight nightly is never promoted: it was built before the bump.
 #
 # Secrets (GraphicMeat organization): APPLE_TEAM_ID, ASC_API_KEY_P8, ASC_KEY_ID, ASC_ISSUER_ID (Admin key),
@@ -58,7 +58,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Take the version from the release branch
+      - name: Take the version from the tag
         id: version
         env:
           BUILD: ${{ inputs.build }}
@@ -67,8 +67,8 @@ jobs:
         run: |
           set -euo pipefail
           version=$(node -p "require('./package.json').version")
-          if [ "$UPLOAD" = true ] && [ "$GITHUB_REF" != "refs/heads/release/v$version" ]; then
-            echo "::error::uploads run on release/v$version, this is $GITHUB_REF"; exit 1
+          if [ "$UPLOAD" = true ] && [ "$GITHUB_REF" != "refs/tags/v$version" ]; then
+            echo "::error::uploads run on the tag v$version, this is $GITHUB_REF"; exit 1
           fi
           if [ "$SUBMIT" = true ] && [ "$UPLOAD" != true ]; then echo "::error::submit needs upload"; exit 1; fi
           # The Mac's number, the same scheme as Android's. The iPhone build takes the date and time.
@@ -79,7 +79,7 @@ jobs:
   iphone:
     needs: version
     if: inputs.platform != 'mac'
-    # The environment allows release branches only, once they are listed there.
+    # The environment has to allow v* tags: one rule, set once.
     environment: release
     # See nightly-testflight.yml: the iPhone Duo needs the iOS 27.1 SDK.
     runs-on: xcode-27
