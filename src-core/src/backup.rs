@@ -67,6 +67,8 @@ use crate::transfer_limits::BackgroundLimit;
 use crate::vault_flags::{Applied, FlagChange};
 use crate::vault_registry::VaultRegistry;
 
+mod folder;
+
 // ── Event payload ────────────────────────────────────────────────────────────
 //
 // Field-for-field with the app's `backup.rs:44-57` `BackupProgress` — no
@@ -354,6 +356,9 @@ pub struct BackupRunContext {
     /// limited) run — skipped again without re-listing them.
     pub skip_folders: usize,
     pub mailbox_concurrency: usize,
+    /// Messages one IMAP folder downloads at once
+    /// (`backup_schedule::message_concurrency`).
+    pub message_concurrency: usize,
     /// The per-message fetch-and-store step (`archive::run_with_backup`)
     /// reuses this wholesale: same pool, vault root, write gate and sinks a
     /// manual archive run would use.
@@ -554,6 +559,11 @@ impl BackupRunContext {
         self.report(folder, |open| *open = OpenFolder { missing, ..Default::default() }, false);
     }
 
+    /// `folder` has `missing` messages to save, those it saved included.
+    fn to_download(&self, folder: &str, missing: usize) {
+        self.report(folder, |open| (open.missing, open.checked, open.to_check) = (missing, 0, 0), false);
+    }
+
     /// `folder` has saved more messages: `count` of what it had saved before.
     fn saved(&self, folder: &str, count: impl FnOnce(usize) -> usize) {
         self.report(folder, |open| open.saved = count(open.saved), true);
@@ -703,7 +713,10 @@ async fn run_imap_backup_inner(
             .collect::<Vec<_>>()
             .join(", ")
     );
-    let selectable: Vec<_> = all_flat.into_iter().filter(|m| !m.noselect).collect();
+    let mut selectable: Vec<_> = all_flat.into_iter().filter(|m| !m.noselect).collect();
+    // Gmail's All Mail holds what the other folders do. Last, so nearly all of
+    // it is copied from them.
+    selectable.sort_by_key(|m| imap::abd_cmds::has_attr(&m.flags, "All"));
 
     let total_folders = selectable.len();
     ctx.folders_known(total_folders);
@@ -723,7 +736,6 @@ async fn run_imap_backup_inner(
         account.email, total_folders
     );
 
-    let mut cancelled = false;
     let mut bandwidth_limited = false;
 
     let work = selectable
@@ -733,45 +745,53 @@ async fn run_imap_backup_inner(
         .map(|(index, mailbox)| (index, mailbox.path.clone()))
         .collect::<Vec<_>>();
     let mut done = vec![false; work.len()];
-    for batch in work.chunks(ctx.mailbox_concurrency.clamp(1, 5)) {
-        if ctx.cancel.load(Ordering::Relaxed) {
-            cancelled = true;
-            break;
-        }
-        let mut tasks = tokio::task::JoinSet::new();
-        for (index, mailbox) in batch.iter().cloned() {
-            let ctx = ctx.clone();
+    let shared = Arc::new(folder::Shared::new(&ctx));
+    // The next folder starts when one ends: beside All Mail, the small ones
+    // must not wait for it.
+    let mut waiting = work.into_iter();
+    let mut tasks = tokio::task::JoinSet::new();
+    let mut first_error = None;
+    loop {
+        while tasks.len() < ctx.mailbox_concurrency.clamp(1, 5) && !ctx.cancel.load(Ordering::Relaxed) {
+            let Some((index, mailbox)) = waiting.next() else { break };
+            let (ctx, shared) = (ctx.clone(), Arc::clone(&shared));
             tasks.spawn(net_activity::with_purpose("backup", async move {
-                backup_imap_folder(ctx, index, mailbox).await
+                backup_imap_folder(ctx, shared, index, mailbox).await
             }));
         }
-        join_backup_batch(&mut tasks, &ctx.cancel, |outcome| {
-            let slot = outcome.index.saturating_sub(ctx.skip_folders);
-            if slot < done.len() {
-                done[slot] = outcome.completed;
+        let Some(ended) = tasks.join_next().await else { break };
+        let outcome = match ended.map_err(|e| format!("backup folder worker panicked: {e}")).and_then(|r| r) {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                // The other folders may be inside a write: they are waited for.
+                ctx.cancel.store(true, Ordering::SeqCst);
+                first_error.get_or_insert(error);
+                continue;
             }
-            total_backed_up += outcome.backed_up;
-            total_errors += outcome.errors;
-            total_ext_failures += outcome.external_failures;
-            bandwidth_limited |= outcome.bandwidth_limited;
-            if let Some(why) = outcome.unlisted {
-                unlisted += 1;
-                first_unlisted.get_or_insert(why);
-            }
-            if outcome.last_error.is_some() {
-                last_message_error = outcome.last_error;
-            }
-            completed_folders =
-                contiguous_completed_checkpoint(ctx.skip_folders, &done).min(total_folders);
-            let counters = RunCounters { backed_up: total_backed_up, errors: total_errors + unlisted, ext_failures: total_ext_failures };
-            ctx.folder_done(counters.folder_progress(account_id, outcome.mailbox, total_folders, completed_folders));
-        })
-        .await?;
-        if ctx.cancel.load(Ordering::Relaxed) {
-            cancelled = true;
-            break;
+        };
+        let slot = outcome.index.saturating_sub(ctx.skip_folders);
+        if slot < done.len() {
+            done[slot] = outcome.completed;
         }
+        total_backed_up += outcome.backed_up;
+        total_errors += outcome.errors;
+        total_ext_failures += outcome.external_failures;
+        bandwidth_limited |= outcome.bandwidth_limited;
+        if let Some(why) = outcome.unlisted {
+            unlisted += 1;
+            first_unlisted.get_or_insert(why);
+        }
+        if outcome.last_error.is_some() {
+            last_message_error = outcome.last_error;
+        }
+        completed_folders = contiguous_completed_checkpoint(ctx.skip_folders, &done).min(total_folders);
+        let counters = RunCounters { backed_up: total_backed_up, errors: total_errors + unlisted, ext_failures: total_ext_failures };
+        ctx.folder_done(counters.folder_progress(account_id, outcome.mailbox, total_folders, completed_folders));
     }
+    if let Some(error) = first_error {
+        return Err(error);
+    }
+    let cancelled = ctx.cancel.load(Ordering::Relaxed);
 
     // Not one folder could be read: the run failed, and is retried as one.
     if unlisted > 0 && unlisted == done.len() {
@@ -886,34 +906,12 @@ pub fn newest_first_plan(plan: &mut [(usize, u32)]) {
     plan.sort_unstable_by(|a, b| b.1.cmp(&a.1));
 }
 
-/// The run's archive context, its progress counted into the run's frames.
-fn counting_archive(ctx: &BackupRunContext, mailbox: &str) -> Arc<ArchiveCtx> {
-    let (run, mailbox, inner) = (ctx.clone(), mailbox.to_string(), &ctx.archive_ctx);
-    let emit = Arc::clone(&inner.sinks.emit);
-    Arc::new(ArchiveCtx {
-        root: inner.root.clone(),
-        pool: Arc::clone(&inner.pool),
-        gate: inner.gate.clone(),
-        registry: Arc::clone(&inner.registry),
-        sinks: archive::ArchiveSinks {
-            emit: Arc::new(move |event, payload| {
-                if let Some(saved) = payload["completed"].as_u64() {
-                    run.saved(&mailbox, |before| before.max(saved as usize));
-                }
-                emit(event, payload);
-            }),
-            custody_append: Arc::clone(&inner.sinks.custody_append),
-        },
-    })
-}
-
 async fn backup_imap_folder(
     ctx: BackupRunContext,
+    shared: Arc<folder::Shared>,
     index: usize,
     mailbox: String,
 ) -> Result<ImapFolderOutcome, String> {
-    let pool = &ctx.archive_ctx.pool;
-    let account = &ctx.account;
     if ctx.cancel.load(Ordering::Relaxed) {
         return Ok(ImapFolderOutcome {
             index,
@@ -950,71 +948,6 @@ async fn backup_imap_folder(
         }
     }
     ctx.at_folder(&mailbox, 0);
-    // Read-only, so a socket that died is asked again on a new one.
-    let listed = pool
-        .run_read(account, false, |mut session| {
-            let path = mailbox.clone();
-            async move {
-                let flags = imap::bounded(
-                    &format!("UID FETCH 1:* {path}"),
-                    600,
-                    imap::search_all_uid_flags(&mut session, &path),
-                )
-                .await?;
-                Ok((flags, session, Some(path)))
-            }
-        })
-        .await;
-    let server_flags = match listed {
-        Ok(flags) => flags,
-        // No folder will be listed until the limit is over.
-        Err(e) if imap::is_bandwidth_limited(&e) => {
-            ctx.cancel.store(true, Ordering::Relaxed);
-            return Ok(ImapFolderOutcome {
-                index,
-                mailbox,
-                completed: false,
-                backed_up: 0,
-                errors: 0,
-                external_failures: 0,
-                bandwidth_limited: true,
-                last_error: None,
-                unlisted: None,
-            });
-        }
-        // One folder the server will not give up must not cost the folders
-        // listed after it.
-        Err(e) => {
-            warn!("backup: {}: not listed, going on with the next folder: {}", mailbox, e);
-            return Ok(ImapFolderOutcome {
-                index,
-                unlisted: Some(format!("{mailbox} was not backed up: {e}")),
-                mailbox,
-                completed: false,
-                backed_up: 0,
-                errors: 0,
-                external_failures: 0,
-                bandwidth_limited: false,
-                last_error: None,
-            });
-        }
-    };
-    let server_uids = server_flags.iter().map(|(uid, _)| *uid).collect::<Vec<_>>();
-    let local_uids = uids_after_presync(&ctx, &mailbox).await?;
-    let mut missing = server_uids
-        .iter()
-        .filter(|uid| !local_uids.contains(uid))
-        .copied()
-        .collect::<Vec<_>>();
-    newest_first(&mut missing);
-    info!(
-        "backup: {}: server={} local={} missing={}",
-        mailbox,
-        server_uids.len(),
-        local_uids.len(),
-        missing.len()
-    );
-    ctx.at_folder(&mailbox, missing.len());
     let mut out = ImapFolderOutcome {
         index,
         mailbox: mailbox.clone(),
@@ -1026,44 +959,7 @@ async fn backup_imap_folder(
         last_error: None,
         unlisted: None,
     };
-    // Stopped during the pre-sync.
-    if ctx.cancel.load(Ordering::Relaxed) {
-        return Ok(out);
-    }
-    // Before the download, not after it: by then the flags listed above are
-    // hours old on a huge folder, and a stopped run never got that far. New
-    // mail gets its flags as each message is saved.
-    catch_up_flags(&ctx, &mailbox, catch_up_changes(&server_flags, &local_uids)).await?;
-    if !missing.is_empty() {
-        let archived = archive::run_with_backup_config(
-            counting_archive(&ctx, &mailbox),
-            ctx.account_id.clone(),
-            ctx.account.clone(),
-            mailbox.clone(),
-            missing,
-            Arc::clone(&ctx.cancel),
-            ctx.live_mirror().map(str::to_string),
-            Some(account.email.clone()),
-            false,
-            "backup",
-            true,
-            ctx.limit.clone(),
-            None,
-        )
-        .await?
-        .0;
-        out.backed_up = archived.completed;
-        out.errors = archived.errors;
-        out.external_failures = archived.external_copy_failures;
-        out.bandwidth_limited = archived.bandwidth_limited;
-        if archived.errors > 0 && !archived.bandwidth_limited {
-            out.last_error = archived.last_error;
-        }
-    }
-    if ctx.cancel.load(Ordering::Relaxed) {
-        return Ok(out);
-    }
-    out.completed = true;
+    folder::run(&ctx, &shared, &mailbox, &mut out).await?;
     Ok(out)
 }
 
@@ -3857,7 +3753,7 @@ mod tests {
             account_id: "acct".into(), account_json: account.to_string(),
             account: serde_json::from_value(account).unwrap(), app_dir: app.path().into(),
             mirror_root: Some(mirror.path().to_str().unwrap().into()), cancel: Arc::default(),
-            skip_folders: 0, mailbox_concurrency: 1, limit: None, watch: Default::default(),
+            skip_folders: 0, mailbox_concurrency: 1, message_concurrency: 5, limit: None, watch: Default::default(),
             on_progress: Arc::new(|_| {}), pulse: Arc::new(|| {}), apply_flags: Arc::new(|_, _| Ok(Applied::default())), custody_behind: Arc::new(|_, _| Ok(Default::default())),
             archive_ctx: Arc::new(ArchiveCtx {
                 root: vault.path().into(), pool: Arc::new(crate::imap::ImapPool::new()),
@@ -3912,7 +3808,7 @@ mod tests {
             account_id: "acct".into(), account_json: account.to_string(),
             account: serde_json::from_value(account).unwrap(), app_dir: app.path().into(),
             mirror_root: Some(mirror.path().to_str().unwrap().into()), cancel: Arc::default(),
-            skip_folders: 0, mailbox_concurrency: 1, limit: None, watch: Default::default(),
+            skip_folders: 0, mailbox_concurrency: 1, message_concurrency: 5, limit: None, watch: Default::default(),
             on_progress: Arc::new(|_| {}), pulse: Arc::new(|| {}), apply_flags: Arc::new(|_, _| Ok(Applied::default())), custody_behind: Arc::new(|_, _| Ok(Default::default())),
             archive_ctx: Arc::new(ArchiveCtx {
                 root: vault.path().into(), pool: Arc::new(crate::imap::ImapPool::new()),
@@ -4033,7 +3929,7 @@ mod tests {
             account_id: "acct".into(), account_json: account.to_string(),
             account: serde_json::from_value(account).unwrap(), app_dir: app.path().into(),
             mirror_root: Some(mirror.path().to_str().unwrap().into()), cancel: Arc::default(),
-            skip_folders: 0, mailbox_concurrency: 1, limit: None,
+            skip_folders: 0, mailbox_concurrency: 1, message_concurrency: 5, limit: None,
             watch: Arc::new(RunWatch { patience, ..Default::default() }),
             on_progress: Arc::new(move |p| sink.lock().unwrap().push(p)), pulse: Arc::new(|| {}),
             apply_flags: Arc::new(|_, _| Ok(Applied::default())), custody_behind: Arc::new(|_, _| Ok(Default::default())),

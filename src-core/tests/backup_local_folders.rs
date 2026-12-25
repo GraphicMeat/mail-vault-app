@@ -85,6 +85,7 @@ impl Run {
             watch: Default::default(),
             skip_folders: 0,
             mailbox_concurrency: 1,
+            message_concurrency: 5,
             archive_ctx: Arc::new(ArchiveCtx {
                 root: self.root.clone(),
                 pool: Arc::new(pool()),

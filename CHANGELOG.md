@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Changed: backup of a very large mailbox needs far fewer downloads. An email that Gmail shows under several labels is downloaded once and copied to its other folders. After the first run MailVault asks the server only for what changed, and lists a folder whole again once a week.
+- Changed: a backup that was interrupted goes on at once with the emails it still lacks, while it looks for new ones. The newest emails come first, and emails over 1 MB wait until the smaller ones are saved.
+- New: backup compares the size of every saved email with the size on the server, in the vault and in the backup folder, and replaces a copy that is damaged. A compared email is looked at again after 30 days.
+- Changed: with Premium, backup downloads up to 15 emails at once. When the mail provider asks to slow down, it goes to 10, then to 5, before it pauses. The free version backs up one folder and one email at a time.
 - Security: a Google or Microsoft sign-in is sent only to Google's or Microsoft's own mail servers, whatever server the account's settings name.
 - New: group a saved view by the address its mail was sent to, for people who give each company its own address. In the view's settings, enter an address or a domain such as @example.com under Recipient, then choose Group by: Recipient. The view is one list with a heading for each address, A to Z or newest first, and shows the time of each email next to its date.
 - New: Nerd Fonts for the app font. Settings > Appearance > Text > More fonts now has two providers, Google Fonts and Nerd Fonts: 71 coding fonts with icons added, each shown with the font it is made from and its license. The one you choose is downloaded once from the Nerd Fonts project on GitHub and kept on this computer with its license.

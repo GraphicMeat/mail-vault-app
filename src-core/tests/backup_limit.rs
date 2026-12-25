@@ -66,6 +66,7 @@ async fn run(
         watch: Default::default(),
         skip_folders,
         mailbox_concurrency: 1,
+        message_concurrency: 5,
         archive_ctx,
         on_progress: Arc::new(move |p| sink.lock().unwrap().push(p)),
         pulse: Arc::new(|| {}),

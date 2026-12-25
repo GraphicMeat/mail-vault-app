@@ -76,13 +76,13 @@ const SLOW_WRITE_MS: u64 = 2_000;
 /// This many slow writes in a row means the drive, not one file.
 const SLOW_STREAK: u32 = 3;
 /// How long every in-flight task waits before its next fetch while the drive is struggling.
-const SLOW_DRIVE_PAUSE_SECS: u64 = 30;
+pub(crate) const SLOW_DRIVE_PAUSE_SECS: u64 = 30;
 
 /// Shared across the run's tasks. The first fast write clears it.
 // ponytail: one streak counter and a fixed pause; make the pause grow with the
 // streak if 30s turns out too short on a drive that stays slow for minutes.
 #[derive(Default)]
-struct DrivePace {
+pub(crate) struct DrivePace {
     slow_streak: AtomicU32,
     last_slow_ms: AtomicU64,
 }
@@ -98,7 +98,7 @@ impl DrivePace {
     }
 
     /// The last slow write's duration, once enough of them ran back to back.
-    fn slow(&self) -> Option<u64> {
+    pub(crate) fn slow(&self) -> Option<u64> {
         if self.slow_streak.load(Ordering::Relaxed) >= SLOW_STREAK {
             Some(self.last_slow_ms.load(Ordering::Relaxed))
         } else {
@@ -572,7 +572,7 @@ pub(crate) async fn run_with_backup_config(
 /// for this struct's field types) drops the event exactly as the original
 /// `let _ = app_handle.emit(...)` silently dropped a Tauri emit failure:
 /// a dropped progress frame does not fail the run.
-fn emit(ctx: &ArchiveCtx, payload: ArchiveProgress) {
+pub(crate) fn emit(ctx: &ArchiveCtx, payload: ArchiveProgress) {
     if let Ok(value) = serde_json::to_value(&payload) {
         (ctx.sinks.emit)("archive-progress", value);
     }
@@ -608,7 +608,7 @@ async fn fetch_and_store(
     }).transpose()?;
     // The body and the server's flags, with the custody entry built from them
     // (`_external_copy_failed` is set once the copies are written).
-    let (raw_bytes, server_flags, mut index_entry) = match (graph, jmap) {
+    let (raw_bytes, server_flags, index_entry) = match (graph, jmap) {
         (Some((client, id)), _) => {
             let raw = fetch_graph_mime(&client, &id?).await?;
             // Graph's MIME carries no flags; "archived" is added below.
@@ -635,6 +635,38 @@ async fn fetch_and_store(
         },
     };
 
+    let to = StoreTo { mirror: mirror_root.zip(mirror), listed, in_mirror, replace: false };
+    store_fetched(ctx, account_id, mailbox, uid, raw_bytes, server_flags, index_entry, to, pace, identity).await
+}
+
+/// Where a fetched message goes, and what is there already.
+#[derive(Default)]
+pub(crate) struct StoreTo {
+    /// The backup location's root and the mailbox's message directory in it.
+    pub mirror: Option<(PathBuf, PathBuf)>,
+    /// A vault copy to take away before the write.
+    pub listed: Option<PathBuf>,
+    /// The backup location holds the uid already: nothing is written there.
+    pub in_mirror: bool,
+    /// The copies of this uid are damaged: each is taken away once the new one
+    /// is written, never before.
+    pub replace: bool,
+}
+
+/// Writes one message to the vault and then to the backup location.
+pub(crate) async fn store_fetched(
+    ctx: &ArchiveCtx,
+    account_id: &str,
+    mailbox: &str,
+    uid: u32,
+    raw_bytes: Vec<u8>,
+    server_flags: Vec<String>,
+    mut index_entry: serde_json::Value,
+    to: StoreTo,
+    pace: &DrivePace,
+    identity: Option<&crate::bulk_worker::Identity>,
+) -> Result<serde_json::Value, String> {
+    let StoreTo { mirror, listed, in_mirror, replace } = to;
     // The server's own read state, not a hardcoded "seen": this name is what
     // restore uploads, what the mirror copies, and what a vault row reads back.
     let flags = crate::vault_flags::store_flags(&server_flags);
@@ -692,6 +724,7 @@ async fn fetch_and_store(
                     let target=crate::message_store::entry_path(&root,&account_key,&mailbox_owned,&crate::message_store::stored_name(&root,uid,&flags));
                     if target.exists() && crate::message_store::read_path(&target).map_err(|_|"errors.bulkCopyChanged".to_string())?!=raw_bytes{return Err("errors.bulkCopyChanged".into())}
                 }
+                let damaged = if replace { crate::message_store::raw_path(&root, &account_key, &mailbox_owned, uid) } else { None };
                 // The vault copy's name, which the mirror copy below takes too.
                 filename = crate::maildir::mirror_filename(uid, &flags);
                 started = std::time::Instant::now();
@@ -709,6 +742,10 @@ async fn fetch_and_store(
                     stored_proof=Some(crate::bulk_worker::StoredProof{uid,name:written.file_name().and_then(|n|n.to_str()).ok_or("errors.bulkCopyChanged")?.to_owned(),sha256:sha256.clone().ok_or("errors.bulkCopyChanged")?});
                     if let Some(previous)=previous.filter(|previous|previous!=&written){crate::message_store::remove_listed(&root,&account_key,&mailbox_owned,uid,&previous);}
                 }
+                // A record's blob lies elsewhere and other records may share it.
+                if let Some(old) = damaged.filter(|old| *old != written && old.parent() == written.parent()) {
+                    let _ = std::fs::remove_file(old);
+                }
                 registry.upsert(&account_key, &mailbox_owned, uid, &written);
                 Ok(())
             }))?;
@@ -725,13 +762,17 @@ async fn fetch_and_store(
     // call would hold this run's five workers for good.
     let started = std::time::Instant::now();
     let mut external_copy_failed = false;
-    if let (Some(mirror_root), Some(backup_dir)) = (mirror_root, mirror) {
+    if let Some((mirror_root, backup_dir)) = mirror {
         let copy = tokio::task::spawn_blocking(move || {
             crate::mirror_mutation::mutate_at(&mirror_root, &backup_dir, |backup_dir| {
                 std::fs::create_dir_all(backup_dir).map_err(|e| format!("external mkdir failed: {e}"))?;
+                let damaged = if replace { crate::maildir::mirror_file_map(backup_dir).remove(&uid) } else { None };
                 if !in_mirror {
                     crate::fsx::write_atomic(&backup_dir.join(&filename), &raw_bytes)
                         .map_err(|e| format!("external copy failed: {e}"))?;
+                }
+                if let Some(old) = damaged.filter(|old| *old != backup_dir.join(&filename)) {
+                    let _ = std::fs::remove_file(old);
                 }
                 Ok(())
             })

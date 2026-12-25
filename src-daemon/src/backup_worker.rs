@@ -1297,6 +1297,7 @@ async fn run_intent(state: &Arc<DaemonState>, intent: &Intent, services: Service
             mirror_root,
             0,
             policy::mailbox_concurrency(&fresh, state.clock.now_ms()),
+            policy::message_concurrency(&fresh, state.clock.now_ms()),
             Some((intent.run_id.clone(), intent.execution_id.clone())),
             services.provider,
         )
