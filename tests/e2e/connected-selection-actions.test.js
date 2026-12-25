@@ -237,9 +237,11 @@ describe('Selection Action Bar effects', function () {
         || bar.querySelector('.quick-actions-trigger');
       const dropdown = document.querySelector('[data-testid="move-to-folder-dropdown"]');
       if (!pressed || !dropdown) return null;
+      const box = dropdown.getBoundingClientRect();
       return {
         pressed: Math.round(pressed.getBoundingClientRect().left),
-        dropdown: Math.round(dropdown.getBoundingClientRect().left),
+        // Where it rests: it grows from 95% about its centre, so its left edge starts 6px in.
+        dropdown: Math.round(box.left + box.width / 2 - dropdown.offsetWidth / 2),
       };
     });
     expect(anchored).not.toBe(null);
