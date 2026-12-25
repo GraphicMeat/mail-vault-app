@@ -16,6 +16,7 @@
 - Fixed: on a phone, the ring on an attachment was full from the start of its download. It now fills as the file arrives and reaches the end before the file opens, and a long download is no longer given up after 90 seconds while it is still arriving.
 - Fixed: on a phone with the keyboard open, such as in search, swiping up or down could drag the whole app with it and spring back. The app now stays in place and only the list moves.
 - Fixed: on a phone, opening search pushed the emails down in steps, and on the iPhone Duo it also made the list narrower. Search now opens in one step and the list keeps its width.
+- Fixed: on a phone or tablet, the Close and Back buttons of a side panel, such as Reply, were ovals. They are now circles, and on the iPhone Duo they look like the round buttons at the right edge.
 - Fixed: selecting text in an open email stopped at the edge of the screen. The email now scrolls while you drag the selection past its top or bottom, on the computer and on the phone. On the iPhone it keeps scrolling while your finger rests at the edge, until you lift it.
 - Fixed: on a phone, tapping a folder that has folders under it opened nothing. It now lists the mail of all of them, as on the desktop.
 - Fixed: after the computer woke or the connection came back, All Inboxes could show an email that had been deleted on another device meanwhile.

@@ -100,6 +100,9 @@ dialog.desk-sheet::backdrop {
   letter-spacing: -0.03em;
 }
 .desk-sheet-page > header > button {
+  /* As tall as touch.css makes it wide. */
+  height: auto;
+  aspect-ratio: 1;
   background: var(--desk-group);
   color: var(--mail-text);
   border-radius: 50%;
@@ -315,8 +318,7 @@ html[data-shell='mobile'][data-phone-keyboard] .desk-sheet {
     padding: 6px 16px 16px;
   }
   html[data-shell='mobile'] .desk-sheet-page > header button {
-    width: 40px;
-    height: 40px;
+    width: 44px;
   }
   [data-desk] .desk-list-tools .desk-icon,
   [data-desk] .desk-list-tools .mail-toolbar-button {

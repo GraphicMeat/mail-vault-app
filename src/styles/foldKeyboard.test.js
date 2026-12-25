@@ -99,3 +99,12 @@ it('keeps the width of the list when the keyboard comes, so opening search rewra
   expect(width).not.toMatch(/--strip-(room|inset)/);
   expect(fold).toMatch(/\[data-split-mail\] > \[data-mail-list\] \{\s*flex-basis: var\(--list\);/);
 });
+
+it('draws a sheet\'s round buttons as circles, on a foldable in the look of the strip\'s', () => {
+  const sheets = readFileSync('src/ui/mail/workspace.css', 'utf8');
+  // touch.css widens an icon button to 44px: a fixed height left an oval.
+  expect(sheets).toMatch(/\n\.desk-sheet-page > header > button \{[^}]*height: auto;[^}]*aspect-ratio: 1;/);
+  expect(sheets).not.toMatch(/\.desk-sheet-page > header button \{[^}]*height: \d/);
+  expect(fold).toMatch(/:root\[data-fold\]\[data-shell=mobile\] :is\([^{]*\.desk-sheet-page > header > button\) \{[^}]*background: var\(--fold-glass\);[^}]*box-shadow: var\(--fold-glass-edge\);/);
+  expect(fold).toMatch(/:root\[data-fold\]\[data-shell=mobile\] \.desk-sheet-page > header > button \{ width: 48px; \}/);
+});

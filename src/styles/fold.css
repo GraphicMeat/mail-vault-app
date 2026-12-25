@@ -76,7 +76,7 @@
 }
 
 /* One look for the round buttons of a foldable: the strip's (ui/mail/duo.css), the drawer
-   header's (slot glass) and the Back and Close of Settings and Add account. */
+   header's (slot glass), a sheet's Back and Close, and those of Settings and Add account. */
 :root[data-fold] {
   --nav-button-radius: 50%;
   --nav-button-symbol: 23px;
@@ -89,7 +89,7 @@
   --fold-outline: color-mix(in srgb, var(--mail-text) 12.5%, transparent);
 }
 :root[data-fold] [data-fold-slot=glass] { gap: 6px; }
-:root[data-fold][data-shell=mobile] :is([data-fold-slot=glass] button:not(.is-active), :is(.settings-phone, .account-setup-window) [data-fold-slot^=rail]) {
+:root[data-fold][data-shell=mobile] :is([data-fold-slot=glass] button:not(.is-active), :is(.settings-phone, .account-setup-window) [data-fold-slot^=rail], .desk-sheet-page > header > button) {
   --fold-size: 48px;
   border-radius: 50%;
   color: var(--mail-text);
@@ -97,6 +97,7 @@
   box-shadow: var(--fold-glass-edge);
   & svg { width: var(--nav-button-symbol); height: var(--nav-button-symbol); color: inherit; }
 }
+:root[data-fold][data-shell=mobile] .desk-sheet-page > header > button { width: 48px; }
 
 /* The workspace's action strip (ui/mail/DuoBar.jsx): its buttons stand in a strip at the right
    edge, under the status cluster, and the panes beside it make room. --fold-edge is the strip's
