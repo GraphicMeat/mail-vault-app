@@ -1,0 +1,27 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1; classes = {}; objectVersion = 77;
+	objects = {
+		A10000000000000000000000 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+		A20000000000000000000000 = {isa = PBXFileSystemSynchronizedRootGroup; path = UITests; sourceTree = "<group>"; };
+		A30000000000000000000000 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Selection.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A40000000000000000000000 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = SelectionUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A50000000000000000000000 = {isa = PBXGroup; children = (A10000000000000000000000, A20000000000000000000000, A60000000000000000000000); sourceTree = "<group>"; };
+		A60000000000000000000000 = {isa = PBXGroup; children = (A30000000000000000000000, A40000000000000000000000); name = Products; sourceTree = "<group>"; };
+		B10000000000000000000000 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); };
+		B20000000000000000000000 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); };
+		B30000000000000000000000 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); };
+		C10000000000000000000000 = {isa = PBXNativeTarget; name = Selection; productName = Selection; productReference = A30000000000000000000000; productType = "com.apple.product-type.application"; buildConfigurationList = D10000000000000000000000; buildPhases = (B10000000000000000000000, B20000000000000000000000); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (A10000000000000000000000); };
+		C20000000000000000000000 = {isa = PBXNativeTarget; name = SelectionUITests; productName = SelectionUITests; productReference = A40000000000000000000000; productType = "com.apple.product-type.bundle.ui-testing"; buildConfigurationList = D20000000000000000000000; buildPhases = (B30000000000000000000000); buildRules = (); dependencies = (C30000000000000000000000); fileSystemSynchronizedGroups = (A20000000000000000000000); };
+		C30000000000000000000000 = {isa = PBXTargetDependency; target = C10000000000000000000000; targetProxy = C40000000000000000000000; };
+		C40000000000000000000000 = {isa = PBXContainerItemProxy; containerPortal = E10000000000000000000000; proxyType = 1; remoteGlobalIDString = C10000000000000000000000; remoteInfo = Selection; };
+		D10000000000000000000000 = {isa = XCConfigurationList; buildConfigurations = (D30000000000000000000000); defaultConfigurationName = Debug; };
+		D20000000000000000000000 = {isa = XCConfigurationList; buildConfigurations = (D40000000000000000000000); defaultConfigurationName = Debug; };
+		D50000000000000000000000 = {isa = XCConfigurationList; buildConfigurations = (D60000000000000000000000); defaultConfigurationName = Debug; };
+		D30000000000000000000000 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = com.example.selection; PRODUCT_NAME = Selection; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; }; };
+		D40000000000000000000000 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = com.example.selection.uitests; PRODUCT_NAME = SelectionUITests; GENERATE_INFOPLIST_FILE = YES; TEST_TARGET_NAME = Selection; }; };
+		D60000000000000000000000 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; ONLY_ACTIVE_ARCH = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; };
+		E10000000000000000000000 = {isa = PBXProject; attributes = {TargetAttributes = {C20000000000000000000000 = {TestTargetID = C10000000000000000000000; }; }; }; buildConfigurationList = D50000000000000000000000; compatibilityVersion = "Xcode 16.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = A50000000000000000000000; productRefGroup = A60000000000000000000000; projectDirPath = ""; projectRoot = ""; targets = (C10000000000000000000000, C20000000000000000000000); };
+	};
+	rootObject = E10000000000000000000000;
+}

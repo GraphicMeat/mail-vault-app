@@ -1,0 +1,44 @@
+import UIKit
+import WebKit
+
+@main final class AppDelegate: UIResponder, UIApplicationDelegate {
+  func application(_ a: UIApplication, configurationForConnecting s: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+    let c = UISceneConfiguration(name: nil, sessionRole: s.role)
+    c.delegateClass = SceneDelegate.self
+    return c
+  }
+}
+
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+  var window: UIWindow?
+  func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+    window = UIWindow(windowScene: scene as! UIWindowScene)
+    window!.rootViewController = Page()
+    window!.makeKeyAndVisible()
+  }
+}
+
+final class Page: UIViewController {
+  let web = WKWebView()
+  let label = UILabel()
+  override func viewDidLoad() {
+    view.backgroundColor = .white
+    view.addSubview(web); view.addSubview(label)
+    label.accessibilityIdentifier = "state"
+    label.font = .systemFont(ofSize: 6)
+    web.scrollView.contentInsetAdjustmentBehavior = .never
+    web.scrollView.isScrollEnabled = false
+    if ProcessInfo.processInfo.environment["NO_WATCH"] == nil { FingerWatch.watch(web) }
+    let js = try! String(contentsOf: Bundle.main.url(forResource: "bundle", withExtension: "js")!)
+    let html = try! String(contentsOf: Bundle.main.url(forResource: "page", withExtension: "html")!)
+    web.loadHTMLString(html.replacingOccurrences(of: "/*BUNDLE*/", with: js), baseURL: nil)
+    Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
+      self.web.evaluateJavaScript("window.report ? report() : ''") { r, _ in self.label.text = r as? String ?? "" }
+    }
+  }
+  override func viewDidLayoutSubviews() {
+    let top: CGFloat = 70
+    label.frame = CGRect(x: 0, y: 50, width: view.bounds.width, height: 20)
+    web.frame = CGRect(x: 0, y: top, width: view.bounds.width, height: view.bounds.height - top)
+  }
+}

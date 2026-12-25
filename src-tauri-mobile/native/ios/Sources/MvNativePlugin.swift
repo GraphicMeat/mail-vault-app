@@ -114,6 +114,7 @@ class MvNativePlugin: Plugin, QLPreviewControllerDataSource, QLPreviewController
   /// (the shell registers the plugin at the end of its setup): Store.swift.
   public override func load(webview: WKWebView) {
     if #available(iOS 16.0, *) { MvStore.start() }
+    FingerWatch.watch(webview)
     keyBarObserver = NotificationCenter.default.addObserver(
       forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main
     ) { [weak webview] note in
