@@ -101,3 +101,16 @@ describe.each(['', 'true'])('a typed value (ARIA_PHONE=%j)', (phone) => {
     vi.unstubAllEnvs();
   });
 });
+
+// A tag picker clicked before the daemon's tags arrived ignored the click and stayed shut.
+it('opened before its choices arrive, it shows them when they do', async () => {
+  vi.stubEnv('ARIA_PHONE', '');
+  const picker = (choices) => <SearchableChoice label="Tag" value="" options={choices} onChange={() => {}} />;
+  const { rerender } = render(picker([]));
+  act(() => screen.getByRole('combobox').focus());
+  await settle();
+  expect(screen.queryAllByRole('option')).toHaveLength(0);
+  rerender(picker(options));
+  await settle();
+  expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Ana', 'Ben']);
+});

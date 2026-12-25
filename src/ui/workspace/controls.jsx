@@ -144,6 +144,9 @@ export const SearchableChoice = function SearchableChoice({ label, value, option
           aria-label={label}
           selectedKey={key || null}
           allowsCustomValue={!!create}
+          // Opened before its choices arrive (tags come from the daemon), it stays open and shows
+          // them when they do. React Aria would drop the click and never open.
+          allowsEmptyCollection={!choices.length}
           menuTrigger={import.meta.env.ARIA_PHONE ? 'input' : 'focus'}
           onSelectionChange={(next) => {
             if (next !== null) onChange(next);
@@ -161,7 +164,7 @@ export const SearchableChoice = function SearchableChoice({ label, value, option
           <Button aria-label={label}>
             <ChevronDown size={14} />
           </Button>
-          <Popover className="review-popover">
+          <Popover className="review-popover" style={choices.length ? undefined : { display: 'none' }}>
             <ListBox>
               {choices.map((option) => (
                 <ListBoxItem

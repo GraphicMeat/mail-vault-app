@@ -412,6 +412,7 @@
 - Fixed: an email whose only copy is in your vault could lose its "only copy" mark when its folder was opened again.
 - Fixed: such an email also lost its "only copy" mark in All Inboxes.
 - Fixed: in chat view, pointing at a message widened its bubble, wrapped its text anew and pushed the messages below it down. Its actions now lie over the chat, just above the bubble, and stay in sight when the top of a long message is scrolled away. After a click on a message they go when the pointer leaves.
+- Fixed: a tag picker opened before your tags had loaded stayed shut. It now shows them as soon as they arrive.
 
 ## [2.28.1] - 2026-12-21
 
