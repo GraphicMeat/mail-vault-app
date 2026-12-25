@@ -20,11 +20,11 @@ on:
         type: boolean
         default: true
       runner:
-        description: 'macos-26-intel when GitHub has no free Apple silicon machine (it drops the job after 15 minutes)'
+        description: 'Build machine. Apple silicon is faster, but GitHub often has none free and drops the job after 15 minutes'
         required: false
         type: choice
         options: [macos-26, macos-26-intel]
-        default: macos-26
+        default: macos-26-intel
 
 concurrency:
   group: nightly-testflight
@@ -55,7 +55,7 @@ jobs:
     needs: check
     if: needs.check.outputs.changed == 'true'
     # Apple takes only iOS builds made with Xcode 26 or later.
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 150
     permissions:
       contents: read

@@ -41,7 +41,7 @@ describe('nightly TestFlight workflow', () => {
     expect(workflow).toMatch(/^ {4}- cron: '\d+ \d+ \* \* \*'/m);
     expect(workflow).toMatch(/^ {2}workflow_dispatch:/m);
     expect(workflow).toContain('options: [macos-26, macos-26-intel]');
-    expect(workflow).toContain("runs-on: ${{ inputs.runner || 'macos-26' }}\n");
+    expect(workflow).toContain("runs-on: ${{ inputs.runner || 'macos-26-intel' }}\n");
   });
 
   it('asks Apple for the app before it compiles anything', () => {
