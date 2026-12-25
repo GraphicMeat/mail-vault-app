@@ -1,7 +1,9 @@
 // Runs inside the demo page: chooses every option of the Appearance tab that is open and says what
 // each one changed in the app behind Settings. The controls are read from the page, so a new
 // setting is walked the day it is added. Self-contained: appearance.mjs hands it to the browser whole.
-export async function appearanceWalk({ phone = false, only = null } = {}) {
+// `drawsSame`: per control, the pairs known to draw the same (appearance.mjs SAME). `native`: the
+// controls the page draws nothing for.
+export async function appearanceWalk({ phone = false, only = null, drawsSame = {}, native = [] } = {}) {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const settings = () => document.querySelector('[data-testid="settings-content"]');
   const inApp = (selector) => [...document.querySelectorAll(selector)].filter((el) => !el.closest('.settings-window'));
@@ -25,12 +27,15 @@ export async function appearanceWalk({ phone = false, only = null } = {}) {
     walk(document.body);
     return out.join('\n');
   };
+  // How long nothing may change before the page counts as drawn.
+  let quiet = 120;
   const settled = async () => {
     let last = drawn();
-    for (let i = 0; i < 25; i += 1) {
+    for (let i = 0, still = 0; i < 25; i += 1) {
       await wait(120);
       const now = drawn();
-      if (now === last) return now;
+      still = now === last ? still + 120 : 0;
+      if (still >= quiet) return now;
       last = now;
     }
     return last;
@@ -157,7 +162,16 @@ export async function appearanceWalk({ phone = false, only = null } = {}) {
   await wait(400);
 
   const results = [];
-  for (const scene of Object.keys(scenes)) {
+  const named = (result, [a, b]) => `${result.options[a]} = ${result.options[b]}`;
+  const unexplained = (result) => (native.includes(result.label) ? []
+    : (result.same ?? []).filter((pair) => !drawsSame[result.label]?.includes(named(result, pair))));
+  // Makes a choice and gives it time to show: an app icon is stored once the system took it.
+  const pick = async (control, i) => {
+    const shown = control.choose(i);
+    for (let n = 0; n < 100 && !shown(); n += 1) await wait(50);
+    return shown;
+  };
+  const walkScene = async (scene, again) => {
     nudge = null;
     await scenes[scene]();
     const list = controls();
@@ -165,22 +179,30 @@ export async function appearanceWalk({ phone = false, only = null } = {}) {
       const control = list[c];
       if (only && !control.label.includes(only)) continue;
       const result = results[c] ||= { label: control.label, options: control.names, same: null, stuck: [] };
-      const pairs = result.same ?? control.names.flatMap((_, a) => control.names.map((__, b) => [a, b]).filter(([x, y]) => x < y));
+      const pairs = (again ? unexplained(result) : result.same) ?? control.names.flatMap((_, a) => control.names.map((__, b) => [a, b]).filter(([x, y]) => x < y));
       if (!pairs.length) continue;
       // Twice round: only what an option draws both times counts, so a clock, a toast or a late
       // count never passes for the setting's work.
       const looks = {};
       const ids = [...new Set(pairs.flat())];
       for (const i of [...ids, ...ids]) {
-        const shown = control.choose(i);
+        const shown = await pick(control, i);
         if (nudge) { await wait(120); nudge(); }
         (looks[i] ||= []).push(new Set((await settled()).split('\n')));
         if (!shown() && !result.stuck.includes(control.names[i])) result.stuck.push(control.names[i]);
       }
       const own = (a, b) => [...looks[a][0]].some((line) => looks[a][1].has(line) && !looks[b][0].has(line) && !looks[b][1].has(line));
-      result.same = pairs.filter(([a, b]) => !own(a, b) && !own(b, a));
-      if (control.start >= 0) { control.choose(control.start); await settled(); }
+      const drew = pairs.filter(([a, b]) => own(a, b) || own(b, a));
+      result.same = (result.same ?? pairs).filter((pair) => !drew.includes(pair));
+      if (control.start >= 0) { await pick(control, control.start); await settled(); }
     }
+  };
+  for (const scene of Object.keys(scenes)) await walkScene(scene, false);
+  // What a choice draws can come after a quiet moment on a busy machine: a count from the daemon, a
+  // mail's frame loading again. So a pair that looked the same is looked at again, with more time.
+  quiet = 1200;
+  for (const scene of Object.keys(scenes)) {
+    if (results.some((result) => result && unexplained(result).length)) await walkScene(scene, true);
   }
-  return results.filter(Boolean).map((r) => ({ ...r, same: r.same.map(([a, b]) => `${r.options[a]} = ${r.options[b]}`) }));
+  return results.filter(Boolean).map((r) => ({ ...r, same: r.same.map((pair) => named(r, pair)) }));
 }

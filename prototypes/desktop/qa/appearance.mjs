@@ -49,7 +49,7 @@ async function walk(device, section) {
     await page.goto(new URL(`index.html?platform=linux&settings=appearance&section=${section}${devices[device]}`, url).href);
     await page.getByTestId('settings-content').waitFor({ timeout: 30000 });
     await page.waitForTimeout(500);
-    const results = await page.evaluate(appearanceWalk, { phone: device !== 'desktop' });
+    const results = await page.evaluate(appearanceWalk, { phone: device !== 'desktop', drawsSame: SAME[device], native: NATIVE });
     if (!results.length) problems.push(`${at}: no options found`);
     for (const { label, options, same, stuck } of results) {
       checked += options.length;
