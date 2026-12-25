@@ -13,26 +13,36 @@ export async function pickAttachments(){
   return files.map(f=>({...f,filename:f.name,contentType:f.mime}));
 }
 
-/** Downloads the part `key` names and waits for its end. */
-async function fetchPart(key){
+/** Longest a download may go without a word before it is given up. */
+const SILENCE_MS=90000;
+/** Downloads the part `key` names and waits for its end. `onProgress` gets the share arrived, 0 to 1. */
+async function fetchPart(key,onProgress){
   ensureAttachmentEvents();
   const {jobId}=await daemonCall('mobile.attachment.fetch',key);
   await new Promise((resolve,reject)=>{
-    let stop;
-    const timer=setTimeout(()=>{stop?.();reject(new Error('Attachment download timed out'))},90000);
+    let stop,timer;
+    const wait=()=>{
+      clearTimeout(timer);
+      timer=setTimeout(()=>{stop?.();reject(new Error('Attachment download timed out'))},SILENCE_MS);
+    };
+    wait();
     stop=watchJob(jobId,(kind,data)=>{
-      if(kind==='progress')return;
+      if(kind==='progress'){
+        wait();
+        if(data.total>0)onProgress?.(Math.min(1,data.received/data.total));
+        return;
+      }
       clearTimeout(timer);
       queueMicrotask(()=>stop?.());
       if(kind==='done')resolve();else reject(new Error(data.code||'Attachment unavailable'));
     });
   });
 }
-export async function handOff({accountId,mailbox,uid},attachment,share){
+export async function handOff({accountId,mailbox,uid},attachment,share,onProgress){
   const key={accountId,folder:mailbox,uid,section:attachment.section};
   let file=await daemonCall('mobile.attachment.local',key);
   if(!file?.path){
-    await fetchPart(key);
+    await fetchPart(key,onProgress);
     file=await daemonCall('mobile.attachment.local',key);
   }
   if(!file?.path)throw new Error('Attachment unavailable');

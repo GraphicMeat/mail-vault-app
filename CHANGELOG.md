@@ -12,11 +12,13 @@
 - Fixed: a backup in progress said "Backing up undefined" after its window reloaded, and "Starting..." with 0 emails until a whole folder was done. It now shows the account, the folder, and the count while emails are saved.
 - Fixed: with several folders backing up at once, each email copied to the backup folder made MailVault read the whole folder's list again.
 - Fixed: in a very large mailbox, the number of copies not yet in the vault and the vault's size could take so long that nothing was shown.
+- Fixed: in Compose, Bold and the other format buttons could stay unlit after you turned them on, until you typed. They now always show what is on where the caret is.
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
 - Fixed: each check for new mail cut All Inboxes back to its first 50 emails and filled it again, so a list you had scrolled down jumped and flickered. The list now keeps every email it had loaded and your place in it. The same is fixed for a folder shown together with its subfolders, and for every list on the phone, which went back to its first 100 emails.
 - Fixed: new mail no longer pushes the emails you are reading down the list. When you have scrolled down, the rows stay where they are; at the top, new mail appears on top as before. The same holds in the Explorer, and while you drag the scrollbar.
 - Fixed: a folder shown together with its subfolders stopped at the newest 200 emails of each, and each new email took the oldest one off the list. Scrolling now loads the rest, and a check for new mail keeps what was loaded.
 - Fixed: in a folder shown together with its subfolders, two emails with the same number in two folders could act as one: the menu opened on both rows, the keyboard stopped at the first of them in the list by sender, and one kept only in the vault was missing.
+- Fixed: on a phone, the ring on an attachment was full from the start of its download. It now fills as the file arrives, and a long download is no longer given up after 90 seconds while it is still arriving.
 - Fixed: on a phone, tapping a folder that has folders under it opened nothing. It now lists the mail of all of them, as on the desktop.
 - Fixed: after the computer woke or the connection came back, All Inboxes could show an email that had been deleted on another device meanwhile.
 - Fixed: after adding your accounts, All Inboxes said there were no emails, with the daily lesson pinned on top, until the first check brought your mail. It now shows that it is loading.

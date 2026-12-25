@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync, verify } from 'node:crypto';
-import { buildOutcome, groupsToAdd, nextPatch, token } from '../../scripts/testflight.mjs';
+import { buildOutcome, groupsToAdd, nextPatch, status, token } from '../../scripts/testflight.mjs';
 
 const workflow = readFileSync('.github/workflows/nightly-testflight.yml', 'utf8');
 
@@ -26,6 +26,24 @@ describe('TestFlight helper', () => {
     const group = (id, isInternalGroup, hasAccessToAllBuilds) => ({ id, attributes: { isInternalGroup, hasAccessToAllBuilds } });
     const groups = [group('auto', true, true), group('manual', true, false), group('public', false, false)];
     expect(groupsToAdd(groups).map((g) => g.id)).toEqual(['manual']);
+  });
+
+  it('reports testers by state only: the log is public', async () => {
+    const app = { id: 'A', attributes: { name: 'MailVault App', bundleId: 'com.mailvault.app' } };
+    const answers = {
+      apps: [app],
+      betaGroups: [{ id: 'G', attributes: { name: 'Secret name', isInternalGroup: true, hasAccessToAllBuilds: true } }],
+      'betaGroups/G/betaTesters': [{ attributes: { email: 'someone@example.com', firstName: 'Someone', state: 'INVITED' } }],
+      'betaGroups/G/builds': [],
+      builds: [{ id: 'B', attributes: { version: '7.1', processingState: 'VALID' } }],
+      'builds/B/buildBetaDetail': { attributes: { internalBuildState: 'READY_FOR_BETA_TESTING', externalBuildState: 'READY_FOR_BETA_SUBMISSION' } },
+      users: [{ id: 'U', attributes: { username: 'someone@example.com', roles: ['ADMIN'], allAppsVisible: true } }],
+      userInvitations: [{ attributes: { email: 'other@example.com' } }],
+    };
+    const text = (await status(async (path) => answers[path])).join('\n');
+    expect(text).toContain('group internal, all builds: true, testers: INVITED, builds: none');
+    expect(text).toContain('team invitations not accepted yet: 1');
+    expect(text).not.toMatch(/example\.com|Someone|Secret/);
   });
 
   it('signs a short-lived ES256 token', () => {
@@ -59,6 +77,12 @@ describe('nightly TestFlight workflow', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it('tries twice a night, and skips a commit that a scheduled run already built', () => {
+    expect(workflow.match(/^ {4}- cron:/gm)).toHaveLength(2);
+    expect(workflow).toContain('runs?event=schedule&status=success');
+    expect(workflow).toMatch(/group: nightly-testflight\n {2}cancel-in-progress: false/);
   });
 
   it('asks Apple for the app before it compiles anything', () => {

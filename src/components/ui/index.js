@@ -8,6 +8,7 @@ export { Button } from './Button';
 export { ToggleSwitch } from './ToggleSwitch';
 export { XLogo, LinkedInLogo, DiscordLogo } from './BrandGlyphs';
 export { Avatar } from './Avatar';
+export { ProgressRing } from './ProgressRing';
 
 // Molecules — a label/control pair or small composite built from atoms.
 export { SettingRow } from './SettingRow';
