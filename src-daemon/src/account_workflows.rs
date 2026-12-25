@@ -3010,6 +3010,13 @@ mod tests {
             credentials::TEST_OWNED_COMPLETIONS.arm(rig.state.app_dir.clone(), owned_done);
             let _drain = credentials::TestTaskDrain(owned_finished);
             let workflow = workflow_done(&rig);
+            // A backend that writes in a job outlives the save's deadline; its owner lets the
+            // lease go only after the job returns. The keychain stage runs inside the save.
+            let writer = (kind != "keychain").then(|| {
+                let (sent, returned) = std::sync::mpsc::channel();
+                *credentials::TEST_WRITE_FINISHED.lock().unwrap_or_else(|e| e.into_inner()) = Some(sent);
+                returned
+            });
             let mut pause = DocumentPause {
                 release: Some(release),
                 entered: notice,
@@ -3037,6 +3044,11 @@ mod tests {
             workflow
                 .recv_timeout(Duration::from_secs(5))
                 .expect("spawned save task finished and released its lease");
+            if let Some(returned) = writer {
+                returned
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("the late write job returned and its owner released the lease");
+            }
             let stored = if let Some(store) = credentials::sealed() {
                 let secrets = store.secrets().unwrap();
                 serde_json::from_str::<Value>(&secrets.credentials["a"]).unwrap()
