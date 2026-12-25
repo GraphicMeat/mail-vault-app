@@ -194,7 +194,7 @@ xcrun altool --upload-app -f "path/to/MailVault.pkg" -t macos \
 
 ### iPhone nightly (TestFlight)
 
-`.github/workflows/nightly-testflight.yml` builds `main` every night when it changed, and by hand with `gh workflow run nightly-testflight.yml --ref main` (`-f upload=false` builds and signs only). It needs the app record for `com.mailvault.app` in App Store Connect and these secrets: `APPLE_TEAM_ID`, `ASC_API_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID` (a key with the Admin role; Apple signs in its cloud, so there is no certificate to store) and the Google OAuth client. The build carries the next patch version. Once a version is on sale, Apple refuses nightlies of it until the bump reaches `main`.
+`.github/workflows/nightly-testflight.yml` builds `main` every night when it changed, and by hand with `gh workflow run nightly-testflight.yml --ref main` (`-f upload=false` builds and signs only). It needs the app record for `com.mailvault.app` in App Store Connect and these secrets: `APPLE_TEAM_ID`, `ASC_API_KEY_P8`, `ASC_KEY_ID`, `ASC_ISSUER_ID` (a key with the Admin role; Apple signs in its cloud, so there is no certificate to store) and the Google OAuth client. It builds with the newest released Xcode on GitHub's `xcode-27` image: the iPhone Duo gives its whole screen only to apps built with the iOS 27.1 SDK or later, and `scripts/mobile-release.sh` refuses an older one. The build carries the next patch version. Once a version is on sale, Apple refuses nightlies of it until the bump reaches `main`.
 
 ### Unsigned Builds (Development Only)
 

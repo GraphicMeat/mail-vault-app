@@ -79,8 +79,6 @@ if [ -n "$dry" ]; then
     exit 0
 fi
 
-# shellcheck source=scripts/mobile-env.sh
-source scripts/mobile-env.sh
 # `npm run mobile:tauri` sets TAURI_APP_PATH itself; a stray inherited value must not win.
 unset TAURI_APP_PATH
 mkdir -p "$out"
@@ -88,6 +86,10 @@ mkdir -p "$out"
 if [ "$platform" = ios ]; then
     [ "$(uname -s)" = Darwin ] || { echo "mobile-release: the iOS build needs macOS" >&2; exit 2; }
     [ -n "${APPLE_TEAM_ID:-}" ] || { echo "mobile-release: set APPLE_TEAM_ID to build the iOS app" >&2; exit 2; }
+    # An app built with an older SDK gets a small window with black bars on the iPhone Duo.
+    sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+    [ "$(printf '%s\n' 27.1 "$sdk" | sort -V | head -n 1)" = 27.1 ] || {
+        echo "mobile-release: the iPhone Duo needs the iOS 27.1 SDK or later, this Xcode has $sdk (xcode-select -s a newer one)" >&2; exit 2; }
     echo "mobile-release: archiving iOS $version ($number)" >&2
     # The whole CFBundleVersion goes in the config: Tauri's own build number flag appends to the
     # version (2.28.1.2280100), and Apple ignores a fourth part.
@@ -114,6 +116,8 @@ if [ "$platform" = ios ]; then
     [ "$got" = "$version $number" ] || { echo "mobile-release: the .ipa says $got, expected $version $number" >&2; exit 2; }
     cp "$ipa" "$artifact"
 else
+    # shellcheck source=scripts/mobile-env.sh
+    source scripts/mobile-env.sh
     if [ "$signed" = 0 ]; then
         echo "mobile-release: MV_ANDROID_KEYSTORE* not all set: building an UNSIGNED .aab (the Play Console will refuse it)" >&2
     fi

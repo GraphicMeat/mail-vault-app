@@ -231,6 +231,32 @@ describe('mobile-release.sh dry run', () => {
     expect(script).toContain(String.raw`\"bundleVersion\":\"$number\"`);
   });
 
+  // Built with an older SDK, iOS runs the app on the iPhone Duo in a small window with black bars.
+  it('builds no iPhone app with an SDK older than iOS 27.1', () => {
+    const bin = mkdtempSync(join(tmpdir(), 'mv-sdk-'));
+    const build = (sdk) => {
+      const stub = (name, body) => writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+      stub('uname', 'echo Darwin');
+      stub('xcrun', `echo ${sdk}`);
+      stub('npm', 'echo BUILDING >&2; exit 9');
+      const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, APPLE_TEAM_ID: 'TEAM' };
+      delete env.MV_BUILD;
+      delete env.MV_NIGHTLY;
+      return spawnSync('bash', ['scripts/mobile-release.sh', 'ios'], { encoding: 'utf8', env });
+    };
+    try {
+      for (const sdk of ['26.5', '27.0', '27']) {
+        const run = build(sdk);
+        expect(run.stderr).toContain('iPhone Duo');
+        expect(run.stderr).not.toContain('BUILDING');
+        expect(run.status).toBe(2);
+      }
+      for (const sdk of ['27.1', '27.10', '28.0']) expect(build(sdk).stderr).toContain('BUILDING');
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   it('rejects a build outside 0..99', () => {
     expect(dry('android', { MV_BUILD: '100' }).status).not.toBe(0);
     expect(dry('android', { MV_BUILD: 'x' }).status).not.toBe(0);

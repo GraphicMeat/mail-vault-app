@@ -19,12 +19,6 @@ on:
         required: false
         type: boolean
         default: true
-      runner:
-        description: 'Build machine. Apple silicon is faster, but GitHub often has none free and drops the job after 15 minutes'
-        required: false
-        type: choice
-        options: [macos-26, macos-26-intel]
-        default: macos-26-intel
 
 concurrency:
   group: nightly-testflight
@@ -54,8 +48,9 @@ jobs:
   build:
     needs: check
     if: needs.check.outputs.changed == 'true'
-    # Apple takes only iOS builds made with Xcode 26 or later.
-    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    # The iPhone Duo gives its whole screen only to apps built with the iOS 27.1 SDK or later; an older
+    # one runs in a small window with black bars. Xcode 27 images are Apple silicon only.
+    runs-on: xcode-27
     timeout-minutes: 150
     permissions:
       contents: read
@@ -68,6 +63,14 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+
+      # The image also holds betas and release candidates. One can hide behind a plain name, so links are followed.
+      - name: Select the newest Xcode
+        run: |
+          set -euo pipefail
+          app=$(for a in /Applications/Xcode_27*.app; do readlink -f "$a"; done | grep -viE 'beta|candidate' | sed 's/\.app$//' | sort -uV | tail -n 1).app
+          sudo xcode-select -s "$app"
+          xcodebuild -version
 
       - name: Require the secrets
         env:

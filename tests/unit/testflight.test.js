@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync, verify } from 'node:crypto';
 import { buildOutcome, groupsToAdd, nextPatch, token } from '../../scripts/testflight.mjs';
 
@@ -37,11 +40,25 @@ describe('TestFlight helper', () => {
 });
 
 describe('nightly TestFlight workflow', () => {
-  it('runs nightly and by hand, on an image whose Xcode Apple accepts', () => {
+  it('runs nightly and by hand, on the image with the Xcode the iPhone Duo needs', () => {
     expect(workflow).toMatch(/^ {4}- cron: '\d+ \d+ \* \* \*'/m);
     expect(workflow).toMatch(/^ {2}workflow_dispatch:/m);
-    expect(workflow).toContain('options: [macos-26, macos-26-intel]');
-    expect(workflow).toContain("runs-on: ${{ inputs.runner || 'macos-26-intel' }}\n");
+    expect(workflow).toMatch(/^ {4}runs-on: xcode-27$/m);
+    expect(workflow).not.toMatch(/macos-26/);
+  });
+
+  it('builds with the newest released Xcode on the image, no beta or release candidate', () => {
+    const step = workflow.match(/- name: Select the newest Xcode\n {8}run: \|\n((?: {10}.*\n)+)/)[1];
+    const root = mkdtempSync(join(tmpdir(), 'mv-xcode-'));
+    try {
+      for (const name of ['Xcode_27.app', 'Xcode_27.1.app', 'Xcode_27.2_beta_3.app', 'Xcode_27.3_Release_Candidate.app']) mkdirSync(join(root, name));
+      symlinkSync(join(root, 'Xcode_27.2_beta_3.app'), join(root, 'Xcode_27.2.app'));
+      const run = spawnSync('bash', ['-c', `sudo() { echo "$*"; }; xcodebuild() { :; }\n${step.replaceAll('/Applications', root)}`], { encoding: 'utf8' });
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stdout).toContain(`xcode-select -s ${realpathSync(root)}/Xcode_27.1.app`);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('asks Apple for the app before it compiles anything', () => {
