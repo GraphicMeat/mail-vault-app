@@ -56,7 +56,17 @@ echo ""
 # Configuration
 APP_NAME="MailVault"
 BUNDLE_ID="com.mailvault.app"
-ENTITLEMENTS="src-tauri/entitlements-appstore.plist"
+ENTITLEMENTS_SRC="src-tauri/entitlements-appstore.plist"
+# Same as build-developer-id.sh: BUILD_TARGET (CI: universal-apple-darwin, the store refuses an Apple
+# silicon only app below macOS 12), SKIP_SERVER_BUILD=true when the daemon is already staged, and
+# BUNDLE_VERSION for CFBundleVersion (default: the app version).
+if [ -n "${BUILD_TARGET:-}" ]; then
+    TARGET_ARGS=(--target "$BUILD_TARGET")
+    BUNDLE_DIR="target/$BUILD_TARGET/release/bundle"
+else
+    TARGET_ARGS=()
+    BUNDLE_DIR="target/release/bundle"
+fi
 VERSION=$(grep '"version"' src-tauri/tauri.conf.json | head -1 | sed 's/.*: "\(.*\)".*/\1/')
 
 echo "App: $APP_NAME v$VERSION"
@@ -138,16 +148,26 @@ fi
 # Update entitlements for App Store
 echo ""
 echo -e "${YELLOW}📝 Using App Store entitlements...${NC}"
-if [ ! -f "$ENTITLEMENTS" ]; then
-    echo -e "${RED}❌ Entitlements file not found: $ENTITLEMENTS${NC}"
+if [ ! -f "$ENTITLEMENTS_SRC" ]; then
+    echo -e "${RED}❌ Entitlements file not found: $ENTITLEMENTS_SRC${NC}"
     exit 1
 fi
+# codesign does not expand Xcode's variables, and the store matches the app to its profile by the
+# two identifiers Xcode would have added.
+TEAM=$(echo "$APP_SIGNING_IDENTITY" | sed -n 's/.*(\([A-Z0-9]*\))$/\1/p')
+[ -n "$TEAM" ] || { echo -e "${RED}❌ No team id in '$APP_SIGNING_IDENTITY'${NC}"; exit 1; }
+ENTITLEMENTS="$(mktemp -d)/entitlements.plist"
+sed -e "s/\$(AppIdentifierPrefix)/$TEAM./g" -e "s/\$(TeamIdentifierPrefix)/$TEAM./g" "$ENTITLEMENTS_SRC" > "$ENTITLEMENTS"
+/usr/libexec/PlistBuddy -c "Add :com.apple.application-identifier string $TEAM.$BUNDLE_ID" \
+    -c "Add :com.apple.developer.team-identifier string $TEAM" "$ENTITLEMENTS"
 echo -e "${GREEN}✅ Entitlements: $ENTITLEMENTS${NC}"
 
 # Build the app
 echo ""
 echo -e "${YELLOW}🔨 Building the application...${NC}"
-npm run build:daemon
+if [ "${SKIP_SERVER_BUILD:-}" != "true" ]; then
+    npm run build:daemon
+fi
 
 # Temporarily disable the Sparkle updater capability — its `sparkle-updater:default`
 # permission only exists when the plugin is in the Cargo graph, and MAS builds drop
@@ -177,14 +197,15 @@ export TAURI_APPLE_SIGNING_IDENTITY="$APP_SIGNING_IDENTITY"
 #   - `blitz-render` adds the mvrender tile scheme (off by default in Settings).
 #   - The appstore overlay config strips Sparkle.framework and the dmg target.
 export VITE_MV_APPSTORE=1
-npx tauri build \
+npx tauri build ${TARGET_ARGS[@]+"${TARGET_ARGS[@]}"} \
     --config src-tauri/tauri.appstore.conf.json \
+    --config "{\"bundle\":{\"macOS\":{\"bundleVersion\":\"${BUNDLE_VERSION:-$VERSION}\"}}}" \
     --no-default-features \
     --features custom-protocol,appstore,blitz-render
 
 # Paths
-APP_PATH="src-tauri/target/release/bundle/macos/${APP_NAME}.app"
-PKG_PATH="src-tauri/target/release/bundle/${APP_NAME}-${VERSION}-appstore.pkg"
+APP_PATH="$BUNDLE_DIR/macos/${APP_NAME}.app"
+PKG_PATH="$BUNDLE_DIR/${APP_NAME}-${VERSION}-appstore.pkg"
 
 # Drop the default-mail helper. It only works because it is UNSANDBOXED, and
 # the Mac App Store requires every executable in the bundle to be sandboxed.
@@ -355,5 +376,5 @@ echo ""
 read -p "Open output folder? (y/n) " -n 1 -r
 echo
 if [[ $REPLY =~ ^[Yy]$ ]]; then
-    open "src-tauri/target/release/bundle"
+    open "$BUNDLE_DIR"
 fi

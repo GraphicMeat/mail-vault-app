@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { daemonCall as rpc, listen } from '../../mobile/transport';
-import { prepareMessage, saveDraft, submit } from '../compose';
+import { handOff, prepareMessage, saveDraft, submit } from '../compose';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { t } from '../../i18n';
@@ -126,6 +126,50 @@ it('saves the draft of a forward, with the file once per compose', async () => {
   expect(saves).toHaveLength(2);
   expect(saves[1][1].attachments[0].handle).toBe('out/ab/invoice.pdf');
   expect(rpc.mock.calls.filter(([m]) => m === 'mobile.compose.prepare')).toHaveLength(2);
+});
+
+// ── A tapped attachment ──
+describe('a tapped attachment', () => {
+  const at = { accountId: 'a', mailbox: 'INBOX', uid: 7 };
+  const file = { filename: 'clip.mp4', section: '3' };
+  const tick = (kind, data) => events[`mobile.attachment.${kind}`]({ jobId: 'big', ...data });
+  let here;
+  beforeEach(() => {
+    engine();
+    here = false;
+    rpc.mockImplementation(async (method) => {
+      if (method === 'mobile.attachment.local') return here ? { path: '/att/x' } : {};
+      return { jobId: 'big' };
+    });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('reports how much has arrived, as it arrives', async () => {
+    const seen = [];
+    const done = handOff(at, file, false, (part) => seen.push(part));
+    await vi.waitFor(() => expect(rpc).toHaveBeenCalledWith('mobile.attachment.fetch', expect.anything()));
+    tick('progress', { received: 25, total: 100 });
+    tick('progress', { received: 80, total: 100 });
+    // A server's size can be short of what it sends, or missing.
+    tick('progress', { received: 120, total: 100 });
+    tick('progress', { received: 130, total: 0 });
+    here = true;
+    tick('done', {});
+    await done;
+    expect(seen).toEqual([0.25, 0.8, 1]);
+  });
+
+  it('gives up on silence, not on a long download', async () => {
+    vi.useFakeTimers();
+    const ended = vi.fn();
+    handOff(at, file, false).then(ended, ended);
+    await vi.advanceTimersByTimeAsync(60000);
+    tick('progress', { received: 25, total: 100 });
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(ended).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(31000);
+    expect(ended.mock.calls[0][0].message).toBe('Attachment download timed out');
+  });
 });
 
 // Settings > Behavior > Send Delay was not read: the mail left at once and nothing offered Undo.
