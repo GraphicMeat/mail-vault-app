@@ -5,14 +5,11 @@
 #
 # --dry-run   print the version, build number, file it would produce and which env is missing; build nothing
 # Environment:
-#   MV_BUILD                       0..99, default 0. Added to the build number (MAJOR*1000000 + MINOR*10000
-#                                  + PATCH*100) for CFBundleVersion and versionCode. Raise it to re-send a
-#                                  rejected upload of the same version.
+#   MV_BUILD                       Android, 0..99, default 0. Added to versionCode (MAJOR*1000000 + MINOR*10000
+#                                  + PATCH*100). Raise it to re-send a rejected upload of the same version.
+#                                  iOS needs none: its build number is the UTC date and time, YYYYMMDDHHMM.
 #   iOS (macOS only):
 #     APPLE_TEAM_ID                developer team id, injected into the export options. Required to build.
-#     MV_NIGHTLY                   <run> or <run>.<attempt>: a TestFlight nightly of this version. The build
-#                                  number is one below the version's own build 0, then these numbers, so the
-#                                  release of the same version still uploads after any nightly.
 #     APPLE_API_KEY, APPLE_API_ISSUER, APPLE_API_KEY_PATH
 #                                  App Store Connect key id, issuer and .p8 path. All set: Apple's cloud
 #                                  signing (CI, no certificate). None: the certificates in the keychain.
@@ -45,12 +42,8 @@ case $build in
 esac
 if [ "$build" -gt 99 ]; then echo "mobile-release: MV_BUILD must be an integer from 0 to 99" >&2; exit 64; fi
 number=$((major * 1000000 + minor * 10000 + patch * 100 + 10#$build))
-if [ -n "${MV_NIGHTLY:-}" ]; then
-    if [ "$platform" != ios ] || [ -n "${MV_BUILD:-}" ] || ! [[ $MV_NIGHTLY =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
-        echo "mobile-release: MV_NIGHTLY is for iOS, without MV_BUILD, as <run> or <run>.<attempt>" >&2; exit 64
-    fi
-    number=$((number - 1)).$MV_NIGHTLY
-fi
+# UTC: a local clock goes back an hour in autumn, and Apple refuses a lower number.
+[ "$platform" = android ] || number=$(date -u +%Y%m%d%H%M)
 out=dist-release
 if [ "$platform" = ios ]; then ext=ipa; else ext=aab; fi
 artifact="$out/MailVault-$version-$number.$ext"
@@ -67,7 +60,7 @@ fi
 if [ -n "$dry" ]; then
     echo "mobile-release: dry run ($platform)"
     echo "  version       $version"
-    echo "  build number  $number (MV_BUILD=$build)"
+    echo "  build number  $number"
     echo "  would produce $artifact"
     if [ "$platform" = ios ]; then
         echo "  export method app-store-connect (src-tauri-mobile/gen/apple/ExportOptions.appstore.plist)"
@@ -90,6 +83,8 @@ if [ "$platform" = ios ]; then
     sdk=$(xcrun --sdk iphoneos --show-sdk-version)
     [ "$(printf '%s\n' 27.1 "$sdk" | sort -V | head -n 1)" = 27.1 ] || {
         echo "mobile-release: the iPhone Duo needs the iOS 27.1 SDK or later, this Xcode has $sdk (xcode-select -s a newer one)" >&2; exit 2; }
+    # Xcode 27 hides the Swift plugins' entry points from Rust unless swift-rs finds llvm-objcopy.
+    rustup component add llvm-tools >&2
     echo "mobile-release: archiving iOS $version ($number)" >&2
     # The whole CFBundleVersion goes in the config: Tauri's own build number flag appends to the
     # version (2.28.1.2280100), and Apple ignores a fourth part.

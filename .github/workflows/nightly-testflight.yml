@@ -139,7 +139,6 @@ jobs:
           set -euo pipefail
           version=$(node scripts/app-store-connect.mjs next-version)
           bash scripts/stamp-version.sh "$version"
-          export MV_NIGHTLY="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
           bash scripts/mobile-release.sh ios
           path=$(ls dist-release/MailVault-"$version"-*.ipa)
           build=${path##*-}

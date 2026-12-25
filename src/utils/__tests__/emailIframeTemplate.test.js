@@ -206,6 +206,7 @@ describe('measureCollapsedEmailIframeHeight', () => {
       offsetHeight: bodyHeight,
       getBoundingClientRect: () => ({ height: bodyHeight }),
     },
+    addEventListener() {},
     documentElement: {
       scrollHeight: rootScroll,
       offsetHeight: rootHeight,
@@ -295,6 +296,7 @@ describe('attachEmailIframeAutoSize', () => {
         get offsetHeight() { return bodyHeight(); },
         getBoundingClientRect: () => ({ height: bodyHeight() }),
       },
+      addEventListener() {},
       documentElement: {
         get scrollHeight() { return readRoot(); },
         get offsetHeight() { return rootHeight(); },
