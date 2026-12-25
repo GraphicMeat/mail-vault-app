@@ -6,15 +6,6 @@
 - New: group a saved view by the address its mail was sent to, for people who give each company its own address. In the view's settings, enter an address or a domain such as @example.com under Recipient, then choose Group by: Recipient. The view is one list with a heading for each address, A to Z or newest first, and shows the time of each email next to its date.
 - New: Nerd Fonts for the app font. Settings > Appearance > Text > More fonts now has two providers, Google Fonts and Nerd Fonts: 71 coding fonts with icons added, each shown with the font it is made from and its license. The one you choose is downloaded once from the Nerd Fonts project on GitHub and kept on this computer with its license.
 - New: preview a font before choosing it. Preview in More fonts shows an email from the message list in that font, under its name. A previewed font is not added to your fonts and is deleted after a week, unless you choose it.
-- Fixed: a backup of a very large mailbox could stop responding for hours without saving anything, most often with the backup folder in Google Drive or on a slow drive. Before each download MailVault went over every file the folder already held, one at a time, and could not be stopped. It now compares the two lists once and copies only what is missing.
-- Fixed: when the backup folder stops answering, the backup no longer hangs with it. Your emails are still saved in the vault, MailVault says that the folder did not answer, and the next backup copies what is missing.
-- Fixed: Stop now ends a backup while it is copying to the backup folder. Before, every new attempt had to wait for the old one.
-- Fixed: a backup in progress said "Backing up undefined" after its window reloaded, and "Starting..." with 0 emails until a whole folder was done. It now shows the account, the folder, and the count while emails are saved.
-- New: while a backup compares your emails with the backup folder, it shows how many are verified: "Verifying 120,000 of 196,829 emails".
-- Changed: when your mail provider limits downloads for the day, as Gmail does, the backup is shown as paused, not failed. A scheduled backup tries again every hour and continues where it stopped.
-- New: a backup paused at a download limit shows the time of its next try, on the account's backup card and on its sign in the sidebar. While it waits you can still start it yourself.
-- Fixed: with several folders backing up at once, each email copied to the backup folder made MailVault read the whole folder's list again.
-- Fixed: in a very large mailbox, the number of copies not yet in the vault and the vault's size could take so long that nothing was shown.
 - Fixed: on a phone, a permanent delete that had waited past the bin's keeping time could lose its kept copy in the moment it went through. The copy now stays for the full time after the delete.
 - Fixed: in Compose, Bold and the other format buttons could stay unlit after you turned them on, until you typed. They now always show what is on where the caret is.
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
@@ -305,7 +296,6 @@
 - Fixed: in Settings, Quick actions, the chosen action set had no outline to show it was the chosen one.
 - Fixed: screen readers did not hear which folder in the sidebar is the open one, and read the empty choice of a list, such as the merge picker in Contacts, as "undefined".
 
-- Fixed: a backup now refreshes the read and starred marks of mail already in your vault before it downloads new mail, in small steps, and only for messages whose marks changed. A backup that was stopped early never got to them, and in a very large folder that step could itself look stuck and make marking a message wait.
 - Fixed: Settings floated as a small card on a black background inside its own window. It fills the window again, sidebar and title bar in line with the main window.
 
 - Fixed: with Action colors on, the open email showed a shorter set of buttons without colors. Your actions, or the defaults, now stay the same in every color style; the style only changes their colors.
@@ -428,6 +418,19 @@
 - Fixed: such an email also lost its "only copy" mark in All Inboxes.
 - Fixed: in chat view, pointing at a message widened its bubble, wrapped its text anew and pushed the messages below it down. Its actions now lie over the chat, just above the bubble, and stay in sight when the top of a long message is scrolled away. After a click on a message they go when the pointer leaves.
 - Fixed: a tag picker opened before your tags had loaded stayed shut. It now shows them as soon as they arrive.
+
+## [2.28.2] - 2026-12-25
+
+- Fixed: a backup of a very large mailbox could stop responding for hours without saving anything, most often with the backup folder in Google Drive or on a slow drive. Before each download MailVault went over every file the folder already held, one at a time, and could not be stopped. It now compares the two lists once and copies only what is missing.
+- Fixed: when the backup folder stops answering, the backup no longer hangs with it. Your emails are still saved in the vault, MailVault says that the folder did not answer, and the next backup copies what is missing.
+- Fixed: Stop now ends a backup while it is copying to the backup folder. Before, every new attempt had to wait for the old one.
+- New: while a backup compares your emails with the backup folder, it shows how many are verified: "Verifying 120,000 of 196,829 emails".
+- Changed: when your mail provider limits downloads for the day, as Gmail does, the backup is shown as paused, not failed. A scheduled backup tries again every hour and continues where it stopped.
+- New: a backup paused at a download limit shows the time of its next try, on the account's backup card and on its sign in the sidebar. While it waits you can still start it yourself.
+- Fixed: a backup in progress said "Backing up undefined" after its window reloaded, and "Starting..." with 0 emails until a whole folder was done. It now shows the account, the folder, and the count while emails are saved.
+- Fixed: read and starred marks of emails already saved are brought up to date before the download and only where they changed, so a large folder no longer holds up the backup.
+- Fixed: with several folders backing up at once, each email copied to the backup folder made MailVault read the whole folder's list again.
+- Fixed: in a very large mailbox, the number of copies not yet in the vault and the vault's size could take so long that nothing was shown.
 
 ## [2.28.1] - 2026-12-21
 
