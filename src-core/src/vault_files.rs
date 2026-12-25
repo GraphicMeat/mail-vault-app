@@ -765,15 +765,52 @@ pub fn storage_stats(root: &Path, account_id: Option<&str>) -> MaildirStorageSta
         None => child_dirs(&base),
     };
     let mailboxes: Vec<PathBuf> = accounts.iter().flat_map(|account| child_dirs(account)).collect();
-    let usage = crate::message_store::disk_usage(&mailboxes);
+    crate::message_store::disk_usage(&mailboxes).into()
+}
 
-    MaildirStorageStats {
-        total_bytes: usage.bytes,
-        total_mb: usage.bytes as f64 / (1024.0 * 1024.0),
-        email_count: usage.messages,
-        vault_bytes: usage.vault_bytes,
-        vault_count: usage.vault_messages,
+impl From<crate::message_store::DiskUsage> for MaildirStorageStats {
+    fn from(usage: crate::message_store::DiskUsage) -> Self {
+        MaildirStorageStats {
+            total_bytes: usage.bytes,
+            total_mb: usage.bytes as f64 / (1024.0 * 1024.0),
+            email_count: usage.messages,
+            vault_bytes: usage.vault_bytes,
+            vault_count: usage.vault_messages,
+        }
     }
+}
+
+/// `storage_stats` of one account from the registry's rows: a stat of every
+/// file on each call took minutes in a vault of 200,000 on a busy disk, and
+/// the backup card asks again at every step of a run. A mailbox the registry
+/// cannot answer for, or one with records (their blobs are shared), is walked.
+pub fn known_storage_stats(reg: &VaultRegistry, root: &Path, account_id: &str) -> MaildirStorageStats {
+    let mut usage = crate::message_store::DiskUsage::default();
+    let mut walked = Vec::new();
+    for dir in child_dirs(&account_dir(&root.join("Maildir"), account_id)) {
+        let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let by_rows = crate::vault_dir::vault_dir_name(&name) == name && crate::message_store::holds_files_only(&dir);
+        match by_rows.then(|| reg.files(root, account_id, &name)).flatten() {
+            Some(files) => {
+                for (_, name, size) in files {
+                    usage.messages += 1;
+                    usage.bytes += size;
+                    if parse_flags_from_filename(&name).iter().any(|f| f == "archived") {
+                        usage.vault_messages += 1;
+                        usage.vault_bytes += size;
+                    }
+                }
+            }
+            None => walked.push(dir),
+        }
+    }
+    let rest = crate::message_store::disk_usage(&walked);
+    MaildirStorageStats::from(crate::message_store::DiskUsage {
+        bytes: usage.bytes + rest.bytes,
+        messages: usage.messages + rest.messages,
+        vault_bytes: usage.vault_bytes + rest.vault_bytes,
+        vault_messages: usage.vault_messages + rest.vault_messages,
+    })
 }
 
 /// The directories in `dir`; none when it is missing or will not list.
@@ -1809,6 +1846,13 @@ mod tests {
             crate::message_store::write(root, "a1", "Work", 3, &eml("kept too"), &archived).unwrap();
 
             let stats = storage_stats(root, Some("a1"));
+            let app = tempfile::tempdir().unwrap();
+            let reg = VaultRegistry::open(app.path(), root);
+            let known = known_storage_stats(&reg, root, "a1");
+            assert_eq!(serde_json::to_value(&known).unwrap(), serde_json::to_value(&stats).unwrap(), "{format:?}: the rows say what the walk says");
+            let listings = reg.listing_count();
+            known_storage_stats(&reg, root, "a1");
+            assert_eq!(reg.listing_count(), listings, "{format:?}: the second answer lists nothing");
             assert_eq!(stats.email_count, 3, "{format:?}");
             assert_eq!(stats.vault_count, 2, "{format:?}");
             let inbox = crate::message_store::mailbox_dir(root, "a1", "INBOX");

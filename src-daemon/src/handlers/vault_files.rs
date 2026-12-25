@@ -340,7 +340,10 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 id,
                 blocking(move || -> Result<Value, String> {
                     let root = vault_root(&state)?;
-                    let stats = vault_files::storage_stats(&root, account_id.as_deref());
+                    let stats = match account_id.as_deref() {
+                        Some(id) => vault_files::known_storage_stats(&state.vault_registry, &root, id),
+                        None => vault_files::storage_stats(&root, None),
+                    };
                     serde_json::to_value(stats).map_err(|e| e.to_string())
                 })
                 .await

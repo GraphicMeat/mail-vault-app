@@ -4,7 +4,7 @@ import { useSettingsStore, hasPremiumAccess } from '../stores/settingsStore';
 import { useBackupStore } from '../stores/backupStore';
 import { useMailStore } from '../stores/mailStore';
 import { IS_APPSTORE_BUILD } from '../utils/buildFlags';
-import { t } from '../i18n/index.js';
+import { t, tErr } from '../i18n/index.js';
 
 const terminal = new Set(['success', 'degraded', 'failed', 'failed_credentials', 'cancelled', 'limit_reached', 'missing_account']);
 const pending = new Map();
@@ -59,7 +59,9 @@ function resultFor(receipt) {
   if (receipt.status === 'limit_reached') return { status: 'limit_reached', message: receipt.message || t('svc.backupScheduler.stoppedAtDailyLimit', { limit: Number.isFinite(receipt.terminal?.limit_bytes) ? Math.round(receipt.terminal.limit_bytes / (1024 * 1024)) : '' }) };
   const result = receipt.result;
   const degraded = receipt.status === 'success' && (result.errors > 0 || result.external_copy_ok === false || result.external_copy_failed_count > 0);
-  return { status: degraded ? 'degraded' : receipt.status, message: receipt.message || result?.error_message || result?.external_copy_error || (degraded ? partialNotice(result) : null) };
+  // The daemon's words, or a key of ours for them.
+  const why = receipt.message || result?.error_message || result?.external_copy_error;
+  return { status: degraded ? 'degraded' : receipt.status, message: why ? tErr(why) : degraded ? partialNotice(result) : null };
 }
 function present(outcome) {
   if (!outcome.applied) return;

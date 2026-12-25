@@ -4288,6 +4288,7 @@
   "errors.E_ABD_JOB_EXISTS": "このアカウントのジョブがすでに実行中です。",
   "errors.E_ABD_PREVIEW_EXPIRED": "概要が古くなっています。もう一度確認してください。",
   "errors.E_ABD_NO_BACKUP_DRIVE": "バックアップドライブを利用できません。",
+  "errors.backupDriveStuck": "バックアップフォルダが応答しなくなりました。メールは保管庫に保存されており、次回のバックアップでフォルダにコピーされます。",
   "errors.E_ABD_CANNOT_DELETE": "このサーバーでは安全にメールを削除できません。",
   "errors.E_ABD_NOT_CONFIRMED": "先にチェックボックスをオンにして確認してください。",
   "errors.E_ABD_JOB_UNFINISHED": "ジョブはまだ実行中です。先に停止してください。",

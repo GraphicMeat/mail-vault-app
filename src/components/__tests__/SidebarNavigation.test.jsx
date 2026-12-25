@@ -224,6 +224,18 @@ describe('Sidebar navigation', () => {
     expect(onOpenBackup).toHaveBeenCalledOnce();
   });
 
+  it.each([false, true])('names the account of a run it heard of before the accounts loaded (collapsed: %s)', collapsed => {
+    const { accounts } = useMailStore.getState();
+    useSettingsStore.setState({ sidebarCollapsed: collapsed });
+    useBackupStore.setState({ activeBackup: {
+      active: true, done: false, accountId: 'late', accountEmail: undefined, totalFolders: 0, completedFolders: 0, queueLength: 0,
+    } });
+    render(<Sidebar onOpenBackup={vi.fn()} />);
+    expect(document.body.innerHTML).not.toContain('undefined');
+    act(() => useMailStore.setState({ accounts: [...accounts, { id: 'late', email: 'late@example.com' }] }));
+    expect(screen.getByRole('button', { name: /Backing up late@example.com/ })).toBeTruthy();
+  });
+
   it('leaves the mail locations to the message list header', () => {
     render(<Sidebar />);
     expect(screen.queryByText('Show mail from')).toBeNull();

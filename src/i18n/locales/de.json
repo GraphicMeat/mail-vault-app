@@ -4293,6 +4293,7 @@
   "errors.E_ABD_JOB_EXISTS": "Für dieses Konto läuft bereits ein Auftrag.",
   "errors.E_ABD_PREVIEW_EXPIRED": "Die Zusammenfassung ist veraltet. Prüfe sie erneut.",
   "errors.E_ABD_NO_BACKUP_DRIVE": "Das Sicherungslaufwerk ist nicht verfügbar.",
+  "errors.backupDriveStuck": "Der Sicherungsordner reagiert nicht mehr. Ihre E-Mails sind im Tresor gespeichert, und die nächste Sicherung kopiert sie in den Ordner.",
   "errors.E_ABD_CANNOT_DELETE": "Dieser Server kann E-Mails nicht sicher entfernen.",
   "errors.E_ABD_NOT_CONFIRMED": "Setze zuerst das Häkchen zur Bestätigung.",
   "errors.E_ABD_JOB_UNFINISHED": "Der Auftrag läuft noch. Beende ihn zuerst.",

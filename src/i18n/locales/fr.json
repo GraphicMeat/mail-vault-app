@@ -4293,6 +4293,7 @@
   "errors.E_ABD_JOB_EXISTS": "Une tâche est déjà en cours pour ce compte.",
   "errors.E_ABD_PREVIEW_EXPIRED": "Le récapitulatif n'est plus à jour. Vérifiez-le de nouveau.",
   "errors.E_ABD_NO_BACKUP_DRIVE": "Le disque de sauvegarde n'est pas disponible.",
+  "errors.backupDriveStuck": "Le dossier de sauvegarde ne répond plus. Vos e-mails sont enregistrés dans le coffre et la prochaine sauvegarde les copiera dans le dossier.",
   "errors.E_ABD_CANNOT_DELETE": "Ce serveur ne peut pas supprimer des e-mails en toute sécurité.",
   "errors.E_ABD_NOT_CONFIRMED": "Cochez d'abord la case de confirmation.",
   "errors.E_ABD_JOB_UNFINISHED": "La tâche est toujours en cours. Arrêtez-la d'abord.",

@@ -4297,6 +4297,7 @@
   "errors.E_ABD_JOB_EXISTS": "A job is already running for this account.",
   "errors.E_ABD_PREVIEW_EXPIRED": "The summary is out of date. Review it again.",
   "errors.E_ABD_NO_BACKUP_DRIVE": "The backup drive is not available.",
+  "errors.backupDriveStuck": "The backup folder stopped responding. Your emails are saved in the vault, and the next backup copies them to the folder.",
   "errors.E_ABD_CANNOT_DELETE": "This server cannot remove emails safely.",
   "errors.E_ABD_NOT_CONFIRMED": "Tick the box to confirm first.",
   "errors.E_ABD_JOB_UNFINISHED": "The job is still going. Stop it first.",

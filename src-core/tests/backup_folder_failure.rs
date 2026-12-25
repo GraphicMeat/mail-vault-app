@@ -57,6 +57,7 @@ async fn run(server: &MockImap, root: &Path) -> (Result<BackupResult, String>, V
         app_dir: app.path().to_path_buf(),
         mirror_root: None,
         cancel: Arc::new(AtomicBool::new(false)),
+        watch: Default::default(),
         skip_folders: 0,
         mailbox_concurrency: 1,
         archive_ctx,

@@ -12,7 +12,7 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import '../../../services/workflows/bindStoreActions';
 
 vi.mock('../../../services/backupScheduler', () => ({
@@ -56,6 +56,15 @@ afterEach(() => {
 });
 
 describe('BackupSchedule - the Back up all panel', () => {
+  it('names the account of a run it heard of before the accounts loaded', () => {
+    useMailStore.setState({ accounts: [] });
+    useBackupStore.setState({ activeBackup: { active: true, done: false, accountId: ACCOUNT.id, accountEmail: undefined } });
+    render(<BackupSchedule />);
+    expect(screen.getByTestId('backup-all-progress').textContent).not.toContain('undefined');
+    act(() => useMailStore.setState({ accounts: [ACCOUNT] }));
+    expect(screen.getByTestId('backup-all-progress').textContent).toContain(ACCOUNT.email);
+  });
+
   it('lets premium users select 1 to 5 concurrent mailboxes', () => {
     render(<BackupSchedule />);
     const picker = screen.getByTestId('backup-mailbox-concurrency');

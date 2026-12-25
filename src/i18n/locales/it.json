@@ -4293,6 +4293,7 @@
   "errors.E_ABD_JOB_EXISTS": "Per questo account è già in corso un'attività.",
   "errors.E_ABD_PREVIEW_EXPIRED": "Il riepilogo non è aggiornato. Controllalo di nuovo.",
   "errors.E_ABD_NO_BACKUP_DRIVE": "Il disco di backup non è disponibile.",
+  "errors.backupDriveStuck": "La cartella di backup non risponde più. Le tue email sono salvate nel vault e il prossimo backup le copierà nella cartella.",
   "errors.E_ABD_CANNOT_DELETE": "Questo server non può rimuovere le email in sicurezza.",
   "errors.E_ABD_NOT_CONFIRMED": "Seleziona prima la casella di conferma.",
   "errors.E_ABD_JOB_UNFINISHED": "L'attività è ancora in corso. Fermala prima.",

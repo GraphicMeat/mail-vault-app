@@ -612,7 +612,7 @@ pub fn replay_at(vault_mailbox_dir: &Path, mirror_root: &Path, mirror_mailbox_di
         let mut files = HashMap::new();
         let mut next = None;
         for entry in &ledger {
-            if let Err(e) = handle.mutate_versioned(|_, revision| {
+            if let Err(e) = handle.mutate_versioned(&cur, |_, revision| {
                 if next != Some(revision) { files = maildir::mirror_file_map(&cur); }
                 next = Some(revision.wrapping_add(1));
                 replay_into(&dir, &cur, &mut files, std::slice::from_ref(entry));

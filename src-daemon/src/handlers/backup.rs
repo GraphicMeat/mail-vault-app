@@ -254,6 +254,7 @@ fn run_context(
         apply_flags,
         custody_behind,
         limit,
+        watch: Default::default(),
     })
 }
 

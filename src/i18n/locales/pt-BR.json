@@ -4293,6 +4293,7 @@
   "errors.E_ABD_JOB_EXISTS": "Já há um trabalho em andamento para esta conta.",
   "errors.E_ABD_PREVIEW_EXPIRED": "O resumo está desatualizado. Revise-o novamente.",
   "errors.E_ABD_NO_BACKUP_DRIVE": "A unidade de backup não está disponível.",
+  "errors.backupDriveStuck": "A pasta de backup parou de responder. Seus e-mails estão salvos no cofre, e o próximo backup vai copiá-los para a pasta.",
   "errors.E_ABD_CANNOT_DELETE": "Este servidor não consegue remover e-mails com segurança.",
   "errors.E_ABD_NOT_CONFIRMED": "Marque primeiro a caixa de confirmação.",
   "errors.E_ABD_JOB_UNFINISHED": "O trabalho ainda está em andamento. Pare-o primeiro.",

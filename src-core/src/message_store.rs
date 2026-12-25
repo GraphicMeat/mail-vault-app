@@ -602,6 +602,12 @@ pub fn disk_usage(mailbox_dirs: &[PathBuf]) -> DiskUsage {
     usage
 }
 
+/// Whether the mailbox directory `mailbox_dir` holds Maildir files and no
+/// records.
+pub(crate) fn holds_files_only(mailbox_dir: &Path) -> bool {
+    !jmap_in(mailbox_dir).exists()
+}
+
 /// How many messages the tree under `dir` holds, by name alone (no stat, no
 /// parse), for a folder the user picked (`vault_ops::count_messages`), whose
 /// layout is not known: every file with a Maildir info part at any depth,
@@ -2728,7 +2734,21 @@ pub(crate) fn mirror_sources_in(dir: &Path) -> Vec<(u32, String, PathBuf)> {
     };
     let held: HashSet<u32> = records.iter().map(|(uid, _, _)| *uid).collect();
     let mut out: Vec<(u32, String, PathBuf)> =
-        maildir::mirror_files(dir).into_iter().filter(|(uid, _, path)| !path.is_dir() && !held.contains(uid)).collect();
+        fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let uid = maildir::mirror_filename_uid(&name).filter(|uid| !held.contains(uid))?;
+                // The type comes with the listing; only a link needs a stat.
+                let is_dir = match entry.file_type() {
+                    Ok(t) if !t.is_symlink() => t.is_dir(),
+                    _ => entry.path().is_dir(),
+                };
+                (!is_dir).then(|| (uid, name, entry.path()))
+            })
+            .collect();
     out.extend(records);
     out
 }
@@ -2743,20 +2763,18 @@ pub(crate) fn raw_paths_in(dir: &Path) -> HashMap<u32, PathBuf> {
     map
 }
 
-/// Copies the file `src` into the Maildir message directory `dir` as `uid`
-/// under the name `flags` builds (a restore from the mirror). Removes nothing.
-/// In a JMAP vault it is written as `uid`'s record and blob instead
-/// (`write_record`); the count is the bytes copied either way.
-pub(crate) fn copy_in(dir: &Path, uid: u32, flags: &[String], src: &Path) -> io::Result<u64> {
+/// Writes `raw` into the Maildir message directory `dir` as `uid` under the
+/// name `flags` builds (a restore from the mirror), whole or not at all: half
+/// a file would count as a saved message. Removes nothing. In a JMAP vault it
+/// is written as `uid`'s record and blob instead (`write_record`).
+pub(crate) fn copy_in(dir: &Path, uid: u32, flags: &[String], raw: &[u8]) -> io::Result<()> {
     if let Some(mailbox) = dir.parent() {
         let root = root_of(mailbox);
         if vault_format(root) == Format::Jmap {
-            let raw = fs::read(src)?;
-            write_record(root, mailbox, uid, &raw, flags).map_err(io::Error::other)?;
-            return Ok(raw.len() as u64);
+            return write_record(root, mailbox, uid, raw, flags).map(|_| ()).map_err(io::Error::other);
         }
     }
-    fs::copy(src, dir.join(vault_files::build_maildir_filename(uid, flags)))
+    crate::fsx::write_atomic(&dir.join(vault_files::build_maildir_filename(uid, flags)), raw)
 }
 
 // ── Import, export and restore ───────────────────────────────────────────────
@@ -3404,9 +3422,7 @@ mod tests {
         assert!(set_flags_at(&dir.join("99.eml"), 99, |_| flags(&["seen"])).is_err(), "a file gone is an error");
 
         // A restore copies a mirror file in under its uid and the flags its name holds.
-        let src = root.join("mirror-copy.eml");
-        fs::write(&src, b"restored").unwrap();
-        copy_in(&dir, 20, &maildir::mirror_flags(&format!("20{INFO_PREFIX}S.eml")), &src).unwrap();
+        copy_in(&dir, 20, &maildir::mirror_flags(&format!("20{INFO_PREFIX}S.eml")), b"restored").unwrap();
         assert_eq!(read_raw(root, ACCT, MBOX, 20).unwrap(), Some(b"restored".to_vec()));
         assert_eq!(find(root, ACCT, MBOX, 20).unwrap().name, format!("20{INFO_PREFIX}S.eml"));
 
@@ -4211,10 +4227,8 @@ mod tests {
         // A name with no uid has no record form: it lands as named.
         assert_eq!(write_named_at(&mbox, "notes.txt", b"x").unwrap(), messages_in(&mbox).join("notes.txt"));
 
-        let src = root.join("mirror-copy.eml");
-        fs::write(&src, eml("seven")).unwrap();
         let dir = maildir_messages_dir(&mbox);
-        assert_eq!(copy_in(&dir, 7, &flags(&["seen", "archived"]), &src).unwrap(), eml("seven").len() as u64);
+        copy_in(&dir, 7, &flags(&["seen", "archived"]), &eml("seven")).unwrap();
         assert_eq!(find(root, ACCT, MBOX, 7).unwrap().name, "7.json");
         assert!(!messages_in(&mbox).join(format!("7{INFO_PREFIX}AS.eml")).exists());
     }
