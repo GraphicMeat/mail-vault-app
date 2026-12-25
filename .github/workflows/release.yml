@@ -1,14 +1,28 @@
 name: Release
 
+# Pushing the version's tag builds a draft release. By hand, on the same tag:
+#   gh workflow run release.yml --ref vX.Y.Z
 on:
+  push:
+    tags: ['v[0-9]*']
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Release version (e.g. v1.0.2)'
-        required: true
-        type: string
 
 jobs:
+  tag:
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Check the tag
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$GITHUB_REF" != "refs/tags/v$version" ]; then
+            echo "::error::a release is built from the tag v$version, this is $GITHUB_REF"; exit 1
+          fi
+
   # ── E2E Tests (disabled — uncomment to enable) ──
   # Runs UI-only E2E tests on macOS. Connected tests are skipped in CI
   # because they require IMAP accounts in the system keychain.
@@ -57,12 +71,14 @@ jobs:
   #       run: npm run test:e2e:ui
 
   build-macos:
+    needs: tag
     permissions:
       contents: write
     uses: ./.github/workflows/build-macos.yml
     secrets: inherit
 
   build-linux-x86_64:
+    needs: tag
     # The environment gives the run graph its "Deploying to …" step progress bar.
     environment: release
     permissions:
@@ -150,6 +166,7 @@ jobs:
           retention-days: 1
 
   build-linux-aarch64:
+    needs: tag
     # The environment gives the run graph its "Deploying to …" step progress bar.
     environment: release
     permissions:
@@ -237,6 +254,7 @@ jobs:
           retention-days: 1
 
   build-snap-x86_64:
+    needs: tag
     permissions:
       contents: read
     uses: ./.github/workflows/build-snap.yml
@@ -245,6 +263,7 @@ jobs:
       arch: x86_64
 
   build-snap-aarch64:
+    needs: tag
     permissions:
       contents: read
     uses: ./.github/workflows/build-snap.yml
@@ -253,6 +272,7 @@ jobs:
       arch: aarch64
 
   build-windows:
+    needs: tag
     permissions:
       contents: read
       id-token: write
@@ -281,9 +301,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          INPUT_VERSION="${{ inputs.version }}"
-          VERSION_NUM="${INPUT_VERSION#v}"
-          VERSION="v${VERSION_NUM}"
+          VERSION="$GITHUB_REF_NAME"
+          VERSION_NUM="${VERSION#v}"
           PUB_DATE=$(date -u +"%Y-%m-%dT%H:%M:%S.000Z")
           REPO="${{ github.repository }}"
           BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
@@ -390,11 +409,9 @@ jobs:
             UPLOAD_FILES="$UPLOAD_FILES $f"
           done
 
-          # --draft never creates the git tag; GitHub creates it when the draft is
-          # published, at --target. Pin the target to the commit CI built so a
-          # publish after main moves on still tags the right commit.
+          # --verify-tag: without it a missing tag would be made from main.
           gh release create "$VERSION" \
-            --target "${{ github.sha }}" \
+            --verify-tag \
             --title "MailVault v${VERSION_NUM}" \
             --notes "${CHANGELOG_NOTES:-See the assets to download and install this version.}" \
             --draft \
