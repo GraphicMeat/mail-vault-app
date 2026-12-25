@@ -7,9 +7,11 @@
 - New: Nerd Fonts for the app font. Settings > Appearance > Text > More fonts now has two providers, Google Fonts and Nerd Fonts: 71 coding fonts with icons added, each shown with the font it is made from and its license. The one you choose is downloaded once from the Nerd Fonts project on GitHub and kept on this computer with its license.
 - New: preview a font before choosing it. Preview in More fonts shows an email from the message list in that font, under its name. A previewed font is not added to your fonts and is deleted after a week, unless you choose it.
 - Fixed: a backup of a very large mailbox could stop responding for hours without saving anything, most often with the backup folder in Google Drive or on a slow drive. Before each download MailVault went over every file the folder already held, one at a time, and could not be stopped. It now compares the two lists once and copies only what is missing.
-- Fixed: when the backup folder stops answering, the backup no longer hangs with it. Your emails are still saved in the vault, MailVault says that the folder stopped responding, and the next backup copies what is missing.
+- Fixed: when the backup folder stops answering, the backup no longer hangs with it. Your emails are still saved in the vault, MailVault says that the folder did not answer, and the next backup copies what is missing.
 - Fixed: Stop now ends a backup while it is copying to the backup folder. Before, every new attempt had to wait for the old one.
 - Fixed: a backup in progress said "Backing up undefined" after its window reloaded, and "Starting..." with 0 emails until a whole folder was done. It now shows the account, the folder, and the count while emails are saved.
+- New: while a backup compares your emails with the backup folder, it shows how many are verified: "Verifying 120,000 of 196,829 emails".
+- Changed: when your mail provider limits downloads for the day, as Gmail does, the backup is shown as paused, not failed. MailVault tries again every hour and continues where it stopped.
 - Fixed: with several folders backing up at once, each email copied to the backup folder made MailVault read the whole folder's list again.
 - Fixed: in a very large mailbox, the number of copies not yet in the vault and the vault's size could take so long that nothing was shown.
 - Fixed: in Compose, Bold and the other format buttons could stay unlit after you turned them on, until you typed. They now always show what is on where the caret is.

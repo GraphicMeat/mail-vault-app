@@ -84,6 +84,8 @@ pub(crate) fn failed_frame(account_id: &str, error: String) -> BackupProgress {
         active: false,
         last_error: Some(error),
         missing_in_folder: 0,
+        checked_in_folder: 0,
+        to_check_in_folder: 0,
         // An early `?`-return isn't a user cancel, and it means the
         // run never got far enough to know its own external-copy
         // outcome — `false` is the conservative default so nothing

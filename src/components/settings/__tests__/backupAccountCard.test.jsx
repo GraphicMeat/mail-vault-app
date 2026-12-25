@@ -241,7 +241,7 @@ describe('BackupAccountCard - why the last run did not finish', () => {
     useSettingsStore.setState({ backupState: { [ACCOUNT.id]: { lastStatus: 'failed', lastError: 'errors.backupStalled', lastBackupTime: Date.now() - 60_000 } } });
     render(<BackupAccountCard account={ACCOUNT} isPaidUser globalEnabled={globalEnabled} />);
 
-    expect(screen.getByText('Backup stopped responding. It will finish stopping before another attempt starts.')).toBeTruthy();
+    expect(screen.getByText('The backup paused after 15 minutes without progress. Everything it saved is kept, and the next backup continues from there.')).toBeTruthy();
     expect(screen.queryByText(/errors\.backupStalled/)).toBe(null);
   });
 

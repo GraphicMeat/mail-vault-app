@@ -1560,7 +1560,10 @@ fn apply_outcome(
             state["lastError"] = json!(provider_cancel_error);
         } else if out.status == "limit_reached" {
             state["lastStatus"] = json!("limit");
-            state["lastError"] = Value::Null;
+            // The provider's own limit has words; the user's daily one is
+            // worded by the app.
+            let own = out.terminal.as_ref().is_some_and(|t| t["limit_bytes"].is_u64());
+            state["lastError"] = json!(provider_cancel_error.filter(|_| !own));
         } else {
             let fallback = json!({});
             let result = out.result.as_ref().unwrap_or(&fallback);

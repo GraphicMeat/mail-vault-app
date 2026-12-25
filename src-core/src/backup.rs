@@ -88,6 +88,12 @@ pub struct BackupProgress {
     pub last_error: Option<String>,
     #[serde(default)]
     pub missing_in_folder: usize,
+    /// While `folder`'s vault copies are verified against the backup folder:
+    /// how many of them are, of how many. Both 0 at any other time.
+    #[serde(default)]
+    pub checked_in_folder: usize,
+    #[serde(default)]
+    pub to_check_in_folder: usize,
     /// True if this run was cancelled mid-run — carried on the terminal
     /// (`active: false`) frame so the frontend's completion handling (Task
     /// 7b) can read it straight off the event instead of the RPC's return
@@ -113,7 +119,8 @@ pub struct BackupProgress {
     #[serde(default)]
     pub external_copy_failed_count: usize,
     /// Why a run ended early when it was not the user or a failure: today only
-    /// [`STOP_LIMIT_REACHED`], the user's daily download limit. Carried on the
+    /// [`STOP_LIMIT_REACHED`], the user's daily download limit (with
+    /// `limit_bytes`) or the provider's own. Carried on the
     /// terminal frame (with `cancelled: true`, so the app's resume checkpoint
     /// keeps working); absent otherwise. snake_case like every other field of
     /// this frame, whatever the sibling `archive-progress` frame does.
@@ -131,6 +138,24 @@ pub struct BackupProgress {
 /// `BackupProgress::stop_reason` of a run that stopped at the user's daily
 /// download limit.
 pub const STOP_LIMIT_REACHED: &str = "limit_reached";
+
+/// What the user reads when the provider itself refuses more downloads (Gmail
+/// does after about 2.5 GB a day).
+const PROVIDER_LIMIT: &str = "errors.backupProviderLimit";
+
+/// A provider's own limit names no end: "within 1 hour, up to 24 hours".
+const PROVIDER_RETRY: Duration = Duration::from_secs(3600);
+
+/// Marks a terminal frame as a pause the provider asked for. Like the daily
+/// limit it is no failure, and the account runs again after it.
+fn stopped_by_provider(mut progress: BackupProgress) -> BackupProgress {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    progress.stop_reason = Some(STOP_LIMIT_REACHED);
+    progress.resume_after_ms = Some((now + PROVIDER_RETRY).as_millis() as u64);
+    progress.cancelled = true;
+    progress.success = false;
+    progress
+}
 
 /// Marks a terminal frame as a stop at the daily limit. `cancelled` stays true
 /// (the app's checkpoint branch keys off it); `last_error` is left for real
@@ -216,6 +241,8 @@ fn terminal_backup_progress(
         active: false,
         last_error: error_message,
         missing_in_folder: 0,
+        checked_in_folder: 0,
+        to_check_in_folder: 0,
         cancelled,
         // Same rule both runners' `BackupResult` uses: a message the server
         // refused is a partial result, not a failed run.
@@ -259,6 +286,8 @@ impl RunCounters {
             active: true,
             last_error: None,
             missing_in_folder: 0,
+            checked_in_folder: 0,
+            to_check_in_folder: 0,
             cancelled: false,
             success: true,
             external_copy_ok: self.ext_failures == 0,
@@ -383,22 +412,33 @@ pub struct RunWatch {
 #[derive(Debug, Default)]
 struct Reach {
     done: Option<BackupProgress>,
-    /// Folder name to (messages to download, messages saved so far).
-    open: std::collections::HashMap<String, (usize, usize)>,
+    open: std::collections::HashMap<String, OpenFolder>,
     counted: Option<std::time::Instant>,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+struct OpenFolder {
+    /// Messages to download, and how many of them are saved.
+    missing: usize,
+    saved: usize,
+    /// Vault copies verified against the backup folder, of how many.
+    checked: usize,
+    to_check: usize,
 }
 
 impl Reach {
     /// The last frame, plus what the open folders saved since.
     fn frame(&self, folder: Option<&str>) -> Option<BackupProgress> {
         let mut frame = self.done.clone()?;
-        let saved: usize = self.open.values().map(|(_, saved)| saved).sum();
+        let saved: usize = self.open.values().map(|open| open.saved).sum();
         frame.completed_emails += saved;
         frame.total_emails += saved;
         if let Some(folder) = folder {
-            let (missing, saved) = self.open.get(folder).copied().unwrap_or_default();
+            let open = self.open.get(folder).copied().unwrap_or_default();
             frame.folder = folder.to_string();
-            frame.missing_in_folder = missing.saturating_sub(saved);
+            frame.missing_in_folder = open.missing.saturating_sub(open.saved);
+            frame.checked_in_folder = open.checked;
+            frame.to_check_in_folder = open.to_check;
         }
         Some(frame)
     }
@@ -415,11 +455,13 @@ impl Default for RunWatch {
 pub(crate) struct Steps<'a> {
     step: &'a dyn Fn(),
     stop: &'a dyn Fn() -> bool,
+    /// Files compared so far, of how many.
+    checked: &'a dyn Fn(usize, usize),
 }
 
 impl Steps<'_> {
     /// For a caller nobody watches.
-    const UNWATCHED: Steps<'static> = Steps { step: &|| {}, stop: &|| false };
+    const UNWATCHED: Steps<'static> = Steps { step: &|| {}, stop: &|| false, checked: &|_, _| {} };
 }
 
 impl BackupRunContext {
@@ -454,6 +496,7 @@ impl BackupRunContext {
                         }
                     },
                     stop: &|| left.load(Ordering::SeqCst) || cancel.load(Ordering::SeqCst),
+                    checked: &|_, _| {},
                 })
             })
         };
@@ -508,15 +551,20 @@ impl BackupRunContext {
     /// 200,000 takes hours: with a frame only at its end, the app had nothing
     /// to show but "Starting..." and 0 emails.
     fn at_folder(&self, folder: &str, missing: usize) {
-        self.report(folder, |open| open.0 = missing, false);
+        self.report(folder, |open| *open = OpenFolder { missing, ..Default::default() }, false);
     }
 
     /// `folder` has saved more messages: `count` of what it had saved before.
     fn saved(&self, folder: &str, count: impl FnOnce(usize) -> usize) {
-        self.report(folder, |open| open.1 = count(open.1), true);
+        self.report(folder, |open| open.saved = count(open.saved), true);
     }
 
-    fn report(&self, folder: &str, change: impl FnOnce(&mut (usize, usize)), paced: bool) {
+    /// `checked` of the folder's `total` vault copies are in the backup folder.
+    fn verifying(&self, folder: &str, checked: usize, total: usize) {
+        self.report(folder, |open| (open.checked, open.to_check) = (checked, total), checked > 0);
+    }
+
+    fn report(&self, folder: &str, change: impl FnOnce(&mut OpenFolder), paced: bool) {
         let mut reach = self.watch.reach.lock().unwrap_or_else(|e| e.into_inner());
         change(reach.open.entry(folder.to_string()).or_default());
         if paced && reach.counted.is_some_and(|at| at.elapsed() < COUNT_EVERY) {
@@ -623,10 +671,24 @@ async fn run_imap_backup_inner(
 
     // List all mailboxes
     let mailboxes = {
-        let mut guard = pool.get_background(account).await?;
-        let result = imap::bounded("LIST", 60, imap::list_mailboxes(&mut guard.session)).await?;
-        pool.return_background(account, guard).await;
-        result
+        let listed = async {
+            let mut guard = pool.get_background(account).await?;
+            let result = imap::bounded("LIST", 60, imap::list_mailboxes(&mut guard.session)).await?;
+            pool.return_background(account, guard).await;
+            Ok::<_, String>(result)
+        };
+        match listed.await {
+            Ok(mailboxes) => mailboxes,
+            // Still paused: the provider refuses the sign-in itself.
+            Err(e) if imap::is_bandwidth_limited(&e) => {
+                info!("backup: {}: the provider's download limit is still on: {}", account.email, e);
+                let why = Some(PROVIDER_LIMIT.to_string());
+                let skipped = ctx.skip_folders;
+                (ctx.on_progress)(stopped_by_provider(terminal_backup_progress(account_id, true, skipped, skipped, 0, 0, 0, why.clone())));
+                return Ok(RunCounters::default().into_result(start.elapsed().as_secs_f64(), true, why, skipped));
+            }
+            Err(e) => return Err(e),
+        }
     };
 
     // Flatten and filter to selectable mailboxes
@@ -720,7 +782,7 @@ async fn run_imap_backup_inner(
     // terminal frame and the return value carry the same words — the frame
     // is the only one of the two JS ever sees (Task 7a/7b).
     let error_message = if bandwidth_limited {
-        Some("Daily download limit reached for this provider. Backup stopped — it will pick up where it left off after the limit resets (usually within 1 hour, up to 24 hours).".to_string())
+        Some(PROVIDER_LIMIT.to_string())
     } else {
         let messages = partial_error_message(total_errors, total_backed_up, last_message_error.as_deref());
         match (first_unlisted, messages) {
@@ -753,7 +815,10 @@ async fn run_imap_backup_inner(
     if let Some(limit) = ctx.limit.as_ref() {
         terminal = stopped_at_limit(terminal, limit);
     }
-    let cancelled = cancelled || stopped_by_limit;
+    if bandwidth_limited && !stopped_by_limit {
+        terminal = stopped_by_provider(terminal);
+    }
+    let cancelled = cancelled || stopped_by_limit || bandwidth_limited;
     (ctx.on_progress)(terminal);
 
     let duration = start.elapsed().as_secs_f64();
@@ -902,6 +967,21 @@ async fn backup_imap_folder(
         .await;
     let server_flags = match listed {
         Ok(flags) => flags,
+        // No folder will be listed until the limit is over.
+        Err(e) if imap::is_bandwidth_limited(&e) => {
+            ctx.cancel.store(true, Ordering::Relaxed);
+            return Ok(ImapFolderOutcome {
+                index,
+                mailbox,
+                completed: false,
+                backed_up: 0,
+                errors: 0,
+                external_failures: 0,
+                bandwidth_limited: true,
+                last_error: None,
+                unlisted: None,
+            });
+        }
         // One folder the server will not give up must not cost the folders
         // listed after it.
         Err(e) => {
@@ -2397,9 +2477,20 @@ async fn uids_after_presync(ctx: &BackupRunContext, mailbox: &str) -> Result<Has
     if let Some(root) = ctx.live_mirror().map(PathBuf::from) {
         let mirror = crate::maildir::mirror_cur(&root, &ctx.account.email, mailbox)?;
         let (registry, account, name, cur) = (Arc::clone(&ctx.archive_ctx.registry), ctx.account_id.clone(), mailbox.to_string(), cur.clone());
+        let run = ctx.clone();
         let started = std::time::Instant::now();
         let synced = ctx
-            .on_drive("pre-sync", move |steps| vault_uids_after_presync_at(&registry, &account, &name, &cur, Some(&root), Some(&mirror), steps))
+            .on_drive("pre-sync", move |steps| {
+                let steps = Steps {
+                    checked: &|checked, total| {
+                        if !run.drive_stuck() {
+                            run.verifying(&name, checked, total);
+                        }
+                    },
+                    ..*steps
+                };
+                vault_uids_after_presync_at(&registry, &account, &name, &cur, Some(&root), Some(&mirror), &steps)
+            })
             .await?;
         info!("backup: {}: compared with the backup folder in {:.1}s", mailbox, started.elapsed().as_secs_f64());
         if let Some(uids) = synced {
@@ -2524,7 +2615,7 @@ fn sync_locations_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path, steps
     let mut synced = copy_to_backup_at(root, vault_cur_dir, backup_dir, &mut |_| {
         (steps.step)();
         !(steps.stop)()
-    });
+    }, steps.checked);
     (steps.step)();
 
     // Backup → Vault: copy backup .eml files that don't exist in the vault,
@@ -2597,8 +2688,9 @@ fn sync_locations(vault_cur_dir: &Path, backup_dir: &Path) -> (usize, bool) {
 /// Vault → backup, the first half of `sync_locations`: copies every vault file
 /// whose uid the backup does not hold, keeping the Maildir name so the flag
 /// suffix travels with the message. `keep_going` is asked before each copy,
-/// with the count so far. Returns how many files were copied.
-fn copy_to_backup_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path, keep_going: &mut dyn FnMut(usize) -> bool) -> usize {
+/// with the count so far; `checked` hears how many of the vault's files are
+/// accounted for. Returns how many files were copied.
+fn copy_to_backup_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path, keep_going: &mut dyn FnMut(usize) -> bool, checked: &dyn Fn(usize, usize)) -> usize {
     let Ok(handle) = crate::mirror_mutation::MirrorRoot::resolve(root) else { return 0 };
     let Ok(backup_dir) = handle.rebase(root, backup_dir) else { return 0 };
     let mut copied = 0;
@@ -2606,8 +2698,12 @@ fn copy_to_backup_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path, keep_
     // One look for the whole folder. A turn at the backup folder per file it
     // already holds was 200,000 turns, each with a stat on the slowest disk
     // there is, before the first new message was fetched.
+    let sources = crate::message_store::mirror_sources_in(vault_cur_dir);
+    let total = sources.len();
+    checked(0, total);
     let held = crate::maildir::mirror_file_map(&backup_dir);
-    for (uid, name, path) in crate::message_store::mirror_sources_in(vault_cur_dir) {
+    for (done, (uid, name, path)) in sources.into_iter().enumerate() {
+        if done > 0 { checked(done, total); }
         if held.contains_key(&uid) { continue; }
         if !keep_going(copied) { break; }
         // Recheck current UID presence inside exclusion, including flag renames.
@@ -2689,6 +2785,8 @@ fn mirror_local_folders(ctx: &BackupRunContext, steps: &Steps) {
             active: true,
             last_error: None,
             missing_in_folder: 0,
+            checked_in_folder: 0,
+            to_check_in_folder: 0,
             cancelled: false,
             success: true,
             external_copy_ok: true,
@@ -2714,7 +2812,7 @@ fn mirror_local_folders(ctx: &BackupRunContext, steps: &Steps) {
                 }
             }
             !cancelled()
-        });
+        }, &|_, _| {});
         (steps.step)();
         if copied > 0 {
             info!("backup: mirrored {} files of local folder {} to {:?}", copied, dir, backup_dir);
@@ -3855,7 +3953,7 @@ mod tests {
         let copied = copy_to_backup_at(mirror.path(), vault.path(), &cur, &mut |done| {
             if done == 1 { std::fs::remove_dir_all(mirror.path()).unwrap(); }
             true
-        });
+        }, &|_, _| {});
         assert_eq!(copied, 1, "a removed root must refuse the next bounded unit");
         assert!(!mirror.path().exists(), "a later unit must not recreate the drive root");
     }
@@ -3887,7 +3985,7 @@ mod tests {
                 let mirror_root = mirror.path();
                 scope.spawn(move || {
                     attempt_tx.send(()).unwrap();
-                    let copied = copy_to_backup_at(mirror_root, source, cur, &mut |_| true);
+                    let copied = copy_to_backup_at(mirror_root, source, cur, &mut |_| true, &|_, _| {});
                     done_tx.send(copied).unwrap();
                 });
                 attempt_rx.recv().unwrap();
@@ -3914,7 +4012,11 @@ mod tests {
     }
 
     fn big_run(held: &[u32], mirrored: &[u32], patience: Duration) -> BigRun {
-        let server = mock_imap::MockImap::start(mock_imap::Scenario::new().mailbox(mock_imap::state::synthetic_mailbox("INBOX", 5)));
+        big_run_on(mock_imap::Scenario::new().mailbox(mock_imap::state::synthetic_mailbox("INBOX", 5)), held, mirrored, patience)
+    }
+
+    fn big_run_on(scenario: mock_imap::Scenario, held: &[u32], mirrored: &[u32], patience: Duration) -> BigRun {
+        let server = mock_imap::MockImap::start(scenario);
         let (vault, mirror, app) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let vault_cur = crate::message_store::maildir_messages_dir(&crate::message_store::mailbox_dir(vault.path(), "acct", "INBOX"));
         let mirror_cur = crate::maildir::mirror_cur(mirror.path(), "me@test", "INBOX").unwrap();
@@ -3991,7 +4093,7 @@ mod tests {
         let mirror_cur = crate::maildir::mirror_cur(run.mirror.path(), "me@test", "INBOX").unwrap();
         let (root, done) = (run.mirror.path().to_path_buf(), std::sync::mpsc::channel());
         while_the_drive_hangs(run.mirror.path(), || {
-            std::thread::spawn(move || done.0.send(copy_to_backup_at(&root, &vault_cur, &mirror_cur, &mut |_| true)));
+            std::thread::spawn(move || done.0.send(copy_to_backup_at(&root, &vault_cur, &mirror_cur, &mut |_| true, &|_, _| {})));
             assert_eq!(done.1.recv_timeout(Duration::from_secs(10)), Ok(0), "a copied file waited for the backup folder");
         });
     }
@@ -4020,9 +4122,44 @@ mod tests {
         on_runtime(run_imap_account(run.ctx.clone())).unwrap();
         let frames = run.frames.lock().unwrap().clone();
         assert_eq!((frames[0].folder.as_str(), frames[0].total_folders, frames[0].missing_in_folder), ("INBOX", 1, 0));
-        assert_eq!((frames[1].folder.as_str(), frames[1].completed_folders, frames[1].missing_in_folder), ("INBOX", 0, 3));
+        let listed = frames.iter().find(|f| f.missing_in_folder > 0).unwrap();
+        assert_eq!((listed.folder.as_str(), listed.completed_folders, listed.missing_in_folder), ("INBOX", 0, 3));
         let last = frames.last().unwrap();
         assert_eq!((last.active, last.completed_emails), (false, 3));
+    }
+
+    #[test]
+    fn a_run_counts_the_copies_it_verifies_before_the_download() {
+        let run = big_run(&[1, 2], &[1], DRIVE_PATIENCE);
+        on_runtime(run_imap_account(run.ctx.clone())).unwrap();
+        let frames = run.frames.lock().unwrap().clone();
+        assert_eq!((frames[1].checked_in_folder, frames[1].to_check_in_folder), (0, 2));
+        // The download begins: nothing is verified any more.
+        assert_eq!((frames[2].to_check_in_folder, frames[2].missing_in_folder), (0, 3));
+    }
+
+    fn paused_by_the_provider(command: &str, nth: usize, reply: &str) {
+        let run = big_run_on(
+            mock_imap::Scenario::new()
+                .mailbox(mock_imap::state::synthetic_mailbox("INBOX", 5))
+                .fault(mock_imap::Trigger::nth(command, nth), mock_imap::Action::RespondRaw(reply.into())),
+            &[1, 2], &[1, 2], DRIVE_PATIENCE,
+        );
+        let result = on_runtime(run_imap_account(run.ctx.clone())).unwrap();
+        assert!(result.cancelled, "{command} {nth}: {:?}", result.error_message);
+        assert_eq!(result.error_message.as_deref(), Some(PROVIDER_LIMIT), "{command}");
+        let last = run.frames.lock().unwrap().last().cloned().unwrap();
+        assert_eq!((last.active, last.stop_reason, last.limit_bytes), (false, Some(STOP_LIMIT_REACHED), None), "{command}");
+        assert!(last.resume_after_ms.is_some(), "{command}");
+    }
+
+    #[test]
+    fn a_provider_that_limits_downloads_pauses_the_run_and_names_when_it_goes_on() {
+        let refused = "{tag} NO [ALERT] Account exceeded bandwidth limits. (Failure)\r\n";
+        // The sign-in, the folder list, a folder's listing, its download.
+        for (command, nth) in [("LOGIN", 1), ("LIST", 1), ("SELECT", 1), ("SELECT", 2)] {
+            paused_by_the_provider(command, nth, refused);
+        }
     }
 
     #[test]
@@ -4086,7 +4223,7 @@ mod tests {
         let (_app, reg) = test_registry(vault.path());
         let copied = std::cell::Cell::new(0);
         let presync = || vault_uids_after_presync_at(&reg, "acct", "INBOX", vault.path(), Some(mirror.path()), Some(mirror.path()),
-            &Steps { step: &|| copied.set(copied.get() + 1), stop: &|| false }).unwrap();
+            &Steps { step: &|| copied.set(copied.get() + 1), stop: &|| false, checked: &|_, _| {} }).unwrap();
 
         presync();
         let with_copies = copied.replace(0);
@@ -4640,7 +4777,7 @@ mod tests {
         let cancel = Arc::new(AtomicBool::new(false));
         let signal = cancel.clone();
         BEFORE_PROVED_UNLINK.with(|hook| *hook.borrow_mut() = Some(Box::new(move || signal.store(true,Ordering::Relaxed))));
-        assert_eq!(drain_purge_queue_watched(app.path(), mirror.path(), &Steps { step: &|| {}, stop: &|| cancel.load(Ordering::Relaxed) }),1);
+        assert_eq!(drain_purge_queue_watched(app.path(), mirror.path(), &Steps { step: &|| {}, stop: &|| cancel.load(Ordering::Relaxed), checked: &|_, _| {} }),1);
         assert!(!cur.join("7.eml").exists());
         assert!(cur.join("8.eml").exists());
         assert_eq!(protected_items(app.path()).iter().map(|r|r.uid).collect::<Vec<_>>(),vec![8]);
