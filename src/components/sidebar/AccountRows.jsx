@@ -6,6 +6,7 @@ import { useAccountHoverStore } from '../../stores/accountHoverStore';
 import { useT } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
+import { useBackupPause } from '../../hooks/useBackupPause';
 import { AccountAvatar } from '../ui/AccountAvatar';
 
 export function BackupStatusIcon({ accountId, onClick }) {
@@ -16,6 +17,7 @@ export function BackupStatusIcon({ accountId, onClick }) {
   const schedule = useSettingsStore(s => s.backupSchedules?.[accountId]);
   const billingProfile = useSettingsStore(s => s.billingProfile);
   const location = useSettingsStore(s => s.sidebarBackupStatusLocation);
+  const paused = useBackupPause(accountId);
   // No premium, no automatic runs — so no schedule health to report.
   if (!hasPremiumAccess(billingProfile)) return null;
   if (!schedule?.enabled && !backupGlobalEnabled) return null;
@@ -25,8 +27,8 @@ export function BackupStatusIcon({ accountId, onClick }) {
   const isSuccess = backupState?.lastStatus === 'success';
   // Partial run: the vault got most of it, but something did not arrive.
   const isDegraded = backupState?.lastStatus === 'degraded';
-  // Stopped at the daily download limit: healthy, carries on after midnight UTC.
-  const isLimitPaused = backupState?.lastStatus === 'limit';
+  // Stopped at a download limit: healthy, carries on by itself.
+  const isLimitPaused = !!paused;
   const lastBackup = backupState?.lastBackupTime || 0;
   const neverBackedUp = lastBackup === 0;
 
@@ -41,7 +43,7 @@ export function BackupStatusIcon({ accountId, onClick }) {
   // Show amber only for failures, never-backed-up, or overdue WITHOUT a success status.
   const showWarning = !isLimitPaused && (isFailed || isDegraded || neverBackedUp || (isOverdue && !isSuccess));
 
-  const title = isLimitPaused ? t('sidebar.backupPausedAtDailyLimit')
+  const title = isLimitPaused ? paused
     : isFailed ? t('sidebar.backupFailedClickView')
     : isDegraded ? t('sidebar.backupIncompleteClickView')
     : neverBackedUp ? t('sidebar.neverBackedUpClickConfigure')
