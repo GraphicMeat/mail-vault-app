@@ -13,7 +13,7 @@ import { isVaultRow } from '../../stores/slices/custody';
 import { serverUids } from '../../stores/slices/serverUids';
 import { getRestoreDescriptor as _getRestore, getAccountCacheMailboxes as _getAccountMailboxes } from '../cacheManager';
 import {
-  getLoadAbortController, setLoadAbortController, setArchivedGroup, deriveArchivedUnion,
+  getLoadAbortController, setLoadAbortController, setArchivedGroup, deriveArchivedUnion, uniqueRows,
 } from '../../stores/slices/messageListSlice';
 import { putUnifiedFolder, getUnifiedFolder, clearUnifiedFolders } from './unifiedFolderCache';
 
@@ -108,21 +108,34 @@ async function watchFirstCheck(pending, folder, get, left) {
   }
 }
 
-// A restore window is a copy from when its account was last open, and mail may be gone since: the
-// cache answers for the server's rows in it. It cannot answer for mail only the vault holds, nor for
-// a message still being sent.
-const onlyInWindow = (e) => e._optimistic || isVaultRow(e);
+// `set` with the keys of `rows`, itself when it holds them all.
+const withVaultKeys = (set, rows) => {
+  const missing = rows.map(e => vaultKey(e._accountId, e._mailbox, e.uid)).filter(key => !set?.has(key));
+  return missing.length ? new Set([...(set || []), ...missing]) : set;
+};
 
-// The seed's store write. The account being left's local rows carry no
-// account and would draw unscoped here; the load's last step puts every
-// account's back.
-function paintSeed(seed) {
+// The vault's half of a seed's store write. A restore window is the list as drawn, mail only the
+// vault holds included: painted into `emails`, such a mail read as a server row, hid the vault's
+// own row and lost its "only copy" mark. The list draws a vault row only while the vault sets
+// name it, and they still are those of the view being left. The load's last step reads every
+// account's own.
+function paintVault(seed, state) {
   return {
-    emails: seed,
-    localEmails: [],
-    serverUids: serverUids(new Set(seed.map(e => e.uid)), { complete: false }),
-    totalEmails: seed.length,
-    loadingProgress: opening(seed),
+    localEmails: seed.filter(isVaultRow),
+    savedEmailIds: withVaultKeys(state.savedEmailIds, seed.filter(e => e.isLocal)),
+    archivedEmailIds: withVaultKeys(state.archivedEmailIds, seed.filter(e => e.isArchived)),
+  };
+}
+
+// The seed's store write.
+function paintSeed(seed, state) {
+  const rows = seed.filter(e => !isVaultRow(e));
+  return {
+    ...paintVault(seed, state),
+    emails: rows,
+    serverUids: serverUids(new Set(rows.map(e => e.uid)), { complete: false }),
+    totalEmails: rows.length,
+    loadingProgress: opening(rows),
     _sortedEmailsFingerprint: '',
   };
 }
@@ -153,6 +166,7 @@ export async function setUnifiedInbox(enabled, group = null, membershipChanged =
     }
 
     abortActiveActivation();
+    const entering = { ...get(), unifiedGroup: group };
     useMailStore.setState({
       unifiedInbox: true,
       unifiedGroup: group,
@@ -164,7 +178,7 @@ export async function setUnifiedInbox(enabled, group = null, membershipChanged =
       selectedThread: null,
       followReply: null,
       selectedEmailIds: new Set(), selectedEmailSnapshots: new Map(),
-      ...paintSeed(unifiedSeed({ ...get(), unifiedGroup: group }, 'INBOX', preUnifiedSnapshot)),
+      ...paintSeed(unifiedSeed(entering, 'INBOX', preUnifiedSnapshot), entering),
     });
     settleLoading(get, useMailStore);
     get().loadUnifiedInbox(preUnifiedSnapshot, 'INBOX');
@@ -191,6 +205,8 @@ export async function switchUnifiedFolder(mailbox) {
     const allServerUids = new Set(cached.emails.map(e => e.uid));
     useMailStore.setState({
       unifiedFolder: mailbox,
+      // The cache holds the server's rows; the vault's come from the accounts' windows.
+      ...paintVault(unifiedSeed(get(), mailbox), get()),
       emails: cached.emails,
       // Cross-account, cache-derived — never a live server enumeration. Must
       // not inherit a stale `true` from the single-account view left behind.
@@ -219,7 +235,7 @@ export async function switchUnifiedFolder(mailbox) {
     selectedThread: null,
     followReply: null,
     selectedEmailIds: new Set(), selectedEmailSnapshots: new Map(),
-    ...paintSeed(unifiedSeed(get(), mailbox)),
+    ...paintSeed(unifiedSeed(get(), mailbox), get()),
   });
   settleLoading(get, useMailStore);
   get().loadUnifiedInbox(null, mailbox);
@@ -296,9 +312,9 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   for (const { id } of scoped) if (id !== activeAccountId) void loadAccountMailboxes(id);
 
   const allEmails = [];
-  // Two sources feed this list and they overlap: the disk headers, and what an
-  // account's restore window, or the list of the account just left, holds that no
-  // cache of the server's rows does (`onlyInWindow`). Undeduped, every row both
+  // Two sources feed this list and they overlap: the disk headers, and the messages
+  // still being sent in an account's restore window or the list of the account just
+  // left, which no cache of the server's rows holds. Undeduped, every row both
   // held arrived twice — a doubled list, doubled counters, and two identical
   // copies of every message inside the threads built from it. UID alone is not
   // a key across accounts; account + uid is, within one folder.
@@ -309,6 +325,8 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
     seenKeys.add(key);
     allEmails.push(email);
   };
+  // The vault rows of the restore windows: what is left to show when the vault cannot be read.
+  const windowVaultRows = [];
   const diskFetchPromises = [];
   const resolvedPathsByAccount = new Map();
   // Each account's disk read paints as it lands instead of the list waiting
@@ -356,8 +374,12 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
     // The list of the account just left is as old as its last read: the cache answers for its rows
     // as for those on screen, which its first ones are by now.
     const before = preUnifiedSnapshot?.activeAccountId === account.id ? preUnifiedSnapshot.emails : [];
-    for (const email of [...(restored?.firstWindow || []), ...before].filter(onlyInWindow)) {
-      pushUnique({ ...email, _accountEmail: account.email, _accountId: account.id, _mailbox: resolvedPath });
+    // A window is a copy from when its account was last open, and mail may be gone since: the cache
+    // answers for the server's rows in it, the vault's own read for the vault's.
+    for (const e of [...(restored?.firstWindow || []), ...before]) {
+      const email = { ...e, _accountEmail: account.email, _accountId: account.id, _mailbox: resolvedPath };
+      if (isVaultRow(e)) windowVaultRows.push(email);
+      else if (e._optimistic) pushUnique(email);
     }
     const slot = diskFetchPromises.length;
     diskFetchPromises.push(
@@ -536,7 +558,8 @@ export async function loadUnifiedInbox(preUnifiedSnapshot = null, mailbox = null
   if (left()) return;
   const live = get();
   const archivedEmailIds = deriveArchivedUnion(live.archivedEmailIds, viewPairs);
-  const kept = (live.localEmails || []).filter(e => localsUnknown.some(([a, m]) => e._accountId === a && e._mailbox === m));
+  const kept = uniqueRows([...(live.localEmails || []), ...windowVaultRows], rowKey)
+    .filter(e => localsUnknown.some(([a, m]) => e._accountId === a && e._mailbox === m));
   useMailStore.setState({
     localEmails: [...allLocalEmails, ...kept],
     savedEmailIds: savedUnknown ? new Set([...(live.savedEmailIds || []), ...allSavedIds]) : allSavedIds,

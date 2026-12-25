@@ -584,6 +584,53 @@ describe('Custody claims', function () {
       expect(gold.state).toMatch(/^local-only/);
     });
 
+    // All Inboxes opens on each account's last list as drawn, vault rows included. Taken for server
+    // rows there, they hid the vault's own and the mark was gone until the account was opened again.
+    it('keeps the verdict in All Inboxes, opened and refreshed', async function () {
+      expect(sweptSubject).toBeTruthy();
+      // Among the rows the account's window saves as it is left, or this proves nothing.
+      expect(await browser.execute((subject) => {
+        const s = window.__MAIL_STORE__.getState();
+        const at = s.sortedEmails.findIndex((e) => e.subject === subject);
+        return { listed: at >= 0 && at < 50, source: s.sortedEmails[at]?.source };
+      }, sweptSubject)).toEqual({ listed: true, source: 'local-only' });
+
+      expect(await browser.execute((subject) => {
+        const store = window.__MAIL_STORE__;
+        const sources = window.__ONLY_COPY_SOURCES__ = [];
+        window.__ONLY_COPY_STOP__ = store.subscribe((s, prev) => {
+          if (s.activeMailbox !== 'UNIFIED' || s.sortedEmails === prev.sortedEmails) return;
+          const source = s.sortedEmails.find((e) => e.subject === subject)?.source;
+          if (source && !sources.includes(source)) sources.push(source);
+        });
+        const btn = document.querySelector('[data-testid="all-inboxes-btn"]');
+        btn?.click();
+        return !!btn;
+      }, sweptSubject)).toBe(true);
+      await browser.waitUntil(() => browser.execute((subject) => {
+        const s = window.__MAIL_STORE__.getState();
+        return s.activeMailbox === 'UNIFIED' && !s.loadingProgress && s.sortedEmails.some((e) => e.subject === subject);
+      }, sweptSubject), { timeout: 60_000, interval: 300, timeoutMsg: `"${sweptSubject}" never showed in All Inboxes` });
+      // Resolves once the vault's rows are in too.
+      const refreshed = await browser.executeAsync((done) => {
+        window.__MAIL_STORE__.getState().loadUnifiedInbox(null, 'INBOX').then(() => done('ok'), (e) => done(String(e)));
+      });
+      expect(refreshed).toBe('ok');
+
+      const sources = await browser.execute(() => {
+        window.__ONLY_COPY_STOP__();
+        const seen = window.__ONLY_COPY_SOURCES__;
+        delete window.__ONLY_COPY_STOP__;
+        delete window.__ONLY_COPY_SOURCES__;
+        return seen;
+      });
+      expect(sources).toEqual(['local-only']);
+      await showRow(sweptSubject);
+      await browser.waitUntil(async () => (await rowFor(sweptSubject))?.state?.startsWith('local-only'), {
+        timeout: 15_000, interval: 300, timeoutMsg: `"${sweptSubject}" carries no "only copy" mark in All Inboxes`,
+      });
+    });
+
     /**
      * A proof belongs to one message, and archiving a DIFFERENT one must not
      * spend it.

@@ -189,7 +189,7 @@ export function invalidateChatAndThreadCaches() {
   _threadsInput = null;
 }
 
-function uniqueRows(rows, keyOf) {
+export function uniqueRows(rows, keyOf) {
   const seen = new Set();
   let dropped = 0;
   const out = rows.filter((e) => {

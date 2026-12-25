@@ -344,12 +344,24 @@ describe('a refresh after a wake, with a restore window older than the cache', (
   it('keeps what no cache of the server\'s rows can hold: mail only in the vault, and mail being sent', async () => {
     const vaultOnly = { ...row(50), source: 'local', isArchived: true };
     const sending = { ...row(51), _optimistic: true };
+    const { readLocalEmailIndex, getVaultUidSets } = await import('../../db');
+    getVaultUidSets.mockResolvedValueOnce({ saved: new Set([50]), archived: new Set([50]) });
+    readLocalEmailIndex.mockResolvedValueOnce([{ ...vaultOnly }]);
     disk.set('acct-1 INBOX', upTo(40));
     windows({ 'acct-1 INBOX': [sending, vaultOnly, ...upTo(40)] });
-    show([sending, vaultOnly, ...upTo(40)]);
+    show([sending, ...upTo(40)]);
+    useMailStore.setState({ viewMode: 'all', localEmails: [{ ...vaultOnly }], archivedEmailIds: new Set(['acct-1:INBOX:50']) });
+    store().updateSortedEmails();
+    const drawn = [store().sortedEmails];
+    const off = useMailStore.subscribe((s, prev) => { if (s.sortedEmails !== prev.sortedEmails) drawn.push(s.sortedEmails); });
     painted.length = 0;
     await refresh();
-    expect(Math.min(...lengths())).toBe(42);
+    off();
+    expect(painted.length).toBeGreaterThan(0);
+    expect(Math.min(...lengths())).toBe(41);
+    expect(drawn.map((rows) => rows.length).filter((n) => n !== 42)).toEqual([]);
+    // The vault's row is the vault's, never one of the server's.
+    expect(new Set(drawn.map((rows) => rows.find((e) => e.uid === 50)?.source))).toEqual(new Set(['local']));
   });
 });
 
@@ -520,8 +532,13 @@ describe('All Inboxes opened from an account whose list is older than the cache'
   });
 
   it('keeps mail only in the vault and mail being sent', async () => {
+    const vaultOnly = { ...row(50), source: 'local', isArchived: true };
+    const { readLocalEmailIndex, getVaultUidSets } = await import('../../db');
+    getVaultUidSets.mockResolvedValueOnce({ saved: new Set([50]), archived: new Set([50]) });
+    readLocalEmailIndex.mockResolvedValueOnce([{ ...vaultOnly }]);
     disk.set('acct-1 INBOX', upTo(10));
-    await openFrom([{ ...row(50), source: 'local', isArchived: true }, { ...row(49), _optimistic: true }, ...upTo(10)]);
-    expect(uids().slice(0, 3)).toEqual([50, 49, 10]);
+    useMailStore.setState({ viewMode: 'all' });
+    await openFrom([vaultOnly, { ...row(49), _optimistic: true }, ...upTo(10)]);
+    expect(store().sortedEmails.slice(0, 3).map((e) => [e.uid, e.source])).toEqual([[50, 'local'], [49, 'server'], [10, 'server']]);
   });
 });
