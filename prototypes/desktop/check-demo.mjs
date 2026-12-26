@@ -172,6 +172,24 @@ async function search(device, landscape) {
   await range.click();
   await summary.waitFor({ state: 'hidden' });
   assert(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth + 1));
+  if (device === 'desktop') {
+    const input = f.getByTestId('mail-search-input');
+    await input.fill('the');
+    await summary.waitFor();
+    const count = await summary.innerText();
+    const list = f.locator('.mail-list .overflow-y-auto').filter({ has: f.getByTestId('email-row') }).last();
+    const before = await list.boundingBox();
+    const controls = f.locator('.mail-list-controls[data-search-away]');
+    await p.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+    await p.mouse.wheel(0, 150);
+    await controls.waitFor({ state: 'attached' });
+    assert.ok((await list.boundingBox()).height > before.height + 100);
+    await p.mouse.wheel(0, -30);
+    await controls.waitFor({ state: 'detached' });
+    assert.equal(await input.inputValue(), 'the');
+    assert.equal(await summary.innerText(), count);
+    assert.equal((await list.boundingBox()).height, before.height);
+  }
   console.log(device, landscape ? 'landscape' : 'portrait', 'search sheets, query and calendar passed');
   await p.close();
 }

@@ -1,5 +1,23 @@
 /* The query owns the first line. Only the scope moves up beside the tools
    when the list itself is wide enough (including a phone on its side). */
+.mail-list-controls, .mail-list-controls > div { display: contents; }
+.mail-list-controls:has(.mail-search) {
+  display: grid;
+  flex: none;
+  grid-template-rows: 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  & > div {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: 0;
+    & > * { flex-shrink: 0; }
+  }
+  &[data-search-away] { grid-template-rows: 0fr; }
+  @media (prefers-reduced-motion: no-preference) {
+    transition: grid-template-rows 180ms ease-out;
+  }
+}
 #mail-search-panel:has(.mail-search) {
   background: var(--desk-list);
   border: 0;
@@ -186,7 +204,8 @@ html[data-shell='mobile']:not(:has([data-fold-slot=select-bar])) .mail-list:has(
 html[data-shell='mobile']:has(.mail-search) {
   & .mail-list-header, & [data-fold-slot=lead] { display: none; }
   &:has([data-mail-pane='browsing'] .mail-search) .compact-navigation { display: none; }
-  &[data-phone-keyboard]:has(.mail-search input:focus) {
+  &[data-phone-keyboard]:has(.mail-search input:focus),
+  &:has([data-mail-pane='browsing'] .mail-search) {
     & [data-split-mail] > [data-mail-list] { flex: 1 1 100%; border: 0; }
     & [data-split-mail] > [data-mail-reader], & [data-fold-slot=edge] { display: none; }
     & [data-fold-slot=pane] { margin-right: var(--fold-clear, var(--safe-right, env(safe-area-inset-right, 0px))); }

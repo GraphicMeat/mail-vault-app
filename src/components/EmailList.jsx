@@ -77,6 +77,7 @@ import { useMailRowsVirtualizer } from '../hooks/emailList/useMailRowsVirtualize
 import { useSenderVirtualizer } from '../hooks/emailList/useSenderVirtualizer';
 import { useSenderFlatItems } from '../hooks/emailList/useSenderFlatItems';
 import { useListScrollEffects } from '../hooks/emailList/useListScrollEffects';
+import { useSearchScroll } from '../hooks/emailList/useSearchScroll';
 import { usePullToRefresh } from '../hooks/emailList/usePullToRefresh';
 
 // One identity for "no siblings", so the memo below keeps a stable result
@@ -582,14 +583,11 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     histogramEligible: windowIsPartial && !unifiedInbox && activeMailbox !== 'UNIFIED' && !searchActive && !unreadOnly,
   });
 
-  useEffect(() => {
-    if (ReviewMailList && (searchRun || activeViewId) && scrollContainerRef.current) {
-      scrollContainerRef.current.scrollTop = 0;
-    }
-  }, [searchRun, activeViewId]);
+  const controlsRef = useSearchScroll(scrollContainerRef, showResults && rowCount && !editingList && !datesOpen ? listScope : null,
+    ReviewMailList ? { searchRun, activeViewId } : undefined);
   useListScrollEffects({ loading, rowCount, scrollContainerRef, activeMailbox, activeAccountId, viewMode, isExplorer, grouped: !!recipientGroups, searchActive, loadingMore, hasMoreEmails, virtualizer, threadedDisplay, loadMoreEmails, ROW_HEIGHT_DEFAULT });
 
-  const { pullDistance, isRefreshing, handleTouchStart, handleTouchMove, handleTouchEnd, handleTouchCancel, PULL_THRESHOLD } = usePullToRefresh({ scrollContainerRef });
+  const { pullDistance, isRefreshing, handleTouchStart, handleTouchMove, handleTouchEnd, handleTouchCancel, PULL_THRESHOLD } = usePullToRefresh({ scrollContainerRef, controlsRef });
 
   // The phone keeps the open folder itself in activeMailbox, so `unifiedInbox` counts too.
   const spansAccounts = unifiedInbox || activeMailbox === 'UNIFIED';
@@ -657,6 +655,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     leaveSearch: () => useSearchStore.getState().setSearchInList?.(false) };
   return (
     <div data-stacked={stacked || undefined} className="mail-list flex flex-col h-full min-h-0 overflow-hidden">
+      <div ref={controlsRef} className="mail-list-controls"><div>
       <div data-tauri-drag-region="deep" data-testid="email-list-header" className="mail-list-header" data-fold-slot="lead-bar">
         <div className="flex items-start justify-between gap-3 min-w-0">
           <div className="min-w-0 flex-1">
@@ -706,6 +705,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
           </motion.div>
         )}
       </AnimatePresence>
+      </div></div>
 
       {/* Email List */}
       <div className="relative flex-1 min-h-0 flex flex-col">

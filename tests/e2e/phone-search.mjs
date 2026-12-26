@@ -58,6 +58,34 @@ async function checkSearch(browser, url, { name, width, height, keyboard, safe, 
       name + ': clipped warning ' + JSON.stringify({ notice, first }));
     assert.ok(first.y + first.height <= height - keyboard, name + ': warning displaced the first result');
 
+    if (height < width) {
+      // Scrolling into partial results must reclaim the controls' actual space.
+      // A reverse gesture also works when the taller list now fits all five rows.
+      const scroller = await result.evaluateHandle(el => el.closest('.overflow-y-auto'));
+      const top = await page.locator('.mail-list').evaluate(el => el.getBoundingClientRect().top);
+      await scroller.evaluate(el => { el.scrollTop = 48; });
+      await page.waitForFunction(({ el, top }) => el.getBoundingClientRect().top <= top + 1,
+        { el: scroller, top });
+      assert.ok(await input.evaluate(el => document.activeElement !== el), name + ': hidden field kept focus');
+      await setKeyboard(page, 0);
+      const start = await scroller.evaluate(el => el.getBoundingClientRect().top);
+      assert.ok(start <= top + 1, name + ': menu returned on viewport resize');
+      await scroller.evaluate(el => {
+        el.dispatchEvent(new TouchEvent('touchstart', { touches: [new Touch({ identifier: 1, target: el, clientY: 40 })] }));
+        el.dispatchEvent(new TouchEvent('touchmove', { touches: [new Touch({ identifier: 1, target: el, clientY: 72 })] }));
+        el.dispatchEvent(new TouchEvent('touchend'));
+      });
+      await page.waitForFunction(el => el.getBoundingClientRect().top > 80, scroller);
+      if (await page.locator('[data-mail-pane="browsing"]').count()) {
+        const restoredWidth = await scroller.evaluate(el => el.clientWidth);
+        assert.ok(restoredWidth >= first.width - 1, name + ': empty reader took over on reverse scroll');
+      }
+      assert.equal(await input.inputValue(), 'invoice', name);
+      await page.getByTestId('search-count').filter({ hasText: '5 matches' }).waitFor();
+      await input.tap();
+      await setKeyboard(page, keyboard);
+    }
+
     // Retry with a healthy server and just the matching local invoice.
     await page.evaluate(() => {
       const invoke = window.__TAURI__.core.invoke;

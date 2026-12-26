@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Search now uses the full width of the phone while you type. Filters, Tags, Recent and Save view sit below the search field on phone and desktop. Results update as you type and highlight matching words in senders and subjects.
+- Search uses the full width of the phone while you type. Filters, Tags, Recent and Save view sit below the field on phone and desktop. Results update as you type and highlight matches in senders and subjects. Scroll down to hide the controls and phone keyboard. Scroll back up to see the controls again.
 
 - Changed: backup of a very large mailbox needs far fewer downloads. An email that Gmail shows under several labels is downloaded once and copied to its other folders. After the first run MailVault asks the server only for what changed, and lists a folder whole again once a week.
 - Changed: a backup that was interrupted goes on at once with the emails it still lacks, while it looks for new ones. The newest emails come first, and emails over 1 MB wait until the smaller ones are saved.
