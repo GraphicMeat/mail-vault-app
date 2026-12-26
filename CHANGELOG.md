@@ -23,6 +23,7 @@
 - Fixed: on a phone, opening search pushed the emails down in steps, and on the iPhone Duo it also made the list narrower. Search now opens in one step and the list keeps its width.
 - Fixed: on a phone or tablet, the Close and Back buttons of a side panel, such as Reply, were ovals. They are now circles, and on the iPhone Duo they look like the round buttons at the right edge.
 - Changed: on the iPhone Duo, Select, Search and Filters above the message list are now round buttons, like the folders button beside them.
+- Fixed: while typing a letter on the iPhone Duo, or on an iPhone on its side, the title at the top left (such as Reply) was hidden by the rounded corner of the screen. It now starts clear of it.
 - Fixed: selecting text in an open email stopped at the edge of the screen. The email now scrolls while you drag the selection past its top or bottom, on the computer and on the phone. On the iPhone it keeps scrolling while your finger rests at the edge, until you lift it.
 - Fixed: on a phone, tapping a folder that has folders under it opened nothing. It now lists the mail of all of them, as on the desktop.
 - Fixed: after the computer woke or the connection came back, All Inboxes could show an email that had been deleted on another device meanwhile.

@@ -108,3 +108,8 @@ it('draws a sheet\'s round buttons as circles, on a foldable in the look of the 
   expect(fold).toMatch(/:root\[data-fold\]\[data-shell=mobile\] :is\([^{]*\.desk-sheet-page > header > button\) \{[^}]*background: var\(--fold-glass\);[^}]*box-shadow: var\(--fold-glass-edge\);/);
   expect(fold).toMatch(/:root\[data-fold\]\[data-shell=mobile\] \.desk-sheet-page > header > button \{ width: 48px; \}/);
 });
+
+it('keeps the letter\'s title out of the rounded corner while typing', () => {
+  // The tighter header of a letter over the keyboard put "Reply" 10pt from the edge, under the corner.
+  expect(phone).toMatch(/&:is\(\[data-fold\], \[data-camera\]\) \[data-testid='compose-main'\] > div:first-child \{ padding-inline-start: 24px; \}/);
+});
