@@ -7,8 +7,8 @@ vi.mock('../../../stores/mailStore', () => ({ useMailStore: { getState: () => ({
 import { usePullToRefresh } from '../usePullToRefresh';
 
 const touch = (clientY, defaultPrevented = false) => ({ touches: [{ clientY }], defaultPrevented });
-const pull = async (claimed) => {
-  const { result } = renderHook(() => usePullToRefresh({ scrollContainerRef: { current: { scrollTop: 0 } } }));
+const pull = async (claimed, controlsRef) => {
+  const { result } = renderHook(() => usePullToRefresh({ scrollContainerRef: { current: { scrollTop: 0 } }, controlsRef }));
   act(() => result.current.handleTouchStart(touch(100)));
   act(() => result.current.handleTouchMove(touch(150)));
   act(() => result.current.handleTouchMove(touch(400, claimed)));
@@ -20,6 +20,14 @@ const pull = async (claimed) => {
 it('refreshes on a long pull', async () => {
   expect(await pull(false)).toBe(120);
   expect(refreshCurrentView).toHaveBeenCalledTimes(1);
+});
+
+it('reserves the first reverse pull for restoring hidden search controls', async () => {
+  refreshCurrentView.mockClear();
+  const controls = document.createElement('div');
+  controls.setAttribute('data-search-away', '');
+  expect(await pull(false, { current: controls })).toBe(0);
+  expect(refreshCurrentView).not.toHaveBeenCalled();
 });
 
 // The finger that opened the quick action wheel moves over it, not the list.

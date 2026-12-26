@@ -221,6 +221,17 @@ describe('daemon-backed search lifecycle', () => {
     expect(harness.settingsState.addSearchToHistory).toHaveBeenCalledWith('invoice');
   });
 
+  it('keeps a paused draft out of recent searches even if results finish before the next edit', async () => {
+    useSearchStore.getState().setSearchQuery('invo');
+    await useSearchStore.getState().performSearch({ recordHistory: false });
+    progress(harness.started.at(-1), 1, { rows: [result(7, 'invoice')], terminal: 'complete' });
+    expect(useSearchStore.getState().searchResults[0].subject).toBe('invoice');
+    expect(harness.settingsState.addSearchToHistory).not.toHaveBeenCalled();
+    const submitted = await startSearch('invoice');
+    progress(submitted, 1, { terminal: 'complete' });
+    expect(harness.settingsState.addSearchToHistory).toHaveBeenCalledWith('invoice');
+  });
+
   it('writes the raw query to history with its operators intact', async () => {
     const run = await startSearch('from:x has:attachment');
     expect(run.request).toMatchObject({ query: '', sender: 'x', hasAttachments: true });

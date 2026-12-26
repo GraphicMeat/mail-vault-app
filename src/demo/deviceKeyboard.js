@@ -23,6 +23,12 @@ export function installDeviceKeyboard(root = document.documentElement) {
 
   const layout = () => {
     const open = typing(doc.activeElement);
+    const search = doc.activeElement?.enterKeyHint === 'search';
+    const enter = board.querySelector('[data-key="return"]');
+    board.toggleAttribute('data-search', search);
+    enter.textContent = search
+      ? doc.activeElement.form?.querySelector('[type=submit]')?.getAttribute('aria-label') || 'Search'
+      : 'return';
     board.hidden = !open;
     // About what iOS takes: 336pt upright, less on a short screen on its side.
     const height = open ? Math.min(336, Math.round(window.innerHeight * 0.45)) : 0;
@@ -35,6 +41,10 @@ export function installDeviceKeyboard(root = document.documentElement) {
     event.preventDefault();
     const text = event.target.closest('[data-key]')?.dataset.key;
     if (!text) return;
+    if (text === 'return' && doc.activeElement?.enterKeyHint === 'search' && doc.activeElement.form) {
+      doc.activeElement.form.requestSubmit();
+      return;
+    }
     if (text === 'delete') doc.execCommand('delete');
     else if (text === 'return') doc.execCommand(doc.activeElement?.tagName === 'INPUT' ? 'insertText' : 'insertParagraph', false, '');
     else doc.execCommand('insertText', false, text);

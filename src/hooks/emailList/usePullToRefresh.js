@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useMailStore } from '../../stores/mailStore';
 
-export function usePullToRefresh({ scrollContainerRef }) {
+export function usePullToRefresh({ scrollContainerRef, controlsRef }) {
   // Pull-to-refresh
   const [pullDistance, setPullDistance] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -12,11 +12,13 @@ export function usePullToRefresh({ scrollContainerRef }) {
   const PULL_THRESHOLD = 80;
 
   const handleTouchStart = useCallback((e) => {
+    // On a short result list the first downward pull restores search.
+    if (controlsRef?.current?.hasAttribute('data-search-away')) return;
     if (scrollContainerRef.current?.scrollTop <= 0 && !isRefreshing) {
       pullStartY.current = e.touches[0].clientY;
       isPulling.current = true;
     }
-  }, [isRefreshing]);
+  }, [isRefreshing, controlsRef]);
 
   const handleTouchMove = useCallback((e) => {
     if (!isPulling.current || pullStartY.current === null) return;

@@ -1,7 +1,7 @@
 {
   "title": "Make a tag in the search box's Tags sheet",
   "covers": {
-    "src/components/SearchBar.jsx": "26-963e534efdc42f7cb4a8"
+    "src/components/SearchBar.jsx": "33-325e85e0346d0a5d6497"
   },
   "desktop": {
     "route": "panel=search",

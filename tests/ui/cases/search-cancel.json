@@ -1,0 +1,50 @@
+{
+  "title": "Inspect live search counts and return to the mailbox",
+  "covers": {
+    "src/components/EmailList.jsx": "17-ba95996828c9e19ac316"
+  },
+  "desktop": {
+    "route": "panel=search",
+    "steps": [
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "invoice"
+      },
+      {
+        "selector": "[data-testid=search-count]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=search-cancel]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "#mail-search-panel",
+      "state": "hidden"
+    }
+  },
+  "mobile": {
+    "route": "panel=search",
+    "steps": [
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "invoice"
+      },
+      {
+        "selector": "[data-testid=search-count]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=search-cancel]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "#mail-search-panel",
+      "state": "hidden"
+    }
+  }
+}

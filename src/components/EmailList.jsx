@@ -76,6 +76,7 @@ import { useMailRowsVirtualizer } from '../hooks/emailList/useMailRowsVirtualize
 import { useSenderVirtualizer } from '../hooks/emailList/useSenderVirtualizer';
 import { useSenderFlatItems } from '../hooks/emailList/useSenderFlatItems';
 import { useListScrollEffects } from '../hooks/emailList/useListScrollEffects';
+import { useSearchScroll } from '../hooks/emailList/useSearchScroll';
 import { usePullToRefresh } from '../hooks/emailList/usePullToRefresh';
 
 // One identity for "no siblings", so the memo below keeps a stable result
@@ -137,6 +138,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   const unreadKeep = useUiStore(s => s.unreadKeep);
   const toggleUnreadOnly = useUiStore(s => s.toggleUnreadOnly);
   const searchActive = useSearchStore(s => s.searchActive);
+  const searchQuery = useSearchStore(s => s.searchQuery);
   // Set by a lesson's Show more and by the Explorer's "Search whole mailbox": this search shows in
   // the List (see isExplorer below).
   const searchWantsList = useSearchStore(s => !!s.searchInList);
@@ -285,7 +287,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   // Keep the native phone's larger type in sync with phone.css and virtual offsets.
   const textScale = useSettingsStore(s => s.textScale);
   const phoneRows = ReviewMailList && !isExplorer && typeof document !== 'undefined' && document.documentElement.dataset.shell === 'mobile';
-  const ROW_HEIGHT = phoneRows
+  const showResults = ReviewMailList && !isExplorer && searchActive && !activeViewId;
+  const ROW_HEIGHT = showResults ? Math.ceil(68 * Math.max(1, textScale || 1)) : phoneRows
     ? Math.ceil(((isCompact ? 50 : 25) + previewLines * 21) * (textScale || 1)) + (listDensity === 'compact' ? 10 : 18)
     : listRowHeight(isCompact, previewLines, listDensity, !!ReviewMailList);
   const rowStyle = useMemo(() => ({ height: ROW_HEIGHT }), [ROW_HEIGHT]);
@@ -579,14 +582,11 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     histogramEligible: windowIsPartial && !unifiedInbox && activeMailbox !== 'UNIFIED' && !searchActive && !unreadOnly,
   });
 
-  useEffect(() => {
-    if (ReviewMailList && (searchRun || activeViewId) && scrollContainerRef.current) {
-      scrollContainerRef.current.scrollTop = 0;
-    }
-  }, [searchRun, activeViewId]);
+  const controlsRef = useSearchScroll(scrollContainerRef, showResults && rowCount && !editingList && !datesOpen ? listScope : null,
+    ReviewMailList ? { searchRun, activeViewId } : undefined);
   useListScrollEffects({ loading, rowCount, scrollContainerRef, activeMailbox, activeAccountId, viewMode, isExplorer, grouped: !!recipientGroups, searchActive, loadingMore, hasMoreEmails, virtualizer, threadedDisplay, loadMoreEmails, ROW_HEIGHT_DEFAULT });
 
-  const { pullDistance, isRefreshing, handleTouchStart, handleTouchMove, handleTouchEnd, handleTouchCancel, PULL_THRESHOLD } = usePullToRefresh({ scrollContainerRef });
+  const { pullDistance, isRefreshing, handleTouchStart, handleTouchMove, handleTouchEnd, handleTouchCancel, PULL_THRESHOLD } = usePullToRefresh({ scrollContainerRef, controlsRef });
 
   // The phone keeps the open folder itself in activeMailbox, so `unifiedInbox` counts too.
   const spansAccounts = unifiedInbox || activeMailbox === 'UNIFIED';
@@ -633,7 +633,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
   // Placeholders while a folder switch or a view is still loading.
   const renderMailGrid = ReviewMailList && ((rows, rowKey, itemProps, viewport) => (
     <ReviewMailList eligible={eligible} key={JSON.stringify([activeAccountId, activeMailbox, viewMode, activeViewId, !!searchActive])}
-            unifiedInbox={unifiedInbox} accountColors={accountColors}
+            unifiedInbox={unifiedInbox} accountColors={accountColors} searchQuery={showResults ? searchQuery : null}
             renderActions={(members, id, point) => <RowQuickActions openAt={point} emails={members} actions={rowActions}
               identity={id} onRequestDelete={requestRowDelete} onActionStart={handleRowActionStart} onClose={closeRowMenu} />}
             highlight={emailRowHighlight} lines={previewLines} compact={isCompact} dense={listDensity === 'compact'}
@@ -654,6 +654,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     leaveSearch: () => useSearchStore.getState().setSearchInList?.(false) };
   return (
     <div data-stacked={stacked || undefined} className="mail-list flex flex-col h-full min-h-0 overflow-hidden">
+      <div ref={controlsRef} className="mail-list-controls"><div>
       <div data-tauri-drag-region="deep" data-testid="email-list-header" className="mail-list-header" data-fold-slot="lead-bar">
         <div className="flex items-start justify-between gap-3 min-w-0">
           <div className="min-w-0 flex-1">
@@ -693,18 +694,17 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
             id="mail-search-panel" data-fold-slot="search" className="border-b border-mail-border bg-mail-surface/50 relative z-20 flex-shrink-0"
           >
             <div className="px-4 py-3">
-              <SearchBar
-                shown={eligible.size}
+              <SearchBar shown={eligible.size} autoFocus={showSearch} onCancel={() => setShowSearch(false)}
                 listFilters={{
                   ...(extra.starred && { starred: true }),
                   ...(extra.attachments && { hasAttachments: true }),
                   ...(unreadOnly && { unread: true }),
-                }}
-                autoFocus={showSearch} />
+                }} />
             </div>
           </motion.div>
         )}
       </AnimatePresence>
+      </div></div>
 
       {/* Email List */}
       <div className="relative flex-1 min-h-0 flex flex-col">

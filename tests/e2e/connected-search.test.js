@@ -108,24 +108,12 @@ describe('Connected Search', function () {
     expect(hasPresets).toBe(true);
   });
 
-  it('should have location selector', async function () {
-    const hasLocationSelector = await browser.execute(() => {
-      const selects = document.querySelectorAll('select');
-      for (const sel of selects) {
-        const options = [...sel.options].map(o => o.textContent.trim());
-        if (options.includes('All') && options.includes('Server') && options.includes('Vault')) {
-          return true;
-        }
-      }
-      return false;
-    });
-
-    // Soft check — location selector may not be rendered
-    if (!hasLocationSelector) {
-      console.warn('[search] Location selector not found — skipping assertion');
-    } else {
-      expect(hasLocationSelector).toBe(true);
-    }
+  it('offers All, Server and Vault as visible search sources', async function () {
+    const sources = await browser.execute(() =>
+      [...document.querySelectorAll('.search-sources button[aria-pressed]')]
+        .filter(button => button.offsetHeight > 0)
+        .map(button => button.textContent.trim()));
+    expect(sources).toEqual(['All', 'Server', 'Vault']);
   });
 
   it('should close filters dropdown with Escape', async function () {

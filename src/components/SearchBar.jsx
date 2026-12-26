@@ -14,7 +14,7 @@ import { useTagStore } from '../stores/tagStore';
 import { flattenMailboxes } from '../stores/slices/unifiedHelpers';
 import { SUBTREE_PREFIX, mailboxDescendants } from '../services/workflows/mailboxTree';
 import { decodeImapUtf7 } from '../utils/imapUtf7';
-import { SEARCH_OPERATORS } from '../utils/searchQuery';
+import { SEARCH_OPERATORS, parseSearchQuery } from '../utils/searchQuery';
 import { addTags, commitText, serializeTags, tokenizeQuery } from '../utils/searchTags';
 import { SearchTagInput } from './SearchTagInput';
 import { unifiedFolderName } from './sidebar/UnifiedFolderList';
@@ -28,6 +28,8 @@ import {
   Search,
   X,
   Filter,
+  SlidersHorizontal,
+  AlertTriangle,
   ChevronDown,
   HardDrive,
   Cloud,
@@ -43,6 +45,8 @@ import {
 import { t, useT, getLocale } from '../i18n/index.js';
 import { T } from '../i18n/T.jsx';
 import { usePrivateAttr } from '../hooks/usePrivacy';
+
+const queryFrom = (tags, text) => serializeTags(addTags(tags, commitText(text)));
 
 const LOCATION_OPTIONS = [
   { id: 'all', labelKey: 'search.location.all', icon: Layers },
@@ -85,7 +89,7 @@ const LANE_META = {
   server: { labelKey: 'search.location.server', icon: Cloud },
 };
 
-export function SearchBar({ autoFocus = false, shown: shownCount, listFilters }) {
+export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, onCancel }) {
   const t = useT();
   const compact = useCompactReview();
   const pa = usePrivateAttr();
@@ -148,12 +152,31 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
   const [draft, setDraft] = useState('');
   const tagsRef = useRef(tags);
   tagsRef.current = tags;
-  // The store's query only changes on submit, a recent pick, a clear, or
-  // another view (Settings > Unsubscribe's sender link): show what it holds.
+  // The live query stays editable. External searches still restore their tags.
   // Only a query these tags do not already say is read back into tags, so a
   // tag of two words committed here is not split by its own search.
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const pendingSearch = useRef(null);
+  const cancelPending = () => clearTimeout(pendingSearch.current);
+  useEffect(() => cancelPending, []);
+  const editDraft = text => {
+    setDraft(text);
+    cancelPending();
+    // A committed tag also empties the input, in the same render. Read the
+    // resulting tags when the pause ends and never repeat an explicit run.
+    if (!SearchControls || /(?:^|\s)\/\S*$/.test(text)) return;
+    pendingSearch.current = setTimeout(() => {
+      const next = queryFrom(tagsRef.current, text);
+      if (next === useSearchStore.getState().searchQuery) return;
+      setSearchQuery(next);
+      performSearch({ recordHistory: false });
+    }, 400);
+  };
   useEffect(() => {
-    if (serializeTags(tagsRef.current) === searchQuery || (!tagsRef.current.length && draft === searchQuery)) return;
+    cancelPending();
+    if (serializeTags(tagsRef.current) === searchQuery ||
+        queryFrom(tagsRef.current, draft) === searchQuery ||
+        (!tagsRef.current.length && draft === searchQuery)) return;
     setTags(tokenizeQuery(searchQuery));
     setDraft('');
   }, [searchQuery]);
@@ -218,6 +241,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
   // Runs the search the tags say, with any text not yet committed folded in
   // as tags first (the Search button, or Enter on an empty box).
   const handleSearch = (e) => {
+    cancelPending();
     const { searchFilters } = useSearchStore.getState();
     if (document.documentElement.dataset.shell === 'mobile') inputRef.current?.blur();
     e?.preventDefault();
@@ -250,14 +274,21 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
     setTimeout(() => performSearch(), 0);
   };
 
-  // A tag added, removed or edited runs the search it now says at once, with
-  // no second Enter. Text still being typed stays out of it until committed.
-  const handleTagsChange = (next) => {
+  // Picking a suggestion consumes the draft. Editing a chip keeps the
+  // separate text in the field and the results in sync.
+  const handleTagsChange = (next, remaining = '') => {
+    cancelPending();
     setTags(next);
-    const query = serializeTags(next);
-    if (query === serializeTags(tags)) return;
+    const query = queryFrom(next, remaining);
+    if (query === serializeTags(tags) && query === searchQuery) return;
     setSearchQuery(query);
     setTimeout(() => performSearch(), 0);
+  };
+
+  // The keyboard leaving can restore the split view before the click lands.
+  const keepField = event => {
+    if (document.documentElement.dataset.shell === 'mobile' && document.activeElement === inputRef.current &&
+        event.target.closest('button') && event.currentTarget.contains(event.target)) event.preventDefault();
   };
 
   const openHelp = () => {
@@ -298,6 +329,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
 
   // The sheet restores the complete query. Classic inline suggestions append to the current query.
   const handleHistorySelect = (query) => {
+    cancelPending();
     if (SearchControls) {
       setTags([]);
       setDraft(query);
@@ -312,9 +344,11 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
   };
 
   const handleClear = () => {
+    cancelPending();
     setTags([]);
     setDraft('');
     clearSearch();
+    setDetailsOpen(false);
     setShowFilters(false);
   };
 
@@ -389,7 +423,23 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
     }
   };
 
-  const LocationIcon = LOCATION_OPTIONS.find(o => o.id === searchFilters.location)?.icon || Layers;
+  const showFilterSheet = () => {
+    if (showFilters) return setShowFilters(false);
+    setDraftFilters(searchFilters);
+    setShowFilters(true);
+  };
+  const current = currentFolderName === 'INBOX' ? t('sidebar.inbox') : currentFolderName;
+  const applied = parseSearchQuery(searchQuery).folder || searchFilters.folder;
+  const branch = applied.startsWith(SUBTREE_PREFIX);
+  const folder = branch ? applied.slice(SUBTREE_PREFIX.length) : applied;
+  const scope = folder === 'current' ? current : folder === 'all' ? t('search.allFolders') : unifiedFolderName(decodeImapUtf7(folder));
+  const source = LOCATION_OPTIONS.find(option => option.id === searchFilters.location);
+  const searching = isSearching && searchLaneMs?.local == null;
+  const hasResults = searchActive && !activeViewId;
+  const canSave = hasResults && shown > 0 && !isSearching &&
+    (queryFrom(tags, draft) === searchQuery || (!tags.length && draft === searchQuery));
+  const changed = searchFilters.sender || searchFilters.dateFrom || searchFilters.dateTo || searchFilters.hasAttachments
+    || searchFilters.starred || searchFilters.folder !== 'current' || searchFilters.location !== 'all';
 
   // Above the recent searches in the box's list.
   const popularFiltersSection = (
@@ -422,20 +472,110 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
     </div>
   );
 
+  const filterControl = (
+    <div className="relative" ref={filterRef}>
+      <button
+        type="button"
+        data-testid="search-filters-toggle"
+        data-filtered={changed || undefined}
+        aria-expanded={showFilters}
+        aria-label={t('search.searchFilters')}
+        aria-haspopup="dialog"
+        onClick={showFilterSheet}
+        className={`p-2 rounded-lg border transition-colors ${
+          showFilters || changed
+            ? 'bg-mail-accent/10 border-mail-accent text-mail-accent-text'
+            : 'bg-mail-bg border-mail-border text-mail-text-muted hover:text-mail-text hover:border-mail-text-muted'
+        }`}
+      >
+        {SearchControls ? <><SlidersHorizontal size={16} aria-hidden />{t('search.toolsFilters')}</> : <Filter size={16} />}
+      </button>
+
+      {/* Filter dropdown */}
+      <AnimatePresence>
+        {showFilters && (
+          <FilterSurface onClose={() => setShowFilters(false)} onSearch={() => { setSearchFilters(sheetFilters); handleSearch(); }}>
+
+            {SearchControls && (
+              <fieldset className="search-sources">
+                <legend>{t('sidebar.mailSource')}</legend>
+                <div>
+                  {LOCATION_OPTIONS.map(({ id, labelKey, icon: Icon }) => (
+                    <button key={id} type="button" aria-pressed={sheetFilters.location === id}
+                      onClick={() => editSheet('location', id)}>
+                      <Icon size={16} aria-hidden />{t(labelKey)}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            <SearchFilterFields
+              dateRange={SearchControls ? <SearchDateRange filters={sheetFilters} onSetFilters={updateSheet} /> : null}
+              filters={sheetFilters} onFilterChange={editSheet} onSetFilters={updateSheet}
+              folderField={(
+                <div>
+                  <label className="text-xs text-mail-text-muted mb-1 flex items-center gap-1">
+                    <Folder size={12} />
+                    {t('common.folder')}
+                  </label>
+                  <FolderSelect aria-label={t("common.folder")}
+                    data-testid="search-folder-scope"
+                    value={pickedFolder}
+                    onChange={(e) => editSheet('folder',
+                      scopedToBranch && e.target.value !== 'all'
+                        ? `${SUBTREE_PREFIX}${e.target.value}`
+                        : e.target.value)}
+                    className="w-full px-3 py-1.5 bg-mail-bg border border-mail-border rounded-lg
+                              text-sm text-mail-text focus:border-mail-accent focus:outline-none"
+                  >
+                    <option value="current">{t('search.currentFolderNamed', { folder: currentFolderName })}</option>
+                    <option value="all">{t('search.allFolders')}</option>
+                    {/* Flattened: a nested folder is a search target like any
+                        other, and the top-level list left 50 of bson73's 59
+                        unpickable. */}
+                    {flattenMailboxes(mailboxes)
+                      .filter(mb => !mb.noselect && mb.path !== activeMailbox)
+                      .map(mb => (
+                        <option key={mb.path} value={mb.path}>{decodeImapUtf7(mb.path)}</option>
+                      ))
+                    }
+                  </FolderSelect>
+                  {branchable && (
+                    <label className="mt-1.5 flex items-center gap-1.5 text-xs text-mail-text-muted
+                                      cursor-pointer">
+                      <input
+                        type="checkbox"
+                        data-testid="search-include-subfolders"
+                        checked={scopedToBranch}
+                        onChange={(e) => editSheet('folder',
+                          e.target.checked ? `${SUBTREE_PREFIX}${pickedFolder}` : pickedFolder)}
+                        className="accent-mail-accent"
+                      />
+                      {t('search.includeSubfolders')}
+                    </label>
+                  )}
+                </div>
+              )} />
+          </FilterSurface>
+        )}
+      </AnimatePresence>
+    </div>
+  );
   return (
-    <div className="relative">
+    <div className={SearchControls ? 'mail-search' : 'relative'} onMouseDownCapture={keepField}>
       {/* Keep the submit and filter controls aligned with the query. */}
       <form data-compact-search={compact || undefined} onSubmit={handleSearch} className="flex items-start gap-2">
         <SearchTagInput
           tags={tags}
           onTagsChange={handleTagsChange}
+          onEditTags={SearchControls ? next => handleTagsChange(next, draft) : handleTagsChange}
           draft={draft}
-          onDraftChange={setDraft}
+          onDraftChange={editDraft}
           onSubmit={handleSearch}
           inputRef={inputRef}
           autoFocus={autoFocus}
           label={t('search.searchEmails')}
-          placeholder={compact ? t('workspace.search') : t('search.searchEmails')}
+          placeholder={SearchControls ? t('mobile.search.placeholder') : t('search.searchEmails')}
           suggestions={suggestions}
           {...(!SearchControls && {
             recent: searchHistory,
@@ -447,7 +587,11 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
             header: popularFilters.length > 0 ? popularFiltersSection : null,
             onFocus: () => { if (!operatorsHintSeen) setHintVisible(true); },
           })}
-          leading={isSearching ? (
+          leading={SearchControls ? (
+            <button type="submit" aria-label={t('search.search')}>
+              <Search size={19} aria-hidden />
+            </button>
+          ) : isSearching ? (
             <motion.div
               animate={{ rotate: 360 }}
               transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
@@ -466,7 +610,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
                   data-testid="search-clear"
                   aria-label={t('search.clearSearch')}
                   title={t('search.clearSearch')}
-                  onClick={handleClear}
+                  onClick={() => { handleClear(); inputRef.current?.focus(); }}
                 >
                   <X size={14} className="text-mail-text-muted" />
                 </Button>
@@ -489,104 +633,52 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
           )}
         />
 
-        {/* Filter button */}
-        <div className="relative" ref={filterRef}>
-          <button
-            type="button"
-            data-testid="search-filters-toggle"
-            aria-expanded={showFilters}
-            aria-label={t('search.searchFilters')}
-            onClick={() => {
-              if (showFilters) return setShowFilters(false);
-              setDraftFilters(searchFilters);
-              setShowFilters(true);
-            }}
-            className={`p-2 rounded-lg border transition-colors ${
-              showFilters || searchFilters.sender || searchFilters.dateFrom || searchFilters.dateTo || searchFilters.hasAttachments
-                || searchFilters.starred || searchFilters.folder !== 'current'
-                ? 'bg-mail-accent/10 border-mail-accent text-mail-accent-text'
-                : 'bg-mail-bg border-mail-border text-mail-text-muted hover:text-mail-text hover:border-mail-text-muted'
-            }`}
-          >
-            <Filter size={16} />
-          </button>
+        {SearchControls ? (
+          <button type="button" className="search-cancel" data-testid="search-cancel" onClick={() => {
+            handleClear();
+            onCancel?.();
+          }}>{t('common.cancel')}</button>
+        ) : filterControl}
 
-          {/* Filter dropdown */}
-          <AnimatePresence>
-            {showFilters && (
-              <FilterSurface onClose={() => setShowFilters(false)} onSearch={() => { setSearchFilters(sheetFilters); handleSearch(); }}>
-
-                <SearchFilterFields
-                  dateRange={SearchControls ? <SearchDateRange filters={sheetFilters} onSetFilters={updateSheet} /> : null}
-                  filters={sheetFilters} onFilterChange={editSheet} onSetFilters={updateSheet}
-                  folderField={(
-                    <div>
-                      <label className="text-xs text-mail-text-muted mb-1 flex items-center gap-1">
-                        <Folder size={12} />
-                        {t('common.folder')}
-                      </label>
-                      <FolderSelect aria-label={t("common.folder")}
-                        data-testid="search-folder-scope"
-                        value={pickedFolder}
-                        onChange={(e) => editSheet('folder',
-                          scopedToBranch && e.target.value !== 'all'
-                            ? `${SUBTREE_PREFIX}${e.target.value}`
-                            : e.target.value)}
-                        className="w-full px-3 py-1.5 bg-mail-bg border border-mail-border rounded-lg
-                                  text-sm text-mail-text focus:border-mail-accent focus:outline-none"
-                      >
-                        <option value="current">{t('search.currentFolderNamed', { folder: currentFolderName })}</option>
-                        <option value="all">{t('search.allFolders')}</option>
-                        {/* Flattened: a nested folder is a search target like any
-                            other, and the top-level list left 50 of bson73's 59
-                            unpickable. */}
-                        {flattenMailboxes(mailboxes)
-                          .filter(mb => !mb.noselect && mb.path !== activeMailbox)
-                          .map(mb => (
-                            <option key={mb.path} value={mb.path}>{decodeImapUtf7(mb.path)}</option>
-                          ))
-                        }
-                      </FolderSelect>
-                      {branchable && (
-                        <label className="mt-1.5 flex items-center gap-1.5 text-xs text-mail-text-muted
-                                          cursor-pointer">
-                          <input
-                            type="checkbox"
-                            data-testid="search-include-subfolders"
-                            checked={scopedToBranch}
-                            onChange={(e) => editSheet('folder',
-                              e.target.checked ? `${SUBTREE_PREFIX}${pickedFolder}` : pickedFolder)}
-                            className="accent-mail-accent"
-                          />
-                          {t('search.includeSubfolders')}
-                        </label>
-                      )}
-                    </div>
-                  )} />
-              </FilterSurface>
-            )}
-          </AnimatePresence>
-        </div>
-
-        {/* Search button */}
-        <button
+        {!SearchControls && <button
           type="submit"
           className="px-4 py-2 bg-mail-accent-fill hover:bg-mail-accent-hover text-white
                     font-medium rounded-lg text-sm transition-colors"
         >
           {compact ? <><Search size={18} /><span className="sr-only">{t('search.search')}</span></> : t('search.search')}
-        </button>
+        </button>}
       </form>
 
       {SearchControls ? (
         <>
-          <SearchShortcuts {...{ draft, tags, setDraft, searchActive, searchFilters,
+          <div className="search-tools">
+            {filterControl}
+            <SearchShortcuts {...{ draft, tags, setDraft, searchActive, searchFilters,
               searchHistory, handleHistorySelect, removeSearchFromHistory, clearSearchHistory,
-              handleTagsChange, locationPicker, inputRef, labels }}
+              handleTagsChange, inputRef, labels }}
               onCreateTag={createTag}
               removeFilters={patch => { setSearchFilters(patch); performSearch(); }}
               popular={popularFilters.length > 0 && popularFiltersSection} />
-            {helpAnchor && <SearchOperators onClose={closeHelp} apply={insertExample}
+            <SaveSearchAsView key={searchQuery} listFilters={listFilters} disabled={!canSave} />
+          </div>
+          <div className="search-scope">
+            <button type="button" aria-haspopup="dialog" aria-expanded={showFilters}
+              data-testid="search-scope" onClick={showFilterSheet}>
+              <span>{branch ? t('search.inFolderAndSubfolders', { folder: scope }).trim() : scope}{unifiedInbox && ' · ' + (unifiedGroup ? pa(unifiedGroup, 'name') : t('mobile.search.allAccounts'))}
+                {source && source.id !== 'all' && ' · ' + t(source.labelKey)}</span>
+              <ChevronDown size={14} aria-hidden />
+            </button>
+            {hasResults && !searching && (
+              <button type="button" aria-expanded={detailsOpen} data-testid="search-count"
+                onClick={() => setDetailsOpen(open => !open)}>
+                <span>{shown < searchResults.length
+                  ? t('search.showingResults', { shown, count: searchResults.length })
+                  : t('search.matchCount', { count: shown })}</span>
+                <ChevronDown size={14} aria-hidden />
+              </button>
+            )}
+          </div>
+          {helpAnchor && <SearchOperators onClose={closeHelp} apply={insertExample}
                 start={value => {
                   if (draft.trim()) handleTagsChange(addTags(tags, commitText(draft)));
                   setDraft(value);
@@ -655,11 +747,11 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
       )}
 
       {/* Search results indicator */}
-      {searchActive && !activeViewId && (
-        <div className="mt-2 text-xs text-mail-text-muted">
+      {hasResults && (
+        <div className="search-status text-xs text-mail-text-muted">
           {/* The vault answers long before the server: once its numbers are in,
               the summary shows and the server lane spins until it lands. */}
-          {isSearching && searchLaneMs?.local == null ? (
+          {searching ? (
             <span className="flex items-center gap-2">
               <motion.div
                 animate={{ rotate: 360 }}
@@ -673,35 +765,29 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
             </span>
           ) : (
             <div className="desk-search-found">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <div hidden={!!SearchControls && !detailsOpen} className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="min-w-0" data-testid="search-summary">
                   {shown < searchResults.length
                     ? t('search.showingResults', { shown, count: searchResults.length })
                     : SearchControls && searchResults.length === 1 ? t('search.foundOneResult') : <T k="search.foundResults" vars={{ count: searchResults.length }}
                      parts={[(s) => <span className="font-medium text-mail-text">{s}</span>]} />}
-                  {!scopedToBranch && searchFilters.folder === 'current' && (unifiedInbox
-                    ? t('search.inUnifiedFolder', { folder: currentFolderName })
-                    : t('search.inFolder', { folder: currentFolderName }))}
-                  {!scopedToBranch && searchFilters.folder === 'all' && t('search.inAllFolders')}
-                  {/* A branch count read as one folder's is the same lie the
-                      INBOX-only "all folders" search used to tell. */}
-                  {scopedToBranch && t('search.inFolderAndSubfolders', {
-                    folder: pickedFolder === 'current' ? currentFolderName : decodeImapUtf7(pickedFolder),
-                  })}
+                  {branch ? t('search.inFolderAndSubfolders', { folder: scope })
+                    : folder === 'all' ? t('search.inAllFolders')
+                    : t(unifiedInbox ? 'search.inUnifiedFolder' : 'search.inFolder', { folder: scope })}
                   {/* The index counts every message in the folders searched; a
                       half-built one counts only what it has, so it says nothing.
                       The vault lane's own total says it already. */}
                   {searchSearched?.local == null && searchIndexCoverage?.complete && searchIndexCoverage.total > 0
                     && t('search.fromTotal', { total: formatCount(searchIndexCoverage.total) })}
                 </span>
-                {shown > 0 && (!SearchControls || !isSearching) && <span className="ml-auto max-w-full"><SaveSearchAsView listFilters={listFilters} /></span>}
+                {shown > 0 && !SearchControls && <span className="ml-auto max-w-full"><SaveSearchAsView listFilters={listFilters} /></span>}
               </div>
               {searchCloseMatch && searchResults.length > 0 && (
                 <div className="mt-0.5 text-mail-text" role="status" data-testid="search-close-match">
                   {t('search.closeMatch', { query: pa(searchCloseMatch.label) })}
                 </div>
               )}
-              {(lanes.length > 0 || serverPending || searchDurationMs != null) && (
+              {(!SearchControls || detailsOpen || serverPending) && (lanes.length > 0 || serverPending || searchDurationMs != null) && (
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-0.5 tabular-nums" data-testid="search-lanes">
                   {lanes.map(({ id, text }) => {
                     const { labelKey, icon: Icon } = LANE_META[id];
@@ -767,7 +853,10 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters })
             </div>
           )}
           {searchError && !isSearching && (
-            <div className="mt-1" data-testid="search-error">{t(searchError)}</div>
+            <div className="mt-1" role="status" data-testid="search-error">
+              {SearchControls && <AlertTriangle size={16} aria-hidden="true" />}
+              {t(searchError)}
+            </div>
           )}
         </div>
       )}

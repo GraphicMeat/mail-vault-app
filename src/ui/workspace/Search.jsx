@@ -87,6 +87,7 @@ export const SearchControls = function SearchControls({
             }}
           >
             <Input
+              enterKeyHint="search"
               className={privateClass || undefined}
               ref={inputRef}
               data-testid={inputTestId}

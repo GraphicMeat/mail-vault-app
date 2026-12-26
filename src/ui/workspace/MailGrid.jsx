@@ -14,6 +14,7 @@ import { BimiLogo } from '../../components/email/BimiLogo';
 import { useSettingsStore, isTrackerBlockingActive } from '../../stores/settingsStore';
 import React, { useState } from 'react';
 import { Button, GridList, ToggleButton, Tooltip, TooltipTrigger } from 'react-aria-components';
+import { SearchResultCell, resultHighlights } from './SearchResultCell';
 import { MailCell } from '../../ui/aria/MailCell';
 import { ListItem } from '../../ui/aria/IOSListItem';
 import { AnimatePresence } from 'motion/react';
@@ -24,7 +25,7 @@ import { isOutgoingRow } from '../../utils/sentFolder';
 import { cleanPreviewText } from '../../utils/previewText';
 import { TagChips } from '../../components/TagChips';
 import { formatEmailDate, formatRowDateTime } from '../../utils/dateFormat';
-import { usePrivateAttr } from '../../hooks/usePrivacy';
+import { usePrivateAttr, usePrivacyActive } from '../../hooks/usePrivacy';
 import { useT } from '../../i18n';
 import { describeMessageState, StateGlyph, useBackedUp } from '../../components/email/MessageStateIcon';
 import { withArchivedState } from '../../utils/quickActionFacts';
@@ -62,6 +63,7 @@ function Storage({ email }) {
 }
 
 function Cell({
+  highlights,
   row,
   editing,
   shown,
@@ -84,9 +86,10 @@ function Cell({
   sample = false,
 }) {
   const { email, thread, members, sender, subject, id } = row;
+  const Content = highlights ? SearchResultCell : MailCell;
   // No stored preview: ask for one, as the classic row does.
   const pa = usePrivateAttr();
-  const asked = useAskedPreview(sample ? null : email, lines > 0 && !row.preview);
+  const asked = useAskedPreview(sample || highlights ? null : email, lines > 0 && !row.preview);
   const preview = row.preview || pa(asked);
   const senderAlert = getSenderAlertLevel(members);
   const linkLevel = getLinkAlertLevel(members);
@@ -200,7 +203,8 @@ function Cell({
       data-partial={(editing && thread && row.picked > 0 && row.picked < members.length) || undefined}
       underlay={unifiedInbox && <AccountRowMarks enabled email={email} accountColors={accountColors} />}
     >
-      <MailCell
+      <Content
+        highlights={highlights}
         unread={unread}
         unreadLabel={t('workspace.unread')}
         account={
@@ -309,6 +313,7 @@ export function MailSample({
 
 // React Aria owns the loaded collection for typeahead, range selection and screen readers.
 export function MailGrid({
+  searchQuery,
   rows,
   rowKey,
   selKey,
@@ -334,6 +339,8 @@ export function MailGrid({
 }) {
   const t = useT();
   const pa = usePrivateAttr();
+  const masked = usePrivacyActive();
+  const highlights = React.useMemo(() => resultHighlights(searchQuery, masked), [searchQuery, masked]);
   // formatEmailDate reads the current preferences at call time.
   useSettingsStore((s) => s.timeFormat);
   useSettingsStore((s) => s.dateFormat);
@@ -438,7 +445,8 @@ export function MailGrid({
             const bands = tipBandsAt?.(index, rows[index]);
             return (
               <Cell
-                lines={lines}
+                highlights={highlights}
+                lines={highlights ? 0 : lines}
                 left={left}
                 right={right}
                 key={row.id}
