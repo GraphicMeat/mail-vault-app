@@ -1,0 +1,92 @@
+.search-result-cell {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "initials sender date"
+    "initials subject subject";
+  gap: 2px 12px;
+  color: var(--mail-text);
+  font-size: 1rem;
+  line-height: 1.3;
+}
+.search-initials {
+  grid-area: initials;
+  display: grid;
+  place-items: center;
+  width: 37px;
+  height: 37px;
+  border-radius: 50%;
+  font-size: .875rem;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--sender-color) 40%, var(--mail-text));
+  background: color-mix(in srgb, var(--sender-color) 24%, var(--mail-bg));
+}
+.search-result-cell :is(.search-sender, .search-subject, .search-date) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.search-result-cell .search-sender {
+  grid-area: sender;
+  font-size: 1.0625rem;
+}
+.search-result-cell .search-subject {
+  grid-area: subject;
+  line-height: 1.3;
+}
+.search-result-cell .search-date {
+  grid-area: date;
+  color: var(--mail-text-muted);
+  font-size: .875rem;
+  white-space: nowrap;
+}
+.search-result-cell .search-match-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  color: var(--mail-text);
+}
+.search-result-cell strong, .search-result-cell mark { font-weight: 600; }
+.search-result-cell mark { background: transparent; color: var(--mail-accent-text); }
+.search-result-cell .local-mail-labels {
+  max-width: 32%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+/* A phone row opens its labels in the reader. Keep the colour cues beside
+   the subject and the full names available to assistive technology. */
+html[data-shell='mobile'] .search-result-cell .local-mail-labels {
+  gap: 3px;
+  max-width: 48px;
+  overflow: hidden;
+  & .local-mail-label {
+    flex: none;
+    width: 7px;
+    min-height: 7px;
+    height: 7px;
+    border: 0;
+    padding: 0;
+    background: var(--tag-color, var(--mail-text-muted));
+  }
+  & .local-mail-label > span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
+  & .local-mail-label button { display: none; }
+}
+.search-result-cell .ios-dot[data-unread] {
+  position: static;
+  transform: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mail-accent-text);
+}
+@container (min-width: 650px) {
+  .search-result-cell {
+    grid-template-columns: auto minmax(120px, 26%) minmax(0, 1fr) auto;
+    grid-template-areas: "initials sender subject date";
+  }
+}

@@ -18,7 +18,7 @@ const reasons = {
 
 /// Turn the search on screen into a saved view. The definition comes from the
 /// search itself, so what you get back is what you were looking at.
-export function SaveSearchAsView({ listFilters }) {
+export function SaveSearchAsView({ listFilters, disabled = false }) {
   const t = useT();
   const tags = useTagStore(state => state.tags);
   // The same door the + on the Views page goes through: the cap is decided in
@@ -55,8 +55,8 @@ export function SaveSearchAsView({ listFilters }) {
     await openView(view);
   };
 
-  if (!open) {
-    return <button type="button" className="sidebar-view-save" data-testid="save-search-as-view"
+  if (!open || disabled) {
+    return <button type="button" className="sidebar-view-save" data-testid="save-search-as-view" disabled={disabled}
       onClick={() => setOpen(true)} title={t('views.saveSearch')}>
       <Bookmark size={12} aria-hidden="true" />
       {t('views.saveSearchShort')}

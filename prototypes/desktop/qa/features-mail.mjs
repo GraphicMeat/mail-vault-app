@@ -19,7 +19,7 @@ const proofs = async ({ tid, sheet, done }) => {
   await tid('search-tags-button').click();
   await sheet.getByText('Proofs').click();
   await done();
-  await tid('search-summary').filter({ hasText: 'Found 2 results' }).waitFor();
+  await tid('search-count').filter({ hasText: '2 matches' }).waitFor();
 };
 export function register({ test, mock }) {
   test(
@@ -238,7 +238,7 @@ export function register({ test, mock }) {
       await tid('search-history-button').click();
       await sheet.locator('input').fill('Copen');
       await tid('search-recent').getByText('Copenhagen', { exact: true }).click();
-      await tid('search-summary').filter({ hasText: 'Found 1 result' }).waitFor();
+      await tid('search-count').filter({ hasText: '1 match' }).waitFor();
       assert.equal(await tid('mail-search-input').inputValue(), 'Copenhagen');
     },
   );

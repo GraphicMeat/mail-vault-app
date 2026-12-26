@@ -70,7 +70,7 @@ const CHIP = 'flex items-center gap-1 px-2 py-0.5 bg-mail-surface border border-
  * the "/" shortcut and openSearch never find it in place of the list's.
  */
 export function SearchTagInput({
-  tags, onTagsChange, draft, onDraftChange, onSubmit, inputRef, autoFocus, label, placeholder,
+  tags, onTagsChange, onEditTags = onTagsChange, draft, onDraftChange, onSubmit, inputRef, autoFocus, label, placeholder,
   recent = [], onPickRecent, onRemoveRecent, onClearRecent, recentFolded = false, onToggleRecent,
   suggestions = [], header = null,
   onFocus, leading, trailing, inputTestId = 'mail-search-input',
@@ -154,7 +154,8 @@ export function SearchTagInput({
     setEditing(null);
     if (save) {
       const next = session.key ? [formatTag(session.key, session.text)].filter(Boolean) : commitText(session.text);
-      onTagsChange(session.isNew ? addTags(tags, next) : replaceTag(tags, session.index, next));
+      if (session.isNew) onTagsChange(addTags(tags, next));
+      else onEditTags(replaceTag(tags, session.index, next));
     }
     if (refocus) focusInput();
   };
@@ -273,7 +274,7 @@ export function SearchTagInput({
     inputTestId, placeholder, onDraftChange, onFocus, autoFocus, header, options, pick, menuOpen,
     matchingRecent, recentFolded, onClearRecent, onToggleRecent, onRemoveRecent,
   }} onSubmit={() => draft.trim() ? commitDraft() : onSubmit()}
-    remove={i => { onTagsChange(removeTag(tags, i)); focusInput(); }} />;
+    remove={i => { onEditTags(removeTag(tags, i)); focusInput(); }} />;
 
   return (
     <div ref={rootRef} className="relative flex-1 min-w-0">

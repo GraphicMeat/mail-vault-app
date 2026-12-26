@@ -239,7 +239,9 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
 
         accepted = true;
         const terminal = !!frame.terminal;
-        if (terminal && state.isSearching && state.searchQuery.trim()) historyQuery = state.searchQuery.trim();
+        if (terminal && state.isSearching && state.searchSnapshot?.recordHistory !== false) {
+          historyQuery = state.searchQuery.trim();
+        }
         // A lane's count and time arrive when that lane finishes: the vault's on
         // its own frame ahead of the server, the server's on the terminal one.
         const hasLaneStats = frame.localMs != null || frame.serverMs != null
@@ -288,7 +290,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
 
     restartSearch: () => get().performSearch(),
 
-    performSearch: async () => {
+    performSearch: async ({ recordHistory = true } = {}) => {
       const runGeneration = ++generation;
       stopActiveRun();
 
@@ -298,6 +300,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
       const mail = useMailStore.getState();
       const settings = useSettingsStore.getState();
       const searchSnapshot = {
+        recordHistory,
         backedUpKeys: mail.backedUpKeys,
         backedUpScopes: mail.backedUpScopes,
         backupConfigured: mail.backupConfigured,
@@ -414,7 +417,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
         const { unlisten } = await startMailSearch(request, onFrame, () => {
           const state = get();
           if (runGeneration !== generation || state.activeSearchId !== searchId || !state.isSearching) return;
-          return state.performSearch();
+          return state.performSearch({ recordHistory });
         });
         if (runGeneration !== generation || get().activeSearchId !== searchId) {
           try { unlisten?.(); } catch { /* This run is already obsolete. */ }

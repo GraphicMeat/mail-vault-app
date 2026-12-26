@@ -124,6 +124,77 @@ const messages = [
 ];
 const keyOf = (m) => m.uid;
 
+it('keeps the query editable while results arrive, and cancels pending edits when leaving search', async () => {
+  render(<EmailList />);
+  fireEvent.click(screen.getByTestId('mail-search-toggle'));
+  const field = screen.getByTestId('mail-search-input');
+  fireEvent.change(field, { target: { value: 'invo' } });
+  fireEvent.change(field, { target: { value: 'invoice' } });
+  await waitFor(() => expect(useSearchStore.getState().searchQuery).toBe('invoice'));
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(field);
+  expect(field.value).toBe('invoice');
+  fireEvent.change(field, { target: { value: 'invoice #2' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByTestId('mail-search-input')).toBeNull());
+  expect(useSearchStore.getState().searchQuery).toBe('');
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
+it('offers Save view only for usable results and reveals the storage counts on demand', () => {
+  render(<SearchBar />);
+  expect(screen.getByTestId('save-search-as-view').disabled).toBe(true);
+  act(() => useSearchStore.setState({
+    searchActive: true, searchQuery: 'invoice', searchResults: messages, searchLaneMs: { local: 250 },
+  }));
+  expect(screen.getByTestId('save-search-as-view').disabled).toBe(false);
+  const summary = screen.getByRole('button', { name: '3 matches' });
+  expect(summary.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(summary);
+  expect(screen.getByTestId('search-lane-local').textContent).toContain('250 ms');
+  fireEvent.click(screen.getByTestId('save-search-as-view'));
+  expect(document.activeElement).toBe(screen.getByTestId('save-view-name'));
+});
+
+it('cannot save stale results during the pause after editing a query', () => {
+  useSearchStore.setState({ searchActive: true, searchQuery: 'invoice', searchResults: messages });
+  render(<SearchBar />);
+  const save = screen.getByTestId('save-search-as-view');
+  expect(save.disabled).toBe(false);
+  fireEvent.change(screen.getByTestId('mail-search-input'), { target: { value: 'march' } });
+  expect(save.disabled).toBe(true);
+});
+
+it('keeps the typed search when a committed filter is removed', async () => {
+  useSearchStore.setState({ searchActive: true, searchQuery: 'from:ann', searchResults: messages });
+  render(<SearchBar />);
+  const field = screen.getByTestId('mail-search-input');
+  fireEvent.change(field, { target: { value: 'invoice' } });
+  await waitFor(() => expect(useSearchStore.getState().searchQuery).toBe('from:ann invoice'));
+  fireEvent.click(screen.getByTestId('search-tag-remove'));
+  expect(field.value).toBe('invoice');
+  expect(useSearchStore.getState().searchQuery).toBe('invoice');
+});
+
+it('shows the folder selected by the query operator even when the mailbox is Inbox', () => {
+  useSearchStore.setState({ searchActive: true, searchQuery: 'in:sent invoice', searchResults: messages });
+  render(<SearchBar />);
+  expect(screen.getByTestId('search-scope').textContent).toContain('Sent');
+  fireEvent.click(screen.getByTestId('search-count'));
+  expect(screen.getByTestId('search-summary').textContent).toContain('Sent');
+});
+
+it('opens the current scope and applies a new source only with the filter sheet', async () => {
+  render(<SearchBar />);
+  fireEvent.click(screen.getByRole('button', { name: /Inbox/i }));
+  const sheet = within(screen.getByRole('dialog'));
+  fireEvent.click(sheet.getByRole('button', { name: 'Server' }));
+  expect(useSearchStore.getState().searchFilters.location).toBe('all');
+  fireEvent.click(sheet.getByRole('button', { name: 'Search', exact: true }));
+  await waitFor(() => expect(useSearchStore.getState().searchFilters.location).toBe('server'));
+  expect(screen.getByRole('button', { name: /Inbox.*Server/i })).toBeTruthy();
+});
+
 it('applies a list filter before selecting by date and excludes filtered siblings', () => {
   const rows = messages.map((message, index) => ({
     ...message,

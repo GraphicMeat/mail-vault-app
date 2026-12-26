@@ -94,7 +94,6 @@ export function SearchShortcuts({
   removeSearchFromHistory,
   clearSearchHistory,
   handleTagsChange,
-  locationPicker,
   inputRef,
   popular,
   labels,
@@ -164,14 +163,6 @@ export function SearchShortcuts({
         <button
           type="button"
           aria-haspopup="dialog"
-          data-testid="search-history-button"
-          onClick={() => setSheet('history')}
-        >
-          <History size={16} aria-hidden="true" /> {historyTitle}
-        </button>
-        <button
-          type="button"
-          aria-haspopup="dialog"
           data-testid="search-tags-button"
           onClick={() => {
             const typed = commitText(draft).filter(
@@ -183,10 +174,14 @@ export function SearchShortcuts({
         >
           <Tag size={16} aria-hidden="true" /> {tagTitle}
         </button>
-        <div className="desk-search-location">
-          <span>{deskText('Location')}</span>
-          {locationPicker}
-        </div>
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          data-testid="search-history-button"
+          onClick={() => setSheet('history')}
+        >
+          <History size={16} aria-hidden="true" /> {t('desk.recent')}
+        </button>
       </div>
       {sheet && (
         <Sheet

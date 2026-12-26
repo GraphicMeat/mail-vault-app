@@ -76,7 +76,7 @@ async function blockers() {
   await sheet.getByText('Proofs').click();
   await sheet.locator('.desk-primary').click();
   await p.locator('.desk-selected-terms').getByText('tag:Proofs').waitFor();
-  await p.getByTestId('search-summary').filter({ hasText: 'Found 2 results' }).waitFor();
+  await p.getByTestId('search-count').filter({ hasText: '2 matches' }).waitFor();
   const ids = () => list.evaluateAll((els) => els.map((el) => el.dataset.uid).sort());
   const expected = await ids();
   assert.deepEqual(expected, ['201', '203']);
@@ -88,24 +88,36 @@ async function blockers() {
   await p.evaluate(() => window.__MAILVAULT_DEMO__.flush());
   await nav('?theme=dark');
   await p.getByText('Review proofs', { exact: true }).first().click();
-  await p.locator('.mail-list').getByText('Review proofs', { exact: true }).first().waitFor();
+  // The sidebar reopens a tag-only view at its Inbox when it has Inbox mail.
+  await p.getByTestId('mailbox-title').filter({ hasText: /^Review proofs - Inbox$/ }).waitFor();
   await p.waitForTimeout(350);
   assert.deepEqual(await ids(), expected);
   await nav('?theme=dark&thread=launch');
   const frame = p.frames().find((f) => f.parentFrame());
   assert(frame);
-  const colors = await frame.evaluate(() => [
+  const [background, foreground] = await frame.evaluate(() => [
     getComputedStyle(document.body).backgroundColor,
     getComputedStyle(document.body).color,
   ]);
-  for (const color of colors) {
-    const c = color.match(/\d+/g).map(Number);
-    assert(Math.max(...c) - Math.min(...c) <= 3, color);
-  }
+  // The reader follows the app background. Only its text is neutralized.
+  const hostBackground = await p.evaluate(() => {
+    const swatch = document.createElement('span');
+    swatch.style.backgroundColor = 'var(--mail-bg)';
+    document.body.append(swatch);
+    const color = getComputedStyle(swatch).backgroundColor;
+    swatch.remove();
+    return color;
+  });
+  assert.equal(background, hostBackground);
+  const rgb = foreground.match(/\d+/g).map(Number);
+  assert(Math.max(...rgb) - Math.min(...rgb) <= 3, foreground);
   const reader = p.locator('.email-action-bar');
-  if (!(await reader.locator('[data-quick-action=open]').first().isVisible()))
+  const openAction = reader.locator('[data-quick-action=open]').first();
+  if (await openAction.isVisible()) await openAction.click();
+  else {
     await reader.locator('.quick-actions-trigger').first().click();
-  await click('Open');
+    await p.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  }
   await p.locator('.lab-window').waitFor();
   await p.close();
   console.log(
@@ -120,7 +132,7 @@ async function search(device, landscape) {
   const done = () => sheet.locator('.desk-primary').click();
   const panel = f.locator('#mail-search-panel');
   const history = f.getByTestId('search-recent');
-  const summary = f.getByTestId('search-summary');
+  const summary = f.getByTestId('search-count');
   const scene = new URL('mobile.html', url);
   scene.search = new URLSearchParams({
     device,
@@ -137,11 +149,11 @@ async function search(device, landscape) {
   await summary.waitFor();
   assert.equal(await panel.getByTestId('search-tag-remove').count(), 2);
   await panel.getByTestId('search-tag-remove').last().click();
-  await summary.filter({ hasText: 'Found 2 results' }).waitFor();
+  await summary.filter({ hasText: '2 matches' }).waitFor();
   await open('search-history-button');
   await sheet.locator('input').fill('Copen');
   await history.getByText('Copenhagen', { exact: true }).click();
-  await summary.filter({ hasText: 'Found 1 result' }).waitFor();
+  await summary.filter({ hasText: '1 match' }).waitFor();
   assert.equal(await f.getByTestId('mail-search-input').inputValue(), 'Copenhagen');
   await open('search-clear');
   await open('search-filters-toggle');
