@@ -92,6 +92,20 @@ describe('the sender rules a view carries', () => {
     expect(saved().def).toMatchObject({ to: '@mine.test', group: 'recipient:recent' });
   });
 
+  it('sets and clears the recipients left out, and counts that as an unsaved change', () => {
+    render(<ViewEditor view={{ ...VIEW, def: { query: 'x' } }} onClose={() => {}} showPreview={false} />);
+    fireEvent.change(screen.getByLabelText('views.filter.notRecipient'), { target: { value: ' @mine.test, @other.test ' } });
+    expect(useUnsavedStore.getState().guard).not.toBeNull();
+    submit();
+    expect(saved().def.excludeTo).toBe('@mine.test, @other.test');
+    cleanup();
+    useViewStoreMock.getState().saveView.mockClear();
+    render(<ViewEditor view={{ ...VIEW, def: { excludeTo: '@mine.test' } }} onClose={() => {}} showPreview={false} />);
+    fireEvent.change(screen.getByTestId('view-not-recipient'), { target: { value: '' } });
+    submit();
+    expect(saved().def.excludeTo).toBeNull();
+  });
+
   it('clears a recipient', () => {
     render(<ViewEditor view={{ ...VIEW, def: { to: '@mine.test' } }} onClose={() => {}} showPreview={false} />);
     fireEvent.change(screen.getByTestId('view-recipient'), { target: { value: '' } });
@@ -129,6 +143,6 @@ describe('the sender rules a view carries', () => {
   it('writes no rule keys into a view that never had any', () => {
     render(<ViewEditor view={{ ...VIEW, def: { query: 'x' } }} onClose={() => {}} showPreview={false} />);
     submit();
-    for (const key of ['senders', 'excludeSenders', 'excludeRecipients', 'excludeMessages']) expect(saved().def).not.toHaveProperty(key);
+    for (const key of ['excludeTo', 'senders', 'excludeSenders', 'excludeRecipients', 'excludeMessages']) expect(saved().def).not.toHaveProperty(key);
   });
 });

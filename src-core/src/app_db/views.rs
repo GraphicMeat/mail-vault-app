@@ -37,6 +37,10 @@ pub struct ViewDef {
     pub subject: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
+    /// Leaves out what `to` with the same text finds, so the two views split
+    /// the mail between them. Either may name several, with commas between.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exclude_to: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub exclude_terms: Vec<String>,
     /// Only mail from these: a whole address (`billing@servico.lt`) or a

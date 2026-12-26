@@ -50,7 +50,7 @@ const TERM_PAGE = 20;
 /// it. The time range is four keys and one control, so one line.
 const CHANGE_LABELS = {
   name: 'views.name', icon: 'views.icon', query: 'views.filter.query', sender: 'views.filter.sender',
-  subject: 'compose.subject', to: 'views.filter.recipient', excludeTerms: 'views.filter.query',
+  subject: 'compose.subject', to: 'views.filter.recipient', excludeTo: 'views.filter.notRecipient', excludeTerms: 'views.filter.query',
   unread: 'views.filter.unread', starred: 'views.filter.starred', answered: 'views.filter.answered',
   hasAttachments: 'views.filter.attachments', toMe: 'views.filter.toMe', notFromMe: 'views.filter.notFromMe',
   accounts: 'views.filter.accounts', range: 'views.filter.within', withinDays: 'views.filter.within',
@@ -308,6 +308,7 @@ export function ViewEditorView({
   const [queryInput, setQueryInput] = useState('');
   const [subject, setSubject] = useState(def.subject);
   const [to, setTo] = useState(def.to || '');
+  const [excludeTo, setExcludeTo] = useState(def.excludeTo || '');
   const [excludedTerms, setExcludedTerms] = useState(def.excludeTerms || []);
   const searchRules = [
     ...(subject ? [[`subject:${subject}`, () => setSubject(null)]] : []),
@@ -379,6 +380,7 @@ export function ViewEditorView({
     ...def,
     ...(def.subject && { subject }),
     ...((def.to || to.trim()) && { to: to.trim() || null }),
+    ...((def.excludeTo || excludeTo.trim()) && { excludeTo: excludeTo.trim() || null }),
     ...(def.excludeTerms && { excludeTerms: excludedTerms }),
     accounts: chosenAccounts,
     query: serializeQuery(addTyped(groups, queryInput)),
@@ -543,7 +545,11 @@ export function ViewEditorView({
     <div className="view-choice-field">
       <label htmlFor="view-recipient">{t('views.filter.recipient')}</label>
       <input id="view-recipient" type="text" data-testid="view-recipient" value={to} className={privateInputClass} placeholder={t('views.recipient.placeholder')}
-        autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={event => setTo(event.target.value)} />
+        aria-describedby="view-recipient-hint" autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={event => setTo(event.target.value)} />
+      <label htmlFor="view-not-recipient">{t('views.filter.notRecipient')}</label>
+      <input id="view-not-recipient" type="text" data-testid="view-not-recipient" value={excludeTo} className={privateInputClass} placeholder={t('views.recipient.placeholder')}
+        aria-describedby="view-recipient-hint" autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={event => setExcludeTo(event.target.value)} />
+      <p id="view-recipient-hint" className="view-query-hint">{t('views.recipient.hint')}</p>
     </div>
 
     {(allowedSenders.length > 0 || blockedSenders.length > 0 || blockedRecipients.length > 0 || keptOut.length > 0) && <div className="view-choice-field" data-testid="view-sender-rules">
