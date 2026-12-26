@@ -558,29 +558,12 @@ async function run(device, section) {
         },
       );
       await sw(56, device === 'desktop' ? 'Trackpad swipe' : 'Swipe on messages', 'trackpadSwipeEnabled');
-      if (device === 'desktop') {
-        await desktop(62, 'Disabled daily tips in the demo inbox.', async () => {
-          await toggle('Daily tips');
-          return 'tipMessages';
-        });
-      } else {
-        await check(62, 'Enabled, disabled and restored the first mobile inbox lesson.', async () => {
-          const tip = f.getByTestId('mobile-daily-tip');
-          assert.equal(await tip.count(), 0);
-          await toggle('Daily tips');
-          await tip.waitFor({ state: 'attached' });
-          assert.match(await tip.innerText(), /Choose your inbox preview/);
-          await toggle('Daily tips');
-          await tip.waitFor({ state: 'detached' });
-          await toggle('Daily tips');
-          return async (saved) => {
-            assert.equal(saved.mobileLearning.enabled, true);
-            assert.equal(saved.tipMessages, true);
-            await tip.waitFor({ state: 'attached' });
-            assert(await role('switch', 'Daily tips').isChecked());
-          };
-        });
-      }
+      await check(62, 'Switched the daily tips off and on again.', async () => {
+        await toggle('Daily tips');
+        assert.equal((await read()).tipMessages, false);
+        await toggle('Daily tips');
+        return 'tipMessages';
+      });
       await check(
         49,
         'Cleared recent searches and checked that the saved history became empty.',

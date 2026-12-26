@@ -21,7 +21,6 @@ export const PREF_DEFAULTS = Object.freeze({
   afterDeleteSelect: 'next',
   swipeLeftAction: 'delete',
   swipeRightAction: 'toggleRead',
-  mobileLessonState: '',
   previewTextRecognition: false,
   mailChime: 'Glass',
   sendDelay: 0,

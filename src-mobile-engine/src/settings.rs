@@ -134,7 +134,6 @@ pub(crate) const PREFS: &[(&str, Kind, &str)] = &[
     // Swiping left shows the trailing action (delete), swiping right the leading one (read).
     ("swipeLeftAction", Kind::OneOf(SWIPES), "\"delete\""),
     ("swipeRightAction", Kind::OneOf(SWIPES), "\"toggleRead\""),
-    ("mobileLessonState", Kind::Text(512), "\"\""),
     ("previewTextRecognition", Kind::Bool, "false"),
     ("mailChime", Kind::OneOf(&["Glass", "Ping", "Pop", "Purr", "Tink", "none"]), "\"Glass\""),
     // Seconds a sent message waits with Undo; 0 sends at once. Within the free schedule limit.

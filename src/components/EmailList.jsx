@@ -1,5 +1,4 @@
 import { ListHeaderActions, ListToolbar, ListEditBar } from '../ui/mail/ListActions';
-import { MobileInboxTip } from '../ui/mail/MobileLearning.jsx';
 import { DeskStorage, ActiveFilters, useListFilters } from '../ui/mail/ListTools.jsx';
 import { useShownMail, listCount } from '../ui/mail/VisibleMail.js';
 import { DateSelection } from '../ui/mail/DateSelection.jsx';
@@ -711,8 +710,6 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
       <div className="relative flex-1 min-h-0 flex flex-col">
       {/* Due follow-up reminders sit above the list, never in it. */}
       <FollowUpPinnedRows hidden={searchActive} />
-      {import.meta.env.ARIA_PHONE && !searchActive && !showSearch && !activeViewId && !isExplorer &&
-       !editingList && !selectedEmailIds.size && ['UNIFIED','INBOX'].includes(activeMailbox) && <MobileInboxTip />}
       {/* So do MailVault's own notes about Premium; the daily tips sit in the list below, unless it
           has no time order to place them in. */}
       <LifecyclePinnedRows hidden={searchActive || isExplorer} tips={pinTips} />

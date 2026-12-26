@@ -43,6 +43,10 @@
 // 'keep' (Keep in bubble with a sample dock), 'groups' (account groups over a copy of the person's,
 // kept for real on request), 'safety' (made-up emails with the reader's warning signs), 'network'
 // (the person's own network map).
+//
+// `phone`: false for a lesson about what only a computer has (a reading pane, backups, keys,
+// text inside PDFs), or what the phone's copy of the entry has instead. Its words are the
+// same keys, over which the phone has its own `mobile.tips.*` (i18n/index.js).
 import tip01 from '../assets/tips/tip-01-archive-vault.webp';
 import tip01Still from '../assets/tips/tip-01-archive-vault-still.png';
 import tip02 from '../assets/tips/tip-02-folders.webp';
@@ -100,7 +104,7 @@ import quizDoneStill from '../assets/tips/quiz-done-still.png';
 import { APP_ICON_NAMES } from '../utils/appIconOptions';
 
 // `art` is an animated WebP; `still` its first frame, shown under reduced motion (TipArt).
-export const TIPS = Object.freeze([
+const LESSONS = [
   { n: 1, id: 'archive-vault', art: tip01, still: tip01Still, titleKey: 'tips.t1.title', ready: true },
   {
     n: 2, id: 'folders', art: tip02, still: tip02Still, titleKey: 'tips.t2.title', teaserKey: 'tips.t2.teaser', ready: true,
@@ -115,7 +119,7 @@ export const TIPS = Object.freeze([
     }],
   },
   {
-    n: 3, id: 'reading-pane', art: tip03, still: tip03Still, titleKey: 'tips.t3.title', teaserKey: 'tips.t3.teaser', ready: true,
+    n: 3, id: 'reading-pane', phone: false, art: tip03, still: tip03Still, titleKey: 'tips.t3.title', teaserKey: 'tips.t3.teaser', ready: true,
     introKey: 'tips.t3.intro', settingsAt: { tab: 'appearance', section: 'window', labelKey: 'workspace.readingPane' },
     groups: [{
       setting: 'layoutMode',
@@ -303,7 +307,7 @@ export const TIPS = Object.freeze([
     // needs its hour picker and the backup folder a native folder grant: both stay in Settings.
     // First what a backup is, a link back to tip 1 (where mail lives), and for a free user a gentle
     // line about Premium, which the schedule needs.
-    n: 12, id: 'backups', art: tip12, still: tip12Still, titleKey: 'tips.t12.title', teaserKey: 'tips.t12.teaser', ready: true,
+    n: 12, id: 'backups', phone: false, art: tip12, still: tip12Still, titleKey: 'tips.t12.title', teaserKey: 'tips.t12.teaser', ready: true,
     whatKey: 'tips.t12.what', introKey: 'tips.t12.intro', remind: { n: 1, labelKey: 'tips.t12.remind' },
     premiumNudgeKey: 'tips.t12.premiumNudge', settingsAt: { tab: 'backup', section: 'schedule', labelKey: 'settings.backup.schedule.automaticBackup' },
     premium: { plansKey: 'tips.t12.plansIntro', pendingKey: 'tips.t12.pending', pendingSetting: 'pendingBackupSchedule' },
@@ -321,7 +325,7 @@ export const TIPS = Object.freeze([
     // Delete, Undo, Deleted emails (Settings > Storage) and the vault; Put back on server for an only
     // copy. Outlook accounts recover into the vault only (the daemon refuses Recover to server).
     // What opens after a delete is Settings' choice, its three plain ones (Settings has the unread ones too).
-    n: 13, id: 'after-delete', art: tip13, still: tip13Still, titleKey: 'tips.t13.title', teaserKey: 'tips.t13.teaser', ready: true,
+    n: 13, id: 'after-delete', phone: { points: [{ titleKey: 'tips.t13.undoTitle', textKey: 'tips.t13.undoText' }, { titleKey: 'tips.t13.deletedTitle', textKey: 'tips.t13.deletedText' }, { titleKey: 'tips.t13.vaultTitle', textKey: 'tips.t13.vaultText' }], noteKey: null }, art: tip13, still: tip13Still, titleKey: 'tips.t13.title', teaserKey: 'tips.t13.teaser', ready: true,
     whatKey: 'tips.t13.what', points: [{ titleKey: 'tips.t13.undoTitle', textKey: 'tips.t13.undoText' }, { titleKey: 'tips.t13.deletedTitle', textKey: 'tips.t13.deletedText' }, { titleKey: 'tips.t13.putBackTitle', textKey: 'tips.t13.putBackText' }, { titleKey: 'tips.t13.vaultTitle', textKey: 'tips.t13.vaultText' }], noteKey: 'tips.t13.outlook',
     remind: { n: 1, labelKey: 'tips.t12.remind' }, introKey: 'tips.t13.intro', settingsAt: { tab: 'mail-preferences', section: 'behavior', labelKey: 'settings.behavior.whenAnEmailIsDeleted' }, tabs: true,
     groups: [
@@ -347,7 +351,7 @@ export const TIPS = Object.freeze([
   },
   {
     // The keys as bound now (a changed one too); Off turns every shortcut off, the ⌘ ones too.
-    n: 14, id: 'keyboard-shortcuts', art: tip14, still: tip14Still, titleKey: 'tips.t14.title', teaserKey: 'tips.t14.teaser', ready: true,
+    n: 14, id: 'keyboard-shortcuts', phone: false, art: tip14, still: tip14Still, titleKey: 'tips.t14.title', teaserKey: 'tips.t14.teaser', ready: true,
     whatKey: 'tips.t14.what', introKey: 'tips.t14.intro', extraKey: 'tips.t14.extra', settingsAt: { tab: 'mail-preferences', section: 'shortcuts', labelKey: 'settings.shortcuts.enableKeyboardShortcuts' },
     keys: ['nextEmail', 'prevEmail', 'reply', 'replyAll', 'forward', 'archive', 'delete', 'toggleStar', 'compose', 'focusSearch',
       'toggleSelect', 'goToInbox', 'undo', 'openSettings', 'togglePrivacyMode', 'showShortcuts'],
@@ -393,7 +397,7 @@ export const TIPS = Object.freeze([
     // Both work only with Premium (useSearchIndexConfig) but keep a free user's choice, as Settings
     // does: on by default, so they start by themselves once Premium is active. Image text is a Mac's
     // only and needs attachment search on.
-    n: 17, id: 'attachment-search', art: tip17, still: tip17Still, titleKey: 'tips.t17.title', teaserKey: 'tips.t17.teaser', ready: true,
+    n: 17, id: 'attachment-search', phone: false, art: tip17, still: tip17Still, titleKey: 'tips.t17.title', teaserKey: 'tips.t17.teaser', ready: true,
     whatKey: 'tips.t17.what', points: [{ titleKey: 'tips.t17.foundTitle', textKey: 'tips.t17.foundText' }, { titleKey: 'tips.t17.buildsTitle', textKey: 'tips.t17.buildsText' }], premiumNudgeKey: 'tips.t17.premiumNudge',
     introKey: 'tips.t17.intro', settingsAt: { tab: 'storage', section: 'search-index', labelKey: 'settings.searchIndex.attachments' },
     premium: { plansKey: 'tips.t17.plansIntro', pendingKey: 'tips.t17.pending', pendingSetting: 'searchIndexAttachments' },
@@ -537,7 +541,12 @@ export const TIPS = Object.freeze([
     whatKey: 'tips.t25.what', sample: 'network', points: [{ titleKey: 'tips.t25.purposeTitle', textKey: 'tips.t25.purposeText' }, { titleKey: 'tips.t25.whereTitle', textKey: 'tips.t25.whereText' }, { titleKey: 'tips.t25.trackersTitle', textKey: 'tips.t25.trackersText' }, { titleKey: 'tips.t25.staysTitle', textKey: 'tips.t25.staysText' }],
     actions: [{ kind: 'settings', labelKey: 'tips.t25.show', at: { tab: 'network-activity' } }, { kind: 'done', labelKey: 'tips.t1.gotIt' }],
   },
-]);
+];
+
+// The phone's lessons are these too, numbered as it delivers them.
+export const TIPS = Object.freeze(import.meta.env.ARIA_PHONE
+  ? LESSONS.filter(tip => tip.phone !== false).map((tip, i) => ({ ...tip, ...tip.phone, n: i + 1 }))
+  : LESSONS);
 
 /** The quiz's art: its first screen and its summary. */
 export const QUIZ_ART = Object.freeze({

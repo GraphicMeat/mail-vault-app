@@ -132,3 +132,22 @@ html[data-phone-preview][data-controls='aria'] [data-testid='lifecycle-message']
     grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
   }
 }
+
+/* The lessons' row in the inbox, at the size of the mail rows around it (phone.css, .ios-mail). */
+html[data-shell='mobile'] [data-lifecycle-row] {
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 0 5px !important;
+  & .row-gutter { align-items: center; padding: 0; }
+  & .row-gutter-slot:empty { display: none; }
+  & .flex-1.min-w-0:has([data-testid='lifecycle-list-subject']) > div {
+    min-height: 1.5625rem;
+    & > span { font-size: 1.1875rem; line-height: 1.5625rem; }
+    & > .ml-auto { font-size: 1rem; }
+    & > [data-testid='lifecycle-list-subject'] { font-size: 1.0625rem; }
+  }
+  & [data-testid='lifecycle-row-actions'] { visibility: visible; position: static; transform: none; translate: none; background: none; }
+}
+/* Nothing points with a mouse here. */
+html[data-shell='mobile'] [data-testid='lifecycle-message'] :is(.tip-try-pointer, .tip-pointer-hint) { display: none; }
+html[data-shell='mobile'] [data-testid='lesson-groups'] .review-swatches { width: 100%; }

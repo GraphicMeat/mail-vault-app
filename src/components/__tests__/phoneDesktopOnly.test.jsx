@@ -115,24 +115,19 @@ describe('Storage on the phone', () => {
   });
 });
 
-describe('Lessons and daily tips on the phone', () => {
-  it('Help supports restarting mobile lessons with confirmation', async () => {
+describe('Lessons and daily tips', () => {
+  it('the phone restarts the lessons and switches the daily tips as desktop does', async () => {
     phone();
-    render(<HelpSettings onClose={() => {}} />);
+    render(<><HelpSettings onClose={() => {}} /><DailyTipsSetting /></>);
     await settle();
-    expect(screen.getAllByTestId('lesson-row')).toHaveLength(3);
+    expect(screen.getAllByTestId('lesson-row').length).toBeGreaterThan(3);
     fireEvent.click(screen.getByTestId('lessons-restart'));
     fireEvent.click(screen.getByTestId('lessons-restart-yes'));
-    expect(screen.getByTestId('lessons-restart-done')).toBeTruthy();
-    expect(useSettingsStore.getState().mobileLearning).toMatchObject({ enabled: true, completed: [] });
-  });
-
-  it('the daily tips switch changes the mobile lesson preference', () => {
-    phone();
-    render(<DailyTipsSetting />);
-    const enabled = !!useSettingsStore.getState().mobileLearning?.enabled;
+    expect(await screen.findByTestId('lessons-restart-done')).toBeTruthy();
+    expect(useSettingsStore.getState()).toMatchObject({ tipMessages: true, tipsDone: false });
+    expect(useSettingsStore.getState().tipsStartedAt).toBeLessThan(Date.now());
     fireEvent.click(screen.getByTestId('tips-setting-toggle'));
-    expect(useSettingsStore.getState().mobileLearning.enabled).toBe(!enabled);
+    expect(useSettingsStore.getState().tipMessages).toBe(false);
   });
 
   it('desktop keeps the lessons and the switch', async () => {

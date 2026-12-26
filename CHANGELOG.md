@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- New: the onboarding lessons are on the phone. They come one a day as mail from MailVault in your inbox, with the setup quiz, as on the computer: 21 lessons, worded for touch, in all nine languages. Settings > Help & Support opens any of them or starts them again. They replace the small lesson card above the list.
 - Changed: backup of a very large mailbox needs far fewer downloads. An email that Gmail shows under several labels is downloaded once and copied to its other folders. After the first run MailVault asks the server only for what changed, and lists a folder whole again once a week.
 - Changed: a backup that was interrupted goes on at once with the emails it still lacks, while it looks for new ones. The newest emails come first, and emails over 1 MB wait until the smaller ones are saved.
 - New: backup compares the size of every saved email with the size on the server, in the vault and in the backup folder, and replaces a copy that is damaged. A compared email is looked at again after 30 days.

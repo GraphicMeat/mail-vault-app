@@ -181,13 +181,13 @@ export const TIP_SETTINGS = {
     write: (value) => settings().setNotificationEnabled(value === 'on'),
     reset: () => settings().setNotificationEnabled(fresh().notificationSettings.enabled),
   },
-  // Only a Mac names a sound (NotificationSettings), and only with notifications on.
+  // Only a Mac and the phone play a named sound (NotificationSettings), and only with notifications on.
   notificationSound: {
     read: (s) => normalizeNotificationSound(s.notificationSettings?.sound),
     write: (value) => settings().setNotificationSound(value),
     reset: () => settings().setNotificationSound(fresh().notificationSettings.sound),
     refusal: (_value, ctx) => (ctx.notifications ? null : 'tips.t10.soundNeedsOn'),
-    available: (ctx) => ctx.isMac,
+    available: (ctx) => ctx.isMac || !!import.meta.env.ARIA_PHONE,
   },
   emailListStyle: { ...plain('emailListStyle', 'setEmailListStyle'), refusal: emailViewOnly },
   listDensity: { ...plain('listDensity', 'setListDensity'), refusal: emailViewOnly },

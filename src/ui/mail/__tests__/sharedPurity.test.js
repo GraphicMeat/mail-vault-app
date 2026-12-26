@@ -10,7 +10,6 @@ const ALLOWED = {
   'Reader.jsx': 'a dozen exports read selection and archive state; threading it through ThreadView, EmailViewer, DuoBar and DeleteConfirmModal is a redesign',
   'DuoBar.jsx': 'owns selection resolution, moves, folder lists and delete routing, and mounts Reader pieces that read the store',
   'ListTools.jsx': 'previews filter counts with deriveDisplayRows over eight stores (views, hide, tags, auto tags, snoozes, settings)',
-  'MobileLearning.jsx': 'every component reads and writes lesson progress itself, and its four mounts (DailyTipsSetting, LessonsCard, Splash, EmailList) pass no props',
   'MobileImport.jsx': 'phone-only bridge with no desktop twin: the import runs in the phone store, then reloads the phone workspace and settings',
 };
 const STORE = /(from\s+|import\()\s*['"](\.\.\/)+(stores\/|mobile\/store['"/.]|preview\/(workspace|storage)['"/.])/;

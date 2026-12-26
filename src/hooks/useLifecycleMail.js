@@ -10,7 +10,7 @@ export const FOCUS_GAP_MS = 10 * 60 * 1000;
  * Keeps the lifecycle messages current: asks the daemon when the app starts,
  * when billing, the billing sign-in, onboarding, the on/off switch or the tips
  * (on, started, done) change (those decide the messages), and when the window
- * regains focus after a while. Opening a real
+ * regains focus (the phone app: comes back to the screen) after a while. Opening a real
  * email closes an open message, so the reader never shows both.
  */
 export function useLifecycleMail() {
@@ -28,11 +28,16 @@ export function useLifecycleMail() {
 
   useEffect(() => {
     const onFocus = () => {
+      if (document.hidden) return;
       const { lastSyncAt, sync } = useLifecycleStore.getState();
       if (Date.now() - lastSyncAt >= FOCUS_GAP_MS) sync();
     };
     window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
   }, []);
 
   useEffect(() => {

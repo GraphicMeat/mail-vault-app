@@ -25,7 +25,7 @@ fn a_free_phone_is_nudged_four_days_after_the_tour_once() {
     assert_eq!(rows(&e), json!([]));
     e.set_premium_clock_for_tests(Some(T0 + 4 * DAY));
     let due = rows(&e);
-    assert_eq!(due, json!([{ "id": "free-nudge", "kind": "free-nudge", "atMs": T0 + 4 * DAY, "seen": false }]));
+    assert_eq!(due, json!([{ "id": "free-nudge", "kind": "free-nudge", "atMs": T0 + 4 * DAY, "seen": false, "dismissed": false }]));
 
     assert_eq!(e.rpc("mobile.lifecycle.markSeen", json!({ "id": "free-nudge" })).unwrap(), json!({ "ok": true }));
     assert_eq!(rows(&e)[0]["seen"], true);
@@ -48,4 +48,53 @@ fn junk_ids_are_ignored() {
     let e = Engine::open(tmp.path(), &tmp.path().join("cache"), Arc::new(MemorySecrets::default())).unwrap();
     assert_eq!(e.rpc("mobile.lifecycle.markSeen", json!({ "id": 5 })).unwrap(), json!({ "ok": true }));
     assert_eq!(e.rpc("mobile.lifecycle.dismiss", Value::Null).unwrap(), json!({ "ok": true }));
+}
+
+/// The lessons' facts as the page sends them (lifecycleStore `lifecycleState`).
+fn lessons(on: bool, started: i64) -> Value {
+    json!({ "state": { "tips": on, "tipsStartedAt": started, "tipsReady": 3 } })
+}
+
+#[test]
+fn a_lesson_a_day_from_the_day_after_the_first_account() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = Engine::open(tmp.path(), &tmp.path().join("cache"), Arc::new(MemorySecrets::default())).unwrap();
+    let ids = |on: bool| -> Vec<String> {
+        let rows = e.rpc("mobile.lifecycle.sync", lessons(on, T0)).unwrap()["rows"].clone();
+        rows.as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap().to_owned()).collect()
+    };
+    e.set_premium_clock_for_tests(Some(T0));
+    assert!(ids(true).is_empty());
+    e.set_premium_clock_for_tests(Some(T0 + DAY));
+    assert_eq!(ids(true), ["tip:1"]);
+    e.set_premium_clock_for_tests(Some(T0 + 2 * DAY));
+    assert_eq!(ids(true), ["tip:2", "tip:1"]);
+    // Stopped: the delivered ones leave and none comes.
+    e.set_premium_clock_for_tests(Some(T0 + 3 * DAY));
+    assert!(ids(false).is_empty());
+
+    // One picked in Settings arrives now, and stays with the daily ones stopped.
+    let picked = e.rpc("mobile.lifecycle.deliverTip", json!({ "n": 3, "state": lessons(false, T0)["state"] })).unwrap();
+    assert_eq!(picked["id"], "tip:3");
+    assert_eq!(picked["rows"][0]["picked"], true);
+    assert_eq!(ids(false), ["tip:3"]);
+    let none = e.rpc("mobile.lifecycle.deliverTip", json!({ "n": 4, "state": lessons(true, T0)["state"] })).unwrap();
+    assert_eq!(none["id"], Value::Null);
+
+    // "Start the lessons again": lesson 1 comes at once.
+    assert_eq!(e.rpc("mobile.lifecycle.resetTips", json!({})).unwrap(), json!({ "ok": true, "removed": 3 }));
+    let again = e.rpc("mobile.lifecycle.sync", lessons(true, T0 + 2 * DAY)).unwrap();
+    assert_eq!(again["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(again["rows"][0]["id"], "tip:1");
+}
+
+#[test]
+fn the_page_cannot_claim_premium_or_the_tour_with_its_lessons() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = Engine::open(tmp.path(), &tmp.path().join("cache"), Arc::new(MemorySecrets::default())).unwrap();
+    let state = json!({ "state": { "onboardingComplete": true, "billingNotes": true } });
+    e.set_premium_clock_for_tests(Some(T0));
+    e.rpc("mobile.lifecycle.sync", state.clone()).unwrap();
+    e.set_premium_clock_for_tests(Some(T0 + 5 * DAY));
+    assert_eq!(e.rpc("mobile.lifecycle.sync", state).unwrap()["rows"], json!([]), "the tour is the engine's to know");
 }

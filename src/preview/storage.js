@@ -74,21 +74,6 @@ async function readAccounts(){
   return out;
 }
 
-// A damaged or older lesson record must never stop the phone from opening.
-function readLessons(value) {
-  const initial = { enabled: false, completed: [], skipDay: null };
-  if (!value) return initial;
-  try {
-    const { enabled, completed, skipDay } = JSON.parse(value);
-    if (!Array.isArray(completed)) return initial;
-    return {
-      enabled: enabled === true,
-      completed: [...new Set(completed.filter(id => ['preview', 'swipe', 'thread'].includes(id)))],
-      skipDay: typeof skipDay === 'string' ? skipDay : null,
-    };
-  } catch { return initial; }
-}
-
 // Private history lives only in mobile.db. Skip unsafe or oversized entries
 // before writing so one pasted query cannot prevent other preferences saving.
 // Keep the history bounds aligned with settings.rs and the shared store.
@@ -145,7 +130,6 @@ export async function hydratePhone() {
   const pref=key=>prefs[key]??PREF_DEFAULTS[key];
   settings.aiSettings={enabled:!!pref('aiEnabled'),provider:'endpoint',endpointUrl:pref('aiEndpointUrl'),endpointModel:pref('aiEndpointModel'),
     skipPreview:!!pref('aiSkipPreview'),endpointConsented:!!ai?.reviewed};
-  settings.mobileLearning = readLessons(pref('mobileLessonState'));
   settings.notificationSettings={
     enabled:values.notifications==='on',
     showPreview:values.notificationPreview!==false,
@@ -156,7 +140,7 @@ export async function hydratePhone() {
   if(values.language)settings.language=values.language;
   const theme={};
   for(const key of Object.keys(PREF_DEFAULTS)){
-    if(key in prefs && !['mobileLessonState', 'mailChime'].includes(key))(themeFields.includes(key)?theme:settings)[key]=prefs[key];
+    if(key in prefs && key!=='mailChime')(themeFields.includes(key)?theme:settings)[key]=prefs[key];
   }
   Object.assign(settings, searchPrefs(prefs));
   for(const key of SHARED_SETTINGS)if(prefs.sharedSettings&&key in prefs.sharedSettings)settings[key]=prefs.sharedSettings[key];
@@ -196,7 +180,6 @@ function enginePrefs(name,state){
   });
   const ai=state.aiSettings||{};
   return {...state,
-    ...(state.mobileLearning && {mobileLessonState:JSON.stringify(state.mobileLearning)}),
     ...(state.notificationSettings?.sound && {mailChime:state.notificationSettings.sound}),
     accountGroups:{list,members:state.accountGroups||{}},
     ...(state.emailTemplates && {templates:state.emailTemplates.map(({name,body})=>({name,body}))}),

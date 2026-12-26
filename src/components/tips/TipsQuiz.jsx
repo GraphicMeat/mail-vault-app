@@ -25,7 +25,7 @@ const FROM = {
 };
 
 /**
- * The six questions, in order: `read` is the answer the settings give now
+ * The six questions, in order (the phone, with one pane, is not asked about the reading pane): `read` is the answer the settings give now
  * (preselected), `apply` sets an answer, `watch` the values that answer
  * changes (to list what the quiz changed), `preview` the tips' own sample of
  * an answer (TipPreview's `kind`, for `setting`; `value`: the sample's value
@@ -114,7 +114,7 @@ const QUESTIONS = [
     watch: ['notifications'],
     preview: { kind: 'notification', setting: 'notifications' },
   },
-];
+].filter((question) => question.id !== 'reading' || !import.meta.env.ARIA_PHONE);
 
 const SETTING_KEYS = ['sidebarFolders', 'quickActions', 'threadMode', 'swipeLeftAction', 'swipeRightAction', 'layoutMode', 'markAsReadMode', 'markAsReadDelay'];
 
@@ -193,7 +193,7 @@ const QUIZ_ROW = { id: 'quiz', kind: 'quiz', atMs: null };
 const FOOTER = 'mt-8 pt-4 border-t border-mail-border flex justify-between gap-2';
 
 /**
- * "Set it all up now": the customization tips as six questions, an email in
+ * "Set it all up now": the customization tips as a few questions, an email in
  * the reader (NoteChrome, like a lesson) rather than a dialog. One question a
  * step: the quiz art, the progress, the question, its answers as cards, and
  * under them the tips' own full-size sample of the answer pointed at or

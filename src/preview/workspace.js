@@ -632,6 +632,9 @@ export async function connectPhone(){
   window.addEventListener('aria-phone-error',e=>fail(new Error(e.detail)));
   await phone.getState().init();
   await reloadAccounts();
+  // Accounts from before the lessons came to the phone: dated a day back, so the first is due now.
+  // Adding an account starts them itself (App's accountAdded), and a start already set stays.
+  if(current().accounts.length)settings.getState().noteAccountAdded(Date.now()-24*60*60*1000);
   const views=useViewStore.getState();
   void views.loadViews().then(()=>views.refreshCounts()).catch(fail);
   settings.subscribe((next,prev)=>{

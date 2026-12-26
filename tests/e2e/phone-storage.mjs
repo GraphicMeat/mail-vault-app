@@ -34,28 +34,6 @@ async function exercise(browser, url, width, height) {
   try {
     await page.goto(url);
     await page.getByTestId('email-row').first().waitFor();
-    const tip = page.getByTestId('mobile-daily-tip');
-    await tip.getByRole('button', { name: 'Choose your inbox preview' }).click();
-    await click('Two lines');
-    await page.getByText('Can you check the colors?', { exact: true }).waitFor();
-    await click('Save preview');
-    await page.waitForFunction(
-      () =>
-        window.storageTrace.prefs.listPreviewLines === 2 &&
-        JSON.parse(window.storageTrace.prefs.mobileLessonState).completed.includes('preview'),
-    );
-    await click('Next lesson');
-    await click('Star or unstar');
-    await click('Save swipe');
-    await page.waitForFunction(() => window.storageTrace.prefs.swipeLeftAction === 'star');
-    await click('Next lesson');
-    await page.locator('.mobile-practice input').first().check();
-    await page.locator('.mobile-practice input').nth(1).check();
-    await click('Archive selected samples');
-    assert.equal(await page.locator('.mobile-practice .desk-row').count(), 1);
-    await click('Done');
-    await page.waitForFunction(() => !JSON.parse(window.storageTrace.prefs.mobileLessonState).enabled);
-    await tip.waitFor({ state: 'hidden' });
     const settings = page.getByTestId('settings-page');
     const open = async () => {
       const menu = page.locator('.compact-actions [aria-haspopup="dialog"]');
@@ -86,13 +64,7 @@ async function exercise(browser, url, width, height) {
     await page.getByTestId('lessons-restart').click();
     await page.getByTestId('lessons-restart-yes').click();
     await page.getByTestId('lessons-restart-done').waitFor();
-    await page.waitForFunction(
-      () =>
-        JSON.parse(window.storageTrace.prefs.mobileLessonState).enabled &&
-        JSON.parse(window.storageTrace.prefs.mobileLessonState).completed.length === 0,
-    );
     await close();
-    await tip.waitFor();
     await nav('Mail preferences', 'Behavior');
     await click('Open Settings');
     const fallback = page.getByText('Open device settings to change your default email app.');

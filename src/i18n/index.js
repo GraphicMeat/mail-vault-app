@@ -20,6 +20,8 @@ const _interp = interpolate;
  * `reference_webkitgtk_c_locale_intl_crash` for why that distinction matters.
  */
 function _resolve(key, vars) {
+  // A lesson says tap on the phone where it says click on a computer.
+  if (import.meta.env.ARIA_PHONE && key.startsWith?.('tips.') && `mobile.${key}` in en) key = `mobile.${key}`;
   return lookup(_catalog, en, _locale, key, vars);
 }
 

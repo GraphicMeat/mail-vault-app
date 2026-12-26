@@ -72,6 +72,16 @@ describe('useLifecycleMail', () => {
     expect(api.lifecycleSync).toHaveBeenCalledTimes(1);
   });
 
+  it('does the same when the phone app comes back to the screen, which fires no window focus', async () => {
+    render(<Probe />);
+    await flush();
+    api.lifecycleSync.mockClear();
+    vi.setSystemTime(Date.now() + FOCUS_GAP_MS + 1000);
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await flush();
+    expect(api.lifecycleSync).toHaveBeenCalledTimes(1);
+  });
+
   it('closes an open message when the user opens a real email', async () => {
     useLifecycleStore.setState({ rows: [{ id: 'free-nudge', kind: 'free-nudge', atMs: 1, seen: true, dismissed: false }], openId: 'free-nudge' });
     api.lifecycleSync.mockResolvedValue({ rows: [{ id: 'free-nudge', kind: 'free-nudge', atMs: 1, seen: true, dismissed: false }] });

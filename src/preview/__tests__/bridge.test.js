@@ -77,6 +77,9 @@ const cases = [
   ['folders.status', { op: 'invalidate', accountId: 'a' }, undefined, undefined, undefined, { invalidated: true }],
   // The engine keeps every secret: the desktop's keychain read finds none and asks nothing.
   ['credentials.get', {}, undefined, undefined, undefined, { status: 'empty', credentials: {} }],
+  // The onboarding lessons: `state` is the facts lifecycle.sync sends too.
+  ['lifecycle.deliver_tip', { n: 2, state: { tips: true } }, 'mobile.lifecycle.deliverTip', { n: 2, state: { tips: true } }, { id: 'tip:2', rows: [] }, { id: 'tip:2', rows: [] }],
+  ['lifecycle.reset_tips', {}, 'mobile.lifecycle.resetTips', {}, { ok: true }, { ok: true }],
   // The people family: the engine answers the daemon's shapes; the user's own addresses are the engine's.
   ['people.contacts.search', { accountIds: ['a'], ownAddresses: ['me@x'], query: 'an', boostAccountId: null, limit: 6 }, 'mobile.people.contacts.search', { accountIds: ['a'], query: 'an', boostAccountId: null, limit: 6 }, [{ address: 'an@x' }], [{ address: 'an@x' }]],
   ['people.contacts.names', { accountIds: ['a'] }, 'mobile.people.contacts.names', { accountIds: ['a'] }, ['Ann'], ['Ann']],

@@ -5,7 +5,6 @@ import { getAccounts } from '../../stores/accountStore';
 import { SettingRow } from '../ui/SettingRow';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
 import { SettingsCard } from '../ui/SettingsForm';
-import { MobileTipsSetting } from '../../ui/mail/MobileLearning';
 
 /**
  * Settings > Mail's "Daily tips" switch. On
@@ -18,7 +17,6 @@ import { MobileTipsSetting } from '../../ui/mail/MobileLearning';
 export function DailyTipsSetting() {
   const t = useT();
   const on = useSettingsStore((s) => s.tipMessages !== false && !s.tipsDone);
-  if (import.meta.env.ARIA_PHONE) return <MobileTipsSetting />;
   const toggle = () => {
     const s = useSettingsStore.getState();
     s.setTipMessages(!on);
