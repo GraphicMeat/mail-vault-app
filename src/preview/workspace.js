@@ -1,4 +1,4 @@
-import {searchPhone} from './mobileSearch';
+import {SEARCH_LIMIT,searchPhone} from './mobileSearch';
 import { oauthSignIn, cancelOAuth } from '../mobile/oauth';
 import {useMailStore as mail} from '../stores/mailStore';
 import {useSettingsStore as settings} from '../stores/settingsStore';
@@ -509,13 +509,16 @@ function bindSearch(){
     search.setState({searchActive:true,isSearching:true,searchLive:!recordHistory,searchError:null,searchCloseMatch:null,...(recordHistory&&{searchResults:[]}),searchViewDefinition:null});
     const searchId=asking=crypto.randomUUID();
     try{
-      const result=await searchPhone({rpc,searchId,query:text,filters:f,mail:state,prefs:settings.getState(),active:()=>token===query});
-      if(token!==query)return;
-      const rows=result.rows.flatMap(row=>{
+      const show=found=>search.getState().showRows(found.flatMap(row=>{
         const account=accounts.find(a=>a.id===row.accountId);
         return account?[header(row,account,row.folder)]:[];
-      }).filter(notWaiting);
-      search.getState().showRows(rows);
+      }).filter(notWaiting));
+      const result=await searchPhone({rpc,searchId,query:text,filters:f,mail:state,prefs:settings.getState(),active:()=>token===query,
+        // Each folder's hits as they come; the search goes on.
+        onRows:found=>{show(found.slice(0,SEARCH_LIMIT));search.setState({isSearching:true})}});
+      if(token!==query)return;
+      show(result.rows);
+      const {rows}=result;
       search.setState({searchViewDefinition:result.definition,searchError:result.error,searchIndexCoverage:result.coverage,searchCloseMatch:result.closeMatch});
       if(recordHistory&&(!result.error||rows.length))settings.getState().addSearchToHistory(text);
     }catch(error){if(token===query){search.setState({isSearching:false,searchResults:[],searchError:error.message});fail(error)}}

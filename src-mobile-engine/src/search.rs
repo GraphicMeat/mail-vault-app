@@ -25,6 +25,8 @@
 
 use crate::db::{lock, Engine, EngineError, Shared};
 use crate::rpc::{parse, RpcError};
+use mailvault_core::imap::{ServerSearch, SERVER_SEARCH_LIMIT};
+use mailvault_core::sync_core::dates::civil_from_days;
 use mailvault_core::search_index::{self, db as sdb, query, reconcile::IndexDoc, text, writer, SharedConn};
 use rusqlite::{Connection, OptionalExtension};
 use serde::Deserialize;
@@ -1085,6 +1087,26 @@ struct ServerParams {
     account_id: String,
     folder: String,
     query: String,
+    #[serde(default)]
+    sender: Option<String>,
+    #[serde(default)]
+    subject: Option<String>,
+    #[serde(default)]
+    to: Option<String>,
+    #[serde(default)]
+    unread: bool,
+    #[serde(default)]
+    starred: bool,
+    #[serde(default)]
+    exclude: Vec<String>,
+    /// Seconds, both inclusive, as `mobile.search.local`'s.
+    #[serde(default)]
+    date_from: Option<i64>,
+    #[serde(default)]
+    date_to: Option<i64>,
+    /// No server has a key for it: the page narrows the rows.
+    #[serde(default, rename = "hasAttachments")]
+    _has_attachments: bool,
     /// Names the search this folder belongs to, for [`cancel`].
     #[serde(default)]
     search_id: String,
@@ -1106,10 +1128,14 @@ pub(crate) fn cancel(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     Ok(json!({ "cancelled": stops.len() }))
 }
 
-/// Most messages one server search brings back.
-const SERVER_LIMIT: usize = 50;
+/// The UTC day of `secs`, `shift` days on, as `ServerSearch` takes it.
+fn utc_day(secs: i64, shift: i64) -> String {
+    let (y, m, d) = civil_from_days(secs.div_euclid(86_400) + shift);
+    format!("{y:04}-{m:02}-{d:02}")
+}
 
-/// `mobile.search.server {accountId, folder, query, searchId?}` -> `{rows}`: asks the account's server to
+/// `mobile.search.server {accountId, folder, query, searchId?, sender?, subject?, to?, unread?,
+/// starred?, exclude?, dateFrom?, dateTo?, hasAttachments?}` -> `{rows}`: asks the account's server to
 /// search `folder` (the whole folder, not the sync window), stores the messages it names in
 /// `mobile.db` (those older than the window marked `out_of_window_ms`, see `sync::store_found`),
 /// indexes them, and answers them as list rows (the shape of `mobile.search.local`'s, newest
@@ -1118,7 +1144,22 @@ const SERVER_LIMIT: usize = 50;
 pub(crate) fn server(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: ServerParams = parse(params)?;
     let shared = engine.shared();
-    if p.query.trim().is_empty() {
+    // The server compares whole days in a zone of its own: a day wider on each side, and the page
+    // keeps the exact range.
+    let since = p.date_from.map(|s| utc_day(s, -1));
+    let before = p.date_to.map(|s| utc_day(s, 2));
+    let search = ServerSearch {
+        query: Some(&p.query),
+        from: p.sender.as_deref(),
+        to: p.to.as_deref(),
+        subject: p.subject.as_deref(),
+        since: since.as_deref(),
+        before: before.as_deref(),
+        unseen: p.unread,
+        flagged: p.starred,
+        exclude: &p.exclude,
+    };
+    if search.criteria().is_empty() {
         return Ok(json!({ "rows": [] }));
     }
     let Some(folder) = crate::sync::folder_path(shared, &p.account_id, &p.folder).map_err(internal)? else {
@@ -1131,7 +1172,7 @@ pub(crate) fn server(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     lock(&shared.search.asking).push((p.search_id.clone(), Arc::clone(&stop)));
     let found = crate::net::with_stop(Arc::clone(&stop), || {
         let mut backend = crate::backend::open(shared, &p.account_id)?;
-        let headers = backend.search(&crate::backend::FolderRow::new(&folder, validity), &p.query, SERVER_LIMIT);
+        let headers = backend.search(&crate::backend::FolderRow::new(&folder, validity), &search, SERVER_SEARCH_LIMIT);
         // Signs out.
         drop(backend);
         crate::sync::store_found(shared, &p.account_id, &folder, &headers?)

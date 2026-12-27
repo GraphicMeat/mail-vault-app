@@ -620,6 +620,33 @@ fn cancel_ends_a_server_search_already_running() {
     assert_eq!(next["rows"].as_array().unwrap().len(), 1);
 }
 
+/// The server is asked for everything the search says, so the newest hits of a common word do not
+/// push out the older ones the filters are for, and more than one page of them comes back.
+#[test]
+fn server_search_sends_the_filters_and_is_not_cut_at_fifty() {
+    let mut mails = vec![mail(1, "Invoice ąžuolas", "from the start", 400).with_flags(&["\\Flagged"])];
+    mails.extend((2..=121).map(|uid| mail(uid, &format!("Invoice {uid}"), "sent later", 100)));
+    let server = MockImap::start(Scenario::new().mailbox(mailbox("INBOX", mails)));
+    let f = setup(&server);
+    f.sync(None);
+    let ask = |extra: Value| {
+        let mut p = json!({ "accountId": f.account, "folder": "INBOX", "query": "" });
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        uids(&f.engine.rpc("mobile.search.server", p).unwrap())
+    };
+    assert_eq!(ask(json!({ "query": "invoice" })).len(), 121);
+    assert_eq!(ask(json!({ "query": "\"from the start\" && invoice" })), vec![1]);
+    assert_eq!(ask(json!({ "query": "Ąžuolas" })), vec![1]);
+    assert_eq!(ask(json!({ "query": "invoice", "subject": "ąžuolas" })), vec![1]);
+    assert_eq!(ask(json!({ "query": "invoice", "starred": true })), vec![1]);
+    assert_eq!(ask(json!({ "starred": true })), vec![1], "a filter alone");
+    assert_eq!(ask(json!({ "query": "invoice", "exclude": ["sent later"] })), vec![1]);
+    let day = |ago: i64| (now_ms() - ago * DAY) / 1000;
+    assert_eq!(ask(json!({ "query": "invoice", "dateTo": day(300) })), vec![1]);
+    assert_eq!(ask(json!({ "query": "invoice", "dateFrom": day(300) })).len(), 120);
+    assert!(ask(json!({ "hasAttachments": true })).is_empty(), "no server key for it alone");
+}
+
 /// An engine over a fresh data dir with an event log, and no account.
 fn bare() -> (tempfile::TempDir, Arc<Engine>, Arc<Events>, Arc<MemorySecrets>) {
     let tmp = tempfile::tempdir().unwrap();

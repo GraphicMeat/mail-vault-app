@@ -1,5 +1,5 @@
 import { dayStart, dayEnd } from '../utils/localDay';
-import { senderMatches, splitSenders } from '../utils/queryGroups';
+import { senderMatches } from '../utils/queryGroups';
 import { formatTag } from '../utils/searchTags';
 import { parseSearchQuery } from '../utils/searchQuery';
 import { viewDefFromRequest } from '../utils/viewDefFromSearch';
@@ -7,9 +7,9 @@ import { accountsInScope } from '../services/accountGroups';
 import { _resolveMailboxPath, flattenMailboxes } from '../stores/slices/unifiedHelpers';
 import { mailboxDescendants, SUBTREE_PREFIX } from '../services/workflows/mailboxTree';
 
-// The native index owns local filtering. The remote method accepts only
-// words, so apply header filters to its rows and keep private tags and custom
-// field values on the device.
+// Both the index and the server take the words and filters. The server's rows
+// are narrowed again here, and private tags and custom field values stay on
+// the device.
 function filtersFor(query, filters) {
   const { text, tags, fields, exclude, ...typed } = parseSearchQuery(query);
   const f = { ...filters };
@@ -37,11 +37,12 @@ function mailboxes(mail, prefs, folder) {
     const boxes = flattenMailboxes(mail.accountMailboxes[accountId]);
     const current = !folder || folder === 'current' ? mail.activeMailbox : folder;
     const paths =
-      current === 'all'
+      current === 'all' && boxes.length
         ? boxes.filter((b) => !b.noselect && !b.noSelect).map((b) => b.path)
         : current?.startsWith(SUBTREE_PREFIX)
           ? mailboxDescendants(_resolveMailboxPath(boxes, current.slice(SUBTREE_PREFIX.length)), boxes)
-          : [_resolveMailboxPath(boxes, current || 'INBOX')];
+          : // An account whose folders are not listed yet still has an inbox.
+            [_resolveMailboxPath(boxes, !current || current === 'all' ? 'INBOX' : current)];
     return Array.from(new Set(paths.filter(Boolean)), (path) => ({ accountId, folder: path }));
   });
 }
@@ -96,7 +97,7 @@ async function annotated(rpc, rows, ids, conditions) {
 
 // A bounded pool also stops issuing requests when the person dismisses or
 // replaces the query. A failed mailbox must not discard the other results.
-export async function searchPhone({ rpc, query, filters, mail, prefs, active, searchId }) {
+export async function searchPhone({ rpc, query, filters, mail, prefs, active, searchId, onRows }) {
   const plan = filtersFor(query, filters);
   const { criteria, location } = plan;
   const tasks = mailboxes(mail, prefs, plan.folder);
@@ -143,24 +144,22 @@ export async function searchPhone({ rpc, query, filters, mail, prefs, active, se
         tagIds,
         fields[0] || [],
       );
-  // The server takes one text at a time: several senders are asked for one by one.
-  const words = [criteria.query || criteria.subject, criteria.sender, criteria.to].filter(Boolean).slice(0, 1)
-    .flatMap((word) => (word === criteria.sender ? splitSenders(word).map((name) => name.split('&&')[0].trim()) : word));
+  // No server has a key for attachments, tags or fields alone.
+  const askable = ['query', 'sender', 'subject', 'to', 'starred', 'unread', 'dateFrom', 'dateTo'].some((key) => criteria[key])
+    || criteria.exclude.length > 0;
   const premium = (await rpc('mobile.premium.status', {}).catch(() => null))?.premium === true;
   const count = premium ? Math.min(5, Math.max(1, Math.floor(prefs.searchMailboxConcurrency || 3))) : 1;
   const rows = new Map();
   let errors = 0,
     sources = 0;
+  const newest = () => [...rows.values()].sort((a, b) => b.dateMs - a.dateMs);
   async function collect(target, server) {
     let found = [];
     if (server) {
-      // No endpoint for a remote filter-only search. Keep this explicit.
-      for (const word of words) {
-        if (!active()) return;
-        const response = await rpc('mobile.search.server', { ...target, query: word, searchId });
-        found.push(...response.rows.filter((row) => matches(row, criteria)));
-      }
-      if (!words.length) return;
+      if (!askable) return;
+      const response = await rpc('mobile.search.server', { ...target, ...criteria, searchId });
+      // Graph has no key for some filters, and no server for attachments.
+      found = response.rows.filter((row) => matches(row, criteria));
     } else {
       const query = [criteria.query, ...plan.tags.map((name) => formatTag('tag', name))].join(' ').trim();
       let cursor;
@@ -180,26 +179,27 @@ export async function searchPhone({ rpc, query, filters, mail, prefs, active, se
     }
     const kept = await annotated(rpc, found, server ? tagIds : [], fieldSets.get(target.accountId) || []);
     for (const row of kept) rows.set(JSON.stringify([row.accountId, row.folder, row.uid]), row);
+    if (kept.length && active()) onRows?.(newest());
     sources++;
   }
-  async function worker(queue, lanes) {
+  async function worker(queue, server) {
+    if (server ? location === 'local' : location === 'server') return;
     while (active() && queue.length) {
-      const target = queue.shift();
-      for (const server of lanes) {
-        if (!active() || (server ? location === 'local' : location === 'server')) continue;
-        try {
-          await collect(target, server);
-        } catch {
-          errors++;
-        }
+      try {
+        await collect(queue.shift(), server);
+      } catch {
+        errors++;
       }
     }
   }
-  const readAll = (lanes) => {
-    const queue = [...tasks];
-    return Promise.all(Array.from({ length: Math.min(count, queue.length) }, () => worker(queue, lanes)));
+  // The phone's own index first, every folder of it: it answers at once, a server takes its time.
+  const readAll = async () => {
+    for (const server of [false, true]) {
+      const queue = [...tasks];
+      await Promise.all(Array.from({ length: Math.min(count, queue.length) }, () => worker(queue, server)));
+    }
   };
-  await readAll([false, true]);
+  await readAll();
   // Nothing as typed: the closest words the index holds, as desktop's daemon does.
   let closeMatch = null;
   if (!rows.size && active() && location !== 'server' && (criteria.query || criteria.sender)) {
@@ -213,20 +213,21 @@ export async function searchPhone({ rpc, query, filters, mail, prefs, active, se
     if (near) {
       const typed = { query: criteria.query, sender: criteria.sender };
       Object.assign(criteria, { query: near.query, sender: near.sender || undefined });
-      await readAll([false]);
+      // The phone holds only recent mail: the server is asked for them too.
+      await readAll();
       if (rows.size) closeMatch = near;
       else Object.assign(criteria, typed);
     }
   }
   const error =
-    location === 'server' && !words.length
+    location === 'server' && !askable
       ? 'mobile.search.serverWords'
       : errors
         ? sources
           ? 'mobile.search.partial'
           : 'search.allSourcesFailed'
         : null;
-  const sorted = [...rows.values()].sort((a, b) => b.dateMs - a.dateMs);
+  const sorted = newest();
   // `matched` is what was read, a floor once a folder was cut at the limit.
   const coverage = sorted.length > SEARCH_LIMIT ? { matched: sorted.length, shown: SEARCH_LIMIT } : null;
   return { rows: sorted.slice(0, SEARCH_LIMIT), error, definition: define(), coverage, closeMatch };

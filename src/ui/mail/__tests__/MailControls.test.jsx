@@ -347,11 +347,11 @@ it('shows the folder selected by the query operator even when the mailbox is Inb
 
 it('opens the current scope and applies a new source as it is picked', async () => {
   render(<SearchBar />);
-  fireEvent.click(screen.getByRole('button', { name: /Inbox/i }));
+  fireEvent.click(screen.getByRole('button', { name: /All folders/i }));
   const sheet = within(screen.getByRole('dialog'));
   fireEvent.click(sheet.getByRole('button', { name: 'Server' }));
   expect(useSearchStore.getState().searchFilters.location).toBe('server');
-  expect(screen.getByRole('button', { name: /Inbox.*Server/i })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /All folders.*Server/i })).toBeTruthy();
 });
 
 it('applies a list filter before selecting by date and excludes filtered siblings', () => {

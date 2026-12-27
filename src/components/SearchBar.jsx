@@ -271,7 +271,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
 
     // Track filter usage
     for (const name of splitSenders(searchFilters.sender)) addFilterUsage('sender', name);
-    if (searchFilters.folder && searchFilters.folder !== 'current') {
+    if (searchFilters.folder && searchFilters.folder !== 'all') {
       addFilterUsage('folder', searchFilters.folder);
     }
     if (searchFilters.dateFrom || searchFilters.dateTo) {
@@ -453,7 +453,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
   const canSave = hasResults && shown > 0 && !isSearching &&
     (queryFrom(tags, draft) === searchQuery || (!tags.length && draft === searchQuery));
   const changed = searchFilters.sender || searchFilters.dateFrom || searchFilters.dateTo || searchFilters.hasAttachments
-    || searchFilters.starred || searchFilters.folder !== 'current' || searchFilters.location !== 'all';
+    || searchFilters.starred || searchFilters.folder !== 'all' || searchFilters.location !== 'all';
 
   // Above the recent searches in the box's list.
   const popularFiltersSection = (

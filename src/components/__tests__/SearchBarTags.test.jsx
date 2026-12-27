@@ -492,6 +492,7 @@ describe('suggestions from the index', () => {
     harness.mailState.unifiedFolder = 'INBOX';
     render(<SearchBar />);
     fireEvent.focus(input());
+    act(() => useSearchStore.getState().setSearchFilters({ folder: 'current' }));
     type('an');
     await waitFor(() => expect(harness.suggest).toHaveBeenCalled());
     expect(harness.suggest.mock.calls.at(-1)[0].mailboxes).toEqual(['INBOX']);

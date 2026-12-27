@@ -4,7 +4,7 @@ use crate::state::DaemonState;
 use futures::{stream, Stream, StreamExt};
 use mailvault_core::search_index::{
     self as core_search,
-    query::{sender_groups, SearchHit, SearchPage, SearchRequest},
+    query::{sender_groups, word_groups, SearchHit, SearchPage, SearchRequest},
 };
 use mailvault_core::vault_eml::LightEmail;
 use mailvault_core::vault_files;
@@ -496,8 +496,8 @@ async fn run_search(state: Arc<DaemonState>, mut request: MailSearchStart, guard
     drop(guard);
 }
 
-/// Nothing matched as typed: look in the vault for the closest words it does
-/// hold and publish those rows. What was searched, once it found some.
+/// Nothing matched as typed: look for the closest words the vault does hold,
+/// there and on the server, and publish those rows. What was searched, once it found some.
 async fn search_close_words(state: &Arc<DaemonState>, request: &MailSearchStart, run: &Arc<SearchRun>) -> Option<core_search::query::CloseMatch> {
     if run.is_cancelled() {
         return None;
@@ -511,8 +511,15 @@ async fn search_close_words(state: &Arc<DaemonState>, request: &MailSearchStart,
     .await
     .ok()??;
     let request = MailSearchStart { query: close.query.clone(), sender: close.sender.clone(), ..request.clone() };
-    let report = run_local_lane(Arc::clone(state), request, Arc::clone(run), watch::channel(false).0).await;
-    (report.found > 0 && !run.is_cancelled()).then_some(close)
+    // The server too: it holds what the vault does not.
+    let server = request.location != SearchLocation::Local;
+    let (published, ready) = watch::channel(false);
+    let local = run_local_lane(Arc::clone(state), request.clone(), Arc::clone(run), published).await;
+    let mut found = local.found;
+    if server {
+        found += run_server_lane(Arc::clone(state), request, Arc::clone(run), ready).await.found;
+    }
+    (found > 0 && !run.is_cancelled()).then_some(close)
 }
 
 fn elapsed_ms(started: Instant) -> u64 {
@@ -1539,7 +1546,7 @@ fn server_read_states(state: &DaemonState, account: &str, dir: &str, uids: &[u32
 }
 
 pub(crate) fn matches_local_row(row: &LightEmail, request: &MailSearchStart) -> bool {
-    let query = request.query.trim().to_lowercase();
+    let words = word_groups(&request.query.to_lowercase());
     // The index reads the same fields (`addrs`: sender and every recipient).
     let recipients = row.to.iter().chain(&row.cc).chain(&row.bcc).flat_map(|a| [a.address.as_str(), a.name.as_deref().unwrap_or("")]);
     let haystack = [
@@ -1554,7 +1561,7 @@ pub(crate) fn matches_local_row(row: &LightEmail, request: &MailSearchStart) -> 
     .collect::<Vec<_>>()
     .join(" ")
     .to_lowercase();
-    (query.is_empty() || haystack.contains(&query))
+    (words.is_empty() || words.iter().any(|group| group.iter().all(|word| haystack.contains(word))))
         && request.sender.as_deref().map(sender_groups).filter(|groups| !groups.is_empty()).is_none_or(|groups| {
             let from = [row.from.address.to_lowercase(), row.from.name.as_deref().unwrap_or("").to_lowercase()];
             groups.iter().any(|group| group.iter().all(|name| from.iter().any(|held| held.contains(&name.to_lowercase()))))
@@ -3575,6 +3582,31 @@ mod tests {
                 assert_eq!(frames.iter().any(|f| f["closeMatch"]["query"] == "massage"), close, "{id}: {frames:?}");
                 assert_eq!(frames.iter().any(|f| f["rows"][0]["subject"] == "Massage booking"), close, "{id}: {frames:?}");
             }
+        }
+
+        /// A misspelled word: the server holds mail the vault does not.
+        #[tokio::test]
+        async fn the_closest_words_are_looked_for_on_the_server_too() {
+            plaintext();
+            let mut inbox = mock_imap::state::Mailbox::new("INBOX");
+            let raw = "From: a@example.com\r\nTo: b@example.com\r\nSubject: Report for March, quarterly\r\nMessage-ID: <far@x>\r\n\r\nx";
+            inbox.add(mock_imap::Message::new(7, raw));
+            let server = MockImap::start(Scenario::new().mailbox(inbox));
+            let (_tmp, state) = state();
+            let row = indexed_row("Report, the quarterly");
+            enable_index(&state, &[("INBOX", 1, "Report, the quarterly", &row)], &[("INBOX", 1)]);
+            let mut rx = state.events.subscribe();
+            call(&state, "mail_search_start", json!({
+                "searchId": "apart", "query": "quartelry report", "location": "all", "concurrency": 1,
+                "targets": [{
+                    "accountId": "acct", "account": account(&server), "localMailboxes": ["INBOX"],
+                    "knownMailboxes": ["INBOX"], "serverMailboxes": ["INBOX"]
+                }]
+            }))
+            .await;
+            let frames = collect_until_terminal(&mut rx, "apart").await;
+            let found = |lane: &str, uid: u32| frames.iter().any(|f| f["lane"] == lane && f["rows"][0]["uid"] == uid);
+            assert!(found("local", 1) && found("server", 7), "{frames:?}");
         }
 
         #[tokio::test]

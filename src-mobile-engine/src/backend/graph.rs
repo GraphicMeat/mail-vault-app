@@ -38,7 +38,7 @@ use crate::secrets::Credential;
 use crate::sync::{self, Fail};
 use mailvault_core::actions::policy::{delete_disposition, graph_trash_place, DeleteDisposition, FolderRole, WithoutTrash};
 use mailvault_core::graph::{AttachmentStream, GraphAttachmentInfo, GraphClient, GraphMailFolder, GraphSynced};
-use mailvault_core::imap::PartInfo;
+use mailvault_core::imap::{PartInfo, ServerSearch};
 use mailvault_core::send::classify::classify_failure;
 use mailvault_core::send::sent_policy::{sent_copy_policy, SentCopy};
 use mailvault_core::smtp::{self, OutgoingEmail};
@@ -690,15 +690,17 @@ impl Backend for GraphBackend<'_> {
     }
 
     /// Graph's `$search` over the folder (one request, no paging), each hit under its local uid.
-    fn search(&mut self, folder: &FolderRow, query: &str, limit: usize) -> Result<Vec<Header>, Fail> {
+    fn search(&mut self, folder: &FolderRow, search: &ServerSearch<'_>, limit: usize) -> Result<Vec<Header>, Fail> {
         if folder.uid_validity.is_some_and(|v| v != GENERATION) {
             return Err(Fail::Code(Code::Invalid, format!("generation of {} changed during search", folder.path)));
         }
-        if query.trim().is_empty() {
+        let query = search.graph_query();
+        // ponytail: unread or starred alone finds nothing here; ask with `$filter` if that is missed.
+        if query.is_empty() {
             return Ok(Vec::new());
         }
         let remote = remote_folder(&folder.path).to_string();
-        let found = self.call(async |c| c.search_folder(&remote, query, limit).await)?;
+        let found = self.call(async |c| c.search_folder(&remote, &query, limit).await)?;
         let mapped = self.map_listed(&folder.path, found)?;
         let mut headers: Vec<Header> = mapped.iter().map(|(uid, row)| header_of(*uid, row)).collect();
         headers.sort_by_key(|h| std::cmp::Reverse((h.internal_date.clone(), h.uid)));

@@ -387,6 +387,24 @@ pub fn boolean_groups(query: &str) -> Option<Vec<Vec<String>>> {
     )
 }
 
+/// The query as groups, however it is written: `&&` / `||` as above, else one
+/// group of its words, all of which a match holds, in any order. A quoted run
+/// (`"registru centras"`) is one phrase; an unclosed quote runs to the end.
+pub fn word_groups(query: &str) -> Vec<Vec<String>> {
+    boolean_groups(query).unwrap_or_else(|| {
+        let words: Vec<String> = query
+            .split('"')
+            .enumerate()
+            .flat_map(|(i, run)| {
+                let words: Vec<&str> = run.split_whitespace().collect();
+                if i % 2 == 1 { vec![words.join(" ")] } else { words.into_iter().map(str::to_string).collect() }
+            })
+            .filter(|word| !word.is_empty())
+            .collect();
+        if words.is_empty() { Vec::new() } else { vec![words] }
+    })
+}
+
 /// A sender filter as groups: `a && b || c`, the notation the query words use.
 /// Every name in a group must match the sender, any one group is enough.
 /// Without an operator the whole text is one name, spaces and all.
@@ -554,7 +572,9 @@ fn column_match_sql(queries: &[(&'static str, String)]) -> String {
 /// match plan the page's snippet and column probes read. Every reader of a
 /// request goes through here, so a filter means the same thing in each.
 fn where_clause(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<(String, Vec<Value>, MatchPlan), String> {
-    let groups = boolean_groups(&req.query);
+    // One word, or one phrase, stays on `plan_query`.
+    let groups = boolean_groups(&req.query)
+        .or_else(|| Some(word_groups(&req.query.to_lowercase())).filter(|groups| groups.iter().any(|words| words.len() > 1)));
     let plan = match &groups {
         // Every word is a needle, so a hit's snippet and body/attachment
         // probes see whichever group matched.
@@ -930,8 +950,7 @@ pub type SearchedFolders = (String, Option<Vec<String>>);
 
 /// The search closest to one that found nothing in `scope`: each word no
 /// message of those accounts holds anywhere becomes the nearest sender or
-/// subject word of the folders searched, and words that never stand together
-/// are looked for one by one. `None` when that is the search already made, and
+/// subject word of the folders searched. `None` when that is the search already made, and
 /// for a quoted one, which is meant as typed. Numbers, short words and CJK are
 /// left as they are.
 /// ponytail: one scan of `messages`, so only ask once the exact search came
@@ -1020,10 +1039,7 @@ pub fn close_match(conn: &rusqlite::Connection, scope: &[SearchedFolders], query
             })
             .collect()
     };
-    let mut close = fix(&query);
-    if boolean_groups(&close).is_none() {
-        close = close.split_whitespace().collect::<Vec<_>>().join(" && ");
-    }
+    let close = fix(&query);
     let close_sender = sender.as_deref().map(fix);
     if close == query && close_sender == sender {
         return Ok(None);
@@ -1546,12 +1562,11 @@ mod tests {
     }
 
     #[test]
-    fn words_that_never_stand_together_are_looked_for_one_by_one() {
+    fn words_apart_need_no_closer_words() {
         let (_tmp, db) = addressed_fixture();
-        assert!(uids(&db, req("luke", "invoice billing")).is_empty());
-        let (query, _, label) = close(&db, "luke", "invoice billing", None).unwrap();
-        assert_eq!((query.as_str(), label.as_str()), ("invoice && billing", "invoice billing"));
-        assert_eq!(uids(&db, req("luke", &query)), vec![("INBOX".to_string(), 2)]);
+        assert_eq!(uids(&db, req("luke", "invoice billing")), vec![("INBOX".to_string(), 2)]);
+        assert_eq!(close(&db, "luke", "invoice billing", None), None);
+        assert_eq!(close(&db, "luke", "invocie billing", None).unwrap().0, "invoice billing");
         assert_eq!(close(&db, "luke", "\"invoice billing\"", None), None, "a quoted phrase is meant as typed");
         assert_eq!(close(&db, "luke", "\"invocie\"", None), None, "and so is a quoted word");
     }
@@ -1561,7 +1576,7 @@ mod tests {
         let (_tmp, db) = indexed(&addressed_parse, [
             ("luke", "INBOX", 1, eml("Contact form", "Acme <hello@acme.test>", "Mon, 07 Sep 2026 10:00:00 +0000", "The signed contract")),
         ]);
-        assert_eq!(close(&db, "luke", "acme contract", None).unwrap().0, "acme && contract", "not contact");
+        assert_eq!(close(&db, "luke", "acme contract", None), None, "not contact");
     }
 
     #[test]
@@ -2043,14 +2058,20 @@ mod tests {
     }
 
     #[test]
-    fn words_typed_together_are_one_phrase_not_separate_words() {
+    fn words_match_anywhere_and_quotes_keep_a_phrase() {
         let (_t, db) = indexed(&parse, [
             ("luke", "INBOX", 1, eml("Registru centras", "Ann <ann@x.test>", "Mon, 07 Sep 2026 10:00:00 +0000", "Uzsiregistruok pas mus")),
             ("luke", "INBOX", 2, eml("Jusu uzsakymas", "Shop <shop@x.test>", "Tue, 08 Sep 2026 10:00:00 +0000", "Sutikite gauti pranesimus registruojantis, paslaugu valdymo centras")),
             ("luke", "INBOX", 3, eml("Sveiki", "Bob <bob@x.test>", "Wed, 09 Sep 2026 10:00:00 +0000", "Kreipkites i registru centras dabar")),
         ]);
-        // Uid 2 holds both words far apart: not the phrase.
-        assert_eq!(uids(&db, req("luke", "registru centras")), vec![("INBOX".into(), 3), ("INBOX".into(), 1)]);
+        let found = |q: &str| uids(&db, req("luke", q)).into_iter().map(|(_, uid)| uid).collect::<Vec<_>>();
+        // Uid 2 holds both words far apart.
+        assert_eq!(found("registru centras"), [3, 2, 1]);
+        assert_eq!(found("centras registru"), [3, 2, 1]);
+        assert_eq!(found("centras registruojantis"), [2], "any order");
+        assert_eq!(found("\"registru centras\""), [3, 1]);
+        assert!(found("\"centras registru\"").is_empty(), "a quoted phrase is meant as typed");
+        assert_eq!(found("\"registru centras\" dabar"), [3], "a phrase and a word");
     }
 
     #[test]

@@ -10,6 +10,11 @@
 - Fixed: part of an email could be hidden under Show signature when the sender had typed it inside their signature in Gmail. Only the signature folds now, and it has one Show signature button instead of two.
 - Fixed: on the phone, Reply from the message list no longer says "Could not prepare this message" over a reply that is ready to write.
 - Search uses the full width of the phone while you type. Filters, Tags, Recent and Save view sit below the field on phone and desktop. Results update as you type and highlight matches in senders and subjects. Scroll down to hide the controls and phone keyboard. Scroll back up to see the controls again.
+- Changed: a new search looks in all folders, not only the open one. Pick Current folder in Filters to narrow it.
+- Changed: words in a search match anywhere in the email, in any order: `registru centras` finds every email that holds both words. Put them in quotes to find them side by side.
+- Changed: on the phone, search results appear folder by folder while the search runs.
+- Fixed: searching on your mail server missed mail, on the phone and the computer. Quoted phrases, words joined with && or ||, and words with letters such as ą or é now find their messages. The phone brings up to 500 messages per folder instead of 50, and the server gets your sender, subject, date and other filters too, so older mail is no longer left out.
+- Changed: when nothing matches as typed, the closest words are looked for on your mail server too, not only in saved mail.
 - Changed: Cancel, or a new search, now ends the folder searches your mail server is still busy with, on the computer and the phone.
 - Fixed: with Reduce Motion on, MailVault could stop for several seconds, most of all when you opened a new message on a tablet or phone.
 - Fixed: closing a message right after minimizing it opened it again without asking what to do with the draft.
