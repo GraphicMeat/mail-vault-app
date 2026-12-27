@@ -562,7 +562,8 @@ async function run(device, section) {
         await toggle('Daily tips');
         assert.equal((await read()).tipMessages, false);
         await toggle('Daily tips');
-        return 'tipMessages';
+        assert.equal((await read()).tipMessages, true);
+        return (saved) => assert.equal(saved.tipMessages, true, 'tipMessages changed after reload');
       });
       await check(
         49,

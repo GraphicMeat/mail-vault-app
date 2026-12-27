@@ -232,6 +232,29 @@ describe('daemon-backed search lifecycle', () => {
     expect(harness.settingsState.addSearchToHistory).toHaveBeenCalledWith('invoice');
   });
 
+  it('keeps a paused draft out of recent searches when the folder changes under it', async () => {
+    useSearchStore.getState().setSearchQuery('invo');
+    await useSearchStore.getState().performSearch({ recordHistory: false });
+    await useSearchStore.getState().restartSearch();
+    progress(harness.started.at(-1), 1, { rows: [result(7, 'invoice')], terminal: 'complete' });
+    expect(harness.settingsState.addSearchToHistory).not.toHaveBeenCalled();
+  });
+
+  it('keeps the last rows on screen while typing goes on, until the next answer', async () => {
+    const first = await startSearch('invo');
+    progress(first, 1, { rows: [result(7, 'invoice')], terminal: 'complete' });
+    useSearchStore.getState().setSearchQuery('invoic');
+    await useSearchStore.getState().performSearch({ recordHistory: false });
+    expect(harness.started.at(-1).request.live).toBe(true);
+    expect(useSearchStore.getState().searchResults.map(row => row.uid)).toEqual([7]);
+    progress(harness.started.at(-1), 1, { rows: [result(8, 'invoices')] });
+    expect(useSearchStore.getState().searchResults.map(row => row.uid)).toEqual([8]);
+    progress(harness.started.at(-1), 2, { rows: [result(9, 'invoiced')], terminal: 'complete' });
+    expect(useSearchStore.getState().searchResults.map(row => row.uid).sort()).toEqual([8, 9]);
+    expect((await startSearch('invoice')).request.live).toBeUndefined();
+    expect(useSearchStore.getState().searchResults).toEqual([]);
+  });
+
   it('writes the raw query to history with its operators intact', async () => {
     const run = await startSearch('from:x has:attachment');
     expect(run.request).toMatchObject({ query: '', sender: 'x', hasAttachments: true });

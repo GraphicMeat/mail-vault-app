@@ -21,7 +21,7 @@ serde_json = "1.0"
 # Core's futures run on async-std; some of core's timeouts are tokio timers, which need a runtime
 # whose driver is running (see net::block_on).
 async-std = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "time", "net"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "net", "macros", "sync"] }
 # Attachment cache file names (the same sha2 core already builds).
 sha2 = "0.10"
 # Outgoing attachments as core's builder takes them (the same base64 core already builds).

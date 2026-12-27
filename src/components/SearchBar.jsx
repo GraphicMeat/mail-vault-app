@@ -15,7 +15,7 @@ import { flattenMailboxes } from '../stores/slices/unifiedHelpers';
 import { SUBTREE_PREFIX, mailboxDescendants } from '../services/workflows/mailboxTree';
 import { decodeImapUtf7 } from '../utils/imapUtf7';
 import { SEARCH_OPERATORS, parseSearchQuery } from '../utils/searchQuery';
-import { addTags, commitText, serializeTags, tokenizeQuery } from '../utils/searchTags';
+import { addTags, commitText, serializeTags, stillTyping, tokenizeQuery } from '../utils/searchTags';
 import { SearchTagInput } from './SearchTagInput';
 import { unifiedFolderName } from './sidebar/UnifiedFolderList';
 import { SearchFilterFields } from './SearchFilterFields';
@@ -23,7 +23,7 @@ import { formatCount } from '../utils/formatCount';
 import { useSearchSuggestions } from '../hooks/useSearchSuggestions';
 import { suggestionMailboxes } from '../services/searchTargets';
 import { accountsInScope } from '../services/accountGroups';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useIsPresent } from 'framer-motion';
 import {
   Search,
   X,
@@ -89,7 +89,7 @@ const LANE_META = {
   server: { labelKey: 'search.location.server', icon: Cloud },
 };
 
-export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, onCancel }) {
+export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, onCancel, onLiveSearch }) {
   const t = useT();
   const compact = useCompactReview();
   const pa = usePrivateAttr();
@@ -159,15 +159,25 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
   const pendingSearch = useRef(null);
   const cancelPending = () => clearTimeout(pendingSearch.current);
   useEffect(() => cancelPending, []);
+  // Leaving search drops the pause still running: its box stays mounted while it
+  // folds away, and a clear from elsewhere may find no query to change.
+  const present = useIsPresent();
+  const searchGeneration = useSearchStore(s => s.searchGeneration);
+  useEffect(() => {
+    if (!present || !useSearchStore.getState().searchSnapshot) cancelPending();
+  }, [present, searchGeneration]);
+  // A Japanese, Korean or Chinese word is searched once the input method commits it.
+  const composing = useRef(false);
   const editDraft = text => {
     setDraft(text);
     cancelPending();
     // A committed tag also empties the input, in the same render. Read the
     // resulting tags when the pause ends and never repeat an explicit run.
-    if (!SearchControls || /(?:^|\s)\/\S*$/.test(text)) return;
+    if (!SearchControls || composing.current || stillTyping(text) || /(?:^|\s)\/\S*$/.test(text)) return;
     pendingSearch.current = setTimeout(() => {
       const next = queryFrom(tagsRef.current, text);
       if (next === useSearchStore.getState().searchQuery) return;
+      onLiveSearch?.();
       setSearchQuery(next);
       performSearch({ recordHistory: false });
     }, 400);
@@ -283,6 +293,14 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
     if (query === serializeTags(tags) && query === searchQuery) return;
     setSearchQuery(query);
     setTimeout(() => performSearch(), 0);
+  };
+
+  const compose = active => event => {
+    // Android composes every word, Latin ones too.
+    if (event.target !== inputRef.current || /Android/.test(navigator.userAgent)) return;
+    composing.current = active;
+    if (active) cancelPending();
+    else editDraft(event.target.value);
   };
 
   // The keyboard leaving can restore the split view before the click lands.
@@ -562,7 +580,8 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
     </div>
   );
   return (
-    <div className={SearchControls ? 'mail-search' : 'relative'} onMouseDownCapture={keepField}>
+    <div className={SearchControls ? 'mail-search' : 'relative'} onMouseDownCapture={keepField}
+      onCompositionStart={compose(true)} onCompositionEnd={compose(false)}>
       {/* Keep the submit and filter controls aligned with the query. */}
       <form data-compact-search={compact || undefined} onSubmit={handleSearch} className="flex items-start gap-2">
         <SearchTagInput
@@ -657,7 +676,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
               searchHistory, handleHistorySelect, removeSearchFromHistory, clearSearchHistory,
               handleTagsChange, inputRef, labels }}
               onCreateTag={createTag}
-              removeFilters={patch => { setSearchFilters(patch); performSearch(); }}
+              removeFilters={patch => { setSearchFilters(patch); restartSearch(); }}
               popular={popularFilters.length > 0 && popularFiltersSection} />
             <SaveSearchAsView key={searchQuery} listFilters={listFilters} disabled={!canSave} />
           </div>

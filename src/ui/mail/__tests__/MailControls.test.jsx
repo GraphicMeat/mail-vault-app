@@ -11,6 +11,7 @@ import { useSettingsStore } from '../../../stores/settingsStore';
 import { selectionKey } from '../../../stores/slices/unifiedHelpers';
 import { useMailStore } from '../../../stores/mailStore';
 import { useViewHideStore } from '../../../stores/viewHideStore';
+import { useViewStore } from '../../../stores/viewStore';
 import { MailGrid } from '../../workspace/MailGrid';
 import { DateSelection } from '../DateSelection';
 import { viewDefFromRequest } from '../../../utils/viewDefFromSearch';
@@ -139,6 +140,67 @@ it('keeps the query editable while results arrive, and cancels pending edits whe
   await waitFor(() => expect(screen.queryByTestId('mail-search-input')).toBeNull());
   expect(useSearchStore.getState().searchQuery).toBe('');
   expect(run).toHaveBeenCalledTimes(1);
+});
+
+const pause = (ms = 500) => act(() => new Promise((done) => setTimeout(done, ms)));
+const typeInSearch = (value) => {
+  render(<EmailList />);
+  fireEvent.click(screen.getByTestId('mail-search-toggle'));
+  fireEvent.change(screen.getByTestId('mail-search-input'), { target: { value } });
+};
+
+it.each([
+  ['a clear from elsewhere', () => act(() => useSearchStore.getState().clearSearch())],
+  ['the search button', () => fireEvent.click(screen.getByTestId('mail-search-toggle'))],
+  ['a saved view', () => act(() => {
+    useSearchStore.getState().clearSearch();
+    useViewStore.setState({ activeViewId: 'v', views: [{ id: 'v', name: 'V', def: {} }] });
+    useSearchStore.getState().showRows([]);
+  })],
+])('does not run a pending search after %s', async (_, leave) => {
+  typeInSearch('invoice');
+  await pause(200);
+  leave();
+  await pause();
+  act(() => useViewStore.setState({ activeViewId: null, views: [] }));
+  expect(run).not.toHaveBeenCalled();
+  expect(useSearchStore.getState().searchQuery).toBe('');
+});
+
+it.each(['list', 'explorer'])('keeps the box open when its text is emptied (%s)', async (emailListView) => {
+  useSettingsStore.setState({ emailListView });
+  useSearchStore.setState({ performSearch: search.performSearch });
+  // In the List: a search opened elsewhere, as Settings > Unsubscribe does.
+  if (emailListView === 'list') {
+    useSearchStore.setState({ searchActive: true, searchQuery: 'invoice' });
+    render(<EmailList />);
+  } else typeInSearch('invoice');
+  await pause();
+  const field = screen.getByTestId('mail-search-input');
+  fireEvent.change(field, { target: { value: 'inv' } });
+  await pause();
+  if (emailListView === 'list') fireEvent.click(screen.getByTestId('search-tag-remove'));
+  await pause(50);
+  fireEvent.change(field, { target: { value: '' } });
+  await pause();
+  await pause(900);
+  await pause(50);
+  expect(useSearchStore.getState().searchActive).toBe(false);
+  expect(screen.getByTestId('mail-search-input')).toBe(field);
+});
+
+it('waits for the input method to commit a word before it searches', async () => {
+  render(<SearchBar />);
+  const field = screen.getByTestId('mail-search-input');
+  fireEvent.compositionStart(field);
+  fireEvent.change(field, { target: { value: 'せいき' } });
+  await pause();
+  expect(run).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: '請求' } });
+  fireEvent.compositionEnd(field);
+  await pause();
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(useSearchStore.getState().searchQuery).toBe('請求');
 });
 
 it('offers Save view only for usable results and reveals the storage counts on demand', () => {

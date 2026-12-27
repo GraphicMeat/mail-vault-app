@@ -149,6 +149,10 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
     searchGeneration: 0,
     lastSequence: 0,
     searchSnapshot: null,
+    // The run on screen came from a pause in typing: kept out of the recent searches, also when it is run again.
+    searchLive: false,
+    // The rows on screen are the last run's, kept until this one's first frame.
+    searchStale: false,
     searchFallback: null,
     searchError: null,
     // { query, sender, label } when nothing matched as typed and the rows are for the closest
@@ -195,6 +199,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
         activeSearchId: null,
         lastSequence: 0,
         searchSnapshot,
+        searchStale: false,
         searchViewDefinition: null,
         searchActive: true,
         isSearching: false,
@@ -239,7 +244,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
 
         accepted = true;
         const terminal = !!frame.terminal;
-        if (terminal && state.isSearching && state.searchSnapshot?.recordHistory !== false) {
+        if (terminal && state.isSearching && !state.searchLive) {
           historyQuery = state.searchQuery.trim();
         }
         // A lane's count and time arrive when that lane finishes: the vault's on
@@ -251,7 +256,11 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
           server: server ?? prev?.server ?? null,
         });
         return {
-          ...searchRows.addFrameRows(state, frameRows, replaceAccountId),
+          ...searchRows.addFrameRows(
+            state.searchStale ? { ...state, indexedSearchRows: {}, searchRowsOutsideIndex: [] } : state,
+            frameRows, replaceAccountId,
+          ),
+          searchStale: false,
           lastSequence: frame.sequence,
           // The vault lane's stats frame carries no folder counts; it must not
           // reset the server's "folder N of M" to 0 of 0.
@@ -288,7 +297,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
       set(state => searchRows.dropCopies(state, keys) || state);
     },
 
-    restartSearch: () => get().performSearch(),
+    restartSearch: () => get().performSearch({ recordHistory: !get().searchLive }),
 
     performSearch: async ({ recordHistory = true } = {}) => {
       const runGeneration = ++generation;
@@ -300,7 +309,6 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
       const mail = useMailStore.getState();
       const settings = useSettingsStore.getState();
       const searchSnapshot = {
-        recordHistory,
         backedUpKeys: mail.backedUpKeys,
         backedUpScopes: mail.backedUpScopes,
         backupConfigured: mail.backupConfigured,
@@ -344,12 +352,15 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
         searchViewDefinition: null,
         lastSequence: 0,
         searchSnapshot,
-        searchResults: [],
-        ...searchRows.emptyRows(),
+        searchLive: !recordHistory,
+        searchStale: hasCriteria && !recordHistory,
+        ...(hasCriteria && !recordHistory
+          ? { excludedSearchCopies: new Set() }
+          : { searchResults: [], ...searchRows.emptyRows() }),
         isSearching: hasCriteria,
         searchActive: hasCriteria,
-        // A search that ends this way ends its List too.
-        ...(hasCriteria ? {} : { searchInList: false }),
+        // A search that ends this way ends its List too, unless its box is only being retyped.
+        ...(hasCriteria || !recordHistory ? {} : { searchInList: false }),
         searchStartedAt: hasCriteria ? Date.now() : null,
         searchDurationMs: null,
         searchSearched: null,
@@ -390,6 +401,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
           location: filters.location || 'all',
           concurrency: effectiveSearchMailboxConcurrency(settings),
           targets,
+          ...(recordHistory ? {} : { live: true }),
         };
         activeId = searchId;
         set({ activeSearchId: searchId, searchViewDefinition: viewDefFromRequest(request, tagIds, fieldConditions) });
@@ -440,6 +452,7 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
           isSearching: false,
           searchProgress: null,
           searchError: error?.message || 'errors.searchFailed',
+          ...(get().searchStale ? { searchStale: false, searchResults: [], ...searchRows.emptyRows() } : {}),
         });
       }
     },
@@ -452,6 +465,8 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
         activeSearchId: null,
         lastSequence: 0,
         searchSnapshot: null,
+        searchLive: false,
+        searchStale: false,
         searchActive: false,
         searchInList: false,
         searchQuery: '',

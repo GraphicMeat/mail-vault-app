@@ -39,7 +39,7 @@ use super::{ApplyOutcome, Arrivals, Backend, BeforeWire, Change, DeletePlan, Fol
 use crate::accounts::{self, failure, load_account, map_error, AccountRow, Code, InsertError};
 use crate::actions::Kind;
 use crate::db::{lock, Engine, Shared};
-use crate::net::block_on;
+use crate::net::{block_on, block_on_until_stop};
 use crate::remote_ids;
 use crate::rpc::RpcError;
 use crate::secrets::Credential;
@@ -322,7 +322,7 @@ fn connect(shared: &Shared, account: &str, row: &AccountRow, cred: &Credential) 
     let mut waits = 0;
     loop {
         sync::not_closing(shared).map_err(CallErr::Fail)?;
-        match block_on(JmapClient::connect(&url, auth.clone(), &row.email)) {
+        match block_on_until_stop(JmapClient::connect(&url, auth.clone(), &row.email)).ok_or_else(|| CallErr::Fail(Fail::cancelled()))? {
             Ok(c) => {
                 let c = Arc::new(c);
                 store_limits(shared, account, &c).map_err(CallErr::Fail)?;
@@ -454,7 +454,7 @@ impl<'a> JmapBackend<'a> {
         loop {
             sync::not_closing(self.shared).map_err(CallErr::Fail)?;
             let client = Arc::clone(&self.client);
-            match block_on(op(&client)) {
+            match block_on_until_stop(op(&client)).ok_or_else(|| CallErr::Fail(Fail::cancelled()))? {
                 Ok(v) => return Ok(v),
                 Err(JmapError::Unauthorized) if !reconnected => {
                     reconnected = true;

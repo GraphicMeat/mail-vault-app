@@ -32,7 +32,7 @@ use super::{ApplyOutcome, Arrivals, Backend, BeforeWire, Change, DeletePlan, Fol
 use crate::accounts::{load_account, map_error, Code};
 use crate::actions::Kind;
 use crate::db::Shared;
-use crate::net::block_on;
+use crate::net::{block_on, block_on_until_stop};
 use crate::remote_ids;
 use crate::secrets::Credential;
 use crate::sync::{self, Fail};
@@ -380,7 +380,7 @@ impl<'a> GraphBackend<'a> {
         let mut waits = 0;
         loop {
             sync::not_closing(self.shared).map_err(CallErr::Fail)?;
-            let out = block_on(op(&self.client));
+            let out = block_on_until_stop(op(&self.client)).ok_or_else(|| CallErr::Fail(Fail::cancelled()))?;
             let e = match out {
                 Ok(v) => {
                     if !self.worked {
