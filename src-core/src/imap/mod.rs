@@ -2900,6 +2900,9 @@ pub struct ServerSearch<'a> {
     pub unseen: bool,
     /// Starred only: `FLAGGED`.
     pub flagged: bool,
+    /// With attachments only. JMAP and Graph are asked for it; IMAP has no key,
+    /// so there the caller narrows the rows.
+    pub has_attachments: bool,
     /// Words or phrases a match must not hold: `NOT TEXT`.
     pub exclude: &'a [String],
 }
@@ -3006,6 +3009,9 @@ impl ServerSearch<'_> {
         if self.flagged {
             conditions.push(json!({"hasKeyword": "$flagged"}));
         }
+        if self.has_attachments {
+            conditions.push(json!({"hasAttachment": true}));
+        }
         for term in self.exclude.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
             conditions.push(json!({"operator": "NOT", "conditions": [{"text": term}]}));
         }
@@ -3015,8 +3021,8 @@ impl ServerSearch<'_> {
     /// The search as Graph's `$search` on messages reads it (KQL, without the
     /// clause's own quotes). A word stays a word; a phrase, anything KQL could
     /// read as syntax, and a property's value, is a quoted phrase. Read and starred
-    /// have no KQL property: the caller narrows by them. Empty: nothing Graph
-    /// can look for (an exclusion alone finds nothing there).
+    /// have no KQL property: `GraphClient::search_folder` narrows by them.
+    /// Empty: no words, so only what a `$filter` can ask.
     pub fn graph_query(&self) -> String {
         let quoted = |value: &str| format!("\"{}\"", value.replace(['"', '\\'], " ").split_whitespace().collect::<Vec<_>>().join(" "));
         let words = |value: &String| match value.chars().all(char::is_alphanumeric) {
@@ -3044,9 +3050,15 @@ impl ServerSearch<'_> {
             }
         }
         parts.retain(|part| !part.is_empty());
-        if !parts.is_empty() {
-            parts.extend(self.exclude.iter().filter(|t| !t.trim().is_empty()).map(|t| format!("NOT {}", quoted(t))));
+        let exclude: Vec<String> = self.exclude.iter().filter(|t| !t.trim().is_empty()).map(|t| format!("NOT {}", quoted(t))).collect();
+        if self.has_attachments && !(parts.is_empty() && exclude.is_empty()) {
+            parts.push("hasattachments:true".into());
         }
+        // KQL takes no exclusion alone: every message is what to exclude from.
+        if parts.is_empty() && !exclude.is_empty() {
+            parts.push("received>=1970-01-01".into());
+        }
+        parts.extend(exclude);
         parts.join(" AND ")
     }
 }

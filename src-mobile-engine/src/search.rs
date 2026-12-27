@@ -1104,9 +1104,8 @@ struct ServerParams {
     date_from: Option<i64>,
     #[serde(default)]
     date_to: Option<i64>,
-    /// No server has a key for it: the page narrows the rows.
-    #[serde(default, rename = "hasAttachments")]
-    _has_attachments: bool,
+    #[serde(default)]
+    has_attachments: bool,
     /// Names the search this folder belongs to, for [`cancel`].
     #[serde(default)]
     search_id: String,
@@ -1157,9 +1156,11 @@ pub(crate) fn server(engine: &Engine, params: Value) -> Result<Value, RpcError> 
         before: before.as_deref(),
         unseen: p.unread,
         flagged: p.starred,
+        has_attachments: p.has_attachments,
         exclude: &p.exclude,
     };
-    if search.criteria().is_empty() {
+    // Attachments alone: JMAP and Graph can be asked, an IMAP backend answers nothing.
+    if search.criteria().is_empty() && !search.has_attachments {
         return Ok(json!({ "rows": [] }));
     }
     let Some(folder) = crate::sync::folder_path(shared, &p.account_id, &p.folder).map_err(internal)? else {

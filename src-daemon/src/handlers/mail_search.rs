@@ -74,12 +74,20 @@ impl MailSearchStart {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MailSearchTarget {
     pub account_id: String,
+    #[serde(default, deserialize_with = "account_record")]
     pub account: Option<mailvault_core::imap::ImapConfig>,
     pub local_mailboxes: Option<Vec<String>>,
     #[serde(default)]
     pub known_mailboxes: Vec<String>,
     #[serde(default)]
     pub server_mailboxes: Vec<String>,
+}
+
+/// An account as the app stores it: an Outlook one may name no IMAP server.
+fn account_record<'de, D: serde::Deserializer<'de>>(record: D) -> Result<Option<mailvault_core::imap::ImapConfig>, D::Error> {
+    Option::<Value>::deserialize(record)?
+        .map(|record| crate::credentials::config_from_record(&record).map_err(serde::de::Error::custom))
+        .transpose()
 }
 
 #[derive(Clone, Serialize)]
@@ -1179,6 +1187,10 @@ async fn run_server_lane(
     let flagged = request.starred == Some(true);
     let subject = request.subject.clone();
     let exclude = request.exclude.clone();
+    // Every folder of an Outlook account is found in one listing of them.
+    let graph_folders: Arc<HashMap<String, crate::handlers::graph::SearchFolders>> = Arc::new(
+        jobs.iter().filter(|job| job.account.uses_graph()).map(|job| (job.account_id.clone(), Default::default())).collect(),
+    );
     let mut jobs = run_bounded_jobs(jobs, request.effective_concurrency(), {
         let state = Arc::clone(&state);
         let run = Arc::clone(&run);
@@ -1191,25 +1203,42 @@ async fn run_server_lane(
             let to = to.clone();
             let subject = subject.clone();
             let exclude = exclude.clone();
+            let graph_folders = Arc::clone(&graph_folders);
             async move {
                 if run.is_cancelled() {
                     return None;
                 }
                 let account_id = job.account_id.clone();
-                // A JMAP account: `Email/query` over its session, never IMAP.
-                let result = if job.account.uses_jmap() {
-                    let search = mailvault_core::imap::ServerSearch {
-                        query: nonempty(&query),
-                        from: filters.from.as_deref(),
-                        to: to.as_deref(),
-                        subject: subject.as_deref(),
-                        since: filters.since.as_deref(),
-                        before: filters.before.as_deref(),
-                        unseen,
-                        flagged,
-                        exclude: &exclude,
-                        ..Default::default()
-                    };
+                let search = mailvault_core::imap::ServerSearch {
+                    query: nonempty(&query),
+                    from: filters.from.as_deref(),
+                    to: to.as_deref(),
+                    subject: subject.as_deref(),
+                    since: filters.since.as_deref(),
+                    before: filters.before.as_deref(),
+                    unseen,
+                    flagged,
+                    has_attachments,
+                    exclude: &exclude,
+                };
+                // An Outlook account: Graph's own search. A JMAP account:
+                // `Email/query` over its session. Neither is ever IMAP.
+                let result = if let Some(folders) = graph_folders.get(&account_id).filter(|_| job.account.uses_graph()) {
+                    crate::handlers::graph::server_search(&state, &job.account, &account_id, &job.mailbox, &search, folders)
+                        .await
+                        .and_then(|(found, exists, identity)| {
+                            let (emails, ids): (Vec<_>, Vec<_>) = found.into_iter().map(|(header, id)| { let uid = header.uid; (header, (uid, id)) }).unzip();
+                            let ids: HashMap<u32, String> = ids.into_iter().collect();
+                            let mut rows = server_rows(emails, &account_id, &job.mailbox, has_attachments)?;
+                            for row in &mut rows {
+                                row["_nativeIdentity"] = json!(identity);
+                                // What the app opens and changes an Outlook message by.
+                                row["_graphId"] = json!(row["uid"].as_u64().and_then(|uid| ids.get(&(uid as u32))));
+                            }
+                            mailvault_core::row_identity::stamp_all(&mut rows, &account_id, &job.mailbox, Some(&identity));
+                            Ok((rows, u64::from(exists)))
+                        })
+                } else if job.account.uses_jmap() {
                     crate::handlers::jmap_bridge::server_search(&state, &job.account, &account_id, &job.mailbox, &search)
                         .await
                         .map_err(|error| format!("Failed to search emails: {error}"))
@@ -1311,7 +1340,7 @@ async fn run_server_lane(
 }
 
 /// One server lane folder's matches as the rows the search screen lists,
-/// IMAP or JMAP alike: each labelled with its account and folder, as server
+/// IMAP, JMAP or Outlook alike: each labelled with its account and folder, as server
 /// rows, without the ones the attachment filter leaves out.
 fn server_rows(
     emails: Vec<mailvault_core::imap::EmailHeader>,
@@ -1346,6 +1375,7 @@ fn server_failure(account_id: &str, mailbox: &str, error: &str) -> SearchFailure
     let code = if [
         "authentication",
         "e_jmap_auth",
+        "failed (401)",
         "login failed",
         "invalid credentials",
         "password missing",
@@ -1357,7 +1387,7 @@ fn server_failure(account_id: &str, mailbox: &str, error: &str) -> SearchFailure
     {
         "credentials"
     } else if mailvault_core::imap::pool::is_retryable_connect_error(error)
-        || ["failed to connect", "connection refused", "timed out", "e_jmap_transport", "e_jmap_rate"]
+        || ["failed to connect", "connection refused", "timed out", "e_jmap_transport", "e_jmap_rate", "request failed", "failed (429"]
             .iter()
             .any(|needle| lowered.contains(needle))
     {
@@ -3333,6 +3363,9 @@ mod tests {
                     "credentials",
                 ),
                 ("SELECT Archive failed: NO [NONEXISTENT]", "mailbox"),
+                ("Graph search failed (401) expired", "credentials"),
+                ("Graph search failed (429:retry_after=9) ", "connection"),
+                ("Graph search request failed: dns error", "connection"),
             ];
             for (error, code) in cases {
                 let failure = server_failure("acct", "Archive", error);
@@ -3385,6 +3418,60 @@ mod tests {
                 server.connection_count() >= 2,
                 "the dead socket should be replaced"
             );
+        }
+
+        /// Outlook answers through Graph: the folders are listed once, each hit
+        /// gets the uid its ledger files it under and carries its Graph id.
+        #[tokio::test]
+        async fn server_lane_searches_an_outlook_account() {
+            let message = |id: &str, subject: &str, read: bool, flagged: bool| json!({
+                "id": id, "subject": subject, "receivedDateTime": "2020-01-01T00:00:00Z", "isRead": read,
+                "hasAttachments": false, "internetMessageId": format!("<{id}@x>"),
+                "flag": {"flagStatus": if flagged { "flagged" } else { "notFlagged" }}
+            });
+            let folder = |id: &str, name: &str, total: u32| json!({"id": id, "displayName": name, "totalItemCount": total, "unreadItemCount": 0});
+            let page = |messages: Vec<Value>| (200, json!({"value": messages}).to_string());
+            let _graph = crate::handlers::graph::test_graph_mock_with(vec![
+                (200, json!({"value": [folder("f-in", "Posteingang", 40), folder("f-old", "Old", 2)]}).to_string()),
+                (200, json!({"responses": [{"id": "inbox", "status": 200, "body": {"id": "f-in"}}]}).to_string()),
+                (429, "slow down".into()),
+                page(vec![message("g1", "Invoice one", false, true), message("g2", "Invoice two", true, true)]),
+                page(vec![message("g3", "Invoice three", false, true)]),
+            ]);
+            let (_tmp, state) = state();
+            state.seed_accounts_for_test(&["acct"]);
+            std::fs::write(
+                state.app_dir.join("frontend-settings.json"),
+                json!({"mailvault-settings": {"state": {"graphFolderKeysAdopted": {"acct": true}, "graphFolderKeysAdoptedFromListing": {"acct": true}}}}).to_string(),
+            )
+            .unwrap();
+            let mut rx = state.events.subscribe();
+            let started = call(&state, "mail_search_start", json!({
+                "searchId": "outlook", "query": "invoice", "unread": true, "starred": true, "location": "server", "concurrency": 1,
+                "targets": [{
+                    "accountId": "acct",
+                    // As stored: no IMAP server.
+                    "account": {"email": "me@outlook.test", "authType": "oauth2", "oauth2Transport": "graph", "oauth2AccessToken": "tok"},
+                    "localMailboxes": [], "knownMailboxes": ["INBOX", "Old"], "serverMailboxes": ["INBOX", "Old"]
+                }]
+            })).await;
+            assert_eq!(started.result.unwrap()["started"], true);
+            let frames = collect_until_terminal(&mut rx, "outlook").await;
+            let terminal = frames.last().unwrap();
+            assert_eq!((&terminal["terminal"], &terminal["failures"]), (&json!("complete"), &json!([])));
+            assert_eq!(terminal["serverSearched"], 42);
+            let rows: Vec<&Value> = frames.iter().flat_map(|f| f["rows"].as_array().into_iter().flatten()).collect();
+            let seen: Vec<_> = rows.iter().map(|r| (r["_mailbox"].as_str().unwrap(), r["_graphId"].as_str().unwrap(), r["uid"].as_u64().unwrap())).collect();
+            assert_eq!(seen, [("INBOX", "g1", 1), ("Old", "g3", 1)], "read ones are left out");
+            assert_eq!(rows[0]["flags"], json!(["\\Flagged"]));
+            assert_eq!(rows[0]["source"], "server-search");
+            let ledger = mailvault_core::graph_ledger::load(
+                &mailvault_core::header_cache::sidecar_dir(&state.data_dir, "acct", "INBOX").join(mailvault_core::graph_ledger::LEDGER_FILE),
+            ).unwrap();
+            assert_eq!(ledger.get(&1).map(String::as_str), Some("g1"));
+            let asked: Vec<String> = crate::handlers::graph::test_graph_requests().into_iter().map(|r| r.path).collect();
+            assert_eq!(asked.iter().filter(|p| p.contains("$search=")).count(), 3, "{asked:?}");
+            assert_eq!(asked.len(), 5, "one folder listing: {asked:?}");
         }
 
         /// `subject:` and `is:starred` reach the server as SUBJECT and FLAGGED.

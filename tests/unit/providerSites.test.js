@@ -23,7 +23,6 @@ const ALLOWED = {
   'src/services/export/bodyResolver.js': IMAP_PATH,
   'src/services/graphConfig.js': 'Defines isGraphAccount itself',
   'src/services/nativeSyncContext.js': 'Graph adoption applies only to Graph; JMAP readiness remains with the native JMAP path',
-  'src/services/searchTargets.js': IMAP_PATH,
   'src/services/workflows/activateAccount.js': IMAP_PATH,
   'src/services/workflows/adoptGraphFolderKeys.js': IMAP_PATH,
   'src/services/workflows/folderOps.js': IMAP_PATH,

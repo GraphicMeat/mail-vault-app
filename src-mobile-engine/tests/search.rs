@@ -793,6 +793,22 @@ fn server_search_imap_graph_jmap_returns_rows_the_viewer_can_open() {
         secrets.set(account, &Credential::from_tokens(&refresh, &access, expires).to_secret()).unwrap();
         old_message_comes_back_through_the_server(tmp.path(), &engine, &events, account, "ledgerword");
         assert!(g.count("$search") >= 1, "{:?}", g.requests());
+
+        // Unread or attachments with no words, and a word whose read hits fill the first pages.
+        g.add_attachment(&g.add_message("inbox", "With a file", now_ms() - 300 * DAY, "<p>x</p>"), "a.pdf", "application/pdf", vec![1], false, None);
+        for i in 0..600 {
+            g.set_read(&g.add_message("inbox", &format!("Ledger {i}"), now_ms() - 100 * DAY, "<p>x</p>"), true);
+        }
+        g.add_message("inbox", "Ledger unread", now_ms() - 250 * DAY, "<p>x</p>");
+        let ask = |extra: Value| {
+            let mut p = json!({ "accountId": account, "folder": "INBOX", "query": "" });
+            p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            let found = engine.rpc("mobile.search.server", p).unwrap();
+            found["rows"].as_array().unwrap().iter().map(|r| r["subject"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+        };
+        assert!(ask(json!({ "unread": true })).contains(&"Ledger unread".to_string()));
+        assert_eq!(ask(json!({ "hasAttachments": true })), ["With a file"]);
+        assert_eq!(ask(json!({ "query": "ledger", "unread": true })), ["Ledger unread"]);
     }
 
     // JMAP: `Email/query` with the `text` filter.

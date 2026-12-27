@@ -267,7 +267,9 @@ fn server_search_as_a_graph_query() {
         q(all),
         "invoice AND ((from:\"tom\") OR (from:\"ann lee\")) AND subject:\"march\" AND received>=2026-01-02 AND received<2026-02-03 AND NOT \"old\""
     );
-    assert_eq!(q(ServerSearch { flagged: true, unseen: true, exclude: &exclude, ..Default::default() }), "");
+    assert_eq!(q(ServerSearch { flagged: true, unseen: true, has_attachments: true, ..Default::default() }), "", "asked with $filter");
+    assert_eq!(q(ServerSearch { unseen: true, exclude: &exclude, ..Default::default() }), "received>=1970-01-01 AND NOT \"old\"");
+    assert_eq!(q(ServerSearch { query: Some("po"), has_attachments: true, ..Default::default() }), "po AND hasattachments:true");
 }
 
 /// UTF-8 cannot travel in a quoted string: such a value goes as a literal,

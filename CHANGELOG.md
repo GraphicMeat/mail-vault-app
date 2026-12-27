@@ -17,6 +17,9 @@
 - Changed: on the phone, search results appear folder by folder while the search runs.
 - Fixed: searching on your mail server missed mail, on the phone and the computer. Quoted phrases, words joined with && or ||, and words with letters such as ą or é now find their messages. The phone brings up to 500 messages per folder instead of 50, and the server gets your sender, subject, date and other filters too, so older mail is no longer left out.
 - Changed: when nothing matches as typed, the closest words are looked for on your mail server too, not only in saved mail.
+- Fixed: search on the computer now also asks Outlook and Microsoft 365 for mail. It used to look only at Outlook mail saved on the computer.
+- Fixed: on the phone, a search for only unread or starred mail, or mail with attachments, now also finds older Outlook mail on the server.
+- Fixed: an email flagged in Outlook now shows its star on the computer.
 - Changed: Cancel, or a new search, now ends the folder searches your mail server is still busy with, on the computer and the phone.
 - Fixed: with Reduce Motion on, MailVault could stop for several seconds, most of all when you opened a new message on a tablet or phone.
 - Fixed: closing a message right after minimizing it opened it again without asking what to do with the draft.
