@@ -173,18 +173,34 @@ export function quoteFoldTargets(document) {
   });
 }
 
-// Signature elements, in the script's order (each selector's matches, then
-// the next selector's), collected BEFORE any is marked. That is today's
-// shape: an element matching two selectors is listed twice and folded twice.
-// Kept on purpose; the iframe must not change. Callers set
-// `dataset.sigFolded = 'true'` per element as they fold it.
+// Signature elements, each once and outermost only, collected BEFORE any is
+// marked. Callers set `dataset.sigFolded = 'true'` per element as they fold it.
 export function signatureFoldTargets(document) {
-  var found = [];
-  for (var i = 0; i < SIGNATURE_SELECTORS.length; i++) {
-    var els = document.querySelectorAll(SIGNATURE_SELECTORS[i]);
-    for (var j = 0; j < els.length; j++) {
-      if (!els[j].dataset.sigFolded) found.push(els[j]);
-    }
-  }
-  return found;
+  var selector = SIGNATURE_SELECTORS.join(', ');
+  return [].slice.call(document.querySelectorAll(selector)).filter(function(el) {
+    return !(el.parentElement && el.parentElement.closest(selector))
+      && !el.dataset.sigFolded && !el.querySelector('[data-sig-folded]');
+  }).map(signaturePart);
+}
+
+// Gmail lets a sender type inside the signature element, so it can hold the
+// rest of the message. When text or a picture comes before the signature's
+// table, only the table and what follows fold (wrapped in a new div here).
+// ponytail: text typed into a signature with no table still folds with it;
+// nothing in the markup tells the two apart.
+function signaturePart(el) {
+  var table = el.querySelector('table');
+  if (!table) return el;
+  var document = el.ownerDocument;
+  var range = document.createRange();
+  range.setStart(el, 0);
+  range.setEndBefore(table);
+  var before = range.cloneContents();
+  if (!/[^\s\u00a0\u200b-\u200d\ufeff]/.test(before.textContent) && !before.querySelector('img')) return el;
+  range.setStartBefore(table);
+  range.setEndAfter(el.lastChild);
+  var wrap = document.createElement('div');
+  wrap.appendChild(range.extractContents());
+  el.appendChild(wrap);
+  return wrap;
 }
