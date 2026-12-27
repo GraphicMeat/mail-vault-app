@@ -9,6 +9,7 @@
 
 import { accounts, extraMessages } from './workspaceProfile.js';
 const ACCOUNT_IDS = accounts.map(a => a.id);
+import { restorePictures, shortenPictures } from '../utils/heavyData.js';
 import { prepareDemoCompose, checkDemoCompose } from './composePrep.js';
 import { buildEnrichmentMessages } from './enrichmentFixtures.js';
 
@@ -678,6 +679,12 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
           if (content?.length !== kept.length) throw new Error('Draft attachment base changed');
           return { ...attachment, content };
         }) } };
+      }
+      if (p.snapshot.keptPictures) {
+        const { keptPictures, ...snapshot } = p.snapshot;
+        const held = shortenPictures((record?.current && find(record.current.identity)?.html) || '');
+        if (keptPictures.some(name => !held.includes(name))) throw new Error('Draft picture base changed');
+        p = { ...p, snapshot: { ...snapshot, html: restorePictures(snapshot.html) } };
       }
       if (!record && p.previousIdentity) {
         record = adoptDraft(p.previousIdentity, p.draftId);

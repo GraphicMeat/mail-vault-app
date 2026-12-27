@@ -218,6 +218,16 @@ describe('complete draft revisions at the actual component boundary', () => {
     expect(Math.max(...sizes)).toBeLessThan(photo.length);
     expect(saveLocalDraft.mock.calls.at(-1)[0].payload).toMatchObject({ html: '<p>ab</p>', attachments: [{ content: photo }] });
   });
+  it('keeps a picture in the text by name, and saves a message that is only a picture', async () => {
+    const picture = `data:image/png;base64,${'A'.repeat(200 * 1024)}`;
+    render(<ComposeModal {...props} initialData={{ ...seed, body: `<p>x</p><img src="${picture}">` }} />); await tick();
+    expect(screen.getByTestId('editor-stub').value.length).toBeLessThan(200);
+    cleanup(); saveLocalDraft.mockClear();
+    render(<ComposeModal {...props} />); await tick();
+    fireEvent.change(screen.getByTestId('editor-stub'), { target: { value: '<p><img src="data:image/png;base64,AAAA"></p>' } });
+    await tick();
+    expect(saveLocalDraft).toHaveBeenCalledTimes(1);
+  });
   it('freezes account and identity while the old native save waits', async () => {
     const save = deferred(); saveLocalDraft.mockReturnValueOnce(save.promise);
     render(<ComposeModal {...props} initialData={{ ...seed, _draftMailbox: null }} />); await tick();

@@ -1,6 +1,6 @@
 import { mergeComposeSnapshot } from './composeSession';
 import { t } from '../i18n/index.js';
-import { cloneData, createBytesReceiver, sameData } from '../utils/heavyData';
+import { cloneData, createBytesReceiver, picturesIn, sameData } from '../utils/heavyData';
 
 export const composeSnapshotForTransfer = snapshot => cloneData(snapshot);
 export const isComposeMessage = (message, composeId, token) => Boolean(
@@ -73,6 +73,7 @@ export function createComposeWindowOwner({ open, emitTo, update, close, remove, 
       return reply(session, session.ready, 'initialize', {
         mode: session.mode,
         snapshot: session.snapshot,
+        pictures: picturesIn(session.snapshot),
         ...session.context,
       });
     }

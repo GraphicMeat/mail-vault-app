@@ -9,6 +9,7 @@ import { useMailStore } from '../stores/mailStore';
 import { useSettingsStore, hasPremiumAccess } from '../stores/settingsStore';
 import { findSentMailboxPath } from '../utils/sentFolder';
 import { extractInlineImages } from '../utils/inlineImages';
+import { restoreData } from '../utils/heavyData';
 import { withAttachmentBytes } from './attachmentUtils';
 import { normalizeMessageId, splitRecipients } from '../utils/emailParser';
 import { useScheduledStore } from '../stores/scheduledStore';
@@ -62,6 +63,7 @@ export async function buildOutgoingPayload({ snapshot, account, settings = {} })
   // helpers only when a queued send actually starts, or the detached-owner
   // bridge would pull the editor and TipTap into the initial App chunk.
   const { htmlToText, inlineComposeSpacing } = await import('../utils/editorHtml');
+  snapshot = restoreData(snapshot);
   const displayName = settings.displayName || account.name || account.email;
   const fromAddress = snapshot._fromAddress || account.email;
   const sendAsEmail = fromAddress !== account.email ? fromAddress : '';

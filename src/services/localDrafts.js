@@ -9,7 +9,7 @@ import { send } from './transport';
 import { getAccountCacheMailboxes } from './cacheManager';
 import { getRealAttachments, replaceCidUrls } from './attachmentUtils';
 import { splitWireHtml } from '../utils/quoteWire';
-import { HEAVY } from '../utils/heavyData';
+import { HEAVY, missingPictures, picturesIn, restorePictures } from '../utils/heavyData';
 import { t } from '../i18n/index.js';
 
 /**
@@ -56,7 +56,13 @@ const wireText = value => (Array.isArray(value) ? value.join(' ') : String(value
 
 // What the last accepted save of a draft held, so the next one names those bytes instead of sending
 // them again: 20 MB of photos would otherwise cross to the daemon after every pause in typing.
-const acceptedSave = new Map(); // draftId -> { revision, contents }
+// The copy in the vault may be the only one with a picture: it is never replaced by one without.
+function wholeHtml(html) {
+  if (missingPictures(splitWireHtml(html).body).length) throw new Error(t('compose.draftContentNotAccepted'));
+  return restorePictures(html);
+}
+
+const acceptedSave = new Map(); // draftId -> { revision, contents, pictures: names in its HTML }
 const MAX_ACCEPTED = 8; // drafts; an older one just sends its bytes whole once more
 
 function keptBytes(request) {
@@ -70,7 +76,11 @@ function keptBytes(request) {
     const { content, ...rest } = attachment;
     return { ...rest, kept: { revision: accepted.revision, index, length: content.length } };
   });
-  return kept ? { ...request, snapshot: { ...request.snapshot, attachments } } : null;
+  // Pictures in the text: the daemon finds those of the last save in its copy, by name.
+  const keptPictures = Object.keys(picturesIn(request.snapshot.html)).filter(name => accepted.pictures.includes(name));
+  if (!kept && !keptPictures.length) return null;
+  return { ...request, snapshot: { ...request.snapshot, attachments,
+    ...(keptPictures.length && { keptPictures, html: restorePictures(request.snapshot.html, keptPictures) }) } };
 }
 
 async function sendDraft(request) {
@@ -78,9 +88,10 @@ async function sendDraft(request) {
   acceptedSave.delete(request.draftId);
   // Refused for any reason (another copy is current now, an older daemon): the whole bytes decide.
   let response = light && await send('drafts.save', light).catch(() => null);
-  response ||= await send('drafts.save', request);
+  response ||= await send('drafts.save', { ...request, snapshot: { ...request.snapshot, html: wholeHtml(request.snapshot.html) } });
   if (['saved', 'unchanged'].includes(response?.disposition) && response.revision === request.revision && !response.omittedAttachments?.length) {
-    acceptedSave.set(request.draftId, { revision: request.revision, contents: request.snapshot.attachments.map(attachment => attachment.content) });
+    acceptedSave.set(request.draftId, { revision: request.revision, contents: request.snapshot.attachments.map(attachment => attachment.content),
+      pictures: Object.keys(picturesIn(request.snapshot.html)) });
     if (acceptedSave.size > MAX_ACCEPTED) acceptedSave.delete(acceptedSave.keys().next().value);
   }
   return response;
@@ -93,7 +104,7 @@ export async function saveLocalDraft({ draftId, revision, accountId, fromAddress
   }
   if (import.meta.env.ARIA_PHONE) {
     const { saveDraft } = await import('../preview/compose');
-    return saveDraft({ draftId, revision, accountId, fromAddress, snapshot });
+    return saveDraft({ draftId, revision, accountId, fromAddress, snapshot: { ...snapshot, html: wholeHtml(wireText(snapshot.html)) } });
   }
   const request = { draftId, revision, accountId, fromAddress: wireText(fromAddress), displayName: wireText(displayName),
     snapshot: { ...Object.fromEntries(snapshotFields.map(field => [field, wireText(snapshot[field])])),
@@ -140,9 +151,9 @@ async function readDraft(params) {
   return response;
 }
 
-/** The files the vault holds for a draft; none when it holds no such draft. */
-export async function readDraftAttachments(draftId) {
-  return (await readDraft({ draftId })).drafts[0]?.eml?.attachments || [];
+/** The message the vault holds for a draft: null when it holds no such draft. */
+export async function readDraftCopy(draftId) {
+  return (await readDraft({ draftId })).drafts[0]?.eml || null;
 }
 
 /** Canonical-ID discard; a tuple must first pass native legacy adoption. */

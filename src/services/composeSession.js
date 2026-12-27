@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { splitWireHtml } from '../utils/quoteWire';
-import { cloneData, HEAVY, sameData } from '../utils/heavyData';
+import { cloneData, forgetPictures, HEAVY, keepPictures, missingPictures, picturesIn, sameData, shortenData, shortenPictures } from '../utils/heavyData';
 import { safeStorage, flushSafeStorage } from '../stores/safeStorage';
 import { flushSync } from 'react-dom';
 import { t } from '../i18n/index.js';
@@ -230,7 +230,7 @@ export function mergeComposeSession(current, restored) {
 // Attachment bytes the vault already keeps in the accepted draft stay out of the session document:
 // it is written again after every pause in typing. The entry carries the draft's own location as its
 // source instead, and the bytes come back from the vault when the session loads.
-const acceptedBytes = new Map(); // draftId -> { revision, contents }, for the windows of the last save
+const acceptedBytes = new Map(); // draftId -> { revision, contents, pictures }, for the windows of the last save
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
 function noteAccepted(data, previous) {
@@ -240,9 +240,16 @@ function noteAccepted(data, previous) {
     // Bytes the daemon would have to rewrite cannot be matched to its copy later: they stay.
     const contents = (data._draftContent.payload?.attachments || []).map(({ content, source }) => (
       !source && content?.length > HEAVY && (kept?.contents.includes(content) || BASE64.test(content)) ? content : null));
-    acceptedBytes.set(data._draftId, { revision: data._draftRevision, contents });
+    acceptedBytes.set(data._draftId, { revision: data._draftRevision, contents, pictures: Object.keys(picturesIn(data._draftContent.payload?.html)) });
   } else if (kept) acceptedBytes.set(data._draftId, kept);
   return acceptedBytes.get(data._draftId)?.contents;
+}
+
+// Pictures in the text are written once beside the window, and those the vault holds not at all.
+function picturesToWrite(data) {
+  const found = picturesIn(data);
+  if (data._draftUid && data._draftMailbox && !isTerminalCompose(data)) for (const name of acceptedBytes.get(data._draftId)?.pictures || []) delete found[name];
+  return Object.keys(found).length ? { _pictures: found } : {};
 }
 
 function withoutVaultBytes(data, previous) {
@@ -262,23 +269,31 @@ function withoutVaultBytes(data, previous) {
       payload: { ...data._draftContent.payload, attachments: strip(data._draftContent.payload?.attachments, 'source') } } } : {}) };
 }
 
-const vaultAttachments = async draftId => {
-  const { readDraftAttachments } = await import('./localDrafts');
+const vaultCopy = async draftId => {
+  const { readDraftCopy } = await import('./localDrafts');
   for (let wait = 500; ; wait *= 2) {
-    try { return await readDraftAttachments(draftId); } catch (error) {
+    try { return await readDraftCopy(draftId); } catch (error) {
       // shortcut: after about 8 s the entries keep naming the vault copy they were in, good until the
       // next save of this draft replaces it. Retry for longer if a slow daemon start ever hits this.
-      if (wait > 4000) { console.warn('[composeSession] draft attachments not read back:', error); return []; }
+      if (wait > 4000) { console.warn('[composeSession] draft not read back:', error); return null; }
       await new Promise(resolve => { setTimeout(resolve, wait); });
     }
   }
 };
 
-async function withVaultBytes(window) {
-  const data = window.initialData;
+async function withVaultBytes({ _pictures, ...window }) {
+  keepPictures(_pictures);
+  // An older version wrote the bytes inside the text.
+  const data = shortenData(window.initialData);
+  window = { ...window, initialData: data };
   const lists = [data.attachments, data._draftContent?.payload?.attachments];
-  if (!lists.some(list => list?.some(attachment => attachment._vaultLength))) return window;
-  const saved = await vaultAttachments(data._draftId);
+  const stripped = lists.some(list => list?.some(attachment => attachment._vaultLength));
+  const texts = [data.body, data._draftContent?.payload?.html];
+  if (!data._draftId || !stripped && !texts.some(html => missingPictures(html).length)) return window;
+  const copy = await vaultCopy(data._draftId);
+  shortenPictures(copy?.html); // keeps its pictures, by the same names
+  if (!stripped) return window;
+  const saved = copy?.attachments || [];
   const fill = attachments => attachments?.map(attachment => {
     const { _vaultLength: length, ...rest } = attachment;
     if (!length) return attachment;
@@ -308,12 +323,14 @@ export async function loadComposeSession() {
 }
 
 export function saveComposeSession(windows) {
+  if (!windows.length) forgetPictures();
   const previous = new Map(acceptedBytes);
   acceptedBytes.clear();
   const drafts = windows
     .map(({ _awaitDraftHydration, _terminalActive, ...window }) => ({ ...window, initialData: window.snapshot || window.initialData, snapshot: undefined }))
     .filter(unfinished)
-    .map(window => ({ ...window, initialData: withoutVaultBytes(window.initialData, previous), minimized: true, detached: false, nativeLabel: undefined }));
+    .map(window => { const data = withoutVaultBytes(window.initialData, previous);
+      return { ...window, initialData: data, ...picturesToWrite(data), minimized: true, detached: false, nativeLabel: undefined }; });
   if (!drafts.length) return clearComposeSession();
   safeStorage.setItem(KEY, JSON.stringify(drafts));
 }
