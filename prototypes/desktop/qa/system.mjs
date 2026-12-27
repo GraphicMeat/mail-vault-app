@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { writeFileSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const url = process.env.URL || 'http://127.0.0.1:5197/App/';
@@ -98,15 +98,16 @@ async function run(device) {
         device,
         path,
         [...pending],
-        e.message.slice(0, 460),
+        e.message.slice(0, 3000),
         e.stack
           .split('\n')
           .filter((l) => l.includes('system.mjs'))
           .slice(-4),
       );
       log([...pending], e.message.split('\n')[0], 'failed');
-      if (process.env.DEBUG_QA)
-        await page.screenshot({ path: join(tmpdir(), 'sys-' + device + '-' + path + '.png') }).catch(() => {});
+      // Beside the results, so CI uploads it.
+      const shot = 'system-' + device + '-' + path.replace(/\W/g, '-') + '.png';
+      await page.screenshot({ path: join(dirname(output), shot), timeout: 3000 }).catch(() => {});
     }
   }
   const gate = async (ids, title) => {

@@ -235,6 +235,11 @@ html[data-shell=mobile][data-compact-workspace] #root:has([data-mail-pane]:not([
     padding-bottom: var(--phone-bottom);
     scroll-padding-bottom: var(--phone-bottom);
   }
+  /* A notice can stay until it is closed: the last attachment scrolls clear of it. */
+  & [data-mail-reader] .overflow-y-auto {
+    padding-bottom: calc(var(--phone-bottom) + var(--toast-dock-height, 0px));
+    scroll-padding-bottom: calc(var(--phone-bottom) + var(--toast-dock-height, 0px));
+  }
 }
 
 /* An open email scrolls as one on a phone: its subject, sender and actions go up with the body.

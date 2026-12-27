@@ -66,6 +66,8 @@ it('runs a phone on its side full screen, its top bar clear of the corners, and 
 it('draws the list and the open email down to the bottom edge, their scroll clearing the home bar', () => {
   // Padding a pane leaves an empty strip over the home bar; the scroll content clears it instead.
   expect(css).toMatch(/& :is\(\.mail-list, \[data-mail-reader\]\) \.overflow-y-auto, & \.explorer-scroll \{\s*padding-bottom: var\(--phone-bottom\);\s*scroll-padding-bottom: var\(--phone-bottom\)/);
+  // A notice that stays covers the last attachment unless the mail can scroll clear of it.
+  expect(css).toMatch(/& \[data-mail-reader\] \.overflow-y-auto \{\s*padding-bottom: calc\(var\(--phone-bottom\) \+ var\(--toast-dock-height, 0px\)\);/);
   expect(css).not.toMatch(/\[data-mail-reader\] \{ padding-bottom/);
   expect(css).not.toMatch(/\.mail-list > \.overflow-y-auto/);
   // Settings keeps clear of the status cluster where there is one, on its side too: its Back and Close sit there.
