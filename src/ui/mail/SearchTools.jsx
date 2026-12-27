@@ -5,6 +5,7 @@ import { joinSenders, splitSenders } from '../../utils/queryGroups';
 import { SEARCH_OPERATORS } from '../../utils/searchQuery';
 import { usePrivateAttr, usePrivateInputClass } from '../../hooks/usePrivacy';
 import { getLocale, useT } from '../../i18n';
+import { ChipLine } from './ChipLine';
 import { Sheet } from './Sheet';
 import { displayDay } from './SearchDateRange';
 import { deskText } from './translate.js';
@@ -153,16 +154,23 @@ export function SearchShortcuts({
     <div className="desk-search-shortcuts">
       {active.length > 0 && (
         <div className="desk-search-active">
-          {active.map(([label, patch], i) => (
-            <button
-              type="button"
-              key={i}
-              aria-label={deskText('Clear {label}', { label })}
-              onClick={() => removeFilters(patch)}
-            >
-              <span>{label}</span> <X size={14} />
-            </button>
-          ))}
+          <ChipLine
+            title={t('search.toolsFilters')}
+            items={active.map(([label]) => label)}
+            onRemove={(i) => removeFilters(active[i][1])}
+            onClear={() => removeFilters(Object.assign({}, ...active.map(([, patch]) => patch), sender && { sender: '' }))}
+          >
+            {active.map(([label, patch], i) => (
+              <button
+                type="button"
+                key={i}
+                aria-label={deskText('Clear {label}', { label })}
+                onClick={() => removeFilters(patch)}
+              >
+                <span>{label}</span> <X size={14} />
+              </button>
+            ))}
+          </ChipLine>
         </div>
       )}
       <div className="desk-search-links">

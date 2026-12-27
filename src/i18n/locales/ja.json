@@ -1923,6 +1923,7 @@
   "search.operators.tag": "このラベルが付いている。空白を含む名前は引用符で囲む",
   "search.operators.title": "検索演算子",
   "search.operators.to": "この名前またはアドレス宛てに送信",
+  "search.phrases": "検索語句",
   "search.recentSearches": "最近の検索",
   "search.clearSearch": "検索をクリア",
   "search.operators.slashTip": "単語の先頭で / を入力すると演算子を追加できます",

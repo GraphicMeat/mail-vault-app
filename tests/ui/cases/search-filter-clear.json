@@ -39,7 +39,7 @@
       }
     ],
     "expect": {
-      "selector": ".desk-search-active button",
+      "selector": ".desk-search-active .chip-line-fit > button",
       "state": "text",
       "value": "From: Ben"
     }
@@ -80,7 +80,7 @@
       }
     ],
     "expect": {
-      "selector": ".desk-search-active button",
+      "selector": ".desk-search-active .chip-line-fit > button",
       "state": "text",
       "value": "From: Ben"
     }

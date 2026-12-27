@@ -1923,6 +1923,7 @@
   "search.operators.tag": "Tem este marcador; coloque entre aspas um nome com espaços",
   "search.operators.title": "Operadores de busca",
   "search.operators.to": "Enviado para este nome ou endereço",
+  "search.phrases": "Termos de busca",
   "search.recentSearches": "Buscas recentes",
   "search.clearSearch": "Limpar pesquisa",
   "search.operators.slashTip": "Digite / no início de uma palavra para adicionar um operador",

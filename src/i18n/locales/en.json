@@ -1923,6 +1923,7 @@
   "search.operators.tag": "Carries this label; put a name with spaces in quotes",
   "search.operators.title": "Search operators",
   "search.operators.to": "Sent to this name or address",
+  "search.phrases": "Search phrases",
   "search.recentSearches": "Recent searches",
   "search.clearSearch": "Clear search",
   "search.operators.slashTip": "Type / at the start of a word to add an operator",

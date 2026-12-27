@@ -1923,6 +1923,7 @@
   "search.operators.tag": "Porte ce libellé ; mettez entre guillemets un nom avec des espaces",
   "search.operators.title": "Opérateurs de recherche",
   "search.operators.to": "Envoyé à ce nom ou cette adresse",
+  "search.phrases": "Termes de recherche",
   "search.recentSearches": "Recherches récentes",
   "search.clearSearch": "Effacer la recherche",
   "search.operators.slashTip": "Tapez / en début de mot pour ajouter un opérateur",

@@ -1923,6 +1923,7 @@
   "search.operators.tag": "이 레이블이 붙어 있음. 공백이 있는 이름은 따옴표로 묶기",
   "search.operators.title": "검색 연산자",
   "search.operators.to": "이 이름이나 주소로 보낸 메일",
+  "search.phrases": "검색어",
   "search.recentSearches": "최근 검색",
   "search.clearSearch": "검색 지우기",
   "search.operators.slashTip": "단어 앞에 /를 입력하면 연산자를 추가할 수 있습니다",

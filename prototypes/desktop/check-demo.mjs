@@ -163,7 +163,7 @@ async function search(device, landscape) {
   await available.last().click();
   await done();
   await summary.waitFor();
-  const range = panel.locator('.desk-search-active button');
+  const range = panel.locator('.desk-search-active .chip-line-fit > button');
   await range.waitFor();
   await open('search-filters-toggle');
   await sheet.getByText('Reset', { exact: true }).click();

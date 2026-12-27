@@ -178,6 +178,20 @@ describe('the filters\' From field', () => {
     expect(useSearchStore.getState().searchQuery).toBe('invoice');
   });
 
+  it('puts filters past one line behind a … button, whose Clear all clears them all', async () => {
+    const spy = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(80);
+    useSearchStore.setState({ searchQuery: 'invoice', searchFilters: { ...search.searchFilters, sender: 'tom || ann', starred: true, folder: 'all' } });
+    render(<SearchBar />);
+    fireEvent.click(document.querySelector('.desk-search-active [aria-haspopup=dialog]'));
+    const sheet = within(screen.getByRole('dialog', { name: 'Filters' }));
+    expect(sheet.getAllByRole('listitem').map((row) => row.textContent)).toEqual(['From: tom', 'From: ann', 'Starred']);
+    fireEvent.click(sheet.getByRole('button', { name: 'Clear all' }));
+    expect(useSearchStore.getState().searchFilters).toMatchObject({ sender: '', starred: false, folder: 'all' });
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(useSearchStore.getState().searchQuery).toBe('invoice');
+    spy.mockRestore();
+  });
+
   it('Clear all filters with nothing set runs no search', async () => {
     const sheet = openFilters();
     fireEvent.click(sheet.getByRole('button', { name: 'Clear all filters' }));

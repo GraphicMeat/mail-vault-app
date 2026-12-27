@@ -1923,6 +1923,7 @@
   "search.operators.tag": "Ha questa etichetta; metti tra virgolette un nome con spazi",
   "search.operators.title": "Operatori di ricerca",
   "search.operators.to": "Inviato a questo nome o indirizzo",
+  "search.phrases": "Termini di ricerca",
   "search.recentSearches": "Ricerche recenti",
   "search.clearSearch": "Cancella ricerca",
   "search.operators.slashTip": "Digita / all'inizio di una parola per aggiungere un operatore",
