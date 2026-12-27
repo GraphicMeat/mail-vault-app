@@ -198,7 +198,7 @@ export function SearchFilterFieldsView({ filters, onFilterChange, onSetFilters, 
         onClick={() => {
           onSetFilters({
             location: 'all',
-            folder: 'current',
+            folder: 'all',
             sender: '',
             dateFrom: null,
             dateTo: null,

@@ -1782,10 +1782,10 @@ impl GraphClient {
         Ok((rows, list.next_link))
     }
 
-    /// Up to `limit` (at most 100) messages of one folder that match `query` as Graph's own `$search`
+    /// Up to `limit` (at most 1000, all Graph answers a search with) messages of one folder that match `query` as Graph's own `$search`
     /// reads it (subject, sender, recipients and body), with the same fields as
-    /// [`GraphClient::list_since`]: the mobile engine's server-side search. The query travels as
-    /// one quoted `$search` phrase, `"` and `\` escaped. No ordering is asked (Graph refuses
+    /// [`GraphClient::list_since`]: the mobile engine's server-side search. The query (KQL,
+    /// `ServerSearch::graph_query`) travels as one quoted `$search` clause, `"` and `\` escaped. No ordering is asked (Graph refuses
     /// `$orderby` beside `$search`); the caller sorts. A failure is `failure_text`.
     pub async fn search_folder(&self, folder_id: &str, query: &str, limit: usize) -> Result<Vec<GraphSynced>, String> {
         let phrase = format!("\"{}\"", query.replace(['\r', '\n'], " ").replace('\\', "\\\\").replace('"', "\\\""));
@@ -1793,7 +1793,7 @@ impl GraphClient {
             "{}/me/mailFolders/{}/messages?$top={}&$search={}&$select={}",
             graph_base(),
             percent_encode(folder_id),
-            limit.clamp(1, 100),
+            limit.clamp(1, 1000),
             percent_encode(&phrase),
             SYNCED_SELECT
         );

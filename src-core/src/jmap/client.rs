@@ -410,8 +410,9 @@ impl JmapClient {
 
     /// Up to `limit` email ids in `mailbox_id` whose headers or body match `text` (the server's own
     /// `text` filter), newest first: the mobile engine's server-side search.
-    pub async fn search_mailbox(&self, mailbox_id: &str, text: &str, limit: usize) -> Result<Vec<String>, JmapError> {
-        let filter = json!({"inMailbox": mailbox_id, "text": text});
+    pub async fn search_mailbox(&self, mailbox_id: &str, mut conditions: Vec<Value>, limit: usize) -> Result<Vec<String>, JmapError> {
+        conditions.insert(0, json!({"inMailbox": mailbox_id}));
+        let filter = json!({"operator": "AND", "conditions": conditions});
         Ok(self.query_filtered(filter, 0, limit).await?.0)
     }
 

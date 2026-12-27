@@ -563,7 +563,7 @@ describe('daemon-backed search lifecycle', () => {
   it('clears the Starred filter with the search', async () => {
     useSearchStore.setState({ searchFilters: { ...DEFAULT_FILTERS, starred: true } });
     useSearchStore.getState().clearSearch();
-    expect(useSearchStore.getState().searchFilters).toEqual(DEFAULT_FILTERS);
+    expect(useSearchStore.getState().searchFilters).toEqual({ ...DEFAULT_FILTERS, folder: 'all' });
   });
 
   it.each([['is:unread'], ['is:starred'], ['subject:lunch'], ['to:ann@x.test'], ['-paid'], ['in:sent']])('%s alone starts a search', async (query) => {

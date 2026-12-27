@@ -106,7 +106,7 @@ function newSearchId(searchGeneration) {
 /// The Search Filters as a new search has them (and Clear puts back).
 export const DEFAULT_SEARCH_FILTERS = Object.freeze({
   location: 'all', // 'all' | 'server' | 'local'
-  folder: 'current', // 'current' | 'all' | specific folder path
+  folder: 'all', // 'current' | 'all' | specific folder path
   sender: '',
   dateFrom: null,
   dateTo: null,

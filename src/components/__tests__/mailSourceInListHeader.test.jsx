@@ -164,10 +164,12 @@ describe('the list title across accounts', () => {
       expect(title().textContent).toBe(`${t('sidebar.allInboxes')} - Gesendet`);
       cleanup();
       useSearchStore.setState({ searchActive: true, isSearching: false, searchResults: [{ uid: 1 }] });
+      useSearchStore.getState().setSearchFilters({ folder: 'current' });
       render(<SearchBar />);
       expect(screen.getByTestId('search-summary').textContent).toContain('Gesendet');
     } finally {
       useSearchStore.setState({ searchResults: [] });
+      useSearchStore.getState().setSearchFilters({ folder: 'all' });
       await setLocale('en');
     }
   });

@@ -291,8 +291,8 @@ let MOCK_ACCOUNTS = [
       // Only these search shapes are slowed/dropped, so unrelated specs using
       // yoda's otherwise-dedicated server do not pay for search race fixtures.
       slowCommandWith('SEARCH', 'TEXT "BODY"', 5000),
-      slowCommandWith('SEARCH', 'TEXT "LUKE MESSAGE', 2500),
-      dropNthCommandWith('SEARCH', 'TEXT "YODA SEARCH RETRY FIXTURE', 1),
+      slowCommandWith('SEARCH', 'TEXT "LUKE" TEXT "MESSAGE', 2500),
+      dropNthCommandWith('SEARCH', 'TEXT "YODA" TEXT "SEARCH" TEXT "RETRY" TEXT "FIXTURE', 1),
       ...unreadableBody(907, 3000),
       ...unreachableMessage(908),
       ...vanishedMessage(909),

@@ -2910,7 +2910,27 @@ fn search_quoted(value: &str) -> String {
     format!("\"{}\"", value.replace(['\r', '\n'], " ").replace('\\', "\\\\").replace('"', "\\\""))
 }
 
+/// Most messages one server search brings back per folder: what the search list
+/// shows at most (`search_index::query::DEFAULT_LIMIT`).
+pub const SERVER_SEARCH_LIMIT: usize = crate::search_index::query::DEFAULT_LIMIT;
+
+/// Any group, every value in it, as search keys: `OR a (b c)`, or `b c` for one group.
+fn any_group(key: &str, groups: &[Vec<String>]) -> Option<String> {
+    let keys = |group: &Vec<String>| group.iter().map(|value| format!("{key} {}", search_quoted(value))).collect::<Vec<_>>().join(" ");
+    if let [group] = groups {
+        return Some(keys(group));
+    }
+    let groups = groups.iter().rev().map(|group| if group.len() == 1 { keys(group) } else { format!("({})", keys(group)) });
+    groups.reduce(|rest, group| format!("OR {group} {rest}"))
+}
+
 impl ServerSearch<'_> {
+    /// The words asked for, as the index reads them (`word_groups`): any
+    /// group, every word or phrase in it.
+    pub fn text_groups(&self) -> Vec<Vec<String>> {
+        crate::search_index::query::word_groups(self.query.unwrap_or_default())
+    }
+
     /// The senders asked for: any group, every name in it (`sender_groups`).
     pub fn sender_groups(&self) -> Vec<Vec<String>> {
         self.from.map(crate::search_index::query::sender_groups).unwrap_or_default()
@@ -2920,15 +2940,8 @@ impl ServerSearch<'_> {
     pub fn criteria(&self) -> Vec<String> {
         let mut parts = Vec::new();
         let set = |value: Option<&str>| value.map(str::trim).filter(|v| !v.is_empty()).map(search_quoted);
-        if let Some(query) = set(self.query) {
-            parts.push(format!("TEXT {query}"));
-        }
-        // Any of several senders: `OR a OR b c`, each group's names ANDed.
-        let senders = self.sender_groups().into_iter().rev().map(|group| {
-            let keys: Vec<String> = group.iter().map(|name| format!("FROM {}", search_quoted(name))).collect();
-            if keys.len() == 1 { keys.concat() } else { format!("({})", keys.join(" ")) }
-        });
-        parts.extend(senders.reduce(|rest, group| format!("OR {group} {rest}")));
+        parts.extend(any_group("TEXT", &self.text_groups()));
+        parts.extend(any_group("FROM", &self.sender_groups()));
         for (key, value) in [("TO", self.to), ("SUBJECT", self.subject)] {
             if let Some(value) = set(value) {
                 parts.push(format!("{key} {value}"));
@@ -2956,6 +2969,127 @@ impl ServerSearch<'_> {
         }
         parts
     }
+
+    /// [`ServerSearch::criteria`] as `Email/query` conditions: text, from, to
+    /// and subject as JMAP's filters of those names, `since` (inclusive) and
+    /// `before` (exclusive) as `after`/`before` at UTC midnight, unread as
+    /// `notKeyword $seen`, starred as `hasKeyword $flagged`, and each excluded
+    /// term as a `NOT` text condition. Empty: nothing was asked.
+    pub fn jmap_conditions(&self) -> Vec<serde_json::Value> {
+        use serde_json::{json, Value};
+        let mut conditions: Vec<Value> = Vec::new();
+        for (key, mut groups) in [("text", self.text_groups()), ("from", self.sender_groups())] {
+            if groups.len() == 1 {
+                conditions.extend(groups.remove(0).into_iter().map(|value| json!({ key: value })));
+            } else if !groups.is_empty() {
+                let any: Vec<Value> = groups
+                    .iter()
+                    .map(|group| json!({"operator": "AND", "conditions": group.iter().map(|value| json!({ key: value })).collect::<Vec<_>>()}))
+                    .collect();
+                conditions.push(json!({"operator": "OR", "conditions": any}));
+            }
+        }
+        for (key, value) in [("to", self.to), ("subject", self.subject)] {
+            if let Some(value) = value.map(str::trim).filter(|v| !v.is_empty()) {
+                conditions.push(json!({ key: value }));
+            }
+        }
+        if let Some(after) = day_start(self.since) {
+            conditions.push(json!({"after": after}));
+        }
+        if let Some(before) = day_start(self.before) {
+            conditions.push(json!({"before": before}));
+        }
+        if self.unseen {
+            conditions.push(json!({"notKeyword": "$seen"}));
+        }
+        if self.flagged {
+            conditions.push(json!({"hasKeyword": "$flagged"}));
+        }
+        for term in self.exclude.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
+            conditions.push(json!({"operator": "NOT", "conditions": [{"text": term}]}));
+        }
+        conditions
+    }
+
+    /// The search as Graph's `$search` on messages reads it (KQL, without the
+    /// clause's own quotes). A word stays a word; a phrase, anything KQL could
+    /// read as syntax, and a property's value, is a quoted phrase. Read and starred
+    /// have no KQL property: the caller narrows by them. Empty: nothing Graph
+    /// can look for (an exclusion alone finds nothing there).
+    pub fn graph_query(&self) -> String {
+        let quoted = |value: &str| format!("\"{}\"", value.replace(['"', '\\'], " ").split_whitespace().collect::<Vec<_>>().join(" "));
+        let words = |value: &String| match value.chars().all(char::is_alphanumeric) {
+            // Capitals would read as KQL's AND, OR and NOT.
+            true => value.to_lowercase(),
+            false => quoted(value),
+        };
+        let from = |name: &String| format!("from:{}", quoted(name));
+        let any = |groups: Vec<Vec<String>>, one: &dyn Fn(&String) -> String| {
+            let groups: Vec<String> = groups.iter().map(|g| g.iter().map(one).collect::<Vec<_>>().join(" AND ")).collect();
+            match groups.len() {
+                0 | 1 => groups.concat(),
+                _ => format!("({})", groups.iter().map(|g| format!("({g})")).collect::<Vec<_>>().join(" OR ")),
+            }
+        };
+        let mut parts = vec![any(self.text_groups(), &words), any(self.sender_groups(), &from)];
+        for (key, value) in [("to", self.to), ("subject", self.subject)] {
+            if let Some(value) = value.map(str::trim).filter(|v| !v.is_empty()) {
+                parts.push(format!("{key}:{}", quoted(value)));
+            }
+        }
+        for (op, day) in [(">=", self.since), ("<", self.before)] {
+            if let Some(day) = day.and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()) {
+                parts.push(format!("received{op}{day}"));
+            }
+        }
+        parts.retain(|part| !part.is_empty());
+        if !parts.is_empty() {
+            parts.extend(self.exclude.iter().filter(|t| !t.trim().is_empty()).map(|t| format!("NOT {}", quoted(t))));
+        }
+        parts.join(" AND ")
+    }
+}
+
+/// `YYYY-MM-DD` as the UTC midnight JMAP's `after`/`before` compare against.
+fn day_start(day: Option<&str>) -> Option<String> {
+    let day = chrono::NaiveDate::parse_from_str(day?.trim(), "%Y-%m-%d").ok()?;
+    Some(format!("{}T00:00:00Z", day.format("%Y-%m-%d")))
+}
+
+/// `UID SEARCH <criteria>` as it goes on the wire: one line, or, when a value
+/// is not ASCII, a line up to each such value's literal (`{n}`), which goes out
+/// once the server asks for it. RFC 3501 allows only 7-bit characters in a
+/// quoted string, and Gmail answers BAD to a search that puts UTF-8 in one.
+fn search_lines(criteria: &str) -> Vec<String> {
+    if criteria.is_ascii() {
+        return vec![format!("UID SEARCH {criteria}")];
+    }
+    let mut lines = Vec::new();
+    let mut line = "UID SEARCH CHARSET UTF-8 ".to_string();
+    let mut rest = criteria.chars();
+    while let Some(c) = rest.next() {
+        if c != '"' {
+            line.push(c);
+            continue;
+        }
+        let mut value = String::new();
+        while let Some(c) = rest.next() {
+            match c {
+                '"' => break,
+                '\\' => value.extend(rest.next()),
+                c => value.push(c),
+            }
+        }
+        if value.is_ascii() {
+            line.push_str(&search_quoted(&value));
+        } else {
+            line.push_str(&format!("{{{}}}", value.len()));
+            lines.push(std::mem::replace(&mut line, value));
+        }
+    }
+    lines.push(line);
+    lines
 }
 
 /// Search emails using IMAP SEARCH
@@ -2978,9 +3112,10 @@ async fn uid_search_to_tag(session: &mut ImapSession, search_str: &str) -> Resul
     // a successful empty result. Read the response through its tagged OK so a
     // dropped pooled socket reaches ImapPool's existing one-time read retry.
     use imap_proto::{MailboxDatum, Response, Status};
-    let command = format!("UID SEARCH {search_str}");
+    let lines = search_lines(search_str);
+    let mut literals = lines[1..].iter();
     let id = session
-        .run_command(&command)
+        .run_command(&lines[0])
         .await
         .map_err(|e| format!("SEARCH failed: {}", e))?;
     let mut uids = Vec::new();
@@ -3009,6 +3144,14 @@ async fn uid_search_to_tag(session: &mut ImapSession, search_str: &str) -> Resul
                 }
             }
             Response::MailboxData(MailboxDatum::Search(found)) => uids.extend(found),
+            Response::Continue { .. } => {
+                if let Some(literal) = literals.next() {
+                    session
+                        .run_command_untagged(literal)
+                        .await
+                        .map_err(|e| format!("SEARCH failed: {}", e))?;
+                }
+            }
             _ => {} // keepalives and other unsolicited responses can interleave
         }
     }
@@ -3048,7 +3191,9 @@ pub async fn search_emails_bound(
 
     // A body-TEXT search on a big mailbox can keep a live server silent for
     // longer than `CMD_STALL`.
-    let uids = patient(uid_search_to_tag(session, &search_str)).await?;
+    let mut uids = patient(uid_search_to_tag(session, &search_str)).await?;
+    uids.sort_unstable();
+    uids.dedup();
 
     let total_matches = uids.len() as u32;
 
@@ -3056,21 +3201,17 @@ pub async fn search_emails_bound(
         return Ok(((Vec::new(), 0, exists), selected.uid_validity));
     }
 
-    // Limit to last 200
-    let limited: Vec<u32> = if uids.len() > 200 {
-        uids[uids.len() - 200..].to_vec()
-    } else {
-        uids
-    };
-
-    let uid_range = compress_uid_ranges(&limited);
-
-    let fetch_stream = session
-        .uid_fetch(&uid_range, HEADER_FETCH_SPEC)
-        .await
-        .map_err(|e| format!("FETCH search results failed: {}", e))?;
-
-    let fetches = collect_fetches(fetch_stream, "search_emails").await;
+    // Ascending: the newest are the last.
+    let newest = &uids[uids.len().saturating_sub(SERVER_SEARCH_LIMIT)..];
+    let mut fetches = Vec::new();
+    // 200 a command, as `fetch_headers_by_uids_bound`, for its length.
+    for chunk in newest.chunks(200) {
+        let fetch_stream = session
+            .uid_fetch(&compress_uid_ranges(chunk), HEADER_FETCH_SPEC)
+            .await
+            .map_err(|e| format!("FETCH search results failed: {}", e))?;
+        fetches.extend(collect_fetches(fetch_stream, "search_emails").await);
+    }
 
     let mut emails = Vec::new();
     for fetch in &fetches {

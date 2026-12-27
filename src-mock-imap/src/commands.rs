@@ -528,7 +528,7 @@ fn matches_criteria(msg: &Message, seq: u32, ctx: &SearchCtx, criteria: &str) ->
     // read even after one fails, so a malformed key is BAD whatever precedes it.
     let mut s = rest;
     let mut all = true;
-    while let Some(key) = next_arg(&mut s) {
+    while let Some(key) = next_key(&mut s) {
         all &= matches_one(msg, seq, ctx, &text, &key, &mut s)?;
     }
     Ok(all)
@@ -559,21 +559,32 @@ fn set_contains(set: &str, value: u32, max: u32) -> Result<bool, String> {
     Ok(hit)
 }
 
+/// The next search key: a word, or a whole `(key key)` group with its brackets.
+fn next_key(s: &mut &str) -> Option<String> {
+    match next_group(s) {
+        Some(inner) => Some(format!("({inner})")),
+        None => next_arg(s),
+    }
+}
+
 /// One search key and the arguments it takes off the front of `s`.
 fn matches_one(msg: &Message, seq: u32, ctx: &SearchCtx, text: &str, key: &str, s: &mut &str) -> Result<bool, String> {
+    if let Some(group) = key.strip_prefix('(').and_then(|k| k.strip_suffix(')')) {
+        return matches_criteria(msg, seq, ctx, group);
+    }
     Ok(match key.to_uppercase().as_str() {
         "ALL" => true,
         // `NOT <key>` negates the one key after it (RFC 3501 §6.4.4).
         "NOT" => {
-            let Some(inner) = next_arg(s) else { return Err("NOT needs a search key".into()) };
+            let Some(inner) = next_key(s) else { return Err("NOT needs a search key".into()) };
             !matches_one(msg, seq, ctx, text, &inner, s)?
         }
         // `OR <key1> <key2>`: either key (RFC 3501 §6.4.4). Both are read, so
         // their arguments are consumed whichever matches.
         "OR" => {
-            let Some(left) = next_arg(s) else { return Err("OR needs two search keys".into()) };
+            let Some(left) = next_key(s) else { return Err("OR needs two search keys".into()) };
             let a = matches_one(msg, seq, ctx, text, &left, s)?;
-            let Some(right) = next_arg(s) else { return Err("OR needs two search keys".into()) };
+            let Some(right) = next_key(s) else { return Err("OR needs two search keys".into()) };
             let b = matches_one(msg, seq, ctx, text, &right, s)?;
             a || b
         }
@@ -586,6 +597,7 @@ fn matches_one(msg: &Message, seq: u32, ctx: &SearchCtx, text: &str, key: &str, 
         }
         "UNSEEN" => !msg.has_flag("\\Seen"),
         "SEEN" => msg.has_flag("\\Seen"),
+        "FLAGGED" => msg.has_flag("\\Flagged"),
         // `UID <set>`: the message's uid is in the set (RFC 3501 §6.4.4).
         "UID" => {
             let set = next_arg(s).unwrap_or_default();

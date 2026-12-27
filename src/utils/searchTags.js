@@ -5,9 +5,8 @@ import { SEARCH_OPERATORS } from './searchQuery';
 /// contributes to that string, so the string is the tags joined by spaces and
 /// `parseSearchQuery` reads the joined tags the way it read the original.
 ///
-/// Free text is never quoted here: the local lane ignores quotes, but the
-/// server lane sends them inside `TEXT "..."`, where they would be searched
-/// for as characters. Only an operator's value is quoted, the one way the
+/// Free text is never quoted here: both lanes read quotes as marks, not as
+/// characters. Only an operator's value is quoted, the one way the
 /// operator parser takes it (`from:"Ann Lee"`), and a value never carries a
 /// quote of its own, since the parser has no escape for one.
 
