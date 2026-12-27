@@ -89,7 +89,6 @@ export async function buildSearchTargets(mail, settings, searchFilters) {
     const tree = await mailboxTreeFor(account.id, mail);
     const serverMailboxes = resolveServerScope(account, tree, mail, folder);
     const canSearchServer = searchFilters?.location !== 'local'
-      && account.oauth2Transport !== 'graph'
       && hasValidCredentials(account);
     return {
       accountId: account.id,

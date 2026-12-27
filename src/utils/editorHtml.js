@@ -1,3 +1,4 @@
+import { DOMSerializer } from '@tiptap/pm/model';
 import StarterKit from '@tiptap/starter-kit';
 import HardBreak from '@tiptap/extension-hard-break';
 import Underline from '@tiptap/extension-underline';
@@ -5,6 +6,7 @@ import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
 import Image from '@tiptap/extension-image';
 import { CODE_LOOK } from './codeLook';
+import { pictureName, shortenPictures } from './heavyData';
 import { FontFamily } from './fontFamilyMark';
 import { HtmlSignature, SIGNATURE_HTML_SELECTOR } from './htmlSignature';
 
@@ -116,6 +118,36 @@ export function padEmptyLines(html) {
     if (last === p || last.nodeName === 'BR') p.appendChild(doc.createElement('br'));
   }
   return doc.body.innerHTML;
+}
+
+const serializers = new WeakMap(); // schema -> its serializer
+function shortSerializer(schema) {
+  if (!serializers.has(schema)) {
+    const nodes = DOMSerializer.nodesFromSchema(schema);
+    const swap = (type, attribute, edit) => {
+      const write = nodes[type];
+      nodes[type] = node => {
+        const value = node.attrs[attribute];
+        const short = edit(value);
+        return write(short === value ? node : node.type.create({ ...node.attrs, [attribute]: short }));
+      };
+    };
+    swap('image', 'src', pictureName);
+    swap('htmlSignature', 'html', shortenPictures);
+    serializers.set(schema, new DOMSerializer(nodes, DOMSerializer.marksFromSchema(schema)));
+  }
+  return serializers.get(schema);
+}
+
+/**
+ * The editor's HTML as the app keeps it: empty lines padded, big pictures by name
+ * (utils/heavyData.js). Written on every key press, so their bytes are never copied.
+ */
+export function editorHtml(editor) {
+  const { doc, schema } = editor.state;
+  const box = document.implementation.createHTMLDocument('').createElement('div');
+  box.appendChild(shortSerializer(schema).serializeFragment(doc.content, { document: box.ownerDocument }));
+  return padEmptyLines(box.innerHTML);
 }
 
 const SKIP_TAGS = /^(HEAD|SCRIPT|STYLE|TEMPLATE|TITLE)$/;

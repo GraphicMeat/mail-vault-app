@@ -786,10 +786,11 @@ async fn fetch_sources(s: &Arc<DaemonState>, r: &Save) -> Fetched {
     fetched
 }
 
-/// Attachments named by their place in the draft's current copy get their bytes from it. Any doubt
-/// refuses the save, never drops a file: the window then sends the bytes whole.
+/// Attachments named by their place in the draft's current copy, and pictures named in the text, get
+/// their bytes from it. Any doubt refuses the save, never drops a file: the window then sends the bytes whole.
 fn resolve_kept(s: &Arc<DaemonState>, record: &Record, request: &mut Save) -> Result<(), String> {
-    if request.snapshot.attachments.iter().all(|a| a.kept.is_none()) {
+    let names = std::mem::take(&mut request.snapshot.kept_pictures);
+    if names.is_empty() && request.snapshot.attachments.iter().all(|a| a.kept.is_none()) {
         return Ok(());
     }
     let changed = || "draft attachment base changed".to_owned();
@@ -802,6 +803,10 @@ fn resolve_kept(s: &Arc<DaemonState>, record: &Record, request: &mut Save) -> Re
         let k = a.kept.take().expect("filtered above");
         let content = content.filter(|c| k.revision == record.revision && c.len() == k.length).ok_or_else(changed)?;
         a.content = Some(content);
+    }
+    if !names.is_empty() {
+        let saved = vault_files::html_of(&raw)?.ok_or_else(changed)?;
+        request.snapshot.html = drafts::restore_pictures(&request.snapshot.html, &names, &saved).ok_or_else(changed)?;
     }
     Ok(())
 }

@@ -6,7 +6,7 @@ import { useMailStore } from '../stores/mailStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useThemeStore } from '../stores/themeStore';
 import { isComposeMessage } from '../services/composeWindow';
-import { createBytesSender } from '../utils/heavyData';
+import { createBytesSender, keepPictures } from '../utils/heavyData';
 import { setLocale, tErr } from '../i18n/index.js';
 import { startPrivacySync } from '../utils/privacy/privacySync';
 import { PrivacyDictionaryHost } from './privacy/PrivacyDictionaryHost';
@@ -167,6 +167,7 @@ export function ComposeWindow() {
         await setLocale(context.settings?.language || 'en');
         if (disposed) return;
         installSettingRelays();
+        keepPictures(context.pictures);
         latest.current = context.snapshot;
         setInitialization(context);
         try {

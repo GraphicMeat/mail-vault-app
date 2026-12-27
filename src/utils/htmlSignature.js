@@ -27,7 +27,7 @@ const ATTRS = new Set([
   'title', 'valign', 'width',
 ]);
 const HREF = /^(https?:|mailto:|tel:)/i;
-const SRC = /^(https?:|cid:|data:image\/(png|jpe?g|gif|webp);base64,)/i;
+const SRC = /^(https?:|cid:|mv-picture:|data:image\/(png|jpe?g|gif|webp);base64,)/i;
 // A declaration that fetches something (a tracking pixel in compose), runs
 // something, or takes the block out of its place in the window.
 const UNSAFE_STYLE = /url\s*\(|expression\s*\(|javascript:|@import|\\|behavior|binding/i;

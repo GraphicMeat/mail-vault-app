@@ -86,6 +86,7 @@ export function startMockGraph() {
     isRead: msg.isRead ?? true,
     hasAttachments: false,
     internetMessageId: msg.internetMessageId,
+    flag: { flagStatus: msg.flagged ? 'flagged' : 'notFlagged' },
   });
 
   /** The scenario's own MIME, or one built from its header fields and body. */
@@ -118,7 +119,10 @@ export function startMockGraph() {
       if (!folder) return notFound;
       const top = Number(searchParams.get('$top') || 10);
       const skip = Number(searchParams.get('$skip') || 0);
-      const sorted = [...folder.messages].sort((a, b) => b.receivedDateTime.localeCompare(a.receivedDateTime));
+      // `$search`: every word (joined by AND) in the subject, sender or body. Other KQL is not mocked.
+      const words = (searchParams.get('$search') || '').replace(/^"|"$/g, '').toLowerCase().split(' and ').map((w) => w.replace(/[\\"]/g, '')).filter(Boolean);
+      const holds = (msg, word) => [msg.subject, msg.body, rfcAddress(msg.from)].join(' ').toLowerCase().includes(word);
+      const sorted = folder.messages.filter((msg) => words.every((w) => holds(msg, w))).sort((a, b) => b.receivedDateTime.localeCompare(a.receivedDateTime));
       const page = sorted.slice(skip, skip + top).map(headerJson);
       const more = skip + top < sorted.length;
       return {

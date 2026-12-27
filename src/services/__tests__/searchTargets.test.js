@@ -123,7 +123,8 @@ describe('buildSearchTargets', () => {
     expect(target.knownMailboxes).toEqual(['INBOX', 'Archive', 'Container/Child']);
   });
 
-  it('keeps Graph local and emits no remote server work', async () => {
+  // The daemon answers an Outlook account's server lane through Graph.
+  it('keeps an Outlook account on the server lane', async () => {
     const mail = {
       accounts: [account('graph', { oauth2Transport: 'graph', authType: 'oauth2', oauth2AccessToken: 'token' })],
       activeAccountId: 'graph',
@@ -134,8 +135,8 @@ describe('buildSearchTargets', () => {
 
     const [target] = await buildSearchTargets(mail, settings(), filters('all'));
 
-    expect(target.account).toBeNull();
-    expect(target.serverMailboxes).toEqual([]);
+    expect(target.account).toBe(mail.accounts[0]);
+    expect(target.serverMailboxes).toEqual(['INBOX']);
     expect(target.localMailboxes).toBeNull();
   });
 

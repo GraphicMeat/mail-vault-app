@@ -5,6 +5,7 @@ import { hasPremiumAccess, useSettingsStore } from '../../stores/settingsStore';
 import { t as tr } from '../../i18n/index.js';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { composeSessionData, isTerminalCompose, mergeComposeSnapshot, useComposeSessionHydration } from '../../services/composeSession';
+import { restoreData } from '../../utils/heavyData';
 import { sameReply } from '../../utils/sameReply';
 import { createComposeWindowOwner } from '../../services/composeWindow';
 import { invoke } from '@tauri-apps/api/core';
@@ -129,6 +130,7 @@ export function useComposeWindows() {
       close: label => WebviewWindow.getByLabel(label).then(window => window?.destroy()).catch(() => {}),
       queueSend: async (snapshot, delay, session, scheduled, context) => {
         const account = context.account;
+        snapshot = restoreData(snapshot);
         if (!account) throw new Error(tr('compose.noAccountSelected'));
         const replyTo = snapshot._replyTo || null;
         const settings = context.settings;

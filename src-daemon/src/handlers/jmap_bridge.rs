@@ -1551,6 +1551,7 @@ second body";
         let search = ServerSearch { subject: Some(" March report "), flagged: true, ..Default::default() };
         assert_eq!(search.jmap_conditions(), vec![json!({"subject": "March report"}), json!({"hasKeyword": "$flagged"})]);
         assert!(ServerSearch::default().jmap_conditions().is_empty());
+        assert_eq!(ServerSearch { has_attachments: true, ..Default::default() }.jmap_conditions(), vec![json!({"hasAttachment": true})]);
         let words = |query| ServerSearch { query: Some(query), ..Default::default() }.jmap_conditions();
         assert_eq!(words("\"March report\""), vec![json!({"text": "March report"})]);
         assert_eq!(words("invoice && acme"), vec![json!({"text": "invoice"}), json!({"text": "acme"})]);

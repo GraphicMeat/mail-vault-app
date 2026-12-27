@@ -25,7 +25,10 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { invoke } from '@tauri-apps/api/core';
 import { toClientPoint, toAttachment } from '../utils/nativeDrop';
 import { SIGNATURE_HTML_SELECTOR } from '../utils/htmlSignature';
-import { editorExtensions, padEmptyLines } from '../utils/editorHtml';
+import { NodeSelection } from '@tiptap/pm/state';
+import { GapCursor } from '@tiptap/pm/gapcursor';
+import { editorExtensions, editorHtml, padEmptyLines } from '../utils/editorHtml';
+import { restorePictures, shortenPictures } from '../utils/heavyData';
 export { editorExtensions, padEmptyLines, isPaddingBreak } from '../utils/editorHtml';
 import { loadFontFacesForHtml } from '../services/fontService';
 import { offerEditorFocus, typingOutside } from '../utils/typingField';
@@ -262,28 +265,42 @@ const readAsDataUrl = (file) => new Promise((resolve, reject) => {
   r.readAsDataURL(file);
 });
 
-// ponytail: full-size data URIs in the document; resize/compress if large photos make typing lag.
+// The last picture put in is left selected, so the next key would replace it. The caret goes under
+// it: on a line of its own, or in a signature (`ownLine` false) without adding one.
+function caretAfterImages(editor, ownLine) {
+  const { selection, doc } = editor.state;
+  if (!(selection instanceof NodeSelection)) return;
+  const at = selection.to;
+  const next = doc.nodeAt(at);
+  if (next?.isTextblock && !(ownLine && next.content.size)) editor.commands.setTextSelection(at + 1);
+  else if (ownLine) editor.chain().insertContentAt(at, { type: 'paragraph' }).setTextSelection(at + 1).run();
+  else editor.commands.command(({ tr }) => { tr.setSelection(new GapCursor(tr.doc.resolve(at))); return true; });
+}
+
 /** Place already-encoded images (`{ src, name }`) at `pos`, or at the caret when `pos` is null. */
-export function insertImages(editor, images, pos) {
+export function insertImages(editor, images, pos, { ownLine = true } = {}) {
   if (!images.length || !editor) return;
   // `alt` is the filename on purpose: the send-time extractor uses it as the MIME part filename.
   const nodes = images.map(({ src, name }) => ({ type: 'image', attrs: { src, alt: name, title: name } }));
   editor.chain().insertContentAt(pos ?? editor.state.selection.to, nodes).run();
+  caretAfterImages(editor, ownLine);
   offerEditorFocus(editor); // the files took a while to read
 }
 
-async function insertImageFiles(editor, files, pos) {
+async function insertImageFiles(editor, files, pos, options) {
   if (!files.length || !editor) return;
   const srcs = await Promise.all(files.map(readAsDataUrl));   // keep drop order
-  insertImages(editor, srcs.map((src, i) => ({ src, name: files[i].name })), pos);
+  insertImages(editor, srcs.map((src, i) => ({ src, name: files[i].name })), pos, options);
 }
 
 /**
  * `imageTools`: a signature's editor. Adds the insert-image button and corner
  * handles on a picture, and after a resize offers the file at 3x its display
  * size (see ImageScaleDialog).
+ * `namedPictures`: the parent keeps big pictures by name (utils/heavyData.js); without it `onUpdate`
+ * hands over their bytes. The document always holds the bytes, so what is copied out of it is whole.
  */
-export function RichTextEditor({ content, onUpdate, placeholder = 'Write your message...', editorRef, onFiles, placeCaret, imageTools = false, autoGrow = false }) {
+export function RichTextEditor({ content, onUpdate, placeholder = 'Write your message...', editorRef, onFiles, placeCaret, imageTools = false, autoGrow = false, namedPictures = false }) {
   const t = useT();
   const [scaleOfferState, setScaleOffer] = useState(null);
   const pictures = useRef([]);
@@ -295,6 +312,7 @@ export function RichTextEditor({ content, onUpdate, placeholder = 'Write your me
   const [linkEdit, setLinkEdit] = useState(null);  // link panel: { from, to, text, href, edit, top, left }
   const [slash, setSlash] = useState(null);         // the typed "/query": { query, from, to, box }
   const slashKeys = useRef(null);                   // the open menu's key handler, see SlashMenu
+  const [firstContent] = useState(() => restorePictures(content));
   const editor = useEditor({
     // Build the editor in useEditor's mount effect, never during render. Built
     // during render, @tiptap/react arms a 1 ms timer that destroys it unless
@@ -311,7 +329,7 @@ export function RichTextEditor({ content, onUpdate, placeholder = 'Write your me
       ...editorExtensions(placeholder, { resizeImages: imageTools }),
       SlashMenuTrigger.configure({ onChange: setSlash, onKey: (name) => slashKeys.current?.(name) ?? false }),
     ],
-    content,
+    content: firstContent,
     // Fires once the instance above is actually built (never during render —
     // see the immediatelyRender note above). Reply/replyAll use `placeCaret`
     // to put the caret in the body instead of the To field (ComposeModal).
@@ -322,7 +340,8 @@ export function RichTextEditor({ content, onUpdate, placeholder = 'Write your me
     onUpdate: ({ editor }) => {
       setCard(null);
       if (imageTools) watchPictures(editor);
-      onUpdate(padEmptyLines(editor.getHTML()));
+      const html = editorHtml(editor);
+      onUpdate(namedPictures ? html : restorePictures(html));
     },
     editorProps: {
       attributes: {
@@ -342,14 +361,14 @@ export function RichTextEditor({ content, onUpdate, placeholder = 'Write your me
         const images = files.filter(isImageFile);
         const others = files.filter((f) => !isImageFile(f));
         const at = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ?? view.state.selection.to;
-        insertImageFiles(editor, images, at);
+        insertImageFiles(editor, images, at, { ownLine: !imageTools });
         if (others.length) onFiles?.(others);
         return true;
       },
       handlePaste: (_view, event) => {
         const images = Array.from(event.clipboardData?.files || []).filter(isImageFile);
         if (!images.length) return false;
-        insertImageFiles(editor, images, editor.state.selection.to);
+        insertImageFiles(editor, images, editor.state.selection.to, { ownLine: !imageTools });
         return true;
       },
     },
@@ -374,7 +393,7 @@ export function RichTextEditor({ content, onUpdate, placeholder = 'Write your me
         const images = (await invoke('read_dropped_files', { paths })).map(toAttachment)
           .filter(record => record.contentType.startsWith('image/'))
           .map(record => ({ src: `data:${record.contentType};base64,${record.content}`, name: record.filename }));
-        insertImages(editor, images, editor.view.posAtCoords({ left: point.x, top: point.y })?.pos ?? null);
+        insertImages(editor, images, editor.view.posAtCoords({ left: point.x, top: point.y })?.pos ?? null, { ownLine: false });
       } catch { /* a file that cannot be read is not inserted */ }
     };
     const target = { target: getCurrentWebviewWindow().label };
@@ -460,8 +479,8 @@ export function RichTextEditor({ content, onUpdate, placeholder = 'Write your me
   // caret a second time, and that deferred focus could land in another field.
   useEffect(() => {
     if (editor && !editor.isDestroyed && content !== undefined && !(content === '' && editor.isEmpty)
-      && padEmptyLines(editor.getHTML()) !== content) {
-      editor.chain().setMeta('addToHistory', false).setContent(content).run();
+      && editorHtml(editor) !== shortenPictures(content)) {
+      editor.chain().setMeta('addToHistory', false).setContent(restorePictures(content)).run();
       // An external swap is not a resize: the next drag compares against this.
       if (imageTools) pictures.current = imageList(editor.state.doc);
       if (placeCaret && !typingOutside(editor.view.dom)) placeCaret(editor);
@@ -548,7 +567,7 @@ export function RichTextEditor({ content, onUpdate, placeholder = 'Write your me
           onChange={(event) => {
             const files = Array.from(event.target.files || []).filter(isImageFile);
             event.target.value = '';
-            insertImageFiles(editor, files, null);
+            insertImageFiles(editor, files, null, { ownLine: false });
           }} />
       )}
       <ImageScaleDialog offer={scaleOfferState} onScale={applyScale} onKeep={() => setScaleOffer(null)} />

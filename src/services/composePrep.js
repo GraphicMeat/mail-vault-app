@@ -4,6 +4,7 @@ import { formatDateTime } from '../utils/dateFormat';
 import { t } from '../i18n/index.js';
 import { withoutSnippet } from '../utils/withoutSnippet';
 import { extractInlineImages } from '../utils/inlineImages';
+import { restorePictures } from '../utils/heavyData';
 
 const unavailable = () => new Error('compose.preparationUnavailable');
 const copy = value => JSON.parse(JSON.stringify(value));
@@ -142,7 +143,7 @@ export const composeCheckInput = ({ snapshot, mode, authoredBodyText, timeZone, 
   mode, inReplyTo: snapshot.inReplyTo, forward: !!snapshot._forward,
   to: snapshot.to, cc: snapshot.cc, bcc: snapshot.bcc, subject: snapshot.subject,
   // A pasted or dropped picture sits in the body as a data: <img> and goes out as an inline part.
-  ...attachmentTotals([...snapshot.attachments, ...extractInlineImages(snapshot.body).attachments]),
+  ...attachmentTotals([...snapshot.attachments, ...extractInlineImages(restorePictures(snapshot.body)).attachments]),
   authoredBodyText,
   sendPlan: snapshot._sendPlan, scheduleDraft: snapshot._scheduleDraft, timeZone, sendAnyway,
 });

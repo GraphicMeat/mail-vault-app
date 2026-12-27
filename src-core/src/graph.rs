@@ -3,7 +3,7 @@ use crate::net_activity::{http_client, http_client_with, Tracked};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
-use crate::imap::{EmailAddress, EmailHeader};
+use crate::imap::{EmailAddress, EmailHeader, ServerSearch};
 
 // ---------------------------------------------------------------------------
 // Domain detection
@@ -76,8 +76,41 @@ fn messages_list_url(base: &str, folder_id: &str, top: u32, skip: u32, before: O
     let filter = before.map(|b| format!("&$filter=receivedDateTime le {b}")).unwrap_or_default();
     let folder_id = percent_encode(folder_id);
     format!(
-        "{base}/me/mailFolders/{folder_id}/messages?$top={top}&$skip={skip}{filter}&$select=id,subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,isRead,hasAttachments,internetMessageId,bodyPreview&$orderby=receivedDateTime desc"
+        "{base}/me/mailFolders/{folder_id}/messages?$top={top}&$skip={skip}{filter}&$select=id,subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,isRead,hasAttachments,internetMessageId,flag,bodyPreview&$orderby=receivedDateTime desc"
     )
+}
+
+/// Most messages one search reads through: all Graph answers a `$search` with.
+const SEARCH_READ_LIMIT: usize = 1000;
+
+/// One folder's search as a request: `$search` (KQL, `ServerSearch::graph_query`) when there is
+/// something to look for, else a `$filter` of the yes/no filters, as Graph refuses the two
+/// together. `$orderby` goes only with the `$filter`, which must then name the received time
+/// first. `None`: the search asks for nothing.
+fn search_url(base: &str, folder_id: &str, search: &ServerSearch<'_>, limit: usize) -> Option<String> {
+    let query = search.graph_query();
+    let ask = if query.is_empty() {
+        let mut filter = "receivedDateTime ge 1970-01-01T00:00:00Z".to_string();
+        for (asked, clause) in [
+            (search.unseen, "isRead eq false"),
+            (search.flagged, "flag/flagStatus eq 'flagged'"),
+            (search.has_attachments, "hasAttachments eq true"),
+        ] {
+            if asked {
+                filter.push_str(" and ");
+                filter.push_str(clause);
+            }
+        }
+        if !(search.unseen || search.flagged || search.has_attachments) {
+            return None;
+        }
+        format!("$filter={filter}&$orderby=receivedDateTime desc")
+    } else {
+        let phrase = format!("\"{}\"", query.replace(['\r', '\n'], " ").replace('\\', "\\\\").replace('"', "\\\""));
+        format!("$search={}", percent_encode(&phrase))
+    };
+    let (folder_id, top) = (percent_encode(folder_id), limit.clamp(1, SEARCH_READ_LIMIT));
+    Some(format!("{base}/me/mailFolders/{folder_id}/messages?$top={top}&{ask}&$select={SYNCED_SELECT}"))
 }
 
 /// A `receivedDateTime` as Graph writes it (`2026-01-05T10:00:00Z`, maybe with
@@ -136,6 +169,15 @@ pub struct GraphMessage {
     pub internet_message_headers: Option<Vec<GraphHeader>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body_preview: Option<String>,
+    /// Outlook's flag, MailVault's star.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flag: Option<GraphFlag>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphFlag {
+    pub flag_status: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -222,6 +264,9 @@ impl GraphMessage {
         if self.is_read == Some(true) {
             flags.push("\\Seen".to_string());
         }
+        if self.is_flagged() {
+            flags.push("\\Flagged".to_string());
+        }
 
         // Extract threading headers from internetMessageHeaders
         let in_reply_to = self.get_header("In-Reply-To");
@@ -267,6 +312,11 @@ impl GraphMessage {
             auto_reply: None,
             snippet: self.body_preview.clone().filter(|p| !p.trim().is_empty()),
         }
+    }
+
+    /// Whether Outlook's flag is set (`flag.flagStatus`).
+    pub fn is_flagged(&self) -> bool {
+        self.flag.as_ref().and_then(|f| f.flag_status.as_deref()).is_some_and(|s| s.eq_ignore_ascii_case("flagged"))
     }
 
     /// Look up a header by name from `internetMessageHeaders`.
@@ -339,12 +389,10 @@ impl AttachmentStream {
 }
 
 /// One row of `GraphClient::list_since`: the message as the full-header
-/// listing reads it, whether Outlook's flag is set (`flag.flagStatus`), and
-/// its `replyTo` (where a reply goes; empty when the sender set none).
+/// listing reads it, and its `replyTo` (where a reply goes; empty when the sender set none).
 #[derive(Debug)]
 pub struct GraphSynced {
     pub message: GraphMessage,
-    pub flagged: bool,
     pub reply_to: Vec<EmailAddress>,
 }
 
@@ -352,16 +400,8 @@ pub struct GraphSynced {
 struct RawSynced {
     #[serde(flatten)]
     message: GraphMessage,
-    #[serde(default)]
-    flag: Option<RawFlag>,
     #[serde(default, rename = "replyTo")]
     reply_to: Option<Vec<GraphEmailAddress>>,
-}
-
-#[derive(Deserialize)]
-struct RawFlag {
-    #[serde(rename = "flagStatus")]
-    flag_status: Option<String>,
 }
 
 /// The fields a [`GraphSynced`] row is read from.
@@ -371,7 +411,6 @@ const SYNCED_SELECT: &str =
 impl RawSynced {
     fn into_synced(self) -> GraphSynced {
         GraphSynced {
-            flagged: self.flag.and_then(|f| f.flag_status).is_some_and(|s| s.eq_ignore_ascii_case("flagged")),
             reply_to: self
                 .reply_to
                 .unwrap_or_default()
@@ -1782,31 +1821,35 @@ impl GraphClient {
         Ok((rows, list.next_link))
     }
 
-    /// Up to `limit` (at most 1000, all Graph answers a search with) messages of one folder that match `query` as Graph's own `$search`
-    /// reads it (subject, sender, recipients and body), with the same fields as
-    /// [`GraphClient::list_since`]: the mobile engine's server-side search. The query (KQL,
-    /// `ServerSearch::graph_query`) travels as one quoted `$search` clause, `"` and `\` escaped. No ordering is asked (Graph refuses
-    /// `$orderby` beside `$search`); the caller sorts. A failure is `failure_text`.
-    pub async fn search_folder(&self, folder_id: &str, query: &str, limit: usize) -> Result<Vec<GraphSynced>, String> {
-        let phrase = format!("\"{}\"", query.replace(['\r', '\n'], " ").replace('\\', "\\\\").replace('"', "\\\""));
-        let url = format!(
-            "{}/me/mailFolders/{}/messages?$top={}&$search={}&$select={}",
-            graph_base(),
-            percent_encode(folder_id),
-            limit.clamp(1, 1000),
-            percent_encode(&phrase),
-            SYNCED_SELECT
-        );
-        let resp = self
-            .client
-            .send(self.client.get(&url).bearer_auth(&self.access_token))
-            .await
-            .map_err(|e| format!("Graph search request failed: {}", e))?;
-        if !resp.status().is_success() {
-            return Err(Self::failure_text(resp, "search").await);
+    /// Up to `limit` messages of one folder that match `search`, with the same fields as
+    /// [`GraphClient::list_since`]: the server search of both apps (`search_url` spells it).
+    /// Pages are followed until `limit`, and at most `SEARCH_READ_LIMIT` messages are read. In no
+    /// set order; the caller sorts. A failure is `failure_text`.
+    pub async fn search_folder(&self, folder_id: &str, search: &ServerSearch<'_>, limit: usize) -> Result<Vec<GraphSynced>, String> {
+        let mut next = search_url(graph_base(), folder_id, search, limit);
+        let (mut found, mut read) = (Vec::new(), 0);
+        while let Some(url) = next.take() {
+            let resp = self
+                .client
+                .send(self.client.get(&url).bearer_auth(&self.access_token))
+                .await
+                .map_err(|e| format!("Graph search request failed: {}", e))?;
+            if !resp.status().is_success() {
+                return Err(Self::failure_text(resp, "search").await);
+            }
+            let list: GraphListResponse<RawSynced> = resp.json().await.map_err(|e| format!("Graph search parse error: {}", e))?;
+            let page = list.value.len();
+            read += page;
+            // `$search` has no key for read and starred.
+            found.extend(list.value.into_iter().map(RawSynced::into_synced).filter(|row| {
+                (!search.unseen || row.message.is_read != Some(true)) && (!search.flagged || row.message.is_flagged())
+            }));
+            if page > 0 && found.len() < limit && read < SEARCH_READ_LIMIT {
+                next = list.next_link.filter(|link| is_graph_link(link));
+            }
         }
-        let list: GraphListResponse<RawSynced> = resp.json().await.map_err(|e| format!("Graph search parse error: {}", e))?;
-        Ok(list.value.into_iter().map(RawSynced::into_synced).collect())
+        found.truncate(limit);
+        Ok(found)
     }
 
     /// The newest message of a folder (by received time) as `(id, lastModifiedDateTime)`, `None`
@@ -2136,7 +2179,7 @@ mod tests {
             "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/mailFolders/x/messages?$skip=100"
         }))
         .unwrap();
-        let flags: Vec<(String, bool)> = page.value.iter().map(|r| (r.message.id.clone(), r.flag.as_ref().and_then(|f| f.flag_status.as_deref()) == Some("flagged"))).collect();
+        let flags: Vec<(String, bool)> = page.value.iter().map(|r| (r.message.id.clone(), r.message.is_flagged())).collect();
         assert_eq!(flags, vec![("a=".into(), true), ("b=".into(), false), ("c=".into(), false)]);
         assert_eq!(page.value[0].message.is_read, Some(true));
         assert_eq!(page.value[0].message.subject.as_deref(), Some("One"));
@@ -2157,6 +2200,30 @@ mod tests {
         let msg: GraphMessage = serde_json::from_value(serde_json::json!({"id": "m1", "bodyPreview": "Hello there"})).unwrap();
         let row = serde_json::to_value(msg.to_email_header(1)).unwrap();
         assert_eq!(row["snippet"], "Hello there");
+    }
+
+    /// The star set in Outlook shows on the desktop's own listing, not only on the phone's.
+    #[test]
+    fn a_listed_row_carries_outlooks_flag_as_the_star() {
+        assert!(messages_list_url("https://g.test/v1.0", "fld", 10, 0, None).contains(",flag,"));
+        let row = |status: &str| {
+            let msg: GraphMessage = serde_json::from_value(serde_json::json!({"id": "m1", "isRead": true, "flag": {"flagStatus": status}})).unwrap();
+            msg.to_email_header(1).flags
+        };
+        assert_eq!(row("flagged"), ["\\Seen", "\\Flagged"]);
+        assert_eq!(row("notFlagged"), ["\\Seen"]);
+    }
+
+    #[test]
+    fn a_search_is_asked_with_search_or_filter_never_both() {
+        let url = |search: ServerSearch| search_url("https://g.test/v1.0", "a/b", &search, 500);
+        let words = url(ServerSearch { query: Some("invoice"), unseen: true, ..Default::default() }).unwrap();
+        assert!(words.starts_with("https://g.test/v1.0/me/mailFolders/a%2Fb/messages?$top=500&$search=%22invoice%22&$select="), "{words}");
+        assert!(!words.contains("$filter") && !words.contains("$orderby"));
+        let flags = url(ServerSearch { unseen: true, flagged: true, has_attachments: true, ..Default::default() }).unwrap();
+        assert!(flags.contains("&$filter=receivedDateTime ge 1970-01-01T00:00:00Z and isRead eq false and flag/flagStatus eq 'flagged' and hasAttachments eq true&$orderby=receivedDateTime desc&"), "{flags}");
+        assert!(!flags.contains("$search"));
+        assert!(url(ServerSearch::default()).is_none());
     }
 
     #[test]
@@ -2335,6 +2402,7 @@ mod tests {
     #[test]
     fn test_graph_message_to_email_header() {
         let msg = GraphMessage {
+            flag: None,
             id: "msg-id-1".to_string(),
             subject: Some("Test Subject".to_string()),
             from: Some(GraphEmailAddress {
@@ -2474,6 +2542,7 @@ mod tests {
     #[test]
     fn test_message_with_no_from() {
         let msg = GraphMessage {
+            flag: None,
             id: "msg-no-from".to_string(),
             subject: None,
             from: None,
@@ -2507,6 +2576,7 @@ mod tests {
     #[test]
     fn test_message_with_headers_for_threading() {
         let msg = GraphMessage {
+            flag: None,
             id: "msg-threaded".to_string(),
             subject: Some("Re: Discussion".to_string()),
             from: Some(GraphEmailAddress {

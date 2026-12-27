@@ -2575,3 +2575,30 @@ async fn a_save_names_the_bytes_the_current_copy_holds() {
     assert_eq!(read["drafts"][0]["revision"], 2);
     assert_eq!((&eml["attachments"][0]["content"], &eml["attachments"][1]["content"]), (&json!(shown), &json!(photo)));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_names_the_pictures_in_the_text_the_current_copy_holds() {
+    let h = Harness::new();
+    // The names are the window's own, for these bytes: src/utils/__tests__/heavyData.test.js.
+    let photo = format!("data:image/png;base64,{}", "A".repeat(65_536));
+    let name = "mv-picture:65558-4f870064-2a7914d0";
+    let body = |src: &str, words: &str| format!("<p>{words}</p><img src=\"{src}\" alt=\"p.png\">");
+    let request = |revision: u64, html: String, names: Value| {
+        let mut r = req("shown", revision, "x");
+        r["snapshot"]["html"] = json!(html);
+        r["snapshot"]["keptPictures"] = names;
+        r
+    };
+    saved(&h.s, request(1, body(&photo, "one"), json!([]))).await;
+    assert_eq!(saved(&h.s, request(2, body(name, "two"), json!([name]))).await["disposition"], "saved");
+    // The reply was lost: the same revision, whole this time, is the copy already there.
+    assert_eq!(saved(&h.s, request(2, body(&photo, "two"), json!([]))).await["disposition"], "unchanged");
+
+    // A picture the copy does not hold refuses the save.
+    let other = "mv-picture:65558-0-0";
+    assert!(rpc(&h.s, "drafts.save", request(3, body(other, "three"), json!([other]))).await.is_err());
+
+    let read = rpc(&h.s, "drafts.list", json!({"draftId":"shown","includeContent":true})).await.unwrap();
+    let html = read["drafts"][0]["eml"]["html"].as_str().unwrap();
+    assert_eq!(html.trim_end(), body(&photo, "two"));
+}

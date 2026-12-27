@@ -4,7 +4,7 @@ const getLocalEmailLight = vi.fn();
 const fetchEmailLight = vi.fn();
 const graphGetMessage = vi.fn();
 const hydrateInlineImages = vi.fn(async (email) => email);
-const getGraphMessageId = vi.fn(() => 'graph-id-1');
+const resolveGraphMessageId = vi.fn(async () => 'graph-id-1');
 const graphMessageToEmail = vi.fn((msg, uid) => ({ ...msg, uid }));
 
 vi.mock('../../db', () => ({ getLocalEmailLight: (...a) => getLocalEmailLight(...a) }));
@@ -13,10 +13,10 @@ vi.mock('../../api', () => ({
   graphGetMessage: (...a) => graphGetMessage(...a),
   graphCacheMime: vi.fn(async () => {}),
 }));
+vi.mock('../../cacheManager', () => ({ resolveGraphMessageId: (...a) => resolveGraphMessageId(...a) }));
 vi.mock('../../authUtils', () => ({ ensureFreshToken: async (a) => a }));
 vi.mock('../../attachmentUtils', () => ({ hydrateInlineImages: (...a) => hydrateInlineImages(...a) }));
 vi.mock('../../../stores/mailStore', () => ({
-  getGraphMessageId: (...a) => getGraphMessageId(...a),
   graphMessageToEmail: (...a) => graphMessageToEmail(...a),
 }));
 // importOriginal keeps the real bodyMatchesHeader: bodyResolver reuses the

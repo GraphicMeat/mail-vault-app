@@ -5,6 +5,9 @@
 - Fixed: on the phone, the note from MailVault about Premium now comes when no subscription is active, as on the computer. It stayed away once the phone had been signed in to a plan that later ended. Notes about a trial or a plan ending come too, worded for the phone in all nine languages.
 - Fixed: on the phone, Premium stays on after the app closes, also when it came from your computer by QR code, and the app notices when the plan ends. Sign out in Billing now frees the phone's place among your devices.
 - Fixed: typing in a new message or a reply no longer lags after you attach large photos or other big files.
+- Fixed: typing in a new message or a reply no longer lags after you attach large photos or other big files, or put photos in the text.
+- Fixed: a message holding only a photo in its text is kept as a draft, and closing it asks first, instead of being thrown away as empty.
+- Fixed: typing right after putting photos in the text of a message or a signature no longer replaces the last photo. The text goes under it.
 - New: the Search Filters panel searches while you type in From, and suggests senders. Add several senders to find mail from any of them. Each one has its own x, in the panel and under the search field.
 - Changed: every choice in Search Filters applies at once. Clear all filters also clears the filters under the search field, without pressing Search.
 - Fixed: two from: terms in one search looked only for the last one. They now find mail from either sender.
@@ -17,6 +20,9 @@
 - Changed: on the phone, search results appear folder by folder while the search runs.
 - Fixed: searching on your mail server missed mail, on the phone and the computer. Quoted phrases, words joined with && or ||, and words with letters such as ą or é now find their messages. The phone brings up to 500 messages per folder instead of 50, and the server gets your sender, subject, date and other filters too, so older mail is no longer left out.
 - Changed: when nothing matches as typed, the closest words are looked for on your mail server too, not only in saved mail.
+- Fixed: search on the computer now also asks Outlook and Microsoft 365 for mail. It used to look only at Outlook mail saved on the computer.
+- Fixed: on the phone, a search for only unread or starred mail, or mail with attachments, now also finds older Outlook mail on the server.
+- Fixed: an email flagged in Outlook now shows its star on the computer.
 - Changed: Cancel, or a new search, now ends the folder searches your mail server is still busy with, on the computer and the phone.
 - Fixed: with Reduce Motion on, MailVault could stop for several seconds, most of all when you opened a new message on a tablet or phone.
 - Fixed: closing a message right after minimizing it opened it again without asking what to do with the draft.

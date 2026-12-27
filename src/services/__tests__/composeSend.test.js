@@ -137,6 +137,10 @@ beforeEach(() => {
 });
 
 describe('buildOutgoingPayload', () => {
+  it('refuses a message whose picture has no bytes, rather than send it broken', async () => {
+    await expect(buildOutgoingPayload({ snapshot: { ...snapshot, body: '<img src="mv-picture:1-2-3">' }, account })).rejects.toThrow('compose.preparationUnavailable');
+  });
+
   it('builds the quoted wire payload from the serializable compose snapshot', async () => {
     const built = await buildOutgoingPayload({ snapshot, account, settings: { displayName: 'Alias name' } });
 

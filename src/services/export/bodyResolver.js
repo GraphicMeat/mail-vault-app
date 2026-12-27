@@ -1,7 +1,8 @@
 import * as db from '../db';
 import * as api from '../api';
 import { hydrateInlineImages } from '../attachmentUtils';
-import { getGraphMessageId, graphMessageToEmail } from '../../stores/mailStore';
+import { graphMessageToEmail } from '../../stores/mailStore';
+import { resolveGraphMessageId } from '../cacheManager';
 import { resolveEmailLocation, bodyMatchesHeader } from '../../stores/slices/unifiedHelpers';
 import { isLocalMailbox } from '../workflows/mailboxTree';
 import { t } from '../../i18n/index.js';
@@ -58,7 +59,7 @@ export async function resolveMessageBody(header, store, { onVaultMiss } = {}) {
     // A Graph account has no IMAP uid to fetch by. A helper that knows only
     // the IMAP path hands every Outlook user an empty body in silence.
     if (fresh.oauth2Transport === 'graph') {
-      const graphId = getGraphMessageId(accountId, mailbox, header.uid);
+      const graphId = await resolveGraphMessageId(accountId, mailbox, header.uid, { row: header, account: fresh });
       if (graphId) {
         const message = await api.graphGetMessage(fresh, graphId);
         remote = graphMessageToEmail(message, header.uid);

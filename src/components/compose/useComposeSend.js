@@ -6,6 +6,7 @@ import { checkCompose, composeCheckInput } from '../../services/composePrep';
 import { useMailStore } from '../../stores/mailStore';
 import { isGraphAccount } from '../../services/graphConfig';
 import { hasPremiumAccess, useSettingsStore } from '../../stores/settingsStore';
+import { restoreData } from '../../utils/heavyData';
 import { createComposeSend, scheduleCompose } from '../../services/composeSend';
 
 // A send cut short by a change from outside the editor re-checks the clicked
@@ -77,7 +78,7 @@ export function useComposeSend({ externalInvalidations, submission, detaching, t
       // No await between current authority comparison and entering the existing owner.
       if (useMailStore.getState().accounts?.find(a => a.id === snapshot._accountId) !== accountSource
         || senderNameFor(accountSource, snapshot._fromAddress) !== senderSettings.displayName) throw new Error('compose.preparationUnavailable');
-      const handoff = composeSnapshotForTransfer(snapshot);
+      const handoff = restoreData(composeSnapshotForTransfer(snapshot));
       handoff._composeDelay = result.route.delay;
       if (draft) handoff._scheduleDraft = draft;
       handoff._remindDays = snapshot._remindDays > 0 && !isGraphAccount(account) && hasPremiumAccess(useSettingsStore.getState().billingProfile) ? snapshot._remindDays : 0;
