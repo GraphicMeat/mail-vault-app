@@ -57,10 +57,11 @@ const wireText = value => (Array.isArray(value) ? value.join(' ') : String(value
 // What the last accepted save of a draft held, so the next one names those bytes instead of sending
 // them again: 20 MB of photos would otherwise cross to the daemon after every pause in typing.
 // The copy in the vault may be the only one with a picture: it is never replaced by one without.
-function wholeHtml(html) {
+function checkPictures(html) {
   if (missingPictures(splitWireHtml(html).body).length) throw new Error(t('compose.draftContentNotAccepted'));
-  return restorePictures(html);
+  return html;
 }
+const wholeHtml = html => restorePictures(checkPictures(html));
 
 const acceptedSave = new Map(); // draftId -> { revision, contents, pictures: names in its HTML }
 const MAX_ACCEPTED = 8; // drafts; an older one just sends its bytes whole once more
@@ -104,7 +105,7 @@ export async function saveLocalDraft({ draftId, revision, accountId, fromAddress
   }
   if (import.meta.env.ARIA_PHONE) {
     const { saveDraft } = await import('../preview/compose');
-    return saveDraft({ draftId, revision, accountId, fromAddress, snapshot: { ...snapshot, html: wholeHtml(wireText(snapshot.html)) } });
+    return saveDraft({ draftId, revision, accountId, fromAddress, snapshot: { ...snapshot, html: checkPictures(wireText(snapshot.html)) } });
   }
   const request = { draftId, revision, accountId, fromAddress: wireText(fromAddress), displayName: wireText(displayName),
     snapshot: { ...Object.fromEntries(snapshotFields.map(field => [field, wireText(snapshot[field])])),

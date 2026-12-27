@@ -176,10 +176,7 @@ it('keeps the Scheduled folder in step with the outbox', async () => {
 it('keeps a draft\'s formatting and its quote apart from its text', async () => {
   await saveDraft({ draftId: 'ui-9', revision: 1, accountId: 'a1', fromAddress: 'me@x.test', snapshot: { ...saved, attachments: [] } });
   expect(calls.findLast(([m]) => m === 'mobile.drafts.save')[1].html).toBe(saved.html);
-  expect(composeData({ ...saved, id: DRAFT, accountId: 'a1' })).toMatchObject({ body: '<p><b>Yes</b></p>', _quotedHtml: '<p>Old words</p>', _forward: false });
-  // Pictures in a quote can be megabytes: past a point the text alone is kept.
-  await saveDraft({ draftId: 'ui-9', revision: 2, accountId: 'a1', fromAddress: 'me@x.test', snapshot: { ...saved, html: 'x'.repeat(2e6), attachments: [] } });
-  expect(calls.findLast(([m]) => m === 'mobile.drafts.save')[1].html).toBeUndefined();
+  expect(await composeData({ ...saved, id: DRAFT, accountId: 'a1' })).toMatchObject({ body: '<p><b>Yes</b></p>', _quotedHtml: '<p>Old words</p>', _forward: false });
 });
 
 it('opens a scheduled message for editing, and sends the edit in its place', async () => {

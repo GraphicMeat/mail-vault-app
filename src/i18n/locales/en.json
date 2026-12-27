@@ -4718,7 +4718,6 @@
   "mobile.error.NO_BROWSER": "No browser on this device can show the sign-in page.",
   "mobile.error.SIGNIN_BUSY": "A sign-in is already open. Finish or cancel it first.",
   "mobile.compose.error.TOO_LARGE_LIMIT": "Attachments are too large to send from this account. Its limit is {{size}} MB.",
-  "mobile.compose.error.inlinePictures": "Attach the pictures as files to send them.",
   "mobile.compose.error.reattach": "Attach the file again. This one can no longer be read.",
   "mobile.attachment.link": "Link, open in Outlook",
   "mobile.attachment.labelLink": "{{name}}, link attachment, open it in Outlook",

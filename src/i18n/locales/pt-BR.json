@@ -4718,7 +4718,6 @@
   "mobile.error.NO_BROWSER": "Nenhum navegador neste dispositivo consegue mostrar a página de entrada.",
   "mobile.error.SIGNIN_BUSY": "Já há uma entrada aberta. Termine ou cancele essa primeiro.",
   "mobile.compose.error.TOO_LARGE_LIMIT": "Os anexos são grandes demais para enviar desta conta. O limite dela é {{size}} MB.",
-  "mobile.compose.error.inlinePictures": "Anexe as imagens como arquivos para enviá-las.",
   "mobile.compose.error.reattach": "Anexe o arquivo novamente. Este não pode mais ser lido.",
   "mobile.attachment.link": "Link, abra no Outlook",
   "mobile.attachment.labelLink": "{{name}}, anexo de link, abra no Outlook",

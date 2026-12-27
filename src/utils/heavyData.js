@@ -50,6 +50,16 @@ const PICTURE_URI = /^data:image\/[\w.+-]+;base64,[A-Za-z0-9+/]+=*$/;
 const pictures = new Map(); // name -> data URI
 const pictureNames = new Map(); // data URI -> name
 
+// The phone's engine keeps the bytes in a file: name (or a small picture's own URI) -> its entry there.
+const pictureFiles = new Map();
+export const pictureFile = name => pictureFiles.get(name);
+export const keepPictureFile = (name, file) => { pictureFiles.set(name, file); };
+export function dropPictureFiles(handles) {
+  let dropped = false;
+  for (const [name, file] of pictureFiles) if (handles.includes(file.handle)) dropped = pictureFiles.delete(name);
+  return dropped;
+}
+
 const keepPicture = (name, uri) => { pictures.set(name, uri); pictureNames.set(uri, name); };
 
 /** The name that stands for `uri` in the message text; a small picture, or no picture, as it is. */
@@ -119,7 +129,7 @@ export function keepPictures(found) {
   for (const [name, uri] of Object.entries(found || {})) if (name.startsWith(PICTURE) && !pictures.has(name)) keepPicture(name, uri);
 }
 /** No compose window is left: nothing names a picture any more. */
-export function forgetPictures() { pictures.clear(); pictureNames.clear(); }
+export function forgetPictures() { pictures.clear(); pictureNames.clear(); pictureFiles.clear(); }
 
 const fingerprints = new WeakMap(); // attachment object -> { content, print }
 

@@ -160,7 +160,7 @@ describe('on the phone', () => {
     expect(phoneRpc.mock.calls).toEqual([['mobile.compose.prepare', { accountId: 'one', mode: 'reply', folder: 'INBOX', uid: 7 }]]);
     const window = h.windows[0];
     expect(window.replyTo).toBe(h.full);
-    expect(minimized ? window.snapshot._quotedHtml : window.preparedQuote.result.quotedHtml).toBe('<blockquote><p>full body</p></blockquote>');
+    expect(minimized ? window.snapshot._quotedHtml : window.preparedQuote.result.quotedHtml).toBe('<p>full body</p>');
   });
   it('drops a fill whose reply was closed meanwhile, without a word', async () => {
     const gate = deferred(); phoneRpc.mockReturnValue(gate.promise);

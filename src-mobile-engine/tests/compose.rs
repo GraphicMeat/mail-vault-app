@@ -1235,3 +1235,37 @@ fn an_edited_scheduled_message_takes_the_old_ones_place() {
     let n: i64 = f.db().query_row("SELECT count(*) FROM outbox", [], |r| r.get(0)).unwrap();
     assert_eq!(n, 1);
 }
+
+#[test]
+fn pictures_in_the_text_go_out_in_place_and_stay_with_the_draft() {
+    let server = MockImap::start(scenario());
+    let f = setup(&server);
+    let added = f.engine.rpc("mobile.compose.addPicture", json!({ "name": "../cat.png", "mime": "image/png", "content": "Y2F0" })).unwrap();
+    let handle = added["handle"].as_str().unwrap().to_string();
+    assert_eq!((&added["size"], &added["mime"]), (&json!(3), &json!("image/png")), "{added}");
+    assert_eq!(f.engine.rpc("mobile.compose.picture", json!({ "handle": handle })).unwrap(), json!({ "content": "Y2F0" }));
+    let shown = json!([{ "handle": handle, "mime": "image/png", "cid": "cat@mailvault.inline" }]);
+    let html = "<p><b>Look</b></p><img src=\"cid:cat@mailvault.inline\" alt=\"cat.png\">";
+    let message = json!({ "accountId": f.account, "to": "rcpt@example.test", "subject": "Cat", "text": "Look", "html": html, "attachments": shown });
+
+    let saved = f.engine.rpc("mobile.drafts.save", message.clone()).unwrap();
+    assert_eq!(saved["missing"], json!([]));
+    let draft = f.engine.rpc("mobile.drafts.get", json!({ "id": saved["id"] })).unwrap();
+    assert_eq!((&draft["html"], &draft["attachments"][0]["cid"]), (&json!(html), &json!("cat@mailvault.inline")), "{draft}");
+
+    let from = f.events.len();
+    let id = f.send(message.clone()).unwrap()["id"].as_str().unwrap().to_string();
+    f.events.send_result(from, &id, "sent");
+    let raw = text(&wait_for_sent(&server, 1)[0].raw);
+    for part in ["multipart/related", "text/html", "<b>Look</b>", "Content-ID: <cat@mailvault.inline>", "\r\n\r\ncat\r\n"] {
+        assert!(raw.contains(part), "no {part} in {raw}");
+    }
+
+    // Taken out of the draft its file goes; put back by the old handle, the save says it is gone.
+    let mut without = message.clone();
+    without["id"] = saved["id"].clone();
+    without["attachments"] = json!([]);
+    f.engine.rpc("mobile.drafts.save", without).unwrap();
+    assert_eq!(f.engine.rpc("mobile.drafts.save", message).unwrap()["missing"], json!([handle]));
+    assert_eq!(code(f.engine.rpc("mobile.compose.picture", json!({ "handle": handle }))), "ATTACHMENT_MISSING");
+}

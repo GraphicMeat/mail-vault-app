@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { splitWireHtml } from '../utils/quoteWire';
-import { cloneData, forgetPictures, HEAVY, keepPictures, missingPictures, picturesIn, sameData, shortenData, shortenPictures } from '../utils/heavyData';
+import { cloneData, forgetPictures, HEAVY, keepPictures, keepPictureFile, missingPictures, pictureFile, picturesIn, sameData, shortenData, shortenPictures } from '../utils/heavyData';
 import { safeStorage, flushSafeStorage } from '../stores/safeStorage';
 import { flushSync } from 'react-dom';
 import { t } from '../i18n/index.js';
@@ -249,7 +249,10 @@ function noteAccepted(data, previous) {
 function picturesToWrite(data) {
   const found = picturesIn(data);
   if (data._draftUid && data._draftMailbox && !isTerminalCompose(data)) for (const name of acceptedBytes.get(data._draftId)?.pictures || []) delete found[name];
-  return Object.keys(found).length ? { _pictures: found } : {};
+  // On the phone those its engine has in a file go by that file.
+  const files = {};
+  for (const name of Object.keys(found)) if (pictureFile(name)) { files[name] = pictureFile(name); delete found[name]; }
+  return { ...(Object.keys(found).length && { _pictures: found }), ...(Object.keys(files).length && { _pictureFiles: files }) };
 }
 
 function withoutVaultBytes(data, previous) {
@@ -281,15 +284,20 @@ const vaultCopy = async draftId => {
   }
 };
 
-async function withVaultBytes({ _pictures, ...window }) {
+async function withVaultBytes({ _pictures, _pictureFiles, ...window }) {
   keepPictures(_pictures);
+  for (const [name, file] of Object.entries(_pictureFiles || {})) {
+    // One that is gone stays a name: compose then refuses to save or send without it.
+    const uri = await import('../preview/compose').then(phone => phone.readPicture(file)).catch(() => null);
+    if (uri) { keepPictures({ [name]: uri }); keepPictureFile(name, file); }
+  }
   // An older version wrote the bytes inside the text.
   const data = shortenData(window.initialData);
   window = { ...window, initialData: data };
   const lists = [data.attachments, data._draftContent?.payload?.attachments];
   const stripped = lists.some(list => list?.some(attachment => attachment._vaultLength));
   const texts = [data.body, data._draftContent?.payload?.html];
-  if (!data._draftId || !stripped && !texts.some(html => missingPictures(html).length)) return window;
+  if (import.meta.env.ARIA_PHONE || !data._draftId || !stripped && !texts.some(html => missingPictures(html).length)) return window;
   const copy = await vaultCopy(data._draftId);
   shortenPictures(copy?.html); // keeps its pictures, by the same names
   if (!stripped) return window;

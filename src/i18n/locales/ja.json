@@ -4718,7 +4718,6 @@
   "mobile.error.NO_BROWSER": "この端末にはサインインページを表示できるブラウザがありません。",
   "mobile.error.SIGNIN_BUSY": "サインインはすでに開いています。先に完了するかキャンセルしてください。",
   "mobile.compose.error.TOO_LARGE_LIMIT": "添付ファイルが大きすぎて、このアカウントからは送信できません。上限は {{size}} MB です。",
-  "mobile.compose.error.inlinePictures": "画像はファイルとして添付して送信してください。",
   "mobile.compose.error.reattach": "ファイルをもう一度添付してください。このファイルは読み取れなくなりました。",
   "mobile.attachment.link": "リンク、Outlook で開く",
   "mobile.attachment.labelLink": "{{name}}、リンクの添付ファイル、Outlook で開いてください",
