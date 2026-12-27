@@ -698,7 +698,7 @@ async function run(device) {
     await choice('Backup frequency', /At set hours/);
     const hour = c.locator('button[data-hour="11"]');
     await hour.click();
-    await choice('Mailboxes processed at once', '4');
+    await choice('Folders backed up at once', '4');
     await open('backup:schedule');
     assert.match(await c.locator('button[aria-label="Backup frequency"]').innerText(), /At set hours/);
     log(177, 'Switched from daily to scheduled hours and verified persistence.');
