@@ -786,6 +786,26 @@ async fn fetch_sources(s: &Arc<DaemonState>, r: &Save) -> Fetched {
     fetched
 }
 
+/// Attachments named by their place in the draft's current copy get their bytes from it. Any doubt
+/// refuses the save, never drops a file: the window then sends the bytes whole.
+fn resolve_kept(s: &Arc<DaemonState>, record: &Record, request: &mut Save) -> Result<(), String> {
+    if request.snapshot.attachments.iter().all(|a| a.kept.is_none()) {
+        return Ok(());
+    }
+    let changed = || "draft attachment base changed".to_owned();
+    let current = record.current.as_ref().filter(|_| !record.discarded).ok_or_else(changed)?;
+    let raw = read_copy(s, current, true)?.ok_or_else(changed)?;
+    let kept: Vec<_> = request.snapshot.attachments.iter_mut().filter(|a| a.kept.is_some()).collect();
+    let indices: Vec<_> = kept.iter().filter_map(|a| a.kept.as_ref()).map(|k| k.index).collect();
+    let bytes = vault_files::attachments_of(&raw, &indices)?;
+    for (a, content) in kept.into_iter().zip(bytes) {
+        let k = a.kept.take().expect("filtered above");
+        let content = content.filter(|c| k.revision == record.revision && c.len() == k.length).ok_or_else(changed)?;
+        a.content = Some(content);
+    }
+    Ok(())
+}
+
 fn resolve_attachments(s: &Arc<DaemonState>, r: &mut Save, fetched: &Fetched) -> Result<(), String> {
     let mut sources: HashMap<(String, String, u32), Vec<usize>> = HashMap::new();
     let mut gone = Vec::new();
@@ -867,8 +887,9 @@ fn save(s: &Arc<DaemonState>, mut request: Save, fetched: Fetched) -> Result<Val
     if matches!(draft_lock(s, &request.draft_id).try_lock(), Err(std::sync::TryLockError::WouldBlock)) {
         return Err("draft pending retry".into());
     }
-    let request_hash = request.request_hash();
     let original_record = load(s, &request.draft_id)?;
+    resolve_kept(s, &original_record, &mut request)?;
+    let request_hash = request.request_hash();
     let previous = if original_record.current.is_none() { request.previous_identity.as_ref() } else { None };
     let original = original_stamps(s, &original_record, Some(&request.account_id), previous)?;
     if let Err(error) = recover(s, &request.draft_id, Some(&original)) {

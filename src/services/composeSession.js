@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { splitWireHtml } from '../utils/quoteWire';
+import { cloneData, HEAVY, sameData } from '../utils/heavyData';
 import { safeStorage, flushSafeStorage } from '../stores/safeStorage';
 import { flushSync } from 'react-dom';
 import { t } from '../i18n/index.js';
@@ -60,7 +61,7 @@ export function mergeComposeSnapshot(current, incoming) {
   const request = content._draftContent;
   const exactAcceptance = request && [current, incoming].some(data => data._draftContent
     && data._draftRevision === content._draftRevision && data._draftAcceptedRevision === content._draftRevision
-    && !data._draftAcceptanceUnknown && JSON.stringify(requestEvidence(data._draftContent)) === JSON.stringify(requestEvidence(request)));
+    && !data._draftAcceptanceUnknown && sameData(requestEvidence(data._draftContent), requestEvidence(request)));
   const acceptanceUnknown = request && !exactAcceptance && (content._draftAcceptanceUnknown
     || (accepted._draftAcceptedRevision || 0) >= (content._draftRevision || 0));
 
@@ -79,7 +80,7 @@ export function mergeComposeSnapshot(current, incoming) {
 // so React updater replay allocates the same recovery identity. Durable exact
 // provenance below also recognizes that recovery after save/load/remerge.
 const hydrationIds = new WeakMap();
-const clone = value => JSON.parse(JSON.stringify(value));
+const clone = cloneData;
 const editable = data => data && !data._editScheduledId && !data._draftCleanupOnly
   && !data._draftTerminal && !data._discarded && !data._sent;
 function completeContent(data) {
@@ -226,10 +227,80 @@ export function mergeComposeSession(current, restored) {
   return merged;
 }
 
+// Attachment bytes the vault already keeps in the accepted draft stay out of the session document:
+// it is written again after every pause in typing. The entry carries the draft's own location as its
+// source instead, and the bytes come back from the vault when the session loads.
+const acceptedBytes = new Map(); // draftId -> { revision, contents }, for the windows of the last save
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+function noteAccepted(data, previous) {
+  const kept = previous.get(data._draftId);
+  if (data._draftContent && !data._draftAcceptanceUnknown && data._draftRevision > 0
+      && data._draftRevision === data._draftAcceptedRevision && kept?.revision !== data._draftRevision) {
+    // Bytes the daemon would have to rewrite cannot be matched to its copy later: they stay.
+    const contents = (data._draftContent.payload?.attachments || []).map(({ content, source }) => (
+      !source && content?.length > HEAVY && (kept?.contents.includes(content) || BASE64.test(content)) ? content : null));
+    acceptedBytes.set(data._draftId, { revision: data._draftRevision, contents });
+  } else if (kept) acceptedBytes.set(data._draftId, kept);
+  return acceptedBytes.get(data._draftId)?.contents;
+}
+
+function withoutVaultBytes(data, previous) {
+  // The phone's drafts live in its engine, and its attachments are handles already.
+  if (import.meta.env.ARIA_PHONE || !data._draftId || isTerminalCompose(data)) return data;
+  const contents = noteAccepted(data, previous);
+  if (!contents || !data._draftUid || !data._draftMailbox) return data;
+  const strip = (attachments, field) => attachments?.map(attachment => {
+    const attachmentIndex = attachment.content && !attachment.source && !attachment._source ? contents.indexOf(attachment.content) : -1;
+    if (attachmentIndex < 0) return attachment;
+    const { content, ...rest } = attachment;
+    return { ...rest, _vaultLength: content.length,
+      [field]: { accountId: data._draftAccountId || data._accountId, mailbox: data._draftMailbox, uid: data._draftUid, attachmentIndex } };
+  });
+  return { ...data, attachments: strip(data.attachments, '_source'),
+    ...(data._draftContent ? { _draftContent: { ...data._draftContent,
+      payload: { ...data._draftContent.payload, attachments: strip(data._draftContent.payload?.attachments, 'source') } } } : {}) };
+}
+
+const vaultAttachments = async draftId => {
+  const { readDraftAttachments } = await import('./localDrafts');
+  for (let wait = 500; ; wait *= 2) {
+    try { return await readDraftAttachments(draftId); } catch (error) {
+      // shortcut: after about 8 s the entries keep naming the vault copy they were in, good until the
+      // next save of this draft replaces it. Retry for longer if a slow daemon start ever hits this.
+      if (wait > 4000) { console.warn('[composeSession] draft attachments not read back:', error); return []; }
+      await new Promise(resolve => { setTimeout(resolve, wait); });
+    }
+  }
+};
+
+async function withVaultBytes(window) {
+  const data = window.initialData;
+  const lists = [data.attachments, data._draftContent?.payload?.attachments];
+  if (!lists.some(list => list?.some(attachment => attachment._vaultLength))) return window;
+  const saved = await vaultAttachments(data._draftId);
+  const fill = attachments => attachments?.map(attachment => {
+    const { _vaultLength: length, ...rest } = attachment;
+    if (!length) return attachment;
+    const index = (attachment._source || attachment.source).attachmentIndex;
+    // The vault may hold a newer copy than this session, with other files in it.
+    const same = item => item?.content?.length === length && item.filename === attachment.filename;
+    const found = [saved[index]].find(same) || saved.find(same)
+      || (saved[index]?.content?.length === length ? saved[index] : null);
+    if (!found) return rest;
+    const { _source, source, ...own } = rest;
+    return { ...own, content: found.content };
+  });
+  return { ...window, initialData: { ...data, attachments: fill(data.attachments),
+    ...(data._draftContent ? { _draftContent: { ...data._draftContent,
+      payload: { ...data._draftContent.payload, attachments: fill(data._draftContent.payload?.attachments) } } } : {}) } };
+}
+
 export async function loadComposeSession() {
   try {
     const raw = await safeStorage.getItem(KEY);
-    const windows = raw ? JSON.parse(raw) : [];
+    const parsed = raw ? JSON.parse(raw) : [];
+    const windows = Array.isArray(parsed) ? await Promise.all(parsed.filter(unfinished).map(withVaultBytes)) : parsed;
     return Array.isArray(windows)
       ? windows.filter(unfinished).map(window => ({ ...window, minimized: true, detached: false, nativeLabel: undefined }))
       : [];
@@ -237,10 +308,12 @@ export async function loadComposeSession() {
 }
 
 export function saveComposeSession(windows) {
+  const previous = new Map(acceptedBytes);
+  acceptedBytes.clear();
   const drafts = windows
     .map(({ _awaitDraftHydration, _terminalActive, ...window }) => ({ ...window, initialData: window.snapshot || window.initialData, snapshot: undefined }))
     .filter(unfinished)
-    .map(window => ({ ...window, minimized: true, detached: false, nativeLabel: undefined }));
+    .map(window => ({ ...window, initialData: withoutVaultBytes(window.initialData, previous), minimized: true, detached: false, nativeLabel: undefined }));
   if (!drafts.length) return clearComposeSession();
   safeStorage.setItem(KEY, JSON.stringify(drafts));
 }
@@ -424,7 +497,7 @@ export function useComposeSessionHydration({ windows, setWindows, idRef, focus, 
   }, [openDraft]);
   const saveState = useCallback((id, savedData) => {
     setWindows(prev => prev.map(w => {
-      if (w.id !== id || JSON.stringify(w.snapshot) === JSON.stringify(savedData)) return w;
+      if (w.id !== id || sameData(w.snapshot, savedData)) return w;
       return { ...w, snapshot: mergeComposeSnapshot(dataFor(w), savedData) };
     }));
   }, [setWindows]);

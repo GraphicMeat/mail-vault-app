@@ -6,6 +6,7 @@ import { useMailStore } from '../stores/mailStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useThemeStore } from '../stores/themeStore';
 import { isComposeMessage } from '../services/composeWindow';
+import { createBytesSender } from '../utils/heavyData';
 import { setLocale, tErr } from '../i18n/index.js';
 import { startPrivacySync } from '../utils/privacy/privacySync';
 import { PrivacyDictionaryHost } from './privacy/PrivacyDictionaryHost';
@@ -50,6 +51,9 @@ export function ComposeWindow() {
     void requestRef.current?.('prepare-settings', { purpose: 'invalidate-send-check', editorGeneration }).catch(() => {});
   }, []);
   const requestRef = useRef(null);
+  // Attachment bytes cross to main once; every later snapshot names them.
+  const bytesSender = useRef(null);
+  bytesSender.current ??= createBytesSender();
   const request = useCallback((type, payload, { timeoutMs = requestTimeoutMs } = {}) => new Promise((resolve, reject) => {
     const requestId = crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`;
     const isOperation = type === 'send' || type === 'schedule' || type === 'discard';
@@ -63,12 +67,13 @@ export function ComposeWindow() {
       method(value);
     };
     const timeout = timeoutMs == null ? null : setTimeout(() => settle(reject, new Error('Compose window request timed out')), timeoutMs);
+    const packed = bytesSender.current.pack(payload);
     pending.current.set(requestId, {
       timeout, isOperation,
-      resolve: value => settle(resolve, value),
-      reject: error => settle(reject, error),
+      resolve: value => { packed.delivered(); settle(resolve, value); },
+      reject: error => { bytesSender.current.reset(); settle(reject, error); },
     });
-    emit('compose-window-request', { composeId, token, requestId, type, payload })
+    emit('compose-window-request', { composeId, token, requestId, type, payload: packed.value, bytes: packed.bytes })
       .catch(error => settle(reject, error));
   }), []);
 

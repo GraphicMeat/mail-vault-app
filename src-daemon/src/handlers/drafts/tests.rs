@@ -2532,3 +2532,46 @@ async fn drafts_a_save_behind_a_held_draft_answers_retry_at_once() {
     assert_eq!(answer.expect("answered while the lock is held"), Err("draft pending retry".to_string()));
     saved(&h.s, req("held", 1, "words")).await;
 }
+
+#[tokio::test]
+async fn a_save_names_the_bytes_the_current_copy_holds() {
+    let h = Harness::new();
+    let photo = STANDARD.encode(vec![7u8; 90_000]);
+    let shown = STANDARD.encode(vec![9u8; 80_000]);
+    let files = |a: Value, b: Value| {
+        let mut one = json!({"filename":"photo.png","contentType":"image/png","encoding":"base64"});
+        let mut two = json!({"filename":"shown.png","contentType":"image/png","encoding":"base64","cid":"shown@x"});
+        one.as_object_mut().unwrap().extend(a.as_object().unwrap().clone());
+        two.as_object_mut().unwrap().extend(b.as_object().unwrap().clone());
+        json!([two, one])
+    };
+    let kept = |revision: u64, index: usize, length: usize| json!({"kept":{"revision":revision,"index":index,"length":length}});
+    let mut first = req("kept", 1, "one");
+    first["snapshot"]["attachments"] = files(json!({"content":photo}), json!({"content":shown}));
+    saved(&h.s, first).await;
+
+    let mut light = req("kept", 2, "two");
+    light["snapshot"]["attachments"] = files(kept(1, 1, photo.len()), kept(1, 0, shown.len()));
+    let second = saved(&h.s, light.clone()).await;
+    assert_eq!((&second["disposition"], second.get("omittedAttachments")), (&json!("saved"), None));
+
+    // The reply was lost: the same revision, whole this time, is the copy already there.
+    let mut whole = req("kept", 2, "two");
+    whole["snapshot"]["attachments"] = files(json!({"content":photo}), json!({"content":shown}));
+    assert_eq!(saved(&h.s, whole).await["disposition"], "unchanged");
+
+    // Another copy is current, or the length differs: refused, and nothing is dropped.
+    for (base, length) in [(1, photo.len()), (2, photo.len() + 4)] {
+        let mut stale = req("kept", 3, "three");
+        stale["snapshot"]["attachments"] = files(kept(base, 1, length), json!({"content":shown}));
+        assert_eq!(rpc(&h.s, "drafts.save", stale).await.unwrap_err(), "draft attachment base changed");
+    }
+    let mut unknown = req("never-saved", 1, "x");
+    unknown["snapshot"]["attachments"] = files(kept(1, 0, photo.len()), json!({"content":shown}));
+    assert!(rpc(&h.s, "drafts.save", unknown).await.is_err());
+
+    let read = rpc(&h.s, "drafts.list", json!({"draftId":"kept","includeContent":true})).await.unwrap();
+    let eml = &read["drafts"][0]["eml"];
+    assert_eq!(read["drafts"][0]["revision"], 2);
+    assert_eq!((&eml["attachments"][0]["content"], &eml["attachments"][1]["content"]), (&json!(shown), &json!(photo)));
+}

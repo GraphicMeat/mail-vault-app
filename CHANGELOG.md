@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: typing in a new message or a reply no longer lags after you attach large photos or other big files.
 - New: the Search Filters panel searches while you type in From, and suggests senders. Add several senders to find mail from any of them. Each one has its own x, in the panel and under the search field.
 - Changed: every choice in Search Filters applies at once. Clear all filters also clears the filters under the search field, without pressing Search.
 - Fixed: two from: terms in one search looked only for the last one. They now find mail from either sender.

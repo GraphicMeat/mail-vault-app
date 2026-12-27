@@ -9,6 +9,7 @@ import { send } from './transport';
 import { getAccountCacheMailboxes } from './cacheManager';
 import { getRealAttachments, replaceCidUrls } from './attachmentUtils';
 import { splitWireHtml } from '../utils/quoteWire';
+import { HEAVY } from '../utils/heavyData';
 import { t } from '../i18n/index.js';
 
 /**
@@ -53,6 +54,38 @@ const physicalTuple = identity => ({ accountId: identity.accountId, mailbox: ide
 // serde_json refuses the whole request over it, so it becomes U+FFFD here.
 const wireText = value => (Array.isArray(value) ? value.join(' ') : String(value ?? '')).replace(/\p{Surrogate}/gu, '�');
 
+// What the last accepted save of a draft held, so the next one names those bytes instead of sending
+// them again: 20 MB of photos would otherwise cross to the daemon after every pause in typing.
+const acceptedSave = new Map(); // draftId -> { revision, contents }
+const MAX_ACCEPTED = 8; // drafts; an older one just sends its bytes whole once more
+
+function keptBytes(request) {
+  const accepted = acceptedSave.get(request.draftId);
+  if (!accepted) return null;
+  let kept = false;
+  const attachments = request.snapshot.attachments.map(attachment => {
+    const index = attachment.content?.length > HEAVY ? accepted.contents.indexOf(attachment.content) : -1;
+    if (index < 0) return attachment;
+    kept = true;
+    const { content, ...rest } = attachment;
+    return { ...rest, kept: { revision: accepted.revision, index, length: content.length } };
+  });
+  return kept ? { ...request, snapshot: { ...request.snapshot, attachments } } : null;
+}
+
+async function sendDraft(request) {
+  const light = keptBytes(request);
+  acceptedSave.delete(request.draftId);
+  // Refused for any reason (another copy is current now, an older daemon): the whole bytes decide.
+  let response = light && await send('drafts.save', light).catch(() => null);
+  response ||= await send('drafts.save', request);
+  if (['saved', 'unchanged'].includes(response?.disposition) && response.revision === request.revision && !response.omittedAttachments?.length) {
+    acceptedSave.set(request.draftId, { revision: request.revision, contents: request.snapshot.attachments.map(attachment => attachment.content) });
+    if (acceptedSave.size > MAX_ACCEPTED) acceptedSave.delete(acceptedSave.keys().next().value);
+  }
+  return response;
+}
+
 /** Serialize the complete native contract; UI descriptors never grant proof. */
 export async function saveLocalDraft({ draftId, revision, accountId, fromAddress, displayName, payload, snapshot = payload, snippet, previousIdentity }) {
   if (!draftId || !Number.isSafeInteger(revision) || revision < 1 || !accountId || !Array.isArray(snapshot?.attachments)) {
@@ -76,7 +109,7 @@ export async function saveLocalDraft({ draftId, revision, accountId, fromAddress
   const startedGeneration = getDraftProjection().generation;
   let response;
   try {
-    response = await send('drafts.save', request);
+    response = await sendDraft(request);
   } catch (error) {
     // A lost reply may already have accepted content. Reconcile this identity;
     // the caller still retains and retries its same immutable revision.
@@ -105,6 +138,11 @@ async function readDraft(params) {
   if (!Array.isArray(response?.drafts)) throw new Error(t('compose.draftStateUnavailable'));
   for (const record of response.managed || []) publishDraftOutcome(record, startedGeneration);
   return response;
+}
+
+/** The files the vault holds for a draft; none when it holds no such draft. */
+export async function readDraftAttachments(draftId) {
+  return (await readDraft({ draftId })).drafts[0]?.eml?.attachments || [];
 }
 
 /** Canonical-ID discard; a tuple must first pass native legacy adoption. */

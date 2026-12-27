@@ -1,4 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import { contentSignature } from '../../utils/heavyData';
+
+// A session saved by an older version signed the whole bytes: brought to today's form.
+const issuedSignature = data => {
+  if (data?._draftUiSignature) {
+    try { return contentSignature(JSON.parse(data._draftUiSignature)); } catch { return data._draftUiSignature; }
+  }
+  return data?._draftContent ? contentSignature(data._draftContent) : null;
+};
 
 export function useDraftState({ initialData }) {
   // Stable logical identity is independent of the native accepted location.
@@ -8,11 +17,12 @@ export function useDraftState({ initialData }) {
   const draftAccountRef = useRef(initialData?._draftAccountId || initialData?._accountId || null);
   const acceptedRevisionRef = useRef(initialData?._draftAcceptedRevision || 0);
   const acceptanceUnknownRef = useRef(Boolean(initialData?._draftAcceptanceUnknown));
-  const issuedDraftRef = useRef({
+  const [issuedAtOpen] = useState(() => ({
     revision: initialData?._draftRevision || 0,
     content: initialData?._draftContent || null,
-    signature: initialData?._draftUiSignature || (initialData?._draftContent ? JSON.stringify(initialData._draftContent) : null),
-  });
+    signature: issuedSignature(initialData),
+  }));
+  const issuedDraftRef = useRef(issuedAtOpen);
   const initialNativeContentRef = useRef(null);
   const recoveredContentRef = useRef(initialData?._draftRecoveredContent || null);
   const recoveryUiBaselineRef = useRef(null);

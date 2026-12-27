@@ -10,7 +10,7 @@ vi.mock('@tauri-apps/api/event', () => ({
     const answer = (type, payload) => fixture.listener({ payload: { ...message, type, payload } });
     if (message.type === 'ready') await answer('initialize', { snapshot: {}, settings: {} });
     if (message.type === 'initialized') await answer('activate');
-    if (message.type === 'closed') await answer('ack');
+    if (message.type === 'closed' || message.type === 'snapshot') await answer('ack');
     if (message.type === 'prepare-settings' && !message.payload) await answer('ack', 42);
     if (message.type === 'prepare-settings' && message.payload?.purpose === 'invalidate-send-check') await answer('ack');
     if (message.type === 'send' && fixture.result) await answer('ack', fixture.result);
@@ -25,6 +25,7 @@ vi.mock('../privacy/PrivacyDictionaryHost', () => ({ PrivacyDictionaryHost: () =
 vi.mock('../ComposeModal', () => ({ ComposeModal: props => {
   const [result, setResult] = React.useState('');
   props.sendInvalidationRef.current = fixture.invalidated;
+  fixture.save = props.onSaveState;
   return <><button onClick={() => props.prepareSendCheck({ attempt: 1, editorGeneration: 1, snapshot: {}, authoredBodyText: '', timeZone: 'UTC' }).then(value => setResult(value.kind)).catch(error => setResult(error.message))}>Check</button>
     <button onClick={() => props.acknowledgePreparation().then(value => setResult(String(value)))}>Reply ACK</button>
     <button onClick={() => props.finalizeSendCheck({ attempt: 1, editorGeneration: 1 }, false).then(value => setResult(value?.kind || 'accepted'))}>Admit</button>
@@ -62,4 +63,17 @@ it('invalidates the modal immediately when a native close starts', async () => {
   // Close awaits its ordinary owner ACK; this assertion does not treat it as accepted.
   expect(fixture.messages.some(message => message.type === 'send')).toBe(false);
   await act(async () => operation);
+});
+
+it('sends attachment bytes to the main window once, then only what was typed', async () => {
+  await boot();
+  const attachments = [{ filename: 'p.png', content: 'A'.repeat(200 * 1024) }];
+  await act(async () => fixture.save({ body: 'a', attachments }));
+  await act(async () => fixture.save({ body: 'ab', attachments, _draftContent: { payload: { attachments } } }));
+  const sent = fixture.messages.filter(message => message.type === 'snapshot');
+  expect(sent.map(message => JSON.stringify(message).length > 200 * 1024)).toEqual([true, false]);
+  const { createBytesReceiver } = await import('../../utils/heavyData');
+  const main = createBytesReceiver();
+  main.unpack(sent[0].payload, sent[0].bytes);
+  expect(main.unpack(sent[1].payload, sent[1].bytes)).toEqual({ body: 'ab', attachments, _draftContent: { payload: { attachments } } });
 });

@@ -670,6 +670,15 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
         || typeof p.fromAddress !== 'string' || typeof p.displayName !== 'string' || typeof p.snippet !== 'string'
         || fields.some(field => typeof p.snapshot?.[field] !== 'string') || !Array.isArray(p.snapshot?.attachments)) throw new Error('Complete draft required');
       let record = draftRecords.get(p.draftId);
+      if (p.snapshot.attachments.some(attachment => attachment.kept)) {
+        const held = record?.current && find(record.current.identity)?.attachments;
+        p = { ...p, snapshot: { ...p.snapshot, attachments: p.snapshot.attachments.map(({ kept, ...attachment }) => {
+          if (!kept) return attachment;
+          const content = record?.revision === kept.revision ? held?.[kept.index]?.content : null;
+          if (content?.length !== kept.length) throw new Error('Draft attachment base changed');
+          return { ...attachment, content };
+        }) } };
+      }
       if (!record && p.previousIdentity) {
         record = adoptDraft(p.previousIdentity, p.draftId);
         if (record.draftId !== p.draftId) throw new Error('Draft identity already managed');

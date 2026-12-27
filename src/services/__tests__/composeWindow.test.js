@@ -86,6 +86,24 @@ describe('compose window ownership', () => {
     expect(update).toHaveBeenLastCalledWith(8, expect.objectContaining({ minimized: true, detached: false, snapshot: expect.objectContaining({ subject: 'latest' }) }));
   });
 
+  it('puts attachment bytes sent once back into every later snapshot', async () => {
+    const update = vi.fn(); const emitTo = vi.fn().mockResolvedValue(undefined);
+    const open = vi.fn().mockResolvedValue('compose-bytes');
+    const owner = createComposeWindowOwner({ open, emitTo, update, close: vi.fn(), queueSend: vi.fn() });
+    const handoff = owner.detach({ id: 83, mode: 'new', snapshot: snapshot('old') });
+    await vi.waitFor(() => expect(open).toHaveBeenCalled()); const token = open.mock.calls[0][0].token;
+    ready(owner, 83, token);
+    owner.receive({ composeId: '83', token, requestId: 'init', type: 'initialized' });
+    await handoff;
+    const say = (requestId, subject, name, bytes) => owner.receive({ composeId: '83', token, requestId, type: 'snapshot', bytes,
+      payload: { ...snapshot(subject), attachments: [{ filename: 'p.png', content: { $bytes: name } }] } });
+    say('one', 'first', 'b1', { b1: 'PHOTO' }); say('two', 'second', 'b1', {});
+    expect(update).toHaveBeenLastCalledWith(83, { snapshot: expect.objectContaining({ subject: 'second', attachments: [{ filename: 'p.png', content: 'PHOTO' }] }) });
+    say('three', 'third', 'b9', {});
+    expect(emitTo).toHaveBeenLastCalledWith('compose-bytes', 'compose-window-message', expect.objectContaining({ requestId: 'three', type: 'error' }));
+    expect(update.mock.lastCall[1].snapshot.subject).toBe('second');
+  });
+
   // The window's "move back into the main window": the latest draft reopens in
   // main, open rather than minimized, and main hears of it before that
   // compose mounts, so it can stop the mount handing the draft straight back.

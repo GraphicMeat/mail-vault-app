@@ -39,6 +39,7 @@ import { AiComposeActions } from './ai/AiComposeActions';
 import { signatureCaretPos, swapSignature } from '../utils/signatureCaret';
 import { offerEditorFocus } from '../utils/typingField';
 import { replyWireHtml } from '../utils/quoteWire';
+import { cloneData, contentSignature } from '../utils/heavyData';
 import { useSendState } from './compose/useSendState';
 import { useComposeSize } from './compose/useComposeSize';
 import { useComposeRecipients } from './compose/useComposeRecipients';
@@ -673,6 +674,13 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     : (formData.to.trim() !== '' || formData.subject.trim() !== '' ||
        htmlToText(formData.body).trim() !== '' || attachments.length > 0);
 
+  // One object per attachment for as long as the list stands: its bytes are fingerprinted once.
+  const wireAttachments = useMemo(() => attachments.map(att => ({ filename: att.filename, contentType: att.contentType,
+    ...(import.meta.env.ARIA_PHONE && att.handle ? { handle: att.handle, size: att.size } : {}),
+    ...(att.content != null ? { content: att.content } : {}), encoding: att.encoding || 'base64',
+    ...(att.cid != null ? { cid: att.cid } : {}),
+    ...((att.source || att._source) ? { source: { ...(att.source || att._source) } } : {}),
+  })), [attachments]);
   // Exact persisted content, including ordered attachment bytes or native
   // source descriptors. UI layout and visual dirty state are separate.
   const draftContent = {
@@ -683,19 +691,15 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       html: replyWireHtml(formData.body, quotedHtml, isForward),
       text: quotedHtml ? htmlToText(formData.body) + '\n\n-------- Original Message --------\n' + htmlToText(quotedHtml) : htmlToText(formData.body),
       inReplyTo: formData.inReplyTo, references: formData.references,
-      attachments: attachments.map(att => ({ filename: att.filename, contentType: att.contentType,
-        ...(import.meta.env.ARIA_PHONE && att.handle ? { handle: att.handle, size: att.size } : {}),
-        ...(att.content != null ? { content: att.content } : {}), encoding: att.encoding || 'base64',
-        ...(att.cid != null ? { cid: att.cid } : {}),
-        ...((att.source || att._source) ? { source: { ...(att.source || att._source) } } : {}),
-      })),
+      attachments: wireAttachments,
     }, snippet: htmlToText(formData.body),
     ...((initialData?._draftContent?.previousIdentity || (!initialData?._draftId && initialData?._draftUid && initialData?._draftMailbox)) ? {
       previousIdentity: initialData._draftContent?.previousIdentity || { accountId: initialData._draftAccountId || initialData._accountId,
         mailbox: initialData._draftMailbox, uid: initialData._draftUid },
     } : {}),
   };
-  const draftSignature = JSON.stringify(draftContent);
+  // Built on every key press: never from the attachments' bytes themselves.
+  const draftSignature = contentSignature(draftContent);
   const maySaveDraft = hasUserContent || Boolean(draftUidRef.current) || issuedDraftRef.current.revision > 0;
   // A native reopen already has accepted bytes. Establish its local complete
   // baseline after initialization without rewriting parsed MIME at the same
@@ -712,8 +716,8 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     if (!draftIdRef.current) draftIdRef.current = newDraftId();
     const issued = issuedDraftRef.current;
     if (issued.signature !== draftSignature && (issued.content || initialNativeContentRef.current !== draftSignature)) {
-      // JSON cloning pins bytes, account and descriptors before any await.
-      const content = JSON.parse(draftSignature);
+      // Cloning pins content, account and descriptors before any await.
+      const content = cloneData(draftContent);
       const unchangedRecovery = recoveryUiBaselineRef.current === draftSignature;
       if (unchangedRecovery && recoveredKnownRef.current) {
         for (const field of ['html', 'text']) if (recoveredKnownRef.current[field] !== undefined) content.payload[field] = recoveredKnownRef.current[field];
@@ -796,9 +800,9 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     formData.to || formData.cc || formData.bcc || formData.subject || formData.body || attachments.length ||
     selectedAccountId !== initialIdentity.accountId || pickedFrom !== initialIdentity.address
   );
-  const sessionSignature = JSON.stringify([
+  const sessionSignature = contentSignature([
     formData.to, formData.cc, formData.bcc, formData.subject, formData.body, preparationReady,
-    attachments, quotedHtml, contextHtml, showContext, contextSplit, originalDarkOverride, selectedAccountId, pickedFrom, sendPlan, composeSize, scheduleDraft, remindDays,
+    wireAttachments, quotedHtml, contextHtml, showContext, contextSplit, originalDarkOverride, selectedAccountId, pickedFrom, sendPlan, composeSize, scheduleDraft, remindDays,
   ]);
 
   // Keep the UI session current independently of the vault draft write. App

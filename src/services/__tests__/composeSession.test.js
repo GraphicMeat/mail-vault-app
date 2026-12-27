@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const values = new Map();
+const readDraftAttachments = vi.hoisted(() => vi.fn());
+vi.mock('../localDrafts', () => ({ readDraftAttachments }));
 vi.mock('../../stores/safeStorage', () => ({
   safeStorage: {
     getItem: vi.fn(async key => values.get(key) ?? null),
@@ -256,4 +258,53 @@ it('round-trips terminal cleanup without a stale equal-revision editable recover
   const merged = mergeComposeSession([{ id: 9, initialData: { _draftId: 'terminal', _draftRevision: 4, body: 'stale editable', attachments: [] } }], loaded);
   expect(merged).toHaveLength(1);
   expect(merged[0]).toMatchObject({ minimized: true, detached: false, snapshot: data });
+});
+
+describe('attachment bytes the vault already keeps', () => {
+  const photo = 'A'.repeat(100 * 1024); const added = 'B'.repeat(100 * 1024);
+  const file = (filename, content) => ({ filename, contentType: 'image/png', content });
+  const at = (accepted, revision, files) => ({ _draftId: 'big', _draftRevision: revision, _draftAcceptedRevision: accepted, _accountId: 'a',
+    _draftAccountId: 'a', _draftMailbox: 'Drafts', _draftUid: 7, body: `r${revision}`, attachments: files.map(item => ({ ...item, size: 5 })),
+    _draftContent: { accountId: 'a', payload: { attachments: files.map(item => ({ ...item, encoding: 'base64' })) } } });
+  const stored = () => values.get('mailvault-compose-session');
+  const save = data => saveComposeSession([{ id: 1, initialData: {}, snapshot: data }]);
+
+  it('leave the session document once accepted, and come back on load', async () => {
+    readDraftAttachments.mockReset().mockResolvedValue([file('p.png', photo)]);
+    save(at(0, 1, [file('p.png', photo)]));
+    expect(stored()).toContain(photo); // not in the vault yet: nowhere else to find it
+    save(at(1, 1, [file('p.png', photo)]));
+    expect(stored().length).toBeLessThan(2000);
+    // Typed since, with one more file: only the new bytes are written.
+    const typed = at(1, 2, [file('p.png', photo), file('q.png', added)]);
+    save(typed);
+    expect(stored()).not.toContain(photo); expect(stored()).toContain(added);
+    const [window] = await loadComposeSession();
+    expect(readDraftAttachments).toHaveBeenCalledWith('big');
+    expect(window.initialData).toEqual(typed);
+  });
+  it('are found again by name in a newer copy, and never guessed', async () => {
+    save(at(1, 1, [file('p.png', photo)]));
+    readDraftAttachments.mockReset().mockResolvedValue([file('q.png', added), file('p.png', photo)]);
+    expect((await loadComposeSession())[0].initialData.attachments[0].content).toBe(photo);
+    // Gone from the vault: the entry says where it was, which preview, save and send report as missing.
+    readDraftAttachments.mockResolvedValue([]);
+    const [lost] = await loadComposeSession();
+    expect(lost.initialData.body).toBe('r1');
+    expect(lost.initialData.attachments[0]).toEqual({ filename: 'p.png', contentType: 'image/png', size: 5,
+      _source: { accountId: 'a', mailbox: 'Drafts', uid: 7, attachmentIndex: 0 } });
+  });
+  it('are asked for again while the daemon is still starting', async () => {
+    vi.useFakeTimers();
+    save(at(1, 1, [file('p.png', photo)]));
+    readDraftAttachments.mockReset().mockRejectedValueOnce(new Error('offline')).mockResolvedValue([file('p.png', photo)]);
+    const loading = loadComposeSession();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect((await loading)[0].initialData.attachments[0].content).toBe(photo);
+    vi.useRealTimers();
+  });
+  it('stay for a draft being discarded', () => {
+    save({ ...at(1, 1, [file('p.png', photo)]), _draftTerminal: 'discard' });
+    expect(stored()).toContain(photo);
+  });
 });

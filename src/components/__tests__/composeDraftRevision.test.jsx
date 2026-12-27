@@ -205,6 +205,19 @@ describe('complete draft revisions at the actual component boundary', () => {
       expect(saveLocalDraft.mock.calls.at(-1)[0].payload.attachments[0].content).toBe('QkJC');
     } finally { readerSpy.mockRestore(); }
   });
+  it('never reads attachment bytes to notice typing, and saves them whole', async () => {
+    const photo = 'A'.repeat(200 * 1024);
+    render(<ComposeModal {...props} initialData={{ ...seed, attachments: [{ filename: 'p.png', size: 5, contentType: 'image/png', content: photo }] }} />); await tick();
+    const real = JSON.stringify; const sizes = [];
+    const spy = vi.spyOn(JSON, 'stringify').mockImplementation((...args) => { const text = real(...args); sizes.push(text?.length || 0); return text; });
+    try {
+      for (const text of ['<p>a</p>', '<p>ab</p>']) fireEvent.change(screen.getByTestId('editor-stub'), { target: { value: text } });
+      await tick();
+    } finally { spy.mockRestore(); }
+    expect(sizes.length).toBeGreaterThan(0);
+    expect(Math.max(...sizes)).toBeLessThan(photo.length);
+    expect(saveLocalDraft.mock.calls.at(-1)[0].payload).toMatchObject({ html: '<p>ab</p>', attachments: [{ content: photo }] });
+  });
   it('freezes account and identity while the old native save waits', async () => {
     const save = deferred(); saveLocalDraft.mockReturnValueOnce(save.promise);
     render(<ComposeModal {...props} initialData={{ ...seed, _draftMailbox: null }} />); await tick();

@@ -42,6 +42,16 @@ pub struct Source {
     pub uid: u32,
     pub attachment_index: usize,
 }
+/// Bytes the draft's current copy already holds, named instead of sent again.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Kept {
+    /// The accepted revision whose attachments `index` counts.
+    pub revision: u64,
+    pub index: usize,
+    /// Length of the base64 the window holds.
+    pub length: usize,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Attachment {
@@ -53,6 +63,9 @@ pub struct Attachment {
     pub encoding: Option<String>,
     pub cid: Option<String>,
     pub source: Option<Source>,
+    /// Replaced by `content` before anything is hashed or built, so never written out.
+    #[serde(default, skip_serializing)]
+    pub kept: Option<Kept>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -108,7 +121,7 @@ impl Save {
             if plain {
                 a.encoding = Some("base64".into());
             }
-            if a.content.is_none() && a.source.is_none() {
+            if a.content.is_none() && a.source.is_none() && a.kept.is_none() {
                 request.omitted.push(a.filename);
             } else {
                 request.snapshot.attachments.push(a);
