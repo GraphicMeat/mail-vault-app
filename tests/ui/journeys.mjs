@@ -1,7 +1,10 @@
-import { chromium, expect } from 'playwright/test';
+import { chromium, expect as playwrightExpect } from 'playwright/test';
 import { layouts } from './inventory.mjs';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+
+// As long as a step waits: a list can still be loading when the first check looks at it.
+const expect = playwrightExpect.configure({ timeout: 10000 });
 
 // Fail a journey whose outcome was already true at the first interaction.
 // Playwright re-resolves the locator after each redraw, including replaced rows.

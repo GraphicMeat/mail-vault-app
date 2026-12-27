@@ -53,12 +53,14 @@ export function crates(changed, packages, tested) {
 const UI = /^((src|tests\/ui|prototypes\/desktop)\/(?!.*__tests__\/|.*\.test\.)|(app|mobile)\.html$)/;
 
 /** What the UI side runs for `changed`: `null` for nothing, else the case files whose journey is
- *  new, edited, or covers a changed file. `cases` is `{ filename, covers }` of tests/ui/cases. */
+ *  new, edited, or covers a changed file; a stylesheet or the preview shell runs them all. `cases` is `{ filename, covers }` of tests/ui/cases. */
 export function journeys(changed, cases) {
   if (!changed.some((file) => UI.test(file))) return null;
+  // A stylesheet and the preview shell reach every screen.
+  const every = changed.some((file) => /^src\/(.*\.css$|demo\/)/.test(file));
   const hit = new Set(changed);
   return cases
-    .filter(({ filename, covers }) => hit.has('tests/ui/cases/' + filename) || Object.keys(covers).some((key) => hit.has(key)))
+    .filter(({ filename, covers }) => every || hit.has('tests/ui/cases/' + filename) || Object.keys(covers).some((key) => hit.has(key)))
     .map(({ filename }) => filename);
 }
 

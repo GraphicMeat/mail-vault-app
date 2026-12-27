@@ -198,7 +198,8 @@ html[data-shell='mobile']:not(:has([data-fold-slot=select-bar])) .mail-list:has(
 html[data-shell='mobile']:has(.mail-search) {
   & .mail-list-header, & [data-fold-slot=lead] { display: none; }
   &:has([data-mail-pane='browsing'] .mail-search) .compact-navigation { display: none; }
-  &[data-phone-keyboard]:has(.mail-search input:focus),
+  /* Not only its fields: Save must not move away under the press that takes the focus from one. */
+  &[data-phone-keyboard]:has(.mail-search:focus-within),
   &:has([data-mail-pane='browsing'] .mail-search) {
     & [data-split-mail] > [data-mail-list] { flex: 1 1 100%; border: 0; }
     & [data-split-mail] > [data-mail-reader], & [data-fold-slot=edge] { display: none; }

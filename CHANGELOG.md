@@ -11,6 +11,7 @@
 - Search uses the full width of the phone while you type. Filters, Tags, Recent and Save view sit below the field on phone and desktop. Results update as you type and highlight matches in senders and subjects. Scroll down to hide the controls and phone keyboard. Scroll back up to see the controls again.
 - Changed: Cancel, or a new search, now ends the folder searches your mail server is still busy with, on the computer and the phone.
 - Fixed: with Reduce Motion on, MailVault could stop for several seconds, most of all when you opened a new message on a tablet or phone.
+- Fixed: on an unfolded foldable, Save for a new search view could move away under your finger.
 - Fixed: in Auto Tags, the tag list closed by itself when opened while the new rule was still unfolding.
 - New: the onboarding lessons are on the phone. They come one a day as mail from MailVault in your inbox, with the setup quiz, as on the computer: 21 lessons, worded for touch, in all nine languages. Settings > Help & Support opens any of them or starts them again. They replace the small lesson card above the list.
 - Changed: backup of a very large mailbox needs far fewer downloads. An email that Gmail shows under several labels is downloaded once and copied to its other folders. After the first run MailVault asks the server only for what changed, and lists a folder whole again once a week.
