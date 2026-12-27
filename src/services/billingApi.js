@@ -2,7 +2,8 @@ import { t } from '../i18n/index.js';
 /**
  * Billing API client — communicates with the hosted website API (not Tauri IPC).
  * All Stripe interactions happen server-side; this client handles checkout/portal
- * URLs and subscription status reads.
+ * URLs and subscription status reads. On the phone the engine signs in and holds
+ * the account (preview/billing.js answers those calls).
  */
 
 const BASE = import.meta.env.VITE_BILLING_API_URL || 'https://mailvaultapp.com';
@@ -99,6 +100,7 @@ export async function redeemActivation(token) {
  * the same either way). `requestId` names this request (`newRequestRef`): the mail's subject
  * carries it, so only this computer's watch reads that mail. */
 export async function signinStart(email, lang, requestId) {
+  if (import.meta.env.ARIA_PHONE) return (await import('../preview/billing')).signinStart(email, lang);
   return billingFetch('/api/billing/signin/start', {
     ownLimit: true,
     method: 'POST',
@@ -110,6 +112,7 @@ export async function signinStart(email, lang, requestId) {
  * the server matches (and spends) only their codes, never another device's. Throws with `code`
  * 'code_wrong' or 'code_expired'. */
 export async function signinVerify(email, code, requestIds) {
+  if (import.meta.env.ARIA_PHONE) return (await import('../preview/billing')).signinVerify(email, code);
   const { customerId } = await billingFetch('/api/billing/signin/verify', {
     method: 'POST',
     body: JSON.stringify({ email, code, ...(requestIds?.length ? { requestIds } : {}) }),
@@ -130,6 +133,7 @@ export async function createPortalSession(customerId, email) {
  * Pass register: true to combine status check + client registration (saves a round trip).
  */
 export async function fetchSubscriptionStatus({ customerId, email, clientId, register, clientName, platform, appVersion, osVersion }) {
+  if (import.meta.env.ARIA_PHONE) return (await import('../preview/billing')).fetchSubscriptionStatus();
   const params = new URLSearchParams();
   if (customerId) params.set('customerId', customerId);
   else if (email) params.set('email', email);
@@ -146,6 +150,7 @@ export async function fetchSubscriptionStatus({ customerId, email, clientId, reg
 
 /** Unregister/disconnect a billing client. */
 export async function unregisterBillingClient({ customerId, email, clientId }) {
+  if (import.meta.env.ARIA_PHONE) return (await import('../preview/billing')).unregisterBillingClient({ clientId });
   return billingFetch('/api/billing/unregister-client', {
     method: 'POST',
     body: JSON.stringify({ customerId, email, clientId }),
@@ -157,6 +162,7 @@ let _cachedClientInfo = null;
 const WEB_CLIENT_ID_KEY = 'mailvault_billing_client_id';
 
 export async function getClientInfo() {
+  if (import.meta.env.ARIA_PHONE) return { clientId: (await import('../preview/billing')).THIS_PHONE };
   if (_cachedClientInfo) return _cachedClientInfo;
   try {
     const invoke = window.__TAURI__?.core?.invoke;

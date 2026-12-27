@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: on the phone, the note from MailVault about Premium now comes when no subscription is active, as on the computer. It stayed away once the phone had been signed in to a plan that later ended. Notes about a trial or a plan ending come too, worded for the phone in all nine languages.
+- Fixed: on the phone, Premium stays on after the app closes, also when it came from your computer by QR code, and the app notices when the plan ends. Sign out in Billing now frees the phone's place among your devices.
 - Fixed: typing in a new message or a reply no longer lags after you attach large photos or other big files.
 - New: the Search Filters panel searches while you type in From, and suggests senders. Add several senders to find mail from any of them. Each one has its own x, in the panel and under the search field.
 - Changed: every choice in Search Filters applies at once. Clear all filters also clears the filters under the search field, without pressing Search.

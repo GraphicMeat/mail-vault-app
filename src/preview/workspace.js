@@ -28,6 +28,7 @@ import {mailboxLabel} from '../utils/imapUtf7';
 import {errorCodeOf,errorKey} from '../mobile/errors';
 import {openCompose} from '../utils/composeOpener';
 import {discardDraft,draftData} from './compose';
+import {refreshPremium,watchPremium} from './billing';
 import {hidden,notWaiting,rowId} from './waiting';
 import {recipientAddress,splitRecipientList} from '../shared/recipientTokens';
 import {t} from '../i18n';
@@ -639,6 +640,7 @@ export async function connectPhone(){
   showUnsent();
   showNotices();
   followRefreshInterval();
+  void watchPremium();
   window.addEventListener('aria-phone-compose',()=>{if(pages.some(isDrafts))void refresh();void phone.getState().loadOutbox()});
   window.addEventListener('aria-phone-error',e=>fail(new Error(e.detail)));
   await phone.getState().init();
@@ -680,6 +682,7 @@ export async function connectPhone(){
     }
     await phone.getState().appState(!document.hidden,true);
     if(document.hidden)return;
+    void refreshPremium();
     await openTap();
     await refresh();
   }

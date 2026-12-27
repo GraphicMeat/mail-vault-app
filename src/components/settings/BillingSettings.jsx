@@ -133,6 +133,9 @@ function timeAgo(dateStr) {
 
 export function BillingSettings({ onNavigate, onReportBug }) {
   const t = useT();
+  // The phone's engine holds the website account (preview/billing.js): a profile there has no
+  // customer id, and needs none.
+  const onPhone = !!import.meta.env.ARIA_PHONE;
   const pa = usePrivateAttr();
   const billingEmail = useSettingsStore(s => s.billingEmail);
   const billingProfile = useSettingsStore(s => s.billingProfile);
@@ -388,7 +391,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
     const cid = billingProfile?.customerId;
     const email = billingEmail;
     // A 2.25.0 address sign-in has no customer id: it refreshes through its device seat.
-    if (!cid) {
+    if (!cid && !onPhone) {
       if (!billingProfile?.hasSubscription || !email) return;
       if (Date.now() - lastRefreshRef.current < (manual ? MANUAL_REFRESH_COOLDOWN : AUTO_REFRESH_COOLDOWN)) return;
       lastRefreshRef.current = Date.now();
@@ -564,7 +567,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
     let warning = null;
     try {
       const clientInfo = await getClientInfo();
-      if (customerId && billingEmail) {
+      if ((customerId || onPhone) && billingEmail) {
         await unregisterBillingClient({ customerId, email: billingEmail, clientId: clientInfo.clientId });
       }
     } catch (e) {
@@ -675,7 +678,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
             </button>
           </div>
         )}
-        {codeFor && (!isSignedIn || !customerId) && (
+        {codeFor && (!isSignedIn || (!customerId && !onPhone)) && (
           <form className="mt-3 space-y-2" data-testid="billing-code-form"
             onSubmit={e => { e.preventDefault(); handleVerifyCode(); }}>
             <p className="text-xs text-mail-text-muted">{t('settings.billing.codeSent', { email: pa(codeFor, 'email') })}</p>
@@ -824,7 +827,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
       )}
       {/* Signed in by address on 2.25.0: Premium works, but the plan and the device list need
           the Stripe id, which only the emailed code gives. */}
-      {!IS_APPSTORE_BUILD && isSignedIn && !customerId && !codeFor && (
+      {!IS_APPSTORE_BUILD && !onPhone && isSignedIn && !customerId && !codeFor && (
         <div className="flex items-center justify-between gap-3 p-3 rounded-lg border border-mail-border">
           <p className="text-xs text-mail-text-muted">{t('settings.billing.manageNeedsCode')}</p>
           <button type="button" onClick={() => handleSignIn(billingEmail)} disabled={codeBusy}

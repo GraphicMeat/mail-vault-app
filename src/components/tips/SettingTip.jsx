@@ -3,7 +3,7 @@ import { Check, MousePointer2, Sparkles, Undo2 } from 'lucide-react';
 import '../../styles/tips.css';
 import { useLifecycleStore } from '../../stores/lifecycleStore';
 import { useSettingsStore } from '../../stores/settingsStore';
-import { IS_APPSTORE_BUILD } from '../../utils/buildFlags';
+import { storeSells } from '../../utils/buildFlags';
 import { PremiumOffer } from '../PremiumOffer';
 import { useT } from '../../i18n/index.js';
 import { DesktopViewEnv } from '../settings/DesktopViewEnv';
@@ -200,8 +200,7 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = n
   // The option flags decide: a lesson with a Premium option sells it in place to a free user,
   // everywhere but where an app store sells it.
   const premiumOption = hasPremiumOption(tip);
-  const storeSells = IS_APPSTORE_BUILD || !!import.meta.env.ARIA_PHONE;
-  const plans = premiumOption && !ctx.premium && !storeSells;
+  const plans = premiumOption && !ctx.premium && !storeSells();
   const choosePlan = (planId) => {
     if (readOnly) return;
     useSettingsStore.getState().chooseBillingPlan(planId);
@@ -275,7 +274,7 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = n
         </div>
       )}
       {/* An app store sells it: Billing, unless the nudge already leads there. */}
-      {premiumOption && !ctx.premium && storeSells && !tip.premiumNudgeKey && (
+      {premiumOption && !ctx.premium && storeSells() && !tip.premiumNudgeKey && (
         <div className="mb-4">
           <Button variant="secondary" size="sm" data-testid="tip-see-premium" onClick={() => openSettingsAt({ tab: 'billing' })}>
             {t('tips.seePremium')}

@@ -13,7 +13,7 @@ import { setLocale, t } from '../../../i18n/index.js';
 const flags = vi.hoisted(() => ({ appstore: false }));
 vi.mock('../../../utils/buildFlags', async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, get IS_APPSTORE_BUILD() { return flags.appstore; } };
+  return { ...actual, get IS_APPSTORE_BUILD() { return flags.appstore; }, storeSells: () => flags.appstore };
 });
 vi.mock('../../../services/api', async (importOriginal) => ({
   ...(await importOriginal()),

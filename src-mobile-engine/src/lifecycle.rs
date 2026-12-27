@@ -1,11 +1,12 @@
 //! `mobile.lifecycle.*`: desktop's notes from MailVault: about Premium, pinned above the inbox, and
 //! the daily lessons, one thread in the list. Core decides what is due (`mailvault_core::lifecycle_mail`,
 //! the same rules as desktop's `lifecycle.sync`); the phone's facts come from the engine itself:
-//! Premium from `premium::active`, signed in from a web customer on file, the tour from
-//! `onboardingComplete`, the switch from the `lifecycleMessages` pref. The phone has no trial or
-//! web checkout of its own (the store sells it), so in practice the note it delivers is the free
-//! nudge, four days after a finished tour without Premium, once ever. The lessons' facts (`tips`,
-//! `tipsStartedAt`, `tipsReady`) are the page's, in `state`, as desktop's app sends them.
+//! Premium from `premium::active`, the website plan's state and period from the Premium cache, the
+//! tour from `onboardingComplete`, the switch from the `lifecycleMessages` pref. So a website trial or
+//! plan that ends has its note here too, and a phone without a subscription the free nudge, four days
+//! after a finished tour, once ever. The phone opens no web checkout, so it has no note about one. The
+//! lessons' facts (`tips`, `tipsStartedAt`, `tipsReady`) are the page's, in `state`, as desktop's app
+//! sends them.
 //!
 //! - `mobile.lifecycle.sync {state?}` -> `{rows}` (core `Row`): delivers at most one due note or
 //!   lesson and lists every one not dismissed, newest first. Switched off: none listed or delivered.
@@ -30,13 +31,17 @@ fn inputs(shared: &Shared, params: &Value) -> Result<Inputs, RpcError> {
         .read(|c| Ok((get_in(c, "lifecycleMessages")?, get_in(c, ONBOARDING_COMPLETE)?)))
         .map_err(|e| RpcError::Internal(e.to_string()))?;
     let premium = crate::premium::active(shared);
+    // The server's last answer, not the customer on file: that stays after the plan is gone.
+    let (status, period_end_ms) = crate::premium::web_plan(shared);
     let page = Inputs::from_state(params.get("state").unwrap_or(&Value::Null));
     Ok(Inputs {
         billing_notes: enabled.as_deref() != Some("false"),
         onboarding_complete: onboarded.as_deref() == Some("true"),
         premium_access: premium,
-        has_subscription: premium,
-        signed_in: crate::premium::signed_in(shared),
+        has_subscription: premium || status.is_some(),
+        status,
+        period_end_ms,
+        signed_in: crate::premium::awaits_answer(shared),
         tips: page.tips,
         tips_started_ms: page.tips_started_ms,
         tips_ready: page.tips_ready,
