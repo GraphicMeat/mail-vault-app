@@ -475,12 +475,13 @@ fn flatten(tree: &[MailboxInfo]) -> Vec<&MailboxInfo> {
     out
 }
 
-/// The root and every folder under it, by path.
+/// The root and every folder under it, by path. A folder without a delimiter
+/// (a Graph one with a `/` in its own name) is under nothing.
 fn subtree_paths(tree: &[MailboxInfo], root: &str, d: Option<&str>) -> Vec<String> {
     flatten(tree)
         .into_iter()
+        .filter(|m| m.path == root || (m.delimiter.is_some() && d.is_some_and(|d| m.path.strip_prefix(root).is_some_and(|r| r.starts_with(d)))))
         .map(|m| m.path.clone())
-        .filter(|p| p == root || d.is_some_and(|d| p.strip_prefix(root).is_some_and(|r| r.starts_with(d))))
         .collect()
 }
 

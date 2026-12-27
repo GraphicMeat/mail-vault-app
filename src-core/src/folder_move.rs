@@ -162,7 +162,7 @@ pub fn plan(
     let root_node = src_flat.iter().find(|m| m.path == root).ok_or(PlanError::NotFound)?;
     let src_delim = delimiter_of(root_node);
     let under = |path: &str| src_delim.is_some_and(|d| path.strip_prefix(root).is_some_and(|r| r.starts_with(d)));
-    let mut subtree: Vec<&MailboxInfo> = src_flat.iter().copied().filter(|m| m.path == root || under(&m.path)).collect();
+    let mut subtree: Vec<&MailboxInfo> = src_flat.iter().copied().filter(|m| m.path == root || (delimiter_of(m).is_some() && under(&m.path))).collect();
     let depth = |m: &&MailboxInfo| src_delim.map_or(0, |d| m.path.matches(d).count());
     subtree.sort_by_key(depth);
 
