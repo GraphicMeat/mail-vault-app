@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import React from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SearchBar } from '../../../components/SearchBar';
 import { EmailList } from '../../../components/EmailList';
@@ -32,6 +32,9 @@ vi.mock('../../../components/ui/primitives.js', async (original) => ({
   },
 }));
 
+const suggest = vi.hoisted(() => vi.fn());
+vi.mock('../../../services/searchSuggestions', () => ({ fetchSearchSuggestions: suggest }));
+
 const settings = useSettingsStore.getState();
 const search = useSearchStore.getState();
 const mail = useMailStore.getState();
@@ -39,6 +42,7 @@ const tags = useTagStore.getState();
 const run = vi.fn();
 
 beforeEach(() => {
+  suggest.mockResolvedValue([]);
   vi.stubGlobal('CSS', { escape: String });
   vi.stubGlobal(
     'ResizeObserver',
@@ -83,22 +87,103 @@ it('restores a full recent query and commits chosen tags only when Done is press
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-it('keeps filters in a draft on dismiss, and applies the date preset and starred option together', async () => {
+it('applies the date preset and starred option as they are picked, and keeps them on dismiss', async () => {
   render(<SearchBar />);
-  const open = () => fireEvent.click(screen.getByTestId('search-filters-toggle'));
-  open();
-  fireEvent.click(screen.getByRole('checkbox', { name: /Starred/i }));
-  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
-  expect(useSearchStore.getState().searchFilters.starred).toBeFalsy();
-  open();
+  fireEvent.click(screen.getByTestId('search-filters-toggle'));
   const sheet = within(screen.getByRole('dialog'));
   fireEvent.click(sheet.getByRole('checkbox', { name: /Starred/i }));
   fireEvent.click(sheet.getByRole('button', { name: /week/i }));
-  fireEvent.click(sheet.getByRole('button', { name: 'Search' }));
-  await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(run).toHaveBeenCalledWith({ recordHistory: false }));
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   const { starred, dateFrom, dateTo } = useSearchStore.getState().searchFilters;
   expect(starred).toBe(true);
   expect(Date.parse(dateTo) - Date.parse(dateFrom)).toBe(6 * 86400000);
+});
+
+describe('the filters\' From field', () => {
+  const openFilters = () => {
+    render(<SearchBar />);
+    fireEvent.click(screen.getByTestId('search-filters-toggle'));
+    return within(screen.getByRole('dialog'));
+  };
+  const from = () => screen.getByTestId('search-sender');
+  const type = (value) => fireEvent.change(from(), { target: { value } });
+  const senderFilter = () => useSearchStore.getState().searchFilters.sender;
+
+  it('searches while typing, once per pause, with the panel open', async () => {
+    openFilters();
+    type('to');
+    type('tom');
+    expect(run).not.toHaveBeenCalled();
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(run).toHaveBeenCalledWith({ recordHistory: false });
+    expect(senderFilter()).toBe('tom');
+    expect(from().value).toBe('tom');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('keeps the words being typed in the search field', async () => {
+    render(<SearchBar />);
+    fireEvent.change(screen.getByTestId('mail-search-input'), { target: { value: 'invoice' } });
+    fireEvent.click(screen.getByTestId('search-filters-toggle'));
+    type('tom');
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(useSearchStore.getState().searchQuery).toBe('invoice');
+  });
+
+  it('offers senders, and a pick becomes a keyword', async () => {
+    suggest.mockResolvedValue([
+      { kind: 'sender', key: 'sender:tomas@acme.test', tags: [], label: 'Tomas P', detail: 'tomas@acme.test', count: 3 },
+      { kind: 'term', key: 'term:tomorrow', tags: [], label: 'tomorrow', detail: '', count: 1 },
+    ]);
+    const sheet = openFilters();
+    fireEvent.focus(from());
+    type('tom');
+    const list = within(await sheet.findByRole('listbox', { name: 'From (sender)' }));
+    expect(list.getAllByRole('option').map((option) => option.textContent)).toEqual(['Tomas Ptomas@acme.test3']);
+    fireEvent.click(list.getByRole('option'));
+    expect(senderFilter()).toBe('tomas@acme.test');
+    expect(from().value).toBe('');
+    expect(sheet.getByRole('button', { name: 'Remove tomas@acme.test' })).toBeTruthy();
+  });
+
+  it('takes several keywords, each with its own remove in the panel and under the search field', async () => {
+    const sheet = openFilters();
+    for (const name of ['tom', 'tommy', 'ann']) {
+      type(name);
+      fireEvent.keyDown(from(), { key: 'Enter' });
+    }
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(senderFilter()).toBe('tom || tommy || ann');
+    fireEvent.click(sheet.getByRole('button', { name: 'Remove tommy' }));
+    expect(senderFilter()).toBe('tom || ann');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear From: tom' }));
+    expect(senderFilter()).toBe('ann');
+    expect(screen.getByRole('button', { name: 'Clear From: ann' })).toBeTruthy();
+  });
+
+  it('Clear all filters empties the ones under the search field at once, and keeps the words', async () => {
+    useSearchStore.setState({ searchQuery: 'invoice', searchActive: true });
+    const sheet = openFilters();
+    fireEvent.click(sheet.getByRole('checkbox', { name: /Starred/i }));
+    type('tom');
+    expect(screen.getByRole('button', { name: 'Clear From: tom' })).toBeTruthy();
+    run.mockClear();
+    fireEvent.click(sheet.getByRole('button', { name: 'Clear all filters' }));
+    expect(document.querySelector('.desk-search-active')).toBeNull();
+    expect(from().value).toBe('');
+    expect(useSearchStore.getState().searchFilters).toMatchObject({ sender: '', starred: false });
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(useSearchStore.getState().searchQuery).toBe('invoice');
+  });
+
+  it('Clear all filters with nothing set runs no search', async () => {
+    const sheet = openFilters();
+    fireEvent.click(sheet.getByRole('button', { name: 'Clear all filters' }));
+    await pause();
+    expect(run).not.toHaveBeenCalled();
+  });
 });
 
 it('puts the cursor in the search field as it opens, on a phone too', () => {
@@ -246,14 +331,12 @@ it('shows the folder selected by the query operator even when the mailbox is Inb
   expect(screen.getByTestId('search-summary').textContent).toContain('Sent');
 });
 
-it('opens the current scope and applies a new source only with the filter sheet', async () => {
+it('opens the current scope and applies a new source as it is picked', async () => {
   render(<SearchBar />);
   fireEvent.click(screen.getByRole('button', { name: /Inbox/i }));
   const sheet = within(screen.getByRole('dialog'));
   fireEvent.click(sheet.getByRole('button', { name: 'Server' }));
-  expect(useSearchStore.getState().searchFilters.location).toBe('all');
-  fireEvent.click(sheet.getByRole('button', { name: 'Search', exact: true }));
-  await waitFor(() => expect(useSearchStore.getState().searchFilters.location).toBe('server'));
+  expect(useSearchStore.getState().searchFilters.location).toBe('server');
   expect(screen.getByRole('button', { name: /Inbox.*Server/i })).toBeTruthy();
 });
 

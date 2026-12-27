@@ -1,4 +1,5 @@
 import { dayStart, dayEnd } from '../utils/localDay';
+import { senderMatches, splitSenders } from '../utils/queryGroups';
 import { formatTag } from '../utils/searchTags';
 import { parseSearchQuery } from '../utils/searchQuery';
 import { viewDefFromRequest } from '../utils/viewDefFromSearch';
@@ -56,7 +57,7 @@ function matches(row, f) {
   if (date < f.dateFrom || date > f.dateTo) return false;
   const sender = lower([row.fromName, row.fromAddress].join(' '));
   if (
-    (f.sender && !sender.includes(lower(f.sender))) ||
+    !senderMatches(f.sender, sender) ||
     (f.subject && !lower(row.subject).includes(lower(f.subject)))
   )
     return false;
@@ -142,7 +143,9 @@ export async function searchPhone({ rpc, query, filters, mail, prefs, active, se
         tagIds,
         fields[0] || [],
       );
-  const word = criteria.query || criteria.subject || criteria.sender || criteria.to;
+  // The server takes one text at a time: several senders are asked for one by one.
+  const words = [criteria.query || criteria.subject, criteria.sender, criteria.to].filter(Boolean).slice(0, 1)
+    .flatMap((word) => (word === criteria.sender ? splitSenders(word).map((name) => name.split('&&')[0].trim()) : word));
   const premium = (await rpc('mobile.premium.status', {}).catch(() => null))?.premium === true;
   const count = premium ? Math.min(5, Math.max(1, Math.floor(prefs.searchMailboxConcurrency || 3))) : 1;
   const rows = new Map();
@@ -152,9 +155,12 @@ export async function searchPhone({ rpc, query, filters, mail, prefs, active, se
     let found = [];
     if (server) {
       // No endpoint for a remote filter-only search. Keep this explicit.
-      if (!word) return;
-      const response = await rpc('mobile.search.server', { ...target, query: word, searchId });
-      found = response.rows.filter((row) => matches(row, criteria));
+      for (const word of words) {
+        if (!active()) return;
+        const response = await rpc('mobile.search.server', { ...target, query: word, searchId });
+        found.push(...response.rows.filter((row) => matches(row, criteria)));
+      }
+      if (!words.length) return;
     } else {
       const query = [criteria.query, ...plan.tags.map((name) => formatTag('tag', name))].join(' ').trim();
       let cursor;
@@ -213,7 +219,7 @@ export async function searchPhone({ rpc, query, filters, mail, prefs, active, se
     }
   }
   const error =
-    location === 'server' && !word
+    location === 'server' && !words.length
       ? 'mobile.search.serverWords'
       : errors
         ? sources

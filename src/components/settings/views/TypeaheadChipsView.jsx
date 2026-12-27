@@ -58,6 +58,8 @@ export function TypeaheadChipsView({
   };
 
   const onKeyDown = event => {
+    // An input method's own keys (Enter picks its candidate) are not the field's.
+    if (event.nativeEvent.isComposing) return;
     if (event.key === 'ArrowDown' && options.length) {
       event.preventDefault();
       setOpen(true);

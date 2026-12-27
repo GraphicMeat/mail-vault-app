@@ -15,6 +15,7 @@ import { flattenMailboxes } from '../stores/slices/unifiedHelpers';
 import { SUBTREE_PREFIX, mailboxDescendants } from '../services/workflows/mailboxTree';
 import { decodeImapUtf7 } from '../utils/imapUtf7';
 import { SEARCH_OPERATORS, parseSearchQuery } from '../utils/searchQuery';
+import { splitSenders } from '../utils/queryGroups';
 import { addTags, commitText, serializeTags, stillTyping, tokenizeQuery } from '../utils/searchTags';
 import { SearchTagInput } from './SearchTagInput';
 import { unifiedFolderName } from './sidebar/UnifiedFolderList';
@@ -141,11 +142,6 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
 
 
   const [showFilters, setShowFilters] = useState(false);
-  const [draftFilters, setDraftFilters] = useState(searchFilters);
-  const sheetFilters = SearchControls && showFilters ? draftFilters : searchFilters;
-  const updateSheet = SearchControls ? patch => setDraftFilters(current => ({ ...current, ...patch })) : setSearchFilters;
-  // Classic filters apply at once and re-run an active search.
-  const editSheet = (key, value) => SearchControls ? updateSheet({ [key]: value }) : handleFilterChange(key, value);
   // The query as tags, plus the text being typed after them. The store keeps
   // one string, the tags joined (`serializeTags`).
   const [tags, setTags] = useState(() => tokenizeQuery(searchQuery));
@@ -181,6 +177,18 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
       setSearchQuery(next);
       performSearch({ recordHistory: false });
     }, 400);
+  };
+  // A filter applies as it is set. Typing a sender waits for a pause, like the words.
+  const editFilters = patch => {
+    const before = useSearchStore.getState().searchFilters;
+    if (Object.keys(patch).every(key => before[key] === patch[key])) return;
+    setSearchFilters(patch);
+    cancelPending();
+    pendingSearch.current = setTimeout(() => {
+      onLiveSearch?.();
+      if (!stillTyping(draft)) setSearchQuery(queryFrom(tagsRef.current, draft));
+      performSearch({ recordHistory: false });
+    }, patch.sender ? 400 : 0);
   };
   useEffect(() => {
     cancelPending();
@@ -262,9 +270,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
     setSearchQuery(query);
 
     // Track filter usage
-    if (searchFilters.sender) {
-      addFilterUsage('sender', searchFilters.sender);
-    }
+    for (const name of splitSenders(searchFilters.sender)) addFilterUsage('sender', name);
     if (searchFilters.folder && searchFilters.folder !== 'current') {
       addFilterUsage('folder', searchFilters.folder);
     }
@@ -323,7 +329,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
 
   const locationPicker = (<select aria-label={t('sidebar.mailSource')}
                 value={searchFilters.location}
-                onChange={(e) => handleFilterChange('location', e.target.value)}
+                onChange={(e) => editFilters({ location: e.target.value })}
                 className="appearance-none bg-mail-surface border border-mail-border rounded
                           px-2 py-0.5 text-xs text-mail-text cursor-pointer
                           focus:outline-none focus:border-mail-accent"
@@ -373,10 +379,10 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
   // The folder filter carries its own scope: `sub:X` means X and everything
   // filed under it. The select shows the folder either way; the checkbox is
   // what the prefix means.
-  const scopedToBranch = String(sheetFilters.folder).startsWith(SUBTREE_PREFIX);
+  const scopedToBranch = String(searchFilters.folder).startsWith(SUBTREE_PREFIX);
   const pickedFolder = scopedToBranch
-    ? String(sheetFilters.folder).slice(SUBTREE_PREFIX.length)
-    : sheetFilters.folder;
+    ? String(searchFilters.folder).slice(SUBTREE_PREFIX.length)
+    : searchFilters.folder;
   const lanes = laneSummaries(searchResults, searchSearched, searchLaneMs);
   const serverPending = isSearching && searchFilters.location !== 'local' && searchLaneMs?.server == null;
   // Nothing to include, nothing to offer. 'all' is already every folder, and a
@@ -390,14 +396,6 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
   // The folder a `current` search reads, by the name the sidebar gives it: in
   // the unified view that is the unified folder, never the internal mailbox.
   const currentFolderName = unifiedInbox ? unifiedFolderName(unifiedFolder) : decodeImapUtf7(activeMailbox);
-
-  const handleFilterChange = (key, value) => {
-    setSearchFilters({ [key]: value });
-    // Auto-search when filters change if there's an active search
-    if (searchActive || tags.length || draft.trim()) {
-      setTimeout(() => performSearch(), 0);
-    }
-  };
 
   const applyPopularFilter = (filter) => {
     switch (filter.type) {
@@ -442,9 +440,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
   };
 
   const showFilterSheet = () => {
-    if (showFilters) return setShowFilters(false);
-    setDraftFilters(searchFilters);
-    setShowFilters(true);
+    setShowFilters(open => !open);
   };
   const current = currentFolderName === 'INBOX' ? t('sidebar.inbox') : currentFolderName;
   const applied = parseSearchQuery(searchQuery).folder || searchFilters.folder;
@@ -512,15 +508,15 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
       {/* Filter dropdown */}
       <AnimatePresence>
         {showFilters && (
-          <FilterSurface onClose={() => setShowFilters(false)} onSearch={() => { setSearchFilters(sheetFilters); handleSearch(); }}>
+          <FilterSurface onClose={() => setShowFilters(false)} onSearch={handleSearch}>
 
             {SearchControls && (
               <fieldset className="search-sources">
                 <legend>{t('sidebar.mailSource')}</legend>
                 <div>
                   {LOCATION_OPTIONS.map(({ id, labelKey, icon: Icon }) => (
-                    <button key={id} type="button" aria-pressed={sheetFilters.location === id}
-                      onClick={() => editSheet('location', id)}>
+                    <button key={id} type="button" aria-pressed={searchFilters.location === id}
+                      onClick={() => editFilters({ location: id })}>
                       <Icon size={16} aria-hidden />{t(labelKey)}
                     </button>
                   ))}
@@ -528,8 +524,9 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
               </fieldset>
             )}
             <SearchFilterFields
-              dateRange={SearchControls ? <SearchDateRange filters={sheetFilters} onSetFilters={updateSheet} /> : null}
-              filters={sheetFilters} onFilterChange={editSheet} onSetFilters={updateSheet}
+              dateRange={SearchControls ? <SearchDateRange filters={searchFilters} onSetFilters={editFilters} /> : null}
+              suggestAccounts={suggestAccounts} suggestMailboxes={suggestMailboxes}
+              filters={searchFilters} onFilterChange={(key, value) => editFilters({ [key]: value })} onSetFilters={editFilters}
               folderField={(
                 <div>
                   <label className="text-xs text-mail-text-muted mb-1 flex items-center gap-1">
@@ -539,10 +536,10 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
                   <FolderSelect aria-label={t("common.folder")}
                     data-testid="search-folder-scope"
                     value={pickedFolder}
-                    onChange={(e) => editSheet('folder',
-                      scopedToBranch && e.target.value !== 'all'
+                    onChange={(e) => editFilters({
+                      folder: scopedToBranch && e.target.value !== 'all'
                         ? `${SUBTREE_PREFIX}${e.target.value}`
-                        : e.target.value)}
+                        : e.target.value })}
                     className="w-full px-3 py-1.5 bg-mail-bg border border-mail-border rounded-lg
                               text-sm text-mail-text focus:border-mail-accent focus:outline-none"
                   >
@@ -565,8 +562,8 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
                         type="checkbox"
                         data-testid="search-include-subfolders"
                         checked={scopedToBranch}
-                        onChange={(e) => editSheet('folder',
-                          e.target.checked ? `${SUBTREE_PREFIX}${pickedFolder}` : pickedFolder)}
+                        onChange={(e) => editFilters({
+                          folder: e.target.checked ? `${SUBTREE_PREFIX}${pickedFolder}` : pickedFolder })}
                         className="accent-mail-accent"
                       />
                       {t('search.includeSubfolders')}
@@ -676,7 +673,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
               searchHistory, handleHistorySelect, removeSearchFromHistory, clearSearchHistory,
               handleTagsChange, inputRef, labels }}
               onCreateTag={createTag}
-              removeFilters={patch => { setSearchFilters(patch); restartSearch(); }}
+              removeFilters={editFilters}
               popular={popularFilters.length > 0 && popularFiltersSection} />
             <SaveSearchAsView key={searchQuery} listFilters={listFilters} disabled={!canSave} />
           </div>

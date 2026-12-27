@@ -387,6 +387,17 @@ pub fn boolean_groups(query: &str) -> Option<Vec<Vec<String>>> {
     )
 }
 
+/// A sender filter as groups: `a && b || c`, the notation the query words use.
+/// Every name in a group must match the sender, any one group is enough.
+/// Without an operator the whole text is one name, spaces and all.
+pub fn sender_groups(sender: &str) -> Vec<Vec<String>> {
+    let sender = sender.trim();
+    if sender.is_empty() {
+        return Vec::new();
+    }
+    boolean_groups(sender).unwrap_or_else(|| vec![vec![sender.to_string()]])
+}
+
 /// A name in the `attachments` table holding `?`. The attachment's TEXT is in
 /// `msg_fts.attach`; its file name is not, so a word written in a name
 /// (`invoice-4471.pdf`) needs this second look. Uncorrelated, like the FTS
@@ -638,12 +649,8 @@ fn where_clause(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<(Str
     }
     clauses.extend(none_of(&req.gone, &mut args));
     if let Some(sender) = req.sender.as_ref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()) {
-        // `a && b || c`, the notation the query words use: every name in a
-        // group must match the sender, any one group is enough. Without an
-        // operator the whole text is one name, spaces and all.
-        let groups = boolean_groups(&sender).unwrap_or_else(|| vec![vec![sender.clone()]]);
         let mut any = Vec::new();
-        for group in groups {
+        for group in sender_groups(&sender) {
             let mut all = Vec::new();
             for name in group {
                 all.push("(m.from_addr_lc LIKE ? ESCAPE '\\' OR m.from_name_lc LIKE ? ESCAPE '\\')");

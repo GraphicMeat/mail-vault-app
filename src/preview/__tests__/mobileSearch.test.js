@@ -160,3 +160,18 @@ it('searches the closest words when nothing matches, and saves those as the view
   await run('tailesyn', 'server');
   expect(asked).toHaveLength(1);
 });
+
+it('asks the server once for each sender keyword and keeps mail from any of them', async () => {
+  const { mail, prefs } = fixture();
+  const rpc = vi.fn(async (method, args) => {
+    if (method === 'mobile.premium.status') return { premium: true };
+    const row = (uid, fromAddress) => ({ accountId: args.accountId, folder: args.folder, uid, fromAddress, dateMs: Date.now() });
+    return { rows: args.query === 'tom' ? [row(1, 'tom@x.test'), row(3, 'bob@x.test')] : [row(2, 'ann@x.test')] };
+  });
+  const result = await searchPhone({
+    rpc, prefs, mail: { ...mail, unifiedInbox: false }, query: '',
+    filters: { location: 'server', sender: 'tom || ann' }, active: () => true,
+  });
+  expect(rpc.mock.calls.filter(([m]) => m === 'mobile.search.server').map(([, a]) => a.query)).toEqual(['tom', 'ann']);
+  expect(result.rows.map((row) => row.uid).sort()).toEqual([1, 2]);
+});

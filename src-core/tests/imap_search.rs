@@ -228,6 +228,17 @@ fn server_search_sends_subject_and_flagged() {
     assert!(!ServerSearch::default().criteria().iter().any(|key| key == "FLAGGED"));
 }
 
+/// Several sender keywords (`a || b && c`, as the index reads them) are one
+/// OR of FROM keys; a name without an operator stays whole.
+#[test]
+fn server_search_asks_for_any_of_several_senders() {
+    let from = |from| ServerSearch { from: Some(from), unseen: true, ..Default::default() }.criteria();
+    assert_eq!(from("Smith, John"), ["FROM \"Smith, John\"", "UNSEEN"]);
+    assert_eq!(from("tom || ann"), ["OR FROM \"tom\" FROM \"ann\"", "UNSEEN"]);
+    assert_eq!(from("tom || ann && acme || bob"), ["OR FROM \"tom\" OR (FROM \"ann\" FROM \"acme\") FROM \"bob\"", "UNSEEN"]);
+    assert_eq!(from("tom || "), ["FROM \"tom\"", "UNSEEN"]);
+}
+
 #[test]
 fn server_search_quotes_every_value_and_drops_blank_ones() {
     let exclude = ["  ".to_string(), "a\"b\\c".to_string()];

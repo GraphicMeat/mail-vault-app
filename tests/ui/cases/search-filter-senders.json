@@ -1,0 +1,82 @@
+{
+  "title": "Search for several senders and remove one of them",
+  "covers": {
+    "src/components/SearchFilterFields.jsx": "1-342bd0b29be63f173e10"
+  },
+  "desktop": {
+    "route": "panel=search",
+    "steps": [
+      {
+        "selector": "[data-testid=search-filters-toggle]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=search-sender]",
+        "action": "fill",
+        "value": "Ana"
+      },
+      {
+        "selector": "[data-testid=search-sender]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=search-sender]",
+        "action": "fill",
+        "value": "Ben"
+      },
+      {
+        "selector": "[data-testid=search-sender]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": ".desk-search-fields [data-chip-remove] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".desk-search-active button",
+      "state": "text",
+      "value": "From: Ben"
+    }
+  },
+  "mobile": {
+    "route": "panel=search",
+    "steps": [
+      {
+        "selector": "[data-testid=search-filters-toggle]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=search-sender]",
+        "action": "fill",
+        "value": "Ana"
+      },
+      {
+        "selector": "[data-testid=search-sender]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=search-sender]",
+        "action": "fill",
+        "value": "Ben"
+      },
+      {
+        "selector": "[data-testid=search-sender]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": ".desk-search-fields [data-chip-remove] >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".desk-search-active button",
+      "state": "text",
+      "value": "From: Ben"
+    }
+  }
+}

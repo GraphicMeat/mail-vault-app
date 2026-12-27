@@ -4,6 +4,7 @@ import { useT } from '../../i18n';
 import { getAvatarColor, getInitials } from '../../utils/emailParser';
 import { highlightTerms } from '../../utils/iframeSearchHighlight';
 import { parseSearchQuery } from '../../utils/searchQuery';
+import { splitSenders } from '../../utils/queryGroups';
 import './search-result-cell.css';
 
 function pattern(words) {
@@ -19,7 +20,7 @@ export function resultHighlights(query, masked) {
   if (masked) return { masked: true };
   const { text, sender, subject } = parseSearchQuery(query);
   return {
-    sender: pattern([text, sender].join(' ')),
+    sender: pattern([text, ...splitSenders(sender)].join(' ')),
     subject: pattern([text, subject].join(' ')),
   };
 }

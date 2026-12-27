@@ -1,0 +1,88 @@
+{
+  "title": "Clear all filters empties the ones under the search field",
+  "covers": {
+    "src/components/SearchFilterFieldsView.jsx": "10-0ca84faed2c8cb2777ac"
+  },
+  "desktop": {
+    "route": "panel=search",
+    "steps": [
+      {
+        "selector": "[data-testid=search-filters-toggle]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=search-sender]",
+        "action": "fill",
+        "value": "Ana"
+      },
+      {
+        "selector": "[data-testid=search-sender]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": ".desk-search-fields label:has(input) >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "text=Clear all filters",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=search-sender]",
+        "action": "fill",
+        "value": "Ben"
+      },
+      {
+        "selector": "dialog.desk-sheet header button",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".desk-search-active button",
+      "state": "text",
+      "value": "From: Ben"
+    }
+  },
+  "mobile": {
+    "route": "panel=search",
+    "steps": [
+      {
+        "selector": "[data-testid=search-filters-toggle]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=search-sender]",
+        "action": "fill",
+        "value": "Ana"
+      },
+      {
+        "selector": "[data-testid=search-sender]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": ".desk-search-fields label:has(input) >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "text=Clear all filters",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=search-sender]",
+        "action": "fill",
+        "value": "Ben"
+      },
+      {
+        "selector": "dialog.desk-sheet header button",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".desk-search-active button",
+      "state": "text",
+      "value": "From: Ben"
+    }
+  }
+}

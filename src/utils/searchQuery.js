@@ -78,7 +78,8 @@ export function parseSearchQuery(query) {
     if (!value) return match;
     const word = value.toLowerCase();
     switch (key.toLowerCase()) {
-      case 'from': operators.sender = value; break;
+      // A message has one sender, so a second `from:` is another one to look for.
+      case 'from': operators.sender = operators.sender ? `${operators.sender} || ${value}` : value; break;
       case 'to': operators.to = value; break;
       case 'subject': operators.subject = value; break;
       case 'in': operators.folder = IN_FOLDERS[word] || value; break;

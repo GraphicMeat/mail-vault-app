@@ -75,6 +75,7 @@ describe('search operators', () => {
     ['from:bob invoice', { text: 'invoice', sender: 'bob' }],
     ['from:"John Smith" invoice', { text: 'invoice', sender: 'John Smith' }],
     ['FROM:bob', { text: '', sender: 'bob' }],
+    ['from:bob from:"Ann Lee"', { text: '', sender: 'bob || Ann Lee' }],
     ['to:ann@x.test', { text: '', to: 'ann@x.test' }],
     ['to:"Ann Lee" report', { text: 'report', to: 'Ann Lee' }],
     ['in:inbox', { text: '', folder: 'INBOX' }],

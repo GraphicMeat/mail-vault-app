@@ -4,7 +4,7 @@ use crate::state::DaemonState;
 use futures::{stream, Stream, StreamExt};
 use mailvault_core::search_index::{
     self as core_search,
-    query::{SearchHit, SearchPage, SearchRequest},
+    query::{sender_groups, SearchHit, SearchPage, SearchRequest},
 };
 use mailvault_core::vault_eml::LightEmail;
 use mailvault_core::vault_files;
@@ -1555,16 +1555,9 @@ pub(crate) fn matches_local_row(row: &LightEmail, request: &MailSearchStart) -> 
     .join(" ")
     .to_lowercase();
     (query.is_empty() || haystack.contains(&query))
-        && request.sender.as_deref().is_none_or(|sender| {
-            let sender = sender.to_lowercase();
-            row.from.address.to_lowercase().contains(&sender)
-                || row
-                    .from
-                    .name
-                    .as_deref()
-                    .unwrap_or("")
-                    .to_lowercase()
-                    .contains(&sender)
+        && request.sender.as_deref().map(sender_groups).filter(|groups| !groups.is_empty()).is_none_or(|groups| {
+            let from = [row.from.address.to_lowercase(), row.from.name.as_deref().unwrap_or("").to_lowercase()];
+            groups.iter().any(|group| group.iter().all(|name| from.iter().any(|held| held.contains(&name.to_lowercase()))))
         })
         && (!request.has_attachments || row.has_attachments)
         && date_inclusive(row.date.as_deref(), request.date_from, request.date_to)
@@ -3143,6 +3136,10 @@ mod tests {
             ..req.clone()
         };
         assert!(!matches_local_row(&row, &wrong_sender));
+        let from = |sender: &str| MailSearchStart { sender: Some(sender.into()), ..req.clone() };
+        assert!(matches_local_row(&row, &from("bob || ALICE")), "any of several senders");
+        assert!(matches_local_row(&row, &from("alice && example.test")), "both parts of one sender");
+        assert!(!matches_local_row(&row, &from("bob || alice && acme")));
     }
 
     #[test]

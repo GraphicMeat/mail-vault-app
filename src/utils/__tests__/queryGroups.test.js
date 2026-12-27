@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addGroup, addTyped, appendTerms, dropItem, parseGroups, parseSenders, removeGroup, removeWord, serializeGroups, serializeQuery } from '../queryGroups';
+import { addGroup, addTyped, appendTerms, dropItem, parseGroups, parseSenders, removeGroup, removeWord, serializeGroups, senderMatches, serializeQuery, splitSenders } from '../queryGroups';
 
 describe('view query groups', () => {
   it('reads the notation back as OR groups of AND words', () => {
@@ -111,5 +111,19 @@ describe('appendTerms', () => {
     expect(parseGroups(appendTerms('quarterly report', ['net 30']))).toEqual([['quarterly', 'report'], ['net 30']]);
     expect(appendTerms('', ['net 30'])).toBe('net 30 ||');
     expect(parseGroups(appendTerms('', ['net 30']))).toEqual([['net 30']]);
+  });
+});
+
+describe('a sender filter of several names', () => {
+  it('splits on || only', () => {
+    expect(splitSenders('tom || Smith, John || ')).toEqual(['tom', 'Smith, John']);
+    expect(splitSenders(null)).toEqual([]);
+  });
+  it('matches any of its names, and every part of one joined by &&', () => {
+    expect(senderMatches('tom || ANN', 'Ann Lee ann@acme.test')).toBe(true);
+    expect(senderMatches('tom || bob', 'Ann Lee ann@acme.test')).toBe(false);
+    expect(senderMatches('ann && acme', 'Ann Lee ann@acme.test')).toBe(true);
+    expect(senderMatches('ann && bob', 'Ann Lee ann@acme.test')).toBe(false);
+    expect(senderMatches('', 'anyone')).toBe(true);
   });
 });

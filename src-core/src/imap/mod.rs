@@ -2911,11 +2911,25 @@ fn search_quoted(value: &str) -> String {
 }
 
 impl ServerSearch<'_> {
+    /// The senders asked for: any group, every name in it (`sender_groups`).
+    pub fn sender_groups(&self) -> Vec<Vec<String>> {
+        self.from.map(crate::search_index::query::sender_groups).unwrap_or_default()
+    }
+
     /// The `UID SEARCH` keys, empty when nothing was asked.
     pub fn criteria(&self) -> Vec<String> {
         let mut parts = Vec::new();
         let set = |value: Option<&str>| value.map(str::trim).filter(|v| !v.is_empty()).map(search_quoted);
-        for (key, value) in [("TEXT", self.query), ("FROM", self.from), ("TO", self.to), ("SUBJECT", self.subject)] {
+        if let Some(query) = set(self.query) {
+            parts.push(format!("TEXT {query}"));
+        }
+        // Any of several senders: `OR a OR b c`, each group's names ANDed.
+        let senders = self.sender_groups().into_iter().rev().map(|group| {
+            let keys: Vec<String> = group.iter().map(|name| format!("FROM {}", search_quoted(name))).collect();
+            if keys.len() == 1 { keys.concat() } else { format!("({})", keys.join(" ")) }
+        });
+        parts.extend(senders.reduce(|rest, group| format!("OR {group} {rest}")));
+        for (key, value) in [("TO", self.to), ("SUBJECT", self.subject)] {
             if let Some(value) = set(value) {
                 parts.push(format!("{key} {value}"));
             }

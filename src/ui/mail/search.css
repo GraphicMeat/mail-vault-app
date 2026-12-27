@@ -422,6 +422,27 @@ html[data-shell='mobile']:has(.mail-search) {
   width: 15px;
   height: 15px;
 }
+/* Each sender kept is a chip above the field, as the ones under the search field. */
+.search-sender-field .typeahead-field {
+  flex: 1 0 100%;
+}
+.search-sender-field .typeahead-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 0 4px 0 10px;
+  border-radius: 10px;
+  color: var(--mail-text);
+  background: var(--mail-accent-tint);
+  overflow-wrap: anywhere;
+}
+.search-sender-field .typeahead-chip button {
+  display: inline-flex;
+  padding: 8px;
+  color: var(--mail-text-muted);
+}
 .desk-popular-filters {
   margin-top: 16px;
 }

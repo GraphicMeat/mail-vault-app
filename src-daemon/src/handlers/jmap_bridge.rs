@@ -788,12 +788,22 @@ async fn answer(
 /// Empty: nothing was asked.
 fn search_conditions(search: &ServerSearch<'_>) -> Vec<Value> {
     let mut conditions: Vec<Value> = Vec::new();
-    for (key, value) in [("text", search.query), ("from", search.from), ("to", search.to), ("subject", search.subject)] {
+    for (key, value) in [("text", search.query), ("to", search.to), ("subject", search.subject)] {
         if let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) {
             let mut condition = serde_json::Map::new();
             condition.insert(key.to_string(), json!(v));
             conditions.push(Value::Object(condition));
         }
+    }
+    let mut senders = search.sender_groups();
+    if senders.len() == 1 {
+        conditions.extend(senders.remove(0).into_iter().map(|name| json!({"from": name})));
+    } else if !senders.is_empty() {
+        let any: Vec<Value> = senders
+            .iter()
+            .map(|group| json!({"operator": "AND", "conditions": group.iter().map(|name| json!({"from": name})).collect::<Vec<_>>()}))
+            .collect();
+        conditions.push(json!({"operator": "OR", "conditions": any}));
     }
     if let Some(after) = day_start(search.since) {
         conditions.push(json!({"after": after}));
@@ -1591,6 +1601,15 @@ second body";
         let search = ServerSearch { subject: Some(" March report "), flagged: true, ..Default::default() };
         assert_eq!(search_conditions(&search), vec![json!({"subject": "March report"}), json!({"hasKeyword": "$flagged"})]);
         assert!(search_conditions(&ServerSearch::default()).is_empty());
+        let from = |from| search_conditions(&ServerSearch { from: Some(from), ..Default::default() });
+        assert_eq!(from("Smith, John"), vec![json!({"from": "Smith, John"})]);
+        assert_eq!(
+            from("tom || ann && acme"),
+            vec![json!({"operator": "OR", "conditions": [
+                {"operator": "AND", "conditions": [{"from": "tom"}]},
+                {"operator": "AND", "conditions": [{"from": "ann"}, {"from": "acme"}]},
+            ]})]
+        );
     }
 
     fn email(id: &str, subject: &str, received_at: &str) -> ScenarioEmail {
