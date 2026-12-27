@@ -140,7 +140,7 @@ try {
     await page.locator('.compact-actions').waitFor();
     const corner = (mac) => page.evaluate(async (on) => {
       document.documentElement.classList.toggle('platform-mac', on);
-      // Reduced motion is a 0.01ms transition: the new padding is there a frame later.
+      // The new padding is there a frame later.
       await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
       const row = document.querySelector('.compact-actions').getBoundingClientRect();
       const left = Math.min(...[...document.querySelectorAll('.compact-actions button')].map((b) => b.getBoundingClientRect().left));

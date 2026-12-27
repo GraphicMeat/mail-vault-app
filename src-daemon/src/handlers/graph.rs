@@ -706,11 +706,10 @@ mod tests {
     }
 
     fn handle_conn(mut stream: TcpStream) {
-        let mut path = String::new();
-        if let Some(req) = read_request(&mut stream) {
-            path = req.path.clone();
-            SEEN.lock().unwrap_or_else(|e| e.into_inner()).push(req);
-        }
+        // A connection that asked for nothing takes no answer from the queue.
+        let Some(req) = read_request(&mut stream) else { return };
+        let path = req.path.clone();
+        SEEN.lock().unwrap_or_else(|e| e.into_inner()).push(req);
         let routed = ROUTED
             .lock()
             .unwrap_or_else(|e| e.into_inner())

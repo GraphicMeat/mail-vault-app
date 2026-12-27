@@ -90,7 +90,12 @@ pub(crate) async fn graph(state: Arc<DaemonState>, account: SyncAccount, mailbox
     if ok && run_fill {
         match graph_run(&state, &origin, &config, &mailbox, Extent::Complete, true).await {
             Ok(run) => info!("[fill] {} ({mailbox}) filled: {} added", account.email, run.added),
-            Err(error) => warn!("[fill] {} ({mailbox}) not filled: {error}", account.email),
+            Err(error) => {
+                // No test reads the log, and a fill that fails looks like a short folder.
+                #[cfg(test)]
+                eprintln!("[fill] ({mailbox}) not filled: {error}");
+                warn!("[fill] {} ({mailbox}) not filled: {error}", account.email);
+            }
         }
     }
     drop(guard);
