@@ -845,6 +845,13 @@ describe('closing a compose window', () => {
     render(<ComposeModal {...props} closeAsked initialData={seed} />); await act(async () => {});
     expect(screen.getByTestId('compose-discard-dialog')).toBeTruthy();
   });
+  it('asks too when its bubble was closed before the window had slid away', async () => {
+    const { rerender } = render(<ComposeModal {...props} initialData={seed} />); await act(async () => {});
+    rerender(<ComposeModal {...props} leaving initialData={seed} />); await act(async () => {});
+    expect(screen.queryByTestId('compose-discard-dialog')).toBeNull();
+    rerender(<ComposeModal {...props} closeAsked initialData={seed} />); await act(async () => {});
+    expect(screen.getByTestId('compose-discard-dialog')).toBeTruthy();
+  });
   it('an unchanged draft closed from its bubble goes without a question', async () => {
     const onClose = vi.fn();
     render(<ComposeModal {...props} closeAsked onClose={onClose} initialData={nativeDraft} />); await act(async () => {});

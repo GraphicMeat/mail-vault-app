@@ -869,10 +869,10 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     if (kept) onLeave();
     else setDraftSaveError(t('compose.draftContentNotAccepted'));
   };
-  // Its bubble's X: the question is asked here, over the words it is about.
+  // Its bubble's X: asked here, over its words. Pressed while the window still slid away, `leaving` ends and nothing mounts.
   const [filled, setFilled] = useState(false);
   useEffect(() => { setFilled(true); }, []);
-  useEffect(() => { if (filled && closeAsked) requestClose(); }, [filled]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (filled && closeAsked && !leaving) requestClose(); }, [filled, leaving]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Modal-level Escape: mirror the backdrop click — minimize to a draft
   // bubble if there's user content, close otherwise. If the discard dialog
