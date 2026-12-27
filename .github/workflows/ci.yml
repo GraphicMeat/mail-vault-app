@@ -93,12 +93,11 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
-  ui-coverage:
+  # Every UI item has a test. Quick, and the first thing to look at when the rest is red.
+  ui-check:
     needs: gate
     if: needs.gate.outputs.changed == 'true'
     runs-on: ubuntu-24.04
-    # All green it needs about 75 minutes on a slow runner: 220 journeys, 325 checks, five layouts.
-    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -115,10 +114,66 @@ jobs:
           name: ui-cases-for-review
           path: tests/ui/cases/
           retention-days: 7
+      - run: npm run check:ui
+
+  # The parts run side by side and each reports, whatever the others do.
+  ui-coverage:
+    needs: gate
+    if: needs.gate.outputs.changed == 'true'
+    name: ui-${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: pages, run: 'npm run test:ui:pages' }
+          - { part: journeys, run: 'node tests/ui/run.mjs --journeys-only' }
+          - { part: appearance, run: 'node tests/ui/run.mjs --audit=appearance' }
+          - { part: preferences, run: 'node tests/ui/run.mjs --audit=preferences' }
+          - { part: accounts, run: 'node tests/ui/run.mjs --audit=accounts' }
+          - { part: system, run: 'node tests/ui/run.mjs --audit=system' }
+          - { part: features, run: 'node tests/ui/run.mjs --audit=features' }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
       - run: npx playwright install --with-deps chromium webkit
-      - run: npm run test:ui
+      - run: ${{ matrix.run }}
         env:
           JOBS: 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-part-${{ matrix.part }}
+          path: |
+            prototypes/desktop/.cache/reports/
+            !prototypes/desktop/.cache/reports/*/App/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # One table from the four catalog audits; red when an item is missing or failed.
+  ui-report:
+    needs: [gate, ui-coverage]
+    if: always() && needs.gate.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ui-part-*
+          path: ui-parts
+      - run: mkdir ui-audits && find ui-parts -name 'df98-*.json' -exec cp {} ui-audits/ \;
+      - run: node tests/ui/run.mjs --report=ui-audits
       - uses: actions/upload-artifact@v4
         if: always()
         with:

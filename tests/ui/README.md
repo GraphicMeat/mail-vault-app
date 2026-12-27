@@ -20,9 +20,11 @@ With the repository's local test queue, prefix the test command with `~/.claude/
 | `npm run check:ui` | Registry entries, mobile decisions, test definitions, structural controls, guard failure cases and the modules included in all four Vite builds |
 | `npm run ui:sync` | Creates incomplete cases for missing links. Exits with an error until each case is implemented |
 | `node tests/ui/run.mjs --journeys-only` | Builds the shared preview and exercises the additional cases on all five layouts |
+| `node tests/ui/run.mjs --journeys-only --only=a.json,b.json` | The same for the named cases; `node scripts/test-changed.mjs --ui` picks those a change can break |
+| `node tests/ui/run.mjs --audit=system` | One catalog audit alone (`appearance`, `preferences`, `accounts`, `system`, `features`), as CI runs them side by side |
 | `npm run test:ui` | Runs the gate, desktop and phone entry tests, additional cases and all four catalog suites |
 
-The full run prints a report directory under `prototypes/desktop/.cache/reports/`. CI uploads it as `ui-coverage`. Serve that specific folder to follow the interactive links, replacing RUN with the printed name.
+The full run prints a report directory under `prototypes/desktop/.cache/reports/`. CI runs the parts side by side, each uploaded as `ui-part-<name>`, and uploads the merged report as `ui-coverage` (the journeys are in `ui-part-journeys`). Serve that specific folder to follow the interactive links, replacing RUN with the printed name.
 
 ```sh
 node node_modules/vite/bin/vite.js preview --config prototypes/desktop/vite.config.mjs --outDir "$PWD/prototypes/desktop/.cache/reports/RUN" --host 127.0.0.1

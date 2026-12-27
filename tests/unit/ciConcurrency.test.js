@@ -31,10 +31,16 @@ describe('CI concurrency', () => {
   });
 
   it('gates every test job on the change check', () => {
-    for (const job of ['unit-integration', 'imap-mock', 'render-crate', 'blitz-removable', 'e2e']) {
+    for (const job of ['ui-check', 'ui-coverage', 'ui-report', 'unit-integration', 'imap-mock', 'render-crate', 'blitz-removable', 'e2e']) {
       const body = workflow.match(new RegExp(`^  ${job}:\\n((?: {4}.*\\n|\\n)+)`, 'm'))?.[1] ?? '';
       expect(body, job).toMatch(/needs\.gate\.outputs\.changed == 'true'/);
     }
+  });
+
+  it('runs every catalog audit and keeps the UI parts independent', () => {
+    const all = readFileSync('prototypes/desktop/qa/run.mjs', 'utf8').match(/for \(const name of (\['pref.*?\])\)/)[1];
+    for (const audit of ['appearance', ...all.match(/\w+/g)]) expect(workflow).toContain(`--audit=${audit}'`);
+    expect(workflow.match(/^  ui-coverage:\n(?: {4}.*\n|\n)+/m)[0]).toContain('fail-fast: false');
   });
 
   it('still drops superseded pull request builds', () => {

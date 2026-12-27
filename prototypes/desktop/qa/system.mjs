@@ -1084,6 +1084,16 @@ async function run(device) {
     }
   });
   await group('storage:danger', [123], async () => {
+    // Removing the accounts reloads the app: a read during the reload throws, so read again.
+    const emptied = async () => {
+      let state;
+      await check(
+        async () => (state = await snapshot().catch(() => null))?.accountList?.length === 0,
+        'Accounts remained',
+        15000,
+      );
+      return state;
+    };
     if (!desk) {
       const ids = (state) =>
         state.messages
@@ -1112,9 +1122,7 @@ async function run(device) {
       assert.equal((await snapshot()).accountList.length, original.accountList.length);
       await click('Remove all accounts');
       await by('button', 'Remove all accounts', f).last().click();
-      await wait(1300);
-      const final = await snapshot();
-      assert.equal(final.accountList.length, 0);
+      const final = await emptied();
       assert.deepEqual(ids(final), ids(original));
       return log(
         123,
@@ -1124,9 +1132,7 @@ async function run(device) {
     }
     await click('Empty the vault');
     await by('button', 'Empty the vault', f).last().click();
-    await wait(1200);
-    const state = await snapshot();
-    assert.equal(state.accountList?.length, 0);
+    await emptied();
     log(
       123,
       'Confirmed empty vault in the disposable test profile and verified no accounts remained.',
