@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { buildEmailIframeHtml, emailScriptNonce } from '../emailIframeTemplate';
 import { getQuoteFoldingScript, getSignatureFoldingScript } from '../iframeQuoteFolding';
 import { getDarkReaderInlineScripts } from '../darkReaderInject';
+import { darkReaderScript } from '../frameScriptSources';
 
 // A srcdoc frame inherits the app page's CSP, and the phone's is `script-src 'self'`: an inline
 // script never runs there, nonce or not (WebKit, checked). So the reader frame's own scripts are
@@ -46,6 +47,33 @@ describe('the reader frame loads its own scripts as files', () => {
     expect(lib.hasAttribute('src')).toBe(false);
     expect(lib.textContent).toContain('DarkReader');
     expect(enable?.textContent ?? lib.textContent).toContain('enable');
+  });
+});
+
+describe('a frame dropped while it loads', () => {
+  // Leaving a mail ends its document's load: readystatechange fires, in a document with no body yet.
+  // Dark Reader reads document.body.children there and threw.
+  const readyCalls = (doc) => {
+    const calls = [];
+    const library = "document.addEventListener('readystatechange', () => calls.push(document.body.children.length));";
+    // eslint-disable-next-line no-new-func
+    new Function('document', 'window', 'calls', darkReaderScript(library, '{}'))(doc, {}, calls);
+    doc.dispatchEvent(new Event('readystatechange'));
+    return calls;
+  };
+
+  it('does not tell Dark Reader the document is ready while it has no body', () => {
+    const doc = document.implementation.createHTMLDocument('');
+    const ready = vi.fn();
+    doc.body.remove();
+    expect(readyCalls(doc)).toEqual([]);
+    doc.addEventListener('readystatechange', ready);
+    doc.dispatchEvent(new Event('readystatechange'));
+    expect(ready).not.toHaveBeenCalled();
+  });
+
+  it('tells it as before once there is a body', () => {
+    expect(readyCalls(document.implementation.createHTMLDocument(''))).toEqual([0]);
   });
 });
 

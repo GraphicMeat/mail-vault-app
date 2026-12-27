@@ -16,9 +16,13 @@ export const FROM_TAG = "Object.getOwnPropertyDescriptor(Document.prototype, 'cu
 const stripExports = (source) => source.replace(/^export /gm, '');
 const wrap = (params, body) => `(function() {\nvar mvData = ${params} || {};\n${body}\n})();\n`;
 
+// Leaving a mail while its frame loads ends that document with no body, and Dark Reader's ready
+// step reads document.body.children (4.9.135 still does). Added first, so it runs before that step.
+const SKIP_BODILESS_READY = "document.addEventListener('readystatechange', function(e) { if (!document.body) e.stopImmediatePropagation(); });";
+
 /** Dark Reader's UMD at top level (it defines window.DarkReader), then its start with `opts`. */
 export function darkReaderScript(darkReader, params = FROM_TAG) {
-  return `${darkReader}\n;${wrap(params, `try {
+  return `${SKIP_BODILESS_READY}\n${darkReader}\n;${wrap(params, `try {
   if (window.DarkReader && typeof window.DarkReader.enable === 'function') window.DarkReader.enable(JSON.parse(mvData.opts));
 } catch (e) { console.error('[DarkReader enable]', e); }`)}`;
 }
