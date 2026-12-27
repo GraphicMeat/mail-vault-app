@@ -1,5 +1,5 @@
 import { useSendState } from './useSendState';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { dropZoneAt, toAttachment, toClientPoint } from '../../utils/nativeDrop';
 import { invoke } from '@tauri-apps/api/core';
 import { insertImages } from '../RichTextEditor';
@@ -8,6 +8,14 @@ import { listen } from '@tauri-apps/api/event';
 
 export function useComposeAttachments({ invalidate, detaching, fileInputRef, editorRef, setError }) {
   const [attachments, setAttachments] = useSendState([], invalidate);
+  // What a draft saves of each, in order: its bytes or native source descriptor.
+  // One object per attachment for as long as the list stands: its bytes are fingerprinted once.
+  const wireAttachments = useMemo(() => attachments.map(att => ({ filename: att.filename, contentType: att.contentType,
+    ...(import.meta.env.ARIA_PHONE && att.handle ? { handle: att.handle, size: att.size } : {}),
+    ...(att.content != null ? { content: att.content } : {}), encoding: att.encoding || 'base64',
+    ...(att.cid != null ? { cid: att.cid } : {}),
+    ...((att.source || att._source) ? { source: { ...(att.source || att._source) } } : {}),
+  })), [attachments]);
 
   // WebKit reports a null relatedTarget on dragleave, so the old
   // `contains(relatedTarget)` check never worked — count enter/leave instead.
@@ -96,5 +104,5 @@ export function useComposeAttachments({ invalidate, detaching, fileInputRef, edi
     return () => { disposed = true; stops.forEach(f => f()); };
   }, [detaching]);
 
-  return { attachments, setAttachments, dragging, setDragging, dragDepth, addFiles, handleFileSelect, handleDrop, removeAttachment };
+  return { attachments, wireAttachments, setAttachments, dragging, setDragging, dragDepth, addFiles, handleFileSelect, handleDrop, removeAttachment };
 }

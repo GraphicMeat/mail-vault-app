@@ -593,7 +593,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
 
   const { setRecipients, routeRecipients, moveRecipient, handleChange } = useComposeRecipients({ detaching, formData, editRevision, setFormData, setError });
   
-  const { attachments, setAttachments, dragging, setDragging, dragDepth, addFiles, handleFileSelect, handleDrop, removeAttachment } = useComposeAttachments({ invalidate, detaching, fileInputRef, editorRef, setError });
+  const { attachments, wireAttachments, setAttachments, dragging, setDragging, dragDepth, addFiles, handleFileSelect, handleDrop, removeAttachment } = useComposeAttachments({ invalidate, detaching, fileInputRef, editorRef, setError });
   const pickComposeFiles = async () => {
     if (!import.meta.env.ARIA_PHONE) return fileInputRef.current?.click();
     try {
@@ -674,13 +674,6 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     : (formData.to.trim() !== '' || formData.subject.trim() !== '' ||
        htmlToText(formData.body).trim() !== '' || attachments.length > 0);
 
-  // One object per attachment for as long as the list stands: its bytes are fingerprinted once.
-  const wireAttachments = useMemo(() => attachments.map(att => ({ filename: att.filename, contentType: att.contentType,
-    ...(import.meta.env.ARIA_PHONE && att.handle ? { handle: att.handle, size: att.size } : {}),
-    ...(att.content != null ? { content: att.content } : {}), encoding: att.encoding || 'base64',
-    ...(att.cid != null ? { cid: att.cid } : {}),
-    ...((att.source || att._source) ? { source: { ...(att.source || att._source) } } : {}),
-  })), [attachments]);
   // Exact persisted content, including ordered attachment bytes or native
   // source descriptors. UI layout and visual dirty state are separate.
   const draftContent = {
