@@ -82,7 +82,7 @@ it('reads the original from its own account when another account answers', async
 
 // ── Pictures in the text ──
 describe('pictures in the text', () => {
-  const uri = `data:image/png;base64,${'Y2F0'.repeat(600)}`;
+  const uri = `data:image/png;base64,${'Y2F0'.repeat(60000)}`;
   const body = `<p><b>Look</b></p><p><img src="${uri}" alt="cat.png"></p>`;
   let files, refuse;
   const calls = method => rpc.mock.calls.filter(([m]) => m === method).map(([, params]) => params);

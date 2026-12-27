@@ -286,7 +286,7 @@ const vaultCopy = async draftId => {
 
 async function withVaultBytes({ _pictures, _pictureFiles, ...window }) {
   keepPictures(_pictures);
-  for (const [name, file] of Object.entries(_pictureFiles || {})) {
+  if (import.meta.env.ARIA_PHONE) for (const [name, file] of Object.entries(_pictureFiles || {})) {
     // One that is gone stays a name: compose then refuses to save or send without it.
     const uri = await import('../preview/compose').then(phone => phone.readPicture(file)).catch(() => null);
     if (uri) { keepPictures({ [name]: uri }); keepPictureFile(name, file); }
