@@ -727,7 +727,7 @@ async fn graph_warm(state: &Arc<DaemonState>, origin: &Origin, config: &crate::i
     let token = config.access_token.as_deref().filter(|token| !token.is_empty())
         .ok_or("errors.syncCredentialsMissing")?;
     let client = GraphClient::new(token).for_account(&config.email);
-    let folders = client.list_folders().await.map_err(|_| "errors.syncFailed".to_owned())?;
+    let folders = client.list_folders_to(mailbox).await.map_err(|_| "errors.syncFailed".to_owned())?;
     if !graph_folders_adopted(&settings, id, &folders) {
         return Err("errors.syncGraphAdoptionRequired".into());
     }

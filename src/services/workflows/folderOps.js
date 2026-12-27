@@ -28,8 +28,9 @@ export const specialOrInbox = (node) => node.path === 'INBOX' || !!node.specialU
 const hasHierarchy = (mailboxes) => (mailboxes || []).some(m => m.delimiter);
 
 const isUnder = (path, ancestor, d) => path === ancestor || path.startsWith(ancestor + d);
+// A null delimiter is a folder with the "/" in its own name, under nothing.
 const descendantsOf = (mailboxes, path, d) =>
-  mailboxes.filter(m => m.path !== path && isUnder(m.path, path, d)).map(m => m.path);
+  mailboxes.filter(m => m.path !== path && m.delimiter !== null && isUnder(m.path, path, d)).map(m => m.path);
 const renamePairs = (mailboxes, from, to, d) =>
   [from, ...descendantsOf(mailboxes, from, d)].map(p => ({ from: p, to: to + p.slice(from.length) }));
 
@@ -169,10 +170,10 @@ export async function createFolder(accountId, parentPath, displayName) {
   const { s, account, mailboxes, d } = await _ctx(accountId);
   const leaf = validName(displayName, d);
   const graph = isGraphAccount(account);
-  // Graph names folders, it does not path them: a new folder's path is its
-  // display name, flat, the same key Rust's listing will give it (a user
-  // folder is never well-known) — never the IMAP-shaped `parent + delimiter + leaf`.
-  const path = graph ? displayName.trim() : (parentPath ? `${parentPath}${d}${leaf}` : leaf);
+  // Graph names folders, it does not path them; Rust's listing keys one by the
+  // same path, its parts as Graph spells them (no UTF-7).
+  const name = graph ? displayName.trim() : leaf;
+  const path = parentPath ? `${parentPath}${d}${name}` : name;
   if (graph) {
     await api.graphCreateFolder(account, displayName.trim(), parentPath ? graphIdOf(mailboxes, parentPath) || null : null);
   } else {
@@ -187,13 +188,11 @@ export async function renameFolder(accountId, path, displayName) {
   guardLocked(mailboxes, path);
   const leaf = validName(displayName, d);
   const graph = isGraphAccount(account);
-  // Same reasoning as createFolder: a Graph folder's path is its display
-  // name, flat. Using the IMAP-shaped `to` here would move the vault
-  // directories to a path Graph's refetch never produces, silently orphaning
-  // the Maildir, the index, the sidecar cache and the mirror.
-  const to = graph
-    ? displayName.trim()
-    : (path.includes(d) ? path.slice(0, path.lastIndexOf(d) + 1) : '') + leaf;
+  // `to` must be the path the refetch lists, or the vault directories, the
+  // index, the sidecar cache and the mirror are orphaned. A Graph folder with
+  // a "/" in its own name has no delimiter, so it is no path.
+  const nested = path.includes(d) && nodeAt(mailboxes, path)?.delimiter !== null;
+  const to = (nested ? path.slice(0, path.lastIndexOf(d) + 1) : '') + (graph ? displayName.trim() : leaf);
   if (graph) {
     await api.graphRenameFolder(account, graphIdOf(mailboxes, path), displayName.trim());
   } else {
@@ -230,18 +229,11 @@ export async function deleteFolder(accountId, path) {
     return { deleted: paths.length };
   }
 
-  if (graph) {
-    // Graph's own "move to Deleted Items" does not rename the folder — its
-    // display name, and the vault directory that matches it, never change.
-    // Moving the vault directory to an IMAP-shaped Trash path here would
-    // orphan it: nothing on the server ever produces that path.
-    await api.graphMoveFolder(account, graphIdOf(mailboxes, path), 'deleteditems');
-    await _settle(s, accountId, next);
-    return { movedTo: path };
-  }
-
-  const to = `${trash}${d}${path.split(d).pop()}`;
-  await serverOp(api.renameMailbox(account, path, to));
+  // Outlook's listing writes the "/" in a subfolder's own name as "_".
+  const leaf = nodeAt(mailboxes, path)?.delimiter === null ? path.replaceAll(d, '_') : path.split(d).pop();
+  const to = `${trash}${d}${leaf}`;
+  if (graph) await api.graphMoveFolder(account, graphIdOf(mailboxes, path), 'deleteditems');
+  else await serverOp(api.renameMailbox(account, path, to));
   const vaultError = await _moveVaultDirs(accountId, email, renamePairs(mailboxes, path, to, d));
   await _settle(s, accountId, next);
   if (vaultError) throw vaultError;

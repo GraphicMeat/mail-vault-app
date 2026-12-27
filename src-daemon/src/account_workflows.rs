@@ -1257,7 +1257,7 @@ async fn probe_candidate(
             "account setup",
         )
         .for_account(&config.email)
-        .list_folders()
+        .list_top_folders()
         .await
         .map(|_| None)
         .map_err(|error| {

@@ -126,7 +126,7 @@ pub fn is_graph_timestamp(text: &str) -> bool {
 // Graph API data structures (serde deserialization from Graph JSON)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GraphMailFolder {
     pub id: String,
@@ -149,6 +149,24 @@ pub struct GraphMailFolder {
     /// standing in for a key the lookup could not resolve.
     #[serde(default, skip_deserializing)]
     pub storage_key: String,
+    /// Under another folder: `storage_key` is then a path, the parent's key
+    /// and this folder's name around `/`.
+    #[serde(default, skip_deserializing)]
+    pub nested: bool,
+}
+
+impl GraphMailFolder {
+    /// The hierarchy delimiter of `storage_key`: none for a top-level folder
+    /// with a `/` in its own name, which is no path.
+    pub fn delimiter(&self) -> Option<&'static str> {
+        (self.nested || !self.storage_key.contains('/')).then_some("/")
+    }
+
+    /// The folder as a migration names it: a top-level one by its display
+    /// name, one under another by its path.
+    pub fn migration_path(&self) -> &str {
+        if self.nested { &self.storage_key } else { &self.display_name }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -680,6 +698,27 @@ pub fn assign_storage_keys(folders: &mut [GraphMailFolder]) {
     }
 }
 
+/// `children` as listed under `folders[parent]`, keyed by their path. A `/`
+/// in a name becomes `_`, and a key another folder holds gets a mark of the
+/// folder's own id: two folders under one key would file two messages under
+/// one uid.
+fn add_children(folders: &mut Vec<GraphMailFolder>, parent: usize, children: Vec<GraphMailFolder>) {
+    use sha2::{Digest, Sha256};
+    let parent_key = folders[parent].storage_key.clone();
+    for mut child in children {
+        if folders.iter().any(|f| f.id == child.id) {
+            continue;
+        }
+        let mut key = format!("{parent_key}/{}", child.display_name.replace('/', "_"));
+        if folders.iter().any(|f| f.storage_key.eq_ignore_ascii_case(&key)) {
+            key.push_str(&format!(" {}", &format!("{:x}", Sha256::digest(&child.id))[..8]));
+        }
+        child.storage_key = key;
+        child.nested = true;
+        folders.push(child);
+    }
+}
+
 /// Graph refuses a request body over 4 MB. A `sendMail` MIME body goes
 /// base64-encoded, so this caps the encoded bytes (about 3 MB of message).
 pub const SEND_MAIL_LIMIT_BYTES: usize = 4 * 1024 * 1024;
@@ -815,43 +854,38 @@ impl GraphClient {
         self
     }
 
-    /// List all mail folders for the authenticated user, each stamped with
-    /// its well-known name (when it has one) and its storage key.
+    /// Every mail folder, subfolders too, each stamped with its well-known
+    /// name (when it has one) and its storage key. The top-level folders come
+    /// first, then each level under them, so the order of a listing without
+    /// subfolders (what a backup resumes by) is its beginning. One request
+    /// more for each folder that has subfolders; any that fails, fails the
+    /// listing: a folder left out would read as one that is gone.
     pub async fn list_folders(&self) -> Result<Vec<GraphMailFolder>, String> {
-        let url = format!("{}/me/mailFolders?$top=100", graph_base());
-        let resp = self
-            .client
-            .send(self.client
-                .get(&url)
-                .bearer_auth(&self.access_token))
-            .await
-            .map_err(|e| format!("Graph list_folders request failed: {}", e))?;
+        self.list_folders_until(|_| false).await
+    }
 
-        let status = resp.status();
-        if !status.is_success() {
-            if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-                let retry_after = resp.headers()
-                    .get("retry-after")
-                    .and_then(|v| v.to_str().ok())
-                    .and_then(|v| v.parse::<u64>().ok())
-                    .unwrap_or(30);
-                let body = resp.text().await.unwrap_or_default();
-                return Err(format!("Graph list_folders failed (429:retry_after={}) {}", retry_after, body));
+    /// `list_folders`, cut short once it holds the folder keyed `key`: a sync
+    /// of one folder does not ask for every subfolder of the mailbox.
+    pub async fn list_folders_to(&self, key: &str) -> Result<Vec<GraphMailFolder>, String> {
+        self.list_folders_until(|folders| folders.iter().any(|f| f.storage_key == key)).await
+    }
+
+    async fn list_folders_until(&self, done: impl Fn(&[GraphMailFolder]) -> bool) -> Result<Vec<GraphMailFolder>, String> {
+        let mut folders = self.list_top_folders().await?;
+        let mut next = 0;
+        while next < folders.len() && !done(&folders) {
+            if folders[next].child_folder_count > 0 {
+                let children = self.list_child_folders(&folders[next].id).await?;
+                add_children(&mut folders, next, children);
             }
-            let body = resp.text().await.unwrap_or_default();
-            return Err(format!(
-                "Graph list_folders failed ({}) {}",
-                status.as_u16(),
-                body
-            ));
+            next += 1;
         }
+        Ok(folders)
+    }
 
-        let list: GraphListResponse<GraphMailFolder> = resp
-            .json()
-            .await
-            .map_err(|e| format!("Graph list_folders parse error: {}", e))?;
-
-        let mut folders = list.value;
+    /// `list_folders` without the subfolders.
+    pub async fn list_top_folders(&self) -> Result<Vec<GraphMailFolder>, String> {
+        let mut folders = self.folder_pages(format!("{}/me/mailFolders?$top=100", graph_base()), "list_folders").await?;
         // Fail closed: a listing whose keys could not be resolved is an error.
         // Keying by display name instead would re-split the store for exactly
         // the non-English mailboxes this resolution exists for, and the caller
@@ -1555,7 +1589,7 @@ impl GraphClient {
         if status.as_u16() == 409 {
             let folders = match parent_folder_id {
                 Some(parent_id) => self.list_child_folders(parent_id).await?,
-                None => self.list_folders().await?,
+                None => self.list_top_folders().await?,
             };
             return folders
                 .into_iter()
@@ -1593,25 +1627,25 @@ impl GraphClient {
 
     /// The folders directly under `parent_id`, every page of them.
     pub async fn list_child_folders(&self, parent_id: &str) -> Result<Vec<GraphMailFolder>, String> {
-        let mut url = format!("{}/me/mailFolders/{}/childFolders?$top=100", graph_base(), parent_id);
+        self.folder_pages(format!("{}/me/mailFolders/{}/childFolders?$top=100", graph_base(), percent_encode(parent_id)), "list_child_folders").await
+    }
+
+    async fn folder_pages(&self, mut url: String, what: &str) -> Result<Vec<GraphMailFolder>, String> {
         let mut out = Vec::new();
         loop {
             let resp = self
                 .client
                 .send(self.client.get(&url).bearer_auth(&self.access_token))
                 .await
-                .map_err(|e| format!("Graph list_child_folders request failed: {}", e))?;
-            let status = resp.status();
-            if !status.is_success() {
-                let body = resp.text().await.unwrap_or_default();
-                return Err(format!("Graph list_child_folders failed ({}) {}", status.as_u16(), body));
+                .map_err(|e| format!("Graph {what} request failed: {}", e))?;
+            if !resp.status().is_success() {
+                return Err(Self::failure_text(resp, what).await);
             }
-            let page: GraphListResponse<GraphMailFolder> =
-                resp.json().await.map_err(|e| format!("Graph list_child_folders parse error: {}", e))?;
+            let page: GraphListResponse<GraphMailFolder> = resp.json().await.map_err(|e| format!("Graph {what} parse error: {}", e))?;
             out.extend(page.value);
             match page.next_link {
                 Some(next) if is_graph_link(&next) => url = next,
-                Some(_) => return Err("Graph list_child_folders refused a nextLink outside the Graph base".into()),
+                Some(_) => return Err(format!("Graph {what} refused a nextLink outside the Graph base")),
                 None => return Ok(out),
             }
         }
@@ -2649,6 +2683,22 @@ mod tests {
             assert_eq!(resolve_graph_base(Some(hostile)), "https://graph.microsoft.com/v1.0", "{hostile}");
         }
     }
+    #[test]
+    fn a_folder_under_another_is_keyed_by_its_path() {
+        let mut folders = vec![folder("in", "Posteingang"), folder("w", "Work"), folder("odd", "A/B")];
+        tag_well_known(&mut folders, &[("inbox".into(), "in".into())]);
+        assign_storage_keys(&mut folders);
+        add_children(&mut folders, 0, vec![folder("i1", "Bills")]);
+        add_children(&mut folders, 1, vec![folder("c1", "Clients"), folder("c2", "clients"), folder("c3", "Q1/Q2"), folder("w", "Work")]);
+        add_children(&mut folders, 4, vec![folder("d1", "Old")]);
+        let keys: Vec<&str> = folders.iter().map(|f| f.storage_key.as_str()).collect();
+        assert_eq!(keys[..5], ["INBOX", "Work", "A/B", "INBOX/Bills", "Work/Clients"]);
+        assert!(keys[5].starts_with("Work/clients ") && keys[5].len() == "Work/clients ".len() + 8, "{keys:?}");
+        assert_eq!(keys[6..], ["Work/Q1_Q2", "Work/Clients/Old"], "a folder listed twice is one folder");
+        assert_eq!((folders[2].delimiter(), folders[4].delimiter()), (None, Some("/")));
+        assert_eq!((folders[0].migration_path(), folders[4].migration_path()), ("Posteingang", "Work/Clients"));
+    }
+
     // -- Storage keys ---------------------------------------------------------
 
     fn folder(id: &str, display: &str) -> GraphMailFolder {

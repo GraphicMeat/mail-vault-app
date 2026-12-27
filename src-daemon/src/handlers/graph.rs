@@ -933,6 +933,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn list_folders_brings_the_subfolders_and_fails_whole() {
+        let mut work = graph_folder_json("fld-work", "Work");
+        work["childFolderCount"] = json!(1);
+        let top = json!({"value": [graph_folder_json("fld-inbox", "Inbox"), work]}).to_string();
+        let batch = json!({"responses": [{"id": "inbox", "status": 200, "body": {"id": "fld-inbox"}}]}).to_string();
+        let children = json!({"value": [graph_folder_json("fld-sub", "Clients")]}).to_string();
+        {
+            let _g = mock_graph(vec![(200, top.clone()), (200, batch.clone()), (200, children)]);
+            let folders = call(&st(), "graph_list_folders", json!({"accessToken": "tok"})).await.result.expect("success");
+            assert_eq!((&folders[2]["storageKey"], &folders[2]["nested"]), (&json!("Work/Clients"), &json!(true)), "{folders}");
+        }
+        let _g = mock_graph(vec![(200, top), (200, batch), (403, "{}".to_string())]);
+        assert!(call(&st(), "graph_list_folders", json!({"accessToken": "tok"})).await.error.is_some(), "a folder left out would read as gone");
+    }
+
+    #[tokio::test]
     async fn list_messages_shapes_headers_and_graph_message_ids() {
         let list_resp = json!({
             "value": [graph_message_json("m1"), graph_message_json("m2")],

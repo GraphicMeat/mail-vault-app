@@ -59,7 +59,7 @@ pub enum PlanError {
     IntoItself,
     /// The destination has no hierarchy delimiter and the move needs one.
     NoHierarchy,
-    /// Graph lists top-level folders only: no subfolders either side.
+    /// A folder with subfolders is not moved from or to Graph.
     GraphSubfolders,
     /// A name that holds the destination's delimiter, or none at all.
     Name,
@@ -146,8 +146,7 @@ fn delimiter_of(m: &MailboxInfo) -> Option<&str> {
 
 /// What moving `root` (with every folder under it) to `target` creates.
 /// `source_tree` and `dest_tree` are the two accounts' listings (the same
-/// one when `same_account`). Graph trees list top-level folders only, so a
-/// Graph folder with children says so with `\HasChildren` in its flags.
+/// one when `same_account`). A Graph folder with children is refused.
 pub fn plan(
     source_tree: &[MailboxInfo],
     root: &str,
@@ -161,9 +160,7 @@ pub fn plan(
     flatten(source_tree, &mut src_flat);
     flatten(dest_tree, &mut dest_flat);
     let root_node = src_flat.iter().find(|m| m.path == root).ok_or(PlanError::NotFound)?;
-    // Graph lists top-level folders only: a display name is one segment,
-    // whatever `/` it holds.
-    let src_delim = if src_kind == Kind::Graph { None } else { delimiter_of(root_node) };
+    let src_delim = delimiter_of(root_node);
     let under = |path: &str| src_delim.is_some_and(|d| path.strip_prefix(root).is_some_and(|r| r.starts_with(d)));
     let mut subtree: Vec<&MailboxInfo> = src_flat.iter().copied().filter(|m| m.path == root || under(&m.path)).collect();
     let depth = |m: &&MailboxInfo| src_delim.map_or(0, |d| m.path.matches(d).count());
@@ -183,7 +180,8 @@ pub fn plan(
                 return Err(PlanError::IntoItself);
             }
             let node = dest_flat.iter().find(|m| &m.path == parent).ok_or(PlanError::NotFound)?;
-            (Some(parent.as_str()), delimiter_of(node))
+            // A Graph folder whose own name holds a `/` still takes children.
+            (Some(parent.as_str()), delimiter_of(node).or((dest_kind == Kind::Graph).then_some("/")))
         }
         Target::TopLevel => (None, dest_flat.iter().find_map(|m| delimiter_of(m)).or((dest_kind != Kind::Imap).then_some("/"))),
     };
@@ -205,9 +203,8 @@ pub fn plan(
 
 /// Whether the source as listed now holds more under `root` than `plan`
 /// moves: a folder made under it since the plan, or a planned container that
-/// can now hold mail (Graph lists top-level folders only: a root that now
-/// has children). The retire's rename carries all of it, verified or not, so
-/// any of it keeps the source. A root that is not listed has changed too.
+/// can now hold mail (for Graph, any child: its plan has none). The retire's
+/// rename carries all of it, verified or not, so any of it keeps the source. A root that is not listed has changed too.
 pub fn subtree_changed(plan: &Plan, source_tree: &[MailboxInfo], root: &str, src_kind: Kind) -> bool {
     let mut flat = Vec::new();
     flatten(source_tree, &mut flat);
@@ -497,7 +494,7 @@ mod tests {
 
         let one = Plan { items: vec![item("Clients", false)], fast_rename: None };
         assert!(!subtree_changed(&one, &[mailbox("Clients", false, &[])], "Clients", Kind::Graph));
-        assert!(subtree_changed(&one, &[mailbox("Clients", false, &["\\HasChildren"])], "Clients", Kind::Graph), "Graph shows children only as a flag");
+        assert!(subtree_changed(&one, &[mailbox("Clients", false, &["\\HasChildren"])], "Clients", Kind::Graph), "a Graph root that has children now");
     }
 
     #[test]

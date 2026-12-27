@@ -1521,15 +1521,7 @@ async fn run_graph_backup_parallel(
         }
         let mut tasks = tokio::task::JoinSet::new();
         for (index, folder) in batch {
-            let folder = crate::graph::GraphMailFolder {
-                id: folder.id.clone(),
-                display_name: folder.display_name.clone(),
-                total_item_count: folder.total_item_count,
-                unread_item_count: folder.unread_item_count,
-                child_folder_count: folder.child_folder_count,
-                well_known_name: folder.well_known_name.clone(),
-                storage_key: folder.storage_key.clone(),
-            };
+            let folder = folder.clone();
             let ctx = ctx.clone();
             let index = *index;
             tasks.spawn(async move { backup_graph_folder(ctx, index, folder).await });

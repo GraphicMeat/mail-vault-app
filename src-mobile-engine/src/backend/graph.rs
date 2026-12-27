@@ -608,29 +608,7 @@ impl<'a> GraphBackend<'a> {
 
 impl Backend for GraphBackend<'_> {
     fn folders(&mut self) -> Result<Vec<FolderInfo>, Fail> {
-        let top = self.call(async |c| c.list_folders().await)?;
-        let mut out = Vec::new();
-        let mut parents: Vec<String> = Vec::new();
-        for f in &top {
-            out.push(folder_info(f));
-            if f.child_folder_count > 0 {
-                parents.push(f.id.clone());
-            }
-        }
-        let mut seen: HashSet<String> = top.iter().map(|f| f.id.clone()).collect();
-        while let Some(parent) = parents.pop() {
-            let kids = self.call(async |c| c.list_child_folders(&parent).await)?;
-            for f in kids {
-                if !seen.insert(f.id.clone()) {
-                    continue;
-                }
-                if f.child_folder_count > 0 {
-                    parents.push(f.id.clone());
-                }
-                out.push(folder_info(&f));
-            }
-        }
-        Ok(out)
+        Ok(self.call(async |c| c.list_folders().await)?.iter().map(folder_info).collect())
     }
 
     fn select(&mut self, folder: &str) -> Result<Selected, Fail> {

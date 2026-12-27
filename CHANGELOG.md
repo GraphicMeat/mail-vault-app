@@ -23,6 +23,7 @@
 - Fixed: search on the computer now also asks Outlook and Microsoft 365 for mail. It used to look only at Outlook mail saved on the computer.
 - Fixed: on the phone, a search for only unread or starred mail, or mail with attachments, now also finds older Outlook mail on the server.
 - Fixed: an email flagged in Outlook now shows its star on the computer.
+- Fixed: folders inside other folders of an Outlook or Microsoft 365 account were missing on the computer. They are now listed, searched and backed up, and Archive & delete of a whole account covers them.
 - Changed: Cancel, or a new search, now ends the folder searches your mail server is still busy with, on the computer and the phone.
 - Fixed: with Reduce Motion on, MailVault could stop for several seconds, most of all when you opened a new message on a tablet or phone.
 - Fixed: closing a message right after minimizing it opened it again without asking what to do with the draft.
