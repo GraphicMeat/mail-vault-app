@@ -596,6 +596,17 @@ pub(crate) mod tests {
         )
     }
 
+    /// Closes account "a" once the send's task lets go of it. The task sends its event and only then
+    /// drops its operation owner, so the event alone does not prove the release.
+    async fn close_once_released(s: &Arc<DaemonState>) -> crate::account_lifecycle::RemovalClaim {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if let Ok(claim) = s.account_lifecycle.try_close(lifecycle_lease("a"), "a") { break claim; }
+                tokio::task::yield_now().await;
+            }
+        }).await.expect("the send released its account")
+    }
+
     fn st(mail_dir_ok: bool) -> Arc<DaemonState> {
         let dir = std::env::temp_dir().join(format!("mv-smtp-handler-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -629,7 +640,7 @@ pub(crate) mod tests {
         assert_eq!(event, "send-server-append-complete");
         assert_eq!(payload["ok"], json!(true), "{payload}");
         assert_eq!(server.state().find("Sent").unwrap().messages.len(), 1);
-        let first = s.account_lifecycle.try_close(lifecycle_lease("a"), "a").unwrap();
+        let first = close_once_released(&s).await;
         let denied = call(&s, "smtp_send_email", json!({
             "account": account_json(&server), "email": outgoing_email("again@example.com"),
         })).await;
@@ -672,7 +683,7 @@ pub(crate) mod tests {
         assert_eq!(payload["verify"]["recovered"], json!(true), "{payload}");
         assert!(payload["verify"]["foundUid"].as_u64().is_some(), "{payload}");
         assert!(excluded, "append recovery child released closing exclusion before recovered UID and event");
-        assert!(s.account_lifecycle.try_close(lifecycle_lease("a"), "a").is_ok());
+        close_once_released(&s).await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -693,13 +704,7 @@ pub(crate) mod tests {
         pause.finish();
         // The pause guard drops during unwinding, before the spawned task
         // releases its operation owner. Observe the actual owner release.
-        let a_close = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            loop {
-                if let Ok(claim) = s.account_lifecycle.try_close(lifecycle_lease("a"), "a") { break claim; }
-                tokio::task::yield_now().await;
-            }
-        }).await.expect("actual unwound child released A");
-        drop(a_close);
+        drop(close_once_released(&s).await);
         assert!(s.account_lifecycle.try_close(lifecycle_lease("b"), "b").is_ok(), "actual unwound child released B");
         assert!(server.state().find("Sent").unwrap().messages.is_empty(), "APPEND panicked before server effect");
         assert!(tokio::time::timeout(std::time::Duration::from_millis(100), rx.recv()).await.is_err(), "unwound append must not emit false success");

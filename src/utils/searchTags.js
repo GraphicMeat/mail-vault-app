@@ -109,6 +109,22 @@ export function addTags(tags, added) {
   return out;
 }
 
+// Their value means something only once it is whole; `from:an` already matches as it is.
+const WHOLE_VALUE = new Set(['in', 'has', 'is', 'before', 'after', 'tag', 'field']);
+
+/// Whether a pause in `text` is too early to search: one letter, or an operator
+/// still waiting for its value. A space or a closing quote ends such a value.
+export function stillTyping(text) {
+  if (text.trim().length === 1) return true;
+  const last = tokenizeQuery(text).at(-1);
+  if (!last) return false;
+  if (last === '-') return true;
+  const { key, value } = parseTag(last);
+  if (!key) return false;
+  if (!value || last.split('"').length % 2 === 0) return true;
+  return WHOLE_VALUE.has(key) && !/[\s"]$/.test(text);
+}
+
 /// Tag `index` replaced by `next` (none removes it). A replacement another
 /// tag already says is dropped rather than doubled.
 export function replaceTag(tags, index, next) {

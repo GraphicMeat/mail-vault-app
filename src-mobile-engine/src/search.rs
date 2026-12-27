@@ -108,6 +108,8 @@ pub(crate) struct Search {
     path: std::sync::OnceLock<std::path::PathBuf>,
     /// `<cache_dir>/att`: downloaded attachments (`attachments.rs`).
     pub(crate) att_dir: std::sync::OnceLock<std::path::PathBuf>,
+    /// The server searches running now: the search each belongs to, and its stop.
+    asking: Mutex<Vec<(String, Arc<tokio::sync::Notify>)>>,
 }
 
 fn log_err(shared: &Shared, what: &str, e: impl std::fmt::Display) {
@@ -1083,12 +1085,31 @@ struct ServerParams {
     account_id: String,
     folder: String,
     query: String,
+    /// Names the search this folder belongs to, for [`cancel`].
+    #[serde(default)]
+    search_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CancelParams {
+    search_id: String,
+}
+
+/// `mobile.search.cancel {searchId}` -> `{cancelled}`: ends the server searches `searchId` runs
+/// now, each giving up its request at once, and answers how many there were.
+pub(crate) fn cancel(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: CancelParams = parse(params)?;
+    let asking = lock(&engine.shared().search.asking);
+    let stops: Vec<_> = asking.iter().filter(|(id, _)| *id == p.search_id).collect();
+    stops.iter().for_each(|(_, stop)| stop.notify_one());
+    Ok(json!({ "cancelled": stops.len() }))
 }
 
 /// Most messages one server search brings back.
 const SERVER_LIMIT: usize = 50;
 
-/// `mobile.search.server {accountId, folder, query}` -> `{rows}`: asks the account's server to
+/// `mobile.search.server {accountId, folder, query, searchId?}` -> `{rows}`: asks the account's server to
 /// search `folder` (the whole folder, not the sync window), stores the messages it names in
 /// `mobile.db` (those older than the window marked `out_of_window_ms`, see `sync::store_found`),
 /// indexes them, and answers them as list rows (the shape of `mobile.search.local`'s, newest
@@ -1106,13 +1127,16 @@ pub(crate) fn server(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     let validity: Option<i64> = shared
         .read(|c| c.query_row("SELECT uid_validity FROM folders WHERE account_id = ?1 AND path = ?2", (&p.account_id, &folder), |r| r.get(0)))
         .map_err(internal)?;
-    let found = (|| {
+    let stop = Arc::new(tokio::sync::Notify::new());
+    lock(&shared.search.asking).push((p.search_id.clone(), Arc::clone(&stop)));
+    let found = crate::net::with_stop(Arc::clone(&stop), || {
         let mut backend = crate::backend::open(shared, &p.account_id)?;
         let headers = backend.search(&crate::backend::FolderRow::new(&folder, validity), &p.query, SERVER_LIMIT);
         // Signs out.
         drop(backend);
         crate::sync::store_found(shared, &p.account_id, &folder, &headers?)
-    })();
+    });
+    lock(&shared.search.asking).retain(|(_, s)| !Arc::ptr_eq(s, &stop));
     let uids = match found {
         Ok(u) => u,
         Err(crate::sync::Fail::Gone) => return Err(RpcError::Invalid("unknown account".into())),

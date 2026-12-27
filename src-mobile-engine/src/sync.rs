@@ -459,6 +459,11 @@ impl Fail {
     pub(crate) fn auth() -> Fail {
         Fail::Code(Code::NeedsAuth, "the account needs to sign in again".into())
     }
+
+    /// The person ended the search this request was for (`mobile.search.cancel`).
+    pub(crate) fn cancelled() -> Fail {
+        Fail::Code(Code::Cancelled, "the search was cancelled".into())
+    }
 }
 
 /// Runs one queued pass; the second value is true when a page pass gave way to another waiting

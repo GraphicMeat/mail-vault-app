@@ -10,7 +10,7 @@ use crate::secrets::Credential;
 use mailvault_core::imap::{self, ImapConfig, ImapPool};
 use serde_json::{json, Value};
 use std::future::Future;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 fn runtime() -> &'static tokio::runtime::Runtime {
     static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
@@ -30,6 +30,44 @@ fn runtime() -> &'static tokio::runtime::Runtime {
 pub(crate) fn block_on<F: Future>(f: F) -> F::Output {
     let _ctx = runtime().enter();
     async_std::task::block_on(f)
+}
+
+thread_local! {
+    /// The signal that ends the server search this thread runs ([`with_stop`]).
+    static STOP: std::cell::RefCell<Option<Arc<tokio::sync::Notify>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f`, whose [`block_on_until_stop`] calls end once `stop` is notified (`notify_one`, which
+/// also reaches a call that starts later).
+pub(crate) fn with_stop<T>(stop: Arc<tokio::sync::Notify>, f: impl FnOnce() -> T) -> T {
+    struct Clear;
+    impl Drop for Clear {
+        fn drop(&mut self) {
+            STOP.take();
+        }
+    }
+    STOP.set(Some(stop));
+    let _clear = Clear;
+    f()
+}
+
+/// [`block_on`], or `None` with `f` dropped (and so its request given up) when this thread's
+/// search is cancelled first.
+pub(crate) fn block_on_until_stop<F: Future>(f: F) -> Option<F::Output> {
+    let Some(stop) = STOP.with_borrow(Clone::clone) else {
+        return Some(block_on(f));
+    };
+    block_on(async {
+        tokio::select! {
+            biased;
+            _ = stop.notified() => {
+                // Every later call of this search ends as well.
+                stop.notify_one();
+                None
+            }
+            out = f => Some(out),
+        }
+    })
 }
 
 /// Core's connection settings (`ImapConfig`'s JSON) for `account` signed in with `cred`: the

@@ -588,6 +588,38 @@ fn server_rows(e: &Engine, account: &str, folder: &str, query: &str) -> Vec<Valu
     r["rows"].as_array().unwrap().clone()
 }
 
+/// A cancel ends the folder search the server is still busy with, and only the one it names; the
+/// next search signs in and answers.
+#[test]
+fn cancel_ends_a_server_search_already_running() {
+    let server = MockImap::start(Scenario::new().mailbox(mailbox("INBOX", vec![mail(1, "Overdue invoice 4411", "Pay it.", 1)])));
+    let f = setup(&server);
+    f.sync(None);
+    let ask = |id: &str| json!({ "accountId": f.account, "folder": "INBOX", "query": "invoice", "searchId": id });
+    let cancel = |id: &str| f.engine.rpc("mobile.search.cancel", json!({ "searchId": id })).unwrap()["cancelled"].clone();
+    let wait = Duration::from_secs(5);
+    let mut held = server.pause_command("SEARCH");
+    std::thread::scope(|s| {
+        let running = s.spawn(|| f.engine.rpc("mobile.search.server", ask("old")));
+        let reached = held.entered(wait);
+        let other = cancel("new");
+        let named = cancel("old");
+        let t0 = std::time::Instant::now();
+        while !running.is_finished() && t0.elapsed() < wait {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let ended = running.is_finished();
+        held.release();
+        assert!(reached, "the search never reached the server");
+        assert_eq!((other, named), (json!(0), json!(1)), "only the search it names");
+        assert!(ended, "the search waited for the server's answer");
+        assert!(running.join().unwrap().is_err());
+    });
+    assert_eq!(cancel("old"), json!(0), "a finished search is forgotten");
+    let next = f.engine.rpc("mobile.search.server", ask("new")).unwrap();
+    assert_eq!(next["rows"].as_array().unwrap().len(), 1);
+}
+
 /// An engine over a fresh data dir with an event log, and no account.
 fn bare() -> (tempfile::TempDir, Arc<Engine>, Arc<Events>, Arc<MemorySecrets>) {
     let tmp = tempfile::tempdir().unwrap();

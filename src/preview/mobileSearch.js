@@ -95,7 +95,7 @@ async function annotated(rpc, rows, ids, conditions) {
 
 // A bounded pool also stops issuing requests when the person dismisses or
 // replaces the query. A failed mailbox must not discard the other results.
-export async function searchPhone({ rpc, query, filters, mail, prefs, active }) {
+export async function searchPhone({ rpc, query, filters, mail, prefs, active, searchId }) {
   const plan = filtersFor(query, filters);
   const { criteria, location } = plan;
   const tasks = mailboxes(mail, prefs, plan.folder);
@@ -153,7 +153,7 @@ export async function searchPhone({ rpc, query, filters, mail, prefs, active }) 
     if (server) {
       // No endpoint for a remote filter-only search. Keep this explicit.
       if (!word) return;
-      const response = await rpc('mobile.search.server', { ...target, query: word });
+      const response = await rpc('mobile.search.server', { ...target, query: word, searchId });
       found = response.rows.filter((row) => matches(row, criteria));
     } else {
       const query = [criteria.query, ...plan.tags.map((name) => formatTag('tag', name))].join(' ').trim();

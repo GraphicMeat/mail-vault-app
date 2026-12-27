@@ -695,6 +695,8 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
           >
             <div className="px-4 py-3">
               <SearchBar shown={eligible.size} autoFocus={showSearch} onCancel={() => setShowSearch(false)}
+                // Emptying the field ends the search, not its box.
+                onLiveSearch={() => setShowSearch(true)}
                 listFilters={{
                   ...(extra.starred && { starred: true }),
                   ...(extra.attachments && { hasAttachments: true }),

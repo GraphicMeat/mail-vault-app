@@ -22,6 +22,7 @@ vi.mock('lucide-react', () => {
   return new Proxy({}, { get: (_target, name) => (typeof name === 'symbol' || name === 'then' ? undefined : icon(String(name))), has: () => true });
 });
 vi.mock('framer-motion', () => ({
+  useIsPresent: () => true,
   AnimatePresence: ({ children }) => children,
   motion: new Proxy({}, {
     get: () => React.forwardRef(({ children, initial, animate, exit, transition, ...props }, ref) => React.createElement('div', { ...props, ref }, children)),

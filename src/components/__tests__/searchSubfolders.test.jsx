@@ -19,6 +19,7 @@ vi.mock('lucide-react', () => {
   });
 });
 vi.mock('framer-motion', () => ({
+  useIsPresent: () => true,
   AnimatePresence: ({ children }) => children,
   motion: new Proxy({}, {
     get: () => React.forwardRef(({ children, ...props }, ref) =>
@@ -32,7 +33,7 @@ const MAILBOXES = [box('INBOX'), box('Kunden'), box('Kunden.Company XY'), box('K
 let searchState;
 let setFilters;
 vi.mock('../../stores/searchStore', () => ({
-  useSearchStore: (selector) => selector(searchState),
+  useSearchStore: Object.assign((selector) => selector(searchState), { getState: () => searchState }),
 }));
 vi.mock('../../stores/accountStore', () => ({
   useAccountStore: (selector) => selector({ mailboxes: MAILBOXES, activeMailbox: 'INBOX' }),
