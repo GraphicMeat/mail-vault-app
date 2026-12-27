@@ -181,7 +181,7 @@ export function BackupRun({ run, testId, barTestId, compact = false, children })
       {!compact && open.map(f => {
         const checking = f.to_check > 0;
         return (
-          <div key={f.folder} data-testid="backup-open-folder" className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-3 text-xs">
+          <div key={f.folder} data-testid="backup-open-folder" className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)] items-center gap-3 text-xs">
             <span className="truncate text-mail-text">{decodeImapUtf7(f.folder)}</span>
             <Bar thin done={checking ? f.checked : f.saved} total={checking ? f.to_check : f.to_save} />
             <span className="text-right text-mail-text-muted tabular-nums">

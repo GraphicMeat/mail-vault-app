@@ -42,7 +42,7 @@ it('sends one success notification for a multi-mailbox round, after the last mai
   handlers['backup-schedule-changed']({ payload: view(3, { lastOutcomes: [A, B] }) });
   await flush();
   expect(notify).toHaveBeenCalledTimes(1);
-  expect(notify).toHaveBeenCalledWith('Backup complete - 2 mailboxes', '3 new emails backed up.');
+  expect(notify).toHaveBeenCalledWith('Backup complete - 2 accounts', '3 new emails backed up.');
 });
 
 it('holds the notification while mailboxes are still queued', async () => {
