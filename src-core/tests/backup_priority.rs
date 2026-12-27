@@ -42,6 +42,7 @@ async fn full_backup_fetches_on_background_with_all_priority_leases_held() {
         watch: Default::default(),
         skip_folders: 0,
         mailbox_concurrency: 1,
+        message_concurrency: 5,
         limit: None,
         on_progress: Arc::new(move |p| sink.lock().unwrap().push(p)),
         pulse: Arc::new(|| {}),

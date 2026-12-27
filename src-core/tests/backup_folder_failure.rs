@@ -60,6 +60,7 @@ async fn run(server: &MockImap, root: &Path) -> (Result<BackupResult, String>, V
         watch: Default::default(),
         skip_folders: 0,
         mailbox_concurrency: 1,
+        message_concurrency: 5,
         archive_ctx,
         on_progress: Arc::new(move |p| sink.lock().unwrap().push(p)),
         pulse: Arc::new(|| {}),

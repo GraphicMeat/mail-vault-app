@@ -729,90 +729,16 @@ test([135], 'help', async ({ win, phone, read, until, record, scene }) => {
     'Changed the settings tier and restored it, verifying the page count and saved preference in both directions.',
   );
 });
-test([136, 137], 'help', async ({ phone, tid, txt, record, body, btn, click, read, reload, scene, page }) => {
-  if (phone) {
-    const sheet = body.locator('dialog.desk-sheet');
-    const tip = body.getByTestId('mobile-daily-tip');
-    const progress = tid('mobile-lesson-progress');
-    await progress.waitFor();
-    assert.equal(await progress.innerText(), '0 of 3 complete');
-    assert.equal(await tip.count(), 0);
-    await tid('lesson-row').first().click();
-    assert(await btn('Save preview', sheet).isDisabled());
-    await click('One line', sheet);
-    assert.equal(await sheet.locator('.mobile-sample span').count(), 2);
-    await click('Save preview', sheet);
-    await txt('1 of 3 complete', sheet).waitFor();
-    await click('Next lesson', sheet);
-    await click('Star or unstar', sheet);
-    await click('Save swipe', sheet);
-    await txt('2 of 3 complete', sheet).waitFor();
-    await click('Next lesson', sheet);
-    const rows = sheet.getByRole('checkbox');
-    await rows.first().check();
-    assert(await btn('Archive selected samples', sheet).isDisabled());
-    await rows.last().check();
-    await click('Archive selected samples', sheet);
-    assert.equal(await sheet.locator('.desk-row').innerText(), 'Nell · Print deadline');
-    await txt('3 of 3 complete', sheet).waitFor();
-    await click('Done', sheet);
-    await reload();
-    assert.equal(await progress.innerText(), '3 of 3 complete');
-    const learned = await read();
-    assert.equal(learned.listPreviewLines, 1);
-    assert.equal(learned.swipeLeftAction, 'star');
-    assert.equal(learned.trackpadSwipeEnabled, true);
-    assert.equal(learned.mobileLearning.enabled, false);
-    await tid('lessons-restart').click();
-    await click('Cancel');
-    assert.equal(await progress.innerText(), '3 of 3 complete');
-    await tid('lessons-restart').click();
-    await tid('lessons-restart-yes').click();
-    await tid('lessons-restart-done').waitFor();
-    await reload();
-    assert.equal(await progress.innerText(), '0 of 3 complete');
-    const reset = await read();
-    assert.equal(reset.listPreviewLines, 1);
-    assert.equal(reset.swipeLeftAction, 'star');
-    assert.equal(reset.mobileLearning.enabled, true);
-    await scene('thread=none');
-    await click('Choose your inbox preview', tip);
-    await click('Close', sheet);
-    await click('Hide tip for today', tip);
-    await tip.waitFor({ state: 'detached' });
-    await scene('thread=none');
-    await body.getByTestId('mailbox-title').waitFor();
-    assert.equal(await tip.count(), 0);
-    await page.clock.setFixedTime(new Date(Date.now() + 86400000));
-    await scene('thread=none');
-    await tip.waitFor();
-    record(
-      137,
-      'Canceled then confirmed restart. Progress reset without losing the saved preview or swipe. Opened the first inbox tip, hid it for the day and verified it returned the next day.',
-    );
-    await scene('onboarding=1&profile=empty');
-    await click('Lessons', body.getByTestId('onboarding-splash'));
-    await sheet.getByTestId('lesson-row').first().click();
-    await click('No preview', sheet);
-    await click('Save preview', sheet);
-    await click('Back', sheet);
-    await txt('1 of 3 complete', sheet).waitFor();
-    await click('Close', sheet);
-    assert.equal((await read()).listPreviewLines, 0);
-    record(
-      136,
-      'Completed all three mobile lessons through Help, changed two real preferences and archived just two sample messages. Checked saved progress after reload and tried a lesson from onboarding.',
-    );
-    return;
-  }
+test([136, 137], 'help', async ({ tid, record, body }) => {
   await tid('lessons-restart').click();
   await tid('lessons-restart-yes').click();
   await tid('lessons-restart-done').waitFor();
   record(137, 'Confirmed restarting the daily lesson sequence and verified the completed restart.');
   await tid('lesson-row').first().click();
-  await txt('Got it', body).waitFor();
-  await click('Got it', body);
-  await txt('Got it', body).waitFor({ state: 'hidden' });
+  const lesson = body.getByTestId('lifecycle-message');
+  await lesson.waitFor();
+  await lesson.getByTestId('lifecycle-message-close').click();
+  await lesson.waitFor({ state: 'detached' });
   record(136, 'Delivered the first lesson into the inbox, opened it and dismissed the tip.');
 });
 test(

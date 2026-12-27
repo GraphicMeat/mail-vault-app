@@ -137,6 +137,8 @@ html[data-shell=mobile][data-phone-keyboard] {
   & .compose-window .compose-footer > div:first-child { gap: 0; }
   & .compose-window .compose-footer button { padding-inline: 6px; min-height: 36px; }
   & [data-testid='compose-main'] > div:first-child { padding: 4px 10px; }
+  /* So tight, the title lay under the rounded corner of a foldable, or of a phone on its side. */
+  &:is([data-fold], [data-camera]) [data-testid='compose-main'] > div:first-child { padding-inline-start: 24px; }
 }
 /* The original beside a reply or a forward: side by side where two fit, else below the letter in one
    scroll, with Send in sight. */

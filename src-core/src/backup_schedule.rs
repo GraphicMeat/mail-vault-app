@@ -335,6 +335,10 @@ pub fn mailbox_concurrency(settings: &Value, now: i64) -> usize {
     let n = settings["backupMailboxConcurrency"].as_f64().unwrap_or(3.0);
     (n.trunc() as i64).clamp(1, 5) as usize
 }
+/// Messages an IMAP folder of a backup downloads at once: Premium five, Free one.
+pub fn message_concurrency(settings: &Value, now: i64) -> usize {
+    if crate::cleanup_rules::has_premium_access(settings, now) { 5 } else { 1 }
+}
 pub fn retry_delay(retries: usize, manual_waiter: bool) -> Option<i64> {
     if manual_waiter {
         None

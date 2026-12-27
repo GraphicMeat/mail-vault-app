@@ -5,7 +5,6 @@ const invoke = window.__TAURI__.core.invoke;
 const removed = new Set();
 const windows = {};
 const prefs = {
-  mobileLessonState: JSON.stringify({ enabled: true, completed: [], skipDay: null }),
   mailChime: 'Glass',
   listPreviewLines: 1,
   fetchMode: 'keepRecent',

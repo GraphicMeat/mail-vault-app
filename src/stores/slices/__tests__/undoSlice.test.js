@@ -6,7 +6,7 @@ import { create } from 'zustand';
 
 // The slice reaches for the search store after a successful undo. Mocked so the
 // real one (and its api/daemon graph) never loads here.
-const search = { searchActive: false, performSearch: vi.fn() };
+const search = { searchActive: false, restartSearch: vi.fn() };
 vi.mock('../../searchStore', () => ({ useSearchStore: { getState: () => search } }));
 
 import { createUndoSlice } from '../undoSlice';
@@ -17,7 +17,7 @@ const store = create((set, get) => ({ error: null, ...createUndoSlice(set, get) 
 beforeEach(() => {
   store.setState({ error: null, undo: null });
   search.searchActive = false;
-  search.performSearch.mockReset().mockResolvedValue(undefined);
+  search.restartSearch.mockReset().mockResolvedValue(undefined);
 });
 
 describe('undoSlice', () => {
@@ -105,7 +105,7 @@ describe('undoSlice', () => {
 
     await store.getState().runUndo();
 
-    expect(search.performSearch).toHaveBeenCalledTimes(1);
+    expect(search.restartSearch).toHaveBeenCalledTimes(1);
   });
 
   it('leaves the search alone when none is open', async () => {
@@ -113,12 +113,12 @@ describe('undoSlice', () => {
 
     await store.getState().runUndo();
 
-    expect(search.performSearch).not.toHaveBeenCalled();
+    expect(search.restartSearch).not.toHaveBeenCalled();
   });
 
   it('still reports the undo as done when the re-run throws', async () => {
     Object.assign(search, { searchActive: true, searchQuery: 'invoice' });
-    search.performSearch.mockRejectedValue(new Error('offline'));
+    search.restartSearch.mockRejectedValue(new Error('offline'));
     store.getState().setUndo({ labelKey: 'undo.deleted', run: vi.fn().mockResolvedValue(undefined) });
 
     await expect(store.getState().runUndo()).resolves.toBe(true);

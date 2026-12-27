@@ -189,7 +189,7 @@ fn shared_workspace_swipes_and_storage_preferences_survive_reopening_the_phone()
     let tmp = tempfile::tempdir().unwrap();
     let values = json!({
         "swipeLeftAction": "archive", "swipeRightAction": "star", "trackpadSwipeEnabled": false,
-        "mobileLessonState": "{\"completed\":[\"swipe\"]}", "previewTextRecognition": true,
+        "previewTextRecognition": true,
         "searchIndexImageText": false, "searchMailboxConcurrency": 5, "fetchMode": "indexOnly"
     });
     let after = open(tmp.path()).rpc("mobile.prefs.set", values.clone()).unwrap();

@@ -694,7 +694,7 @@ async fn backup_worker_retry_ladder_consumes_isolated_trace_without_early_histor
             wake(&r.state);
         }
         let c = call(&mut r).await;
-        assert_eq!(c.ctx.mailbox_concurrency, 3);
+        assert_eq!((c.ctx.mailbox_concurrency, c.ctx.message_concurrency), (3, 5));
         assert_eq!(r.state.clock.now_ms(), time);
         // The real core error path sets the shared token to drain siblings.
         // That internal cancellation must not become explicit user intent.

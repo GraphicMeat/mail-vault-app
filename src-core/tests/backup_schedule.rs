@@ -72,12 +72,14 @@ fn pure_policy_preserves_gates_overrides_limits_retries_and_snapshots() {
     assert!(!automatic_due(&settings, "one", now, "UTC", false, now - 179999, false).unwrap());
     assert!(!automatic_due(&settings, "one", now, "UTC", false, now - 180000, true).unwrap());
     assert_eq!(mailbox_concurrency(&settings, now), 5);
+    assert_eq!(message_concurrency(&settings, now), 5);
     assert!(snapshot_due(&settings, "one", now, true));
     assert!(!snapshot_due(&settings, "one", now - 1, true));
     assert!(!snapshot_due(&settings, "one", now, false));
     settings["billingProfile"] = Value::Null;
     assert!(!scheduled(&settings, "one", now));
     assert_eq!(mailbox_concurrency(&settings, now), 1);
+    assert_eq!(message_concurrency(&settings, now), 1);
     settings["shareGrant"] = json!({"expiresAt":now+1});
     assert!(scheduled(&settings, "one", now));
     settings["hiddenAccounts"] = json!({"one":true});

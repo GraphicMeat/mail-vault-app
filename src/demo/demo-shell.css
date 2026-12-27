@@ -92,4 +92,8 @@ body[data-mailvault-demo][data-demo-panel="closed"] > .fixed.inset-0 { top: 48px
 .demo-keyboard button { flex: 1 1 0; max-width: 64px; border: 0; border-radius: 6px; font: 400 18px/1 system-ui, sans-serif; color: var(--mail-text); background: var(--mail-surface); box-shadow: 0 1px 0 #0006; }
 .demo-keyboard button.wide { flex: 1.6 1 0; max-width: 110px; font-size: 14px; }
 .demo-keyboard button.space { flex: 5 1 0; max-width: none; font-size: 14px; }
+.demo-keyboard[data-search] button:not(.wide, .space) { text-transform: uppercase; }
+.demo-keyboard[data-search] [data-key='return'] { background: var(--mail-accent-fill); color: white; max-width: 140px; }
+html[data-theme='dark'] .demo-keyboard[data-search] { background: #242529; }
+html[data-theme='dark'] .demo-keyboard[data-search] button:not([data-key='return']) { background: #47484c; }
 .demo-keyboard button:active { background: var(--mail-hover); }

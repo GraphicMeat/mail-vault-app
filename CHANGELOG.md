@@ -2,19 +2,18 @@
 
 ## [Unreleased]
 
+- Search uses the full width of the phone while you type. Filters, Tags, Recent and Save view sit below the field on phone and desktop. Results update as you type and highlight matches in senders and subjects. Scroll down to hide the controls and phone keyboard. Scroll back up to see the controls again.
+- Changed: Cancel, or a new search, now ends the folder searches your mail server is still busy with, on the computer and the phone.
+- New: the onboarding lessons are on the phone. They come one a day as mail from MailVault in your inbox, with the setup quiz, as on the computer: 21 lessons, worded for touch, in all nine languages. Settings > Help & Support opens any of them or starts them again. They replace the small lesson card above the list.
+- Changed: backup of a very large mailbox needs far fewer downloads. An email that Gmail shows under several labels is downloaded once and copied to its other folders. After the first run MailVault asks the server only for what changed, and lists a folder whole again once a week.
+- Changed: a backup that was interrupted goes on at once with the emails it still lacks, while it looks for new ones. The newest emails come first, and emails over 1 MB wait until the smaller ones are saved.
+- New: backup compares the size of every saved email with the size on the server, in the vault and in the backup folder, and replaces a copy that is damaged. A compared email is looked at again after 30 days.
+- Changed: with Premium, backup downloads up to 15 emails at once. When the mail provider asks to slow down, it goes to 10, then to 5, before it pauses. The free version backs up one folder and one email at a time.
 - Security: a Google or Microsoft sign-in is sent only to Google's or Microsoft's own mail servers, whatever server the account's settings name.
 - New: group a saved view by the address its mail was sent to, for people who give each company its own address. In the view's settings, enter an address or a domain such as @example.com under Recipient, then choose Group by: Recipient. The view is one list with a heading for each address, A to Z or newest first, and shows the time of each email next to its date.
+- New: a saved view can leave out mail by recipient. In the view's settings, enter an address or a domain such as @example.com under Recipient is not, and the view shows the rest. Recipient and Recipient is not each take several addresses or domains, with commas between them.
 - New: Nerd Fonts for the app font. Settings > Appearance > Text > More fonts now has two providers, Google Fonts and Nerd Fonts: 71 coding fonts with icons added, each shown with the font it is made from and its license. The one you choose is downloaded once from the Nerd Fonts project on GitHub and kept on this computer with its license.
 - New: preview a font before choosing it. Preview in More fonts shows an email from the message list in that font, under its name. A previewed font is not added to your fonts and is deleted after a week, unless you choose it.
-- Fixed: a backup of a very large mailbox could stop responding for hours without saving anything, most often with the backup folder in Google Drive or on a slow drive. Before each download MailVault went over every file the folder already held, one at a time, and could not be stopped. It now compares the two lists once and copies only what is missing.
-- Fixed: when the backup folder stops answering, the backup no longer hangs with it. Your emails are still saved in the vault, MailVault says that the folder did not answer, and the next backup copies what is missing.
-- Fixed: Stop now ends a backup while it is copying to the backup folder. Before, every new attempt had to wait for the old one.
-- Fixed: a backup in progress said "Backing up undefined" after its window reloaded, and "Starting..." with 0 emails until a whole folder was done. It now shows the account, the folder, and the count while emails are saved.
-- New: while a backup compares your emails with the backup folder, it shows how many are verified: "Verifying 120,000 of 196,829 emails".
-- Changed: when your mail provider limits downloads for the day, as Gmail does, the backup is shown as paused, not failed. A scheduled backup tries again every hour and continues where it stopped.
-- New: a backup paused at a download limit shows the time of its next try, on the account's backup card and on its sign in the sidebar. While it waits you can still start it yourself.
-- Fixed: with several folders backing up at once, each email copied to the backup folder made MailVault read the whole folder's list again.
-- Fixed: in a very large mailbox, the number of copies not yet in the vault and the vault's size could take so long that nothing was shown.
 - Fixed: on a phone, a permanent delete that had waited past the bin's keeping time could lose its kept copy in the moment it went through. The copy now stays for the full time after the delete.
 - Fixed: in Compose, Bold and the other format buttons could stay unlit after you turned them on, until you typed. They now always show what is on where the caret is.
 - Fixed: the number of lessons on the MailVault onboarding row was hidden behind the row's actions. It now sits next to the sender, where a conversation's message count is.
@@ -22,10 +21,14 @@
 - Fixed: new mail no longer pushes the emails you are reading down the list. When you have scrolled down, the rows stay where they are; at the top, new mail appears on top as before. The same holds in the Explorer, and while you drag the scrollbar.
 - Fixed: a folder shown together with its subfolders stopped at the newest 200 emails of each, and each new email took the oldest one off the list. Scrolling now loads the rest, and a check for new mail keeps what was loaded.
 - Fixed: in a folder shown together with its subfolders, two emails with the same number in two folders could act as one: the menu opened on both rows, the keyboard stopped at the first of them in the list by sender, and one kept only in the vault was missing.
+- Fixed: on a phone or tablet, the timeline beside the list did not react to a finger. Tap a month or drag along it to move the list there.
 - Fixed: on a phone, the ring on an attachment was full from the start of its download. It now fills as the file arrives and reaches the end before the file opens, and a long download is no longer given up after 90 seconds while it is still arriving.
 - Fixed: on a phone with the keyboard open, such as in search, swiping up or down could drag the whole app with it and spring back. The app now stays in place and only the list moves.
 - Fixed: on a phone, opening search pushed the emails down in steps, and on the iPhone Duo it also made the list narrower. Search now opens in one step and the list keeps its width.
-- Fixed: selecting text in an open email stopped at the edge of the screen. The email now scrolls while you drag the selection past its top or bottom, on the computer and on the phone.
+- Fixed: on a phone or tablet, the Close and Back buttons of a side panel, such as Reply, were ovals. They are now circles, and on the iPhone Duo they look like the round buttons at the right edge.
+- Changed: on the iPhone Duo, Select, Search and Filters above the message list are now round buttons, like the folders button beside them.
+- Fixed: while typing a letter on the iPhone Duo, or on an iPhone on its side, the title at the top left (such as Reply) was hidden by the rounded corner of the screen. It now starts clear of it.
+- Fixed: selecting text in an open email stopped at the edge of the screen. The email now scrolls while you drag the selection past its top or bottom, on the computer and on the phone. On the iPhone it keeps scrolling while your finger rests at the edge, until you lift it.
 - Fixed: on a phone, tapping a folder that has folders under it opened nothing. It now lists the mail of all of them, as on the desktop.
 - Fixed: after the computer woke or the connection came back, All Inboxes could show an email that had been deleted on another device meanwhile.
 - Fixed: after adding your accounts, All Inboxes said there were no emails, with the daily lesson pinned on top, until the first check brought your mail. It now shows that it is loading.
@@ -305,7 +308,6 @@
 - Fixed: in Settings, Quick actions, the chosen action set had no outline to show it was the chosen one.
 - Fixed: screen readers did not hear which folder in the sidebar is the open one, and read the empty choice of a list, such as the merge picker in Contacts, as "undefined".
 
-- Fixed: a backup now refreshes the read and starred marks of mail already in your vault before it downloads new mail, in small steps, and only for messages whose marks changed. A backup that was stopped early never got to them, and in a very large folder that step could itself look stuck and make marking a message wait.
 - Fixed: Settings floated as a small card on a black background inside its own window. It fills the window again, sidebar and title bar in line with the main window.
 
 - Fixed: with Action colors on, the open email showed a shorter set of buttons without colors. Your actions, or the defaults, now stay the same in every color style; the style only changes their colors.
@@ -428,6 +430,19 @@
 - Fixed: such an email also lost its "only copy" mark in All Inboxes.
 - Fixed: in chat view, pointing at a message widened its bubble, wrapped its text anew and pushed the messages below it down. Its actions now lie over the chat, just above the bubble, and stay in sight when the top of a long message is scrolled away. After a click on a message they go when the pointer leaves.
 - Fixed: a tag picker opened before your tags had loaded stayed shut. It now shows them as soon as they arrive.
+
+## [2.28.2] - 2026-12-25
+
+- Fixed: a backup of a very large mailbox could stop responding for hours without saving anything, most often with the backup folder in Google Drive or on a slow drive. Before each download MailVault went over every file the folder already held, one at a time, and could not be stopped. It now compares the two lists once and copies only what is missing.
+- Fixed: when the backup folder stops answering, the backup no longer hangs with it. Your emails are still saved in the vault, MailVault says that the folder did not answer, and the next backup copies what is missing.
+- Fixed: Stop now ends a backup while it is copying to the backup folder. Before, every new attempt had to wait for the old one.
+- New: while a backup compares your emails with the backup folder, it shows how many are verified: "Verifying 120,000 of 196,829 emails".
+- Changed: when your mail provider limits downloads for the day, as Gmail does, the backup is shown as paused, not failed. A scheduled backup tries again every hour and continues where it stopped.
+- New: a backup paused at a download limit shows the time of its next try, on the account's backup card and on its sign in the sidebar. While it waits you can still start it yourself.
+- Fixed: a backup in progress said "Backing up undefined" after its window reloaded, and "Starting..." with 0 emails until a whole folder was done. It now shows the account, the folder, and the count while emails are saved.
+- Fixed: read and starred marks of emails already saved are brought up to date before the download and only where they changed, so a large folder no longer holds up the backup.
+- Fixed: with several folders backing up at once, each email copied to the backup folder made MailVault read the whole folder's list again.
+- Fixed: in a very large mailbox, the number of copies not yet in the vault and the vault's size could take so long that nothing was shown.
 
 ## [2.28.1] - 2026-12-21
 

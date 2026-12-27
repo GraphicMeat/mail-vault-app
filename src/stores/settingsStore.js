@@ -2055,7 +2055,6 @@ export const useSettingsStore = create(
           searchIndexAttachments: true,
           searchIndexImageText: true,
           previewTextRecognition: false,
-          mobileLearning: { enabled: false, completed: [], skipDay: null },
           cleanupRules: [],
           cleanupRulesDisarmed: false,
           cleanupLastRun: null,

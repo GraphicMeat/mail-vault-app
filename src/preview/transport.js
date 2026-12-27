@@ -506,6 +506,8 @@ export const PHONE={
   'lifecycle.sync':same,
   'lifecycle.dismiss':same,
   'lifecycle.mark_seen':same,
+  'lifecycle.deliver_tip':same,
+  'lifecycle.reset_tips':same,
   'drafts.discard':async p=>(await import('./compose')).discardDraft(p),
   'imap_get_email':readBody,
   'imap_get_email_light':readBody,
@@ -656,10 +658,10 @@ export const DESKTOP_ONLY=[
   // shell command `accounts_switch_transport`, never this daemon method.
   /^mail_search_(start|cancel)$/,/^accounts\.switch_transport$/,
   // Shown on the phone as "available on desktop" (SettingsPage desktop-notice pages, Storage,
-  // Help's lessons, the daily tips switch, download mode), or off there (the billing code watch,
+  // download mode), or off there (the billing code watch,
   // the update dialog's release notes: the phone updates through its app store).
   /^classification\./,/^learning\./,/^cleanup\./,/^message\.signin_watch\./,
-  /^lifecycle\.(deliver_tip|reset_tips)$/,/^app\.release_/,/^storage\.fetch_mode_changed$/,
+  /^app\.release_/,/^storage\.fetch_mode_changed$/,
   // No caller on the phone: only the ported services/transport.js routing table names them, or
   // nothing does (codeBubble.js, message.code's caller, is never imported).
   /^accounts\.(reorder|replace_all)$/,/^credentials\.(save|update)$/,/^insights_(begin_snapshot|read_page|release_snapshot)$/,

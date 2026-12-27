@@ -77,6 +77,9 @@ pub struct SearchRequest {
     /// person editing the view turns on "To me" (the `to_any` group).
     #[serde(skip)]
     pub recipient: Option<String>,
+    /// Drop what `recipient` with this text would keep: "recipient is not".
+    #[serde(skip)]
+    pub recipient_not: Option<String>,
     /// Drop a message sent by any of these. "Needs reply" excludes your own
     /// sent mail this way.
     pub from_none: Vec<String>,
@@ -451,6 +454,33 @@ fn sender_clause(names: &[String], args: &mut Vec<Value>) -> Option<String> {
     (!branches.is_empty()).then(|| format!("({})", branches.join(" OR ")))
 }
 
+/// What a view's recipient text asks for: several addresses or domains with
+/// commas between them, or the whole text when a part is neither, as in a name
+/// (`Doe, John`). `recipientTexts` in `src/utils/recipientGroups.js` is its twin.
+fn recipient_texts(text: &str) -> Vec<String> {
+    let parts: Vec<&str> = text.split([',', ';']).map(str::trim).filter(|part| !part.is_empty()).collect();
+    if parts.iter().all(|part| part.contains(['@', '.'])) {
+        parts.into_iter().map(String::from).collect()
+    } else {
+        vec![text.trim().to_string()]
+    }
+}
+
+/// The messages with any of `texts` among their receivers, as a substring.
+fn to_clause(texts: &[String], args: &mut Vec<Value>) -> Option<String> {
+    let mut branches = Vec::new();
+    for text in texts {
+        // A row indexed before `to_lc` existed has none, and falling back
+        // to every address on the message is what this filter used to do:
+        // looser, but never emptier than before a reindex.
+        branches.push("(m.to_lc LIKE ? ESCAPE '\\' OR (m.to_lc = '' AND m.addrs_lc LIKE ? ESCAPE '\\'))");
+        let pattern = like_pattern(&text.trim().to_lowercase());
+        args.push(Value::Text(pattern.clone()));
+        args.push(Value::Text(pattern));
+    }
+    (!branches.is_empty()).then(|| format!("({})", branches.join(" OR ")))
+}
+
 /// The messages sent to any of `names`, whole addresses only. Receivers are
 /// stored one per line, `name <address>` or the bare address, so with the
 /// brackets read as line ends an address is a whole line. A row indexed before
@@ -652,21 +682,11 @@ fn where_clause(conn: &rusqlite::Connection, req: &SearchRequest) -> Result<(Str
         conn.execute_batch(HEADER_SEEN_TABLE).map_err(|e| e.to_string())?;
         clauses.push(format!("{SEEN_SQL} = {}", if unread { 0 } else { 1 }));
     }
-    for addresses in [req.to_any.as_slice(), req.recipient.as_slice()] {
-        if addresses.is_empty() {
-            continue;
+    let texts = |text: &Option<String>| text.as_deref().map(recipient_texts).unwrap_or_default();
+    for (addresses, not) in [(req.to_any.clone(), ""), (texts(&req.recipient), ""), (texts(&req.recipient_not), "NOT ")] {
+        if let Some(clause) = to_clause(&addresses, &mut args) {
+            clauses.push(format!("{not}{clause}"));
         }
-        let mut branches = Vec::new();
-        for address in addresses {
-            // A row indexed before `to_lc` existed has none, and falling back
-            // to every address on the message is what this filter used to do:
-            // looser, but never emptier than before a reindex.
-            branches.push("(m.to_lc LIKE ? ESCAPE '\\' OR (m.to_lc = '' AND m.addrs_lc LIKE ? ESCAPE '\\'))".to_string());
-            let pattern = like_pattern(&address.trim().to_lowercase());
-            args.push(Value::Text(pattern.clone()));
-            args.push(Value::Text(pattern));
-        }
-        clauses.push(format!("({})", branches.join(" OR ")));
     }
     for address in &req.from_none {
         clauses.push("m.from_addr_lc NOT LIKE ? ESCAPE '\\'".into());
@@ -1690,6 +1710,32 @@ mod tests {
             ..req("luke", "")
         };
         assert!(uids(&db, both).is_empty());
+    }
+
+    #[test]
+    fn a_views_recipient_takes_several_and_is_not_finds_exactly_the_rest() {
+        let (_tmp, db) = addressed_fixture();
+        let set = |uid: u32, to: &str| {
+            crate::search_index::lock(&db).as_ref().unwrap()
+                .execute("UPDATE messages SET to_lc = ?1 WHERE account_id = 'luke' AND vault_dir = 'INBOX' AND uid = ?2", rusqlite::params![to, uid]).unwrap();
+        };
+        set(1, "shop <shop@mine.test>");
+        set(2, "bob@else.test\nbank@other.test");
+        set(3, "doe, john <list@news.test>");
+        let is = |to: &str| uids(&db, SearchRequest { recipient: Some(to.into()), ..req("luke", "") });
+        let is_not = |to: &str| uids(&db, SearchRequest { recipient_not: Some(to.into()), ..req("luke", "") });
+        let inbox = |uid: u32| ("INBOX".to_string(), uid);
+        assert_eq!(is("@mine.test"), vec![inbox(1)]);
+        let both = is(" @Mine.test, @other.test; ");
+        assert!(both.len() == 2 && both.contains(&inbox(1)) && both.contains(&inbox(2)), "{both:?}");
+        assert_eq!(is("Doe, John"), vec![inbox(3)], "a comma inside a name is no list");
+        let all = uids(&db, req("luke", ""));
+        for to in ["@mine.test", "@mine.test, @other.test", "mine.test", "Doe, John"] {
+            let (yes, no) = (is(to), is_not(to));
+            assert_eq!(yes.len() + no.len(), all.len(), "{to}");
+            assert!(yes.iter().all(|hit| !no.contains(hit)), "{to}");
+        }
+        assert_eq!(is_not(" , ").len(), all.len(), "a blank is no rule");
     }
 
     /// "Addressed to me" must not mean "mentions me": every message carries its

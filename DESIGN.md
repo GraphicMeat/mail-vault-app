@@ -479,7 +479,7 @@ Framer Motion under `<MotionConfig reducedMotion="user">`, used sparingly and al
 
 ## Lessons (daily tips)
 
-A lesson is a short note from MailVault, one a day, that teaches one thing and lets the person change it on the spot. It arrives and is kept like a mail (see "Lessons in the inbox"), reads like one in the reader (`NoteChrome`: the Sparkles avatar, "MailVault", "Tip n of 25", the date (a preview has none), a close button) and is drawn by `components/tips/TipMessageView.jsx` from its entry in `src/data/tips.js`. Desktop only: the phone has no lessons.
+A lesson is a short note from MailVault, one a day, that teaches one thing and lets the person change it on the spot. It arrives and is kept like a mail (see "Lessons in the inbox"), reads like one in the reader (`NoteChrome`: the Sparkles avatar, "MailVault", "Tip n of 25", the date (a preview has none), a close button) and is drawn by `components/tips/TipMessageView.jsx` from its entry in `src/data/tips.js`. The phone shows the same lessons: `phone` on an entry leaves out what only a computer has, and a `mobile.tips.*` text replaces its `tips.*` one where the phone's words differ (tap, not click).
 
 ### Anatomy of a lesson
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -187,5 +187,40 @@ describe('App Store workflow', () => {
 
   it('looks for the Mac build where the workspace puts it', () => {
     expect(readFileSync('scripts/build-appstore.sh', 'utf8')).not.toContain('src-tauri/target');
+  });
+});
+
+describe('the scheduled iPhone nightly', () => {
+  const HEAD = 'a'.repeat(40);
+  const script = /id: gate\n[\s\S]*?run: \|\n((?: {10}.*\n|\n)+)/.exec(workflow)[1].replace(/^ {10}/gm, '');
+  const hoursAgo = (h) => new Date(Date.now() - h * 3_600_000).toISOString().replace(/\.\d+Z$/, 'Z');
+  /** Runs the gate against a GitHub whose last good scheduled run is `last`. */
+  const gate = (last, event = 'schedule') => {
+    const bin = mkdtempSync(join(tmpdir(), 'mv-gate-'));
+    try {
+      const body = JSON.stringify({ workflow_runs: last ? [last] : [] });
+      writeFileSync(join(bin, 'gh'), `#!/bin/sh\nwhile [ "$1" != --jq ]; do shift; done\nprintf '%s' '${body}' | jq -r "$2"\n`, { mode: 0o755 });
+      const run = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: {
+        ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_EVENT_NAME: event, GITHUB_REPOSITORY: 'o/r', GITHUB_SHA: HEAD, GITHUB_OUTPUT: join(bin, 'out'),
+      } });
+      expect(run.status, run.stderr).toBe(0);
+      return run.stdout.trim();
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  };
+
+  it('builds once a night, even when main moved between the two tries', () => {
+    expect(gate({ head_sha: 'b'.repeat(40), created_at: hoursAgo(5) })).toBe('changed=false');
+  });
+
+  it('builds the next night, and on the second try when the first one failed', () => {
+    expect(gate({ head_sha: 'b'.repeat(40), created_at: hoursAgo(18) })).toBe('changed=true');
+    expect(gate(null)).toBe('changed=true');
+  });
+
+  it('skips a night without changes, and never a build asked for by hand', () => {
+    expect(gate({ head_sha: HEAD, created_at: hoursAgo(24) })).toBe('changed=false');
+    expect(gate({ head_sha: HEAD, created_at: hoursAgo(1) }, 'workflow_dispatch')).toBe('changed=true');
   });
 });

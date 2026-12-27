@@ -12,6 +12,12 @@ describe('recipientOf', () => {
   it('matches a name, as the search does', () => {
     expect(recipientOf({ to: [{ name: 'Tom Lee', address: 'tl@x.test' }] }, 'tom lee')).toBe('tl@x.test');
   });
+  it('is an address in any of several domains, and a comma inside a name is no list', () => {
+    const email = { to: [{ address: 'ann@else.test' }, { name: 'Doe, John', address: 'jd@other.test' }] };
+    expect(recipientOf(email, '@mine.test, @Other.test;')).toBe('jd@other.test');
+    expect(recipientOf(email, 'Doe, John')).toBe('jd@other.test');
+    expect(recipientOf(email, ' , ')).toBe('ann@else.test');
+  });
   it('is the first To address with no recipient asked for, and nothing without one', () => {
     expect(recipientOf({ to: [{ address: 'a@x.test' }, { address: 'b@x.test' }] })).toBe('a@x.test');
     expect(recipientOf({ to: { address: 'a@x.test' } })).toBe('a@x.test');

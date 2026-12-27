@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import en from '../locales/en.json';
 
-// Shown on the desktop alone: local folders, the backup drive, tooltips, lessons, the portable copy,
+// Shown on the desktop alone: local folders, the backup drive, tooltips, the portable copy,
 // the fonts installed on it (TextSettings leaves their button out on the phone),
 // and what talks about another computer on purpose.
 const DESKTOP = new RegExp(`^(${[

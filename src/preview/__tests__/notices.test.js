@@ -2,6 +2,7 @@
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { installMockEngine } from '../../mobile/__tests__/fixtures/mockEngine';
 import { useMailStore as mail } from '../../stores/mailStore';
+import { useSettingsStore } from '../../stores/settingsStore';
 import { useViewStore } from '../../stores/viewStore';
 import { resolveErrorToastProps } from '../../utils/errorToast';
 import { connectPhone } from '../workspace';
@@ -45,4 +46,9 @@ it('warns of a daily limit near, as a warning', () => {
 it('leaves an unsent message to its own bubble', () => {
   emit('mobile.send.result', { id: 'x', outcome: 'failed' });
   expect(mail.getState().error).toBeNull();
+});
+
+// Accounts here since before the lessons came to the phone never passed the adding that starts them.
+it('starts the onboarding lessons for accounts already on the phone, the first one due now', () => {
+  expect(useSettingsStore.getState().tipsStartedAt).toBeLessThanOrEqual(Date.now() - 24 * 60 * 60 * 1000);
 });

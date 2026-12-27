@@ -1,71 +1,215 @@
-#mail-search-panel form:has(.review-search) {
+/* The query owns the first line. Only the scope moves up beside the tools
+   when the list itself is wide enough (including a phone on its side). */
+.mail-list-controls, .mail-list-controls > div { display: contents; }
+.mail-list-controls:has(.mail-search) {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
+  flex: none;
+  grid-template-rows: 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  & > div {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: 0;
+    & > * { flex-shrink: 0; }
+  }
+  &[data-search-away] { grid-template-rows: 0fr; }
+  @media (prefers-reduced-motion: no-preference) {
+    transition: grid-template-rows 180ms ease-out;
+  }
 }
-/* Allow short displays to reach every recent search while keeping the
-   input and submit controls together at the top. */
+#mail-search-panel:has(.mail-search) {
+  background: var(--desk-list);
+  border: 0;
+  & > div { padding: 10px 16px 0; }
+}
+.mail-list:has(.mail-search) {
+  & .desk-storage, & .folder-strip, & .mail-list-summary { display: none; }
+}
+#mail-search-panel .mail-search {
+  & > form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px 12px;
+  }
+  & .review-search {
+    min-width: 0;
+    display: flex;
+    height: 46px;
+    gap: 0;
+    border-radius: 13px;
+    padding: 0;
+    color: var(--mail-text-muted);
+    background: var(--mail-surface-hover);
+    border: 1px solid transparent;
+    & > div:last-child { margin: 0; gap: 0; }
+    & button { min-width: 40px; min-height: 44px; padding: 0; display: grid; place-items: center; }
+    & button svg { width: 18px; height: 18px; }
+    & .review-search-lead { display: block; }
+    & .review-search-row { flex: 1; min-width: 0; display: flex; }
+    & .review-search-box { min-width: 0; }
+    & input { min-width: 0; font-size: 17px; padding: 0; }
+    &:focus-within {
+      border-color: var(--mail-accent-text);
+      box-shadow: inset 0 0 0 .6px var(--mail-accent-text);
+      color: var(--mail-accent-text);
+    }
+  }
+  & .search-cancel { color: var(--mail-accent-text); min-height: 44px; font-size: 16px; font-weight: 500; }
+  & .search-tools {
+    display: grid;
+    grid-template-columns: 1fr .86fr 1.03fr 1.2fr;
+    column-gap: 5px;
+    align-items: stretch;
+    margin-top: 9px;
+    & .desk-search-shortcuts, & .desk-search-links, & > .relative { display: contents; }
+    & :is(.desk-search-links > button, .sidebar-view-save, [data-testid='search-filters-toggle']) {
+      grid-row: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      min-width: 0;
+      min-height: 42px;
+      font-size: 14px;
+      line-height: 1.2;
+      font-weight: 550;
+      color: var(--mail-text);
+      border-radius: 10px;
+      padding: 3px;
+      border: 1px solid var(--mail-border);
+      background: var(--mail-surface);
+      white-space: normal;
+      overflow-wrap: anywhere;
+      margin: 0;
+      & svg { flex: none; width: 16px; height: 16px; color: var(--mail-accent-text); }
+      &:disabled { opacity: .58; }
+      &:hover:enabled, &[aria-expanded=true], &[data-filtered] {
+        background: var(--mail-accent-tint);
+        border-color: var(--mail-accent-text);
+      }
+    }
+    & .sidebar-view-save-form, & .desk-search-active { grid-column: 1 / -1; margin-top: 8px; }
+    &:has(.sidebar-view-save-form) { grid-template-columns: repeat(3, 1fr); }
+  }
+  & .search-scope {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    & button {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+      min-height: 42px;
+      gap: 4px;
+      font-size: 14px;
+      color: var(--mail-text-muted);
+      & span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+      & svg { flex: none; }
+    }
+    & [data-testid=search-count] { color: var(--mail-accent-text); flex-shrink: 0; max-width: 55%; }
+    & [data-testid=search-count][aria-expanded=true] svg { transform: rotate(180deg); }
+  }
+  & .search-status [hidden] { display: none; }
+  & .search-status { padding-bottom: 6px; }
+  & [data-testid='search-error'] {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    color: var(--mail-text);
+    line-height: 1rem;
+    overflow-wrap: anywhere;
+    & svg { flex: none; color: var(--mail-warning); }
+  }
+  & .search-status:has(> .desk-search-found:only-child > [hidden]:only-child) { display: none; }
+}
+@container mail-list (min-width: 650px) {
+  #mail-search-panel .mail-search {
+    display: grid;
+    grid-template-columns: 370px minmax(0, 1fr);
+    gap: 10px 24px;
+    & > form, & .search-status { grid-column: 1 / -1; }
+    & > form:has(> .desk-selected-terms) {
+      grid-template-columns: fit-content(40%) minmax(0, 1fr) auto;
+      & > * { grid-row: 1; }
+      & > .desk-selected-terms { grid-column: 1; }
+      & > .review-search { grid-column: 2; }
+    }
+    & .desk-search-found { display: flex; gap: 6px 14px; align-items: center; flex-wrap: wrap; }
+    & .search-tools { margin-top: 0; }
+    & .search-scope { justify-content: flex-end; gap: 16px; }
+  }
+}
+@container mail-list (max-width: 365px) {
+  #mail-search-panel .mail-search .search-tools :is(.desk-search-links > button, .sidebar-view-save, [data-testid='search-filters-toggle']) {
+    gap: 3px;
+    font-size: 13px;
+  }
+}
+@container mail-list (max-width: 318px) {
+  #mail-search-panel .mail-search .search-tools :is(.desk-search-links > button, .sidebar-view-save, [data-testid='search-filters-toggle']) {
+    flex-direction: column;
+    font-size: 12px;
+  }
+}
+.search-sources {
+  margin-bottom: 14px;
+  & > div { display: flex; gap: 3px; padding: 3px; border-radius: 12px; background: var(--mail-input-bg); margin-top: 6px; }
+  & button {
+    display: flex; flex: 1; align-items: center; justify-content: center; gap: 6px;
+    min-height: 42px; font-size: 14px; border-radius: 10px;
+  }
+  & button[aria-pressed=true] { color: var(--mail-accent-text); background: var(--mail-accent-tint); }
+}
+
+/* Leave space for a result. Extra chips and expanded details scroll within
+   the panel, independently of the messages below. */
 html[data-shell='mobile'] #mail-search-panel {
-  max-height: max(75px, calc(var(--phone-height, 100dvh) - 190px));
+  max-height: max(94px, calc(var(--phone-height, 100dvh) - 68px));
   overflow-y: auto;
   overscroll-behavior: contain;
+  & > div { padding-top: 16px; }
+  @media (max-height: 500px) {
+    & > div { padding-top: 10px; }
+  }
+  & .mail-search > form {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background-color: var(--desk-list);
+  }
+  & .mail-search .search-tools button { min-height: 44px; }
 }
-html[data-shell='mobile'] #mail-search-panel form:has(.review-search) {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background-color: var(--desk-list);
-}
+/* A taller keyboard leaves less than 200px on landscape phones. Share the
+   remaining space between gutters, leaving the full warning and row intact.
+   Longer translations can take another line before the panel scrolls. */
 @media (max-height: 500px) {
-  /* The search summary already reports storage locations. Keep a full
-     result visible on a phone turned sideways. */
-  html[data-shell='mobile'] .mail-list:has(#mail-search-panel) .desk-storage,
-  html[data-shell='mobile'][data-phone-keyboard] .mail-list:has(#mail-search-panel) :is(.mail-list-header, .folder-strip) {
-    display: none;
-  }
-  /* The room under the list was for that line; the results scroll to the edge. */
-  html[data-shell='mobile']:not(:has([data-fold-slot=select-bar])) .mail-list:has(#mail-search-panel) {
-    padding-bottom: 0;
-  }
-  /* One line each: the chips and the text, the summary and the counts. */
-  #mail-search-panel .desk-search-found {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0 14px;
-    & > :first-child { display: contents; }
-    & > :first-child > .ml-auto { order: 1; }
-    & > * { margin-top: 0; }
-  }
-  #mail-search-panel form:has(> .desk-selected-terms) {
-    grid-template-columns: fit-content(40%) minmax(0, 1fr) auto auto;
-    & > * { grid-row: 1; }
-    & > .desk-selected-terms { grid-column: 1; }
-    & > .review-search { grid-column: 2; }
+  html[data-shell='mobile'] #mail-search-panel:has([data-testid='search-error']) {
+    --search-space: clamp(4px, (var(--phone-height, 100dvh) - 46px - 44px - 1rem - 68px) / 4, 10px);
+    max-height: calc(var(--phone-height, 100dvh) - 40px);
+    & > div { padding-top: var(--search-space); }
+    & .mail-search { row-gap: var(--search-space); }
+    & .mail-search .search-status { padding-bottom: var(--search-space); }
+    & .mail-search [data-testid='search-error'] { margin-top: 0; }
   }
 }
-#mail-search-panel .review-search,
-#mail-search-panel form > button[type='submit'],
-#mail-search-panel [data-testid='search-filters-toggle'] {
-  min-height: 40px;
-  border-radius: 10px;
+html[data-shell='mobile'][data-phone-keyboard] .mail-list:has(#mail-search-panel) :is(.mail-list-header, .folder-strip) {
+  display: none;
 }
-#mail-search-panel [data-testid='search-filters-toggle'] {
-  min-width: 40px;
-  display: grid;
-  place-items: center;
+html[data-shell='mobile']:not(:has([data-fold-slot=select-bar])) .mail-list:has(#mail-search-panel) {
+  padding-bottom: 0;
 }
-#mail-search-panel .review-search {
-  padding: 4px 8px;
-  background: var(--mail-input-bg);
-  border-color: var(--mail-border-strong);
-}
-#mail-search-panel [data-compact-search] .review-search {
-  min-height: 42px;
-  padding-block: 0;
-}
-#mail-search-panel .review-search:focus-within {
-  border-color: var(--mail-accent-text);
+html[data-shell='mobile']:has(.mail-search) {
+  & .mail-list-header, & [data-fold-slot=lead] { display: none; }
+  &:has([data-mail-pane='browsing'] .mail-search) .compact-navigation { display: none; }
+  &[data-phone-keyboard]:has(.mail-search input:focus),
+  &:has([data-mail-pane='browsing'] .mail-search) {
+    & [data-split-mail] > [data-mail-list] { flex: 1 1 100%; border: 0; }
+    & [data-split-mail] > [data-mail-reader], & [data-fold-slot=edge] { display: none; }
+    & [data-fold-slot=pane] { margin-right: var(--fold-clear, var(--safe-right, env(safe-area-inset-right, 0px))); }
+  }
 }
 /* The surrounding search group already outlines the focused field. */
 #mail-search-panel .review-search-box input:focus-visible {
@@ -158,12 +302,6 @@ html[data-shell='mobile'] #mail-search-panel form:has(.review-search) {
   background: var(--desk-list);
   color: var(--mail-text);
 }
-.desk-search-shortcuts {
-  font-size: 14px;
-  container-type: inline-size;
-}
-.desk-search-links,
-.desk-search-links > button,
 .search-recent-entry,
 .search-recent-entry > button:first-child,
 .search-sheet-field {
@@ -171,59 +309,6 @@ html[data-shell='mobile'] #mail-search-panel form:has(.review-search) {
   align-items: center;
   gap: 8px;
   min-width: 0;
-}
-.desk-search-links {
-  margin-top: 8px;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.desk-search-links > button {
-  background: var(--mail-surface);
-  border: 1px solid var(--mail-border);
-  border-radius: 10px;
-  color: var(--mail-text);
-  min-height: 35px;
-  font-size: 13px;
-  font-weight: 550;
-  padding: 4px 10px;
-  gap: 6px;
-}
-.desk-search-links > button svg {
-  color: var(--mail-text-muted);
-  flex-shrink: 0;
-}
-.desk-search-links > button:hover {
-  background: var(--mail-surface-hover);
-  border-color: var(--mail-border-strong);
-}
-.desk-search-location {
-  margin-left: auto;
-  display: flex;
-  gap: 6px;
-  color: var(--mail-text-muted);
-  align-items: center;
-  font-size: 13px;
-}
-#mail-search-panel .desk-search-location button {
-  min-height: 35px;
-  color: var(--mail-text);
-  font-size: 13px;
-  border-radius: 10px;
-  background: var(--mail-surface);
-}
-html[data-shell='mobile'] #mail-search-panel .desk-search-links button {
-  min-height: 42px;
-}
-@container (max-width: 307px) {
-  .desk-search-links > button {
-    padding-inline: 7px;
-    gap: 4px;
-  }
-}
-@container (max-width: 275px) {
-  .desk-search-links > button svg {
-    display: none;
-  }
 }
 .desk-sheet .desk-pick-tag {
   overflow-wrap: anywhere;
@@ -336,17 +421,6 @@ html[data-shell='mobile'] #mail-search-panel .desk-search-links button {
 .desk-search-fields label > svg {
   width: 15px;
   height: 15px;
-}
-@container (max-width: 380px) {
-  .desk-search-location > span {
-    display: none;
-  }
-  #mail-search-panel .review-search-box {
-    min-width: min(100%, 6rem);
-  }
-  #mail-search-panel form > button[type='submit'] {
-    padding-inline: 10px;
-  }
 }
 .desk-popular-filters {
   margin-top: 16px;

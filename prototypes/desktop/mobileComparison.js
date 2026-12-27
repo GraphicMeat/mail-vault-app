@@ -60,8 +60,8 @@ export const mobileComparison = {
   61: ['Desktop only', 'This runs the desktop updater. Use the mobile app store to check for releases.'],
   62: [
     'Added to mobile',
-    'Turn on one inbox tip per day. Open its mobile lesson or dismiss it for the day.',
-    'src/ui/mail/MobileLearning.jsx · src/preview/storage.js',
+    'The same daily lessons as desktop, less the four about a computer.',
+    'src/data/tips.js · src-mobile-engine/src/lifecycle.rs',
   ],
   110: [
     'Desktop only',
@@ -103,13 +103,13 @@ export const mobileComparison = {
   ],
   136: [
     'Added to mobile',
-    'Practice inbox previews, swipe gestures and selecting messages in a conversation. Each lesson saves its progress on the device.',
-    'src/ui/mail/MobileLearning.jsx · src/preview/storage.js',
+    'The desktop lessons, opened in the reader. Four about a computer (reading pane, backups, keys, text in PDFs) are left out.',
+    'src/data/tips.js · src-mobile-engine/src/lifecycle.rs',
   ],
   137: [
     'Added to mobile',
-    'Restarting after confirmation clears progress and enables daily tips. The inbox and swipe preferences you chose stay in place. Reset tour is a separate action.',
-    'src/ui/mail/MobileLearning.jsx · src/preview/storage.js',
+    'Restarting after confirmation delivers the first lesson again and enables daily tips. The settings you chose stay in place. Reset tour is a separate action.',
+    'src/data/tips.js · src-mobile-engine/src/lifecycle.rs',
   ],
   160: [
     'Desktop only',

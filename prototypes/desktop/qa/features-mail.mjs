@@ -19,7 +19,7 @@ const proofs = async ({ tid, sheet, done }) => {
   await tid('search-tags-button').click();
   await sheet.getByText('Proofs').click();
   await done();
-  await tid('search-summary').filter({ hasText: 'Found 2 results' }).waitFor();
+  await tid('search-count').filter({ hasText: '2 matches' }).waitFor();
 };
 export function register({ test, mock }) {
   test(
@@ -238,7 +238,7 @@ export function register({ test, mock }) {
       await tid('search-history-button').click();
       await sheet.locator('input').fill('Copen');
       await tid('search-recent').getByText('Copenhagen', { exact: true }).click();
-      await tid('search-summary').filter({ hasText: 'Found 1 result' }).waitFor();
+      await tid('search-count').filter({ hasText: '1 match' }).waitFor();
       assert.equal(await tid('mail-search-input').inputValue(), 'Copenhagen');
     },
   );
@@ -750,17 +750,14 @@ export function register({ test, mock }) {
   test(
     60,
     'action=lesson&thread=none',
-    'Opened a lesson and changed a quiz answer on desktop or saved an inbox preview on mobile.',
-    async ({ $, tid, device, go, sheet }) => {
-      if (device !== 'desktop') {
+    'Opened a lesson (from Settings on mobile) and changed a quiz answer.',
+    async ({ $, tid, device, go }) => {
+      if (device === 'desktop') {
+        await $('[data-testid="lifecycle-pinned-row"],[data-testid="lifecycle-list-row"]').first().click();
+      } else {
         await go('settings=help&label=settings.lessons.title');
         await tid('lesson-row').first().click();
-        await sheet.getByRole('button', { name: 'One line' }).click();
-        await sheet.getByRole('button', { name: 'Save preview' }).click();
-        await sheet.getByText('1 of 3 complete').waitFor();
-        return;
       }
-      await $('[data-testid="lifecycle-pinned-row"],[data-testid="lifecycle-list-row"]').first().click();
       await tid('tip-quiz').click();
       const choice = $('[data-testid="quiz-choice"][aria-pressed=false]:enabled').first();
       const val = await choice.getAttribute('data-value');

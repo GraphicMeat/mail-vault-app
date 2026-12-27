@@ -1,7 +1,7 @@
 // Only the test HTML imports this module. Exercise the real phone adapters and stores.
 import { installMockEngine } from '../../src/mobile/__tests__/fixtures/mockEngine.js';
 
-installMockEngine();
+installMockEngine({ theme: 'system', palette: 'indigo' });
 const invoke = window.__TAURI__.core.invoke;
 window.__TAURI_INTERNALS__ = {
   metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },

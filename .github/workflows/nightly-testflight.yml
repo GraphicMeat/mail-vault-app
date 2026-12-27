@@ -12,7 +12,7 @@ on:
   schedule:
     # Scheduled runs start hours late here (see nightly.yml); this lands before 08:00 in Lithuania.
     - cron: '13 23 * * *'
-    # Second try: GitHub drops a job when it has no Apple silicon machine free. Skipped when the first one built.
+    # Second try: GitHub drops a job when it has no Apple silicon machine free. Skipped when the first one went through, also when main has moved since: one build a night.
     - cron: '43 1 * * *'
   workflow_dispatch:
     inputs:
@@ -47,8 +47,10 @@ jobs:
           set -euo pipefail
           changed=true
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-testflight.yml/runs?event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
-            [ "$last" != "$GITHUB_SHA" ] || changed=false
+            # Within 12 hours means the other try of this same night.
+            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-testflight.yml/runs?event=schedule&status=success&per_page=1" \
+              --jq '.workflow_runs[0] // empty | if (.created_at | fromdate) > now - 12 * 3600 then "tonight" else .head_sha end')
+            case $last in tonight | "$GITHUB_SHA") changed=false ;; esac
           fi
           echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
 

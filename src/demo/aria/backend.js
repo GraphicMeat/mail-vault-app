@@ -2,13 +2,18 @@ import { searchDemoMail } from './mailSearch';
 import { hiddenView, link, verdicts } from './examples';
 import { createDemoBackend as createBaseline } from '../backend.js';
 import { createReviewCollections } from './collections.js';
+import { createSearchTags } from './searchTags.js';
 
 export * from '../backend.js';
 
 export function createDemoBackend(options) {
   const backend = createBaseline(options);
-  const makeCollections = (saved) =>
-    createReviewCollections(() => backend.snapshot().messages, saved);
+  let tags;
+  const makeCollections = (saved, savedTags) => {
+    const messages = () => backend.snapshot().messages;
+    tags = createSearchTags(messages(), savedTags);
+    return createReviewCollections(messages, saved, tags);
+  };
   let collections = makeCollections();
   return {
     ...backend,
@@ -19,6 +24,7 @@ export function createDemoBackend(options) {
         ...backend.exportState(),
         reviewColors: true,
         reviewViews: collections('views.list'),
+        reviewTags: tags.snapshot(),
       };
     },
     restoreState(stored) {
@@ -47,8 +53,9 @@ export function createDemoBackend(options) {
           state.hideViewMailViews = [hiddenView];
         }
       }
-      collections = makeCollections(stored.reviewViews);
-      return backend.restoreState(stored);
+      const result = backend.restoreState(stored);
+      collections = makeCollections(stored.reviewViews, stored.reviewTags);
+      return result;
     },
     async invoke(command, args = {}) {
       const rpc = command === 'daemon_rpc';
@@ -84,13 +91,17 @@ export function createDemoBackend(options) {
           return { ...result, alerts: [link], maxAlertLevel: link.level };
         }
         const result = collections(args.method, args.params);
+        if (['tags.ensure', 'tags.assign', 'tags.unassign', 'views.save', 'views.delete'].includes(method)) {
+          await backend.invoke('demo_emit_event', { event: 'demo:state', payload: { type: method } });
+        }
         if (result !== undefined) return result;
       }
       return backend.invoke(command, args);
     },
     reset() {
+      const result = backend.reset();
       collections = makeCollections();
-      return backend.reset();
+      return result;
     },
   };
 }

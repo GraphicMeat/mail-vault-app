@@ -116,3 +116,53 @@ describe('touch', () => {
     expect(pane.scrollTop).toBe(1000);
   });
 });
+
+// The iPhone app says where the finger is (FingerWatch.swift).
+describe('touch, with the finger told', () => {
+  const finger = (y) => window.dispatchEvent(new CustomEvent('mv-finger', { cancelable: true, detail: y == null ? null : { x: 50, y } }));
+  beforeEach(() => { press('touch'); finger(300); handle(60, 62); });
+  afterEach(() => { finger(null); });
+
+  it('scrolls on under a finger that rests at the edge, taking the text with it, until it lifts', () => {
+    // The end lies a paragraph gap above the finger, out of the edge zone itself.
+    finger(490); handle(60, letterAt(430));
+    for (let i = 0; i < 20; i++) {
+      run(100); fire('selectionchange');
+      if (i === 5) handle(60, letterAt(430)); // the system sets its own again
+    }
+    expect(pane.scrollTop).toBeGreaterThan(1500);
+    const range = doc.getSelection().getRangeAt(0);
+    expect(range.startOffset).toBe(60);
+    // The line and its handle end in sight.
+    expect(range.endOffset * 20 + 20).toBeLessThanOrEqual(inFrame(PANE.bottom));
+    expect(letterAt(490) - range.endOffset).toBeLessThan(4);
+    finger(null);
+    const at = pane.scrollTop;
+    run(500); handle(60, letterAt(480)); run(500);
+    expect(pane.scrollTop).toBe(at);
+  });
+  it('moves the start and keeps the end when the start handle rests at the top', () => {
+    finger(105); handle(letterAt(140), 62); run(500);
+    expect(pane.scrollTop).toBeLessThan(900);
+    expect(doc.getSelection().getRangeAt(0).endOffset).toBe(62);
+    expect(doc.getSelection().getRangeAt(0).startOffset).toBeLessThan(52);
+  });
+  it('stops when the finger moves off the edge, and goes on when it is back', () => {
+    finger(490); handle(60, letterAt(430)); run(100);
+    finger(300); run(20);
+    const at = pane.scrollTop;
+    run(300);
+    expect(pane.scrollTop).toBe(at);
+    finger(490); run(300);
+    expect(pane.scrollTop).toBeGreaterThan(at);
+  });
+  it('leaves a finger alone that moves no handle', () => {
+    finger(null); finger(490); run(500);
+    expect(pane.scrollTop).toBe(1000);
+  });
+  it('asks for the moves only while text is selected', () => {
+    expect(finger(300)).toBe(false);
+    doc.getSelection().removeAllRanges(); finger(null);
+    expect(finger(300)).toBe(true);
+  });
+});

@@ -403,6 +403,133 @@ pub async fn uids_by_message_id(
         .collect())
 }
 
+/// One row of a backup's folder listing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BackupRow {
+    pub uid: u32,
+    /// RFC822.SIZE; 0 when the server did not say.
+    pub size: u32,
+    /// Gmail's id of the message, the same under every label.
+    pub gm_msgid: Option<u64>,
+    pub flags: Vec<String>,
+}
+
+/// A folder as one SELECT showed it: its generation, its change number
+/// (HIGHESTMODSEQ, `None` without CONDSTORE) and its messages, by uid.
+#[derive(Debug, Default)]
+pub struct BackupListing {
+    pub validity: Option<u32>,
+    pub modseq: Option<u64>,
+    pub rows: Vec<BackupRow>,
+}
+
+/// SELECT for a backup listing, and the FETCH items it asks for.
+async fn select_for_backup(session: &mut ImapSession, mailbox: &str) -> Result<(async_imap::types::Mailbox, String), String> {
+    let caps = session.capabilities().await.map_err(|e| format!("CAPABILITY failed: {e}"))?;
+    let id = if caps.has_str("X-GM-EXT-1") { " X-GM-MSGID" } else { "" };
+    let mbox = if caps.has_str("CONDSTORE") || caps.has_str("QRESYNC") {
+        let mbox = session.select_condstore(mailbox).await.map_err(|e| format!("SELECT {mailbox} failed: {e}"))?;
+        super::selected(mailbox, mbox)?
+    } else {
+        select_mailbox(session, mailbox).await?
+    };
+    Ok((mbox, format!("(UID FLAGS RFC822.SIZE{id})")))
+}
+
+async fn backup_rows(session: &mut ImapSession, command: String) -> Result<Vec<BackupRow>, String> {
+    let mut rows: Vec<BackupRow> = fetch_to_tag(session, command)
+        .await?
+        .into_iter()
+        .filter_map(|f| Some(BackupRow { uid: f.uid?, size: f.size.unwrap_or(0), gm_msgid: f.gm_msgid, flags: f.flags }))
+        .collect();
+    // An unsolicited flag update repeats a uid, without its size.
+    rows.sort_unstable_by(|a, b| a.uid.cmp(&b.uid).then(b.size.cmp(&a.size)));
+    rows.dedup_by_key(|r| r.uid);
+    Ok(rows)
+}
+
+/// Every message of the folder with its flags, size and (Gmail) message id,
+/// in one command. Held to EXISTS like `list_uids`.
+pub async fn list_backup_rows(session: &mut ImapSession, mailbox: &str) -> Result<BackupListing, String> {
+    let (mbox, items) = select_for_backup(session, mailbox).await?;
+    let mut listing = BackupListing { validity: mbox.uid_validity, modseq: mbox.highest_modseq, rows: Vec::new() };
+    if mbox.exists > 0 {
+        listing.rows = backup_rows(session, format!("UID FETCH 1:* {items}")).await?;
+    }
+    if (listing.rows.len() as u32) < mbox.exists {
+        return Err(format!(
+            "UID FETCH 1:* for {} returned {} UIDs but SELECT reported EXISTS={}: truncated response, refusing to report a partial list",
+            mailbox,
+            listing.rows.len(),
+            mbox.exists
+        ));
+    }
+    Ok(listing)
+}
+
+/// What changed in the folder since `modseq`: new messages and messages whose
+/// flags differ now. The server does not name deleted ones, so when the count
+/// does not add up it is asked for every uid, and the second value holds them.
+/// `known`: the uids of the list this goes on from. `None`: only a whole
+/// listing will do (another generation, no CONDSTORE, a message that neither
+/// list has).
+pub async fn list_backup_changes(
+    session: &mut ImapSession,
+    mailbox: &str,
+    validity: Option<u32>,
+    modseq: u64,
+    known: &std::collections::HashSet<u32>,
+) -> Result<Option<(BackupListing, Option<std::collections::HashSet<u32>>)>, String> {
+    let (mbox, items) = select_for_backup(session, mailbox).await?;
+    let Some(now) = mbox.highest_modseq.filter(|now| *now >= modseq && mbox.uid_validity == validity) else { return Ok(None) };
+    let rows = if now == modseq || mbox.exists == 0 {
+        Vec::new()
+    } else {
+        backup_rows(session, format!("UID FETCH 1:* {items} (CHANGEDSINCE {modseq})")).await?
+    };
+    let new: Vec<u32> = rows.iter().map(|r| r.uid).filter(|uid| !known.contains(uid)).collect();
+    let mut held = None;
+    if known.len() + new.len() != mbox.exists as usize {
+        let uids: std::collections::HashSet<u32> = match mbox.exists {
+            0 => Default::default(),
+            _ => patient(uid_search_to_tag(session, "ALL")).await?.into_iter().collect(),
+        };
+        if uids.len() < mbox.exists as usize || uids.iter().any(|uid| !known.contains(uid) && !new.contains(uid)) {
+            return Ok(None);
+        }
+        held = Some(uids);
+    }
+    Ok(Some((BackupListing { validity, modseq: Some(now), rows }, held)))
+}
+
+/// A fetched message: its uid, its bytes, its flags.
+pub type Body = (u32, Vec<u8>, Vec<String>);
+
+/// Whole messages in one command. A uid missing from the answer is gone from
+/// the server, proved by a search; one still there without a body is an error.
+/// `validity`: the generation the uids belong to, `VALIDITY_CHANGED` when the
+/// folder has another.
+pub async fn fetch_bodies(session: &mut ImapSession, mailbox: &str, uids: &[u32], validity: Option<u32>) -> Result<Vec<Body>, String> {
+    let now = select_mailbox(session, mailbox).await?.uid_validity;
+    if validity.is_some() && now != validity {
+        return Err(VALIDITY_CHANGED.to_string());
+    }
+    let set = compress_uid_ranges(uids);
+    let bodies: Vec<Body> = fetch_to_tag(session, format!("UID FETCH {set} (UID FLAGS BODY.PEEK[])"))
+        .await?
+        .into_iter()
+        .filter_map(|f| Some((f.uid?, f.body?, f.flags)))
+        .collect();
+    let absent: Vec<u32> = uids.iter().copied().filter(|uid| !bodies.iter().any(|b| b.0 == *uid)).collect();
+    if !absent.is_empty() {
+        let held = patient(uid_search_to_tag(session, &format!("UID {}", compress_uid_ranges(&absent)))).await?;
+        if let Some(uid) = held.iter().find(|uid| absent.contains(uid)) {
+            return Err(format!("the server sent no content for message {uid}"));
+        }
+    }
+    Ok(bodies)
+}
+
 /// One message as the server holds it, unparsed.
 #[derive(Debug, Clone)]
 pub struct RawMessage {

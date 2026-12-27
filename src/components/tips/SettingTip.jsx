@@ -124,7 +124,7 @@ function TipGroup({ group, ctx, data, onApplied, failed, onFailed, readOnly }) {
  * tip's preview (`remind`), a gentle Premium line for a free user
  * (`premiumNudgeKey`) and a "try it" card (`tryKey`). A lesson with an option that needs Premium
  * (an option's `premium: true`) says "Premium feature" at the top; for a free user that option
- * carries a Premium badge and the plans sit under the options (Billing in the App Store build).
+ * carries a Premium badge and the plans sit under the options (Billing in the App Store build and on the phone).
  * A choice made before buying waits in `premium.pendingSetting` and turns on when billing
  * reports Premium (settingsStore). A lesson's live `sample` (LessonSamples: 18's mailbox, 19's
  * view) sits above the options' line, which then asks for the setting under it.
@@ -198,9 +198,10 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = n
   const pendingValue = useSettingsStore((s) => (pendingSetting ? s[pendingSetting] : null));
   const pending = pendingValue && (!settingGroups.some((group) => group.setting === pendingSetting) || pickedPremium);
   // The option flags decide: a lesson with a Premium option sells it in place to a free user,
-  // everywhere but the App Store build, which sells through the store.
+  // everywhere but where an app store sells it.
   const premiumOption = hasPremiumOption(tip);
-  const plans = premiumOption && !ctx.premium && !IS_APPSTORE_BUILD;
+  const storeSells = IS_APPSTORE_BUILD || !!import.meta.env.ARIA_PHONE;
+  const plans = premiumOption && !ctx.premium && !storeSells;
   const choosePlan = (planId) => {
     if (readOnly) return;
     useSettingsStore.getState().chooseBillingPlan(planId);
@@ -273,8 +274,8 @@ export function SettingTip({ tip, onOpenSettings, readOnly = false, lessonId = n
           <PremiumOffer className="" onChoose={choosePlan} />
         </div>
       )}
-      {/* The App Store build sells through the store: Billing, unless the nudge already leads there. */}
-      {premiumOption && !ctx.premium && IS_APPSTORE_BUILD && !tip.premiumNudgeKey && (
+      {/* An app store sells it: Billing, unless the nudge already leads there. */}
+      {premiumOption && !ctx.premium && storeSells && !tip.premiumNudgeKey && (
         <div className="mb-4">
           <Button variant="secondary" size="sm" data-testid="tip-see-premium" onClick={() => openSettingsAt({ tab: 'billing' })}>
             {t('tips.seePremium')}

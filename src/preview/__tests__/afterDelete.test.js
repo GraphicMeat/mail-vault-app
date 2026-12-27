@@ -27,6 +27,7 @@ let applied = [];
 let noBody = null;
 let gone = null;
 let screens = [];
+let searching = [];
 // What a search and a view hold, when a test says.
 let found = null;
 // Holds the engine's answers to a method until released: `{ [method]: promise }`.
@@ -40,6 +41,7 @@ beforeAll(async () => {
   window.__TAURI__.core.invoke = async (command, args) => {
     if (command === 'daemon_rpc') {
       const { method, params } = args;
+      if (['mobile.search.server', 'mobile.search.cancel'].includes(method)) searching.push([method.slice(14), params.searchId]);
       await stalled[method];
       if (method === 'mobile.message.body' && params.uid === 4) return {
         html: '<img src="cid:logo@x">', attachments: [{ section: '2', mime: 'image/png', contentId: '<logo@x>', size: 3 }],
@@ -411,6 +413,51 @@ it('a search and a view leave out what waits for its Undo to end', async () => {
   expect(view.total).toBe(1);
   const all = await daemonCall('views.evaluate', { viewId: 'v', accounts: [], members: true });
   expect(all.members.map(r => r.uid)).toEqual([4]);
+  found = null;
+});
+
+it('a pause in typing stays out of the recent searches, and an emptied box finds nothing', async () => {
+  found = [{ ...row(4, true), folder: 'INBOX' }];
+  const recent = () => settings.getState().searchHistory;
+  settings.setState({ searchHistory: [] });
+  const store = useSearchStore.getState;
+  store().setSearchQuery('a1');
+  await store().performSearch({ recordHistory: false });
+  await store().restartSearch();
+  expect([store().searchResults.map(r => r.uid), recent()]).toEqual([[4], []]);
+  await store().performSearch();
+  expect(recent()).toEqual(['a1']);
+  store().setSearchQuery('');
+  await store().performSearch({ recordHistory: false });
+  expect([store().searchActive, store().searchResults]).toEqual([false, []]);
+  found = null;
+});
+
+it('Cancel or a new phrase ends the folder searches still running, and a finished one is left alone', async () => {
+  found = [{ ...row(4, true), folder: 'INBOX' }];
+  const store = useSearchStore.getState;
+  stalled = { 'mobile.search.server': new Promise(done => { release = done; }) };
+  searching = [];
+  const started = async n => vi.waitFor(() => expect(new Set(searching.filter(([m]) => m === 'server').map(([, id]) => id)).size).toBe(n));
+  const ids = () => [...new Set(searching.filter(([m]) => m === 'server').map(([, id]) => id))];
+  const ended = () => searching.filter(([m]) => m === 'cancel').map(([, id]) => id);
+  store().setSearchQuery('first');
+  const runs = [store().performSearch()];
+  await started(1);
+  store().setSearchQuery('second');
+  runs.push(store().performSearch());
+  await started(2);
+  expect(ended()).toEqual([ids()[0]]);
+  store().clearSearch();
+  expect(ended()).toEqual(ids());
+  release();
+  await Promise.all(runs);
+  expect(store().searchActive).toBe(false);
+  stalled = {};
+  store().setSearchQuery('third');
+  await store().performSearch();
+  store().clearSearch();
+  expect(ended()).toHaveLength(2);
   found = null;
 });
 

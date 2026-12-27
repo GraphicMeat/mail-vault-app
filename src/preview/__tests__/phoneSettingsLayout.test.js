@@ -30,12 +30,6 @@ it.each(['account-setup-window', 'account-transfer-window'])('keeps .%s clear of
   expect(padding).toMatch(/var\(--form-right, 0px\)/);
 });
 
-// Outside Settings a `.setting-row` gives its control 46% of the row: a lone switch sat mid-row.
-it('puts the lessons sheet switch at the end of its row', () => {
-  const rule = read('src/ui/mail/mobileLearning.css').match(/\.mobile-lessons \.setting-row\s*\{([^}]*)\}/)?.[1] || '';
-  expect(rule).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) auto/);
-});
-
 // They clear the clock themselves: the inset every other dialog gets came on top of theirs.
 it('gives the full-screen account windows no second inset', () => {
   const selector = read('src/preview/phone.css').match(/([^\n]*\.fixed\.p-4:has\([^\n]*)\{\s*padding-top: max\(1rem/)?.[1] || '';

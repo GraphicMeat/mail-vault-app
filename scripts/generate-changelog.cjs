@@ -47,6 +47,8 @@ const SECTION_STYLES = {
   }
 };
 
+const ORDER = Object.keys(SECTION_STYLES);
+
 function parseChangelog(md) {
   const versions = [];
   let currentVersion = null;
@@ -72,13 +74,27 @@ function parseChangelog(md) {
 
     // List item: - Some change
     const itemMatch = line.match(/^- (.+)$/);
-    if (itemMatch && currentSection) {
+    if (itemMatch && currentVersion) {
+      let section = currentSection;
+      let entry = itemMatch[1];
+      // Entries without a heading carry it as a label: "- Fixed: ..."
+      if (!section) {
+        const label = entry.match(/^(New|Added|Changed|Fixed|Removed|Security): (.+)$/);
+        const name = !label ? 'Changed' : label[1] === 'New' ? 'Added' : label[1];
+        if (label) entry = label[2][0].toUpperCase() + label[2].slice(1);
+        section = currentVersion.sections.find((s) => s.name === name);
+        if (!section) {
+          currentVersion.sections.push((section = { name, items: [] }));
+          currentVersion.sections.sort((a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name));
+        }
+      }
       // Convert markdown inline code and links to HTML
-      let text = itemMatch[1]
+      let text = entry
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/`([^`]+)`/g, '<code class="text-sm px-1 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 font-mono inline">$1</code>')
         .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener" class="text-primary-500 hover:underline">$1</a>')
         .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-      currentSection.items.push(text);
+      section.items.push(text);
     }
   }
 
@@ -318,16 +334,20 @@ ${articles}
 `;
 }
 
-// Main
-const md = fs.readFileSync(CHANGELOG_MD, 'utf-8');
-const versions = parseChangelog(md);
+function main() {
+  const md = fs.readFileSync(CHANGELOG_MD, 'utf-8');
+  const versions = parseChangelog(md);
 
-if (versions.length === 0) {
-  console.error('No versions found in CHANGELOG.md');
-  process.exit(1);
+  if (versions.length === 0) {
+    console.error('No versions found in CHANGELOG.md');
+    process.exit(1);
+  }
+
+  const html = generateHTML(versions);
+  fs.writeFileSync(CHANGELOG_HTML, html);
+  require('child_process').execFileSync('python3', [path.join(__dirname, 'style-english-pages.py')], { stdio: 'inherit' });
+  console.log(`Generated website/changelog.html with ${versions.length} version(s): ${versions.map(v => 'v' + v.version).join(', ')}`);
 }
 
-const html = generateHTML(versions);
-fs.writeFileSync(CHANGELOG_HTML, html);
-require('child_process').execFileSync('python3', [path.join(__dirname, 'style-english-pages.py')], { stdio: 'inherit' });
-console.log(`Generated website/changelog.html with ${versions.length} version(s): ${versions.map(v => 'v' + v.version).join(', ')}`);
+if (require.main === module) main();
+module.exports = { parseChangelog };

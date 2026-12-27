@@ -9,6 +9,7 @@ import '../ui/workspace/mobile-settings.css';
 import '../ui/workspace/mobile-lessons.css';
 import '../preview/phone.css';
 import '../styles/fold.css';
+import '../ui/mail/index.css';
 import { watchDuo } from '../mobile/duo.js';
 import { watchDoubleClicks } from '../utils/doubleClickGuard.js';
 import { installDeviceKeyboard } from './deviceKeyboard.js';

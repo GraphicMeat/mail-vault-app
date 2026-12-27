@@ -494,15 +494,22 @@ async function selectEmail(key,source,mailbox,location,clicked){
 }
 function bindSearch(){
   search.subscribe((next,prev)=>{if(next.searchResults!==prev.searchResults)void showFound(next.searchResults)});
-  const clear=search.getState().clearSearch;
-  search.setState({clearSearch(){query++;clear()},async performSearch(){
+  const {clearSearch:clear,performSearch:desktop}=search.getState();
+  // The search asking servers now. A new one, or a cancel, ends its folder searches at once.
+  let asking=null;
+  const stop=()=>{if(asking)rpc('mobile.search.cancel',{searchId:asking}).catch(()=>{});asking=null};
+  search.setState({clearSearch(){query++;stop();clear()},async performSearch({recordHistory=true}={}){
     const token=++query;
+    stop();
     const {searchFilters:f,searchQuery:text}=search.getState();
+    // Nothing to search for: the desktop store ends the search, asking no daemon.
+    if(!text.trim()&&!f.sender&&!f.dateFrom&&!f.dateTo&&!f.hasAttachments&&!f.starred)return desktop({recordHistory});
     const state=current();
     const {accounts}=state;
-    search.setState({searchActive:true,isSearching:true,searchError:null,searchCloseMatch:null,searchResults:[],searchViewDefinition:null});
+    search.setState({searchActive:true,isSearching:true,searchLive:!recordHistory,searchError:null,searchCloseMatch:null,...(recordHistory&&{searchResults:[]}),searchViewDefinition:null});
+    const searchId=asking=crypto.randomUUID();
     try{
-      const result=await searchPhone({rpc,query:text,filters:f,mail:state,prefs:settings.getState(),active:()=>token===query});
+      const result=await searchPhone({rpc,searchId,query:text,filters:f,mail:state,prefs:settings.getState(),active:()=>token===query});
       if(token!==query)return;
       const rows=result.rows.flatMap(row=>{
         const account=accounts.find(a=>a.id===row.accountId);
@@ -510,8 +517,9 @@ function bindSearch(){
       }).filter(notWaiting);
       search.getState().showRows(rows);
       search.setState({searchViewDefinition:result.definition,searchError:result.error,searchIndexCoverage:result.coverage,searchCloseMatch:result.closeMatch});
-      if(!result.error||rows.length)settings.getState().addSearchToHistory(text);
-    }catch(error){if(token===query){search.setState({isSearching:false,searchError:error.message});fail(error)}}
+      if(recordHistory&&(!result.error||rows.length))settings.getState().addSearchToHistory(text);
+    }catch(error){if(token===query){search.setState({isSearching:false,searchResults:[],searchError:error.message});fail(error)}}
+    finally{if(asking===searchId)asking=null}
   }});
 }
 /** The refresh icon turns while the engine reports an account syncing, or a tap's refresh runs. */
@@ -632,6 +640,9 @@ export async function connectPhone(){
   window.addEventListener('aria-phone-error',e=>fail(new Error(e.detail)));
   await phone.getState().init();
   await reloadAccounts();
+  // Accounts from before the lessons came to the phone: dated a day back, so the first is due now.
+  // Adding an account starts them itself (App's accountAdded), and a start already set stays.
+  if(current().accounts.length)settings.getState().noteAccountAdded(Date.now()-24*60*60*1000);
   const views=useViewStore.getState();
   void views.loadViews().then(()=>views.refreshCounts()).catch(fail);
   settings.subscribe((next,prev)=>{

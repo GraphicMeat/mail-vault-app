@@ -178,6 +178,7 @@ pub fn request_for(def: &ViewDef, account: &ViewAccount, keys: &HashMap<String, 
         answered: def.answered,
         to_any: if def.to_me { own.clone() } else { Vec::new() },
         recipient: def.to.clone(),
+        recipient_not: def.exclude_to.clone(),
         from_none: if def.not_from_me { own } else { Vec::new() },
         from_any: def.senders.clone(),
         from_not: def.exclude_senders.clone(),
@@ -274,6 +275,7 @@ mod tests {
             "query": "invoice",
             "subject": "march",
             "to": "finance@x.test",
+            "excludeTo": "@y.test",
             "excludeTerms": ["paid", "old project"],
             "toMe": true
         })).unwrap();
@@ -281,6 +283,7 @@ mod tests {
         let r = request_for(&stored, &account("a", "me@x.test"), &HashMap::new(), 0);
         assert_eq!(r.subject.as_deref(), Some("march"));
         assert_eq!(r.recipient.as_deref(), Some("finance@x.test"));
+        assert_eq!(r.recipient_not.as_deref(), Some("@y.test"));
         assert_eq!(r.to_any, vec!["me@x.test"]);
         assert_eq!(r.exclude_terms, vec!["paid", "old project"]);
     }

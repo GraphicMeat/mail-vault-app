@@ -5,7 +5,7 @@ use super::{ApplyOutcome, Arrivals, Backend, BeforeWire, Change, DeletePlan, Fol
 use crate::accounts::{load_account, map_error, Code};
 use crate::actions::Kind;
 use crate::db::Shared;
-use crate::net::block_on;
+use crate::net::{block_on, block_on_until_stop};
 use crate::secrets::Credential;
 use crate::sync::{self, Fail};
 use mailvault_core::abd::ops::Caps;
@@ -118,7 +118,10 @@ impl ImapBackend {
     /// One sign-in; a failure comes back scrubbed, with the OAuth token it used.
     fn sign_in(sc: SessionConfig) -> Result<ImapBackend, (Fail, Option<String>)> {
         let pool = ImapPool::new();
-        match block_on(imap::create_imap_session(&sc.config, &pool)) {
+        let Some(signed_in) = block_on_until_stop(imap::create_imap_session(&sc.config, &pool)) else {
+            return Err((Fail::cancelled(), None));
+        };
+        match signed_in {
             Ok(session) => {
                 Ok(ImapBackend {
                     session: Some(session),
@@ -140,7 +143,11 @@ impl ImapBackend {
 
     /// Runs one step on the session; its failure comes back scrubbed.
     fn step<T>(&mut self, f: impl AsyncFnOnce(&mut ImapSession) -> Result<T, Fail>) -> Result<T, Fail> {
-        let out = block_on(f(self.session()));
+        let Some(out) = block_on_until_stop(f(self.session())) else {
+            // Closed, not signed out: a LOGOUT would wait behind the command given up.
+            self.session = None;
+            return Err(Fail::cancelled());
+        };
         out.map_err(|e| scrub(&self.secrets, e))
     }
 }

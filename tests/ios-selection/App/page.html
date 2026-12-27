@@ -1,0 +1,28 @@
+<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+<body style="margin:0;height:100vh;display:flex;flex-direction:column">
+<div id="pane" style="flex:1;overflow-y:auto;min-height:0"><iframe id="f" style="width:100%;border:0;min-height:100px;display:block" sandbox="allow-same-origin allow-popups allow-scripts"></iframe></div>
+<script>/*BUNDLE*/</script>
+<script>
+const log = []; const seen = {}; let finger = null;
+window.addEventListener('mv-finger', (e) => { finger = e.detail && Math.round(e.detail.y); });
+f.onload = () => {
+  A.attachEmailIframeAutoSize(f, { minHeight: 100 });
+  for (const t of ['pointerdown','pointerup','pointercancel','touchstart','touchmove','touchend','touchcancel','selectionchange'])
+    f.contentDocument.addEventListener(t, () => { seen[t] = (seen[t] || 0) + 1; }, true);
+};
+f.srcdoc = '<style>body{font:17px -apple-system;margin:12px;overflow-x:hidden}</style>' + Array.from({ length: 250 }, (_, i) => `<p>Line ${i} has some words to select</p>`).join('');
+const rects = () => {
+  const s = f.contentWindow?.getSelection?.();
+  if (!s?.rangeCount || s.isCollapsed) return null;
+  const r = s.getRangeAt(0), top = f.getBoundingClientRect().top;
+  const at = (n, o) => { const c = f.contentDocument.createRange(); c.setStart(n, o); const b = c.getClientRects()[0]; return b ? [Math.round(b.left), Math.round(top + b.top), Math.round(top + b.bottom)] : null; };
+  // The last selected line, not the caret: at offset 0 that sits on the next one.
+  const last = (g, y) => { const b = [...g.getClientRects()].filter((c) => c.width > 0).at(-1); return b ? [Math.round(b.right), Math.round(y + b.top), Math.round(y + b.bottom)] : null; };
+  return { a: at(r.startContainer, r.startOffset), b: last(r, top), n: s.toString().length };
+};
+setInterval(() => {
+  const r = rects(); const e = [pane.scrollTop, r?.a?.[1] ?? null, r?.b?.[2] ?? null, r?.n ?? 0, finger];
+  if (JSON.stringify(e) !== JSON.stringify(log.at(-1)?.slice(1))) log.push([Math.round(performance.now()), ...e]);
+}, 100);
+window.report = () => JSON.stringify({ top: pane.scrollTop, h: pane.clientHeight, sel: rects(), finger, seen, log: log.slice(-120) });
+</script>

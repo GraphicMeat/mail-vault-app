@@ -87,7 +87,7 @@ for (const part of ['Reader', 'Sheet', 'ListTools', 'SearchTools', 'DateSelectio
     assert(files.has(component), platform + ' has lost ' + component);
   }
 }
-for (const part of ['DuoBar', 'MobileImport', 'MobileLearning', 'MobileStorage', 'MobileDefaultMail']) {
+for (const part of ['DuoBar', 'MobileImport', 'MobileStorage', 'MobileDefaultMail']) {
   assert(ios.has('src/ui/mail/' + part + '.jsx'), 'Missing phone UI ' + part);
 }
 const union = [...new Set([...mac, ...ios])];
@@ -130,7 +130,7 @@ const desktopShell = new Set([
     'SettingsRow',
   ].map((name) => 'src/features/blitz/' + name + '.jsx'),
 ]);
-const phoneShell = new Set(['src/ui/mail/MobileDefaultMail.jsx', 'src/ui/mail/MobileLearning.jsx']);
+const phoneShell = new Set(['src/ui/mail/MobileDefaultMail.jsx']);
 const missing = [];
 // A component removed from *both* builds cannot show up in the
 // symmetric difference. Check feature destinations independently too.

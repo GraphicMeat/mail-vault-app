@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addTags, commitText, formatTag, operatorMenu, parseTag, pickOperator, removeTag, replaceTag,
-  serializeTags, slashQuery, tokenizeQuery,
+  serializeTags, slashQuery, stillTyping, tokenizeQuery,
 } from '../searchTags';
 import { SEARCH_OPERATORS, parseSearchQuery } from '../searchQuery';
 
@@ -150,4 +150,11 @@ describe('the operator menu', () => {
     expect(pickOperator(op('field'))).toEqual({ tag: 'field:', key: 'field' });
     expect(pickOperator(op('exclude'))).toEqual({ tag: '-', key: '-' });
   });
+});
+
+describe('stillTyping', () => {
+  it.each(['a', '税', '-', 'from:', 'invoice from:', 'from:"Ann ', 'in:se', 'is:un', 'before:2026-1', 'tag:Fin', 'tag:"Needs '])(
+    'waits on %j', text => expect(stillTyping(text)).toBe(true));
+  it.each(['', 'ab', '請求', 'from:an', '-news', 'in:sent ', 'is:unread ', 'tag:"Needs reply"', 'in:sent invoice', '5" screen'])(
+    'lets %j run', text => expect(stillTyping(text)).toBe(false));
 });

@@ -4,14 +4,30 @@
 // and a selection dragged inside the frame does not move a pane outside it.
 //
 // Mouse: the frame gets the moves of a held button wherever the pointer is, and `mouseup` ends it.
-// Touch: the system drags the handles and the page sees only the selection change. The end that
-// moved is where the finger is. The lift is not always reported, so each change scrolls for a
-// moment only; a finger resting at the edge keeps sending them, as the text moves under it.
+// Touch: the system drags the handles and the page sees only the selection change, none for a finger
+// that rests, and not where it is or that it lifted. The iPhone app tells that (`mv-finger`,
+// FingerWatch.swift): the pane scrolls by the finger until the lift. Elsewhere the end that moved
+// stands for the finger, and each change scrolls for a moment only.
 const MOUSE_ZONE = 16;
 const TOUCH_ZONE = 48;
+const CARET_ZONE = 72; // the text can end a paragraph gap above the finger
+const BACK = 24; // a line: less is the end settling on another line under a resting finger
+const HANDLE = 28; // a line and its handle stay in sight
 const MAX_PAST = 120; // an end farther out than this is not under a finger (Select All)
 const TOUCH_HOLD_MS = 200;
 const [SLOWEST, FASTEST] = [120, 900]; // px/s
+
+let finger; // { x, y } in the page, null when none is down; undefined where the app does not say
+let follow = null; // scrolls by the finger, in the mail whose handle it drags
+const selected = (doc) => doc?.getSelection?.()?.isCollapsed === false;
+
+const onFinger = (e) => {
+  if (!finger || !e.detail) follow = null;
+  finger = e.detail;
+  follow?.();
+  // The app sends each move only when this one was wanted.
+  if (finger && [...document.getElementsByTagName('iframe')].some((f) => selected(f.contentDocument))) e.preventDefault();
+};
 
 function findPane(iframe) {
   for (let el = iframe.parentElement; el; el = el.parentElement) {
@@ -37,7 +53,7 @@ const same = (a, b) => a[0] === b[0] && a[1] === b[1];
 
 /** The end of the selection that was moved, or null when it is another selection altogether. */
 function movedEnd([start, end], [wasStart, wasEnd]) {
-  if (same(start, wasStart)) return same(end, wasEnd) ? null : end;
+  if (same(start, wasStart)) return end;
   if (same(end, wasEnd)) return start;
   // One handle dragged past the other.
   if (same(end, wasStart)) return start;
@@ -46,30 +62,34 @@ function movedEnd([start, end], [wasStart, wasEnd]) {
 
 /** Watches one document of a mail frame; its listeners go with it. */
 export function watchSelectionDrag(iframe, doc) {
+  window.addEventListener('mv-finger', onFinger); // the same one each time: added once
   let touch = false;
   let held = false; // the mouse button
   let ends = null; // the selection as last seen, under touch
   let last = null; // where the moved end was: { start, y }
-  let scroll = null; // { pane, x, y, zone, until, seen, time, carry }
+  let scroll = null; // { pane, x, y, zone, fixed, until, seen, time, carry }
 
   const selection = () => {
     const sel = doc.getSelection?.();
-    return sel?.rangeCount && !sel.isCollapsed ? sel : null;
+    return sel?.rangeCount && selected(doc) ? sel : null;
   };
   const toPage = (y) => iframe.getBoundingClientRect().top + y;
 
   // The text that came in under a resting pointer.
-  const extend = ({ pane, x, y }) => {
+  const extend = ({ pane, x, y, fixed }) => {
     const { top, bottom } = visible(pane);
-    const at = Math.min(bottom - 2, Math.max(top + 2, y)) - iframe.getBoundingClientRect().top;
+    const inset = touch ? HANDLE : 2;
+    const at = Math.min(bottom - inset, Math.max(top + inset, y)) - iframe.getBoundingClientRect().top;
     const caret = doc.caretRangeFromPoint?.(Math.min(iframe.clientWidth - 1, Math.max(0, x)), at);
-    if (caret) selection()?.extend(caret.startContainer, caret.startOffset);
+    const sel = selection();
+    if (!caret || !sel) return;
+    sel.setBaseAndExtent(...fixed, caret.startContainer, caret.startOffset);
   };
 
   const step = (now) => {
     const s = scroll;
     if (!s) return;
-    if (now > s.until || iframe.contentDocument !== doc || !selection()) { scroll = null; return; }
+    if (now > s.until || (touch && finger === null) || iframe.contentDocument !== doc || !selection()) { scroll = null; return; }
     requestAnimationFrame(step);
     const top = s.pane.scrollTop;
     const elapsed = Math.min(50, now - s.time) / 1000;
@@ -84,7 +104,7 @@ export function watchSelectionDrag(iframe, doc) {
     s.carry -= move;
     s.pane.scrollTop = top + move;
     s.seen = s.pane.scrollTop;
-    if (held && s.seen !== top) extend(s);
+    if ((held || finger) && s.seen !== top) extend(s);
   };
 
   const scrollFor = (point) => {
@@ -106,7 +126,9 @@ export function watchSelectionDrag(iframe, doc) {
   doc.addEventListener('mousemove', (e) => {
     if (!held) return;
     if (!(e.buttons & 1)) { release(); return; }
-    if (selection()) scrollFor({ x: e.clientX, y: toPage(e.clientY), zone: MOUSE_ZONE, until: Infinity });
+    const sel = selection();
+    if (!sel) return;
+    scrollFor({ x: e.clientX, y: toPage(e.clientY), zone: MOUSE_ZONE, fixed: [sel.anchorNode, sel.anchorOffset], until: Infinity });
   }, true);
   doc.addEventListener('mouseup', release, true);
   doc.addEventListener('dragstart', release, true);
@@ -118,19 +140,29 @@ export function watchSelectionDrag(iframe, doc) {
     const range = selection()?.getRangeAt(0);
     const was = ends;
     ends = range ? endsOf(range) : null;
+    if (was && ends && same(ends[0], was[0]) && same(ends[1], was[1])) return;
     const moved = was && ends && movedEnd(ends, was);
-    if (!moved) { scroll = null; last = null; return; }
+    if (!moved) { if (!finger) scroll = null; last = null; return; }
+    const start = moved === ends[0];
+    if (finger !== undefined) {
+      if (!finger) return;
+      const fixed = ends[start ? 1 : 0];
+      follow = () => scrollFor({
+        x: finger.x - iframe.getBoundingClientRect().left, y: finger.y, zone: TOUCH_ZONE, fixed, until: Infinity,
+      });
+      follow();
+      return;
+    }
     const caret = doc.createRange();
     caret.setStart(...moved);
     const box = caret.getClientRects()[0];
     if (!box) return;
-    const start = moved === ends[0];
     const y = toPage(start ? box.top : box.bottom);
     const pane = findPane(iframe);
-    const into = pane ? intoEdge(pane, y, TOUCH_ZONE) : 0;
-    const away = last?.start === start && (y - last.y) * into < 0; // on its way back into the text
+    const into = pane ? intoEdge(pane, y, CARET_ZONE) : 0;
+    const back = last?.start === start ? (last.y - y) * Math.sign(into) : 0; // on its way into the text again
     last = { start, y };
-    if (away || Math.abs(into) > MAX_PAST) { scroll = null; return; }
-    scrollFor({ x: 0, y, zone: TOUCH_ZONE, until: performance.now() + TOUCH_HOLD_MS });
+    if (back > BACK || Math.abs(into) > MAX_PAST) { scroll = null; return; }
+    scrollFor({ y, zone: CARET_ZONE, until: performance.now() + TOUCH_HOLD_MS });
   });
 }

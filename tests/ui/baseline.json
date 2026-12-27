@@ -676,7 +676,6 @@
     "src/ui/mail/ListTools.jsx": "22-d20982f51c94101a43a2",
     "src/ui/mail/MobileDefaultMail.jsx": "1-f241baffa326bee075ef",
     "src/ui/mail/MobileImport.jsx": "3-a91ce5a60fe18c378b41",
-    "src/ui/mail/MobileLearning.jsx": "20-b44dfafe76f3ff33230b",
     "src/ui/mail/MobileStorage.jsx": "14-2822eeed44e7ed026888",
     "src/ui/mail/Reader.jsx": "14-bf05b9153dae79449435",
     "src/ui/mail/RegularSoundPreview.jsx": "1-911608d61b664d4efd6c",

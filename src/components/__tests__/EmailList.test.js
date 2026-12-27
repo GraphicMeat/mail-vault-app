@@ -43,6 +43,7 @@ vi.mock('@tanstack/react-virtual', () => ({
 
 // Mock framer-motion
 vi.mock('framer-motion', () => ({
+  useIsPresent: () => true,
   motion: { div: React.forwardRef((props, ref) => React.createElement('div', { ...props, ref })) },
   AnimatePresence: ({ children }) => children,
 }));

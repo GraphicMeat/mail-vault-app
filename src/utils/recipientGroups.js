@@ -5,15 +5,25 @@ import { compareNames } from './collation.js';
 export const RECIPIENT_GROUPINGS = ['recipient', 'recipient:recent'];
 export const groupsByRecipient = grouping => RECIPIENT_GROUPINGS.includes(grouping);
 
+/** What a view's recipient text asks for, lowercase: twin of `recipient_texts` in src-core's search_index/query.rs. */
+function recipientTexts(filter) {
+  const text = (filter || '').trim().toLowerCase();
+  const parts = text.split(/[,;]/).map(part => part.trim()).filter(Boolean);
+  return parts.every(part => /[@.]/.test(part)) ? parts : [text];
+}
+
 /**
  * The address a message was sent to, lowercase: the first in To, Cc or Bcc that has the view's
- * `to` text in its name or address (as the index matches it), or the first To without one.
+ * `to` text (any one of several) in its name or address (as the index matches it), or the first To without one.
  * '' when there is none.
  */
 export function recipientOf(email, filter) {
-  const wanted = (filter || '').trim().toLowerCase();
-  const people = (wanted ? [email.to, email.cc, email.bcc] : [email.to]).flat().filter(person => person?.address);
-  const found = wanted ? people.find(({ name, address }) => `${name || ''} <${address}>`.toLowerCase().includes(wanted)) : people[0];
+  const wanted = recipientTexts(filter);
+  const people = (wanted.length ? [email.to, email.cc, email.bcc] : [email.to]).flat().filter(person => person?.address);
+  const found = wanted.length ? people.find(({ name, address }) => {
+    const person = `${name || ''} <${address}>`.toLowerCase();
+    return wanted.some(text => person.includes(text));
+  }) : people[0];
   return found ? found.address.trim().toLowerCase() : '';
 }
 

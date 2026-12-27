@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
 fn default_concurrency() -> usize {
@@ -55,7 +55,14 @@ pub(crate) struct MailSearchStart {
     pub concurrency: usize,
     #[serde(default)]
     pub targets: Vec<MailSearchTarget>,
+    /// Started by a pause in typing: the next letters likely replace it.
+    #[serde(default)]
+    pub live: bool,
 }
+
+/// How long a `live` search waits before it asks the server. IMAP cannot take a
+/// SEARCH back, so one per pause would hold the account's connections.
+const LIVE_SERVER_WAIT: Duration = Duration::from_millis(600);
 
 impl MailSearchStart {
     fn effective_concurrency(&self) -> usize {
@@ -189,11 +196,27 @@ pub(crate) struct SearchFailure {
 #[derive(Default)]
 pub(crate) struct SearchRun {
     cancelled: AtomicBool,
+    stop: tokio::sync::Notify,
     sequence: AtomicU64,
     publish: Mutex<()>,
 }
 
 impl SearchRun {
+    fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+        self.stop.notify_waiters();
+    }
+
+    /// Resolves once the run is cancelled, also when it already is.
+    async fn stopped(&self) {
+        let stop = self.stop.notified();
+        tokio::pin!(stop);
+        stop.as_mut().enable();
+        if !self.is_cancelled() {
+            stop.await;
+        }
+    }
+
     fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
     }
@@ -292,7 +315,7 @@ pub(crate) async fn route(
                 .collect::<Vec<_>>();
             for run in older {
                 let _publish = run.publish.lock().unwrap_or_else(|p| p.into_inner());
-                run.cancelled.store(true, Ordering::SeqCst);
+                run.cancel();
             }
             let response =
                 RpcResponse::success(id, json!({"started":true,"searchId":request.search_id}));
@@ -318,7 +341,7 @@ pub(crate) async fn route(
                 // cancellation is acknowledged, no in-flight frame can send
                 // result rows after it.
                 let _publish = run.publish.lock().unwrap_or_else(|p| p.into_inner());
-                run.cancelled.store(true, Ordering::SeqCst);
+                run.cancel();
             }
             Some(RpcResponse::success(
                 id,
@@ -1129,6 +1152,12 @@ async fn run_server_lane(
     if jobs.is_empty() {
         return report;
     }
+    if request.live {
+        tokio::select! {
+            _ = run.stopped() => return report,
+            _ = tokio::time::sleep(LIVE_SERVER_WAIT) => {}
+        }
+    }
 
     let filters = crate::handlers::imap::SearchFilters::for_mail_search(
         request.sender.clone(),
@@ -1580,14 +1609,17 @@ where
         .buffer_unordered(concurrency.clamp(1, 5))
 }
 
+/// The next finished folder, or `None` as soon as the run is cancelled. The caller
+/// then drops the stream, and with it the searches still running: an IMAP one
+/// closes its connection, the only way to stop it.
 async fn next_active_job<S>(jobs: &mut S, run: &SearchRun) -> Option<S::Item>
 where
     S: Stream + Unpin,
 {
-    if run.is_cancelled() {
-        None
-    } else {
-        jobs.next().await
+    tokio::select! {
+        biased;
+        _ = run.stopped() => None,
+        next = jobs.next() => next,
     }
 }
 
@@ -1605,7 +1637,6 @@ mod tests {
     use std::path::Path;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
-    use std::time::Duration;
 
     fn state() -> (tempfile::TempDir, Arc<DaemonState>) {
         let tmp = tempfile::tempdir().unwrap();
@@ -2926,9 +2957,9 @@ mod tests {
             completed
         });
         wait_until(|| started.load(Ordering::SeqCst) == 1).await;
-        run.cancelled.store(true, Ordering::SeqCst);
-        release.notify_one();
-        assert_eq!(driver.await.unwrap(), vec![0]);
+        // Folder 0 never finishes: the cancel alone ends the wait.
+        run.cancel();
+        assert_eq!(driver.await.unwrap(), Vec::<i32>::new());
         assert_eq!(started.load(Ordering::SeqCst), 1);
     }
 
@@ -3467,6 +3498,54 @@ mod tests {
             let frames = collect_until_terminal(&mut rx, "server-after-local").await;
             assert_eq!(frames[0]["lane"], "local");
             assert!(frames.iter().any(|frame| frame["lane"] == "server"));
+        }
+
+        #[tokio::test]
+        async fn a_live_search_replaced_while_typing_never_asks_the_server() {
+            plaintext();
+            let server = MockImap::start(Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)));
+            let (_tmp, state) = state();
+            let mut rx = state.events.subscribe();
+            for id in ["invo", "invoice"] {
+                let started = call(&state, "mail_search_start", json!({
+                    "searchId": id, "query": "Message", "location": "server", "live": true,
+                    "targets": [server_target(&server, &["INBOX".to_string()])]
+                }))
+                .await;
+                assert_eq!(started.result.unwrap()["started"], true);
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            let frames = collect_until_terminal(&mut rx, "invoice").await;
+            assert_eq!(frames.last().unwrap()["terminal"], "complete", "{frames:?}");
+            assert_eq!(server.count_commands("SEARCH"), 1);
+        }
+
+        #[tokio::test]
+        async fn cancel_or_a_new_search_stops_the_folder_searches_already_running() {
+            plaintext();
+            for replaced in [false, true] {
+                let server = MockImap::start(
+                    Scenario::new()
+                        .mailbox(synthetic_mailbox("INBOX", 1))
+                        .fault(Trigger::on("SEARCH"), Action::Delay(Duration::from_secs(4))),
+                );
+                let (_tmp, state) = state();
+                let started = call(&state, "mail_search_start", json!({
+                    "searchId": "slow", "query": "Message", "location": "server",
+                    "targets": [server_target(&server, &["INBOX".to_string()])]
+                }))
+                .await;
+                assert_eq!(started.result.unwrap()["started"], true);
+                wait_until(|| server.count_commands("SEARCH") > 0).await;
+                let stopped = Instant::now();
+                if replaced {
+                    call(&state, "mail_search_start", request_with_targets("next", 1, vec![])).await;
+                } else {
+                    call(&state, "mail_search_cancel", json!({"searchId": "slow"})).await;
+                }
+                wait_until(|| state.search_runs.lock().unwrap().is_empty()).await;
+                assert!(stopped.elapsed() < Duration::from_secs(1), "replaced={replaced}");
+            }
         }
 
         #[tokio::test]

@@ -417,10 +417,10 @@ async function run(device) {
         await input.fill(term);
         await input.press('Enter');
         await f
-          .getByTestId('search-summary')
-          .filter({ hasText: 'Found ' + expected + ' result' })
+          .getByTestId('search-count')
+          .filter({ hasText: expected + ' match' })
           .waitFor();
-        if (scope === 'local') await show('Offline', f.locator('.desk-search-location'));
+        if (scope === 'local') await show(/\bOffline\b/, f.getByTestId('search-scope'));
       };
       const accounts = c.locator('[data-mv-offline-account]');
       const radios = (i) => accounts.nth(i).locator('input[type=radio]');
@@ -536,6 +536,7 @@ async function run(device) {
       for (const limit of [1, 2, 3, 4, 5]) {
         await choice(concurrency, String(limit));
         await local('warmer', 2, 'all');
+        await f.getByTestId('search-count').click();
         const batches = f.getByTestId('mobile-search-batches');
         assert.equal(await batches.getAttribute('data-limit'), String(limit));
         const count = Math.ceil(5 / limit);

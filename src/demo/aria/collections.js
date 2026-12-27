@@ -1,10 +1,11 @@
 import { examples } from './examples';
 
 const unread = (row) => !row.flags.includes('\\Seen');
-function matches(row, def) {
+function matches(row, def, tags) {
   const text = [row.subject, row.text, row.from?.name, row.from?.address].join(' ').toLowerCase();
   return (
     (!def.accounts?.length || def.accounts.includes(row.accountId)) &&
+    (!tags || !def.tags?.length || def.tags.every(id => tags.idsFor(row).includes(id))) &&
     (!def.starred || row.flags.includes('\\Flagged')) &&
     (!def.unread || unread(row)) &&
     text.includes((def.query || '').toLowerCase().trim())
@@ -24,9 +25,10 @@ function membership(rows, picker) {
   return members;
 }
 
-export function createReviewCollections(messages, saved = messages ? examples : []) {
+export function createReviewCollections(messages, saved = messages ? examples : [], tags) {
   const views = new Map(saved.map((view) => [view.id, view]));
   return (method, p = {}) => {
+    if (tags && method.startsWith('tags.')) return tags.invoke(method, p);
     if (
       messages &&
       ['views.evaluate', 'views.hidden_members', 'views.picker_members', 'views.counts'].includes(
@@ -36,7 +38,7 @@ export function createReviewCollections(messages, saved = messages ? examples : 
       const inbox = messages().filter(
         (row) => row.mailbox === 'INBOX' && (row.serverPresent || row.vaultPresent),
       );
-      const select = (def) => inbox.filter((row) => matches(row, def));
+      const select = (def) => inbox.filter((row) => matches(row, def, tags));
       if (method === 'views.evaluate') {
         const def = p.def || views.get(p.viewId)?.def;
         if (!def) return { available: false };
@@ -48,7 +50,7 @@ export function createReviewCollections(messages, saved = messages ? examples : 
           const ids = p.viewIdsByMailbox?.[row.accountId]?.[row.mailbox] ??
             p.viewIdsByAccount?.[row.accountId] ??
             p.viewIds ?? [...views.keys()];
-          return ids.some((id) => views.has(id) && matches(row, views.get(id).def));
+          return ids.some((id) => views.has(id) && matches(row, views.get(id).def, tags));
         });
         return { available: true, members: membership(rows, false) };
       }

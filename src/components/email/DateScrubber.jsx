@@ -401,6 +401,7 @@ export const DateScrubber = memo(function DateScrubber({ scrollRef, virtualizer,
   const railVisible = scrolling || near || hover !== null || dragging || !!loading;
   // Scrolling only shows the rail; it takes clicks once the pointer is at the
   // edge or on it, so a click on a row just after a scroll still hits the row.
+  // A finger never comes near first: under one the rail always takes the touch, in its own gutter.
   const railLive = near || hover !== null || dragging || !!loading;
   const pillVisible = pillOn || dragging || !!loading;
   const parts = pillSeg && pillSeg.kind !== 'older'
@@ -441,7 +442,7 @@ export const DateScrubber = memo(function DateScrubber({ scrollRef, virtualizer,
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp} onPointerLeave={onPointerLeave} onKeyDown={onKeyDown}
         className={`absolute touch-none select-none rounded-full bg-transparent outline-none transition-opacity duration-200 focus-visible:ring-2 focus-visible:ring-mail-accent ${railVisible ? 'opacity-100' : 'opacity-50 focus-visible:opacity-100'} ${railLive
-          ? 'pointer-events-auto' : 'pointer-events-none focus-visible:pointer-events-auto'}`}
+          ? 'pointer-events-auto' : 'pointer-events-none focus-visible:pointer-events-auto [@media(pointer:coarse)]:pointer-events-auto'}`}
         style={{ top: MONTH_HEADER_H + 6, bottom: 6, left: 0, width: RAIL_W }}>
         <div className="absolute inset-y-0 left-[35px] w-px bg-mail-border" />
         {tail && (

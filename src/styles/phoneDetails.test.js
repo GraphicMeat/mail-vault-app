@@ -49,3 +49,10 @@ it('gives a long list count a second line, in a header no higher for it', () => 
   // A plain phone has the width: its header stays as it was.
   expect(read('preview/phone.css')).not.toContain('email-list-count');
 });
+
+it('draws the list header\'s buttons on a foldable as the folders button beside them', () => {
+  const fold = readFileSync('src/styles/fold.css', 'utf8');
+  expect(fold).toMatch(/:root\[data-fold\]\[data-shell=mobile\] :is\([^{]*\[data-fold-slot=lead-bar\] \.desk-list-tools button:not\(\.is-active, \[aria-pressed=true\]\)[^{]*\) \{[^}]*background: var\(--fold-glass\);[^}]*box-shadow: var\(--fold-glass-edge\);/);
+  // One that is on keeps its accent, in the same circle and with the icon as large.
+  expect(fold).toMatch(/\[data-fold-slot=lead-bar\] \.desk-list-tools :is\(\.desk-icon, \.mail-toolbar-button\) \{\s*width: 44px;\s*height: 44px;\s*border-radius: 50%;\s*& svg \{ width: var\(--nav-button-symbol\);/);
+});

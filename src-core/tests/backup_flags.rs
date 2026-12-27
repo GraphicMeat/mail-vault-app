@@ -68,6 +68,7 @@ async fn run_with(
         watch: Default::default(),
         skip_folders: 0,
         mailbox_concurrency: 1,
+        message_concurrency: 5,
         archive_ctx: Arc::new(ArchiveCtx {
             root: root.path().to_path_buf(),
             pool: Arc::new(pool()),
@@ -114,7 +115,7 @@ async fn flags_go_in_batches_and_each_batch_is_progress() {
     let held = FLAG_BATCH + 1;
     let (calls, pulses, _) = run(held as u32, held, false).await;
     assert_eq!(calls.iter().map(|c| c.0).collect::<Vec<_>>(), vec![FLAG_BATCH, 1]);
-    assert_eq!(pulses, 1 + held.div_ceil(CUSTODY_PAGE) + 2, "the listing, each page compared, each batch written");
+    assert_eq!(pulses, 1 + held.div_ceil(CUSTODY_PAGE) + 2 + held, "the listing, each page compared, each batch written, each size looked at");
 }
 
 #[tokio::test(flavor = "multi_thread")]

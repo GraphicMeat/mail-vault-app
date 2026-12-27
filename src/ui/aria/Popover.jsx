@@ -6,7 +6,8 @@ import { registerPopoverLayer } from '../../hooks/useDialogA11y';
 // dialog's capture listener closes Settings together with the dropdown.
 function Layer({ state }) {
   useEffect(
-    () => (state ? registerPopoverLayer(() => state.close(), { handlesTab: true }) : undefined),
+    // A closing popover can stay mounted: it must not take the Escape of a dialog opened over it.
+    () => (state?.isOpen ? registerPopoverLayer(() => state.close(), { handlesTab: true }) : undefined),
     [state],
   );
   return null;

@@ -90,6 +90,22 @@ export async function backupWithSnapshot({ rpc, backend, saved }, params, state)
     previewArchivedOnly: (schedule?.scope || settings.backupScope) !== 'all',
     previewFolders: schedule?.folders,
   });
+  // The demo finishes a queued backup synchronously. Mirror the daemon's
+  // pause state for the account card, including a successful retry.
+  if (response.status === 'limit_reached' || response.status === 'queued') {
+    const { useSettingsStore } = await import('../../src/stores/settingsStore');
+    const paused = response.status === 'limit_reached';
+    useSettingsStore.setState(({ backupState }) => ({
+      backupState: {
+        ...backupState,
+        [accountId]: {
+          ...backupState[accountId],
+          lastStatus: paused ? 'limit' : 'success',
+          lastError: paused ? response.message : null,
+        },
+      },
+    }));
+  }
   if (response.status !== 'queued') return response;
   if (settings.snapshotAutoEnabled === false) return response;
   const prior = state.lastSnapshot?.[accountId];
