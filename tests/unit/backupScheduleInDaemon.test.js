@@ -188,9 +188,10 @@ it('reobserves coherently when an old generation query finishes after remount', 
 it('projects only the current execution progress, including missing-message detail', async () => {
   const dispose=scheduler.observe({present:false});await flush();
   emit('backup-schedule-changed',{...host.view,revision:2,active:{accountId:'one',runId:'run-b',executionId:'exec-b',stage:'running'}});
-  emit('backup-progress',{account_id:'one',runId:'run-b',executionId:'exec-b',active:true,folder:'CURRENT',total_folders:10,completed_folders:4,completed_emails:40,missing_in_folder:2});
+  emit('backup-progress',{account_id:'one',runId:'run-b',executionId:'exec-b',active:true,folder:'CURRENT',total_folders:10,completed_folders:4,completed_emails:40,missing_in_folder:2,done_folders:6,open_folders:[{folder:'CURRENT',saved:1,to_save:2}],coverage:{emails:9,vault:7,copied:5,complete:false}});
   const projected={...store.activeBackup};
   emit('backup-progress',{account_id:'one',runId:'run-a',executionId:'exec-a',active:true,folder:'STALE',completed_emails:1});
   emit('backup-progress',{account_id:'one',runId:'run-a',executionId:'exec-a',active:false});await flush();
-  expect(store.activeBackup).toEqual(projected);expect(projected.folder).toBe('CURRENT');expect(projected.missingInFolder).toBe(2);dispose();
+  expect(store.activeBackup).toEqual(projected);expect(projected.folder).toBe('CURRENT');expect(projected.missingInFolder).toBe(2);
+  expect(projected).toMatchObject({doneFolders:6,openFolders:[{folder:'CURRENT'}],coverage:{vault:7,copied:5}});dispose();
 });

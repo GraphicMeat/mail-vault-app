@@ -69,7 +69,8 @@ const activeRun = (over = {}) => ({
   ...over,
 });
 
-const button = () => screen.getByTestId('backup-now-button');
+const button = () => screen.queryByTestId('backup-now-button');
+const verdict = () => screen.getByTestId('backup-verdict').dataset.verdict;
 const progress = () => screen.queryByTestId('backup-card-progress');
 
 function renderCard() {
@@ -110,24 +111,24 @@ describe('BackupAccountCard - the run the store knows about', () => {
     renderCard();
 
     const bar = screen.getByTestId('backup-card-bar');
+    expect(verdict()).toBe('now');
     expect(progress()).not.toBe(null);
     expect(progress().contains(bar)).toBe(true);
     expect(bar.className).toContain('animate-pulse');
     expect(bar.style.width).toBe('');
-    expect(button().textContent).toContain('Backing up...');
-    expect(button().disabled).toBe(true);
+    expect(button()).toBe(null);
   });
 
   it('measures the bar once the totals arrive', () => {
     useBackupStore.setState({
-      activeBackup: activeRun({ folder: 'INBOX', totalFolders: 9, completedFolders: 3, completedEmails: 120 }),
+      activeBackup: activeRun({ folder: 'INBOX', totalFolders: 9, completedFolders: 0, doneFolders: 3 }),
     });
     renderCard();
 
     const bar = screen.getByTestId('backup-card-bar');
     expect(bar.style.width).toBe('33%');
     expect(bar.className).not.toContain('animate-pulse');
-    expect(progress().textContent).toContain('(3/9');
+    expect(progress().textContent).toContain('3 of 9 folders done');
   });
 
   it('drops the progress block for the three-second Complete tail', () => {
@@ -142,7 +143,7 @@ describe('BackupAccountCard - the run the store knows about', () => {
   });
 
   it('ignores a finished progress event while the store still says the run is live', async () => {
-    useBackupStore.setState({ activeBackup: activeRun({ folder: 'Archive', totalFolders: 9, completedFolders: 3 }) });
+    useBackupStore.setState({ activeBackup: activeRun({ totalFolders: 9, completedFolders: 3, openFolders: [{ folder: 'Archive', saved: 0, to_save: 0, checked: 0, to_check: 0 }] }) });
     renderCard();
 
     eventHandlers['backup-progress']?.({
@@ -154,7 +155,7 @@ describe('BackupAccountCard - the run the store knows about', () => {
 
     // A stale raw event must not repaint the facade's correlated live projection.
     await waitFor(() => expect(progress().textContent).toContain('Archive'));
-    expect(progress().textContent).toContain('(3/9');
+    expect(progress().textContent).toContain('3 of 9 folders done');
   });
 
   it('stays out of the way when the run belongs to another account', () => {
@@ -214,9 +215,9 @@ describe('BackupAccountCard - the stored size on the card', () => {
     render(<BackupAccountCard account={ACCOUNT} isPaidUser globalEnabled={globalEnabled} />);
 
     await waitFor(() => expect(screen.getByText('1395 emails')).toBeTruthy());
-    expect(screen.getByText('2 KB')).toBeTruthy();
+    expect(screen.getByText('Vault size: 2 KB')).toBeTruthy();
     expect(screen.queryByText('0 emails')).toBe(null);
-    expect(screen.queryByText('850.00 MB')).toBe(null);
+    expect(screen.queryByText(/850\.00 MB/)).toBe(null);
   });
 
   it('reads the vault again when a run ends', async () => {
@@ -228,7 +229,7 @@ describe('BackupAccountCard - the stored size on the card', () => {
     act(() => { useSettingsStore.setState({ backupState: { [ACCOUNT.id]: { lastStatus: 'success', lastBackupTime: Date.now() } } }); });
 
     await waitFor(() => expect(screen.getByText('3 emails')).toBeTruthy());
-    expect(screen.getByText('4 KB')).toBeTruthy();
+    expect(screen.getByText('Vault size: 4 KB')).toBeTruthy();
   });
 });
 
@@ -274,14 +275,14 @@ describe('BackupAccountCard - why the last run did not finish', () => {
   });
 
   it.each([false, true])('shows the verified count (global schedule: %s)', globalEnabled => {
-    useBackupStore.setState({ activeBackup: { active: true, done: false, accountId: ACCOUNT.id, folder: 'INBOX', checkedInFolder: 1200, toCheckInFolder: 5000 } });
+    useBackupStore.setState({ activeBackup: { active: true, done: false, accountId: ACCOUNT.id, openFolders: [{ folder: 'INBOX', saved: 0, to_save: 0, checked: 1200, to_check: 5000 }] } });
     render(<BackupAccountCard account={ACCOUNT} isPaidUser globalEnabled={globalEnabled} />);
     expect(screen.getByTestId('backup-card-progress').textContent).toContain('Verifying 1,200 of 5,000 emails');
   });
 });
 
 // Phase 5 (D7): "not yet in your vault" is for every user, so it sits outside
-// the Premium blur, once per card, in all three layouts.
+// the Premium blur, once per card. With Premium the card's own lanes say it.
 describe('BackupAccountCard - the not-in-vault row', () => {
   const stubs = () => [...document.querySelectorAll('[data-testid="vault-gap-row-stub"]')];
 
@@ -296,22 +297,21 @@ describe('BackupAccountCard - the not-in-vault row', () => {
   it.each([
     ['with its own schedule', false],
     ['under the global schedule', true],
-  ])('shows it once for a Premium user %s', (_, globalEnabled) => {
+  ])('leaves it out for a Premium user %s: the lanes say it', (_, globalEnabled) => {
     render(<BackupAccountCard account={ACCOUNT} isPaidUser globalEnabled={globalEnabled} />);
-    expect(stubs()).toHaveLength(1);
-    expect(stubs()[0].dataset.accountId).toBe(ACCOUNT.id);
+    expect(stubs()).toHaveLength(0);
   });
 });
 
 describe('BackupAccountCard exact execution projection', () => {
   it('ignores an old nonterminal frame after another execution starts', async () => {
-    useBackupStore.setState({activeBackup:activeRun({runId:'run-b',executionId:'exec-b',folder:'CURRENT',totalFolders:10,completedFolders:4,completedEmails:40})});
+    useBackupStore.setState({activeBackup:activeRun({runId:'run-b',executionId:'exec-b',openFolders:[{folder:'CURRENT',saved:1,to_save:5}],totalFolders:10,completedFolders:4,completedEmails:40})});
     renderCard(); await waitFor(()=>expect(typeof eventHandlers['archive-progress']).toBe('function'));
     await act(async()=>{eventHandlers['backup-progress']?.({payload:{account_id:ACCOUNT.id,runId:'run-a',executionId:'exec-a',active:true,folder:'STALE',total_folders:10,completed_folders:1,completed_emails:1}});});
     expect(progress().textContent).toContain('CURRENT');expect(progress().textContent).not.toContain('STALE');
   });
   it('ignores an old terminal frame without clearing the current execution display', async () => {
-    useBackupStore.setState({activeBackup:activeRun({runId:'run-b',executionId:'exec-b',folder:'CURRENT',totalFolders:10,completedFolders:4,completedEmails:40})});
+    useBackupStore.setState({activeBackup:activeRun({runId:'run-b',executionId:'exec-b',openFolders:[{folder:'CURRENT',saved:1,to_save:5}],totalFolders:10,completedFolders:4,completedEmails:40})});
     renderCard();await waitFor(()=>expect(typeof eventHandlers['archive-progress']).toBe('function'));
     await act(async()=>{eventHandlers['archive-progress']({payload:{operation:'backup',accountId:ACCOUNT.id,active:true,slowDriveMs:4500,total:10,completed:4}});});
     expect(screen.getByText(/Backup drive is slow/)).toBeTruthy();
@@ -361,4 +361,84 @@ it('offers no folder choice and asks the shell for no folder list', () => {
     renderCard();
     expect(invoke.mock.calls.map(([command]) => command)).not.toContain('list_mailboxes');
   } finally { delete window.__TAURI__; }
+});
+
+// 2026-12-27, a customer: green "every copy is in your vault" beside brown "151
+// emails failed to copy to external backup". "Which is it?" One line decides,
+// and each place has its own count.
+describe('BackupAccountCard - one verdict, two places', () => {
+  const FULL = { emails: 48210, vault: 48210, copied: 48210, complete: true };
+  const show = (coverage, state = { lastStatus: 'success', lastBackupTime: 1 }, more = {}) => {
+    useSettingsStore.setState({ backupState: { [ACCOUNT.id]: state }, externalBackupLocation: { status: 'ready', displayPath: '/drive/MailVault' } });
+    useBackupStore.setState({ nativeStatus: { coverage: { [ACCOUNT.id]: coverage }, ...more } });
+    return render(<BackupAccountCard account={ACCOUNT} isPaidUser globalEnabled />);
+  };
+  const lane = where => screen.getByTestId(`backup-lane-${where}`).textContent;
+
+  it('is green only when both places hold every email', () => {
+    show(FULL);
+    expect(screen.getByText('Everything is backed up').className).toContain('text-mail-success');
+    expect(lane('vault')).toContain('48,210 of 48,210All emails');
+    expect(lane('folder')).toContain('/drive/MailVault');
+    expect(screen.queryByTestId('backup-missing')).toBe(null);
+  });
+
+  it('counts the missing copies, says why, and lists them on request', async () => {
+    show({ ...FULL, copied: 48059, why: 'errors.backupFolderSilent' }, { lastStatus: 'degraded', lastError: '151 emails failed to copy to external backup' });
+    expect(screen.getByTestId('backup-verdict').textContent).toBe('151 emails are missing from your backup folder');
+    expect(screen.queryByText(/failed to copy to external backup/)).toBe(null);
+    expect(screen.queryByText('Everything is backed up')).toBe(null);
+    expect(lane('folder')).toContain('48,059 of 48,210151 missing.');
+    expect(screen.getByTestId('backup-missing').textContent).toContain('The backup folder stopped answering. The next backup copies them again.');
+    expect(button().textContent).toBe('Copy them now');
+
+    sendMock.mockResolvedValue({ count: 151, emails: [{ mailbox: 'INBOX', uid: 7, subject: 'Invoice', from: { name: 'Shop', address: 'shop@mock.test' }, date: null }] });
+    await act(async () => { screen.getByTestId('backup-missing-show').click(); });
+    expect(sendMock).toHaveBeenCalledWith('backup.uncopied', { accountId: ACCOUNT.id });
+    expect(screen.getByTestId('backup-missing-list').textContent).toBe('InvoiceShop · INBOXAnd 150 more');
+  });
+
+  it('never calls a partly counted account backed up, and gives no total for it', () => {
+    show({ emails: 900, vault: 900, copied: 900, complete: false });
+    expect(verdict()).toBe('unfinished');
+    expect(lane('vault')).toContain('900 emails');
+    expect(lane('vault')).not.toContain(' of ');
+  });
+
+  it('says a run that lost the backup folder is incomplete, whatever the counts', () => {
+    show(FULL, { lastStatus: 'degraded', lastError: 'errors.backupDriveStuck' });
+    expect(verdict()).toBe('incomplete');
+    expect(screen.getByText(/The backup folder did not answer in time/)).toBeTruthy();
+  });
+
+  it('tells a new backup folder from none at all', () => {
+    show({ emails: 5, vault: 5, copied: null, complete: true });
+    expect(verdict()).toBe('nextFills');
+    act(() => useSettingsStore.setState({ externalBackupLocation: null }));
+    expect(verdict()).toBe('thisComputer');
+    expect(lane('folder')).toContain('Add a backup folder on another drive');
+  });
+
+  it('shows the counts and every open folder of the run itself', () => {
+    show(FULL);
+    act(() => useBackupStore.setState({ activeBackup: activeRun({
+      totalFolders: 23, completedFolders: 0, doneFolders: 7, coverage: { emails: 100, vault: 80, copied: 70, complete: true },
+      openFolders: [{ folder: 'INBOX', saved: 210, to_save: 400, checked: 0, to_check: 0 }, { folder: 'Work', saved: 0, to_save: 0, checked: 0, to_check: 0 }],
+    }) }));
+    expect(lane('vault')).toContain('80 of 10020 emails still to download');
+    expect(lane('folder')).toContain('70 of 10020 follow as they download. 10 missing.');
+    expect(progress().textContent).toContain('7 of 23 folders done2 in progress, 14 waiting');
+    expect(screen.getAllByTestId('backup-open-folder').map(row => row.textContent)).toEqual(['INBOX210 of 400 emails', 'WorkListing emails']);
+  });
+
+  it('says when an overdue run starts, not when it was due', () => {
+    show(FULL, undefined, { nextEligibleTimes: { [ACCOUNT.id]: Date.now() - 60_000 } });
+    expect(screen.getByText(/Next: due now, starts when you have not used the app for 3 minutes/)).toBeTruthy();
+  });
+
+  it('names the account it waits for', () => {
+    show(FULL);
+    act(() => useBackupStore.setState({ queue: [ACCOUNT.id], activeBackup: activeRun({ accountId: OTHER, accountEmail: 'vader@mock.test' }) }));
+    expect(screen.getByTestId('backup-verdict').textContent).toBe('Waiting for its turn · Starts after vader@mock.test');
+  });
 });

@@ -111,7 +111,7 @@ function BackupIndicator({ onOpenBackup }) {
 
   const isDone = activeBackup.done;
   const percent = activeBackup.totalFolders > 0
-    ? Math.round((activeBackup.completedFolders / activeBackup.totalFolders) * 100)
+    ? Math.round(((activeBackup.doneFolders ?? activeBackup.completedFolders) / activeBackup.totalFolders) * 100)
     : 0;
 
   return (

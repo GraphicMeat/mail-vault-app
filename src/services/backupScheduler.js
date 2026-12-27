@@ -186,6 +186,7 @@ function progress(payload) {
   useBackupStore.getState().setActiveBackup({ ...old, folder: payload.folder, totalFolders: payload.total_folders,
     completedFolders: payload.completed_folders, completedEmails: payload.completed_emails, missingInFolder: payload.missing_in_folder,
     checkedInFolder: payload.checked_in_folder || 0, toCheckInFolder: payload.to_check_in_folder || 0,
+    doneFolders: payload.done_folders, openFolders: payload.open_folders, coverage: payload.coverage || old.coverage,
     // A terminal progress frame is display data, never a completion receipt.
     active: true, done: false,
   });

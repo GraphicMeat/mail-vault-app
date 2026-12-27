@@ -1792,19 +1792,19 @@ describe('MailVault marketing screenshots', function () {
 
     await step('backup-now-done', async () => {
       // "Done!" stays for two seconds after a success (BackupAccountCard);
-      // after that the card still says the last backup was just now.
+      // after that the card's verdict says where everything is.
       // Standalone unless backup-now-progress already started the run.
       if (ONLY.length && !ONLY.includes('backup-now-progress')) await startManualBackup();
       let last = '';
       await browser.waitUntil(async () => {
-        const r = await browser.execute((done, justNow) => {
+        const r = await browser.execute((done) => {
           const card = document.querySelector('[data-testid="backup-account-card"]');
           const btn = card?.querySelector('[data-testid="backup-now-button"]');
           const text = (btn?.textContent || '').trim();
           const idle = !!btn && !btn.disabled && !card.querySelector('[data-testid="backup-card-progress"]');
-          return { ok: text.includes(done) || (idle && (card.innerText || '').includes(justNow)),
+          return { ok: text.includes(done) || (idle && ['safe', 'thisComputer'].includes(card.querySelector('[data-testid="backup-verdict"]')?.dataset.verdict)),
             text, card: (card?.innerText || '').replace(/\s+/g, ' ').slice(-300) };
-        }, L('settings.backup.account.done'), L('settings.billing.justNow'));
+        }, L('settings.backup.account.done'));
         last = `button="${r.text}" card="${r.card}"`;
         return r.ok;
       }, { timeout: 120000, interval: 150 }).catch(() => { throw new Error(`manual backup never reported Done; ${last}`); });

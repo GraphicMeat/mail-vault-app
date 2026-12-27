@@ -51,7 +51,7 @@
 //! through as already-known strings; `get_backup_status` only sets them when
 //! given.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -67,7 +67,11 @@ use crate::transfer_limits::BackgroundLimit;
 use crate::vault_flags::{Applied, FlagChange};
 use crate::vault_registry::VaultRegistry;
 
+mod coverage;
 mod folder;
+
+pub use coverage::{coverage_of, uncopied_emails, CoverageTotals};
+use coverage::{why_not_copied, Coverage, FolderCopies};
 
 // ── Event payload ────────────────────────────────────────────────────────────
 //
@@ -135,6 +139,26 @@ pub struct BackupProgress {
     /// account again after it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resume_after_ms: Option<u64>,
+    /// Folders that ended, in any order. `completed_folders` is a checkpoint:
+    /// it stops at the first folder still open.
+    #[serde(default)]
+    pub done_folders: usize,
+    /// Every folder being backed up right now.
+    #[serde(default)]
+    pub open_folders: Vec<FolderProgress>,
+    /// Where the account's emails are so far.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coverage: Option<CoverageTotals>,
+}
+
+/// One folder of `BackupProgress::open_folders`.
+#[derive(Clone, Serialize, Debug, PartialEq)]
+pub struct FolderProgress {
+    pub folder: String,
+    pub saved: usize,
+    pub to_save: usize,
+    pub checked: usize,
+    pub to_check: usize,
 }
 
 /// `BackupProgress::stop_reason` of a run that stopped at the user's daily
@@ -203,6 +227,10 @@ pub struct BackupResult {
     pub external_copy_failed_count: usize,
 }
 
+fn not_copied_message(count: usize) -> String {
+    format!("{count} emails failed to copy to external backup")
+}
+
 fn default_true() -> bool {
     true
 }
@@ -251,7 +279,7 @@ fn terminal_backup_progress(
         success: !cancelled,
         external_copy_ok: total_ext_failures == 0,
         external_copy_error: if total_ext_failures > 0 {
-            Some(format!("{} emails failed to copy to external backup", total_ext_failures))
+            Some(not_copied_message(total_ext_failures))
         } else {
             None
         },
@@ -259,6 +287,9 @@ fn terminal_backup_progress(
         stop_reason: None,
         limit_bytes: None,
         resume_after_ms: None,
+        done_folders: 0,
+        open_folders: Vec::new(),
+        coverage: None,
     }
 }
 
@@ -298,6 +329,9 @@ impl RunCounters {
             stop_reason: None,
             limit_bytes: None,
             resume_after_ms: None,
+            done_folders: 0,
+            open_folders: Vec::new(),
+            coverage: None,
         }
     }
 
@@ -314,7 +348,7 @@ impl RunCounters {
             completed_folders,
             external_copy_ok: self.ext_failures == 0,
             external_copy_error: if self.ext_failures > 0 {
-                Some(format!("{} emails failed to copy to external backup", self.ext_failures))
+                Some(not_copied_message(self.ext_failures))
             } else {
                 None
             },
@@ -417,11 +451,13 @@ pub struct RunWatch {
 #[derive(Debug, Default)]
 struct Reach {
     done: Option<BackupProgress>,
-    open: std::collections::HashMap<String, OpenFolder>,
+    open: std::collections::BTreeMap<String, OpenFolder>,
     counted: Option<std::time::Instant>,
+    ended: usize,
+    coverage: Coverage,
 }
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 struct OpenFolder {
     /// Messages to download, and how many of them are saved.
     missing: usize,
@@ -429,6 +465,23 @@ struct OpenFolder {
     /// Vault copies verified against the backup folder, of how many.
     checked: usize,
     to_check: usize,
+    /// Vault copies when the folder's download began.
+    held: Option<usize>,
+    /// `missing` is the server's word.
+    listed: bool,
+    /// Vault copies the backup folder lacks.
+    uncopied: BTreeSet<u32>,
+}
+
+impl OpenFolder {
+    /// The folder as it is now. `before`: as the last run left it.
+    fn copies(&self, before: Option<&FolderCopies>) -> Option<FolderCopies> {
+        let Some(held) = self.held else { return before.cloned() };
+        let left = if self.listed { self.missing.saturating_sub(self.saved) } else { before?.left };
+        // A damaged copy saved again adds none.
+        let added = if self.listed { self.saved.min(self.missing) } else { 0 };
+        Some(FolderCopies { vault: held + added, left, uncopied: self.uncopied.clone() })
+    }
 }
 
 impl Reach {
@@ -439,13 +492,37 @@ impl Reach {
         frame.completed_emails += saved;
         frame.total_emails += saved;
         if let Some(folder) = folder {
-            let open = self.open.get(folder).copied().unwrap_or_default();
+            let open = self.open.get(folder).cloned().unwrap_or_default();
             frame.folder = folder.to_string();
             frame.missing_in_folder = open.missing.saturating_sub(open.saved);
             frame.checked_in_folder = open.checked;
             frame.to_check_in_folder = open.to_check;
         }
+        frame.done_folders = self.ended;
+        frame.open_folders = self
+            .open
+            .iter()
+            .map(|(folder, open)| FolderProgress {
+                folder: folder.clone(),
+                saved: open.saved,
+                to_save: open.missing,
+                checked: open.checked,
+                to_check: open.to_check,
+            })
+            .collect();
+        frame.coverage = Some(self.now().totals());
         Some(frame)
+    }
+
+    /// The coverage with the open folders as they are now.
+    fn now(&self) -> Coverage {
+        let mut now = self.coverage.clone();
+        for (folder, open) in &self.open {
+            if let Some(copies) = open.copies(self.coverage.folders.get(folder)) {
+                now.folders.insert(folder.clone(), copies);
+            }
+        }
+        now
     }
 }
 
@@ -462,11 +539,13 @@ pub(crate) struct Steps<'a> {
     stop: &'a dyn Fn() -> bool,
     /// Files compared so far, of how many.
     checked: &'a dyn Fn(usize, usize),
+    /// A vault copy the backup folder still lacks, and why (empty: not tried).
+    uncopied: &'a dyn Fn(u32, &str),
 }
 
 impl Steps<'_> {
     /// For a caller nobody watches.
-    const UNWATCHED: Steps<'static> = Steps { step: &|| {}, stop: &|| false, checked: &|_, _| {} };
+    const UNWATCHED: Steps<'static> = Steps { step: &|| {}, stop: &|| false, checked: &|_, _| {}, uncopied: &|_, _| {} };
 }
 
 impl BackupRunContext {
@@ -502,6 +581,7 @@ impl BackupRunContext {
                     },
                     stop: &|| left.load(Ordering::SeqCst) || cancel.load(Ordering::SeqCst),
                     checked: &|_, _| {},
+                    uncopied: &|_, _| {},
                 })
             })
         };
@@ -525,9 +605,18 @@ impl BackupRunContext {
     fn watched(mut self) -> Self {
         let (send, watch) = (Arc::clone(&self.on_progress), Arc::clone(&self.watch));
         self.on_progress = Arc::new(move |mut frame: BackupProgress| {
-            if !frame.active && watch.stuck.load(Ordering::SeqCst) {
-                frame.external_copy_ok = false;
-                frame.external_copy_error = Some(DRIVE_STUCK.to_string());
+            if !frame.active {
+                let now = watch.reach.lock().unwrap_or_else(|e| e.into_inner()).now();
+                if now.uncopied() > 0 {
+                    frame.external_copy_ok = false;
+                    frame.external_copy_failed_count = now.uncopied();
+                    frame.external_copy_error = Some(not_copied_message(now.uncopied()));
+                }
+                if watch.stuck.load(Ordering::SeqCst) {
+                    frame.external_copy_ok = false;
+                    frame.external_copy_error = Some(DRIVE_STUCK.to_string());
+                }
+                frame.coverage = (!now.folders.is_empty()).then(|| now.totals());
             }
             send(frame)
         });
@@ -535,17 +624,25 @@ impl BackupRunContext {
     }
 
     /// The account's folders are listed: what the first frames count from.
-    fn folders_known(&self, total: usize) {
+    fn folders_known<'a>(&self, folders: impl Iterator<Item = &'a str>) {
+        let names: HashSet<&str> = folders.collect();
+        let total = names.len();
         let frame = RunCounters::default().folder_progress(&self.account_id, String::new(), total, self.skip_folders.min(total));
         let mut reach = self.watch.reach.lock().unwrap_or_else(|e| e.into_inner());
         reach.open.clear();
+        reach.coverage.folders.retain(|name, _| names.contains(name.as_str()));
+        reach.coverage.of_folders = total;
+        reach.ended = frame.completed_folders;
         reach.done = Some(frame);
     }
 
     /// `frame`'s folder ended. The folders beside it are still counted.
     fn folder_done(&self, frame: BackupProgress) {
         let mut reach = self.watch.reach.lock().unwrap_or_else(|e| e.into_inner());
-        reach.open.remove(&frame.folder);
+        if let Some(copies) = reach.open.remove(&frame.folder).and_then(|open| open.copies(reach.coverage.folders.get(&frame.folder))) {
+            reach.coverage.folders.insert(frame.folder.clone(), copies);
+        }
+        reach.ended += 1;
         reach.done = Some(frame);
         if let Some(frame) = reach.frame(None) {
             (self.on_progress)(frame);
@@ -561,7 +658,63 @@ impl BackupRunContext {
 
     /// `folder` has `missing` messages to save, those it saved included.
     fn to_download(&self, folder: &str, missing: usize) {
-        self.report(folder, |open| (open.missing, open.checked, open.to_check) = (missing, 0, 0), false);
+        self.report(folder, |open| (open.missing, open.checked, open.to_check, open.listed) = (missing, 0, 0, true), false);
+    }
+
+    /// The vault holds `held` of `folder`'s emails, and the backup folder
+    /// lacks `uncopied` of those (`None`: it did not answer).
+    fn compared(&self, folder: &str, held: usize, uncopied: Option<BTreeSet<u32>>) {
+        let mut reach = self.reach();
+        let before = reach.coverage.folders.get(folder).map(|f| f.uncopied.clone()).unwrap_or_default();
+        let open = reach.open.entry(folder.to_string()).or_default();
+        open.held = Some(held);
+        open.uncopied = uncopied.unwrap_or(before);
+    }
+
+    /// `uid` was saved in the vault but not in the backup folder.
+    fn not_copied(&self, folder: &str, uid: u32, why: &str) {
+        let mut reach = self.reach();
+        reach.coverage.why = Some(why_not_copied(why).to_string());
+        reach.open.entry(folder.to_string()).or_default().uncopied.insert(uid);
+    }
+
+    fn reach(&self) -> std::sync::MutexGuard<'_, Reach> {
+        self.watch.reach.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Takes up the numbers the account's last run left.
+    async fn recall(&self) {
+        let (root, id, mirror) = (self.archive_ctx.root.clone(), self.account_id.clone(), self.mirror_root.clone());
+        if let Ok(kept) = tokio::task::spawn_blocking(move || Coverage::load(&root, &id, mirror.as_deref())).await {
+            self.reach().coverage = kept;
+        }
+    }
+
+    /// The run's last frame, sent once its numbers are kept: the app reads them on it.
+    async fn end(&self, terminal: BackupProgress) {
+        let now = self.reach().now();
+        if !now.folders.is_empty() {
+            let (gate, root, id) = (Arc::clone(&self.archive_ctx.gate), self.archive_ctx.root.clone(), self.account_id.clone());
+            let kept = tokio::task::spawn_blocking(move || gate(&mut || now.save(&root, &id))).await;
+            if let Err(e) = kept.map_err(|e| e.to_string()).and_then(|r| r) {
+                warn!("backup: the account's numbers were not kept: {e}");
+            }
+        }
+        (self.on_progress)(terminal);
+    }
+
+    /// Puts what the backup folder lacks on the run's result.
+    fn settle(&self, result: Result<BackupResult, String>) -> Result<BackupResult, String> {
+        let uncopied = self.reach().now().uncopied();
+        let mut result = with_drive_verdict(&self.watch, result)?;
+        if uncopied > 0 {
+            result.external_copy_ok = false;
+            result.external_copy_failed_count = uncopied;
+            if !self.drive_stuck() {
+                result.external_copy_error = Some(not_copied_message(uncopied));
+            }
+        }
+        Ok(result)
     }
 
     /// `folder` has saved more messages: `count` of what it had saved before.
@@ -636,8 +789,8 @@ pub async fn run_imap_account(ctx: BackupRunContext) -> Result<BackupResult, Str
 
     // Every IMAP connection this run opens shows as "backup" on Network
     // Activity (the folder workers below are spawned: scoped again there).
-    let watch = Arc::clone(&ctx.watch);
-    with_drive_verdict(&watch, net_activity::with_purpose("backup", run_imap_backup_inner(ctx, start)).await)
+    let done = net_activity::with_purpose("backup", run_imap_backup_inner(ctx.clone(), start)).await;
+    ctx.settle(done)
 }
 
 async fn run_imap_backup_inner(
@@ -662,7 +815,7 @@ async fn run_imap_backup_inner(
                 "backup: {}: daily download limit already spent, not starting",
                 account.email
             );
-            (ctx.on_progress)(stopped_at_limit(
+            ctx.end(stopped_at_limit(
                 terminal_backup_progress(
                     account_id,
                     true,
@@ -674,7 +827,7 @@ async fn run_imap_backup_inner(
                     None,
                 ),
                 limit,
-            ));
+            )).await;
             return Ok(RunCounters::default().into_result(start.elapsed().as_secs_f64(), true, None, ctx.skip_folders));
         }
     }
@@ -694,7 +847,7 @@ async fn run_imap_backup_inner(
                 info!("backup: {}: the provider's download limit is still on: {}", account.email, e);
                 let why = Some(PROVIDER_LIMIT.to_string());
                 let skipped = ctx.skip_folders;
-                (ctx.on_progress)(stopped_by_provider(terminal_backup_progress(account_id, true, skipped, skipped, 0, 0, 0, why.clone())));
+                ctx.end(stopped_by_provider(terminal_backup_progress(account_id, true, skipped, skipped, 0, 0, 0, why.clone()))).await;
                 return Ok(RunCounters::default().into_result(start.elapsed().as_secs_f64(), true, why, skipped));
             }
             Err(e) => return Err(e),
@@ -719,7 +872,7 @@ async fn run_imap_backup_inner(
     selectable.sort_by_key(|m| imap::abd_cmds::has_attr(&m.flags, "All"));
 
     let total_folders = selectable.len();
-    ctx.folders_known(total_folders);
+    ctx.folders_known(selectable.iter().map(|m| m.path.as_str()));
     let mut completed_folders = ctx.skip_folders.min(total_folders);
     let mut total_backed_up = 0usize;
     let mut total_errors = 0usize;
@@ -839,7 +992,7 @@ async fn run_imap_backup_inner(
         terminal = stopped_by_provider(terminal);
     }
     let cancelled = cancelled || stopped_by_limit || bandwidth_limited;
-    (ctx.on_progress)(terminal);
+    ctx.end(terminal).await;
 
     let duration = start.elapsed().as_secs_f64();
     info!(
@@ -996,8 +1149,8 @@ pub async fn run_graph_account(ctx: BackupRunContext) -> Result<BackupResult, St
     }
     backup_prelude(&ctx, true).await?;
 
-    let watch = Arc::clone(&ctx.watch);
-    with_drive_verdict(&watch, run_graph_backup_inner(ctx, start).await)
+    let done = run_graph_backup_inner(ctx.clone(), start).await;
+    ctx.settle(done)
 }
 
 async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant) -> Result<BackupResult, String> {
@@ -1019,7 +1172,7 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
         return run_graph_backup_parallel(ctx, start, folders).await;
     }
     let total_folders = folders.len();
-    ctx.folders_known(total_folders);
+    ctx.folders_known(folders.iter().map(|f| f.storage_key.as_str()));
     let mut completed_folders = 0usize;
     let mut total_backed_up = 0usize;
     let mut total_errors = 0usize;
@@ -1123,6 +1276,9 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
             .map_err(|e| format!("folder listing panicked: {}", e))?
         };
 
+        if listed.is_empty() && !ctx.cancel.load(Ordering::Relaxed) {
+            ctx.to_download(&mailbox_path, 0);
+        }
         if !listed.is_empty() && !ctx.cancel.load(Ordering::Relaxed) {
             let entries: Vec<(String, Option<String>)> =
                 listed.iter().map(|m| (m.id.clone(), m.internet_message_id.clone())).collect();
@@ -1164,6 +1320,7 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
                     refused.get_or_insert((folder_idx, format!("{} was not backed up: {}", mailbox_path, e)));
                 }
                 Ok(plan) => {
+                    ctx.to_download(&mailbox_path, plan.len());
                     for (idx, uid) in plan {
                         if ctx.cancel.load(Ordering::Relaxed) {
                             break;
@@ -1227,6 +1384,7 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
                                     }
                                     Some(Err(e)) => {
                                         warn!("backup(graph): {}", e);
+                                        ctx.not_copied(&mailbox_path, uid, &e);
                                         total_ext_failures += 1;
                                     }
                                     None => {}
@@ -1296,7 +1454,7 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
         .as_ref()
         .map(|(_, why)| why.clone())
         .or_else(|| partial_error_message(total_errors, total_backed_up, last_message_error.as_deref()));
-    (ctx.on_progress)(terminal_backup_progress(
+    ctx.end(terminal_backup_progress(
         account_id,
         cancelled,
         total_folders,
@@ -1305,7 +1463,7 @@ async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant
         total_errors,
         total_ext_failures,
         error_message.clone(),
-    ));
+    )).await;
 
     let duration = start.elapsed().as_secs_f64();
     info!(
@@ -1345,7 +1503,7 @@ async fn run_graph_backup_parallel(
     folders: Vec<crate::graph::GraphMailFolder>,
 ) -> Result<BackupResult, String> {
     let total_folders = folders.len();
-    ctx.folders_known(total_folders);
+    ctx.folders_known(folders.iter().map(|f| f.storage_key.as_str()));
     let skip = ctx.skip_folders.min(total_folders);
     let work = folders
         .into_iter()
@@ -1411,7 +1569,7 @@ async fn run_graph_backup_parallel(
         .as_ref()
         .map(|(_, why)| why.clone())
         .or_else(|| partial_error_message(errors, backed, last_error.as_deref()));
-    (ctx.on_progress)(terminal_backup_progress(
+    ctx.end(terminal_backup_progress(
         &ctx.account_id,
         cancelled,
         total_folders,
@@ -1420,7 +1578,7 @@ async fn run_graph_backup_parallel(
         errors,
         external_failures,
         error_message.clone(),
-    ));
+    )).await;
     let duration = start.elapsed().as_secs_f64();
     Ok(RunCounters { backed_up: backed, errors, ext_failures: external_failures }
         .into_result(duration, cancelled, error_message, checkpoint))
@@ -1465,6 +1623,9 @@ async fn backup_graph_folder(
         }).await.map_err(|e| format!("folder listing panicked: {e}"))?
     };
     let mut out = GraphFolderOutcome { index, mailbox: mailbox.clone(), completed: false, backed_up: 0, errors: 0, external_failures: 0, last_error: None, refused: None, unlisted: None };
+    if listed.is_empty() && !ctx.cancel.load(Ordering::Relaxed) {
+        ctx.to_download(&mailbox, 0);
+    }
     if !listed.is_empty() && !ctx.cancel.load(Ordering::Relaxed) {
         let entries = listed.iter().map(|m| (m.id.clone(), m.internet_message_id.clone())).collect::<Vec<_>>();
         // Graph-only: the Outlook backup listing; a JMAP mailbox's ledger is `JMAP_LEDGER_FILE`.
@@ -1480,7 +1641,7 @@ async fn backup_graph_folder(
         }).await.map_err(|e| format!("graph ledger panicked: {e}"))?;
         match plan {
             Err(e) => { out.errors += 1; out.refused = Some(format!("{} was not backed up: {}", mailbox, e)); }
-            Ok(plan) => for (message_index, uid) in plan {
+            Ok(plan) => { ctx.to_download(&mailbox, plan.len()); for (message_index, uid) in plan {
                 if ctx.cancel.load(Ordering::Relaxed) { break; }
                 let message = &listed[message_index];
                 match client.get_mime_content(&message.id).await {
@@ -1520,14 +1681,14 @@ async fn backup_graph_folder(
                         in_vault.insert(uid);
                         match mirror_write {
                             Some(Ok(())) => if let Some(ref mut mirrored) = in_mirror { mirrored.insert(uid); },
-                            Some(Err(_)) => out.external_failures += 1,
+                            Some(Err(e)) => { ctx.not_copied(&mailbox, uid, &e); out.external_failures += 1 }
                             None => {}
                         }
                         out.backed_up += 1;
                         ctx.saved(&mailbox, |n| n + 1);
                     }
                 }
-            },
+            } },
         }
     }
     out.completed = !ctx.cancel.load(Ordering::Relaxed);
@@ -1617,8 +1778,8 @@ pub async fn run_jmap_account(ctx: BackupRunContext) -> Result<BackupResult, Str
     }
     backup_prelude(&ctx, false).await?;
 
-    let watch = Arc::clone(&ctx.watch);
-    with_drive_verdict(&watch, run_jmap_backup_inner(ctx, start).await)
+    let done = run_jmap_backup_inner(ctx.clone(), start).await;
+    ctx.settle(done)
 }
 
 /// The account's JMAP session for a backup run or a status check, every
@@ -1735,7 +1896,7 @@ async fn run_jmap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
     let (folders, mailbox_ids) = crate::jmap::mailbox_map::mailbox_tree(&list);
 
     let total_folders = folders.len();
-    ctx.folders_known(total_folders);
+    ctx.folders_known(folders.iter().map(|f| f.path.as_str()));
     let mut completed_folders = 0usize;
     let mut total_backed_up = 0usize;
     let mut total_errors = 0usize;
@@ -1808,6 +1969,9 @@ async fn run_jmap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
             .map_err(|e| format!("folder listing panicked: {}", e))?
         };
 
+        if listed.is_empty() && !ctx.cancel.load(Ordering::Relaxed) {
+            ctx.to_download(&mailbox_path, 0);
+        }
         if !listed.is_empty() && !ctx.cancel.load(Ordering::Relaxed) {
             let entries: Vec<(String, Option<String>)> = listed.iter().map(|id| (id.clone(), None)).collect();
             let ledger_path = crate::graph_ledger::ledger_path(
@@ -1838,6 +2002,7 @@ async fn run_jmap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
                 }
                 Ok(mut plan) => {
                     newest_first_plan(&mut plan);
+                    ctx.to_download(&mailbox_path, plan.len());
                     let wanted: Vec<String> = plan.iter().map(|(idx, _)| listed[*idx].clone()).collect();
                     // Not read: skipped and reported as a folder that will
                     // not list is; sign-in, throttling and transport end the run.
@@ -1883,6 +2048,7 @@ async fn run_jmap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
                                     }
                                     Some(Err(e)) => {
                                         warn!("backup(jmap): {}", e);
+                                        ctx.not_copied(&mailbox_path, uid, &e);
                                         total_ext_failures += 1;
                                     }
                                     None => {}
@@ -1930,7 +2096,7 @@ async fn run_jmap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
         .as_ref()
         .map(|(_, why)| why.clone())
         .or_else(|| partial_error_message(total_errors, total_backed_up, last_message_error.as_deref()));
-    (ctx.on_progress)(terminal_backup_progress(
+    ctx.end(terminal_backup_progress(
         account_id,
         cancelled,
         total_folders,
@@ -1939,7 +2105,7 @@ async fn run_jmap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
         total_errors,
         total_ext_failures,
         error_message.clone(),
-    ));
+    )).await;
 
     let duration = start.elapsed().as_secs_f64();
     info!(
@@ -2377,7 +2543,15 @@ async fn uids_after_presync(ctx: &BackupRunContext, mailbox: &str) -> Result<Has
         let started = std::time::Instant::now();
         let synced = ctx
             .on_drive("pre-sync", move |steps| {
+                let uncopied = std::cell::RefCell::new((BTreeSet::new(), None::<String>));
                 let steps = Steps {
+                    uncopied: &|uid, why| {
+                        let mut lacks = uncopied.borrow_mut();
+                        lacks.0.insert(uid);
+                        if !why.is_empty() {
+                            lacks.1.get_or_insert_with(|| why.to_string());
+                        }
+                    },
                     checked: &|checked, total| {
                         if !run.drive_stuck() {
                             run.verifying(&name, checked, total);
@@ -2385,15 +2559,27 @@ async fn uids_after_presync(ctx: &BackupRunContext, mailbox: &str) -> Result<Has
                     },
                     ..*steps
                 };
-                vault_uids_after_presync_at(&registry, &account, &name, &cur, Some(&root), Some(&mirror), &steps)
+                let uids = vault_uids_after_presync_at(&registry, &account, &name, &cur, Some(&root), Some(&mirror), &steps);
+                (uids, uncopied.into_inner())
             })
             .await?;
         info!("backup: {}: compared with the backup folder in {:.1}s", mailbox, started.elapsed().as_secs_f64());
-        if let Some(uids) = synced {
-            return uids;
+        if let Some((uids, (uncopied, why))) = synced {
+            let uids = uids?;
+            if let Some(why) = why {
+                warn!("backup: {}: {} copies are not in the backup folder: {}", mailbox, uncopied.len(), why);
+                ctx.reach().coverage.why = Some(why_not_copied(&why).to_string());
+            }
+            ctx.compared(mailbox, uids.len(), Some(uncopied));
+            return Ok(uids);
         }
     }
-    tokio::task::spawn_blocking(move || scan_cur_uids(&cur)).await.map_err(|e| format!("folder listing panicked: {e}"))?
+    let uids = tokio::task::spawn_blocking(move || scan_cur_uids(&cur)).await.map_err(|e| format!("folder listing panicked: {e}"))??;
+    if ctx.mirror_root.is_some() {
+        ctx.reach().coverage.why = Some(why_not_copied(DRIVE_STUCK).to_string());
+    }
+    ctx.compared(mailbox, uids.len(), None);
+    Ok(uids)
 }
 
 /// `uids_after_presync`'s blocking half.
@@ -2503,7 +2689,10 @@ fn sync_locations_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path, steps
 
     // Ensure both dirs exist; if backup dir can't be created (disconnected drive), skip
     let _ = fs::create_dir_all(vault_cur_dir);
-    if crate::mirror_mutation::mutate_at(root, backup_dir, |dir| fs::create_dir_all(dir).map_err(|e| e.to_string())).is_err() {
+    if let Err(e) = crate::mirror_mutation::mutate_at(root, backup_dir, |dir| fs::create_dir_all(dir).map_err(|e| e.to_string())) {
+        for (uid, _, _) in crate::message_store::mirror_sources_in(vault_cur_dir) {
+            (steps.uncopied)(uid, &e);
+        }
         return (0, false); // Backup location not available — skip sync, backup to the vault only
     }
 
@@ -2511,7 +2700,7 @@ fn sync_locations_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path, steps
     let mut synced = copy_to_backup_at(root, vault_cur_dir, backup_dir, &mut |_| {
         (steps.step)();
         !(steps.stop)()
-    }, steps.checked);
+    }, steps.checked, steps.uncopied);
     (steps.step)();
 
     // Backup → Vault: copy backup .eml files that don't exist in the vault,
@@ -2585,8 +2774,9 @@ fn sync_locations(vault_cur_dir: &Path, backup_dir: &Path) -> (usize, bool) {
 /// whose uid the backup does not hold, keeping the Maildir name so the flag
 /// suffix travels with the message. `keep_going` is asked before each copy,
 /// with the count so far; `checked` hears how many of the vault's files are
-/// accounted for. Returns how many files were copied.
-fn copy_to_backup_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path, keep_going: &mut dyn FnMut(usize) -> bool, checked: &dyn Fn(usize, usize)) -> usize {
+/// accounted for, `uncopied` of each one the backup still lacks. Returns how
+/// many files were copied.
+fn copy_to_backup_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path, keep_going: &mut dyn FnMut(usize) -> bool, checked: &dyn Fn(usize, usize), uncopied: &dyn Fn(u32, &str)) -> usize {
     let Ok(handle) = crate::mirror_mutation::MirrorRoot::resolve(root) else { return 0 };
     let Ok(backup_dir) = handle.rebase(root, backup_dir) else { return 0 };
     let mut copied = 0;
@@ -2598,24 +2788,30 @@ fn copy_to_backup_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path, keep_
     let total = sources.len();
     checked(0, total);
     let held = crate::maildir::mirror_file_map(&backup_dir);
+    let mut going = true;
     for (done, (uid, name, path)) in sources.into_iter().enumerate() {
         if done > 0 { checked(done, total); }
         if held.contains_key(&uid) { continue; }
-        if !keep_going(copied) { break; }
+        going = going && keep_going(copied);
+        if !going { uncopied(uid, ""); continue; }
         // Recheck current UID presence inside exclusion, including flag renames.
-        let wrote = handle.mutate_versioned(&backup_dir, |_, revision| {
+        let wrote = handle.mutate_versioned(&backup_dir, |_, revision| -> Result<bool, String> {
             listing.ensure_current(&handle, &backup_dir, revision);
-            if listing.contains(uid) { return false; }
-            if std::fs::create_dir_all(&backup_dir).is_err() { return false; }
+            if listing.contains(uid) { return Ok(false); }
+            std::fs::create_dir_all(&backup_dir).map_err(|e| e.to_string())?;
             let name = if name.ends_with(".eml") { name } else { format!("{name}.eml") };
             let dst = backup_dir.join(name);
             // Whole or not at all: the next run takes a file under this uid for
             // the message, also one an app that quit had half written.
-            if std::fs::read(&path).and_then(|raw| crate::fsx::write_atomic(&dst, &raw)).is_ok() {
-                listing.files.insert(uid, dst); true
-            } else { false }
+            let raw = std::fs::read(&path).map_err(|e| e.to_string())?;
+            crate::fsx::write_atomic(&dst, &raw).map_err(|e| e.to_string())?;
+            listing.files.insert(uid, dst);
+            Ok(true)
         });
-        copied += usize::from(wrote.unwrap_or(false));
+        match wrote.and_then(|w| w) {
+            Ok(wrote) => copied += usize::from(wrote),
+            Err(e) => uncopied(uid, &e),
+        }
     }
     copied
 }
@@ -2691,6 +2887,9 @@ fn mirror_local_folders(ctx: &BackupRunContext, steps: &Steps) {
             stop_reason: None,
             limit_bytes: None,
             resume_after_ms: None,
+            done_folders: 0,
+            open_folders: Vec::new(),
+            coverage: None,
         };
         (ctx.on_progress)(frame());
         let backup_dir = match crate::maildir::mirror_cur(Path::new(mirror_root), &ctx.account.email, &local_mirror_name(&dir, &marker)) {
@@ -2708,7 +2907,7 @@ fn mirror_local_folders(ctx: &BackupRunContext, steps: &Steps) {
                 }
             }
             !cancelled()
-        }, &|_, _| {});
+        }, &|_, _| {}, &|_, _| {});
         (steps.step)();
         if copied > 0 {
             info!("backup: mirrored {} files of local folder {} to {:?}", copied, dir, backup_dir);
@@ -2732,6 +2931,7 @@ async fn backup_prelude(ctx: &BackupRunContext, mirror_contacts: bool) -> Result
     if mirror_contacts && !ctx.drive_stuck() {
         mirror_contacts_blocking(ctx).await;
     }
+    ctx.recall().await;
     Ok(())
 }
 
@@ -3849,7 +4049,7 @@ mod tests {
         let copied = copy_to_backup_at(mirror.path(), vault.path(), &cur, &mut |done| {
             if done == 1 { std::fs::remove_dir_all(mirror.path()).unwrap(); }
             true
-        }, &|_, _| {});
+        }, &|_, _| {}, &|_, _| {});
         assert_eq!(copied, 1, "a removed root must refuse the next bounded unit");
         assert!(!mirror.path().exists(), "a later unit must not recreate the drive root");
     }
@@ -3881,7 +4081,7 @@ mod tests {
                 let mirror_root = mirror.path();
                 scope.spawn(move || {
                     attempt_tx.send(()).unwrap();
-                    let copied = copy_to_backup_at(mirror_root, source, cur, &mut |_| true, &|_, _| {});
+                    let copied = copy_to_backup_at(mirror_root, source, cur, &mut |_| true, &|_, _| {}, &|_, _| {});
                     done_tx.send(copied).unwrap();
                 });
                 attempt_rx.recv().unwrap();
@@ -3948,6 +4148,66 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_run_counts_what_the_backup_folder_lacks_until_a_later_run_copies_it() {
+        let run = big_run(&[1, 2, 3], &[1], DRIVE_PATIENCE);
+        // `.eml` makes the backup's name for copy 2 longer than a name can be.
+        let cur = crate::message_store::maildir_messages_dir(&crate::message_store::mailbox_dir(run.vault.path(), "acct", "INBOX"));
+        let good = cur.join(crate::maildir::mirror_filename(2, &["archived".into()]));
+        let long = cur.join(format!("2{}{}", crate::maildir::INFO_PREFIX, "A".repeat(250)));
+        std::fs::rename(&good, &long).unwrap();
+
+        let result = on_runtime(run_imap_account(run.ctx.clone())).unwrap();
+        assert!(result.success && !result.external_copy_ok, "a failed retry is not a clean backup");
+        assert_eq!(result.external_copy_failed_count, 1);
+        let kept = coverage_of(run.vault.path(), "acct", Some(0)).unwrap();
+        assert_eq!((kept.emails, kept.vault, kept.copied, kept.complete), (5, 5, Some(4), true));
+        assert!(kept.why.is_some());
+        let of_another_folder = coverage_of(run.vault.path(), "acct", Some(u64::MAX)).unwrap();
+        assert_eq!((of_another_folder.vault, of_another_folder.copied), (5, None), "chosen after that run");
+        let (count, emails) = uncopied_emails(run.vault.path(), "acct", 10);
+        assert_eq!((count, emails.len(), &emails[0]["uid"]), (1, 1, &serde_json::json!(2)));
+        assert_eq!(run.frames.lock().unwrap().last().unwrap().coverage, Some(kept));
+
+        std::fs::rename(long, good).unwrap();
+        let again = BackupRunContext { watch: Default::default(), ..run.ctx.clone() };
+        let result = on_runtime(run_imap_account(again)).unwrap();
+        assert!(result.external_copy_ok);
+        assert_eq!(coverage_of(run.vault.path(), "acct", Some(0)).unwrap().copied, Some(5));
+    }
+
+    #[test]
+    fn a_run_without_a_backup_folder_has_no_copies_to_count() {
+        let mut run = big_run(&[1], &[], DRIVE_PATIENCE);
+        run.ctx.mirror_root = None;
+        assert!(on_runtime(run_imap_account(run.ctx.clone())).unwrap().external_copy_ok);
+        let kept = coverage_of(run.vault.path(), "acct", Some(0)).unwrap();
+        assert_eq!((kept.emails, kept.vault, kept.copied), (5, 5, None));
+    }
+
+    #[test]
+    fn a_frame_names_every_open_folder_and_counts_the_ended_ones_in_any_order() {
+        let run = big_run(&[], &[], DRIVE_PATIENCE);
+        let ctx = &run.ctx;
+        on_runtime(ctx.recall());
+        ctx.folders_known(["INBOX", "Sent", "Old"].into_iter());
+        for (folder, held, missing) in [("INBOX", 10, 4), ("Sent", 1, 2), ("Old", 0, 0)] {
+            ctx.at_folder(folder, 0);
+            ctx.compared(folder, held, Some(Default::default()));
+            ctx.to_download(folder, missing);
+        }
+        ctx.not_copied("INBOX", 7, "No space left on device (os error 28)");
+        // Third in line, first to end: the checkpoint stays at 0.
+        ctx.folder_done(RunCounters::default().folder_progress("acct", "Old".into(), 3, 0));
+        let frame = run.frames.lock().unwrap().last().unwrap().clone();
+        assert_eq!((frame.completed_folders, frame.done_folders), (0, 1));
+        let open: Vec<_> = frame.open_folders.iter().map(|f| (f.folder.as_str(), f.saved, f.to_save)).collect();
+        assert_eq!(open, [("INBOX", 0, 4), ("Sent", 0, 2)]);
+        let coverage = frame.coverage.unwrap();
+        assert_eq!((coverage.emails, coverage.vault, coverage.copied, coverage.complete), (17, 11, Some(10), true));
+        assert_eq!(coverage.why.as_deref(), Some("errors.backupFolderFull"));
+    }
+
     /// Runs `work` while another unit holds the backup folder: a file provider
     /// that never answers.
     fn while_the_drive_hangs<T>(mirror: &Path, work: impl FnOnce() -> T) -> T {
@@ -3989,7 +4249,7 @@ mod tests {
         let mirror_cur = crate::maildir::mirror_cur(run.mirror.path(), "me@test", "INBOX").unwrap();
         let (root, done) = (run.mirror.path().to_path_buf(), std::sync::mpsc::channel());
         while_the_drive_hangs(run.mirror.path(), || {
-            std::thread::spawn(move || done.0.send(copy_to_backup_at(&root, &vault_cur, &mirror_cur, &mut |_| true, &|_, _| {})));
+            std::thread::spawn(move || done.0.send(copy_to_backup_at(&root, &vault_cur, &mirror_cur, &mut |_| true, &|_, _| {}, &|_, _| {})));
             assert_eq!(done.1.recv_timeout(Duration::from_secs(10)), Ok(0), "a copied file waited for the backup folder");
         });
     }
@@ -4062,7 +4322,7 @@ mod tests {
     fn a_count_covers_every_open_folder_and_never_goes_back() {
         let run = big_run(&[], &[], DRIVE_PATIENCE);
         let ctx = run.ctx.clone();
-        ctx.folders_known(2);
+        ctx.folders_known(["INBOX", "Sent"].into_iter());
         ctx.at_folder("A", 4);
         ctx.saved("A", |n| n + 3);
         ctx.at_folder("B", 9);
@@ -4119,7 +4379,7 @@ mod tests {
         let (_app, reg) = test_registry(vault.path());
         let copied = std::cell::Cell::new(0);
         let presync = || vault_uids_after_presync_at(&reg, "acct", "INBOX", vault.path(), Some(mirror.path()), Some(mirror.path()),
-            &Steps { step: &|| copied.set(copied.get() + 1), stop: &|| false, checked: &|_, _| {} }).unwrap();
+            &Steps { step: &|| copied.set(copied.get() + 1), stop: &|| false, checked: &|_, _| {}, uncopied: &|_, _| {} }).unwrap();
 
         presync();
         let with_copies = copied.replace(0);
@@ -4673,7 +4933,7 @@ mod tests {
         let cancel = Arc::new(AtomicBool::new(false));
         let signal = cancel.clone();
         BEFORE_PROVED_UNLINK.with(|hook| *hook.borrow_mut() = Some(Box::new(move || signal.store(true,Ordering::Relaxed))));
-        assert_eq!(drain_purge_queue_watched(app.path(), mirror.path(), &Steps { step: &|| {}, stop: &|| cancel.load(Ordering::Relaxed), checked: &|_, _| {} }),1);
+        assert_eq!(drain_purge_queue_watched(app.path(), mirror.path(), &Steps { step: &|| {}, stop: &|| cancel.load(Ordering::Relaxed), checked: &|_, _| {}, uncopied: &|_, _| {} }),1);
         assert!(!cur.join("7.eml").exists());
         assert!(cur.join("8.eml").exists());
         assert_eq!(protected_items(app.path()).iter().map(|r|r.uid).collect::<Vec<_>>(),vec![8]);

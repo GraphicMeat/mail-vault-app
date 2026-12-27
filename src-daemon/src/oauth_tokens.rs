@@ -4371,6 +4371,7 @@ mod tests {
             "backup.cancel",
             "backup.stop",
             "backup.schedule.status",
+            "backup.uncopied",
         ] {
             let (_trap, lookups) = lookup_trap("backup-control-trap");
             let before = test_token_posts().len();

@@ -2,6 +2,7 @@
 use crate::ipc::{self, RpcResponse};
 use crate::state::DaemonState;
 use mailvault_core::{
+    app_db, backup,
     backup_schedule as policy,
     settings_doc::{SettingsDoc, SettingsError, Snapshot},
 };
@@ -16,13 +17,66 @@ pub(crate) async fn route(
     params: &Value,
     id: Value,
 ) -> Option<RpcResponse> {
+    if method == "backup.uncopied" {
+        return Some(uncopied(state, params, id).await);
+    }
     let mut response = route_with_view(state, method, params, id, view).await?;
     if let Some(Value::Object(result)) = response.result.as_mut() {
+        let ids: Vec<String> = result
+            .get("automaticEligibility")
+            .and_then(Value::as_object)
+            .map(|e| e.keys().cloned().collect())
+            .unwrap_or_default();
+        result.insert("coverage".into(), coverage(state, ids).await);
         if let Value::Object(live) = state.backup_worker.status() {
             result.extend(live);
         }
     }
     Some(response)
+}
+
+/// Per account, where its emails were after its last run.
+async fn coverage(state: &Arc<DaemonState>, ids: Vec<String>) -> Value {
+    let Ok(root) = super::common::vault_root(state) else {
+        return json!({});
+    };
+    let app_dir = state.app_dir.clone();
+    tokio::task::spawn_blocking(move || {
+        let folder_since = app_db::with(&app_dir, |c| Ok(app_db::locations::get(c, "external-backup")))
+            .ok()
+            .flatten()
+            .map(|folder| folder.saved_at);
+        ids.into_iter()
+            .filter_map(|id| Some((id.clone(), json!(backup::coverage_of(&root, &id, folder_since)?))))
+            .collect::<Map<_, _>>()
+            .into()
+    })
+    .await
+    .unwrap_or_else(|_| json!({}))
+}
+
+/// The emails the screen lists; the reply says how many there are in all.
+const UNCOPIED_SHOWN: usize = 200;
+
+/// `backup.uncopied {accountId}` -> `{count, emails}`: vault emails the backup
+/// folder lacked when the last run ended. Reads the vault, never that folder.
+async fn uncopied(state: &Arc<DaemonState>, params: &Value, id: Value) -> RpcResponse {
+    let account = match params.as_object() {
+        Some(p) if p.len() == 1 => p.get("accountId").and_then(Value::as_str).filter(|a| !a.is_empty()),
+        _ => None,
+    };
+    let Some(account) = account.map(str::to_string) else {
+        return RpcResponse::error(id, ipc::INVALID_PARAMS, "errors.settingsInvalid");
+    };
+    let root = match super::common::vault_root(state) {
+        Ok(root) => root,
+        Err(e) => return RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
+    };
+    let read = move || backup::uncopied_emails(&root, &account, UNCOPIED_SHOWN);
+    match tokio::task::spawn_blocking(read).await {
+        Ok((count, emails)) => RpcResponse::success(id, json!({"count":count,"emails":emails})),
+        Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e.to_string()),
+    }
 }
 
 // Narrow preparation seam: settings writes and the event bus remain real.
@@ -207,6 +261,32 @@ mod tests {
         std::fs::write(dir.path().join("accounts.json"), r#"[{"id":"one"}]"#).unwrap();
         (dir, state)
     }
+    #[tokio::test]
+    async fn the_view_carries_the_coverage_the_last_run_left() {
+        let (dir, state) = rig();
+        let got = call(&state, "backup.schedule.get", json!({})).await.unwrap();
+        assert_eq!(got["coverage"], json!({}), "never backed up is not 0 emails");
+        let account = mailvault_core::vault_files::account_dir(&dir.path().join("mail/Maildir"), "one");
+        std::fs::create_dir_all(&account).unwrap();
+        std::fs::write(
+            account.join(".backup-coverage.json"),
+            r#"{"mirror":"/drive","of_folders":1,"why":"errors.backupFolderFull","folders":{"INBOX":{"vault":5,"left":2,"uncopied":[3,4]}}}"#,
+        )
+        .unwrap();
+        let got = call(&state, "backup.schedule.get", json!({})).await.unwrap();
+        assert_eq!(got["coverage"]["one"], json!({"emails":7,"vault":5,"copied":null,"complete":true}), "no backup folder");
+        app_db::with(&state.app_dir, |c| app_db::locations::save_meta(c, "external-backup", "/drive", "linux", 1, false)).unwrap();
+        let got = call(&state, "backup.schedule.get", json!({})).await.unwrap();
+        assert_eq!(
+            got["coverage"]["one"],
+            json!({"emails":7,"vault":5,"copied":3,"complete":true,"why":"errors.backupFolderFull"})
+        );
+        let missing = call(&state, "backup.uncopied", json!({"accountId":"one"})).await.unwrap();
+        assert_eq!(missing["count"], 2);
+        assert_eq!(missing["emails"][0]["uid"], 4);
+        assert!(call(&state, "backup.uncopied", json!({})).await.is_err());
+    }
+
     #[tokio::test]
     async fn configuration_route_is_callable_targeted_versioned_and_never_starts_work() {
         let (_dir, state) = rig();

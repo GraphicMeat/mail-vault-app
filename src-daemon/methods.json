@@ -49,6 +49,7 @@
   {"name": "backup.schedule.status", "replySecs": 30},
   {"name": "backup.stop", "replySecs": 30},
   {"name": "backup.surface_retire", "replySecs": null},
+  {"name": "backup.uncopied", "replySecs": 30},
   {"name": "backup_cancel", "replySecs": null},
   {"name": "backup_copy_uids", "replySecs": null},
   {"name": "backup_purge_uids", "replySecs": null},

@@ -361,7 +361,13 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
   let backupRevision = 0;
   const backupRequests = {};
   const backupOutcomes = [];
-  const backupView = () => ({ accessIncarnation: 'demo-backup', owner: 'daemon', automaticOwner: 'daemon', ready: true, version: settingsVersion, revision: backupRevision, config: clone(settings['mailvault-settings']?.state || {}), queue: [], active: null, pendingAccess: [], requests: clone(backupRequests), lastOutcomes: clone(backupOutcomes), nextEligibleTimes: {} });
+  // As a finished run leaves it: server rows, and those the vault holds.
+  const backupCoverage = () => Object.fromEntries(ACCOUNT_IDS.map(id => {
+    const rows = messages.filter(row => row.accountId === id && row.serverPresent);
+    const vault = rows.filter(row => row.vaultPresent).length;
+    return [id, { emails: rows.length, vault, copied: externalBackupPath ? vault : null, complete: true }];
+  }));
+  const backupView = () => ({ coverage: backupCoverage(), accessIncarnation: 'demo-backup', owner: 'daemon', automaticOwner: 'daemon', ready: true, version: settingsVersion, revision: backupRevision, config: clone(settings['mailvault-settings']?.state || {}), queue: [], active: null, pendingAccess: [], requests: clone(backupRequests), lastOutcomes: clone(backupOutcomes), nextEligibleTimes: {} });
   const listeners = new Map();
   const journal = [];
   // Startup recovery fixtures are separate from the legacy write API.
@@ -1239,6 +1245,7 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
             apply(settings['mailvault-settings'].state, p.patch || {}); settingsVersion++;
             emit('settings-changed', { keys: ['mailvault-settings'], version: settingsVersion }); return backupView();
           }
+          if (method === 'backup.uncopied') return { count: 0, emails: [] };
           if (method === 'backup.stop' || method === 'backup.cancel') return { accepted: true };
           if (method === 'backup.run_now') {
             if (backupRequests[p.requestId]) return clone(backupRequests[p.requestId]);

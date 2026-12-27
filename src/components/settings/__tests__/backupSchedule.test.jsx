@@ -16,7 +16,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import '../../../services/workflows/bindStoreActions';
 
 vi.mock('../../../services/backupScheduler', () => ({
-  backupScheduler: { triggerManualBackup: vi.fn() },
+  backupScheduler: { triggerManualBackup: vi.fn(), stopAll: vi.fn() },
 }));
 vi.mock('../BackupAccountCard', () => ({
   default: React.forwardRef(function StubCard({ account }, ref) {
@@ -65,10 +65,15 @@ describe('BackupSchedule - the Back up all panel', () => {
     expect(screen.getByTestId('backup-all-progress').textContent).toContain(ACCOUNT.email);
   });
 
-  it('shows how many emails are verified while a run compares them', () => {
-    useBackupStore.setState({ activeBackup: { active: true, done: false, accountId: ACCOUNT.id, folder: 'INBOX', completedEmails: 0, checkedInFolder: 120000, toCheckInFolder: 196829 } });
+  it('counts the folders done in any order, says who waits, and stops', async () => {
+    useBackupStore.setState({ queue: ['acc-vader'], activeBackup: { active: true, done: false, accountId: ACCOUNT.id, totalFolders: 23, completedFolders: 0, doneFolders: 7, openFolders: [{ folder: 'INBOX' }] } });
     render(<BackupSchedule />);
-    expect(screen.getByTestId('backup-all-progress').textContent).toContain('Verifying 120,000 of 196,829 emails');
+    const text = screen.getByTestId('backup-all-progress').textContent;
+    expect(text).toContain('7 of 23 folders done1 in progress, 15 waiting');
+    expect(text).toContain('1 other account starts when this one ends.');
+    fireEvent.click(screen.getByTestId('backup-stop'));
+    const { backupScheduler } = await import('../../../services/backupScheduler');
+    expect(backupScheduler.stopAll).toHaveBeenCalledTimes(1);
   });
 
   it('lets premium users select 1 to 5 concurrent mailboxes', () => {

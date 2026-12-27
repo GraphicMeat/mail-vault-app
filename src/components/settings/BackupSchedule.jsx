@@ -1,24 +1,24 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSettingsStore, hasPremiumAccess } from '../../stores/settingsStore';
 import { useBackupStore } from '../../stores/backupStore';
-import { formatCount } from '../../utils/formatCount';
 import { useAccountStore } from '../../stores/accountStore';
 import { backupScheduler } from '../../services/backupScheduler';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
 import BackupAccountCard from './BackupAccountCard';
+import { BackupRun } from './BackupCoverage';
+import { Button } from '../ui/Button';
 import {
   Clock,
   Loader,
   HardDrive,
 } from 'lucide-react';
-import { decodeImapUtf7 } from '../../utils/imapUtf7';
 import { t as tr, useT  } from '../../i18n/index.js';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { useBackupEmail } from '../../hooks/useBackupEmail';
 
 const selectClass = 'w-full px-4 py-2 text-sm bg-mail-surface border border-mail-border rounded-lg text-mail-text focus:outline-none focus:ring-1 focus:ring-mail-accent';
 
-export default function BackupSchedule({ initialAccountId, onUpgrade }) {
+export default function BackupSchedule({ initialAccountId, onUpgrade, onChooseFolder }) {
   const t = useT();
   const pa = usePrivateAttr();
   const cardRefs = useRef({});
@@ -161,31 +161,24 @@ export default function BackupSchedule({ initialAccountId, onUpgrade }) {
           </div>
           {activeBackup && activeBackup.active && (
             <div className="bg-mail-bg rounded-lg p-3 space-y-2" data-testid="backup-all-progress">
-              <div className="flex items-center gap-2">
-                <Loader size={14} className="text-mail-accent-text animate-spin flex-shrink-0" />
-                <span className="text-xs font-semibold text-mail-text truncate">
-                  {t('settings.backup.schedule.backingUpAccount', { email: pa(backupEmail, 'email') })}
-                </span>
-                {activeBackup.queueLength > 0 && (
-                  <span className="text-xs text-mail-text-muted">{t('settings.backup.schedule.plusQueued', { count: activeBackup.queueLength })}</span>
-                )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <Loader size={14} className="text-mail-accent-text animate-spin flex-shrink-0" />
+                    <span className="text-xs font-semibold text-mail-text truncate">
+                      {t('settings.backup.schedule.backingUpAccount', { email: pa(backupEmail, 'email') })}
+                    </span>
+                  </div>
+                  {queue.length > 0 && (
+                    <div className="text-xs text-mail-text-muted">{t('settings.backup.status.waitingOthers', { count: queue.length })}</div>
+                  )}
+                </div>
+                <Button variant="secondary" size="sm" className="text-xs" data-testid="backup-stop" onClick={() => backupScheduler.stopAll()}>
+                  {t('settings.backup.status.stop')}
+                </Button>
               </div>
-              <div className="flex items-center justify-between text-xs text-mail-text-muted">
-                <span>{decodeImapUtf7(activeBackup.folder) || 'Starting...'} {activeBackup.totalFolders > 0 && `(${activeBackup.completedFolders}/${activeBackup.totalFolders})`}</span>
-                <span>
-                  {activeBackup.toCheckInFolder > 0
-                    ? t('settings.backup.account.verifying', { checked: formatCount(activeBackup.checkedInFolder), total: formatCount(activeBackup.toCheckInFolder) })
-                    : activeBackup.completedEmails > 0 && `${activeBackup.completedEmails} emails`}
-                </span>
-              </div>
-              <div className="h-1.5 rounded-full bg-mail-border overflow-hidden">
-                {activeBackup.totalFolders > 0 ? (
-                  <div className="h-1.5 rounded-full bg-mail-accent transition-all" style={{ width: `${Math.round((activeBackup.completedFolders / activeBackup.totalFolders) * 100)}%` }} data-testid="backup-all-bar" />
-                ) : (
-                  // Nothing to measure yet (Starting...) - show motion, not an empty track.
-                  <div className="h-1.5 w-1/3 rounded-full bg-mail-accent animate-pulse" data-testid="backup-all-bar" />
-                )}
-              </div>
+              {/* The account's own card lists the open folders. */}
+              <BackupRun compact run={activeBackup} barTestId="backup-all-bar" />
             </div>
           )}
           <button
@@ -225,6 +218,7 @@ export default function BackupSchedule({ initialAccountId, onUpgrade }) {
             globalEnabled={backupGlobalEnabled}
             highlighted={highlightedId === account.id}
             onUpgrade={onUpgrade}
+            onChooseFolder={onChooseFolder}
           />
         ))
       ) : (

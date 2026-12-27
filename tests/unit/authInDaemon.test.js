@@ -106,7 +106,7 @@ describe('the daemon owns the token', () => {
       'compose.reply_context', 'compose.check',
       'backup.schedule.get', 'backup.schedule.set', 'backup.run_now',
       'backup.cancel', 'backup.stop', 'backup.schedule.status',
-      'backup.attach_access', 'backup.access_status', 'backup.context', 'backup.surface_retire',
+      'backup.attach_access', 'backup.access_status', 'backup.context', 'backup.surface_retire', 'backup.uncopied',
     ].sort());
     expect([...handle.matchAll(/route_request\(state, req\)/g)]).toHaveLength(3);
     const ordinary = handle.slice(exempt.index + exempt[0].length);

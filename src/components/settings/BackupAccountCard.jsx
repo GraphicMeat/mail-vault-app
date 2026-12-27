@@ -3,6 +3,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useSettingsStore, getAccountInitial, getAccountColor, hasPremiumAccess } from '../../stores/settingsStore';
 import { useBackupStore } from '../../stores/backupStore';
 import { formatCount } from '../../utils/formatCount';
+import { useBackupEmail } from '../../hooks/useBackupEmail';
+import { BackupLanes, BackupMissing, BackupRun, backupVerdict, lacking } from './BackupCoverage';
 import { backupScheduler } from '../../services/backupScheduler';
 import * as api from '../../services/api';
 import { resolveServerAccount } from '../../services/authUtils';
@@ -21,7 +23,6 @@ import {
   AlertCircle,
   Loader,
   Shield,
-  HardDrive,
 } from 'lucide-react';
 import { decodeImapUtf7 } from '../../utils/imapUtf7';
 import { t as tr, t, tErr, useT   } from '../../i18n/index.js';
@@ -30,25 +31,6 @@ import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { useBackupPause } from '../../hooks/useBackupPause';
 import { useAccountImage } from '../../hooks/useAccountImages';
 import { AccountAvatar } from '../ui/AccountAvatar';
-
-function formatRelativeTime(timestamp) {
-  if (!timestamp) return '--';
-  const diff = Date.now() - timestamp;
-  const absDiff = Math.abs(diff);
-  const isFuture = diff < 0;
-
-  if (absDiff < 60_000) return isFuture ? 'in < 1 min' : t('settings.billing.justNow');
-  if (absDiff < 3600_000) {
-    const mins = Math.round(absDiff / 60_000);
-    return isFuture ? `in ${mins} min` : t('settings.backup.account.minAgo', { mins });
-  }
-  if (absDiff < 86400_000) {
-    const hrs = Math.round(absDiff / 3600_000);
-    return isFuture ? `in ${hrs}h` : t('settings.billing.hAgo', { hrs });
-  }
-  const days = Math.round(absDiff / 86400_000);
-  return isFuture ? `in ${days}d` : t('settings.backup.account.dAgo', { days });
-}
 
 function formatDuration(secs) {
   if (!secs || secs < 1) return '< 1s';
@@ -73,7 +55,7 @@ function formatTimestamp(ts) {
 
 const selectClass = 'w-full px-4 py-2 text-sm bg-mail-surface border border-mail-border rounded-lg text-mail-text focus:outline-none focus:ring-1 focus:ring-mail-accent';
 
-const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account, isPaidUser, globalEnabled, highlighted, onUpgrade }, ref) {
+const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account, isPaidUser, globalEnabled, highlighted, onUpgrade, onChooseFolder }, ref) {
   const t = useT();
   const pa = usePrivateAttr();
   const priceBlurb = usePremiumPriceBlurb();
@@ -85,6 +67,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   const upsellBackupShown = useSettingsStore(s => s.upsellBackupShown);
   const setBackupSchedule = useSettingsStore(s => s.setBackupSchedule);
   const globalScope = useSettingsStore(s => s.backupScope);
+  const externalBackupLocation = useSettingsStore(s => s.externalBackupLocation);
   const activeBackup = useBackupStore(s => s.activeBackup);
   const queue = useBackupStore(s => s.queue);
   const nativeStatus = useBackupStore(s => s.nativeStatus);
@@ -103,7 +86,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   // What the vault holds for this account: its archived copies, the ones a
   // backup saved, never what the download mode only cached.
   const [vault, setVault] = useState(null);
-  const [archiveProgress, setArchiveProgress] = useState(null);
+  const [slowDriveMs, setSlowDriveMs] = useState(null);
   const [backupStatusData, setBackupStatusData] = useState(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
   const [backupStatusError, setBackupStatusError] = useState(null);
@@ -113,20 +96,15 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   const isActive = !!activeBackup?.active && !activeBackup.done && activeBackup.accountId === account.id;
   const isQueued = queue.includes(account.id);
   // Progress is already fenced by account, run and execution in the facade.
-  const live = !isActive ? null : {
-    folder: activeBackup.folder,
-    completedFolders: activeBackup.completedFolders,
-    totalFolders: activeBackup.totalFolders,
-    completedEmails: activeBackup.completedEmails,
-    missingInFolder: activeBackup.missingInFolder || 0,
-    checkedInFolder: activeBackup.checkedInFolder || 0,
-    toCheckInFolder: activeBackup.toCheckInFolder || 0,
-  };
-  const verifying = live?.toCheckInFolder > 0
-    && t('settings.backup.account.verifying', { checked: formatCount(live.checkedInFolder), total: formatCount(live.toCheckInFolder) });
-  const barPercent = live && live.totalFolders > 0
-    ? Math.round((live.completedFolders / live.totalFolders) * 100)
-    : null;
+  const live = isActive ? activeBackup : null;
+  const coverage = live?.coverage || nativeStatus?.coverage?.[account.id] || null;
+  const folderPath = externalBackupLocation?.displayPath || null;
+  const activeEmail = useBackupEmail(activeBackup);
+  const verdict = backupVerdict({
+    live, pending: pendingNative, queued: isQueued, paused, coverage,
+    lastStatus: state.lastStatus, lastBackupTime: state.lastBackupTime, hasFolder: !!folderPath,
+  });
+  const nextRun = nativeStatus?.nextEligibleTimes?.[account.id];
 
   // Read again whenever a run ends (or its outcome lands): a run that saved
   // mail and then failed still put it in the vault.
@@ -154,7 +132,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
           // "is a run for this account showing" half.
           if (p.operation !== 'backup' || p.accountId !== account.id) return;
           // An event without the field means the drive recovered - clear the notice.
-          setArchiveProgress(p.active ? { total: p.total, completed: p.completed, slowDriveMs: p.slowDriveMs ?? null } : null);
+          setSlowDriveMs(p.active ? p.slowDriveMs ?? null : null);
         });
       } catch {}
     })();
@@ -253,7 +231,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   // sidebar's "Backup failed, click to view" opens this card.
   const lastRunNotice = (
     <>
-      {state.lastStatus === 'failed' && state.lastError && (
+      {state.lastStatus === 'failed' && !live && state.lastError && (
         <div className="text-mail-danger text-xs" data-testid="backup-failed-notice">{tErr(state.lastError)}</div>
       )}
       {paused && (
@@ -262,7 +240,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
           <span>{paused}</span>
         </div>
       )}
-      {state.lastStatus === 'degraded' && (
+      {state.lastStatus === 'degraded' && !live && !lacking(coverage) && (
         <div className="flex items-start gap-2 text-xs text-mail-warning bg-mail-warning-tint border border-mail-warning/20 rounded-lg p-2">
           <AlertCircle size={14} className="flex-shrink-0 mt-0.5" />
           <span>{state.lastError ? tErr(state.lastError) : t('settings.backup.account.backedUpLocallyExternalFailed')}</span>
@@ -271,10 +249,64 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
     </>
   );
 
+  const verdictLine = {
+    accent: 'text-mail-accent-text', success: 'text-mail-success', warning: 'text-mail-warning',
+    danger: 'text-mail-danger', muted: 'text-mail-text-muted',
+  }[verdict.tone];
+  const verdictText = verdict.key === 'pending' ? t('svc.backupScheduler.pendingAccess')
+    : t(`settings.backup.status.${verdict.key}`, { count: verdict.count, n: verdict.count && formatCount(verdict.count) });
+
+  // One reading of the account for every layout: where its emails are, what is
+  // missing, what runs now, and when it ran last.
+  const statusContent = (
+    <div className="space-y-4 pt-3 border-t border-mail-border">
+      <BackupLanes coverage={coverage} vaultCount={vault?.count} live={!!live} folderPath={folderPath} onChooseFolder={onChooseFolder} />
+      <BackupMissing accountId={account.id} coverage={coverage} live={!!live} />
+      {uncertainNative && <div role="status" className="text-xs text-mail-text-muted">{t('svc.backupScheduler.uncertain')}</div>}
+      {lastRunNotice}
+
+      <div data-testid="backup-now-controls" className="space-y-3">
+        {live ? (
+          <BackupRun run={live} testId="backup-card-progress" barTestId="backup-card-bar">
+            {slowDriveMs ? (
+              <p className="text-xs text-mail-warning">
+                {t('settings.backup.account.slowDrive', { secs: (slowDriveMs / 1000).toFixed(1), pause: 30 })}
+              </p>
+            ) : null}
+          </BackupRun>
+        ) : (
+          <Button variant="accentTint" size="sm" className="text-xs"
+            data-testid="backup-now-button"
+            onClick={handleManualBackup}
+            disabled={runningManual || isQueued}
+            loading={runningManual || isQueued}
+          >
+            {isQueued ? tr('svc.backupScheduler.queued')
+              : manualStatus === 'success' ? t('settings.backup.account.done')
+              : tr(lacking(coverage) ? 'settings.backup.status.copyNow' : 'settings.backup.account.backUpNow')}
+          </Button>
+        )}
+        {(manualStatus === 'degraded' || manualStatus === 'error') && manualError && !live && !lacking(coverage) && (
+          <div className="text-xs text-mail-warning">{manualError}</div>
+        )}
+      </div>
+
+      <div className="flex flex-wrap gap-x-6 gap-y-1 pt-3 border-t border-mail-border text-xs text-mail-text-muted">
+        {state.lastBackupTime > 0 && <span>{t('settings.backup.status.last', { time: formatTimestamp(state.lastBackupTime) })}</span>}
+        {!live && nextRun > 0 && (
+          <span>{nextRun > Date.now() ? t('settings.backup.status.next', { time: formatTimestamp(nextRun) }) : t('settings.backup.status.nextDue')}</span>
+        )}
+        <span>{t('settings.backup.status.size', { size: formatSize(vault?.bytes) })}</span>
+      </div>
+      {verificationSection}
+    </div>
+  );
+
   const scheduleContent = (
     <div className="space-y-4">
+      {statusContent}
       <AnimatePresence>
-        {(config.enabled || globalEnabled) && (
+        {config.enabled && (
           <motion.div
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
@@ -298,28 +330,6 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* Status Row */}
-      <div className="grid grid-cols-3 gap-4 pt-3 border-t border-mail-border">
-        <div>
-          <div className="text-xs text-mail-text-muted">{t('settings.backup.account.lastBackup')}</div>
-          <div className="text-sm font-semibold text-mail-text">{formatRelativeTime(state.lastBackupTime)}</div>
-        </div>
-        <div>
-          <div className="text-xs text-mail-text-muted">{t('settings.backup.account.backedUp')}</div>
-          <div className="text-sm font-semibold text-mail-text">{vault?.count == null ? '--' : tr('common.emailCount', { count: vault.count })}</div>
-        </div>
-        <div>
-          <div className="text-xs text-mail-text-muted">{t('settings.backup.account.storage')}</div>
-          <div className="text-sm font-semibold text-mail-text">{formatSize(vault?.bytes)}</div>
-        </div>
-      </div>
-
-      {verificationSection}
-
-      {uncertainNative && <div role="status" className="text-xs text-mail-text-muted">{t('svc.backupScheduler.uncertain')}</div>}
-      {pendingNative && <div role="status" className="text-xs text-mail-text-muted">{t('svc.backupScheduler.pendingAccess')}</div>}
-      {lastRunNotice}
 
       {/* History Table */}
       <div className="pt-3 border-t border-mail-border">
@@ -352,81 +362,6 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
         )}
       </div>
 
-      {/* Back up now button + live progress */}
-      <div data-testid="backup-now-controls" className="pt-3 border-t border-mail-border space-y-2">
-        {live && (
-          <div className="space-y-2" data-testid="backup-card-progress">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-mail-text font-medium">
-                {decodeImapUtf7(live.folder) || tr('settings.migration.starting')}
-                {live.totalFolders > 0 && ` (${live.completedFolders}/${live.totalFolders} folders)`}
-              </span>
-              <span className="text-mail-text-muted">
-                {verifying || t('settings.backup.account.emailsBackedUp', { count: live.completedEmails || 0 })}
-                {live.missingInFolder > 0 && t('settings.backup.account.toDownloadSuffix', { count: live.missingInFolder })}
-              </span>
-            </div>
-            <div className="h-1.5 rounded-full bg-mail-border overflow-hidden">
-              {barPercent === null ? (
-                // Nothing to measure yet (Starting...) - show motion, not an empty track.
-                <div className="h-1.5 w-1/3 rounded-full bg-mail-accent animate-pulse" data-testid="backup-card-bar" />
-              ) : (
-                <div
-                  className="h-1.5 rounded-full bg-mail-accent transition-all"
-                  style={{ width: `${barPercent}%` }}
-                  data-testid="backup-card-bar"
-                />
-              )}
-            </div>
-            {archiveProgress && archiveProgress.total > 0 && (
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-xs text-mail-text-muted">
-                  <span>{t('settings.backup.account.downloadingEmails', { completed: archiveProgress.completed, total: archiveProgress.total })}</span>
-                  <span>{Math.round((archiveProgress.completed / archiveProgress.total) * 100)}%</span>
-                </div>
-                <div className="h-1 rounded-full bg-mail-border overflow-hidden">
-                  <div className="h-1 rounded-full bg-mail-success transition-all" style={{ width: `${Math.round((archiveProgress.completed / archiveProgress.total) * 100)}%` }} />
-                </div>
-                {archiveProgress.slowDriveMs ? (
-                  <p className="text-xs text-mail-warning mt-1">
-                    {t('settings.backup.account.slowDrive', { secs: (archiveProgress.slowDriveMs / 1000).toFixed(1), pause: 30 })}
-                  </p>
-                ) : null}
-              </div>
-            )}
-          </div>
-        )}
-        <button
-          data-testid="backup-now-button"
-          onClick={handleManualBackup}
-          disabled={runningManual || isActive || isQueued}
-          className="bg-mail-accent/10 text-mail-accent-text rounded-lg px-4 py-2 text-sm font-semibold hover:bg-mail-accent/20 transition-colors disabled:opacity-50 flex items-center gap-2"
-        >
-          {isQueued ? (
-            <>
-              <Loader size={14} className="animate-spin" />
-              {tr('svc.backupScheduler.queued')}
-            </>
-          ) : isActive ? (
-            <>
-              <Loader size={14} className="animate-spin" />
-              {live.folder ? tr('settings.backup.account.backingUp', { backupProgress: live.folder }) : tr('settings.backup.account.backingUp2')}
-            </>
-          ) : manualStatus === 'success' ? (
-            <span className="text-mail-success">{t('settings.backup.account.done')}</span>
-          ) : manualStatus === 'degraded' ? (
-            <span className="text-mail-warning">{t('settings.backup.account.partial')}</span>
-          ) : (
-            'Back up now'
-          )}
-        </button>
-        {manualStatus === 'degraded' && manualError && (
-          <div className="text-xs text-mail-warning">{manualError}</div>
-        )}
-        {manualStatus === 'error' && manualError && (
-          <div className="text-xs text-mail-warning">{manualError}</div>
-        )}
-      </div>
     </div>
   );
 
@@ -449,7 +384,15 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
           <div className="flex-1 min-w-0">
             <span className="text-sm font-medium text-mail-text"><Private kind="email">{account.email}</Private></span>
             {globalEnabled && (
-              <span className="text-xs text-mail-accent-text ml-2">{t('settings.backup.account.usingGlobalSchedule')}</span>
+              <span className="text-xs text-mail-text-muted ml-2">{t('settings.backup.account.usingGlobalSchedule')}</span>
+            )}
+            {isPaidUser && (
+              <div role="status" data-testid="backup-verdict" data-verdict={verdict.key} className={`text-xs font-semibold ${verdictLine}`}>
+                {verdictText}
+                {verdict.key === 'waiting' && activeEmail && activeBackup?.active && (
+                  <span className="font-normal text-mail-text-muted"> · {t('settings.backup.status.waitingAfter', { email: pa(activeEmail, 'email') })}</span>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -467,8 +410,8 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
         ) : null}
       </div>
 
-      {/* Outside the Premium gate: what is not in the vault yet, for everyone. */}
-      <VaultGapRow account={account} />
+      {/* Outside the Premium gate. With Premium the status below says the same. */}
+      {!isPaidUser && <VaultGapRow account={account} />}
 
       {/* Premium gate or schedule content */}
       {!isPaidUser ? (
@@ -501,62 +444,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
           </div>
         </div>
       ) : globalEnabled ? (
-        <div className="space-y-4">
-          <div className="grid grid-cols-4 gap-4 pt-3 border-t border-mail-border">
-            <div>
-              <div className="text-xs text-mail-text-muted">{t('settings.backup.account.lastBackup')}</div>
-              <div className="text-sm font-semibold text-mail-text">{formatRelativeTime(state.lastBackupTime)}</div>
-            </div>
-            <div>
-              <div className="text-xs text-mail-text-muted">{t('settings.backup.account.nextRun')}</div>
-              <div className="text-sm font-semibold text-mail-text">{formatRelativeTime(nativeStatus?.nextEligibleTimes?.[account.id])}</div>
-            </div>
-            <div>
-              <div className="text-xs text-mail-text-muted">{t('settings.backup.account.backedUp')}</div>
-              <div className="text-sm font-semibold text-mail-text">{vault?.count == null ? '--' : tr('common.emailCount', { count: vault.count })}</div>
-            </div>
-            <div>
-              <div className="text-xs text-mail-text-muted">{t('settings.backup.account.storage')}</div>
-              <div className="text-sm font-semibold text-mail-text">{formatSize(vault?.bytes)}</div>
-            </div>
-          </div>
-          {verificationSection}
-          {lastRunNotice}
-          <div data-testid="backup-now-controls" className="pt-2 border-t border-mail-border space-y-2">
-            {live && (
-              <div className="space-y-1" data-testid="backup-card-progress">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-mail-text">
-                    {decodeImapUtf7(live.folder) || tr('settings.migration.starting')}
-                    {live.totalFolders > 0 && ` (${live.completedFolders}/${live.totalFolders})`}
-                  </span>
-                  <span className="text-mail-text-muted">{verifying || tr('common.emailCount', { count: live.completedEmails || 0 })}</span>
-                </div>
-                <div className="h-1 rounded-full bg-mail-border overflow-hidden">
-                  {barPercent === null ? (
-                    <div className="h-1 w-1/3 rounded-full bg-mail-accent animate-pulse" data-testid="backup-card-bar" />
-                  ) : (
-                    <div className="h-1 rounded-full bg-mail-accent transition-all" style={{ width: `${barPercent}%` }} data-testid="backup-card-bar" />
-                  )}
-                </div>
-              </div>
-            )}
-            <Button variant="accentTint" size="sm" className="text-xs"
-              data-testid="backup-now-button"
-              onClick={handleManualBackup}
-              disabled={runningManual || isActive || isQueued}
-            >
-              {isQueued || isActive ? <Loader size={12} className="animate-spin" /> : manualStatus === 'success' ? <CheckCircle2 size={12} /> : <HardDrive size={12} />}
-              {isQueued ? tr('svc.backupScheduler.queued')
-                : isActive ? tr('settings.backup.account.backingUp', { backupProgress: live.folder || '' })
-                : manualStatus === 'success' ? tr('settings.backup.account.done')
-                : tr('settings.backup.account.backUpNow')}
-            </Button>
-            {manualStatus === 'error' && manualError && (
-              <div className="text-xs text-mail-warning">{manualError}</div>
-            )}
-          </div>
-        </div>
+        statusContent
       ) : (
         scheduleContent
       )}

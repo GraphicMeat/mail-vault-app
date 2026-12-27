@@ -490,6 +490,7 @@ pub(crate) async fn run_with_backup_config(
     let mut index_entries: Vec<serde_json::Value> = Vec::new();
     while let Some(result) = set.join_next().await {
         if let Ok(Some(mut entry)) = result {
+            if let Some(entry) = entry.as_object_mut() { entry.remove("_external_copy_error"); }
             if let Some(proof)=entry.as_object_mut().and_then(|entry|entry.remove("_bulkProof")) {
                 if let Ok(proof)=serde_json::from_value::<crate::bulk_worker::StoredProof>(proof){stored.push(proof);}
             }
@@ -761,7 +762,7 @@ pub(crate) async fn store_fetched(
     // the message is saved, and a backup folder that hangs inside a system
     // call would hold this run's five workers for good.
     let started = std::time::Instant::now();
-    let mut external_copy_failed = false;
+    let mut external_copy_error = None;
     if let Some((mirror_root, backup_dir)) = mirror {
         let copy = tokio::task::spawn_blocking(move || {
             crate::mirror_mutation::mutate_at(&mirror_root, &backup_dir, |backup_dir| {
@@ -783,7 +784,7 @@ pub(crate) async fn store_fetched(
         };
         if let Err(e) = copied {
             warn!("archive_emails: external copy refused for UID {}: {}", uid, e);
-            external_copy_failed = true;
+            external_copy_error = Some(e);
         }
     }
     // Both writes together: the mirror is the external drive, and how long the
@@ -797,10 +798,14 @@ pub(crate) async fn store_fetched(
     }
 
     info!("archive_emails: stored UID {} ({} bytes{})", uid, raw_len,
-        if external_copy_failed { ", external copy FAILED" } else { "" });
+        if external_copy_error.is_some() { ", external copy FAILED" } else { "" });
 
     if let Some(proof)=stored_proof {index_entry["_bulkProof"]=serde_json::to_value(proof).map_err(|e|e.to_string())?;}
-    index_entry["_external_copy_failed"] = serde_json::Value::Bool(external_copy_failed);
+    index_entry["_external_copy_failed"] = serde_json::Value::Bool(external_copy_error.is_some());
+    // For the caller only: never kept with the entry.
+    if let Some(error) = external_copy_error {
+        index_entry["_external_copy_error"] = error.into();
+    }
     Ok(index_entry)
 }
 
