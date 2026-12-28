@@ -297,7 +297,10 @@ jobs:
           for name in $(node -p "require('./src-tauri/tauri.conf.json').bundle.externalBin.join(' ')"); do
             touch "src-tauri/$name-aarch64-apple-darwin"
           done
-      - run: cargo test -p mailvault --no-default-features --features appstore mac_store
+      - name: Build and test the shell with the store's own config
+        run: |
+          export TAURI_CONFIG=$(node -p "JSON.stringify(require('./src-tauri/tauri.appstore.conf.json'))")
+          cargo test -p mailvault --no-default-features --features appstore mac_store
 
   # The phone app's Kotlin (notifications, Google Play purchases, background runs) compiles nowhere
   # else before an Android release.
