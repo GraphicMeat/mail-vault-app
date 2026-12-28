@@ -4,7 +4,7 @@
 
 use mailvault_core::transfer::crypto::{Params, MIN_M_KIB};
 use mailvault_core::transfer::phone::{
-    frames, seal_with, PhoneAccount, PhoneAccountNotifications, PhoneAccountSettings, PhoneAiEndpoint, PhoneAlias, PhoneAuth, PhoneBundle, PhoneKind,
+    frames, seal_with, PhoneAccount, PhoneAccountNotifications, PhoneAccountSettings, PhoneAiEndpoint, PhoneAlias, PhoneAliasSignature, PhoneAuth, PhoneBundle, PhoneKind,
     PhoneQuietHours, PhoneSettings, PhoneSignature, PhoneTemplate, MAX_FRAME_CHARS,
 };
 use mailvault_mobile_engine::{Engine, MemorySecrets};
@@ -74,7 +74,7 @@ fn acct_settings() -> PhoneAccountSettings {
     PhoneAccountSettings {
         signature: Some(PhoneSignature { html: "<p>Ann</p>".into(), text: "Ann".into(), enabled: true }),
         send_as: Some("ann@alias.test".into()),
-        aliases: Some(vec![PhoneAlias { address: "ann@alias.test".into(), name: "Ann A".into() }]),
+        aliases: Some(vec![PhoneAlias { address: "ann@alias.test".into(), name: "Ann A".into(), source: None, signature: None }]),
         sent_folder_override: Some("Sent Items".into()),
         notifications: Some(PhoneAccountNotifications {
             enabled: Some(false),
@@ -82,6 +82,7 @@ fn acct_settings() -> PhoneAccountSettings {
             quiet_hours: Some(PhoneQuietHours { enabled: true, start: "22:00".into(), end: "07:00".into() }),
         }),
         offline_window: Some("6m".into()),
+        ..PhoneAccountSettings::default()
     }
 }
 
@@ -649,4 +650,93 @@ fn an_endpoint_ai_setup_arrives_and_a_loopback_one_does_not() {
     import(&e, &code(vec![imap("ann@example.test")], Some(s)));
     let p = e.rpc("mobile.prefs.get", json!({})).unwrap();
     assert_eq!((p["aiEnabled"].clone(), p["aiEndpointUrl"].clone()), (json!(false), json!("")));
+}
+
+#[test]
+fn an_alias_signature_removed_aliases_and_the_account_picture_arrive() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = open(tmp.path());
+    let picture = "data:image/png;base64,iVBORw0KGgo=";
+    let mut a = imap("ann@example.test");
+    a.settings = Some(PhoneAccountSettings {
+        aliases: Some(vec![PhoneAlias {
+            address: "ann@alias.test".into(),
+            name: "Ann A".into(),
+            source: Some("manual".into()),
+            signature: Some(PhoneAliasSignature { html: "<i>A</i>".into(), text: "A".into() }),
+        }]),
+        dismissed_aliases: Some(vec!["old@alias.test".into()]),
+        image: Some(picture.into()),
+        ..PhoneAccountSettings::default()
+    });
+    import(&e, &code(vec![a], None));
+    let got = e.rpc("mobile.accountSettings.get", json!({ "accountId": id_of(&e, "ann@example.test") })).unwrap();
+    assert_eq!(got["aliases"], json!([{ "address": "ann@alias.test", "name": "Ann A", "source": "manual", "signature": { "html": "<i>A</i>", "text": "A" } }]));
+    assert_eq!(got["dismissedAliases"], json!(["old@alias.test"]));
+    assert_eq!(got["image"], picture);
+}
+
+#[test]
+fn the_shared_choices_arrive_under_the_phones_account_ids() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = open(tmp.path());
+    import(&e, &code(vec![imap("ann@example.test"), imap("solo@example.test")], None));
+    let (ann, solo) = (id_of(&e, "ann@example.test"), id_of(&e, "solo@example.test"));
+    let shared = |e: &Engine| e.rpc("mobile.prefs.get", json!({})).unwrap()["sharedSettings"].clone();
+    e.rpc("mobile.prefs.set", json!({ "sharedSettings": {
+        "autoSaveInterval": 60, "listPaneSize": 500, "mailvault-keep": { "items": [] },
+        "pinnedFolders": { ann.clone(): ["Old"], solo.clone(): ["Mine"] }, "notesHiddenAccounts": { ann.clone(): true, solo.clone(): true },
+    } })).unwrap();
+
+    let mut s = desk_settings();
+    s.shared = json!({
+        "autoSaveInterval": null, "defaultSignatureEnabled": false, "keyboardShortcuts": { "reply": "x" }, "customCategories": ["Bills"],
+        "pinnedFolders": { "Ann@example.test": ["Work"], "gone@example.test": ["X"] },
+        "notesHiddenAccounts": null,
+        "foldedAccounts": { "__unified": true, "ann@example.test": false },
+        // Not the import's to set, or of another shape: left out.
+        "listPaneSize": 1, "mailvault-keep": { "items": [1] }, "spellcheckEnabled": "no", "madeUp": true,
+    }).as_object().cloned();
+    import(&e, &code(vec![imap("ann@example.test")], Some(s)));
+    assert_eq!(shared(&e), json!({
+        "defaultSignatureEnabled": false, "keyboardShortcuts": { "reply": "x" }, "customCategories": ["Bills"],
+        "pinnedFolders": { ann.clone(): ["Work"], solo.clone(): ["Mine"] }, "notesHiddenAccounts": { solo: true },
+        "foldedAccounts": { "__unified": true, ann: false },
+        "listPaneSize": 500, "mailvault-keep": { "items": [] },
+    }));
+
+    // A code without them (an older desktop) changes none.
+    let before = shared(&e);
+    import(&e, &code(vec![imap("ann@example.test")], Some(desk_settings())));
+    assert_eq!(shared(&e), before);
+}
+
+#[test]
+fn quick_actions_set_for_one_account_arrive_under_its_phone_id() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = open(tmp.path());
+    let scope = |account: Value| json!(["mailbox", account, "INBOX", "list", "all", null]).to_string();
+    let row = json!({ "row": { "mode": "radial", "entries": [] } });
+    let mut s = desk_settings();
+    s.quick_actions = Some(json!({
+        "overrides": { scope(json!("ann@example.test")): row, scope(json!("gone@example.test")): row, scope(Value::Null): row },
+        "styleLinks": { "global": false, "overrides": { scope(json!("ann@example.test")): true, scope(json!("gone@example.test")): true } },
+    }));
+    import(&e, &code(vec![imap("ann@example.test")], Some(s)));
+    let ann = id_of(&e, "ann@example.test");
+    assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap()["quickActions"], json!({
+        "overrides": { scope(json!(ann)): row, scope(Value::Null): row },
+        "styleLinks": { "global": false, "overrides": { scope(json!(ann)): true } },
+    }));
+}
+
+/// The phone's own account order (Customize Sidebar) gives way to the desktop's.
+#[test]
+fn an_import_takes_the_desktop_order_over_one_set_on_the_phone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = open(tmp.path());
+    import(&e, &code(vec![imap("ann@example.test"), imap("bob@example.test")], None));
+    e.rpc("mobile.prefs.set", json!({ "accountOrder": [id_of(&e, "bob@example.test"), id_of(&e, "ann@example.test")] })).unwrap();
+    import(&e, &code(vec![imap("ann@example.test"), imap("bob@example.test")], None));
+    assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap()["accountOrder"], json!([]));
 }

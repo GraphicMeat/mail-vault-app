@@ -9,6 +9,7 @@ import { formatEmailDate } from '../utils/dateFormat';
 import { listRowGround } from '../utils/listRowGround';
 import { placeTips, listRowTime } from '../utils/tipPlacement';
 import { LifecycleRowActions } from './LifecycleRowActions';
+import { NoteSwipe } from './NoteSwipe';
 import { CompactThreadCount, ThreadDisclosure } from './ThreadRow';
 
 const NONE = [];
@@ -75,7 +76,7 @@ export function useListTips() {
  */
 export function LifecycleListTail({ rows, ...rowProps }) {
   return (
-    <div data-testid="lifecycle-list-tail">
+    <div data-testid="lifecycle-list-tail" className="overflow-x-clip">
       {rows.map(row => <LifecycleListRow key={row.id} row={row} {...rowProps} />)}
     </div>
   );
@@ -85,9 +86,8 @@ export function LifecycleListTail({ rows, ...rowProps }) {
  * A daily tip as a row of the inbox list, at its delivery time among the mail (EmailList places it,
  * utils/tipPlacement.js). It reads as a mail from MailVault: bold while unread, plain once read, and
  * it stays until Delete removes it. Its actions are the user's row actions (LifecycleRowActions),
- * narrowed to Mark as read and Delete. It is NOT a row of the list: no `.virtual-row` (the
- * swipe and the row actions find rows by it), no selection key, nothing draggable, and a Delete key
- * on it deletes the tip, never the email the list has selected. `height`: the list's row height;
+ * narrowed to Mark as read and Delete; a swipe does the same two (NoteSwipe). It is NOT a row of the
+ * list: no `.virtual-row` (the row actions find rows by it), no selection key, and a Delete key on it deletes the tip, never the email the list has selected. `height`: the list's row height;
  * `compact`: its two-line layout; `dense`: compact density; `threadSlot`: the rows keep a column for
  * a conversation's chevron (expandable threads), so the tip's text lines up with theirs.
  * The tip's mark sits where a mail row has its checkbox: a tip has nothing to tick.
@@ -153,9 +153,10 @@ function LessonListRow({ row, height, compact = true, dense = false, threadSlot 
     <LifecycleRowActions identity={row.id} unread={unread} onRead={markRead} onDelete={remove} display={compact ? 'icon-only' : undefined} />
   );
   return (
-    <div data-testid={member ? 'lesson-thread-item' : 'lifecycle-list-row'} data-lifecycle-row="" data-unread={String(unread)} role="button" tabIndex={0}
+    <NoteSwipe onRemove={remove} onRead={unread ? markRead : undefined}
+      data-testid={member ? 'lesson-thread-item' : 'lifecycle-list-row'} data-lifecycle-row="" data-unread={String(unread)} role="button" tabIndex={0}
       aria-label={`${from}: ${subject}`} aria-current={selected ? 'true' : undefined} draggable={false}
-      onDragStart={(event) => event.preventDefault()} onClick={() => openLifecycleRow(row)} onKeyDown={onKeyDown}
+      onClick={() => openLifecycleRow(row)} onKeyDown={onKeyDown}
       style={{ height, paddingTop: compact ? 'var(--row-top)' : undefined }}
       className={`group relative flex px-4 border-b border-mail-border cursor-pointer select-none
         focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-mail-accent${member ? ' ml-6' : ''}
@@ -186,7 +187,7 @@ function LessonListRow({ row, height, compact = true, dense = false, threadSlot 
         </>
       )}
       {actions}
-    </div>
+    </NoteSwipe>
   );
 }
 

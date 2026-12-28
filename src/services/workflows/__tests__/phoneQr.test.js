@@ -26,7 +26,7 @@ beforeEach(() => {
   useThemeStore.setState(pristineTheme, true);
 });
 
-const sent = () => mockDaemonCall.mock.calls[0][1];
+const sent = () => mockDaemonCall.mock.calls.find(([method]) => method === 'transfer.phone_qr')[1];
 
 it('hands every account and the password to transfer.phone_qr and returns its reply', async () => {
   const out = await phoneQr({ password: 'correct horse battery' });
@@ -61,7 +61,7 @@ it('sends the phone-relevant global settings and nothing machine-bound', async (
     customDateFormat: 'dd.MM.yy', timeFormat: '24h', threadMode: 'flat', viewStyle: 'chat', appIcon: 'teal', searchIndexBodies: false, searchIndexAttachments: true, emailTemplates: [{ id: 't', name: 'Hi', body: 'Hello', createdAt: 'x' }],
     notificationSettings: { ...pristine.notificationSettings, showPreview: false, importantSenders: [{ match: 'boss@x.test', throughQuietHours: true }] },
   });
-  useThemeStore.setState({ theme: 'light', palette: 'teal' });
+  useThemeStore.setState({ theme: 'light', themeMode: 'light', palette: 'teal' });
   await phoneQr({ password: 'correct horse battery' });
   const s = sent().settings;
   expect(s).toMatchObject({
@@ -108,7 +108,7 @@ it('leaves the reader quick actions out while they are the desktop default, so t
   expect(sent().settings).not.toHaveProperty('quickActionsReader');
 });
 
-it('sends the row and selection quick actions only once changed, with the scopes that name no desktop account', async () => {
+it('sends the row and selection quick actions only once changed, each account scope under its address', async () => {
   const { normalizeQuickActions, setQuickActionSurface, DEFAULT_QUICK_ACTIONS } = await import('../../../utils/quickActions');
   const row = { ...DEFAULT_QUICK_ACTIONS.defaults.row, entries: [{ id: 'reply', action: 'reply' }, { id: 'delete', action: 'delete' }] };
   let qa = normalizeQuickActions({});
@@ -123,7 +123,7 @@ it('sends the row and selection quick actions only once changed, with the scopes
   expect(Object.keys(sentQa.defaults)).toEqual(['row']);
   expect(sentQa.defaults.row.entries.map(e => e.action)).toEqual(['reply', 'delete']);
   const scopes = Object.keys(sentQa.overrides).map(key => JSON.parse(key)[1]);
-  expect(scopes).toEqual([null]);
+  expect(scopes).toEqual([null, 'a@x.test']);
   expect(sent().settings).not.toHaveProperty('quickActionsReader');
   // Untouched: nothing goes, the phone keeps its own wheel.
   mockDaemonCall.mockClear();
@@ -178,13 +178,47 @@ it('sends each account its own settings and its offline window inputs', async ()
   expect(a.phoneSettings).toEqual({
     signature: { html: '<p>Ann</p>', text: 'Ann', enabled: true },
     sendAs: 'ann@alias.test',
-    aliases: [{ address: 'ann@alias.test', name: 'Ann A' }],
+    aliases: [{ address: 'ann@alias.test', name: 'Ann A', source: 'manual' }],
     sentFolderOverride: 'Sent Items',
     notifications: { enabled: false, folders: ['INBOX'], quietHours: { enabled: true, start: '22:00', end: '07:00' } },
     fetchMode: 'keepRecent',
     cacheMonths: 6,
   });
   expect(b.phoneSettings).toEqual({ fetchMode: 'hoarder', cacheMonths: 6 });
+});
+
+it('sends the theme pick, which may be to follow the system', async () => {
+  useThemeStore.setState({ theme: 'dark', themeMode: 'system' });
+  await phoneQr({ password: 'correct horse battery' });
+  expect(sent().settings.theme).toBe('system');
+});
+
+it('sends an alias\'s own signature, the removed aliases and the account picture', async () => {
+  const image = 'data:image/png;base64,iVBORw0KGgo=';
+  const signature = { html: '<i>A</i>', text: 'A' };
+  useSettingsStore.setState({
+    aliases: { a: [{ address: 'ann@alias.test', name: 'Ann A', source: 'detected', signature }] },
+    dismissedAliases: { a: ['old@alias.test'] }, accountImages: { a: image },
+  });
+  await phoneQr({ password: 'correct horse battery' });
+  expect(sent().accounts[0].phoneSettings).toMatchObject({
+    aliases: [{ address: 'ann@alias.test', name: 'Ann A', source: 'detected', signature }], dismissedAliases: ['old@alias.test'], image,
+  });
+});
+
+it('sends the choices the phone keeps in its shared store: null at their default, maps by address', async () => {
+  useSettingsStore.setState({
+    defaultSignatureEnabled: false, customCategories: ['Bills'], keyboardShortcuts: { ...pristine.keyboardShortcuts, reply: 'x' },
+    insightsPreferences: { ...pristine.insightsPreferences, accountIds: ['a'], range: '30d' },
+    pinnedFolders: { a: ['Work'], gone: ['X'] }, foldedAccounts: { __unified: true, a: true }, hideViewMailByAccount: { a: ['v1'] },
+  });
+  await phoneQr({ password: 'correct horse battery' });
+  const { shared } = sent().settings;
+  expect(shared).toMatchObject({
+    defaultSignatureEnabled: false, customCategories: ['Bills'], keyboardShortcuts: { reply: 'x' }, insightsPreferences: { accountIds: null, range: '30d' },
+    pinnedFolders: { 'a@x.test': ['Work'] }, foldedAccounts: { __unified: true, 'a@x.test': true }, hideViewMailByAccount: { 'a@x.test': ['v1'] },
+    autoSaveInterval: null, notesHiddenAccounts: null, socialExport: null,
+  });
 });
 
 it('reads an empty keychain as fine', async () => {

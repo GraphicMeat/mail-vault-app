@@ -124,11 +124,11 @@ export function ContactsPickerButton({ value, onChange, fieldName, boostAccountI
   const pickLabel = t('compose.pickFromContacts', { field: fieldName.replace(/[:：]\s*$/, '') });
 
   return (
-    <div className="relative flex-shrink-0" ref={popoverRef}>
+    <div className="relative flex min-h-[32px] flex-shrink-0 items-center" ref={popoverRef}>
       <button
         type="button"
         onClick={() => setOpen(v => !v)}
-        className="p-1.5 text-mail-text-muted hover:text-mail-text hover:bg-mail-surface-hover rounded transition-colors"
+        className="flex justify-center p-1.5 text-mail-text-muted hover:text-mail-text hover:bg-mail-surface-hover rounded transition-colors"
         title={pickLabel}
         aria-label={pickLabel}
       >

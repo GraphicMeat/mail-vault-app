@@ -112,14 +112,14 @@ async function closeSettingsSession() {
 }
 
 async function cleanupCompose() {
-  // Only this spec's one draft can exist. Use its real discard controls. A bubble's X brings the
-  // draft back to ask; it appears on hover, so cleanup presses it without a pointer.
+  // Only this spec's one draft can exist. Use its real discard controls. A bubble's X asks at
+  // once, over the page; it appears on hover, so cleanup presses it without a pointer.
   if (await exists(COMPOSE_BUBBLE)) {
     await browser.execute(sel => document.querySelector(`${sel} button`)?.click(), COMPOSE_BUBBLE);
-    await wait(() => exists(COMPOSE), 'Draft bubble did not come back to ask');
+    await wait(() => exists('[data-testid="compose-discard-dialog"]'), 'Draft bubble did not ask');
   }
   if (await exists(COMPOSE)) {
-    await click(`${COMPOSE} button[title="Close"]`);
+    if (!(await exists('[data-testid="compose-discard-dialog"]'))) await click(`${COMPOSE} button[title="Close"]`);
     await wait(async () => !(await exists(COMPOSE)) || await exists('[data-testid="compose-discard-dialog"]'), 'Compose neither closed nor asked to discard');
     if (await exists('[data-testid="compose-discard-dialog"]')) {
       const clicked = await browser.execute(() => {

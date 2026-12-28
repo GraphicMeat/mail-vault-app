@@ -633,10 +633,10 @@ fn heavy(signature: impl Fn(usize) -> Value, templates: usize) -> (Value, Value)
     (Value::Array(accounts), s)
 }
 
-fn fit_of(accounts: &Value, s: &Value) -> (Degrade, PhoneBundle) {
+fn fit_of(accounts: &Value, s: &Value) -> (Vec<LeftOut>, PhoneBundle) {
     let (mut b, _) = phone_bundle_with_settings(accounts, Some(s));
-    let d = settings::fit(&mut b);
-    (d, b)
+    let left = settings::fit(&mut b);
+    (left, b)
 }
 
 fn assert_accounts_intact(accounts: &Value, s: &Value) {
@@ -649,47 +649,72 @@ fn assert_accounts_intact(accounts: &Value, s: &Value) {
     assert!(got.settings.is_some(), "the scalars always fit");
 }
 
+/// A person's real set: a signature with a small logo on every account, and twenty templates.
 #[test]
-fn small_settings_fit_whole() {
-    let (accounts, s) = heavy(|i| json!({ "html": format!("<p>User {i}</p>"), "text": format!("User {i}") }), 1);
-    let (d, b) = fit_of(&accounts, &s);
-    assert_eq!(d, Degrade::Full);
-    assert_eq!(b.settings.unwrap().templates.unwrap().len(), 1);
+fn a_real_set_of_signatures_and_templates_goes_whole() {
+    let sig = |i: usize| {
+        json!({ "html": format!("<p>User {i}</p><img src=\"data:image/png;base64,{}\">", noise(i as u64 + 900, 1500)), "text": format!("User {i}") })
+    };
+    let (accounts, s) = heavy(sig, 20);
+    let qr = encode_phone_qr_settings_with(PW, &accounts, Some(&s), cheap()).unwrap();
+    assert_eq!(qr.left_out, vec![]);
+    let got = decode_phone_bundle(PW, &qr.frames).unwrap();
+    assert_eq!(got.settings.unwrap().templates.unwrap().len(), 20);
+    for (i, a) in got.accounts.iter().enumerate() {
+        let sig = a.settings.as_ref().unwrap().signature.as_ref().unwrap();
+        assert_eq!(sig.html, format!("<p>User {i}</p><img src=\"data:image/png;base64,{}\">", noise(i as u64 + 900, 1500)));
+    }
 }
 
 #[test]
-fn too_many_templates_go_first() {
-    let (accounts, s) = heavy(|i| json!({ "html": format!("<p>User {i}</p>"), "text": format!("User {i}") }), 20);
-    let (d, b) = fit_of(&accounts, &s);
-    assert_eq!(d, Degrade::NoTemplates);
-    assert!(b.settings.as_ref().unwrap().templates.is_none());
-    assert_eq!(b.settings.as_ref().unwrap().language.as_deref(), Some("de"));
-    assert!(b.accounts.iter().all(|a| a.settings.as_ref().unwrap().signature.as_ref().unwrap().html.starts_with("<p>User")));
+fn pictures_go_first() {
+    let with_logo = |i: u64| format!("<p>User {i}</p><img src=\"data:image/png;base64,{}\">", noise(i + 900, 90_000));
+    let sig = |i: usize| json!({ "html": with_logo(i as u64), "text": format!("User {i}") });
+    let (mut accounts, s) = heavy(sig, 20);
+    accounts[0]["phoneSettings"]["image"] = json!("data:image/png;base64,iVBORw0KGgo=");
+    accounts[0]["phoneSettings"]["aliases"] = json!([{ "address": "x@y.test", "name": "", "signature": { "html": with_logo(9), "text": "" } }]);
+    let (left, b) = fit_of(&accounts, &s);
+    assert_eq!(left, vec![LeftOut::Pictures]);
+    assert_eq!(b.settings.as_ref().unwrap().templates.as_ref().unwrap().len(), 20);
+    for (i, a) in b.accounts.iter().enumerate() {
+        let st = a.settings.as_ref().unwrap();
+        let sig = st.signature.as_ref().unwrap();
+        // The text after or around a big picture stays, whatever the picture's size.
+        assert_eq!((sig.html.clone(), sig.text.clone()), (format!("<p>User {i}</p>"), format!("User {i}")));
+        assert!(st.image.is_none());
+    }
+    let alias = &b.accounts[0].settings.as_ref().unwrap().aliases.as_ref().unwrap()[0];
+    assert_eq!(alias.signature.as_ref().unwrap().html, "<p>User 9</p>");
     assert_accounts_intact(&accounts, &s);
 }
 
 #[test]
-fn then_images_inside_signatures() {
-    let sig = |i: usize| {
-        json!({ "html": format!("<p>User {i}</p><img src=\"data:image/png;base64,{}\">", noise(i as u64 + 900, 3000)), "text": format!("User {i}") })
-    };
-    let (accounts, s) = heavy(sig, 20);
-    let (d, b) = fit_of(&accounts, &s);
-    assert_eq!(d, Degrade::NoSignatureImages);
-    assert!(b.settings.as_ref().unwrap().templates.is_none());
-    for (i, a) in b.accounts.iter().enumerate() {
-        let sig = a.settings.as_ref().unwrap().signature.as_ref().unwrap();
-        assert_eq!((sig.html.clone(), sig.text.clone()), (format!("<p>User {i}</p>"), format!("User {i}")));
-    }
+fn then_the_layout_then_templates() {
+    let plain = |i: usize| json!({ "html": format!("<p>User {i}</p>"), "text": format!("User {i}") });
+    let (accounts, mut s) = heavy(plain, 0);
+    s["quickActions"] = json!({ "defaults": { "row": { "noise": noise(77, 30_000) } } });
+    s["shared"] = json!({ "customCategories": [noise(78, 30_000)] });
+    s["templates"] = json!([{ "name": "Hi", "body": "Hello" }]);
+    let (left, b) = fit_of(&accounts, &s);
+    assert_eq!(left, vec![LeftOut::Layout]);
+    let got = b.settings.unwrap();
+    assert!(got.quick_actions.is_none() && got.folder_icon_colors.is_none() && got.shared.is_none());
+    assert_eq!(got.templates.unwrap().len(), 1);
+    assert_eq!(got.language.as_deref(), Some("de"));
+
+    let (accounts, s) = heavy(plain, 100);
+    let (left, b) = fit_of(&accounts, &s);
+    assert_eq!(left, vec![LeftOut::Templates]);
+    assert!(b.accounts.iter().all(|a| a.settings.as_ref().unwrap().signature.is_some()));
     assert_accounts_intact(&accounts, &s);
 }
 
 #[test]
 fn then_the_signatures() {
-    let sig = |i: usize| json!({ "html": format!("<p>{}</p>", noise(i as u64 + 300, 2500)), "text": noise(i as u64 + 400, 2500) });
+    let sig = |i: usize| json!({ "html": format!("<p>{}</p>", noise(i as u64 + 300, 12_000)), "text": noise(i as u64 + 400, 12_000) });
     let (accounts, s) = heavy(sig, 20);
-    let (d, b) = fit_of(&accounts, &s);
-    assert_eq!(d, Degrade::NoSignatures);
+    let (left, b) = fit_of(&accounts, &s);
+    assert_eq!(left, vec![LeftOut::Templates, LeftOut::Signatures]);
     for a in &b.accounts {
         let st = a.settings.as_ref().unwrap();
         assert!(st.signature.is_none());
@@ -697,6 +722,27 @@ fn then_the_signatures() {
     }
     assert_eq!(b.settings.as_ref().unwrap().theme.as_deref(), Some("light"));
     assert_accounts_intact(&accounts, &s);
+}
+
+#[test]
+fn an_alias_signature_a_picture_and_the_shared_choices_are_carried() {
+    let picture = "data:image/png;base64,iVBORw0KGgo=";
+    let g = with_phone_settings(gmail_oauth(), json!({
+        "aliases": [{ "address": "alias@gmail.com", "name": "Alias", "source": "manual", "signature": { "html": "<i>A</i>", "text": "A" } }],
+        "dismissedAliases": ["old@gmail.com"], "image": picture,
+    }));
+    let bad = with_phone_settings(imap_password(), json!({ "image": "/Users/me/me.png", "sendAs": "x@y.test" }));
+    let mut s = desktop_settings();
+    let shared = json!({ "keyboardShortcuts": { "reply": "x" }, "autoSaveInterval": null });
+    s["shared"] = shared.clone();
+    let qr = encode_phone_qr_settings_with(PW, &json!([g, bad]), Some(&s), cheap()).unwrap();
+    let got = decode_phone_bundle(PW, &qr.frames).unwrap();
+    let a = got.accounts[0].settings.clone().unwrap();
+    let alias = &a.aliases.unwrap()[0];
+    assert_eq!((alias.source.as_deref(), alias.signature.as_ref().unwrap().html.as_str()), (Some("manual"), "<i>A</i>"));
+    assert_eq!((a.dismissed_aliases, a.image.as_deref()), (Some(vec!["old@gmail.com".to_string()]), Some(picture)));
+    assert_eq!(got.accounts[1].settings.as_ref().unwrap().image, None);
+    assert_eq!(got.settings.unwrap().shared.map(Value::Object), Some(shared));
 }
 
 #[test]
@@ -736,29 +782,6 @@ fn the_row_and_selection_quick_actions_are_carried_as_the_desktop_keeps_them() {
         assert_eq!(got.quick_actions, None);
         assert_eq!(got.language.as_deref(), Some("de"));
     }
-}
-
-#[test]
-fn quick_actions_stay_while_dropping_templates_is_enough_and_go_right_after() {
-    let small = json!({ "defaults": { "row": { "mode": "radial", "entries": [{ "id": "reply", "action": "reply" }] } } });
-    let (accounts, mut s) = heavy(|i| json!({ "html": format!("<p>User {i}</p>"), "text": format!("User {i}") }), 20);
-    s["quickActions"] = small.clone();
-    let (d, b) = fit_of(&accounts, &s);
-    assert_eq!(d, Degrade::NoTemplates);
-    let got = b.settings.unwrap();
-    assert!(got.templates.is_none());
-    assert_eq!(got.quick_actions, Some(small));
-
-    // A configuration that is itself too much for the code goes before anything else of the person's.
-    let (accounts, mut s) = heavy(|i| json!({ "html": format!("<p>User {i}</p>"), "text": format!("User {i}") }), 0);
-    s["quickActions"] = json!({ "defaults": { "row": { "noise": noise(77, 30_000) } } });
-    let (d, b) = fit_of(&accounts, &s);
-    assert_eq!(d, Degrade::NoLayout, "dropping the layout is reported as the layout going, not as the templates");
-    let got = b.settings.unwrap();
-    assert!(got.quick_actions.is_none());
-    assert!(got.folder_icon_colors.is_none());
-    assert!(got.templates.is_none());
-    assert_eq!(got.language.as_deref(), Some("de"));
 }
 
 #[test]

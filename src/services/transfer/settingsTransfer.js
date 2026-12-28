@@ -32,12 +32,41 @@ export const GLOBAL_SETTINGS_ALLOWLIST = [
   'searchIndexEnabled', 'searchIndexBodies', 'searchIndexAttachments', 'searchIndexImageText',
   'cacheLimitMB', 'localCacheDurationMonths', 'fetchMode', 'customCategories',
   'backupNotifyOnSuccess', 'backupNotifyOnFailure',
+  'holdExternalContent', 'swipeLeftAction', 'swipeRightAction', 'appIcon', 'deletedRetentionDays', 'settingsAdvanced', 'searchMailboxConcurrency',
+  'filterHistoryPeriodDays', 'topFiltersLimit', 'lifecycleMessages', 'tipMessages', 'socialExport', 'viewOverrides', 'viewsSectionCollapsed',
+  'transferHoverEnabled',
 ];
 // notificationSettings is handled specially: globals copied, .accounts filtered per account.
-export const PER_ACCOUNT_MAPS = ['signatures', 'displayNames', 'sendAsAddresses', 'aliases', 'dismissedAliases', 'accountColors', 'accountImages', 'accountGroups', 'hiddenAccounts', 'fetchModes', 'hideViewMailByMailbox', 'hideViewMailByAccount'];
+export const PER_ACCOUNT_MAPS = ['signatures', 'displayNames', 'sendAsAddresses', 'aliases', 'dismissedAliases', 'accountColors', 'accountImages', 'accountGroups', 'hiddenAccounts', 'fetchModes', 'hideViewMailByMailbox', 'hideViewMailByAccount',
+  'notesHiddenAccounts', 'foldedAccounts', 'pinnedFolders'];
 
 const pickIds = (map, ids) =>
   Object.fromEntries(ids.filter(id => map && Object.hasOwn(map, id)).map(id => [id, map[id]]));
+
+// A folder's colour is keyed `<account id>|<path>`: those of the accounts `idFor` knows, under the id it answers.
+const folderColorsFor = (picks, idFor) => Object.fromEntries(Object.entries(picks || {}).flatMap(([key, color]) => {
+  const at = key.indexOf('|');
+  const id = at > 0 && idFor(key.slice(0, at));
+  return id ? [[`${id}${key.slice(at)}`, color]] : [];
+}));
+
+// A view's quick actions are keyed by its scope, whose second part is an account id or null
+// (utils/quickActions.js `quickActionScopeKey`).
+function quickActionsFor(quickActions, idFor) {
+  const scopes = map => Object.fromEntries(Object.entries(map || {}).flatMap(([key, value]) => {
+    let scope;
+    try { scope = JSON.parse(key); } catch { scope = null; }
+    if (!scope?.[1]) return [[key, value]];
+    const id = idFor(scope[1]);
+    return id ? [[JSON.stringify(scope.map((part, i) => (i === 1 ? id : part))), value]] : [];
+  }));
+  const links = quickActions.styleLinks;
+  return {
+    ...quickActions,
+    ...(quickActions.overrides ? { overrides: scopes(quickActions.overrides) } : {}),
+    ...(links?.overrides ? { styleLinks: { ...links, overrides: scopes(links.overrides) } } : {}),
+  };
+}
 
 /**
  * Snapshot of the settings an export carries. Per-account entries only for
@@ -64,17 +93,24 @@ export function collectSettings(accountIds) {
   accountSettings.accountGroupIcons = Object.fromEntries(Object.entries(normalizeGroupIcons(s.accountGroupIcons))
     .filter(([key]) => carried.has(key)));
 
+  accountSettings.folderIconColors = folderColorsFor(s.folderIconColors, id => accountIds.includes(id) && id);
+
   const appSettings = Object.fromEntries(
     GLOBAL_SETTINGS_ALLOWLIST.filter(key => s[key] !== undefined).map(key => [key, s[key]]));
   appSettings.accountGroupList = groupList;
   const { accounts: _perAccount, ...notificationGlobals } = s.notificationSettings || {};
   appSettings.notificationSettings = notificationGlobals;
 
+  if (appSettings.quickActions) appSettings.quickActions = quickActionsFor(appSettings.quickActions, id => accountIds.includes(id) && id);
+
+  const { theme, themeMode, palette, customPalette } = useThemeStore.getState();
+  Object.assign(appSettings, { palette, customPalette });
   return {
     accountSettings,
     accountOrder: (s.accountOrder || []).filter(id => accountIds.includes(id)),
     appSettings,
-    theme: useThemeStore.getState().theme,
+    // The pick, which may be to follow the system.
+    theme: themeMode ?? theme,
   };
 }
 
@@ -98,6 +134,7 @@ export async function applySettings(snapshot, idMap, { applyGlobal, existingIds 
   for (const key of PER_ACCOUNT_MAPS) {
     if (key !== 'accountGroups') patch[key] = { ...s[key], ...remap(acct[key]) };
   }
+  patch.folderIconColors = { ...s.folderIconColors, ...folderColorsFor(acct.folderIconColors, id => Object.hasOwn(idMap, id) && idMap[id]) };
   // A transfer file is outside input: only a picture (a small image data URL) is kept, never a path.
   patch.accountImages = normalizeAccountImages(patch.accountImages);
   // Same rule as the store's setAccountGroup: when the caller names the accounts that exist, a group
@@ -148,7 +185,9 @@ export async function applySettings(snapshot, idMap, { applyGlobal, existingIds 
     // each view's quick actions as whole copies of All views (see
     // quickActionOverridesAsDiffs): rewritten as diffs, as the v15 migration
     // does, or no later All-views edit would reach those views.
-    if (patch.quickActions) patch.quickActions = quickActionOverridesAsDiffs(patch.quickActions);
+    if (patch.quickActions) {
+      patch.quickActions = quickActionsFor(quickActionOverridesAsDiffs(patch.quickActions), id => Object.hasOwn(idMap, id) && idMap[id]);
+    }
     const { accounts: _perAccount, ...globals } = snapshot.appSettings.notificationSettings || {};
     notificationSettings = { ...notificationSettings, ...globals };
   }
@@ -176,7 +215,12 @@ export async function applySettings(snapshot, idMap, { applyGlobal, existingIds 
   }
 
   useSettingsStore.setState(patch);
-  if (applyGlobal && snapshot.theme) useThemeStore.getState().setTheme(snapshot.theme);
+  if (applyGlobal) {
+    const look = useThemeStore.getState();
+    if (snapshot.theme) look.setTheme(snapshot.theme);
+    if (snapshot.appSettings?.customPalette) look.replaceCustomPalette(snapshot.appSettings.customPalette);
+    if (snapshot.appSettings?.palette) look.setPalette(snapshot.appSettings.palette);
+  }
   try {
     await flushSafeStorage();
     return { settingsError: false };

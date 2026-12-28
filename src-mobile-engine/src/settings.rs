@@ -295,6 +295,9 @@ pub(crate) fn seed_settings_advanced(c: &Connection, fresh: bool) -> rusqlite::R
     Ok(())
 }
 
+/// The shared settings store's choices with no row of their own.
+pub(crate) const SHARED_SETTINGS: &str = "sharedSettings";
+
 // transfer::apply_global uses pref(), so never include private history in
 // that lookup, even for an otherwise valid desktop settings payload.
 const LOCAL_ONLY: &[(&str, Kind, &str)] = &[
@@ -302,7 +305,7 @@ const LOCAL_ONLY: &[(&str, Kind, &str)] = &[
     ("filterUsageHistory", Kind::FilterUsageHistory, "[]"),
     // The shared settings page's choices with no row of their own (src/preview/storage.js
     // SHARED_SETTINGS), those not at their default. The engine keeps them and reads none.
-    ("sharedSettings", Kind::Object(4 * 1024 * 1024), "{}"),
+    (SHARED_SETTINGS, Kind::Object(4 * 1024 * 1024), "{}"),
 ];
 
 fn local_pref(key: &str) -> Option<(Kind, &'static str)> {

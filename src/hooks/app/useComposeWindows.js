@@ -87,7 +87,7 @@ export function useComposeWindows() {
 
   const minimizeCompose = useCallback((id) => {
     setComposeWindows(prev => prev.map(w => w.id === id
-      ? { ...w, initialData: w.snapshot || w.initialData, minimized: true }
+      ? { ...w, initialData: w.snapshot || w.initialData, minimized: true, closeAsked: false }
       : w));
   }, []);
 
@@ -212,7 +212,7 @@ export function useComposeWindows() {
       composeWindowOwnerRef.current?.pushAccounts(state.accounts, state.activeAccountId);
   }), []);
 
-  /// `closeAsked`: the bubble's X. The window comes back only to ask, or closes when nothing would be lost.
+  /// `closeAsked`: the bubble's X. Only its question comes up, over the page (ComposeModal `unseen`).
   const restoreCompose = useCallback((id, { closeAsked = false } = {}) => {
     setComposeWindows(prev => prev.map(w => {
       if (w.id !== id || isTerminalCompose(composeSessionData(w))) return w;

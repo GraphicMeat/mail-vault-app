@@ -54,6 +54,7 @@ import { useComposeSend } from './compose/useComposeSend';
 import { useDetachedWindowTitle } from './compose/useDetachedWindowTitle';
 import { AttachmentChip, sizeLabel } from './compose/AttachmentChip';
 import { DiscardDialog } from './compose/DiscardDialog';
+import { useDiscardQuestion } from './compose/useDiscardQuestion';
 
 // The message a reply answers shows beside it as the reading pane would show
 // it (ThreadView, read-only). The detached compose window and the pop-out get
@@ -843,7 +844,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     return operation;
   }, [onClose, onDiscard, t]);
 
-  const [showDiscardDialog, setShowDiscardDialog] = useState(false);
+  const { showDiscardDialog, setShowDiscardDialog, cancelDiscard, unseen, setUnseen } = useDiscardQuestion({ closeAsked, leaving, minimize: () => void handleMinimize() });
 
   const confirmClose = () => {
     if (terminalIntentRef.current) { void closeDiscarding(); return; }
@@ -867,12 +868,11 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     const kept = await saveDraftNow();
     setKeeping(false);
     if (kept) onLeave();
-    else setDraftSaveError(t('compose.draftContentNotAccepted'));
+    else {
+      setUnseen(false);
+      setDraftSaveError(t('compose.draftContentNotAccepted'));
+    }
   };
-  // Its bubble's X: asked here, over its words. Pressed while the window still slid away, `leaving` ends and nothing mounts.
-  const [filled, setFilled] = useState(false);
-  useEffect(() => { setFilled(true); }, []);
-  useEffect(() => { if (filled && closeAsked && !leaving) requestClose(); }, [filled, leaving]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Modal-level Escape: mirror the backdrop click — minimize to a draft
   // bubble if there's user content, close otherwise. If the discard dialog
@@ -894,7 +894,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       e.stopPropagation();
       if (showDiscardDialog) {
         e.preventDefault();
-        setShowDiscardDialog(false);
+        cancelDiscard();
         return;
       }
       e.preventDefault();
@@ -902,7 +902,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [detaching, keeping, showDiscardDialog, hasUserContent, onClose, onMinimize]);
+  }, [detaching, keeping, showDiscardDialog, unseen, hasUserContent, onClose, onMinimize]);
 
   // Backdrop click: minimize if has content, close if empty
   const handleBackdropClick = () => {
@@ -1049,7 +1049,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      style={autoDetach ? { visibility: 'hidden' } : leaving ? { pointerEvents: 'none' } : undefined}
+      style={autoDetach || unseen ? { visibility: 'hidden' } : leaving ? { pointerEvents: 'none' } : undefined}
       data-auto-detach={autoDetach ? 'true' : undefined}
       className={detached ? 'h-screen w-screen bg-mail-bg' : 'fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4'}
       {...backdrop}
@@ -1059,7 +1059,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0.95, opacity: 0 }}
         data-testid="compose-modal"
-        data-leaving={leaving || undefined}
+        data-leaving={leaving || unseen || undefined}
         ref={setComposeShellRef}
         inert={detaching || keeping || (sending && !terminalState) ? '' : undefined}
         style={composeWindowStyle}
@@ -1792,7 +1792,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       />
 
       {/* Above the compose window it belongs to. */}
-      <DiscardDialog open={showDiscardDialog} scheduled={!!initialData?._editScheduledId} onCancel={() => setShowDiscardDialog(false)}
+      <DiscardDialog open={showDiscardDialog} scheduled={!!initialData?._editScheduledId} empty={!maySaveDraft} onCancel={cancelDiscard}
         onDiscard={() => { setShowDiscardDialog(false); closeDiscarding(); }} onKeep={() => { void keepDraft(); }} />
     </motion.div>
   );
