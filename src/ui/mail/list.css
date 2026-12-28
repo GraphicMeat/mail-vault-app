@@ -47,15 +47,6 @@
   background: var(--mail-accent-tint);
   color: var(--mail-accent-text);
 }
-.desk-list-tools .desk-icon[data-hiding='true']::after {
-  content: '';
-  position: absolute;
-  inset: 4px 3px auto auto;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--mail-accent-text);
-}
 [data-desk] .mail-list .ios-face {
   background: var(--desk-list);
 }

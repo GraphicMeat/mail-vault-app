@@ -385,6 +385,10 @@ it('applies a list filter before selecting by date and excludes filtered sibling
   expect([...useMailStore.getState().selectedEmailIds]).toEqual(['account:INBOX:2']);
 });
 
+it('draws no dot on the Filters and view button while view mail is hidden', () => {
+  expect(readFileSync('src/ui/mail/list.css', 'utf8')).not.toMatch(/\[data-hiding[^{]*::(before|after)/);
+});
+
 it('turns the timeline on and off with a switch that leaves the view alone', () => {
   useSettingsStore.setState({
     emailListView: 'list', emailListGrouping: 'chronological', threadMode: 'flat', listTimelineVisible: false,
