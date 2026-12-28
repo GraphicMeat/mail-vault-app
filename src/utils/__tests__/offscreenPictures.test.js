@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { showPicturesDuring, watchOffscreenPictures } from '../offscreenPictures';
@@ -86,5 +86,72 @@ describe('pictures while nobody can see the window', () => {
     expect(frameRoot('mail').style.visibility).toBe('hidden');
     await expect(showPicturesDuring(async () => { throw new Error('no app root'); })).rejects.toThrow('no app root');
     expect(frameRoot('mail').style.visibility).toBe('hidden');
+  });
+});
+
+describe('a mail left open on screen with nobody at the computer', () => {
+  let doc;
+  let pic;
+  const canvases = () => doc.querySelectorAll('canvas').length;
+  beforeEach(() => {
+    stop();
+    vi.useFakeTimers();
+    doc = document.getElementById('mail').contentDocument;
+    doc.defaultView.HTMLCanvasElement.prototype.getContext = () => ({ drawImage() {} });
+    doc.body.innerHTML = '<img id="pic">';
+    pic = doc.getElementById('pic');
+    Object.defineProperties(pic, { complete: { value: true }, naturalWidth: { value: 20 } });
+    pic.getBoundingClientRect = () => ({ left: 5, top: 6, width: 20, height: 10 });
+    stop = watchOffscreenPictures();
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('lays a still copy over its pictures after ten minutes, and takes it away at the first move', () => {
+    vi.advanceTimersByTime(9 * 60_000);
+    expect(canvases()).toBe(0);
+    vi.advanceTimersByTime(2 * 60_000);
+    expect(canvases()).toBe(1);
+    expect(shown(pic)).toBe('hidden');
+    vi.advanceTimersByTime(60 * 60_000);
+    expect(canvases()).toBe(1);
+    doc.dispatchEvent(new Event('pointermove'));
+    expect(canvases()).toBe(0);
+    expect(shown(pic)).toBe('visible');
+  });
+
+  it('copies only what is in view: a long mail must not cost memory', () => {
+    pic.getBoundingClientRect = () => ({ left: 5, top: 5000, width: 20, height: 10 });
+    vi.advanceTimersByTime(11 * 60_000);
+    expect(canvases()).toBe(0);
+    expect(shown(pic)).toBe('visible');
+  });
+
+  it('rests a mail drawn again while resting: the theme changes at sunset with nobody there', () => {
+    vi.advanceTimersByTime(11 * 60_000);
+    doc.querySelector('canvas').remove(); // the new document has the picture, running, and no copy
+    pic.style.visibility = '';
+    document.getElementById('mail').dispatchEvent(new Event('load'));
+    expect(canvases()).toBe(1);
+    expect(shown(pic)).toBe('hidden');
+  });
+
+  it('takes the copy away when the window changes size', () => {
+    vi.advanceTimersByTime(11 * 60_000);
+    expect(canvases()).toBe(1);
+    window.dispatchEvent(new Event('resize'));
+    expect(canvases()).toBe(0);
+  });
+
+  it('waits for ten quiet minutes', () => {
+    for (let i = 0; i < 5; i += 1) { vi.advanceTimersByTime(6 * 60_000); document.dispatchEvent(new Event('keydown')); }
+    expect(canvases()).toBe(0);
+  });
+
+  it('leaves no copy behind when the window is hidden and shown again', () => {
+    vi.advanceTimersByTime(11 * 60_000);
+    turn(true);
+    turn(false);
+    expect(canvases()).toBe(0);
+    expect(shown(pic)).toBe('visible');
   });
 });

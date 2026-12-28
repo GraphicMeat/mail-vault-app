@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: MailVault could show an empty black window after its window had been hidden for hours. Animated pictures now stop while the window is hidden, the picture of an onboarding lesson rests after a minute, and animated pictures in an open mail rest after ten minutes without input.
 - Fixed: closing a minimized message no longer brings its whole window back for a moment, which darkened the screen. Only the question comes up, on the phone and the computer, and Cancel leaves the message minimized.
 - Changed: closing a minimized message always asks first, also when nothing was written in it.
 - Fixed: setting up the phone with the QR code now brings your templates and every account's signature. The code had almost no room for them, so they were left behind without a word. Large logos in signatures are made smaller to fit.
@@ -9,7 +10,6 @@
 - New: when something does not fit in the QR code, the computer says what was left out. A long code stays on screen until the phone can read all of it.
 - Fixed: moving to another computer now also brings the color palette, folder colors, pinned folders, swipe actions, the remote images choice and more. A transfer file made on the phone brings each account's signature, other addresses, picture and notification rule.
 - New: swipe a MailVault lesson, or a note about Premium, to delete it or mark it as read, on the phone and the computer. It follows the swipes you set for mail.
-- Fixed: MailVault could show an empty black window after its window had been hidden for hours. Animated pictures now stop while the window is hidden, and the picture of an onboarding lesson rests after a minute.
 - Changed: animations that are out of view no longer run.
 - Fixed: Remove This Account now asks in a window over the page. The question used to open at the bottom of the page, where on a phone you could miss it. The questions for Reset to default (mail folder) and Start the lessons again no longer open out of sight either.
 - Changed: the Filters and view button above the message list no longer shows a blue dot while mail is hidden from the inbox.
