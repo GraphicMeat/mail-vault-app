@@ -5815,7 +5815,7 @@
   "settings.backup.status.waitingOthers_other": "{{count}} autres comptes suivent, l'un après l'autre.",
   "settings.backup.status.stop": "Arrêter la sauvegarde",
   "settings.backup.status.now": "Sauvegarde en cours",
-  "settings.backup.status.waiting": "En attente de son tour",
+  "settings.backup.status.waiting": "File des comptes · {{position}} sur {{total}}",
   "settings.backup.status.waitingAfter": "Démarre après {{email}}",
   "settings.backup.status.safe": "Tout est sauvegardé",
   "settings.backup.status.missing_one": "{{n}} e-mail manque dans votre dossier de sauvegarde",

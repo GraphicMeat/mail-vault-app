@@ -478,7 +478,7 @@ async function run(device) {
       );
 
       for (const [id, label, term, count] of [
-        [112, 'Index message bodies', 'warmer', 2],
+        [112, 'Index message bodies', 'warmer', 5],
         [113, 'Index attachment text', 'cobblestone', 1],
       ]) {
         assert.equal(await flip(label), false);
@@ -493,7 +493,7 @@ async function run(device) {
         log(
           id,
           id === 112
-            ? 'Disabled body indexing. Offline searches lost both body matches, while All still found them. Restored indexing and verified the two results returned.'
+            ? 'Disabled body indexing. Offline searches lost all five body matches, while All still found them. Restored indexing and verified the five results returned.'
             : 'Disabled attachment indexing and verified that a term unique to directions.txt disappeared from Offline search. Turned it back on and found the Harbour House email.',
           'simulated',
         );
@@ -536,21 +536,21 @@ async function run(device) {
       const concurrency = 'Mailboxes searched at once';
       for (const limit of [1, 2, 3, 4, 5]) {
         await choice(concurrency, String(limit));
-        await local('warmer', 2, 'all');
+        await local('warmer', 5, 'all');
         await f.getByTestId('search-count').click();
         const batches = f.getByTestId('mobile-search-batches');
         assert.equal(await batches.getAttribute('data-limit'), String(limit));
-        const count = Math.ceil(5 / limit);
+        const count = Math.ceil(15 / limit); // five accounts, three folders each
         assert.equal(
           await batches.innerText(),
-          '5 mailboxes · ' + count + (count === 1 ? ' batch' : ' batches'),
+          '15 mailboxes · ' + count + ' batches',
         );
         await open('storage');
         assert.equal((await c.getByTestId('search-mailbox-concurrency').innerText()).trim(), String(limit));
       }
       log(
         116,
-        'Changed all five limits and verified the same two matches in five, three, two, two and one batch across five inboxes. Confirmed each saved limit after reload.',
+        'Changed all five limits and verified the same five matches in fifteen, eight, five, four and three batches across fifteen mailboxes. Confirmed each saved limit after reload.',
         'simulated',
       );
 
@@ -560,13 +560,13 @@ async function run(device) {
       };
       await selectMode('On Demand', 'onDemand');
       await local('warmer', 0);
-      await local('warmer', 2, 'all');
+      await local('warmer', 5, 'all');
       await open('storage');
       assert.equal(await c.getByTestId('download-mode').getAttribute('data-mode'), 'onDemand');
       await selectMode('Index Only', 'indexOnly');
       assert.equal(await loaded(), 0);
       assert.ok(Number(await accounts.first().getAttribute('data-indexed')) > 0);
-      await local('warmer', 2);
+      await local('warmer', 5);
       await open('storage');
       await selectMode('Hoarder', 'hoarder');
       await c.locator('[data-mv-download-now]').click();

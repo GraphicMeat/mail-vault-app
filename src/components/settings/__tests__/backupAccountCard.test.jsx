@@ -388,6 +388,8 @@ describe('BackupAccountCard - one verdict, two places', () => {
     expect(screen.getByTestId('backup-verdict').textContent).toBe('151 emails are missing from your backup folder');
     expect(screen.queryByText(/failed to copy to external backup/)).toBe(null);
     expect(screen.queryByText('Everything is backed up')).toBe(null);
+    expect(lane('vault')).toContain('48,210 of 48,210');
+    expect(screen.queryByText('All emails')).toBeNull();
     expect(lane('folder')).toContain('48,059 of 48,210151 missing.');
     expect(screen.getByTestId('backup-missing').textContent).toContain('The backup folder stopped answering. The next backup copies them again.');
     expect(button().textContent).toBe('Copy them now');
@@ -408,6 +410,8 @@ describe('BackupAccountCard - one verdict, two places', () => {
   it('says a run that lost the backup folder is incomplete, whatever the counts', () => {
     show(FULL, { lastStatus: 'degraded', lastError: 'errors.backupDriveStuck' });
     expect(verdict()).toBe('incomplete');
+    expect(screen.queryByText('All emails')).toBeNull();
+    expect(screen.getByTestId('backup-lane-folder').querySelector('.bg-mail-success')).toBeNull();
     expect(screen.getByText(/The backup folder did not answer in time/)).toBeTruthy();
   });
 
@@ -439,6 +443,8 @@ describe('BackupAccountCard - one verdict, two places', () => {
   it('names the account it waits for', () => {
     show(FULL);
     act(() => useBackupStore.setState({ queue: [ACCOUNT.id], activeBackup: activeRun({ accountId: OTHER, accountEmail: 'vader@mock.test' }) }));
-    expect(screen.getByTestId('backup-verdict').textContent).toBe('Waiting for its turn · Starts after vader@mock.test');
+    expect(screen.getByTestId('backup-verdict').textContent).toBe('Account queue · 1 of 1 · Starts after vader@mock.test');
+    act(() => useBackupStore.setState({ queue: ['another', ACCOUNT.id] }));
+    expect(screen.getByTestId('backup-verdict').textContent).toBe('Account queue · 2 of 2');
   });
 });

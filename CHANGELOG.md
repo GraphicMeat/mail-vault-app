@@ -6,6 +6,7 @@
 - New: the QR code also brings signatures of your other addresses, account pictures, keyboard shortcuts, pinned folders, quick actions set for one account, compose and Insights choices, and a theme that follows the system.
 - New: when something does not fit in the QR code, the computer says what was left out. A long code stays on screen until the phone can read all of it.
 - Fixed: moving to another computer now also brings the color palette, folder colors, pinned folders, swipe actions, the remote images choice and more. A transfer file made on the phone brings each account's signature, other addresses, picture and notification rule.
+- Changed: the Filters and view button above the message list no longer shows a blue dot while mail is hidden from the inbox.
 - Fixed: on the phone, the note from MailVault about Premium now comes when no subscription is active, as on the computer. It stayed away once the phone had been signed in to a plan that later ended. Notes about a trial or a plan ending come too, worded for the phone in all nine languages.
 - Fixed: on the phone, Premium stays on after the app closes, also when it came from your computer by QR code, and the app notices when the plan ends. Sign out in Billing now frees the phone's place among your devices.
 - Fixed: typing in a new message or a reply no longer lags after you attach large photos or other big files, or put photos in the text.
@@ -38,6 +39,7 @@
 - Changed: backup of a very large mailbox needs far fewer downloads. An email that Gmail shows under several labels is downloaded once and copied to its other folders. After the first run MailVault asks the server only for what changed, and lists a folder whole again once a week.
 - Changed: the backup screen says one thing for each account: backing up now, waiting for its turn, everything is backed up, or how many emails are missing. Below it are two bars, your vault and your backup folder, each with its own count.
 - New: when emails are in your vault but not in your backup folder, the backup screen says how many and why, and lists them.
+- Changed: while several accounts wait for backup, each shows its place in line, such as Account queue · 2 of 5, and the sidebar says how many others follow. A backup that failed no longer shows green bars or All emails.
 - Changed: a running backup shows every folder it is working on, how many folders are done, and which account comes next. Stop backup is beside it. "Mailboxes processed at once" is now "Folders backed up at once", because accounts are always backed up one after another.
 - Fixed: emails that could not be copied to the backup folder stay counted until a backup has copied them. The warning could go away while copies were still missing.
 - Fixed: the folder count of a running backup could stay at 0 while folders were done, and "Next run" could show a time in the past.

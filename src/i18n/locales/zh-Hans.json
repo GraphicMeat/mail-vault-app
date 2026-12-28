@@ -5815,7 +5815,7 @@
   "settings.backup.status.waitingOthers_other": "另外 {{count}} 个账户将依次备份。",
   "settings.backup.status.stop": "停止备份",
   "settings.backup.status.now": "正在备份",
-  "settings.backup.status.waiting": "等待轮到此账户",
+  "settings.backup.status.waiting": "账户队列 · 共 {{total}} 个，第 {{position}} 个",
   "settings.backup.status.waitingAfter": "在 {{email}} 之后开始",
   "settings.backup.status.safe": "全部已备份",
   "settings.backup.status.missing_one": "备份文件夹中缺少 {{n}} 封邮件",

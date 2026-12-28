@@ -5815,7 +5815,7 @@
   "settings.backup.status.waitingOthers_other": "{{count}} cuentas más siguen, una tras otra.",
   "settings.backup.status.stop": "Detener copia",
   "settings.backup.status.now": "Copiando ahora",
-  "settings.backup.status.waiting": "Esperando su turno",
+  "settings.backup.status.waiting": "Cola de cuentas · {{position}} de {{total}}",
   "settings.backup.status.waitingAfter": "Empieza después de {{email}}",
   "settings.backup.status.safe": "Todo está respaldado",
   "settings.backup.status.missing_one": "Falta {{n}} correo en tu carpeta de respaldo",

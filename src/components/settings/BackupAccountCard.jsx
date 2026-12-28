@@ -94,7 +94,8 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   // Whoever started this run - the schedule, "Back up all", or this card - the
   // card shows it. `done` is the 3s "Complete" tail, not a live run.
   const isActive = !!activeBackup?.active && !activeBackup.done && activeBackup.accountId === account.id;
-  const isQueued = queue.includes(account.id);
+  const queueIndex = queue.indexOf(account.id);
+  const isQueued = queueIndex >= 0;
   // Progress is already fenced by account, run and execution in the facade.
   const live = isActive ? activeBackup : null;
   const coverage = live?.coverage || nativeStatus?.coverage?.[account.id] || null;
@@ -254,13 +255,14 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
     danger: 'text-mail-danger', muted: 'text-mail-text-muted',
   }[verdict.tone];
   const verdictText = verdict.key === 'pending' ? t('svc.backupScheduler.pendingAccess')
+    : verdict.key === 'waiting' ? t('settings.backup.status.waiting', { position: queueIndex + 1, total: queue.length })
     : t(`settings.backup.status.${verdict.key}`, { count: verdict.count, n: verdict.count && formatCount(verdict.count) });
 
   // One reading of the account for every layout: where its emails are, what is
   // missing, what runs now, and when it ran last.
   const statusContent = (
     <div className="space-y-4 pt-3 border-t border-mail-border">
-      <BackupLanes coverage={coverage} vaultCount={vault?.count} live={!!live} folderPath={folderPath} onChooseFolder={onChooseFolder} />
+      <BackupLanes safe={verdict.key === 'safe'} coverage={coverage} vaultCount={vault?.count} live={!!live} folderPath={folderPath} onChooseFolder={onChooseFolder} />
       <BackupMissing accountId={account.id} coverage={coverage} live={!!live} />
       {uncertainNative && <div role="status" className="text-xs text-mail-text-muted">{t('svc.backupScheduler.uncertain')}</div>}
       {lastRunNotice}
@@ -389,7 +391,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
             {isPaidUser && (
               <div role="status" data-testid="backup-verdict" data-verdict={verdict.key} className={`text-xs font-semibold ${verdictLine}`}>
                 {verdictText}
-                {verdict.key === 'waiting' && activeEmail && activeBackup?.active && (
+                {verdict.key === 'waiting' && queueIndex === 0 && activeEmail && activeBackup?.active && (
                   <span className="font-normal text-mail-text-muted"> · {t('settings.backup.status.waitingAfter', { email: pa(activeEmail, 'email') })}</span>
                 )}
               </div>

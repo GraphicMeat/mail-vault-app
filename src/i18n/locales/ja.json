@@ -5815,7 +5815,7 @@
   "settings.backup.status.waitingOthers_other": "ほかの {{count}} 件のアカウントが順番に続きます。",
   "settings.backup.status.stop": "バックアップを停止",
   "settings.backup.status.now": "バックアップ中",
-  "settings.backup.status.waiting": "順番を待っています",
+  "settings.backup.status.waiting": "アカウントの順番 · 全{{total}}件中{{position}}番目",
   "settings.backup.status.waitingAfter": "{{email}} の後に始まります",
   "settings.backup.status.safe": "すべてバックアップ済みです",
   "settings.backup.status.missing_one": "バックアップフォルダに {{n}} 件のメールが足りません",

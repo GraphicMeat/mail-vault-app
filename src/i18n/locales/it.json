@@ -5815,7 +5815,7 @@
   "settings.backup.status.waitingOthers_other": "{{count}} altri account seguono, uno dopo l'altro.",
   "settings.backup.status.stop": "Interrompi il backup",
   "settings.backup.status.now": "Backup in corso",
-  "settings.backup.status.waiting": "In attesa del proprio turno",
+  "settings.backup.status.waiting": "Coda degli account · {{position}} di {{total}}",
   "settings.backup.status.waitingAfter": "Parte dopo {{email}}",
   "settings.backup.status.safe": "Tutto è al sicuro nel backup",
   "settings.backup.status.missing_one": "Manca {{n}} email nella tua cartella di backup",
