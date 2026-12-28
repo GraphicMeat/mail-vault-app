@@ -10,6 +10,7 @@ import { Button, ToggleButton, Dialog, Modal, ModalOverlay, Toolbar } from 'reac
 import { Check, ChevronLeft, Settings, Edit } from 'lucide-react';
 import { useT } from '../../i18n';
 import { useMailStore } from '../../stores/mailStore';
+import { useMailLoading } from '../../hooks/useMailLoading';
 import { RefreshIcon } from '../../components/RefreshIcon';
 import { PortalHost } from '../../components/ui/PortalHost';
 import { useLifecycleStore } from '../../stores/lifecycleStore';
@@ -23,7 +24,7 @@ function MobileNavigation({ children, duoReply, overlay, ...props }) {
   const [drawerBody, setDrawerBody] = useState(null);
   const reading = useMailStore((s) => !!(s.selectedEmail || s.selectedThread));
   // Turns while a refresh runs, as the sidebar's button does.
-  const spinning = useMailStore((s) => s.loading || s.loadingMore || s.manualRefreshSpinning);
+  const spinning = useMailLoading();
   const note = useLifecycleStore((s) => !!s.openId || s.peek != null || s.quizOpen);
   const { onCompose, onOpenSettings, insightsOpen, notesOpen, contactsOpen } = children.props;
   const splitMail = useFoldSplit();

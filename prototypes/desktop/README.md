@@ -34,7 +34,7 @@ The browser checks use disposable demo profiles. Open a result to see the action
 1. Select a row in **Review checklist** and read the expected result. Open the demo, try the action, then return using **Test center** or **Alt + Shift + T**. On a Mac use Option for Alt.
 2. Choose **Pass** or **Issue**. Choose the same result again to clear it. **Next** opens the next pending item in that category. The first six cover selection scope, changed filters, deletion, keyboard movement, saved tag searches and the dark reader on the updated app code.
 3. Switch devices to repeat a test. **Rotate** and **Inset** let you check landscape and camera clearance. The four mobile layouts share one mobile mailbox per profile. Desktop has its own. Selecting another profile preserves the current profile’s data.
-4. **Export results for all devices** downloads a CSV with the 33 review cases, 69 feature groups and 202 indexed settings. The last six review cases cover the light inbox, Duo navigation, thread actions, search sheets, calendar and sound. Manual results are separate from automated smoke tests. Results stay in this browser on this origin and survive profile resets.
+4. **Export results for all devices** downloads a CSV with the 33 review cases, 69 feature groups and 203 indexed settings. The last six review cases cover the light inbox, Duo navigation, thread actions, search sheets, calendar and sound. Manual results are separate from automated smoke tests. Results stay in this browser on this origin and survive profile resets.
 
 ## Open the demo
 

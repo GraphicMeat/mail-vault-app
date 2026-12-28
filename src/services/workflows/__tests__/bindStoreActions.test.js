@@ -315,3 +315,31 @@ describe('boundStore', () => {
     expect(h.fns.loadEmails).toHaveBeenCalledWith({ force: true });
   });
 });
+
+// A list painted from the cache clears `loading` while the server is still asked: these count the
+// whole run, so the refresh icon turns until the last one ends (hooks/useMailLoading.js).
+describe('mail loads', () => {
+  it.each(['activateAccount', 'loadSubtree', 'loadUnifiedInbox', 'loadEmails', 'refreshAllAccounts'])('%s counts as a load until it ends', async (name) => {
+    let end;
+    h.fns[name].mockImplementation(() => new Promise(resolve => { end = resolve; }));
+    const run = storeActions()[name]();
+    expect(state().mailLoads).toBe(1);
+    end('done');
+    expect(await run).toBe('done');
+    expect(state().mailLoads).toBe(0);
+  });
+
+  it('ends with the last of two, and after a failure', async () => {
+    const ends = [];
+    h.fns.activateAccount.mockImplementation(() => new Promise((resolve, reject) => { ends.push({ resolve, reject }); }));
+    const { activateAccount } = storeActions();
+    const first = activateAccount('a1', 'INBOX');
+    const second = activateAccount('a2', 'INBOX');
+    ends[0].reject(new Error('offline'));
+    await expect(first).rejects.toThrow('offline');
+    expect(state().mailLoads).toBe(1);
+    ends[1].resolve();
+    await second;
+    expect(state().mailLoads).toBe(0);
+  });
+});

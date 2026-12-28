@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 
-/** The refresh icon: turns while `spinning`, and when that ends it finishes the turn it is in
+/** The refresh icon: turns in the accent colour while `spinning`, and when that ends it finishes the turn it is in
  *  instead of stopping at an angle. */
 export function RefreshIcon({ spinning, className = '', ...props }) {
   const ref = useRef(null);
@@ -14,5 +14,5 @@ export function RefreshIcon({ spinning, className = '', ...props }) {
     icon.addEventListener('animationiteration', rest);
     return () => icon.removeEventListener('animationiteration', rest);
   }, [spinning, turning]);
-  return <RefreshCw ref={ref} {...props} className={`${className} ${turning ? 'animate-spin' : ''}`.trim()} />;
+  return <RefreshCw ref={ref} {...props} className={`${className} ${turning ? 'animate-spin' : ''} ${spinning ? '!text-mail-accent-text' : ''}`.trim()} />;
 }
