@@ -40,6 +40,35 @@ describe('pictures while nobody can see the window', () => {
     expect(shown(document.getElementById('mail'))).toBe('visible');
   });
 
+  it('hides a mail picture that has a visibility of its own, and gives it back', () => {
+    const doc = document.getElementById('mail').contentDocument;
+    doc.body.innerHTML = '<img id="own" style="visibility: visible">';
+    turn(true);
+    turn(true);
+    expect(shown(doc.getElementById('own'))).toBe('hidden');
+    turn(false);
+    expect(doc.getElementById('own').style.visibility).toBe('visible');
+    expect(doc.getElementById('own').style.getPropertyPriority('visibility')).toBe('');
+  });
+
+  it('hides a mail that loads while the window is hidden', () => {
+    turn(true);
+    document.body.insertAdjacentHTML('beforeend', '<iframe id="late"></iframe>');
+    document.getElementById('late').dispatchEvent(new Event('load'));
+    expect(frameRoot('late').style.visibility).toBe('hidden');
+    turn(false);
+    expect(frameRoot('late').style.visibility).toBe('');
+  });
+
+  it('hides a frame it cannot read, and shows it again', () => {
+    const locked = document.getElementById('mail');
+    Object.defineProperty(locked, 'contentDocument', { get: () => null });
+    turn(true);
+    expect(locked.style.visibility).toBe('hidden');
+    turn(false);
+    expect(locked.style.visibility).toBe('');
+  });
+
   it('leaves an export frame alone: it is being drawn into a file', () => {
     turn(true);
     expect(frameRoot('export').style.visibility).toBe('');
