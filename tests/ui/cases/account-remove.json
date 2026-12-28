@@ -1,0 +1,48 @@
+{
+  "title": "Removing an account asks over the page; Cancel closes the question",
+  "covers": {
+    "src/components/settings/AccountSettings.jsx": "21-88153252d237ae0f9633"
+  },
+  "desktop": {
+    "route": "settings=accounts&section=advanced",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-page] button:has-text(\"Remove This Account\")",
+        "action": "click"
+      },
+      {
+        "selector": "[role=alertdialog] button:text-is(\"Cancel\")",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=settings-page] button:has-text(\"Remove This Account\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[role=alertdialog] button:text-is(\"Remove\")",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=accounts&section=advanced",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-page] button:has-text(\"Remove This Account\")",
+        "action": "click"
+      },
+      {
+        "selector": "[role=alertdialog] button:text-is(\"Cancel\")",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=settings-page] button:has-text(\"Remove This Account\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[role=alertdialog] button:text-is(\"Remove\")",
+      "state": "visible"
+    }
+  }
+}
