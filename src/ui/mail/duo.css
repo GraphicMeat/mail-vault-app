@@ -25,7 +25,8 @@
     transform 140ms;
   -webkit-tap-highlight-color: transparent;
 }
-.duo-toolbar button svg {
+.duo-toolbar button svg,
+.duo-loading svg {
   width: 23px;
   height: 23px;
 }
@@ -43,10 +44,6 @@
   flex: none;
   width: var(--duo-button);
   height: 32px;
-  & svg {
-    width: 23px;
-    height: 23px;
-  }
 }
 .duo-toolbar .duo-folders {
   --duo-button: 44px;
