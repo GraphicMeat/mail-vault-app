@@ -4,6 +4,8 @@
 
 - Fixed: closing a minimized message no longer brings its whole window back for a moment, which darkened the screen. Only the question comes up, on the phone and the computer, and Cancel leaves the message minimized.
 - Changed: closing a minimized message always asks first, also when nothing was written in it.
+- Fixed: MailVault could show an empty black window after its window had been hidden for hours. Animated pictures now stop while the window is hidden, and the picture of an onboarding lesson rests after a minute.
+- Changed: animations that are out of view no longer run.
 - Fixed: Remove This Account now asks in a window over the page. The question used to open at the bottom of the page, where on a phone you could miss it. The questions for Reset to default (mail folder) and Start the lessons again no longer open out of sight either.
 - Changed: the Filters and view button above the message list no longer shows a blue dot while mail is hidden from the inbox.
 - Fixed: on the phone, the note from MailVault about Premium now comes when no subscription is active, as on the computer. It stayed away once the phone had been signed in to a plan that later ended. Notes about a trial or a plan ending come too, worded for the phone in all nine languages.
@@ -16,6 +18,10 @@
 - Changed: every choice in Search Filters applies at once. Clear all filters also clears the filters under the search field, without pressing Search.
 - Fixed: two from: terms in one search looked only for the last one. They now find mail from either sender.
 - Changed: search phrases sit on one line under the search field, on the phone and the computer. When they do not all fit, a … button opens a list where you can remove each phrase or clear them all. The filters under the search field work the same way.
+- Changed: Folder in Search Filters is a field you can type in to find a folder. From looks the same: the senders you add sit inside the field, and matching ones appear as you type.
+- Fixed: in All inboxes, Folder in Search Filters listed only Inbox and All folders. It now lists Sent, Drafts, Trash, Junk, Archive and every account's own folders, and searches the folder on each account that has it.
+- Fixed: in All inboxes, a search of all folders looked only in the Inbox, on the mail server, of accounts you had not opened since the app started.
+- Fixed: on the phone, closing search is as smooth as opening it. The message list slid up under the header, then jumped back down.
 - Fixed: part of an email could be hidden under Show signature when the sender had typed it inside their signature in Gmail. Only the signature folds now, and it has one Show signature button instead of two.
 - Fixed: on the phone, Reply from the message list no longer says "Could not prepare this message" over a reply that is ready to write.
 - Search uses the full width of the phone while you type. Filters, Tags, Recent and Save view sit below the field on phone and desktop. Results update as you type and highlight matches in senders and subjects. Scroll down to hide the controls and phone keyboard. Scroll back up to see the controls again.

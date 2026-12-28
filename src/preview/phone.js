@@ -14,6 +14,7 @@ import { watchTapHaptics } from '../mobile/haptics';
 import { watchSwipeBack, watchSystemBack } from './swipeBack';
 import { watchLongPress } from './longPress';
 import { watchDoubleClicks } from '../utils/doubleClickGuard';
+import { watchOffscreenAnimations } from '../utils/offscreenAnimations';
 import { watchTapFocus } from './tapFocus';
 import { wrapGlobal } from './shell';
 
@@ -29,6 +30,7 @@ async function boot(){
   watchTapHaptics();
   watchSwipeBack();
   watchDoubleClicks();
+  watchOffscreenAnimations();
   watchTapFocus();
   if (/Android/.test(navigator.userAgent)) watchSystemBack();
   else watchLongPress();
