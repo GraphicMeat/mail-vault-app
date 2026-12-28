@@ -1,5 +1,6 @@
 <!doctype html><meta name="viewport" content="width=device-width">
-<input id="field" style="position:absolute;top:20px;left:20px;width:200px;height:40px">
+<!-- 16px: a smaller field makes iOS zoom in, and the taps miss. -->
+<input id="field" style="font-size:16px;position:absolute;top:20px;left:20px;width:200px;height:40px">
 <button onclick="field.blur()" style="position:absolute;top:100px;left:20px;width:200px;height:40px">Done</button>
 <script>
 let shakes = 0, asked = 0;
