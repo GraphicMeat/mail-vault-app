@@ -14,7 +14,7 @@ const rows = [1, 2, 3, 4].map((uid) => ({
   },
 }));
 
-function Inbox({ editing, openEmail }) {
+function Inbox({ editing, openEmail, ...props }) {
   const [selected, setSelected] = useState(new Set());
   return (
     <MailGrid
@@ -23,7 +23,7 @@ function Inbox({ editing, openEmail }) {
       rowKey={(i) => 'mail-' + i}
       selKey={(e) => e.uid}
       selected={selected}
-      editing={editing}
+      editing={editing || selected.size > 0}
       monthHeaders={new Set()}
       openEmail={openEmail}
       select={(messages, checked) =>
@@ -33,6 +33,7 @@ function Inbox({ editing, openEmail }) {
           return next;
         })
       }
+      {...props}
     />
   );
 }
@@ -164,6 +165,46 @@ it('retains the range anchor across controlled selection updates', () => {
   fireEvent.click(screen.getAllByRole('row')[3], { shiftKey: true });
   expect(screen.getAllByRole('row', { selected: true })).toHaveLength(3);
   expect(open).not.toHaveBeenCalled();
+});
+
+const pickedRows = () => screen.queryAllByRole('row', { selected: true }).map((row) => row.dataset.uid);
+const face = (i) => screen.getAllByTestId('email-row')[i].querySelector('.ios-face');
+
+// The list has no checkbox until something is ticked: shift-click has to start the selection itself.
+it('shift-click selects from the open message to the clicked one, and opens nothing', () => {
+  const open = vi.fn();
+  render(<Inbox openEmail={open} current={1} />);
+  fireEvent.click(face(2), { shiftKey: true });
+  expect(pickedRows()).toEqual(['1', '2', '3']);
+  expect(open).not.toHaveBeenCalled();
+});
+
+it('shift-click with nothing open or ticked selects the row, the next one fills the gap upward too', () => {
+  render(<Inbox openEmail={vi.fn()} />);
+  fireEvent.click(face(3), { shiftKey: true });
+  expect(pickedRows()).toEqual(['4']);
+  fireEvent.click(face(1), { shiftKey: true });
+  expect(pickedRows()).toEqual(['2', '3', '4']);
+});
+
+// React Aria sees the drawn rows only: with the first row scrolled away it selected nothing.
+it('shift-click selects the rows between when the first one is scrolled out of sight', () => {
+  const many = Array.from({ length: 200 }, (_, i) => ({ type: 'email', email: { ...rows[0].email, uid: i + 1 } }));
+  let start = 0;
+  const virtualizer = {
+    getTotalSize: () => many.length * 84,
+    getVirtualItems: () => Array.from({ length: 10 }, (_, i) => ({ index: start + i, start: (start + i) * 84, size: 84 })),
+  };
+  const select = vi.fn();
+  const grid = (selected) => <Inbox editing rows={many} virtualizer={virtualizer} selected={selected} select={select} />;
+  const { rerender } = render(grid(new Set()));
+  fireEvent.click(screen.getAllByRole('row')[2]);
+  expect(select.mock.calls[0][0].map((m) => m.uid)).toEqual([3]);
+  start = 100;
+  rerender(grid(new Set([3])));
+  fireEvent.click(face(0), { shiftKey: true });
+  const [picked, on] = select.mock.calls[1];
+  expect([picked.length, picked[0].uid, picked.at(-1).uid, on]).toEqual([99, 3, 101, true]);
 });
 
 it('applies message layout and preview changes to mounted iOS rows', () => {

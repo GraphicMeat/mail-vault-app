@@ -36,7 +36,7 @@ export function SenderSelection({ item, editing, eligible, selected, keyOf, chan
             title,
             deskText('{count} of {total} selected', { count: checked, total: messages.length }),
           ].join(' · ')}
-          onChange={(event) => change(messages, event.target.checked)}
+          onChange={(event) => change(messages, event.target.checked, event.nativeEvent.shiftKey)}
         />
       </label>
       {children}
