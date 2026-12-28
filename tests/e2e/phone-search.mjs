@@ -146,6 +146,10 @@ async function checkSearch(browser, url, { name, width, height, keyboard, safe, 
       await page.getByTestId(id).tap();
       const dialog = page.getByRole('dialog');
       await dialog.waitFor();
+      if (id === 'search-filters-toggle') {
+        await dialog.getByTestId('search-folder-scope').tap();
+        await dialog.getByRole('option', { name: 'All folders' }).waitFor();
+      }
       await dialog.getByRole('button', { name: 'Close', exact: true }).tap();
       await dialog.waitFor({ state: 'hidden' });
     }

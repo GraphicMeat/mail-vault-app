@@ -49,6 +49,8 @@ vi.mock('../../services/mailSearch.js', () => ({
 }));
 vi.mock('../../services/searchTargets.js', () => ({
   buildSearchTargets: async () => [{ accountId: 'a', localMailboxes: null, serverMailboxes: ['INBOX'] }],
+  searchFolders: () => [],
+  searchTrees: () => [],
   suggestionMailboxes: (mail, folder) => (folder === 'all' ? [] : [mail.unifiedInbox ? mail.unifiedFolder : mail.activeMailbox]),
 }));
 vi.mock('../../services/searchSuggestions.js', () => ({
