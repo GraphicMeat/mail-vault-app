@@ -23,7 +23,7 @@ vi.mock('../../keychainSession', () => ({ getStatus: () => h.status, E_KEYCHAIN_
 
 const mockSetSettings = vi.fn((patch) => Object.assign(h.settings, patch));
 vi.mock('../../../stores/settingsStore', () => ({
-  useSettingsStore: { getState: () => h.settings, setState: (...a) => mockSetSettings(...a) },
+  useSettingsStore: { getState: () => h.settings, getInitialState: () => ({}), setState: (...a) => mockSetSettings(...a) },
   hasPremiumAccess: () => false,
   // The override, else a stand-in for the hashed default.
   getAccountColor: (colors, a) => colors[a.id] || `#hash-${a.email}`,

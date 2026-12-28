@@ -12,6 +12,7 @@ let revealDuringCapture = null;
 let detailsDuringCapture = null;
 let hideToDuringCapture = null;
 let marksDuringCapture = null;
+let offscreenDuringCapture = null;
 // Every rasterizer call: the node as it stood live, and the clone it drew.
 let calls = [];
 // jsdom has no 2d context: a stub that records the composite's draws.
@@ -28,6 +29,7 @@ vi.mock('modern-screenshot', () => ({
     detailsDuringCapture = store.getState().captureSenderDetails;
     hideToDuringCapture = store.getState().captureHideTo;
     marksDuringCapture = store.getState().captureMarks;
+    offscreenDuringCapture = document.documentElement.hasAttribute('data-offscreen');
     const live = node.outerHTML;
     const clone = node.cloneNode(true);
     await opts.onCloneNode?.(clone);
@@ -38,6 +40,7 @@ vi.mock('modern-screenshot', () => ({
   }),
 }));
 import { captureAppWindow } from '../captureAppWindow';
+import { watchOffscreenPictures } from '../../../../utils/offscreenPictures';
 import { buildNameDictionary } from '../../../../utils/privacy/piiDetector';
 import { usePrivacyStore } from '../../../../stores/privacyStore';
 import { useThemeStore } from '../../../../stores/themeStore';
@@ -58,6 +61,19 @@ const noNeedle = (html) => NEEDLES.forEach(n => expect(html, n).not.toContain(n)
 const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top });
 
 describe('captureAppWindow', () => {
+  it('draws the pictures of a window that is covered, and hides them again after', async () => {
+    document.body.innerHTML = '<div id="root"><img id="art"></div>';
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const stop = watchOffscreenPictures();
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(document.documentElement.hasAttribute('data-offscreen')).toBe(true);
+    await captureAppWindow({ redact: false });
+    expect(offscreenDuringCapture).toBe(false);
+    expect(document.documentElement.hasAttribute('data-offscreen')).toBe(true);
+    stop();
+    expect(document.documentElement.hasAttribute('data-offscreen')).toBe(false);
+  });
+
   it('word marks reach the live masking for the length of the shot only, and the hit map rides on the canvas when asked', async () => {
     document.body.innerHTML = '<div id="root"><span>Hello</span></div>';
     const dict = { ...buildNameDictionary({ names: ['Joanna Kowalczyk'] }), show: new Set(['joanna']), hide: new Set(['falcon']), detect: false };

@@ -19,6 +19,23 @@ import { TRANSFER_INPUT } from './transferStyles';
 export const PHONE_QR_FRAME_MS = 700;
 /** The code hides itself after this long; showing it again needs the password. */
 export const PHONE_QR_HIDE_MS = 5 * 60 * 1000;
+/** A long code stays longer: hidden halfway, its parts would all have to be read again. */
+const HIDE_MS_PER_PART = 8 * 1000;
+
+function LeftOutItem({ kind }) {
+  const t = useT();
+  switch (kind) {
+    case 'pictures': return t('settings.phoneSetup.leftOut.pictures');
+    case 'layout': return t('settings.phoneSetup.leftOut.layout');
+    case 'templates': return t('settings.phoneSetup.leftOut.templates');
+    case 'signatures': return t('settings.phoneSetup.leftOut.signatures');
+    case 'tags': return t('settings.phoneSetup.leftOut.tags');
+    case 'fields': return t('settings.phoneSetup.leftOut.fields');
+    case 'views': return t('settings.phoneSetup.leftOut.views');
+    case 'auto-tags': return t('settings.phoneSetup.leftOut.autoTags');
+    default: return t('settings.phoneSetup.leftOut.settings');
+  }
+}
 
 function SkipReason({ reason }) {
   const t = useT();
@@ -47,7 +64,7 @@ export function PhoneQrModal({ onClose }) {
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const [code, setCode] = useState(null); // { frames: [svg], skipped: [{ email, reason }] }
+  const [code, setCode] = useState(null); // { frames: [svg], skipped: [{ email, reason }], leftOut: [kind] }
   const [frame, setFrame] = useState(0);
   const [hidden, setHidden] = useState(false);
 
@@ -66,7 +83,7 @@ export function PhoneQrModal({ onClose }) {
     const timer = setTimeout(() => {
       setCode(null);
       setHidden(true);
-    }, PHONE_QR_HIDE_MS);
+    }, Math.max(PHONE_QR_HIDE_MS, total * HIDE_MS_PER_PART));
     return () => clearTimeout(timer);
   }, [total, code]);
 
@@ -79,7 +96,7 @@ export function PhoneQrModal({ onClose }) {
       setPassword('');
       setConfirm('');
       setFrame(0);
-      setCode({ frames: reply?.frames || [], skipped: reply?.skipped || [] });
+      setCode({ frames: reply?.frames || [], skipped: reply?.skipped || [], leftOut: reply?.leftOut || [] });
     } catch (err) {
       setError(transferErrorKey(err));
     } finally {
@@ -97,6 +114,15 @@ export function PhoneQrModal({ onClose }) {
             <span><SkipReason reason={s.reason} /></span>
           </li>
         ))}
+      </ul>
+    </div>
+  );
+
+  const leftOutList = code?.leftOut.length > 0 && (
+    <div>
+      <p className="text-xs font-medium text-mail-text-muted mb-1">{t('settings.phoneSetup.leftOutTitle')}</p>
+      <ul className="space-y-1 text-xs text-mail-text">
+        {code.leftOut.map(kind => <li key={kind}><LeftOutItem kind={kind} /></li>)}
       </ul>
     </div>
   );
@@ -134,6 +160,7 @@ export function PhoneQrModal({ onClose }) {
           {t('settings.phoneSetup.warning')}
         </p>
         {skippedList}
+        {leftOutList}
       </>}
       {code && total === 0 && <>
         <p role="status" className="text-sm text-mail-text">{t('settings.phoneSetup.nothing')}</p>

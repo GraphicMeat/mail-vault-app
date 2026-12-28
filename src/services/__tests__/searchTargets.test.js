@@ -18,6 +18,7 @@ const {
   resolveLocalScope,
   resolveServerScope,
   serverSearchTargets,
+  searchFolders,
   suggestionMailboxes,
 } = await import('../searchTargets.js');
 
@@ -89,15 +90,12 @@ describe('buildSearchTargets', () => {
       mailboxes: [box('INBOX', 'INBOX'), junkA],
     };
 
-    const targets = await buildSearchTargets(mail, settings(), { ...filters('Junk'), everyAccount: true });
+    const targets = await buildSearchTargets(mail, settings(), filters('Junk'));
 
     expect(targets.map(target => [target.accountId, target.localMailboxes, target.serverMailboxes])).toEqual([
       ['a', ['Bulk'], ['Bulk']],
       ['b', ['[Gmail]/Spam'], ['[Gmail]/Spam']],
     ]);
-    // The same folder picked in the panel stays the open account's.
-    const picked = await buildSearchTargets(mail, settings(), filters('Junk'));
-    expect(picked.map(target => target.accountId)).toEqual(['a']);
   });
 
   it('maps unified all to every selectable server folder but all local directories', async () => {
@@ -174,22 +172,37 @@ describe('buildSearchTargets', () => {
     expect(target.localMailboxes).toEqual(['INBOX']);
   });
 
-  it('keeps a named-folder search scoped to the active account in unified mode', async () => {
+  it('searches a named folder on every account that has it in unified mode', async () => {
     const mail = {
-      accounts: [account('a'), account('b')],
+      accounts: [account('a'), account('b'), account('c')],
       activeAccountId: 'b',
-      activeMailbox: 'INBOX',
+      activeMailbox: 'UNIFIED',
       unifiedInbox: true,
       unifiedFolder: 'INBOX',
-      mailboxes: [box('Archive', 'Archive'), box('INBOX', 'INBOX')],
+      mailboxes: [box('INBOX', 'INBOX')],
+      accountMailboxes: {
+        a: [box('INBOX', 'INBOX'), box('Clients', 'Clients', { delimiter: '/' }), box('2026', 'Clients/2026', { delimiter: '/' })],
+        c: [box('INBOX', 'INBOX'), box('Clients', 'Clients')],
+      },
     };
-    auth.getAccountCacheMailboxes.mockReturnValue([box('Archive', 'Archive'), box('INBOX', 'INBOX')]);
 
-    const targets = await buildSearchTargets(mail, settings(), filters('Archive'));
+    const folder = await buildSearchTargets(mail, settings(), filters('Clients'));
+    expect(folder.map(target => [target.accountId, target.localMailboxes, target.serverMailboxes])).toEqual([
+      ['a', ['Clients'], ['Clients']], ['c', ['Clients'], ['Clients']],
+    ]);
+    const branch = await buildSearchTargets(mail, settings(), filters('sub:Clients'));
+    expect(branch.map(target => target.localMailboxes)).toEqual([['Clients', 'Clients/2026'], ['Clients']]);
+    // Every folder is every folder, also on an account that was not opened since the app started.
+    const all = await buildSearchTargets(mail, settings(), filters('all'));
+    expect(all.map(target => target.serverMailboxes)).toEqual([['INBOX', 'Clients', 'Clients/2026'], ['INBOX'], ['INBOX', 'Clients']]);
+  });
 
+  it('keeps a named-folder search on the open account outside the unified view', async () => {
+    const tree = [box('INBOX', 'INBOX'), box('Clients', 'Clients')];
+    const mail = { accounts: [account('a'), account('b')], activeAccountId: 'b', activeMailbox: 'INBOX', unifiedInbox: false,
+      mailboxes: tree, accountMailboxes: { a: tree } };
+    const targets = await buildSearchTargets(mail, settings(), filters('Clients'));
     expect(targets.map(target => target.accountId)).toEqual(['b']);
-    expect(targets[0].localMailboxes).toEqual(['Archive']);
-    expect(targets[0].serverMailboxes).toEqual(['Archive']);
   });
 
   it('keeps subtree local scope complete but removes noselect containers from server scope', async () => {
@@ -246,7 +259,46 @@ describe('buildSearchTargets', () => {
   });
 });
 
+describe('searchFolders', () => {
+  beforeEach(() => { auth.getAccountCacheMailboxes.mockReset().mockReturnValue(null); });
+  const inbox = box('INBOX', 'INBOX');
+  const mail = {
+    accounts: [account('a'), account('b'), account('c')], activeAccountId: 'a', activeMailbox: 'UNIFIED',
+    unifiedInbox: true, unifiedFolder: 'INBOX', unifiedGroup: null, mailboxes: [],
+    accountMailboxes: {
+      a: [inbox, box('Sent Items', 'Sent Items', { specialUse: '\\Sent' }), box('Clients', 'Clients')],
+      b: [inbox, box('[Gmail]', '[Gmail]', { noselect: true }), box('Sent Mail', '[Gmail]/Sent Mail', { specialUse: '\\Sent' }),
+        box('Clients', 'Clients'), box('Bills', 'Bills')],
+      c: [inbox, box('Hidden', 'Hidden')],
+    },
+  };
+  const roles = ['Sent', 'Drafts', 'Trash', 'Junk', 'Archive'];
+
+  it('lists the shared folders and every account\'s own, once each, in the unified view', () => {
+    expect(searchFolders(mail, settings({ c: true }))).toEqual([...roles, 'Bills', 'Clients']);
+  });
+
+  it('keeps to the accounts of an open group, and lists the shared folders before any list is read', () => {
+    expect(searchFolders({ ...mail, unifiedGroup: 'Home' }, { hiddenAccounts: {}, accountGroups: { a: 'Home' } })).toEqual([...roles, 'Clients']);
+    expect(searchFolders({ ...mail, accountMailboxes: {}, unifiedFolder: 'Sent' }, settings())).toEqual(['INBOX', 'Drafts', 'Trash', 'Junk', 'Archive']);
+  });
+
+  it('is the open account\'s own list outside the unified view', () => {
+    expect(searchFolders({ ...mail, unifiedInbox: false, activeMailbox: 'INBOX', mailboxes: mail.accountMailboxes.b }, settings()))
+      .toEqual(['[Gmail]/Sent Mail', 'Clients', 'Bills']);
+  });
+});
+
 describe('suggestionMailboxes', () => {
+  beforeEach(() => { auth.getAccountCacheMailboxes.mockReset().mockReturnValue(null); });
+
+  it('names a shared folder as each account does in the unified view', () => {
+    const sent = path => [box(path, path, { specialUse: '\\Sent' })];
+    const mail = { unifiedInbox: true, unifiedFolder: 'INBOX', activeMailbox: 'UNIFIED', activeAccountId: 'a',
+      accounts: [account('a'), account('b')], mailboxes: sent('Sent Items'), accountMailboxes: { b: sent('Gesendet') } };
+    expect(suggestionMailboxes(mail, 'Sent')).toEqual(['Sent Items', 'Gesendet']);
+  });
+
   const tree = [box('INBOX', 'INBOX'), box('Sent', 'Sent'), box('Work', 'Work', { children: [box('2026', 'Work/2026')] })];
 
   it('is the unified folder in the unified view, not the internal mailbox', () => {

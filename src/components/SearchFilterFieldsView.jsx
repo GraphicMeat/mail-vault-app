@@ -1,7 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { Calendar, Paperclip, Star, User, X } from 'lucide-react';
 import { useT, useViewEnv } from './settings/views/viewContext';
 import { TypeaheadChipsView } from './settings/views/TypeaheadChipsView.jsx?baseline';
+import { useListRoom } from '../hooks/useListRoom';
 import { joinSenders, splitSenders } from '../utils/queryGroups';
 
 /**
@@ -24,14 +25,7 @@ export function SearchFilterFieldsView({ filters, onFilterChange, onSetFilters, 
   const typing = !!typedSender.trim() && names.at(-1) === typedSender.trim();
   const kept = typing ? names.slice(0, -1) : names;
   const senderText = typing || !typedSender.trim() ? typedSender : '';
-  // Over a phone's keyboard the sheet has room for little more than the field: its list needs that room.
-  const senderField = useRef(null);
-  const listed = senders.length > 0;
-  useEffect(() => {
-    // Not scrollIntoView: it also moves the sheet itself, its title and Close with it.
-    const sheet = listed && senderField.current?.closest('.desk-sheet-body');
-    if (sheet) sheet.scrollTop += senderField.current.getBoundingClientRect().top - sheet.getBoundingClientRect().top;
-  }, [listed]);
+  const senderField = useListRoom(senders.length > 0);
   // The names kept so far, also between a pick and the empty text the field reports right after it.
   const live = useRef(kept);
   live.current = kept;
@@ -51,16 +45,14 @@ export function SearchFilterFieldsView({ filters, onFilterChange, onSetFilters, 
       {folderField}
 
       {/* Sender */}
-      <div ref={senderField} className="search-sender-field">
+      <div ref={senderField} className="search-pick-field search-sender-field">
         <label className="text-xs text-mail-text-muted mb-1 flex items-center gap-1">
           <User size={12} />
           {t('search.fromSender')}
         </label>
         {/* ?baseline: React Aria's list opens outside the modal sheet, under it. */}
         <TypeaheadChipsView testId="search-sender" label={t('search.fromSender')} placeholder={t('search.emailName')}
-          inputClassName={`${privateInput} w-full px-3 py-1.5 bg-mail-bg border border-mail-border rounded-lg
-                    text-sm text-mail-text placeholder-mail-text-muted
-                    focus:border-mail-accent focus:outline-none`}
+          inputClassName={privateInput}
           chips={kept.map((name, i) => ({ key: `${name}#${i}`, label: senderLabel(name), i }))}
           onRemove={({ i }) => writeSender(live.current.filter((_, n) => n !== i), senderText)}
           value={senderText} onChange={text => writeSender(live.current, text)}

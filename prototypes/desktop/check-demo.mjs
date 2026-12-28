@@ -153,7 +153,7 @@ async function search(device, landscape) {
   await open('search-history-button');
   await sheet.locator('input').fill('Copen');
   await history.getByText('Copenhagen', { exact: true }).click();
-  await summary.filter({ hasText: '1 match' }).waitFor();
+  await summary.filter({ hasText: '2 matches' }).waitFor();
   assert.equal(await f.getByTestId('mail-search-input').inputValue(), 'Copenhagen');
   await open('search-clear');
   await open('search-filters-toggle');

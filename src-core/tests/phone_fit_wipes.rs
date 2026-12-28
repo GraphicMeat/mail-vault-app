@@ -74,8 +74,8 @@ fn fit_leaves_no_unwiped_copy_of_a_secret_behind() {
     .unwrap();
     assert_eq!(bundle.accounts[0].password.as_deref(), Some(marker));
     ARMED.with(|a| a.set(true));
-    let degrade = settings::fit(&mut bundle);
+    let left = settings::fit(&mut bundle);
     ARMED.with(|a| a.set(false));
-    assert_ne!(degrade, settings::Degrade::Full, "the test bundle must make fit measure more than once");
+    assert_eq!(left, [settings::LeftOut::Pictures], "the test bundle must make fit measure more than once");
     assert_eq!(LEFT_BEHIND.load(Ordering::SeqCst), 0, "a grown buffer left a copy of the password behind");
 }

@@ -68,6 +68,7 @@ body[data-mailvault-demo][data-demo-panel="closed"] > .fixed.inset-0 { top: 48px
   html:not([data-shell=mobile]) {
     & .fixed:has(> .settings-window:not(.settings-phone)),
     &[data-demo-compose=window] .fixed:has(> .compose-window) { background: transparent; pointer-events: none; backdrop-filter: none; }
+    &[data-demo-compose=window] .compose-window ~ .fixed { pointer-events: auto; }
     & .settings-window:not(.settings-phone),
     &[data-demo-compose=window] .compose-window { pointer-events: auto; border-radius: 10px; box-shadow: 0 24px 70px #0009, 0 0 0 1px #0005; }
     /* The dialog's own dimmed, blurred backdrop: a second window has none. */

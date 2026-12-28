@@ -493,7 +493,7 @@ export async function clickBubble(index = 0) {
   return ok;
 }
 
-/** The bubble's X. A draft with words in it comes back to ask (compose-discard-dialog); `discard` answers. */
+/** The bubble's X. It always asks (compose-discard-dialog); `discard` answers. */
 export async function closeBubble(index = 0, { discard = false } = {}) {
   const ok = await browser.execute((i) => {
     const b = document.querySelectorAll('[data-testid="compose-bubble"]')[i];
@@ -527,7 +527,7 @@ export const outboxItems = () => browser.execute(() =>
  * store — the outbox buttons RESTORE the draft, which is not a cleanup.
  */
 export async function closeComposeHard() {
-  // A bubble's X brings its window back to ask: open them all first.
+  // A bubble's X mounts its window, out of sight, to ask: press them all first.
   await browser.execute(() => {
     for (const b of document.querySelectorAll('[data-testid="compose-bubble"]')) b.querySelector('button')?.click();
   });

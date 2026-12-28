@@ -155,6 +155,35 @@ fn every_account_is_exported_as_desktop_reads_it_and_maps_back_unchanged() {
     }
 }
 
+/// Each account's signature, addresses, picture and notification rule go in desktop's own maps.
+#[test]
+fn an_accounts_own_settings_are_exported_as_desktop_keeps_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = engine(dir.path());
+    with_accounts(&e, vec![imap("pat@example.com"), jmap("j@fastmail.com")]);
+    let list = e.rpc("mobile.accounts.list", json!({})).unwrap();
+    let id = |email: &str| list["accounts"].as_array().unwrap().iter().find(|a| a["email"] == email).unwrap()["id"].as_str().unwrap().to_string();
+    let (pat, j) = (id("pat@example.com"), id("j@fastmail.com"));
+    let signature = json!({ "html": "<p>Pat</p>", "text": "Pat", "enabled": true });
+    let aliases = json!([{ "address": "p@example.com", "name": "P", "source": "manual", "signature": { "html": "<i>P</i>", "text": "P" } }]);
+    let picture = "data:image/png;base64,iVBORw0KGgo=";
+    e.rpc("mobile.accountSettings.set", json!({ "accountId": pat, "values": {
+        "signature": signature, "aliases": aliases, "sendAs": "p@example.com", "dismissedAliases": ["old@example.com"], "image": picture,
+        "notify": false, "quietHours": { "enabled": true, "start": "22:00", "end": "07:00" },
+    } })).unwrap();
+
+    let s = opened(&export(&e, json!({ "password": "export-password-1" })))["accountSettings"].clone();
+    assert_eq!(s["signatures"], json!({ pat.clone(): signature }));
+    assert_eq!(s["aliases"], json!({ pat.clone(): aliases }));
+    assert_eq!(s["sendAsAddresses"], json!({ pat.clone(): "p@example.com" }));
+    assert_eq!(s["dismissedAliases"], json!({ pat.clone(): ["old@example.com"] }));
+    assert_eq!(s["accountImages"], json!({ pat.clone(): picture }));
+    assert_eq!(s["notificationSettings"]["accounts"][&pat],
+        json!({ "enabled": false, "folders": ["INBOX"], "quietHours": { "enabled": true, "start": "22:00", "end": "07:00" } }));
+    assert_eq!(s["notificationSettings"]["accounts"][&j]["enabled"], true);
+    assert_eq!(s["accountColors"][&pat], "#336699");
+}
+
 #[test]
 fn only_the_chosen_accounts_are_exported() {
     let dir = tempfile::tempdir().unwrap();
