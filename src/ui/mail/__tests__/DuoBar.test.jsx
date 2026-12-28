@@ -190,3 +190,43 @@ it('leaves read and unread to the selection bar, which has both', () => {
   expect(screen.getByTestId('duo-move')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /^Mark/ })).toBeNull();
 });
+
+const threadHeader = (extra) => (
+  <ThreadHeader thread={thread} rows={[inbox, sent]} folderRows={[inbox]} archiveRows={[]} choosing={false} choose={vi.fn()} {...extra} />
+);
+const pressDelete = () => act(() => { window.dispatchEvent(new Event('mail:delete-thread', { cancelable: true })); });
+
+// The key used to open the picker with nothing ticked, where a second Delete did nothing.
+it('Delete on an open thread asks about its messages in this folder', () => {
+  useMailStore.setState({ selectedEmail: null, selectedThread: thread });
+  let cancel;
+  const review = vi.fn((event) => { cancel = event.detail?.onCancel; event.preventDefault(); });
+  const controller = new AbortController();
+  window.addEventListener('mail:delete-selection', review, { signal: controller.signal });
+  const choose = vi.fn();
+  try {
+    render(threadHeader({ choose }));
+    pressDelete();
+    expect(review).toHaveBeenCalledOnce();
+    expect(choose).not.toHaveBeenCalled();
+    expect([...useMailStore.getState().selectedEmailIds]).toEqual(['work:INBOX:3']);
+    act(() => cancel());
+    expect(useMailStore.getState().selectedEmailIds.size).toBe(0);
+  } finally {
+    controller.abort();
+  }
+});
+
+it.each([['a read-only thread', { readOnly: true }], ['a picker with nothing ticked', { choosing: true }]])('Delete does nothing in %s', (_name, extra) => {
+  const review = vi.fn((event) => event.preventDefault());
+  const controller = new AbortController();
+  window.addEventListener('mail:delete-selection', review, { signal: controller.signal });
+  try {
+    render(threadHeader(extra));
+    pressDelete();
+    expect(review).not.toHaveBeenCalled();
+    expect(useMailStore.getState().selectedEmailIds.size).toBe(0);
+  } finally {
+    controller.abort();
+  }
+});

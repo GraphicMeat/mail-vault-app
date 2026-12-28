@@ -21,7 +21,7 @@ import { selectableFolders } from '../../components/MoveToFolderDropdown';
 import { RefreshIcon } from '../../components/RefreshIcon';
 import { SidebarIcon } from './FoldersIcon.jsx';
 import { Sheet } from './Sheet';
-import { ThreadPick } from './Reader.jsx';
+import { ThreadPick, reviewDelete } from './Reader.jsx';
 import { deskText } from './translate.js';
 import { Private } from '../../components/privacy/Private';
 
@@ -228,17 +228,9 @@ export function DuoBar({
     } else if (action === 'delete') {
       // Use the ordinary selection review, including the vault and Sent
       // breakdown, rather than silently deleting an entire conversation.
-      const ticked = !selected && thread;
-      flushSync(() => {
-        close();
-        if (ticked) state.setSelection(picked.map(keyOf), picked);
-      });
-      const onCancel = ticked ? () => useMailStore.getState().clearSelection() : undefined;
-      const handled = !window.dispatchEvent(
-        new CustomEvent('mail:delete-' + (selected || thread ? 'selection' : 'message'), { cancelable: true, detail: { onCancel } }),
-      );
-      // No review opened: give back the empty selection the pick replaced.
-      if (ticked && !handled) useMailStore.getState().clearSelection();
+      flushSync(close);
+      if (!selected && thread) reviewDelete(picked);
+      else window.dispatchEvent(new Event('mail:delete-' + (selected ? 'selection' : 'message'), { cancelable: true }));
     } else setSheet({ action: 'folders', rows: picked });
   };
   function request(action) {

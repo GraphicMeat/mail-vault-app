@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Check,
   Cloud,
@@ -163,6 +164,16 @@ export function ReaderReview({ pending, onClose, confirm }) {
   );
 }
 
+// Ticks `rows` and hands them to the selection bar's delete review, with the
+// vault and Sent breakdown. Cancel, or no bar to take it, unticks them.
+export function reviewDelete(rows) {
+  const { setSelection, clearSelection } = useMailStore.getState();
+  // Rendered before the event: the bar reads the selection it last drew.
+  flushSync(() => setSelection(rows.map(keyOf), rows));
+  const review = new CustomEvent('mail:delete-selection', { cancelable: true, detail: { onCancel: clearSelection } });
+  if (window.dispatchEvent(review)) clearSelection();
+}
+
 export function ThreadHeader({
   thread,
   rows,
@@ -208,7 +219,7 @@ export function ThreadHeader({
   };
   useDeleteShortcut('thread', () => {
     if (readOnly || choosing) return false;
-    select();
+    reviewDelete(folderRows);
     return true;
   });
   useEffect(() => {
