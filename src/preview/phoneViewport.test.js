@@ -342,6 +342,23 @@ it('brings any focused field over the keyboard, not only one of a letter', () =>
   vi.unstubAllGlobals();
 });
 
+// Find folder: in view at the foot of the sidebar, what it found was under the keyboard.
+it('puts Find folder at the top, under the drawer header that stays, for what it finds to show', () => {
+  vi.stubGlobal('requestAnimationFrame', (fn) => { fn(); return 1; });
+  const page = typingPage();
+  const drawer = page.field('form');
+  drawer.innerHTML = '<div class="sidebar-header" style="position:sticky;top:0"></div><div class="sidebar-find-row"><input id="find"></div>';
+  Object.defineProperties(drawer, { scrollHeight: { value: 1200 }, clientHeight: { value: 337 } });
+  Object.defineProperty(drawer.firstChild, 'offsetHeight', { value: 64 });
+  drawer.getBoundingClientRect = () => ({ top: 0, bottom: 337, height: 337 });
+  page.field('find').getBoundingClientRect = () => ({ top: 280, bottom: 310, height: 30 });
+  page.field('find').focus();
+  page.set({ height: 337 });
+  expect(drawer.scrollTop).toBe(280 - 64 - 10);
+  page.stop();
+  vi.unstubAllGlobals();
+});
+
 // The frame already stands over the keyboard, so the pan is of no use, and one WebKit forgets (a
 // fold, a switch to a hardware keyboard) left a third of the screen empty.
 it('takes the pan back once what is typed in is in view without it', () => {
