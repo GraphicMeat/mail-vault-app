@@ -237,11 +237,13 @@ describe('App Store workflow', () => {
   });
 
   it('neither uploads nor submits unless asked', () => {
-    for (const input of ['upload', 'submit']) {
+    for (const input of ['upload', 'submit', 'testflight']) {
       expect(store).toMatch(new RegExp(`^ {6}${input}:\\n(?: {8}.*\\n)*? {8}default: false$`, 'm'));
     }
     expect(store.match(/--upload-app/g)).toHaveLength(2);
-    expect(store.match(/- name: Upload to App Store Connect\n {8}if: inputs\.upload$/gm)).toHaveLength(2);
+    expect(store.match(/- name: Upload to App Store Connect\n {8}if: inputs\.upload(?: \|\| inputs\.testflight)?$/gm)).toHaveLength(2);
+    // Only the Mac has the TestFlight way in, and it can never submit.
+    expect(store).toContain('[ "$PLATFORM" != mac ] || [ "$UPLOAD" = true ] || [ "$SUBMIT" = true ]');
   });
 
   it('uploads only from the tag of the version it ships', () => {

@@ -35,6 +35,12 @@ on:
         type: boolean
         default: false
 
+      testflight:
+        description: 'Mac only: upload this commit to TestFlight as the next patch version, no tag, no review'
+        required: false
+        type: boolean
+        default: false
+
 concurrency:
   group: release-appstore
   cancel-in-progress: false
@@ -64,8 +70,16 @@ jobs:
           BUILD: ${{ inputs.build }}
           UPLOAD: ${{ inputs.upload }}
           SUBMIT: ${{ inputs.submit }}
+          TESTFLIGHT: ${{ inputs.testflight }}
+          PLATFORM: ${{ inputs.platform }}
         run: |
           set -euo pipefail
+          if [ "$TESTFLIGHT" = true ]; then
+            if [ "$PLATFORM" != mac ] || [ "$UPLOAD" = true ] || [ "$SUBMIT" = true ]; then
+              echo "::error::testflight is for the Mac alone, without upload or submit"; exit 1
+            fi
+            bash scripts/stamp-version.sh "$(node scripts/app-store-connect.mjs next-version)"
+          fi
           version=$(node -p "require('./package.json').version")
           if [ "$UPLOAD" = true ] && [ "$GITHUB_REF" != "refs/tags/v$version" ]; then
             echo "::error::uploads run on the tag v$version, this is $GITHUB_REF"; exit 1
@@ -170,6 +184,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
+      - name: Stamp the TestFlight version
+        if: inputs.testflight
+        run: bash scripts/stamp-version.sh "${{ needs.version.outputs.version }}"
+
       - name: Write the App Store Connect key
         env:
           ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
@@ -259,7 +277,7 @@ jobs:
           retention-days: 14
 
       - name: Upload to App Store Connect
-        if: inputs.upload
+        if: inputs.upload || inputs.testflight
         env:
           NEXT: ${{ inputs.submit && 'submit' || 'uploaded' }}
         run: |
