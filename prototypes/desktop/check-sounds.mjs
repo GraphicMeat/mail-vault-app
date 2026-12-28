@@ -17,17 +17,21 @@ await page.addInitScript(() => {
     if (target === this.context.destination) {
       const meter = this.context.createAnalyser();
       meter.fftSize = 32768;
+      meter.peak = 0;
       connect.call(this, meter);
       window.sampleMeters.push(meter);
     }
     return connect.call(this, target, ...args);
   };
-  window.measureSignal = () =>
-    window.sampleMeters.splice(0).map((meter) => {
+  // Keep each peak: on a slow machine a chime can end before the check looks at it.
+  setInterval(() => {
+    for (const meter of window.sampleMeters) {
       const samples = new Float32Array(meter.fftSize);
       meter.getFloatTimeDomainData(samples);
-      return samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
-    });
+      meter.peak = samples.reduce((max, value) => Math.max(max, Math.abs(value)), meter.peak);
+    }
+  }, 100);
+  window.measureSignal = () => window.sampleMeters.splice(0).map((meter) => meter.peak);
 });
 
 const open = (path) => page.goto(new URL(path, url).href);
@@ -36,11 +40,11 @@ const button = (where) => where.getByRole('button', { name: 'Preview sound' });
 async function play(where, expected) {
   const preview = button(where);
   await preview.click();
+  await where.locator('.mail-chime-button[aria-busy=false]').waitFor();
   await page.waitForTimeout(145);
   const levels = await preview.evaluate(() => window.measureSignal());
   assert.equal(levels.length, expected);
   assert.ok(Math.max(...levels) > 0.015, 'The browser rendered a silent preview');
-  await where.locator('.mail-chime-button[aria-busy=false]').waitFor();
   assert.equal(await where.getByRole('alert').count(), 0);
 }
 async function choose(name) {

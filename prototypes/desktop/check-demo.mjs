@@ -84,6 +84,8 @@ async function blockers() {
   await p.getByTestId('save-view-name').fill('Review proofs');
   await p.getByTestId('save-view-form').locator('[type=submit]').click();
   await p.locator('.mail-list').getByText('Review proofs', { exact: true }).first().waitFor();
+  // The new view shows a skeleton until its rows load.
+  await list.first().waitFor();
   assert.deepEqual(await ids(), expected);
   await p.evaluate(() => window.__MAILVAULT_DEMO__.flush());
   await nav('?theme=dark');
@@ -91,11 +93,12 @@ async function blockers() {
   // The sidebar reopens a tag-only view at its Inbox when it has Inbox mail.
   await p.getByTestId('mailbox-title').filter({ hasText: /^Review proofs - Inbox$/ }).waitFor();
   await p.waitForTimeout(350);
+  await list.first().waitFor();
   assert.deepEqual(await ids(), expected);
   await nav('?theme=dark&thread=launch');
-  const frame = p.frames().find((f) => f.parentFrame());
-  assert(frame);
-  const [background, foreground] = await frame.evaluate(() => [
+  const body = p.locator('[data-mail-reader] iframe').first().contentFrame().locator('body');
+  await body.getByText('The hero is warmer').waitFor();
+  const [background, foreground] = await body.evaluate(() => [
     getComputedStyle(document.body).backgroundColor,
     getComputedStyle(document.body).color,
   ]);
