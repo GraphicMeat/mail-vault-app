@@ -34,6 +34,7 @@
 - Changed: backup of a very large mailbox needs far fewer downloads. An email that Gmail shows under several labels is downloaded once and copied to its other folders. After the first run MailVault asks the server only for what changed, and lists a folder whole again once a week.
 - Changed: the backup screen says one thing for each account: backing up now, waiting for its turn, everything is backed up, or how many emails are missing. Below it are two bars, your vault and your backup folder, each with its own count.
 - New: when emails are in your vault but not in your backup folder, the backup screen says how many and why, and lists them.
+- Changed: while several accounts wait for backup, each shows its place in line, such as Account queue · 2 of 5, and the sidebar says how many others follow. A backup that failed no longer shows green bars or All emails.
 - Changed: a running backup shows every folder it is working on, how many folders are done, and which account comes next. Stop backup is beside it. "Mailboxes processed at once" is now "Folders backed up at once", because accounts are always backed up one after another.
 - Fixed: emails that could not be copied to the backup folder stay counted until a backup has copied them. The warning could go away while copies were still missing.
 - Fixed: the folder count of a running backup could stay at 0 while folders were done, and "Next run" could show a time in the past.
