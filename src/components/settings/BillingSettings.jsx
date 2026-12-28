@@ -15,7 +15,7 @@ import { startSigninWatch, stopSigninWatch, signinWatchStatus, claimSigninCode, 
 import { refreshAddressSignIn } from '../../services/workflows/billingSeat';
 import { startCheckout } from '../../services/checkout';
 import { manageUrl, storeName } from '../../services/storeBilling';
-import { refreshStorePremium } from '../../services/storePremium';
+import { refreshStorePremium } from '../../hooks/storePremium';
 import { PlanPicker, defaultPlanId, planCtaLabel } from '../billing/PlanPicker';
 import { StorePlans } from '../billing/StorePlans';
 import { ConfirmDialog } from '../ConfirmDialog';

@@ -83,9 +83,9 @@ export const SHELL_DESKTOP_ONLY=[
   // engine notifies natively and the phone shell takes taps (mobile_notification_take).
   /^send_notification$/,/^take_(notification_open|notification_deletes|pending_activation)$/,
   // Desktop features: the archive (& back up) & delete jobs with their backup drive (as the daemon's
-  // abd.*), cleanup rules (a desktop-notice page), the App Store build's backup purchase, the
-  // GitHub star unlock, the spell checker's OS dictionary.
-  /^abd_/,/^cleanup_run_now$/,/^iap_/,/^github_/,/^spellcheck_status$/,
+  // abd.*), cleanup rules (a desktop-notice page), the Mac App Store build's purchase check
+  // (the phone's is the engine's), the GitHub star unlock, the spell checker's OS dictionary.
+  /^abd_/,/^cleanup_run_now$/,/^store_premium_refresh$/,/^github_/,/^spellcheck_status$/,
   // The phone's engine is the billing client (preview/billing.js, mobile.premium.*).
   /^get_client_info$/,
   // Help's anonymous log is the desktop's; the phone's log is Settings > Logs (read_logs).

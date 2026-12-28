@@ -696,6 +696,8 @@ export const DESKTOP_ONLY=[
   // The desktop helper's delete queue: Settings > Daemon's pending actions say they are on desktop,
   // and the phone deletes through mobile.actions.* (workspace.js act), which keeps its own queue.
   /^delete_queue\./,
+  // The Mac App Store build's purchases; the phone's are the engine's (preview/billing.js, mobile.premium.*).
+  /^premium\./,
 ];
 
 // Desktop methods the phone reaches but has no path for yet: the backlog. Each rejects with UNSUPPORTED.

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { startMailtoBridge } from '../../utils/mailto';
-import { watchStorePremium } from '../../services/storePremium';
+import { watchStorePremium } from '../storePremium';
 import { announceActivation, startActivationBridge } from '../../services/billingActivation';
 import { refreshAddressSignIn } from '../../services/workflows/billingSeat';
 import { startPrivacySync } from '../../utils/privacy/privacySync';

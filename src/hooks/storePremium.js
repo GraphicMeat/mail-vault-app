@@ -3,7 +3,7 @@
 // src-daemon/src/handlers/premium.rs); the phone's own way is preview/billing.js.
 import { IS_APPSTORE_BUILD } from '../utils/buildFlags';
 import { useSettingsStore as settings } from '../stores/settingsStore';
-import { storeProfile } from './storeBilling';
+import { storeProfile } from '../services/storeBilling';
 
 /** Between two checks by themselves (a return to the app). */
 const EVERY = 10 * 60 * 1000;
