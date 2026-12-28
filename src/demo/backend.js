@@ -1694,9 +1694,9 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
         const folders = [...new Set(accountRows.map(row => row.mailbox))].map(path => {
           const folderServer = serverRows.filter(row => row.mailbox === path);
           const folderBacked = backedRows.filter(row => row.mailbox === path);
-          return { path, name: path.split('/').pop(), server_count: folderServer.length, app_count: folderBacked.length, external_count: externalBackupPath ? folderBacked.length : 0, children: [] };
+          return { path, name: path.split('/').pop(), server_count: folderServer.length, app_count: folderBacked.length, app_have: folderBacked.length, external_count: externalBackupPath ? folderBacked.length : 0, external_have: externalBackupPath ? folderBacked.length : 0, children: [] };
         });
-        return { folders, total_server: serverRows.length, total_app: backedRows.length, total_external: externalBackupPath ? backedRows.length : 0, external_available: !!externalBackupPath, status: 'idle', copied: backedRows.length, total: serverRows.length, simulated: true };
+        return { folders, total_server: serverRows.length, total_app: backedRows.length, total_external: externalBackupPath ? backedRows.length : 0, total_app_have: backedRows.length, total_external_have: externalBackupPath ? backedRows.length : 0, exact: true, external_available: !!externalBackupPath, status: 'idle', copied: backedRows.length, total: serverRows.length, simulated: true };
       }
       case 'backup_verify': return { folders: [], total_server: 0, total_app: messages.filter(row => row.vaultPresent).length, total_external: 0, external_available: false, simulated: true };
       case 'backup_cancel': return { cancelled: true, simulated: true };

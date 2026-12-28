@@ -50,7 +50,7 @@ describe('Backup Settings, backup to another drive', () => {
     expect(en['premium.externalBackup.blurb']).toBe('A second, independent copy of every email on an external drive or folder you choose, kept even after mail is deleted from the server.');
     expect(en['settings.backup.config.externalPausedFree']).toBe('Copies to this drive are paused because Premium is not active. What is already on the drive stays there, except mail you delete everywhere, which is removed from the drive when Premium resumes. Start Premium in Billing to resume; MailVault catches up on what it missed.');
     expect(en['errors.transportSwitchDrivePaused']).toBe('This account has a backup drive that is paused without Premium. Remove the drive in Settings, under Backup, or start Premium, then switch.');
-    expect(en['settings.backup.verify.externalPaused']).toBe('External: paused (Premium)');
+    expect(en['settings.backup.verify.externalPaused']).toBe('Copies to your backup folder are paused (Premium).');
     expect(en['onboarding.storageBackupPremium']).toBe('Backup to another drive is part of Premium. You can turn it on later in Settings, under Backup.');
   });
 
@@ -64,8 +64,8 @@ describe('Backup Settings, backup to another drive', () => {
     expect(locked.textContent).toContain('PRICE-BLURB');
     fireEvent.click(screen.getByRole('button', { name: t('common.upgrade') }));
     expect(onUpgrade).toHaveBeenCalledOnce();
-    // The free archive still works: scope and the mail folder stay.
-    expect(screen.getByText(en['settings.backup.config.scopeLabel'])).toBeTruthy();
+    // The free archive still works: what it saves and the mail folder stay.
+    expect(screen.getByText(en['settings.backup.config.allEmailsSelectedFoldersMail'])).toBeTruthy();
     expect(screen.getByTestId('mail-location')).toBeTruthy();
   });
 
@@ -110,20 +110,34 @@ describe('Backup Settings, backup to another drive', () => {
   });
 });
 
-describe('Backup verification, external counts', () => {
-  const DATA = { total_server: 10, total_app: 10, total_external: 4, external_available: false, folders: [] };
+describe('Backup verification', () => {
+  const DATA = {
+    total_server: 1000, total_app: 1080, total_external: 990, total_app_have: 1000, total_external_have: 985,
+    exact: true, external_available: true,
+    folders: [{ path: 'INBOX', name: 'INBOX', server_count: 1000, app_count: 1080, app_have: 1000, external_count: 990, external_have: 985, children: [] }],
+  };
+  const show = (billingProfile, data) => {
+    useSettingsStore.setState({ billingProfile, externalBackupLocation: DRIVE });
+    return render(<BackupVerificationTree data={{ ...DATA, ...data }} onHide={() => {}} />).container.textContent;
+  };
 
-  it('free with a drive set: External reads paused, not a failing percentage', () => {
-    useSettingsStore.setState({ billingProfile: null, externalBackupLocation: DRIVE });
-    render(<BackupVerificationTree data={DATA} onHide={() => {}} />);
-    expect(screen.getByText(t('settings.backup.verify.externalPaused'))).toBeTruthy();
-    expect(screen.queryByText(t('settings.backup.verify.externalPct', { pct: 40 }))).toBeNull();
+  it('counts at most what the server has, and names the emails kept beyond it', () => {
+    const text = show(PREMIUM);
+    expect(text).toContain('1,000 of 1,000 emails on the server are in your vault.');
+    expect(text).toContain('985 of 1,000 are in your backup folder.');
+    expect(text).toContain('80 more emails are kept that the server no longer has.');
+    expect(text).toContain('1,000 +80');
+    expect(text).not.toContain('%');
+    expect(text).not.toContain(t('settings.backup.verify.approx'));
   });
 
-  it('premium: External shows its percentage as before', () => {
-    useSettingsStore.setState({ billingProfile: PREMIUM, externalBackupLocation: DRIVE });
-    render(<BackupVerificationTree data={DATA} onHide={() => {}} />);
-    expect(screen.getByText(t('settings.backup.verify.externalPct', { pct: 40 }))).toBeTruthy();
-    expect(screen.queryByText(t('settings.backup.verify.externalPaused'))).toBeNull();
+  it('free with a drive set: its copies read paused, not missing', () => {
+    const text = show(null);
+    expect(text).toContain(t('settings.backup.verify.externalPaused'));
+    expect(text).not.toContain('985');
+  });
+
+  it('says so when a folder was only counted', () => {
+    expect(show(PREMIUM, { exact: false })).toContain(t('settings.backup.verify.approx'));
   });
 });

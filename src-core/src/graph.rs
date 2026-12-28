@@ -1735,6 +1735,34 @@ impl GraphClient {
     // Archive, back up & delete (abd::graph_ops)
     // -----------------------------------------------------------------------
 
+    /// Every message id in a folder, for a check that only compares.
+    pub async fn all_message_ids(&self, folder_id: &str) -> Result<Vec<String>, String> {
+        #[derive(Deserialize)]
+        struct Id {
+            id: String,
+        }
+        let mut ids = Vec::new();
+        let mut url = format!("{}/me/mailFolders/{}/messages?$top=1000&$select=id", graph_base(), percent_encode(folder_id));
+        loop {
+            let resp = self
+                .client
+                .send(self.client.get(&url).bearer_auth(&self.access_token))
+                .await
+                .map_err(|e| format!("Graph all_message_ids request failed: {e}"))?;
+            if !resp.status().is_success() {
+                return Err(Self::failure_text(resp, "all_message_ids").await);
+            }
+            let page: GraphListResponse<Id> = resp.json().await.map_err(|e| format!("Graph all_message_ids parse error: {e}"))?;
+            ids.extend(page.value.into_iter().map(|m| m.id));
+            match page.next_link {
+                // The link carries the bearer token: only ever to Graph.
+                Some(next) if is_graph_link(&next) => url = next,
+                Some(_) => return Err("Graph all_message_ids refused a nextLink outside the Graph base".into()),
+                None => return Ok(ids),
+            }
+        }
+    }
+
     /// One page of a folder's messages with what a scope listing needs: the
     /// received time, the Message-ID and the size (`PR_MESSAGE_SIZE`, an
     /// extended property, so `None` when Graph does not return it).

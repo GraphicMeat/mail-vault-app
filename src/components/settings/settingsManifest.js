@@ -392,8 +392,7 @@ export const settingSearchGroups = [
   ] },
   { id: 'backup', section: 'config', sectionKey: 'settings.backup.backupSettings', settings: [
     ['settings.mailLocation.whereMailStored', 'storage location where mail stored folder move backup'],
-    ['settings.backup.config.scopeLabel', 'backup scope what back up archived all emails'],
-    ['settings.backup.config.storageLabel', 'backup storage where folder drive second copy external'],
+    ['settings.backup.config.storageLabel', 'backup storage where folder drive second copy external scope what back up all emails'],
   ] },
   { id: 'backup', section: 'schedule', sectionKey: 'settings.backup.backupSchedule', settings: [
     ['settings.backup.schedule.automaticBackup', 'automatic backup schedule enable'],
@@ -503,7 +502,7 @@ const NOT_ON_PHONE = {
     'settings.backup.importExport.zipHeading', 'settings.backup.restore.exportBackup', 'settings.backup.restore.importBackup',
     'settings.backup.restore.exportMbox', 'settings.backup.restore.importMbox', 'settings.backup.restore.importOutlookThunderbird',
     'settings.mailLocation.whereMailStored',
-    'settings.backup.config.scopeLabel', 'settings.backup.config.storageLabel', 'settings.backup.schedule.automaticBackup',
+    'settings.backup.config.storageLabel', 'settings.backup.schedule.automaticBackup',
     'settings.backup.schedule.backupFrequency', 'settings.backup.schedule.pickHours', 'settings.backup.schedule.mailboxConcurrency',
     'settings.backup.abd.backupCard.title', 'settings.backup.abd.archiveCard.title',
     'settings.timeCapsule.enableAutomaticSnapshots',

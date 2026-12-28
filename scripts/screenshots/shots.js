@@ -113,7 +113,7 @@ const DETAILS = {
   // wraps the 24 hour buttons, and the hint text below it is a sibling — a
   // crop of the picker alone cut that hint off at the bottom.
   'premium-backup-hours': { selector: '[data-testid="backup-hours-section"]', pad: 16 },
-  // BackupVerificationTree's coverage percentages are computed live against
+  // BackupVerificationTree's counts are computed live against
   // the mock server + local vault at capture time (see the step's own
   // comment) — this crops whichever state that happens to be in.
   'premium-backup-health': { selector: '[data-testid="backup-verification-tree"]', pad: 16 },
@@ -1306,20 +1306,14 @@ describe('MailVault marketing screenshots', function () {
       if (await $('[data-testid="backup-schedule-locked"]').isExisting()) {
         throw new Error('backup card is still behind the locked overlay — entitlement not applied');
       }
-      // Best-effort only: appPct is computed live from the mock server vs. the
-      // local vault (BackupVerificationTree.jsx), and this step runs late,
-      // after several list/search/archive steps that keep the sync in flux.
-      // Wait up to 15s for the "app" coverage chip to read 100% so the crop
-      // shows green rather than the mid-sync orange the brief warns about; if
-      // it never gets there, proceed anyway and photograph whatever coverage
-      // is real at that moment — a stale wait here would be worse than an
-      // honest partial number.
+      // Best-effort only: the counts are live (mock server vs. local vault),
+      // and this step runs late, with the sync in flux. Wait up to 15s for the
+      // vault line to lose its warning colour; after that, photograph whatever
+      // is real.
       try {
         await browser.waitUntil(() => browser.execute(() => {
-          const tree = document.querySelector('[data-testid="backup-verification-tree"]');
-          const chip = tree?.querySelector('span[class*="rounded-full"]');
-          const match = (chip?.textContent || '').match(/(\d+)\s*%/);
-          return !!match && Number(match[1]) >= 100;
+          const line = document.querySelector('[data-testid="backup-verify-vaultHas"]');
+          return !!line && !line.className.includes('warning');
         }), { timeout: 15000, interval: 500 });
       } catch { /* proceed with whatever coverage is real right now */ }
       await browser.pause(400);

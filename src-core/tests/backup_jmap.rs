@@ -184,6 +184,11 @@ async fn backup_jmap_status_counts_server_vault_and_mirror() {
     let rows: Vec<(&str, usize, usize, usize)> =
         status.folders.iter().map(|f| (f.path.as_str(), f.server_count, f.app_count, f.external_count)).collect();
     assert_eq!(rows, [("INBOX", 2, 2, 2), ("Work", 1, 1, 1), ("Work/Sub", 1, 1, 1)]);
+    assert_eq!((status.total_app_have, status.total_external_have, status.exact), (4, 4, true));
+
+    m.mutate(|s| s.add_email("acc1", "mb-inbox", common_jmap::email("e4", "four", "2026-10-04T10:00:00Z")));
+    let status = backup::get_backup_status(&ImapPool::new(), ACCOUNT, &config, &run.root, Some(&run.mirror), None, None).await.unwrap();
+    assert_eq!((status.total_server, status.total_app_have), (5, 4), "the new email is not in the vault");
 }
 
 #[tokio::test(flavor = "multi_thread")]

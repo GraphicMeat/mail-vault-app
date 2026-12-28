@@ -16,14 +16,11 @@ import { usePremiumPriceBlurb } from '../../hooks/usePremiumPricing.js';
 import { t as tr, useT  } from '../../i18n/index.js';
 import { T } from '../../i18n/T.jsx';
 
-const selectClass = 'w-full px-4 py-2 text-sm bg-mail-surface border border-mail-border rounded-lg text-mail-text focus:outline-none focus:ring-1 focus:ring-mail-accent';
 
 export default function BackupConfig({ onUpgrade }) {
   const t = useT();
   const driveLocked = useDrivePremiumLocked();
   const priceBlurb = usePremiumPriceBlurb();
-  const backupScope = useSettingsStore(s => s.backupScope);
-  const setBackupScope = useSettingsStore(s => s.setBackupScope);
   const setBackupCustomPath = useSettingsStore(s => s.setBackupCustomPath);
   const externalBackupLocation = useSettingsStore(s => s.externalBackupLocation);
   const setExternalBackupLocation = useSettingsStore(s => s.setExternalBackupLocation);
@@ -163,26 +160,11 @@ export default function BackupConfig({ onUpgrade }) {
         {/* Explanation */}
         <div className="bg-mail-bg rounded-lg p-3">
           <p className="text-xs text-mail-text-muted">
-            {backupScope === 'archived'
-              ? tr('settings.backup.config.onlyWhatAlreadyVaultGets')
-              : tr('settings.backup.config.allEmailsSelectedFoldersMail')}
+            {t('settings.backup.config.allEmailsSelectedFoldersMail')}
           </p>
           <p className="text-xs text-mail-text-muted mt-1">
             {t('settings.backup.config.backupsIncrementalOnlyNewEmails')}
           </p>
-        </div>
-
-        {/* Scope selector */}
-        <div>
-          <label className="text-xs text-mail-text-muted mb-1 block">{t('settings.backup.config.scopeLabel')}</label>
-          <select aria-label={t('settings.backup.config.scopeLabel')}
-            value={backupScope}
-            onChange={(e) => setBackupScope(e.target.value)}
-            className={selectClass}
-          >
-            <option value="archived">{t('settings.backup.config.archivedEmailsOnlyLocallySaved')}</option>
-            <option value="all">{t('settings.backup.config.allEmailsDownloadFromServer')}</option>
-          </select>
         </div>
 
         {/* External backup location */}

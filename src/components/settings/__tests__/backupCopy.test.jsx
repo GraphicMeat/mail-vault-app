@@ -47,20 +47,17 @@ describe('Import & Export page', () => {
 });
 
 describe('Backup Settings page', () => {
-  it('says what a backup is, what scope and storage each pick, and that the backup folder must differ from the mail folder', () => {
+  it('says what a backup is, that it saves every email with nothing to choose, and that the backup folder must differ from the mail folder', () => {
     render(<BackupConfig />);
-    expect(en['settings.backup.config.scopeIntro']).toBe('A backup is a second, independent copy of your mail, kept apart from the working copy above. Scope picks which mail is copied. Storage picks where the copy goes.');
+    expect(en['settings.backup.config.scopeIntro']).toBe('A backup is a second, independent copy of your mail, kept apart from the working copy above.');
     expect(screen.getByText(en['settings.backup.config.scopeIntro'])).toBeTruthy();
-    expect(en['settings.backup.config.scopeLabel']).toBe('Scope: what to back up');
-    expect(screen.getByText(en['settings.backup.config.scopeLabel'])).toBeTruthy();
+    // Every run backs up every folder in full: an "archived only" choice here was read by nothing.
+    expect(screen.getByText('A backup saves every email in every folder on the mail server, also the ones you have not opened. This may use a lot of disk space.')).toBeTruthy();
+    expect(screen.queryByRole('combobox')).toBe(null);
     expect(en['settings.backup.config.storageLabel']).toBe('Storage: where the backup goes');
     expect(screen.getByText(en['settings.backup.config.storageLabel'])).toBeTruthy();
     expect(en['settings.backup.config.storageHint']).toBe('Pick a folder that is not where your mail is stored, not inside it, and not around it. A backup in the same place is not a second copy: lose that folder and you lose both.');
     expect(screen.getByText(en['settings.backup.config.storageHint'])).toBeTruthy();
-  });
-
-  it('the archived scope names what it leaves out', () => {
-    expect(en['settings.backup.config.onlyWhatAlreadyVaultGets']).toBe('Only mail already in your vault is copied. Mail that is still only on the server is not.');
   });
 
   it('the mail folder card says it is the original, so the backup must live elsewhere', () => {

@@ -1,5 +1,5 @@
 import { Button } from '../ui/Button';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSettingsStore, getAccountInitial, getAccountColor, hasPremiumAccess } from '../../stores/settingsStore';
 import { useBackupStore } from '../../stores/backupStore';
 import { formatCount } from '../../utils/formatCount';
@@ -9,7 +9,6 @@ import { backupScheduler } from '../../services/backupScheduler';
 import * as api from '../../services/api';
 import { resolveServerAccount } from '../../services/authUtils';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
-import { motion, AnimatePresence } from 'framer-motion';
 import { formatDateTime } from '../../utils/dateFormat';
 import { IS_APPSTORE_BUILD } from '../../utils/buildFlags';
 import { usePremiumPriceBlurb } from '../../hooks/usePremiumPricing.js';
@@ -53,7 +52,8 @@ function formatTimestamp(ts) {
   return formatDateTime(ts) || '--';
 }
 
-const selectClass = 'w-full px-4 py-2 text-sm bg-mail-surface border border-mail-border rounded-lg text-mail-text focus:outline-none focus:ring-1 focus:ring-mail-accent';
+// One account at a time: a screen of cards must not open a connection each.
+let comparing = Promise.resolve();
 
 const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account, isPaidUser, globalEnabled, highlighted, onUpgrade, onChooseFolder }, ref) {
   const t = useT();
@@ -66,7 +66,6 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   const avatarImage = useAccountImage(account);
   const upsellBackupShown = useSettingsStore(s => s.upsellBackupShown);
   const setBackupSchedule = useSettingsStore(s => s.setBackupSchedule);
-  const globalScope = useSettingsStore(s => s.backupScope);
   const externalBackupLocation = useSettingsStore(s => s.externalBackupLocation);
   const activeBackup = useBackupStore(s => s.activeBackup);
   const queue = useBackupStore(s => s.queue);
@@ -140,13 +139,38 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
     return () => { unlistenArchive?.(); };
   }, [account.id]);
 
+  // Counts the server, the vault and the backup folder. The daemon keeps the
+  // result, so the bars above read it too.
+  const compare = async () => {
+    setLoadingStatus(true);
+    const mine = comparing.then(async () => {
+      const resolved = await resolveServerAccount(account.id, account);
+      if (!resolved.ok) throw new Error(resolved.message);
+      return api.backupStatus(account.id, JSON.stringify(resolved.account), null);
+    });
+    comparing = mine.catch(() => {});
+    try {
+      const result = await mine;
+      await backupScheduler.refresh();
+      return result;
+    } finally {
+      setLoadingStatus(false);
+    }
+  };
+
+  // Nothing counted since the last backup, or the backup folder is new: count
+  // now, once, rather than leave the card without bars until the next run.
+  const uncounted = isPaidUser && !!nativeStatus && !live && !pendingNative && !isQueued && !paused
+    && (coverage ? coverage.copied == null && !!folderPath : state.lastBackupTime > 0);
+  const counted = useRef(false);
+  useEffect(() => {
+    if (!uncounted || counted.current) return;
+    counted.current = true;
+    compare().catch(e => console.warn('Backup counts unavailable:', e));
+  }, [uncounted]);
+
   const handleToggle = useCallback(() => {
     const newConfig = { ...config, enabled: !config.enabled };
-    setBackupSchedule(account.id, newConfig);
-  }, [account.id, config, setBackupSchedule]);
-
-  const handleConfigChange = useCallback((key, value) => {
-    const newConfig = { ...config, [key]: value };
     setBackupSchedule(account.id, newConfig);
   }, [account.id, config, setBackupSchedule]);
 
@@ -191,12 +215,9 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
         <div className="space-y-2">
           <button
             onClick={async () => {
-              setLoadingStatus(true);
               setBackupStatusError(null);
               try {
-                const resolved = await resolveServerAccount(account.id, account);
-                if (!resolved.ok) throw new Error(resolved.message);
-                const result = await api.backupStatus(account.id, JSON.stringify(resolved.account), null);
+                const result = await compare();
                 setBackupStatusData(result);
                 if (!result?.folders?.length && !result?.total_server && !result?.total_app && !result?.total_external) {
                   setBackupStatusError('No backup coverage data is available for this account yet.');
@@ -208,8 +229,6 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
                 const why = String(e?.message || e || '');
                 const [, key, folder] = why.match(/^(errors\.[\w.]+)(?:: (.*))?$/) || [];
                 setBackupStatusError(key ? tr(key, { folder: decodeImapUtf7(folder || '') }) : why || 'Could not verify backup coverage for this account.');
-              } finally {
-                setLoadingStatus(false);
               }
             }}
             disabled={loadingStatus}
@@ -262,7 +281,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   // missing, what runs now, and when it ran last.
   const statusContent = (
     <div className="space-y-4 pt-3 border-t border-mail-border">
-      <BackupLanes safe={verdict.key === 'safe'} coverage={coverage} vaultCount={vault?.count} live={!!live} folderPath={folderPath} onChooseFolder={onChooseFolder} />
+      <BackupLanes safe={verdict.key === 'safe'} coverage={coverage} vaultCount={vault?.count} live={!!live} checking={loadingStatus} folderPath={folderPath} onChooseFolder={onChooseFolder} />
       <BackupMissing accountId={account.id} coverage={coverage} live={!!live} />
       {uncertainNative && <div role="status" className="text-xs text-mail-text-muted">{t('svc.backupScheduler.uncertain')}</div>}
       {lastRunNotice}
@@ -307,32 +326,6 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   const scheduleContent = (
     <div className="space-y-4">
       {statusContent}
-      <AnimatePresence>
-        {config.enabled && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            className="overflow-hidden"
-          >
-            <div className="space-y-3 pt-3 border-t border-mail-border">
-              <div className="pt-3 border-t border-mail-border">
-                <label className="text-xs text-mail-text-muted mb-1 block">{t('settings.backup.account.whatBackUp')}</label>
-                <select aria-label={t('settings.backup.account.whatBackUp')}
-                  value={config.scope || ''}
-                  onChange={(e) => handleConfigChange('scope', e.target.value || null)}
-                  className={selectClass}
-                >
-                  <option value="">{tr('settings.backup.account.useGlobalSetting', { scope: globalScope === 'all' ? tr('settings.storage.allEmails') : tr('settings.backup.account.archivedOnly') })}</option>
-                  <option value="archived">{t('settings.backup.account.archivedEmailsOnly')}</option>
-                  <option value="all">{t('settings.backup.account.allEmailsDownloadFromServer')}</option>
-                </select>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       {/* History Table */}
       <div className="pt-3 border-t border-mail-border">
         <div className="text-xs text-mail-text-muted mb-2">{t('settings.backup.account.recentBackups')}</div>

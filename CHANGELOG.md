@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Fixed: the backup screen shows both bars, your vault and your backup folder, without waiting for the next backup. It counts by itself after an update, or after you choose a new backup folder.
+- Changed: "Verify backup coverage" is now "Compare with the server". It says how many of the server's emails are in your vault and in your backup folder, never more than all of them, and how many more are kept that the server no longer has. It used to show numbers such as 108%.
+- Fixed: the check compares email by email, so mail you keep after deleting it on the server no longer hides an email that is missing. A folder with more than 100,000 emails is only counted, and the check says so.
+- Fixed: the backup settings no longer offer "Archived emails only". The choice did nothing: a backup has always saved every email in every folder, and still does. The page now says so.
 - Fixed: the Delete key now deletes an open thread. It asks about all the thread's messages in the folder, as the row's Delete does. It used to open an empty selection, where pressing Delete again did nothing. In the chat view, Delete no longer deletes an email left open in the list view.
 - Fixed: on the phone, a Focus session now also holds new mail notifications while the app is closed. They come once the session ends.
 - Fixed: Recent now keeps a search that ran while you typed. It used to keep only searches you started with Enter or the Search button.

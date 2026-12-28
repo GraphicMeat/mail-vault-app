@@ -1,10 +1,10 @@
 {
-  "title": "Backing up one account, then going to choose its backup folder; a phone says backup is on the desktop",
+  "title": "Backing up one account, comparing it with the server, then going to choose its backup folder; a phone says backup is on the desktop",
   "covers": {
-    "src/components/settings/BackupAccountCard.jsx": "11-a97b9bfba8d88787afd3",
     "src/components/settings/BackupCoverage.jsx": "2-9106726c585904f75490",
     "src/components/settings/BackupSchedule.jsx": "12-1a9459a7aaa106dd1287",
-    "src/components/settings/BackupSettings.jsx": "5-a9564b1fd7a90f2ffa68"
+    "src/components/settings/BackupSettings.jsx": "5-a9564b1fd7a90f2ffa68",
+    "src/components/settings/BackupVerificationTree.jsx": "2-eb7197794ee5dfe366ee"
   },
   "desktop": {
     "route": "settings=backup&section=schedule&thread=none",
@@ -14,12 +14,20 @@
         "action": "click"
       },
       {
+        "selector": "button:has-text(\"Compare with the server\") >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=backup-verification-tree]:has([data-testid=backup-verify-vaultHas]) button:has-text(\"Hide\")",
+        "action": "click"
+      },
+      {
         "selector": "[data-testid=backup-lane-folder] button:has-text(\"Choose Folder\") >> nth=0",
         "action": "click"
       }
     ],
     "expect": {
-      "selector": "button[aria-label=\"Scope: what to back up\"]",
+      "selector": "text=A backup saves every email in every folder",
       "state": "visible"
     }
   },

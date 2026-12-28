@@ -28,9 +28,10 @@ vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn(async (name, cb) => { eventHandlers[name] = cb; return () => {}; }),
 }));
 
+const refresh = vi.fn(async () => {});
 const triggerManualBackup = vi.fn().mockResolvedValue({ status: 'success' });
 vi.mock('../../../services/backupScheduler', () => ({
-  backupScheduler: { triggerManualBackup: (...a) => triggerManualBackup(...a) },
+  backupScheduler: { triggerManualBackup: (...a) => triggerManualBackup(...a), refresh: () => refresh() },
 }));
 vi.mock('../../../services/api', () => ({ backupStatus: vi.fn() }));
 vi.mock('../../../services/authUtils', () => ({ resolveServerAccount: vi.fn() }));
@@ -86,7 +87,7 @@ beforeEach(() => {
   settingsSnapshot = useSettingsStore.getState();
   useSettingsStore.setState({
     backupSchedules: {}, backupState: {}, backupHistory: {}, accountColors: {},
-    upsellBackupShown: false, backupScope: 'archived',
+    upsellBackupShown: false,
   });
   useBackupStore.setState({ activeBackup: null, queue: [] });
 });
@@ -214,7 +215,7 @@ describe('BackupAccountCard - the stored size on the card', () => {
     useSettingsStore.setState({ backupState: { [ACCOUNT.id]: { lastStatus: 'failed', emailsBackedUp: 0, lastBackupTime: Date.now() - 60_000 } } });
     render(<BackupAccountCard account={ACCOUNT} isPaidUser globalEnabled={globalEnabled} />);
 
-    await waitFor(() => expect(screen.getByText('1395 emails')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('1,395 emails')).toBeTruthy());
     expect(screen.getByText('Vault size: 2 KB')).toBeTruthy();
     expect(screen.queryByText('0 emails')).toBe(null);
     expect(screen.queryByText(/850\.00 MB/)).toBe(null);
@@ -320,6 +321,45 @@ describe('BackupAccountCard exact execution projection', () => {
   });
 });
 
+// 2026-12-28: a card whose last backup ran before the counts existed showed no
+// bars until the next run, two days later.
+describe('BackupAccountCard - counts without waiting for a run', () => {
+  const FULL = { emails: 6, vault: 4, copied: 2, complete: true };
+  const setup = async (coverage, backupState = { lastStatus: 'success', lastBackupTime: 1 }) => {
+    const api = await import('../../../services/api');
+    const { resolveServerAccount } = await import('../../../services/authUtils');
+    resolveServerAccount.mockResolvedValue({ ok: true, account: ACCOUNT });
+    api.backupStatus.mockReset().mockResolvedValue({ folders: [] });
+    refresh.mockImplementation(async () => useBackupStore.setState({ nativeStatus: { coverage: { [ACCOUNT.id]: FULL } } }));
+    useSettingsStore.setState({ externalBackupLocation: { displayPath: '/Volumes/Backup' }, backupState: { [ACCOUNT.id]: backupState } });
+    useBackupStore.setState({ nativeStatus: { coverage: coverage ? { [ACCOUNT.id]: coverage } : {} } });
+    render(<BackupAccountCard account={ACCOUNT} isPaidUser globalEnabled />);
+    return api.backupStatus;
+  };
+  afterEach(() => { refresh.mockReset(); useSettingsStore.setState({ externalBackupLocation: null }); });
+
+  it.each([
+    ['nothing is counted yet', null],
+    ['the backup folder is not counted yet', { ...FULL, copied: null }],
+  ])('counts once and shows the bars when %s', async (_, coverage) => {
+    const check = await setup(coverage);
+    await waitFor(() => expect(screen.getByTestId('backup-lane-folder').textContent).toContain('2 of 6'));
+    expect(screen.getByTestId('backup-lane-vault').textContent).toContain('4 of 6');
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('backup-verification-tree')).toBe(null);
+  });
+
+  it.each([
+    ['the counts are there', FULL, undefined],
+    ['nothing was ever backed up', null, {}],
+    ['the account is at its download limit', null, { lastStatus: 'limit', lastBackupTime: 1 }],
+  ])('leaves the server alone when %s', async (_, coverage, backupState) => {
+    const check = await setup(coverage, backupState);
+    await act(async () => {});
+    expect(check).not.toHaveBeenCalled();
+  });
+});
+
 // The daemon answers a coverage check with a catalog key. The card printed the
 // key itself: "errors.E_ABD_NO_BACKUP_DRIVE".
 describe('BackupAccountCard - a coverage check that fails', () => {
@@ -333,7 +373,7 @@ describe('BackupAccountCard - a coverage check that fails', () => {
     api.backupStatus.mockRejectedValue(rejection);
     renderCard();
 
-    await act(async () => { screen.getByText('Verify backup coverage').click(); });
+    await act(async () => { screen.getByText('Compare with the server').click(); });
 
     await waitFor(() => expect(screen.getByText('The backup drive is not available.')).toBeTruthy());
     expect(screen.queryByText(/errors\.E_ABD/)).toBe(null);
@@ -346,7 +386,7 @@ describe('BackupAccountCard - a coverage check that fails', () => {
     api.backupStatus.mockRejectedValue('errors.backupFolderUnreadable: Outbox');
     renderCard();
 
-    await act(async () => { screen.getByText('Verify backup coverage').click(); });
+    await act(async () => { screen.getByText('Compare with the server').click(); });
 
     await waitFor(() => expect(screen.getByText('The server did not open the folder Outbox, so no coverage figure can be given. Try again.')).toBeTruthy());
   });
@@ -391,7 +431,7 @@ describe('BackupAccountCard - one verdict, two places', () => {
     expect(lane('vault')).toContain('48,210 of 48,210');
     expect(screen.queryByText('All emails')).toBeNull();
     expect(lane('folder')).toContain('48,059 of 48,210151 missing.');
-    expect(screen.getByTestId('backup-missing').textContent).toContain('The backup folder stopped answering. The next backup copies them again.');
+    expect(screen.getByTestId('backup-missing').textContent).toContain('The backup folder stopped answering. The next backup copies them.');
     expect(button().textContent).toBe('Copy them now');
 
     sendMock.mockResolvedValue({ count: 151, emails: [{ mailbox: 'INBOX', uid: 7, subject: 'Invoice', from: { name: 'Shop', address: 'shop@mock.test' }, date: null }] });

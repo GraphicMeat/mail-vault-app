@@ -96,7 +96,7 @@ const SAMPLE = [
   ['settings.searchIndex.bodies'],
   ['settings.searchIndex.concurrency'],
   ['settings.backup.restore.exportBackup'],
-  ['settings.backup.config.scopeLabel'],
+  ['settings.backup.config.storageLabel'],
   ['settings.mailLocation.whereMailStored'],
   ['settings.backup.schedule.backupFrequency'],
   ['settings.backup.schedule.mailboxConcurrency'],
@@ -146,7 +146,7 @@ describe('settings search lands on the setting', () => {
     for (const [labelKey, tab] of [
       ['settings.backup.schedule.backupFrequency', 'Backup Schedule'],
       ['settings.backup.restore.exportBackup', 'Import & Export'],
-      ['settings.backup.config.scopeLabel', 'Backup Settings'],
+      ['settings.backup.config.storageLabel', 'Backup Settings'],
       ['settings.backup.schedule.mailboxConcurrency', 'Backup Schedule'],
     ]) {
       const label = openFromSearch(labelKey);

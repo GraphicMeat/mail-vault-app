@@ -20,7 +20,7 @@ use serde_json::Value;
 fn mailbox_concurrency(params: &Value) -> usize {
     params.get("mailboxConcurrency").and_then(Value::as_u64).unwrap_or(1).clamp(1, 5) as usize
 }
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -476,9 +476,25 @@ pub(crate) async fn backup_status(state: &Arc<DaemonState>, params: Value) -> Re
     let root = common::vault_root(state)?;
     let mirror_path = mirror_root.as_deref().map(Path::new);
 
-    let status =
-        backup::get_backup_status(&state.imap_pool, &account_id, &account, &root, mirror_path, external_status, external_error)
+    let mut status =
+        backup::get_backup_status(&state.imap_pool, &account_id, &account, &root, mirror_path, external_status.clone(), external_error)
             .await?;
+
+    // The account's card shows these counts. A run keeps its own, and a backup
+    // folder that did not answer must not erase what is known of it.
+    let running = state.backup_runs.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&account_id);
+    if !running && external_status.as_deref() != Some("needs_reauth") {
+        let (st, mirror) = (state.clone(), mirror_root.clone().map(PathBuf::from));
+        let (counted, kept) = common::blocking(move || {
+            let kept = common::with_vault_write(&st, |root| backup::keep_counts(root, &account_id, mirror.as_deref(), &status));
+            (status, kept)
+        })
+        .await?;
+        status = counted;
+        if let Err(e) = kept {
+            tracing::warn!("backup status: the counts were not kept: {e}");
+        }
+    }
 
     serde_json::to_value(status).map_err(|e| format!("serialize backup status: {}", e))
 }

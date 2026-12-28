@@ -281,6 +281,21 @@ async fn list_page_follows_next_link_and_reads_the_size_property() {
 }
 
 #[tokio::test]
+async fn all_message_ids_reads_every_page_and_stays_on_graph() {
+    let base = stub().base.clone();
+    route("/me/mailFolders/ids-f/messages", move |r| {
+        let next = if r.query.contains("$skiptoken=2") { None } else { Some(format!("{base}/me/mailFolders/ids-f/messages?$skiptoken=2")) };
+        Resp::json(200, serde_json::json!({"value": [{"id": if next.is_some() { "a" } else { "b" }}], "@odata.nextLink": next}))
+    });
+    assert_eq!(client().all_message_ids("ids-f").await.unwrap(), ["a", "b"]);
+
+    route("/me/mailFolders/ids-x/messages", |_| {
+        Resp::json(200, serde_json::json!({"value": [{"id": "a"}], "@odata.nextLink": "https://example.com/steal"}))
+    });
+    assert!(client().all_message_ids("ids-x").await.is_err(), "the token goes to Graph only");
+}
+
+#[tokio::test]
 async fn list_page_without_the_size_property_gives_none() {
     route("/me/mailFolders/ns-f/messages", |_| {
         Resp::json(

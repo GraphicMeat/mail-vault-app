@@ -548,6 +548,15 @@ mod jmap {
         assert_eq!(server_count("Work"), Some(json!(1)));
         assert_eq!(server_count("Sent"), None, "an empty mailbox with nothing local is left out");
         assert!(trap.accept().is_err(), "a JMAP status never dials IMAP");
+
+        let kept = |s: &Arc<DaemonState>| mailvault_core::backup::coverage_of(&common::vault_root(s).unwrap(), "acct1", None);
+        let kept_after_check = kept(&s).expect("the card reads the check's counts, without a run");
+        assert_eq!((kept_after_check.emails, kept_after_check.vault, kept_after_check.complete), (3, 0, true));
+
+        let (_v, s) = st();
+        let _run = claim_run(&s, "acct1").unwrap();
+        backup_status(&s, json!({"accountId": "acct1", "accountJson": support::account_json(&m, port).to_string()})).await.unwrap();
+        assert!(kept(&s).is_none(), "a run keeps its own counts");
     }
 }
 

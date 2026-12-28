@@ -965,7 +965,6 @@ export const useSettingsStore = create(
       backupMailboxConcurrency: 3,
       // interval: 'hourly' | 'daily' | 'weekly' | 'hours' (top of each hour in `hours`)
       backupGlobalConfig: { interval: 'daily', hourlyInterval: 1, timeOfDay: '03:00', dayOfWeek: 1, hours: [] },
-      backupScope: 'archived',       // 'archived' = only locally archived emails, 'all' = everything from server
       backupCustomPath: null,        // LEGACY — kept for migration only. Use externalBackupLocation instead.
       // Native-backed external backup location (resolved via Rust bookmark/path commands)
       // Shape: { displayPath, status, platform, lastValidatedAt, lastError } | null
@@ -1082,7 +1081,6 @@ export const useSettingsStore = create(
       setBackupGlobalConfig: (config) => set(state => ({
         backupGlobalConfig: { ...state.backupGlobalConfig, ...config }
       })),
-      setBackupScope: (scope) => set({ backupScope: scope }),
       setBackupCustomPath: (path) => set({ backupCustomPath: path }),
       setExternalBackupLocation: (loc) => set({ externalBackupLocation: loc }),
       setVaultStatus: (status) => set({ vaultStatus: status }),

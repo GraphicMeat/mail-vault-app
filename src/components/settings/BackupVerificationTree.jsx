@@ -1,30 +1,30 @@
 import { Button } from '../ui/Button';
 import React, { useState } from 'react';
 import { mailboxLabel, decodeImapUtf7 } from '../../utils/imapUtf7';
-import {
-  CheckCircle2,
-  AlertCircle,
-  ChevronDown,
-  ChevronRight,
-} from 'lucide-react';
-import { t as tr, useT  } from '../../i18n/index.js';
+import { formatCount } from '../../utils/formatCount';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { useT } from '../../i18n/index.js';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useDrivePremiumLocked } from '../../hooks/useBackupsEntitled';
 
-function CountCell({ count, serverCount }) {
-  if (serverCount === 0) return <span className="text-mail-text-muted">--</span>;
-  const complete = count >= serverCount;
+const CELL = 'py-1 px-2 text-right tabular-nums';
+
+/** How many of the server's emails a place holds, and `+n` it keeps beyond them. */
+function CountCell({ have, held, serverCount }) {
+  const extra = held - have;
   return (
-    <span className={complete ? 'text-mail-success' : 'text-mail-warning'}>
-      {count}
-    </span>
+    <td className={CELL}>
+      {serverCount > 0 && <span className={have >= serverCount ? 'text-mail-text' : 'text-mail-warning'}>{formatCount(have)}</span>}
+      {extra > 0 && <span className="text-mail-text-muted"> +{formatCount(extra)}</span>}
+      {!serverCount && !extra && <span className="text-mail-text-muted">0</span>}
+    </td>
   );
 }
 
 function FolderRow({ folder, depth = 0, hasExternal, defaultExpanded = false }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const hasChildren = folder.children?.length > 0;
-  const isContainer = folder.server_count === 0 && hasChildren;
+  const isContainer = folder.server_count === 0 && folder.app_count === 0 && hasChildren;
 
   return (
     <>
@@ -32,7 +32,8 @@ function FolderRow({ folder, depth = 0, hasExternal, defaultExpanded = false }) 
         <td className="py-1 pr-2">
           <div className="flex items-center" style={{ paddingLeft: depth * 16 }}>
             {hasChildren ? (
-              <button onClick={() => setExpanded(!expanded)} className="p-0.5 -ml-1 mr-0.5 text-mail-text-muted hover:text-mail-text">
+              <button onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-label={mailboxLabel(folder.name) || decodeImapUtf7(folder.path)}
+                className="p-0.5 -ml-1 mr-0.5 text-mail-text-muted hover:text-mail-text">
                 {expanded ? <ChevronDown size={10} /> : <ChevronRight size={10} />}
               </button>
             ) : (
@@ -43,16 +44,12 @@ function FolderRow({ folder, depth = 0, hasExternal, defaultExpanded = false }) 
             </span>
           </div>
         </td>
-        <td className="py-1 px-2 text-right tabular-nums">
-          {isContainer ? <span className="text-mail-text-muted">--</span> : <span className="text-mail-text">{folder.server_count}</span>}
-        </td>
-        <td className="py-1 px-2 text-right tabular-nums">
-          {isContainer ? <span className="text-mail-text-muted">--</span> : <CountCell count={folder.app_count} serverCount={folder.server_count} />}
-        </td>
-        {hasExternal && (
-          <td className="py-1 px-2 text-right tabular-nums">
-            {isContainer ? <span className="text-mail-text-muted">--</span> : <CountCell count={folder.external_count} serverCount={folder.server_count} />}
-          </td>
+        {isContainer ? <td colSpan={hasExternal ? 3 : 2} /> : (
+          <>
+            <td className={`${CELL} text-mail-text`}>{formatCount(folder.server_count)}</td>
+            <CountCell have={folder.app_have} held={folder.app_count} serverCount={folder.server_count} />
+            {hasExternal && <CountCell have={folder.external_have} held={folder.external_count} serverCount={folder.server_count} />}
+          </>
         )}
       </tr>
       {expanded && hasChildren && folder.children.map(child => (
@@ -62,70 +59,47 @@ function FolderRow({ folder, depth = 0, hasExternal, defaultExpanded = false }) 
   );
 }
 
+/** What the server has against each place, folder by folder. The card's bars show the account's totals. */
 export default function BackupVerificationTree({ data, onHide }) {
   const t = useT();
-  const { total_server, total_app, total_external, external_available, folders } = data;
+  const { total_server, total_app, total_external, total_app_have, total_external_have, exact, external_available, folders } = data;
   // Without Premium (direct build) the daemon writes nothing to the drive, so
   // its count is paused, not failing.
   const driveLocked = useDrivePremiumLocked();
   const driveSet = useSettingsStore(s => !!s.externalBackupLocation);
   const externalPaused = driveLocked && (driveSet || external_available || total_external > 0);
   const hasExternal = !externalPaused && (external_available || total_external > 0);
-  const appComplete = total_app >= total_server && total_server > 0;
-  const extComplete = hasExternal && total_external >= total_server && total_server > 0;
-  const appPct = total_server > 0 ? Math.round((total_app / total_server) * 100) : 0;
+  const extra = Math.max(total_app - total_app_have, hasExternal ? total_external - total_external_have : 0);
+  const has = (key, done) => (
+    <div data-testid={`backup-verify-${key}`} className={done < total_server ? 'text-mail-warning' : ''}>
+      {t(`settings.backup.verify.${key}`, { done: formatCount(done), total: formatCount(total_server) })}
+    </div>
+  );
 
   return (
-    <div data-testid="backup-verification-tree" className="space-y-2">
+    <div data-testid="backup-verification-tree" className="space-y-3">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold text-mail-text">{t('settings.backup.verify.backupVerification')}</span>
+        <span className="text-sm font-semibold text-mail-text">{t('settings.backup.verify.backupVerification')}</span>
         <Button variant="ghost" size="xs" className="p-0 text-xs" onClick={onHide}>{t('settings.backup.verify.hide')}</Button>
       </div>
 
-      {/* Summary chips */}
-      <div className="flex flex-wrap gap-1.5">
-        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${
-          appComplete ? 'bg-mail-local-tint text-mail-local' : 'bg-mail-warning-tint text-mail-warning'
-        }`}>
-          {appComplete ? <CheckCircle2 size={10} /> : <AlertCircle size={10} />}
-          {t('settings.backup.verify.appPct', { appPct })}
-        </span>
-        {externalPaused ? (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-mail-surface text-mail-text-muted">
-            {t('settings.backup.verify.externalPaused')}
-          </span>
-        ) : hasExternal ? (
-          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${
-            extComplete ? 'bg-mail-local-tint text-mail-local' : 'bg-mail-warning-tint text-mail-warning'
-          }`}>
-            {extComplete ? <CheckCircle2 size={10} /> : <AlertCircle size={10} />}
-            {t('settings.backup.verify.externalPct', { pct: total_server > 0 ? Math.round((total_external / total_server) * 100) : 0 })}
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-mail-surface text-mail-text-muted">
-            {t('settings.backup.verify.externalNotConfigured')}
-          </span>
-        )}
+      <div className="space-y-1 text-xs text-mail-text">
+        {has('vaultHas', total_app_have)}
+        {hasExternal && has('folderHas', total_external_have)}
+        {extra > 0 && <div className="text-mail-text-muted">{t('settings.backup.verify.extra', { count: extra, n: formatCount(extra) })}</div>}
+        {externalPaused && <div className="text-mail-text-muted">{t('settings.backup.verify.externalPaused')}</div>}
+        {!exact && <div className="text-mail-text-muted">{t('settings.backup.verify.approx')}</div>}
       </div>
 
-      {/* Progress bar */}
-      <div className="h-1.5 rounded-full bg-mail-border overflow-hidden">
-        <div
-          className={`h-1.5 rounded-full transition-all ${appComplete ? 'bg-mail-success' : 'bg-mail-warning'}`}
-          style={{ width: `${Math.min(100, appPct)}%` }}
-        />
-      </div>
-
-      {/* Folder tree table */}
       {folders.length > 0 && (
         <div className="max-h-48 overflow-y-auto rounded-lg border border-mail-border bg-mail-bg">
           <table className="w-full text-xs">
             <thead className="sticky top-0 bg-mail-surface">
               <tr className="border-b border-mail-border text-mail-text-muted">
-                <th className="py-1 pr-2 text-left font-medium">{t('common.folder')}</th>
-                <th className="py-1 px-2 text-right font-medium w-14">{t('settings.backup.verify.server')}</th>
-                <th className="py-1 px-2 text-right font-medium w-14">{t('settings.backup.verify.app')}</th>
-                {hasExternal && <th className="py-1 px-2 text-right font-medium w-14">{t('settings.backup.verify.ext')}</th>}
+                <th className="py-1 px-2 text-left font-medium">{t('common.folder')}</th>
+                <th className="py-1 px-2 text-right font-medium">{t('settings.backup.verify.server')}</th>
+                <th className="py-1 px-2 text-right font-medium">{t('settings.backup.status.vault')}</th>
+                {hasExternal && <th className="py-1 px-2 text-right font-medium">{t('settings.backup.status.folder')}</th>}
               </tr>
             </thead>
             <tbody>
@@ -136,11 +110,6 @@ export default function BackupVerificationTree({ data, onHide }) {
           </table>
         </div>
       )}
-
-      {/* Totals */}
-      <div className="flex items-center justify-between text-xs text-mail-text-muted pt-1">
-        <span>{t('settings.backup.verify.totalInApp', { total_app, total_server })}{hasExternal && t('settings.backup.verify.externalSuffix', { total_external, total_server })}</span>
-      </div>
     </div>
   );
 }

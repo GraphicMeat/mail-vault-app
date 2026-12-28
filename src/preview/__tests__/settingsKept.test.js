@@ -114,7 +114,7 @@ const NOT_KEPT = `localStoragePath storageConfigured cacheLimitMB localCacheDura
   billingPlanChoice pendingBackupSchedule shareGrant shareUnlockLastShownAt pendingActionsRemindedAt upsellBackupShown
   unreadPerAccount searchIndexEnabled searchIndexReindexOffer cleanupRules cleanupRulesDisarmed cleanupLastRun daemonMode
   lastBugReportAt snapshotAutoEnabled snapshotCadence snapshotLastTimes backupGlobalEnabled backupMailboxConcurrency
-  backupGlobalConfig backupScope backupCustomPath externalBackupLocation vaultStatus backupSchedules backupState
+  backupGlobalConfig backupCustomPath externalBackupLocation vaultStatus backupSchedules backupState
   backupHistory activeMigration migrationHistory incompleteMigration migrationLogEntries migrationFolderCounts
   activeRestore restoreDetected restoreDismissedIds changeServerAccountId backupNotifyOnSuccess
   backupNotifyOnFailure`.split(/\s+/);

@@ -63,7 +63,7 @@ function Lane({ testId, title, where, done, total, note, tone }) {
           {title} {where && <span className="text-xs font-normal text-mail-text-muted break-all">{where}</span>}
         </div>
         <div className="text-sm font-semibold text-mail-text tabular-nums">
-          {total == null ? t('common.emailCount', { count: done })
+          {total == null ? t('settings.backup.status.count', { count: done, n: formatCount(done) })
             : t('settings.backup.status.of', { done: formatCount(done), total: formatCount(total) })}
         </div>
       </div>
@@ -75,8 +75,8 @@ function Lane({ testId, title, where, done, total, note, tone }) {
   );
 }
 
-/** The two places. `vaultCount` stands in until a run has counted. */
-export function BackupLanes({ safe, coverage, vaultCount, live, folderPath, onChooseFolder }) {
+/** The two places. `vaultCount` stands in until a run or a check has counted. */
+export function BackupLanes({ safe, coverage, vaultCount, live, checking, folderPath, onChooseFolder }) {
   const t = useT();
   const plural = (key, count) => t(`settings.backup.status.${key}`, { count, n: formatCount(count) });
   const inVault = coverage?.vault ?? vaultCount;
@@ -85,7 +85,8 @@ export function BackupLanes({ safe, coverage, vaultCount, live, folderPath, onCh
   const total = complete ? coverage.emails : null;
   const left = complete ? coverage.emails - coverage.vault : 0;
   const missing = lacking(coverage);
-  const uncounted = coverage && !complete ? t(`settings.backup.status.${live ? 'counting' : 'partial'}`) : null;
+  const uncounted = checking ? t('settings.backup.status.checking')
+    : coverage && !complete ? t(`settings.backup.status.${live ? 'counting' : 'partial'}`) : null;
   // Counts can outlive a failed run. Reserve success cues for the account verdict.
   const all = safe && t('settings.backup.status.all');
   return (

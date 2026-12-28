@@ -238,4 +238,5 @@ export const backupScheduler = {
   isRunning(accountId) { return current?.active?.accountId === accountId || (current?.queue || []).some(i => i.accountId === accountId); },
   stopAll() { return send('backup.stop', {}).then(() => requestRefresh()); },
   status() { return send('backup.schedule.get', {}); },
+  refresh: requestRefresh,
 };
