@@ -1,5 +1,5 @@
 {
-  "title": "Closing a minimized compose asks before its words go",
+  "title": "Closing a minimized compose asks before it goes, and Cancel keeps it",
   "covers": {
     "src/App.jsx": "48-b9456f4a9055b58a0e10",
     "src/components/ComposeWindow.jsx": "1-dede865b8c1addd836c8",
@@ -15,6 +15,15 @@
       },
       {
         "selector": "[data-testid=compose-minimize]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=compose-bubble]:has-text(\"Bubble check\") button[aria-label=Close]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=compose-discard-dialog] button:text-is(\"Cancel\")",
         "action": "click"
       },
       {
@@ -38,6 +47,14 @@
       },
       {
         "selector": "[data-testid=compose-minimize]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=compose-bubble]:has-text(\"Bubble check\") button[aria-label=Close]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=compose-discard-dialog] button:text-is(\"Cancel\")",
         "action": "click"
       },
       {
