@@ -23,6 +23,8 @@ import { committingBlur } from '../../../utils/chipBlur';
  * `onLoadMore` pages the list: called when it is scrolled to its end, or when
  * ArrowDown is pressed on its last option (a keyboard cannot scroll it).
  *
+ * `readOnly`: the list opens and picks, nothing can be typed (no keyboard on a phone).
+ *
  * `onBlur` is where a field commits its typed text: a press on a chip's X does not call it.
  *
  * @param {Array<{key: string, label: string, color?: string, testId?: string}>} chips
@@ -30,7 +32,7 @@ import { committingBlur } from '../../../utils/chipBlur';
  */
 export function TypeaheadChipsView({
   id, testId, label, placeholder, describedBy, value, onChange, options, onPick,
-  chips = [], onRemove, onEnterText, onBackspaceEmpty, onBlur, onLoadMore, inputClassName = '',
+  chips = [], onRemove, onEnterText, onBackspaceEmpty, onBlur, onLoadMore, inputClassName = '', readOnly = false,
 }) {
   const t = useT();
   const { registerPopoverLayer } = useViewEnv();
@@ -95,7 +97,7 @@ export function TypeaheadChipsView({
       </button>
     </span>)}
     <span className="typeahead-field">
-      <input id={id} data-testid={testId} value={value} maxLength={200} autoComplete="off" className={inputClassName || undefined}
+      <input id={id} data-testid={testId} value={value} maxLength={200} readOnly={readOnly} autoComplete="off" className={inputClassName || undefined}
         role="combobox" aria-label={label} placeholder={placeholder} aria-describedby={describedBy}
         aria-autocomplete="list" aria-expanded={listed} aria-controls={listed ? listId : undefined}
         aria-activedescendant={current >= 0 ? `${listId}-${current}` : undefined}

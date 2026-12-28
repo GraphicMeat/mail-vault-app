@@ -6,6 +6,7 @@
 - Fixed: Shift-click selects a range of emails again. Hold Shift and click an email: every email between it and the last one you ticked, or the one you have open, is selected. It also works after scrolling far down a long list, and in the list grouped by sender.
 - New: Cmd+A (Ctrl+A on Windows and Linux) selects every email the list shows, and pressed again selects none. Cmd+D deselects all. In a text field, Cmd+A still selects the text. Both keys can be changed in Settings > Mail preferences > Keyboard Shortcuts.
 - Fixed: keyboard shortcuts did nothing right after you ticked a sender's checkbox in the list grouped by sender.
+- Changed: the phone app and the Mac App Store version need a subscription. They open on a page with the plans, the free trial, Restore purchases and a login for people who subscribed on the website. When a subscription ends, the page comes back; your accounts and saved mail stay on the device and are there again once you subscribe or log in. The version from our website keeps its free features.
 - New: buy MailVault Premium on the iPhone with an in-app subscription, yearly with 14 days free, or monthly. Settings > Billing shows the store's prices, restores a purchase on a new phone, and opens the store to change or cancel it. We never learn who bought: the purchase carries a random number and no name or address.
 - New: the Mac App Store version sells Premium as the same App Store subscription. Backup to another drive is part of it there too; the separate one-time purchase is gone.
 - Changed: on the phone, Settings > Billing lists only the Premium features the phone has, and no longer the website's prices.
@@ -53,6 +54,9 @@
 - Fixed: two from: terms in one search looked only for the last one. They now find mail from either sender.
 - Changed: search phrases sit on one line under the search field, on the phone and the computer. When they do not all fit, a … button opens a list where you can remove each phrase or clear them all. The filters under the search field work the same way.
 - Changed: Folder in Search Filters is a field you can type in to find a folder. From looks the same: the senders you add sit inside the field, and matching ones appear as you type.
+- Changed: on the phone, the first tap on Folder in Search Filters lists the folders without the keyboard. Tap the field again to type.
+- Changed: Clear all filters turns red when a filter is set.
+- Changed: on the iPhone Duo, the X of a sheet stands in the strip on the right, and its title and bottom edge take less room, so all the search filters fit on the closed phone.
 - Fixed: in All inboxes, Folder in Search Filters listed only Inbox and All folders. It now lists Sent, Drafts, Trash, Junk, Archive and every account's own folders, and searches the folder on each account that has it.
 - Fixed: in All inboxes, a search of all folders looked only in the Inbox, on the mail server, of accounts you had not opened since the app started.
 - Fixed: on the phone, closing search is as smooth as opening it. The message list slid up under the header, then jumped back down.

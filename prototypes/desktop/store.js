@@ -13,5 +13,9 @@ export const storeProducts = async () => [
   },
 ];
 const premium = { premium: true, source: 'apple', expiresMs: Date.now() + 14 * 86_400_000 };
-export const storePurchase = async (productId) => ({ status: 'purchased', platform: 'apple', productId, premium });
+export const storePurchase = async (productId) => {
+  // Behind the subscribe screen the app waits for the plan itself, as a store build gets it.
+  if (globalThis.__MV_GATE__) (await import('../../src/hooks/storePremium.js')).takeStoreStatus(premium);
+  return { status: 'purchased', platform: 'apple', productId, premium };
+};
 export const storeRestore = async () => [];

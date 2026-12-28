@@ -1,6 +1,6 @@
 # Terms of Use (EULA) for the stores
 
-The phone app has no paywall yet. When it sells Premium in the app, the paywall must link the Terms of Use:
+The subscribe screen (`StorePlans.jsx`, `store-terms`) links the Terms of Use:
 
     https://mailvaultapp.com/terms.html
 

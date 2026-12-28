@@ -22,7 +22,7 @@ html.platform-mac.main-window .sidebar-collapse-toggle { order: -1; margin-right
 html.platform-mac.main-window .sidebar-collapsed-rail { width: 92px; }
 html.platform-mac.main-window .sidebar-rail-header { padding-top: 40px; }
 html.platform-mac.main-window .app-banners > :first-child { padding-left: 92px; }
-html.platform-mac.main-window .onboarding-content { padding-top: 40px; }
+html.platform-mac.main-window .onboarding-content, html.platform-mac.main-window .subscribe-content { padding-top: 40px; }
 
 :root { --window-caption-h: 32px; }
 .window-caption {

@@ -31,6 +31,7 @@ import { AbdProgressPanel } from './components/abd/AbdProgressPanel';
 import { AbdPill } from './components/abd/AbdPill';
 import { SelectionActionBar } from './components/SelectionActionBar';
 import { Onboarding } from './components/Onboarding';
+import { SubscriptionGate } from './components/SubscriptionGate';
 import { MailArrivalCelebration } from './components/MailArrivalCelebration';
 import { OnboardingResumePrompt } from './components/onboarding/OnboardingResumePrompt';
 import { ChatViewWrapper } from './components/ChatViewWrapper';
@@ -1011,4 +1012,7 @@ function App() {
   );
 }
 
-export default App;
+/** The app, behind a subscription in the builds an app store sells. */
+export default function GatedApp() {
+  return <SubscriptionGate><App /></SubscriptionGate>;
+}

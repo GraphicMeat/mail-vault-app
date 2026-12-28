@@ -1,8 +1,5 @@
 import { useEffect, useRef } from 'react';
 import { startMailtoBridge } from '../../utils/mailto';
-import { watchStorePremium } from '../storePremium';
-import { announceActivation, startActivationBridge } from '../../services/billingActivation';
-import { refreshAddressSignIn } from '../../services/workflows/billingSeat';
 import { startPrivacySync } from '../../utils/privacy/privacySync';
 import { useMailStore } from '../../stores/mailStore';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
@@ -23,35 +20,6 @@ export function useNativeBridges({ setMailtoError, openSettings, setShowShortcut
       void bridge.ready.catch(() => { if (active) setMailtoError(true); });
       // Unmounted while the imports were in flight — same guard the listeners
       // below use, or the bridge outlives the component that owns it.
-      if (!active) bridge.stop();
-      else stop = bridge.stop;
-    }).catch(() => {}); // not in Tauri
-    return () => { active = false; if (stop) stop(); };
-  }, []);
-
-  // A 2.25.0 address sign-in stays signed in through its device seat (billingSeat.js); once
-  // per launch, so its Premium also ends when the plan does.
-  useEffect(() => { void refreshAddressSignIn().catch(() => {}); }, []);
-
-  // Premium from the Mac App Store (no other build has one).
-  useEffect(() => {
-    let stop = null;
-    let active = true;
-    import('@tauri-apps/api/event').then(({ listen }) => {
-      if (active) stop = watchStorePremium({ listen });
-    }).catch(() => {}); // not in Tauri
-    return () => { active = false; stop?.(); };
-  }, []);
-
-  // mailvault://activate links from the website's web checkout: spend the token, sign in.
-  useEffect(() => {
-    let stop = null;
-    let active = true;
-    Promise.all([
-      import('@tauri-apps/api/core'),
-      import('@tauri-apps/api/event'),
-    ]).then(([{ invoke }, { listen }]) => {
-      const bridge = startActivationBridge({ invoke, listen, onResult: announceActivation });
       if (!active) bridge.stop();
       else stop = bridge.stop;
     }).catch(() => {}); // not in Tauri

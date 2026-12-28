@@ -34,6 +34,10 @@
 //! end of quiet hours brings no backlog. A folder no longer watched loses its watermark
 //! (`account_settings::set`), so watched again it takes a new baseline.
 //!
+//! Without a plan the app shows only its subscribe screen, so a phone whose plan is over
+//! (`premium::over`) gets no INBOX pass, no download and no notification; due sends, reminders and
+//! snoozes still run.
+//!
 //! Budget: each account gets an equal share of what is left when its turn comes, and its pass
 //! stops at the end of that share (between requests; a Graph throttle wait that would cross it is
 //! not waited out). An account whose pass outlives its share is skipped and the run goes on with
@@ -522,8 +526,12 @@ impl Engine {
         // Every run raises Premium's clock mark, notifications on or off.
         crate::premium::observe_clock(self.shared());
         self.shared().background.stopped.store(false, Ordering::SeqCst);
-        let notifications = self.notifications_on();
-        let download = self.background_download_on()
+        // A phone whose plan is over opens on the subscribe screen: no mail is read or announced.
+        // What the user already asked for (a scheduled send, a reminder, a snooze) still happens.
+        let over = crate::premium::over(self);
+        let notifications = !over && self.notifications_on();
+        let download = !over
+            && self.background_download_on()
             && !self.shared().background.in_front.load(Ordering::SeqCst)
             && self.has_reachable_account();
         let due = crate::outbox::due_accounts(self.shared(), now_ms());
