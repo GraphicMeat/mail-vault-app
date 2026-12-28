@@ -884,8 +884,8 @@ export function BillingSettings({ onNavigate, onReportBug }) {
         </span>
       </label>
 
-      {/* Feature Comparison: the desktop app's. The phone's own list is above. */}
-      {!onPhone && <div className="settings-section">
+      {/* Feature comparison: where a free version exists. A store build has none (SubscriptionGate). */}
+      {!inStore && <div className="settings-section">
         <h4 className="text-sm font-semibold text-mail-text mb-4">{t('settings.billing.whatSIncluded')}</h4>
         <div className="grid grid-cols-2 gap-6">
           <div>

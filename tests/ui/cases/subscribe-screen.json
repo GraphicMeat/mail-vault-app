@@ -1,0 +1,41 @@
+{
+  "title": "Subscribe screen: a store build opens on it, and the free trial opens the app",
+  "covers": {
+    "src/components/billing/SubscribeScreen.jsx": "7-b5f127a4df3190ea7b84",
+    "src/components/SubscriptionGate.jsx": "1-3d507babaab601118721"
+  },
+  "desktop": {
+    "route": "profile=free&channel=store&gate=1",
+    "steps": [
+      {
+        "selector": "[data-testid=subscribe-screen] [data-testid=plan-yearly]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=store-buy]:has-text(\"Start Free Trial\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-mail-list]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "profile=free&channel=store&gate=1",
+    "steps": [
+      {
+        "selector": "[data-testid=subscribe-screen] [data-testid=plan-yearly]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=store-buy]:has-text(\"Start Free Trial\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-mail-list]",
+      "state": "visible"
+    }
+  }
+}
