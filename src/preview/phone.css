@@ -58,16 +58,17 @@ html[data-shell=mobile][data-rail] #root:has([data-fold-slot=corner]) {
 }
 /* A page without the strip stops short of the clock, on its side too: under the top bar, and the
    tour, whose Skip sat behind it. */
-html[data-shell=mobile][data-rail] #root:has([data-fold-slot=corner], .onboarding-page) {
+html[data-shell=mobile][data-rail] #root:has([data-fold-slot=corner], .onboarding-page, .subscribe-page) {
   padding-right: max(var(--phone-right), var(--mv-rail));
 }
-html[data-shell=mobile] #root > .h-screen { height: 100%; }
+html[data-shell=mobile] #root > :is(.h-screen, .subscribe-page) { height: 100%; }
 /* A wide screen (a tablet, a phone on its side) runs edge to edge: the columns reach the top and
    bottom edges, and only the sidebar, which sits under the clock, starts below the status bar. */
 html[data-shell=mobile]:not([data-compact-workspace]) #root {
   padding-top: 0;
   padding-bottom: 0;
   & [data-testid=sidebar] > * { padding-top: calc(var(--safe-top, env(safe-area-inset-top)) + 4px); }
+  & .subscribe-content { padding-top: calc(var(--safe-top, env(safe-area-inset-top)) + 32px); padding-bottom: calc(var(--phone-bottom) + 32px); }
 }
 /* Full screen, so no window border; clear of the status cluster on the right where there is
    one (fold.css --fold-clear), as its Back and Close sit there. Its pages scroll down to the bottom edge, their last row

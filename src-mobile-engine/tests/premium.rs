@@ -6,12 +6,15 @@
 //! builds only). One stub per process, so the tests take turns ([`serial`]).
 
 use mailvault_mobile_engine::{Engine, MemorySecrets, RpcError, SecretStore};
+use mock_imap::state::{Mailbox, Message};
+use mock_imap::{MockImap, Scenario};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
 
 const APPLE: &str = "/api/billing/store/apple/verify";
 const GOOGLE: &str = "/api/billing/store/google/verify";
@@ -1386,4 +1389,57 @@ fn a_replaced_phone_is_sold_nothing() {
     assert!(notes(&fx).is_empty());
     fx.clock(now + 10 * 24 * HOUR);
     assert!(notes(&fx).is_empty());
+}
+
+/// The phone's app is only a subscribe screen once its plan is over (SubscriptionGate.jsx), so a
+/// background run neither reads nor announces mail then. A plan that renewed while the app was
+/// closed, or a server that cannot be asked, costs a subscriber no notification.
+#[test]
+fn a_phone_whose_plan_is_over_gets_no_mail_in_the_background() {
+    std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
+    std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+    let (_serial, fx) = setup();
+    let server = MockImap::start(Scenario::new().mailbox(Mailbox::new("INBOX")));
+    let deliver = |subject: &str| {
+        server.mutate(|st| {
+            let inbox = st.find_mut("INBOX").unwrap();
+            let uid = inbox.uid_next;
+            let eml = format!("From: a@example.com\nTo: u@example.test\nSubject: {subject}\nMessage-ID: <over-{uid}@example.com>\n\nBody\n");
+            inbox.add(Message::new(uid, eml).with_internal_ms(now_ms()));
+        })
+    };
+    let run = || -> Vec<String> {
+        let run = fx.e().background_fetch(Duration::from_secs(30)).unwrap();
+        if let Some(token) = run.commit {
+            fx.e().background_commit(&token).unwrap();
+        }
+        run.mail.into_iter().map(|m| m.subject).collect()
+    };
+    let added = fx.rpc("mobile.accounts.add", json!({ "email": "u@example.test", "password": "pw", "imapHost": server.host(), "imapPort": server.port(), "security": "none", "smtpHost": server.host(), "smtpPort": server.smtp_port(), "smtpSecurity": "starttls" }));
+    assert_eq!(added["ok"], true, "{added}");
+    fx.rpc("mobile.settings.set", json!({ "notifications": "on" }));
+    run();
+
+    let now = now_ms();
+    stub().route(APPLE, store_ok(now + HOUR, "apple"));
+    fx.verify_apple().unwrap();
+
+    // Expired here, and the server cannot be asked: still a subscriber.
+    fx.clock(now + 2 * HOUR);
+    stub().route(APPLE, Answer::Drop);
+    deliver("offline");
+    assert_eq!(run(), ["offline"]);
+    // Renewed while the app was closed: the run asks and hears so.
+    stub().route(APPLE, store_ok(now + 30 * HOUR, "apple"));
+    deliver("renewed");
+    assert_eq!(run(), ["renewed"]);
+    assert!(fx.premium());
+
+    // Over: this run asks once, and from then on nothing is read.
+    fx.clock(now + 31 * HOUR);
+    stub().route(APPLE, Answer::Json(200, json!({ "entitled": false, "source": "apple", "expiresMs": now + 30 * HOUR })));
+    deliver("over");
+    let connections = server.connection_count();
+    assert!(run().is_empty() && run().is_empty());
+    assert_eq!(server.connection_count(), connections, "the mail server was not asked");
 }

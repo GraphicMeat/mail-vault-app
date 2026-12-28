@@ -4,7 +4,7 @@ Paste the English text under "Notes" below. Fill the three placeholders first. N
 
 ## What the reviewer needs
 
-MailVault is a mail client. Mail stays on the phone and on the user's own mail server. There is no MailVault account; the app opens straight to "Add account".
+MailVault is a mail client. Mail stays on the phone and on the user's own mail server. There is no MailVault account. The app needs a subscription, so it opens on the subscribe screen: choose the yearly plan and press "Start Free Trial" (2 weeks free, sandbox account), then "Add account" follows.
 
 Demo mailbox (owner fills in; a throwaway IMAP/SMTP mailbox with some mail in it):
 
@@ -12,11 +12,11 @@ Demo mailbox (owner fills in; a throwaway IMAP/SMTP mailbox with some mail in it
 - Address: `<OWNER: demo address>`
 - Password: `<OWNER: app password>`
 
-To sign in: Add account, then "Other (IMAP)", type the address and password above.
+To sign in: subscribe as above, then Add account, then "Other (IMAP)", type the address and password above.
 
 ## Premium (in-app purchase)
 
-Premium is an optional auto-renewing subscription (monthly or yearly) bought through the App Store or Play Billing. It unlocks the features listed under "What Premium includes" in Settings > Billing, such as scheduled send (compose, Send later), follow-up reminders (a reminder choice in compose), tracker removal and privacy mode. Everything else is free. The plans are in Settings > Billing, which every Premium button in the app opens. The yearly plan starts with 2 weeks free. The reviewer can buy it with a sandbox/test account, and Restore purchases is on the same screen. The paywall shows the Terms of Use and Privacy Policy links and the renewal terms. Premium is verified by our server from the store's signed receipt; the app stores no card data.
+The app is used with an auto-renewing subscription (monthly or yearly) bought through the App Store or Play Billing. Without one, or when it has ended, the app shows only the subscribe screen (plans, Restore purchases, and a login by emailed code for people who subscribed on our website). Nothing on the device is deleted; the app opens again with a new subscription. The plans are also in Settings > Billing. On the App Store the yearly plan starts with 2 weeks free. The reviewer can buy it with a sandbox/test account. The subscribe screen shows the Terms of Use and Privacy Policy links and the renewal terms. Premium is verified by our server from the store's signed receipt; the app stores no card data.
 
 ## Background fetch (why the app asks to run in the background)
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Check, ChevronDown, Clock, History, Search, Tag, X } from 'lucide-react';
 import { addTags, commitText, formatTag, parseTag, pickOperator } from '../../utils/searchTags';
 import { joinSenders, splitSenders } from '../../utils/queryGroups';
@@ -14,11 +15,17 @@ import { deskText } from './translate.js';
 
 // Tom Select's searchable single choice: the pick shows in the field, the first tap lists every
 // folder and typing narrows them. ?baseline: React Aria's list opens outside the modal sheet, under it.
+// On a phone that first tap raises no keyboard (a read-only field gets none); a tap on the open
+// field, or a connected keyboard, starts typing.
 export function FolderSelect({ label, testId, value, options, onChange }) {
   const t = useT();
+  const phone = document.documentElement.dataset.shell === 'mobile';
   const [text, setText] = useState('');
   const [visited, setVisited] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const pressedOpen = useRef(false);
   const field = useListRoom(visited);
+  const pickOnly = phone && !typing;
   const needle = text.trim().toLowerCase();
   const found = options.filter((option) => option.label.toLowerCase().includes(needle));
   return (
@@ -26,7 +33,23 @@ export function FolderSelect({ label, testId, value, options, onChange }) {
       ref={field}
       className="search-pick-field search-folder-field"
       onFocus={() => setVisited(true)}
-      onBlur={() => setVisited(false)}
+      onBlur={() => {
+        setVisited(false);
+        setTyping(false);
+      }}
+      onPointerDownCapture={() => {
+        pressedOpen.current = visited;
+      }}
+      onClickCapture={({ target }) => {
+        if (!pickOnly || !pressedOpen.current || target.tagName !== 'INPUT') return;
+        // iOS raises the keyboard for a field that takes the focus, not for one that has it.
+        target.blur();
+        flushSync(() => setTyping(true));
+        target.focus();
+      }}
+      onKeyDownCapture={(event) => {
+        if (pickOnly && event.key.length === 1) flushSync(() => setTyping(true));
+      }}
     >
       <TypeaheadChipsView
         testId={testId}
@@ -34,11 +57,15 @@ export function FolderSelect({ label, testId, value, options, onChange }) {
         placeholder={options.find((option) => option.value === value)?.label ?? value}
         value={text}
         onChange={setText}
+        readOnly={pickOnly}
         options={found}
-        onPick={(option) => onChange(option.value)}
+        onPick={(option) => {
+          onChange(option.value);
+          if (phone) field.current.querySelector('input').blur();
+        }}
         onBlur={() => setText('')}
       />
-      <ChevronDown size={16} aria-hidden="true" />
+      {visited && pickOnly ? <Search size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
       {!found.length && <p role="status">{t('common.noMatches')}</p>}
     </div>
   );

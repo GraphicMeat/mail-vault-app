@@ -9,9 +9,9 @@ import { useT } from '../../i18n/index.js';
  *
  * Renders in every build, App Store included: a feature list carries no price
  * and is not a purchase path, so the MAS guards around the plan cards do not
- * apply here.
+ * apply here. `brief`: names only, where no free version stands beside it (the blurbs compare).
  */
-export function PremiumFeatureList({ isPremium, onNavigate }) {
+export function PremiumFeatureList({ isPremium, onNavigate, brief = false }) {
   const t = useT();
 
   return (
@@ -37,12 +37,12 @@ export function PremiumFeatureList({ isPremium, onNavigate }) {
                     ? <Check size={13} className="text-mail-success flex-shrink-0" aria-label={t('premium.list.included')} />
                     : <Lock size={12} className="text-mail-text-muted flex-shrink-0" aria-label={t('premium.list.locked')} />}
                 </div>
-                <p className="text-xs text-mail-text-muted leading-snug">{t(f.blurbKey)}</p>
+                {!brief && <p className="text-xs text-mail-text-muted leading-snug">{t(f.blurbKey)}</p>}
               </div>
-              {f.tab && (
+              {f.tab && onNavigate && (
                 <button
                   type="button"
-                  onClick={() => onNavigate?.(f.tab, f.section)}
+                  onClick={() => onNavigate(f.tab, f.section)}
                   className="flex items-center gap-0.5 text-xs text-mail-accent-text hover:underline flex-shrink-0 mt-0.5"
                 >
                   {t('common.open')}

@@ -52,11 +52,16 @@ export async function refreshPremium() {
 }
 
 let watching = false;
-/** Premium as the engine holds it now, then as the server says, and each change of it after. */
-export async function watchPremium() {
+/** Premium as the engine holds it now, and each change of it after. No network: the first screen waits for it. */
+export async function readPremium() {
   if (!watching) listen('mobile.premium.changed', show);
   watching = true;
-  try { show(await daemonCall('mobile.premium.status', {})); } catch { /* the refresh below may answer */ }
+  try { show(await daemonCall('mobile.premium.status', {})); } catch { /* the refresh may answer */ }
+}
+
+/** The same, then as the server says. */
+export async function watchPremium() {
+  await readPremium();
   await refreshPremium();
 }
 

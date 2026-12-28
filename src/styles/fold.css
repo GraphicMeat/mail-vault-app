@@ -273,6 +273,26 @@
 :root[data-rail] [data-fold-slot=sheet] {
   padding-right: var(--fold-clear);
 }
+/* ui/mail/Sheet.jsx: a low header with a smaller title, and no empty band under the footer. */
+:root[data-fold][data-shell=mobile] .desk-sheet {
+  --phone-bottom: 0px;
+}
+:root[data-fold][data-shell=mobile] .desk-sheet-page > header {
+  padding-top: max(12px, var(--safe-top, env(safe-area-inset-top, 0px)));
+  padding-bottom: 8px;
+}
+:root[data-fold='closed'][data-rail][data-shell=mobile] .desk-sheet-page > header { padding-top: 12px; }
+:root[data-fold][data-shell=mobile] .desk-sheet-page > header > h2 { font-size: 17px; }
+:root[data-fold][data-shell=mobile] .desk-sheet-body { padding-bottom: 8px; }
+:root[data-fold][data-shell=mobile] .desk-sheet-page > footer { padding-bottom: 20px; }
+:root[data-fold][data-shell=mobile][data-phone-keyboard] .desk-sheet-page > footer { padding-bottom: 10px; }
+/* Its X stands in the rail, where rail-top has it on the screen: the sheet ends at the bottom of the
+   visible page, so its own top is that height less its own. It never leaves a low sheet. */
+:root[data-rail][data-shell=mobile] .desk-sheet-page > header > button:last-child {
+  position: absolute;
+  right: calc((var(--fold-clear) - 48px) / 2);
+  top: clamp(12px, calc(var(--safe-top, env(safe-area-inset-top, 0px)) + var(--mv-rail-top) - var(--desk-height) + 100%), calc(100% - 60px));
+}
 /* The open screen has the width to keep the page in sight: a bottom sheet stands at the side, as
    ui/mail/Sheet.jsx does on any wide screen. */
 :root[data-fold='open'] .filter-scrim {

@@ -567,6 +567,21 @@ pub(crate) fn refresh(engine: &Engine, params: Value) -> Result<Value, RpcError>
     Ok(status_json(shared))
 }
 
+/// The plan is over: this phone had one and the server's last word is that it has none, so the app
+/// shows only its subscribe screen and a background run fetches and announces no mail. An answer
+/// past its expiry is asked for again first (the plan may have renewed while the app was closed);
+/// with no answer it counts as running. False on a phone that never had a plan.
+pub(crate) fn over(engine: &Engine) -> bool {
+    let shared = engine.shared();
+    if cached(shared).entitled && !active(shared) {
+        if let Err(e) = refresh(engine, json!({})) {
+            shared.log(&format!("[background] asking for the plan: {}", e.code()));
+        }
+    }
+    let now = cached(shared);
+    !now.entitled && now.checked_ms > 0
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct VerifyParams {

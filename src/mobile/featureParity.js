@@ -159,7 +159,7 @@ export const FEATURES = Object.freeze({
   },
   premium: {
     status: 'on', title: 'Premium and billing',
-    desktop: C('billing/PlanPicker.jsx', 'billing/StorePlans.jsx', 'PremiumFeaturesLink.jsx'),
+    desktop: C('billing/PlanPicker.jsx', 'billing/StorePlans.jsx', 'PremiumFeaturesLink.jsx', 'billing/SubscribeScreen.jsx', 'SubscriptionGate.jsx'),
   },
   settings: {
     status: 'on', title: 'Settings (pages guarded by settingsParity.test.js)',

@@ -130,6 +130,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--mail-accent-fi
  * The page is the window. Header (Back, progress, Skip) and each step's footer
  * (secondary left, the way on right) hold still; the step's body takes what is
  * left and is built to fit it. Smaller windows drop pictures, never controls. */
+/* The subscribe screen of a store build: the whole window, one scrolling column. */
+.subscribe-page { height: 100dvh; display: flex; overflow-y: auto; background: var(--mail-bg); }
+.subscribe-content { width: 100%; max-width: 480px; margin: auto; padding: 32px 18px; display: flex; flex-direction: column; }
+.subscribe-content > header { margin-bottom: 20px; }
 .onboarding-page { height: 100dvh; overflow: hidden; background: var(--mail-bg); }
 .onboarding-content { height: 100%; display: flex; flex-direction: column; padding: 14px 28px 0; overflow: clip; }
 .onboarding-header { flex-shrink: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; min-height: 32px; margin: 0 auto 8px; width: 100%; max-width: 1180px; color: var(--mail-text-muted); font-size: 12px; }
