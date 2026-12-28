@@ -10,6 +10,7 @@ import { daemonCall } from '../daemonClient';
 import { getAccounts, saveAccounts, accountLogicalKey } from '../db';
 import * as keychainSession from '../keychainSession';
 import { collectSettings, applySettings } from '../transfer/settingsTransfer';
+import { pictureFitter } from '../transfer/phonePictures';
 import { useSettingsStore, getAccountColor } from '../../stores/settingsStore';
 import { useThemeStore } from '../../stores/themeStore';
 import { DEFAULT_QUICK_ACTIONS, isQuickActionMark, normalizeQuickActions } from '../../utils/quickActions';
@@ -50,9 +51,9 @@ export async function exportTransfer({ accountIds, includeAppSettings, password 
 
 /**
  * Seal every account (with secrets) and the desktop's phone-relevant settings for the phone. The
- * daemon maps, fits the settings into the code (dropping templates, then images in signatures,
- * then signatures), encrypts and renders the QR frames:
- * `{ frames: [svg], count, skipped: [{ email, reason }] }`.
+ * daemon maps, fits the settings into the code, encrypts and renders the QR frames:
+ * `{ frames: [svg], count, skipped: [{ email, reason }], leftOut: [kind] }` (`leftOut`: what the
+ * code had no room for, core `LeftOut`). Big pictures go smaller (transfer/phonePictures.js).
  * Same keychain gate as exportTransfer: a locked keychain would otherwise
  * read as every account "no saved password". The accounts go in the order the
  * desktop lists them, each with the color it shows, the name it sends mail with and whether it is
@@ -63,18 +64,21 @@ export async function phoneQr({ password }) {
   if (!['granted', 'empty'].includes(keychainSession.getStatus())) throw new Error(keychainSession.E_KEYCHAIN_UNAVAILABLE);
   const s = useSettingsStore.getState();
   const { getOrderedAccounts, accountColors = {}, displayNames = {}, hiddenAccounts = {} } = s;
+  const images = accounts.map(a => s.accountImages?.[a.id]);
+  const fit = await pictureFitter([...images, s.socialExport?.brandImage,
+    ...accounts.flatMap(a => [s.signatures?.[a.id]?.html, ...(s.aliases?.[a.id] || []).map(alias => alias?.signature?.html)])]);
   const shown = getOrderedAccounts(accounts).map(a => ({
     ...a,
     color: getAccountColor(accountColors, a),
     // The name the desktop sends with (sendAsSuggestions: alias name, else this, else the form's).
     name: displayNames[a.id] || a.name,
     hidden: !!hiddenAccounts[a.id],
-    phoneSettings: phoneAccountSettings(s, a),
+    phoneSettings: phoneAccountSettings(s, a, fit),
   }));
   const groups = phoneGroups(s, getOrderedAccounts(accounts));
   const billing = phoneBilling(s);
   return daemonCall('transfer.phone_qr', {
-    password, accounts: shown, settings: phoneGlobalSettings(s, useThemeStore.getState(), accounts), ...(groups ? { groups } : {}),
+    password, accounts: shown, settings: phoneGlobalSettings(s, useThemeStore.getState(), accounts, fit), ...(groups ? { groups } : {}),
     ...(billing ? { billing } : {}),
   });
 }
@@ -130,20 +134,32 @@ export function phoneGroups(s, orderedAccounts) {
 // Desktop settings the phone has under the same name (its PREFS, src-mobile-engine settings.rs):
 // sent as they are in `prefs`, and the phone takes each one it has and accepts. A key the phone
 // does not have yet is left out there, so a phone that gains it takes it from the next code.
-const PHONE_SHARED_PREF_KEYS = [
-  'refreshInterval', 'emailListStyle', 'layoutMode', 'sidebarDensity', 'sidebarFolders', 'sidebarItems', 'sidebarGroupStyle', 'rowHighlight',
+export const PHONE_SHARED_PREF_KEYS = [
+  'refreshInterval', 'emailListStyle', 'layoutMode', 'sidebarDensity', 'sidebarAccounts', 'sidebarFolders', 'sidebarStyle', 'sidebarGroupStyle',
   'emailListView', 'viewCountMode', 'viewFolderMode', 'hideViewMail', 'hideViewMailViews', 'lifecycleMessages', 'sidebarHidden',
-  'explorerGrouping', 'explorerDateDepth', 'sidebarShortcutsAt', 'sidebarFooter', 'accountRowMarks',
-  'deleteAction', 'confirmDeleteEverywhere',
+  'explorerGrouping', 'explorerDateDepth', 'sidebarShortcutsAt', 'sidebarProgressAt', 'sidebarFooter', 'accountRowMarks',
+  'deleteAction', 'confirmDeleteEverywhere', 'deletedRetentionDays', 'emailListGrouping', 'previewTextRecognition', 'settingsAdvanced',
+  'searchIndexImageText', 'searchMailboxConcurrency', 'searchHistoryLimit', 'filterHistoryPeriodDays', 'topFiltersLimit',
 ];
+// Choices the phone keeps in its shared settings store (preview/storage.js SHARED_SETTINGS), sent
+// as `shared`: null for one at its default. The engine takes these names only (its transfer.rs
+// SHARED_FROM_DESKTOP). phoneCarriesAll.test.js fails for a phone setting neither sent nor named
+// there as the phone's own.
+export const PHONE_SHARED_KEYS = [
+  'customCategories', 'defaultSignatureEnabled', 'undoSendEnabled', 'undoSendDelay', 'autoSaveDrafts', 'autoSaveInterval', 'spellcheckEnabled',
+  'composeContextVisible', 'socialExport', 'listTimelineVisible', 'viewOverrides', 'insightsPreferences', 'threadReaderLayout',
+  'emailRowHighlight', 'viewsSectionCollapsed', 'keyboardShortcuts', 'keyboardShortcutsEnabled', 'tipMessages', 'transferHoverEnabled',
+];
+// The same, each a map by account id: sent by address, the phone's ids being its own.
+export const PHONE_SHARED_ACCOUNT_MAPS = ['notesHiddenAccounts', 'foldedAccounts', 'pinnedFolders', 'hideViewMailByMailbox', 'hideViewMailByAccount'];
 // Sent even when null: desktop's null pick is "every view", which the phone keeps as null.
 const PHONE_NULLABLE_PREF_KEYS = new Set(['hideViewMailViews']);
 
 // The desktop settings the phone takes (the phone applies them on its first import that carries
 // them). AI goes as `aiEndpoint` (below). Never: backup*, snapshot*, cleanupRules, transferLimits,
-// billing, AI keys, PGP, refreshInterval, daemon*, onboarding, layout or other UI memory. The sound
+// billing, AI keys, PGP, daemon*, onboarding, pane sizes or other UI memory. The sound
 // goes as its name (the phone plays the system's sound unless it is `none`).
-const PHONE_GLOBAL_KEYS = [
+export const PHONE_GLOBAL_KEYS = [
   'language', 'emailViewerTheme', 'dateFormat', 'customDateFormat', 'timeFormat', 'threadMode', 'threadSortOrder', 'viewStyle', 'appIcon',
   'markAsReadMode', 'markAsReadDelay', 'confirmBeforeDelete', 'afterDeleteSelect', 'swipeLeftAction', 'swipeRightAction',
   'sendDelay', 'autoSaveDrafts', 'attachmentReminder', 'defaultSignatureEnabled', 'holdExternalContent',
@@ -154,16 +170,20 @@ const PHONE_GLOBAL_KEYS = [
   'searchIndexBodies', 'searchIndexAttachments',
 ];
 
-function phoneGlobalSettings(s, theme, accounts = []) {
+function phoneGlobalSettings(s, theme, accounts, fit) {
   const out = Object.fromEntries(PHONE_GLOBAL_KEYS.filter(k => s[k] !== undefined && s[k] !== null).map(k => [k, s[k]]));
-  if (theme?.theme) out.theme = theme.theme;
+  // The pick, which may be to follow the system, not the theme it draws now.
+  if (theme?.themeMode || theme?.theme) out.theme = theme.themeMode || theme.theme;
   if (theme?.palette) out.palette = theme.palette;
   // Custom's own colours, the phone checks each.
   if (theme?.palette === 'custom' && theme.customPalette) out.customPalette = theme.customPalette;
   const prefs = Object.fromEntries(PHONE_SHARED_PREF_KEYS
     .filter(k => s[k] !== undefined && (s[k] !== null || PHONE_NULLABLE_PREF_KEYS.has(k))).map(k => [k, s[k]]));
-  if (Object.keys(prefs).length) out.prefs = prefs;
   const n = s.notificationSettings || {};
+  // The chime while the app is open; the phone has it as a preference of its own.
+  if (typeof n.sound === 'string') prefs.mailChime = n.sound;
+  if (Object.keys(prefs).length) out.prefs = prefs;
+  out.shared = phoneSharedSettings(s, accounts, fit);
   if (typeof n.showPreview === 'boolean') out.notificationPreview = n.showPreview;
   if (typeof n.sound === 'string') out.notificationSound = n.sound;
   if (Array.isArray(n.importantSenders)) {
@@ -179,10 +199,9 @@ function phoneGlobalSettings(s, theme, accounts = []) {
   const stock = DEFAULT_QUICK_ACTIONS.defaults.reader.entries.map(e => e.action);
   if (reader.join() !== stock.join()) out.quickActionsReader = reader;
   // The list row's wheel and the selection bar, in desktop's own shape: only a surface the person
-  // changed, and of the scopes (a folder, a view) only those naming no desktop account, whose ids
-  // the phone does not share (unified inbox and search). Nothing changed sends nothing, so the
-  // phone keeps its own wheel.
-  const quickActions = phoneQuickActions(s.quickActions);
+  // changed, and each scope (a folder, a view) that names an account by its address. Nothing changed
+  // sends nothing, so the phone keeps its own wheel.
+  const quickActions = phoneQuickActions(s.quickActions, accounts);
   if (quickActions) out.quickActions = quickActions;
   // The colours picked for single folders, with each account named by its address: the phone's
   // account ids are its own. Only accounts the desktop still has.
@@ -208,9 +227,26 @@ function phoneGlobalSettings(s, theme, accounts = []) {
   return out;
 }
 
+const emailsById = accounts => new Map(accounts.filter(a => a?.email).map(a => [a.id, String(a.email).toLowerCase()]));
+
+function phoneSharedSettings(s, accounts, fit) {
+  const initial = useSettingsStore.getInitialState();
+  const emails = emailsById(accounts);
+  const picked = Object.fromEntries(PHONE_SHARED_KEYS.filter(k => s[k] !== undefined).map(k => [k, s[k]]));
+  // The one account Insights was last open on is this computer's.
+  if (picked.insightsPreferences) picked.insightsPreferences = { ...picked.insightsPreferences, accountIds: null };
+  if (picked.socialExport?.brandImage) picked.socialExport = { ...picked.socialExport, brandImage: fit(picked.socialExport.brandImage) };
+  for (const key of PHONE_SHARED_ACCOUNT_MAPS) {
+    picked[key] = Object.fromEntries(Object.entries(s[key] || {})
+      .filter(([id]) => emails.has(id) || id === '__unified').map(([id, value]) => [emails.get(id) ?? id, value]));
+  }
+  return Object.fromEntries(Object.entries(picked)
+    .map(([k, v]) => [k, JSON.stringify(v) === JSON.stringify(initial[k]) ? null : v]));
+}
+
 /** `{ "<address>|<path>": colour }` from desktop's `{ "<account id>|<path>": colour }`, or null with none. */
 function phoneFolderColors(picks, accounts) {
-  const byId = new Map(accounts.filter(a => a?.email).map(a => [a.id, String(a.email).toLowerCase()]));
+  const byId = emailsById(accounts);
   const out = {};
   for (const [key, color] of Object.entries(picks && typeof picks === 'object' ? picks : {})) {
     const at = key.indexOf('|');
@@ -220,8 +256,19 @@ function phoneFolderColors(picks, accounts) {
   return Object.keys(out).length ? out : null;
 }
 
-/** The row and selection surfaces of `value` the person changed, with the account-free overrides: or null. */
-function phoneQuickActions(value) {
+/**
+ * The row and selection surfaces of `value` the person changed, with the scopes of the accounts
+ * here (each under its address) and of no account: or null.
+ */
+function phoneQuickActions(value, accounts) {
+  const emails = emailsById(accounts);
+  const phoneScope = key => {
+    let scope;
+    try { scope = JSON.parse(key); } catch { return null; }
+    if (!Array.isArray(scope)) return null;
+    if (scope[1] === null) return key;
+    return emails.has(scope[1]) ? JSON.stringify(scope.map((part, i) => (i === 1 ? emails.get(part) : part))) : null;
+  };
   const normalized = normalizeQuickActions(value);
   const stock = normalizeQuickActions({});
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -232,32 +279,40 @@ function phoneQuickActions(value) {
   }
   const overrides = {};
   for (const [key, config] of Object.entries(normalized.overrides)) {
-    let accountId;
-    try { accountId = JSON.parse(key)[1]; } catch { continue; }
-    if (accountId !== null) continue;
+    const scope = phoneScope(key);
+    if (!scope) continue;
     const own = Object.fromEntries(surfaces.filter(surface => config[surface]).map(surface => [surface, config[surface]]));
-    if (Object.keys(own).length) overrides[key] = own;
+    if (Object.keys(own).length) overrides[scope] = own;
   }
+  const links = Object.fromEntries(Object.entries(normalized.styleLinks.overrides)
+    .map(([key, linkedHere]) => [phoneScope(key), linkedHere]).filter(([scope]) => scope));
   const linked = normalized.styleLinks.global === true;
-  if (!Object.keys(defaults).length && !Object.keys(overrides).length && !linked) return null;
+  const anyLink = linked || Object.keys(links).length > 0;
+  if (!Object.keys(defaults).length && !Object.keys(overrides).length && !anyLink) return null;
   return {
     ...(Object.keys(defaults).length ? { defaults } : {}),
     ...(Object.keys(overrides).length ? { overrides } : {}),
-    ...(linked ? { styleLinks: { global: true, overrides: {} } } : {}),
+    ...(anyLink ? { styleLinks: { global: linked, overrides: links } } : {}),
   };
 }
 
-function phoneAccountSettings(s, account) {
+function phoneAccountSettings(s, account, fit) {
   const id = account.id;
   const out = {};
   const sig = s.signatures?.[id];
-  if (sig && (sig.html || sig.text)) out.signature = { html: sig.html || '', text: sig.text || '', enabled: sig.enabled !== false };
+  if (sig && (sig.html || sig.text)) out.signature = { html: fit(sig.html || ''), text: sig.text || '', enabled: sig.enabled !== false };
   const sendAs = s.sendAsAddresses?.[id];
   if (typeof sendAs === 'string' && sendAs) out.sendAs = sendAs;
   const aliases = s.aliases?.[id];
   if (Array.isArray(aliases) && aliases.length) {
-    out.aliases = aliases.filter(a => a?.address).map(a => ({ address: a.address, name: a.name || '' }));
+    out.aliases = aliases.filter(a => a?.address).map(a => ({
+      address: a.address, name: a.name || '', ...(a.source ? { source: a.source } : {}),
+      ...(a.signature ? { signature: { html: fit(a.signature.html || ''), text: a.signature.text || '' } } : {}),
+    }));
   }
+  const dismissed = s.dismissedAliases?.[id];
+  if (Array.isArray(dismissed) && dismissed.length) out.dismissedAliases = dismissed;
+  if (s.accountImages?.[id]) out.image = fit(s.accountImages[id]);
   if (account.sentFolderOverride) out.sentFolderOverride = account.sentFolderOverride;
   const notify = s.notificationSettings?.accounts?.[id];
   if (notify && typeof notify === 'object') {

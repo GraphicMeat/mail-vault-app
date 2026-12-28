@@ -112,6 +112,28 @@ it('names the accounts left out and why', async () => {
   }
 });
 
+it('names what the code had no room for, and nothing when all went', async () => {
+  const { unmount } = render(<PhoneQrModal onClose={() => {}} />);
+  await generate({ frames: [svg(1)], count: 1, skipped: [], leftOut: [] });
+  expect(screen.queryByText(t('settings.phoneSetup.leftOutTitle'))).toBeNull();
+  unmount();
+  render(<PhoneQrModal onClose={() => {}} />);
+  const kinds = { pictures: 'pictures', layout: 'layout', templates: 'templates', signatures: 'signatures', settings: 'settings', tags: 'tags', fields: 'fields', views: 'views', 'auto-tags': 'autoTags' };
+  await generate({ frames: [svg(1)], count: 1, skipped: [], leftOut: Object.keys(kinds) });
+  expect(screen.getByText(t('settings.phoneSetup.leftOutTitle'))).toBeTruthy();
+  for (const key of Object.values(kinds)) expect(screen.getByText(t(`settings.phoneSetup.leftOut.${key}`))).toBeTruthy();
+});
+
+it('keeps a long code on screen until its parts can all be read', async () => {
+  fake();
+  render(<PhoneQrModal onClose={() => {}} />);
+  await generate({ frames: Array.from({ length: 90 }, (_, i) => svg(i)), count: 90, skipped: [] });
+  act(() => { vi.advanceTimersByTime(2 * PHONE_QR_HIDE_MS); });
+  expect(qr()).toBeTruthy();
+  act(() => { vi.advanceTimersByTime(PHONE_QR_HIDE_MS); });
+  expect(qr()).toBeNull();
+});
+
 it('says so when no account can go to the phone', async () => {
   render(<PhoneQrModal onClose={() => {}} />);
   await generate({ frames: [], count: 0, skipped: [{ email: 'locked@x.test', reason: 'no-secret' }] });

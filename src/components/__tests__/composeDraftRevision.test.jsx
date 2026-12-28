@@ -875,10 +875,49 @@ describe('closing a compose window', () => {
     rerender(<ComposeModal {...props} closeAsked initialData={seed} />); await act(async () => {});
     expect(screen.getByTestId('compose-discard-dialog')).toBeTruthy();
   });
-  it('an unchanged draft closed from its bubble goes without a question', async () => {
+  // Closed from its bubble, only the question comes up: the window behind it used to come back for a moment.
+  const unseen = () => screen.getByTestId('compose-modal').parentElement.style.visibility === 'hidden'
+    && screen.getByTestId('compose-modal').hasAttribute('data-leaving');
+  it('a bubble closed shows the question, not the window', async () => {
+    render(<ComposeModal {...props} closeAsked initialData={seed} />);
+    expect(unseen()).toBe(true); await act(async () => {}); expect(unseen()).toBe(true);
+    expect(screen.getByTestId('compose-discard-dialog').parentElement.className).toMatch(/(^| )visible( |$)/);
+  });
+  it('Discard and Cancel leave the window out of sight, and Cancel brings the bubble back', async () => {
+    const onMinimize = vi.fn(); const onDiscard = vi.fn(async () => ({ discarded: true, cleanup: 'complete' })); const onClose = vi.fn();
+    render(<ComposeModal {...props} closeAsked onMinimize={onMinimize} onDiscard={onDiscard} onClose={onClose} initialData={seed} />); await act(async () => {});
+    press('Cancel'); await act(async () => {});
+    expect(onMinimize).toHaveBeenCalledTimes(1); expect(onDiscard).not.toHaveBeenCalled(); expect(unseen()).toBe(true);
+    cleanup();
+    render(<ComposeModal {...props} closeAsked onMinimize={onMinimize} onDiscard={onDiscard} onClose={onClose} initialData={seed} />); await act(async () => {});
+    press('Discard'); await tick();
+    expect(onClose).toHaveBeenCalledTimes(1); expect(unseen()).toBe(true);
+  });
+  it('a bubble opened while its question still goes away shows the window', async () => {
+    const { rerender } = render(<ComposeModal {...props} closeAsked initialData={seed} />); await act(async () => {});
+    rerender(<ComposeModal {...props} closeAsked leaving initialData={seed} />); await act(async () => {});
+    rerender(<ComposeModal {...props} initialData={seed} />); await act(async () => {});
+    expect(unseen()).toBe(false);
+  });
+  it('a draft that could not be kept shows its window, with the reason', async () => {
+    saveLocalDraft.mockRejectedValue(new Error('no'));
+    render(<ComposeModal {...props} closeAsked initialData={seed} />); await act(async () => {});
+    press('Save draft'); await pass(5000);
+    expect(unseen()).toBe(false);
+  });
+  it('a bubble with nothing written asks too, with nothing to save', async () => {
     const onClose = vi.fn();
-    render(<ComposeModal {...props} closeAsked onClose={onClose} initialData={nativeDraft} />); await act(async () => {});
-    expect(screen.queryByTestId('compose-discard-dialog')).toBeNull(); expect(onClose).toHaveBeenCalledTimes(1);
+    render(<ComposeModal {...props} closeAsked onClose={onClose} onDiscard={async () => ({ discarded: true, cleanup: 'complete' })} initialData={{ _accountId: 'a', to: '', subject: '', body: '' }} />); await act(async () => {});
+    expect(screen.getByTestId('compose-discard-dialog')).toBeTruthy();
+    expect(screen.queryByTestId('compose-keep-draft')).toBeNull();
+    press('Discard'); await tick();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+  it('an unchanged saved draft asks from its bubble, and Save draft leaves it saved', async () => {
+    const onClose = vi.fn(); const onDiscard = vi.fn();
+    render(<ComposeModal {...props} closeAsked onClose={onClose} onDiscard={onDiscard} initialData={nativeDraft} />); await act(async () => {});
+    press('Save draft'); await tick();
+    expect(onClose).toHaveBeenCalledTimes(1); expect(onDiscard).not.toHaveBeenCalled();
   });
   it('a bubble closed while messages open in windows of their own is not sent to a window', async () => {
     settings.composeOpenMode = 'window';

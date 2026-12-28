@@ -31,7 +31,7 @@ use crate::backend::Identity;
 use crate::db::{Engine, Shared};
 use crate::rpc::{parse, RpcError};
 use crate::settings::{get_in, put_in};
-use mailvault_core::transfer::phone::{hex_color, PhoneAccountSettings};
+use mailvault_core::transfer::phone::{hex_color, PhoneAccountSettings, PhoneAlias};
 use rusqlite::{Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -304,7 +304,23 @@ pub(crate) fn apply_import(c: &Connection, account_id: &str, display_name: &str,
         put("sendAs", json!(a))?;
     }
     if let Some(list) = s.aliases.as_ref().filter(|l| !l.is_empty()) {
-        put("aliases", json!(list.iter().map(|a| json!({ "address": a.address, "name": a.name })).collect::<Vec<_>>()))?;
+        let own = |a: &PhoneAlias| {
+            let mut v = json!({ "address": a.address, "name": a.name });
+            if let Some(source) = &a.source {
+                v["source"] = json!(source);
+            }
+            if let Some(sig) = &a.signature {
+                v["signature"] = json!({ "html": sig.html, "text": sig.text });
+            }
+            v
+        };
+        put("aliases", json!(list.iter().map(own).collect::<Vec<_>>()))?;
+    }
+    if let Some(list) = &s.dismissed_aliases {
+        put("dismissedAliases", json!(list))?;
+    }
+    if let Some(image) = &s.image {
+        put("image", json!(image))?;
     }
     if let Some(f) = s.sent_folder_override.as_deref().filter(|f| !f.is_empty()) {
         put("sentFolder", json!(f))?;
