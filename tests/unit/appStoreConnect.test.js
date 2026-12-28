@@ -1,14 +1,32 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync, verify } from 'node:crypto';
-import { buildOutcome, groupsToAdd, macProfile, nextPatch, notesFolder, status, submit, subscriptionArt, token } from '../../scripts/app-store-connect.mjs';
+import { buildOutcome, call, groupsToAdd, macProfile, nextPatch, notesFolder, status, submit, subscriptionArt, token } from '../../scripts/app-store-connect.mjs';
 
 const workflow = readFileSync('.github/workflows/nightly-testflight.yml', 'utf8');
 
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
 describe('TestFlight helper', () => {
+  it('asks Apple again after a 500, and gives up after three', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'asc-'));
+    writeFileSync(join(dir, 'key.p8'), generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }));
+    vi.stubEnv('APPLE_API_KEY_PATH', join(dir, 'key.p8'));
+    const answers = [500, 201];
+    const fetch = vi.fn(async () => new Response('{"data":{"id":"1"}}', { status: answers.shift() ?? 500 }));
+    vi.stubGlobal('fetch', fetch);
+    expect(await call('x', {}, { data: {} }, 'POST', 0)).toEqual({ id: '1' });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    fetch.mockClear();
+    await expect(call('x', {}, undefined, 'GET', 0)).rejects.toThrow('answered 500');
+    expect(fetch).toHaveBeenCalledTimes(3);
+    rmSync(dir, { recursive: true });
+  });
+
+
   it('names the version after this one, since a version on sale takes no more builds', () => {
     expect(nextPatch('2.28.1')).toBe('2.28.2');
     expect(() => nextPatch('2.28')).toThrow();
