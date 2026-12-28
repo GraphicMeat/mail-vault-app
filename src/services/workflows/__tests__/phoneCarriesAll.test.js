@@ -18,7 +18,8 @@ const OWN_SHAPE = ['theme', 'palette', 'customPalette', 'mailChime', 'notificati
 // threads quick replies were dismissed on, sizes of a computer window's panes, labels that are tags
 // now (tags travel), and the link and tracker marks, which the phone finds in each mail itself.
 const NOT_SENT = ['logVerbosity', 'explorerPaths', 'dismissedQuickReplyThreads', 'listPaneSize', 'listPaneHeight', 'viewerPaneSize',
-  'localMailLabels', 'localMailLabelAssignments', 'tipsStartedAt', 'tipsDone', 'lessonLeaveAsked', 'linkAlerts', 'trackerAlerts'];
+  'localMailLabels', 'localMailLabelAssignments', 'tipsStartedAt', 'tipsDone', 'lessonLeaveAsked', 'linkAlerts', 'trackerAlerts',
+  'bubblesLift' /* a height on this screen */];
 
 it('sends every phone setting, or names it as the phone\'s own', () => {
   const sent = [...PHONE_GLOBAL_KEYS, ...PHONE_SHARED_PREF_KEYS, ...PHONE_SHARED_KEYS, ...PHONE_SHARED_ACCOUNT_MAPS, ...OWN_SHAPE];

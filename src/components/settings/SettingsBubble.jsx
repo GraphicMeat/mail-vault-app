@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Settings, X } from 'lucide-react';
+import { BubbleGrip } from '../ui/BubbleGrip';
 import { Button } from '../ui/Button';
 import { useT } from '../../i18n';
 import '../../styles/settings-usability.css';
@@ -10,6 +11,7 @@ export function SettingsBubble({ location, onRestore, onClose }) {
   const restoreRef = useRef(null);
   useEffect(() => { restoreRef.current?.focus({ preventScroll: true }); }, []);
   return <div className="settings-bubble" data-testid="settings-bubble">
+    <BubbleGrip />
     <button ref={restoreRef} type="button" className="settings-bubble-restore"
       onClick={() => onRestore()} aria-label={t('settingsPage.restore')}
       title={[t('settingsPage.restore'), location].filter(Boolean).join(' · ')}>

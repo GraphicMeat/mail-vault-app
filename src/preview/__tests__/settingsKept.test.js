@@ -61,9 +61,9 @@ it('keeps message templates, and shows the ones a desktop import brought', async
 });
 
 it('keeps the shared settings the engine has no row for', async () => {
-  useSettingsStore.setState({ autoSaveInterval: 60, defaultSignatureEnabled: false, pinnedFolders: { a1: ['Work'] } });
+  useSettingsStore.setState({ autoSaveInterval: 60, defaultSignatureEnabled: false, bubblesLift: 0.4, pinnedFolders: { a1: ['Work'] } });
   await relaunch();
-  expect(store()).toMatchObject({ autoSaveInterval: 60, defaultSignatureEnabled: false, pinnedFolders: { a1: ['Work'] } });
+  expect(store()).toMatchObject({ autoSaveInterval: 60, defaultSignatureEnabled: false, bubblesLift: 0.4, pinnedFolders: { a1: ['Work'] } });
   // Back at its default it is not stored, so a later default reaches it.
   useSettingsStore.setState({ autoSaveInterval: useSettingsStore.getInitialState().autoSaveInterval });
   await flushSafeStorage();

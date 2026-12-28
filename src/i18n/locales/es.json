@@ -5112,6 +5112,7 @@
   "keep.remove": "Quitar marcador",
   "keep.dock": "Marcadores",
   "keep.move": "Mover marcadores",
+  "bubbles.move": "Mover hacia arriba o abajo",
   "keep.closeStack": "Cerrar marcadores",
   "keep.stack_one": "{{name}}, {{count}} correo en marcadores",
   "keep.stack_other": "{{name}}, {{count}} correos en marcadores",

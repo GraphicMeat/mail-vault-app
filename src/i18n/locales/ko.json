@@ -5112,6 +5112,7 @@
   "keep.remove": "북마크 해제",
   "keep.dock": "북마크",
   "keep.move": "북마크 이동",
+  "bubbles.move": "위아래로 이동",
   "keep.closeStack": "북마크 닫기",
   "keep.stack_one": "{{name}}, 북마크한 이메일 {{count}}개",
   "keep.stack_other": "{{name}}, 북마크한 이메일 {{count}}개",
