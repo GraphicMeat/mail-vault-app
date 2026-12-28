@@ -249,7 +249,7 @@ describe('Connected Account Setup', function () {
       const question = [...(page?.querySelectorAll('p') || [])]
         .find((item) => item.textContent.includes('Are you sure you want to remove')
           && item.textContent.includes(target));
-      const card = question?.parentElement;
+      const card = question?.closest('[role="alertdialog"]');
       const button = [...(card?.querySelectorAll('button') || [])]
         .find((item) => item.textContent.trim().startsWith('Remove'));
       const result = {

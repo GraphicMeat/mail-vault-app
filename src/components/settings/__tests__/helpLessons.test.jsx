@@ -134,6 +134,8 @@ describe('Help: the lessons', () => {
     fireEvent.click(screen.getByTestId('lessons-restart'));
     const ask = present(screen.queryByTestId('lessons-restart-confirm'), 'inline confirm');
     expect(ask.closest('[role="dialog"]')).toBeNull();
+    // In the row's place, not under it: there it was out of sight at the end of the page.
+    expect(screen.queryByTestId('lessons-restart')).toBeNull();
     expect(ask.textContent).toContain(t('settings.lessons.restartConfirm'));
     fireEvent.click(within(ask).getByRole('button', { name: t('common.cancel') }));
     expect(screen.queryByTestId('lessons-restart-confirm')).toBeNull();
