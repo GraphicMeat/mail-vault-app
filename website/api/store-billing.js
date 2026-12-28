@@ -3,21 +3,28 @@
 //
 //   POST /api/billing/store/apple/verify    {signedTransaction, installId, restore?, signedAppTransaction?}
 //   POST /api/billing/store/google/verify   {purchaseToken, productId, installId, restore?}
+//   POST /api/billing/store/account         {installId} -> {purchaseId}
 //   POST /api/billing/store/apple/notifications  {signedPayload}   (ASSN v2)
 //   POST /api/billing/store/google/rtdn          Pub/Sub push, OIDC bearer
 //
 // Phone contract (src-mobile-engine billing_client.rs):
-//   200 {entitled, source, expiresMs}   valid receipt, entitled or not (expired, grace,
-//                                       on hold all answer 200 entitled:false)
+//   200 {entitled, source, expiresMs, productId, trial, autoRenew}
+//                                       valid receipt, entitled or not (expired and on hold answer
+//                                       200 entitled:false; a payment that failed keeps Premium
+//                                       through the store's grace period, whose end is expiresMs).
+//                                       autoRenew null: the store has not said
 //   4xx {error}                         receipt refused: the phone drops it and Premium
 //   429                                 rate limited (server.js limiter): cache kept
 //   5xx {error}                         our side or the store failed: cache kept
 // A misconfigured server must answer 5xx, never 4xx, or every phone loses Premium.
 //
-// A receipt names the install it was bought on (Apple appAccountToken, Google
-// obfuscatedExternalAccountId), each a one-way hash of the install id: anyone holding a
-// receipt can read it, so it must never reveal the id that is posted as `installId`
-// (appleAccountToken, obfuscatedAccountId). That install always passes. A different install passes when
+// Who bought: nobody knows. Before the store sheet opens the phone asks `store/account` for its
+// purchase id, a random UUID of its anonymous account (`store_accounts`: an id, the install that
+// asked, no name, no address). The purchase carries it (Apple appAccountToken, Google
+// obfuscatedExternalAccountId), so a receipt or a store notice names the account by itself. Anyone
+// holding a receipt can read the purchase id: it only names the account, the install id posted
+// beside it is the proof. Purchases made before that carry a one-way hash of the install id
+// (appleAccountToken, obfuscatedAccountId). The install that bought always passes. A different install passes when
 // it is a live member of the purchase's install set (seen within INSTALL_IDLE_MS). Otherwise
 // it is refused 403 wrong_account unless the call says `restore: true` (the user tapped
 // Restore) AND, for Apple, proves the account (ruling P9):
@@ -236,31 +243,39 @@ function verifyAppleJws(token, roots, now, signedAtOf = (p) => p.signedDate) {
  */
 function mergeState(row, inc, authority) {
   if (!row) return { ...inc };
-  const next = { ...row, installId: row.installId || inc.installId || null };
+  const next = { ...row, installId: row.installId || inc.installId || null, accountId: row.accountId || inc.accountId || null };
+  const plan = () => ({
+    expiresMs: inc.expiresMs, status: inc.status, productId: inc.productId, environment: inc.environment,
+    trial: inc.trial ?? null, autoRenew: inc.autoRenew ?? null, graceUntil: inc.graceUntil ?? null,
+  });
   if (authority === 'current' && !(TERMINAL.has(row.status) && inc.expiresMs <= row.expiresMs)) {
-    Object.assign(next, {
-      expiresMs: inc.expiresMs, status: inc.status, productId: inc.productId, environment: inc.environment,
-    });
+    Object.assign(next, plan());
     if (inc.latestToken) next.latestToken = inc.latestToken;
     return next;
   }
   if (inc.expiresMs > row.expiresMs) {
-    Object.assign(next, {
-      expiresMs: inc.expiresMs, status: inc.status, productId: inc.productId, environment: inc.environment,
-    });
+    Object.assign(next, plan());
     if (inc.latestToken) next.latestToken = inc.latestToken;
     return next;
   }
   if (TERMINAL.has(inc.status)) {
     next.status = inc.status;
   } else if (inc.expiresMs === row.expiresMs) {
-    if (authority === 'reversal') next.status = inc.status;
-    else if ((authority === 'notice' || authority === 'fetch' || authority === 'current') && !TERMINAL.has(row.status)) next.status = inc.status;
+    // A receipt says whether its period is a trial, never whether it renews: what a notice said stays.
+    next.trial = inc.trial ?? row.trial ?? null;
+    next.autoRenew = inc.autoRenew ?? row.autoRenew ?? null;
+    if (authority === 'reversal' || (authority !== 'receipt' && !TERMINAL.has(row.status))) {
+      next.status = inc.status;
+      next.graceUntil = inc.graceUntil ?? null;
+    }
   }
   return next;
 }
 
-const entitledNow = (state, now) => state.status === 'active' && state.expiresMs > now;
+// When Premium ends: the paid period, or the grace period after a payment that failed. Play moves
+// the expiry itself through its grace period, Apple names the end beside it.
+const endsAt = (state) => (state.status === 'grace' ? Math.max(state.expiresMs, state.graceUntil || 0) : state.expiresMs);
+const entitledNow = (state, now) => (state.status === 'active' || state.status === 'grace') && endsAt(state) > now;
 
 /**
  * @param {object} deps
@@ -294,9 +309,35 @@ function createStoreBilling({
   }
 
   // ------------------------------------------------------------------ storage
+  // TINYINT NULL and back: null is "the store has not said".
+  const flag = (v) => (v == null ? null : !!v);
+  const bit = (v) => (v == null ? null : Number(!!v));
+  const details = (st) => [st.accountId ?? null, bit(st.trial), bit(st.autoRenew), st.graceUntil ?? null];
+
+  async function accountBy(column, value) {
+    const [rows] = await getDb().execute(`SELECT id, purchase_id, install_id FROM store_accounts WHERE ${column} = ?`, [value]);
+    return rows[0] || null;
+  }
+  // The account a purchase names, or null (a purchase from before purchase ids).
+  const accountOf = async (purchaseId) => (typeof purchaseId === 'string' && UUID_RE.test(purchaseId)
+    ? accountBy('purchase_id', purchaseId.toLowerCase()) : null);
+
+  /** The purchase id of an install's anonymous account, made on the first ask. */
+  function storeAccount(body) {
+    return answer('account', async () => {
+      const { installId } = body || {};
+      if (typeof installId !== 'string' || !UUID_RE.test(installId)) throw badRequest();
+      const install = installId.toLowerCase();
+      const known = await accountBy('install_id', install);
+      if (known) return [200, { purchaseId: known.purchase_id }];
+      await getDb().execute('INSERT IGNORE INTO store_accounts (purchase_id, install_id, created_at) VALUES (?, ?, ?)', [crypto.randomUUID(), install, now()]);
+      return [200, { purchaseId: (await accountBy('install_id', install)).purchase_id }];
+    });
+  }
+
   async function findRow(platform, id) {
     const [rows] = await getDb().execute(
-      'SELECT id, original_id, install_id, product_id, expires_at, status, environment, latest_token FROM store_subscriptions WHERE platform = ? AND (original_id = ? OR latest_token = ?) ORDER BY expires_at DESC LIMIT 1',
+      'SELECT id, original_id, install_id, product_id, expires_at, status, environment, latest_token, account_id, trial, auto_renew, grace_until FROM store_subscriptions WHERE platform = ? AND (original_id = ? OR latest_token = ?) ORDER BY expires_at DESC LIMIT 1',
       [platform, id, id],
     );
     if (!rows.length) return null;
@@ -304,6 +345,8 @@ function createStoreBilling({
     return {
       id: r.id, originalId: r.original_id, installId: r.install_id, productId: r.product_id,
       expiresMs: Number(r.expires_at), status: r.status, environment: r.environment, latestToken: r.latest_token,
+      accountId: r.account_id ?? null, trial: flag(r.trial), autoRenew: flag(r.auto_renew),
+      graceUntil: r.grace_until == null ? null : Number(r.grace_until),
     };
   }
 
@@ -319,20 +362,20 @@ function createStoreBilling({
     if (!row) {
       const s = { ...inc };
       const [res] = await getDb().execute(
-        'INSERT IGNORE INTO store_subscriptions (platform, original_id, install_id, product_id, expires_at, status, environment, latest_token, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [platform, originalId, s.installId || null, s.productId, s.expiresMs, s.status, s.environment, s.latestToken || null, at],
+        'INSERT IGNORE INTO store_subscriptions (platform, original_id, install_id, product_id, expires_at, status, environment, latest_token, account_id, trial, auto_renew, grace_until, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [platform, originalId, s.installId || null, s.productId, s.expiresMs, s.status, s.environment, s.latestToken || null, ...details(s), at],
       );
       if (res.affectedRows) return { ...s, id: res.insertId };
       if (attempt > 0) throw new Error('store_subscriptions insert raced twice');
       return record(platform, originalId, [originalId, ...lookupIds], inc, authority, attempt + 1);
     }
     const next = mergeState(row, inc, authority);
-    const changed = ['installId', 'productId', 'expiresMs', 'status', 'environment', 'latestToken']
+    const changed = ['installId', 'productId', 'expiresMs', 'status', 'environment', 'latestToken', 'accountId', 'trial', 'autoRenew', 'graceUntil']
       .some((k) => (next[k] ?? null) !== (row[k] ?? null));
     if (changed) {
       await getDb().execute(
-        'UPDATE store_subscriptions SET install_id = ?, product_id = ?, expires_at = ?, status = ?, environment = ?, latest_token = ?, updated_at = ? WHERE id = ?',
-        [next.installId || null, next.productId, next.expiresMs, next.status, next.environment, next.latestToken || null, at, row.id],
+        'UPDATE store_subscriptions SET install_id = ?, product_id = ?, expires_at = ?, status = ?, environment = ?, latest_token = ?, account_id = ?, trial = ?, auto_renew = ?, grace_until = ?, updated_at = ? WHERE id = ?',
+        [next.installId || null, next.productId, next.expiresMs, next.status, next.environment, next.latestToken || null, ...details(next), at, row.id],
       );
     }
     return next;
@@ -434,7 +477,9 @@ function createStoreBilling({
   }
   const verdict = (source, state) => {
     if (TERMINAL.has(state.status)) throw refuse('revoked');
-    return [200, { entitled: entitledNow(state, now()), source, expiresMs: state.expiresMs }];
+    return [200, {
+      entitled: entitledNow(state, now()), source, expiresMs: endsAt(state), productId: state.productId, trial: !!state.trial, autoRenew: state.autoRenew ?? null,
+    }];
   };
 
   // ------------------------------------------------------------------ Apple
@@ -463,14 +508,18 @@ function createStoreBilling({
   }
 
   // `installId`: the purchasing install, known only once it posted its own receipt (the
-  // receipt carries a hash of it, never the id).
-  const appleState = (t, status, installId = null) => ({
+  // receipt never carries it).
+  const appleState = (t, status, { installId = null, account = null, renewal = null } = {}) => ({
     expiresMs: t.expiresDate,
     status: status || (t.revocationDate ? 'revoked' : 'active'),
     productId: t.productId,
     environment: t.environment,
     installId,
     latestToken: null,
+    accountId: account ? account.id : null,
+    trial: t.offerType === 1 && t.offerDiscountType === 'FREE_TRIAL',
+    autoRenew: renewal && renewal.autoRenewStatus !== undefined ? renewal.autoRenewStatus === 1 : null,
+    graceUntil: renewal && Number.isFinite(renewal.gracePeriodExpiresDate) ? renewal.gracePeriodExpiresDate : null,
   });
 
   function appleVerify(body) {
@@ -495,7 +544,9 @@ function createStoreBilling({
         throw refuse('revoked');
       }
       const install = installId.toLowerCase();
-      const own = typeof t.appAccountToken === 'string' && t.appAccountToken.toLowerCase() === appleAccountToken(install);
+      const account = await accountOf(t.appAccountToken);
+      const own = account ? account.install_id === install
+        : typeof t.appAccountToken === 'string' && t.appAccountToken.toLowerCase() === appleAccountToken(install);
       let join = null;
       if (!own) {
         // Same Apple account: the AppTransaction's appTransactionId is the account's id for
@@ -509,7 +560,7 @@ function createStoreBilling({
         join = await admitForeign(await findRow('apple', t.originalTransactionId), install, restore, prove);
       }
       // The row names the purchasing install only (a restoring install is in the set).
-      const state = await record('apple', t.originalTransactionId, [t.originalTransactionId], appleState(t, null, own ? install : null), 'receipt');
+      const state = await record('apple', t.originalTransactionId, [t.originalTransactionId], appleState(t, null, { installId: own ? install : null, account }), 'receipt');
       await touchInstall(state.id, install);
       await settleJoin(state.id, install, join);
       return verdict('apple', state);
@@ -517,7 +568,7 @@ function createStoreBilling({
   }
 
   // notificationType -> [status for the transaction, authority]
-  function appleNoticeStatus(type, subtype, t) {
+  function appleNoticeStatus(type, subtype, t, renewal) {
     switch (type) {
       case 'REFUND': return ['refunded', 'notice'];
       case 'REVOKE': return ['revoked', 'notice'];
@@ -525,7 +576,10 @@ function createStoreBilling({
       case 'EXPIRED':
       case 'GRACE_PERIOD_EXPIRED': return ['expired', 'notice'];
       case 'DID_FAIL_TO_RENEW': return [subtype === 'GRACE_PERIOD' ? 'grace' : 'on_hold', 'notice'];
-      default: return [t.revocationDate ? 'revoked' : 'active', 'notice'];
+      default:
+        if (t.revocationDate) return ['revoked', 'notice'];
+        // Something else said (auto-renewal turned off) while a failed payment is in its grace period.
+        return [renewal && renewal.gracePeriodExpiresDate > now() && t.expiresDate <= now() ? 'grace' : 'active', 'notice'];
     }
   }
 
@@ -550,8 +604,10 @@ function createStoreBilling({
 
       if (typeof data.signedTransactionInfo === 'string' && data.signedTransactionInfo) {
         let t;
+        let renewal = null;
         try {
           t = verifyAppleJws(data.signedTransactionInfo, roots, now());
+          if (typeof data.signedRenewalInfo === 'string' && data.signedRenewalInfo) renewal = verifyAppleJws(data.signedRenewalInfo, roots, now());
         } catch (err) {
           if (err instanceof Refusal) throw new Refusal(err.code, 400);
           throw err;
@@ -560,11 +616,11 @@ function createStoreBilling({
           && t.environment === data.environment && typeof t.originalTransactionId === 'string'
           && t.originalTransactionId && Number.isFinite(t.expiresDate);
         if (usable) {
-          const [status, authority] = appleNoticeStatus(n.notificationType, n.subtype, t);
+          const [status, authority] = appleNoticeStatus(n.notificationType, n.subtype, t, renewal);
           // A refund of an earlier period never ends a later paid one (ruling R-A1, as in verify).
           const row = TERMINAL.has(status) ? await findRow('apple', t.originalTransactionId) : null;
           if (!row || t.expiresDate >= row.expiresMs) {
-            await record('apple', t.originalTransactionId, [t.originalTransactionId], appleState(t, status), authority);
+            await record('apple', t.originalTransactionId, [t.originalTransactionId], appleState(t, status, { account: await accountOf(t.appAccountToken), renewal }), authority);
           }
         }
       }
@@ -683,20 +739,25 @@ function createStoreBilling({
     SUBSCRIPTION_STATE_PENDING_PURCHASE_CANCELED: 'expired',
   };
 
-  // The line item for productId and its expiry, or null.
-  function lineExpiry(sub, productId) {
-    const items = Array.isArray(sub.lineItems) ? sub.lineItems : [];
-    let best = null;
-    for (const li of items) {
-      if (!li || li.productId !== productId) continue;
-      const t = Date.parse(li.expiryTime);
-      if (Number.isFinite(t) && (best === null || t > best)) best = t;
-    }
-    return best;
+  // The line item for productId that ends last, or null.
+  function lineOf(sub, productId) {
+    const items = (Array.isArray(sub.lineItems) ? sub.lineItems : [])
+      .filter((li) => li && li.productId === productId && Number.isFinite(Date.parse(li.expiryTime)));
+    return items.sort((a, b) => Date.parse(b.expiryTime) - Date.parse(a.expiryTime))[0] || null;
   }
+  function lineExpiry(sub, productId) {
+    const line = lineOf(sub, productId);
+    return line && Date.parse(line.expiryTime);
+  }
+  const googleAccount = (sub) => accountOf((sub.externalAccountIdentifiers || {}).obfuscatedExternalAccountId);
 
-  function googleState(sub, productId, expiresMs, installId) {
+  function googleState(sub, productId, expiresMs, installId, account) {
+    const line = lineOf(sub, productId) || {};
     return {
+      accountId: account ? account.id : null,
+      trial: !!(line.offerPhase && line.offerPhase.freeTrial),
+      autoRenew: line.autoRenewingPlan ? line.autoRenewingPlan.autoRenewEnabled === true : null,
+      graceUntil: null,
       expiresMs,
       status: GOOGLE_STATES[sub.subscriptionState] || 'expired',
       productId,
@@ -745,7 +806,8 @@ function createStoreBilling({
       if (expiresMs === null) throw refuse('wrong_product');
       const ids = sub.externalAccountIdentifiers || {};
       const install = installId.toLowerCase();
-      const own = ids.obfuscatedExternalAccountId === obfuscatedAccountId(installId);
+      const account = await googleAccount(sub);
+      const own = account ? account.install_id === install : ids.obfuscatedExternalAccountId === obfuscatedAccountId(installId);
       let join = null;
       if (!own) {
         // Google: the cap is the only limit on a restore. Play has no signed proof of the
@@ -757,7 +819,7 @@ function createStoreBilling({
       if (sub.testPurchase && !playTestAllowed()) throw refuse('wrong_environment');
 
       // The row names the purchasing install only (a restoring install is in the set).
-      const state = await recordGoogle(purchaseToken, sub, googleState(sub, productId, expiresMs, own ? install : null), 'fetch');
+      const state = await recordGoogle(purchaseToken, sub, googleState(sub, productId, expiresMs, own ? install : null, account), 'fetch');
       await touchInstall(state.id, install);
       await settleJoin(state.id, install, join);
       // Acknowledged only after the purchase is recorded; a failed acknowledge is retried
@@ -851,7 +913,7 @@ function createStoreBilling({
         const sub = await fetchSubscription(sn.purchaseToken);
         const expiresMs = sub && lineExpiry(sub, sn.subscriptionId);
         if (sub && expiresMs !== null) {
-          const inc = googleState(sub, sn.subscriptionId, expiresMs, null);
+          const inc = googleState(sub, sn.subscriptionId, expiresMs, null, await googleAccount(sub));
           // 12 = SUBSCRIPTION_REVOKED (refund or revocation before expiry)
           const revoked = Number(sn.notificationType) === 12;
           if (revoked) inc.status = 'revoked';
@@ -872,7 +934,7 @@ function createStoreBilling({
     });
   }
 
-  return { appleVerify, appleNotification, googleVerify, googleRtdn };
+  return { storeAccount, appleVerify, appleNotification, googleVerify, googleRtdn };
 }
 
 module.exports = {

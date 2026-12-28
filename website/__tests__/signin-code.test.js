@@ -560,8 +560,8 @@ describe('request-scoped sign-in codes', () => {
     expect(verify.slice(0, 600)).toMatch(/signinCode\.verify\(\{[^}]*requestIds?/);
     const db = fs.readFileSync(path.join(__dirname, '..', 'api', 'database.js'), 'utf8');
     // CREATE TABLE IF NOT EXISTS never changes an existing table: the column comes by ALTER, once.
-    expect(db).toMatch(/information_schema\.COLUMNS[\s\S]{0,300}request_id/);
-    expect(db).toMatch(/ALTER TABLE billing_signin_codes ADD COLUMN request_id/);
+    expect(db).toMatch(/addColumns\(db, 'billing_signin_codes', \{ request_id/);
+    expect(db).toMatch(/ALTER TABLE \$\{table\} ADD COLUMN/);
   });
 });
 
