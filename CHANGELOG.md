@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-- New: copy your templates, signatures, saved views, contacts and other settings to another device with a QR code, without moving any account. It works from computer to phone, phone to computer, phone to phone and computer to computer: Settings > Accounts > Devices > Copy settings to another device, Show QR code on one and Scan QR code on the other. Before anything is copied you see what each part adds or replaces, and can leave parts out. The code is locked with a password you choose and holds no mail passwords. A computer scans with its camera; on Linux it can only show a code.
+- New: copy your templates, signatures, saved views, contacts and other settings to another device with a QR code, without moving any account. It works from computer to phone, phone to computer, phone to phone and computer to computer: Settings > Devices > Copy settings to another device, Show QR code on one and Scan QR code on the other. Before anything is copied you see what each part adds or replaces, and can leave parts out. The code is locked with a password you choose and holds no mail passwords. A computer scans with its camera; on Linux it can only show a code.
+- Changed: Settings has a Devices page of its own, on the phone and the computer: set up the mobile app, copy settings to another device, and move to another computer. It was a tab inside Accounts, shown in Advanced only.
+- Fixed: the two pictures under Import from computer on the phone were blank. They now show the page to open on the computer and the code to scan.
 - Fixed: on the phone, the three dots of the mail list no longer float over the camera picture while a QR code is scanned.
 - Fixed: on iPhone Duo, Back and Close of Settings and of Add account were under the keyboard while you typed. They now stand just above it.
 - Fixed: on the phone, a time of your own in Snooze, and the search in a contact's mail, could be hidden under the keyboard. Contacts, Notes to Self and Insights also show more over the keyboard when the phone is on its side.

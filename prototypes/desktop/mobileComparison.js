@@ -3,7 +3,7 @@
 export const mobileComparison = {
   105: [
     'Receive on mobile',
-    'The computer generates setup codes. The mobile app imports accounts by scanning them. The demo now offers Import from computer under Accounts → Devices, during setup and when adding an account.',
+    'The computer generates setup codes. The mobile app imports accounts by scanning them. The demo now offers Import from computer under Devices, during setup and when adding an account.',
     'src/mobile/ImportFromDesktop.jsx · src-mobile-engine/src/rpc.rs:291',
   ],
   112: [

@@ -67,7 +67,7 @@ export function PhoneQrModal({ onClose, settingsOf = null }) {
   const text = settingsOf ? {
     title: t('settings.copySettings.title'), intro: t('settings.copySettings.intro'), qrAlt: t('settings.copySettings.qrAlt'),
     warning: t('settings.copySettings.warning'), step3: t('settings.copySettings.step3'),
-    step1: t('settings.copySettings.step1', { path: [t('settings.section.settings'), t('settings.tab.accounts'), t('settings.accounts.tabDevices')].join(' > ') }),
+    step1: t('settings.copySettings.step1', { path: [t('settings.section.settings'), t('settings.accounts.tabDevices')].join(' > ') }),
   } : {
     title: t('settings.phoneSetup.title'), intro: t('settings.phoneSetup.intro'), qrAlt: t('settings.phoneSetup.qrAlt'),
     warning: t('settings.phoneSetup.warning'), step3: t('settings.phoneSetup.step3'), step1: t('settings.phoneSetup.step1'),

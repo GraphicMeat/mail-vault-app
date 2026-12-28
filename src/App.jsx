@@ -602,11 +602,11 @@ function App() {
             onDetach={detachSettings}
             onClose={closeSettings}
             onAddAccount={leaveSettingsFor({ tab: 'accounts' }, setShowAccountModal)}
-            onSetupPhone={leaveSettingsFor({ tab: 'accounts', section: 'devices' }, setShowPhoneQrModal)}
-            onShowSettingsCode={leaveSettingsFor({ tab: 'accounts', section: 'devices' }, setShowSettingsQr)}
-            onScanSettingsCode={leaveSettingsFor({ tab: 'accounts', section: 'devices' }, setShowSettingsScan)}
-            onExportAccounts={leaveSettingsFor({ tab: 'accounts', section: 'devices' }, setShowExportModal)}
-            onImportAccounts={leaveSettingsFor({ tab: 'accounts', section: 'devices' }, setShowImportModal)}
+            onSetupPhone={leaveSettingsFor({ tab: 'devices' }, setShowPhoneQrModal)}
+            onShowSettingsCode={leaveSettingsFor({ tab: 'devices' }, setShowSettingsQr)}
+            onScanSettingsCode={leaveSettingsFor({ tab: 'devices' }, setShowSettingsScan)}
+            onExportAccounts={leaveSettingsFor({ tab: 'devices' }, setShowExportModal)}
+            onImportAccounts={leaveSettingsFor({ tab: 'devices' }, setShowImportModal)}
             onReportBug={handleReportBug}
             onNavigationLabelChange={setSettingsLocation}
             initialTab={settingsWindowRequest.tab}

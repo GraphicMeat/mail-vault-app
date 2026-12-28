@@ -34,7 +34,7 @@ it('lists the groups, their entries in order, and the closing group in the same 
     .map(el => el.matches('.settings-nav-heading') ? `# ${el.textContent}` : el.querySelector('.settings-nav-label').textContent);
   expect(groups).toEqual([
     '# General', 'Appearance', 'Mail preferences',
-    '# Accounts & import', 'Accounts', 'Templates', 'Migration',
+    '# Accounts & import', 'Accounts', 'Devices', 'Templates', 'Migration',
     '# Organize', 'Views', 'Auto Tags', 'AI', 'Unsubscribe', 'Email Cleanup',
     '# Vault & privacy', 'Storage', 'Backup & Restore', ...(IS_APPSTORE_BUILD ? [] : ['Portable']), 'Time Capsule', 'Privacy & security',
   ]);

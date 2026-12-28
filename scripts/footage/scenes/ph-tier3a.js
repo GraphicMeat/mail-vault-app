@@ -407,7 +407,7 @@ describe('footage: Product Hunt tier 3a', function () {
     const SECRET = 'copper-lantern-harbor';
     await shoot(this, 'c34-move-accounts', async (take) => {
       await take.hold(900);
-      await toSettingsPage(take, L('settings.tab.accounts'), null, textOn, 'transfer section', L('settings.transfer.title'));
+      await toSettingsPage(take, L('settings.accounts.tabDevices'), null, textOn, 'transfer section', L('settings.transfer.title'));
       await take.hold(600);
       await take.reveal(`${SETTINGS} button`, 'transfer', { text: L('settings.transfer.export'), ms: 700 });
       await take.hold(900);
@@ -431,7 +431,7 @@ describe('footage: Product Hunt tier 3a', function () {
       // so the Import entry is reached through Settings again.
       await take.hold(600);
       if (!(await browser.execute(settingsOpen))) {
-        await toSettingsPage(take, L('settings.tab.accounts'), null, textOn, 'transfer section', L('settings.transfer.title'));
+        await toSettingsPage(take, L('settings.accounts.tabDevices'), null, textOn, 'transfer section', L('settings.transfer.title'));
         await take.reveal(`${SETTINGS} button`, 'transfer-2', { text: L('settings.transfer.import'), ms: 600 });
         await take.hold(500);
       }

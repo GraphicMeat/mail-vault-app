@@ -4,10 +4,10 @@
     "src/components/transfer/SettingsScanModal.jsx": "11-4a5bf057cf653e17cb31",
     "src/mobile/ScanStep.jsx": "3-93152007fb5ca6777716",
     "feature/copySettings": "src/components/transfer/SettingsScanModal.jsx",
-    "setting/settings.copySettings.title": "settings=accounts&section=devices"
+    "setting/settings.copySettings.title": "settings=devices"
   },
   "desktop": {
-    "route": "settings=accounts&section=devices",
+    "route": "settings=devices",
     "steps": [
       {
         "selector": ".settings-section:has-text(\"Copy settings to another device\") button:has-text(\"Scan QR code\")",
@@ -37,7 +37,7 @@
     }
   },
   "mobile": {
-    "route": "settings=accounts&section=devices",
+    "route": "settings=devices",
     "steps": [
       {
         "selector": ".settings-section:has-text(\"Copy settings to another device\") button:has-text(\"Scan QR code\")",

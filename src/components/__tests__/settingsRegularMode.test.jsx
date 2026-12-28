@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Settings opens in Regular: six destinations with their everyday controls, a "Show advanced
+// Settings opens in Regular: seven destinations with their everyday controls, a "Show advanced
 // settings" switch under the menu, and search that still finds every setting. An Advanced result
 // (or a deep link Regular cannot show) opens as a peek: the full page under a banner, Advanced
 // still off, until the user picks another page or closes Settings.
@@ -40,9 +40,9 @@ const pageShown = () => screen.getByTestId('settings-content').dataset.page;
 const narrowPicker = () => document.querySelector('.settings-mobile-navigation select');
 
 describe('Regular settings', () => {
-  it('lists six destinations and no Advanced page', () => {
+  it('lists seven destinations and no Advanced page', () => {
     render(<SettingsPage onClose={() => {}} />);
-    expect(navNames()).toEqual(['Appearance', 'Mail', 'Accounts', t('settings.tab.backup'), 'Billing', t('settings.tab.help')]);
+    expect(navNames()).toEqual(['Appearance', 'Mail', 'Accounts', 'Devices', t('settings.tab.backup'), 'Billing', t('settings.tab.help')]);
     expect(nav().queryByRole('button', { name: /Views/ })).toBeNull();
     expect(advancedSwitch()).not.toBeChecked();
   });

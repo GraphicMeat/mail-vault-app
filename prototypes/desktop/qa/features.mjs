@@ -408,7 +408,7 @@ mock(
 
 test(
   70,
-  'settings=accounts&section=devices',
+  'settings=devices',
   'Scanned a sample settings code and saw what each part would add or replace before copying.',
   async ({ c, see, $ }) => {
     await c(/Scan QR code/);
