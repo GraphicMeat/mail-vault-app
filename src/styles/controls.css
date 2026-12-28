@@ -122,3 +122,5 @@
 }
 /* A window nobody can see: its pictures stop (utils/offscreenPictures.js). */
 html[data-offscreen] img { visibility: hidden !important; }
+/* An endless animation out of view waits until it is seen (utils/offscreenAnimations.js). */
+[data-offview], [data-offview]::before, [data-offview]::after { animation-play-state: paused !important; }

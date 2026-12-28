@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: MailVault could show an empty black window after its window had been hidden for hours. Animated pictures now stop while the window is hidden, and the picture of an onboarding lesson rests after a minute.
+- Changed: animations that are out of view no longer run.
 - Fixed: MailVault could show an empty black window after its window had been hidden for hours. Animated pictures now stop while the window is hidden.
 - Fixed: Remove This Account now asks in a window over the page. The question used to open at the bottom of the page, where on a phone you could miss it. The questions for Reset to default (mail folder) and Start the lessons again no longer open out of sight either.
 - Changed: the Filters and view button above the message list no longer shows a blue dot while mail is hidden from the inbox.

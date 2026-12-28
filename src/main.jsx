@@ -16,6 +16,7 @@ import { watchMenuBar, watchQuitShortcut } from './utils/menuBar';
 import { watchZoomShortcut } from './utils/zoomShortcut';
 import { watchDoubleClicks } from './utils/doubleClickGuard';
 import { watchOffscreenPictures } from './utils/offscreenPictures';
+import { watchOffscreenAnimations } from './utils/offscreenAnimations';
 import './styles/index.css';
 import './ui/mail/index.css';
 import './features/blitz';
@@ -49,6 +50,7 @@ watchQuitShortcut();
 watchZoomShortcut();
 watchDoubleClicks();
 watchOffscreenPictures();
+watchOffscreenAnimations();
 
 // Apply the persisted language once the store has hydrated — and NOT before.
 //
