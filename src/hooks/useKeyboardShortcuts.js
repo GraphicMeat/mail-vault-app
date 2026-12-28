@@ -25,7 +25,9 @@ const ALLOWED_OVER_LAYER = new Set(['escape', 'showShortcuts', 'openSettings', '
 function isTypingTarget(el) {
   if (!el) return false;
   const tag = el.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  // A ticked box keeps the focus and takes no text.
+  if (tag === 'INPUT') return el.type !== 'checkbox';
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
   if (el.isContentEditable) return true;
   return false;
 }

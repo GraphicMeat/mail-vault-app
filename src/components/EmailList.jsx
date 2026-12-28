@@ -71,7 +71,7 @@ import { useRowMenuState } from '../hooks/emailList/useRowMenuState';
 import { useSenderAccordion } from '../hooks/emailList/useSenderAccordion';
 import { useListHeaderMetrics } from '../hooks/emailList/useListHeaderMetrics';
 import { useRowSelection } from '../hooks/emailList/useRowSelection';
-import { useSelectAll } from '../hooks/emailList/useSelectAll';
+import { listShortcutFirst, useSelectAll } from '../hooks/emailList/useSelectAll';
 import { useMailRowsVirtualizer } from '../hooks/emailList/useMailRowsVirtualizer';
 import { useSenderVirtualizer } from '../hooks/emailList/useSenderVirtualizer';
 import { useSenderFlatItems } from '../hooks/emailList/useSenderFlatItems';
@@ -717,7 +717,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
           has no time order to place them in. */}
       <LifecyclePinnedRows hidden={searchActive || isExplorer} tips={pinTips} />
       <div
-        ref={scrollContainerRef}
+        ref={scrollContainerRef} onKeyDownCapture={listShortcutFirst}
         // The list keeps its own place (useAnchoredVirtualizer): Chromium would move it a second time.
         style={{ overflowAnchor: 'none' }}
         onTouchStart={handleTouchStart}

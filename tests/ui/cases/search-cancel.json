@@ -1,7 +1,7 @@
 {
   "title": "Inspect live search counts and return to the mailbox",
   "covers": {
-    "src/components/EmailList.jsx": "17-034a4b80b698f82844c6"
+    "src/components/EmailList.jsx": "17-846a556ec50368cb73e1"
   },
   "desktop": {
     "route": "panel=search",

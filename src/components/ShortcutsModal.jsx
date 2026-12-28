@@ -24,6 +24,8 @@ export const ACTION_LABELS = () => ({
   snooze: tr('snooze.action'),
   compose: tr('sidebar.compose'),
   toggleSelect: tr('settings.shortcuts.selectDeselect'),
+  selectAll: tr('notes.selectAll'),
+  deselectAll: tr('notes.deselectAll'),
   escape: tr('settings.shortcuts.clearSelectionClose'),
   focusSearch: tr('search.search'),
   showShortcuts: tr('settings.shortcuts.showShortcuts'),
@@ -42,7 +44,7 @@ const CATEGORIES = () => ([
   },
   {
     title: tr('settings.shortcuts.selection'),
-    actions: ['toggleSelect', 'escape'],
+    actions: ['toggleSelect', 'selectAll', 'deselectAll', 'escape'],
   },
   {
     title: tr('settings.shortcuts.interface'),

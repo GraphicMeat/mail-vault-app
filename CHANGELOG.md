@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- New: Cmd+A (Ctrl+A on Windows and Linux) selects every email the list shows, and pressed again selects none. Cmd+D deselects all. In a text field, Cmd+A still selects the text. Both keys can be changed in Settings > Mail preferences > Keyboard Shortcuts.
+- Fixed: keyboard shortcuts did nothing right after you ticked a sender's checkbox in the list grouped by sender.
 - New: buy MailVault Premium on the iPhone with an in-app subscription, yearly with 14 days free, or monthly. Settings > Billing shows the store's prices, restores a purchase on a new phone, and opens the store to change or cancel it. We never learn who bought: the purchase carries a random number and no name or address.
 - New: the Mac App Store version sells Premium as the same App Store subscription. Backup to another drive is part of it there too; the separate one-time purchase is gone.
 - Changed: on the phone, Settings > Billing lists only the Premium features the phone has, and no longer the website's prices.
