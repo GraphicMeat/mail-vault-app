@@ -16,6 +16,8 @@ export const DEFAULT_SHORTCUTS = {
   snooze: 'b',
   compose: 'c',
   toggleSelect: 'x',
+  selectAll: 'Meta+a',
+  deselectAll: 'Meta+d',
   escape: 'Escape',
   focusSearch: '/',
   showShortcuts: '?',

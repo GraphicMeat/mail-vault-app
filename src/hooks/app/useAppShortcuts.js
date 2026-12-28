@@ -49,6 +49,13 @@ export function useAppShortcuts({ setComposeState, composeState, insightsOpen, n
     else if (target) selectEmail(keyOf(target));
   };
 
+  // A minimized bulk session goes with the selection it counts, as on Escape.
+  const deselectAll = () => {
+    const { bulkSession, endBulkSession, clearSelection } = useMailStore.getState();
+    if (bulkSession?.active) endBulkSession();
+    else clearSelection();
+  };
+
   // Keyboard shortcuts — wire all shortcut actions to app state/store methods
   useKeyboardShortcuts({
     compose: () => setComposeState({}),
@@ -145,6 +152,14 @@ export function useAppShortcuts({ setComposeState, composeState, insightsOpen, n
         useMailStore.getState().toggleEmailSelection(email.uid, email._accountId, email._mailbox, email);
       }
     },
+    selectAll: () => {
+      const state = useMailStore.getState();
+      const rows = visibleMail();
+      if (!rows?.length) return;
+      if (rows.every(m => state.selectedEmailIds.has(selectionKey(m, state)))) deselectAll();
+      else state.setEmailsSelected(rows, true);
+    },
+    deselectAll,
     escape: () => {
       if (insightsOpen && !composeState && !showSettings && !showShortcutsModal) {
         const insights = useInsightsStore.getState();

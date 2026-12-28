@@ -23,3 +23,15 @@ export function useSelectAll({ displayEmails, selectedEmailIds, activeViewId, se
 
   return { allSelected, selectAllShown };
 }
+
+/**
+ * For `onKeyDownCapture` around the message list. React Aria's list keeps
+ * Cmd/Ctrl+A for itself while rows are being ticked, and never deselects: the
+ * app's shortcut goes first, and the list has the key only if none took it.
+ */
+export function listShortcutFirst(e) {
+  if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'a' || !e.target.closest?.('[role="grid"]')) return;
+  if (window.dispatchEvent(new KeyboardEvent('keydown', e.nativeEvent))) return;
+  e.preventDefault();
+  e.stopPropagation();
+}
