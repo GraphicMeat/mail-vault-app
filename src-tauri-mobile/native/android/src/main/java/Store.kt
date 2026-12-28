@@ -12,7 +12,7 @@
 // acknowledged purchases (the server answers their current state): a purchase the server accepted
 // and acknowledged just before the app was killed, before the engine kept its answer, would
 // otherwise come back only through Restore. Only this install's own purchases go over automatically:
-// one whose obfuscated account id is this install's. Another install's purchase on the same Play
+// one whose obfuscated account id is this install's (`Store.isOwn`). Another install's purchase on the same Play
 // account would be refused by the server without `restore` and take this install's Premium with
 // it; Restore is the way to bring those over.
 //
@@ -61,7 +61,13 @@ object Store {
     /** The two subscriptions, one base plan each (ledger Ruling P6). */
     val PRODUCT_IDS = listOf("com.mailvault.app.premium.monthly", "com.mailvault.app.premium.yearly")
 
-    /** Play's obfuscated account id for an install: the SHA-256 of the lower-case install id, as 64
+    /** Whether a purchase names this install: it carries the install's purchase id, or, from before
+     *  purchase ids, the hash of its install id. */
+    @JvmStatic
+    fun isOwn(account: String?, installId: String, purchaseId: String): Boolean =
+        account != null && ((purchaseId.isNotEmpty() && account == purchaseId) || account == obfuscatedId(installId))
+
+    /** The obfuscated account id of an install's purchases from before purchase ids: the SHA-256 of the lower-case install id, as 64
      *  lower-case hex digits (the server compares it the same way; Play allows 64 characters). */
     @JvmStatic
     fun obfuscatedId(installId: String): String {
@@ -79,6 +85,11 @@ object Store {
      *  be had. Blocks: never on the main thread. */
     @JvmStatic
     external fun nativeInstallId(): String
+
+    /** The UUID this install's purchases carry (`Java_com_mailvault_mvnative_Store_nativePurchaseId`),
+     *  "" for none. [make]: ask the billing server for one. Blocks: never on the main thread. */
+    @JvmStatic
+    external fun nativePurchaseId(make: Boolean): String
 
     /** How often the start hands over acknowledged purchases too. */
     const val ACK_SWEEP_MS = 24 * 60 * 60 * 1000L
@@ -143,6 +154,8 @@ class StoreBilling(private val activity: Activity) : PurchasesUpdatedListener {
         return id
     }
 
+    private fun purchaseId(make: Boolean): String = try { Store.nativePurchaseId(make) } catch (e: Throwable) { "" }
+
     /** Connects to Play once at a time. A setup that never finishes (Play updating, billing off by
      *  policy) is given up after [Store.CONNECT_TIMEOUT_MS] as SERVICE_UNAVAILABLE, so the lock is
      *  never held for good and the Premium screen gets an answer. */
@@ -180,10 +193,10 @@ class StoreBilling(private val activity: Activity) : PurchasesUpdatedListener {
     /** This install's bought purchases of ours the server has not accepted yet (with [sweep], the
      *  acknowledged ones too), each once at a time. */
     private fun handOver(purchases: List<Purchase>, install: String, sweep: Boolean = false) {
-        val mine = Store.obfuscatedId(install)
+        val purchaseId = purchaseId(false)
         for (purchase in purchases) {
             val product = ourProduct(purchase) ?: continue
-            val own = purchase.accountIdentifiers?.obfuscatedAccountId == mine
+            val own = Store.isOwn(purchase.accountIdentifiers?.obfuscatedAccountId, install, purchaseId)
             if (!Store.handsOver(purchase.purchaseState == Purchase.PurchaseState.PURCHASED, purchase.isAcknowledged, own, sweep)) continue
             val token = purchase.purchaseToken
             if (!synchronized(lock) { inFlight.add(token) }) continue
@@ -243,7 +256,7 @@ class StoreBilling(private val activity: Activity) : PurchasesUpdatedListener {
             ?: offers.firstOrNull()
     }
 
-    /** `{id, title, price, period, introOffer?}` of one product, from the offer a purchase uses. */
+    /** `{id, title, price, priceMicros, currency, period, introOffer?}` of one product, from the offer a purchase uses. */
     private fun describe(details: ProductDetails): JSObject? {
         val phases = offer(details)?.pricingPhases?.pricingPhaseList ?: return null
         val base = phases.lastOrNull() ?: return null
@@ -251,6 +264,8 @@ class StoreBilling(private val activity: Activity) : PurchasesUpdatedListener {
             .put("id", details.productId)
             .put("title", details.name)
             .put("price", base.formattedPrice)
+            .put("priceMicros", base.priceAmountMicros)
+            .put("currency", base.priceCurrencyCode)
             .put("period", base.billingPeriod)
         val intro = phases.firstOrNull()?.takeIf { phases.size > 1 && it.recurrenceMode != RecurrenceMode.INFINITE_RECURRING }
         if (intro != null) {
@@ -293,6 +308,9 @@ class StoreBilling(private val activity: Activity) : PurchasesUpdatedListener {
             try {
                 if (productId !in Store.PRODUCT_IDS) return@launch invoke.reject("not a MailVault product", "INVALID")
                 val install = install() ?: return@launch invoke.reject("no install id", "INTERNAL")
+                // The server could not take the purchase either: nothing is charged.
+                val account = purchaseId(true)
+                if (account.isEmpty()) return@launch invoke.reject("the billing server did not answer", "NETWORK")
                 val connected = connect()
                 if (connected.responseCode != BillingResponseCode.OK) return@launch reject(invoke, connected)
                 val (result, list) = details(listOf(productId))
@@ -309,7 +327,7 @@ class StoreBilling(private val activity: Activity) : PurchasesUpdatedListener {
                                 .build(),
                         ),
                     )
-                    .setObfuscatedAccountId(Store.obfuscatedId(install))
+                    .setObfuscatedAccountId(account)
                     .build()
                 // A sheet whose result never came (its activity went for good) is given up after
                 // the shell's own 10 minutes, as a cancel.

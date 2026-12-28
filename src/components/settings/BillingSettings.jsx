@@ -3,7 +3,7 @@ import { useSettingsStore, hasPremiumAccess, selectOwnAddresses } from '../../st
 import { useAccountStore } from '../../stores/accountStore';
 import { EmailSelector, useAccountSections } from '../ui/EmailSelector';
 import { useBackupStore } from '../../stores/backupStore';
-import { IS_APPSTORE_BUILD } from '../../utils/buildFlags';
+import { IS_APPSTORE_BUILD, storeSells } from '../../utils/buildFlags';
 import {
   createPortalSession, fetchSubscriptionStatus, fetchPricing,
   unregisterBillingClient, getClientInfo, openInBrowser,
@@ -14,7 +14,9 @@ import { notify } from '../../stores/focusStore';
 import { startSigninWatch, stopSigninWatch, signinWatchStatus, claimSigninCode, onSigninWatch, newRequestRef } from '../../services/workflows/signinCodeWatch';
 import { refreshAddressSignIn } from '../../services/workflows/billingSeat';
 import { startCheckout } from '../../services/checkout';
+import { manageUrl, storeName } from '../../services/storeBilling';
 import { PlanPicker, defaultPlanId, planCtaLabel } from '../billing/PlanPicker';
+import { StorePlans } from '../billing/StorePlans';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { PremiumFeaturesLink } from '../PremiumFeaturesLink';
 import { PremiumFeatureList } from './PremiumFeatureList';
@@ -62,10 +64,9 @@ function formatDate(dateStr) {
  * Pure — the server always answers 200 for an unknown email, so this is the
  * only thing standing between "nothing happened" and an explanation.
  */
-export function signInFailureNotice(result, { appStore = IS_APPSTORE_BUILD } = {}) {
+export function signInFailureNotice(result, { appStore = storeSells() } = {}) {
   if (!result) return null;
-  // App Store builds show no plan cards, so copy must not point at them or
-  // otherwise steer the user toward buying outside the App Store.
+  // Where a store sells Premium, copy must not steer the user toward buying outside it.
   if (!result.hasSubscription) {
     if (appStore) {
       return result.customerId
@@ -111,7 +112,7 @@ export function signInFailureNotice(result, { appStore = IS_APPSTORE_BUILD } = {
  *
  * `null` when there is nothing to announce — no access before, or access kept.
  */
-export function premiumDropNotice(previous, next, { appStore = IS_APPSTORE_BUILD } = {}) {
+export function premiumDropNotice(previous, next, { appStore = storeSells() } = {}) {
   if (!hasPremiumAccess(previous)) return null;
   if (hasPremiumAccess(next)) return null;
   const reason = signInFailureNotice(next, { appStore });
@@ -136,6 +137,8 @@ export function BillingSettings({ onNavigate, onReportBug }) {
   // The phone's engine holds the website account (preview/billing.js): a profile there has no
   // customer id, and needs none.
   const onPhone = !!import.meta.env.ARIA_PHONE;
+  // The app store sells Premium here: its plans, no website price and no website checkout.
+  const inStore = storeSells();
   const pa = usePrivateAttr();
   const billingEmail = useSettingsStore(s => s.billingEmail);
   const billingProfile = useSettingsStore(s => s.billingProfile);
@@ -230,6 +233,9 @@ export function BillingSettings({ onNavigate, onReportBug }) {
   const visibleRef = useRef(true); // assume visible on mount
 
   const isPremium = hasPremiumAccess(billingProfile);
+  // 'apple' or 'google' while Premium stands on a store subscription: the store manages it, and no
+  // address is signed in.
+  const soldBy = isPremium ? billingProfile?.store : null;
   const customerId = billingProfile?.customerId;
   const activeClients = billingProfile?.activeClients || [];
   const clientLimit = billingProfile?.clientLimit || 5;
@@ -281,7 +287,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
 
   // Fetch pricing on mount (only when not premium — plan cards are hidden for premium users)
   useEffect(() => {
-    if (!IS_APPSTORE_BUILD && !isPremium && !pricing && !pricingLoading) loadPricing();
+    if (!inStore && !isPremium && !pricing && !pricingLoading) loadPricing();
   }, [isPremium]);
 
   // Cooldown ticker — count down when rate-limited or in manual cooldown
@@ -381,8 +387,8 @@ export function BillingSettings({ onNavigate, onReportBug }) {
       setBillingEmail('');
       setSignInNotice(signInFailureNotice(result));
       // Re-price for this email — trial eligibility is per customer, and the
-      // mount fetch ran before we knew who they were. No cards in MAS, no fetch.
-      if (!IS_APPSTORE_BUILD) loadPricing(resolvedEmail);
+      // mount fetch ran before we knew who they were. A store has its own prices.
+      if (!inStore) loadPricing(resolvedEmail);
     }
   }, [billingRequest, setBillingProfile, setBillingEmail, loadPricing]);
 
@@ -414,7 +420,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
       setSignInNotice(dropped);
       setBillingEmail('');
       notify('MailVault Premium is no longer active', dropped);
-      if (!IS_APPSTORE_BUILD) loadPricing(result.customerEmail || email);
+      if (!inStore) loadPricing(result.customerEmail || email);
       return;
     }
 
@@ -550,9 +556,26 @@ export function BillingSettings({ onNavigate, onReportBug }) {
   // Manage Subscription is where a trial or plan gets cancelled: ask first
   // whether something is wrong that we could fix.
   const [showIssues, setShowIssues] = useState(false);
+  // Back from the store's own screen the plan may be cancelled or switched: ask the server at once,
+  // not at the next daily check. The answer comes as the billing profile.
+  const askOnReturn = useRef(false);
+  useEffect(() => {
+    const onReturn = () => {
+      if (document.hidden || !askOnReturn.current) return;
+      askOnReturn.current = false;
+      void fetchSubscriptionStatus({}).catch(() => {});
+    };
+    document.addEventListener('visibilitychange', onReturn);
+    return () => document.removeEventListener('visibilitychange', onReturn);
+  }, []);
   const handleManageBilling = async () => {
     setShowIssues(false);
     try {
+      if (soldBy) {
+        askOnReturn.current = true;
+        await openInBrowser(manageUrl(soldBy));
+        return;
+      }
       const { url } = await createPortalSession(customerId, billingEmail);
       await openInBrowser(url);
     } catch (e) { setSyncError(e.message || 'Could not open billing portal.'); }
@@ -617,14 +640,19 @@ export function BillingSettings({ onNavigate, onReportBug }) {
         </div>
       )}
 
+      {inStore && !isPremium && (
+        <StorePlans chosenPlanId={chosenPlanId} onChoose={setChosenPlanId}
+          onPremium={message => setLogoutToast({ message, type: 'success' })} />
+      )}
+
       {/* Current Plan */}
       <BillingPlanView isPremium={isPremium} statusLabel={statusLabel} lines={<>
-            {billingProfile?.status === 'trialing' && billingProfile?.currentPeriodEnd && (
+            {billingProfile?.status === 'trialing' && !billingProfile.cancelAtPeriodEnd && billingProfile?.currentPeriodEnd && (
               <p className="text-xs text-mail-accent-text">
                 {t('settings.billing.freeTrialEndsYearlyBilling', { date: formatDate(billingProfile.currentPeriodEnd) })}
               </p>
             )}
-            {isPremium && billingProfile?.status !== 'trialing' && billingProfile?.currentPeriodEnd && (
+            {isPremium && (billingProfile?.status !== 'trialing' || billingProfile.cancelAtPeriodEnd) && billingProfile?.currentPeriodEnd && (
               <p className="text-xs text-mail-text-muted">
                 {billingProfile.cancelAtPeriodEnd
                   ? t('settings.billing.accessUntil', { formatDate: formatDate(billingProfile.currentPeriodEnd) })
@@ -635,7 +663,9 @@ export function BillingSettings({ onNavigate, onReportBug }) {
               <p className="text-xs text-mail-warning">{t('settings.billing.paymentPastDuePleaseUpdate')}</p>
             )}
       </>}>
-        {isSignedIn ? (
+        {soldBy ? (
+          <ManageSubscriptionButton onClick={() => setShowIssues(true)} hint={t('mobile.premium.manageHint', { store: storeName(soldBy) })} />
+        ) : isSignedIn ? (
           /* Signed in: locked email + refresh + sign out */
           <div>
             <div className="flex items-center gap-2 mb-2">
@@ -664,6 +694,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
         ) : (
           /* Signed out: account dropdown + sign in */
           <div className="flex flex-wrap gap-2">
+            {inStore && <p className="w-full text-xs text-mail-text-muted">{t('mobile.premium.web.prompt')}</p>}
             {/* Like the compose From picker: each account's aliases indent under it. */}
             <div className="flex-1 min-w-[200px]">
               <EmailSelector testId="billing-email" ariaLabel={t('account.emailAddress')}
@@ -672,7 +703,8 @@ export function BillingSettings({ onNavigate, onReportBug }) {
                 onChange={email => { setSelectedEmail(email); setSignInNotice(null); }} />
             </div>
             <button onClick={() => handleSignIn()} disabled={signInDisabled || codeBusy || !!codeFor}
-              className="min-w-[140px] px-4 py-2 text-sm font-medium bg-mail-accent-fill text-white rounded-lg hover:bg-mail-accent/90 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5">
+              className={`min-w-[140px] px-4 py-2 text-sm font-medium rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5
+                ${inStore ? 'text-mail-accent-text border border-mail-border hover:border-mail-accent' : 'bg-mail-accent-fill text-white hover:bg-mail-accent/90'}`}>
               {syncing || (codeBusy && !codeFor) ? <Loader size={14} className="animate-spin" /> : <CreditCard size={14} />}
               <span>{signInLabel}</span>
             </button>
@@ -715,8 +747,8 @@ export function BillingSettings({ onNavigate, onReportBug }) {
 
       <PremiumFeatureList isPremium={isPremium} onNavigate={onNavigate} />
 
-      {/* Early Bird Pricing — non-MAS only, it pitches the web subscription */}
-      {!IS_APPSTORE_BUILD && !isPremium && (
+      {/* Early Bird Pricing: it pitches the web subscription, so not where a store sells */}
+      {!inStore && !isPremium && (
         <div className="bg-mail-accent-tint border border-mail-accent/20 rounded-xl p-5">
           <div className="flex items-center gap-2 mb-2">
             <span className="text-lg">🐣</span>
@@ -743,10 +775,10 @@ export function BillingSettings({ onNavigate, onReportBug }) {
       )}
 
       {/* Plan Cards — data-driven from /api/billing/pricing.
-          App Store builds must not offer a purchase path outside IAP, so every
-          plan surface below is non-MAS only. Existing subscribers still sign in
-          above and keep premium. */}
-      {!IS_APPSTORE_BUILD && !isPremium && pricing?.plans && (() => {
+          A store build must not offer a purchase path outside the store (StorePlans
+          above), so every plan surface below is the website's only. Existing
+          subscribers still sign in above and keep premium. */}
+      {!inStore && !isPremium && pricing?.plans && (() => {
         const planId = pricing.plans.some(p => p.planId === chosenPlanId) ? chosenPlanId : defaultPlanId(pricing.plans);
         const chosenPlan = pricing.plans.find(p => p.planId === planId);
         const mode = pricing.pricingMode;
@@ -771,13 +803,13 @@ export function BillingSettings({ onNavigate, onReportBug }) {
           </>
         );
       })()}
-      {!IS_APPSTORE_BUILD && !isPremium && !pricing && pricingLoading && (
+      {!inStore && !isPremium && !pricing && pricingLoading && (
         <div className="flex items-center justify-center py-8 text-mail-text-muted text-xs gap-2">
           <Loader size={14} className="animate-spin" /> {t('settings.billing.loadingPlans')}
         </div>
       )}
       {/* Plans unreachable — never leave the user without a way to subscribe */}
-      {!IS_APPSTORE_BUILD && !isPremium && !pricing && !pricingLoading && pricingError && (
+      {!inStore && !isPremium && !pricing && !pricingLoading && pricingError && (
         <div className="settings-section" data-testid="billing-plans-unavailable">
           <h4 className="text-sm font-semibold text-mail-text mb-1">{t('settings.billing.plansCouldNotLoaded')}</h4>
           <p className="text-xs text-mail-text-muted mb-3">{pricingError}</p>
@@ -795,22 +827,11 @@ export function BillingSettings({ onNavigate, onReportBug }) {
         </div>
       )}
 
-      {/* MAS, no subscription: say where premium comes from without pitching a
-          purchase — otherwise the tab is a dead end for an existing subscriber. */}
-      {IS_APPSTORE_BUILD && !isPremium && (
-        <div className="settings-section">
-          <h4 className="text-sm font-semibold text-mail-text mb-1">{t('common.premium')}</h4>
-          <p className="text-xs text-mail-text-muted">
-            {t('settings.billing.premiumFeaturesComeMailvaultSubscription')}
-          </p>
-        </div>
-      )}
-
       {checkoutError && <p className="text-xs text-mail-danger">{checkoutError}</p>}
       {/* emailError removed — dropdown prevents invalid input */}
 
-      {/* Free alternative: share-to-unlock (non-MAS, non-premium only) */}
-      {!IS_APPSTORE_BUILD && !isPremium && (
+      {/* Free alternative: share-to-unlock (not where a store sells, non-premium only) */}
+      {!inStore && !isPremium && (
         <button
           onClick={() => useBackupStore.getState().setShareUnlock({ emailsBackedUp: 0 })}
           className="w-full flex items-center justify-center gap-2 py-2.5 text-sm font-medium text-mail-accent-text border border-mail-border rounded-lg hover:border-mail-accent transition-colors"
@@ -864,8 +885,8 @@ export function BillingSettings({ onNavigate, onReportBug }) {
         </label>
       )}
 
-      {/* Feature Comparison */}
-      <div className="settings-section">
+      {/* Feature Comparison: the desktop app's. The phone's own list is above. */}
+      {!onPhone && <div className="settings-section">
         <h4 className="text-sm font-semibold text-mail-text mb-4">{t('settings.billing.whatSIncluded')}</h4>
         <div className="grid grid-cols-2 gap-6">
           <div>
@@ -895,7 +916,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
         <div className="mt-4 pt-3 border-t border-mail-border">
           <PremiumFeaturesLink />
         </div>
-      </div>
+      </div>}
 
       {showIssues && (
         <BillingIssuesDialog

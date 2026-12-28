@@ -6,6 +6,7 @@ import React from 'react';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { PREMIUM_FEATURES } from '../../../data/premiumFeatures.js';
 import { PremiumFeatureList } from '../PremiumFeatureList';
+import { MOBILE_PAGES, onPhone } from '../settingsManifest';
 
 afterEach(cleanup);
 
@@ -56,16 +57,15 @@ describe('PremiumFeatureList', () => {
     expect(screen.getByTestId('premium-feature-cleanup').dataset.state).toBe('included');
   });
 
-  it('says a feature is on desktop instead of opening a page that only says so, on a phone', () => {
+  it('sells on a phone only what the phone app does', () => {
     vi.stubEnv('ARIA_PHONE', true);
-    render(<PremiumFeatureList isPremium onNavigate={() => {}} />);
-    const row = id => screen.getByTestId(`premium-feature-${id}`);
-    for (const id of ['backup-schedule', 'cleanup', 'time-capsule', 'migration']) {
-      expect(row(id).querySelector('button'), id).toBe(null);
-      expect(row(id).textContent).toMatch(/is available in MailVault on desktop/);
+    render(<PremiumFeatureList isPremium={false} onNavigate={() => {}} />);
+    for (const f of PREMIUM_FEATURES.filter((x) => x.tab)) {
+      const row = screen.queryByTestId(`premium-feature-${f.id}`);
+      if (!onPhone(MOBILE_PAGES[f.tab])) expect(row, f.id).toBeNull();
     }
-    expect(row('tracker-blocking').querySelector('button')).toBeTruthy();
-    expect(row('tracker-blocking').textContent).not.toMatch(/on desktop/);
+    for (const id of ['auto-cleanup', 'server-change', 'portable']) expect(screen.queryByTestId(`premium-feature-${id}`), id).toBeNull();
+    for (const id of ['tracker-blocking', 'scheduled-send', 'privacy-mode', 'attachment-search', 'fast-multi-folder-search', 'hoarder']) expect(screen.getByTestId(`premium-feature-${id}`)).toBeTruthy();
     vi.unstubAllEnvs();
   });
 });

@@ -32,7 +32,7 @@
 //!   does (customer in the secret store, the registration pending, the check), off the import's
 //!   thread; a desktop with only an address leaves it for the sign-in form (`premium.webEmail`).
 
-use crate::billing_client::{self as bc, ClientInfo, Fail, Plan, Replaced};
+use crate::billing_client::{self as bc, ClientInfo, Fail, Plan, Replaced, StorePlan};
 use crate::db::{lock, Engine, Shared};
 use crate::events;
 use crate::rpc::{parse, RpcError};
@@ -43,6 +43,7 @@ use std::borrow::Cow;
 use std::sync::{Mutex, RwLock};
 
 const INSTALL_ID: &str = "premium.installId";
+const PURCHASE_ID: &str = "premium.purchaseId";
 const CUSTOMER: &str = "premium.customer";
 const RECEIPT: &str = "premium.receipt";
 /// `{email, since, refs: [[ref, atMs]]}`: this phone's live sign-in requests (no secret).
@@ -82,11 +83,14 @@ struct Cached {
     /// signed in here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     web: Option<Plan>,
+    /// The store subscription Premium stands on, while a store is the source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    store: Option<StorePlan>,
 }
 
 impl Cached {
     fn not_entitled(checked_ms: i64) -> Cached {
-        Cached { entitled: false, source: None, expires_ms: 0, checked_ms, web: None }
+        Cached { entitled: false, source: None, expires_ms: 0, checked_ms, web: None, store: None }
     }
 
     fn store_source(&self) -> Option<&'static str> {
@@ -172,7 +176,8 @@ pub(crate) fn active(shared: &Shared) -> bool {
 
 /// `{premium, source, expiresMs}`; `source` and `expiresMs` are null unless `premium`. Plus
 /// `web: {email, status, interval, cancelAtPeriodEnd, currentPeriodEnd}` while a website account
-/// is signed in here (left out otherwise).
+/// is signed in here (left out otherwise), and `store: {productId, trial, autoRenew}` while Premium
+/// stands on a store subscription.
 fn status_json(shared: &Shared) -> Value {
     let on = active(shared);
     let st = lock(&shared.premium.state);
@@ -183,6 +188,9 @@ fn status_json(shared: &Shared) -> Value {
     };
     if let Some(plan) = &st.cached.web {
         out["web"] = serde_json::to_value(plan).unwrap_or(Value::Null);
+    }
+    if let Some(plan) = st.cached.store.as_ref().filter(|_| on) {
+        out["store"] = serde_json::to_value(plan).unwrap_or(Value::Null);
     }
     out
 }
@@ -373,7 +381,7 @@ fn stored_receipt(shared: &Shared) -> Result<Option<Receipt>, RpcError> {
 
 /// One source's answer.
 enum Check {
-    Entitled { source: &'static str, expires_ms: i64 },
+    Entitled { source: &'static str, expires_ms: i64, store: Option<StorePlan> },
     /// A definite no.
     Not { source: &'static str },
     /// Web: Premium, but this install lost its place to another device.
@@ -398,7 +406,7 @@ fn check_store(receipt: &Receipt, install: &str, now: i64, restore: bool, app_tr
         Ok(a) => {
             let expires_ms = device_expiry(a.expires_ms, a.server_ms, now);
             if a.entitled && expires_ms > now {
-                Check::Entitled { source, expires_ms }
+                Check::Entitled { source, expires_ms, store: a.plan }
             } else {
                 Check::Not { source }
             }
@@ -432,7 +440,7 @@ fn check_web(shared: &Shared, customer: &str, install: &str, info: Option<&Clien
     let check = if w.granted {
         // Web entitlement is the server's `clientAccessGranted` only, until `currentPeriodEnd`.
         match w.period_end_ms.map(|e| device_expiry(e, w.server_ms, now)) {
-            Some(expires_ms) if expires_ms > now => Check::Entitled { source: WEB, expires_ms },
+            Some(expires_ms) if expires_ms > now => Check::Entitled { source: WEB, expires_ms, store: None },
             _ => Check::Not { source: WEB },
         }
     } else if w.premium_access {
@@ -452,15 +460,15 @@ fn settle(shared: &Shared, checks: &[Check], now: i64, web: Option<Option<Plan>>
     let best = checks
         .iter()
         .filter_map(|c| match c {
-            Check::Entitled { source, expires_ms } => Some((*source, *expires_ms)),
+            Check::Entitled { source, expires_ms, store } => Some((*source, *expires_ms, store.clone())),
             _ => None,
         })
-        .max_by_key(|(_, e)| *e);
+        .max_by_key(|(_, e, _)| *e);
     let current = cached(shared);
     let web = web.unwrap_or_else(|| current.web.clone());
     let answered = checks.iter().any(|c| !matches!(c, Check::Failed(_)));
-    if let Some((source, expires_ms)) = best {
-        record(shared, Cached { entitled: true, source: Some(source.into()), expires_ms, checked_ms: now, web }, Some(now))?;
+    if let Some((source, expires_ms, store)) = best {
+        record(shared, Cached { entitled: true, source: Some(source.into()), expires_ms, checked_ms: now, web, store }, Some(now))?;
         return Ok(());
     }
     let said_no = |s: &str| {
@@ -652,7 +660,7 @@ pub(crate) fn verify(engine: &Engine, params: Value) -> Result<Value, RpcError> 
     // A store answer speaks for the store: a web entitlement stays (and the later expiry wins).
     let mut checks = vec![check];
     if current.source.as_deref() == Some(WEB) && entitled_now(shared, now) {
-        checks.push(Check::Entitled { source: WEB, expires_ms: current.expires_ms });
+        checks.push(Check::Entitled { source: WEB, expires_ms: current.expires_ms, store: None });
     }
     settle(shared, &checks, now, None)?;
     // The verdict on this receipt, whatever else keeps Premium on.
@@ -682,12 +690,39 @@ pub fn apple_account_token(install_id: &str) -> String {
     format!("{}-{}-{}-{}-{}", &x[..8], &x[8..12], &x[12..16], &x[16..20], &x[20..])
 }
 
-/// `mobile.premium.installId {}` -> `{installId, appAccountToken}`: for the native purchase code
-/// (StoreKit buys with `appAccountToken`, Play hashes the id into `obfuscatedAccountId`). The one
-/// reply that carries the id.
+/// `mobile.premium.installId {}` -> `{installId, appAccountToken}`: what purchases made before
+/// purchase ids carry a hash of (`appAccountToken`; Play hashes the id itself), so the native code
+/// knows its own. The one reply that carries the id.
 pub(crate) fn install(engine: &Engine, _params: Value) -> Result<Value, RpcError> {
     let id = install_id(engine.shared())?;
     Ok(json!({ "appAccountToken": apple_account_token(&id), "installId": id }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PurchaseIdParams {
+    #[serde(default)]
+    make: bool,
+}
+
+/// `mobile.premium.purchaseId {make?}` -> `{purchaseId}`: the UUID a purchase carries (StoreKit's
+/// `appAccountToken`, Play's `obfuscatedAccountId`), made by the billing server for this install's
+/// anonymous account and kept. Without `make` it answers what is kept, null for none, and never
+/// calls: only a tap on Buy makes an account. `NETWORK`, `RATE_LIMITED`: no purchase is started,
+/// for the server could not take it either.
+pub(crate) fn purchase_id(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: PurchaseIdParams = parse(params)?;
+    let shared = engine.shared();
+    let known = secret_get(shared, PURCHASE_ID)?.filter(|s| !s.is_empty());
+    let id = match known {
+        None if p.make => {
+            let id = bc::purchase_id(&install_id(shared)?).map_err(fail)?;
+            secret_set(shared, PURCHASE_ID, &id)?;
+            Some(id)
+        }
+        known => known,
+    };
+    Ok(json!({ "purchaseId": id }))
 }
 
 #[derive(Deserialize)]
@@ -907,7 +942,7 @@ fn check_customer(shared: &Shared, customer: &str, info: ClientInfo, keep_replac
     let current = cached(shared);
     if let Some(source) = current.store_source().filter(|_| entitled_now(shared, now)) {
         // A sign-in speaks for the web: a store entitlement stays.
-        checks.push(Check::Entitled { source, expires_ms: current.expires_ms });
+        checks.push(Check::Entitled { source, expires_ms: current.expires_ms, store: current.store.clone() });
     }
     settle(shared, &checks, now, web)?;
     if lost_place {
@@ -1088,7 +1123,7 @@ pub(crate) fn set_active_for_test(shared: &Shared, on: bool) {
     let now = now(shared);
     let mut st = lock(&shared.premium.state);
     st.cached = if on {
-        Cached { entitled: true, source: Some(APPLE.into()), expires_ms: now + 86_400_000, checked_ms: now, web: None }
+        Cached { entitled: true, source: Some(APPLE.into()), expires_ms: now + 86_400_000, checked_ms: now, web: None, store: None }
     } else {
         Cached::not_entitled(now)
     };
@@ -1118,7 +1153,7 @@ mod tests {
 
     #[test]
     fn the_clock_guard_allows_five_minutes_of_drift() {
-        let st = State { cached: Cached { entitled: true, source: Some(APPLE.into()), expires_ms: 10_000_000, checked_ms: 1, web: None }, high_water_ms: 5_000_000, persisted_high_ms: 0 };
+        let st = State { cached: Cached { entitled: true, source: Some(APPLE.into()), expires_ms: 10_000_000, checked_ms: 1, web: None, store: None }, high_water_ms: 5_000_000, persisted_high_ms: 0 };
         assert!(entitled_at(&st, 5_000_000 - DRIFT_MS));
         assert!(!entitled_at(&st, 5_000_000 - DRIFT_MS - 1));
         assert!(!entitled_at(&st, 10_000_000));

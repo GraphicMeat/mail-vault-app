@@ -110,8 +110,8 @@ enum MvStore {
     }
   }
 
-  /// This install's `appAccountToken` from the engine (a one-way hash of the install id, made on
-  /// first use), cached for the process.
+  /// The `appAccountToken` of this install's purchases from the engine (the UUID the billing server
+  /// made for its anonymous account), cached for the process. nil when the server cannot be reached.
   static func appAccountToken() async -> String? {
     lock.lock()
     let cached = accountToken
@@ -205,6 +205,8 @@ enum MvStore {
         guard let sub = product.subscription else { continue }
         var item: [String: Any] = [
           "id": product.id, "title": product.displayName, "price": product.displayPrice,
+          "priceMicros": NSDecimalNumber(decimal: product.price * 1_000_000).int64Value,
+          "currency": product.priceFormatStyle.currencyCode,
           "period": isoPeriod(sub.subscriptionPeriod),
         ]
         if let offer = sub.introductoryOffer {
@@ -242,7 +244,8 @@ enum MvStore {
       return
     }
     guard let raw = await appAccountToken(), let token = UUID(uuidString: raw) else {
-      invoke.reject("no install id", code: "INTERNAL")
+      // The server could not take the purchase either: nothing is charged.
+      invoke.reject("the billing server did not answer", code: "NETWORK")
       return
     }
     do {

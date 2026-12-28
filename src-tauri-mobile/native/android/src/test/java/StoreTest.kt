@@ -19,6 +19,17 @@ class StoreTest {
     }
 
     @Test
+    fun a_purchase_is_own_by_its_purchase_id_or_the_older_hash() {
+        val install = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+        val id = "0b7a3f7e-51c4-4d0e-9a43-6a9e6f0f1d22"
+        assertTrue(Store.isOwn(id, install, id))
+        assertTrue(Store.isOwn(Store.obfuscatedId(install), install, ""))
+        assertFalse(Store.isOwn("", install, ""))
+        assertFalse(Store.isOwn(null, install, id))
+        assertFalse(Store.isOwn("another", install, id))
+    }
+
+    @Test
     fun the_two_product_ids() {
         assertEquals(listOf("com.mailvault.app.premium.monthly", "com.mailvault.app.premium.yearly"), Store.PRODUCT_IDS)
     }

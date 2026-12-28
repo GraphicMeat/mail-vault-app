@@ -29,7 +29,7 @@
           "codeOffers" : [
 
           ],
-          "displayPrice" : "5.99",
+          "displayPrice" : "6.99",
           "familyShareable" : false,
           "groupNumber" : 2,
           "internalID" : "6739571001",
@@ -54,11 +54,16 @@
           "codeOffers" : [
 
           ],
-          "displayPrice" : "39.99",
+          "displayPrice" : "49.99",
           "familyShareable" : false,
           "groupNumber" : 1,
           "internalID" : "6739571002",
-          "introductoryOffer" : null,
+          "introductoryOffer" : {
+            "internalID" : "6739571003",
+            "numberOfPeriods" : 1,
+            "paymentMode" : "free",
+            "subscriptionPeriod" : "P2W"
+          },
           "localizations" : [
             {
               "description" : "Scheduled send, follow-up reminders and tracker blocking.",

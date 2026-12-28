@@ -35,11 +35,26 @@ pub(crate) enum Fail {
     InstallLimit,
 }
 
-/// A store's answer: `{entitled, source, expiresMs}`.
+/// The store subscription as Billing shows it. Kept in the Premium cache and answered by
+/// `mobile.premium.status` as `store`; no id of the purchase in it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct StorePlan {
+    pub product_id: String,
+    /// On its free trial.
+    #[serde(default)]
+    pub trial: bool,
+    /// Set to renew; `None`: the store has not said.
+    #[serde(default)]
+    pub auto_renew: Option<bool>,
+}
+
+/// A store's answer: `{entitled, source, expiresMs, productId, trial, autoRenew}`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StoreAnswer {
     pub entitled: bool,
     pub expires_ms: i64,
+    pub plan: Option<StorePlan>,
     /// The server's clock when it answered (`Date`), for the clock guard.
     pub server_ms: Option<i64>,
 }
@@ -177,6 +192,12 @@ struct StoreBody {
     entitled: bool,
     #[serde(default)]
     expires_ms: Option<f64>,
+    #[serde(default)]
+    product_id: Option<String>,
+    #[serde(default)]
+    trial: Option<bool>,
+    #[serde(default)]
+    auto_renew: Option<bool>,
 }
 
 fn store_answer(r: Reply) -> Result<StoreAnswer, Fail> {
@@ -185,7 +206,20 @@ fn store_answer(r: Reply) -> Result<StoreAnswer, Fail> {
     }
     classify(&r)?;
     let b: StoreBody = serde_json::from_value(r.body).map_err(|_| Fail::Network)?;
-    Ok(StoreAnswer { entitled: b.entitled, expires_ms: b.expires_ms.map(|v| v as i64).unwrap_or(0), server_ms: r.server_ms })
+    let plan = b.product_id.map(|product_id| StorePlan { product_id, trial: b.trial.unwrap_or(false), auto_renew: b.auto_renew });
+    Ok(StoreAnswer { entitled: b.entitled, expires_ms: b.expires_ms.map(|v| v as i64).unwrap_or(0), plan, server_ms: r.server_ms })
+}
+
+/// `POST /api/billing/store/account {installId}` -> `{purchaseId}`: the random UUID of this
+/// install's anonymous account, which its purchases carry. The same one on every ask.
+pub(crate) fn purchase_id(install_id: &str) -> Result<String, Fail> {
+    let url = format!("{}/api/billing/store/account", base());
+    let r = call(|c| c.post(url).json(&json!({ "installId": install_id })))?;
+    classify(&r)?;
+    // StoreKit takes only a UUID.
+    let id = r.body["purchaseId"].as_str().unwrap_or_default();
+    let uuid = id.len() == 36 && id.bytes().enumerate().all(|(i, b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() });
+    if uuid { Ok(id.to_string()) } else { Err(Fail::Network) }
 }
 
 /// `POST /api/billing/store/apple/verify {signedTransaction, installId[, restore: true

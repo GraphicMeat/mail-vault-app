@@ -41,8 +41,8 @@ void mv_set_languages(const char *csv);
 // finish the transaction only when `answered`. Free it with mv_free_string. Blocks: call it off
 // the main thread.
 char *mv_store_verify(const char *json);
-// This install's StoreKit appAccountToken (a one-way hash of the install id), "" when it cannot
-// be had. Free it with mv_free_string. Blocks: call it off the main thread.
+// The StoreKit appAccountToken of this install's purchases (the UUID the billing server made for its
+// anonymous account; asks for one when there is none), "" when the server cannot be reached. Free it with mv_free_string. Blocks: call it off the main thread.
 char *mv_store_account_token(void);
 // Perf-gate builds keep `runner` (the device check's run with no BGTask); others drop it.
 void mv_set_device_check_runner(void (*runner)(void));

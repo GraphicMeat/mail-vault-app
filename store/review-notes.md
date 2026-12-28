@@ -16,7 +16,7 @@ To sign in: Add account, then "Other (IMAP)", type the address and password abov
 
 ## Premium (in-app purchase)
 
-Premium is an optional auto-renewing subscription (monthly or yearly) bought through the App Store or Play Billing. It unlocks three features: scheduled send (compose, Send later), follow-up reminders (a reminder choice in compose) and tracker blocking (a shield in the message viewer). Everything else is free. The paywall opens from Settings > Premium or from any of those three features. The reviewer can buy it with a sandbox/test account, and Restore purchases is on the same screen. The paywall shows the Terms of Use and Privacy Policy links and the renewal terms. Premium is verified by our server from the store's signed receipt; the app stores no card data.
+Premium is an optional auto-renewing subscription (monthly or yearly) bought through the App Store or Play Billing. It unlocks the features listed under "What Premium includes" in Settings > Billing, such as scheduled send (compose, Send later), follow-up reminders (a reminder choice in compose), tracker removal and privacy mode. Everything else is free. The plans are in Settings > Billing, which every Premium button in the app opens. The yearly plan starts with 2 weeks free. The reviewer can buy it with a sandbox/test account, and Restore purchases is on the same screen. The paywall shows the Terms of Use and Privacy Policy links and the renewal terms. Premium is verified by our server from the store's signed receipt; the app stores no card data.
 
 ## Background fetch (why the app asks to run in the background)
 

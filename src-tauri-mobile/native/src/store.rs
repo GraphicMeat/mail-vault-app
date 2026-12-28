@@ -61,8 +61,8 @@ fn intro_offer(v: &Value) -> Option<Value> {
     Some(json!({ "price": text(&v["price"], 40)?, "period": period(&v["period"])?, "paymentMode": mode, "periodCount": count }))
 }
 
-/// The store's products as the page may see them: `{id, title, price, period: "P1M"|"P1Y",
-/// introOffer?: {price, period, paymentMode, periodCount}}`, ours only, monthly first, each once.
+/// The store's products as the page may see them: `{id, title, price, priceMicros?, currency?,
+/// period: "P1M"|"P1Y", introOffer?: {price, period, paymentMode, periodCount}}`, ours only, monthly first, each once.
 /// A product with a field that does not read is left out (the paywall shows what it can).
 pub fn products(raw: &Value) -> Vec<Value> {
     let items = raw.get("products").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -72,6 +72,12 @@ pub fn products(raw: &Value) -> Vec<Value> {
         let Some(period) = p["period"].as_str().filter(|s| matches!(*s, "P1M" | "P1Y")) else { continue };
         let (Some(title), Some(price)) = (text(&p["title"], 120), text(&p["price"], 40)) else { continue };
         let mut item = json!({ "id": id, "title": title, "price": price, "period": period });
+        // For the price of a month in the yearly plan and what it saves, both or neither.
+        let currency = p["currency"].as_str().filter(|c| c.len() == 3 && c.bytes().all(|b| b.is_ascii_uppercase()));
+        if let (Some(micros), Some(currency)) = (p["priceMicros"].as_u64().filter(|m| *m > 0), currency) {
+            item["priceMicros"] = json!(micros);
+            item["currency"] = json!(currency);
+        }
         if let Some(offer) = intro_offer(&p["introOffer"]) {
             item["introOffer"] = offer;
         }
@@ -89,7 +95,8 @@ struct RawVerify {
     code: Option<String>,
 }
 
-/// The engine's status object `{premium, source, expiresMs}`, rebuilt.
+/// The engine's status object `{premium, source, expiresMs}`, rebuilt. Its `store` and `web` plans
+/// reach the page with the engine's own event.
 fn status(v: &Value) -> Option<Value> {
     let premium = v["premium"].as_bool()?;
     let source = v["source"].as_str().filter(|s| matches!(*s, "apple" | "google" | "web"));
@@ -192,9 +199,9 @@ mod tests {
     #[test]
     fn products_keep_ours_in_order_with_safe_fields() {
         let raw = json!({ "products": [
-            { "id": "com.mailvault.app.premium.yearly", "title": "Yearly", "price": "39,99 €", "period": "P1Y",
+            { "id": "com.mailvault.app.premium.yearly", "title": "Yearly", "price": "39,99 €", "priceMicros": 39990000, "currency": "EUR", "period": "P1Y",
               "introOffer": { "price": "0,00 €", "period": "P1W", "paymentMode": "freeTrial", "periodCount": 1 } },
-            { "id": "com.mailvault.app.premium.monthly", "title": "Monthly", "price": "$5.99", "period": "P1M", "extra": "x",
+            { "id": "com.mailvault.app.premium.monthly", "title": "Monthly", "price": "$5.99", "priceMicros": 5990000, "currency": "<b>", "period": "P1M", "extra": "x",
               "introOffer": { "price": "$1", "period": "1 month", "paymentMode": "payAsYouGo", "periodCount": 3 } },
             { "id": "com.evil.premium", "title": "X", "price": "$0", "period": "P1M" },
             { "id": "com.mailvault.app.premium.monthly", "title": "Again", "price": "$1", "period": "P1M" },
@@ -203,7 +210,7 @@ mod tests {
             products(&raw),
             vec![
                 json!({ "id": "com.mailvault.app.premium.monthly", "title": "Monthly", "price": "$5.99", "period": "P1M" }),
-                json!({ "id": "com.mailvault.app.premium.yearly", "title": "Yearly", "price": "39,99 €", "period": "P1Y",
+                json!({ "id": "com.mailvault.app.premium.yearly", "title": "Yearly", "price": "39,99 €", "priceMicros": 39990000, "currency": "EUR", "period": "P1Y",
                         "introOffer": { "price": "0,00 €", "period": "P1W", "paymentMode": "freeTrial", "periodCount": 1 } }),
             ]
         );

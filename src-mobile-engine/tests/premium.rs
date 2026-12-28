@@ -15,6 +15,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
 const APPLE: &str = "/api/billing/store/apple/verify";
 const GOOGLE: &str = "/api/billing/store/google/verify";
+const ACCOUNT: &str = "/api/billing/store/account";
 const STATUS: &str = "/api/billing/subscription-status";
 const SIGNIN_START: &str = "/api/billing/signin/start";
 const SIGNIN_VERIFY: &str = "/api/billing/signin/verify";
@@ -380,6 +381,53 @@ fn entitled_until_expiry_then_not_without_network() {
     assert_eq!(body, json!({ "purchaseToken": PLAY_TOKEN, "productId": "com.mailvault.app.premium.monthly", "installId": install }));
     let events = fx.premium_events();
     assert!(events.contains(&json!({ "premium": true, "source": "google", "expiresMs": now + 2 * HOUR })), "{events:?}");
+}
+
+#[test]
+fn the_store_plan_is_answered_while_premium_stands_on_it() {
+    let (_g, mut fx) = setup();
+    let now = now_ms();
+    let expires = now + HOUR;
+    let yearly = "com.mailvault.app.premium.yearly";
+    let answer = |trial: bool, renews: Value| Answer::Json(200, json!({ "entitled": true, "source": "apple", "expiresMs": expires, "productId": yearly, "trial": trial, "autoRenew": renews }));
+    stub().route(APPLE, answer(true, Value::Null));
+    let reply = fx.verify_apple().unwrap();
+    assert_eq!(reply["store"], json!({ "productId": yearly, "trial": true, "autoRenew": null }), "the store has not said whether it renews");
+
+    // The trial was cancelled in the App Store: the next check says so, and the page hears it.
+    stub().route(APPLE, answer(true, json!(false)));
+    fx.rpc("mobile.premium.refresh", json!({ "force": true }));
+    assert_eq!(fx.status()["store"]["autoRenew"], json!(false));
+    assert_eq!(fx.premium_events().last().unwrap()["store"]["autoRenew"], json!(false));
+    fx.reopen();
+    assert_eq!(fx.status()["store"], json!({ "productId": yearly, "trial": true, "autoRenew": false }), "kept in the cache");
+
+    fx.clock(expires + 1);
+    assert_eq!(fx.status(), json!({ "premium": false, "source": null, "expiresMs": null }), "an ended plan is not shown");
+}
+
+#[test]
+fn the_purchase_id_comes_from_the_server_once() {
+    let (_g, mut fx) = setup();
+    let id = "0b7a3f7e-51c4-4d0e-9a43-6a9e6f0f1d22";
+    assert_eq!(fx.rpc("mobile.premium.purchaseId", json!({})), json!({ "purchaseId": null }));
+    assert!(stub().requests(ACCOUNT).is_empty(), "no account before a purchase");
+
+    stub().route(ACCOUNT, Answer::Drop);
+    assert_eq!(fx.err("mobile.premium.purchaseId", json!({ "make": true })).code(), "NETWORK");
+    stub().route(ACCOUNT, Answer::Json(200, json!({ "purchaseId": "not a uuid" })));
+    assert_eq!(fx.err("mobile.premium.purchaseId", json!({ "make": true })).code(), "NETWORK");
+
+    stub().route(ACCOUNT, Answer::Json(200, json!({ "purchaseId": id })));
+    assert_eq!(fx.rpc("mobile.premium.purchaseId", json!({ "make": true })), json!({ "purchaseId": id }));
+    let sent: Value = serde_json::from_str(&stub().requests(ACCOUNT).last().unwrap().body).unwrap();
+    assert_eq!(sent, json!({ "installId": fx.secret("premium.installId").unwrap() }), "the install id and nothing else");
+
+    let asked = stub().requests(ACCOUNT).len();
+    fx.reopen();
+    assert_eq!(fx.rpc("mobile.premium.purchaseId", json!({ "make": true })), json!({ "purchaseId": id }));
+    assert_eq!(fx.rpc("mobile.premium.purchaseId", json!({})), json!({ "purchaseId": id }));
+    assert_eq!(stub().requests(ACCOUNT).len(), asked, "kept: the server is asked once");
 }
 
 #[test]

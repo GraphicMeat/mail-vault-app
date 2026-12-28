@@ -57,4 +57,4 @@ Deliberately deferred or unresolved boundary issues, not a bug tracker; keep thi
   - Engine residue the parity matrix still measures and D did not fix: the collapsed-border painter (*Vendored engine*), and the geometry classes left from plan B (code font x offset, postmark tables, cell edges about 3px, width-dependent hybrid and responsive layouts).
   - `tests/e2e/connected-blitz-reader.test.js` is red on main, before this work (tile 0 never shows the fixture colours); it is not a D regression.
   - Image double-click (opening a picture in the viewer, `attachImageDoubleClick`) is not available on any Blitz surface. A double-click inside a chat bubble's Blitz body is ignored, so it does not open the full view.
-- **The phone app cannot sell Premium yet.** The native store code, the `mobile_store_*` commands and `mobile.premium.verify` work, but no page calls them: the shared Billing page only signs in to a website subscription. The screen that did went with the old phone UI.
+- **The Android app has not sold Premium for real yet.** Billing sells on both phones, but the two subscriptions exist only in App Store Connect, not in the Play Console.

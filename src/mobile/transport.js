@@ -193,8 +193,8 @@ function storeVerdict(item) {
 }
 
 /**
- * Both subscriptions as the store offers them: `[{ id, title, price, period: 'P1M'|'P1Y',
- * introOffer? }]`, `price` the store's own localized string (never a hard-coded price). Monthly
+ * Both subscriptions as the store offers them: `[{ id, title, price, priceMicros?, currency?,
+ * period: 'P1M'|'P1Y', introOffer? }]`, `price` the store's own localized string (never a hard-coded price). Monthly
  * first; one the store does not offer is missing.
  */
 export async function storeProducts() {
@@ -207,6 +207,7 @@ export async function storeProducts() {
   }
   return (Array.isArray(reply) ? reply : []).map((p) => {
     const item = { id: p.id, title: p.title, price: p.price, period: p.period };
+    if (p.priceMicros && p.currency) Object.assign(item, { priceMicros: p.priceMicros, currency: p.currency });
     if (p.introOffer) {
       const o = p.introOffer;
       item.introOffer = { price: o.price, period: o.period, paymentMode: o.paymentMode, periodCount: o.periodCount };

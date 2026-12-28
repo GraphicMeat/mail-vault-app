@@ -10,10 +10,11 @@
 //!   says whether it may finish it ([`store::answered`]). A purchase, a renewal, a purchase the
 //!   app was killed before verifying, and a Restore all take this path, so the rule lives in one
 //!   place.
-//! - [`install_id_json`] (Android `Store.nativeInstallId`): the engine's install id, for Play's
-//!   obfuscated account id and for telling this install's own purchases from others on the same
-//!   Play account. [`account_token_json`] (iOS `mv_store_account_token`): StoreKit's
-//!   `appAccountToken`, a one-way hash of the install id (a receipt must not give the id away).
+//! - [`purchase_id`] (iOS `mv_store_account_token`, Android `Store.nativePurchaseId`): the UUID the
+//!   billing server made for this install's anonymous account; a purchase carries it as StoreKit's
+//!   `appAccountToken` or Play's obfuscated account id. [`install_id_json`] (Android
+//!   `Store.nativeInstallId`): older Play purchases carry a hash of it, so Android can still tell
+//!   this install's own purchases from others on the same Play account.
 //!
 //! The receipt, the AppTransaction and the install id pass through here and are never logged.
 
@@ -101,12 +102,11 @@ pub(crate) fn verify_json(input: &str) -> String {
     verify_reply(result).to_string()
 }
 
-/// One field of the engine's `mobile.premium.installId` reply, `""` when it cannot be had (the
-/// native side then waits for the next launch).
-fn install_field(key: &str) -> String {
+/// One text field of an engine reply, `""` when it cannot be had.
+fn engine_field(method: &str, params: Value, key: &str) -> String {
     background::wait_engine(ENGINE_WAIT)
         .ok()
-        .and_then(|engine| engine.rpc("mobile.premium.installId", json!({})).ok())
+        .and_then(|engine| engine.rpc(method, params).ok())
         .and_then(|v| v[key].as_str().map(str::to_string))
         .unwrap_or_default()
 }
@@ -114,13 +114,14 @@ fn install_field(key: &str) -> String {
 /// The engine's install id (Android).
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub(crate) fn install_id_json() -> String {
-    install_field("installId")
+    engine_field("mobile.premium.installId", json!({}), "installId")
 }
 
-/// StoreKit's `appAccountToken` for this install (iOS).
-#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
-pub(crate) fn account_token_json() -> String {
-    install_field("appAccountToken")
+/// The UUID this install's purchases carry. `make` (a tap on Buy) asks the billing server for one
+/// when there is none yet; without it, `""` then, and no call.
+#[cfg_attr(not(any(target_os = "ios", target_os = "android")), allow(dead_code))]
+pub(crate) fn purchase_id(make: bool) -> String {
+    engine_field("mobile.premium.purchaseId", json!({ "make": make }), "purchaseId")
 }
 
 fn native(app: &tauri::AppHandle) -> Result<tauri::State<'_, MvNative<tauri::Wry>>, NativeError> {
@@ -205,12 +206,13 @@ pub unsafe extern "C" fn mv_store_verify(json: *const std::ffi::c_char) -> *mut 
     background::c_string(background::guarded(fallback, || verify_json(&text)))
 }
 
-/// iOS (Store.swift): this install's StoreKit `appAccountToken`, `""` when it cannot be had;
-/// freed with `mv_free_string`. Blocks: call it off the main thread.
+/// iOS (Store.swift), on a tap on Buy: the `appAccountToken` of this install's purchases, `""` when
+/// the billing server cannot be reached for one; freed with `mv_free_string`. Blocks: call it off
+/// the main thread.
 #[cfg(target_os = "ios")]
 #[no_mangle]
 pub extern "C" fn mv_store_account_token() -> *mut std::ffi::c_char {
-    background::c_string(background::guarded(String::new(), account_token_json))
+    background::c_string(background::guarded(String::new(), || purchase_id(true)))
 }
 
 /// Android (`Store.nativeVerify`): as `mv_store_verify`.
@@ -235,6 +237,15 @@ pub extern "system" fn Java_com_mailvault_mvnative_Store_nativeVerify(
 #[no_mangle]
 pub extern "system" fn Java_com_mailvault_mvnative_Store_nativeInstallId(env: jni::JNIEnv, _class: jni::objects::JObject) -> jni::sys::jstring {
     let out = background::guarded(String::new(), install_id_json);
+    env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+/// Android (`Store.nativePurchaseId`): the obfuscated account id of this install's purchases, `""`
+/// when there is none. `make`: ask the billing server for one.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_com_mailvault_mvnative_Store_nativePurchaseId(env: jni::JNIEnv, _class: jni::objects::JObject, make: jni::sys::jboolean) -> jni::sys::jstring {
+    let out = background::guarded(String::new(), || purchase_id(make != 0));
     env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 

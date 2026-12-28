@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- New: buy MailVault Premium on the iPhone with an in-app subscription, yearly with 14 days free, or monthly. Settings > Billing shows the store's prices, restores a purchase on a new phone, and opens the store to change or cancel it. We never learn who bought: the purchase carries a random number and no name or address.
+- Changed: on the phone, Settings > Billing lists only the Premium features the phone has, and no longer the website's prices.
+- Fixed: a free trial that you cancelled now shows the day Premium ends. It used to say that billing begins after it.
 - Fixed: the backup screen shows both bars, your vault and your backup folder, without waiting for the next backup. It counts by itself after an update, or after you choose a new backup folder.
 - Changed: "Verify backup coverage" is now "Compare with the server". It says how many of the server's emails are in your vault and in your backup folder, never more than all of them, and how many more are kept that the server no longer has. It used to show numbers such as 108%.
 - Fixed: the check compares email by email, so mail you keep after deleting it on the server no longer hides an email that is missing. A folder with more than 100,000 emails is only counted, and the check says so.

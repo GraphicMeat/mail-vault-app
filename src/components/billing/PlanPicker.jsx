@@ -43,10 +43,10 @@ export function PlanPicker({ plans, selectedId, onSelect, name = 'plan', label }
             <span className="flex-1 min-w-0">
               <span className="block text-sm font-semibold text-mail-text">{yearly ? t('settings.billing.yearly') : t('settings.billing.monthly')}</span>
               <span className="block text-xs text-mail-text-muted">
-                {yearly
+                {yearly && plan.monthlyEquivalent
                   ? (trial
                     ? t('settings.billing.daysFreeThenMonth', { yearlyPlan: plan.trialDays, yearlyPlan2: plan.monthlyEquivalent })
-                    : `~${plan.monthlyEquivalent}/month`)
+                    : `~${t('lifecycle.freeNudge.offer.perMonth', { price: plan.monthlyEquivalent })}`)
                   : t('settings.billing.cancelAnytime')}
               </span>
             </span>
@@ -57,7 +57,7 @@ export function PlanPicker({ plans, selectedId, onSelect, name = 'plan', label }
             )}
             <span className="text-base font-bold text-mail-text whitespace-nowrap">
               {plan.formattedAmount}
-              <span className="text-xs font-normal text-mail-text-muted">{yearly ? '/yr' : '/mo'}</span>
+              <span className="text-xs font-normal text-mail-text-muted">{yearly ? t('settings.billing.perYearShort') : t('settings.billing.perMonthShort')}</span>
             </span>
           </label>
         );
