@@ -76,7 +76,7 @@ function Lane({ testId, title, where, done, total, note, tone }) {
 }
 
 /** The two places. `vaultCount` stands in until a run has counted. */
-export function BackupLanes({ coverage, vaultCount, live, folderPath, onChooseFolder }) {
+export function BackupLanes({ safe, coverage, vaultCount, live, folderPath, onChooseFolder }) {
   const t = useT();
   const plural = (key, count) => t(`settings.backup.status.${key}`, { count, n: formatCount(count) });
   const inVault = coverage?.vault ?? vaultCount;
@@ -86,19 +86,20 @@ export function BackupLanes({ coverage, vaultCount, live, folderPath, onChooseFo
   const left = complete ? coverage.emails - coverage.vault : 0;
   const missing = lacking(coverage);
   const uncounted = coverage && !complete ? t(`settings.backup.status.${live ? 'counting' : 'partial'}`) : null;
-  const all = t('settings.backup.status.all');
+  // Counts can outlive a failed run. Reserve success cues for the account verdict.
+  const all = safe && t('settings.backup.status.all');
   return (
     <div className="space-y-4">
       <Lane testId="backup-lane-vault" title={t('settings.backup.status.vault')} where={t('settings.backup.status.vaultWhere')}
         done={inVault} total={total}
         note={uncounted || (complete && (left > 0 ? plural('left', left) : all))}
-        tone={complete && left === 0 ? 'success' : null} />
+        tone={safe ? 'success' : null} />
       {coverage?.copied != null ? (
         <Lane testId="backup-lane-folder" title={t('settings.backup.status.folder')} where={folderPath && <Private>{folderPath}</Private>}
           done={coverage.copied} total={total}
           note={[left > 0 && plural('follow', left), missing > 0 && plural('lacks', missing)].filter(Boolean).join(' ')
             || uncounted || (complete && all)}
-          tone={missing > 0 ? 'warning' : complete && left === 0 ? 'success' : null} />
+          tone={missing > 0 ? 'warning' : safe ? 'success' : null} />
       ) : (
         <div data-testid="backup-lane-folder" className="flex flex-wrap items-center justify-between gap-2 text-xs text-mail-text-muted">
           <span>{t(folderPath ? 'settings.backup.status.folderNext' : 'settings.backup.status.noFolder')}</span>

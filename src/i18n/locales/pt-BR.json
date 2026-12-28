@@ -5805,7 +5805,7 @@
   "settings.backup.status.waitingOthers_other": "{{count}} outras contas vêm em seguida, uma de cada vez.",
   "settings.backup.status.stop": "Parar backup",
   "settings.backup.status.now": "Fazendo backup agora",
-  "settings.backup.status.waiting": "Aguardando a vez",
+  "settings.backup.status.waiting": "Fila de contas · {{position}} de {{total}}",
   "settings.backup.status.waitingAfter": "Começa depois de {{email}}",
   "settings.backup.status.safe": "Tudo está no backup",
   "settings.backup.status.missing_one": "Falta {{n}} e-mail na sua pasta de backup",

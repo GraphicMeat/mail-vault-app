@@ -5805,7 +5805,7 @@
   "settings.backup.status.waitingOthers_other": "{{count}} other accounts follow, one after another.",
   "settings.backup.status.stop": "Stop backup",
   "settings.backup.status.now": "Backing up now",
-  "settings.backup.status.waiting": "Waiting for its turn",
+  "settings.backup.status.waiting": "Account queue · {{position}} of {{total}}",
   "settings.backup.status.waitingAfter": "Starts after {{email}}",
   "settings.backup.status.safe": "Everything is backed up",
   "settings.backup.status.missing_one": "{{n}} email is missing from your backup folder",

@@ -107,11 +107,13 @@ function BackupIndicator({ onOpenBackup }) {
   const pa = usePrivateAttr();
   const activeBackup = useBackupStore(s => s.activeBackup);
   const email = useBackupEmail(activeBackup);
+  const waiting = useBackupStore(s => s.queue.length);
   if (!activeBackup || !activeBackup.active) return null;
 
   const isDone = activeBackup.done;
+  const done = activeBackup.doneFolders ?? activeBackup.completedFolders ?? 0;
   const percent = activeBackup.totalFolders > 0
-    ? Math.round(((activeBackup.doneFolders ?? activeBackup.completedFolders) / activeBackup.totalFolders) * 100)
+    ? Math.floor((done / activeBackup.totalFolders) * 100)
     : 0;
 
   return (
@@ -129,8 +131,12 @@ function BackupIndicator({ onOpenBackup }) {
       <div className="flex-1 min-w-0">
         <div className="truncate">
           {isDone ? t('sidebar.backupComplete') : t('sidebar.backingUp', { activeBackup: pa(email, 'email') })}
-          {!isDone && activeBackup.queueLength > 0 && <span className="text-mail-text-muted"> +{activeBackup.queueLength}</span>}
         </div>
+        {!isDone && waiting > 0 && (
+          <div className="text-mail-text-muted text-left">
+            {t('settings.backup.status.waitingOthers', { count: waiting })}
+          </div>
+        )}
         {!isDone && activeBackup.totalFolders > 0 && (
           <div className="h-0.5 rounded-full bg-mail-border mt-1 overflow-hidden">
             <div className="h-0.5 rounded-full bg-mail-accent transition-all" style={{ width: `${percent}%` }} />

@@ -5805,7 +5805,7 @@
   "settings.backup.status.waitingOthers_other": "다른 계정 {{count}}개가 차례로 이어집니다.",
   "settings.backup.status.stop": "백업 중지",
   "settings.backup.status.now": "지금 백업 중",
-  "settings.backup.status.waiting": "차례를 기다리는 중",
+  "settings.backup.status.waiting": "계정 대기 순서 · 총 {{total}}개 중 {{position}}번째",
   "settings.backup.status.waitingAfter": "{{email}} 다음에 시작됩니다",
   "settings.backup.status.safe": "모두 백업되었습니다",
   "settings.backup.status.missing_one": "백업 폴더에 이메일 {{n}}개가 없습니다",

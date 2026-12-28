@@ -5805,7 +5805,7 @@
   "settings.backup.status.waitingOthers_other": "{{count}} weitere Konten folgen nacheinander.",
   "settings.backup.status.stop": "Sicherung stoppen",
   "settings.backup.status.now": "Wird gerade gesichert",
-  "settings.backup.status.waiting": "Wartet, bis es an der Reihe ist",
+  "settings.backup.status.waiting": "Kontowarteschlange · {{position}} von {{total}}",
   "settings.backup.status.waitingAfter": "Startet nach {{email}}",
   "settings.backup.status.safe": "Alles ist gesichert",
   "settings.backup.status.missing_one": "{{n}} E-Mail fehlt in deinem Sicherungsordner",
