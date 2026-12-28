@@ -86,6 +86,20 @@ export function register({ test, mock }) {
       await tid('undo-toast').waitFor({ state: 'hidden' });
       for (let i = 0; i < 30 && (await folders()).some((row) => row[1] === 'Trash'); i++) await wait(100);
       assert.deepEqual(await folders(), before);
+      // With nothing ticked, Delete is for the whole thread in this folder.
+      await tid('thread-email-header').first().waitFor();
+      await p.keyboard.press('Delete');
+      assert.match(await sheet.innerText(), /2 in Inbox[^]*Unchanged.*1 in Sent/);
+      await p.keyboard.press('Escape');
+      await sheet.waitFor({ state: 'hidden' });
+      await tid('selection-action-bar').waitFor({ state: 'hidden' });
+      await p.keyboard.press('Delete');
+      await done();
+      await tid('undo-toast').filter({ hasText: 'Moved 2 messages to Trash' }).waitFor();
+      assert.deepEqual(
+        (await folders()).filter((r) => r[1] !== 'Trash'),
+        [[204, 'Sent']],
+      );
     },
   );
   test(

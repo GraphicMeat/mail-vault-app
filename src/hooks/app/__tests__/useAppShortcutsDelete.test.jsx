@@ -138,6 +138,12 @@ describe('delete shortcut and the mounted surface', () => {
     press('Delete');
     expect(deleteEmailFromServer).toHaveBeenCalledWith('a:INBOX:3');
   });
+
+  it('in the chat view, a mail left open in the hidden reader is not deleted', () => {
+    useSettingsStore.setState({ viewStyle: 'chat' });
+    try { press('Delete'); } finally { useSettingsStore.setState({ viewStyle: 'list' }); }
+    expect(deleteEmailFromServer).not.toHaveBeenCalled();
+  });
 });
 
 // A thread's open message has an id and no copy in the reader: no single-message

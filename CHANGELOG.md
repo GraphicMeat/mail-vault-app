@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: the Delete key now deletes an open thread. It asks about all the thread's messages in the folder, as the row's Delete does. It used to open an empty selection, where pressing Delete again did nothing. In the chat view, Delete no longer deletes an email left open in the list view.
 - Fixed: on the phone, a Focus session now also holds new mail notifications while the app is closed. They come once the session ends.
 - Fixed: Recent now keeps a search that ran while you typed. It used to keep only searches you started with Enter or the Search button.
 - Fixed: on a large mailbox, the search field often suggested nothing while you typed. It now waits until it can look in your saved mail. On the phone, suggestions also stayed away after you had opened Filters, Tags or Recent.

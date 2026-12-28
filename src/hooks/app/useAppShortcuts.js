@@ -96,6 +96,8 @@ export function useAppShortcuts({ setComposeState, composeState, insightsOpen, n
           .catch(err => useMailStore.setState({ error: t('list.deleteFailed', { err: err?.message || err }) }));
         return;
       }
+      // The chat view draws no reader: a mail still open behind it is out of sight.
+      if (useSettingsStore.getState().viewStyle === 'chat') return;
       // deleteEmailFromServer resolves a composite key itself; in a list that
       // spans mailboxes selectedEmailId IS that key, and a key it cannot place
       // is refused rather than aimed at the active folder. Report the refusal —
