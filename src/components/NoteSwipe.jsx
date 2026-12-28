@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { animate, motion, useMotionTemplate, useMotionValue, useReducedMotion } from 'framer-motion';
+import { animate, motion, useMotionTemplate, useMotionValue, useReducedMotion } from 'motion/react';
 import { useT } from '../i18n/index.js';
 import { useSettingsStore } from '../stores/settingsStore';
 import { swipeSnap } from '../utils/swipeGesture';
@@ -51,7 +51,7 @@ export function NoteSwipe({ onRemove, onRead, onClick, className = '', style, ch
   });
 
   const button = (action, side) => action && (
-    <button type="button" tabIndex={-1} data-testid={`note-swipe-${side}`} data-action={action.name} className="ios-delete"
+    <button type="button" tabIndex={-1} aria-hidden={!open} data-testid={`note-swipe-${side}`} data-action={action.name} className="ios-delete"
       style={{ background: `var(--swipe-${action.name})`, ...(side === 'left'
         ? { width: 'calc(-1 * var(--x))' }
         : { left: 'auto', right: '100%', width: 'var(--x)', justifyContent: 'flex-end' }) }}

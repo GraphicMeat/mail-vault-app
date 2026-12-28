@@ -3854,7 +3854,7 @@ describe('daily tips sit in the inbox list among the mail', () => {
     }
   });
 
-  it('a swipe over the tip moves nothing; over a mail row it does', async () => {
+  it('a swipe over the tip moves no mail; over a mail row it does', async () => {
     const { useSettingsStore } = await import('../../stores/settingsStore');
     useSettingsStore.setState({ trackpadSwipeEnabled: true });
     vi.useFakeTimers();
