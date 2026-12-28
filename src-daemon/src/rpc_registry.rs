@@ -652,11 +652,11 @@ pub(crate) const METHODS: &[Method] = &[
     row("portable.set_credentials", Domain::Portable, LEGACY),
     row("portable.status", Domain::Portable, LEGACY),
     row("portable.unlock", Domain::Portable, LEGACY),
+    row("prefetch_attachments", Domain::VaultFiles, VAULT_WIDE),
     row("premium.none", Domain::Premium, ONE_ROW),
     row("premium.purchase_id", Domain::Premium, ONE_ROW),
     row("premium.status", Domain::Premium, ONE_ROW),
     row("premium.verify", Domain::Premium, ONE_ROW),
-    row("prefetch_attachments", Domain::VaultFiles, VAULT_WIDE),
     row("read_pending_operation", Domain::Journal, ONE_ROW),
     #[cfg(feature = "blitz-render")]
     row("render.close", Domain::Blitz, RENDER_QUICK),
