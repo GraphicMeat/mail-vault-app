@@ -22,7 +22,7 @@ function noteAction(action, side, onRead, onRemove) {
  * closes it. By finger, mouse, or two fingers on a trackpad where that is on. `onRead` is missing
  * on a read note.
  */
-export function NoteSwipe({ onRemove, onRead, onClick, className = '', style, children, ...props }) {
+export function NoteSwipe({ onRemove, onRead, onClick, onKeyDown, className = '', style, children, ...props }) {
   const t = useT();
   const left = noteAction(useSettingsStore((s) => s.swipeLeftAction), 'left', onRead, onRemove);
   const right = noteAction(useSettingsStore((s) => s.swipeRightAction), 'right', onRead, onRemove);
@@ -64,6 +64,13 @@ export function NoteSwipe({ onRemove, onRead, onClick, className = '', style, ch
     <motion.div {...props} ref={ref} className={`touch-pan-y ${className}`} style={{ ...style, x, '--x': xPx }}
       drag={left || right ? 'x' : false}
       dragConstraints={{ left: left ? undefined : 0, right: right ? undefined : 0 }}
+      // A lesson is drawn inside a mail's row: that row must not take the press, or it opens its mail
+      // over the lesson.
+      onPointerDown={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+        onKeyDown?.(event);
+      }}
       onPointerDownCapture={() => { start.current = x.get(); dragged.current = false; }}
       // The browser's own drag, which `onDragStart` no longer names on a motion element.
       onDragStartCapture={(event) => event.preventDefault()}
@@ -86,6 +93,7 @@ export function NoteSwipe({ onRemove, onRead, onClick, className = '', style, ch
       }}
       // The click that ends a drag opens nothing, and one on an open row only closes it.
       onClick={(event) => {
+        event.stopPropagation();
         if (dragged.current) { dragged.current = false; return; }
         if (open) settle(0);
         else onClick?.(event);
