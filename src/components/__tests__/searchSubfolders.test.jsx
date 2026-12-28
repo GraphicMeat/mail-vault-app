@@ -9,7 +9,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { render, fireEvent, cleanup } from '@testing-library/react';
+import { act, render, fireEvent, cleanup } from '@testing-library/react';
 
 vi.mock('lucide-react', () => {
   const icon = (name) => (props) => React.createElement('span', { 'data-icon': name, ...props });
@@ -199,6 +199,65 @@ it('moves the folder field to the top of the sheet, again when the keyboard take
   resized();
   expect(sheet.scrollTop).toBe(80);
   vi.unstubAllGlobals();
+});
+
+describe('the folder field on a phone', () => {
+  beforeEach(() => { document.documentElement.dataset.shell = 'mobile'; });
+  afterEach(() => { delete document.documentElement.dataset.shell; });
+  // A tap: the browser focuses the field between the press and the click.
+  const tap = () => {
+    fireEvent.pointerDown(scopeSelect());
+    if (document.activeElement !== scopeSelect()) act(() => scopeSelect().focus());
+    fireEvent.click(scopeSelect());
+  };
+
+  it('lists the folders without the keyboard, which a second tap brings', () => {
+    open();
+    tap();
+    expect(folders()).toContain('Kunden-Alt');
+    expect(scopeSelect().readOnly).toBe(true);
+    tap();
+    expect(scopeSelect().readOnly).toBe(false);
+    expect(document.activeElement).toBe(scopeSelect());
+    expect(folders()).toContain('Kunden-Alt');
+  });
+
+  it('is done after a pick: the next tap lists again, without the keyboard', () => {
+    open();
+    tap();
+    tap();
+    fireEvent.click(document.querySelector('.search-folder-field [role="option"]'));
+    expect(document.activeElement).not.toBe(scopeSelect());
+    expect(folders()).toEqual([]);
+    tap();
+    expect(folders()).toContain('Kunden-Alt');
+    expect(scopeSelect().readOnly).toBe(true);
+  });
+
+  it('takes what a connected keyboard types', () => {
+    open();
+    tap();
+    fireEvent.keyDown(scopeSelect(), { key: 'a' });
+    expect(scopeSelect().readOnly).toBe(false);
+  });
+});
+
+describe('Clear all filters', () => {
+  const clear = () => [...document.querySelectorAll('button')].find(b => b.textContent === 'Clear all filters');
+  const none = { location: 'all', folder: 'all', sender: '', dateFrom: null, dateTo: null, hasAttachments: false, starred: false };
+
+  it('is quiet while nothing is set', () => {
+    searchState.searchFilters = none;
+    open();
+    expect(clear().className).not.toContain('text-mail-danger');
+  });
+
+  it.each([{ location: 'server' }, { folder: 'Kunden' }, { sender: 'ann' }, { dateFrom: '2026-01-01' }, { dateTo: '2026-01-01' },
+    { hasAttachments: true }, { starred: true }])('turns red with %o', (set) => {
+    searchState.searchFilters = { ...none, ...set };
+    open();
+    expect(clear().className).toContain('text-mail-danger');
+  });
 });
 
 describe('the result summary', () => {
