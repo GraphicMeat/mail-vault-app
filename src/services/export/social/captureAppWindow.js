@@ -8,6 +8,7 @@ import { isUiString } from '../../../i18n/index.js';
 import { getActiveBodyRenderer } from '../../../components/email/bodyRendererRegistry';
 import { fetchAssetViaTauri } from '../exportService';
 import { resetCaptureMasks } from '../../../utils/privacy/captureMasks';
+import { showPicturesDuring } from '../../../utils/offscreenPictures';
 import { collectAppWords } from './appWords';
 import { wordTokens } from '../../../utils/privacy/wordKey';
 
@@ -308,7 +309,7 @@ async function capture({ redact, dict, theme, mailTheme, reveal, senderDetails, 
 
 export function captureAppWindow({ redact, dict, theme, mailTheme, reveal, senderDetails, hideTo = false, wantWords = false } = {}) {
   if (redact) masking += 1;
-  const run = queue.then(() => capture({ redact, dict, theme, mailTheme, reveal: reveal ? new Set([...reveal].map(v => String(v).trim().toLowerCase())) : null, senderDetails, hideTo, wantWords }));
+  const run = queue.then(() => showPicturesDuring(() => capture({ redact, dict, theme, mailTheme, reveal: reveal ? new Set([...reveal].map(v => String(v).trim().toLowerCase())) : null, senderDetails, hideTo, wantWords })));
   queue = run.catch(() => {});
   return run;
 }
