@@ -256,7 +256,7 @@ export const settingSearchGroups = [
     ['settings.accounts.enableSignature', 'signature enable toggle on off'],
   ] },
   { id: 'accounts', section: 'groups', sectionKey: 'settings.groups.tabGroups', settings: [
-    ['settings.groups.tabGroups', 'groups page sidebar sections rename delete members accounts assign'],
+    ['settings.groups.tabGroups', 'groups page sidebar sections rename delete members accounts assign move drag ungrouped'],
     ['settings.groups.newGroup', 'new group create add section name'],
     ['settings.groups.changeIcon', 'group icon emoji image picture symbol pick any emoji'],
     ['settings.accounts.groupColor', 'group color colour hex code paste picker swatch sidebar badge'],

@@ -59,7 +59,8 @@ const ALLOWLIST = new Set([
   // section headings already covered by their child settings / sectionKey
   'settings.accounts.accountSettings', 'settings.accounts.authentication', 'settings.appearance.dateAndTime',
   'settings.accounts.groupExisting', // options inside the indexed Group setting
-  'settings.groups.name', // a group's name field, found as the Groups page (settings.groups.tabGroups)
+  // the Groups page's own parts, found as the page (settings.groups.tabGroups)
+  'settings.groups.name', 'settings.groups.noGroup', 'settings.groups.editGroup', 'settings.groups.moveTo',
   // the emoji picker's own controls, found as settings.groups.changeIcon
   'settings.groups.emojiPlaceholder', 'settings.groups.closePicker', 'settings.groups.commonEmoji',
   'settings.appearance.readingAndConversations', 'settings.colors.title', 'workspace.title',
