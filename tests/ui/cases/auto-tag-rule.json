@@ -47,7 +47,8 @@
       },
       {
         "selector": "[data-testid=settings-auto-tags] button:has-text(\"Narrow it down\")",
-        "action": "click"
+        "action": "press",
+        "value": "Enter"
       },
       {
         "selector": "[data-testid=settings-auto-tags] input[placeholder=\"From domain\"]",

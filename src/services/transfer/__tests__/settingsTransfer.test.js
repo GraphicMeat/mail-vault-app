@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const h = vi.hoisted(() => ({
   settings: {},
-  theme: { theme: 'light', setTheme: null },
+  theme: { theme: 'light', setTheme: null, setPalette: vi.fn(), replaceCustomPalette: vi.fn() },
   flush: null,
 }));
 h.theme.setTheme = vi.fn((t) => { h.theme.theme = t; });
@@ -50,6 +50,31 @@ describe('collectSettings', () => {
     await applySettings({ appSettings: { collapsedAccountGroups: 42 } }, {}, { applyGlobal: true });
     expect(h.settings.collapsedAccountGroups).toEqual({ Work: true });
   });
+  it('carries the theme pick, the palette, and the per-account folder choices, re-keyed', async () => {
+    const scope = id => JSON.stringify(['mailbox', id, 'INBOX', 'list', 'all', null]);
+    const row = { row: { entries: [] } };
+    Object.assign(h.theme, { themeMode: 'system', palette: 'custom', customPalette: { dark: { seed: { bg: '#111111' } } } });
+    Object.assign(h.settings, {
+      folderIconColors: { 'A|Work': '#ef4444', 'B|Work': '#22c55e' }, pinnedFolders: { A: ['Work'], B: ['X'] },
+      swipeLeftAction: 'delete', holdExternalContent: true,
+      quickActions: { defaults: {}, overrides: { [scope('A')]: row, [scope('B')]: row, [scope(null)]: row }, styleLinks: { global: false, overrides: { [scope('A')]: true } } },
+    });
+    const snap = JSON.parse(JSON.stringify(collectSettings(['A'])));
+    expect(snap).toMatchObject({ theme: 'system', appSettings: { palette: 'custom', swipeLeftAction: 'delete', holdExternalContent: true } });
+    expect(snap.accountSettings).toMatchObject({ folderIconColors: { 'A|Work': '#ef4444' }, pinnedFolders: { A: ['Work'] } });
+    expect(JSON.stringify(snap)).not.toContain('B|Work');
+    Object.assign(h.settings, { folderIconColors: { 'mine|X': '#3b82f6' }, pinnedFolders: {}, swipeLeftAction: 'archive', quickActions: undefined });
+    await applySettings(snap, { A: 'new' }, { applyGlobal: true });
+    expect(h.settings.folderIconColors).toEqual({ 'mine|X': '#3b82f6', 'new|Work': '#ef4444' });
+    expect(h.settings.pinnedFolders).toEqual({ new: ['Work'] });
+    expect(h.settings.swipeLeftAction).toBe('delete');
+    expect(Object.keys(h.settings.quickActions.overrides).map(k => JSON.parse(k)[1]).sort()).toEqual(['new', null].sort());
+    expect(h.settings.quickActions.styleLinks.overrides).toEqual({ [scope('new')]: true });
+    expect(h.theme.setTheme).toHaveBeenCalledWith('system');
+    expect(h.theme.setPalette).toHaveBeenCalledWith('custom');
+    expect(h.theme.replaceCustomPalette).toHaveBeenCalledWith({ dark: { seed: { bg: '#111111' } } });
+    for (const k of ['themeMode', 'palette', 'customPalette']) delete h.theme[k];
+  });
   it('only carries allowlisted globals and the selected accounts', () => {
     const snap = collectSettings(['A']);
     const json = JSON.stringify(snap);
@@ -62,7 +87,7 @@ describe('collectSettings', () => {
     expect(snap.accountSettings.notificationSettings.accounts).toEqual({ A: { enabled: false } });
     expect(snap.appSettings.notificationSettings).toEqual({ enabled: true, sound: 'chime', mutedViewIds: [] });
     expect(snap.appSettings.undoSendDelay).toBe(10);
-    expect(Object.keys(snap.appSettings).every(k => k === 'notificationSettings' || GLOBAL_SETTINGS_ALLOWLIST.includes(k))).toBe(true);
+    expect(Object.keys(snap.appSettings).every(k => ['notificationSettings', 'palette', 'customPalette'].includes(k) || GLOBAL_SETTINGS_ALLOWLIST.includes(k))).toBe(true);
     expect(snap.accountOrder).toEqual(['A']);
     expect(snap.theme).toBe('light');
   });

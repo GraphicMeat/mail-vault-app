@@ -90,6 +90,25 @@ fn read_rows(engine: &Engine) -> Result<Vec<(String, PhoneAccount)>, RpcError> {
         .map_err(|e| RpcError::Internal(e.to_string()))
 }
 
+/// Each account's own settings (`account_settings.rs`) into the bundle's `accountSettings`, in the
+/// maps by account id desktop's import applies (settingsTransfer.js `PER_ACCOUNT_MAPS`).
+fn add_account_settings(engine: &Engine, accounts: &[(String, PhoneAccount)], bundle: &mut Value) -> Result<(), RpcError> {
+    for (id, _) in accounts {
+        let Some(s) = engine.read(|c| crate::account_settings::read_in(c, id)).map_err(|e| RpcError::Internal(e.to_string()))? else { continue };
+        let maps = &mut bundle["accountSettings"];
+        for (name, map) in
+            [("signature", "signatures"), ("sendAs", "sendAsAddresses"), ("aliases", "aliases"), ("dismissedAliases", "dismissedAliases"), ("image", "accountImages")]
+        {
+            let v = &s[name];
+            if !(v.is_null() || *v == json!("") || *v == json!([])) {
+                maps[map][id] = v.clone();
+            }
+        }
+        maps["notificationSettings"]["accounts"][id] = json!({ "enabled": s["notify"], "folders": s["notifyFolders"], "quietHours": s["quietHours"] });
+    }
+    Ok(())
+}
+
 /// The account's secret into it: `false` when there is none it can sign in with.
 fn with_secret(engine: &Engine, id: &str, a: &mut PhoneAccount) -> bool {
     let Ok(Some(stored)) = engine.shared().read_secret(id, "the account's credentials", "a transfer export") else { return false };
@@ -217,7 +236,8 @@ pub(crate) fn export(engine: &Engine, mut params: Value) -> Result<Value, RpcErr
         return Ok(refused("NO_ACCOUNTS", "no account to export"));
     }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
-    let bundle = desktop_bundle(&chosen, now);
+    let mut bundle = desktop_bundle(&chosen, now);
+    add_account_settings(engine, &chosen, &mut bundle)?;
     let count = chosen.len();
     drop(chosen);
     let plain = Zeroizing::new(serde_json::to_vec(&bundle).map_err(|e| RpcError::Internal(e.to_string()))?);

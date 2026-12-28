@@ -330,7 +330,8 @@ html:where([data-compact-workspace]) {
       font-size: 13px;
       font-weight: 600;
       min-height: 32px;
-      margin-inline-start: 3.8125rem;
+      margin-inline-start: 3.9375rem;
+      padding-inline: 11px;
       color: var(--mail-accent-text);
     }
     & [data-testid='editor-toolbar'] {

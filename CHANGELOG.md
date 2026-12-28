@@ -3,8 +3,16 @@
 ## [Unreleased]
 
 - New: move a minimized message up or down, on the phone and the computer. Hold it with a finger or the mouse until it lights up, then drag, or drag it by its three dots on the computer. It stays at that height after a restart. Minimized Settings, sign-in codes and Archive & delete move with it.
+- Fixed: setting up the phone with the QR code now brings your templates and every account's signature. The code had almost no room for them, so they were left behind without a word. Large logos in signatures are made smaller to fit.
+- New: the QR code also brings signatures of your other addresses, account pictures, keyboard shortcuts, pinned folders, quick actions set for one account, compose and Insights choices, and a theme that follows the system.
+- New: when something does not fit in the QR code, the computer says what was left out. A long code stays on screen until the phone can read all of it.
+- Fixed: moving to another computer now also brings the color palette, folder colors, pinned folders, swipe actions, the remote images choice and more. A transfer file made on the phone brings each account's signature, other addresses, picture and notification rule.
+- New: swipe a MailVault lesson, or a note about Premium, to delete it or mark it as read, on the phone and the computer. It follows the swipes you set for mail.
+- Fixed: MailVault could show an empty black window after its window had been hidden for hours. Animated pictures now stop while the window is hidden, and the picture of an onboarding lesson rests after a minute.
+- Changed: animations that are out of view no longer run.
 - Fixed: Remove This Account now asks in a window over the page. The question used to open at the bottom of the page, where on a phone you could miss it. The questions for Reset to default (mail folder) and Start the lessons again no longer open out of sight either.
 - Changed: the Filters and view button above the message list no longer shows a blue dot while mail is hidden from the inbox.
+- Fixed: in a new message, To, Cc, Bcc and Subject have room between the text and the outline around the field, on the phone and the computer. The fields line up with From, and the labels and icons with their text.
 - Fixed: on the phone, the note from MailVault about Premium now comes when no subscription is active, as on the computer. It stayed away once the phone had been signed in to a plan that later ended. Notes about a trial or a plan ending come too, worded for the phone in all nine languages.
 - Fixed: on the phone, Premium stays on after the app closes, also when it came from your computer by QR code, and the app notices when the plan ends. Sign out in Billing now frees the phone's place among your devices.
 - Fixed: typing in a new message or a reply no longer lags after you attach large photos or other big files, or put photos in the text.
@@ -15,6 +23,10 @@
 - Changed: every choice in Search Filters applies at once. Clear all filters also clears the filters under the search field, without pressing Search.
 - Fixed: two from: terms in one search looked only for the last one. They now find mail from either sender.
 - Changed: search phrases sit on one line under the search field, on the phone and the computer. When they do not all fit, a … button opens a list where you can remove each phrase or clear them all. The filters under the search field work the same way.
+- Changed: Folder in Search Filters is a field you can type in to find a folder. From looks the same: the senders you add sit inside the field, and matching ones appear as you type.
+- Fixed: in All inboxes, Folder in Search Filters listed only Inbox and All folders. It now lists Sent, Drafts, Trash, Junk, Archive and every account's own folders, and searches the folder on each account that has it.
+- Fixed: in All inboxes, a search of all folders looked only in the Inbox, on the mail server, of accounts you had not opened since the app started.
+- Fixed: on the phone, closing search is as smooth as opening it. The message list slid up under the header, then jumped back down.
 - Fixed: part of an email could be hidden under Show signature when the sender had typed it inside their signature in Gmail. Only the signature folds now, and it has one Show signature button instead of two.
 - Fixed: on the phone, Reply from the message list no longer says "Could not prepare this message" over a reply that is ready to write.
 - Search uses the full width of the phone while you type. Filters, Tags, Recent and Save view sit below the field on phone and desktop. Results update as you type and highlight matches in senders and subjects. Scroll down to hide the controls and phone keyboard. Scroll back up to see the controls again.
@@ -33,7 +45,7 @@
 - Fixed: on the phone, a notice at the bottom could cover the last attachment of an open email. The email now scrolls clear of it.
 - Fixed: on an unfolded foldable, Save for a new search view could move away under your finger.
 - Fixed: in Auto Tags, the tag list closed by itself when opened while the new rule was still unfolding.
-- New: the onboarding lessons are on the phone. They come one a day as mail from MailVault in your inbox, with the setup quiz, as on the computer: 21 lessons, worded for touch, in all nine languages. Settings > Help & Support opens any of them or starts them again. They replace the small lesson card above the list.
+- New: the onboarding lessons are on the phone. They come one a day as mail from MailVault in your inbox, with the setup quiz, as on the computer: 21 lessons, worded for touch, in all nine languages. Settings > Help & Support opens any of them or starts them again. They replace the small lesson card above the list. From the second lesson on they read as one conversation, with a count and an arrow that unfolds them, laid out like the mail around it.
 - Changed: backup of a very large mailbox needs far fewer downloads. An email that Gmail shows under several labels is downloaded once and copied to its other folders. After the first run MailVault asks the server only for what changed, and lists a folder whole again once a week.
 - Changed: the backup screen says one thing for each account: backing up now, waiting for its turn, everything is backed up, or how many emails are missing. Below it are two bars, your vault and your backup folder, each with its own count.
 - New: when emails are in your vault but not in your backup folder, the backup screen says how many and why, and lists them.

@@ -1,0 +1,60 @@
+{
+  "title": "Delete one lesson of the onboarding thread by its swipe action",
+  "covers": {
+    "src/components/LifecycleListRows.jsx": "3-8e7c0e8566abfa871f09",
+    "src/components/LifecyclePinnedRows.jsx": "3-b7cef7d91f62b42a99d8",
+    "src/components/NoteSwipe.jsx": "2-efe5249f8b3caadd75a2"
+  },
+  "desktop": {
+    "route": "settings=help",
+    "steps": [
+      {
+        "selector": "[data-testid=lesson-row] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=tip-tomorrow-link]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=lifecycle-message-close]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=lesson-thread-item] >> nth=1 >> [data-testid=note-swipe-left]",
+        "action": "press",
+        "value": "Enter"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=lifecycle-list-row]:not(:has([data-testid=lifecycle-thread-count]))",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=help",
+    "steps": [
+      {
+        "selector": "[data-testid=lesson-row] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=tip-tomorrow-link]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=lifecycle-message-close]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=lesson-thread-item] >> nth=1 >> [data-testid=note-swipe-left]",
+        "action": "press",
+        "value": "Enter"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=lifecycle-list-row]:not(:has([data-testid=lifecycle-thread-count]))",
+      "state": "visible"
+    }
+  }
+}

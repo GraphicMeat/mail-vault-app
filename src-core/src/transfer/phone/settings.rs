@@ -6,10 +6,11 @@
 //! field's shape loses that field, never the import. An older phone ignores the whole block
 //! (the bundle has no `deny_unknown_fields`), an older desktop sends none.
 //!
-//! The QR code has room for a few frames of settings ([`SETTINGS_BUDGET_BYTES`]): when they do
-//! not fit, [`fit`] drops templates first, then the quick action layout and folder colours
-//! ([`Degrade::NoLayout`]), then images inline in signatures, then signatures, then the rest of
-//! the settings. Accounts and their secrets are never dropped for settings.
+//! The settings take up to about half the code ([`SETTINGS_BUDGET_BYTES`]): when they do not fit,
+//! [`fit`] drops pictures first (inline in signatures, and the accounts' own), then the quick
+//! action layout, folder colours and shared choices, then templates, then signatures, then the
+//! rest of the settings, and says what went ([`LeftOut`]) so the desktop can show it. Accounts and
+//! their secrets are never dropped for settings.
 use super::PhoneBundle;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -191,6 +192,11 @@ pub struct PhoneSettings {
     /// apps share travels without a field of its own. At most [`MAX_PREFS_BYTES`] of JSON.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_object")]
     pub prefs: Option<serde_json::Map<String, Value>>,
+    /// The choices the phone keeps in its shared settings store under the desktop's own names
+    /// (its engine names which it takes): a value, or null for one at the desktop's default. A map
+    /// by account names each account by its address. At most [`MAX_SHARED_BYTES`] of JSON.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_object")]
+    pub shared: Option<serde_json::Map<String, Value>>,
 }
 
 /// The desktop's AI setup when its provider is an OpenAI-compatible endpoint (`aiSettings`), the
@@ -229,6 +235,20 @@ pub struct PhoneAlias {
     pub address: String,
     #[serde(default)]
     pub name: String,
+    /// `manual` | `detected` | `provider`.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub source: Option<String>,
+    /// The alias's own signature, used in place of the account's.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_object")]
+    pub signature: Option<PhoneAliasSignature>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PhoneAliasSignature {
+    #[serde(default)]
+    pub html: String,
+    #[serde(default)]
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -263,6 +283,12 @@ pub struct PhoneAccountSettings {
     pub send_as: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
     pub aliases: Option<Vec<PhoneAlias>>,
+    /// Addresses the user said are not theirs: never offered as an alias again.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub dismissed_aliases: Option<Vec<String>>,
+    /// The account's own picture, a small image data URL.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub image: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
     pub sent_folder_override: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_object")]
@@ -279,7 +305,7 @@ impl PhoneAccountSettings {
 }
 
 /// The most templates a code carries.
-pub const MAX_TEMPLATES: usize = 50;
+pub const MAX_TEMPLATES: usize = 500;
 /// The most folder colour picks a code carries.
 pub const MAX_FOLDER_COLORS: usize = 300;
 /// The most JSON bytes of folder colour picks a code carries. Under what the phone stores (32 KiB
@@ -287,14 +313,18 @@ pub const MAX_FOLDER_COLORS: usize = 300;
 pub const MAX_FOLDER_COLORS_BYTES: usize = 24 * 1024;
 /// The most JSON bytes of the quick action configuration a code carries.
 pub const MAX_QUICK_ACTIONS_BYTES: usize = 32 * 1024;
-/// The most characters of one template body or signature html a code carries.
-pub const MAX_TEXT_CHARS: usize = 64 * 1024;
+/// The most characters of one template body or signature html read, far above what a code holds:
+/// [`fit`] decides what goes. A cut here would end a signature inside its picture's tag.
+pub const MAX_TEXT_CHARS: usize = 1024 * 1024;
 /// Most JSON bytes of [`PhoneSettings::prefs`] carried; a bigger map is left out whole.
 pub const MAX_PREFS_BYTES: usize = 16 * 1024;
 /// Most JSON bytes of [`PhoneSettings::custom_palette`] carried.
 pub const MAX_CUSTOM_PALETTE_BYTES: usize = 4 * 1024;
-/// Deflated bytes the settings may add to a code: two frames.
-pub const SETTINGS_BUDGET_BYTES: usize = 2 * super::frames::CHUNK_BYTES;
+/// Most JSON bytes of [`PhoneSettings::shared`] carried; a bigger map is left out whole.
+pub const MAX_SHARED_BYTES: usize = 64 * 1024;
+/// Deflated bytes the settings may add to a code: what the tags, fields, views and Auto Tag rules
+/// leave of [`super::MAX_FRAMES`]. Real templates and signatures need a few frames of it.
+pub const SETTINGS_BUDGET_BYTES: usize = 48 * super::frames::CHUNK_BYTES;
 /// Plain JSON bytes the settings may add: well under what the phone inflates
 /// ([`super::MAX_PLAIN_BYTES`]), whatever it deflates to.
 pub const SETTINGS_PLAIN_BYTES: usize = 256 * 1024;
@@ -341,6 +371,9 @@ pub fn global_settings(v: Option<&Value>) -> Option<PhoneSettings> {
     if s.custom_palette.as_ref().is_some_and(|p| p.to_string().len() > MAX_CUSTOM_PALETTE_BYTES) {
         s.custom_palette = None;
     }
+    if s.shared.as_ref().is_some_and(|p| Value::Object(p.clone()).to_string().len() > MAX_SHARED_BYTES) {
+        s.shared = None;
+    }
     if let Some(t) = s.templates.as_mut() {
         t.truncate(MAX_TEMPLATES);
         for tpl in t.iter_mut() {
@@ -380,6 +413,9 @@ pub fn account_settings(a: &Value) -> Option<PhoneAccountSettings> {
     if let Some(sig) = s.signature.as_mut() {
         clip(&mut sig.html, MAX_TEXT_CHARS);
         clip(&mut sig.text, MAX_TEXT_CHARS);
+    }
+    if s.image.as_deref().is_some_and(|i| !crate::gravatar::own_picture_ok(i)) {
+        s.image = None;
     }
     if let Some(b) = block {
         let mode = b.get("fetchMode").and_then(Value::as_str);
@@ -457,24 +493,70 @@ impl Write for Counter {
     }
 }
 
-/// How far [`fit`] had to cut, in its order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Degrade {
-    Full,
-    NoTemplates,
-    /// The quick action layout and the folder colours went too (templates before them).
-    NoLayout,
-    NoSignatureImages,
-    NoSignatures,
-    NoSettings,
+/// What of the desktop's a code had no room for, in the words the desktop shows it by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LeftOut {
+    /// Pictures inside signatures, and the accounts' own.
+    Pictures,
+    /// Quick actions, folder colours and the shared choices.
+    Layout,
+    Templates,
+    Signatures,
+    /// Every other setting.
+    Settings,
+    Tags,
+    Fields,
+    Views,
+    AutoTags,
+}
+
+/// The signature htmls of every account and alias.
+fn signature_htmls(b: &mut PhoneBundle) -> impl Iterator<Item = &mut String> {
+    b.accounts.iter_mut().filter_map(|a| a.settings.as_mut()).flat_map(|s| {
+        let aliases = s.aliases.iter_mut().flatten().filter_map(|a| a.signature.as_mut()).map(|sig| &mut sig.html);
+        s.signature.as_mut().map(|sig| &mut sig.html).into_iter().chain(aliases)
+    })
+}
+
+fn drop_pictures(b: &mut PhoneBundle) -> bool {
+    let mut cut = false;
+    for html in signature_htmls(b) {
+        let bare = strip_data_images(html);
+        cut |= bare != *html;
+        *html = bare;
+    }
+    for s in b.accounts.iter_mut().filter_map(|a| a.settings.as_mut()) {
+        cut |= s.image.take().is_some();
+    }
+    cut
+}
+
+fn drop_layout(b: &mut PhoneBundle) -> bool {
+    b.settings.as_mut().is_some_and(|s| s.quick_actions.take().is_some() | s.folder_icon_colors.take().is_some() | s.shared.take().is_some())
+}
+
+fn drop_templates(b: &mut PhoneBundle) -> bool {
+    b.settings.as_mut().is_some_and(|s| s.templates.take().is_some())
+}
+
+fn drop_signatures(b: &mut PhoneBundle) -> bool {
+    let mut cut = false;
+    for s in b.accounts.iter_mut().filter_map(|a| a.settings.as_mut()) {
+        cut |= s.signature.take().is_some();
+        for a in s.aliases.iter_mut().flatten() {
+            cut |= a.signature.take().is_some();
+        }
+    }
+    cut
 }
 
 /// Cuts `bundle`'s settings until they fit the code's settings budget: deflated, they add at most
 /// [`SETTINGS_BUDGET_BYTES`]; inflated, at most [`SETTINGS_PLAIN_BYTES`]; and the whole code stays
-/// within [`super::MAX_FRAMES`]. Drops templates, then the quick action layout and folder colours, then `data:` images in signatures, then
-/// signatures, then every setting. Never touches an account's sign-in. Deflates only (no
-/// sealing), so it is cheap.
-pub fn fit(bundle: &mut PhoneBundle) -> Degrade {
+/// within [`super::MAX_FRAMES`]. Drops pictures, then the layout, then templates, then signatures,
+/// then every setting, and answers what went. Never touches an account's sign-in. Deflates only
+/// (no sealing), so it is cheap.
+pub fn fit(bundle: &mut PhoneBundle) -> Vec<LeftOut> {
     let bare = {
         let mut b = bundle.clone();
         strip_all(&mut b);
@@ -482,7 +564,7 @@ pub fn fit(bundle: &mut PhoneBundle) -> Degrade {
     };
     let Some((bare_deflated, bare_plain)) = bare else {
         strip_all(bundle);
-        return Degrade::NoSettings;
+        return vec![LeftOut::Settings];
     };
     let fits = |b: &PhoneBundle| {
         deflated_len(b).is_some_and(|(d, p)| {
@@ -492,42 +574,26 @@ pub fn fit(bundle: &mut PhoneBundle) -> Degrade {
                 && frames <= super::MAX_FRAMES
         })
     };
-    if fits(bundle) {
-        return Degrade::Full;
-    }
-    if let Some(s) = bundle.settings.as_mut() {
-        s.templates = None;
-    }
-    if fits(bundle) {
-        return Degrade::NoTemplates;
-    }
-    // The quick action layout and the folder colours are next: the person's own content, not a
-    // scalar, and reported as what they are.
-    if let Some(s) = bundle.settings.as_mut() {
-        s.quick_actions = None;
-        s.folder_icon_colors = None;
-    }
-    if fits(bundle) {
-        return Degrade::NoLayout;
-    }
-    for a in bundle.accounts.iter_mut() {
-        if let Some(sig) = a.settings.as_mut().and_then(|s| s.signature.as_mut()) {
-            sig.html = strip_data_images(&sig.html);
+    let steps: [(LeftOut, fn(&mut PhoneBundle) -> bool); 5] = [
+        (LeftOut::Pictures, drop_pictures),
+        (LeftOut::Layout, drop_layout),
+        (LeftOut::Templates, drop_templates),
+        (LeftOut::Signatures, drop_signatures),
+        (LeftOut::Settings, |b| {
+            strip_all(b);
+            true
+        }),
+    ];
+    let mut left = Vec::new();
+    for (what, cut) in steps {
+        if fits(bundle) {
+            break;
+        }
+        if cut(bundle) {
+            left.push(what);
         }
     }
-    if fits(bundle) {
-        return Degrade::NoSignatureImages;
-    }
-    for a in bundle.accounts.iter_mut() {
-        if let Some(s) = a.settings.as_mut() {
-            s.signature = None;
-        }
-    }
-    if fits(bundle) {
-        return Degrade::NoSignatures;
-    }
-    strip_all(bundle);
-    Degrade::NoSettings
+    left
 }
 
 fn strip_all(b: &mut PhoneBundle) {

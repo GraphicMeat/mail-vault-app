@@ -6,6 +6,7 @@ import { useLifecycleStore, lifecycleInView, lifecycleSubjectKey, collapseTips, 
 import { formatEmailDate } from '../utils/dateFormat';
 import { listRowGround } from '../utils/listRowGround';
 import { openLifecycleRow, dismissLifecycleRow, useLifecycleView } from './LifecycleListRows';
+import { NoteSwipe } from './NoteSwipe';
 import { CompactThreadCount, ThreadDisclosure } from './ThreadRow';
 
 // The two-line row's height, so a pin is as tall as the compact rows under it
@@ -16,7 +17,7 @@ const PIN_HEIGHT = { comfortable: 52, compact: 44 };
  * MailVault's own notes about Premium, pinned above an inbox list in the views that pin follow-up
  * reminders. Deliberately NOT rows of the list, for the reason FollowUpPinnedRows gives: a list row
  * is acted on by its (account, folder, uid), and a note has none. A note has two actions: open (the
- * reader shows it) and dismiss. The daily tips are drawn in the list among the mail instead
+ * reader shows it) and dismiss, also by a swipe (NoteSwipe). The daily tips are drawn in the list among the mail instead
  * (LifecycleListRows); `tips` pins them here too, for a list that has no time order to place them in
  * (grouped by sender, the explorer, an empty inbox). Their thread unfolds here as in the list: its
  * chevron draws every lesson under it, oldest first, each a row that opens its lesson.
@@ -42,7 +43,7 @@ export function LifecyclePinnedRows({ hidden = false, tips = false }) {
 
   return (
     <div data-testid="lifecycle-pinned" role="list" aria-label={t('lifecycle.listTitle')}
-      className="flex-shrink-0 border-b border-mail-border">
+      className="flex-shrink-0 overflow-x-clip border-b border-mail-border">
       {drawn.map(({ row, member }) => {
         const unread = !row.seen;
         const inThread = (row.threadIds || [row.id]).includes(openId);
@@ -51,7 +52,8 @@ export function LifecyclePinnedRows({ hidden = false, tips = false }) {
         const selected = inThread && !threadOpen;
         const weight = unread ? 'font-semibold text-mail-text' : 'text-mail-text';
         return (
-          <div key={row.id} role="listitem" data-testid={member ? 'lesson-thread-item' : 'lifecycle-pinned-row'} data-unread={String(unread)}
+          <NoteSwipe key={row.id} role="listitem" onRemove={() => dismissLifecycleRow(row)}
+            onRead={unread ? () => useLifecycleStore.getState().markSeen(row.threadIds || [row.id]) : undefined} data-testid={member ? 'lesson-thread-item' : 'lifecycle-pinned-row'} data-unread={String(unread)}
             aria-current={selected ? 'true' : undefined}
             style={{ position: 'relative', height: dense ? PIN_HEIGHT.compact : PIN_HEIGHT.comfortable }}
             onClick={() => open(row)}
@@ -92,7 +94,7 @@ export function LifecyclePinnedRows({ hidden = false, tips = false }) {
               className="self-center flex-shrink-0 p-1 rounded text-mail-text-muted hover:text-mail-text hover:bg-mail-border">
               <X size={14} aria-hidden="true" />
             </button>
-          </div>
+          </NoteSwipe>
         );
       })}
     </div>

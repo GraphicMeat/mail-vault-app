@@ -32,7 +32,7 @@ pub use tags::{PhoneTag, PhoneTagged, PhoneTags};
 pub use views::{PhoneView, PhoneViews};
 pub use auto_tags::{PhoneAutoTag, PhoneAutoTags, PhoneEndpoint};
 pub use settings::{
-    offline_window, Degrade, PhoneAccountNotifications, PhoneAccountSettings, PhoneAiEndpoint, PhoneAlias, PhoneImportantSender, PhoneQuietHours, PhoneSettings,
+    offline_window, LeftOut, PhoneAccountNotifications, PhoneAccountSettings, PhoneAiEndpoint, PhoneAlias, PhoneAliasSignature, PhoneImportantSender, PhoneQuietHours, PhoneSettings,
     PhoneSignature, PhoneTemplate,
 };
 
@@ -299,6 +299,8 @@ pub struct Skipped {
 pub struct PhoneQr {
     pub frames: Vec<String>,
     pub skipped: Vec<Skipped>,
+    /// What the code had no room for (some or all of it).
+    pub left_out: Vec<LeftOut>,
 }
 
 #[derive(Debug)]
@@ -627,10 +629,10 @@ pub fn encode_phone_qr_blocks_with(password: &str, accounts: &Value, settings: O
     check_password(password)?;
     let (mut bundle, skipped) = phone_bundle_with_settings(accounts, settings);
     if bundle.accounts.is_empty() {
-        return Ok(PhoneQr { frames: Vec::new(), skipped });
+        return Ok(PhoneQr { frames: Vec::new(), skipped, left_out: Vec::new() });
     }
     // Settings first, measured without the rest; each block after gets what room is left.
-    settings::fit(&mut bundle);
+    let mut left_out = settings::fit(&mut bundle);
     // Only the accounts the code carries: a skipped one's data would spend the room for nothing.
     let carried: std::collections::HashSet<String> = bundle.accounts.iter().map(|a| a.email.trim().to_lowercase()).collect();
     // The website Premium, whole: a few bytes, and never worth dropping.
@@ -644,19 +646,21 @@ pub fn encode_phone_qr_blocks_with(password: &str, accounts: &Value, settings: O
         t.assigned.retain(|a| carried.contains(&a.email.trim().to_lowercase()));
         t
     });
-    tags::fit(&mut bundle);
+    let tags_cut = tags::fit(&mut bundle);
     bundle.fields = blocks.fields.map(|mut f| {
         f.retain_accounts(&carried);
         f
     });
-    fields::fit(&mut bundle);
+    let fields_cut = fields::fit(&mut bundle);
     bundle.views = blocks.views.map(|mut v| {
         views::retain_accounts(&mut v, &carried);
         v
     });
-    views::fit(&mut bundle);
+    let views_cut = views::fit(&mut bundle);
     bundle.auto_tags = blocks.auto_tags;
-    auto_tags::fit(&mut bundle);
+    let rules_cut = auto_tags::fit(&mut bundle);
+    let cut = [(tags_cut, LeftOut::Tags), (fields_cut, LeftOut::Fields), (views_cut, LeftOut::Views), (rules_cut, LeftOut::AutoTags)];
+    left_out.extend(cut.into_iter().filter(|(n, _)| *n > 0).map(|(_, what)| what));
     let sealed = seal_with(password, &bundle, params)?;
-    Ok(PhoneQr { frames: frames::frames(&sealed, MAX_FRAME_CHARS)?, skipped })
+    Ok(PhoneQr { frames: frames::frames(&sealed, MAX_FRAME_CHARS)?, skipped, left_out })
 }
