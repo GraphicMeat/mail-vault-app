@@ -1336,3 +1336,31 @@ fn the_billing_block_round_trips_and_stays_out_of_debug() {
     assert!(serde_json::to_value(&odd).unwrap().get("billing").is_none());
 }
 
+
+#[test]
+fn contacts_go_first_and_whole_and_the_ai_key_is_never_printed() {
+    let accounts = json!([imap_password()]);
+    let card = |i: u64| format!("BEGIN:VCARD\r\nFN:{}\r\nEMAIL:{}@x.test\r\nEND:VCARD\r\n", noise(i, 12), noise(i + 9000, 12));
+    let with = |n: u64| {
+        let book: String = (0..n).map(card).collect();
+        json!({ "language": "de", "contacts": book, "aiEndpoint": { "endpointUrl": "https://ai.x.test", "key": "sk-secret" }, "templates": [{ "name": "a", "body": "b" }] })
+    };
+    let (left, b) = fit_of(&accounts, &with(100));
+    assert_eq!(left, vec![]);
+    let s = b.settings.unwrap();
+    assert!(s.contacts.as_ref().unwrap().contains("END:VCARD"));
+    assert_eq!(s.ai_endpoint.as_ref().unwrap().key.as_deref(), Some("sk-secret"));
+    assert!(!format!("{s:?}").contains("sk-secret"));
+
+    let (left, b) = fit_of(&accounts, &with(3000));
+    assert_eq!(left, vec![LeftOut::Contacts]);
+    let s = b.settings.unwrap();
+    assert!(s.contacts.is_none() && s.templates.is_some());
+}
+
+#[test]
+fn an_accounts_data_limits_are_carried() {
+    let a = with_phone_settings(imap_password(), json!({ "dataLimits": { "capEnabled": true, "warnEnabled": "no", "dailyDownLimitBytes": 5, "dailyUpLimitBytes": null } }));
+    let limits = one(a).settings.clone().unwrap().data_limits.unwrap();
+    assert_eq!((limits.cap_enabled, limits.warn_enabled, limits.daily_down_limit_bytes, limits.daily_up_limit_bytes), (Some(true), None, Some(5), None));
+}

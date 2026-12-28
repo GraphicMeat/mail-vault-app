@@ -3330,6 +3330,7 @@
   "settings.phoneSetup.step3": "输入你在这里设置的密码。",
   "settings.phoneSetup.warning": "任何扫描此二维码并知道密码的人都能读取你的邮件。",
   "settings.phoneSetup.leftOutTitle": "二维码中放不下的内容：",
+  "settings.phoneSetup.leftOut.contacts": "联系人",
   "settings.phoneSetup.leftOut.pictures": "签名中的图片和账户图片",
   "settings.phoneSetup.leftOut.layout": "快捷操作、文件夹颜色和其他布局选项",
   "settings.phoneSetup.leftOut.templates": "模板",

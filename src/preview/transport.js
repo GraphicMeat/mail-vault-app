@@ -515,6 +515,9 @@ export const PHONE={
   'imap_test_connection':testAccount,
   'smtp_test_connection':testAccount,
   'imap_get_mailboxes':mailboxes,
+  // Among the mail on the phone, not on the server.
+  'imap_find_message_id':{to:'mobile.messages.find',params:p=>({accountId:p.account.id,messageId:p.messageId}),
+    reply:r=>({found:r.found.map(({folder,uid})=>({mailbox:folder,uid}))})},
   // The desktop's saved copy of a folder list: the engine is the phone's.
   'load_mailbox_cache':mailboxes,
   'save_mailbox_cache':async()=>null,

@@ -40,6 +40,9 @@ function restoreItem(raw) {
     messageId: isText(raw.messageId) ? raw.messageId : null,
     subject: asText(raw.subject).slice(0, MAX_SUBJECT),
     sender: { name: asText(sender.name), address: asText(sender.address) },
+    // Kept on another device whose uids are its own: the uid here is a stand-in until the message
+    // is found by its Message-ID (withFound).
+    ...(raw.elsewhere === true ? { elsewhere: true } : {}),
   };
 }
 
@@ -78,6 +81,16 @@ export function withoutIds(items, ids) {
   return items.filter(item => !gone.has(keepId(item)));
 }
 
+/** Items with one that was kept on another device under the place its message has here. */
+export function withFound(items, id, { mailbox, uid }) {
+  const found = items.find(item => keepId(item) === id);
+  if (!found) return items;
+  const { elsewhere: _, ...rest } = found;
+  const here = { ...rest, mailbox, uid };
+  if (items.some(item => keepId(item) === keepId(here))) return withoutId(items, id);
+  return items.map(item => (item === found ? here : item));
+}
+
 /**
  * Items with a thread kept: one item per thread, its anchor (the message the bubble reopens the
  * thread on). Any message of the thread (`memberIds`) kept before gives way to `entry`, in front.
@@ -109,6 +122,7 @@ export function keepActions(set, now) {
     toggle: entry => set(s => ({ items: withToggled(s.items, entry, now()) })),
     /** Keep a thread anchored on `entry`, in place of any of its messages kept before. */
     keepThread: (entry, memberIds) => set(s => ({ items: withThreadKept(s.items, memberIds, entry, now()) })),
+    found: (id, place) => set(s => ({ items: withFound(s.items, id, place) })),
     remove: id => set(s => ({ items: withoutId(s.items, id) })),
     removeAll: ids => set(s => ({ items: withoutIds(s.items, ids) })),
     removeSender: (key, liveAccountIds) => set(s => ({ items: withoutSender(s.items, key, liveAccountIds) })),

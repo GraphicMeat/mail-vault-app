@@ -13,6 +13,9 @@ import { collectSettings, applySettings } from '../transfer/settingsTransfer';
 import { pictureFitter } from '../transfer/phonePictures';
 import { useSettingsStore, getAccountColor } from '../../stores/settingsStore';
 import { useThemeStore } from '../../stores/themeStore';
+import { useKeepStore } from '../../stores/keepStore';
+import { usePrivacyStore } from '../../stores/privacyStore';
+import { useFocusStore } from '../../stores/focusStore';
 import { DEFAULT_QUICK_ACTIONS, isQuickActionMark, normalizeQuickActions } from '../../utils/quickActions';
 import { allGroups, groupAccounts } from '../accountGroups';
 
@@ -149,15 +152,20 @@ export const PHONE_SHARED_KEYS = [
   'customCategories', 'defaultSignatureEnabled', 'undoSendEnabled', 'undoSendDelay', 'autoSaveDrafts', 'autoSaveInterval', 'spellcheckEnabled',
   'composeContextVisible', 'socialExport', 'listTimelineVisible', 'viewOverrides', 'insightsPreferences', 'threadReaderLayout',
   'emailRowHighlight', 'viewsSectionCollapsed', 'keyboardShortcuts', 'keyboardShortcutsEnabled', 'tipMessages', 'transferHoverEnabled',
+  'viewFoldersOpen', 'recentSearchesCollapsed', 'searchOperatorsHintSeen',
 ];
 // The same, each a map by account id: sent by address, the phone's ids being its own.
-export const PHONE_SHARED_ACCOUNT_MAPS = ['notesHiddenAccounts', 'foldedAccounts', 'pinnedFolders', 'hideViewMailByMailbox', 'hideViewMailByAccount'];
+export const PHONE_SHARED_ACCOUNT_MAPS = ['notesHiddenAccounts', 'foldedAccounts', 'pinnedFolders', 'hideViewMailByMailbox', 'hideViewMailByAccount', 'expandedFolders'];
+// The most of the filter history a code carries: the newest say which filters are used most.
+const PHONE_FILTER_HISTORY = 200;
+// From here up a uid is this computer's own (core IMPORT_UID_BASE): mail that is in its vault only.
+const VAULT_ONLY_UID = 0xC0000000;
 // Sent even when null: desktop's null pick is "every view", which the phone keeps as null.
 const PHONE_NULLABLE_PREF_KEYS = new Set(['hideViewMailViews']);
 
 // The desktop settings the phone takes (the phone applies them on its first import that carries
-// them). AI goes as `aiEndpoint` (below). Never: backup*, snapshot*, cleanupRules, transferLimits,
-// billing, AI keys, PGP, daemon*, onboarding, pane sizes or other UI memory. The sound
+// them). AI goes as `aiEndpoint` (below; the daemon adds its key and the saved contacts).
+// Never: backup*, snapshot*, cleanupRules (the phone has neither), billing, PGP, daemon*, onboarding, pane sizes or other UI memory. The sound
 // goes as its name (the phone plays the system's sound unless it is `none`).
 export const PHONE_GLOBAL_KEYS = [
   'language', 'emailViewerTheme', 'dateFormat', 'customDateFormat', 'timeFormat', 'threadMode', 'threadSortOrder', 'viewStyle', 'appIcon',
@@ -207,8 +215,8 @@ function phoneGlobalSettings(s, theme, accounts, fit) {
   // account ids are its own. Only accounts the desktop still has.
   const folderIconColors = phoneFolderColors(s.folderIconColors, accounts);
   if (folderIconColors) out.folderIconColors = folderIconColors;
-  // AI with an endpoint, the phone's one provider: the switch, URL, model and review choice. Never
-  // the key, nor the desktop's consent (the phone reviews its first send itself). The phone leaves
+  // AI with an endpoint, the phone's one provider: the switch, URL, model and review choice. The
+  // daemon adds the key from the keychain. Never the desktop's consent (the phone reviews its first send itself). The phone leaves
   // out a loopback URL: that server runs on this computer, not on the phone.
   const ai = s.aiSettings;
   if (ai?.provider === 'endpoint' && typeof ai.endpointUrl === 'string' && ai.endpointUrl.trim()) {
@@ -240,8 +248,30 @@ function phoneSharedSettings(s, accounts, fit) {
     picked[key] = Object.fromEntries(Object.entries(s[key] || {})
       .filter(([id]) => emails.has(id) || id === '__unified').map(([id, value]) => [emails.get(id) ?? id, value]));
   }
-  return Object.fromEntries(Object.entries(picked)
-    .map(([k, v]) => [k, JSON.stringify(v) === JSON.stringify(initial[k]) ? null : v]));
+  return {
+    ...Object.fromEntries(Object.entries(picked)
+      .map(([k, v]) => [k, JSON.stringify(v) === JSON.stringify(initial[k]) ? null : v])),
+    ...phoneOwnData(s, emails),
+  };
+}
+
+/**
+ * What the phone adds to its own rather than replaces: the bookmarks and the search and filter
+ * histories; and the From last used, the last Focus length and scene (never a running session) and
+ * privacy mode, only when on: a computer with it off must not unmask the phone.
+ */
+function phoneOwnData(s, emails) {
+  const { durationMin, scene } = useFocusStore.getState();
+  const last = s.lastComposeIdentity;
+  return {
+    bookmarks: useKeepStore.getState().items.filter(i => emails.has(i.accountId) && i.uid < VAULT_ONLY_UID)
+      .map(({ accountId, ...item }) => ({ ...item, email: emails.get(accountId) })),
+    searchHistory: s.searchHistory || [],
+    filterUsageHistory: (s.filterUsageHistory || []).slice(0, PHONE_FILTER_HISTORY),
+    ...(emails.has(last?.accountId) ? { lastComposeIdentity: { email: emails.get(last.accountId), address: last.address } } : {}),
+    focus: { durationMin, scene },
+    ...(usePrivacyStore.getState().enabled ? { privacyMode: true } : {}),
+  };
 }
 
 /** `{ "<address>|<path>": colour }` from desktop's `{ "<account id>|<path>": colour }`, or null with none. */
@@ -322,6 +352,7 @@ function phoneAccountSettings(s, account, fit) {
       ...(notify.quietHours ? { quietHours: notify.quietHours } : {}),
     };
   }
+  if (s.transferLimits?.[id]) out.dataLimits = s.transferLimits[id];
   const mode = s.fetchModes?.[id] || s.fetchMode;
   if (mode) out.fetchMode = mode;
   if (typeof s.localCacheDurationMonths === 'number') out.cacheMonths = s.localCacheDurationMonths;

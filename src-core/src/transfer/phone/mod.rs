@@ -32,7 +32,7 @@ pub use tags::{PhoneTag, PhoneTagged, PhoneTags};
 pub use views::{PhoneView, PhoneViews};
 pub use auto_tags::{PhoneAutoTag, PhoneAutoTags, PhoneEndpoint};
 pub use settings::{
-    offline_window, LeftOut, PhoneAccountNotifications, PhoneAccountSettings, PhoneAiEndpoint, PhoneAlias, PhoneAliasSignature, PhoneImportantSender, PhoneQuietHours, PhoneSettings,
+    offline_window, LeftOut, PhoneAccountNotifications, PhoneAccountSettings, PhoneAiEndpoint, PhoneDataLimits, PhoneAlias, PhoneAliasSignature, PhoneImportantSender, PhoneQuietHours, PhoneSettings,
     PhoneSignature, PhoneTemplate,
 };
 

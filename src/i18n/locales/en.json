@@ -3334,6 +3334,7 @@
   "settings.phoneSetup.step3": "Enter the password you chose here.",
   "settings.phoneSetup.warning": "Anyone who scans this code and knows the password can read your mail.",
   "settings.phoneSetup.leftOutTitle": "Did not fit in the code:",
+  "settings.phoneSetup.leftOut.contacts": "Contacts",
   "settings.phoneSetup.leftOut.pictures": "Pictures in signatures and account pictures",
   "settings.phoneSetup.leftOut.layout": "Quick actions, folder colors and other layout choices",
   "settings.phoneSetup.leftOut.templates": "Templates",

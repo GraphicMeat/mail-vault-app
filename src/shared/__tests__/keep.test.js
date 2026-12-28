@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   MAX_KEPT, DEFAULT_DOCK, keepId, senderKey, restoreKeep, withToggled, withoutSender, withoutId, keepActions,
-  withThreadKept, withoutIds,
+  withThreadKept, withoutIds, withFound,
   keptStacks, bubbleLabel, snapDock, nudgeDock,
 } from '../keep.js';
 
@@ -210,5 +210,22 @@ describe('keepActions', () => {
     expect(state.dock).toEqual({ side: 'left', top: 0.2 });
     actions.moveDock({ side: 'up' });
     expect(state.dock).toEqual(DEFAULT_DOCK);
+  });
+});
+
+describe('an email kept on another device', () => {
+  const away = { ...kept(4_000_000_000, 10, 'sam@x'), messageId: '<m@x>', elsewhere: true };
+  it('keeps its mark through a restart, and no other item gets one', () => {
+    expect(restoreKeep({ items: [away, kept(1, 5, 'sam@x')] }).items.map(i => i.elsewhere)).toEqual([true, undefined]);
+  });
+  it('takes the place it has here once found', () => {
+    const items = withFound([away, kept(1, 5, 'sam@x')], keepId(away), { mailbox: 'Work', uid: 12 });
+    expect(items[0]).toMatchObject({ mailbox: 'Work', uid: 12, messageId: '<m@x>', keptAt: 10 });
+    expect(items[0]).not.toHaveProperty('elsewhere');
+    expect(items).toHaveLength(2);
+  });
+  it('gives way to the same email kept here already', () => {
+    const here = kept(12, 20, 'sam@x');
+    expect(withFound([away, here], keepId(away), { mailbox: here.mailbox, uid: 12 })).toEqual([here]);
   });
 });
