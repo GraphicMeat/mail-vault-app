@@ -69,6 +69,9 @@ export default {
         "return /Macintosh|Mac OS X|Windows/i.test(ua || '');",
         "return ['ios', 'mac', 'windows'].includes(globalThis.__MV_MOBILE_OS__ || globalThis.__MV_PLATFORM__);",
       ]);
+    // `?channel=store`: the app store sells Premium (store.js), as on a phone.
+    if (file === 'src/utils/buildFlags.js')
+      return patch(code, file, ['storeSells = () => ', 'storeSells = () => globalThis.__MV_STORE__ || ']);
     if (file === 'src/components/settings/WorkspaceSettings.jsx')
       code = patch(code, file, ['&& IS_LINUX', "&& globalThis.__MV_PLATFORM__==='linux'"]);
     if (file === 'src/components/settings/BehaviorSettings.jsx')

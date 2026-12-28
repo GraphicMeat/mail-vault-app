@@ -21,6 +21,10 @@ pub struct Message {
     /// Gmail's X-GM-MSGID: one number shared by every copy of a message across
     /// the label folders and All Mail. `None` on a server that is not Gmail.
     pub gm_msgid: Option<u64>,
+    /// Where each part asked for by a partial fetch lies in `raw`: a big attachment comes in
+    /// hundreds of slices, and a parse of the whole message for each made the server the slow side.
+    #[serde(skip)]
+    pub part_ranges: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<Vec<u32>, std::ops::Range<usize>>>>,
 }
 
 /// An IMAP INTERNALDATE string ("01-Jan-2026 12:00:00 +0000") for an instant
@@ -57,6 +61,7 @@ impl Default for Message {
             internal_date: "01-Jan-2026 12:00:00 +0000".to_string(),
             modseq: 1,
             raw: Vec::new(),
+            part_ranges: Default::default(),
             labels: Vec::new(),
             gm_msgid: None,
         }

@@ -446,7 +446,9 @@ fn gm_label(label: &str) -> String {
 /// `render_items` for a server that knows the message's labels (the folders,
 /// All Mail aside, that hold a copy of its X-GM-MSGID).
 pub fn render_items_with_labels(msg: &Message, items: &[FetchItem], force_uid: bool, labels: &[String]) -> Vec<u8> {
-    let parsed = mailparse::parse_mail(&msg.raw).ok();
+    // Parsed only for an item that reads the structure; a part found before needs none.
+    let cell = std::cell::OnceCell::new();
+    let parsed = || cell.get_or_init(|| mailparse::parse_mail(&msg.raw).ok()).as_ref();
     let mut out: Vec<u8> = Vec::new();
     let mut wrote_uid = false;
 
@@ -487,13 +489,12 @@ pub fn render_items_with_labels(msg: &Message, items: &[FetchItem], force_uid: b
                 }
             }
             FetchItem::Envelope => {
-                let v = parsed.as_ref().map(envelope).unwrap_or_else(|| b"NIL".to_vec());
+                let v = parsed().map(envelope).unwrap_or_else(|| b"NIL".to_vec());
                 push(&mut out, "ENVELOPE ");
                 out.extend_from_slice(&v);
             }
             FetchItem::BodyStructure => {
-                let v = parsed
-                    .as_ref()
+                let v = parsed()
                     .map(bodystructure)
                     .unwrap_or_else(|| "NIL".into());
                 push(&mut out, &format!("BODYSTRUCTURE {}", v));
@@ -513,9 +514,18 @@ pub fn render_items_with_labels(msg: &Message, items: &[FetchItem], force_uid: b
             }
             FetchItem::BodyPart { path, partial, .. } => {
                 let name = path.iter().map(u32::to_string).collect::<Vec<_>>().join(".");
-                match parsed.as_ref().and_then(|p| part_at(p, path)) {
-                    Some(part) => {
-                        let whole = body_bytes(part);
+                let known = msg.part_ranges.lock().unwrap().get(path).cloned();
+                let range = known.or_else(|| {
+                    let body = body_bytes(part_at(parsed()?, path)?);
+                    // Every part is a slice of `raw`; an empty body may be a static one.
+                    let start = (body.as_ptr() as usize).checked_sub(msg.raw.as_ptr() as usize).unwrap_or(0);
+                    let range = if body.is_empty() { 0..0 } else { start..start + body.len() };
+                    msg.part_ranges.lock().unwrap().insert(path.clone(), range.clone());
+                    Some(range)
+                });
+                match range {
+                    Some(range) => {
+                        let whole = &msg.raw[range];
                         let (label, data) = match partial {
                             Some((origin, len)) => {
                                 let start = (*origin).min(whole.len() as u64) as usize;

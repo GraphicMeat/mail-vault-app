@@ -1,0 +1,49 @@
+{
+  "title": "Buy Premium from the app store: restore finds nothing, pick a plan, subscribe",
+  "covers": {
+    "src/components/settings/BillingSettings.jsx": "28-29bad4ba3c6ffcbded32",
+    "src/components/billing/StorePlans.jsx": "5-a47ea5bffdbe6daf13f7"
+  },
+  "desktop": {
+    "route": "profile=free&settings=billing&channel=store",
+    "steps": [
+      {
+        "selector": "[data-testid=store-restore]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=store-plans]:has-text(\"No purchases to restore\") [data-testid=plan-monthly]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=store-buy]:has-text(\"Subscribe\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "text=Premium is on. Thank you.",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "profile=free&settings=billing&channel=store",
+    "steps": [
+      {
+        "selector": "[data-testid=store-restore]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=store-plans]:has-text(\"No purchases to restore\") [data-testid=plan-monthly]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=store-buy]:has-text(\"Subscribe\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "text=Premium is on. Thank you.",
+      "state": "visible"
+    }
+  }
+}

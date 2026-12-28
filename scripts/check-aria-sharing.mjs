@@ -130,7 +130,8 @@ const desktopShell = new Set([
     'SettingsRow',
   ].map((name) => 'src/features/blitz/' + name + '.jsx'),
 ]);
-const phoneShell = new Set(['src/ui/mail/MobileDefaultMail.jsx']);
+// The store's plans are also the Mac App Store build's, which this check does not build.
+const phoneShell = new Set(['src/ui/mail/MobileDefaultMail.jsx', 'src/components/billing/StorePlans.jsx']);
 const missing = [];
 // A component removed from *both* builds cannot show up in the
 // symmetric difference. Check feature destinations independently too.

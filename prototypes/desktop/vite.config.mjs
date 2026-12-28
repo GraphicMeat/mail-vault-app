@@ -52,6 +52,8 @@ const workspace = {
   resolveId(source, importer) {
     if (importer === resolve('src/demo/main.jsx') && source === './DemoShell.jsx')
       return local('Desktop.jsx');
+    if (importer === resolve('src/services/storeBilling.js') && source === '../mobile/transport')
+      return local('store.js');
     if (importer === resolve('src/demo/runtime.js') && source === './backend.js') return local('backend.js');
     if (importer?.startsWith(resolve('src/demo') + '/') && source === './workspaceProfile.js')
       return local('profile.js');

@@ -168,12 +168,15 @@ enum MvStore {
   }
 
   /// A transaction from `Transaction.updates` or `.unfinished`: ours, once at a time, whichever
-  /// install bought it (the server decides).
+  /// install bought it (the server decides). One bought outside the app (on the App Store's own page)
+  /// names no account: it goes over as a restore does, with the AppTransaction as proof.
   static func handOver(_ result: VerificationResult<Transaction>) async {
     guard case .verified(let transaction) = result, productIds.contains(transaction.productID)
     else { return }
     guard claim(transaction.id) else { return }
-    let answer = await submit(result, restore: false, appTransaction: nil)
+    let outside = transaction.appAccountToken == nil
+    let proof = outside ? (try? await AppTransaction.shared)?.jwsRepresentation : nil
+    let answer = await submit(result, restore: outside, appTransaction: proof)
     settle(transaction.id, answer)
   }
 

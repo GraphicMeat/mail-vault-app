@@ -101,11 +101,17 @@ struct Events {
 }
 
 impl Events {
-    /// Waits for the first event from index `from` on that `pick` accepts.
+    /// Waits for the first event from index `from` on that `pick` accepts. Gives up after `WAIT` with
+    /// no new event at all: a big download on a busy machine is slow, not stuck.
     fn wait(&self, from: usize, what: &str, pick: impl Fn(&str, &Value) -> bool) -> (String, Value) {
-        let deadline = Instant::now() + WAIT;
+        let mut deadline = Instant::now() + WAIT;
         let mut list = self.list.lock().unwrap();
+        let mut seen = list.len();
         loop {
+            if list.len() != seen {
+                seen = list.len();
+                deadline = Instant::now() + WAIT;
+            }
             if let Some(hit) = list.iter().skip(from).find(|(n, v)| pick(n, v)) {
                 return hit.clone();
             }
