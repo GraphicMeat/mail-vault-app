@@ -297,7 +297,7 @@ export const FEATURES = Object.freeze({
   },
   dailyTips: {
     status: 'on', title: 'Daily tips and onboarding lessons',
-    desktop: C('tips/TipMessageView.jsx', 'tips/ArchiveVaultTip.jsx', 'tips/SettingTip.jsx', 'tips/TipPreview.jsx', 'tips/MiniWorkspace.jsx', 'tips/TipArt.jsx', 'tips/TipsQuiz.jsx', 'tips/TipScenes.jsx', 'tips/LessonLeaveDialog.jsx', 'tips/LessonStopDialog.jsx', 'tips/LessonExplainer.jsx', 'tips/LessonSamples.jsx', 'tips/KeepSample.jsx', 'tips/GroupsSample.jsx', 'tips/SafetySample.jsx', 'tips/NetworkSample.jsx', 'tips/sampleRows.jsx', 'LifecycleListRows.jsx', 'LifecycleRowActions.jsx'),
+    desktop: C('tips/TipMessageView.jsx', 'tips/ArchiveVaultTip.jsx', 'tips/SettingTip.jsx', 'tips/TipPreview.jsx', 'tips/MiniWorkspace.jsx', 'tips/TipArt.jsx', 'tips/TipsQuiz.jsx', 'tips/TipScenes.jsx', 'tips/LessonLeaveDialog.jsx', 'tips/LessonStopDialog.jsx', 'tips/LessonExplainer.jsx', 'tips/LessonSamples.jsx', 'tips/KeepSample.jsx', 'tips/GroupsSample.jsx', 'tips/SafetySample.jsx', 'tips/NetworkSample.jsx', 'tips/sampleRows.jsx', 'LifecycleListRows.jsx', 'LifecycleRowActions.jsx', 'NoteSwipe.jsx'),
     why: 'The desktop lessons and quiz, 21 of 25: a lesson about something only a computer has says `phone: false` in data/tips.js, and `mobile.tips.*` holds the wording that differs.',
   },
   signatureImages: {
