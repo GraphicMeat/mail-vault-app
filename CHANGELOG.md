@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: a saved view whose unread emails are not all in the Inbox now opens showing all of its mail, so the list holds every unread email the badge counts and you can mark them read without the Unread filter. It used to open at its Inbox, where Mark as read was greyed out. A view with no unread mail elsewhere still opens at its Inbox.
 - Fixed: Shift-click selects a range of emails again. Hold Shift and click an email: every email between it and the last one you ticked, or the one you have open, is selected. It also works after scrolling far down a long list, and in the list grouped by sender.
 - New: Cmd+A (Ctrl+A on Windows and Linux) selects every email the list shows, and pressed again selects none. Cmd+D deselects all. In a text field, Cmd+A still selects the text. Both keys can be changed in Settings > Mail preferences > Keyboard Shortcuts.
 - Fixed: keyboard shortcuts did nothing right after you ticked a sender's checkbox in the list grouped by sender.

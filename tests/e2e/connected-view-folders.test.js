@@ -114,7 +114,8 @@ describe('Folders under an open view', function () {
     // Two-digit Luke messages: the pick connected-view-hide makes is never
     // archived, and the same rule keeps the two specs apart here.
     picked.lukeInbox = await archiveOne(LUKE, 'INBOX', /Luke message \d\d(?!\d)/);
-    picked.lukeSent = await archiveOne(LUKE, 'Sent', /Sent message \d(?!\d)/);
+    // A read one (the mock's even uids): unread mail outside the Inbox opens the whole view instead.
+    picked.lukeSent = await archiveOne(LUKE, 'Sent', /Sent message [24](?!\d)/);
     picked.yodaInbox = await archiveOne(YODA, 'INBOX', /Yoda message 90\d(?!\d)/);
 
     const ids = await browser.execute((emails) => {

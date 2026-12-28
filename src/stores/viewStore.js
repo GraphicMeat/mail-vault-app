@@ -149,6 +149,11 @@ const unreadParam = () => useSettingsStore.getState().viewCountMode === 'total' 
 /// The list's Unread filter: on, the open view is run narrowed to unread mail.
 const unreadOnly = () => !!useMailStore.getState().unreadOnly;
 const onlyUnreadParam = () => (unreadOnly() ? { onlyUnread: true } : {});
+/// Is part of a view's unread badge outside its Inbox? By the badge too, not
+/// the folders alone: Gmail's All Mail counts the Inbox's unread mail again.
+const unreadPastInbox = (folders, badge) =>
+  badge > folders.find(folder => folder.key === 'inbox')?.unread
+  && folders.some(folder => folder.key !== 'inbox' && folder.unread > 0);
 /// A re-run under the Unread filter no longer finds a message read since: the
 /// ones the list keeps on screen for this filter session (`unreadKeep`, the
 /// open message) stay.
@@ -403,8 +408,9 @@ export const useViewStore = create((set, get) => ({
   /// or null for all of it. Left out, a re-run of the view on screen (an
   /// edit saved, the index done building) keeps the folder it was narrowed to.
   /// `inbox`: a view newly opened from the sidebar opens at its Inbox when it
-  /// finds Inbox mail, its folders asked first; else (or with its folders not
-  /// answering) the whole view.
+  /// finds Inbox mail and its badge counts no unread mail elsewhere, its
+  /// folders asked first; else (or with its folders not answering) the whole
+  /// view, so the unread mail the badge promises is in the list.
   openView: async (view, { folder, inbox = false } = {}) => {
     const id = typeof view === 'string' ? view : view?.id;
     if (!id) return false;
@@ -434,7 +440,7 @@ export const useViewStore = create((set, get) => ({
         if (mine !== runGeneration) return false;
         const folders = reply?.available ? (reply.folders || []).filter(entry => entry?.key && entry.count > 0) : [];
         set({ viewFolders: folders });
-        if (folders.some(entry => entry.key === 'inbox')) {
+        if (folders.some(entry => entry.key === 'inbox') && !unreadPastInbox(folders, get().unreadCounts[id])) {
           set({ homeFolderKey: 'inbox' });
           if (!unreadOnly()) folderKey = 'inbox';
         }

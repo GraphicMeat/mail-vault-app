@@ -182,6 +182,8 @@ it('leaves nothing waiting when the view closes mid-run', async () => {
 
 it('keeps the Inbox a view opens at when the filter goes on while its folders are asked for', async () => {
   views().closeView();
+  // The badge claims nothing past the Inbox, or the view would not open there.
+  useViewStore.setState({ unreadCounts: {} });
   const answer = daemonCall.getMockImplementation();
   let folders;
   daemonCall.mockImplementation((method, p) => (method === 'views.folders'
@@ -201,4 +203,31 @@ it('keeps the Inbox a view opens at when the filter goes on while its folders ar
   await settled();
   expect(views().activeFolderKey).toBe('inbox');
   expect(uids()).toEqual([1, 2]);
+});
+
+it('opens at the whole view when the badge counts unread mail past the Inbox', async () => {
+  views().closeView();
+  await views().refreshCounts();
+  await views().openView(VIEW, { inbox: true });
+  await settled();
+  expect(views().activeFolderKey).toBeNull();
+  expect(uids()).toEqual([1, 2, 3, 4]);
+  expect(shown().filter(isUnread)).toHaveLength(views().unreadCounts.v1);
+
+  // All of it read: the view opens at its Inbox again.
+  held = held.map(m => ({ ...m, flags: ['\\Seen'] }));
+  await views().refreshCounts();
+  views().closeView();
+  await views().openView(VIEW, { inbox: true });
+  await settled();
+  expect(views().activeFolderKey).toBe('inbox');
+});
+
+it('opens at the Inbox when another folder only repeats its unread mail', async () => {
+  views().closeView();
+  // Gmail: the unread Inbox mail is in All Mail too, and the badge counts it once.
+  useViewStore.setState({ unreadCounts: { v1: 1 } });
+  await views().openView(VIEW, { inbox: true });
+  await settled();
+  expect(views().activeFolderKey).toBe('inbox');
 });

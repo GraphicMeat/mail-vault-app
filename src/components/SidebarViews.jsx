@@ -120,8 +120,8 @@ export function SidebarViews({ collapsed = false, onOpenSettings, onOpenNotes, o
       className={`sidebar-view-row${active ? ' is-active' : ''}`}
       aria-current={active ? 'true' : undefined}
       title={label}
-      // Searches open across folders. Other views open at Inbox. From a folder it goes
-      // back to the whole view; from the whole view it closes it.
+      // Searches open across folders. Other views open at Inbox, or whole when they hold
+      // unread mail outside it. From a folder it goes back to the whole view; from the whole view it closes it.
       onClick={() => { onOpenMail?.(); return whole ? closeView() : open ? openView(view, { folder: null }) : openView(view, { inbox: !view.def?.search }); }}>
       <ViewIcon icon={view.icon} size={collapsed ? 18 : 14} />
       {!collapsed && <>
