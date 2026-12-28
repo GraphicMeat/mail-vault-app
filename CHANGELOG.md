@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: MailVault could show an empty black window after its window had been hidden for hours. Animated pictures now stop while the window is hidden, the picture of an onboarding lesson rests after a minute, and animated pictures in an open mail rest after ten minutes without input.
 - Fixed: closing a minimized message no longer brings its whole window back for a moment, which darkened the screen. Only the question comes up, on the phone and the computer, and Cancel leaves the message minimized.
 - Changed: closing a minimized message always asks first, also when nothing was written in it.
 - Fixed: setting up the phone with the QR code now brings your templates and every account's signature. The code had almost no room for them, so they were left behind without a word. Large logos in signatures are made smaller to fit.
@@ -9,7 +10,6 @@
 - New: when something does not fit in the QR code, the computer says what was left out. A long code stays on screen until the phone can read all of it.
 - Fixed: moving to another computer now also brings the color palette, folder colors, pinned folders, swipe actions, the remote images choice and more. A transfer file made on the phone brings each account's signature, other addresses, picture and notification rule.
 - New: swipe a MailVault lesson, or a note about Premium, to delete it or mark it as read, on the phone and the computer. It follows the swipes you set for mail.
-- Fixed: MailVault could show an empty black window after its window had been hidden for hours. Animated pictures now stop while the window is hidden, and the picture of an onboarding lesson rests after a minute.
 - Changed: animations that are out of view no longer run.
 - Fixed: Remove This Account now asks in a window over the page. The question used to open at the bottom of the page, where on a phone you could miss it. The questions for Reset to default (mail folder) and Start the lessons again no longer open out of sight either.
 - Changed: the Filters and view button above the message list no longer shows a blue dot while mail is hidden from the inbox.
@@ -29,6 +29,7 @@
 - Fixed: in All inboxes, Folder in Search Filters listed only Inbox and All folders. It now lists Sent, Drafts, Trash, Junk, Archive and every account's own folders, and searches the folder on each account that has it.
 - Fixed: in All inboxes, a search of all folders looked only in the Inbox, on the mail server, of accounts you had not opened since the app started.
 - Fixed: on the phone, closing search is as smooth as opening it. The message list slid up under the header, then jumped back down.
+- Fixed: on the computer with folder tabs over the list, the messages no longer jump as search opens and closes.
 - Fixed: part of an email could be hidden under Show signature when the sender had typed it inside their signature in Gmail. Only the signature folds now, and it has one Show signature button instead of two.
 - Fixed: on the phone, Reply from the message list no longer says "Could not prepare this message" over a reply that is ready to write.
 - Search uses the full width of the phone while you type. Filters, Tags, Recent and Save view sit below the field on phone and desktop. Results update as you type and highlight matches in senders and subjects. Scroll down to hide the controls and phone keyboard. Scroll back up to see the controls again.
