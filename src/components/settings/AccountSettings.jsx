@@ -18,7 +18,6 @@ import { isConnectionErrorKey } from '../../utils/connectionError';
 import { isFastmailAccount } from '../AccountModal.jsx';
 import { isJmapAccount } from '../../services/providerKind';
 import { AliasesSection } from './AliasesSection';
-import { AccountTransfer } from './AccountTransfer';
 import { AccountGroupField } from './AccountGroupField';
 import { GroupsSettings } from './GroupsSettings';
 import { SettingsTabs } from '../ui/SettingsTabs';
@@ -43,13 +42,13 @@ const IMAP_REFUSED = 'errors.transportSwitchImapRefused';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { useAccountImages } from '../../hooks/useAccountImages';
 
-const ACCOUNT_VIEWS = ['groups', 'devices'];
+const ACCOUNT_VIEWS = ['groups'];
 
 /**
  * `sections`: the account sections shown (Regular: profile, connection, advanced); given, the page
- * is the accounts alone, without its Groups and Devices tabs, and `footer` sits under them.
+ * is the accounts alone, without its Groups tab, and `footer` sits under them.
  */
-export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhone, onShowSettingsCode, onScanSettingsCode, onExportAccounts, onImportAccounts, initialAccountId, initialSection = 'profile', onSectionChange, sections = null, footer = null }) {
+export function AccountSettings({ accounts, onUpgrade, onAddAccount, initialAccountId, initialSection = 'profile', onSectionChange, sections = null, footer = null }) {
   const t = useT();
   const pa = usePrivateAttr();
   const { removeAccount, activeAccountId, activeMailbox, connectionStatus, connectionError, connectionErrorType, activateAccount } = useAccountStore();
@@ -802,11 +801,9 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
           tabs={[
             ...directory ? [] : [{ id: 'accounts', label: t('settings.tab.accounts') }],
             { id: 'groups', label: t('settings.groups.tabGroups') },
-            { id: 'devices', label: t('settings.accounts.tabDevices') },
           ]}>
           {view === 'accounts' && accountsPage}
           {view === 'groups' && <GroupsSettings accounts={accounts} />}
-          {view === 'devices' && <AccountTransfer page accounts={accounts} onSetupPhone={onSetupPhone} onShowSettingsCode={onShowSettingsCode} onScanSettingsCode={onScanSettingsCode} onExportAccounts={onExportAccounts} onImportAccounts={onImportAccounts} />}
         </SettingsTabs>
         )}
       {/* Over the page, never in it: under the last button of a scrolled page it was out of sight. */}

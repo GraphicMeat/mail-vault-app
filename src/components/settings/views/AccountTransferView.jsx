@@ -4,9 +4,8 @@ import { SettingsCard } from '../../ui/SettingsForm';
 import { useT } from './viewContext';
 
 /**
- * "Set up the mobile app", "Copy settings to another device" and "Move to another computer": on desktop the
- * Devices tab of Settings > Accounts (`page`, one card each), on the phone
- * under its account list; each button shows only with its handler.
+ * "Set up the mobile app", "Copy settings to another device" and "Move to another computer": the Devices
+ * page of Settings (`page`, one card each); each button shows only with its handler.
  * On desktop every action opens its modal in the MAIN window (App.jsx,
  * components/transfer/): a detached Settings window cannot write settings to
  * disk, and its keychain cache is not the one that must see the result. The

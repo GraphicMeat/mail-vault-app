@@ -143,7 +143,7 @@ const featureKeys = [
   'permissions',
   'system',
   'test=renderer',
-  'settings=accounts&section=devices&label=settings.copySettings.title',
+  'settings=devices&label=settings.copySettings.title',
 ];
 const tasks = [
   'Compare totals with filters on and off. Scroll through years.',
@@ -491,7 +491,7 @@ for (const item of settings) {
     item.detail = 'Mobile preview · ' + mobileTasks[n];
     if (n === 105) {
       item.title = 'Import from computer';
-      item.action = 'settings=accounts&section=devices&label=mobile.import.entry&profile=free';
+      item.action = 'settings=devices&label=mobile.import.entry&profile=free';
     }
   }
 }

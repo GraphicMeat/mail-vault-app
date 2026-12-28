@@ -1,5 +1,5 @@
 // "Import from computer": the accounts of MailVault on the computer, brought over with the set-up
-// code it shows (Settings > Accounts > Set up the mobile app). Four steps: what to do on the
+// code it shows (Settings > Devices > Set up the mobile app). Four steps: what to do on the
 // computer (with pictures and the FAQ entry), the camera (it reads every part of the code, "Part 2
 // of 3"; a new code on the computer starts it over), the password the user picked there, and what
 // was added. The camera is ScanStep.jsx; the import itself is the caller's `onImport({ frames,

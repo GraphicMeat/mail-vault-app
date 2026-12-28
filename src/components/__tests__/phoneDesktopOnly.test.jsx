@@ -216,7 +216,7 @@ describe('background calls the phone engine has no answer for', () => {
 });
 
 const { AccountTransfer } = await import('../settings/AccountTransfer');
-describe('Settings > Accounts > Devices', () => {
+describe('Settings > Devices', () => {
   const handlers = { onSetupPhone: () => {}, onExportAccounts: () => {}, onImportAccounts: () => {} };
   // The phone is the mobile app, and it brings accounts in by QR code, not by a transfer file.
   it('offers QR import and Export on the phone', () => {
@@ -226,6 +226,15 @@ describe('Settings > Accounts > Devices', () => {
     expect(screen.getByRole('button', { name: t('mobile.import.entry') })).toBeTruthy();
     expect(screen.queryByRole('button', { name: t('settings.transfer.import') })).toBeNull();
     expect(screen.queryByRole('button', { name: t('settings.phoneSetup.show') })).toBeNull();
+  });
+
+  it('is a page of its own, in Regular too', async () => {
+    useSettingsStore.setState({ settingsAdvanced: false });
+    render(<SettingsPage initialTab="devices" onClose={() => {}} onShowSettingsCode={() => {}} onScanSettingsCode={() => {}} {...handlers} />);
+    await settle();
+    expect(screen.getByText(t('settings.phoneSetup.title'))).toBeTruthy();
+    expect(screen.getByRole('button', { name: t('settings.copySettings.scan') })).toBeTruthy();
+    expect(screen.getByRole('button', { name: t('settings.transfer.export') })).toBeTruthy();
   });
 
   it('offers all three on desktop', () => {

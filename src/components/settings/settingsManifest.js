@@ -34,6 +34,7 @@ import {
   Network,
   Gauge,
   SlidersHorizontal,
+  MonitorSmartphone,
 } from 'lucide-react';
 import { IS_APPSTORE_BUILD } from '../../utils/buildFlags';
 
@@ -51,6 +52,7 @@ const settingsTabs = [
   { id: 'appearance', labelKey: 'settings.appearance.appearance', descriptionKey: 'settings.navigation.appearanceSummary', icon: Palette },
   { id: 'mail-preferences', labelKey: 'settings.navigation.mailPreferences', descriptionKey: 'settings.navigation.mailPreferencesSummary', icon: Settings },
   { id: 'accounts', labelKey: 'settings.tab.accounts', icon: User },
+  { id: 'devices', labelKey: 'settings.accounts.tabDevices', icon: MonitorSmartphone },
   { id: 'templates', labelKey: 'settings.tab.templates', icon: FileText },
   { id: 'ai-providers', labelKey: 'settings.tab.aiProviders', icon: Bot },
   { id: 'auto-tags', labelKey: 'autoTag.tabLabel', icon: Tag },
@@ -88,7 +90,7 @@ export const hostOf = Object.fromEntries(Object.entries(settingsHosts)
 export const navEntries = ids => ids.map(id => settingsHosts[id] ? { id, ...settingsHosts[id] } : tabsById[id]).filter(Boolean);
 export const settingsSections = [
   { labelKey: 'settings.navigation.general', ids: ['appearance', 'mail-preferences'] },
-  { labelKey: 'settings.navigation.accountsImport', ids: ['accounts', 'templates', 'migration'] },
+  { labelKey: 'settings.navigation.accountsImport', ids: ['accounts', 'devices', 'templates', 'migration'] },
   { labelKey: 'settings.navigation.organize', ids: ['views', 'auto-tags', 'ai-providers', 'unsubscribe', 'cleanup'] },
   { labelKey: 'settings.navigation.vaultPrivacy', ids: ['storage', 'backup', 'portable', 'time-capsule', 'privacy'] },
 ].map(section => ({ ...section, tabs: navEntries(section.ids) }));
@@ -111,6 +113,7 @@ export const SETTINGS_TILE_COLORS = Object.freeze({
   'mail-preferences': TILE.gray,
   language: TILE.teal,
   accounts: TILE.sky,
+  devices: TILE.purple,
   templates: TILE.orange,
   migration: TILE.teal,
   views: TILE.indigo,
@@ -281,7 +284,7 @@ export const settingSearchGroups = [
     ['settings.accounts.accountVisible', 'account visible visibility hidden hide'],
     ['settings.accounts.removeAccount', 'account remove delete disconnect'],
   ] },
-  { id: 'accounts', section: 'devices', sectionKey: 'settings.accounts.tabDevices', settings: [
+  { id: 'devices', settings: [
     ['settings.phoneSetup.title', 'mobile app phone iphone android set up qr code devices pair import accounts computer desktop receive setup transfer scan'],
     ['settings.copySettings.title', 'copy settings sync transfer templates signatures views another device phone computer qr code show scan camera'],
     ['settings.transfer.title', 'export import transfer move migrate another computer new mac accounts passwords encrypted file'],
@@ -449,6 +452,7 @@ export const MOBILE_PAGES = {
   appearance: true,
   'mail-preferences': true,
   accounts: true,
+  devices: true,
   templates: true,
   'ai-providers': true,
   unsubscribe: true,
@@ -623,7 +627,7 @@ export const inPhoneNav = decision => onPhone(decision) || onPhoneNotice(decisio
 // covers every setting either way; an Advanced result opens in Regular as a peek.
 
 /** The pages Regular's navigation lists on desktop, in order. */
-export const REGULAR_PAGES = ['appearance', 'mail-preferences', 'accounts', 'backup', 'billing', 'help'];
+export const REGULAR_PAGES = ['appearance', 'mail-preferences', 'accounts', 'devices', 'backup', 'billing', 'help'];
 /**
  * The sections a Regular page shows whole: a destination on one of them opens the Regular page,
  * any other section of it opens the full page as a peek. An empty list: the Regular page is
@@ -646,14 +650,14 @@ export const REGULAR_SETTINGS = new Set([
   ...settingSearchGroups.filter(group => group.id === 'accounts' && REGULAR_SECTIONS.accounts.includes(group.section))
     .flatMap(group => group.settings.map(([key]) => key)),
   'settings.mailLocation.whereMailStored', 'settings.backup.schedule.automaticBackup',
-  ...settingSearchGroups.filter(group => group.id === 'billing' || group.id === 'help').flatMap(group => group.settings.map(([key]) => key)),
+  ...settingSearchGroups.filter(group => ['devices', 'billing', 'help'].includes(group.id)).flatMap(group => group.settings.map(([key]) => key)),
 ]);
 
 const regularEntries = ids => navEntries(ids).map(tab => (tab.id === 'mail-preferences' ? { ...tab, labelKey: 'settings.mode.mail' } : tab));
 /** Regular's navigation on desktop: the same shape as `settingsSections` / `footerTabs`. */
 export const regularSections = [
   { labelKey: 'settings.navigation.general', ids: ['appearance', 'mail-preferences'] },
-  { labelKey: 'settings.mode.navAccounts', ids: ['accounts'] },
+  { labelKey: 'settings.mode.navAccounts', ids: ['accounts', 'devices'] },
   { labelKey: 'settings.mode.navVault', ids: ['backup'] },
 ].map(section => ({ ...section, tabs: regularEntries(section.ids) }));
 export const regularFooterTabs = regularEntries(['billing', 'help']);

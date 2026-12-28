@@ -94,10 +94,10 @@ describe('GroupsSettings (desktop)', () => {
 });
 
 describe('Settings > Accounts sub-tabs', () => {
-  it('Accounts, Groups, Devices: no Order tab, the account list reorders', () => {
+  it('Accounts and Groups: no Order tab, the account list reorders', () => {
     render(<AccountSettings accounts={accounts} />);
     const tabs = within(screen.getByRole('tablist', { name: 'Accounts' }));
-    expect(tabs.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Accounts', 'Groups', 'Devices']);
+    expect(tabs.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Accounts', 'Groups']);
   });
   it('Groups tab shows the page, the deep link opens it', () => {
     const { unmount } = render(<AccountSettings accounts={accounts} />);
@@ -107,20 +107,10 @@ describe('Settings > Accounts sub-tabs', () => {
     render(<AccountSettings accounts={accounts} initialSection="groups" />);
     expect(field('Study')).toBeTruthy();
   });
-  it('Devices holds mobile setup and the move to another computer, the account list does not', () => {
-    const onSetupPhone = vi.fn();
-    const onExportAccounts = vi.fn();
-    const props = { accounts, onSetupPhone, onExportAccounts, onImportAccounts: () => {} };
-    const { unmount } = render(<AccountSettings {...props} />);
+  it('has no device transfer: that is the Devices page', () => {
+    render(<AccountSettings accounts={accounts} />);
     expect(screen.queryByText('Set up the mobile app')).toBeNull();
     expect(screen.queryByText('Move to another computer')).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: 'Devices' }));
-    expect(screen.getByText('Set up the mobile app')).toBeTruthy();
-    expect(screen.getByText('Move to another computer')).toBeTruthy();
-    unmount();
-    render(<AccountSettings {...props} initialSection="devices" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Export…' }));
-    expect(onExportAccounts).toHaveBeenCalled();
   });
   it('an old Order deep link opens Accounts', () => {
     render(<AccountSettings accounts={accounts} initialSection="order" />);
