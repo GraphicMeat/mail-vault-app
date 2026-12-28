@@ -24,7 +24,7 @@ function frame() {
       <select id="scene" aria-label="Demo">
         <option value="">Inbox</option>
         <option value="test=checks">33 review checks</option>
-        <option value="test=settings">202 settings</option>
+        <option value="test=settings">203 settings</option>
         <option value="test=features">69 features</option>
         <option value="test=simulations">Simulations</option>
         <option value="test=profiles">Profiles</option>

@@ -2118,8 +2118,8 @@ async fn run_jmap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
 // ── Backup status comparison ─────────────────────────────────────────────────
 //
 // Ported from `backup.rs:59-461` (`FolderBackupStatus`/`AccountBackupStatus`,
-// `get_backup_status`, `get_imap_backup_status`, `get_graph_backup_status`),
-// minus the bookmark resolution and app-handle
+// `get_backup_status`, `get_imap_backup_status`, `get_graph_backup_status`,
+// its folder rows), minus the bookmark resolution and app-handle
 // plumbing — see the module doc's "What did NOT move here" note.
 // `scan_local_uids` did not port as its own function: it was a one-line
 // wrapper of `scan_cur_uids` over the app's Maildir folder path, and each call
@@ -4611,7 +4611,7 @@ mod tests {
             assert_eq!(LocalUids::read(temp.path(), ACCT, email, mailbox, Some(temp.path())).await.err().as_deref(), Some("errors.backupUnsafePath"));
         }
         let safe = LocalUids::read(temp.path(), ACCT, MAIL, BOX, Some(temp.path())).await.unwrap();
-        assert_eq!(safe.external.unwrap().len(), 0);
+        assert_eq!(safe.external, Some(HashSet::new()));
     }
 
     // ── purge queue ──────────────────────────────────────────────────────────

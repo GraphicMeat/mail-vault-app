@@ -51,6 +51,7 @@ import { connectionFailureStatus } from '../utils/connectionError';
 import { isJmapAccount } from '../services/providerKind';
 import { Private } from './privacy/Private';
 import { usePrivateAttr } from '../hooks/usePrivacy';
+import { useMailLoading } from '../hooks/useMailLoading';
 import { useBackupEmail } from '../hooks/useBackupEmail';
 import { appLink } from '../services/appLink.js';
 import { usePrivacyStore } from '../stores/privacyStore';
@@ -334,8 +335,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
   const totalEmails = useMessageListStore(s => s.totalEmails);
   const cachedCount = useMessageListStore(s => s.cachedCount);
   const loading = useSyncStore(s => s.loading);
-  const loadingMore = useSyncStore(s => s.loadingMore);
-  const manualRefreshSpinning = useAccountStore(s => s.manualRefreshSpinning);
+  const mailLoading = useMailLoading();
   const activateAccount = useAccountStore(s => s.activateAccount);
   const refreshAllAccounts = useAccountStore(s => s.refreshAllAccounts);
   const [showScheduled, setShowScheduled] = useState(false);
@@ -930,7 +930,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
             onClick={refreshCurrentView}
             title={t('sidebar.refreshEmails')}
           >
-            <RefreshIcon size={15} className="text-mail-text-muted" spinning={loading || loadingMore || manualRefreshSpinning} />
+            <RefreshIcon size={15} className="text-mail-text-muted" spinning={mailLoading} />
           </Button>
           {/* Backup in progress indicator (collapsed) */}
           <CollapsedBackupIcon onOpenBackup={onOpenBackup} />
@@ -1161,7 +1161,7 @@ export function Sidebar({ onDismissDrawer, onAddAccount, onCompose, onOpenSettin
 
   const refreshButton = (
     <Button variant="ghost" icon size="sm" onClick={refreshCurrentView} title={t('sidebar.refreshEmails')} aria-label={t('sidebar.refreshEmails')}>
-      <RefreshIcon size={16} spinning={loading || loadingMore || manualRefreshSpinning} />
+      <RefreshIcon size={16} spinning={mailLoading} />
     </Button>
   );
 
