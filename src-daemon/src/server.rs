@@ -439,6 +439,7 @@ async fn route_domain(
         Domain::Policy => crate::handlers::policy::route(state, method, params, id).await,
         Domain::Notify => crate::handlers::notify::route(state, method, params, id).await,
         Domain::Lifecycle => crate::handlers::lifecycle::route(state, method, params, id).await,
+        Domain::Premium => crate::handlers::premium::route(state, method, params, id).await,
         Domain::Body => crate::handlers::body::route(state, method, params, id).await,
         Domain::Cleanup => crate::handlers::cleanup::route(state, method, params, id).await,
         Domain::Credentials => crate::handlers::credentials::route(state, method, params, id).await,
@@ -655,6 +656,9 @@ async fn route_chain(state: &Arc<DaemonState>, req: RpcRequest, id: Value) -> Rp
         return resp;
     }
     if let Some(resp) = crate::handlers::lifecycle::route(state, &req.method, &req.params, id.clone()).await {
+        return resp;
+    }
+    if let Some(resp) = crate::handlers::premium::route(state, &req.method, &req.params, id.clone()).await {
         return resp;
     }
     if let Some(resp) = crate::handlers::body::route(state, &req.method, &req.params, id.clone()).await {

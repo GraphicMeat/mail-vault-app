@@ -9,7 +9,6 @@ import { useLearningStore } from '../../stores/learningStore';
 import * as classificationService from '../../services/classificationService';
 import { bulkOperationManager } from '../../services/BulkOperationManager';
 import { PHASE_LABELS } from '../BulkOperationProgress';
-import { IS_APPSTORE_BUILD } from '../../utils/buildFlags.js';
 import { PremiumFeaturesLink } from '../PremiumFeaturesLink';
 import { EmailPreviewFrame } from '../email/EmailPreviewFrame';
 import { usePremiumPriceBlurb } from '../../hooks/usePremiumPricing.js';
@@ -493,12 +492,10 @@ export function CleanupView({ accountId, onDetailChange, onUpgrade, active = tru
         <Lock className="w-10 h-10 text-mail-text-muted mb-4" />
         <h3 className="font-semibold text-lg mb-2">{t('settings.cleanup.emailCleanupPremiumFeature')}</h3>
         <p className="text-sm text-mail-text-muted max-w-sm">{t('settings.cleanup.automaticallyClassifyEmailsIntoCategories')}</p>
-        {/* MAS builds must not advertise the web subscription — no external
-            purchase price, no path to Stripe checkout. */}
-        {!IS_APPSTORE_BUILD && (
+        {priceBlurb && (
           <p className="text-xs text-mail-text-muted mt-3">{priceBlurb}</p>
         )}
-        {!IS_APPSTORE_BUILD && onUpgrade && (
+        {onUpgrade && (
           <Button variant="primary" size="sm" pill className="mt-4 text-xs" onClick={onUpgrade}>
             {t('common.upgrade')}
           </Button>

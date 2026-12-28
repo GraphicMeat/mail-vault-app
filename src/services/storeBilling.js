@@ -16,6 +16,18 @@ export const manageUrl = (store) => (store === 'google'
   ? 'https://play.google.com/store/account/subscriptions?package=com.mailvault.app'
   : 'https://apps.apple.com/account/subscriptions');
 
+/** A store subscription (`{source, expiresMs, store: {productId, trial, autoRenew}}`) as the billing profile. */
+export const storeProfile = ({ source, expiresMs, store }) => ({
+  hasSubscription: true,
+  premiumAccess: true,
+  status: store?.trial ? 'trialing' : 'active',
+  interval: store?.productId?.endsWith('.monthly') ? 'month' : store ? 'year' : null,
+  cancelAtPeriodEnd: store?.autoRenew === false,
+  currentPeriodEnd: expiresMs,
+  customerEmail: null,
+  store: source,
+});
+
 /** Days of a free trial the store offers this buyer; 0 for none. */
 function trialDays({ introOffer } = {}) {
   if (introOffer?.paymentMode !== 'freeTrial') return 0;

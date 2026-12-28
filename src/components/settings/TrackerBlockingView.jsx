@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useSettingsStore, hasPremiumAccess } from '../../stores/settingsStore';
 import { openInBrowser } from '../../services/billingApi';
 import { usePremiumPriceBlurb } from '../../hooks/usePremiumPricing.js';
-import { IS_APPSTORE_BUILD } from '../../utils/buildFlags';
 import { trackerPatternCount } from '../../services/bodyScan';
 import { PremiumFeaturesLink } from '../PremiumFeaturesLink';
 import { DesktopViewEnv } from './DesktopViewEnv';
@@ -38,7 +37,7 @@ export function TrackerBlockingView({ onUpgrade }) {
   return (
     <DesktopViewEnv>
       <TrackingView isPremium={hasPremiumAccess(billingProfile)} enabled={trackerBlockingEnabled} onToggle={setTrackerBlockingEnabled}
-        onUpgrade={IS_APPSTORE_BUILD ? null : onUpgrade} priceBlurb={IS_APPSTORE_BUILD ? null : priceBlurb}
+        onUpgrade={onUpgrade} priceBlurb={priceBlurb}
         premiumLink={<PremiumFeaturesLink />} stats={stats} patterns={patterns}
         onOpenLink={url => openInBrowser(url).catch(() => {})} />
     </DesktopViewEnv>

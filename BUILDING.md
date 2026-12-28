@@ -127,7 +127,7 @@ For submitting to the Mac App Store:
 3. "Mac Installer Distribution" certificate
 4. Mac App Store provisioning profile (downloaded + installed under `~/Library/MobileDevice/Provisioning Profiles/`)
 5. App record in App Store Connect with bundle id `com.mailvault.app`
-6. **In-app purchase product** registered in App Store Connect with product id `com.mailvault.app.backups` (non-consumable). This gates the external backup folder feature.
+6. **Subscriptions** `com.mailvault.app.premium.monthly` and `.yearly` in App Store Connect (group MailVault Premium), the ones the iPhone app sells: one app record holds both platforms.
 
 #### How a MAS build differs from Developer ID
 
@@ -135,14 +135,14 @@ For submitting to the Mac App Store:
 |---|---|---|
 | Cargo features | `default` (includes `sparkle`) | `--no-default-features --features custom-protocol,appstore` |
 | Sparkle auto-updater | Bundled (`Sparkle.framework`) | Removed; updates ship through the App Store |
-| Cargo deps | `tauri-plugin-sparkle-updater` | `objc2-store-kit` for IAP |
-| Frontend flag | `VITE_MV_APPSTORE` unset | `VITE_MV_APPSTORE=1` (hides Sparkle UI, shows IAP paywall in BackupConfig) |
+| Selling Premium | The website (Stripe) | The App Store: `src-tauri-mobile/native/ios/Sources/Store.swift` and its Mac bridge, compiled by `src-tauri/build.rs` |
+| Frontend flag | `VITE_MV_APPSTORE` unset | `VITE_MV_APPSTORE=1` (hides Sparkle UI; Settings > Billing shows the store's plans) |
 | Entitlements | `entitlements.plist` (sandbox + Sparkle XPC) | `entitlements-appstore.plist` (sandbox only) |
-| Backup folders | Always enabled | Gated behind StoreKit non-consumable IAP `com.mailvault.app.backups` |
+| Oldest macOS | 11 | 13 (StoreKit 2 with its app receipt) |
 | Output | `.dmg` + `.app` | `.pkg` (installer-signed) |
 | Tauri overlay | none | `--config src-tauri/tauri.appstore.conf.json` |
 
-The conditional code lives in `src-tauri/src/iap.rs` (StoreKit bridge via `objc2-store-kit`, NSUserDefaults-backed entitlement persistence) and `src-tauri/src/main.rs` (Sparkle plugin + menu item gated on `feature = "sparkle"`).
+The conditional code lives in `src-tauri/src/mac_store.rs` (the way between StoreKit and the daemon, which asks the billing server and keeps the answer: `src-daemon/src/handlers/premium.rs`) and `src-tauri/src/main.rs` (Sparkle plugin + menu item gated on `feature = "sparkle"`).
 
 #### Build for App Store
 ```bash
@@ -174,8 +174,6 @@ Generate `.p12` exports from Keychain Access → My Certificates → right-click
 
 #### Known gotchas
 
-- **IAP entitlement persistence**. `iap_is_entitled` reads from `NSUserDefaults`. Receipt-based validation against `Bundle.appStoreReceiptURL` is a stronger guarantee and should be added before launch.
-- **Developer override**. Set `MV_IAP_DEV_ENTITLE=1` in the environment to bypass the paywall locally — works in MAS builds too, but only when launched from a shell that inherits the env var (not the Finder).
 - **Bundle id collision**. The MAS build keeps `com.mailvault.app` for keychain compatibility with the Developer ID build — installing both side-by-side on the same Mac will cause keychain prompts.
 
 
@@ -278,7 +276,7 @@ npx wdio run wdio.screenshots.conf.js
 │  │   Rust Tauri Process (shell)    │    │
 │  │  - Windows, menus, dialogs      │    │
 │  │  - Folder access, forwarding    │    │
-│  │  - StoreKit IAP (MAS builds)    │    │
+│  │  - StoreKit (MAS builds)        │    │
 │  └─────────────────────────────────┘    │
 │                  │                       │
 │                  │ Socket / pipe JSON-RPC│

@@ -74,44 +74,26 @@ describe('onboarding storage step', () => {
 
   it('keeps backup and download mode but hides the mail folder chooser on the App Store build', async () => {
     buildFlags.IS_APPSTORE_BUILD = true;
-    invoke.mockImplementation(async (cmd) => (cmd === 'iap_is_entitled' ? true : undefined));
+    useSettingsStore.setState({ billingProfile: PREMIUM });
     render(<StorageStep onContinue={() => {}} />);
     expect(screen.queryByTestId('storage-row-mail')).toBeNull();
     expect(screen.queryByText(t('settings.storage.moveMailAnotherFolder'))).toBeNull();
     expect(screen.getByTestId('storage-row-mode')).toBeTruthy();
-    // With the backups purchase, the backup row is the real picker.
+    // With Premium, the backup row is the real picker.
     expect(await screen.findByText(t('settings.backup.config.chooseFolder'))).toBeTruthy();
-    expect(invoke).toHaveBeenCalledWith('iap_is_entitled', { productId: 'com.mailvault.app.backups' });
-    expect(screen.queryByTestId('storage-backup-locked')).toBeNull();
   });
 
-  // The shell refuses an external folder without the purchase, in English:
-  // the tour says where to unlock it instead of offering a Choose that fails.
-  it('offers no backup folder on the App Store build without the backups purchase', async () => {
-    buildFlags.IS_APPSTORE_BUILD = true;
-    invoke.mockImplementation(async (cmd) => (cmd === 'iap_is_entitled' ? false : undefined));
-    render(<StorageStep onContinue={() => {}} />);
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('iap_is_entitled', { productId: 'com.mailvault.app.backups' }));
-    const row = screen.getByTestId('storage-row-backup');
-    expect(row.textContent).toContain(t('onboarding.storageBackupLocked'));
-    expect(screen.queryByText(t('settings.backup.config.chooseFolder'))).toBeNull();
-    expect(wrote()).toEqual([]);
-  });
-
-  // Direct build: backup to another drive is Premium (2026-11-25). The tour
-  // says so in Premium words, not the App Store purchase wording, and offers
-  // no Choose the daemon would ignore.
-  it('offers no backup folder in the direct build without Premium, and says it is part of Premium', async () => {
+  // Backup to another drive is Premium (2026-11-25): no Choose the daemon would ignore.
+  it('offers no backup folder without Premium, and says it is part of Premium', async () => {
     render(<StorageStep onContinue={() => {}} />);
     const row = screen.getByTestId('storage-row-backup');
     expect(row.querySelector('[data-testid="storage-backup-premium"]')).toBeTruthy();
     expect(row.textContent).toContain(t('onboarding.storageBackupPremium'));
-    expect(row.textContent).not.toContain(t('onboarding.storageBackupLocked'));
     expect(screen.queryByText(t('settings.backup.config.chooseFolder'))).toBeNull();
     expect(wrote()).toEqual([]);
   });
 
-  it('offers the backup folder in the direct build with Premium', async () => {
+  it('offers the backup folder with Premium', async () => {
     useSettingsStore.setState({ billingProfile: PREMIUM });
     render(<StorageStep onContinue={() => {}} />);
     expect(await screen.findByText(t('settings.backup.config.chooseFolder'))).toBeTruthy();

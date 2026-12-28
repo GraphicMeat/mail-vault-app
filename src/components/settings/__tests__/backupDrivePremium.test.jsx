@@ -15,6 +15,7 @@ const buildFlags = { IS_APPSTORE_BUILD: false };
 vi.mock('../../../utils/buildFlags', async (importOriginal) => ({
   ...(await importOriginal()),
   get IS_APPSTORE_BUILD() { return buildFlags.IS_APPSTORE_BUILD; },
+  storeSells: () => buildFlags.IS_APPSTORE_BUILD,
 }));
 vi.mock('../../../services/transport', () => ({ send: vi.fn().mockResolvedValue(null) }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }));
@@ -92,21 +93,11 @@ describe('Backup Settings, backup to another drive', () => {
     expect(screen.getByText(t('settings.backup.config.secondCopyActivePlainEml'))).toBeTruthy();
   });
 
-  it('App Store build: the one-time purchase decides, never Premium', async () => {
+  it('App Store build: Premium decides there too, with no website price', () => {
     buildFlags.IS_APPSTORE_BUILD = true;
-    invoke.mockImplementation(async (cmd) => (cmd === 'iap_is_entitled' ? true : undefined));
     render(<BackupConfig onUpgrade={() => {}} />);
-    expect(await screen.findByTestId('backup-picker')).toBeTruthy();
-    expect(screen.queryByTestId('backup-drive-locked')).toBeNull();
-    expect(screen.queryByTestId('backup-drive-paused')).toBeNull();
-  });
-
-  it('App Store build without the purchase keeps its own paywall', async () => {
-    buildFlags.IS_APPSTORE_BUILD = true;
-    invoke.mockImplementation(async (cmd) => (cmd === 'iap_is_entitled' ? false : undefined));
-    render(<BackupConfig onUpgrade={() => {}} />);
-    expect(await screen.findByText(t('settings.backup.config.cloudBackupsOneTimePurchase'))).toBeTruthy();
-    expect(screen.queryByTestId('backup-drive-locked')).toBeNull();
+    expect(screen.getByTestId('backup-drive-locked').textContent).not.toMatch(/\d/);
+    expect(screen.queryByTestId('backup-picker')).toBeNull();
   });
 });
 

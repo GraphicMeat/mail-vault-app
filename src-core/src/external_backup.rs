@@ -1,5 +1,5 @@
 //! Backup to another drive ("external backup", slot `external-backup`) is
-//! Premium in the direct build. This is the one decision the daemon applies
+//! Premium. This is the one decision the daemon applies
 //! where a drive root enters it (RPC `mirrorRoot`, the scheduler's native
 //! access), so every writer below that point (backup runs, catch-up, flag
 //! sync, renames, purge, bulk, cleanup, transport switch) sees no drive.
@@ -8,10 +8,9 @@
 //! Without Premium nothing is written, moved or deleted on the drive; what is
 //! already there stays. With Premium again, the next run catches up.
 //!
-//! The App Store build sells the drive as its own one-time purchase (the shell
-//! refuses the folder without it), so the gate never applies there. The daemon
-//! is one binary for both builds, so the App Store shell says which build it is
-//! through [`STORE_BUILD_ENV`] when it spawns the daemon.
+//! The daemon is one binary for every build, so the App Store shell says which
+//! build it is through [`STORE_BUILD_ENV`] when it spawns the daemon: only there
+//! does the daemon check App Store purchases (`premium.*`).
 
 use serde_json::Value;
 
@@ -26,8 +25,8 @@ pub fn store_build() -> bool {
 /// May the daemon use the backup drive? `settings` is the persisted settings
 /// state (`None` when it could not be read: fails closed, the drive is simply
 /// skipped and caught up later).
-pub fn drive_allowed(settings: Option<&Value>, now_ms: i64, store_build: bool) -> bool {
-    store_build || settings.is_some_and(|s| crate::cleanup_rules::has_premium_access(s, now_ms))
+pub fn drive_allowed(settings: Option<&Value>, now_ms: i64) -> bool {
+    settings.is_some_and(|s| crate::cleanup_rules::has_premium_access(s, now_ms))
 }
 
 /// The RPC methods that write, move or delete on the drive. Only these lose
@@ -95,11 +94,11 @@ mod tests {
         let premium = json!({"billingProfile": {"hasSubscription": true, "status": "active"}});
         let lapsed = json!({"billingProfile": {"hasSubscription": true, "status": "canceled", "currentPeriodEnd": "2026-10-01T00:00:00Z"}});
         let canceled_still_paid = json!({"billingProfile": {"hasSubscription": true, "status": "canceled", "currentPeriodEnd": "2026-11-01T00:00:00Z"}});
-        assert!(drive_allowed(Some(&premium), NOW, false));
-        assert!(drive_allowed(Some(&canceled_still_paid), NOW, false));
-        assert!(!drive_allowed(Some(&lapsed), NOW, false));
-        assert!(!drive_allowed(Some(&json!({})), NOW, false));
-        assert!(!drive_allowed(None, NOW, false), "unreadable settings fail closed");
+        assert!(drive_allowed(Some(&premium), NOW));
+        assert!(drive_allowed(Some(&canceled_still_paid), NOW));
+        assert!(!drive_allowed(Some(&lapsed), NOW));
+        assert!(!drive_allowed(Some(&json!({})), NOW));
+        assert!(!drive_allowed(None, NOW), "unreadable settings fail closed");
     }
 
     #[test]
@@ -123,12 +122,6 @@ mod tests {
         let grant = json!({"shareGrant": {"expiresAt": NOW + 5}, "billingProfile": {"currentPeriodEnd": "2026-10-25T13:00:00Z"}});
         assert_eq!(premium_changes_at(&grant, NOW), Some(NOW + 5));
         assert_eq!(premium_changes_at(&json!({}), NOW), None);
-    }
-
-    #[test]
-    fn the_app_store_build_is_never_gated() {
-        assert!(drive_allowed(None, NOW, true));
-        assert!(drive_allowed(Some(&json!({})), NOW, true));
     }
 
     #[test]

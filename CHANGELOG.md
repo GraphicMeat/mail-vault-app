@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - New: buy MailVault Premium on the iPhone with an in-app subscription, yearly with 14 days free, or monthly. Settings > Billing shows the store's prices, restores a purchase on a new phone, and opens the store to change or cancel it. We never learn who bought: the purchase carries a random number and no name or address.
+- New: the Mac App Store version sells Premium as the same App Store subscription. Backup to another drive is part of it there too; the separate one-time purchase is gone.
 - Changed: on the phone, Settings > Billing lists only the Premium features the phone has, and no longer the website's prices.
 - Fixed: a free trial that you cancelled now shows the day Premium ends. It used to say that billing begins after it.
 - Fixed: the backup screen shows both bars, your vault and your backup folder, without waiting for the next backup. It counts by itself after an update, or after you choose a new backup folder.

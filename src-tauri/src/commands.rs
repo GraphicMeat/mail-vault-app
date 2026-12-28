@@ -161,11 +161,6 @@ pub async fn backup_status(
 pub async fn backup_save_external_location(
     path: String,
 ) -> Result<crate::external_location::ExternalLocation, String> {
-    // MAS builds gate external backups behind a non-consumable IAP. Non-MAS
-    // builds always pass this check (stub returns true).
-    if !crate::iap::is_entitled("com.mailvault.app.backups") {
-        return Err("Cloud Backups requires a one-time in-app purchase. Open Settings → Backups to unlock.".to_string());
-    }
     let data_dir = mailvault_core::paths::app_data_dir().map_err(|e| e.to_string())?;
     mailvault_core::folder_overlap::check_backup_folder(&data_dir, std::path::Path::new(&path))?;
     crate::external_location::save_external_location(&data_dir, crate::external_location::SLOT_EXTERNAL_BACKUP, &path)
@@ -190,27 +185,6 @@ pub async fn backup_clear_external_location(
 ) -> Result<(), String> {
     let data_dir = mailvault_core::paths::app_data_dir().map_err(|e| e.to_string())?;
     crate::external_location::clear_external_location(&data_dir, crate::external_location::SLOT_EXTERNAL_BACKUP)
-}
-
-// ── In-app purchase (StoreKit on MAS, no-op stub elsewhere) ──────────────
-
-/// Whether the given product is entitled. Non-MAS builds always return true.
-#[tauri::command]
-pub fn iap_is_entitled(product_id: String) -> bool {
-    crate::iap::is_entitled(&product_id)
-}
-
-/// Start a StoreKit purchase. Resolves once the transaction completes.
-/// On non-MAS builds this succeeds immediately (no paywall).
-#[tauri::command]
-pub async fn iap_purchase(product_id: String) -> Result<(), String> {
-    crate::iap::purchase(&product_id).await
-}
-
-/// Restore prior non-consumable purchases for the signed-in Apple ID.
-#[tauri::command]
-pub async fn iap_restore() -> Result<(), String> {
-    crate::iap::restore().await
 }
 
 #[tauri::command]

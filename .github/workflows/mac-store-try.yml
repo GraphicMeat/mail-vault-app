@@ -1,0 +1,30 @@
+name: Mac store build (temporary)
+on:
+  push:
+    branches: ['claude/project-thread-l67k3v']
+jobs:
+  mac-store:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust artifacts
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: rust-mac-store-${{ hashFiles('Cargo.lock') }}
+          restore-keys: rust-mac-store-
+      # Only the shell is built: the app page and the helpers are empty stand-ins.
+      - name: Stand-ins for the page and the helpers
+        run: |
+          mkdir -p dist src-tauri/binaries
+          echo '<!doctype html>' > dist/app.html
+          for name in $(node -p "require('./src-tauri/tauri.conf.json').bundle.externalBin.join(' ')"); do
+            touch "src-tauri/$name-aarch64-apple-darwin"
+          done
+      - run: cargo test -p mailvault --no-default-features --features appstore mac_store
+

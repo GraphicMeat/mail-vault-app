@@ -9,7 +9,6 @@ import { useSettingsStore, hasPremiumAccess } from '../stores/settingsStore';
 import { usePrivateAttr } from '../hooks/usePrivacy';
 import { useT } from '../i18n/index.js';
 import { mailboxLabel, decodeImapUtf7 } from '../utils/imapUtf7';
-import { IS_APPSTORE_BUILD } from '../utils/buildFlags';
 import { folderRowLabel, selectableFolders } from './MoveToFolderDropdown';
 import * as move from '../services/folderMove';
 
@@ -189,7 +188,7 @@ export function MoveFolderDialog({ node, accountId, mailboxes, onClose, onUpgrad
       {locked ? (
         <div className="space-y-3" data-testid="move-folder-upsell">
           <p className="text-sm text-mail-text-muted">{t('folderMove.premiumUpsell')}</p>
-          {!IS_APPSTORE_BUILD && onUpgrade && (
+          {onUpgrade && (
             <Button variant="primary" onClick={() => { onClose(); onUpgrade(); }}>{t('common.upgrade')}</Button>
           )}
         </div>

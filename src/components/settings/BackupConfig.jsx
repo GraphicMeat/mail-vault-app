@@ -1,19 +1,13 @@
 import { Button } from '../ui/Button';
-import React, { useState, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { useSettingsStore } from '../../stores/settingsStore';
-import {
-  AlertCircle,
-  Loader,
-  HardDrive,
-  Lock,
-  RefreshCcw,
-} from 'lucide-react';
-import { IS_APPSTORE_BUILD, IAP_PRODUCT_BACKUPS } from '../../utils/buildFlags';
+import { AlertCircle, HardDrive, Lock } from 'lucide-react';
+import { IS_APPSTORE_BUILD } from '../../utils/buildFlags';
 import MailStorageLocation from './MailStorageLocation';
 import BackupLocationPicker from './BackupLocationPicker';
-import { useBackupsEntitled, useDrivePremiumLocked } from '../../hooks/useBackupsEntitled';
+import { useDrivePremiumLocked } from '../../hooks/useBackupsEntitled';
 import { usePremiumPriceBlurb } from '../../hooks/usePremiumPricing.js';
-import { t as tr, useT  } from '../../i18n/index.js';
+import { useT } from '../../i18n/index.js';
 import { T } from '../../i18n/T.jsx';
 
 
@@ -24,10 +18,6 @@ export default function BackupConfig({ onUpgrade }) {
   const setBackupCustomPath = useSettingsStore(s => s.setBackupCustomPath);
   const externalBackupLocation = useSettingsStore(s => s.externalBackupLocation);
   const setExternalBackupLocation = useSettingsStore(s => s.setExternalBackupLocation);
-
-  const [entitled, setEntitled] = useBackupsEntitled();
-  const [iapBusy, setIapBusy] = useState(null); // 'purchase' | 'restore' | null
-  const [iapError, setIapError] = useState('');
 
   // Migrate a legacy raw backup path on mount. The default path, the saved
   // external location and its write check live in BackupLocationPicker.
@@ -52,94 +42,6 @@ export default function BackupConfig({ onUpgrade }) {
       setBackupCustomPath(null);
     } catch { /* ignore */ }
   };
-
-  const handlePurchase = async () => {
-    setIapBusy('purchase');
-    setIapError('');
-    try {
-      const inv = window.__TAURI__?.core?.invoke;
-      await inv('iap_purchase', { productId: IAP_PRODUCT_BACKUPS });
-      setEntitled(true);
-    } catch (e) {
-      setIapError(typeof e === 'string' ? e : e?.message || 'Purchase failed');
-    } finally {
-      setIapBusy(null);
-    }
-  };
-
-  const handleRestore = async () => {
-    setIapBusy('restore');
-    setIapError('');
-    try {
-      const inv = window.__TAURI__?.core?.invoke;
-      await inv('iap_restore');
-      const v = await inv('iap_is_entitled', { productId: IAP_PRODUCT_BACKUPS });
-      setEntitled(!!v);
-      if (!v) setIapError('No prior purchases found for this Apple ID.');
-    } catch (e) {
-      setIapError(typeof e === 'string' ? e : e?.message || 'Restore failed');
-    } finally {
-      setIapBusy(null);
-    }
-  };
-
-  if (IS_APPSTORE_BUILD && !entitled) {
-    return (
-      <div className="space-y-6">
-        <div className="bg-mail-surface border border-mail-border rounded-xl p-6 space-y-5">
-          <div className="flex items-start gap-3">
-            <div className="rounded-full bg-mail-accent/10 p-2.5">
-              <Lock size={20} className="text-mail-accent-text" />
-            </div>
-            <div className="flex-1">
-              <h4 className="font-semibold text-mail-text">{t('settings.backup.config.cloudBackupsOneTimePurchase')}</h4>
-              <p className="text-sm text-mail-text-muted mt-1">
-                {t('settings.backup.config.unlockExternalBackupFoldersKeep')}
-              </p>
-            </div>
-          </div>
-
-          <ul className="space-y-2 text-sm text-mail-text-muted pl-1">
-            <li>• {t('settings.backup.config.bulletSaveEml')}</li>
-            <li>• {t('settings.backup.config.bulletIncremental')}</li>
-            <li>• {t('settings.backup.config.bulletOffline')}</li>
-            <li>• {t('settings.backup.config.bulletOneTime')}</li>
-          </ul>
-
-          {iapError && (
-            <div className="flex items-start gap-2 bg-mail-danger-tint border border-mail-danger/20 rounded-lg p-2.5">
-              <AlertCircle size={14} className="text-mail-danger flex-shrink-0 mt-0.5" />
-              <p className="text-xs text-mail-danger">{iapError}</p>
-            </div>
-          )}
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handlePurchase}
-              disabled={iapBusy !== null}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-mail-accent-fill hover:bg-mail-accent-hover disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
-            >
-              {iapBusy === 'purchase' ? <Loader size={16} className="animate-spin" /> : <Lock size={16} />}
-              {iapBusy === 'purchase' ? tr('settings.backup.config.contactingAppStore') : tr('settings.backup.config.unlockCloudBackups')}
-            </button>
-            <button
-              onClick={handleRestore}
-              disabled={iapBusy !== null}
-              className="flex items-center gap-1.5 px-3 py-2.5 text-sm text-mail-text-muted hover:text-mail-text bg-mail-bg border border-mail-border hover:bg-mail-surface-hover disabled:opacity-50 rounded-lg transition-colors"
-              title={t('settings.backup.config.restorePriorPurchaseAppleId')}
-            >
-              {iapBusy === 'restore' ? <Loader size={14} className="animate-spin" /> : <RefreshCcw size={14} />}
-              {t('settings.backup.config.restore')}
-            </button>
-          </div>
-
-          <p className="text-xs text-mail-text-muted">
-            {t('settings.backup.config.alreadyPurchasedAnotherMacSigned')} <strong>{t('settings.backup.config.restore')}</strong>.
-          </p>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-6">

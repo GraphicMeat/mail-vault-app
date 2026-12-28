@@ -33,6 +33,21 @@ fn open_entry(name: &str) -> keyring::Result<Entry> {
     Entry::new(KEYRING_SERVICE, name)
 }
 
+/// A secret of the App Store's Premium (`handlers/premium.rs`), `None` when there is none.
+pub(crate) fn premium_secret(name: &str) -> Result<Option<String>, String> {
+    let read = match open_entry(name).and_then(|e| e.get_password()) {
+        Ok(v) => Ok(Some(v).filter(|v| !v.is_empty())),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    };
+    audit_secret_read(name, "Premium from the App Store", read.as_ref().ok().map(|v| v.is_some()));
+    read
+}
+
+pub(crate) fn set_premium_secret(name: &str, value: &str) -> Result<(), String> {
+    open_entry(name).and_then(|e| e.set_password(value)).map_err(|e| e.to_string())
+}
+
 /// Same debug-only file bypass as the app's `test_credentials_path()`
 /// (src-tauri/src/main.rs) — `MAILVAULT_TEST_CREDENTIALS=<path>` reads the
 /// credential blob from that file instead of the OS keychain, so the mini's

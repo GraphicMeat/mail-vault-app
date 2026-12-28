@@ -12,7 +12,6 @@ const emailOf = account => account.email;
 import { SearchIndexSettings } from './SearchIndexSettings';
 import { StorageFormatSettings } from './StorageFormatSettings';
 import { DownloadModeControl } from './DownloadModeControl';
-import { IS_APPSTORE_BUILD } from '../../utils/buildFlags';
 import { usePremiumPriceBlurb } from '../../hooks/usePremiumPricing.js';
 import { send } from '../../services/transport';
 import {
@@ -418,8 +417,8 @@ function DesktopStorage({ accounts, onUpgrade }) {
         {!isPaidUser ? (
           <div className="space-y-4">
             <p className="text-sm text-mail-text-muted max-w-xl">{t('settings.storage.automaticallyCleanUpOldEmails')}</p>
-            {!IS_APPSTORE_BUILD && <p className="text-xs text-mail-text-muted">{priceBlurb}</p>}
-            {!IS_APPSTORE_BUILD && onUpgrade && <Button variant="primary" size="sm" onClick={onUpgrade}>{t('common.upgrade')}</Button>}
+            {priceBlurb && <p className="text-xs text-mail-text-muted">{priceBlurb}</p>}
+            {onUpgrade && <Button variant="primary" size="sm" onClick={onUpgrade}>{t('common.upgrade')}</Button>}
           </div>
         ) : (
           /* Full rule management UI for paid users */

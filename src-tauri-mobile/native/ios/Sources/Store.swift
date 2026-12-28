@@ -1,5 +1,7 @@
 // MailVault mobile: App Store subscriptions with StoreKit 2 (plan 4 Task 6). Called only from
 // Rust (`storeProducts`, `storePurchase`, `storeRestore`; see ../../src/store.rs), never from JS.
+// The Mac App Store build compiles this file too (src-tauri/build.rs), with src-tauri/macos/
+// StoreBridge.swift in place of the Tauri plugin and the daemon in place of the engine.
 //
 // Every transaction goes to the engine's `mobile.premium.verify` through the shell's
 // `mv_store_verify` (../../../src/store.rs) and is finished only when that answers `answered`:
@@ -19,13 +21,15 @@
 // and the engine's answer only.
 
 import Foundation
-import MvShellC
 import StoreKit
+#if os(iOS)
+import MvShellC
 import Tauri
 
 struct PurchaseArgs: Decodable {
   let productId: String
 }
+#endif
 
 @available(iOS 16.0, *)
 enum MvStore {
@@ -294,6 +298,21 @@ enum MvStore {
     }
   }
 
+  /// Hands every subscription of ours the App Store account holds now to the engine:
+  /// `[{platform, productId, verify}]`.
+  static func entitlements(restore: Bool, proof: String?) async -> [[String: Any]] {
+    var items: [[String: Any]] = []
+    for await result in Transaction.currentEntitlements {
+      let transaction = result.unsafePayloadValue
+      guard productIds.contains(transaction.productID) else { continue }
+      let answer = await submit(result, restore: restore, appTransaction: proof)
+      items.append([
+        "platform": "apple", "productId": transaction.productID, "verify": answer.reply,
+      ])
+    }
+    return items
+  }
+
   /// Restore Purchases: `AppStore.sync()` (may ask the user to sign in), then each current
   /// entitlement of ours goes to the engine as a restore with the AppTransaction as proof of the
   /// account (sent whether StoreKit verified it or not: the server checks it). Answers
@@ -306,15 +325,7 @@ enum MvStore {
       syncError = error
     }
     let proof = (try? await AppTransaction.shared)?.jwsRepresentation
-    var items: [[String: Any]] = []
-    for await result in Transaction.currentEntitlements {
-      let transaction = result.unsafePayloadValue
-      guard productIds.contains(transaction.productID) else { continue }
-      let answer = await submit(result, restore: true, appTransaction: proof)
-      items.append([
-        "platform": "apple", "productId": transaction.productID, "verify": answer.reply,
-      ])
-    }
+    let items = await entitlements(restore: true, proof: proof)
     if items.isEmpty, let error = syncError {
       if case StoreKitError.userCancelled = error {
         invoke.resolve(["items": items])
@@ -327,6 +338,7 @@ enum MvStore {
   }
 }
 
+#if os(iOS)
 extension MvNativePlugin {
   /// `storeProducts {}`: both subscriptions as the App Store offers them here.
   @objc public func storeProducts(_ invoke: Invoke) throws {
@@ -360,3 +372,4 @@ extension MvNativePlugin {
     Task { await MvStore.restore(invoke) }
   }
 }
+#endif

@@ -10,6 +10,7 @@ pub mod abd;
 pub mod backoff;
 pub mod secret_scrub;
 pub mod send;
+pub mod store_billing;
 pub mod sync_core;
 pub mod ai;
 pub mod aliases;

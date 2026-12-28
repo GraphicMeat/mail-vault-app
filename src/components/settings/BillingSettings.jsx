@@ -15,6 +15,7 @@ import { startSigninWatch, stopSigninWatch, signinWatchStatus, claimSigninCode, 
 import { refreshAddressSignIn } from '../../services/workflows/billingSeat';
 import { startCheckout } from '../../services/checkout';
 import { manageUrl, storeName } from '../../services/storeBilling';
+import { refreshStorePremium } from '../../services/storePremium';
 import { PlanPicker, defaultPlanId, planCtaLabel } from '../billing/PlanPicker';
 import { StorePlans } from '../billing/StorePlans';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -563,7 +564,8 @@ export function BillingSettings({ onNavigate, onReportBug }) {
     const onReturn = () => {
       if (document.hidden || !askOnReturn.current) return;
       askOnReturn.current = false;
-      void fetchSubscriptionStatus({}).catch(() => {});
+      if (onPhone) void fetchSubscriptionStatus({}).catch(() => {});
+      else void refreshStorePremium({ now: true });
     };
     document.addEventListener('visibilitychange', onReturn);
     return () => document.removeEventListener('visibilitychange', onReturn);
@@ -871,19 +873,16 @@ export function BillingSettings({ onNavigate, onReportBug }) {
           }))} />
       )}
 
-      {/* The notes MailVault writes into the inbox about Premium. Not in the App
-          Store build, which never sells outside the App Store. */}
-      {!IS_APPSTORE_BUILD && (
-        <label className="settings-section flex items-start gap-3 cursor-pointer" data-testid="billing-lifecycle-toggle">
-          <input type="checkbox" className="custom-checkbox mt-0.5"
-            checked={lifecycleMessages !== false}
-            onChange={(e) => setLifecycleMessages(e.target.checked)} />
-          <span>
-            <span className="block text-sm font-semibold text-mail-text">{t('lifecycle.setting.label')}</span>
-            <span className="block text-xs text-mail-text-muted">{t('lifecycle.setting.hint')}</span>
-          </span>
-        </label>
-      )}
+      {/* The notes MailVault writes into the inbox about Premium. */}
+      <label className="settings-section flex items-start gap-3 cursor-pointer" data-testid="billing-lifecycle-toggle">
+        <input type="checkbox" className="custom-checkbox mt-0.5"
+          checked={lifecycleMessages !== false}
+          onChange={(e) => setLifecycleMessages(e.target.checked)} />
+        <span>
+          <span className="block text-sm font-semibold text-mail-text">{t('lifecycle.setting.label')}</span>
+          <span className="block text-xs text-mail-text-muted">{t('lifecycle.setting.hint')}</span>
+        </span>
+      </label>
 
       {/* Feature Comparison: the desktop app's. The phone's own list is above. */}
       {!onPhone && <div className="settings-section">

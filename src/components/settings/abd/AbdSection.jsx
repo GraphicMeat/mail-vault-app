@@ -11,7 +11,6 @@ import { useAccountStore } from '../../../stores/accountStore';
 import { useAbdStore } from '../../../stores/abdStore';
 import { watchAbd } from '../../../services/abd';
 import { MODE_ARCHIVE, MODE_BACKUP, isFinished } from '../../../utils/abdFrame';
-import { IS_APPSTORE_BUILD } from '../../../utils/buildFlags';
 import { statusText } from '../../abd/abdText';
 import { useT } from '../../../i18n/index.js';
 
@@ -96,7 +95,7 @@ export default function AbdSection({ onUpgrade }) {
   const upsellBox = (mode) => upsell === mode && !premium && (
     <div data-testid="abd-upsell" className="border border-mail-accent/30 bg-mail-accent/5 rounded-xl p-4">
       <p className="text-sm text-mail-text">{t('settings.backup.abd.upsell')}</p>
-      {!IS_APPSTORE_BUILD && onUpgrade && (
+      {onUpgrade && (
         <Button variant="primary" size="sm" className="mt-3" data-testid="abd-upgrade" onClick={onUpgrade}>
           {t('common.upgrade')}
         </Button>
