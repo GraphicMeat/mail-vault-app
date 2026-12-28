@@ -137,7 +137,8 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
         // The accounts (with secrets), the desktop's settings (`settings`,
         // optional), account groups (`groups`, optional) and website Premium (`billing`,
         // `{customerId?, email?}`, optional) sealed for the phone and shown as QR
-        // frames: `{frames: [svg], count, skipped: [{email, reason}]}`. No
+        // frames: `{frames: [svg], count, skipped: [{email, reason}], leftOut: [kind]}`
+        // (`leftOut`: what the code had no room for, `phone::LeftOut`). No
         // supported account is no frames, not an error.
         "transfer.phone_qr" => {
             let password = Zeroizing::new(req!(str_arg(&id, params, "password")));
@@ -156,7 +157,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let billing = phone::PhoneBilling::from_desktop(params.get("billing"));
             let app_dir = state.app_dir.clone();
             // argon2 and the QR rendering both stay off the async worker.
-            let built = blocking(move || -> Result<(Vec<String>, Vec<phone::Skipped>), String> {
+            let built = blocking(move || -> Result<(Vec<String>, Vec<phone::Skipped>, Vec<phone::LeftOut>), String> {
                 // The tags, fields, views, Auto Tag rules and what of them fits (app.db); a store that cannot be read
                 // leaves that block out rather than failing the code.
                 let tags = match app_db::with(&app_dir, |conn| phone::tags::snapshot(conn, &accounts)) {
@@ -190,12 +191,12 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 let blocks = phone::PhoneBlocks { tags, fields, views, auto_tags, groups, billing };
                 let qr = phone::encode_phone_qr_with_blocks(&password, &accounts, settings.as_ref(), blocks).map_err(|e| e.to_string())?;
                 let svgs = qr.frames.iter().map(|f| phone::qr_svg(f)).collect::<Result<Vec<_>, _>>()?;
-                Ok((svgs, qr.skipped))
+                Ok((svgs, qr.skipped, qr.left_out))
             })
             .await;
             match built {
-                Ok(Ok((frames, skipped))) => {
-                    RpcResponse::success(id, serde_json::json!({ "count": frames.len(), "frames": frames, "skipped": skipped }))
+                Ok(Ok((frames, skipped, left_out))) => {
+                    RpcResponse::success(id, serde_json::json!({ "count": frames.len(), "frames": frames, "skipped": skipped, "leftOut": left_out }))
                 }
                 Ok(Err(e)) | Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
             }
@@ -367,6 +368,16 @@ mod tests {
             let resp = call(&s, "transfer.phone_qr", json!({ "password": "correct horse battery", "accounts": phone_accounts(), "settings": settings })).await;
             let out = resp.result.expect("phone_qr must succeed with any settings");
             assert!(out["count"].as_u64().unwrap() >= 1);
+        }
+        // The code says what it had no room for, and nothing when everything went.
+        let mut noise = String::new();
+        for i in 0..20_000u64 {
+            noise.push_str(&format!("{:x}", i.wrapping_mul(0x9E37_79B9_7F4A_7C15)));
+        }
+        for (body, left) in [("Hello".to_string(), json!([])), (noise, json!(["templates"]))] {
+            let settings = json!({ "templates": [{ "name": "t", "body": body }] });
+            let resp = call(&s, "transfer.phone_qr", json!({ "password": "correct horse battery", "accounts": phone_accounts(), "settings": settings })).await;
+            assert_eq!(resp.result.unwrap()["leftOut"], left);
         }
     }
 
