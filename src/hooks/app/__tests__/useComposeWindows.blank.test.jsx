@@ -51,3 +51,14 @@ it('a press right after the new message was closed opens one again', async () =>
   await press();
   expect(windows()).toHaveLength(1);
 });
+
+it('a bubble whose close was cancelled does not ask again when it is opened', async () => {
+  const { press, windows, hook } = setup();
+  await press();
+  const { id } = windows()[0];
+  act(() => hook().minimizeCompose(id));
+  act(() => hook().restoreCompose(id, { closeAsked: true }));
+  expect(windows()[0].closeAsked).toBe(true);
+  act(() => hook().minimizeCompose(id));
+  expect(windows()[0]).toMatchObject({ minimized: true, closeAsked: false });
+});

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: closing a minimized message no longer brings its whole window back for a moment, which darkened the screen. Only the question comes up, on the phone and the computer, and Cancel leaves the message minimized.
+- Changed: closing a minimized message always asks first, also when nothing was written in it.
 - Fixed: setting up the phone with the QR code now brings your templates and every account's signature. The code had almost no room for them, so they were left behind without a word. Large logos in signatures are made smaller to fit.
 - New: the QR code also brings signatures of your other addresses, account pictures, keyboard shortcuts, pinned folders, quick actions set for one account, compose and Insights choices, and a theme that follows the system.
 - New: the QR code also brings saved contacts, bookmarks, recent searches, daily data limits, the AI endpoint's key, privacy mode when it is on, and the last Focus length and scene. Bookmarks and searches join the ones already on the phone.
