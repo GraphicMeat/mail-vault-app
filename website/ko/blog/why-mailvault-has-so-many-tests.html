@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ko" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MailVault에 자동화 테스트가 26,000개 넘게 있는 이유 - MailVault 블로그</title>
+  <meta name="description" content="MailVault는 메일을 내 컴퓨터에 보관하기 때문에 대부분의 앱보다 더 철저히 테스트합니다. 26,000개가 넘는 자동화 테스트가 무엇을 확인하는지, 하루에 몇 시간 돌아가는지, 어디까지가 한계인지 설명합니다.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://mailvaultapp.com/ko/blog/why-mailvault-has-so-many-tests.html">
+  <meta name="theme-color" content="#6366f1">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://mailvaultapp.com/ko/blog/why-mailvault-has-so-many-tests.html">
+  <meta property="og:title" content="MailVault에 자동화 테스트가 26,000개 넘게 있는 이유">
+  <meta property="og:description" content="MailVault는 메일을 내 컴퓨터에 보관하기 때문에 대부분의 앱보다 더 철저히 테스트합니다. 26,000개가 넘는 자동화 테스트가 무엇을 확인하는지, 하루에 몇 시간 돌아가는지, 어디까지가 한계인지 설명합니다.">
+  <meta property="og:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
+  <meta property="og:image:alt" content="MailVault: 빠른 검색. 비공개 메일. 영원히 내 것.">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:site_name" content="MailVault">
+  <meta property="og:locale" content="ko_KR">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="MailVault에 자동화 테스트가 26,000개 넘게 있는 이유">
+  <meta name="twitter:description" content="MailVault는 메일을 내 컴퓨터에 보관하기 때문에 대부분의 앱보다 더 철저히 테스트합니다. 26,000개가 넘는 자동화 테스트가 무엇을 확인하는지, 하루에 몇 시간 돌아가는지, 어디까지가 한계인지 설명합니다.">
+  <meta name="twitter:image" content="https://mailvaultapp.com/assets/og-mailvault-en-v3.png">
+  <meta name="twitter:image:alt" content="MailVault: 빠른 검색. 비공개 메일. 영원히 내 것.">
+  <meta name="twitter:site" content="@GraphicMeat">
+  <link rel="icon" type="image/x-icon" href="/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="preload" href="/assets/fonts/inter-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/tailwind.css?v=11">
+  <link rel="stylesheet" href="/assets/english-site.css?v=20261113-logo">
+  <link rel="stylesheet" href="/assets/english-content.css?v=5">
+  <!-- i18n:alternates -->
+  <link rel="alternate" hreflang="en" href="https://mailvaultapp.com/blog/why-mailvault-has-so-many-tests.html">
+  <link rel="alternate" hreflang="de" href="https://mailvaultapp.com/de/blog/why-mailvault-has-so-many-tests.html">
+  <link rel="alternate" hreflang="fr" href="https://mailvaultapp.com/fr/blog/why-mailvault-has-so-many-tests.html">
+  <link rel="alternate" hreflang="es" href="https://mailvaultapp.com/es/blog/why-mailvault-has-so-many-tests.html">
+  <link rel="alternate" hreflang="it" href="https://mailvaultapp.com/it/blog/why-mailvault-has-so-many-tests.html">
+  <link rel="alternate" hreflang="ja" href="https://mailvaultapp.com/ja/blog/why-mailvault-has-so-many-tests.html">
+  <link rel="alternate" hreflang="ko" href="https://mailvaultapp.com/ko/blog/why-mailvault-has-so-many-tests.html">
+  <link rel="alternate" hreflang="zh-Hans" href="https://mailvaultapp.com/zh/blog/why-mailvault-has-so-many-tests.html">
+  <link rel="alternate" hreflang="pt-BR" href="https://mailvaultapp.com/pt-br/blog/why-mailvault-has-so-many-tests.html">
+  <link rel="alternate" hreflang="x-default" href="https://mailvaultapp.com/blog/why-mailvault-has-so-many-tests.html">
+  <!-- /i18n:alternates -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Article",
+  "headline": "MailVault에 자동화 테스트가 26,000개 넘게 있는 이유",
+  "description": "MailVault는 메일을 내 컴퓨터에 보관하기 때문에 대부분의 앱보다 더 철저히 테스트합니다. 26,000개가 넘는 자동화 테스트가 무엇을 확인하는지, 하루에 몇 시간 돌아가는지, 어디까지가 한계인지 설명합니다.",
+  "datePublished": "2026-12-19",
+  "author": {
+    "@type": "Organization",
+    "name": "MailVault"
+  },
+  "mainEntityOfPage": "https://mailvaultapp.com/ko/blog/why-mailvault-has-so-many-tests.html"
+}
+  </script>
+<link rel="stylesheet" href="/assets/help-center.css?v=3">
+</head>
+<body class="mv-site mv-content-page"><a class="mv-skip" href="#main">본문으로 건너뛰기</a>
+  <header class="mv-header">
+    <div class="mv-wrap mv-nav">
+      <div class="mv-brand-family"><a class="mv-brand" href="/ko/" aria-label="MailVault 홈"><img src="/icon-128.webp" width="32" height="32" alt=""><span><span class="mv-brand-mail">Mail</span>Vault</span></a><a class="mv-maker" href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat 제공</a></div>
+      <nav class="mv-navlinks" aria-label="기본 탐색"><a href="/ko/features.html">기능</a><a href="/ko/pricing.html">가격</a><a href="/ko/faq.html">FAQ</a></nav>
+      <div class="mv-navtools">
+<div class="mv-nav-social"><a class="mv-social" href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener" aria-label="GitHub에서 MailVault에 Star 주기" title="GitHub에서 MailVault에 Star 주기"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span class="mv-social-count" data-github-stars hidden></span></a><button type="button" class="mv-social mv-love" data-vote aria-pressed="false" aria-label="MailVault에 하트 보내기" title="MailVault에 하트 보내기"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5s-7.6-4.6-9.3-9.5C1.5 7.4 3.8 4 7.2 4c2.1 0 3.8 1.1 4.8 2.8C13 5.1 14.7 4 16.8 4c3.4 0 5.7 3.4 4.5 7-1.7 4.9-9.3 9.5-9.3 9.5Z"/></svg><span class="mv-social-count" data-vote-count hidden></span></button></div>
+        <details class="mv-language" translate="no"><summary aria-label="언어 선택"><span class="mv-language-name">한국어</span><span class="mv-language-code" aria-hidden="true">KO</span></summary><ul>
+          <li><a data-i18n-abs href="/blog/why-mailvault-has-so-many-tests.html" lang="en" hreflang="en" translate="no">English</a></li>
+          <li><a data-i18n-abs href="/de/blog/why-mailvault-has-so-many-tests.html" lang="de" hreflang="de" translate="no">Deutsch</a></li>
+          <li><a data-i18n-abs href="/fr/blog/why-mailvault-has-so-many-tests.html" lang="fr" hreflang="fr" translate="no">Français</a></li>
+          <li><a data-i18n-abs href="/es/blog/why-mailvault-has-so-many-tests.html" lang="es" hreflang="es" translate="no">Español</a></li>
+          <li><a data-i18n-abs href="/it/blog/why-mailvault-has-so-many-tests.html" lang="it" hreflang="it" translate="no">Italiano</a></li>
+          <li><a data-i18n-abs href="/ja/blog/why-mailvault-has-so-many-tests.html" lang="ja" hreflang="ja" translate="no">日本語</a></li>
+          <li><a data-i18n-abs href="/ko/blog/why-mailvault-has-so-many-tests.html" lang="ko" hreflang="ko" translate="no" aria-current="page">한국어</a></li>
+          <li><a data-i18n-abs href="/zh/blog/why-mailvault-has-so-many-tests.html" lang="zh-Hans" hreflang="zh-Hans" translate="no">简体中文</a></li>
+          <li><a data-i18n-abs href="/pt-br/blog/why-mailvault-has-so-many-tests.html" lang="pt-BR" hreflang="pt-BR" translate="no">Português (Brasil)</a></li>
+        </ul></details>
+        <button class="mv-theme" aria-label="색상 테마 전환" title="색상 테마 전환">◐</button><a class="mv-button mv-secondary mv-nav-download" href="/demo/?lang=ko" target="_blank" rel="noopener" aria-label="새 창에서 MailVault 데모 열기">데모</a><a class="mv-button mv-nav-download" href="/ko/get-started.html?plan=free">다운로드</a>
+        <details class="mv-mobile-menu"><summary><svg class="mv-menu-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="mv-menu-label">메뉴</span></summary><nav aria-label="모바일 탐색"><a href="/ko/features.html">기능</a><a href="/ko/pricing.html">가격</a><a href="/ko/faq.html">FAQ</a><a href="/demo/?lang=ko" target="_blank" rel="noopener" aria-label="새 창에서 MailVault 데모 열기">데모 사용해 보기</a><a href="/ko/get-started.html?plan=free">무료 다운로드</a>
+<button type="button" class="mv-theme mv-menu-theme"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13Z"/></svg><span>색상 테마 전환</span></button></nav></details>
+      </div>
+    </div>
+    <svg class="mv-header-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>
+  </header>
+
+  <!-- help-shell:start --><div class="mv-wrap mv-help-layout"><details class="mv-help-sidebar" open><summary>도움말 주제</summary><nav aria-label="도움말 센터 주제"><a href="/ko/docs.html" class="mv-help-home"><img src="/icon-128.webp" width="28" height="28" alt="">MailVault 도움말</a><a href="/ko/faq/getting-started.html">시작하기</a><a href="/ko/faq/storage-and-vault.html">저장소와 볼트</a><a href="/ko/faq/providers.html">이메일 제공업체</a><a href="/ko/faq/backup-and-restore.html">백업과 복원</a><a href="/ko/faq/explorer-and-insights.html">Explorer와 메일 분석</a><a href="/ko/faq/scheduled-send.html">예약 발송</a><a href="/ko/faq/premium.html">무료와 Premium</a><a href="/ko/faq/your-questions.html">여러분의 질문</a><a href="/ko/faq/troubleshooting.html">문제 해결</a><a href="/ko/docs.html#guides" class="mv-help-divider">실용 가이드</a><a href="/ko/docs.html#articles">글</a><a href="/ko/features.html">기능 안내</a><a href="/changelog.html">릴리스 노트</a></nav><div class="mv-help-version"><div>버전 <span translate="no">2.28.2</span></div><div>검토일 <time datetime="2026-12-19">2026년 12월 19일</time></div></div></details><!-- help-main:start --><main id="main" class="mv-help-main"><div class="mv-help-content"><div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+<a href="/ko/blog.html" class="inline-flex items-center gap-1 text-sm text-primary-500 mb-8">← 블로그로 돌아가기</a>
+<article><header class="mb-8"><h1 class="text-3xl sm:text-4xl font-bold mt-2 mb-3">MailVault에 자동화 테스트가 26,000개 넘게 있는 이유</h1>
+<p class="mv-lead">MailVault는 내 컴퓨터에 메일 사본을 보관합니다. 잃어버리면 안 되는 것에 대한 약속이므로, 대부분의 앱이 무엇이든 테스트하는 것보다 더 철저하게 테스트합니다.</p><!-- help-intro:start --><form class="mv-help-search" action="/ko/docs.html" method="get" role="search"><label for="help-q">문서, 자주 묻는 질문 및 글 검색</label><div class="mv-help-search-row"><input id="help-q" type="search" name="q" placeholder="모든 가이드와 답변 검색" required><button type="submit">검색</button></div></form><!-- help-intro:end --><!-- help-contents:start --><details class="mv-help-contents" open><summary>이 페이지의 내용</summary><ul><li><a href="#what-tests-are-for-here">여기서 테스트가 하는 일</a></li><li><a href="#three-kinds-of-checks">세 가지 확인</a></li><li><a href="#how-much-time-this-takes">시간이 얼마나 드는가</a></li><li><a href="#protecting-your-mail-first">먼저 메일을 지킵니다</a></li><li><a href="#honest-limits">솔직한 한계</a></li></ul></details><!-- help-contents:end --></header>
+<div class="prose prose-slate dark:prose-invert max-w-none space-y-5 text-slate-700 dark:text-slate-300 leading-relaxed">
+<p>검토일: <time datetime="2026-12-19" data-article-reviewed="">2026년 12월 19일</time></p>
+<h2 id="what-tests-are-for-here">여기서 테스트가 하는 일</h2>
+<p>메일에는 골치 아픈 경우가 가득합니다. 헤더가 깨진 메시지. 중간에 연결을 끊는 서버. 메시지가 200,000개 들어 있는 폴더. 두 기기가 같은 메시지를 동시에 바꾸는 상황. 동기화 도중 만료되는 비밀번호. 10분 정도 앱을 눌러 봐서는 이런 일 중 어느 것도 드러나지 않습니다. 하지만 실제 받은편지함이 걸리면 전부 드러납니다.</p>
+<p>그래서 이런 경우에 당할 때마다 테스트로 적어 두었습니다. 테스트 모음은 "이건 한 번 잘못됐으니 다시는 안 된다"를 길게 늘어놓은 목록입니다.</p>
+<figure class="mv-search-diagram"><a data-help-image="" aria-haspopup="dialog" href="/assets/blog/tests-leash/tests-by-kind.webp"><img src="/assets/blog/tests-leash/tests-by-kind.webp" width="1440" height="720" alt="차트: MailVault 소스의 자동화 테스트는 2월 약 140개에서 2026년 12월 23,000개 이상으로 늘었으며, JavaScript, Rust, 엔드투엔드 테스트로 나뉩니다." loading="lazy" decoding="async"></a></figure>
+<p>이 차트는 소스에 작성된 테스트 수를 센 것입니다. 많은 테스트가 입력값을 바꿔 여러 번 실행되므로, 전체를 한 번 돌리면 26,000개가 넘습니다.</p>
+<h2 id="three-kinds-of-checks">세 가지 확인</h2>
+<p><strong>로직 테스트</strong>는 엔진이 메일로 하는 일을 다룹니다. 동기화, 삭제, 백업, 검색, 다른 앱에서 가져오기 같은 것들입니다. 이상한 입력도 일부러 넣어 둡니다.</p>
+<p><strong>화면 테스트</strong>는 눈에 보이는 것과 실제로 일어나는 일이 맞는지 확인합니다. 삭제를 누르면 맞는 메시지가 사라지고, 설정을 바꾸면 목록이 반응합니다.</p>
+<figure class="mv-search-diagram"><a class="mv-shot" data-help-image="" aria-haspopup="dialog" href="/screenshots/ko/unified-inbox-light-1440.webp"><picture><img src="/screenshots/ko/unified-inbox-light-1440.webp" srcset="/screenshots/ko/unified-inbox-light-720.webp 720w, /screenshots/ko/unified-inbox-light-1440.webp 1440w" sizes="(max-width: 768px) 92vw, 720px" width="1440" height="932" alt="MailVault의 통합 받은편지함. 화면 테스트가 클릭하며 지나가는 화면의 한 예입니다. · MailVault version 2.16.0 ko" loading="lazy" decoding="async" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0 ko"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.16.0 ko</span></a></figure>
+<p><strong>전체 흐름 테스트</strong>는 실제 앱을 가짜 메일 서버 옆에서 실행해, 여러분이 쓰듯이 실제 작업을 처음부터 끝까지 따라갑니다. 느리지만, 그게 목적입니다.</p>
+<figure class="mv-search-diagram"><a class="mv-shot" data-help-image="" aria-haspopup="dialog" href="/screenshots/ko/search-50k-results-light-1440.webp"><picture><img src="/screenshots/ko/search-50k-results-light-1440.webp" srcset="/screenshots/ko/search-50k-results-light-720.webp 720w, /screenshots/ko/search-50k-results-light-1440.webp 1440w" sizes="(max-width: 768px) 92vw, 720px" width="1440" height="932" alt="메시지 50,000개가 든 메일함을 검색하는 MailVault. 전체 흐름 테스트가 다루는 큰 사례 중 하나입니다. · MailVault version 2.15.0 ko" loading="lazy" decoding="async" data-mailvault-version="2.15.0" data-mailvault-version-kind="capture" title="MailVault version 2.15.0 ko"></picture><span class="mv-help-stamp" translate="no" aria-hidden="true">MailVault version 2.15.0 ko</span></a></figure>
+<h2 id="how-much-time-this-takes">시간이 얼마나 드는가</h2>
+<p>많이 듭니다. 그리고 일부러 치르는 비용입니다. 최근 7일 동안 테스트 머신은 하루 약 130개의 작업을 실행했고, 주말을 포함해 매일 약 8.5시간의 컴퓨터 시간을 썼습니다. 가장 한가한 날도 4.4시간이었습니다. 테스트는 대부분 별도의 컴퓨터에서 돌아가므로, 이 글을 읽는 동안에도 앱은 빠르게 유지됩니다.</p>
+<figure class="mv-search-diagram"><a data-help-image="" aria-haspopup="dialog" href="/assets/blog/tests-leash/test-hours-per-day.webp"><img src="/assets/blog/tests-leash/test-hours-per-day.webp" width="1440" height="720" alt="막대 차트: 7일 동안 하루에 실행된 테스트 시간. 평균은 하루 8.5시간입니다." loading="lazy" decoding="async"></a></figure>
+<p>그 시간이 작년의 버그가 되돌아오지 않게 지켜 줍니다.</p>
+<h2 id="protecting-your-mail-first">먼저 메일을 지킵니다</h2>
+<p>우리가 가장 중요하게 여기는 규칙 중 일부는 테스트로 적혀 있습니다. 서버가 거부한 삭제는 조용히 사라지지 않고 대기열에 남아 다시 시도됩니다. 더 완전한 로컬 사본을 부분적인 사본으로 바꿔 버리는 변경은 이 테스트들이 잡아내려고 존재하는 종류의 문제입니다.</p>
+<p>앱을 만드는 데 AI도 활용하는데, 그래서 테스트는 오히려 더 중요해집니다. 어시스턴트는 그럴듯해 보이지만, 우리가 일주일 걸려 맞춘 부분을 조용히 망가뜨리는 변경을 만들 수 있습니다. 테스트가 그것을 잡아냅니다. 테스트는 일이 왜 지금처럼 되어 있는지 기억하지만, 어시스턴트는 그렇지 않기 때문입니다.</p>
+<h2 id="honest-limits">솔직한 한계</h2>
+<p>테스트는 우리가 떠올린 문제만 찾아냅니다. 문제가 없다는 것을 증명하지는 못합니다. 변경이 들어가기 전에 별도의 머신에서 전체 테스트를 돌리며, 앱의 소스 코드는 GitHub에 공개되어 있어 어떻게 만들고 테스트하는지 직접 읽어 볼 수 있습니다.</p>
+<p>테스트 자체도 점검합니다. 최근에는 실제로는 아무것도 확인하지 않던 테스트 한 묶음을 지웠고, 일부 테스트가 자동으로 실행되지 않던 빈틈을 메웠습니다. 실패할 수 없는 테스트는 테스트가 없는 것보다 나쁩니다.</p>
+<p>목표는 단순합니다. 내년에 MailVault를 열었을 때 메일이 그대로 있고, 올해 고친 버그가 다시 나타나지 않는 것입니다.</p>
+</div></article></div><!-- help-version:start --><footer class="mv-help-review"><div class="mv-help-version"><div>버전 <span translate="no">2.28.2</span></div><div>검토일 <time datetime="2026-12-19">2026년 12월 19일</time></div></div></footer><!-- help-version:end --></div></main><!-- help-main:end --></div><!-- help-shell:end -->
+  <aside class="mv-studio" aria-labelledby="studio-title"><svg class="mv-section-seam" viewBox="0 0 1440 24" preserveAspectRatio="none" aria-hidden="true"><path d="M0 22 H240 L254 8 H348 L362 22 H438 L460 0 H580 L602 22 H690 L704 8 H798 L812 22 H886 L908 0 H1028 L1050 22 H1126 L1140 8 H1234 L1248 22 H1440" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg><div class="mv-wrap mv-studio-inner"><div><p class="mv-eyebrow">Graphic Meat가 만들었습니다</p><h2 id="studio-title">MailVault를 만든 사람들을 만나 보세요.</h2><p>저희는 2013년부터 유용한 소프트웨어를 만드는 독립 제품 스튜디오 Graphic Meat입니다.</p><a href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat 알아보기 ↗</a></div></div></aside>
+  <footer class="mv-footer"><div class="mv-wrap"><div class="mv-footer-top"><div><a class="mv-brand" href="/ko/"><img src="/icon-128.webp" width="28" height="28" alt=""><span class="mv-brand-mail">Mail</span>Vault</a><p>메일을 읽고, 메일을 보관하세요.</p></div><nav aria-label="MailVault 살펴보기"><a href="/ko/use-cases.html">사용 사례</a><a href="/ko/blog.html">블로그</a><a href="/changelog.html">새로운 소식</a><a href="/ko/faq.html">FAQ</a><a href="/ko/docs.html">도움말</a><a href="https://github.com/GraphicMeat/mail-vault-app" target="_blank" rel="noopener">GitHub의 코드 ↗</a><a href="https://discord.gg/3GB62ethD8" target="_blank" rel="noopener">Discord ↗</a></nav></div><div class="mv-footer-bottom"><p>© 2026 MailVault. 제작: <a href="https://graphicmeat.com" target="_blank" rel="noopener">Graphic Meat</a>.</p><div><a href="/privacy.html">개인정보</a><a href="/terms.html">약관</a></div></div></div></footer>
+<dialog class="mv-lightbox" aria-label="제품 스크린샷"><button type="button" class="mv-button mv-secondary" data-close-image>스크린샷 닫기</button><img src="/screenshots/ko/thread-view-1440.webp" alt="MailVault 받은편지함 · MailVault version 2.16.0" data-mailvault-version="2.16.0" data-mailvault-version-kind="capture" title="MailVault version 2.16.0">
+<p>
+</p>
+</dialog>
+  <script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>
+  <script defer src="/assets/english-site.js?v=20261112-review"></script>
+<dialog class="mv-help-lightbox" aria-label="제품 스크린샷"><button type="button">스크린샷 닫기</button><p></p></dialog><script defer src="/assets/help-center.js?v=2"></script>
+</body>
+</html>
