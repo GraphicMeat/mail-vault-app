@@ -112,8 +112,12 @@ mod vault_gap;
 // Task 4.7 (no cutover yet -- the Tauri commands in src-tauri still exist too
 // and still serve the frontend until Task 4.8).
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(feature = "appstore")))]
 embed_plist::embed_info_plist!("../Info.plist");
+// The store wants an identifier in it. codesign takes that as the signature's name, which the other
+// builds must keep: a new name would have the keychain ask again for every saved password.
+#[cfg(all(target_os = "macos", feature = "appstore"))]
+embed_plist::embed_info_plist!("../Info-appstore.plist");
 
 use mailvault_core::log_redact;
 use std::path::{Path, PathBuf};

@@ -47,8 +47,9 @@ const cargoTargetFlag = cargoTarget ? `--target ${cargoTarget}` : '';
 const cargoProfileFlag = cargoProfile === 'debug' ? '' : `--${cargoProfile}`;
 // A cargo config file on top of the workspace's profiles (scripts/build-e2e.js).
 const cargoConfigFlag = process.env.DAEMON_CARGO_CONFIG ? `--config ${process.env.DAEMON_CARGO_CONFIG}` : '';
+const cargoFeaturesFlag = process.env.DAEMON_FEATURES ? `--features ${process.env.DAEMON_FEATURES}` : '';
 execSync(
-  `cargo build -p mailvault-daemon ${cargoProfileFlag} ${cargoTargetFlag} ${cargoConfigFlag}`.replace(/\s+/g, ' ').trim(),
+  `cargo build -p mailvault-daemon ${cargoProfileFlag} ${cargoTargetFlag} ${cargoFeaturesFlag} ${cargoConfigFlag}`.replace(/\s+/g, ' ').trim(),
   { stdio: 'inherit', cwd: rootDir }
 );
 
