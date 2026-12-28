@@ -246,6 +246,24 @@ async function initDatabase() {
     )
   `);
 
+  // The account a store purchase belongs to: an id, the random UUID its purchases carry
+  // (appAccountToken, obfuscatedAccountId) and the install that asked for it. Nothing says who it is.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS store_accounts (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      purchase_id CHAR(36) CHARACTER SET ascii NOT NULL,
+      install_id CHAR(36) CHARACTER SET ascii NOT NULL,
+      created_at BIGINT NOT NULL,
+      UNIQUE KEY unique_purchase (purchase_id),
+      UNIQUE KEY unique_install (install_id)
+    )
+  `);
+  // The account, and what the store said of the plan: on its free trial, set to renew (NULL: not
+  // said yet), Premium until then although a payment failed.
+  await addColumns(db, 'store_subscriptions', {
+    'account_id': 'INT NULL', 'trial': 'TINYINT NULL', 'auto_renew': 'TINYINT NULL', 'grace_until': 'BIGINT NULL',
+  });
+
   // Installs a store subscription serves (restore on a new phone joins the set). store-billing.js
   // refuses a restore into a set of 5 live installs (409) and evicts nobody; a row not seen
   // for 30 days is pruned when the set is read.
@@ -291,23 +309,28 @@ async function initDatabase() {
   console.log('Database tables initialized');
 }
 
-// The asking device's request ref on billing_signin_codes (signin-code.js). CREATE TABLE IF NOT
-// EXISTS leaves a table made before it as it was, so the column comes by ALTER, once (MySQL has no
-// ADD COLUMN IF NOT EXISTS). A server booting beside another can lose the race: its "Duplicate
-// column" means the column is there. Any other failure is thrown, so the boot says the database
-// is not ready instead of every new sign-in failing to store its code (and no code being mailed).
-async function addSigninRequestColumn(db) {
-  const [refColumn] = await db.execute(
-    "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'billing_signin_codes' AND COLUMN_NAME = 'request_id'",
+// Columns a table made by an older server lacks. CREATE TABLE IF NOT EXISTS leaves such a table as it
+// was, so they come by ALTER, once (MySQL has no ADD COLUMN IF NOT EXISTS). A server booting beside
+// another can lose the race: its "Duplicate column" means the column is there. Any other failure is
+// thrown, so the boot says the database is not ready instead of every later write failing.
+async function addColumns(db, table, columns) {
+  const [present] = await db.execute(
+    'SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [table],
   );
-  if (refColumn.length) return;
-  try {
-    await db.execute('ALTER TABLE billing_signin_codes ADD COLUMN request_id CHAR(4) NULL');
-  } catch (err) {
-    if (err && (err.code === 'ER_DUP_FIELDNAME' || err.errno === 1060)) return;
-    console.error('[signin] adding billing_signin_codes.request_id failed: sign-in codes cannot be stored', err && err.message);
-    throw new Error(`billing_signin_codes.request_id migration failed: ${err && err.message}`);
+  const names = new Set(present.map((r) => r.COLUMN_NAME));
+  for (const [name, type] of Object.entries(columns)) {
+    if (names.has(name)) continue;
+    try {
+      await db.execute(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+    } catch (err) {
+      if (err && (err.code === 'ER_DUP_FIELDNAME' || err.errno === 1060)) continue;
+      console.error(`[db] adding ${table}.${name} failed`, err && err.message);
+      throw new Error(`${table}.${name} migration failed: ${err && err.message}`);
+    }
   }
 }
 
-module.exports = { getPool, initDatabase, addSigninRequestColumn };
+// The asking device's request ref (signin-code.js): without it no sign-in code can be stored.
+const addSigninRequestColumn = (db) => addColumns(db, 'billing_signin_codes', { request_id: 'CHAR(4) NULL' });
+
+module.exports = { getPool, initDatabase, addColumns, addSigninRequestColumn };

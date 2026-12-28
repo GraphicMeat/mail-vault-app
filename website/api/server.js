@@ -206,7 +206,7 @@ app.set('trust proxy', 1);
 // verify routes are exempt too: they have their own per-visitor and per-install limiters
 // (this one counts per Cloudflare edge, and a purchase confirmation must not meet it).
 const STORE_WEBHOOKS = new Set(['/api/billing/store/apple/notifications', '/api/billing/store/google/rtdn']);
-const STORE_VERIFY = new Set(['/api/billing/store/apple/verify', '/api/billing/store/google/verify']);
+const STORE_VERIFY = new Set(['/api/billing/store/account', '/api/billing/store/apple/verify', '/api/billing/store/google/verify']);
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 100,
@@ -738,6 +738,8 @@ const storeRoute = (tag, run) => async (req, res) => {
   }
 };
 
+app.post('/api/billing/store/account', storeVerifyLimiter, storeInstallLimiter,
+  storeRoute('account', (req) => storeBilling.storeAccount(req.body)));
 app.post('/api/billing/store/apple/verify', storeVerifyLimiter, storeInstallLimiter,
   storeRoute('apple/verify', (req) => storeBilling.appleVerify(req.body)));
 app.post('/api/billing/store/google/verify', storeVerifyLimiter, storeInstallLimiter,

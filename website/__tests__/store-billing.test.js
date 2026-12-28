@@ -106,6 +106,7 @@ function fakeDb() {
   const subs = [];
   const events = new Map();
   const installs = [];
+  const accounts = [];
   const calls = [];
   let nextId = 1;
   let failWhen = null;
@@ -113,6 +114,7 @@ function fakeDb() {
   return {
     subs,
     installs,
+    accounts,
     events,
     calls,
     fail(pred) { failWhen = pred; },
@@ -120,21 +122,21 @@ function fakeDb() {
       const q = sql.replace(/\s+/g, ' ').trim();
       calls.push([q, p]);
       if (failWhen && failWhen(q)) throw Object.assign(new Error('db down'), { code: 'ECONNREFUSED' });
-      if (q === 'SELECT id, original_id, install_id, product_id, expires_at, status, environment, latest_token FROM store_subscriptions WHERE platform = ? AND (original_id = ? OR latest_token = ?) ORDER BY expires_at DESC LIMIT 1') {
+      if (q === 'SELECT id, original_id, install_id, product_id, expires_at, status, environment, latest_token, account_id, trial, auto_renew, grace_until FROM store_subscriptions WHERE platform = ? AND (original_id = ? OR latest_token = ?) ORDER BY expires_at DESC LIMIT 1') {
         const r = subs.filter((s) => s.platform === p[0] && (s.original_id === p[1] || s.latest_token === p[2]))
           .sort((a, b) => b.expires_at - a.expires_at)[0];
         return [r ? [pub(r)] : [], []];
       }
-      if (q === 'INSERT IGNORE INTO store_subscriptions (platform, original_id, install_id, product_id, expires_at, status, environment, latest_token, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)') {
+      if (q === 'INSERT IGNORE INTO store_subscriptions (platform, original_id, install_id, product_id, expires_at, status, environment, latest_token, account_id, trial, auto_renew, grace_until, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)') {
         if (subs.some((s) => s.platform === p[0] && s.original_id === p[1])) return [{ affectedRows: 0 }, []];
-        const [platform, original_id, install_id, product_id, expires_at, status, environment, latest_token, updated_at] = p;
-        subs.push({ id: nextId++, platform, original_id, install_id, product_id, expires_at, status, environment, latest_token, updated_at });
+        const [platform, original_id, install_id, product_id, expires_at, status, environment, latest_token, account_id, trial, auto_renew, grace_until, updated_at] = p;
+        subs.push({ id: nextId++, platform, original_id, install_id, product_id, expires_at, status, environment, latest_token, account_id, trial, auto_renew, grace_until, updated_at });
         return [{ affectedRows: 1, insertId: nextId - 1 }, []];
       }
-      if (q === 'UPDATE store_subscriptions SET install_id = ?, product_id = ?, expires_at = ?, status = ?, environment = ?, latest_token = ?, updated_at = ? WHERE id = ?') {
-        const r = subs.find((s) => s.id === p[7]);
+      if (q === 'UPDATE store_subscriptions SET install_id = ?, product_id = ?, expires_at = ?, status = ?, environment = ?, latest_token = ?, account_id = ?, trial = ?, auto_renew = ?, grace_until = ?, updated_at = ? WHERE id = ?') {
+        const r = subs.find((s) => s.id === p[11]);
         if (!r) return [{ affectedRows: 0 }, []];
-        [r.install_id, r.product_id, r.expires_at, r.status, r.environment, r.latest_token, r.updated_at] = p;
+        [r.install_id, r.product_id, r.expires_at, r.status, r.environment, r.latest_token, r.account_id, r.trial, r.auto_renew, r.grace_until, r.updated_at] = p;
         return [{ affectedRows: 1 }, []];
       }
       if (q === 'INSERT INTO store_subscription_installs (subscription_id, install_id, last_seen_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE last_seen_at = VALUES(last_seen_at)') {
@@ -158,6 +160,13 @@ function fakeDb() {
         if (r) r.last_seen_at = p[0];
         return [{ affectedRows: r ? 1 : 0 }, []];
       }
+      if (q === 'INSERT IGNORE INTO store_accounts (purchase_id, install_id, created_at) VALUES (?, ?, ?)') {
+        if (accounts.some((a) => a.purchase_id === p[0] || a.install_id === p[1])) return [{ affectedRows: 0 }, []];
+        accounts.push({ id: accounts.length + 1, purchase_id: p[0], install_id: p[1], created_at: p[2] });
+        return [{ affectedRows: 1 }, []];
+      }
+      if (q === 'SELECT id, purchase_id, install_id FROM store_accounts WHERE install_id = ?') return [accounts.filter((a) => a.install_id === p[0]).map(pub), []];
+      if (q === 'SELECT id, purchase_id, install_id FROM store_accounts WHERE purchase_id = ?') return [accounts.filter((a) => a.purchase_id === p[0]).map(pub), []];
       if (q === 'SELECT event_id FROM processed_store_events WHERE event_id = ?') {
         return [events.has(p[0]) ? [{ event_id: p[0] }] : [], []];
       }
@@ -314,7 +323,7 @@ describe('POST /api/billing/store/apple/verify', () => {
     const { billing, db } = setup();
     const [status, body] = await appleVerify(billing, jws(tx()));
     expect(status).toBe(200);
-    expect(body).toEqual({ entitled: true, source: 'apple', expiresMs: NOW + 25 * DAY });
+    expect(body).toEqual({ entitled: true, source: 'apple', expiresMs: NOW + 25 * DAY, productId: MONTHLY, trial: false, autoRenew: null });
     expect(db.subs).toHaveLength(1);
     expect(db.subs[0]).toMatchObject({
       platform: 'apple', original_id: '2000000100', install_id: INSTALL, product_id: MONTHLY,
@@ -385,7 +394,7 @@ describe('POST /api/billing/store/apple/verify', () => {
     // expired but valid: 200, not entitled (no grace)
     const e = setup();
     const [s, b] = await appleVerify(e.billing, jws(tx({ expiresDate: NOW - 1 })));
-    expect([s, b]).toEqual([200, { entitled: false, source: 'apple', expiresMs: NOW - 1 }]);
+    expect([s, b]).toMatchObject([200, { entitled: false, source: 'apple', expiresMs: NOW - 1 }]);
 
     // a production server accepts sandbox receipts by default (App Review, TestFlight) and
     // records the environment; APPLE_IAP_ALLOW_SANDBOX=0 turns that off
@@ -431,7 +440,7 @@ describe('POST /api/billing/store/apple/verify', () => {
     const { billing, db } = setup();
     // month 1 refunded, month 2 paid: the phone holds month 2
     const month2 = jws(tx({ transactionId: '2000000112', purchaseDate: NOW - 5 * DAY, expiresDate: NOW + 25 * DAY }));
-    expect(await appleVerify(billing, month2)).toEqual([200, { entitled: true, source: 'apple', expiresMs: NOW + 25 * DAY }]);
+    expect(await appleVerify(billing, month2)).toMatchObject([200, { entitled: true, source: 'apple', expiresMs: NOW + 25 * DAY }]);
     const month1 = jws(tx({
       transactionId: '2000000111', purchaseDate: NOW - 35 * DAY, expiresDate: NOW - 5 * DAY,
       revocationDate: NOW - 1000, revocationReason: 0, signedDate: NOW - 500,
@@ -439,7 +448,7 @@ describe('POST /api/billing/store/apple/verify', () => {
     expect(await appleVerify(billing, month1)).toEqual([403, { error: 'revoked' }]);
     expect(db.subs).toHaveLength(1);
     expect(db.subs[0]).toMatchObject({ status: 'active', expires_at: NOW + 25 * DAY });
-    expect(await appleVerify(billing, month2)).toEqual([200, { entitled: true, source: 'apple', expiresMs: NOW + 25 * DAY }]);
+    expect(await appleVerify(billing, month2)).toMatchObject([200, { entitled: true, source: 'apple', expiresMs: NOW + 25 * DAY }]);
   });
 
   it('a revocation of the latest period still revokes the row', async () => {
@@ -479,13 +488,13 @@ describe('POST /api/billing/store/apple/verify', () => {
     const first = jws(tx());
     expect((await appleVerify(billing, first))[1]).toMatchObject({ entitled: true, expiresMs: NOW + 25 * DAY });
     // the same receipt again is not a replay refusal
-    expect(await appleVerify(billing, first)).toEqual([200, { entitled: true, source: 'apple', expiresMs: NOW + 25 * DAY }]);
+    expect(await appleVerify(billing, first)).toMatchObject([200, { entitled: true, source: 'apple', expiresMs: NOW + 25 * DAY }]);
 
     // a renewal arrives by webhook; the phone re-posts its stored (older) receipt
     const renewed = NOW + 55 * DAY;
     expect((await billing.appleNotification({ signedPayload: notification('DID_RENEW', { transactionId: '2000000112', expiresDate: renewed }) }))[0]).toBe(200);
     clock.t = NOW + 30 * DAY;
-    expect(await appleVerify(billing, first)).toEqual([200, { entitled: true, source: 'apple', expiresMs: renewed }]);
+    expect(await appleVerify(billing, first)).toMatchObject([200, { entitled: true, source: 'apple', expiresMs: renewed }]);
 
     // a refund by webhook: the stored receipt is refused, an older one never un-refunds it
     expect((await billing.appleNotification({ signedPayload: notification('REFUND', { transactionId: '2000000112', expiresDate: renewed, revocationDate: clock.t, revocationReason: 0 }) }))[0]).toBe(200);
@@ -511,7 +520,7 @@ describe('restore rebinding', () => {
     expect((await appleVerify(billing, receipt))[0]).toBe(200);
     // new phone, same purchase: refused without the flag, accepted with it
     expect(await appleVerify(billing, receipt, OTHER_INSTALL)).toEqual([403, { error: 'wrong_account' }]);
-    expect(await restoreApple(billing, receipt, OTHER_INSTALL)).toEqual([200, { entitled: true, source: 'apple', expiresMs: NOW + 25 * DAY }]);
+    expect(await restoreApple(billing, receipt, OTHER_INSTALL)).toMatchObject([200, { entitled: true, source: 'apple', expiresMs: NOW + 25 * DAY }]);
     expect(db.subs).toHaveLength(1);
     // now in the set: a plain verify from it answers the current state
     expect((await appleVerify(billing, receipt, OTHER_INSTALL))[1].entitled).toBe(true);
@@ -523,7 +532,7 @@ describe('restore rebinding', () => {
     // Google: the same
     const gv = (installId, restore) => billing.googleVerify({ purchaseToken: 'tok-1', productId: MONTHLY, installId, restore });
     expect(await gv(OTHER_INSTALL)).toEqual([403, { error: 'wrong_account' }]);
-    expect((await gv(OTHER_INSTALL, true))[1]).toEqual({ entitled: true, source: 'google', expiresMs: NOW + 25 * DAY });
+    expect((await gv(OTHER_INSTALL, true))[1]).toMatchObject({ entitled: true, source: 'google', expiresMs: NOW + 25 * DAY });
     expect((await gv(OTHER_INSTALL))[0]).toBe(200);
     expect(g.calls.length).toBeGreaterThan(0);
   });
@@ -588,7 +597,7 @@ describe('restore rebinding', () => {
     expect((await restoreApple(billing, receipt, inst(1)))[0]).toBe(200);
     // months away: a plain refresh (no restore flag) from it is answered with the current state
     clock.t += 90 * DAY;
-    expect(await appleVerify(billing, receipt, inst(1))).toEqual([200, { entitled: true, source: 'apple', expiresMs: NOW + 365 * DAY }]);
+    expect(await appleVerify(billing, receipt, inst(1))).toMatchObject([200, { entitled: true, source: 'apple', expiresMs: NOW + 365 * DAY }]);
     expect(db.installs.find((r) => r.install_id === inst(1)).last_seen_at).toBe(clock.t);
     // Google: the same
     const gs = setup({ subs: { 'tok-1': subV2({}, { expiryTime: new Date(NOW + 365 * DAY).toISOString() }) } });
@@ -629,7 +638,7 @@ describe('restore rebinding', () => {
     }
     expect(await restoreApple(billing, receipt, inst(6))).toEqual([409, { error: 'install_limit' }]);
     // the purchasing install is never refused for the limit, with or without the flag
-    expect(await appleVerify(billing, receipt, inst(0))).toEqual([200, { entitled: true, source: 'apple', expiresMs: NOW + 25 * DAY }]);
+    expect(await appleVerify(billing, receipt, inst(0))).toMatchObject([200, { entitled: true, source: 'apple', expiresMs: NOW + 25 * DAY }]);
     expect((await restoreApple(billing, receipt, inst(0)))[0]).toBe(200);
     expect(db.installs).toHaveLength(6);
     // ... even after it idled out
@@ -667,7 +676,7 @@ describe('restore rebinding', () => {
     expect(await restore(jws(appTx()), false)).toEqual([403, { error: 'wrong_account' }]);
     expect(ids(db)).toEqual([INSTALL]);
     // the same Apple account: joins
-    expect(await restore(jws(appTx()))).toEqual([200, { entitled: true, source: 'apple', expiresMs: NOW + 25 * DAY }]);
+    expect(await restore(jws(appTx()))).toMatchObject([200, { entitled: true, source: 'apple', expiresMs: NOW + 25 * DAY }]);
     expect(ids(db)).toEqual([INSTALL, OTHER_INSTALL].sort());
     // a member's refresh needs no proof
     expect((await appleVerify(billing, receipt, OTHER_INSTALL))[0]).toBe(200);
@@ -788,8 +797,8 @@ describe('POST /api/billing/store/apple/notifications', () => {
   it('records lapses as not entitled and answers 500 on storage failure so Apple retries', async () => {
     const { billing, db } = setup();
     await appleVerify(billing, jws(tx()));
-    expect((await billing.appleNotification({ signedPayload: notification('DID_FAIL_TO_RENEW', {}, { subtype: 'GRACE_PERIOD' }) }))[0]).toBe(200);
-    expect(db.subs[0].status).toBe('grace');
+    expect((await billing.appleNotification({ signedPayload: notification('DID_FAIL_TO_RENEW') }))[0]).toBe(200);
+    expect(db.subs[0].status).toBe('on_hold');
     expect((await appleVerify(billing, jws(tx())))[1].entitled).toBe(false);
 
     const uuid = crypto.randomUUID();
@@ -802,12 +811,12 @@ describe('POST /api/billing/store/apple/notifications', () => {
 describe('POST /api/billing/store/google/verify', () => {
   const gVerify = (b, token, productId = MONTHLY, installId = INSTALL) => b.googleVerify({ purchaseToken: token, productId, installId });
 
-  it('google_active_entitles_grace_on_hold_paused_do_not', async () => {
+  it('google_active_and_grace_entitle_on_hold_paused_do_not', async () => {
     const until = NOW + 25 * DAY;
     const states = [
       ['SUBSCRIPTION_STATE_ACTIVE', true, 'active'],
       ['SUBSCRIPTION_STATE_CANCELED', true, 'active'],
-      ['SUBSCRIPTION_STATE_IN_GRACE_PERIOD', false, 'grace'],
+      ['SUBSCRIPTION_STATE_IN_GRACE_PERIOD', true, 'grace'],
       ['SUBSCRIPTION_STATE_ON_HOLD', false, 'on_hold'],
       ['SUBSCRIPTION_STATE_PAUSED', false, 'on_hold'],
       ['SUBSCRIPTION_STATE_PENDING', false, 'on_hold'],
@@ -815,7 +824,7 @@ describe('POST /api/billing/store/google/verify', () => {
     ];
     for (const [state, entitled, stored] of states) {
       const { billing, db } = setup({ subs: { 'tok-1': subV2({ subscriptionState: state }) } });
-      expect([state, ...(await gVerify(billing, 'tok-1'))]).toEqual([state, 200, { entitled, source: 'google', expiresMs: until }]);
+      expect([state, ...(await gVerify(billing, 'tok-1'))]).toMatchObject([state, 200, { entitled, source: 'google', expiresMs: until }]);
       expect(db.subs[0]).toMatchObject({ platform: 'google', original_id: 'tok-1', install_id: INSTALL, status: stored, environment: 'Production' });
     }
     // an active state whose expiry has passed is not entitled
@@ -827,10 +836,10 @@ describe('POST /api/billing/store/google/verify', () => {
     const { billing, g, db } = setup({ subs: { 'tok-1': subV2() } });
     expect((await gVerify(billing, 'tok-1'))[1].entitled).toBe(true);
     g.state.subs['tok-1'] = subV2({ subscriptionState: 'SUBSCRIPTION_STATE_ON_HOLD' });
-    expect(await gVerify(billing, 'tok-1')).toEqual([200, { entitled: false, source: 'google', expiresMs: NOW + 25 * DAY }]);
+    expect(await gVerify(billing, 'tok-1')).toMatchObject([200, { entitled: false, source: 'google', expiresMs: NOW + 25 * DAY }]);
     // an upgrade token links to the first: one row, chain root kept
     g.state.subs['tok-2'] = subV2({ linkedPurchaseToken: 'tok-1' }, { productId: YEARLY, expiryTime: new Date(NOW + 300 * DAY).toISOString() });
-    expect((await gVerify(billing, 'tok-2', YEARLY))[1]).toEqual({ entitled: true, source: 'google', expiresMs: NOW + 300 * DAY });
+    expect((await gVerify(billing, 'tok-2', YEARLY))[1]).toMatchObject({ entitled: true, source: 'google', expiresMs: NOW + 300 * DAY });
     expect(db.subs).toHaveLength(1);
     expect(db.subs[0]).toMatchObject({ original_id: 'tok-1', latest_token: 'tok-2', product_id: YEARLY });
   });
@@ -880,12 +889,12 @@ describe('POST /api/billing/store/google/verify', () => {
     expect((await gVerify(billing, 'tok-1'))[1].entitled).toBe(true);
     // refunded on Play, no RTDN: subscriptionsv2 says EXPIRED at the refund time
     g.state.subs['tok-1'] = subV2({ subscriptionState: 'SUBSCRIPTION_STATE_EXPIRED' }, { expiryTime: new Date(NOW - 1000).toISOString() });
-    expect(await gVerify(billing, 'tok-1')).toEqual([200, { entitled: false, source: 'google', expiresMs: NOW - 1000 }]);
+    expect(await gVerify(billing, 'tok-1')).toMatchObject([200, { entitled: false, source: 'google', expiresMs: NOW - 1000 }]);
     expect(db.subs[0]).toMatchObject({ status: 'expired', expires_at: NOW - 1000 });
     // an older token of the chain cannot lower what the current token says
     g.state.subs['tok-2'] = subV2({ linkedPurchaseToken: 'tok-1' }, { productId: YEARLY, expiryTime: new Date(NOW + 300 * DAY).toISOString() });
     expect((await gVerify(billing, 'tok-2', YEARLY))[1].entitled).toBe(true);
-    expect((await gVerify(billing, 'tok-1'))[1]).toEqual({ entitled: true, source: 'google', expiresMs: NOW + 300 * DAY });
+    expect((await gVerify(billing, 'tok-1'))[1]).toMatchObject({ entitled: true, source: 'google', expiresMs: NOW + 300 * DAY });
     expect(db.subs[0]).toMatchObject({ latest_token: 'tok-2', status: 'active', expires_at: NOW + 300 * DAY });
   });
 
@@ -1083,6 +1092,115 @@ describe('POST /api/billing/store/google/rtdn', () => {
   });
 });
 
+// The id a purchase carries: made by the server before the store sheet opens, random, and tied to
+// the install that asked. Nothing in it or beside it says who bought.
+describe('POST /api/billing/store/account', () => {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const idOf = async (b, installId = INSTALL) => (await b.storeAccount({ installId }))[1].purchaseId;
+
+  it('gives an install one random purchase id, the same on every call', async () => {
+    const { billing, db } = setup();
+    const id = await idOf(billing);
+    expect(id).toMatch(UUID);
+    expect(id).not.toBe(INSTALL);
+    expect(await idOf(billing, INSTALL.toUpperCase())).toBe(id);
+    expect(await idOf(billing, OTHER_INSTALL)).not.toBe(id);
+    expect(db.accounts).toHaveLength(2);
+    expect(await billing.storeAccount({ installId: 'x' })).toEqual([400, { error: 'invalid_request' }]);
+  });
+
+  it('ties an Apple purchase to the account whose id it carries', async () => {
+    const { billing, db } = setup();
+    const id = await idOf(billing);
+    const receipt = jws(tx({ appAccountToken: id.toUpperCase() }));
+    expect((await appleVerify(billing, receipt))[1].entitled).toBe(true);
+    expect(db.subs[0]).toMatchObject({ install_id: INSTALL, account_id: 1 });
+    // The receipt shows the id to whoever holds it: it is no proof of being that account.
+    expect(await appleVerify(billing, receipt, OTHER_INSTALL)).toEqual([403, { error: 'wrong_account' }]);
+    expect(await appleVerify(billing, receipt, id)).toEqual([403, { error: 'wrong_account' }]);
+  });
+
+  it('ties it from the store notice alone, when the app died before it could verify', async () => {
+    const { billing, db } = setup();
+    const id = await idOf(billing);
+    expect((await billing.appleNotification({ signedPayload: notification('SUBSCRIBED', { appAccountToken: id }) }))[0]).toBe(200);
+    expect(db.subs[0]).toMatchObject({ account_id: 1, status: 'active' });
+  });
+
+  it('ties a Play purchase too', async () => {
+    const { billing, db, g } = setup();
+    const id = await idOf(billing);
+    g.state.subs['tok-1'] = subV2({ externalAccountIdentifiers: { obfuscatedExternalAccountId: id } });
+    const ask = (installId) => billing.googleVerify({ purchaseToken: 'tok-1', productId: MONTHLY, installId });
+    expect((await ask(INSTALL))[1].entitled).toBe(true);
+    expect(db.subs[0].account_id).toBe(1);
+    expect((await ask(OTHER_INSTALL))[0]).toBe(403);
+  });
+});
+
+describe('what the store says about a plan', () => {
+  const renewal = (over = {}) => ({ data: { signedRenewalInfo: jws({ originalTransactionId: '2000000100', autoRenewStatus: 1, signedDate: NOW - 1000, environment: 'Production', ...over }) } });
+  const say = (b, type, txOver, over) => b.appleNotification({ signedPayload: notification(type, txOver, over) });
+  const now = async (b, txOver) => (await appleVerify(b, jws(tx(txOver))))[1];
+
+  it('a free trial cancelled in the App Store keeps Premium to its end and says it will not renew', async () => {
+    const { billing, clock } = setup();
+    const trial = { productId: YEARLY, offerType: 1, offerDiscountType: 'FREE_TRIAL', expiresDate: NOW + 14 * DAY };
+    expect(await now(billing, trial)).toMatchObject({ entitled: true, trial: true, autoRenew: null, productId: YEARLY });
+    await say(billing, 'DID_CHANGE_RENEWAL_STATUS', trial, { subtype: 'AUTO_RENEW_DISABLED', ...renewal({ autoRenewStatus: 0 }) });
+    expect(await now(billing, trial)).toMatchObject({ entitled: true, trial: true, autoRenew: false, expiresMs: NOW + 14 * DAY });
+    clock.t = NOW + 14 * DAY + 1;
+    expect((await now(billing, trial)).entitled).toBe(false);
+  });
+
+  it('a trial that turns into a paid year is no trial any more', async () => {
+    const { billing } = setup();
+    await now(billing, { productId: YEARLY, offerType: 1, offerDiscountType: 'FREE_TRIAL', expiresDate: NOW + 14 * DAY });
+    await say(billing, 'DID_RENEW', { productId: YEARLY, expiresDate: NOW + 379 * DAY }, renewal());
+    expect(await now(billing, { productId: YEARLY, expiresDate: NOW + 379 * DAY })).toMatchObject({ trial: false, autoRenew: true, expiresMs: NOW + 379 * DAY });
+  });
+
+  it('a failed payment keeps Premium through the grace period, whatever else is said meanwhile', async () => {
+    const { billing, db, clock } = setup();
+    const lapsed = { expiresDate: NOW - 1000, signedDate: NOW - 2000 };
+    const grace = renewal({ gracePeriodExpiresDate: NOW + 16 * DAY, isInBillingRetryPeriod: true });
+    await now(billing, lapsed);
+    await say(billing, 'DID_FAIL_TO_RENEW', lapsed, { subtype: 'GRACE_PERIOD', ...grace });
+    expect(db.subs[0]).toMatchObject({ status: 'grace', grace_until: NOW + 16 * DAY });
+    expect(await now(billing, lapsed)).toMatchObject({ entitled: true, expiresMs: NOW + 16 * DAY });
+    await say(billing, 'DID_CHANGE_RENEWAL_STATUS', lapsed, { subtype: 'AUTO_RENEW_DISABLED', ...renewal({ autoRenewStatus: 0, gracePeriodExpiresDate: NOW + 16 * DAY, isInBillingRetryPeriod: true }) });
+    expect(await now(billing, lapsed)).toMatchObject({ entitled: true, autoRenew: false });
+    clock.t = NOW + 16 * DAY + 1;
+    expect((await now(billing, lapsed)).entitled).toBe(false);
+  });
+
+  it('the end of the grace period ends it, and a refund ends a trial at once', async () => {
+    const { billing } = setup();
+    const lapsed = { expiresDate: NOW - 1000, signedDate: NOW - 2000 };
+    await say(billing, 'DID_FAIL_TO_RENEW', lapsed, { subtype: 'GRACE_PERIOD', ...renewal({ gracePeriodExpiresDate: NOW + 16 * DAY }) });
+    await say(billing, 'GRACE_PERIOD_EXPIRED', lapsed, renewal());
+    expect((await now(billing, lapsed)).entitled).toBe(false);
+    const other = setup();
+    await now(other.billing);
+    await say(other.billing, 'REFUND', { revocationDate: NOW - 1 });
+    expect(await appleVerify(other.billing, jws(tx()))).toEqual([403, { error: 'revoked' }]);
+  });
+
+  it('a notice whose renewal info is forged is refused', async () => {
+    const { billing } = setup();
+    const forged = jws({ autoRenewStatus: 0, signedDate: NOW }, { chain: ['other-leaf.pem', 'other-intermediate.pem', 'other-root.pem'], key: 'other-leaf-private-key.pem' });
+    expect(await say(billing, 'DID_CHANGE_RENEWAL_STATUS', {}, { data: { signedRenewalInfo: forged } })).toEqual([400, { error: 'invalid_signature' }]);
+  });
+
+  it('Play: cancelled, on trial', async () => {
+    const { billing, g } = setup({ subs: { t: subV2({ subscriptionState: 'SUBSCRIPTION_STATE_CANCELED' }, { autoRenewingPlan: {}, offerPhase: { freeTrial: {} } }) } });
+    const ask = async () => (await billing.googleVerify({ purchaseToken: 't', productId: MONTHLY, installId: INSTALL }))[1];
+    expect(await ask()).toMatchObject({ entitled: true, trial: true, autoRenew: false });
+    g.state.subs.t = subV2({}, { autoRenewingPlan: { autoRenewEnabled: true } });
+    expect(await ask()).toMatchObject({ trial: false, autoRenew: true });
+  });
+});
+
 describe('mergeState', () => {
   const row = { expiresMs: 100, status: 'active', productId: MONTHLY, environment: 'Production', installId: INSTALL, latestToken: null };
   it('keeps the latest expiry and never lets an older receipt undo a refund', () => {
@@ -1124,5 +1242,8 @@ describe('server wiring', () => {
     expect(database).toMatch(/CREATE TABLE IF NOT EXISTS store_subscriptions/);
     expect(database).toMatch(/UNIQUE KEY unique_platform_original \(platform, original_id\)/);
     expect(database).toMatch(/CREATE TABLE IF NOT EXISTS processed_store_events/);
+    expect(database).toMatch(/CREATE TABLE IF NOT EXISTS store_accounts/);
+    for (const column of ['account_id', 'trial', 'auto_renew', 'grace_until']) expect(database).toMatch(new RegExp(`'${column}'`));
+    expect(server).toMatch(/app\.post\('\/api\/billing\/store\/account', storeVerifyLimiter, storeInstallLimiter,/);
   });
 });
