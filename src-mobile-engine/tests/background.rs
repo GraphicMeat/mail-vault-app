@@ -1251,3 +1251,32 @@ fn priority_senders_cut_through_mutes_and_quiet_hours_as_on_desktop() {
     deliver_in(&server, "INBOX", "boss@corp.example", "boss, all off");
     assert!(f.run(BUDGET).is_empty());
 }
+
+/// The page keeps a Focus session in its own store (src/stores/focusStore.js, `mailvault-focus` in
+/// `sharedSettings`): with the app closed, that is all there is to tell a run to stay quiet.
+#[test]
+fn a_focus_session_holds_new_mail_until_it_ends_or_is_stopped() {
+    let server = MockImap::start(Scenario::new().mailbox(inbox(vec![msg(1, "old")])));
+    let f = fx();
+    let account = f.add(&server, "u@example.test");
+    f.notifications(true);
+    assert!(f.run(BUDGET).is_empty());
+    let focus = |ends_at: Value| {
+        let store = json!({ "mailvault-focus": { "state": { "durationMin": 25, "scene": "sea", "endsAt": ends_at }, "version": 0 } });
+        f.engine.rpc("mobile.prefs.set", json!({ "sharedSettings": store })).unwrap();
+    };
+
+    focus(json!(now_ms() + DAY));
+    deliver(&server, "during focus", false);
+    assert_eq!(subjects(&f.run(BUDGET)), Vec::<&str>::new());
+    assert_eq!(f.watermark(&account), Some(1), "held, not dropped");
+    // It ran out with the app closed: nothing but the clock says so.
+    focus(json!(now_ms() - 1));
+    assert_eq!(subjects(&f.run(BUDGET)), vec!["during focus"]);
+
+    focus(json!(now_ms() + DAY));
+    deliver(&server, "stopped early", false);
+    assert!(f.run(BUDGET).is_empty());
+    focus(Value::Null);
+    assert_eq!(subjects(&f.run(BUDGET)), vec!["stopped early"]);
+}

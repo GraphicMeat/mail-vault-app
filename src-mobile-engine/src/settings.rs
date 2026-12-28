@@ -304,7 +304,8 @@ const LOCAL_ONLY: &[(&str, Kind, &str)] = &[
     ("searchHistory", Kind::SearchHistory, "[]"),
     ("filterUsageHistory", Kind::FilterUsageHistory, "[]"),
     // The shared settings page's choices with no row of their own (src/preview/storage.js
-    // SHARED_SETTINGS), those not at their default. The engine keeps them and reads none.
+    // SHARED_SETTINGS), those not at their default. The engine keeps them and reads only the Focus
+    // session among them (focus.rs).
     (SHARED_SETTINGS, Kind::Object(4 * 1024 * 1024), "{}"),
 ];
 
@@ -388,8 +389,6 @@ pub(crate) const PREMIUM_CLOCK_HIGH: &str = "premium.clockHigh";
 pub(crate) const PREMIUM_WEB_REGISTER: &str = "premium.webRegister";
 /// The lifecycle notes delivered on this phone (core `lifecycle_mail::Store` as JSON; lifecycle.rs).
 pub(crate) const PREMIUM_LIFECYCLE: &str = "premium.lifecycle";
-/// The Focus session and the last one chosen (focus.rs).
-pub(crate) const FOCUS_SESSION: &str = "focus.session";
 
 /// A key the engine keeps for itself (`premium.*`, and `ai.*`: the endpoint the user reviewed a
 /// send to, the dismissed quick replies): [`Engine::set_setting`] refuses it.

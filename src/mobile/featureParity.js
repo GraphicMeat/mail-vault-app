@@ -238,7 +238,7 @@ export const FEATURES = Object.freeze({
   focus: {
     status: 'on', approved: false, title: 'Focus timer and lock',
     desktop: C('FocusTimerButton.jsx', 'FocusLock.jsx', 'focus/'),
-    why: 'Drawer Focus row (Premium to start); lock over the app with the scene; engine keeps the session and holds new-mail notifications (focus.rs).',
+    why: 'Drawer Focus row (Premium to start); lock over the app with the scene; the engine reads the session to hold new-mail notifications while the app is closed (focus.rs).',
   },
   exportMessage: {
     status: 'on', approved: false, title: 'Export message as image, PDF, files, social card',
