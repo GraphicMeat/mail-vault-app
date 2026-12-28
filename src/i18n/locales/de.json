@@ -5101,6 +5101,7 @@
   "keep.remove": "Lesezeichen entfernen",
   "keep.dock": "Lesezeichen",
   "keep.move": "Lesezeichen verschieben",
+  "bubbles.move": "Nach oben oder unten verschieben",
   "keep.closeStack": "Lesezeichen schließen",
   "keep.stack_one": "{{name}}, {{count}} E-Mail mit Lesezeichen",
   "keep.stack_other": "{{name}}, {{count}} E-Mails mit Lesezeichen",

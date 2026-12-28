@@ -5101,6 +5101,7 @@
   "keep.remove": "Remover dos favoritos",
   "keep.dock": "Favoritos",
   "keep.move": "Mover favoritos",
+  "bubbles.move": "Mover para cima ou para baixo",
   "keep.closeStack": "Fechar favoritos",
   "keep.stack_one": "{{name}}, {{count}} e-mail nos favoritos",
   "keep.stack_other": "{{name}}, {{count}} e-mails nos favoritos",

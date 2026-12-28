@@ -46,6 +46,8 @@ The frontend owns:
 
 Open compose windows keep a separate UI-session snapshot through `safeStorage`, alongside persisted preferences. App restores these snapshots as minimized draft bubbles after storage hydration. The snapshots retain editor fields, attachments, sending identity and reply context; the existing local-draft service still writes the message itself into the vault through the daemon. Sending or discarding a compose window removes its session entry.
 
+Everything minimized shares one stack (`data-minimized-stack` in `App.jsx`). `src/hooks/useBubbleDrag.js` moves it up and down and stores the height as `bubblesLift`, a share of the window kept per device and never transferred; `src/ui/mail/workspace.css` clamps it to the screen. A new minimized window puts `BubbleGrip` first.
+
 The frontend should not:
 
 - Reimplement transport or storage logic that belongs to the daemon.

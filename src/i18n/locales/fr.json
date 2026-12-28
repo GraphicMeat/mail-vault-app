@@ -5101,6 +5101,7 @@
   "keep.remove": "Retirer le signet",
   "keep.dock": "Signets",
   "keep.move": "Déplacer les signets",
+  "bubbles.move": "Déplacer vers le haut ou le bas",
   "keep.closeStack": "Fermer les signets",
   "keep.stack_one": "{{name}}, {{count}} e-mail en signet",
   "keep.stack_other": "{{name}}, {{count}} e-mails en signet",

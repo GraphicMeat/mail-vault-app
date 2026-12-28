@@ -14,7 +14,7 @@ import { legacySidebarLayout, normalizeSidebarParts } from '../../utils/sidebarL
 // - migration*, restore*: in-flight state of this machine.
 // - billing*, premiumPricing, shareGrant: licence state belongs to the account server.
 // - search/filter history, graphFolderKeysAdopted*, lastMailboxPerAccount,
-//   expandedFolders, pane sizes: local UI memory keyed to this machine's state.
+//   expandedFolders, pane sizes, bubblesLift: local UI memory keyed to this machine's state.
 // - daemonMode, daemonAlwaysOn, onboarding flags, localMailLabels*: per install.
 export const GLOBAL_SETTINGS_ALLOWLIST = [
   'aiSettings', 'defaultSignatureEnabled', 'undoSendEnabled', 'undoSendDelay', 'sendDelay',
