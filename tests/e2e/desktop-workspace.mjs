@@ -90,6 +90,38 @@ try {
         );
       }
       await page.setViewportSize({ width: 1440, height: 960 });
+      // The search field takes the folder tabs' place. The rows only move down as it opens and up as
+      // it closes, never past the place where they start or stop.
+      const layout = await page.evaluate(() => {
+        const { sidebarFolders } = window.__SETTINGS_STORE__.getState();
+        window.__SETTINGS_STORE__.setState({ sidebarFolders: 'tabs' });
+        return sidebarFolders;
+      });
+      await list.getByTestId('folder-tabs').waitFor();
+      const rowTops = (control) => page.evaluate((id) => new Promise((done) => {
+        const tops = [];
+        const start = performance.now();
+        const watch = () => {
+          const row = document.querySelector('[data-testid=email-row]');
+          if (row) tops.push(Math.round(row.getBoundingClientRect().top));
+          if (performance.now() - start < 900) requestAnimationFrame(watch);
+          else done(tops);
+        };
+        watch();
+        document.querySelector(`[data-testid=${id}]`).click();
+      }), control);
+      for (const query of ['', 'table']) {
+        const open = await rowTops('mail-search-toggle');
+        assert.ok(Math.min(...open) >= open[0] - 1, 'rows jumped as search opened ' + open);
+        if (query) {
+          await page.getByTestId('mail-search-input').fill(query);
+          await list.getByTestId('folder-tabs').waitFor({ state: 'detached' });
+        }
+        const close = await rowTops('search-cancel');
+        assert.ok(Math.min(...close) >= close.at(-1) - 1, 'rows jumped as search closed ' + close);
+        assert.equal(close.at(-1), open[0], 'the list did not return to its place');
+      }
+      await page.evaluate((sidebarFolders) => window.__SETTINGS_STORE__.setState({ sidebarFolders }), layout);
     }
     await page.getByTestId('mail-search-toggle').click();
     await page.getByTestId('search-tags-button').click();

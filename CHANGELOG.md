@@ -17,6 +17,7 @@
 - Fixed: two from: terms in one search looked only for the last one. They now find mail from either sender.
 - Changed: search phrases sit on one line under the search field, on the phone and the computer. When they do not all fit, a … button opens a list where you can remove each phrase or clear them all. The filters under the search field work the same way.
 - Fixed: on the phone, closing search is as smooth as opening it. The message list slid up under the header, then jumped back down.
+- Fixed: on the computer with folder tabs over the list, the messages no longer jump as search opens and closes.
 - Fixed: part of an email could be hidden under Show signature when the sender had typed it inside their signature in Gmail. Only the signature folds now, and it has one Show signature button instead of two.
 - Fixed: on the phone, Reply from the message list no longer says "Could not prepare this message" over a reply that is ready to write.
 - Search uses the full width of the phone while you type. Filters, Tags, Recent and Save view sit below the field on phone and desktop. Results update as you type and highlight matches in senders and subjects. Scroll down to hide the controls and phone keyboard. Scroll back up to see the controls again.
