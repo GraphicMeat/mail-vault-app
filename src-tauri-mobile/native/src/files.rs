@@ -175,13 +175,17 @@ fn is_bidi_control(c: char) -> bool {
     )
 }
 
-/// The same type under two spellings counts as agreeing.
+/// The same type under two spellings counts as agreeing, and so do the old and new formats of one
+/// Office program: mail programs often label one with the other's type.
 fn same_ext(name_ext: &str, mime_ext: &str) -> bool {
     let norm = |e: &str| match e.to_ascii_lowercase().as_str() {
         "jpeg" | "jpe" => "jpg".to_string(),
         "htm" => "html".to_string(),
         "text" => "txt".to_string(),
         "mpga" => "mp3".to_string(),
+        "docx" | "docm" => "doc".to_string(),
+        "xlsx" | "xlsm" | "xlsb" | "csv" => "xls".to_string(),
+        "pptx" | "pptm" | "pps" | "ppsx" => "ppt".to_string(),
         other => other.to_string(),
     };
     norm(name_ext) == norm(mime_ext)
@@ -500,6 +504,14 @@ mod tests {
         // An unknown MIME type says nothing: the name's extension stays alone.
         assert_eq!(sanitize_filename("archive.7z", "application/x-7z-compressed"), "archive.7z");
         assert_eq!(sanitize_filename("archive.7z", "application/octet-stream"), "archive.7z");
+        // Mail programs label new Office files with the old type and the other way round: the name is right.
+        let sheet = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        assert_eq!(sanitize_filename("costs.xlsx", "application/vnd.ms-excel"), "costs.xlsx");
+        assert_eq!(sanitize_filename("costs.xls", sheet), "costs.xls");
+        assert_eq!(sanitize_filename("letter.docx", "application/msword"), "letter.docx");
+        assert_eq!(sanitize_filename("slides.PPTX", "application/vnd.ms-powerpoint"), "slides.PPTX");
+        assert_eq!(sanitize_filename("costs.csv", "application/vnd.ms-excel"), "costs.csv");
+        assert_eq!(sanitize_filename("costs.docx", "application/vnd.ms-excel"), "costs.docx.xls");
         let long = sanitize_filename(&format!("{}.html", "a".repeat(300)), "application/pdf");
         assert!(long.len() <= MAX_NAME_BYTES && long.ends_with(".pdf"), "{long}");
     }
