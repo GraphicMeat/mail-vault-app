@@ -127,10 +127,6 @@ export const mobileComparison = {
     'Desktop only',
     'This shows the desktop vault location. The mobile app uses its private storage. See Storage for downloaded message counts and space used.',
   ],
-  174: [
-    'Desktop only',
-    'The desktop backup job selects accounts and folders. The phone only chooses how much recent mail to keep offline.',
-  ],
   175: [
     'Desktop only',
     'The desktop backup job writes to a destination such as an external drive. The phone has no vault backup destination.',

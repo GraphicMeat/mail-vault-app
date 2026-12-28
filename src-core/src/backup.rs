@@ -2119,7 +2119,7 @@ async fn run_jmap_backup_inner(ctx: BackupRunContext, start: std::time::Instant)
 //
 // Ported from `backup.rs:59-461` (`FolderBackupStatus`/`AccountBackupStatus`,
 // `get_backup_status`, `get_imap_backup_status`, `get_graph_backup_status`,
-// `build_folder_status`), minus the bookmark resolution and app-handle
+// its folder rows), minus the bookmark resolution and app-handle
 // plumbing — see the module doc's "What did NOT move here" note.
 // `scan_local_uids` did not port as its own function: it was a one-line
 // wrapper of `scan_cur_uids` over the app's Maildir folder path, and each call
@@ -4608,10 +4608,10 @@ mod tests {
     async fn mirror_status_rejects_unsafe_names_instead_of_reporting_zero() {
         let temp = tempfile::tempdir().unwrap();
         for (email, mailbox) in [(MAIL, "../outside"), ("../outside", BOX)] {
-            assert_eq!(build_folder_status(mailbox, "outside", 1, temp.path(), ACCT, Some(temp.path()), email, vec![]).await.err().as_deref(), Some("errors.backupUnsafePath"));
+            assert_eq!(LocalUids::read(temp.path(), ACCT, email, mailbox, Some(temp.path())).await.err().as_deref(), Some("errors.backupUnsafePath"));
         }
-        let safe = build_folder_status(BOX, BOX, 1, temp.path(), ACCT, Some(temp.path()), MAIL, vec![]).await.unwrap();
-        assert_eq!(safe.external_count, 0);
+        let safe = LocalUids::read(temp.path(), ACCT, MAIL, BOX, Some(temp.path())).await.unwrap();
+        assert_eq!(safe.external, Some(HashSet::new()));
     }
 
     // ── purge queue ──────────────────────────────────────────────────────────
