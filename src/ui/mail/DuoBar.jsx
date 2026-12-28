@@ -264,6 +264,12 @@ export function DuoBar({
               onClick={() => (splitMail ? setWide(!expanded) : back())}
             />
           )}
+          {/* The refresh button turns while mail loads; these buttons take its place. */}
+          {spinning && (selected || reading) && (
+            <div className="duo-loading" role="status" aria-label={t('explorer.loading')}>
+              <RefreshIcon spinning />
+            </div>
+          )}
           <div className="duo-lower">
             <div className="duo-group" data-fold-slot="edge-more">
               {selected || reading ? (

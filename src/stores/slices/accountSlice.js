@@ -106,6 +106,8 @@ export const createAccountSlice = (set) => ({
   // Manual-refresh UI spinner — briefly spins on every click so the button
   // feels instant even when the underlying sync is throttled or already running.
   manualRefreshSpinning: false,
+  // Loads of the list still running, the server's part included (bindStoreActions `whileLoading`).
+  mailLoads: 0,
 
   // Folder management, the manual-refresh throttle and the rest: bound in
   // bindStoreActions. The folder actions imply the active account, as every

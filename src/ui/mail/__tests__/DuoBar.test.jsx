@@ -230,3 +230,17 @@ it.each([['a read-only thread', { readOnly: true }], ['a picker with nothing tic
     controller.abort();
   }
 });
+
+it('says mail is loading on the right while an email is open or some are selected', () => {
+  const handlers = props();
+  const view = render(<DuoBar {...handlers} spinning />);
+  const loading = () => screen.queryByRole('status', { name: 'Loading emails…' });
+  expect(loading().closest('[data-fold-slot=edge]')).not.toBeNull();
+  view.rerender(<DuoBar {...handlers} />);
+  expect(loading()).toBeNull();
+  // Over the list alone the refresh button turns: one indicator, not two.
+  act(() => useMailStore.setState({ selectedEmail: null }));
+  view.rerender(<DuoBar {...handlers} spinning />);
+  expect(loading()).toBeNull();
+  expect(screen.getByRole('button', { name: 'Refresh emails' }).querySelector('.animate-spin')).not.toBeNull();
+});

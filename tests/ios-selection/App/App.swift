@@ -29,12 +29,19 @@ final class Page: UIViewController {
     web.scrollView.contentInsetAdjustmentBehavior = .never
     web.scrollView.isScrollEnabled = false
     if ProcessInfo.processInfo.environment["NO_WATCH"] == nil { FingerWatch.watch(web) }
-    let js = try! String(contentsOf: Bundle.main.url(forResource: "bundle", withExtension: "js")!)
-    let html = try! String(contentsOf: Bundle.main.url(forResource: "page", withExtension: "html")!)
-    web.loadHTMLString(html.replacingOccurrences(of: "/*BUNDLE*/", with: js), baseURL: nil)
+    if ProcessInfo.processInfo.environment["SHAKE"] != nil {
+      Shake.watch(web)
+      loadPage("shake", js: "")
+    } else {
+      loadPage("page", js: try! String(contentsOf: Bundle.main.url(forResource: "bundle", withExtension: "js")!))
+    }
     Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
       self.web.evaluateJavaScript("window.report ? report() : ''") { r, _ in self.label.text = r as? String ?? "" }
     }
+  }
+  func loadPage(_ name: String, js: String) {
+    let html = try! String(contentsOf: Bundle.main.url(forResource: name, withExtension: "html")!)
+    web.loadHTMLString(html.replacingOccurrences(of: "/*BUNDLE*/", with: js), baseURL: nil)
   }
   override func viewDidLayoutSubviews() {
     let top: CGFloat = 70
