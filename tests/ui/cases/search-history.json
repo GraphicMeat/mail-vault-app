@@ -1,7 +1,7 @@
 {
   "title": "Find a search that ran while typing in Recent, and reuse it",
   "covers": {
-    "src/ui/mail/SearchTools.jsx": "24-84aa1d440ed9c85a758c"
+    "src/ui/mail/SearchTools.jsx": "24-574e65a222aeb63bf1d9"
   },
   "desktop": {
     "route": "panel=search",

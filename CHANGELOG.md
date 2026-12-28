@@ -52,6 +52,9 @@
 - Fixed: two from: terms in one search looked only for the last one. They now find mail from either sender.
 - Changed: search phrases sit on one line under the search field, on the phone and the computer. When they do not all fit, a … button opens a list where you can remove each phrase or clear them all. The filters under the search field work the same way.
 - Changed: Folder in Search Filters is a field you can type in to find a folder. From looks the same: the senders you add sit inside the field, and matching ones appear as you type.
+- Changed: on the phone, the first tap on Folder in Search Filters lists the folders without the keyboard. Tap the field again to type.
+- Changed: Clear all filters turns red when a filter is set.
+- Changed: on the iPhone Duo, the X of a sheet stands in the strip on the right, and its title and bottom edge take less room, so all the search filters fit on the closed phone.
 - Fixed: in All inboxes, Folder in Search Filters listed only Inbox and All folders. It now lists Sent, Drafts, Trash, Junk, Archive and every account's own folders, and searches the folder on each account that has it.
 - Fixed: in All inboxes, a search of all folders looked only in the Inbox, on the mail server, of accounts you had not opened since the app started.
 - Fixed: on the phone, closing search is as smooth as opening it. The message list slid up under the header, then jumped back down.

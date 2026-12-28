@@ -40,6 +40,8 @@ export function SearchFilterFieldsView({ filters, onFilterChange, onSetFilters, 
     const known = live.current.some(other => other.toLowerCase() === name.toLowerCase());
     writeSender(known ? live.current : [...live.current, name], '');
   };
+  const anySet = (filters.location || 'all') !== 'all' || (filters.folder || 'all') !== 'all' || !!filters.sender
+    || !!filters.dateFrom || !!filters.dateTo || !!filters.hasAttachments || !!filters.starred;
   return (
     <div className="space-y-3">
       {folderField}
@@ -160,29 +162,31 @@ export function SearchFilterFieldsView({ filters, onFilterChange, onSetFilters, 
         </div>
       </div>}
 
-      {/* Has attachments */}
-      <label className="flex items-center gap-2 cursor-pointer">
-        <input
-          type="checkbox"
-          checked={filters.hasAttachments}
-          onChange={(e) => onFilterChange('hasAttachments', e.target.checked)}
-          className="custom-checkbox"
-        />
-        <Paperclip size={12} className="text-mail-text-muted" />
-        <span className="text-sm text-mail-text">{t('search.hasAttachments')}</span>
-      </label>
+      <div className="flex flex-wrap gap-x-5 gap-y-3">
+        {/* Has attachments */}
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={filters.hasAttachments}
+            onChange={(e) => onFilterChange('hasAttachments', e.target.checked)}
+            className="custom-checkbox"
+          />
+          <Paperclip size={12} className="text-mail-text-muted" />
+          <span className="text-sm text-mail-text">{t('search.hasAttachments')}</span>
+        </label>
 
-      {/* Starred: the same as typing is:starred */}
-      <label className="flex items-center gap-2 cursor-pointer">
-        <input
-          type="checkbox"
-          checked={!!filters.starred}
-          onChange={(e) => onFilterChange('starred', e.target.checked)}
-          className="custom-checkbox"
-        />
-        <Star size={12} className="text-mail-text-muted" />
-        <span className="text-sm text-mail-text">{t('search.starred')}</span>
-      </label>
+        {/* Starred: the same as typing is:starred */}
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={!!filters.starred}
+            onChange={(e) => onFilterChange('starred', e.target.checked)}
+            className="custom-checkbox"
+          />
+          <Star size={12} className="text-mail-text-muted" />
+          <span className="text-sm text-mail-text">{t('search.starred')}</span>
+        </label>
+      </div>
 
       {/* Clear filters */}
       <button
@@ -198,8 +202,8 @@ export function SearchFilterFieldsView({ filters, onFilterChange, onSetFilters, 
             starred: false,
           });
         }}
-        className="w-full mt-2 px-3 py-1.5 text-sm text-mail-text-muted
-                  hover:text-mail-text hover:bg-mail-bg rounded-lg transition-colors"
+        className={`w-full mt-2 px-3 py-1.5 text-sm hover:bg-mail-bg rounded-lg transition-colors ${
+          anySet ? 'font-medium text-mail-danger' : 'text-mail-text-muted hover:text-mail-text'}`}
       >
         {t('search.clearAllFilters')}
       </button>

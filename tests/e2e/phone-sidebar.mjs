@@ -251,13 +251,15 @@ async function swipeBack(page, x, y, { midway, mail = false, reach = 0.6 } = {})
   await cdp.detach();
 }
 
-// On a foldable nothing a layer holds runs under the status cluster at the right edge.
+// On a foldable nothing a layer holds runs under the status cluster at the right edge. A sheet's X
+// stands in that strip, lower than the cluster reaches (duo.js --mv-rail-top).
 async function checkClear(page, name, layer) {
   await layer.waitFor();
   await page.waitForTimeout(350);
   await pageShots(page, `phone-clear-${page.viewportSize().width}`).shot(name);
   const under = await layer.evaluate((el) => [...el.querySelectorAll('button, a, input, h1, h2, h3, [role^=menuitem], [role=switch]')]
     .filter((node) => node.getClientRects().length && node.getBoundingClientRect().right > window.innerWidth - 84 + 1)
+    .filter((node) => !(node.matches('.desk-sheet-page > header > button:last-child') && node.getBoundingClientRect().top >= 229))
     .map((node) => `${node.getAttribute('aria-label') || node.textContent}: ${node.getBoundingClientRect().right}`));
   assert.deepEqual(under, [], name + ' runs under the clock');
 }
