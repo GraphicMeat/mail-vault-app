@@ -193,7 +193,7 @@ export TAURI_APPLE_SIGNING_IDENTITY="$APP_SIGNING_IDENTITY"
 #   - VITE_MV_APPSTORE=1 hides Sparkle UI and shows the IAP paywall in BackupConfig.
 #   - --no-default-features drops the `sparkle` feature so tauri-plugin-sparkle-updater
 #     never enters the Cargo graph.
-#   - `appstore` enables the StoreKit IAP bridge (objc2-store-kit).
+#   - `appstore` builds in the StoreKit code (macos/StoreBridge.swift).
 #   - `blitz-render` adds the mvrender tile scheme (off by default in Settings).
 #   - The appstore overlay config strips Sparkle.framework and the dmg target.
 export VITE_MV_APPSTORE=1
