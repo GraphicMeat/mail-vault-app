@@ -1,4 +1,5 @@
 import { Button } from '../ui/Button';
+import { Dialog } from '../ui/Dialog';
 import React, { useState, useEffect, useCallback } from 'react';
 import { AlertCircle, ExternalLink, FolderOpen, HardDrive, Loader } from 'lucide-react';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -224,35 +225,21 @@ export default function MailStorageLocation({ readOnly = false, title, descripti
         )}
       </div>
 
-      {confirmReset && (
-        <div className="bg-mail-bg border border-mail-border rounded-lg p-3 space-y-2">
-          <p className="text-xs text-mail-text">
-            {t('settings.mailLocation.bringMailBackDefaultLocation')}
-          </p>
-          <p className="text-xs text-mail-text-muted">
-            {t('settings.mailLocation.leavingItThereRedownloads')}
-          </p>
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <button
-              onClick={() => handleReset(true)}
-              className="text-xs font-medium px-3 py-2 rounded-lg bg-mail-accent-fill text-white hover:opacity-90"
-            >
-              {t('settings.mailLocation.moveMailBack')}
-            </button>
-            <button
-              onClick={() => handleReset(false)}
-              className="text-xs font-medium px-3 py-2 rounded-lg border border-mail-border text-mail-text hover:bg-mail-surface-hover"
-            >
-              {t('settings.mailLocation.leaveThere')}
-            </button>
-            <Button variant="ghost" size="xs" className="text-xs py-2"
-              onClick={() => setConfirmReset(false)}
-            >
-              {t('common.cancel')}
-            </Button>
-          </div>
-        </div>
-      )}
+      <Dialog
+        open={confirmReset}
+        onClose={() => setConfirmReset(false)}
+        role="alertdialog"
+        title={t('common.resetToDefault')}
+        description={<>
+          <p className="text-mail-text mb-2">{t('settings.mailLocation.bringMailBackDefaultLocation')}</p>
+          <p>{t('settings.mailLocation.leavingItThereRedownloads')}</p>
+        </>}
+        footer={<>
+          <Button variant="primary" onClick={() => handleReset(true)}>{t('settings.mailLocation.moveMailBack')}</Button>
+          <Button variant="secondary" onClick={() => handleReset(false)}>{t('settings.mailLocation.leaveThere')}</Button>
+          <Button variant="ghost" data-autofocus onClick={() => setConfirmReset(false)}>{t('common.cancel')}</Button>
+        </>}
+      />
 
       {missing && (
         <div className="flex items-start gap-2 bg-mail-warning/10 border border-mail-warning/30 rounded-lg p-2">
