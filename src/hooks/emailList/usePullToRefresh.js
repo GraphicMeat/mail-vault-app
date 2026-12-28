@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useMailStore } from '../../stores/mailStore';
 
-export function usePullToRefresh({ scrollContainerRef, controlsRef }) {
+export function usePullToRefresh({ scrollContainerRef }) {
   // Pull-to-refresh
   const [pullDistance, setPullDistance] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -12,15 +12,15 @@ export function usePullToRefresh({ scrollContainerRef, controlsRef }) {
   const PULL_THRESHOLD = 80;
 
   const handleTouchStart = useCallback((e) => {
-    // On a short result list the first downward pull restores search.
-    if (controlsRef?.current?.hasAttribute('data-search-away')) return;
     if (scrollContainerRef.current?.scrollTop <= 0 && !isRefreshing) {
       pullStartY.current = e.touches[0].clientY;
       isPulling.current = true;
     }
-  }, [isRefreshing, controlsRef]);
+  }, [isRefreshing]);
 
   const handleTouchMove = useCallback((e) => {
+    // The search bar stays above the results; the keyboard over them goes.
+    if (document.activeElement?.closest('#mail-search-panel')) document.activeElement.blur();
     if (!isPulling.current || pullStartY.current === null) return;
     // Something else has this touch (the quick action wheel, a swipe back).
     if (e.defaultPrevented) {

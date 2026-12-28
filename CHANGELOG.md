@@ -39,7 +39,7 @@
 - Fixed: on the computer with folder tabs over the list, the messages no longer jump as search opens and closes.
 - Fixed: part of an email could be hidden under Show signature when the sender had typed it inside their signature in Gmail. Only the signature folds now, and it has one Show signature button instead of two.
 - Fixed: on the phone, Reply from the message list no longer says "Could not prepare this message" over a reply that is ready to write.
-- Search uses the full width of the phone while you type. Filters, Tags, Recent and Save view sit below the field on phone and desktop. Results update as you type and highlight matches in senders and subjects. Scroll down to hide the controls and phone keyboard. Scroll back up to see the controls again.
+- Search uses the full width of the phone while you type. Filters, Tags, Recent and Save view sit below the field on phone and desktop. Results update as you type and highlight matches in senders and subjects. The search bar stays in place while you scroll the results, and on the phone a touch on them puts the keyboard away.
 - Changed: a new search looks in all folders, not only the open one. Pick Current folder in Filters to narrow it.
 - Changed: words in a search match anywhere in the email, in any order: `registru centras` finds every email that holds both words. Put them in quotes to find them side by side.
 - Changed: on the phone, search results appear folder by folder while the search runs.
