@@ -104,7 +104,12 @@ class MvNativePlugin(private val activity: Activity) : Plugin(activity) {
         Notifier.takeTap(activity, activity.intent)
         store.start()
         watchNetwork()
+        shakes = ShakeWatch(activity, webView)
+        shakes?.start()
     }
+
+    // Shake to undo (ShakeDetector.kt): the sensor runs only while the app is in front.
+    private var shakes: ShakeWatch? = null
 
     // The network for the engine's offline download (BackgroundFetchWorker.reportNetwork), now
     // and on every change while the app runs.
@@ -387,6 +392,7 @@ class MvNativePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     override fun onPause(activity: AppCompatActivity) {
+        shakes?.stop()
         if (authInvoke != null) authAway = true
         if (closeOnPauseUntil > System.currentTimeMillis()) {
             closeOnPauseUntil = 0L
@@ -411,6 +417,7 @@ class MvNativePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     override fun onResume(activity: AppCompatActivity) {
+        shakes?.start()
         if (authInvoke != null && authAway) answerAuth(!authClosing)
     }
 

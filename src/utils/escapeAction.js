@@ -35,7 +35,7 @@ export function resolveEscapeAction({
   return 'none';
 }
 
-const isEditableField = el => !!el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || !!el.isContentEditable);
+export const isEditableField = el => !!el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || !!el.isContentEditable);
 
 /**
  * True when Escape is meant for a text field or an open dialog (the Contacts
