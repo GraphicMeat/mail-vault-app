@@ -133,21 +133,32 @@ html[data-phone-preview][data-controls='aria'] [data-testid='lifecycle-message']
   }
 }
 
-/* The lessons' row in the inbox, at the size of the mail rows around it (phone.css, .ios-mail). */
-html[data-shell='mobile'] [data-lifecycle-row] {
-  align-items: center;
+/* A note from MailVault in the list, the lessons' thread or a pinned one, laid out as the mail rows
+   under it (mail-cell.css, phone.css .ios-mail): its mark where they have the unread dot, the
+   thread's arrow after the date, the actions on the second line. */
+html[data-shell='mobile'] :is([data-lifecycle-row], [data-testid='lifecycle-pinned'] > .row-compact) {
+  align-items: flex-start;
   gap: 6px;
-  padding: 0 10px 0 5px !important;
-  & .row-gutter { align-items: center; padding: 0; }
+  padding: 8px 10px 8px 5px !important;
+  & .row-gutter { display: contents; }
   & .row-gutter-slot:empty { display: none; }
-  & .flex-1.min-w-0:has([data-testid='lifecycle-list-subject']) > div {
-    min-height: 1.5625rem;
-    & > span { font-size: 1.1875rem; line-height: 1.5625rem; }
-    & > .ml-auto { font-size: 1rem; }
-    & > [data-testid='lifecycle-list-subject'] { font-size: 1.0625rem; }
+  & :is(.row-gutter-cell, .row-gutter-slot) { width: 16px; height: 1.5625rem; justify-content: center; }
+  & .row-gutter-slot:has([data-testid='thread-expand']) { position: absolute; inset-inline-end: 9px; top: 8px; }
+  & [data-testid='thread-expand']::after { content: ''; position: absolute; inset: -8px -9px -2px -16px; }
+  & .flex-1.min-w-0:has(.ml-auto) {
+    padding-block: 0;
+    & > div { min-height: 1.5625rem; }
+    & > div > .truncate { font-size: 1.1875rem; line-height: 1.5625rem; }
+    & > div + div { padding-inline-end: 44px; }
+    & > div + div > .truncate { font-size: 1.0625rem; }
+    & .ml-auto { font-size: 1rem; padding-inline-end: 20px; }
   }
-  & [data-testid='lifecycle-row-actions'] { visibility: visible; position: static; transform: none; translate: none; background: none; }
+  & :is([data-testid='lifecycle-row-actions'], [data-testid='lifecycle-dismiss']) {
+    visibility: visible; position: absolute; inset-inline-end: 4px; top: 33px; height: 1.5625rem;
+    transform: none; translate: none; background: none;
+  }
 }
+html[data-shell='mobile'] [data-testid='lifecycle-pinned'] > .row-compact { height: auto !important; }
 /* Nothing points with a mouse here. */
 html[data-shell='mobile'] [data-testid='lifecycle-message'] :is(.tip-try-pointer, .tip-pointer-hint) { display: none; }
 html[data-shell='mobile'] [data-testid='lesson-groups'] .review-swatches { width: 100%; }

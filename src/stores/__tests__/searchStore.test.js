@@ -572,20 +572,10 @@ describe('daemon-backed search lifecycle', () => {
     expect(run.request.query).toBe('');
   });
 
-  it('in:sent scopes the targets to each account\'s Sent, not just the open one', async () => {
-    await startSearch('in:sent invoice');
+  it.each([['in:sent', 'Sent'], ['in:Projects', 'Projects']])('%s names the folder the targets are built for', async (typed, folder) => {
+    await startSearch(`${typed} invoice`);
     expect(harness.buildSearchTargets).toHaveBeenCalledWith(
-      harness.mailState,
-      harness.settingsState,
-      expect.objectContaining({ folder: 'Sent', everyAccount: true }),
-    );
-  });
-
-  it('in: a named folder stays one account\'s folder', async () => {
-    await startSearch('in:Projects invoice');
-    const filters = harness.buildSearchTargets.mock.calls.at(-1)[2];
-    expect(filters.folder).toBe('Projects');
-    expect(filters.everyAccount).toBeUndefined();
+      harness.mailState, harness.settingsState, expect.objectContaining({ folder }));
   });
 });
 

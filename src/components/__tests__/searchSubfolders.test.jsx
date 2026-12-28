@@ -35,14 +35,17 @@ let setFilters;
 vi.mock('../../stores/searchStore', () => ({
   useSearchStore: Object.assign((selector) => selector(searchState), { getState: () => searchState }),
 }));
+const oneAccount = { mailboxes: MAILBOXES, activeMailbox: 'INBOX' };
+let accountState;
 vi.mock('../../stores/accountStore', () => ({
-  useAccountStore: (selector) => selector({ mailboxes: MAILBOXES, activeMailbox: 'INBOX' }),
+  useAccountStore: (selector) => selector(accountState),
 }));
 
 import { SearchBar } from '../SearchBar';
 import '../../services/workflows/bindStoreActions';
 
 const scopeSelect = () => document.querySelector('[data-testid="search-folder-scope"]');
+const folders = () => [...document.querySelectorAll('.search-folder-field [role="option"]')].map(o => o.textContent);
 const subBox = () => document.querySelector('[data-testid="search-include-subfolders"]');
 
 const open = () => {
@@ -53,6 +56,7 @@ const open = () => {
 };
 
 beforeEach(() => {
+  accountState = oneAccount;
   setFilters = vi.fn();
   searchState = {
     searchQuery: 'Rechnung', searchActive: true, isSearching: false, searchProgress: null,
@@ -74,7 +78,7 @@ describe('searching a folder and everything under it', () => {
   it('keeps showing the folder you picked while the branch is included', () => {
     searchState.searchFilters = { ...searchState.searchFilters, folder: 'sub:Kunden' };
     open();
-    expect(scopeSelect().value).toBe('Kunden');
+    expect(scopeSelect().placeholder).toBe('Kunden');
     expect(subBox().checked).toBe(true);
   });
 
@@ -88,7 +92,9 @@ describe('searching a folder and everything under it', () => {
   it('carries the branch across a change of folder', () => {
     searchState.searchFilters = { ...searchState.searchFilters, folder: 'sub:Kunden' };
     open();
-    fireEvent.change(scopeSelect(), { target: { value: 'Kunden.Company XY' } });
+    fireEvent.focus(scopeSelect());
+    fireEvent.change(scopeSelect(), { target: { value: 'company' } });
+    fireEvent.keyDown(scopeSelect(), { key: 'Enter' });
     expect(setFilters).toHaveBeenCalledWith({ folder: 'sub:Kunden.Company XY' });
   });
 
@@ -126,6 +132,73 @@ describe('searching a folder and everything under it', () => {
     expect(summary).toContain('Kunden');
     expect(summary.toLowerCase()).toContain('subfolder');
   });
+});
+
+describe('picking the folder', () => {
+  it('lists every folder on a visit, and the matching ones once something is typed', () => {
+    open();
+    expect(folders()).toEqual([]);
+    fireEvent.focus(scopeSelect());
+    expect(folders()).toEqual(['Current folder (INBOX)', 'All folders', 'Kunden', 'Kunden.Company XY', 'Kunden-Alt']);
+    fireEvent.change(scopeSelect(), { target: { value: 'KUNDEN-' } });
+    expect(folders()).toEqual(['Kunden-Alt']);
+  });
+
+  it('lists the folders of every account in All inboxes, before one was opened', () => {
+    accountState = {
+      accounts: [{ id: 'a' }, { id: 'b' }], activeAccountId: 'a', activeMailbox: 'UNIFIED', mailboxes: [],
+      unifiedInbox: true, unifiedGroup: null, unifiedFolder: 'INBOX',
+      accountMailboxes: { a: MAILBOXES, b: [box('INBOX'), box('Bills')] },
+    };
+    open();
+    fireEvent.focus(scopeSelect());
+    expect(folders()).toEqual(['Current folder (Inbox)', 'All folders', 'Sent', 'Drafts', 'Trash', 'Junk', 'Archive',
+      'Bills', 'Kunden', 'Kunden-Alt', 'Kunden.Company XY']);
+    // The branch box asks the account that has the folder.
+    expect(subBox()).not.toBe(null);
+  });
+
+  it('searches the folder that is clicked, and its field is ready for another', () => {
+    open();
+    fireEvent.focus(scopeSelect());
+    fireEvent.change(scopeSelect(), { target: { value: 'alt' } });
+    fireEvent.click(document.querySelector('.search-folder-field [role="option"]'));
+    expect(setFilters).toHaveBeenCalledWith({ folder: 'Kunden-Alt' });
+    expect(scopeSelect().value).toBe('');
+    expect(folders()).toEqual([]);
+  });
+
+  it('says when no folder matches, and leaving the field keeps the folder picked before', () => {
+    open();
+    fireEvent.focus(scopeSelect());
+    fireEvent.change(scopeSelect(), { target: { value: 'zzz' } });
+    expect(document.querySelector('.search-folder-field [role="status"]').textContent).toBe('No matches');
+    fireEvent.keyDown(scopeSelect(), { key: 'Enter' });
+    fireEvent.blur(scopeSelect());
+    expect(setFilters).not.toHaveBeenCalled();
+    expect(scopeSelect().value).toBe('');
+    expect(scopeSelect().placeholder).toBe('Kunden');
+  });
+});
+
+it('moves the folder field to the top of the sheet, again when the keyboard takes its room', () => {
+  let resized;
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback) { this.callback = callback; }
+    observe(node) { if (node.matches('.desk-sheet-body')) resized = this.callback; }
+    disconnect() {}
+  });
+  open();
+  const sheet = document.querySelector('.desk-sheet-body');
+  const field = document.querySelector('.search-folder-field');
+  field.getBoundingClientRect = () => ({ top: 130 - sheet.scrollTop });
+  sheet.getBoundingClientRect = () => ({ top: 50 });
+  fireEvent.focus(scopeSelect());
+  expect(sheet.scrollTop).toBe(80);
+  sheet.scrollTop = 0; // all that fitted before the keyboard came
+  resized();
+  expect(sheet.scrollTop).toBe(80);
+  vi.unstubAllGlobals();
 });
 
 describe('the result summary', () => {

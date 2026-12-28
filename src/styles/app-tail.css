@@ -6,6 +6,8 @@
 .compose-addresses input:not([data-recipient-input]) { min-width: 0; width: 100%; }
 .compose-addresses input, .compose-addresses select { min-height: 32px; border-radius: 4px; }
 .compose-addresses > div > div { min-width: 0; }
+/* The text starts where the From box's content does, and the focus ring stays on the From box's edges. */
+.compose-addresses input:is([data-recipient-input], [name="subject"]) { padding-inline: 11px; border-radius: 8px; outline-offset: -2px; }
 .compose-editor { min-height: 200px; background: var(--mail-bg); }
 .compose-footer { flex-wrap: wrap; padding-bottom: 26px; }
 .compose-footer > div { flex-shrink: 0; min-width: 0; }

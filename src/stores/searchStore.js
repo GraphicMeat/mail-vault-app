@@ -3,7 +3,7 @@ import { startMailSearch, cancelMailSearch } from '../services/mailSearch.js';
 import { buildSearchTargets } from '../services/searchTargets.js';
 import { useMailStore } from './mailStore';
 import { effectiveSearchMailboxConcurrency, useSettingsStore } from './settingsStore';
-import { emailKey, SPECIAL_USE_MAP } from './slices/unifiedHelpers';
+import { emailKey } from './slices/unifiedHelpers';
 import { parseSearchQuery } from '../utils/searchQuery';
 import { viewDefFromRequest } from '../utils/viewDefFromSearch';
 import { useTagStore } from './tagStore';
@@ -322,11 +322,6 @@ export function createSearchStore({ history = true, yieldTo = null } = {}) {
       // land on the copy, never on `searchFilters`.
       for (const [key, value] of Object.entries(operators)) {
         if (value) filters[key] = value;
-      }
-      // `in:sent` names a role every account has, so a unified view searches
-      // each account's own Sent. A folder picked in the panel is one account's.
-      if (operators.folder && (operators.folder === 'INBOX' || SPECIAL_USE_MAP[operators.folder])) {
-        filters.everyAccount = true;
       }
       // A name nobody has a tag for resolves to nothing, and a search for it
       // must return nothing rather than silently ignoring the filter.

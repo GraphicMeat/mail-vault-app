@@ -96,6 +96,53 @@ try {
   await page.getByTestId('lifecycle-message-close').click();
   await lesson.waitFor({ state: 'detached' });
   await page.getByTestId('email-row').first().waitFor();
+  // One thread, as on the desktop: a count, and an arrow that folds and unfolds its lessons.
+  const thread = page.getByTestId('lifecycle-list-row').first();
+  const arrow = thread.getByTestId('thread-expand');
+  const members = page.getByTestId('lesson-thread-item');
+  assert.equal(await thread.getByTestId('lifecycle-thread-count').innerText(), String(LESSONS));
+  assert.equal(await arrow.getAttribute('aria-expanded'), 'true');
+  assert.ok(await members.count() > 1);
+  await shot('inbox-unfolded');
+  await arrow.tap();
+  await members.first().waitFor({ state: 'detached' });
+  // It reads as the mail rows under it: the text starts, and the arrow stands, where theirs do.
+  const place = await page.evaluate(() => {
+    const at = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y + r.height / 2, right: r.right }; };
+    const lesson = document.querySelector('[data-testid=lifecycle-list-row]');
+    const face = document.querySelector('.ios-row .ios-face');
+    const [a, b] = [lesson, face].map((el) => el.getBoundingClientRect().y);
+    const from = lesson.querySelector('.truncate'), sender = face.querySelector('.ios-sender');
+    const arrow = lesson.querySelector('[data-testid=thread-expand] svg'), theirs = face.querySelector('.ios-date ~ :is(svg, button)');
+    return { x: at(from).x - at(sender).x, y: at(from).y - a - (at(sender).y - b), arrow: at(arrow).right - at(theirs).right, arrowY: at(arrow).y - at(from).y,
+      size: getComputedStyle(from).fontSize === getComputedStyle(sender).fontSize };
+  });
+  assert.ok(Math.abs(place.x) <= 2 && Math.abs(place.y) <= 4 && Math.abs(place.arrow) <= 5 && Math.abs(place.arrowY) <= 2 && place.size, JSON.stringify(place));
+  // Swiped away as a mail is: the swipe opens Delete, a full one deletes. Real touches.
+  const cdp = await page.context().newCDPSession(page);
+  const swipe = async (target, by) => {
+    const box = await target.boundingBox();
+    const y = box.y + 20;
+    const touch = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    await touch('touchStart', 370);
+    for (let i = 1; i <= 10; i++) { await touch('touchMove', 370 - (by * i) / 10); await page.waitForTimeout(16); }
+    await touch('touchEnd');
+    await page.waitForTimeout(700);
+  };
+  await swipe(thread, 160);
+  assert.equal(await lesson.count(), 0, 'a swipe opens no lesson');
+  await shot('inbox-swiped');
+  assert.ok((await thread.getByTestId('note-swipe-left').boundingBox()).width > 90);
+  await page.getByTestId('email-row').first().getByTestId('row-sender').tap();
+  await page.waitForTimeout(500);
+  if (await page.locator('[data-testid=close-viewer]').isVisible()) await page.locator('[data-testid=close-viewer]').tap();
+  await arrow.tap();
+  await members.first().waitFor();
+  await swipe(members.first(), 350);
+  assert.equal(await thread.getByTestId('lifecycle-thread-count').innerText(), String(LESSONS - 1), 'one lesson of the thread is gone');
+  await arrow.tap();
+  await swipe(thread, 350);
+  assert.equal(await thread.count(), 0, 'the whole thread is gone');
   await shot('inbox-after');
   assert.deepEqual(errors, []);
   console.log('Phone lessons passed');
