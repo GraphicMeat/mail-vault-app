@@ -15,7 +15,6 @@
   "c3206e4c3066": "Limiti onesti",
   "788c8257ec3b": "La posta è piena di casi brutti. Messaggi con intestazioni rotte. Server che chiudono la connessione a metà. Una cartella con 200.000 messaggi. Due dispositivi che cambiano lo stesso messaggio nello stesso momento. Una password che scade durante la sincronizzazione. Niente di tutto questo salta fuori se clicchi in giro per dieci minuti. Tutto salta fuori quando c'è di mezzo una casella vera.",
   "9c0443634b52": "Così, ogni volta che uno di questi casi ci ha morsi, lo abbiamo scritto come test. La suite è un lungo elenco di «questo è andato storto una volta, e non deve più succedere».",
-  "1336d2066bfc": "Tanto, e lo paghiamo di proposito. Negli ultimi sette giorni le nostre macchine di test hanno eseguito circa 130 job al giorno, più o meno 8,5 ore di tempo di calcolo ogni giorno, weekend compresi. Il giorno più tranquillo è stato comunque di 4,4 ore. Girano su computer separati, quindi l'app resta veloce mentre leggi queste righe.",
   "b575b47c9aae": "Quel tempo è ciò che impedisce al bug dell'anno scorso di tornare.",
   "9617d5a7df64": "Alcune delle regole a cui teniamo di più sono scritte sotto forma di test. Un'eliminazione che il server rifiuta resta in coda e viene ritentata, invece di sparire in silenzio. Una modifica che sostituirebbe una copia locale più completa con una parziale è esattamente il tipo di cosa che questi test servono a intercettare.",
   "b98e268a1bd4": "Usiamo anche l'IA per aiutarci a scrivere l'app, il che rende tutto questo più importante, non meno. Un assistente può fare una modifica che sembra sensata e rompere senza far rumore qualcosa che ci è costato una settimana per sistemarlo. I test lo intercettano, perché ricordano perché le cose stanno come stanno, e l'assistente no.",
@@ -25,5 +24,7 @@
   "81fac5760b1f": "Grafico: i test automatici nel sorgente di MailVault sono cresciuti da circa 140 a febbraio a più di 23.000 a dicembre 2026, divisi tra test JavaScript, Rust e end-to-end.",
   "53e81500dab7": "La posta in arrivo combinata di MailVault, il tipo di schermata che i test dello schermo attraversano a colpi di clic.",
   "118abe1e1452": "MailVault che cerca in una casella da 50.000 messaggi, uno dei casi grandi che i test dell'intero flusso percorrono.",
-  "8a61bf31a266": "Grafico a barre: ore di test eseguite al giorno in sette giorni, con una media di 8,5 ore al giorno."
+  "8a61bf31a266": "Grafico a barre: ore di test eseguite al giorno in sette giorni, con una media di 8,5 ore al giorno.",
+  "9bb38759b34d": "Tanto, e lo paghiamo di proposito. Negli ultimi sette giorni le nostre macchine di test hanno eseguito circa 130 job al giorno, più o meno 8,5 ore di tempo di calcolo ogni giorno, weekend compresi. Il giorno più tranquillo è stato comunque di 4,4 ore. La maggior parte gira su computer separati, quindi l'app resta veloce mentre leggi queste righe.",
+  "c3258be32bc6": "Il grafico conta i test così come sono scritti nel sorgente. Molti girano più volte con dati diversi, quindi un'esecuzione completa supera i 26.000 test."
 }

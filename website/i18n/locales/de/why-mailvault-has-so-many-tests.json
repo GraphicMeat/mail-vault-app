@@ -15,7 +15,6 @@
   "c3206e4c3066": "Ehrliche Grenzen",
   "788c8257ec3b": "E-Mail steckt voller hässlicher Sonderfälle. Nachrichten mit kaputten Headern. Server, die mittendrin die Verbindung kappen. Ein Ordner mit 200.000 Nachrichten. Zwei Geräte, die gleichzeitig dieselbe Nachricht ändern. Ein Passwort, das mitten in der Synchronisierung abläuft. Nichts davon fällt auf, wenn du zehn Minuten lang durch die App klickst. Alles davon taucht auf, sobald ein echter Posteingang im Spiel ist.",
   "9c0443634b52": "Also haben wir jeden dieser Fälle, der uns erwischt hat, als Test festgehalten. Die Testsuite ist eine lange Liste von „Das ist einmal schiefgegangen, und es darf nie wieder passieren.“",
-  "1336d2066bfc": "Viel, und wir zahlen das mit Absicht. In den letzten sieben Tagen haben unsere Testrechner etwa 130 Jobs pro Tag ausgeführt, ungefähr 8,5 Stunden Rechenzeit täglich, Wochenenden eingeschlossen. Der ruhigste Tag brachte es immer noch auf 4,4 Stunden. Sie laufen auf getrennten Rechnern, die App bleibt also schnell, während du das hier liest.",
   "b575b47c9aae": "Diese Zeit sorgt dafür, dass der Fehler vom letzten Jahr nicht zurückkommt.",
   "9617d5a7df64": "Einige der Regeln, die uns am wichtigsten sind, stehen als Tests fest. Ein Löschen, das der Server ablehnt, bleibt in der Warteschlange und wird erneut versucht, statt stillschweigend zu verschwinden. Eine Änderung, die eine vollständigere lokale Kopie durch eine unvollständige ersetzen würde, ist genau die Art von Fehler, die diese Tests abfangen sollen.",
   "b98e268a1bd4": "Wir nutzen außerdem KI, um die App mitzuschreiben, und das macht Tests wichtiger, nicht unwichtiger. Ein Assistent kann eine Änderung machen, die vernünftig aussieht und unbemerkt etwas kaputt macht, an dem wir eine Woche gearbeitet haben. Die Tests fangen das ab, denn sie erinnern sich, warum die Dinge so sind, wie sie sind, und der Assistent nicht.",
@@ -25,5 +24,7 @@
   "81fac5760b1f": "Diagramm: Die automatisierten Tests im MailVault-Quellcode wuchsen von etwa 140 im Februar auf mehr als 23.000 im Dezember 2026, aufgeteilt in JavaScript-, Rust- und End-to-End-Tests.",
   "53e81500dab7": "Der kombinierte Posteingang von MailVault, eine Ansicht, durch die sich die Oberflächentests klicken.",
   "118abe1e1452": "MailVault durchsucht ein Postfach mit 50.000 Nachrichten, einer der großen Fälle, die die Ablauftests durchlaufen.",
-  "8a61bf31a266": "Balkendiagramm: Stunden an Tests pro Tag über sieben Tage, im Schnitt 8,5 Stunden pro Tag."
+  "8a61bf31a266": "Balkendiagramm: Stunden an Tests pro Tag über sieben Tage, im Schnitt 8,5 Stunden pro Tag.",
+  "9bb38759b34d": "Viel, und wir zahlen das mit Absicht. In den letzten sieben Tagen haben unsere Testrechner etwa 130 Jobs pro Tag ausgeführt, ungefähr 8,5 Stunden Rechenzeit täglich, Wochenenden eingeschlossen. Der ruhigste Tag brachte es immer noch auf 4,4 Stunden. Die meisten laufen auf getrennten Rechnern, die App bleibt also schnell, während du das hier liest.",
+  "c3258be32bc6": "Das Diagramm zählt die Tests so, wie sie im Quellcode stehen. Viele davon laufen mehrmals mit verschiedenen Eingaben, ein vollständiger Durchlauf umfasst also mehr als 26.000 Tests."
 }

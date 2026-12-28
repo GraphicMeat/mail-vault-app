@@ -15,7 +15,6 @@
   "c3206e4c3066": "Des limites assumées",
   "788c8257ec3b": "Le courrier regorge de cas tordus. Des messages aux en-têtes cassés. Des serveurs qui coupent la connexion en plein milieu. Un dossier de 200 000 messages. Deux appareils qui modifient le même message en même temps. Un mot de passe qui expire pendant une synchronisation. Rien de tout cela n'apparaît quand on clique au hasard pendant dix minutes. Tout cela apparaît dès qu'une vraie boîte de réception est en jeu.",
   "9c0443634b52": "Alors, chaque fois qu'un de ces cas nous a piégés, nous l'avons noté sous forme de test. La suite de tests est une longue liste de « ceci s'est mal passé une fois, et cela ne doit plus jamais arriver ».",
-  "1336d2066bfc": "Beaucoup, et nous le payons volontairement. Sur les sept derniers jours, nos machines de test ont exécuté environ 130 tâches par jour, soit à peu près 8,5 heures de temps de calcul chaque jour, week-ends compris. Le jour le plus calme a quand même atteint 4,4 heures. Elles tournent sur des ordinateurs séparés, si bien que l'application reste rapide pendant que vous lisez ceci.",
   "b575b47c9aae": "Ce temps empêche le bogue de l'an dernier de revenir.",
   "9617d5a7df64": "Certaines des règles auxquelles nous tenons le plus sont écrites sous forme de tests. Une suppression que le serveur refuse reste en file d'attente et est retentée, au lieu de disparaître en silence. Une modification qui remplacerait une copie locale plus complète par une copie partielle est exactement le genre de chose que ces tests sont là pour attraper.",
   "b98e268a1bd4": "Nous utilisons aussi l'IA pour aider à écrire l'application, ce qui rend ces tests plus importants, pas moins. Un assistant peut faire une modification qui paraît sensée et casser sans bruit quelque chose qui nous a pris une semaine à mettre au point. Les tests l'attrapent, parce qu'ils se souviennent pourquoi les choses sont comme elles sont, et pas l'assistant.",
@@ -25,5 +24,7 @@
   "81fac5760b1f": "Graphique : les tests automatisés dans le code source de MailVault sont passés d'environ 140 en février à plus de 23 000 en décembre 2026, répartis entre tests JavaScript, Rust et de bout en bout.",
   "53e81500dab7": "La boîte de réception combinée de MailVault, le genre d'écran que parcourent les tests d'écran.",
   "118abe1e1452": "MailVault qui recherche dans une boîte de 50 000 messages, l'un des gros cas que parcourent les tests de parcours complet.",
-  "8a61bf31a266": "Histogramme : heures de tests exécutées par jour sur sept jours, 8,5 heures par jour en moyenne."
+  "8a61bf31a266": "Histogramme : heures de tests exécutées par jour sur sept jours, 8,5 heures par jour en moyenne.",
+  "9bb38759b34d": "Beaucoup, et nous le payons volontairement. Sur les sept derniers jours, nos machines de test ont exécuté environ 130 tâches par jour, soit à peu près 8,5 heures de temps de calcul chaque jour, week-ends compris. Le jour le plus calme a quand même atteint 4,4 heures. La plupart tournent sur des ordinateurs séparés, si bien que l'application reste rapide pendant que vous lisez ceci.",
+  "c3258be32bc6": "Le graphique compte les tests tels qu'ils sont écrits dans le code source. Beaucoup s'exécutent plusieurs fois avec des données différentes : une exécution complète représente donc plus de 26 000 tests."
 }

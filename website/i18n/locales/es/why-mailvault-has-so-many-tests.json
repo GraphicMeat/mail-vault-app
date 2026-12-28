@@ -15,7 +15,6 @@
   "c3206e4c3066": "Límites honestos",
   "788c8257ec3b": "El correo está lleno de casos feos. Mensajes con cabeceras rotas. Servidores que cortan la conexión a mitad de camino. Una carpeta con 200.000 mensajes. Dos dispositivos que cambian el mismo mensaje a la vez. Una contraseña que caduca en plena sincronización. Nada de esto aparece cuando haces clic por la app durante diez minutos. Todo aparece en cuanto hay una bandeja de entrada real de por medio.",
   "9c0443634b52": "Así que cada vez que uno de esos casos nos mordió, lo apuntamos como una prueba. El conjunto de pruebas es una larga lista de «esto salió mal una vez y no debe volver a pasar».",
-  "1336d2066bfc": "Mucho, y lo pagamos a propósito. En los últimos siete días nuestras máquinas de pruebas ejecutaron unos 130 trabajos al día, aproximadamente 8,5 horas de tiempo de cálculo cada día, fines de semana incluidos. El día más tranquilo fueron aun así 4,4 horas. Se ejecutan en ordenadores aparte, así que la app sigue siendo rápida mientras lees esto.",
   "b575b47c9aae": "Ese tiempo es lo que evita que vuelva el fallo del año pasado.",
   "9617d5a7df64": "Algunas de las reglas que más nos importan están escritas como pruebas. Un borrado que el servidor rechaza se queda en cola y se reintenta, en lugar de desaparecer en silencio. Un cambio que sustituyera una copia local más completa por una parcial es justo el tipo de cosa que estas pruebas existen para atrapar.",
   "b98e268a1bd4": "También usamos IA para ayudar a escribir la app, lo que hace esto más importante, no menos. Un asistente puede hacer un cambio que parece razonable y romper sin hacer ruido algo que nos costó una semana dejar bien. Las pruebas lo detectan, porque recuerdan por qué las cosas son como son, y el asistente no.",
@@ -25,5 +24,7 @@
   "81fac5760b1f": "Gráfico: las pruebas automáticas del código fuente de MailVault pasaron de unas 140 en febrero a más de 23.000 en diciembre de 2026, repartidas entre pruebas de JavaScript, de Rust y de extremo a extremo.",
   "53e81500dab7": "La bandeja de entrada combinada de MailVault, el tipo de pantalla por la que pasan las pruebas de pantalla.",
   "118abe1e1452": "MailVault buscando en un buzón de 50.000 mensajes, uno de los casos grandes que recorren las pruebas de flujo completo.",
-  "8a61bf31a266": "Gráfico de barras: horas de pruebas ejecutadas por día durante siete días, con una media de 8,5 horas al día."
+  "8a61bf31a266": "Gráfico de barras: horas de pruebas ejecutadas por día durante siete días, con una media de 8,5 horas al día.",
+  "9bb38759b34d": "Mucho, y lo pagamos a propósito. En los últimos siete días nuestras máquinas de pruebas ejecutaron unos 130 trabajos al día, aproximadamente 8,5 horas de tiempo de cálculo cada día, fines de semana incluidos. El día más tranquilo fueron aun así 4,4 horas. La mayoría se ejecuta en ordenadores aparte, así que la app sigue siendo rápida mientras lees esto.",
+  "c3258be32bc6": "El gráfico cuenta las pruebas tal como están escritas en el código fuente. Muchas se ejecutan varias veces con datos distintos, así que una ejecución completa supera las 26.000 pruebas."
 }
