@@ -26,6 +26,14 @@
 .mail-list:has(.mail-search) {
   & .desk-storage, & .folder-strip, & .mail-list-summary { display: none; }
 }
+/* On the computer the query takes the folder tabs' place and unfolds from their height, so the
+   rows below never jump past it (EmailList.jsx animates the panel). */
+html:not([data-shell='mobile']) .mail-list {
+  --folder-tabs-height: 49px;
+  & .folder-tabs { min-height: var(--folder-tabs-height); }
+  &:has(#mail-search-panel) .folder-tabs { display: none; }
+  &:has(.folder-tabs) #mail-search-panel { min-height: var(--folder-tabs-height); }
+}
 #mail-search-panel .mail-search {
   & > form {
     display: grid;
