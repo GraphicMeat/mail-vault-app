@@ -19,6 +19,7 @@
 - Changed: Folder in Search Filters is a field you can type in to find a folder. From looks the same: the senders you add sit inside the field, and matching ones appear as you type.
 - Fixed: in All inboxes, Folder in Search Filters listed only Inbox and All folders. It now lists Sent, Drafts, Trash, Junk, Archive and every account's own folders, and searches the folder on each account that has it.
 - Fixed: in All inboxes, a search of all folders looked only in the Inbox, on the mail server, of accounts you had not opened since the app started.
+- Fixed: on the phone, closing search is as smooth as opening it. The message list slid up under the header, then jumped back down.
 - Fixed: part of an email could be hidden under Show signature when the sender had typed it inside their signature in Gmail. Only the signature folds now, and it has one Show signature button instead of two.
 - Fixed: on the phone, Reply from the message list no longer says "Could not prepare this message" over a reply that is ready to write.
 - Search uses the full width of the phone while you type. Filters, Tags, Recent and Save view sit below the field on phone and desktop. Results update as you type and highlight matches in senders and subjects. Scroll down to hide the controls and phone keyboard. Scroll back up to see the controls again.
