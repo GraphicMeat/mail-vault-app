@@ -275,7 +275,8 @@ jobs:
   mac-store:
     needs: gate
     if: needs.gate.outputs.changed == 'true'
-    runs-on: macos-latest
+    # Intel: Apple silicon machines are often all taken; the store build is made on this one too.
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
@@ -295,7 +296,7 @@ jobs:
           mkdir -p dist src-tauri/binaries
           echo '<!doctype html>' > dist/app.html
           for name in $(node -p "require('./src-tauri/tauri.conf.json').bundle.externalBin.join(' ')"); do
-            touch "src-tauri/$name-aarch64-apple-darwin"
+            touch "src-tauri/$name-$(rustc -vV | sed -n 's/^host: //p')"
           done
       - name: Build and test the shell with the store's own config
         run: |
