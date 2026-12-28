@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Changed: the Filters and view button above the message list no longer shows a blue dot while mail is hidden from the inbox.
 - Fixed: on the phone, the note from MailVault about Premium now comes when no subscription is active, as on the computer. It stayed away once the phone had been signed in to a plan that later ended. Notes about a trial or a plan ending come too, worded for the phone in all nine languages.
 - Fixed: on the phone, Premium stays on after the app closes, also when it came from your computer by QR code, and the app notices when the plan ends. Sign out in Billing now frees the phone's place among your devices.
 - Fixed: typing in a new message or a reply no longer lags after you attach large photos or other big files, or put photos in the text.
