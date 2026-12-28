@@ -115,9 +115,12 @@ function searchPrefs(state) {
 export async function reloadPhoneSettings() {
   const { useSettingsStore } = await import('../stores/settingsStore');
   const { useThemeStore } = await import('../stores/themeStore');
+  const { useKeepStore } = await import('../stores/keepStore');
+  const { usePrivacyStore } = await import('../stores/privacyStore');
+  const { useFocusStore } = await import('../stores/focusStore');
   const { setLocale } = await import('../i18n');
   const saved = await hydratePhone();
-  await Promise.all([useSettingsStore.persist.rehydrate(), useThemeStore.persist.rehydrate()]);
+  await Promise.all([useSettingsStore, useThemeStore, useKeepStore, usePrivacyStore, useFocusStore].map(store => store.persist.rehydrate()));
   if (saved.language) await setLocale(saved.language);
 }
 

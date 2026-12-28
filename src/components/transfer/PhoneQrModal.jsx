@@ -25,6 +25,7 @@ const HIDE_MS_PER_PART = 8 * 1000;
 function LeftOutItem({ kind }) {
   const t = useT();
   switch (kind) {
+    case 'contacts': return t('settings.phoneSetup.leftOut.contacts');
     case 'pictures': return t('settings.phoneSetup.leftOut.pictures');
     case 'layout': return t('settings.phoneSetup.leftOut.layout');
     case 'templates': return t('settings.phoneSetup.leftOut.templates');

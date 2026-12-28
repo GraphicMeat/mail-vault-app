@@ -4,7 +4,7 @@
 
 use mailvault_core::transfer::crypto::{Params, MIN_M_KIB};
 use mailvault_core::transfer::phone::{
-    frames, seal_with, PhoneAccount, PhoneAccountNotifications, PhoneAccountSettings, PhoneAiEndpoint, PhoneAlias, PhoneAliasSignature, PhoneAuth, PhoneBundle, PhoneKind,
+    frames, seal_with, PhoneAccount, PhoneAccountNotifications, PhoneAccountSettings, PhoneAiEndpoint, PhoneAlias, PhoneAliasSignature, PhoneAuth, PhoneBundle, PhoneDataLimits, PhoneKind,
     PhoneQuietHours, PhoneSettings, PhoneSignature, PhoneTemplate, MAX_FRAME_CHARS,
 };
 use mailvault_mobile_engine::{Engine, MemorySecrets};
@@ -630,6 +630,7 @@ fn an_endpoint_ai_setup_arrives_and_a_loopback_one_does_not() {
         endpoint_url: Some(url.into()),
         endpoint_model: Some("llama3".into()),
         skip_preview: Some(true),
+        key: Some("sk-desk".into()),
     };
     let tmp = tempfile::tempdir().unwrap();
     let e = open(tmp.path());
@@ -641,7 +642,8 @@ fn an_endpoint_ai_setup_arrives_and_a_loopback_one_does_not() {
         (p["aiEnabled"].clone(), p["aiEndpointUrl"].clone(), p["aiEndpointModel"].clone(), p["aiSkipPreview"].clone()),
         (json!(true), json!("https://ai.example.test/v1"), json!("llama3"), json!(true))
     );
-    assert_eq!(e.rpc("mobile.ai.status", json!({})).unwrap(), json!({ "hasKey": false, "reviewed": false }));
+    assert_eq!(e.rpc("mobile.ai.status", json!({})).unwrap(), json!({ "hasKey": true, "reviewed": false }));
+    assert!(!e.rpc("mobile.prefs.get", json!({})).unwrap().to_string().contains("sk-desk"));
 
     let tmp = tempfile::tempdir().unwrap();
     let e = open(tmp.path());
@@ -650,6 +652,93 @@ fn an_endpoint_ai_setup_arrives_and_a_loopback_one_does_not() {
     import(&e, &code(vec![imap("ann@example.test")], Some(s)));
     let p = e.rpc("mobile.prefs.get", json!({})).unwrap();
     assert_eq!((p["aiEnabled"].clone(), p["aiEndpointUrl"].clone()), (json!(false), json!("")));
+    assert_eq!(e.rpc("mobile.ai.status", json!({})).unwrap()["hasKey"], false, "the key of this computer's own server came along");
+}
+
+#[test]
+fn data_limits_and_contacts_arrive_and_a_second_code_doubles_none() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = open(tmp.path());
+    let mut a = imap("ann@example.test");
+    a.settings = Some(PhoneAccountSettings {
+        data_limits: Some(PhoneDataLimits { cap_enabled: Some(true), warn_enabled: Some(false), daily_down_limit_bytes: Some(5_000_000), daily_up_limit_bytes: Some(u64::MAX) }),
+        ..PhoneAccountSettings::default()
+    });
+    let mut s = desk_settings();
+    s.contacts = Some("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Bo\r\nEMAIL:bo@x.test\r\nNOTE:met\r\nX-MAILVAULT-VIP:1\r\nEND:VCARD\r\n".into());
+    for _ in 0..2 {
+        import(&e, &code(vec![a.clone()], Some(s.clone())));
+        let got = e.rpc("mobile.dataUsage.get", json!({})).unwrap()["accounts"][0]["typed"].clone();
+        assert_eq!((got["dailyDownLimitBytes"].clone(), got["dailyUpLimitBytes"].clone()), (json!(5_000_000), Value::Null));
+        let people = e.rpc("mobile.people.list", json!({})).unwrap();
+        assert_eq!((people["total"].clone(), people["people"][0]["displayName"].clone(), people["people"][0]["vip"].clone()), (json!(1), json!("Bo"), json!(true)));
+    }
+    let shown = e.rpc("mobile.dataUsage.get", json!({})).unwrap()["accounts"][0]["limits"].clone();
+    assert_eq!((shown["capEnabled"].clone(), shown["warnEnabled"].clone()), (json!(true), json!(false)));
+}
+
+#[test]
+fn bookmarks_and_histories_join_the_phones_own_and_privacy_only_turns_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = open(tmp.path());
+    let graph = || {
+        let mut a = imap("out@example.test");
+        (a.kind, a.auth, a.provider) = (PhoneKind::Graph, PhoneAuth::OAuth2, Some("microsoft".into()));
+        (a.password, a.refresh, a.smtp_host) = (None, Some("r".into()), None);
+        a
+    };
+    let accounts = || vec![imap("ann@example.test"), graph()];
+    import(&e, &code(accounts(), None));
+    let (ann, out) = (id_of(&e, "ann@example.test"), id_of(&e, "out@example.test"));
+    let mine = json!({ "accountId": ann, "mailbox": "INBOX", "uid": 3, "keptAt": 1, "messageId": null, "subject": "", "sender": {} });
+    e.rpc("mobile.prefs.set", json!({
+        "searchHistory": ["old"],
+        "sharedSettings": {
+            "mailvault-keep": { "state": { "items": [mine], "dock": { "side": "left", "top": 0.2 } }, "version": 0 },
+            "mailvault-focus": { "state": { "durationMin": 25, "scene": "sea", "endsAt": 77 }, "version": 0 },
+        },
+    })).unwrap();
+    let mark = |email: &str, uid: u32, mid: &str| json!({ "email": email, "mailbox": "INBOX", "uid": uid, "keptAt": 5, "messageId": mid, "subject": "S", "sender": { "name": "B", "address": "" } });
+    let mut s = desk_settings();
+    s.shared = json!({
+        "bookmarks": [mark("Ann@example.test", 9, "<a@x>"), mark("ann@example.test", 3, "<dup@x>"), mark("out@example.test", 9, "<g@x>"), mark("gone@example.test", 1, "<n@x>")],
+        "focus": { "durationMin": 50, "scene": "town" }, "privacyMode": true, "searchHistory": ["invoice", "old"],
+        "filterUsageHistory": [{ "type": "sender", "value": "bo", "timestamp": 1 }, { "bad": 1 }],
+        "lastComposeIdentity": { "email": "ann@example.test", "address": "me@alias.test" },
+    }).as_object().cloned();
+    for _ in 0..2 {
+        import(&e, &code(accounts(), Some(s.clone())));
+        let p = e.rpc("mobile.prefs.get", json!({})).unwrap();
+        let shared = &p["sharedSettings"];
+        let keep = &shared["mailvault-keep"]["state"];
+        let got: Vec<_> = keep["items"].as_array().unwrap().iter().map(|i| (i["accountId"].clone(), i["uid"].clone(), i["elsewhere"].clone())).collect();
+        // Outlook's uids are each device's own: a stand-in until the page finds the message.
+        assert_eq!(got, vec![(json!(ann), json!(3), Value::Null), (json!(ann), json!(9), Value::Null), (json!(out), json!(4_000_000_000u64), json!(true))]);
+        assert_eq!(keep["dock"]["side"], "left");
+        assert_eq!(shared["mailvault-focus"]["state"], json!({ "durationMin": 50, "scene": "town", "endsAt": 77 }));
+        assert_eq!(shared["mailvault-privacy"]["state"]["enabled"], true);
+        assert_eq!(shared["lastComposeIdentity"], json!({ "accountId": ann, "address": "me@alias.test" }));
+        assert_eq!(p["searchHistory"], json!(["invoice", "old"]));
+        assert_eq!(p["filterUsageHistory"], json!([{ "type": "sender", "value": "bo", "timestamp": 1 }]));
+    }
+    // A computer with none of them changes none.
+    let before = e.rpc("mobile.prefs.get", json!({})).unwrap()["sharedSettings"].clone();
+    s.shared = json!({ "bookmarks": [], "searchHistory": [] }).as_object().cloned();
+    import(&e, &code(accounts(), Some(s)));
+    assert_eq!(e.rpc("mobile.prefs.get", json!({})).unwrap()["sharedSettings"], before);
+}
+
+#[test]
+fn a_message_is_found_by_its_message_id() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = open(tmp.path());
+    import(&e, &code(vec![imap("ann@example.test")], None));
+    let ann = id_of(&e, "ann@example.test");
+    add_row(tmp.path(), &ann, 7, 1);
+    Connection::open(tmp.path().join("mobile.db")).unwrap().execute("UPDATE messages SET message_id = '<m@x>'", []).unwrap();
+    let find = |mid: &str| e.rpc("mobile.messages.find", json!({ "accountId": ann, "messageId": mid })).unwrap()["found"].clone();
+    assert_eq!(find("m@x"), json!([{ "folder": "INBOX", "uid": 7 }]));
+    assert_eq!((find("<other@x>"), find("")), (json!([]), json!([])));
 }
 
 #[test]

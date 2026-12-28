@@ -7,7 +7,7 @@
 //! (the bundle has no `deny_unknown_fields`), an older desktop sends none.
 //!
 //! The settings take up to about half the code ([`SETTINGS_BUDGET_BYTES`]): when they do not fit,
-//! [`fit`] drops pictures first (inline in signatures, and the accounts' own), then the quick
+//! [`fit`] drops the contacts first, then pictures (inline in signatures, and the accounts' own), then the quick
 //! action layout, folder colours and shared choices, then templates, then signatures, then the
 //! rest of the settings, and says what went ([`LeftOut`]) so the desktop can show it. Accounts and
 //! their secrets are never dropped for settings.
@@ -16,6 +16,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::io::Write;
+use zeroize::Zeroize;
 
 /// A field read as JSON first, then as `T`: a value of another shape is `None`, not an error.
 pub(crate) fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<Option<T>, D::Error> {
@@ -197,12 +198,17 @@ pub struct PhoneSettings {
     /// by account names each account by its address. At most [`MAX_SHARED_BYTES`] of JSON.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_object")]
     pub shared: Option<serde_json::Map<String, Value>>,
+    /// The saved contacts as one vCard text (the Contacts export), added by the daemon. Left out
+    /// whole when it takes more than [`CONTACTS_BUDGET_BYTES`] of the code.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub contacts: Option<String>,
 }
 
 /// The desktop's AI setup when its provider is an OpenAI-compatible endpoint (`aiSettings`), the
 /// phone's one provider: the switch, URL, model and whether a reviewed endpoint skips the review.
-/// Never the key or the desktop's consent; the phone leaves out a loopback URL.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+/// The daemon adds the key. Never the desktop's consent: the phone's owner reviews what leaves it
+/// there. The phone leaves out a loopback URL, and its key with it. Debug leaves the key out.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PhoneAiEndpoint {
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
@@ -213,6 +219,28 @@ pub struct PhoneAiEndpoint {
     pub endpoint_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
     pub skip_preview: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub key: Option<String>,
+}
+
+impl Drop for PhoneAiEndpoint {
+    fn drop(&mut self) {
+        if let Some(k) = self.key.as_mut() {
+            k.zeroize();
+        }
+    }
+}
+
+impl std::fmt::Debug for PhoneAiEndpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PhoneAiEndpoint")
+            .field("enabled", &self.enabled)
+            .field("endpoint_url", &self.endpoint_url)
+            .field("endpoint_model", &self.endpoint_model)
+            .field("skip_preview", &self.skip_preview)
+            .field("key", &self.key.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
 }
 
 /// An account's signature: the desktop's html and text, and whether it is on.
@@ -272,6 +300,21 @@ pub struct PhoneAccountNotifications {
     pub quiet_hours: Option<PhoneQuietHours>,
 }
 
+/// An account's daily data limits, desktop's `transferLimits` entry. No limit is the provider's
+/// own, or none.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhoneDataLimits {
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub cap_enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub warn_enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub daily_down_limit_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub daily_up_limit_bytes: Option<u64>,
+}
+
 /// One account's own settings.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -296,6 +339,8 @@ pub struct PhoneAccountSettings {
     /// `1m` | `3m` | `6m` | `12m` | `all` ([`offline_window`]).
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
     pub offline_window: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_object")]
+    pub data_limits: Option<PhoneDataLimits>,
 }
 
 impl PhoneAccountSettings {
@@ -325,6 +370,9 @@ pub const MAX_SHARED_BYTES: usize = 64 * 1024;
 /// Deflated bytes the settings may add to a code: what the tags, fields, views and Auto Tag rules
 /// leave of [`super::MAX_FRAMES`]. Real templates and signatures need a few frames of it.
 pub const SETTINGS_BUDGET_BYTES: usize = 48 * super::frames::CHUNK_BYTES;
+/// Deflated bytes of it the contacts may take, a few hundred of them: more makes the code too long
+/// to hold a phone at, and the Contacts page exports them as a file.
+pub const CONTACTS_BUDGET_BYTES: usize = 20 * super::frames::CHUNK_BYTES;
 /// Plain JSON bytes the settings may add: well under what the phone inflates
 /// ([`super::MAX_PLAIN_BYTES`]), whatever it deflates to.
 pub const SETTINGS_PLAIN_BYTES: usize = 256 * 1024;
@@ -497,6 +545,7 @@ impl Write for Counter {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum LeftOut {
+    Contacts,
     /// Pictures inside signatures, and the accounts' own.
     Pictures,
     /// Quick actions, folder colours and the shared choices.
@@ -517,6 +566,10 @@ fn signature_htmls(b: &mut PhoneBundle) -> impl Iterator<Item = &mut String> {
         let aliases = s.aliases.iter_mut().flatten().filter_map(|a| a.signature.as_mut()).map(|sig| &mut sig.html);
         s.signature.as_mut().map(|sig| &mut sig.html).into_iter().chain(aliases)
     })
+}
+
+fn drop_contacts(b: &mut PhoneBundle) -> bool {
+    b.settings.as_mut().is_some_and(|s| s.contacts.take().is_some())
 }
 
 fn drop_pictures(b: &mut PhoneBundle) -> bool {
@@ -553,7 +606,7 @@ fn drop_signatures(b: &mut PhoneBundle) -> bool {
 
 /// Cuts `bundle`'s settings until they fit the code's settings budget: deflated, they add at most
 /// [`SETTINGS_BUDGET_BYTES`]; inflated, at most [`SETTINGS_PLAIN_BYTES`]; and the whole code stays
-/// within [`super::MAX_FRAMES`]. Drops pictures, then the layout, then templates, then signatures,
+/// within [`super::MAX_FRAMES`]. Drops the contacts, then pictures, then the layout, then templates, then signatures,
 /// then every setting, and answers what went. Never touches an account's sign-in. Deflates only
 /// (no sealing), so it is cheap.
 pub fn fit(bundle: &mut PhoneBundle) -> Vec<LeftOut> {
@@ -574,7 +627,8 @@ pub fn fit(bundle: &mut PhoneBundle) -> Vec<LeftOut> {
                 && frames <= super::MAX_FRAMES
         })
     };
-    let steps: [(LeftOut, fn(&mut PhoneBundle) -> bool); 5] = [
+    let steps: [(LeftOut, fn(&mut PhoneBundle) -> bool); 6] = [
+        (LeftOut::Contacts, drop_contacts),
         (LeftOut::Pictures, drop_pictures),
         (LeftOut::Layout, drop_layout),
         (LeftOut::Templates, drop_templates),
@@ -585,6 +639,15 @@ pub fn fit(bundle: &mut PhoneBundle) -> Vec<LeftOut> {
         }),
     ];
     let mut left = Vec::new();
+    if bundle.settings.as_ref().is_some_and(|s| s.contacts.is_some()) {
+        let mut without = bundle.clone();
+        drop_contacts(&mut without);
+        let size = |b: &PhoneBundle| deflated_len(b).map_or(0, |(d, _)| d);
+        if size(bundle).saturating_sub(size(&without)) > CONTACTS_BUDGET_BYTES {
+            *bundle = without;
+            left.push(LeftOut::Contacts);
+        }
+    }
     for (what, cut) in steps {
         if fits(bundle) {
             break;

@@ -7,8 +7,8 @@ import { useExpandedStack } from './keep/useExpandedStack';
 import { DesktopViewEnv } from './settings/DesktopViewEnv';
 
 /// Desktop wiring of the kept-email dock: the keep store and the account list
-/// in, the shared view (keep/KeepDockView.jsx) out. `onOpen({ accountId,
-/// mailbox, uid })` shows one message; opening never removes it from the dock.
+/// in, the shared view (keep/KeepDockView.jsx) out. `onOpen(item)`
+/// shows one message; opening never removes it from the dock.
 export function KeepDock({ onOpen }) {
   const items = useKeepStore(s => s.items);
   const dock = useKeepStore(s => s.dock);
@@ -18,7 +18,7 @@ export function KeepDock({ onOpen }) {
   const stacks = useMemo(() => keptStacks(items, liveIds), [items, liveIds]);
   const [expandedKey, setExpandedKey] = useExpandedStack(stacks);
   const { remove, removeSender, moveDock } = useKeepStore.getState();
-  const openKept = ({ accountId, mailbox, uid }) => Promise.resolve(onOpen({ accountId, mailbox, uid }))
+  const openKept = item => Promise.resolve(onOpen(item))
     .catch(e => console.warn('[keep] could not open the kept email:', e));
   return (
     <DesktopViewEnv>

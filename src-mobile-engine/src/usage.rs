@@ -28,6 +28,7 @@ use crate::db::{lock, Engine, Shared};
 use crate::events::USAGE_WARNING;
 use crate::rpc::{parse, RpcError};
 use crate::settings::{get_in, put_in};
+use mailvault_core::transfer::phone::PhoneDataLimits;
 use mailvault_core::transfer_limits::{self, TransferLimits};
 use mailvault_core::transfer_stats::{self, DayBucket};
 use rusqlite::{Connection, OptionalExtension};
@@ -292,6 +293,22 @@ fn limit_value(v: &Value) -> Option<Value> {
         Value::Null => Some(Value::Null),
         _ => v.as_u64().filter(|n| *n <= MAX_LIMIT).map(Value::from),
     }
+}
+
+/// The desktop's limits of an account, in place of the phone's. Inside the import's write.
+pub(crate) fn apply_import(c: &Connection, account: &str, l: &PhoneDataLimits) -> rusqlite::Result<()> {
+    let mut entry = Map::new();
+    for (name, v) in [("capEnabled", l.cap_enabled), ("warnEnabled", l.warn_enabled)] {
+        if let Some(v) = v {
+            entry.insert(name.into(), json!(v));
+        }
+    }
+    for (name, v) in [("dailyDownLimitBytes", l.daily_down_limit_bytes), ("dailyUpLimitBytes", l.daily_up_limit_bytes)] {
+        if let Some(v) = v.filter(|n| *n <= MAX_LIMIT) {
+            entry.insert(name.into(), json!(v));
+        }
+    }
+    put_in(c, &limits_key(account), &Value::Object(entry).to_string())
 }
 
 /// `mobile.dataUsage.set {accountId, capEnabled?, warnEnabled?, dailyDownLimitBytes?,
