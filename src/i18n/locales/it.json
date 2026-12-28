@@ -5111,6 +5111,7 @@
   "keep.remove": "Rimuovi segnalibro",
   "keep.dock": "Segnalibri",
   "keep.move": "Sposta i segnalibri",
+  "bubbles.move": "Sposta su o giù",
   "keep.closeStack": "Chiudi i segnalibri",
   "keep.stack_one": "{{name}}, {{count}} email nei segnalibri",
   "keep.stack_other": "{{name}}, {{count}} email nei segnalibri",

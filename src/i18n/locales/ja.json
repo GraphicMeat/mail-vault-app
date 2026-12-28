@@ -5111,6 +5111,7 @@
   "keep.remove": "ブックマークを解除",
   "keep.dock": "ブックマーク",
   "keep.move": "ブックマークを移動",
+  "bubbles.move": "上下に移動",
   "keep.closeStack": "ブックマークを閉じる",
   "keep.stack_one": "{{name}}、ブックマークしたメール {{count}} 件",
   "keep.stack_other": "{{name}}、ブックマークしたメール {{count}} 件",
