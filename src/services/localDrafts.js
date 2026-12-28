@@ -65,6 +65,8 @@ const wholeHtml = html => restorePictures(checkPictures(html));
 
 const acceptedSave = new Map(); // draftId -> { revision, contents, pictures: names in its HTML }
 const MAX_ACCEPTED = 8; // drafts; an older one just sends its bytes whole once more
+const KEEP_ACCEPTED_MS = 5 * 60_000; // after the last save: a closed draft must not hold tens of MB
+let forgetAccepted = 0;
 
 function keptBytes(request) {
   const accepted = acceptedSave.get(request.draftId);
@@ -94,6 +96,8 @@ async function sendDraft(request) {
     acceptedSave.set(request.draftId, { revision: request.revision, contents: request.snapshot.attachments.map(attachment => attachment.content),
       pictures: Object.keys(picturesIn(request.snapshot.html)) });
     if (acceptedSave.size > MAX_ACCEPTED) acceptedSave.delete(acceptedSave.keys().next().value);
+    clearTimeout(forgetAccepted);
+    forgetAccepted = setTimeout(() => acceptedSave.clear(), KEEP_ACCEPTED_MS);
   }
   return response;
 }

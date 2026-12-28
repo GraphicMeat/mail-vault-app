@@ -212,6 +212,19 @@ describe('attachment bytes already saved', () => {
     expect(files(1)).toEqual([{ filename: 'p.png', contentType: 'image/png', kept: { revision: 1, index: 0, length: photo.length } }]);
     expect(files(2)[0].kept.revision).toBe(2);
   });
+  it('are let go a few minutes after the last save, so a closed draft does not hold its files in memory', async () => {
+    vi.useFakeTimers();
+    try {
+      send.mockResolvedValueOnce(answer(1)).mockResolvedValueOnce(answer(2)).mockResolvedValueOnce(answer(3));
+      await drafts.saveLocalDraft(request(1, 'a'));
+      vi.advanceTimersByTime(4 * 60_000);
+      await drafts.saveLocalDraft(request(2, 'ab'));
+      expect(files(1)[0].kept).toBeTruthy();
+      vi.advanceTimersByTime(5 * 60_000);
+      await drafts.saveLocalDraft(request(3, 'abc'));
+      expect(files(2)[0].content).toBe(photo);
+    } finally { vi.useRealTimers(); }
+  });
   it('go whole in the same save when the daemon refuses the name, and after any failed save', async () => {
     send.mockResolvedValueOnce(answer(1)).mockRejectedValueOnce(new Error('unknown field `kept`')).mockResolvedValueOnce(answer(2));
     await drafts.saveLocalDraft(request(1, 'a'));
