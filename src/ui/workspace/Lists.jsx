@@ -125,11 +125,11 @@ export const FolderCollection = function FolderCollection({
       );
     };
 
-export const SenderCollection = function SenderCollection({ items, label, virtualizer, children }) {
+export const SenderCollection = function SenderCollection({ items, label, virtualizer, handlers, children }) {
       const pa = usePrivateAttr();
       return (
         <GridList aria-label={label} className="review-senders ios-mail" data-compact=""
-          aria-rowcount={items.length} style={{ height: virtualizer.getTotalSize() }}>
+          {...handlers} aria-rowcount={items.length} style={{ height: virtualizer.getTotalSize() }}>
           {rowWindow(items, virtualizer).map(slot => {
             const { index } = slot;
             const item = items[index];
@@ -150,7 +150,7 @@ export const SenderCollection = function SenderCollection({ items, label, virtua
                 aria-rowindex={index + 1}
                 style={{ ...rowPosition(slot), '--row-height': slot.size + 'px' }}
               >
-                {children(item)}
+                {children(item, index)}
               </ListItem>
             );
           })}

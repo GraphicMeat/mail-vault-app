@@ -18,6 +18,7 @@ import { useUiStore } from '../stores/uiStore';
 import { FolderTabs } from './FolderTabs';
 import { EmailListSkeleton } from './EmailListSkeleton';
 import { EmailListEmpty } from './EmailListEmpty';
+import { SenderRows } from './SenderRows';
 import { useViewStore, viewLabel, viewFolderLabel, effectiveViewConfig, viewDefaults, viewPresentationStamp } from '../stores/viewStore';
 import { ViewAttachmentsDownload, useTimelineDownload, PeriodDownloadButtons } from './ViewAttachmentsDownload';
 import { useSearchStore } from '../stores/searchStore';
@@ -71,6 +72,7 @@ import { useRowMenuState } from '../hooks/emailList/useRowMenuState';
 import { useSenderAccordion } from '../hooks/emailList/useSenderAccordion';
 import { useListHeaderMetrics } from '../hooks/emailList/useListHeaderMetrics';
 import { useRowSelection } from '../hooks/emailList/useRowSelection';
+import { useSenderShiftSelect } from '../hooks/emailList/useShiftSelect';
 import { listShortcutFirst, useSelectAll } from '../hooks/emailList/useSelectAll';
 import { useMailRowsVirtualizer } from '../hooks/emailList/useMailRowsVirtualizer';
 import { useSenderVirtualizer } from '../hooks/emailList/useSenderVirtualizer';
@@ -613,6 +615,7 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
     : threadedDisplay, [isExplorer, emailListGrouping, senderGroups, threadedDisplay]);
   const eligible = useShownMail({ shown, rows: orderedRows, origin, scope, explorer: isExplorer, keyOf: selKey, store: useMailStore, settling: loading || viewLoading });
   const selectionRows = useMemo(() => [...eligible.values()], [eligible]);
+  const senderShift = useSenderShiftSelect({ items: senderFlatItems, virtualizer: senderVirtualizer, eligible, selKey, selected: selectedEmailIds, current: selectedEmailId, select: setEmailsSelected });
   const loaded = searchActive ? hits.length : loadedMessages.length;
   const total = searchActive ? (viewTotal ?? loaded) : Math.max(loaded, viewMode === 'local' ? 0 : shownTotal);
   // A message read since the filter went on is still on screen, and not unread.
@@ -788,9 +791,9 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
               {t('list.grouping')}
             </div>
           ) : senderGroups.length === 0 ? null : (
-            <SenderRows virtualizer={senderVirtualizer} items={senderFlatItems} label={mailboxTitle}>
-              {item => <SenderSelection item={item} editing={editingList || selectedEmailIds.size > 0}
-                eligible={eligible} selected={selectedEmailIds} keyOf={selKey} change={setEmailsSelected}>
+            <SenderRows virtualizer={senderVirtualizer} items={senderFlatItems} label={mailboxTitle} handlers={senderShift.handlers}>
+              {(item, index) => <SenderSelection item={item} editing={editingList || selectedEmailIds.size > 0}
+                eligible={eligible} selected={selectedEmailIds} keyOf={selKey} change={senderShift.changeAt(index)}>
                     {item.type === 'sender' && (
                       <button
                         aria-expanded={expandedSender === item.sender.senderEmail}
@@ -1185,15 +1188,3 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
 }
 
 export const EmailList = memo(EmailListComponent);
-
-function SenderRows({ virtualizer, items, label, children }) {
-  if (SenderCollection) return <SenderCollection {...{virtualizer, items, label}}>{children}</SenderCollection>;
-  return <div style={{ height: virtualizer.getTotalSize() + 'px', position: 'relative' }}>
-    {virtualizer.getVirtualItems().map(vr => items[vr.index] && (
-      <div key={vr.key} data-index={vr.index}
-        style={{ position: 'absolute', top: 0, width: '100%', height: vr.size + 'px', transform: `translateY(${vr.start}px)` }}>
-        {children(items[vr.index])}
-      </div>
-    ))}
-  </div>;
-}
