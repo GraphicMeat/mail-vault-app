@@ -293,7 +293,7 @@ export const FEATURES = Object.freeze({
   lifecycleNudges: {
     status: 'on', approved: false, title: 'Premium nudges pinned in the list',
     desktop: C('LifecycleMessageView.jsx', 'LifecyclePinnedRows.jsx', 'PremiumOffer.jsx', 'NoteChrome.jsx', 'BackupUpsellModal.jsx'),
-    why: 'Engine decides (core lifecycle rules, phone facts); pinned on INBOX and All Inboxes; the note opens the store paywall, never a web price.',
+    why: 'Engine decides (core lifecycle rules, phone facts, the website plan it last heard of); pinned on INBOX and All Inboxes; one button to Settings > Billing, never a web price (storeSells); `mobile.lifecycle.*` holds the wording that differs.',
   },
   dailyTips: {
     status: 'on', title: 'Daily tips and onboarding lessons',

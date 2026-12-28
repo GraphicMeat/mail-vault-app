@@ -102,6 +102,9 @@ pub(crate) fn failed_frame(account_id: &str, error: String) -> BackupProgress {
         stop_reason: None,
         limit_bytes: None,
         resume_after_ms: None,
+        done_folders: 0,
+        open_folders: Vec::new(),
+        coverage: None,
     }
 }
 

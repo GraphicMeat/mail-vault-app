@@ -1,7 +1,8 @@
 import { mergeComposeSnapshot } from './composeSession';
 import { t } from '../i18n/index.js';
+import { cloneData, createBytesReceiver, picturesIn, sameData } from '../utils/heavyData';
 
-export const composeSnapshotForTransfer = snapshot => snapshot ? JSON.parse(JSON.stringify(snapshot)) : snapshot;
+export const composeSnapshotForTransfer = snapshot => cloneData(snapshot);
 export const isComposeMessage = (message, composeId, token) => Boolean(
   message && String(message.composeId) === String(composeId)
     && (!token || message.token === token) && typeof message.type === 'string'
@@ -72,6 +73,7 @@ export function createComposeWindowOwner({ open, emitTo, update, close, remove, 
       return reply(session, session.ready, 'initialize', {
         mode: session.mode,
         snapshot: session.snapshot,
+        pictures: picturesIn(session.snapshot),
         ...session.context,
       });
     }
@@ -92,6 +94,7 @@ export function createComposeWindowOwner({ open, emitTo, update, close, remove, 
         busy: null,
         finished: false,
         checked: null, lastAttempt: 0, editorGeneration: 0,
+        bytes: createBytesReceiver(),
       };
       sessions.set(String(id), session);
       const handoff = new Promise((resolve, reject) => {
@@ -119,6 +122,13 @@ export function createComposeWindowOwner({ open, emitTo, update, close, remove, 
       const session = sessionFor(message?.composeId);
       if (!session || session.finished || !isComposeMessage(message, session.id, session.token)) return false;
       const requestId = message.requestId;
+      try {
+        message = { ...message, payload: session.bytes.unpack(message.payload, message.bytes) };
+      } catch (error) {
+        // The window sends the bytes whole again with its next request.
+        void reply(session, requestId, 'error', error.message).catch(() => recover(session));
+        return true;
+      }
 
       if (message.type === 'ready') {
         session.ready = requestId;
@@ -133,7 +143,7 @@ export function createComposeWindowOwner({ open, emitTo, update, close, remove, 
         // Save receipts change bookkeeping, not the checked mail. UI edits also
         // send the immediate generation invalidation, before this debounced path.
         const fields = ['to', 'cc', 'bcc', 'subject', 'body', 'attachments', 'inReplyTo', 'references', '_quotedHtml', '_contextHtml', '_accountId', '_fromAddress', '_sendPlan', '_scheduleDraft', '_remindDays', '_replyTo'];
-        if (session.checked && fields.some(key => JSON.stringify(message.payload?.[key]) !== JSON.stringify(session.checked.snapshot[key]))) session.checked = null;
+        if (session.checked && fields.some(key => !sameData(message.payload?.[key], session.checked.snapshot[key]))) session.checked = null;
         session.snapshot = mergeComposeSnapshot(session.snapshot, composeSnapshotForTransfer(message.payload));
         update(session.id, { snapshot: session.snapshot });
         void reply(session, requestId, 'ack').catch(() => recover(session));

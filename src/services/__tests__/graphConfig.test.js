@@ -37,6 +37,15 @@ describe('storageKeyOf', () => {
 });
 
 describe('graphFoldersToMailboxes', () => {
+  it('a subfolder is a path, a top-level folder with a "/" in its name is not', () => {
+    const [sub, odd] = graphFoldersToMailboxes([
+      folder({ id: 'c', displayName: 'Clients', wellKnownName: null, storageKey: 'Work/Clients', nested: true }),
+      folder({ id: 'o', displayName: 'A/B', wellKnownName: null, storageKey: 'A/B', nested: false }),
+    ]);
+    expect(sub).toMatchObject({ name: 'Clients', path: 'Work/Clients', delimiter: '/' });
+    expect(odd).toMatchObject({ name: 'A/B', path: 'A/B', delimiter: null });
+  });
+
   it('keys a well-known folder by its English word and labels it in the UI language', () => {
     const [m] = graphFoldersToMailboxes([folder()]);
     expect(m).toMatchObject({ path: 'Sent', name: 'Gesendet', specialUse: '\\Sent', _graphFolderId: 'fld-sent', delimiter: '/', noselect: false, children: [] });

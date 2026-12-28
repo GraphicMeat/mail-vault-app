@@ -142,7 +142,13 @@ export async function resolveGraphMessageId(accountId, mailbox, uid, { row, acco
   // The wire may hand the uid over as a string; the map is keyed by number.
   const key = Number(uid);
   await restoreGraphIdMap(accountId, mailbox);
-  const known = getGraphMessageId(accountId, mailbox, key);
+  let known = getGraphMessageId(accountId, mailbox, key);
+  if (!known) {
+    // The daemon numbers messages this session never listed too (a server
+    // search, a backup): the ledger holds them, the memory of it does not.
+    await restoreGraphIdMap(accountId, mailbox, { reread: true });
+    known = getGraphMessageId(accountId, mailbox, key);
+  }
   if (known) return known;
   if (!account) return null;
 
@@ -188,11 +194,12 @@ export function clearGraphIdMap(accountId) {
 
 /**
  * Restore a persisted Graph ID map from disk into the in-memory cache.
- * Called during Graph account init before message fetching.
+ * Called during Graph account init before message fetching. `reread` reads the
+ * ledger again over a memory that is already there.
  */
-export async function restoreGraphIdMap(accountId, mailbox) {
+export async function restoreGraphIdMap(accountId, mailbox, { reread = false } = {}) {
   const key = `${accountId}:${mailbox}`;
-  if (_graphIdMap.has(key)) return;
+  if (_graphIdMap.has(key) && !reread) return;
   const db = await import('./db.js');
   // Not caught. A ledger that exists but cannot be read is not the same as no
   // ledger: treating the read failure as "no allocations yet" hands uid 1 to

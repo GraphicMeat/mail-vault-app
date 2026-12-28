@@ -417,9 +417,8 @@ struct Live {
 
 /// An account's folders as listed now. A Graph folder is keyed by its
 /// storage key, as the app keys it; its well-known name stands as its
-/// special use and its children as `\HasChildren` (the listing is top-level
-/// only), so `plan` reserves a localized Inbox and refuses a folder with
-/// subfolders.
+/// special use and its children as `\HasChildren`, so `plan`
+/// reserves a localized Inbox and refuses a folder with subfolders.
 async fn live_tree(state: &Arc<DaemonState>, side: &Side) -> Result<Live, String> {
     match side.transport.as_str() {
         "jmap" => {
@@ -444,7 +443,7 @@ async fn live_tree(state: &Arc<DaemonState>, side: &Side) -> Result<Live, String
                     special_use: f.well_known_name.clone(),
                     special_use_guessed: false,
                     flags: if f.child_folder_count > 0 { vec!["\\HasChildren".to_string()] } else { Vec::new() },
-                    delimiter: Some("/".to_string()),
+                    delimiter: f.delimiter().map(str::to_string),
                     noselect: false,
                     children: Vec::new(),
                 })
@@ -476,12 +475,13 @@ fn flatten(tree: &[MailboxInfo]) -> Vec<&MailboxInfo> {
     out
 }
 
-/// The root and every folder under it, by path.
+/// The root and every folder under it, by path. A folder without a delimiter
+/// (a Graph one with a `/` in its own name) is under nothing.
 fn subtree_paths(tree: &[MailboxInfo], root: &str, d: Option<&str>) -> Vec<String> {
     flatten(tree)
         .into_iter()
+        .filter(|m| m.path == root || (m.delimiter.is_some() && d.is_some_and(|d| m.path.strip_prefix(root).is_some_and(|r| r.starts_with(d)))))
         .map(|m| m.path.clone())
-        .filter(|p| p == root || d.is_some_and(|d| p.strip_prefix(root).is_some_and(|r| r.starts_with(d))))
         .collect()
 }
 
@@ -958,9 +958,7 @@ impl Runner {
             self.checkpoint(RUNNING);
             match self.native_rename(&sides.0, &root, &to, src_folder_id.as_deref(), parent_id.as_deref()).await {
                 Ok(()) => {
-                    if sides.0.transport != "graph" {
-                        self.rename_vault(&sides.0, rename_pairs(&src.tree, &root, &root, &to, src_d.as_deref())).await;
-                    }
+                    self.rename_vault(&sides.0, rename_pairs(&src.tree, &root, &root, &to, src_d.as_deref())).await;
                     self.retired_all();
                     self.file.retired_to = None;
                     return End::done();
@@ -1361,19 +1359,22 @@ impl Runner {
         }
     }
 
-    /// The source root goes under Trash (IMAP, JMAP: one rename, the vault
-    /// following) or to Deleted Items (Graph), `tree` being the source as
+    /// The source root goes under Trash (IMAP, JMAP: one rename; Graph: one move
+    /// to Deleted Items), the vault following, `tree` being the source as
     /// last listed. `Err` is why it was kept. Where it goes is journaled
     /// before the rename is sent (`landed`).
     async fn retire(&mut self, side: &Side, tree: &[MailboxInfo], root: &str, d: Option<&str>, graph_id: Option<&str>) -> Result<(), &'static str> {
         let flat = flatten(tree);
         if side.transport == "graph" {
-            let to = flat.iter().find(|m| m.special_use.as_deref() == Some("deleteditems")).map_or("deleteditems".to_string(), |m| m.path.clone());
+            let trash = flat.iter().find(|m| m.special_use.as_deref() == Some("deleteditems")).map_or("Trash", |m| m.path.as_str());
+            let leaf = d.map_or_else(|| root.replace('/', "_"), |d| root.rsplit(d).next().unwrap_or(root).to_string());
+            let to = format!("{trash}/{leaf}");
             self.journal_retiring(&to);
             self.native_rename(side, root, root, graph_id, Some("deleteditems")).await.map_err(|e| {
                 warn!("[folder_move] job {}: the source was not moved to Deleted Items: {e}", self.job.id);
                 KEPT_RENAME_FAILED
             })?;
+            self.rename_vault(side, rename_pairs(tree, root, root, &to, d)).await;
             self.file.retired_to = Some(to);
             return Ok(());
         }
@@ -1410,12 +1411,12 @@ impl Runner {
             (None, Some(to)) if untouched => (to, false),
             _ => return End::failed(E_FOLDER_MOVE_SOURCE_MISSING.to_string()),
         };
-        // Graph lists top-level folders only, and its vault folders are
-        // named by keys a move leaves as they are.
-        if side.transport != "graph" {
-            let Some(target) = flatten(tree).into_iter().find(|m| m.path == to) else {
-                return End::failed(E_FOLDER_MOVE_SOURCE_MISSING.to_string());
-            };
+        let Some(target) = flatten(tree).into_iter().find(|m| m.path == to) else {
+            return End::failed(E_FOLDER_MOVE_SOURCE_MISSING.to_string());
+        };
+        // A Graph move journaled by an older version names Deleted Items
+        // itself: the folder's mail must not be filed as that folder's own.
+        if target.special_use.is_none() {
             let d = target.delimiter.clone().filter(|d| !d.is_empty());
             let root = self.file.journal.root.clone();
             self.rename_vault(side, rename_pairs(tree, &to, &root, &to, d.as_deref())).await;
@@ -2205,7 +2206,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn graph_retire_moves_folder_to_deleteditems_without_vault_rename() {
+    async fn graph_retire_moves_folder_and_vault_to_deleteditems() {
         let mut rig = rig(source(), dest());
         let root = crate::handlers::common::vault_root(&rig.s).unwrap();
         let dir = mailvault_core::message_store::mailbox_dir(&root, "src", "Clients");
@@ -2216,7 +2217,8 @@ mod tests {
         assert_eq!(lines.last().map(String::as_str), Some("POST /me/mailFolders/fld-b/move"), "{lines:?}");
         let moved: Value = serde_json::from_str(bodies.last().unwrap()).unwrap();
         assert_eq!(moved["destinationId"], json!("deleteditems"));
-        assert!(dir.join("cur").exists(), "a Graph folder keeps its name, so its vault folder stays");
+        let trashed = mailvault_core::message_store::mailbox_dir(&root, "src", "Trash/Clients");
+        assert!(!dir.exists() && trashed.join("cur").exists(), "the vault folder follows, as the next listing names it");
     }
 
     // ---- the retire carries only what the destination verified ----

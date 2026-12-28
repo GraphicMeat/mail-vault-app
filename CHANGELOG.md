@@ -2,10 +2,43 @@
 
 ## [Unreleased]
 
+- Changed: the Filters and view button above the message list no longer shows a blue dot while mail is hidden from the inbox.
+- Fixed: on the phone, the note from MailVault about Premium now comes when no subscription is active, as on the computer. It stayed away once the phone had been signed in to a plan that later ended. Notes about a trial or a plan ending come too, worded for the phone in all nine languages.
+- Fixed: on the phone, Premium stays on after the app closes, also when it came from your computer by QR code, and the app notices when the plan ends. Sign out in Billing now frees the phone's place among your devices.
+- Fixed: typing in a new message or a reply no longer lags after you attach large photos or other big files, or put photos in the text.
+- Fixed: a message holding only a photo in its text is kept as a draft, and closing it asks first, instead of being thrown away as empty.
+- Fixed: typing right after putting photos in the text of a message or a signature no longer replaces the last photo. The text goes under it.
+- New: the phone sends messages with their formatting and with photos in the text, as the computer does. It used to send plain text and refuse a message with a photo in its text. Drafts, scheduled messages and Undo Send keep the photos.
+- New: the Search Filters panel searches while you type in From, and suggests senders. Add several senders to find mail from any of them. Each one has its own x, in the panel and under the search field.
+- Changed: every choice in Search Filters applies at once. Clear all filters also clears the filters under the search field, without pressing Search.
+- Fixed: two from: terms in one search looked only for the last one. They now find mail from either sender.
+- Changed: search phrases sit on one line under the search field, on the phone and the computer. When they do not all fit, a … button opens a list where you can remove each phrase or clear them all. The filters under the search field work the same way.
+- Fixed: part of an email could be hidden under Show signature when the sender had typed it inside their signature in Gmail. Only the signature folds now, and it has one Show signature button instead of two.
+- Fixed: on the phone, Reply from the message list no longer says "Could not prepare this message" over a reply that is ready to write.
 - Search uses the full width of the phone while you type. Filters, Tags, Recent and Save view sit below the field on phone and desktop. Results update as you type and highlight matches in senders and subjects. Scroll down to hide the controls and phone keyboard. Scroll back up to see the controls again.
+- Changed: a new search looks in all folders, not only the open one. Pick Current folder in Filters to narrow it.
+- Changed: words in a search match anywhere in the email, in any order: `registru centras` finds every email that holds both words. Put them in quotes to find them side by side.
+- Changed: on the phone, search results appear folder by folder while the search runs.
+- Fixed: searching on your mail server missed mail, on the phone and the computer. Quoted phrases, words joined with && or ||, and words with letters such as ą or é now find their messages. The phone brings up to 500 messages per folder instead of 50, and the server gets your sender, subject, date and other filters too, so older mail is no longer left out.
+- Changed: when nothing matches as typed, the closest words are looked for on your mail server too, not only in saved mail.
+- Fixed: search on the computer now also asks Outlook and Microsoft 365 for mail. It used to look only at Outlook mail saved on the computer.
+- Fixed: on the phone, a search for only unread or starred mail, or mail with attachments, now also finds older Outlook mail on the server.
+- Fixed: an email flagged in Outlook now shows its star on the computer.
+- Fixed: folders inside other folders of an Outlook or Microsoft 365 account were missing on the computer. They are now listed, searched and backed up, and Archive & delete of a whole account covers them.
 - Changed: Cancel, or a new search, now ends the folder searches your mail server is still busy with, on the computer and the phone.
+- Fixed: with Reduce Motion on, MailVault could stop for several seconds, most of all when you opened a new message on a tablet or phone.
+- Fixed: closing a message right after minimizing it opened it again without asking what to do with the draft.
+- Fixed: on the phone, a notice at the bottom could cover the last attachment of an open email. The email now scrolls clear of it.
+- Fixed: on an unfolded foldable, Save for a new search view could move away under your finger.
+- Fixed: in Auto Tags, the tag list closed by itself when opened while the new rule was still unfolding.
 - New: the onboarding lessons are on the phone. They come one a day as mail from MailVault in your inbox, with the setup quiz, as on the computer: 21 lessons, worded for touch, in all nine languages. Settings > Help & Support opens any of them or starts them again. They replace the small lesson card above the list.
 - Changed: backup of a very large mailbox needs far fewer downloads. An email that Gmail shows under several labels is downloaded once and copied to its other folders. After the first run MailVault asks the server only for what changed, and lists a folder whole again once a week.
+- Changed: the backup screen says one thing for each account: backing up now, waiting for its turn, everything is backed up, or how many emails are missing. Below it are two bars, your vault and your backup folder, each with its own count.
+- New: when emails are in your vault but not in your backup folder, the backup screen says how many and why, and lists them.
+- Changed: while several accounts wait for backup, each shows its place in line, such as Account queue · 2 of 5, and the sidebar says how many others follow. A backup that failed no longer shows green bars or All emails.
+- Changed: a running backup shows every folder it is working on, how many folders are done, and which account comes next. Stop backup is beside it. "Mailboxes processed at once" is now "Folders backed up at once", because accounts are always backed up one after another.
+- Fixed: emails that could not be copied to the backup folder stay counted until a backup has copied them. The warning could go away while copies were still missing.
+- Fixed: the folder count of a running backup could stay at 0 while folders were done, and "Next run" could show a time in the past.
 - Changed: a backup that was interrupted goes on at once with the emails it still lacks, while it looks for new ones. The newest emails come first, and emails over 1 MB wait until the smaller ones are saved.
 - New: backup compares the size of every saved email with the size on the server, in the vault and in the backup folder, and replaces a copy that is damaged. A compared email is looked at again after 30 days.
 - Changed: with Premium, backup downloads up to 15 emails at once. When the mail provider asks to slow down, it goes to 10, then to 5, before it pauses. The free version backs up one folder and one email at a time.

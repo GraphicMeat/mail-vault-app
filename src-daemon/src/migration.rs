@@ -736,7 +736,7 @@ pub(crate) async fn list_source_items(ctx: &CopyCtx<'_>, src_path: &str, src_fol
                     .list_folders()
                     .await?
                     .into_iter()
-                    .find(|f| f.display_name == src_path || f.display_name == normalize_graph_folder(src_path))
+                    .find(|f| f.migration_path() == src_path || f.migration_path() == normalize_graph_folder(src_path))
                     .map(|f| f.id)
                     .ok_or_else(|| format!("Graph folder '{}' not found", src_path))?,
             };
@@ -1212,7 +1212,9 @@ pub async fn run_migration(
         if let Ok(client) = dest.graph() {
             if let Ok(folders) = client.list_folders().await {
                 for f in folders {
-                    ctx.graph_folder_cache.insert(f.display_name.clone(), f.id.clone());
+                    ctx.graph_folder_cache.insert(f.migration_path().to_string(), f.id.clone());
+                    // The parent in a subfolder's path goes by its key ("INBOX/Bills").
+                    ctx.graph_folder_cache.entry(f.storage_key).or_insert(f.id);
                 }
             }
         }
@@ -1366,7 +1368,7 @@ pub async fn count_migration_folders(
                 let client = GraphClient::new(token).for_account(&source_config.email);
                 let folders = client.list_folders().await?;
                 let folder = folders.iter()
-                    .find(|f| f.display_name == mapping.source_path || f.display_name == normalize_graph_folder(&mapping.source_path));
+                    .find(|f| f.migration_path() == mapping.source_path || f.migration_path() == normalize_graph_folder(&mapping.source_path));
                 if let Some(folder) = folder {
                     let mut total = 0u32;
                     let mut skip = 0u32;
@@ -1418,8 +1420,8 @@ async fn list_transport_mailboxes(
         Ok(graph_folders
             .into_iter()
             .map(|f| MailboxInfo {
-                name: f.display_name.clone(),
-                path: f.display_name,
+                path: f.migration_path().to_string(),
+                name: f.display_name,
                 special_use: None,
                 special_use_guessed: false,
                 flags: Vec::new(),

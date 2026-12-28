@@ -1,6 +1,6 @@
 // App's per-window producer for resolved reply bodies. Draft ownership stays
 // with the existing compose session; only the latest fill intent is retained.
-import { messagePreparation, prepareCompose, preparationIdentity } from './composePrep';
+import { messagePreparation, prepareCompose, prepareMessage, preparationIdentity } from './composePrep';
 import { resolveInitialComposeIdentity } from '../utils/sendAsSuggestions';
 import { sameReply, applyReplyFill } from '../utils/sameReply';
 import { isTerminalCompose, composeSessionData } from './composeSession';
@@ -47,10 +47,13 @@ export function createReplyFillController({ getWindows, commitWindows, getContex
         };
         let result;
         try {
-          result = await prepareCompose({ ...intent.request,
-            ...(identity.accountId && { accountId: identity.accountId }),
-            ...(identity.fromAddress && { pickedFrom: identity.fromAddress }),
-          }, { isCurrent: current });
+          // The phone's engine quotes the message from its own store: it has no reply_context.
+          result = import.meta.env.ARIA_PHONE
+            ? await prepareMessage({ replyTo: intent.state.replyTo, mode: intent.state.mode, accountId: identity.accountId }, { isCurrent: current })
+            : await prepareCompose({ ...intent.request,
+              ...(identity.accountId && { accountId: identity.accountId }),
+              ...(identity.fromAddress && { pickedFrom: identity.fromAddress }),
+            }, { isCurrent: current });
         } catch (error) {
           if (slot.intent !== intent) continue;
           const window = targetFor(getWindows(), slot, intent);

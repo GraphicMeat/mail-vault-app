@@ -38,7 +38,7 @@ use crate::secrets::Credential;
 use crate::sync::{self, Fail};
 use mailvault_core::actions::policy::{delete_disposition, graph_trash_place, DeleteDisposition, FolderRole, WithoutTrash};
 use mailvault_core::graph::{AttachmentStream, GraphAttachmentInfo, GraphClient, GraphMailFolder, GraphSynced};
-use mailvault_core::imap::PartInfo;
+use mailvault_core::imap::{PartInfo, ServerSearch};
 use mailvault_core::send::classify::classify_failure;
 use mailvault_core::send::sent_policy::{sent_copy_policy, SentCopy};
 use mailvault_core::smtp::{self, OutgoingEmail};
@@ -140,9 +140,6 @@ fn refused_or_fail(e: String) -> Result<ApplyOutcome, Fail> {
 /// reply goes (core's header leaves both unset for Graph).
 fn header_of(uid: u32, row: &GraphSynced) -> Header {
     let mut h = row.message.to_email_header(uid);
-    if row.flagged {
-        h.flags.push("\\Flagged".into());
-    }
     if let Some(to) = row.reply_to.first() {
         h.reply_to = Some(to.clone());
     }
@@ -611,29 +608,7 @@ impl<'a> GraphBackend<'a> {
 
 impl Backend for GraphBackend<'_> {
     fn folders(&mut self) -> Result<Vec<FolderInfo>, Fail> {
-        let top = self.call(async |c| c.list_folders().await)?;
-        let mut out = Vec::new();
-        let mut parents: Vec<String> = Vec::new();
-        for f in &top {
-            out.push(folder_info(f));
-            if f.child_folder_count > 0 {
-                parents.push(f.id.clone());
-            }
-        }
-        let mut seen: HashSet<String> = top.iter().map(|f| f.id.clone()).collect();
-        while let Some(parent) = parents.pop() {
-            let kids = self.call(async |c| c.list_child_folders(&parent).await)?;
-            for f in kids {
-                if !seen.insert(f.id.clone()) {
-                    continue;
-                }
-                if f.child_folder_count > 0 {
-                    parents.push(f.id.clone());
-                }
-                out.push(folder_info(&f));
-            }
-        }
-        Ok(out)
+        Ok(self.call(async |c| c.list_folders().await)?.iter().map(folder_info).collect())
     }
 
     fn select(&mut self, folder: &str) -> Result<Selected, Fail> {
@@ -689,16 +664,13 @@ impl Backend for GraphBackend<'_> {
         Ok(uids.iter().filter_map(|uid| listed.get(uid).map(|row| header_of(*uid, row))).collect())
     }
 
-    /// Graph's `$search` over the folder (one request, no paging), each hit under its local uid.
-    fn search(&mut self, folder: &FolderRow, query: &str, limit: usize) -> Result<Vec<Header>, Fail> {
+    /// Graph's own search over the folder (`GraphClient::search_folder`), each hit under its local uid.
+    fn search(&mut self, folder: &FolderRow, search: &ServerSearch<'_>, limit: usize) -> Result<Vec<Header>, Fail> {
         if folder.uid_validity.is_some_and(|v| v != GENERATION) {
             return Err(Fail::Code(Code::Invalid, format!("generation of {} changed during search", folder.path)));
         }
-        if query.trim().is_empty() {
-            return Ok(Vec::new());
-        }
         let remote = remote_folder(&folder.path).to_string();
-        let found = self.call(async |c| c.search_folder(&remote, query, limit).await)?;
+        let found = self.call(async |c| c.search_folder(&remote, search, limit).await)?;
         let mapped = self.map_listed(&folder.path, found)?;
         let mut headers: Vec<Header> = mapped.iter().map(|(uid, row)| header_of(*uid, row)).collect();
         headers.sort_by_key(|h| std::cmp::Reverse((h.internal_date.clone(), h.uid)));
@@ -712,7 +684,7 @@ impl Backend for GraphBackend<'_> {
         let listed = self.listed(folder)?;
         Ok(uids
             .iter()
-            .filter_map(|uid| listed.get(uid).map(|r| (*uid, Flags { seen: r.message.is_read == Some(true), flagged: r.flagged, answered: false })))
+            .filter_map(|uid| listed.get(uid).map(|r| (*uid, Flags { seen: r.message.is_read == Some(true), flagged: r.message.is_flagged(), answered: false })))
             .collect())
     }
 

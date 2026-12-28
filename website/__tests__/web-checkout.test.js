@@ -49,9 +49,9 @@ function fakeDb({ customers = [], subs = [], aliases = [] } = {}) {
         return [state.subs.filter((s) => s.billing_customer_id === params[0] && s.stripe_subscription_id !== params[1]).map((s) => ({ id: s.id })), []];
       }
       if (/^INSERT INTO billing_subscriptions/.test(sql)) {
-        const [billingCustomerId, subId, priceId, interval, status, premium] = params;
+        const [billingCustomerId, subId, priceId, interval, status, premium, , periodEnd] = params;
         const prev = state.subs.find((s) => s.stripe_subscription_id === subId);
-        const row = { id: prev?.id ?? state.nextId++, billing_customer_id: billingCustomerId, stripe_subscription_id: subId, stripe_price_id: priceId, price_interval: interval, status, premium_access: premium };
+        const row = { id: prev?.id ?? state.nextId++, billing_customer_id: billingCustomerId, stripe_subscription_id: subId, stripe_price_id: priceId, price_interval: interval, status, premium_access: premium, current_period_end: periodEnd };
         if (prev) Object.assign(prev, row); else state.subs.push(row);
         return [{ affectedRows: 1 }, undefined];
       }
@@ -449,6 +449,28 @@ describe('redeemActivationToken', () => {
     expect(await web.redeemActivationToken({ db, token: '', now: () => NOW })).toBeNull();
     expect(await web.redeemActivationToken({ db, token: undefined, now: () => NOW })).toBeNull();
     expect(await web.redeemActivationToken({ db, token: { $ne: 1 }, now: () => NOW })).toBeNull();
+  });
+});
+
+describe('a subscription Stripe canceled', () => {
+  const store = async (over) => {
+    const db = fakeDb({ customers: [{ id: 5, email: 'buyer@example.com', stripe_customer_id: 'cus_new' }] });
+    const now = Date.now();
+    const sub = subscription({ status: 'canceled', canceled_at: sec(now - 1000), ended_at: sec(now - 1000), ...over });
+    sub.items.data[0].current_period_end = sec(now + 340 * 864e5);
+    await web.upsertSubscription(db, 'cus_new', sub);
+    const row = db.state.subs[0];
+    // the status route computes it again from the stored row
+    return [row.premium_access, web.computePremiumAccess(row.status, false, row.current_period_end)];
+  };
+
+  it.each(['payment_failed', 'payment_disputed'])('ends Premium at once after %s: the new period was never paid', async (reason) => {
+    expect(await store({ cancellation_details: { reason } })).toEqual([false, false]);
+  });
+
+  it('keeps Premium until the period end when the customer asked', async () => {
+    expect(await store({ cancellation_details: { reason: 'cancellation_requested' } })).toEqual([true, true]);
+    expect(await store({})).toEqual([true, true]);
   });
 });
 

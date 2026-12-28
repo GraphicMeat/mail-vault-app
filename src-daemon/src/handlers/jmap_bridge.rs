@@ -63,8 +63,8 @@ pub const UNSUPPORTED: &[(&str, &str)] = &[];
 /// `Email/query` page size for whole-mailbox walks: far below the 2^53-1
 /// JMAP `UnsignedInt` ceiling a "give me everything" limit would cross.
 const QUERY_PAGE: usize = 1000;
-/// The IMAP search arm keeps the newest 200 matches; so does this.
-const SEARCH_LIMIT: usize = 200;
+/// As many as the IMAP search arm keeps.
+const SEARCH_LIMIT: usize = mailvault_core::imap::SERVER_SEARCH_LIMIT;
 /// How many copies of one Message-ID the probe looks at.
 const FIND_LIMIT: usize = 50;
 
@@ -462,12 +462,6 @@ async fn fetch_body_timed(state: &Arc<DaemonState>, acct: &AccountJmap, account_
     }
 }
 
-/// `YYYY-MM-DD` as the UTC midnight JMAP's `after`/`before` compare against.
-fn day_start(day: Option<&str>) -> Option<String> {
-    let day = chrono::NaiveDate::parse_from_str(day?.trim(), "%Y-%m-%d").ok()?;
-    Some(format!("{}T00:00:00Z", day.format("%Y-%m-%d")))
-}
-
 async fn status_delta(state: &Arc<DaemonState>, account: &ImapConfig,
     account_id: &str, original: Option<&crate::account_lifecycle::AccountStamp>) -> Result<(), String> {
     match original {
@@ -779,40 +773,6 @@ async fn answer(
     }
 }
 
-/// The `Email/query` conditions for a server search, the keys the IMAP side
-/// sends as `UID SEARCH` (`ServerSearch::criteria`): text, from, to and
-/// subject as JMAP's filters of those names, `since` (inclusive) and
-/// `before` (exclusive) as `after`/`before` at UTC midnight, unread as
-/// `notKeyword $seen`, starred as `hasKeyword $flagged`, and each excluded
-/// term as a `NOT` text condition.
-/// Empty: nothing was asked.
-fn search_conditions(search: &ServerSearch<'_>) -> Vec<Value> {
-    let mut conditions: Vec<Value> = Vec::new();
-    for (key, value) in [("text", search.query), ("from", search.from), ("to", search.to), ("subject", search.subject)] {
-        if let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) {
-            let mut condition = serde_json::Map::new();
-            condition.insert(key.to_string(), json!(v));
-            conditions.push(Value::Object(condition));
-        }
-    }
-    if let Some(after) = day_start(search.since) {
-        conditions.push(json!({"after": after}));
-    }
-    if let Some(before) = day_start(search.before) {
-        conditions.push(json!({"before": before}));
-    }
-    if search.unseen {
-        conditions.push(json!({"notKeyword": "$seen"}));
-    }
-    if search.flagged {
-        conditions.push(json!({"hasKeyword": "$flagged"}));
-    }
-    for term in search.exclude.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
-        conditions.push(json!({"operator": "NOT", "conditions": [{"text": term}]}));
-    }
-    conditions
-}
-
 /// One mailbox searched on the server, newest first: the matching headers
 /// (`source: "server-search"`, the newest `SEARCH_LIMIT`, as the IMAP arm
 /// keeps) and the match count. Nothing asked: nothing found, as the IMAP
@@ -826,7 +786,7 @@ async fn search_mailbox(
     search: &ServerSearch<'_>,
 ) -> Result<(Vec<EmailHeader>, usize, String), Fail> {
     let mailbox_id = acct.mailbox_id(mailbox).await?;
-    let mut conditions = search_conditions(search);
+    let mut conditions = search.jmap_conditions();
     if conditions.is_empty() {
         return Ok((Vec::new(), 0, mailbox_id));
     }
@@ -1589,8 +1549,21 @@ second body";
     #[test]
     fn search_conditions_carry_subject_and_flagged() {
         let search = ServerSearch { subject: Some(" March report "), flagged: true, ..Default::default() };
-        assert_eq!(search_conditions(&search), vec![json!({"subject": "March report"}), json!({"hasKeyword": "$flagged"})]);
-        assert!(search_conditions(&ServerSearch::default()).is_empty());
+        assert_eq!(search.jmap_conditions(), vec![json!({"subject": "March report"}), json!({"hasKeyword": "$flagged"})]);
+        assert!(ServerSearch::default().jmap_conditions().is_empty());
+        assert_eq!(ServerSearch { has_attachments: true, ..Default::default() }.jmap_conditions(), vec![json!({"hasAttachment": true})]);
+        let words = |query| ServerSearch { query: Some(query), ..Default::default() }.jmap_conditions();
+        assert_eq!(words("\"March report\""), vec![json!({"text": "March report"})]);
+        assert_eq!(words("invoice && acme"), vec![json!({"text": "invoice"}), json!({"text": "acme"})]);
+        let from = |from| ServerSearch { from: Some(from), ..Default::default() }.jmap_conditions();
+        assert_eq!(from("Smith, John"), vec![json!({"from": "Smith, John"})]);
+        assert_eq!(
+            from("tom || ann && acme"),
+            vec![json!({"operator": "OR", "conditions": [
+                {"operator": "AND", "conditions": [{"from": "tom"}]},
+                {"operator": "AND", "conditions": [{"from": "ann"}, {"from": "acme"}]},
+            ]})]
+        );
     }
 
     fn email(id: &str, subject: &str, received_at: &str) -> ScenarioEmail {

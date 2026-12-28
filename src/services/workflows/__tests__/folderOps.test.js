@@ -224,7 +224,7 @@ describe('Graph', () => {
 
   it('create/rename/delete go through the Graph commands with folder ids', async () => {
     store(GRAPH_BOXES, 'Inbox', GRAPH_ACCOUNT);
-    expect(await createFolder('a1', 'Projects', 'Kunden')).toBe('Kunden');
+    expect(await createFolder('a1', 'Projects', 'Kunden')).toBe('Projects/Kunden');
     expect(api.graphCreateFolder).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1' }), 'Kunden', 'id-projects');
     expect(api.createMailbox).not.toHaveBeenCalled();
 
@@ -239,8 +239,10 @@ describe('Graph', () => {
     await deleteFolder('a1', 'Projects');
     expect(api.graphMoveFolder).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1' }), 'id-projects', 'deleteditems');
     expect(api.graphDeleteFolder).not.toHaveBeenCalled();
-    // Graph's move doesn't rename the folder, so no local directory follows it.
-    expect(api.vaultRenameMailbox).not.toHaveBeenCalled();
+    // The listing names it under Deleted Items from now on: the vault follows.
+    expect(api.vaultRenameMailbox).toHaveBeenCalledWith('a1', 'a1@x', [
+      { from: 'Projects', to: 'Deleted Items/Projects' },
+    ]);
   });
 
   it('deletes a folder already in Deleted Items for real', async () => {
@@ -250,10 +252,26 @@ describe('Graph', () => {
     expect(api.vaultRenameMailbox).not.toHaveBeenCalled();
   });
 
-  it('keys the vault path by the flat display name, not the IMAP-shaped path a real hierarchy would use', async () => {
-    // Graph paths are flat display names — never `parent + delimiter + leaf`.
-    // A rename whose vault "to" used the IMAP shape would move the Maildir to
-    // a path Graph's own refetch never produces, orphaning it.
+  it('renames a subfolder inside its parent, and its own subfolders follow', async () => {
+    store([...GRAPH_BOXES, box('Projects/Old', { _graphFolderId: 'id-old' }), box('Projects/Old/Deep', { _graphFolderId: 'id-deep' })], 'Inbox', GRAPH_ACCOUNT);
+    expect(await renameFolder('a1', 'Projects/Old', 'Älter')).toBe('Projects/Älter');
+    expect(api.graphRenameFolder).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1' }), 'id-old', 'Älter');
+    expect(api.vaultRenameMailbox).toHaveBeenCalledWith('a1', 'a1@x', [
+      { from: 'Projects/Old', to: 'Projects/Älter' },
+      { from: 'Projects/Old/Deep', to: 'Projects/Älter/Deep' },
+    ]);
+  });
+
+  it('a top-level folder with a "/" in its own name is under nothing', async () => {
+    store([...GRAPH_BOXES, box('Projects/Old', { _graphFolderId: 'id-old', delimiter: null })], 'Inbox', GRAPH_ACCOUNT);
+    expect(await renameFolder('a1', 'Projects/Old', 'New')).toBe('New');
+    expect((await deleteFolder('a1', 'Projects/Old')).movedTo).toBe('Deleted Items/Projects_Old');
+    api.vaultRenameMailbox.mockClear();
+    await renameFolder('a1', 'Projects', 'Work');
+    expect(api.vaultRenameMailbox).toHaveBeenCalledWith('a1', 'a1@x', [{ from: 'Projects', to: 'Work' }]);
+  });
+
+  it('keys the vault path by the display name as Graph spells it, never UTF-7', async () => {
     store(GRAPH_BOXES, 'Inbox', GRAPH_ACCOUNT);
     const to = await renameFolder('a1', 'Projects', 'Wörk');
     expect(api.graphRenameFolder).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1' }), 'id-projects', 'Wörk');

@@ -9,6 +9,7 @@ import { send } from './transport';
 import { getAccountCacheMailboxes } from './cacheManager';
 import { getRealAttachments, replaceCidUrls } from './attachmentUtils';
 import { splitWireHtml } from '../utils/quoteWire';
+import { HEAVY, missingPictures, picturesIn, restorePictures } from '../utils/heavyData';
 import { t } from '../i18n/index.js';
 
 /**
@@ -53,6 +54,50 @@ const physicalTuple = identity => ({ accountId: identity.accountId, mailbox: ide
 // serde_json refuses the whole request over it, so it becomes U+FFFD here.
 const wireText = value => (Array.isArray(value) ? value.join(' ') : String(value ?? '')).replace(/\p{Surrogate}/gu, '�');
 
+// What the last accepted save of a draft held, so the next one names those bytes instead of sending
+// them again: 20 MB of photos would otherwise cross to the daemon after every pause in typing.
+// The copy in the vault may be the only one with a picture: it is never replaced by one without.
+function checkPictures(html) {
+  if (missingPictures(splitWireHtml(html).body).length) throw new Error(t('compose.draftContentNotAccepted'));
+  return html;
+}
+const wholeHtml = html => restorePictures(checkPictures(html));
+
+const acceptedSave = new Map(); // draftId -> { revision, contents, pictures: names in its HTML }
+const MAX_ACCEPTED = 8; // drafts; an older one just sends its bytes whole once more
+
+function keptBytes(request) {
+  const accepted = acceptedSave.get(request.draftId);
+  if (!accepted) return null;
+  let kept = false;
+  const attachments = request.snapshot.attachments.map(attachment => {
+    const index = attachment.content?.length > HEAVY ? accepted.contents.indexOf(attachment.content) : -1;
+    if (index < 0) return attachment;
+    kept = true;
+    const { content, ...rest } = attachment;
+    return { ...rest, kept: { revision: accepted.revision, index, length: content.length } };
+  });
+  // Pictures in the text: the daemon finds those of the last save in its copy, by name.
+  const keptPictures = Object.keys(picturesIn(request.snapshot.html)).filter(name => accepted.pictures.includes(name));
+  if (!kept && !keptPictures.length) return null;
+  return { ...request, snapshot: { ...request.snapshot, attachments,
+    ...(keptPictures.length && { keptPictures, html: restorePictures(request.snapshot.html, keptPictures) }) } };
+}
+
+async function sendDraft(request) {
+  const light = keptBytes(request);
+  acceptedSave.delete(request.draftId);
+  // Refused for any reason (another copy is current now, an older daemon): the whole bytes decide.
+  let response = light && await send('drafts.save', light).catch(() => null);
+  response ||= await send('drafts.save', { ...request, snapshot: { ...request.snapshot, html: wholeHtml(request.snapshot.html) } });
+  if (['saved', 'unchanged'].includes(response?.disposition) && response.revision === request.revision && !response.omittedAttachments?.length) {
+    acceptedSave.set(request.draftId, { revision: request.revision, contents: request.snapshot.attachments.map(attachment => attachment.content),
+      pictures: Object.keys(picturesIn(request.snapshot.html)) });
+    if (acceptedSave.size > MAX_ACCEPTED) acceptedSave.delete(acceptedSave.keys().next().value);
+  }
+  return response;
+}
+
 /** Serialize the complete native contract; UI descriptors never grant proof. */
 export async function saveLocalDraft({ draftId, revision, accountId, fromAddress, displayName, payload, snapshot = payload, snippet, previousIdentity }) {
   if (!draftId || !Number.isSafeInteger(revision) || revision < 1 || !accountId || !Array.isArray(snapshot?.attachments)) {
@@ -60,7 +105,7 @@ export async function saveLocalDraft({ draftId, revision, accountId, fromAddress
   }
   if (import.meta.env.ARIA_PHONE) {
     const { saveDraft } = await import('../preview/compose');
-    return saveDraft({ draftId, revision, accountId, fromAddress, snapshot });
+    return saveDraft({ draftId, revision, accountId, fromAddress, snapshot: { ...snapshot, html: checkPictures(wireText(snapshot.html)) } });
   }
   const request = { draftId, revision, accountId, fromAddress: wireText(fromAddress), displayName: wireText(displayName),
     snapshot: { ...Object.fromEntries(snapshotFields.map(field => [field, wireText(snapshot[field])])),
@@ -76,7 +121,7 @@ export async function saveLocalDraft({ draftId, revision, accountId, fromAddress
   const startedGeneration = getDraftProjection().generation;
   let response;
   try {
-    response = await send('drafts.save', request);
+    response = await sendDraft(request);
   } catch (error) {
     // A lost reply may already have accepted content. Reconcile this identity;
     // the caller still retains and retries its same immutable revision.
@@ -105,6 +150,11 @@ async function readDraft(params) {
   if (!Array.isArray(response?.drafts)) throw new Error(t('compose.draftStateUnavailable'));
   for (const record of response.managed || []) publishDraftOutcome(record, startedGeneration);
   return response;
+}
+
+/** The message the vault holds for a draft: null when it holds no such draft. */
+export async function readDraftCopy(draftId) {
+  return (await readDraft({ draftId })).drafts[0]?.eml || null;
 }
 
 /** Canonical-ID discard; a tuple must first pass native legacy adoption. */

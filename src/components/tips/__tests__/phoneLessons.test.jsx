@@ -79,10 +79,10 @@ describe('the lessons on the phone', () => {
 });
 
 describe('the phone words', () => {
-  it('each replace a lesson string that is there, with the same variables', () => {
+  it('each replace a string of a lesson or a note that is there, with the same variables', () => {
     const vars = (s) => (s.match(/\{\{\w+\}\}|<\d>/g) || []).sort();
     for (const [file, catalog] of Object.entries(LOCALES)) {
-      for (const key of Object.keys(catalog).filter((k) => k.startsWith('mobile.tips.'))) {
+      for (const key of Object.keys(catalog).filter((k) => /^mobile\.(tips|lifecycle)\./.test(k))) {
         const own = key.slice('mobile.'.length);
         expect(en[own], `${file} ${key}`).toBeTruthy();
         expect(vars(catalog[key]), `${file} ${key}`).toEqual(vars(catalog[own]));

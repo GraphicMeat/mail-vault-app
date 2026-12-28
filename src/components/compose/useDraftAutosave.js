@@ -1,6 +1,7 @@
 import { useT } from '../../i18n/index.js';
 import { useEffect, useRef } from 'react';
 import { saveLocalDraft } from '../../services/localDrafts';
+import { cloneData } from '../../utils/heavyData';
 
 // A refused save retries by itself for as long as the window is open. Most
 // refusals are momentary (a sync or backup holding the same mailbox), so the
@@ -16,7 +17,7 @@ export function useDraftAutosave({ maySaveDraft, sending, terminalIntentRef, sel
     if (terminalIntentRef.current) return;
     const issued = captureDraft();
     if (!issued.content || (issued.content === acceptedContentRef.current && !draftSaveError) || queuedDraftRef.current === issued) return;
-    const request = JSON.parse(JSON.stringify({ draftId: draftIdRef.current, revision: issued.revision, ...issued.content }));
+    const request = cloneData({ draftId: draftIdRef.current, revision: issued.revision, ...issued.content });
     queuedDraftRef.current = issued;
     publishSnapshot();
     saveChainRef.current = saveChainRef.current.then(async () => {

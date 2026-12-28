@@ -11,6 +11,8 @@ import { useSettingsStore, hasPremiumAccess } from '../../stores/settingsStore';
  * @returns {Promise<'signed-in'|'code-needed'|'offline'|null>} null when there is nothing to do.
  */
 export async function refreshAddressSignIn() {
+  // The phone's engine holds the account (preview/billing.js): no profile there has a customer id.
+  if (import.meta.env.ARIA_PHONE) return null;
   const s = useSettingsStore.getState();
   const profile = s.billingProfile;
   if (profile?.customerId) return null;

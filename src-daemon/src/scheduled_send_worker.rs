@@ -825,10 +825,16 @@ mod tests {
         attempt_row(&s, &app_db::with(&s.app_dir, |c| scheduled::get(c, id)).unwrap().unwrap()).await;
         assert_eq!(server.sent_messages().len(), 1, "sent row never fires twice while append finishes");
         assert!(excluded, "scheduled row returned sent before actual append child stopped excluding close");
-        let lease = crate::account_workflows::AccountLease::detached_for_test(
-            crate::account_workflows::AccountWriteScope { ids: ["acc1".to_owned()].into(), ..Default::default() },
-        );
-        assert!(s.account_lifecycle.try_close(lease, "acc1").is_ok());
+        // The append task says it is done, then lets go of the account.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let lease = crate::account_workflows::AccountLease::detached_for_test(
+                    crate::account_workflows::AccountWriteScope { ids: ["acc1".to_owned()].into(), ..Default::default() },
+                );
+                if s.account_lifecycle.try_close(lease, "acc1").is_ok() { break; }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }).await.expect("the finished append must stop excluding close");
     }
 
     /// A stored OAuth2 record whose token expired long ago, with `extra`

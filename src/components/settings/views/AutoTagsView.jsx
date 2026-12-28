@@ -314,7 +314,7 @@ export function AutoTagsView({
 
           <AnimatePresence>
             {editing && (
-              <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+              <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-clip">
                 <SettingsSection title={editing.mode === 'add' ? t('autoTag.newRule') : t('autoTag.edit')}
                   description={t('autoTag.editorIntro')}>
                   <SettingsField label={t('autoTag.name')} hint={t('autoTag.nameHint')}>

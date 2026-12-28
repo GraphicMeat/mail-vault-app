@@ -699,6 +699,17 @@ pub(crate) async fn graph_unit(state: &Arc<DaemonState>, current: &Origin, confi
     Ok(GraphRun { added: warmed.added, provider_total: warmed.provider_total })
 }
 
+/// Whether the app has moved this account's folders under their storage keys
+/// (`adoptGraphFolderKeys.js`, both passes). Until then nothing may write
+/// under a key: the folder's older mail would stay behind under its old name.
+pub(crate) fn graph_folders_adopted(settings: &Value, account_id: &str, folders: &[mailvault_core::graph::GraphMailFolder]) -> bool {
+    settings["graphFolderKeysAdopted"][account_id] == true
+        && (settings["graphFolderKeysAdoptedFromListing"][account_id] == true
+            || !folders.iter().any(|folder| folder.well_known_name.is_some()
+                && !folder.storage_key.is_empty()
+                && !folder.display_name.to_lowercase().eq(&folder.storage_key.to_lowercase())))
+}
+
 async fn graph_warm(state: &Arc<DaemonState>, origin: &Origin, config: &crate::imap::ImapConfig,
     mailbox: &str, extent: Extent, fill: bool) -> Result<GraphWarm, String> {
     let fill = fill && extent == Extent::Complete;
@@ -716,11 +727,8 @@ async fn graph_warm(state: &Arc<DaemonState>, origin: &Origin, config: &crate::i
     let token = config.access_token.as_deref().filter(|token| !token.is_empty())
         .ok_or("errors.syncCredentialsMissing")?;
     let client = GraphClient::new(token).for_account(&config.email);
-    let folders = client.list_folders().await.map_err(|_| "errors.syncFailed".to_owned())?;
-    if settings["graphFolderKeysAdoptedFromListing"][id] != true
-        && folders.iter().any(|folder| folder.well_known_name.is_some()
-            && !folder.storage_key.is_empty()
-            && !folder.display_name.to_lowercase().eq(&folder.storage_key.to_lowercase())) {
+    let folders = client.list_folders_to(mailbox).await.map_err(|_| "errors.syncFailed".to_owned())?;
+    if !graph_folders_adopted(&settings, id, &folders) {
         return Err("errors.syncGraphAdoptionRequired".into());
     }
     let folder = folders.iter().find(|folder| folder.storage_key == mailbox)
@@ -902,7 +910,7 @@ async fn complete_admission(state: &Arc<DaemonState>, intent: Intent) {
     state.refresh.finish_admission(&intent, prepared, classification, extent);
 }
 
-async fn settings_now(state: &Arc<DaemonState>) -> Result<Value, String> {
+pub(crate) async fn settings_now(state: &Arc<DaemonState>) -> Result<Value, String> {
     let (_, settings) = authoritative_snapshot(state).await?;
     Ok(settings)
 }

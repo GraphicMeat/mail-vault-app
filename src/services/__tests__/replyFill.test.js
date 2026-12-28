@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { io } = vi.hoisted(() => ({ io: { context: null, ackGate: null, rpcGate: null, ackCalls: 0, calls: [], failure: null } }));
 vi.mock('../../stores/safeStorage', async original => ({ ...(await original()), flushSafeStorage: async () => {
   io.ackCalls++; if (io.ackGate) await io.ackGate; return io.context.version;
@@ -10,6 +11,8 @@ vi.mock('../transport', () => ({ send: async (_method, params) => {
   return prepareDemoCompose(params, { accounts: io.context.mail.accounts, values: { 'mailvault-settings': { state: io.context.settings } }, version: io.context.version });
 } }));
 vi.mock('../../utils/dateFormat', () => ({ formatDateTime: value => `date:${value}` }));
+const { phoneRpc } = vi.hoisted(() => ({ phoneRpc: vi.fn() }));
+vi.mock('../../mobile/transport', () => ({ daemonCall: phoneRpc, pickFiles: vi.fn(), openFile: vi.fn(), shareFile: vi.fn(), listen: vi.fn() }));
 import { createReplyFillController } from '../replyFill';
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 const one = { id: 'one', email: 'me@example.test' };
@@ -142,4 +145,28 @@ it.each(['closed', 'terminal', 'detached', 'replaced'])('refuses the queued A/ne
   { const item = queued.shift(); windows = item.apply(windows); item.resolve(windows); }
   await Promise.all([first, second]);
   expect(windows).toBe(refused); expect(io.calls).toHaveLength(1); expect(queued).toHaveLength(0); expect(h.onError).not.toHaveBeenCalled();
+});
+
+// The phone has no `compose.reply_context`: Reply from a list row opened, then said it could not
+// prepare the message, because the fill asked for it all the same.
+describe('on the phone', () => {
+  beforeEach(() => { vi.stubEnv('ARIA_PHONE', 'true'); phoneRpc.mockReset(); });
+  afterEach(() => vi.unstubAllEnvs());
+  it.each([true, false])('fills the quote from the phone engine (minimized=%s)', async minimized => {
+    phoneRpc.mockResolvedValue({ to: 'writer@example.test', subject: 'Re: Original', quote: '<p>full body</p>', quotePending: false });
+    const h = make(minimized); await h.fill();
+    expect(h.onError).not.toHaveBeenCalled();
+    expect(io.calls).toHaveLength(0);
+    expect(phoneRpc.mock.calls).toEqual([['mobile.compose.prepare', { accountId: 'one', mode: 'reply', folder: 'INBOX', uid: 7 }]]);
+    const window = h.windows[0];
+    expect(window.replyTo).toBe(h.full);
+    expect(minimized ? window.snapshot._quotedHtml : window.preparedQuote.result.quotedHtml).toBe('<p>full body</p>');
+  });
+  it('drops a fill whose reply was closed meanwhile, without a word', async () => {
+    const gate = deferred(); phoneRpc.mockReturnValue(gate.promise);
+    const h = make(false); const filling = h.fill();
+    await vi.waitFor(() => expect(phoneRpc).toHaveBeenCalled());
+    h.windows = []; gate.resolve({ quote: '<p>late</p>', quotePending: false }); await filling;
+    expect(h.windows).toEqual([]); expect(h.onError).not.toHaveBeenCalled();
+  });
 });

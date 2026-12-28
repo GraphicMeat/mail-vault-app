@@ -201,6 +201,15 @@ impl Fx {
         assert!(r["queued"].as_i64().is_some(), "{r}");
     }
 
+    /// The bin row goes just after the journal row.
+    fn wait_bin_empty(&self) {
+        let deadline = Instant::now() + WAIT;
+        while !self.rpc("mobile.deleted.list", json!({}))["rows"].as_array().unwrap().is_empty() {
+            assert!(Instant::now() < deadline, "the recovered email never left the bin");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     fn wait_pending_empty(&self) {
         let deadline = Instant::now() + WAIT;
         loop {
@@ -506,7 +515,7 @@ fn jmap_deleted_bin_recovers_by_label_and_by_import() {
     assert!(r["queued"][0]["seq"].is_i64(), "{r}");
     f.wait_pending_empty();
     assert_eq!(f.mailboxes_of("c"), vec!["mb-inbox".to_string()], "the same email, back in the Inbox");
-    assert!(f.rpc("mobile.deleted.list", json!({}))["rows"].as_array().unwrap().is_empty());
+    f.wait_bin_empty();
 
     // Then for good, from Trash: the blob is kept before the destroy.
     f.sync(None);
@@ -564,7 +573,7 @@ fn a_jmap_recover_of_an_email_still_elsewhere_adds_its_label_back() {
     assert_eq!(boxes, vec!["mb-proj".to_string(), "mb-trash".to_string()], "the same email, labelled again");
     assert_eq!(f.m.read(|s| s.emails_in(ACC, "mb-trash")).len(), 1, "one email in Trash");
     assert_eq!(f.api_calls("Email/import").len(), 1, "the kept bytes went up; the server named its copy");
-    assert!(f.rpc("mobile.deleted.list", json!({}))["rows"].as_array().unwrap().is_empty());
+    f.wait_bin_empty();
 }
 
 /// A move back out of Trash takes only the email the bin recorded: a decoy carrying its

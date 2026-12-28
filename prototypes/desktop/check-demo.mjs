@@ -163,13 +163,12 @@ async function search(device, landscape) {
   await available.last().click();
   await done();
   await summary.waitFor();
-  const range = panel.locator('.desk-search-active button');
-  const previous = await range.innerText();
+  const range = panel.locator('.desk-search-active .chip-line-fit > button');
+  await range.waitFor();
   await open('search-filters-toggle');
   await sheet.getByText('Reset', { exact: true }).click();
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
-  assert.equal(await range.innerText(), previous);
-  await range.click();
+  await range.waitFor({ state: 'hidden' });
   await summary.waitFor({ state: 'hidden' });
   assert(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth + 1));
   if (device === 'desktop') {

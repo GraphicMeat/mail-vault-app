@@ -13,7 +13,7 @@ use mailvault_core::app_db::follow_up::{FollowUp, Outcome as ReplyOutcome};
 use mailvault_core::follow_up::imap_check;
 use mailvault_core::actions::policy::{delete_disposition, imap_trash_place, DeleteDisposition, FolderRole, WithoutTrash};
 use mailvault_core::imap::async_imap::extensions::idle::IdleResponse;
-use mailvault_core::imap::{self, abd_cmds, ImapPool, ImapSession, PartInfo};
+use mailvault_core::imap::{self, abd_cmds, ImapPool, ImapSession, PartInfo, ServerSearch};
 use mailvault_core::send::classify::classify;
 use mailvault_core::send::sent_policy::{sent_copy_policy, SentCopy};
 use mailvault_core::smtp::{self, OutgoingEmail};
@@ -504,14 +504,13 @@ impl Backend for ImapBackend {
         })
     }
 
-    /// `UID SEARCH CHARSET UTF-8 TEXT "<query>"` (core's `ServerSearch` writes the key and quotes
-    /// the value), then the headers of the newest `limit` hits, whose SELECT proves the generation.
-    fn search(&mut self, folder: &FolderRow, query: &str, limit: usize) -> Result<Vec<Header>, Fail> {
-        let keys = imap::ServerSearch { query: Some(query), ..Default::default() }.criteria();
+    /// `UID SEARCH` with core's keys (`ServerSearch::criteria`), then the headers of the newest `limit` hits, whose SELECT proves the generation.
+    fn search(&mut self, folder: &FolderRow, search: &ServerSearch<'_>, limit: usize) -> Result<Vec<Header>, Fail> {
+        let keys = search.criteria();
         if keys.is_empty() {
             return Ok(Vec::new());
         }
-        let criteria = format!("CHARSET UTF-8 {}", keys.join(" "));
+        let criteria = keys.join(" ");
         self.step(async |session| {
             let found = abd_cmds::uid_search(session, &folder.path, &criteria).await?;
             // Ascending: the newest are the last.

@@ -17,6 +17,7 @@ import { useT } from '../../i18n';
 import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { parseTag } from '../../utils/searchTags';
 import { Popover } from '../../ui/aria/Popover';
+import { ChipLine } from '../mail/ChipLine';
 
 export const SearchControls = function SearchControls({
   label,
@@ -30,6 +31,7 @@ export const SearchControls = function SearchControls({
   editChip,
   startEditing,
   remove,
+  clear,
   draft,
   inputRef,
   inputTestId,
@@ -183,39 +185,41 @@ export const SearchControls = function SearchControls({
       {(tags.length > 0 || editing) && (
         <div ref={rowRef} className="desk-selected-terms">
           {tags.length > 0 && (
-            <TagGroup
-              className="review-query-tags"
-              aria-label={label}
-              onRemove={(ids) => remove(keys.indexOf([...ids][0]))}
-              ref={chipList}
-            >
-              <TagList>
-                {/* React Aria throws when a kept key gets another id, so a chip's id cannot be its place. */}
-                {tags.map((tag, i) =>
-                  editing?.index === i ? null : (
-                    <Tag
-                      key={keys[i]}
-                      id={keys[i]}
-                      textValue={privateTag(tag)}
-                      data-testid="search-tag"
-                      className="review-tag"
-                      onAction={() => edit(i)}
-                    >
-                      <Text slot={null} data-testid="search-tag-text">
-                        {privateTag(tag)}
-                      </Text>
-                      <Button
-                        slot="remove"
-                        data-testid="search-tag-remove"
-                        aria-label={t('search.tags.remove', { tag: privateTag(tag) })}
+            <ChipLine title={t('search.phrases')} items={tags.map(privateTag)} onRemove={remove} onClear={clear}>
+              <TagGroup
+                className="review-query-tags"
+                aria-label={label}
+                onRemove={(ids) => remove(keys.indexOf([...ids][0]))}
+                ref={chipList}
+              >
+                <TagList>
+                  {/* React Aria throws when a kept key gets another id, so a chip's id cannot be its place. */}
+                  {tags.map((tag, i) =>
+                    editing?.index === i ? null : (
+                      <Tag
+                        key={keys[i]}
+                        id={keys[i]}
+                        textValue={privateTag(tag)}
+                        data-testid="search-tag"
+                        className="review-tag"
+                        onAction={() => edit(i)}
                       >
-                        <X size={12} />
-                      </Button>
-                    </Tag>
-                  ),
-                )}
-              </TagList>
-            </TagGroup>
+                        <Text slot={null} data-testid="search-tag-text">
+                          {privateTag(tag)}
+                        </Text>
+                        <Button
+                          slot="remove"
+                          data-testid="search-tag-remove"
+                          aria-label={t('search.tags.remove', { tag: privateTag(tag) })}
+                        >
+                          <X size={12} />
+                        </Button>
+                      </Tag>
+                    ),
+                  )}
+                </TagList>
+              </TagGroup>
+            </ChipLine>
           )}
           {editing && editChip('edit', editing)}
         </div>

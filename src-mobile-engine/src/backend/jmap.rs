@@ -47,7 +47,7 @@ use crate::sync::{self, Fail};
 use mailvault_core::app_db::follow_up::{FollowUp, Outcome as ReplyOutcome};
 use mailvault_core::follow_up::matcher;
 use mailvault_core::actions::policy::{delete_disposition, jmap_trash_place, DeleteDisposition, FolderRole, WithoutTrash};
-use mailvault_core::imap::PartInfo;
+use mailvault_core::imap::{PartInfo, ServerSearch};
 use mailvault_core::jmap::discover::{self, Discovered};
 use mailvault_core::jmap::headers::{keywords_to_flags, to_header, HEADER_PROPS};
 use mailvault_core::jmap::push::{SseParser, StateChange};
@@ -851,18 +851,19 @@ impl Backend for JmapBackend<'_> {
         Ok(headers)
     }
 
-    /// `Email/query` with the server's `text` filter over the mailbox, then `Email/get` of the hits;
+    /// `Email/query` with core's conditions (`ServerSearch::jmap_conditions`) over the mailbox, then `Email/get` of the hits;
     /// each under its local uid (new ones get the next, oldest first, as `window` gives them).
-    fn search(&mut self, folder: &FolderRow, query: &str, limit: usize) -> Result<Vec<Header>, Fail> {
+    fn search(&mut self, folder: &FolderRow, search: &ServerSearch<'_>, limit: usize) -> Result<Vec<Header>, Fail> {
         if folder.uid_validity.is_some_and(|v| v != GENERATION) {
             return Err(Fail::Code(Code::Invalid, format!("generation of {} changed during search", folder.path)));
         }
-        if query.trim().is_empty() {
+        let conditions = search.jmap_conditions();
+        if conditions.is_empty() {
             return Ok(Vec::new());
         }
         let path = folder.path.clone();
         let mailbox = self.mailbox_id(&path)?;
-        let ids = self.call(async |c| c.search_mailbox(&mailbox, query, limit).await)?;
+        let ids = self.call(async |c| c.search_mailbox(&mailbox, conditions.clone(), limit).await)?;
         if ids.is_empty() {
             return Ok(Vec::new());
         }

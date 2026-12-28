@@ -414,7 +414,17 @@ pub fn open(app_dir: &Path) -> Result<Connection, OpenError> {
     // Two processes share this file, so a BUSY has to be waited out rather
     // than reported (the opposite of `custody::db`, which one process owns).
     conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(sql)?;
-    let mode: String = conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0)).map_err(sql)?;
+    // The switch to WAL needs the file alone, and SQLite answers it BUSY at
+    // once, whatever the timeout above: wait here for the same five seconds.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mode: String = loop {
+        match conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0)) {
+            Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
+                && std::time::Instant::now() < deadline =>
+                std::thread::sleep(std::time::Duration::from_millis(10)),
+            answer => break answer.map_err(sql)?,
+        }
+    };
     if !mode.eq_ignore_ascii_case("wal") {
         return Err(OpenError::Io(format!("journal_mode stayed {mode}")));
     }
@@ -1038,5 +1048,24 @@ mod tests {
         meta_set(&second, "b", "2").unwrap();
         assert_eq!(meta_get(&first, "b").as_deref(), Some("2"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The app and the daemon (and two workers of the daemon) can meet at the
+    /// first open. SQLite answers a switch to WAL that meets another
+    /// connection with "database is locked" at once: no busy handler runs.
+    #[test]
+    fn first_opens_of_one_new_file_at_once_all_succeed() {
+        for round in 0..100 {
+            let dir = scratch("first-open");
+            let together = std::sync::Barrier::new(4);
+            let results: Vec<_> = std::thread::scope(|scope| {
+                let openers: Vec<_> = (0..4)
+                    .map(|_| scope.spawn(|| { together.wait(); open(&dir).map(|_| ()) }))
+                    .collect();
+                openers.into_iter().map(|opener| opener.join().unwrap()).collect()
+            });
+            assert!(results.iter().all(Result::is_ok), "round {round}: {results:?}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }

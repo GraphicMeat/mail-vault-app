@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { daemonCall as rpc, listen, openFile } from '../../mobile/transport';
-import { handOff, prepareMessage, saveDraft, submit } from '../compose';
+import { composeData, handOff, prepareMessage, saveDraft, submit } from '../compose';
 import { useMailStore } from '../../stores/mailStore';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { forgetPictures } from '../../utils/heavyData';
 import { t } from '../../i18n';
 import { RING_FILL_MS } from '../../components/ui/ProgressRing';
 
@@ -29,9 +30,8 @@ it('sends now after a picked time was cleared', async () => {
 });
 
 it('says why it cannot send in the app\'s words, not in English alone', async () => {
-  await expect(submit({ ...snapshot, body: '<p><img src="data:x"></p>' }, account)).rejects.toThrow('mobile.compose.error.inlinePictures');
   await expect(submit({ ...snapshot, attachments: [{ name: 'a.pdf' }] }, account)).rejects.toThrow('mobile.compose.error.reattach');
-  for (const key of ['inlinePictures', 'reattach']) expect(t('mobile.compose.error.' + key)).not.toContain('mobile.');
+  expect(t('mobile.compose.error.reattach')).not.toContain('mobile.');
 });
 
 it('sends at the picked time', async () => {
@@ -78,6 +78,91 @@ it('reads the original from its own account when another account answers', async
   const result = await prepareMessage({ replyTo, mode: 'reply', accountId: 'b' });
   expect(rpc.mock.calls[0]).toEqual(['mobile.compose.prepare', { accountId: 'a', mode: 'reply', folder: 'INBOX', uid: 7 }]);
   expect(result.accountId).toBe('b');
+});
+
+// ── Pictures in the text ──
+describe('pictures in the text', () => {
+  const uri = `data:image/png;base64,${'Y2F0'.repeat(60000)}`;
+  const body = `<p><b>Look</b></p><p><img src="${uri}" alt="cat.png"></p>`;
+  let files, refuse;
+  const calls = method => rpc.mock.calls.filter(([m]) => m === method).map(([, params]) => params);
+  beforeEach(() => {
+    forgetPictures();
+    files = {};
+    refuse = 0;
+    let n = 0;
+    rpc.mockImplementation(async (method, params) => {
+      if (method === 'mobile.compose.addPicture') {
+        const handle = `out/${++n}/${params.name}`;
+        files[handle] = params.content;
+        return { handle, name: params.name, size: 3, mime: params.mime };
+      }
+      if (method === 'mobile.compose.picture') {
+        if (!files[params.handle]) throw Object.assign(new Error('gone'), { code: 'ATTACHMENT_MISSING' });
+        return { content: files[params.handle] };
+      }
+      if (method === 'mobile.compose.send' && refuse-- > 0) throw Object.assign(new Error('gone'), { code: 'ATTACHMENT_MISSING' });
+      if (method === 'mobile.drafts.save') return { id: 'drf_1', missing: params.attachments.map(a => a.handle).filter(h => !files[h]) };
+      return { id: 'x' };
+    });
+  });
+  const draft = html => saveDraft({ draftId: 'p1', revision: 1, accountId: 'a', fromAddress: '', snapshot: { text: 'Look', html, attachments: [] } });
+
+  it('sends the formatted message, each picture a file beside it', async () => {
+    await submit({ ...snapshot, body: body + body }, account);
+    const { html, text, attachments } = sent();
+    expect(text).toContain('Look');
+    expect(html).toContain('<b>Look</b>');
+    expect(html).not.toMatch(/data:|mv-picture:/);
+    expect(attachments).toEqual([{ handle: 'out/1/cat.png', name: 'cat.png', size: 3, mime: 'image/png', cid: expect.stringMatching(/@mailvault\.inline$/) }]);
+    expect(html.split(`src="cid:${attachments[0].cid}"`)).toHaveLength(3);
+  });
+
+  it('keeps a draft\'s pictures as files, once each, and reopens it with them', async () => {
+    await draft(body);
+    await draft(body);
+    expect(calls('mobile.compose.addPicture')).toHaveLength(1);
+    const message = calls('mobile.drafts.save')[1];
+    expect(message.html).not.toMatch(/data:|mv-picture:/);
+    forgetPictures();
+    const reopened = await composeData({ ...message, accountId: 'a' });
+    expect(reopened.body).toContain(uri);
+    expect(reopened.attachments).toEqual([]);
+    await draft(reopened.body);
+    expect(calls('mobile.compose.addPicture'), 'the file it came from is used again').toHaveLength(1);
+  });
+
+  it('keeps a picture again when its file went with the draft', async () => {
+    await draft(body);
+    files = {};
+    await draft(body);
+    expect(calls('mobile.drafts.save').at(-1).attachments[0].handle).toBe('out/2/cat.png');
+    refuse = 1;
+    await submit({ ...snapshot, body }, account);
+    expect(calls('mobile.compose.send').at(-1).attachments[0].handle).toBe('out/3/cat.png');
+  });
+
+  it('never sends a message without a picture that is gone, and names it', async () => {
+    await draft(body);
+    const message = calls('mobile.drafts.save')[0];
+    files = {};
+    forgetPictures();
+    const reopened = await composeData({ ...message, accountId: 'a' });
+    await expect(submit({ ...snapshot, body: reopened.body }, account)).rejects.toThrow(/cat\.png/);
+    await expect(submit({ ...snapshot, body: '<img src="mv-picture:9-a-b" alt="dog.png">' }, account)).rejects.toThrow(/dog\.png/);
+    expect(calls('mobile.compose.send')).toEqual([]);
+  });
+
+  it('answers a mail whose own pictures are not on hand', async () => {
+    await submit({ ...snapshot, body, _quotedHtml: '<p>Old <img src="cid:theirs@mailvault.inline"></p>' }, account);
+    expect(sent().html).toContain('<blockquote>');
+    expect(sent().attachments).toHaveLength(1);
+  });
+
+  it('finds the draft of a restored compose by its own id', async () => {
+    await saveDraft({ draftId: '0123abcd-89ab-4def-8123-456789abcdef', revision: 1, accountId: 'a', fromAddress: '', snapshot: { text: 'x', attachments: [] } });
+    expect(calls('mobile.drafts.save')[0].id).toBe('drf_0123abcd89ab4def');
+  });
 });
 
 // ── Forwarded files ──

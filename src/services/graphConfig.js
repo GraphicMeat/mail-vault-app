@@ -81,7 +81,8 @@ export function graphFoldersToMailboxes(graphFolders) {
       path,
       specialUse: known?.specialUse ?? null,
       flags: [],
-      delimiter: '/',
+      // No path: a top-level folder with a "/" in its own name.
+      delimiter: f.nested || !path.includes('/') ? '/' : null,
       noselect: false,
       children: [],
       _graphFolderId: f.id, // stash Graph folder ID for message fetching

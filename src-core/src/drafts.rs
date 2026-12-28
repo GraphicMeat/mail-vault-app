@@ -42,6 +42,16 @@ pub struct Source {
     pub uid: u32,
     pub attachment_index: usize,
 }
+/// Bytes the draft's current copy already holds, named instead of sent again.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Kept {
+    /// The accepted revision whose attachments `index` counts.
+    pub revision: u64,
+    pub index: usize,
+    /// Length of the base64 the window holds.
+    pub length: usize,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Attachment {
@@ -53,6 +63,9 @@ pub struct Attachment {
     pub encoding: Option<String>,
     pub cid: Option<String>,
     pub source: Option<Source>,
+    /// Replaced by `content` before anything is hashed or built, so never written out.
+    #[serde(default, skip_serializing)]
+    pub kept: Option<Kept>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -66,6 +79,41 @@ pub struct Snapshot {
     pub in_reply_to: String,
     pub references: String,
     pub attachments: Vec<Attachment>,
+    /// Pictures `html` holds by name (`picture_ref`) because the draft's current copy has their
+    /// bytes. Put back before anything is hashed or built, so never written out.
+    #[serde(default, skip_serializing)]
+    pub kept_pictures: Vec<String>,
+}
+/// The name the window gives a picture's `data:` URI (`pictureName`, src/utils/heavyData.js).
+fn picture_ref(uri: &str) -> String {
+    let (mut a, mut b) = (0xdead_beef_u32, 0x41c6_ce57_u32);
+    for byte in uri.bytes() {
+        a = (a ^ u32::from(byte)).wrapping_mul(2_654_435_761);
+        b = (b ^ u32::from(byte)).wrapping_mul(1_597_334_677);
+    }
+    format!("mv-picture:{}-{a:x}-{b:x}", uri.len())
+}
+/// `html` with each of `names` replaced by the picture `saved` holds under it; None when `saved`
+/// lacks one.
+pub fn restore_pictures(html: &str, names: &[String], saved: &str) -> Option<String> {
+    let mut missing: Vec<&String> = names.iter().collect();
+    let mut whole = html.to_owned();
+    for (at, _) in saved.match_indices("\"data:image/") {
+        if missing.is_empty() {
+            break;
+        }
+        let uri = saved[at + 1..].split('"').next().unwrap_or_default();
+        // Named by its length first: small pictures are not worth reading.
+        if !missing.iter().any(|n| n.starts_with(&format!("mv-picture:{}-", uri.len()))) {
+            continue;
+        }
+        let name = picture_ref(uri);
+        if let Some(found) = missing.iter().position(|n| **n == name) {
+            missing.swap_remove(found);
+            whole = whole.replace(&format!("\"{name}\""), &format!("\"{uri}\""));
+        }
+    }
+    missing.is_empty().then_some(whole)
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -108,7 +156,7 @@ impl Save {
             if plain {
                 a.encoding = Some("base64".into());
             }
-            if a.content.is_none() && a.source.is_none() {
+            if a.content.is_none() && a.source.is_none() && a.kept.is_none() {
                 request.omitted.push(a.filename);
             } else {
                 request.snapshot.attachments.push(a);

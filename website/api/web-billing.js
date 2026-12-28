@@ -142,7 +142,10 @@ async function upsertSubscription(db, stripeCustomerId, sub) {
   // pinned to acacia so its own calls still return the old shape; webhooks follow the account's
   // default version, which can be either. Read both.
   const periodStartTs = sub.current_period_start ?? priceItem?.current_period_start;
-  const periodEndTs = sub.current_period_end ?? priceItem?.current_period_end;
+  // Stripe moves the period on before it charges for it. Canceled over a failed or disputed
+  // payment, the rest of that period was never paid: it ended when the subscription did.
+  const unpaid = sub.status === 'canceled' && ['payment_failed', 'payment_disputed'].includes(sub.cancellation_details?.reason);
+  const periodEndTs = (unpaid && sub.ended_at) || (sub.current_period_end ?? priceItem?.current_period_end);
   const periodStart = periodStartTs ? new Date(periodStartTs * 1000) : null;
   const periodEnd = periodEndTs ? new Date(periodEndTs * 1000) : null;
   const canceledAt = sub.canceled_at ? new Date(sub.canceled_at * 1000) : null;

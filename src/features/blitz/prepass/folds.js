@@ -68,13 +68,7 @@ export function markFolds(doc, { foldQuotes = true, signatureDisplay = 'smart', 
   }
   if (signatureDisplay !== 'always-show') {
     const hideOnly = signatureDisplay === 'always-hide';
-    // The iframe lists an element two selectors match (.gmail_signature is also
-    // div[class*="signature"]) twice and gives it two toggles. The worker keeps
-    // one toggle per region, so a region folds once here.
-    const done = new Set();
     signatureFoldTargets(doc).forEach((el) => {
-      if (done.has(el)) return;
-      done.add(el);
       el.dataset.sigFolded = 'true';
       if (hideOnly) { el.style.display = 'none'; return; }
       const id = `s${ids.filter(x => x[0] === 's').length}`;

@@ -50,6 +50,7 @@ export const RPC_METHODS = Object.freeze([
   "backup.schedule.status",
   "backup.stop",
   "backup.surface_retire",
+  "backup.uncopied",
   "backup_cancel",
   "backup_copy_uids",
   "backup_purge_uids",

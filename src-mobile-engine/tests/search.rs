@@ -620,6 +620,33 @@ fn cancel_ends_a_server_search_already_running() {
     assert_eq!(next["rows"].as_array().unwrap().len(), 1);
 }
 
+/// The server is asked for everything the search says, so the newest hits of a common word do not
+/// push out the older ones the filters are for, and more than one page of them comes back.
+#[test]
+fn server_search_sends_the_filters_and_is_not_cut_at_fifty() {
+    let mut mails = vec![mail(1, "Invoice ąžuolas", "from the start", 400).with_flags(&["\\Flagged"])];
+    mails.extend((2..=121).map(|uid| mail(uid, &format!("Invoice {uid}"), "sent later", 100)));
+    let server = MockImap::start(Scenario::new().mailbox(mailbox("INBOX", mails)));
+    let f = setup(&server);
+    f.sync(None);
+    let ask = |extra: Value| {
+        let mut p = json!({ "accountId": f.account, "folder": "INBOX", "query": "" });
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        uids(&f.engine.rpc("mobile.search.server", p).unwrap())
+    };
+    assert_eq!(ask(json!({ "query": "invoice" })).len(), 121);
+    assert_eq!(ask(json!({ "query": "\"from the start\" && invoice" })), vec![1]);
+    assert_eq!(ask(json!({ "query": "Ąžuolas" })), vec![1]);
+    assert_eq!(ask(json!({ "query": "invoice", "subject": "ąžuolas" })), vec![1]);
+    assert_eq!(ask(json!({ "query": "invoice", "starred": true })), vec![1]);
+    assert_eq!(ask(json!({ "starred": true })), vec![1], "a filter alone");
+    assert_eq!(ask(json!({ "query": "invoice", "exclude": ["sent later"] })), vec![1]);
+    let day = |ago: i64| (now_ms() - ago * DAY) / 1000;
+    assert_eq!(ask(json!({ "query": "invoice", "dateTo": day(300) })), vec![1]);
+    assert_eq!(ask(json!({ "query": "invoice", "dateFrom": day(300) })).len(), 120);
+    assert!(ask(json!({ "hasAttachments": true })).is_empty(), "no server key for it alone");
+}
+
 /// An engine over a fresh data dir with an event log, and no account.
 fn bare() -> (tempfile::TempDir, Arc<Engine>, Arc<Events>, Arc<MemorySecrets>) {
     let tmp = tempfile::tempdir().unwrap();
@@ -766,6 +793,22 @@ fn server_search_imap_graph_jmap_returns_rows_the_viewer_can_open() {
         secrets.set(account, &Credential::from_tokens(&refresh, &access, expires).to_secret()).unwrap();
         old_message_comes_back_through_the_server(tmp.path(), &engine, &events, account, "ledgerword");
         assert!(g.count("$search") >= 1, "{:?}", g.requests());
+
+        // Unread or attachments with no words, and a word whose read hits fill the first pages.
+        g.add_attachment(&g.add_message("inbox", "With a file", now_ms() - 300 * DAY, "<p>x</p>"), "a.pdf", "application/pdf", vec![1], false, None);
+        for i in 0..600 {
+            g.set_read(&g.add_message("inbox", &format!("Ledger {i}"), now_ms() - 100 * DAY, "<p>x</p>"), true);
+        }
+        g.add_message("inbox", "Ledger unread", now_ms() - 250 * DAY, "<p>x</p>");
+        let ask = |extra: Value| {
+            let mut p = json!({ "accountId": account, "folder": "INBOX", "query": "" });
+            p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            let found = engine.rpc("mobile.search.server", p).unwrap();
+            found["rows"].as_array().unwrap().iter().map(|r| r["subject"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+        };
+        assert!(ask(json!({ "unread": true })).contains(&"Ledger unread".to_string()));
+        assert_eq!(ask(json!({ "hasAttachments": true })), ["With a file"]);
+        assert_eq!(ask(json!({ "query": "ledger", "unread": true })), ["Ledger unread"]);
     }
 
     // JMAP: `Email/query` with the `text` filter.

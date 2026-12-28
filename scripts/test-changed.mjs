@@ -1,5 +1,5 @@
 // Runs the tests a change can break, instead of the whole suite:
-//   node scripts/test-changed.mjs [base] [--js | --rust] [-- vitest args]
+//   node scripts/test-changed.mjs [base] [--js | --rust | --ui] [-- vitest args]
 // `base` defaults to where this branch left main. Frontend, three sets in one Vitest run:
 //   1. tests whose import graph reaches a changed file (`vitest related`),
 //   2. changed test files themselves,
@@ -9,9 +9,11 @@
 // Rust: the crates a changed file sits in and every workspace crate that depends on them
 // (`cargo metadata`), kept to the crates CI tests (the `cargo test -p` lines of ci.yml; the shell
 // crates need a built app around them). Cargo.toml or Cargo.lock at the root runs them all.
-// This is the loop's run; the full suites are still the gate before a merge.
+// UI: `check:ui` for any change to the app or its UI tests, then the journeys (tests/ui/cases) that
+// cover a changed file, on every layout.
+// Must pass before each push to main. The nightly CI runs the full suites.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -47,6 +49,21 @@ export function crates(changed, packages, tested) {
   return [...hit].filter((name) => tested.has(name)).sort();
 }
 
+/** Files the UI check reads: the app and the UI tests, not the app's unit tests. */
+const UI = /^((src|tests\/ui|prototypes\/desktop)\/(?!.*__tests__\/|.*\.test\.)|(app|mobile)\.html$)/;
+
+/** What the UI side runs for `changed`: `null` for nothing, else the case files whose journey is
+ *  new, edited, or covers a changed file; a stylesheet or the preview shell runs them all. `cases` is `{ filename, covers }` of tests/ui/cases. */
+export function journeys(changed, cases) {
+  if (!changed.some((file) => UI.test(file))) return null;
+  // A stylesheet and the preview shell reach every screen.
+  const every = changed.some((file) => /^src\/(.*\.css$|demo\/)/.test(file));
+  const hit = new Set(changed);
+  return cases
+    .filter(({ filename, covers }) => every || hit.has('tests/ui/cases/' + filename) || Object.keys(covers).some((key) => hit.has(key)))
+    .map(({ filename }) => filename);
+}
+
 function workspace() {
   const meta = JSON.parse(execFileSync('cargo', ['metadata', '--no-deps', '--format-version', '1'], { encoding: 'utf8', maxBuffer: 64 << 20 }));
   return meta.packages.map((p) => ({
@@ -76,7 +93,7 @@ function main() {
   const own = process.argv.slice(2, split < 0 ? undefined : split);
   const passthrough = split < 0 ? [] : process.argv.slice(split + 1);
   const base = own.find((arg) => !arg.startsWith('--')) || mergeBase();
-  const only = own.find((arg) => arg === '--js' || arg === '--rust');
+  const only = own.find((arg) => ['--js', '--rust', '--ui'].includes(arg));
   // Committed since base, uncommitted, and untracked; a deleted file has no tests of its own.
   const changed = [...new Set([
     ...git('diff', '--name-only', '--diff-filter=d', base),
@@ -108,8 +125,18 @@ function main() {
     if (!names.length) return 0;
     return spawnSync('cargo', ['test', '--no-fail-fast', ...names.flatMap((name) => ['-p', name])], { stdio: 'inherit' }).status ?? 1;
   };
-  // Both run even when the first fails: one pass, every failure.
-  const results = [only !== '--rust' && frontend(), only !== '--js' && rust()].filter((status) => status !== false);
+  const ui = () => {
+    const dir = 'tests/ui/cases/';
+    const names = journeys(changed, readdirSync(dir).filter((f) => f.endsWith('.json')).map((filename) => ({ filename, ...JSON.parse(readFileSync(dir + filename, 'utf8')) })));
+    console.log(`test-changed: UI journeys: ${names ? names.join(', ') || 'none, check:ui only' : 'none'}`);
+    if (!names) return 0;
+    const check = spawnSync('npm', ['run', 'check:ui'], { stdio: 'inherit', shell: process.platform === 'win32' }).status ?? 1;
+    if (check || !names.length) return check;
+    return spawnSync(process.execPath, ['tests/ui/run.mjs', '--journeys-only', '--only=' + names], { stdio: 'inherit' }).status ?? 1;
+  };
+  // All run even when one fails: one pass, every failure.
+  const side = (flag, run) => (!only || only === flag) && run();
+  const results = [side('--js', frontend), side('--rust', rust), side('--ui', ui)].filter((status) => status !== false);
   return Math.max(...results);
 }
 

@@ -767,7 +767,7 @@ fn read_attachments(cache_dir: &Path, fields: &Fields) -> Result<Vec<OutgoingAtt
             filename: a.name.clone(),
             content: base64::engine::general_purpose::STANDARD.encode(&bytes),
             content_type: (!a.mime.is_empty()).then(|| a.mime.clone()),
-            cid: None,
+            cid: (!a.cid.is_empty()).then(|| a.cid.clone()),
         });
     }
     Ok(out)

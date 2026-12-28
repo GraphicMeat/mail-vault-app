@@ -25,13 +25,15 @@ export default function BackupSettings({ initialAccountId = null, initialSubTab 
     else if (initialAccountId) setActiveSubTab('schedule');
   }, [initialSubTab, initialAccountId]);
 
+  const openSubTab = value => { setActiveSubTab(value); onSubTabChange?.(value); };
+
   return (
-    <SettingsTabs tabs={backupSubTabs()} value={activeSubTab} onChange={value => { setActiveSubTab(value); onSubTabChange?.(value); }}
+    <SettingsTabs tabs={backupSubTabs()} value={activeSubTab} onChange={openSubTab}
       label={t('settings.tab.backup')}>
         {activeSubTab === 'restore' && <BackupRestore onUpgrade={onUpgrade} />}
         {activeSubTab === 'config' && <BackupConfig onUpgrade={onUpgrade} />}
         {activeSubTab === 'schedule' && (
-          <BackupSchedule initialAccountId={initialAccountId} onUpgrade={onUpgrade} />
+          <BackupSchedule initialAccountId={initialAccountId} onUpgrade={onUpgrade} onChooseFolder={() => openSubTab('config')} />
         )}
         {activeSubTab === 'abd' && <AbdSection onUpgrade={onUpgrade} />}
     </SettingsTabs>

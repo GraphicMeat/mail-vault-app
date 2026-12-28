@@ -238,7 +238,7 @@ export function register({ test, mock }) {
       await tid('search-history-button').click();
       await sheet.locator('input').fill('Copen');
       await tid('search-recent').getByText('Copenhagen', { exact: true }).click();
-      await tid('search-count').filter({ hasText: '1 match' }).waitFor();
+      await tid('search-count').filter({ hasText: '2 matches' }).waitFor();
       assert.equal(await tid('mail-search-input').inputValue(), 'Copenhagen');
     },
   );

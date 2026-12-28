@@ -1,7 +1,7 @@
 // scripts/test-changed.mjs picks tests by the import graph; a change to the test setup itself is
 // in no graph, so it must run everything.
 import { describe, it, expect } from 'vitest';
-import { crates, mode } from '../../scripts/test-changed.mjs';
+import { crates, journeys, mode } from '../../scripts/test-changed.mjs';
 
 describe('test-changed mode', () => {
   it('runs everything when the test setup changed', () => {
@@ -39,5 +39,28 @@ describe('test-changed crates', () => {
   it('no crate for frontend files, every tested crate for the workspace manifest', () => {
     expect(crates(['src/App.jsx', 'src-corefoo/x.rs'], packages, tested)).toEqual([]);
     expect(crates(['Cargo.lock'], packages, tested)).toEqual(['core', 'daemon', 'native', 'proto']);
+  });
+});
+
+describe('test-changed journeys', () => {
+  const cases = [
+    { filename: 'a.json', covers: { 'src/ui/A.jsx': '1-x' } },
+    { filename: 'b.json', covers: { 'src/ui/B.jsx': '1-y', 'setting/z': 'z' } },
+  ];
+
+  it('those that cover a changed file, and the changed ones', () => {
+    expect(journeys(['src/ui/A.jsx'], cases)).toEqual(['a.json']);
+    expect(journeys(['tests/ui/cases/b.json'], cases)).toEqual(['b.json']);
+  });
+
+  it('all of them for a stylesheet or the preview shell, which reach every screen', () => {
+    expect(journeys(['src/styles/app-main.css'], cases)).toEqual(['a.json', 'b.json']);
+    expect(journeys(['src/demo/deviceKeyboard.js'], cases)).toEqual(['a.json', 'b.json']);
+    expect(journeys(['website/styles.css'], cases)).toBeNull();
+  });
+
+  it('none but the check for other app files, and nothing at all outside the UI', () => {
+    expect(journeys(['src/ui/C.jsx'], cases)).toEqual([]);
+    expect(journeys(['src-core/src/lib.rs', 'src/ui/__tests__/A.test.jsx', 'website/index.html'], cases)).toBeNull();
   });
 });

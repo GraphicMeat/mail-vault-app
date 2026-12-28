@@ -78,9 +78,11 @@ it('keeps the search clear of the camera and leaves room for its results', () =>
   expect(search).toMatch(/\[data-phone-keyboard\] \.mail-list:has\(#mail-search-panel\) :is\(\.mail-list-header, \.folder-strip\) \{\s*display: none;/);
   expect(readFileSync('src/components/EmailList.jsx', 'utf8')).toMatch(/id="mail-search-panel" data-fold-slot="search"/);
   expect(fold).toMatch(/\[data-phone-keyboard\] \[data-fold-slot=search\] \{\s*padding-left: var\(--hole-start\);/);
-  // The chips beside the text, the counts beside the summary.
+  // The counts beside the summary; the phrases on one line under the field, as on desktop.
   expect(search).toMatch(/\.desk-search-found \{\s*display: flex;/);
-  expect(search).toMatch(/form:has\(> \.desk-selected-terms\) \{[^}]*\}\s*& > \.desk-selected-terms \{ grid-column: 1; \}/);
+  expect(search).toMatch(/\.desk-selected-terms \{\s*grid-column: 1 \/ -1;\s*grid-row: 2;/);
+  expect(search).not.toMatch(/form:has\(> \.desk-selected-terms\)/);
+  expect(search).toMatch(/\.chip-line-fit \{[^}]*max-height: 34px;[^}]*overflow: hidden;/);
   expect(readFileSync('src/components/SearchBar.jsx', 'utf8')).toMatch(/className="desk-search-found"/);
 });
 

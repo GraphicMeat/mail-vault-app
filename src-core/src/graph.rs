@@ -3,7 +3,7 @@ use crate::net_activity::{http_client, http_client_with, Tracked};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
-use crate::imap::{EmailAddress, EmailHeader};
+use crate::imap::{EmailAddress, EmailHeader, ServerSearch};
 
 // ---------------------------------------------------------------------------
 // Domain detection
@@ -76,8 +76,41 @@ fn messages_list_url(base: &str, folder_id: &str, top: u32, skip: u32, before: O
     let filter = before.map(|b| format!("&$filter=receivedDateTime le {b}")).unwrap_or_default();
     let folder_id = percent_encode(folder_id);
     format!(
-        "{base}/me/mailFolders/{folder_id}/messages?$top={top}&$skip={skip}{filter}&$select=id,subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,isRead,hasAttachments,internetMessageId,bodyPreview&$orderby=receivedDateTime desc"
+        "{base}/me/mailFolders/{folder_id}/messages?$top={top}&$skip={skip}{filter}&$select=id,subject,from,toRecipients,ccRecipients,bccRecipients,receivedDateTime,sentDateTime,isRead,hasAttachments,internetMessageId,flag,bodyPreview&$orderby=receivedDateTime desc"
     )
+}
+
+/// Most messages one search reads through: all Graph answers a `$search` with.
+const SEARCH_READ_LIMIT: usize = 1000;
+
+/// One folder's search as a request: `$search` (KQL, `ServerSearch::graph_query`) when there is
+/// something to look for, else a `$filter` of the yes/no filters, as Graph refuses the two
+/// together. `$orderby` goes only with the `$filter`, which must then name the received time
+/// first. `None`: the search asks for nothing.
+fn search_url(base: &str, folder_id: &str, search: &ServerSearch<'_>, limit: usize) -> Option<String> {
+    let query = search.graph_query();
+    let ask = if query.is_empty() {
+        let mut filter = "receivedDateTime ge 1970-01-01T00:00:00Z".to_string();
+        for (asked, clause) in [
+            (search.unseen, "isRead eq false"),
+            (search.flagged, "flag/flagStatus eq 'flagged'"),
+            (search.has_attachments, "hasAttachments eq true"),
+        ] {
+            if asked {
+                filter.push_str(" and ");
+                filter.push_str(clause);
+            }
+        }
+        if !(search.unseen || search.flagged || search.has_attachments) {
+            return None;
+        }
+        format!("$filter={filter}&$orderby=receivedDateTime desc")
+    } else {
+        let phrase = format!("\"{}\"", query.replace(['\r', '\n'], " ").replace('\\', "\\\\").replace('"', "\\\""));
+        format!("$search={}", percent_encode(&phrase))
+    };
+    let (folder_id, top) = (percent_encode(folder_id), limit.clamp(1, SEARCH_READ_LIMIT));
+    Some(format!("{base}/me/mailFolders/{folder_id}/messages?$top={top}&{ask}&$select={SYNCED_SELECT}"))
 }
 
 /// A `receivedDateTime` as Graph writes it (`2026-01-05T10:00:00Z`, maybe with
@@ -93,7 +126,7 @@ pub fn is_graph_timestamp(text: &str) -> bool {
 // Graph API data structures (serde deserialization from Graph JSON)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GraphMailFolder {
     pub id: String,
@@ -116,6 +149,24 @@ pub struct GraphMailFolder {
     /// standing in for a key the lookup could not resolve.
     #[serde(default, skip_deserializing)]
     pub storage_key: String,
+    /// Under another folder: `storage_key` is then a path, the parent's key
+    /// and this folder's name around `/`.
+    #[serde(default, skip_deserializing)]
+    pub nested: bool,
+}
+
+impl GraphMailFolder {
+    /// The hierarchy delimiter of `storage_key`: none for a top-level folder
+    /// with a `/` in its own name, which is no path.
+    pub fn delimiter(&self) -> Option<&'static str> {
+        (self.nested || !self.storage_key.contains('/')).then_some("/")
+    }
+
+    /// The folder as a migration names it: a top-level one by its display
+    /// name, one under another by its path.
+    pub fn migration_path(&self) -> &str {
+        if self.nested { &self.storage_key } else { &self.display_name }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -136,6 +187,15 @@ pub struct GraphMessage {
     pub internet_message_headers: Option<Vec<GraphHeader>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body_preview: Option<String>,
+    /// Outlook's flag, MailVault's star.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flag: Option<GraphFlag>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphFlag {
+    pub flag_status: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -222,6 +282,9 @@ impl GraphMessage {
         if self.is_read == Some(true) {
             flags.push("\\Seen".to_string());
         }
+        if self.is_flagged() {
+            flags.push("\\Flagged".to_string());
+        }
 
         // Extract threading headers from internetMessageHeaders
         let in_reply_to = self.get_header("In-Reply-To");
@@ -267,6 +330,11 @@ impl GraphMessage {
             auto_reply: None,
             snippet: self.body_preview.clone().filter(|p| !p.trim().is_empty()),
         }
+    }
+
+    /// Whether Outlook's flag is set (`flag.flagStatus`).
+    pub fn is_flagged(&self) -> bool {
+        self.flag.as_ref().and_then(|f| f.flag_status.as_deref()).is_some_and(|s| s.eq_ignore_ascii_case("flagged"))
     }
 
     /// Look up a header by name from `internetMessageHeaders`.
@@ -339,12 +407,10 @@ impl AttachmentStream {
 }
 
 /// One row of `GraphClient::list_since`: the message as the full-header
-/// listing reads it, whether Outlook's flag is set (`flag.flagStatus`), and
-/// its `replyTo` (where a reply goes; empty when the sender set none).
+/// listing reads it, and its `replyTo` (where a reply goes; empty when the sender set none).
 #[derive(Debug)]
 pub struct GraphSynced {
     pub message: GraphMessage,
-    pub flagged: bool,
     pub reply_to: Vec<EmailAddress>,
 }
 
@@ -352,16 +418,8 @@ pub struct GraphSynced {
 struct RawSynced {
     #[serde(flatten)]
     message: GraphMessage,
-    #[serde(default)]
-    flag: Option<RawFlag>,
     #[serde(default, rename = "replyTo")]
     reply_to: Option<Vec<GraphEmailAddress>>,
-}
-
-#[derive(Deserialize)]
-struct RawFlag {
-    #[serde(rename = "flagStatus")]
-    flag_status: Option<String>,
 }
 
 /// The fields a [`GraphSynced`] row is read from.
@@ -371,7 +429,6 @@ const SYNCED_SELECT: &str =
 impl RawSynced {
     fn into_synced(self) -> GraphSynced {
         GraphSynced {
-            flagged: self.flag.and_then(|f| f.flag_status).is_some_and(|s| s.eq_ignore_ascii_case("flagged")),
             reply_to: self
                 .reply_to
                 .unwrap_or_default()
@@ -641,6 +698,27 @@ pub fn assign_storage_keys(folders: &mut [GraphMailFolder]) {
     }
 }
 
+/// `children` as listed under `folders[parent]`, keyed by their path. A `/`
+/// in a name becomes `_`, and a key another folder holds gets a mark of the
+/// folder's own id: two folders under one key would file two messages under
+/// one uid.
+fn add_children(folders: &mut Vec<GraphMailFolder>, parent: usize, children: Vec<GraphMailFolder>) {
+    use sha2::{Digest, Sha256};
+    let parent_key = folders[parent].storage_key.clone();
+    for mut child in children {
+        if folders.iter().any(|f| f.id == child.id) {
+            continue;
+        }
+        let mut key = format!("{parent_key}/{}", child.display_name.replace('/', "_"));
+        if folders.iter().any(|f| f.storage_key.eq_ignore_ascii_case(&key)) {
+            key.push_str(&format!(" {}", &format!("{:x}", Sha256::digest(&child.id))[..8]));
+        }
+        child.storage_key = key;
+        child.nested = true;
+        folders.push(child);
+    }
+}
+
 /// Graph refuses a request body over 4 MB. A `sendMail` MIME body goes
 /// base64-encoded, so this caps the encoded bytes (about 3 MB of message).
 pub const SEND_MAIL_LIMIT_BYTES: usize = 4 * 1024 * 1024;
@@ -776,43 +854,38 @@ impl GraphClient {
         self
     }
 
-    /// List all mail folders for the authenticated user, each stamped with
-    /// its well-known name (when it has one) and its storage key.
+    /// Every mail folder, subfolders too, each stamped with its well-known
+    /// name (when it has one) and its storage key. The top-level folders come
+    /// first, then each level under them, so the order of a listing without
+    /// subfolders (what a backup resumes by) is its beginning. One request
+    /// more for each folder that has subfolders; any that fails, fails the
+    /// listing: a folder left out would read as one that is gone.
     pub async fn list_folders(&self) -> Result<Vec<GraphMailFolder>, String> {
-        let url = format!("{}/me/mailFolders?$top=100", graph_base());
-        let resp = self
-            .client
-            .send(self.client
-                .get(&url)
-                .bearer_auth(&self.access_token))
-            .await
-            .map_err(|e| format!("Graph list_folders request failed: {}", e))?;
+        self.list_folders_until(|_| false).await
+    }
 
-        let status = resp.status();
-        if !status.is_success() {
-            if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-                let retry_after = resp.headers()
-                    .get("retry-after")
-                    .and_then(|v| v.to_str().ok())
-                    .and_then(|v| v.parse::<u64>().ok())
-                    .unwrap_or(30);
-                let body = resp.text().await.unwrap_or_default();
-                return Err(format!("Graph list_folders failed (429:retry_after={}) {}", retry_after, body));
+    /// `list_folders`, cut short once it holds the folder keyed `key`: a sync
+    /// of one folder does not ask for every subfolder of the mailbox.
+    pub async fn list_folders_to(&self, key: &str) -> Result<Vec<GraphMailFolder>, String> {
+        self.list_folders_until(|folders| folders.iter().any(|f| f.storage_key == key)).await
+    }
+
+    async fn list_folders_until(&self, done: impl Fn(&[GraphMailFolder]) -> bool) -> Result<Vec<GraphMailFolder>, String> {
+        let mut folders = self.list_top_folders().await?;
+        let mut next = 0;
+        while next < folders.len() && !done(&folders) {
+            if folders[next].child_folder_count > 0 {
+                let children = self.list_child_folders(&folders[next].id).await?;
+                add_children(&mut folders, next, children);
             }
-            let body = resp.text().await.unwrap_or_default();
-            return Err(format!(
-                "Graph list_folders failed ({}) {}",
-                status.as_u16(),
-                body
-            ));
+            next += 1;
         }
+        Ok(folders)
+    }
 
-        let list: GraphListResponse<GraphMailFolder> = resp
-            .json()
-            .await
-            .map_err(|e| format!("Graph list_folders parse error: {}", e))?;
-
-        let mut folders = list.value;
+    /// `list_folders` without the subfolders.
+    pub async fn list_top_folders(&self) -> Result<Vec<GraphMailFolder>, String> {
+        let mut folders = self.folder_pages(format!("{}/me/mailFolders?$top=100", graph_base()), "list_folders").await?;
         // Fail closed: a listing whose keys could not be resolved is an error.
         // Keying by display name instead would re-split the store for exactly
         // the non-English mailboxes this resolution exists for, and the caller
@@ -1516,7 +1589,7 @@ impl GraphClient {
         if status.as_u16() == 409 {
             let folders = match parent_folder_id {
                 Some(parent_id) => self.list_child_folders(parent_id).await?,
-                None => self.list_folders().await?,
+                None => self.list_top_folders().await?,
             };
             return folders
                 .into_iter()
@@ -1554,25 +1627,25 @@ impl GraphClient {
 
     /// The folders directly under `parent_id`, every page of them.
     pub async fn list_child_folders(&self, parent_id: &str) -> Result<Vec<GraphMailFolder>, String> {
-        let mut url = format!("{}/me/mailFolders/{}/childFolders?$top=100", graph_base(), parent_id);
+        self.folder_pages(format!("{}/me/mailFolders/{}/childFolders?$top=100", graph_base(), percent_encode(parent_id)), "list_child_folders").await
+    }
+
+    async fn folder_pages(&self, mut url: String, what: &str) -> Result<Vec<GraphMailFolder>, String> {
         let mut out = Vec::new();
         loop {
             let resp = self
                 .client
                 .send(self.client.get(&url).bearer_auth(&self.access_token))
                 .await
-                .map_err(|e| format!("Graph list_child_folders request failed: {}", e))?;
-            let status = resp.status();
-            if !status.is_success() {
-                let body = resp.text().await.unwrap_or_default();
-                return Err(format!("Graph list_child_folders failed ({}) {}", status.as_u16(), body));
+                .map_err(|e| format!("Graph {what} request failed: {}", e))?;
+            if !resp.status().is_success() {
+                return Err(Self::failure_text(resp, what).await);
             }
-            let page: GraphListResponse<GraphMailFolder> =
-                resp.json().await.map_err(|e| format!("Graph list_child_folders parse error: {}", e))?;
+            let page: GraphListResponse<GraphMailFolder> = resp.json().await.map_err(|e| format!("Graph {what} parse error: {}", e))?;
             out.extend(page.value);
             match page.next_link {
                 Some(next) if is_graph_link(&next) => url = next,
-                Some(_) => return Err("Graph list_child_folders refused a nextLink outside the Graph base".into()),
+                Some(_) => return Err(format!("Graph {what} refused a nextLink outside the Graph base")),
                 None => return Ok(out),
             }
         }
@@ -1782,31 +1855,35 @@ impl GraphClient {
         Ok((rows, list.next_link))
     }
 
-    /// Up to `limit` (at most 100) messages of one folder that match `query` as Graph's own `$search`
-    /// reads it (subject, sender, recipients and body), with the same fields as
-    /// [`GraphClient::list_since`]: the mobile engine's server-side search. The query travels as
-    /// one quoted `$search` phrase, `"` and `\` escaped. No ordering is asked (Graph refuses
-    /// `$orderby` beside `$search`); the caller sorts. A failure is `failure_text`.
-    pub async fn search_folder(&self, folder_id: &str, query: &str, limit: usize) -> Result<Vec<GraphSynced>, String> {
-        let phrase = format!("\"{}\"", query.replace(['\r', '\n'], " ").replace('\\', "\\\\").replace('"', "\\\""));
-        let url = format!(
-            "{}/me/mailFolders/{}/messages?$top={}&$search={}&$select={}",
-            graph_base(),
-            percent_encode(folder_id),
-            limit.clamp(1, 100),
-            percent_encode(&phrase),
-            SYNCED_SELECT
-        );
-        let resp = self
-            .client
-            .send(self.client.get(&url).bearer_auth(&self.access_token))
-            .await
-            .map_err(|e| format!("Graph search request failed: {}", e))?;
-        if !resp.status().is_success() {
-            return Err(Self::failure_text(resp, "search").await);
+    /// Up to `limit` messages of one folder that match `search`, with the same fields as
+    /// [`GraphClient::list_since`]: the server search of both apps (`search_url` spells it).
+    /// Pages are followed until `limit`, and at most `SEARCH_READ_LIMIT` messages are read. In no
+    /// set order; the caller sorts. A failure is `failure_text`.
+    pub async fn search_folder(&self, folder_id: &str, search: &ServerSearch<'_>, limit: usize) -> Result<Vec<GraphSynced>, String> {
+        let mut next = search_url(graph_base(), folder_id, search, limit);
+        let (mut found, mut read) = (Vec::new(), 0);
+        while let Some(url) = next.take() {
+            let resp = self
+                .client
+                .send(self.client.get(&url).bearer_auth(&self.access_token))
+                .await
+                .map_err(|e| format!("Graph search request failed: {}", e))?;
+            if !resp.status().is_success() {
+                return Err(Self::failure_text(resp, "search").await);
+            }
+            let list: GraphListResponse<RawSynced> = resp.json().await.map_err(|e| format!("Graph search parse error: {}", e))?;
+            let page = list.value.len();
+            read += page;
+            // `$search` has no key for read and starred.
+            found.extend(list.value.into_iter().map(RawSynced::into_synced).filter(|row| {
+                (!search.unseen || row.message.is_read != Some(true)) && (!search.flagged || row.message.is_flagged())
+            }));
+            if page > 0 && found.len() < limit && read < SEARCH_READ_LIMIT {
+                next = list.next_link.filter(|link| is_graph_link(link));
+            }
         }
-        let list: GraphListResponse<RawSynced> = resp.json().await.map_err(|e| format!("Graph search parse error: {}", e))?;
-        Ok(list.value.into_iter().map(RawSynced::into_synced).collect())
+        found.truncate(limit);
+        Ok(found)
     }
 
     /// The newest message of a folder (by received time) as `(id, lastModifiedDateTime)`, `None`
@@ -2136,7 +2213,7 @@ mod tests {
             "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/mailFolders/x/messages?$skip=100"
         }))
         .unwrap();
-        let flags: Vec<(String, bool)> = page.value.iter().map(|r| (r.message.id.clone(), r.flag.as_ref().and_then(|f| f.flag_status.as_deref()) == Some("flagged"))).collect();
+        let flags: Vec<(String, bool)> = page.value.iter().map(|r| (r.message.id.clone(), r.message.is_flagged())).collect();
         assert_eq!(flags, vec![("a=".into(), true), ("b=".into(), false), ("c=".into(), false)]);
         assert_eq!(page.value[0].message.is_read, Some(true));
         assert_eq!(page.value[0].message.subject.as_deref(), Some("One"));
@@ -2157,6 +2234,30 @@ mod tests {
         let msg: GraphMessage = serde_json::from_value(serde_json::json!({"id": "m1", "bodyPreview": "Hello there"})).unwrap();
         let row = serde_json::to_value(msg.to_email_header(1)).unwrap();
         assert_eq!(row["snippet"], "Hello there");
+    }
+
+    /// The star set in Outlook shows on the desktop's own listing, not only on the phone's.
+    #[test]
+    fn a_listed_row_carries_outlooks_flag_as_the_star() {
+        assert!(messages_list_url("https://g.test/v1.0", "fld", 10, 0, None).contains(",flag,"));
+        let row = |status: &str| {
+            let msg: GraphMessage = serde_json::from_value(serde_json::json!({"id": "m1", "isRead": true, "flag": {"flagStatus": status}})).unwrap();
+            msg.to_email_header(1).flags
+        };
+        assert_eq!(row("flagged"), ["\\Seen", "\\Flagged"]);
+        assert_eq!(row("notFlagged"), ["\\Seen"]);
+    }
+
+    #[test]
+    fn a_search_is_asked_with_search_or_filter_never_both() {
+        let url = |search: ServerSearch| search_url("https://g.test/v1.0", "a/b", &search, 500);
+        let words = url(ServerSearch { query: Some("invoice"), unseen: true, ..Default::default() }).unwrap();
+        assert!(words.starts_with("https://g.test/v1.0/me/mailFolders/a%2Fb/messages?$top=500&$search=%22invoice%22&$select="), "{words}");
+        assert!(!words.contains("$filter") && !words.contains("$orderby"));
+        let flags = url(ServerSearch { unseen: true, flagged: true, has_attachments: true, ..Default::default() }).unwrap();
+        assert!(flags.contains("&$filter=receivedDateTime ge 1970-01-01T00:00:00Z and isRead eq false and flag/flagStatus eq 'flagged' and hasAttachments eq true&$orderby=receivedDateTime desc&"), "{flags}");
+        assert!(!flags.contains("$search"));
+        assert!(url(ServerSearch::default()).is_none());
     }
 
     #[test]
@@ -2335,6 +2436,7 @@ mod tests {
     #[test]
     fn test_graph_message_to_email_header() {
         let msg = GraphMessage {
+            flag: None,
             id: "msg-id-1".to_string(),
             subject: Some("Test Subject".to_string()),
             from: Some(GraphEmailAddress {
@@ -2474,6 +2576,7 @@ mod tests {
     #[test]
     fn test_message_with_no_from() {
         let msg = GraphMessage {
+            flag: None,
             id: "msg-no-from".to_string(),
             subject: None,
             from: None,
@@ -2507,6 +2610,7 @@ mod tests {
     #[test]
     fn test_message_with_headers_for_threading() {
         let msg = GraphMessage {
+            flag: None,
             id: "msg-threaded".to_string(),
             subject: Some("Re: Discussion".to_string()),
             from: Some(GraphEmailAddress {
@@ -2579,6 +2683,22 @@ mod tests {
             assert_eq!(resolve_graph_base(Some(hostile)), "https://graph.microsoft.com/v1.0", "{hostile}");
         }
     }
+    #[test]
+    fn a_folder_under_another_is_keyed_by_its_path() {
+        let mut folders = vec![folder("in", "Posteingang"), folder("w", "Work"), folder("odd", "A/B")];
+        tag_well_known(&mut folders, &[("inbox".into(), "in".into())]);
+        assign_storage_keys(&mut folders);
+        add_children(&mut folders, 0, vec![folder("i1", "Bills")]);
+        add_children(&mut folders, 1, vec![folder("c1", "Clients"), folder("c2", "clients"), folder("c3", "Q1/Q2"), folder("w", "Work")]);
+        add_children(&mut folders, 4, vec![folder("d1", "Old")]);
+        let keys: Vec<&str> = folders.iter().map(|f| f.storage_key.as_str()).collect();
+        assert_eq!(keys[..5], ["INBOX", "Work", "A/B", "INBOX/Bills", "Work/Clients"]);
+        assert!(keys[5].starts_with("Work/clients ") && keys[5].len() == "Work/clients ".len() + 8, "{keys:?}");
+        assert_eq!(keys[6..], ["Work/Q1_Q2", "Work/Clients/Old"], "a folder listed twice is one folder");
+        assert_eq!((folders[2].delimiter(), folders[4].delimiter()), (None, Some("/")));
+        assert_eq!((folders[0].migration_path(), folders[4].migration_path()), ("Posteingang", "Work/Clients"));
+    }
+
     // -- Storage keys ---------------------------------------------------------
 
     fn folder(id: &str, display: &str) -> GraphMailFolder {

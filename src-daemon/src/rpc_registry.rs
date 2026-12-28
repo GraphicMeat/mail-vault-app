@@ -362,6 +362,7 @@ pub(crate) const METHODS: &[Method] = &[
     row("backup.schedule.status", Domain::BackupWorker, SETTINGS).strict(),
     row("backup.stop", Domain::BackupWorker, SETTINGS).strict(),
     row("backup.surface_retire", Domain::BackupWorker, LEGACY).strict(),
+    row("backup.uncopied", Domain::BackupSchedule, SETTINGS).strict(),
     row("backup_cancel", Domain::Backup, LEGACY),
     row("backup_copy_uids", Domain::Backup, LEGACY),
     row("backup_purge_uids", Domain::Backup, LEGACY),
@@ -842,6 +843,7 @@ mod tests {
         "backup.access_status",
         "backup.context",
         "backup.surface_retire",
+        "backup.uncopied",
     ];
 
     /// `search_index::is_foreground_method` before the table (oracle).

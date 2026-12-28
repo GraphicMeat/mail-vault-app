@@ -1,7 +1,10 @@
-import { chromium, expect } from 'playwright/test';
+import { chromium, expect as playwrightExpect } from 'playwright/test';
 import { layouts } from './inventory.mjs';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+
+// As long as a step waits: a list can still be loading when the first check looks at it.
+const expect = playwrightExpect.configure({ timeout: 10000 });
 
 // Fail a journey whose outcome was already true at the first interaction.
 // Playwright re-resolves the locator after each redraw, including replaced rows.
@@ -64,17 +67,25 @@ async function exercise(browser, url, device, path, diagnostic) {
 }
 
 export async function runJourneys(url, cases, dir) {
-  const browser = await chromium.launch();
+  // A Claude cloud container brings its own Chromium, not the one this Playwright downloads.
+  const cloud = '/opt/pw-browsers/chromium';
+  const browser = await chromium.launch(
+    !existsSync(chromium.executablePath()) && existsSync(cloud) ? { executablePath: cloud } : {},
+  );
   const results = [];
   try {
-    for (const journey of cases)
-      for (const device of layouts) {
+    const queue = cases.flatMap((journey) => layouts.map((device) => [journey, device]));
+    const worker = async () => {
+      while (queue.length) {
+        const [journey, device] = queue.shift();
         const result = {
           device,
           test: journey.filename,
           title: journey.title,
           covers: Object.keys(journey.covers),
         };
+        // Before the run, so the report keeps the order of the cases.
+        results.push(result);
         try {
           const diagnostic = join(dir, device + '-' + journey.filename.replace(/\.json$/, '.png'));
           await exercise(
@@ -90,8 +101,9 @@ export async function runJourneys(url, cases, dir) {
           result.detail = error.message;
           console.error(device, journey.filename, error.message);
         }
-        results.push(result);
       }
+    };
+    await Promise.all(Array.from({ length: Number(process.env.JOBS || 3) }, worker));
   } finally {
     await browser.close();
     writeFileSync(join(dir, 'Journeys.json'), JSON.stringify(results, null, 2) + '\n');

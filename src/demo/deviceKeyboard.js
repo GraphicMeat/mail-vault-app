@@ -21,7 +21,9 @@ export function installDeviceKeyboard(root = document.documentElement) {
     + `<div>${key('space', ' ', 'space')}${key('return', 'return', 'wide')}</div>`;
   doc.body.appendChild(board);
 
+  let pressed = false;
   const layout = () => {
+    if (pressed) return;
     const open = typing(doc.activeElement);
     const search = doc.activeElement?.enterKeyHint === 'search';
     const enter = board.querySelector('[data-key="return"]');
@@ -49,6 +51,12 @@ export function installDeviceKeyboard(root = document.documentElement) {
     else if (text === 'return') doc.execCommand(doc.activeElement?.tagName === 'INPUT' ? 'insertText' : 'insertParagraph', false, '');
     else doc.execCommand('insertText', false, text);
   });
+  // A phone moves focus after the finger lifts; a mouse moves it on the press. A keyboard that
+  // moved then would slide the page away under the press, and the click would miss.
+  const press = (down) => () => { pressed = down; if (!down) setTimeout(layout); };
+  window.addEventListener('pointerdown', press(true), true);
+  window.addEventListener('pointerup', press(false), true);
+  window.addEventListener('pointercancel', press(false), true);
   doc.addEventListener('focusin', layout);
   // After the next field has taken focus, so moving between two fields keeps the keyboard up.
   doc.addEventListener('focusout', () => setTimeout(layout));

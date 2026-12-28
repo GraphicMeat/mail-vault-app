@@ -463,7 +463,9 @@ input[type="range"]::-moz-range-thumb:hover {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* Not a tiny duration: transition-property is `all` by default, so that starts one on
+       every element at every style change. */
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 

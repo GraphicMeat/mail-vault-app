@@ -39,6 +39,8 @@ import { AiComposeActions } from './ai/AiComposeActions';
 import { signatureCaretPos, swapSignature } from '../utils/signatureCaret';
 import { offerEditorFocus } from '../utils/typingField';
 import { replyWireHtml } from '../utils/quoteWire';
+import { pictureCount, useComposeTexts } from './compose/useComposeTexts';
+import { cloneData, contentSignature, shortenData, shortenPictures } from '../utils/heavyData';
 import { useSendState } from './compose/useSendState';
 import { useComposeSize } from './compose/useComposeSize';
 import { useComposeRecipients } from './compose/useComposeRecipients';
@@ -82,7 +84,8 @@ function Copies({ children, hasRecipients }) {
   return RecipientCopies ? <RecipientCopies hasRecipients={hasRecipients}>{children}</RecipientCopies> : children;
 }
 
-export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initialData = null, templateBody = null, onClose, onLeave = onClose, closeAsked = false, onMinimize, onSaveState, onDetach, onAttach, detached = false, onContextVisibleChange, onDiscard, snapshotRef, onAddTemplate, onQueueSend, onSchedule, onUpgrade, onOpenAliases, onSend, onDraftCleanup, acknowledgePreparation, prepareSendCheck, finalizeSendCheck, invalidateSendCheck, sendInvalidationRef, preparedQuote = null, leaving = false }) {
+export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initialData: initialDataProp = null, templateBody = null, onClose, onLeave = onClose, closeAsked = false, onMinimize, onSaveState, onDetach, onAttach, detached = false, onContextVisibleChange, onDiscard, snapshotRef, onAddTemplate, onQueueSend, onSchedule, onUpgrade, onOpenAliases, onSend, onDraftCleanup, acknowledgePreparation, prepareSendCheck, finalizeSendCheck, invalidateSendCheck, sendInvalidationRef, preparedQuote = null, leaving = false }) {
+  const initialData = useMemo(() => shortenData(initialDataProp), [initialDataProp]);
   // The phone has one screen: compose never pops out, nor does the original beside it.
   if (import.meta.env.ARIA_PHONE) onDetach = undefined;
   const sendGeneration = useRef(0);
@@ -305,6 +308,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     references: initialData?.references || ''
   }, invalidate);
   
+  const { bodyText, quotedText, shortQuote, shortContext } = useComposeTexts({ body: formData.body, quotedHtml, contextHtml });
   // Baseline for the dirty check (hasUserContent). Recorded by the init effect
   // from the form it actually produces — a snapshot taken from the render that
   // scheduled the effect holds the EMPTY pre-init form, so a signature-only
@@ -365,7 +369,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       accountSignature: getSignature(accountId),
     });
     const sigBody = signature.html || textToHtml(signature.text || '');
-    return signature.enabled && sigBody ? '<p></p><p>--</p>' + sigBody : '';
+    return signature.enabled && sigBody ? shortenPictures('<p></p><p>--</p>' + sigBody) : '';
   };
 
   // Initialize form based on mode and replyTo email
@@ -592,7 +596,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
 
   const { setRecipients, routeRecipients, moveRecipient, handleChange } = useComposeRecipients({ detaching, formData, editRevision, setFormData, setError });
   
-  const { attachments, setAttachments, dragging, setDragging, dragDepth, addFiles, handleFileSelect, handleDrop, removeAttachment } = useComposeAttachments({ invalidate, detaching, fileInputRef, editorRef, setError });
+  const { attachments, wireAttachments, setAttachments, dragging, setDragging, dragDepth, addFiles, handleFileSelect, handleDrop, removeAttachment } = useComposeAttachments({ invalidate, detaching, fileInputRef, editorRef, setError });
   const pickComposeFiles = async () => {
     if (!import.meta.env.ARIA_PHONE) return fileInputRef.current?.click();
     try {
@@ -632,7 +636,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     if (detaching) return;
     const name = templateName.trim();
     if (!name) return;
-    const body = htmlToText(formData.body);
+    const body = bodyText;
     try {
       if (onAddTemplate) await onAddTemplate({ name, body });
       else addEmailTemplate(name, body);
@@ -664,14 +668,14 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     else useMailStore.getState().requestSettingsTab('billing');
   };
 
-
   const hasUserContent = initialSnapshot.current
     ? (formData.to !== initialSnapshot.current.to ||
        formData.subject !== initialSnapshot.current.subject ||
-       htmlToText(formData.body).trim() !== htmlToText(initialSnapshot.current.body).trim() ||
+       bodyText.trim() !== htmlToText(initialSnapshot.current.body).trim() ||
+       pictureCount(formData.body) !== pictureCount(initialSnapshot.current.body) ||
        attachments.some(a => !a.isFromOriginal))
     : (formData.to.trim() !== '' || formData.subject.trim() !== '' ||
-       htmlToText(formData.body).trim() !== '' || attachments.length > 0);
+       bodyText.trim() !== '' || pictureCount(formData.body) > 0 || attachments.length > 0);
 
   // Exact persisted content, including ordered attachment bytes or native
   // source descriptors. UI layout and visual dirty state are separate.
@@ -680,22 +684,18 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     displayName: selectedAccount ? senderNameFor(selectedAccount, composeFrom) : '',
     payload: {
       to: formData.to, cc: formData.cc, bcc: formData.bcc, subject: formData.subject,
-      html: replyWireHtml(formData.body, quotedHtml, isForward),
-      text: quotedHtml ? htmlToText(formData.body) + '\n\n-------- Original Message --------\n' + htmlToText(quotedHtml) : htmlToText(formData.body),
+      html: replyWireHtml(formData.body, shortQuote, isForward),
+      text: quotedHtml ? bodyText + '\n\n-------- Original Message --------\n' + quotedText : bodyText,
       inReplyTo: formData.inReplyTo, references: formData.references,
-      attachments: attachments.map(att => ({ filename: att.filename, contentType: att.contentType,
-        ...(import.meta.env.ARIA_PHONE && att.handle ? { handle: att.handle, size: att.size } : {}),
-        ...(att.content != null ? { content: att.content } : {}), encoding: att.encoding || 'base64',
-        ...(att.cid != null ? { cid: att.cid } : {}),
-        ...((att.source || att._source) ? { source: { ...(att.source || att._source) } } : {}),
-      })),
-    }, snippet: htmlToText(formData.body),
+      attachments: wireAttachments,
+    }, snippet: bodyText,
     ...((initialData?._draftContent?.previousIdentity || (!initialData?._draftId && initialData?._draftUid && initialData?._draftMailbox)) ? {
       previousIdentity: initialData._draftContent?.previousIdentity || { accountId: initialData._draftAccountId || initialData._accountId,
         mailbox: initialData._draftMailbox, uid: initialData._draftUid },
     } : {}),
   };
-  const draftSignature = JSON.stringify(draftContent);
+  // Built on every key press: never from the attachments' bytes themselves.
+  const draftSignature = contentSignature(draftContent);
   const maySaveDraft = hasUserContent || Boolean(draftUidRef.current) || issuedDraftRef.current.revision > 0;
   // A native reopen already has accepted bytes. Establish its local complete
   // baseline after initialization without rewriting parsed MIME at the same
@@ -712,8 +712,8 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     if (!draftIdRef.current) draftIdRef.current = newDraftId();
     const issued = issuedDraftRef.current;
     if (issued.signature !== draftSignature && (issued.content || initialNativeContentRef.current !== draftSignature)) {
-      // JSON cloning pins bytes, account and descriptors before any await.
-      const content = JSON.parse(draftSignature);
+      // Cloning pins content, account and descriptors before any await.
+      const content = cloneData(draftContent);
       const unchangedRecovery = recoveryUiBaselineRef.current === draftSignature;
       if (unchangedRecovery && recoveredKnownRef.current) {
         for (const field of ['html', 'text']) if (recoveredKnownRef.current[field] !== undefined) content.payload[field] = recoveredKnownRef.current[field];
@@ -796,9 +796,9 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     formData.to || formData.cc || formData.bcc || formData.subject || formData.body || attachments.length ||
     selectedAccountId !== initialIdentity.accountId || pickedFrom !== initialIdentity.address
   );
-  const sessionSignature = JSON.stringify([
+  const sessionSignature = contentSignature([
     formData.to, formData.cc, formData.bcc, formData.subject, formData.body, preparationReady,
-    attachments, quotedHtml, contextHtml, showContext, contextSplit, originalDarkOverride, selectedAccountId, pickedFrom, sendPlan, composeSize, scheduleDraft, remindDays,
+    wireAttachments, shortQuote, shortContext, showContext, contextSplit, originalDarkOverride, selectedAccountId, pickedFrom, sendPlan, composeSize, scheduleDraft, remindDays,
   ]);
 
   // Keep the UI session current independently of the vault draft write. App
@@ -869,10 +869,10 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     if (kept) onLeave();
     else setDraftSaveError(t('compose.draftContentNotAccepted'));
   };
-  // Its bubble's X: the question is asked here, over the words it is about.
+  // Its bubble's X: asked here, over its words. Pressed while the window still slid away, `leaving` ends and nothing mounts.
   const [filled, setFilled] = useState(false);
   useEffect(() => { setFilled(true); }, []);
-  useEffect(() => { if (filled && closeAsked) requestClose(); }, [filled]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (filled && closeAsked && !leaving) requestClose(); }, [filled, leaving]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Modal-level Escape: mirror the backdrop click — minimize to a draft
   // bubble if there's user content, close otherwise. If the discard dialog
@@ -1286,7 +1286,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               // thread text), which can differ once From is switched.
               accountIds={[...new Set([selectedAccountId, actionReplyTo ? (actionReplyTo._accountId || readingAccountId) : null].filter(Boolean))]}
               getThreadText={() => htmlToText(contextHtml || quotedHtml || '')}
-              getDraftText={() => htmlToText(formData.body)}
+              getDraftText={() => bodyText}
               onResult={(_actionId, text) => {
                 // Through the editor's own chain, not the `content` prop —
                 // RichTextEditor's external-sync effect applies that with
@@ -1341,7 +1341,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               </div>
             )}
             <RichTextEditor
-              autoGrow
+              autoGrow namedPictures
               content={formData.body}
               editorRef={editorRef}
               onFiles={addFiles}

@@ -160,3 +160,49 @@ it('searches the closest words when nothing matches, and saves those as the view
   await run('tailesyn', 'server');
   expect(asked).toHaveLength(1);
 });
+
+it('asks the server for the words and every filter in one search', async () => {
+  const { mail, prefs } = fixture();
+  const rpc = vi.fn(async (method, args) => {
+    if (method === 'mobile.premium.status') return { premium: true };
+    const row = (uid, fromAddress) => ({ accountId: args.accountId, folder: args.folder, uid, fromAddress, subject: 'Offer', dateMs: Date.now() });
+    return { rows: [row(1, 'tom@x.test'), row(3, 'bob@x.test'), row(2, 'ann@x.test')] };
+  });
+  const run = (query, filters) => searchPhone({
+    rpc, prefs, mail: { ...mail, unifiedInbox: false }, query, filters: { location: 'server', ...filters }, active: () => true,
+  });
+  const asked = () => rpc.mock.calls.filter(([m]) => m === 'mobile.search.server').map(([, a]) => a);
+  const result = await run('invoice subject:offer -old', { sender: 'tom || ann' });
+  expect(asked()).toHaveLength(1);
+  expect(asked()[0]).toMatchObject({ query: 'invoice', subject: 'offer', sender: 'tom || ann', exclude: ['old'] });
+  expect(result.rows.map((row) => row.uid).sort()).toEqual([1, 2]);
+  // A filter alone is a search too, but not one the server has no key for.
+  rpc.mockClear();
+  await run('', { starred: true });
+  expect(asked()).toHaveLength(1);
+  expect((await run('', { hasAttachments: true })).error).toBe('mobile.search.serverWords');
+  expect(asked()).toHaveLength(1);
+});
+
+it('asks the server for the closest words too: the phone holds only recent mail', async () => {
+  const f = fixture();
+  const rpc = vi.fn(async (method, args) => {
+    if (method === 'mobile.search.close') return { closeMatch: { query: 'registru && centras', sender: null, label: 'registru centras' } };
+    if (method === 'mobile.search.server' && args.query === 'registru && centras') return f.rpc(method, args);
+    if (method.startsWith('mobile.search.')) return { rows: [] };
+    return f.rpc(method, args);
+  });
+  const result = await searchPhone({ mail: f.mail, prefs: f.prefs, query: 'registru centras', filters: { location: 'all' }, active: () => true, rpc });
+  expect(result.rows).toHaveLength(6);
+  expect(result.closeMatch.query).toBe('registru && centras');
+});
+
+it('reads the phone before any server and hands over each folder as it comes', async () => {
+  const f = fixture(false);
+  const seen = [];
+  await searchPhone({ mail: f.mail, prefs: f.prefs, query: 'travel', filters: { location: 'all' }, active: () => true, rpc: f.rpc,
+    onRows: (rows) => seen.push(rows.length) });
+  const lanes = f.rpc.mock.calls.map(([m]) => m).filter((m) => /search\.(local|server)/.test(m));
+  expect(lanes).toEqual([...Array(6).fill('mobile.search.local'), ...Array(6).fill('mobile.search.server')]);
+  expect(seen.slice(0, 6)).toEqual([1, 2, 3, 4, 5, 6]);
+});

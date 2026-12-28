@@ -105,6 +105,25 @@ fn original_graph_permit(state: &DaemonState, original: &crate::sync_observation
         .map_err(|_| "errors.keychainBusy".to_owned())
 }
 
+/// The uids `mailbox` files `entries` (Graph id, Message-ID) under. `stamp` is
+/// the account as captured before the listing was asked for.
+pub(crate) async fn graph_allocate(state: &Arc<DaemonState>, stamp: crate::account_lifecycle::AccountStamp, account_id: &str,
+    mailbox: &str, entries: Vec<(String, Option<String>)>) -> Result<Vec<u32>, String> {
+    let (state, account_id, mailbox) = (Arc::clone(state), account_id.to_owned(), mailbox.to_owned());
+    blocking(move || {
+        #[cfg(test)] cache_route_pause(&state.app_dir, "graph_allocate_uids");
+        let _permit = state.account_lifecycle.try_commit(std::slice::from_ref(&stamp)).map_err(|_| "errors.keychainBusy".to_owned())?;
+        with_vault_write(&state, |root| {
+            // Graph-only: the app's Outlook listing RPC; the frontend treats JMAP as IMAP.
+            let ledger = root
+                .join("email_cache")
+                .join(header_cache::cache_base_name(&account_id, &mailbox))
+                .join(graph_ledger::LEDGER_FILE);
+            graph_ledger::allocate_in(&ledger, root, &account_id, &mailbox, &entries)
+        })
+    }).await?
+}
+
 /// Internal Graph refresh allocation. A public route would capture a new
 /// account epoch after the network wait, so it cannot own this write.
 pub(crate) async fn graph_allocate_with_original(state: &Arc<DaemonState>, original: &crate::sync_observation::Origin,
@@ -630,26 +649,11 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let stamp = state.account_lifecycle.capture(&account_id);
             let mailbox = req!(str_arg(&id, params, "mailbox"));
             let entries = req!(vec_arg::<(String, Option<String>)>(&id, params, "entries"));
-            let state = Arc::clone(state);
-            done(
-                id,
-                blocking(move || -> Result<Value, String> {
-                    #[cfg(test)] cache_route_pause(&state.app_dir, "graph_allocate_uids");
-                    let stamp = stamp.map_err(|_| "errors.keychainBusy".to_owned())?;
-                    let _permit = state.account_lifecycle.try_commit(std::slice::from_ref(&stamp)).map_err(|_| "errors.keychainBusy".to_owned())?;
-                    let uids = with_vault_write(&state, |root| {
-                        // Graph-only: the app's Outlook listing RPC; the frontend treats JMAP as IMAP.
-                        let ledger = root
-                            .join("email_cache")
-                            .join(header_cache::cache_base_name(&account_id, &mailbox))
-                            .join(graph_ledger::LEDGER_FILE);
-                        graph_ledger::allocate_in(&ledger, root, &account_id, &mailbox, &entries)
-                    })?;
-                    serde_json::to_value(uids).map_err(|e| e.to_string())
-                })
-                .await
-                .and_then(|r| r),
-            )
+            let uids = match stamp {
+                Ok(stamp) => graph_allocate(state, stamp, &account_id, &mailbox, entries).await,
+                Err(_) => Err("errors.keychainBusy".to_owned()),
+            };
+            done(id, uids.and_then(|uids| serde_json::to_value(uids).map_err(|e| e.to_string())))
         }
         "load_graph_id_map" => {
             let account_id = req!(str_arg(&id, params, "accountId"));

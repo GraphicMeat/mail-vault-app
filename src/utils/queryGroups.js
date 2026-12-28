@@ -29,6 +29,18 @@ export function parseSenders(text) {
   return [name ? [name] : []];
 }
 
+/// The names a sender filter looks for, any of them: `tom || Smith, John`.
+export const splitSenders = text => (text || '').split('||').map(name => name.trim()).filter(Boolean);
+export const joinSenders = names => names.join(' || ');
+
+/// Whether `sender` (its name and address) passes the filter `text`, as the
+/// index reads it: one of the names, and every part of a name joined by `&&`.
+export function senderMatches(text, sender) {
+  const names = splitSenders(text);
+  const held = String(sender ?? '').toLocaleLowerCase();
+  return !names.length || names.some(name => name.split('&&').every(part => held.includes(part.trim().toLocaleLowerCase())));
+}
+
 export const serializeGroups = groups => groups.filter(group => group.length)
   .map(group => group.join(' && ')).join(' || ');
 

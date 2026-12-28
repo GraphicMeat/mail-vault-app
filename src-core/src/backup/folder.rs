@@ -957,12 +957,17 @@ async fn store(ctx: &BackupRunContext, shared: &Shared, mailbox: &str, want: &Wa
         .map_err(|e| format!("reading UID {uid} panicked: {e}"))?;
         // Never in the backup folder yet: the pre-sync brought what was there
         // into the vault.
+        let copied = mirror.is_some() || ctx.mirror_root.is_none();
         let to = StoreTo { mirror, replace: want.damaged, ..Default::default() };
-        store_fetched(&ctx.archive_ctx, &ctx.account_id, mailbox, uid, raw, flags, entry, to, &shared.pace, None).await
+        store_fetched(&ctx.archive_ctx, &ctx.account_id, mailbox, uid, raw, flags, entry, to, &shared.pace, None).await.map(|entry| (entry, copied))
     }
     .await;
     match stored {
-        Ok(entry) => {
+        Ok((mut entry, copied)) => {
+            let why = entry.as_object_mut().and_then(|e| e.remove("_external_copy_error"));
+            if entry["_external_copy_failed"] == true || !copied {
+                ctx.not_copied(mailbox, uid, why.as_ref().and_then(|w| w.as_str()).unwrap_or(DRIVE_STUCK));
+            }
             if want.gm != 0 {
                 lock(&shared.gmail).saved.insert(want.gm, (mailbox.into(), uid, true));
             }

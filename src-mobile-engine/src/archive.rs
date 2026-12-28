@@ -998,7 +998,7 @@ impl Backend for Kept {
     fn flags(&mut self, _: &FolderRow, _: &[u32]) -> Result<Vec<(u32, Flags)>, Fail> {
         no()
     }
-    fn search(&mut self, _: &FolderRow, _: &str, _: usize) -> Result<Vec<Header>, Fail> {
+    fn search(&mut self, _: &FolderRow, _: &mailvault_core::imap::ServerSearch<'_>, _: usize) -> Result<Vec<Header>, Fail> {
         no()
     }
     fn apply(&mut self, _: &FolderRow, _: Kind, _: &[u32], _: Option<&str>, _: Option<&DeletePlan>, _: BeforeWire<'_>) -> Result<ApplyOutcome, Fail> {

@@ -131,6 +131,16 @@ describe('attachment reminder at send', () => {
     expect(queueSend).not.toHaveBeenCalled();
   });
 
+  it('hands a big picture in the text over whole, counted in the size', async () => {
+    const body = `<p>Look</p><img src="data:image/png;base64,${'A'.repeat(100 * 1024)}" alt="p.png">`;
+    open(body);
+    await waitFor(() => expect(screen.getByTestId('editor-stub').value).toContain('mv-picture:'));
+    fireEvent.click(screen.getByTestId('compose-send'));
+    await waitFor(() => expect(queueSend).toHaveBeenCalledTimes(1));
+    expect(checkCompose.mock.calls[0][0]).toMatchObject({ attachmentCount: 1, attachmentBytes: 75 * 1024 });
+    expect(queueSend.mock.calls[0][0].initialData.body).toBe(body);
+  });
+
   it('Send anyway sends', async () => {
     const { onClose } = open('<p>The report is attached.</p>');
     fireEvent.click(await screen.findByTestId('compose-send'));

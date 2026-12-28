@@ -1,3 +1,4 @@
+import { senderMatches } from '../../utils/queryGroups.js';
 // The app already parsed operators and resolved folder scope. Search the
 // fictional mailbox snapshot synchronously and publish one terminal frame.
 export function searchDemoMail(messages, request) {
@@ -23,7 +24,7 @@ export function searchDemoMail(messages, request) {
     const recipients = to.map(person => [person.name, person.address].join(' ')).join(' ');
     const body = [sender, recipients, subject, text].join(' ');
     const time = Date.parse(date) / 1000;
-    if (!contains(sender,request.sender) || !contains(recipients,request.to) ||
+    if (!senderMatches(request.sender,sender) || !contains(recipients,request.to) ||
         !contains(subject,request.subject) || !contains(body,request.query) ||
         request.exclude?.some(word => contains(body,word)) ||
         (request.unread && flags.includes('\\Seen')) ||

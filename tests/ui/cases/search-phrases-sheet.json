@@ -1,0 +1,142 @@
+{
+  "title": "Open the phrases that do not fit the line and remove one",
+  "covers": {
+    "src/ui/mail/ChipLine.jsx": "5-823eae81960277a51e3c"
+  },
+  "desktop": {
+    "route": "panel=search",
+    "steps": [
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "invoice"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "from:somebody.with.a.long.name@northstar.example"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "from:another.person.entirely@smokehouse.example"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "quarterly planning notes"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "travel plans for the summer"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": ".desk-selected-terms .chip-line-more",
+        "action": "click"
+      },
+      {
+        "selector": ".chip-line-list button >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".chip-line-list li >> nth=0",
+      "state": "text",
+      "value": "from:somebody.with.a.long.name@northstar.example"
+    }
+  },
+  "mobile": {
+    "route": "panel=search",
+    "steps": [
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "invoice"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "from:somebody.with.a.long.name@northstar.example"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "from:another.person.entirely@smokehouse.example"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "quarterly planning notes"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "travel plans for the summer"
+      },
+      {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "press",
+        "value": "Enter"
+      },
+      {
+        "selector": ".desk-selected-terms .chip-line-more",
+        "action": "click"
+      },
+      {
+        "selector": ".chip-line-list button >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".chip-line-list li >> nth=0",
+      "state": "text",
+      "value": "from:somebody.with.a.long.name@northstar.example"
+    }
+  }
+}

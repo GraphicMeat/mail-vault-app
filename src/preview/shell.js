@@ -86,7 +86,7 @@ export const SHELL_DESKTOP_ONLY=[
   // abd.*), cleanup rules (a desktop-notice page), the App Store build's backup purchase, the
   // GitHub star unlock, the spell checker's OS dictionary.
   /^abd_/,/^cleanup_run_now$/,/^iap_/,/^github_/,/^spellcheck_status$/,
-  // Billing reads its client id from the web fallback; the phone's billing is mobile.premium.*.
+  // The phone's engine is the billing client (preview/billing.js, mobile.premium.*).
   /^get_client_info$/,
   // Help's anonymous log is the desktop's; the phone's log is Settings > Logs (read_logs).
   /^read_anonymous_logs$/,

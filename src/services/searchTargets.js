@@ -37,7 +37,11 @@ function selectableExplicitPath(mailboxes, folder) {
 
 export function resolveServerScope(_account, tree, mail, folder) {
   const scope = folder || 'current';
-  if (scope === 'all') return serverSearchTargets(tree);
+  if (scope === 'all') {
+    const all = serverSearchTargets(tree);
+    // An account whose folders are not listed yet still has an inbox.
+    return all.length ? all : ['INBOX'];
+  }
 
   if (String(scope).startsWith(SUBTREE_PREFIX)) {
     const root = resolveMailbox(tree, String(scope).slice(SUBTREE_PREFIX.length));
@@ -85,7 +89,6 @@ export async function buildSearchTargets(mail, settings, searchFilters) {
     const tree = await mailboxTreeFor(account.id, mail);
     const serverMailboxes = resolveServerScope(account, tree, mail, folder);
     const canSearchServer = searchFilters?.location !== 'local'
-      && account.oauth2Transport !== 'graph'
       && hasValidCredentials(account);
     return {
       accountId: account.id,

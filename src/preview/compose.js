@@ -4,6 +4,7 @@ import {zonedTimeToEpoch} from '../utils/scheduledTime';
 import {replyWireHtml,splitWireHtml} from '../utils/quoteWire';
 import {flushSafeStorage} from './storage';
 import {t} from '../i18n';
+import {dropPictureFiles,keepPictureFile,pictureFile,pictureName,restorePictures,shortenPictures} from '../utils/heavyData';
 import {RING_FILL_MS} from '../components/ui/ProgressRing';
 import {useMailStore} from '../stores/mailStore';
 import {useSettingsStore} from '../stores/settingsStore';
@@ -67,8 +68,7 @@ export async function prepareMessage({replyTo,mode,accountId},{isCurrent=()=>tru
   // A reply can go without the quote; a forward without the original's text would say nothing.
   if(original.quotePending&&mode==='forward')throw new Error('compose.preparationUnavailable');
   const html=original.quotePending?'':original.quote||'';
-  const quotedHtml=html&&mode!=='forward'?`<blockquote>${html}</blockquote>`:html;
-  return {...original,accountId,bodyAvailable:!original.quotePending,quotedHtml,contextHtml:html,bcc:'',
+  return {...original,accountId,bodyAvailable:!original.quotePending,quotedHtml:html,contextHtml:html,bcc:'',
     to:original.to||'',cc:original.cc||'',inReplyTo:original.inReplyTo||'',references:original.references||''};
 }
 
@@ -128,23 +128,76 @@ export async function checkCompose(input,{isCurrent=()=>true}={}){
   return {kind:'ready',route:{delay:null}};
 }
 
-// ponytail: a quote with pictures in it can be megabytes, written again on each autosave. Past this
-// the draft keeps its text alone.
-const MAX_HTML=1_000_000;
-/** `html`: the body and quote as Compose has them, so a draft or a scheduled message reopens with its
- *  formatting and its quote. What goes out is `text`. */
+// ── Pictures in the text ──
+// Each is a file of the engine's, shown by its Content-ID, so a draft and a waiting message hold
+// its handle and never its bytes.
+const PICTURE_ID='@mailvault.inline';
+const PICTURE=/(<img\b[^>]*?\ssrc=")(mv-picture:[0-9a-z-]+|data:image\/[\w.+-]+;base64,[A-Za-z0-9+/]+=*)("[^>]*>)/g;
+const EXTENSION={jpeg:'jpg','svg+xml':'svg'};
+async function addPicture(src,tag){
+  const known=pictureFile(src);
+  if(known)return known;
+  const uri=restorePictures(`"${src}"`).slice(1,-1);
+  const [,mime,content]=/^data:([^;,]+);base64,(.+)$/s.exec(uri)||[];
+  if(!content)return null;
+  const alt=new DOMParser().parseFromString(tag,'text/html').querySelector('img')?.alt||'';
+  const type=mime.split('/')[1];
+  const file=await daemonCall('mobile.compose.addPicture',{name:/\.[^.]+$/.test(alt)?alt:`picture.${EXTENSION[type]||type}`,mime,content});
+  const entry={handle:file.handle,name:file.name,size:file.size,mime:file.mime,cid:crypto.randomUUID()+PICTURE_ID};
+  keepPictureFile(src,entry);
+  return entry;
+}
+/** `html` with its pictures by Content-ID, and their files. */
+async function withPictureFiles(html){
+  const short=shortenPictures(html||'');
+  const files=new Map();
+  for(const [tag,,src] of short.matchAll(PICTURE)){
+    const file=files.get(src)||await addPicture(src,tag);
+    if(file)files.set(src,file);
+  }
+  return {html:short.replace(PICTURE,(tag,before,src,after)=>files.has(src)?`${before}cid:${files.get(src).cid}${after}`:tag),files:[...files.values()]};
+}
+/** A picture file as the `data:` URI the editor shows. */
+export async function readPicture({handle,mime}){
+  return `data:${mime};base64,${(await daemonCall('mobile.compose.picture',{handle})).content}`;
+}
+/** The engine's message with the pictures of its text back in the text. */
+async function withPicturesShown(d){
+  let html=d.html||'';
+  const files=[];
+  for(const file of d.attachments||[]){
+    if(!file.cid?.endsWith(PICTURE_ID)){files.push(file);continue}
+    const uri=await readPicture(file).catch(()=>null);
+    // Gone from the phone: its place in the text keeps its name, and Send says which it is.
+    if(!uri)continue;
+    keepPictureFile(pictureName(uri),file);
+    html=html.replaceAll(`cid:${file.cid}`,()=>uri);
+  }
+  return {...d,html,attachments:files};
+}
+// Of the text alone: a quoted original may show pictures only its own message holds.
+function lostPicture(html,files){
+  const images=[...new DOMParser().parseFromString(splitWireHtml(html).body,'text/html').querySelectorAll(`img[src^="mv-picture:"],img[src^="cid:"][src$="${PICTURE_ID}"]`)];
+  return images.find(img=>!files.some(file=>`cid:${file.cid}`===img.getAttribute('src')));
+}
+
+/** `html`: the body and quote as Compose has them: the formatted part of what goes out, and what a
+ *  draft or a scheduled message reopens with. */
 export function fields(snapshot,text,html=''){
   return {to:snapshot.to||'',cc:snapshot.cc||'',bcc:snapshot.bcc||'',subject:snapshot.subject||'',
-    text,html:html&&html.length<=MAX_HTML?html:undefined,inReplyTo:snapshot.inReplyTo||'',references:snapshot.references||'',
+    text,html:html||undefined,inReplyTo:snapshot.inReplyTo||'',references:snapshot.references||'',
     attachments:(snapshot.attachments||[]).map(a=>{
       if(!a.handle)throw new Error('mobile.compose.error.reattach');
-      return {handle:a.handle,name:a.filename||a.name,size:a.size,mime:a.contentType||a.mime};
+      return {handle:a.handle,name:a.filename||a.name,size:a.size,mime:a.contentType||a.mime,...(a.cid&&{cid:a.cid})};
     })};
 }
+const withPictures=(message,files)=>({...message,attachments:[...message.attachments,...files]});
 export async function submit(snapshot,account){
-  if(/<img\b/i.test(snapshot.body||''))throw new Error('mobile.compose.error.inlinePictures');
-  const {htmlToText}=await import('../utils/editorHtml');
-  const text=htmlToText(snapshot.body||'')+(snapshot._quotedHtml?'\n\n'+htmlToText(snapshot._quotedHtml):'');
+  const {htmlToText,inlineComposeSpacing}=await import('../utils/editorHtml');
+  // A draft an older version saved holds the quote inside its blockquote.
+  const quoted=snapshot._forward?snapshot._quotedHtml:(snapshot._quotedHtml||'').replace(/^<blockquote>([^]*)<\/blockquote>$/,'$1');
+  const text=htmlToText(snapshot.body||'')+(quoted?'\n\n'+htmlToText(snapshot._forward?quoted:`<blockquote>${quoted}</blockquote>`):'');
+  const wire=replyWireHtml(inlineComposeSpacing(shortenPictures(snapshot.body||'')),quoted,snapshot._forward);
   // The snapshot always holds the picker's draft; only an armed plan makes it a time to send at.
   const draft=snapshot._sendPlan?snapshot._scheduleDraft:null;
   // Settings > Behavior > Send Delay: the engine's outbox holds the message that long, so it goes
@@ -153,10 +206,21 @@ export async function submit(snapshot,account){
   const sendAtMs=draft?(draft.minutes?Date.now()+draft.minutes*60000:zonedTimeToEpoch(draft.localTime,draft.tz))
     :delay?Date.now()+delay*1000:undefined;
   if(draft&&!(sendAtMs>Date.now()))throw new Error('scheduled.picker.pastTime');
-  const message={accountId:account.id,from:snapshot._fromAddress||account.email,
-    ...fields(await withFiles(snapshot,snapshot._draftId,{required:true}),text,replyWireHtml(snapshot.body||'',snapshot._quotedHtml,snapshot._forward))};
-  const result=await daemonCall('mobile.compose.send',{...message,sendAtMs,remindAfterDays:snapshot._remindDays||undefined,
-    draftId:engineId(snapshot._draftId),replaces:snapshot._editScheduledId||undefined});
+  const attached=await withFiles(snapshot,snapshot._draftId,{required:true});
+  let message;
+  const send=async()=>{
+    const {html,files}=await withPictureFiles(wire);
+    const lost=lostPicture(html,files);
+    if(lost)throw new Error(t('errors.composeAttachmentUnavailable',{filename:lost.alt}));
+    message={accountId:account.id,from:snapshot._fromAddress||account.email,...withPictures(fields(attached,text,html),files)};
+    return daemonCall('mobile.compose.send',{...message,sendAtMs,remindAfterDays:snapshot._remindDays||undefined,
+      draftId:engineId(snapshot._draftId),replaces:snapshot._editScheduledId||undefined});
+  };
+  const result=await send().catch(error=>{
+    // A picture's file went with a draft that no longer had it: kept again, once.
+    if(error?.code!=='ATTACHMENT_MISSING'||!dropPictureFiles(message.attachments.filter(a=>a.cid?.endsWith(PICTURE_ID)).map(a=>a.handle)))throw error;
+    return send();
+  });
   ids.delete(snapshot._draftId);
   // The Undo offer ends when the message is due, however long handing it over took.
   if(delay)useMailStore.getState().holdSend({composeState:{initialData:snapshot},delay:Math.max(0,(sendAtMs-Date.now())/1000),
@@ -180,10 +244,13 @@ const ids=new Map();
 // The phone's Drafts folder and its outbox are read again (workspace.js).
 const composeChanged=()=>window.dispatchEvent(new Event('aria-phone-compose'));
 // The engine's id for a compose's draft: one reopened from Drafts has it already.
-const engineId=id=>ids.get(id)??(String(id).startsWith('drf_')?id:undefined);
+// One Compose named itself is the same draft after a restart, when `ids` is empty.
+const engineId=id=>ids.get(id)??(String(id).startsWith('drf_')?id
+  :/^[0-9a-f-]{36}$/.test(id)?`drf_${id.replaceAll('-','').slice(0,16)}`:undefined);
 const escapeHtml=text=>text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 /** The engine's message fields as Compose opens them. */
-export function composeData(d){
+export async function composeData(message){
+  const d=await withPicturesShown(message);
   const {body,quotedHtml,forward}=splitWireHtml(d.html||'');
   return {to:d.to,cc:d.cc,bcc:d.bcc,subject:d.subject,body:body||escapeHtml(d.text||'').replace(/\r?\n/g,'<br>'),
     ...(quotedHtml&&{_quotedHtml:quotedHtml,_contextHtml:quotedHtml,_forward:forward,...(forward&&{_showContext:true})}),
@@ -195,7 +262,7 @@ export function composeData(d){
  *  stays scheduled as it is until the edit is sent or scheduled in its place (`replaces`). */
 export async function scheduledData({id,accountId,localTime,tz}){
   const d=await daemonCall('mobile.outbox.get',{id});
-  const data=composeData(d);
+  const data=await composeData(d);
   return {...data,attachments:data.attachments.map(a=>({...a,isFromOriginal:true})),
     _baseline:{to:data.to,subject:data.subject,body:data.body},_remindDays:d.remindAfterDays||0,
     _scheduleDraft:{localTime,tz},_editScheduledId:id,_editScheduledRow:{accountId,localTime,tz}};
@@ -206,11 +273,18 @@ export async function draftData(id){
   // The compose it was written in, when that is still open: it comes forward.
   const draftId=[...ids].find(([,saved])=>saved===id)?.[0]??id;
   const revision=d.updatedMs||1;
-  return {...composeData(d),_draftId:draftId,_draftAccountId:d.accountId,
+  return {...await composeData(d),_draftId:draftId,_draftAccountId:d.accountId,
     _draftRevision:revision,_draftAcceptedRevision:revision};
 }
 export async function saveDraft({draftId,revision,accountId,fromAddress,snapshot}){
-  const result=await daemonCall('mobile.drafts.save',{id:engineId(draftId),accountId,from:fromAddress,...fields(await withFiles(snapshot,draftId,{required:false}),snapshot.text,snapshot.html)});
+  const attached=await withFiles(snapshot,draftId,{required:false});
+  const save=async()=>{
+    const {html,files}=await withPictureFiles(snapshot.html);
+    return daemonCall('mobile.drafts.save',{id:engineId(draftId),accountId,from:fromAddress,...withPictures(fields(attached,snapshot.text,html),files)});
+  };
+  let result=await save();
+  // A picture taken out and put back: its file went with the draft that did not have it.
+  if(result.missing?.length&&dropPictureFiles(result.missing))result=await save();
   ids.set(draftId,result.id);
   composeChanged();
   return {draftId,revision,disposition:'saved',accountId};

@@ -40,6 +40,14 @@ describe('resolveGraphMessageId for a folder this session never opened', () => {
     expect(await resolveGraphMessageId(ACCT, 'Sent', '7', { account })).toBe('AAA-graph-id');
   });
 
+  it('finds a message the daemon numbered after this session read the ledger', async () => {
+    h.disk.set(`${ACCT}:Sent`, { 7: 'AAA-graph-id' });
+    await resolveGraphMessageId(ACCT, 'Sent', 7, { account });
+    h.disk.set(`${ACCT}:Sent`, { 7: 'AAA-graph-id', 9: 'found-by-search' });
+    expect(await resolveGraphMessageId(ACCT, 'Sent', 9, { account })).toBe('found-by-search');
+    expect(h.relists).toBe(0);
+  });
+
   it('still answers null for a uid the ledger never held', async () => {
     h.disk.set(`${ACCT}:Sent`, { 7: 'AAA-graph-id' });
     expect(await resolveGraphMessageId(ACCT, 'Sent', 8, { account })).toBeNull();

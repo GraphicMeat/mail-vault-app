@@ -274,6 +274,7 @@ export function SearchTagInput({
     inputTestId, placeholder, onDraftChange, onFocus, autoFocus, header, options, pick, menuOpen,
     matchingRecent, recentFolded, onClearRecent, onToggleRecent, onRemoveRecent,
   }} onSubmit={() => draft.trim() ? commitDraft() : onSubmit()}
+    clear={() => onEditTags([])}
     remove={i => { onEditTags(removeTag(tags, i)); focusInput(); }} />;
 
   return (

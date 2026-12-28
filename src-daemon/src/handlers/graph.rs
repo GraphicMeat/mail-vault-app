@@ -456,6 +456,62 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
     })
 }
 
+/// One account's folders, listed once for all the folders a search reads.
+pub(crate) type SearchFolders = tokio::sync::OnceCell<Vec<mailvault_core::graph::GraphMailFolder>>;
+
+/// The search screen's server lane for an Outlook account
+/// (`mail_search::run_server_lane`): the matching headers of `mailbox`, each
+/// with its Graph id, and how many messages the folder holds. A hit gets its
+/// uid from the folder's ledger, as a listed message does, so every action on
+/// a row works on it.
+pub(crate) async fn server_search(
+    state: &Arc<DaemonState>,
+    config: &mailvault_core::imap::ImapConfig,
+    account_id: &str,
+    mailbox: &str,
+    search: &mailvault_core::imap::ServerSearch<'_>,
+    folders: &SearchFolders,
+) -> Result<(Vec<(mailvault_core::imap::EmailHeader, String)>, u32, mailvault_core::imap::NativeHeaderIdentity), String> {
+    let stamp = state.account_lifecycle.capture(account_id).map_err(|_| "errors.keychainBusy".to_owned())?;
+    let token = config.access_token.as_deref().filter(|t| !t.is_empty()).ok_or("OAuth2 access token missing")?;
+    let client = GraphClient::new(token).for_account(&config.email);
+    let throttled = |e: &String| throttle_of(e);
+    let asked = async {
+        let folders = folders
+            .get_or_try_init(|| async {
+                let listed = retry_throttled(|| client.list_folders(), throttled).await?;
+                let settings = crate::refresh_worker::settings_now(state).await?;
+                if !crate::refresh_worker::graph_folders_adopted(&settings, account_id, &listed) {
+                    return Err("errors.syncGraphAdoptionRequired".to_owned());
+                }
+                Ok(listed)
+            })
+            .await?;
+        let folder = folders.iter().find(|f| f.storage_key == mailbox).ok_or_else(|| format!("No Outlook folder {mailbox}"))?;
+        let limit = mailvault_core::imap::SERVER_SEARCH_LIMIT;
+        let rows = retry_throttled(|| client.search_folder(&folder.id, search, limit), throttled).await?;
+        Ok::<_, String>((rows, u32::try_from(folder.total_item_count).unwrap_or(0)))
+    };
+    let (rows, exists) = asked.await.inspect_err(|e| {
+        if GraphClient::is_token_expired(e) {
+            state.tokens.rejected(account_id, token);
+        }
+    })?;
+    let entries = rows.iter().map(|r| (r.message.id.clone(), r.message.internet_message_id.clone())).collect();
+    let uids = crate::handlers::cache::graph_allocate(state, stamp, account_id, mailbox, entries).await?;
+    let headers = rows
+        .into_iter()
+        .zip(uids)
+        .map(|(row, uid)| {
+            let mut header = row.message.to_email_header(uid);
+            header.reply_to = row.reply_to.into_iter().next();
+            (header, row.message.id)
+        })
+        .collect();
+    let identity = mailvault_core::imap::NativeHeaderIdentity::new(config, account_id, mailbox, None);
+    Ok((headers, exists, identity))
+}
+
 /// How many Graph calls one batch (`graph_delete_messages`,
 /// `graph_move_emails`) keeps in flight.
 const BATCH_CONCURRENCY: usize = 4;
@@ -706,11 +762,10 @@ mod tests {
     }
 
     fn handle_conn(mut stream: TcpStream) {
-        let mut path = String::new();
-        if let Some(req) = read_request(&mut stream) {
-            path = req.path.clone();
-            SEEN.lock().unwrap_or_else(|e| e.into_inner()).push(req);
-        }
+        // A connection that asked for nothing takes no answer from the queue.
+        let Some(req) = read_request(&mut stream) else { return };
+        let path = req.path.clone();
+        SEEN.lock().unwrap_or_else(|e| e.into_inner()).push(req);
         let routed = ROUTED
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -875,6 +930,22 @@ mod tests {
         assert_eq!(folders.len(), 1);
         assert_eq!(folders[0]["id"], json!("fld-inbox"));
         assert_eq!(folders[0]["storageKey"], json!("INBOX"));
+    }
+
+    #[tokio::test]
+    async fn list_folders_brings_the_subfolders_and_fails_whole() {
+        let mut work = graph_folder_json("fld-work", "Work");
+        work["childFolderCount"] = json!(1);
+        let top = json!({"value": [graph_folder_json("fld-inbox", "Inbox"), work]}).to_string();
+        let batch = json!({"responses": [{"id": "inbox", "status": 200, "body": {"id": "fld-inbox"}}]}).to_string();
+        let children = json!({"value": [graph_folder_json("fld-sub", "Clients")]}).to_string();
+        {
+            let _g = mock_graph(vec![(200, top.clone()), (200, batch.clone()), (200, children)]);
+            let folders = call(&st(), "graph_list_folders", json!({"accessToken": "tok"})).await.result.expect("success");
+            assert_eq!((&folders[2]["storageKey"], &folders[2]["nested"]), (&json!("Work/Clients"), &json!(true)), "{folders}");
+        }
+        let _g = mock_graph(vec![(200, top), (200, batch), (403, "{}".to_string())]);
+        assert!(call(&st(), "graph_list_folders", json!({"accessToken": "tok"})).await.error.is_some(), "a folder left out would read as gone");
     }
 
     #[tokio::test]

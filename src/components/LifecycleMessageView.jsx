@@ -5,6 +5,7 @@ import { useSettingsStore } from '../stores/settingsStore';
 import { useLifecycleStore, lifecycleKeys } from '../stores/lifecycleStore';
 import { formatDateLong } from '../utils/dateFormat';
 import { Button } from './ui/Button';
+import { storeSells } from '../utils/buildFlags';
 import { PremiumOffer } from './PremiumOffer';
 import backupsArt from '../assets/lifecycle/backups.webp';
 import cleanupArt from '../assets/lifecycle/cleanup.webp';
@@ -117,12 +118,12 @@ function LifecycleNote({ onOpenBilling, onOpenSettings }) {
           <p data-testid="lifecycle-message-outro" className="mt-5 text-sm text-mail-text leading-relaxed">{t(keys.outroKey)}</p>
         )}
 
-        {keys.vision ? (
+        {keys.vision && !storeSells() ? (
           <PremiumOffer onChoose={(planId) => { useSettingsStore.getState().chooseBillingPlan(planId); onOpenBilling?.(); }} />
         ) : (
           <div className="mt-6">
             <Button variant="primary" size="md" onClick={onOpenBilling} data-testid="lifecycle-open-billing">
-              {t(keys.ctaKey)}
+              {t(keys.vision ? 'tips.seePremium' : keys.ctaKey)}
             </Button>
           </div>
         )}

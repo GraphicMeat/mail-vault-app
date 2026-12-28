@@ -327,13 +327,24 @@ fn handle_conn(
         }
 
         // A trailing {n} / {n+} means a literal follows.
-        let (line, literal) = read_literal(&line, &mut reader, &mut out)?;
+        let typed_ascii = line.is_ascii();
+        let (line, literal) = if commands::parse_command(&line).is_some_and(|c| c.name == "SEARCH") {
+            (read_search_literals(line, &mut reader, &mut out)?, Vec::new())
+        } else {
+            read_literal(&line, &mut reader, &mut out)?
+        };
 
         let Some(mut cmd) = commands::parse_command(&line) else {
             write_line(&mut out, b"* BAD Unparseable command")?;
             continue;
         };
         cmd.literal = literal;
+        // A quoted string is 7-bit (RFC 3501 §4.3, §9): Gmail refuses a SEARCH
+        // that puts UTF-8 in one instead of in a literal.
+        if cmd.name == "SEARCH" && !typed_ascii {
+            write_line(&mut out, format!("{} BAD Could not parse command", cmd.tag).as_bytes())?;
+            continue;
+        }
 
         let arm = {
             let mut pending = command_pause.lock().unwrap();
@@ -597,6 +608,24 @@ fn read_literal(
 
     let head = line[..open].trim_end().to_string();
     Ok((format!("{} {}", head, tail.trim()).trim_end().to_string(), buf))
+}
+
+/// A SEARCH whose values may each be a literal: every `{n}` is asked for and
+/// read, and stands in the returned line as a quoted string.
+fn read_search_literals(mut line: String, reader: &mut BufReader<TcpStream>, out: &mut TcpStream) -> std::io::Result<String> {
+    loop {
+        let Some(open) = line.rfind('{') else { return Ok(line) };
+        let Some(n) = line.strip_suffix('}').and_then(|l| l[open + 1..].parse::<usize>().ok()) else {
+            return Ok(line);
+        };
+        write_line(out, b"+ Ready for literal data")?;
+        let mut buf = vec![0u8; n];
+        reader.read_exact(&mut buf)?;
+        let mut tail = String::new();
+        reader.read_line(&mut tail)?;
+        let value = String::from_utf8_lossy(&buf).replace('\\', "\\\\").replace('"', "\\\"");
+        line = format!("{}\"{}\"{}", &line[..open], value, tail.trim_end_matches(['\r', '\n']));
+    }
 }
 
 /// What a `...With` trigger's needle is looked for in: the arguments, plus the

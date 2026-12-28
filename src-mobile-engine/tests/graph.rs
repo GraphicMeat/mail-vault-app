@@ -176,6 +176,15 @@ impl Fx {
         assert!(r["queued"].as_i64().is_some(), "{r}");
     }
 
+    /// The bin row goes just after the journal row.
+    fn wait_bin_empty(&self) {
+        let deadline = Instant::now() + WAIT;
+        while !self.rpc("mobile.deleted.list", json!({}))["rows"].as_array().unwrap().is_empty() {
+            assert!(Instant::now() < deadline, "the recovered email never left the bin");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     fn wait_pending_empty(&self) {
         let deadline = Instant::now() + WAIT;
         loop {
@@ -371,7 +380,7 @@ fn graph_deleted_bin_recovers_by_move_and_by_upload() {
     assert!(f.g.message(&decoy).is_some(), "the decoy is untouched");
     f.g.state.lock().unwrap().messages.retain(|m| m.id != decoy);
     assert!(f.g.messages_in("deleteditems").is_empty());
-    assert!(f.rpc("mobile.deleted.list", json!({}))["rows"].as_array().unwrap().is_empty());
+    f.wait_bin_empty();
 
     // For good, from Deleted Items: the MIME is kept first.
     f.sync(None);
@@ -437,7 +446,7 @@ fn a_graph_recover_whose_marks_fail_after_the_move_makes_no_second_copy() {
     assert_eq!(back.len(), 1, "one copy: {back:?}");
     assert_eq!(f.g.requests().iter().filter(|r| *r == "POST /me/messages").count(), 1, "one upload");
     assert!(f.g.messages_in("drafts").is_empty());
-    assert!(f.rpc("mobile.deleted.list", json!({}))["rows"].as_array().unwrap().is_empty());
+    f.wait_bin_empty();
 }
 
 /// A 404 on the move names the made copy or the folder: with the folder there the copy is kept
@@ -453,7 +462,7 @@ fn a_graph_move_not_found_with_the_folder_there_keeps_the_upload() {
     let back: Vec<_> = f.g.messages_in("deleteditems").into_iter().filter(|m| m.subject == "Foxtrot").collect();
     assert_eq!(back.len(), 1, "recovered: {back:?}");
     assert_eq!(f.g.count("permanentDelete"), deletes, "the copy was not taken back out");
-    assert!(f.rpc("mobile.deleted.list", json!({}))["rows"].as_array().unwrap().is_empty());
+    f.wait_bin_empty();
 }
 
 /// A kept message over Graph's MIME upload cap is refused before any upload with its own reason

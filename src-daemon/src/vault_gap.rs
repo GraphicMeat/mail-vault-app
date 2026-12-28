@@ -469,7 +469,7 @@ impl Tally {
             external_copy_failed_count: 0,
             stop_reason: None,
             limit_bytes: None,
-            resume_after_ms: None,
+            resume_after_ms: None, done_folders: completed_folders, open_folders: Vec::new(), coverage: None,
         }
     }
 }
@@ -581,7 +581,7 @@ impl Save {
                     total_emails: tally.saved + tally.errors, completed_emails: tally.saved, errors: tally.errors, active: true,
                     last_error: None, missing_in_folder: missing.len(), checked_in_folder: 0, to_check_in_folder: 0, cancelled: false, success: true, external_copy_ok: true,
                     external_copy_error: None, external_copy_failed_count: 0,
-                    stop_reason: None, limit_bytes: None, resume_after_ms: None,
+                    stop_reason: None, limit_bytes: None, resume_after_ms: None, done_folders: completed_folders, open_folders: Vec::new(), coverage: None,
                 });
                 self.folder(&mailbox, missing, &mut tally).await?;
             }

@@ -889,6 +889,7 @@ fn matches(e: &Email, msg: &Msg, f: &Value) -> Result<bool, MErr> {
             "maxSize" => e.size < v.as_u64().unwrap_or(u64::MAX),
             "hasKeyword" => e.keywords.contains(&s.to_ascii_lowercase()),
             "notKeyword" => !e.keywords.contains(&s.to_ascii_lowercase()),
+            "hasAttachment" => Some(msg.has_attachment) == v.as_bool(),
             "text" => ["From", "To", "Cc", "Bcc", "Subject"].iter().any(|h| msg.contains(h, s)) || ci_contains(&msg.body_text, s),
             "from" => msg.contains("From", s),
             "to" => msg.contains("To", s),

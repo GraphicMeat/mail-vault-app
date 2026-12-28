@@ -146,7 +146,7 @@ mod folder_move_plan {
         let s = Some("/");
         let mut parent = mb("Projects", s, vec![]);
         parent.flags.push("\\HasChildren".into());
-        let graph = vec![mb("INBOX", s, vec![]), parent, mb("Solo", s, vec![]), mb("Q1/Q2", s, vec![]), mb("Solo/Old", s, vec![])];
+        let graph = vec![mb("INBOX", s, vec![]), parent, mb("Solo", s, vec![]), mb("Q1/Q2", None, vec![]), mb("Solo/Old", None, vec![])];
         let to_imap = |root: &str| plan(&graph, root, &slash_tree(), &Target::TopLevel, false, Kind::Graph, Kind::Imap);
         assert_eq!(to_imap("Projects"), Err(PlanError::GraphSubfolders));
         assert_eq!(pairs(&to_imap("Solo").unwrap().items), [("Solo", "Solo")], "a sibling named Solo/Old is not its child");
@@ -155,6 +155,10 @@ mod folder_move_plan {
         assert_eq!(pairs(&p.items), [("Q1/Q2", "Q1/Q2")]);
         let to_graph = plan(&slash_tree(), "Clients", &graph, &Target::TopLevel, false, Kind::Imap, Kind::Graph);
         assert_eq!(to_graph, Err(PlanError::GraphSubfolders));
+        let nested = vec![mb("Work", s, vec![]), mb("Work/Clients", s, vec![]), mb("Other", s, vec![])];
+        let within = |root: &str, into: &str| plan(&nested, root, &nested, &Target::Into(into.into()), true, Kind::Graph, Kind::Graph);
+        assert_eq!(within("Work", "Other"), Err(PlanError::GraphSubfolders));
+        assert_eq!(pairs(&within("Work/Clients", "Other").unwrap().items), [("Work/Clients", "Other/Clients")]);
         let p = plan(&slash_tree(), "Clients2", &graph, &Target::TopLevel, false, Kind::Imap, Kind::Graph).unwrap();
         assert_eq!(pairs(&p.items), [("Clients2", "Clients2")]);
     }

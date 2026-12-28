@@ -42,7 +42,7 @@ describe('Backup buttons use the native queue and retained results',function(){
     await browser.execute(()=>{Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>false});window.dispatchEvent(new Event('offline'));});
     await wait(async()=>(await rpc('backup.schedule.status')).context?.paused===true,10000,'Offline observation did not reach native worker');
     assert.equal(await click(`[data-testid="backup-account-card"][data-account-id="${luke.id}"] [data-testid="backup-now-button"]`),true);
-    await wait(async()=>!(await card(luke.id)).disabled&&['success','degraded'].includes(await lastStatus(luke.id)),180000,'Manual button did not settle its native receipt');
+    await wait(async()=>(await card(luke.id))?.disabled===false&&['success','degraded'].includes(await lastStatus(luke.id)),180000,'Manual button did not settle its native receipt');
     assert.equal((await rpc('backup.schedule.status')).context.paused,true);
     const cur=join(root,luke.email,'INBOX','cur');assert.ok(existsSync(cur)&&readdirSync(cur).length>0,'No real mirrored messages');
     await browser.execute(()=>{Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>true});window.dispatchEvent(new Event('online'));});

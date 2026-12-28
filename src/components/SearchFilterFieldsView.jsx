@@ -1,38 +1,72 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Calendar, Paperclip, Star, User, X } from 'lucide-react';
 import { useT, useViewEnv } from './settings/views/viewContext';
+import { TypeaheadChipsView } from './settings/views/TypeaheadChipsView.jsx?baseline';
+import { joinSenders, splitSenders } from '../utils/queryGroups';
 
 /**
  * The Search Filters panel's fields, as SearchFilterFields.jsx draws them (SearchBar's funnel, a
  * lesson's sample): pure props,
  * no store. The translator and the class that masks the From field under the privacy switch come
  * from the app's SettingsViewProvider (settings/views/viewContext). `folderField` (the list's folder pick, none in a lesson or on the
- * phone), From (sender), the date range with its Week, Month, 3 Months and Year presets and its
+ * phone), From (sender: any of several names, each a chip, `senders` the
+ * suggestions for `typedSender`), the date range with its Week, Month, 3 Months and Year presets and its
  * From and To, Has attachments, Starred, and Clear all filters. `onFilterChange(key, value)`: a
  * field changed; `onSetFilters(patch)`: a preset, a reset or Clear all filters.
  */
-export function SearchFilterFieldsView({ filters, onFilterChange, onSetFilters, folderField = null, dateRange = null }) {
+export function SearchFilterFieldsView({ filters, onFilterChange, onSetFilters, folderField = null, dateRange = null,
+  senders = [], senderLabel = name => name, typedSender = '', onTypeSender }) {
   const t = useT();
   const privateInput = useViewEnv().privateInputClass;
+  // One string holds every name. The last one is still the text being typed while it says the same;
+  // a filter changed from elsewhere (Clear all, a chip under the search field) wins over the text.
+  const names = splitSenders(filters.sender);
+  const typing = !!typedSender.trim() && names.at(-1) === typedSender.trim();
+  const kept = typing ? names.slice(0, -1) : names;
+  const senderText = typing || !typedSender.trim() ? typedSender : '';
+  // Over a phone's keyboard the sheet has room for little more than the field: its list needs that room.
+  const senderField = useRef(null);
+  const listed = senders.length > 0;
+  useEffect(() => {
+    // Not scrollIntoView: it also moves the sheet itself, its title and Close with it.
+    const sheet = listed && senderField.current?.closest('.desk-sheet-body');
+    if (sheet) sheet.scrollTop += senderField.current.getBoundingClientRect().top - sheet.getBoundingClientRect().top;
+  }, [listed]);
+  // The names kept so far, also between a pick and the empty text the field reports right after it.
+  const live = useRef(kept);
+  live.current = kept;
+  const writeSender = (list, text) => {
+    live.current = list;
+    onTypeSender(text);
+    onFilterChange('sender', joinSenders([...list, text.trim()].filter(Boolean)));
+  };
+  const keepSender = text => {
+    const name = text.trim();
+    if (!name) return;
+    const known = live.current.some(other => other.toLowerCase() === name.toLowerCase());
+    writeSender(known ? live.current : [...live.current, name], '');
+  };
   return (
     <div className="space-y-3">
       {folderField}
 
       {/* Sender */}
-      <div>
+      <div ref={senderField} className="search-sender-field">
         <label className="text-xs text-mail-text-muted mb-1 flex items-center gap-1">
           <User size={12} />
           {t('search.fromSender')}
         </label>
-        <input
-          type="text"
-          value={filters.sender}
-          onChange={(e) => onFilterChange('sender', e.target.value)}
-          placeholder={t('search.emailName')}
-          className={`${privateInput} w-full px-3 py-1.5 bg-mail-bg border border-mail-border rounded-lg
+        {/* ?baseline: React Aria's list opens outside the modal sheet, under it. */}
+        <TypeaheadChipsView testId="search-sender" label={t('search.fromSender')} placeholder={t('search.emailName')}
+          inputClassName={`${privateInput} w-full px-3 py-1.5 bg-mail-bg border border-mail-border rounded-lg
                     text-sm text-mail-text placeholder-mail-text-muted
                     focus:border-mail-accent focus:outline-none`}
-        />
+          chips={kept.map((name, i) => ({ key: `${name}#${i}`, label: senderLabel(name), i }))}
+          onRemove={({ i }) => writeSender(live.current.filter((_, n) => n !== i), senderText)}
+          value={senderText} onChange={text => writeSender(live.current, text)}
+          options={senders.filter(({ value }) => !kept.includes(value))}
+          onPick={({ value }) => keepSender(value)}
+          onEnterText={keepSender} onBlur={() => keepSender(senderText)} />
       </div>
 
       {/* Date range */}
@@ -164,7 +198,7 @@ export function SearchFilterFieldsView({ filters, onFilterChange, onSetFilters, 
         onClick={() => {
           onSetFilters({
             location: 'all',
-            folder: 'current',
+            folder: 'all',
             sender: '',
             dateFrom: null,
             dateTo: null,

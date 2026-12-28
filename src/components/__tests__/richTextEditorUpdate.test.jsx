@@ -38,6 +38,12 @@ vi.mock('@tiptap/react', () => ({
   EditorContent: () => React.createElement('div', { className: 'ProseMirror' }),
 }));
 
+// The fake editor has no document to write.
+vi.mock('../../utils/editorHtml', async original => {
+  const real = await original();
+  return { ...real, editorHtml: editor => real.padEmptyLines(editor.getHTML()) };
+});
+
 let settings;
 vi.mock('../../stores/settingsStore', () => {
   const hook = vi.fn((selector) => selector(settings));

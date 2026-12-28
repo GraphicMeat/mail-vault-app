@@ -131,12 +131,6 @@
     grid-template-columns: 370px minmax(0, 1fr);
     gap: 10px 24px;
     & > form, & .search-status { grid-column: 1 / -1; }
-    & > form:has(> .desk-selected-terms) {
-      grid-template-columns: fit-content(40%) minmax(0, 1fr) auto;
-      & > * { grid-row: 1; }
-      & > .desk-selected-terms { grid-column: 1; }
-      & > .review-search { grid-column: 2; }
-    }
     & .desk-search-found { display: flex; gap: 6px 14px; align-items: center; flex-wrap: wrap; }
     & .search-tools { margin-top: 0; }
     & .search-scope { justify-content: flex-end; gap: 16px; }
@@ -204,7 +198,8 @@ html[data-shell='mobile']:not(:has([data-fold-slot=select-bar])) .mail-list:has(
 html[data-shell='mobile']:has(.mail-search) {
   & .mail-list-header, & [data-fold-slot=lead] { display: none; }
   &:has([data-mail-pane='browsing'] .mail-search) .compact-navigation { display: none; }
-  &[data-phone-keyboard]:has(.mail-search input:focus),
+  /* Not only its fields: Save must not move away under the press that takes the focus from one. */
+  &[data-phone-keyboard]:has(.mail-search:focus-within),
   &:has([data-mail-pane='browsing'] .mail-search) {
     & [data-split-mail] > [data-mail-list] { flex: 1 1 100%; border: 0; }
     & [data-split-mail] > [data-mail-reader], & [data-fold-slot=edge] { display: none; }
@@ -235,22 +230,68 @@ html[data-shell='mobile']:has(.mail-search) {
   grid-column: 1 / -1;
   grid-row: 2;
   min-width: 0;
-  max-height: min(20vh, 8rem);
-  overflow: auto;
   font-size: 14px;
 }
 .desk-search-active,
-.desk-selected-terms,
+.desk-selected-terms {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+/* One line: the chips that do not fit wrap below it, out of sight (ChipLine.jsx). */
+.chip-line-fit {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-height: 34px;
+  overflow: hidden;
+}
+.desk-search-active .chip-line-fit,
 .desk-selected-terms .react-aria-TagList {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
 }
+#mail-search-panel .chip-line-more {
+  flex: none;
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 40px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 10px;
+  color: var(--mail-text);
+  background: var(--mail-accent-tint);
+}
+/* A finger's 44 points, without a taller line. */
+.chip-line-more::before {
+  content: '';
+  position: absolute;
+  inset: -5px -2px;
+}
+.chip-line-list {
+  outline: none;
+}
+.chip-line-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 8px 0 14px;
+}
+.chip-line-list li + li {
+  border-top: 1px solid var(--mail-border);
+}
+.chip-line-list span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .desk-search-active {
   margin-top: 8px;
 }
-.desk-search-active button {
+.desk-search-active .chip-line-fit > button {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -261,19 +302,21 @@ html[data-shell='mobile']:has(.mail-search) {
   color: var(--mail-text);
   background: var(--mail-accent-tint);
 }
-.desk-search-active button span {
+.desk-search-active .chip-line-fit > button span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.desk-search-active button svg {
+.desk-search-active .chip-line-fit > button svg {
   flex: none;
   color: var(--mail-text-muted);
 }
-.desk-search-active button:hover {
+.desk-search-active .chip-line-fit > button:hover {
   outline: 1px solid var(--mail-accent-text);
 }
-.desk-selected-terms [data-editing] {
+/* The chip being edited keeps its place; the others give way. */
+.desk-selected-terms > [data-editing] {
+  flex: none;
   max-width: 100%;
 }
 .desk-selected-terms [data-editing] input {
@@ -421,6 +464,27 @@ html[data-shell='mobile']:has(.mail-search) {
 .desk-search-fields label > svg {
   width: 15px;
   height: 15px;
+}
+/* Each sender kept is a chip above the field, as the ones under the search field. */
+.search-sender-field .typeahead-field {
+  flex: 1 0 100%;
+}
+.search-sender-field .typeahead-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 0 4px 0 10px;
+  border-radius: 10px;
+  color: var(--mail-text);
+  background: var(--mail-accent-tint);
+  overflow-wrap: anywhere;
+}
+.search-sender-field .typeahead-chip button {
+  display: inline-flex;
+  padding: 8px;
+  color: var(--mail-text-muted);
 }
 .desk-popular-filters {
   margin-top: 16px;

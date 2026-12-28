@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { writeFileSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const url = process.env.URL || 'http://127.0.0.1:5197/App/';
@@ -98,15 +98,16 @@ async function run(device) {
         device,
         path,
         [...pending],
-        e.message.slice(0, 460),
+        e.message.slice(0, 3000),
         e.stack
           .split('\n')
           .filter((l) => l.includes('system.mjs'))
           .slice(-4),
       );
       log([...pending], e.message.split('\n')[0], 'failed');
-      if (process.env.DEBUG_QA)
-        await page.screenshot({ path: join(tmpdir(), 'sys-' + device + '-' + path + '.png') }).catch(() => {});
+      // Beside the results, so CI uploads it.
+      const shot = 'system-' + device + '-' + path.replace(/\W/g, '-') + '.png';
+      await page.screenshot({ path: join(dirname(output), shot), timeout: 3000 }).catch(() => {});
     }
   }
   const gate = async (ids, title) => {
@@ -477,7 +478,7 @@ async function run(device) {
       );
 
       for (const [id, label, term, count] of [
-        [112, 'Index message bodies', 'warmer', 2],
+        [112, 'Index message bodies', 'warmer', 5],
         [113, 'Index attachment text', 'cobblestone', 1],
       ]) {
         assert.equal(await flip(label), false);
@@ -492,7 +493,7 @@ async function run(device) {
         log(
           id,
           id === 112
-            ? 'Disabled body indexing. Offline searches lost both body matches, while All still found them. Restored indexing and verified the two results returned.'
+            ? 'Disabled body indexing. Offline searches lost all five body matches, while All still found them. Restored indexing and verified the five results returned.'
             : 'Disabled attachment indexing and verified that a term unique to directions.txt disappeared from Offline search. Turned it back on and found the Harbour House email.',
           'simulated',
         );
@@ -535,21 +536,21 @@ async function run(device) {
       const concurrency = 'Mailboxes searched at once';
       for (const limit of [1, 2, 3, 4, 5]) {
         await choice(concurrency, String(limit));
-        await local('warmer', 2, 'all');
+        await local('warmer', 5, 'all');
         await f.getByTestId('search-count').click();
         const batches = f.getByTestId('mobile-search-batches');
         assert.equal(await batches.getAttribute('data-limit'), String(limit));
-        const count = Math.ceil(5 / limit);
+        const count = Math.ceil(15 / limit); // five accounts, three folders each
         assert.equal(
           await batches.innerText(),
-          '5 mailboxes · ' + count + (count === 1 ? ' batch' : ' batches'),
+          '15 mailboxes · ' + count + ' batches',
         );
         await open('storage');
         assert.equal((await c.getByTestId('search-mailbox-concurrency').innerText()).trim(), String(limit));
       }
       log(
         116,
-        'Changed all five limits and verified the same two matches in five, three, two, two and one batch across five inboxes. Confirmed each saved limit after reload.',
+        'Changed all five limits and verified the same five matches in fifteen, eight, five, four and three batches across fifteen mailboxes. Confirmed each saved limit after reload.',
         'simulated',
       );
 
@@ -559,13 +560,13 @@ async function run(device) {
       };
       await selectMode('On Demand', 'onDemand');
       await local('warmer', 0);
-      await local('warmer', 2, 'all');
+      await local('warmer', 5, 'all');
       await open('storage');
       assert.equal(await c.getByTestId('download-mode').getAttribute('data-mode'), 'onDemand');
       await selectMode('Index Only', 'indexOnly');
       assert.equal(await loaded(), 0);
       assert.ok(Number(await accounts.first().getAttribute('data-indexed')) > 0);
-      await local('warmer', 2);
+      await local('warmer', 5);
       await open('storage');
       await selectMode('Hoarder', 'hoarder');
       await c.locator('[data-mv-download-now]').click();
@@ -698,7 +699,7 @@ async function run(device) {
     await choice('Backup frequency', /At set hours/);
     const hour = c.locator('button[data-hour="11"]');
     await hour.click();
-    await choice('Mailboxes processed at once', '4');
+    await choice('Folders backed up at once', '4');
     await open('backup:schedule');
     assert.match(await c.locator('button[aria-label="Backup frequency"]').innerText(), /At set hours/);
     log(177, 'Switched from daily to scheduled hours and verified persistence.');
@@ -1084,6 +1085,16 @@ async function run(device) {
     }
   });
   await group('storage:danger', [123], async () => {
+    // Removing the accounts reloads the app: a read during the reload throws, so read again.
+    const emptied = async () => {
+      let state;
+      await check(
+        async () => (state = await snapshot().catch(() => null))?.accountList?.length === 0,
+        'Accounts remained',
+        15000,
+      );
+      return state;
+    };
     if (!desk) {
       const ids = (state) =>
         state.messages
@@ -1112,9 +1123,7 @@ async function run(device) {
       assert.equal((await snapshot()).accountList.length, original.accountList.length);
       await click('Remove all accounts');
       await by('button', 'Remove all accounts', f).last().click();
-      await wait(1300);
-      const final = await snapshot();
-      assert.equal(final.accountList.length, 0);
+      const final = await emptied();
       assert.deepEqual(ids(final), ids(original));
       return log(
         123,
@@ -1124,9 +1133,7 @@ async function run(device) {
     }
     await click('Empty the vault');
     await by('button', 'Empty the vault', f).last().click();
-    await wait(1200);
-    const state = await snapshot();
-    assert.equal(state.accountList?.length, 0);
+    await emptied();
     log(
       123,
       'Confirmed empty vault in the disposable test profile and verified no accounts remained.',

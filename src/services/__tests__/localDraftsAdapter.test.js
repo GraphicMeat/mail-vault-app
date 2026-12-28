@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 // db/keychain checks transport on import; its reply must still be a Promise.
 const send = vi.hoisted(() => vi.fn().mockResolvedValue('/tmp/mailvault-test'));
 vi.mock('../transport', () => ({ send }));
@@ -11,6 +11,7 @@ vi.mock('../../stores/mailStore', () => ({ useMailStore: {
 vi.mock('../api', () => ({ buildDraftMime: async () => ({ rawBase64: 'b2xk' }), appendLocalIndex: async () => {}, removeFromLocalIndex: async () => {} }));
 vi.mock('../db', () => ({ getLocalIndexEntry: vi.fn(), getCachedMailboxes: vi.fn() }));
 import * as drafts from '../localDrafts';
+import { forgetPictures, pictureName, shortenPictures } from '../../utils/heavyData';
 const payload = { to: '', cc: '', bcc: '', subject: '', html: '', text: '', inReplyTo: '', references: '', attachments: [] };
 const identity = (uid, accountId = 'a') => ({ accountId, mailbox: 'Drafts', uid, messageId: '<native>', sha256: 'native-only' });
 const reply = (revision = 1, uid = 2) => ({ draftId: 'd', revision, disposition: 'saved', current: { identity: identity(uid), entry: { uid, subject: 'current', source: 'local_draft' } }, pending: null, cleanupIdentities: [], discarded: false, cleanup: 'complete', accountId: 'a', mailbox: 'Drafts', uid, entry: { uid, source: 'local_draft' } });
@@ -195,4 +196,62 @@ it('never degrades an unbound or malformed conditional cleanup to unconditional 
   expect(send.mock.calls).toEqual([['drafts.discard', { draftId: 'd', throughRevision: 3 }]]);
   send.mockResolvedValueOnce({ ...reply(2), skipped: true, reason: 'newer_revision', newerRevision: 2, throughRevision: 3 });
   await expect(drafts.cleanupDraftFor({ _draftId: 'd', _draftRevision: 3 })).rejects.toThrow();
+});
+
+describe('attachment bytes already saved', () => {
+  const photo = 'A'.repeat(100 * 1024);
+  const request = (revision, text, attachments = [{ filename: 'p.png', contentType: 'image/png', content: photo }]) => ({
+    draftId: 'big', revision, accountId: 'a', fromAddress: '', displayName: '', snippet: '', payload: { ...payload, text, attachments } });
+  const answer = revision => ({ ...reply(revision), draftId: 'big' });
+  const files = call => send.mock.calls[call][1].snapshot.attachments;
+
+  it('are named, not sent, on the next save', async () => {
+    send.mockResolvedValueOnce(answer(1)).mockResolvedValueOnce(answer(2)).mockResolvedValueOnce(answer(3));
+    await drafts.saveLocalDraft(request(1, 'a')); await drafts.saveLocalDraft(request(2, 'ab')); await drafts.saveLocalDraft(request(3, 'abc'));
+    expect(files(0)[0].content).toBe(photo);
+    expect(files(1)).toEqual([{ filename: 'p.png', contentType: 'image/png', kept: { revision: 1, index: 0, length: photo.length } }]);
+    expect(files(2)[0].kept.revision).toBe(2);
+  });
+  it('go whole in the same save when the daemon refuses the name, and after any failed save', async () => {
+    send.mockResolvedValueOnce(answer(1)).mockRejectedValueOnce(new Error('unknown field `kept`')).mockResolvedValueOnce(answer(2));
+    await drafts.saveLocalDraft(request(1, 'a'));
+    expect((await drafts.saveLocalDraft(request(2, 'ab'))).revision).toBe(2);
+    expect(files(1)[0].kept).toBeTruthy(); expect(files(2)[0].content).toBe(photo);
+    send.mockReset().mockRejectedValue(new Error('down'));
+    await expect(drafts.saveLocalDraft(request(3, 'abc'))).rejects.toThrow('down');
+    send.mockReset().mockResolvedValue(answer(3));
+    await drafts.saveLocalDraft(request(3, 'abc'));
+    expect(files(0)[0].content).toBe(photo);
+  });
+  it('are not named after a save that left a file out', async () => {
+    send.mockResolvedValueOnce({ ...answer(1), omittedAttachments: ['p.png'] }).mockResolvedValueOnce(answer(2));
+    await drafts.saveLocalDraft(request(1, 'a')); await drafts.saveLocalDraft(request(2, 'ab'));
+    expect(files(1)[0].content).toBe(photo);
+  });
+});
+
+describe('big pictures in the text', () => {
+  const uri = letter => `data:image/png;base64,${letter.repeat(100 * 1024)}`;
+  const text = (...letters) => letters.map(letter => `<img src="${uri(letter)}">`).join('');
+  const request = (revision, html) => ({ draftId: 'shown', revision, accountId: 'a', fromAddress: '', displayName: '', snippet: '',
+    payload: { ...payload, html: shortenPictures(html), attachments: [] } });
+  const answer = revision => ({ ...reply(revision), draftId: 'shown' });
+  const sent = call => send.mock.calls[call][1].snapshot;
+
+  it('go whole once, then by name, with a new one whole beside them', async () => {
+    send.mockResolvedValueOnce(answer(1)).mockResolvedValueOnce(answer(2));
+    await drafts.saveLocalDraft(request(1, text('A'))); await drafts.saveLocalDraft(request(2, text('A', 'B')));
+    expect(sent(0).html).toBe(text('A')); expect(sent(0).keptPictures).toBeUndefined();
+    expect(sent(1)).toMatchObject({ keptPictures: [pictureName(uri('A'))], html: `<img src="${pictureName(uri('A'))}">${text('B')}` });
+  });
+  it('go whole in the same save when the daemon refuses the name', async () => {
+    send.mockResolvedValueOnce(answer(1)).mockRejectedValueOnce(new Error('changed')).mockResolvedValueOnce(answer(2));
+    await drafts.saveLocalDraft(request(1, text('A'))); await drafts.saveLocalDraft(request(2, text('A')));
+    expect(sent(2).html).toBe(text('A'));
+  });
+  it('never save as a name alone', async () => {
+    const lost = request(1, text('A')); forgetPictures();
+    await expect(drafts.saveLocalDraft({ ...lost, draftId: 'gone' })).rejects.toThrow();
+    expect(send.mock.calls.filter(([method]) => method === 'drafts.save')).toEqual([]);
+  });
 });

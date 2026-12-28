@@ -527,6 +527,14 @@ pub fn attachments_of(raw: &[u8], indices: &[usize]) -> Result<Vec<Option<String
         .collect())
 }
 
+/// The HTML body of a message, without reading its attachments out.
+pub fn html_of(raw: &[u8]) -> Result<Option<String>, String> {
+    let parsed = mailparse::parse_mail(raw).map_err(|e| format!("Failed to parse email: {}", e))?;
+    let (mut text, mut html, mut attachments) = (None, None, Vec::new());
+    crate::vault_eml::walk_mime_parts_light(&parsed, &mut text, &mut html, &mut attachments);
+    Ok(html)
+}
+
 pub fn read_raw_source(reg: &VaultRegistry, root: &Path, account_id: &str, mailbox: &str, uid: u32) -> Result<String, String> {
     use base64::Engine;
     let raw = read_eml(reg, root, account_id, mailbox, uid)?;

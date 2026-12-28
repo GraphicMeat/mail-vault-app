@@ -1254,3 +1254,88 @@ fn a_qr_import_that_replaced_a_device_says_which() {
     assert!(!state.to_string().contains("old-phone-install-id"));
     assert_eq!(fx.rpc("mobile.premium.webSignIn.state", json!({}))["replacedClient"], Value::Null, "told once");
 }
+
+/// The kinds of the notes about Premium the phone lists now.
+fn notes(fx: &Fx) -> Vec<String> {
+    let rows = fx.rpc("mobile.lifecycle.sync", json!({}))["rows"].clone();
+    rows.as_array().unwrap().iter().map(|r| r["kind"].as_str().unwrap().to_owned()).collect()
+}
+
+/// `answer` with the subscription in another state.
+fn in_state(answer: Answer, status: &str) -> Answer {
+    let Answer::Json(code, mut v) = answer else { unreachable!() };
+    v["status"] = json!(status);
+    Answer::Json(code, v)
+}
+
+/// A phone signed in to a website plan that has ended was never told: the customer on file read as
+/// signed in for good, which holds the free note back, and the plan's end was not passed on.
+#[test]
+fn a_website_plan_that_ended_brings_the_note_about_premium() {
+    const DAY: i64 = 24 * HOUR;
+    let (_g, fx) = setup();
+    let now = now_ms();
+    fx.clock(now);
+    fx.rpc("mobile.settings.set", json!({ "onboardingComplete": true }));
+    stub().route(SIGNIN_VERIFY, Answer::Json(200, json!({ "customerId": CUSTOMER })));
+    stub().route(STATUS, web_status(true, true, now + 30 * DAY, None));
+    fx.sign_in().unwrap();
+    assert!(notes(&fx).is_empty(), "Premium is on: nothing to say");
+
+    stub().route(STATUS, in_state(web_status(false, false, now - 2 * DAY, None), "canceled"));
+    fx.rpc("mobile.premium.refresh", json!({ "force": true }));
+    assert_eq!(notes(&fx), ["plan-ended"], "as on desktop, a day after the end");
+}
+
+#[test]
+fn a_website_trial_about_to_end_brings_its_note() {
+    let (_g, fx) = setup();
+    let now = now_ms();
+    fx.clock(now);
+    stub().route(SIGNIN_VERIFY, Answer::Json(200, json!({ "customerId": CUSTOMER })));
+    stub().route(STATUS, in_state(web_status(true, true, now + 30 * HOUR, None), "trialing"));
+    fx.sign_in().unwrap();
+    assert_eq!(notes(&fx), ["trial-ending"]);
+}
+
+/// The website account has no subscription any more: the phone is free, so the free note comes, four
+/// days on, whatever customer is on file. A phone that only had no answer yet is not told.
+#[test]
+fn a_customer_on_file_without_a_subscription_still_gets_the_free_note() {
+    const DAY: i64 = 24 * HOUR;
+    let (_g, fx) = setup();
+    let now = now_ms();
+    fx.clock(now);
+    fx.rpc("mobile.settings.set", json!({ "onboardingComplete": true }));
+    stub().route(SIGNIN_VERIFY, Answer::Json(200, json!({ "customerId": CUSTOMER })));
+    stub().route(STATUS, web_status(true, true, now + 2 * DAY, None));
+    fx.sign_in().unwrap();
+
+    // Past the period with no answer from the server: most likely renewed.
+    fx.clock(now + 3 * DAY);
+    assert!(notes(&fx).is_empty());
+    fx.clock(now + 8 * DAY);
+    assert!(notes(&fx).is_empty(), "no answer is no end of the plan");
+
+    stub().route(STATUS, Answer::Json(200, json!({ "hasSubscription": false, "status": null, "premiumAccess": false, "clientAccessGranted": false })));
+    fx.rpc("mobile.premium.refresh", json!({ "force": true }));
+    assert!(notes(&fx).is_empty(), "the four days start when the plan is seen gone");
+    fx.clock(now + 12 * DAY);
+    assert_eq!(notes(&fx), ["free-nudge"]);
+}
+
+/// Another device took this phone's place: the subscription runs on, so nothing is sold.
+#[test]
+fn a_replaced_phone_is_sold_nothing() {
+    let (_g, fx) = setup();
+    let now = now_ms();
+    fx.clock(now);
+    fx.rpc("mobile.settings.set", json!({ "onboardingComplete": true }));
+    stub().route(SIGNIN_VERIFY, Answer::Json(200, json!({ "customerId": CUSTOMER })));
+    stub().route(STATUS, web_status(false, true, now + 30 * 24 * HOUR, None));
+    assert_eq!(fx.sign_in().unwrap_err().code(), "DEVICE_REPLACED");
+    fx.clock(now + 5 * 24 * HOUR);
+    assert!(notes(&fx).is_empty());
+    fx.clock(now + 10 * 24 * HOUR);
+    assert!(notes(&fx).is_empty());
+}

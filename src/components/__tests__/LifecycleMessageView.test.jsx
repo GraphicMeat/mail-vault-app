@@ -128,6 +128,22 @@ describe('LifecycleMessageView', () => {
     expect(container.firstChild).toBeNull();
   });
 
+  describe('on the phone, where the app store sells Premium', () => {
+    beforeEach(() => vi.stubEnv('ARIA_PHONE', 'true'));
+    afterEach(() => vi.unstubAllEnvs());
+
+    it.each(['free-nudge', 'plan-ended', 'trial-ending'])('the %s note speaks of this device and has one button, to Billing', (kind) => {
+      const onOpenBilling = vi.fn();
+      useLifecycleStore.setState({ rows: [row(kind, kind)], openId: kind });
+      const { container } = render(<LifecycleMessageView onOpenBilling={onOpenBilling} />);
+      // No website price, and no trial the store may not give.
+      expect(screen.queryByTestId('lifecycle-offer')).toBeNull();
+      expect(container.textContent).not.toMatch(/[$€£]|14 days|this computer|\bclick/i);
+      fireEvent.click(screen.getByTestId('lifecycle-open-billing'));
+      expect(onOpenBilling).toHaveBeenCalledOnce();
+    });
+  });
+
   describe('the offer in the free note', () => {
     const eur = { currency: 'eur', monthly: 400, yearly: 2500, pricingMode: 'manual', standardMonthly: 600, standardYearly: 3900, trialDays: 14 };
     const open = (kind = 'free-nudge', onOpenBilling = () => {}) => {

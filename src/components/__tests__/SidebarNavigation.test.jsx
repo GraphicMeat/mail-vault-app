@@ -238,6 +238,17 @@ describe('Sidebar navigation', () => {
     expect(onOpenBackup).toHaveBeenCalledOnce();
   });
 
+  it('updates the account queue while the same folders are running', () => {
+    useSettingsStore.setState({ sidebarCollapsed: false });
+    useBackupStore.setState({ queue: ['other'], activeBackup: {
+      active: true, accountId: 'studio', totalFolders: 5, doneFolders: 2, queueLength: 0,
+    } });
+    render(<Sidebar onOpenBackup={vi.fn()} />);
+    expect(screen.getByText('1 other account starts when this one ends.')).toBeTruthy();
+    act(() => useBackupStore.setState({ queue: [] }));
+    expect(screen.queryByText(/other account starts/)).toBeNull();
+  });
+
   it.each([false, true])('names the account of a run it heard of before the accounts loaded (collapsed: %s)', collapsed => {
     const { accounts } = useMailStore.getState();
     useSettingsStore.setState({ sidebarCollapsed: collapsed });

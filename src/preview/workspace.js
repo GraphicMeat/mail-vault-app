@@ -1,4 +1,4 @@
-import {searchPhone} from './mobileSearch';
+import {SEARCH_LIMIT,searchPhone} from './mobileSearch';
 import { oauthSignIn, cancelOAuth } from '../mobile/oauth';
 import {useMailStore as mail} from '../stores/mailStore';
 import {useSettingsStore as settings} from '../stores/settingsStore';
@@ -28,6 +28,7 @@ import {mailboxLabel} from '../utils/imapUtf7';
 import {errorCodeOf,errorKey} from '../mobile/errors';
 import {openCompose} from '../utils/composeOpener';
 import {discardDraft,draftData} from './compose';
+import {refreshPremium,watchPremium} from './billing';
 import {hidden,notWaiting,rowId} from './waiting';
 import {recipientAddress,splitRecipientList} from '../shared/recipientTokens';
 import {t} from '../i18n';
@@ -509,13 +510,16 @@ function bindSearch(){
     search.setState({searchActive:true,isSearching:true,searchLive:!recordHistory,searchError:null,searchCloseMatch:null,...(recordHistory&&{searchResults:[]}),searchViewDefinition:null});
     const searchId=asking=crypto.randomUUID();
     try{
-      const result=await searchPhone({rpc,searchId,query:text,filters:f,mail:state,prefs:settings.getState(),active:()=>token===query});
-      if(token!==query)return;
-      const rows=result.rows.flatMap(row=>{
+      const show=found=>search.getState().showRows(found.flatMap(row=>{
         const account=accounts.find(a=>a.id===row.accountId);
         return account?[header(row,account,row.folder)]:[];
-      }).filter(notWaiting);
-      search.getState().showRows(rows);
+      }).filter(notWaiting));
+      const result=await searchPhone({rpc,searchId,query:text,filters:f,mail:state,prefs:settings.getState(),active:()=>token===query,
+        // Each folder's hits as they come; the search goes on.
+        onRows:found=>{show(found.slice(0,SEARCH_LIMIT));search.setState({isSearching:true})}});
+      if(token!==query)return;
+      show(result.rows);
+      const {rows}=result;
       search.setState({searchViewDefinition:result.definition,searchError:result.error,searchIndexCoverage:result.coverage,searchCloseMatch:result.closeMatch});
       if(recordHistory&&(!result.error||rows.length))settings.getState().addSearchToHistory(text);
     }catch(error){if(token===query){search.setState({isSearching:false,searchResults:[],searchError:error.message});fail(error)}}
@@ -636,6 +640,7 @@ export async function connectPhone(){
   showUnsent();
   showNotices();
   followRefreshInterval();
+  void watchPremium();
   window.addEventListener('aria-phone-compose',()=>{if(pages.some(isDrafts))void refresh();void phone.getState().loadOutbox()});
   window.addEventListener('aria-phone-error',e=>fail(new Error(e.detail)));
   await phone.getState().init();
@@ -677,6 +682,7 @@ export async function connectPhone(){
     }
     await phone.getState().appState(!document.hidden,true);
     if(document.hidden)return;
+    void refreshPremium();
     await openTap();
     await refresh();
   }

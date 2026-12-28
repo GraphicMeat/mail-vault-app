@@ -308,9 +308,16 @@ fn secret_delete(shared: &Shared, key: &str) -> Result<(), RpcError> {
     shared.secrets().delete(key).map_err(|e| secret_err(shared, key, e))
 }
 
-/// Signed in to a web (Stripe) Premium account on this phone: the customer is on file.
-pub(crate) fn signed_in(shared: &Shared) -> bool {
-    matches!(secret_get(shared, CUSTOMER), Ok(Some(c)) if !c.is_empty())
+/// The website subscription's state (`None`: none there) and period end, as the server last said.
+pub(crate) fn web_plan(shared: &Shared) -> (Option<String>, Option<i64>) {
+    let plan = cached(shared).web.unwrap_or_default();
+    (plan.status, plan.current_period_end)
+}
+
+/// A website customer is on file and the server has not said what they have yet (a QR import or a
+/// sign-in whose check got no answer): most likely Premium.
+pub(crate) fn awaits_answer(shared: &Shared) -> bool {
+    cached(shared).web.is_none() && matches!(secret_get(shared, CUSTOMER), Ok(Some(c)) if !c.is_empty())
 }
 
 /// This install's id: a random UUID made on first use (Ruling 2), once (`minting`). A secret store

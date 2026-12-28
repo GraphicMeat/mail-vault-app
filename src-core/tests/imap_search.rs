@@ -228,6 +228,85 @@ fn server_search_sends_subject_and_flagged() {
     assert!(!ServerSearch::default().criteria().iter().any(|key| key == "FLAGGED"));
 }
 
+/// Several sender keywords (`a || b && c`, as the index reads them) are one
+/// OR of FROM keys; a name without an operator stays whole.
+#[test]
+fn server_search_asks_for_any_of_several_senders() {
+    let from = |from| ServerSearch { from: Some(from), unseen: true, ..Default::default() }.criteria();
+    assert_eq!(from("Smith, John"), ["FROM \"Smith, John\"", "UNSEEN"]);
+    assert_eq!(from("tom || ann"), ["OR FROM \"tom\" FROM \"ann\"", "UNSEEN"]);
+    assert_eq!(from("tom || ann && acme || bob"), ["OR FROM \"tom\" OR (FROM \"ann\" FROM \"acme\") FROM \"bob\"", "UNSEEN"]);
+    assert_eq!(from("tom || "), ["FROM \"tom\"", "UNSEEN"]);
+}
+
+/// The words go to the server as the index reads them: `&&` and `||` are
+/// joiners, and the quotes around a phrase are not part of it.
+#[test]
+fn server_search_reads_joined_words_and_quoted_phrases_like_the_index() {
+    let words = |query| ServerSearch { query: Some(query), unseen: true, ..Default::default() }.criteria();
+    assert_eq!(words("registru centras"), ["TEXT \"registru\" TEXT \"centras\"", "UNSEEN"]);
+    assert_eq!(words("\"registru centras\""), ["TEXT \"registru centras\"", "UNSEEN"]);
+    assert_eq!(words("invoice && acme"), ["TEXT \"invoice\" TEXT \"acme\"", "UNSEEN"]);
+    assert_eq!(words("invoice || (acme && po)"), ["OR TEXT \"invoice\" (TEXT \"acme\" TEXT \"po\")", "UNSEEN"]);
+    assert_eq!(words(" \"\" "), ["UNSEEN"]);
+}
+
+/// The same search as Graph's `$search` (KQL).
+#[test]
+fn server_search_as_a_graph_query() {
+    let q = |search: ServerSearch| search.graph_query();
+    assert_eq!(q(ServerSearch { query: Some("Registru centras \"du trys\""), ..Default::default() }), "registru AND centras AND \"du trys\"");
+    assert_eq!(q(ServerSearch { query: Some("re: 14a-37"), ..Default::default() }), "\"re:\" AND \"14a-37\"");
+    assert_eq!(q(ServerSearch { query: Some("invoice && acme || po"), ..Default::default() }), "((invoice AND acme) OR (po))");
+    let exclude = ["old".to_string()];
+    let all = ServerSearch {
+        query: Some("invoice"), from: Some("tom || Ann Lee"), subject: Some("march"),
+        since: Some("2026-01-02"), before: Some("2026-02-03"), exclude: &exclude, ..Default::default()
+    };
+    assert_eq!(
+        q(all),
+        "invoice AND ((from:\"tom\") OR (from:\"ann lee\")) AND subject:\"march\" AND received>=2026-01-02 AND received<2026-02-03 AND NOT \"old\""
+    );
+    assert_eq!(q(ServerSearch { flagged: true, unseen: true, has_attachments: true, ..Default::default() }), "", "asked with $filter");
+    assert_eq!(q(ServerSearch { unseen: true, exclude: &exclude, ..Default::default() }), "received>=1970-01-01 AND NOT \"old\"");
+    assert_eq!(q(ServerSearch { query: Some("po"), has_attachments: true, ..Default::default() }), "po AND hasattachments:true");
+}
+
+/// UTF-8 cannot travel in a quoted string: such a value goes as a literal,
+/// under `CHARSET UTF-8`. A strict server (Gmail) answers anything else BAD.
+#[async_std::test]
+async fn a_search_in_another_alphabet_reaches_a_strict_server() {
+    let mut mb = Mailbox::new("INBOX");
+    mb.add(mock_imap::Message::new(1, eml("Offer", "a@example.com", "Ąžuolo stalas, \"tvirtas\"")));
+    mb.add(mock_imap::Message::new(2, eml("Offer", "b@example.com", "Ąžuolo stalas")));
+    let server = MockImap::start(Scenario::new().mailbox(mb));
+    let mut sess = session(&server).await;
+    let exclude = ["žalias".to_string()];
+    let search = ServerSearch { query: Some("ąžuolo stalas"), from: Some("a@"), exclude: &exclude, ..Default::default() };
+    let (rows, _) = search_emails_by(&mut sess, "INBOX", &search).await.expect("utf-8 search");
+    assert_eq!(rows.iter().map(|h| h.uid).collect::<Vec<_>>(), [1]);
+    let sent = server.commands().join("\n");
+    assert!(sent.contains("UID SEARCH CHARSET UTF-8 TEXT {"), "{sent}");
+    // The session is still in step.
+    let plain = ServerSearch { query: Some("Offer"), ..Default::default() };
+    assert_eq!(search_emails_by(&mut sess, "INBOX", &plain).await.unwrap().0.len(), 2);
+}
+
+/// A server search brings as many rows as the search list shows.
+#[async_std::test]
+async fn a_server_search_is_not_cut_at_two_hundred() {
+    let mut mb = Mailbox::new("INBOX");
+    for uid in 1..=620 {
+        mb.add(mock_imap::Message::new(uid, eml("Invoice", "a@example.com", "x")));
+    }
+    let server = MockImap::start(Scenario::new().mailbox(mb));
+    let mut sess = session(&server).await;
+    let search = ServerSearch { query: Some("Invoice"), ..Default::default() };
+    let (rows, matches) = search_emails_by(&mut sess, "INBOX", &search).await.unwrap();
+    assert_eq!((rows.len(), matches), (500, 620));
+    assert!(rows.iter().all(|h| h.uid > 120), "the newest are kept");
+}
+
 #[test]
 fn server_search_quotes_every_value_and_drops_blank_ones() {
     let exclude = ["  ".to_string(), "a\"b\\c".to_string()];
@@ -241,17 +320,18 @@ fn server_search_quotes_every_value_and_drops_blank_ones() {
     };
     assert_eq!(
         search.criteria(),
-        ["TEXT \"hi  A0 LOGOUT\"", "SINCE 01-Sep-2026", "NOT TEXT \"a\\\"b\\\\c\""]
+        ["TEXT \"hi\" TEXT \"A0\" TEXT \"LOGOUT\"", "SINCE 01-Sep-2026", "NOT TEXT \"a\\\"b\\\\c\""]
     );
     assert!(ServerSearch::default().criteria().is_empty());
 }
 
 #[async_std::test]
 async fn pooled_text_search_retries_a_dropped_search_and_returns_its_match() {
-    let query = "Yoda message 901";
+    let subject = "Yoda message 901";
+    let query = "\"Yoda message 901\"";
     let server = MockImap::start(
         Scenario::new()
-            .mailbox(Mailbox::new("INBOX").push(eml(query, "sender@example.com", "matching body")))
+            .mailbox(Mailbox::new("INBOX").push(eml(subject, "sender@example.com", "matching body")))
             .fault(
                 Trigger::nth_with("SEARCH", "TEXT \"Yoda message 901\"", 1),
                 Action::DropConnection,
@@ -270,7 +350,7 @@ async fn pooled_text_search_retries_a_dropped_search_and_returns_its_match() {
 
     assert_eq!(total, 1);
     assert_eq!(emails.len(), 1);
-    assert_eq!(emails[0].subject, query);
+    assert_eq!(emails[0].subject, subject);
     let search_commands = server.commands().iter().filter(|line| line.to_uppercase().contains("SEARCH TEXT")).count();
     assert_eq!(search_commands, 2, "first SEARCH should drop and one retry should answer");
 }

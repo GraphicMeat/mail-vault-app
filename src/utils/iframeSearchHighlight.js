@@ -28,7 +28,7 @@ const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * A single letter would paint most of the message.
  */
 export function highlightTerms(query) {
-  return [...new Set(String(query || '').toLowerCase().split(/\s+/).filter(t => t.length >= 2))];
+  return [...new Set(String(query || '').toLowerCase().replace(/"/g, ' ').split(/\s+/).filter(t => t.length >= 2))];
 }
 
 /** Put every marked run back as plain text. Safe on a frame that has gone. */

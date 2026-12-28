@@ -28,6 +28,7 @@ use crate::db::{Engine, Shared};
 use crate::outbox;
 use crate::outgoing::resolve_outgoing;
 use crate::rpc::{parse, RpcError};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use mailvault_core::filename_safety::safe_handle_name;
 use mailvault_core::mime_types::mime_of_name;
 use mailvault_core::compose_prep::{self, quoted_text, Account, Context, QuoteLabels};
@@ -55,7 +56,7 @@ pub(crate) fn attachment_limit(shared: &Shared, account_id: &str, acct: &Account
     } else {
         limits::JmapLimits::default()
     };
-    limits::attachment_budget(kind, f.text.len() as u64, header, jmap)
+    limits::attachment_budget(kind, (f.text.len() + f.html.len()) as u64, header, jmap)
 }
 
 /// How long a reply or forward waits for a body that is not cached.
@@ -87,6 +88,10 @@ pub(crate) struct Attached {
     pub(crate) size: u64,
     #[serde(deserialize_with = "nullable")]
     pub(crate) mime: String,
+    /// The Content-ID `html` shows it by (`cid:<value>`): a picture in the text, or one of a
+    /// forwarded original. Empty for a plain attachment.
+    #[serde(deserialize_with = "nullable", skip_serializing_if = "String::is_empty")]
+    pub(crate) cid: String,
 }
 
 /// A message's fields, as drafts and the outbox keep them.
@@ -103,8 +108,8 @@ pub(crate) struct Fields {
     pub(crate) subject: String,
     #[serde(deserialize_with = "nullable")]
     pub(crate) text: String,
-    /// The body and quote as compose had them, so a reopened message keeps its formatting and its
-    /// quote apart. Not used for sending: what goes out is `text`.
+    /// The body and quote as compose had them: the HTML part of what goes out, and what a reopened
+    /// message gets its formatting and its quote from. Its pictures are `attachments` with a `cid`.
     #[serde(deserialize_with = "nullable", skip_serializing_if = "String::is_empty")]
     pub(crate) html: String,
     #[serde(deserialize_with = "nullable")]
@@ -188,7 +193,7 @@ impl Fields {
             to: self.to.clone(),
             subject: self.subject.clone(),
             text: Some(self.text.clone()),
-            html: self.html(),
+            html: opt(&self.html).or_else(|| self.html()),
             cc: opt(&self.cc),
             bcc: opt(&self.bcc),
             in_reply_to: opt(&self.in_reply_to),
@@ -258,7 +263,7 @@ fn checked(cache_dir: &Path, a: &Attached) -> Option<Attached> {
     let name = a.handle.rsplit('/').next().unwrap_or_default().to_string();
     let sent = a.mime.trim().to_ascii_lowercase();
     let mime = if plausible_mime(&sent) && sent != "application/octet-stream" { sent } else { mime_of_name(&name).to_string() };
-    Some(Attached { handle: a.handle.clone(), name, size, mime })
+    Some(Attached { handle: a.handle.clone(), name, size, mime, cid: a.cid.clone() })
 }
 
 // ── mobile.compose.send ─────────────────────────────────────────────────────
@@ -610,9 +615,9 @@ struct SaveParams {
 }
 
 /// `mobile.drafts.save {id?, accountId, to, cc, bcc, subject, text, inReplyTo?, references?,
-/// attachments: [{handle}]}` -> `{id}`. Without `id` a new draft; with one, that draft is
-/// replaced. A handle that no longer resolves is left out (autosave never fails on a file the
-/// system purged). Files the previous version held and this one does not are deleted.
+/// attachments: [{handle}]}` -> `{id, missing}`. Without `id` a new draft; with one, that draft is
+/// replaced. A handle that no longer resolves is left out and named in `missing` (autosave never
+/// fails on a file the system purged). Files the previous version held and this one does not are deleted.
 pub(crate) fn drafts_save(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: SaveParams = parse(params)?;
     let shared = engine.shared();
@@ -624,7 +629,14 @@ pub(crate) fn drafts_save(engine: &Engine, params: Value) -> Result<Value, RpcEr
     };
     let mut fields = p.fields;
     fields.remind_after_days = None;
-    fields.attachments = fields.attachments.iter().filter_map(|a| checked(engine.cache_dir(), a)).collect();
+    let (mut kept, mut missing) = (Vec::new(), Vec::new());
+    for a in fields.attachments {
+        match checked(engine.cache_dir(), &a) {
+            Some(ok) => kept.push(ok),
+            None => missing.push(a.handle),
+        }
+    }
+    fields.attachments = kept;
     let json = serde_json::to_string(&fields).map_err(internal)?;
     let account_id = p.account_id;
     let old: Option<String> = shared
@@ -643,7 +655,50 @@ pub(crate) fn drafts_save(engine: &Engine, params: Value) -> Result<Value, RpcEr
         let gone: Vec<String> = Fields::read(&old).dirs().into_iter().filter(|d| !keep.contains(d)).collect();
         outbox::release_dirs(shared, engine.cache_dir(), &gone);
     }
-    Ok(json!({ "id": id }))
+    Ok(json!({ "id": id, "missing": missing }))
+}
+
+// ── Pictures in the text ────────────────────────────────────────────────────
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PictureParams {
+    name: String,
+    mime: String,
+    content: String,
+}
+
+/// `mobile.compose.addPicture {name, mime, content}` (base64) -> `{handle, name, size, mime}`: a
+/// picture put in the text, kept as a picked file, so drafts and the outbox hold its handle alone.
+pub(crate) fn add_picture(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: PictureParams = parse(params)?;
+    let bytes = STANDARD.decode(&p.content).map_err(|_| RpcError::Invalid("not base64".into()))?;
+    let name = safe_handle_name(&p.name);
+    let hex = random_hex();
+    let dir = engine.cache_dir().join("out").join(&hex);
+    if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join(&name), &bytes)) {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err(internal(e));
+    }
+    let added = Attached { handle: format!("out/{hex}/{name}"), mime: p.mime, ..Attached::default() };
+    let added = checked(engine.cache_dir(), &added).ok_or_else(|| internal("the picture was not kept"))?;
+    serde_json::to_value(added).map_err(internal)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HandleParams {
+    handle: String,
+}
+
+/// `mobile.compose.picture {handle}` -> `{content}` (base64): what [`add_picture`] kept.
+/// `ATTACHMENT_MISSING` when it is gone.
+pub(crate) fn picture(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: HandleParams = parse(params)?;
+    let gone = || RpcError::AttachmentMissing("a picture is gone".into());
+    let path = resolve_outgoing(engine.cache_dir(), &p.handle).map_err(|_| gone())?;
+    let bytes = std::fs::read(path).map_err(|_| gone())?;
+    Ok(json!({ "content": STANDARD.encode(bytes) }))
 }
 
 /// `mobile.drafts.list` -> `[{id, accountId, to, subject, updatedMs}]`, newest first.

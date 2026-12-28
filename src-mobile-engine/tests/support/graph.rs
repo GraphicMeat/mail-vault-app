@@ -647,8 +647,11 @@ fn answer(req: &Request, state: &Mutex<State>, authority: &TokenAuthority, addr:
             let q = &req.query;
             let top: usize = query_param(q, "$top").and_then(|t| t.parse().ok()).unwrap_or(10);
             let skip: usize = query_param(q, "$skip").and_then(|t| t.parse().ok()).unwrap_or(0);
-            let since = query_param(q, "$filter").and_then(|f| f.strip_prefix("receivedDateTime ge ").and_then(|d| parse_rfc3339(d.trim())));
+            let since = query_param(q, "$filter").and_then(|f| f.strip_prefix("receivedDateTime ge ").and_then(|d| parse_rfc3339(d.split(" and ").next().unwrap_or(d).trim())));
             // `internetMessageId eq '<id>'`: an exact match, quotes doubled inside.
+            // The yes/no clauses after it.
+            let clause = |c: &str| query_param(q, "$filter").is_some_and(|f| f.contains(&format!(" and {c}")));
+            let (unread, flagged, attached) = (clause("isRead eq false"), clause("flag/flagStatus eq 'flagged'"), clause("hasAttachments eq true"));
             let imid = query_param(q, "$filter").and_then(|f| {
                 f.strip_prefix("internetMessageId eq '").and_then(|r| r.strip_suffix('\'')).map(|v| v.replace("''", "'"))
             });
@@ -663,6 +666,7 @@ fn answer(req: &Request, state: &Mutex<State>, authority: &TokenAuthority, addr:
                 .messages
                 .iter()
                 .filter(|m| m.folder == fid && since.is_none_or(|s| m.received_ms >= s))
+                .filter(|m| (!unread || !m.is_read) && (!flagged || m.flagged) && (!attached || m.has_attachments))
                 .filter(|m| imid.as_ref().is_none_or(|i| m.internet_message_id == *i))
                 .filter(|m| search.as_ref().is_none_or(|t| m.subject.to_lowercase().contains(t) || m.body_html.to_lowercase().contains(t)))
                 .collect();

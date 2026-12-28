@@ -1,0 +1,55 @@
+{
+  "title": "Backing up one account, then going to choose its backup folder; a phone says backup is on the desktop",
+  "covers": {
+    "src/components/settings/BackupAccountCard.jsx": "11-a97b9bfba8d88787afd3",
+    "src/components/settings/BackupCoverage.jsx": "2-9106726c585904f75490",
+    "src/components/settings/BackupSchedule.jsx": "12-1a9459a7aaa106dd1287",
+    "src/components/settings/BackupSettings.jsx": "5-a9564b1fd7a90f2ffa68"
+  },
+  "desktop": {
+    "route": "settings=backup&section=schedule&thread=none",
+    "steps": [
+      {
+        "selector": "[data-testid=backup-now-button] >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=backup-lane-folder] button:has-text(\"Choose Folder\") >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "button[aria-label=\"Scope: what to back up\"]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "thread=none",
+    "steps": [
+      {
+        "selector": "button[aria-label=\"Settings\"]:visible >> nth=0",
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
+      },
+      {
+        "selector": "[data-testid=open-settings] >> visible=true",
+        "action": "click",
+        "only": [
+          "ipad"
+        ]
+      },
+      {
+        "selector": ".settings-window button:has-text(\"Backup & Restore\") >> nth=0",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "text=Backup & Restore is available in MailVault on desktop",
+      "state": "visible"
+    }
+  }
+}

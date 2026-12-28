@@ -9,6 +9,7 @@
 
 import { accounts, extraMessages } from './workspaceProfile.js';
 const ACCOUNT_IDS = accounts.map(a => a.id);
+import { restorePictures, shortenPictures } from '../utils/heavyData.js';
 import { prepareDemoCompose, checkDemoCompose } from './composePrep.js';
 import { buildEnrichmentMessages } from './enrichmentFixtures.js';
 
@@ -361,7 +362,13 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
   let backupRevision = 0;
   const backupRequests = {};
   const backupOutcomes = [];
-  const backupView = () => ({ accessIncarnation: 'demo-backup', owner: 'daemon', automaticOwner: 'daemon', ready: true, version: settingsVersion, revision: backupRevision, config: clone(settings['mailvault-settings']?.state || {}), queue: [], active: null, pendingAccess: [], requests: clone(backupRequests), lastOutcomes: clone(backupOutcomes), nextEligibleTimes: {} });
+  // As a finished run leaves it: server rows, and those the vault holds.
+  const backupCoverage = () => Object.fromEntries(ACCOUNT_IDS.map(id => {
+    const rows = messages.filter(row => row.accountId === id && row.serverPresent);
+    const vault = rows.filter(row => row.vaultPresent).length;
+    return [id, { emails: rows.length, vault, copied: externalBackupPath ? vault : null, complete: true }];
+  }));
+  const backupView = () => ({ coverage: backupCoverage(), accessIncarnation: 'demo-backup', owner: 'daemon', automaticOwner: 'daemon', ready: true, version: settingsVersion, revision: backupRevision, config: clone(settings['mailvault-settings']?.state || {}), queue: [], active: null, pendingAccess: [], requests: clone(backupRequests), lastOutcomes: clone(backupOutcomes), nextEligibleTimes: {} });
   const listeners = new Map();
   const journal = [];
   // Startup recovery fixtures are separate from the legacy write API.
@@ -664,6 +671,21 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
         || typeof p.fromAddress !== 'string' || typeof p.displayName !== 'string' || typeof p.snippet !== 'string'
         || fields.some(field => typeof p.snapshot?.[field] !== 'string') || !Array.isArray(p.snapshot?.attachments)) throw new Error('Complete draft required');
       let record = draftRecords.get(p.draftId);
+      if (p.snapshot.attachments.some(attachment => attachment.kept)) {
+        const held = record?.current && find(record.current.identity)?.attachments;
+        p = { ...p, snapshot: { ...p.snapshot, attachments: p.snapshot.attachments.map(({ kept, ...attachment }) => {
+          if (!kept) return attachment;
+          const content = record?.revision === kept.revision ? held?.[kept.index]?.content : null;
+          if (content?.length !== kept.length) throw new Error('Draft attachment base changed');
+          return { ...attachment, content };
+        }) } };
+      }
+      if (p.snapshot.keptPictures) {
+        const { keptPictures, ...snapshot } = p.snapshot;
+        const held = shortenPictures((record?.current && find(record.current.identity)?.html) || '');
+        if (keptPictures.some(name => !held.includes(name))) throw new Error('Draft picture base changed');
+        p = { ...p, snapshot: { ...snapshot, html: restorePictures(snapshot.html) } };
+      }
       if (!record && p.previousIdentity) {
         record = adoptDraft(p.previousIdentity, p.draftId);
         if (record.draftId !== p.draftId) throw new Error('Draft identity already managed');
@@ -1239,6 +1261,7 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
             apply(settings['mailvault-settings'].state, p.patch || {}); settingsVersion++;
             emit('settings-changed', { keys: ['mailvault-settings'], version: settingsVersion }); return backupView();
           }
+          if (method === 'backup.uncopied') return { count: 0, emails: [] };
           if (method === 'backup.stop' || method === 'backup.cancel') return { accepted: true };
           if (method === 'backup.run_now') {
             if (backupRequests[p.requestId]) return clone(backupRequests[p.requestId]);

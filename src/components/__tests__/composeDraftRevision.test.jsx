@@ -205,6 +205,29 @@ describe('complete draft revisions at the actual component boundary', () => {
       expect(saveLocalDraft.mock.calls.at(-1)[0].payload.attachments[0].content).toBe('QkJC');
     } finally { readerSpy.mockRestore(); }
   });
+  it('never reads attachment bytes to notice typing, and saves them whole', async () => {
+    const photo = 'A'.repeat(200 * 1024);
+    render(<ComposeModal {...props} initialData={{ ...seed, attachments: [{ filename: 'p.png', size: 5, contentType: 'image/png', content: photo }] }} />); await tick();
+    const real = JSON.stringify; const sizes = [];
+    const spy = vi.spyOn(JSON, 'stringify').mockImplementation((...args) => { const text = real(...args); sizes.push(text?.length || 0); return text; });
+    try {
+      for (const text of ['<p>a</p>', '<p>ab</p>']) fireEvent.change(screen.getByTestId('editor-stub'), { target: { value: text } });
+      await tick();
+    } finally { spy.mockRestore(); }
+    expect(sizes.length).toBeGreaterThan(0);
+    expect(Math.max(...sizes)).toBeLessThan(photo.length);
+    expect(saveLocalDraft.mock.calls.at(-1)[0].payload).toMatchObject({ html: '<p>ab</p>', attachments: [{ content: photo }] });
+  });
+  it('keeps a picture in the text by name, and saves a message that is only a picture', async () => {
+    const picture = `data:image/png;base64,${'A'.repeat(200 * 1024)}`;
+    render(<ComposeModal {...props} initialData={{ ...seed, body: `<p>x</p><img src="${picture}">` }} />); await tick();
+    expect(screen.getByTestId('editor-stub').value.length).toBeLessThan(200);
+    cleanup(); saveLocalDraft.mockClear();
+    render(<ComposeModal {...props} />); await tick();
+    fireEvent.change(screen.getByTestId('editor-stub'), { target: { value: '<p><img src="data:image/png;base64,AAAA"></p>' } });
+    await tick();
+    expect(saveLocalDraft).toHaveBeenCalledTimes(1);
+  });
   it('freezes account and identity while the old native save waits', async () => {
     const save = deferred(); saveLocalDraft.mockReturnValueOnce(save.promise);
     render(<ComposeModal {...props} initialData={{ ...seed, _draftMailbox: null }} />); await tick();
@@ -843,6 +866,13 @@ describe('closing a compose window', () => {
   });
   it('asks at once when its minimized bubble was closed', async () => {
     render(<ComposeModal {...props} closeAsked initialData={seed} />); await act(async () => {});
+    expect(screen.getByTestId('compose-discard-dialog')).toBeTruthy();
+  });
+  it('asks too when its bubble was closed before the window had slid away', async () => {
+    const { rerender } = render(<ComposeModal {...props} initialData={seed} />); await act(async () => {});
+    rerender(<ComposeModal {...props} leaving initialData={seed} />); await act(async () => {});
+    expect(screen.queryByTestId('compose-discard-dialog')).toBeNull();
+    rerender(<ComposeModal {...props} closeAsked initialData={seed} />); await act(async () => {});
     expect(screen.getByTestId('compose-discard-dialog')).toBeTruthy();
   });
   it('an unchanged draft closed from its bubble goes without a question', async () => {
