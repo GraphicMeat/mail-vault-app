@@ -22,3 +22,11 @@ it('never turns when no fetch ran', () => {
   expect(container.querySelector('svg').getAttribute('class')).toContain('text-mail-text-muted');
   expect(container.querySelector('svg').classList.contains('animate-spin')).toBe(false);
 });
+
+it('takes the accent colour only while a fetch runs', () => {
+  const { container, rerender } = render(<RefreshIcon spinning className="text-mail-text-muted" />);
+  const accent = () => container.querySelector('svg').classList.contains('!text-mail-accent-text');
+  expect(accent()).toBe(true);
+  rerender(<RefreshIcon spinning={false} className="text-mail-text-muted" />);
+  expect(accent()).toBe(false);
+});

@@ -37,6 +37,17 @@
   border-radius: 999px;
   box-shadow: var(--fold-glass-edge);
 }
+.duo-loading {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--duo-button);
+  height: 32px;
+  & svg {
+    width: 23px;
+    height: 23px;
+  }
+}
 .duo-toolbar .duo-folders {
   --duo-button: 44px;
 }

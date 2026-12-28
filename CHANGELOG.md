@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- New: you can see when mail is loading. The refresh icon turns in the accent color for as long as emails load: at the top on the phone, in the strip on the right on iPhone Duo, also with an email open, and in the sidebar on the computer. On the computer it used to stop while the server was still being asked, and it did not turn for a saved view or the automatic check.
 - Fixed: the backup screen shows both bars, your vault and your backup folder, without waiting for the next backup. It counts by itself after an update, or after you choose a new backup folder.
 - Changed: "Verify backup coverage" is now "Compare with the server". It says how many of the server's emails are in your vault and in your backup folder, never more than all of them, and how many more are kept that the server no longer has. It used to show numbers such as 108%.
 - Fixed: the check compares email by email, so mail you keep after deleting it on the server no longer hides an email that is missing. A folder with more than 100,000 emails is only counted, and the check says so.

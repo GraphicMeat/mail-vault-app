@@ -77,6 +77,14 @@ import { loadMoreEmails as _loadMoreEmails } from './loadMoreEmails';
 
 const currentAccountId = () => useMailStore.getState().activeAccountId;
 
+/** Counts a load in `mailLoads` until it ends: a list painted from the cache clears `loading` while
+ *  the server is still asked (hooks/useMailLoading.js). */
+async function whileLoading(run) {
+  const count = (by) => useMailStore.setState(s => ({ mailLoads: s.mailLoads + by }));
+  count(1);
+  try { return await run(); } finally { count(-1); }
+}
+
 /** Every mail-store action a workflow implements, keyed as the slices declare them. */
 export function storeActions() {
   return {
@@ -90,11 +98,11 @@ export function storeActions() {
     // Removal always revokes an own-client Google grant: no option a caller could turn off.
     removeAccount: (accountId) => _removeAccount(accountId),
     setActiveAccount: (accountId) => _setActiveAccount(accountId),
-    activateAccount: (accountId, mailbox, opts) => _activateAccount(accountId, mailbox, opts),
-    loadSubtree: (accountId, rootPath, opts) => _loadSubtree(accountId, rootPath, opts),
+    activateAccount: (accountId, mailbox, opts) => whileLoading(() => _activateAccount(accountId, mailbox, opts)),
+    loadSubtree: (accountId, rootPath, opts) => whileLoading(() => _loadSubtree(accountId, rootPath, opts)),
     setUnifiedInbox: (...args) => _setUnifiedInbox(...args),
     switchUnifiedFolder: (mailbox) => _switchUnifiedFolder(mailbox),
-    loadUnifiedInbox: (preUnifiedSnapshot, mailbox) => _loadUnifiedInbox(preUnifiedSnapshot, mailbox),
+    loadUnifiedInbox: (preUnifiedSnapshot, mailbox) => whileLoading(() => _loadUnifiedInbox(preUnifiedSnapshot, mailbox)),
     saveEmailLocally: (uid) => _saveEmailLocally(uid),
     saveEmailsLocally: (rows) => _saveEmailsLocally(rows),
     saveSelectedLocally: () => _saveSelectedLocally(),
@@ -113,7 +121,7 @@ export function storeActions() {
       () => _refreshCurrentView(),
       (spinning) => useMailStore.setState({ manualRefreshSpinning: spinning }),
     ),
-    refreshAllAccounts: (options) => _refreshAllAccounts(options),
+    refreshAllAccounts: (options) => whileLoading(() => _refreshAllAccounts(options)),
     retryKeychainAccess: () => _retryKeychainAccess(),
     // selection
     _prefetchAdjacentEmails: (currentUid) => _prefetchAdjacentEmails(currentUid),
@@ -133,7 +141,7 @@ export function storeActions() {
     moveEmails: (uids, targetMailbox) => _moveEmails(uids, targetMailbox),
     purgeSelectedEverywhere: (opts) => _purgeEverywhere([...useMailStore.getState().selectedEmailIds], opts),
     // message list
-    loadEmails: (opts) => _loadEmails(opts),
+    loadEmails: (opts) => whileLoading(() => _loadEmails(opts)),
     _loadEmailsViaGraph: (account, activeAccountId, activeMailbox, generation) => _loadEmailsViaGraph(account, activeAccountId, activeMailbox, generation),
     loadMoreEmails: () => _loadMoreEmails(),
     loadSentHeaders: (accountId, opts) => _loadSentHeaders(accountId, opts),
