@@ -1,0 +1,39 @@
+name: App Store subscription pictures
+
+# Puts the pictures in store/apple-subscriptions on the Premium subscriptions in App Store Connect.
+# By hand only. Nothing here sends anything to App Review.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: store-subscriptions
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      MAILVAULT_GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.MAILVAULT_GOOGLE_OAUTH_CLIENT_ID }}
+      MAILVAULT_GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.MAILVAULT_GOOGLE_OAUTH_CLIENT_SECRET }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_API_KEY: ${{ secrets.ASC_KEY_ID }}
+      APPLE_API_ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Write the App Store Connect key
+        env:
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+        run: bash scripts/ci-apple-key.sh
+
+      - name: Upload
+        run: node scripts/app-store-connect.mjs subscription-art
+
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$HOME/.appstoreconnect/private_keys"

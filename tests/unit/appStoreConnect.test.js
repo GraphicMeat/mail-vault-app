@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync, verify } from 'node:crypto';
-import { buildOutcome, groupsToAdd, macProfile, nextPatch, notesFolder, status, submit, token } from '../../scripts/app-store-connect.mjs';
+import { buildOutcome, groupsToAdd, macProfile, nextPatch, notesFolder, status, submit, subscriptionArt, token } from '../../scripts/app-store-connect.mjs';
 
 const workflow = readFileSync('.github/workflows/nightly-testflight.yml', 'utf8');
 
@@ -106,6 +106,51 @@ describe('sending a version to App Review', () => {
   it('finds the notes for each Apple locale', () => {
     const folders = ['de', 'en', 'pt-BR', 'zh-Hans'];
     expect(['en-US', 'de-DE', 'pt-BR', 'zh-Hans', 'sv'].map((l) => notesFolder(l, folders))).toEqual(['en', 'de', 'pt-BR', 'zh-Hans', undefined]);
+  });
+});
+
+describe('subscription pictures', () => {
+  const reservation = (id) => ({ id, attributes: { uploadOperations: [
+    { method: 'PUT', url: `https://up/${id}/1`, offset: 0, length: 2, requestHeaders: [{ name: 'Content-Type', value: 'image/png' }] },
+    { method: 'PUT', url: `https://up/${id}/2`, offset: 2, length: 1, requestHeaders: [] },
+  ] } });
+  const base = [
+    ['GET apps/APP/subscriptionGroups', [{ id: 'G' }]],
+    ['GET subscriptionGroups/G/subscriptions', [{ id: 'S', attributes: { productId: 'com.mailvault.app.premium.yearly' } }]],
+    ['GET subscriptions/S/versions', [{ id: 'OLD', attributes: { state: 'APPROVED' } }, { id: 'V', attributes: { state: 'PREPARE_FOR_SUBMISSION' } }]],
+    ['POST v2/subscriptionImages', reservation('I')],
+    ['POST subscriptionAppStoreReviewScreenshots', reservation('R')],
+  ];
+  const art = (file) => (['yearly.png', 'review.png'].includes(file) ? Buffer.from('abc') : null);
+
+  it('uploads the image to the open version and the review screenshot to the subscription', async () => {
+    const { api, sent } = fakeApi([...base, ['GET subscriptionVersions/V/images', []], ['GET subscriptions/S/appStoreReviewScreenshot', null]]);
+    const puts = [];
+    const lines = await subscriptionArt({ id: 'APP' }, api, art, async (url, o) => { puts.push([url, o.method, String(o.body)]); return { ok: true }; });
+    expect(sent.map(([call]) => call)).toEqual([
+      'POST v2/subscriptionImages', 'PATCH v2/subscriptionImages/I',
+      'POST subscriptionAppStoreReviewScreenshots', 'PATCH subscriptionAppStoreReviewScreenshots/R',
+    ]);
+    expect(sent[0][1]).toEqual({ type: 'subscriptionImages', attributes: { fileName: 'yearly.png', fileSize: 3 }, relationships: { version: { data: { type: 'subscriptionVersions', id: 'V' } } } });
+    expect(sent[2][1].relationships).toEqual({ subscription: { data: { type: 'subscriptions', id: 'S' } } });
+    expect(sent[1][1].attributes).toEqual({ uploaded: true });
+    expect(puts.slice(0, 2)).toEqual([['https://up/I/1', 'PUT', 'ab'], ['https://up/I/2', 'PUT', 'c']]);
+    expect(lines).toEqual(['yearly: image and review screenshot uploaded']);
+  });
+
+  it('replaces what is there, so a changed picture reaches the store', async () => {
+    const { api, sent } = fakeApi([...base, ['GET subscriptionVersions/V/images', [{ id: 'I0' }]], ['GET subscriptions/S/appStoreReviewScreenshot', { id: 'R0' }]]);
+    const gone = [];
+    const spy = (path, params, body, method) => { if (method === 'DELETE') gone.push(path); return api(path, params, body, method); };
+    await subscriptionArt({ id: 'APP' }, spy, art, async () => ({ ok: true }));
+    expect(gone).toEqual(['v2/subscriptionImages/I0', 'subscriptionAppStoreReviewScreenshots/R0']);
+    expect(sent).toHaveLength(4);
+  });
+
+  it('stops when Apple does not take the bytes, and never commits them', async () => {
+    const { api, sent } = fakeApi([...base, ['GET subscriptionVersions/V/images', []]]);
+    await expect(subscriptionArt({ id: 'APP' }, api, art, async () => ({ ok: false, status: 403 }))).rejects.toThrow('403');
+    expect(sent.map(([call]) => call)).toEqual(['POST v2/subscriptionImages']);
   });
 });
 

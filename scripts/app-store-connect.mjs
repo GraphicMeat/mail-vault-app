@@ -8,13 +8,14 @@
 //   node scripts/app-store-connect.mjs uploaded <version> <build> <IOS|MAC_OS>   the same wait, no testers
 //   node scripts/app-store-connect.mjs submit <version> <build> <IOS|MAC_OS>     send that build to App Review
 //   node scripts/app-store-connect.mjs mac-profile <certificate serial> <file>   the Mac App Store profile, made if missing
+//   node scripts/app-store-connect.mjs subscription-art   the pictures in store/apple-subscriptions onto the subscriptions
 // Environment (all but next-version): APPLE_API_KEY (key id), APPLE_API_ISSUER, APPLE_API_KEY_PATH (.p8 file).
 import { sign } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const BUNDLE_ID = 'com.mailvault.app';
-const API = 'https://api.appstoreconnect.apple.com/v1';
+const API = 'https://api.appstoreconnect.apple.com';
 
 export function nextPatch(version) {
   const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
@@ -40,7 +41,7 @@ export function token({ key, id, issuer }, now = Math.floor(Date.now() / 1000)) 
 
 async function call(path, params, body, method = body ? 'POST' : 'GET') {
   const { APPLE_API_KEY: id, APPLE_API_ISSUER: issuer, APPLE_API_KEY_PATH: file } = process.env;
-  const res = await fetch(`${API}/${path}?${new URLSearchParams(params)}`, {
+  const res = await fetch(`${API}/${path.startsWith('v2/') ? '' : 'v1/'}${path}?${new URLSearchParams(params)}`, {
     method,
     headers: { Authorization: `Bearer ${token({ key: readFileSync(file, 'utf8'), id, issuer })}`, 'Content-Type': 'application/json' },
     body: body && JSON.stringify(body),
@@ -102,6 +103,51 @@ export async function submit({ app, version, build, platform }, api = call, note
     } } });
   }
   await api(`reviewSubmissions/${review.id}`, {}, { data: { type: 'reviewSubmissions', id: review.id, attributes: { submitted: true } } }, 'PATCH');
+}
+
+const ART = 'store/apple-subscriptions';
+const artFile = (name) => (existsSync(`${ART}/${name}`) ? readFileSync(`${ART}/${name}`) : null);
+
+/** Reserves, uploads and commits one picture. */
+async function putAsset(path, bytes, fileName, relationships, api, put) {
+  const type = path.replace('v2/', '');
+  const asset = await api(path, {}, { data: { type, attributes: { fileName, fileSize: bytes.length }, relationships } });
+  for (const op of asset.attributes.uploadOperations) {
+    const headers = Object.fromEntries(op.requestHeaders.map((h) => [h.name, h.value]));
+    const res = await put(op.url, { method: op.method, headers, body: bytes.subarray(op.offset, op.offset + op.length) });
+    if (!res.ok) throw new Error(`Apple answered ${res.status} for the upload of ${fileName}`);
+  }
+  await api(`${path}/${asset.id}`, {}, { data: { type, id: asset.id, attributes: { uploaded: true } } }, 'PATCH');
+}
+
+/**
+ * The store image (`yearly.png`, `monthly.png`) of each subscription and the screenshot App Review
+ * asks for (`review.png`), replacing what is there. A subscription with no open version keeps its image.
+ */
+export async function subscriptionArt(app, api = call, file = artFile, put = fetch) {
+  const lines = [];
+  for (const group of await api(`apps/${app.id}/subscriptionGroups`, {})) {
+    for (const sub of await api(`subscriptionGroups/${group.id}/subscriptions`, {})) {
+      const name = sub.attributes.productId.split('.').pop();
+      const done = [];
+      const image = file(`${name}.png`);
+      const open = (await api(`subscriptions/${sub.id}/versions`, {})).find((v) => v.attributes.state === 'PREPARE_FOR_SUBMISSION');
+      if (image && open) {
+        for (const old of await api(`subscriptionVersions/${open.id}/images`, {})) await api(`v2/subscriptionImages/${old.id}`, {}, undefined, 'DELETE');
+        await putAsset('v2/subscriptionImages', image, `${name}.png`, { version: { data: { type: 'subscriptionVersions', id: open.id } } }, api, put);
+        done.push('image');
+      }
+      const shot = file('review.png');
+      if (shot) {
+        const old = await api(`subscriptions/${sub.id}/appStoreReviewScreenshot`, {});
+        if (old) await api(`subscriptionAppStoreReviewScreenshots/${old.id}`, {}, undefined, 'DELETE');
+        await putAsset('subscriptionAppStoreReviewScreenshots', shot, 'review.png', { subscription: { data: { type: 'subscriptions', id: sub.id } } }, api, put);
+        done.push('review screenshot');
+      }
+      lines.push(`${name}: ${done.join(' and ') || 'nothing'} uploaded`);
+    }
+  }
+  return lines;
 }
 
 function releaseNotes(locale) {
@@ -201,10 +247,12 @@ async function main([command, version, build, platform = 'IOS']) {
       await submit({ app, version, build: ready, platform });
       console.log(`${version} (${build}) is with App Review. Once approved, press Release in App Store Connect`);
     }
+  } else if (command === 'subscription-art') {
+    console.log((await subscriptionArt(await findApp())).join('\n'));
   } else if (command === 'mac-profile' && version && build) {
     writeFileSync(build, Buffer.from(await macProfile(version), 'base64'));
   } else {
-    throw new Error('usage: app-store-connect.mjs next-version | check | status | wait | uploaded | submit <version> <build> [platform] | mac-profile <serial> <file>');
+    throw new Error('usage: app-store-connect.mjs next-version | check | status | subscription-art | wait | uploaded | submit <version> <build> [platform] | mac-profile <serial> <file>');
   }
 }
 
