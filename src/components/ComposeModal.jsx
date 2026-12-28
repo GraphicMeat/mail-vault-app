@@ -54,6 +54,7 @@ import { useComposeSend } from './compose/useComposeSend';
 import { useDetachedWindowTitle } from './compose/useDetachedWindowTitle';
 import { AttachmentChip, sizeLabel } from './compose/AttachmentChip';
 import { DiscardDialog } from './compose/DiscardDialog';
+import { useDiscardQuestion } from './compose/useDiscardQuestion';
 
 // The message a reply answers shows beside it as the reading pane would show
 // it (ThreadView, read-only). The detached compose window and the pop-out get
@@ -843,13 +844,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
     return operation;
   }, [onClose, onDiscard, t]);
 
-  const [showDiscardDialog, setShowDiscardDialog] = useState(false);
-  // Closed from its bubble: only the question comes up, the window behind it stays out of sight.
-  const [unseen, setUnseen] = useState(closeAsked);
-  const cancelDiscard = () => {
-    setShowDiscardDialog(false);
-    if (unseen) void handleMinimize();
-  };
+  const { showDiscardDialog, setShowDiscardDialog, cancelDiscard, unseen, setUnseen } = useDiscardQuestion({ closeAsked, leaving, minimize: () => void handleMinimize() });
 
   const confirmClose = () => {
     if (terminalIntentRef.current) { void closeDiscarding(); return; }
@@ -878,14 +873,6 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       setDraftSaveError(t('compose.draftContentNotAccepted'));
     }
   };
-  // Its bubble's X always asks. Pressed while the window still slid away, `leaving` ends and nothing mounts.
-  const [filled, setFilled] = useState(false);
-  useEffect(() => { setFilled(true); }, []);
-  useEffect(() => {
-    if (!filled || leaving) return;
-    setUnseen(closeAsked);
-    if (closeAsked) setShowDiscardDialog(true);
-  }, [filled, leaving]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Modal-level Escape: mirror the backdrop click — minimize to a draft
   // bubble if there's user content, close otherwise. If the discard dialog
