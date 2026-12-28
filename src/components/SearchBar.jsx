@@ -599,12 +599,9 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
               <Search size={19} aria-hidden />
             </button>
           ) : isSearching ? (
-            <motion.div
-              animate={{ rotate: 360 }}
-              transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
-            >
+            <div className="animate-spin">
               <Search size={16} />
-            </motion.div>
+            </div>
           ) : (
             <Search size={16} />
           )}
@@ -760,12 +757,9 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
               the summary shows and the server lane spins until it lands. */}
           {searching ? (
             <span className="flex items-center gap-2">
-              <motion.div
-                animate={{ rotate: 360 }}
-                transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
-              >
+              <div className="animate-spin">
                 <Search size={12} />
-              </motion.div>
+              </div>
               {searchProgress
                 ? t('search.searchingServerFolder', { searchProgress: searchProgress.done, searchProgress2: searchProgress.total })
                 : t('search.searchingLocalCacheArchivedEmails')}
@@ -809,10 +803,9 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
                     <span className="inline-flex items-center gap-1" data-testid="search-lane-server-pending">
                       <Cloud size={11} aria-hidden="true" />
                       <span className="text-mail-text">{t('search.location.server')}</span>
-                      <motion.span className="inline-flex" animate={{ rotate: 360 }}
-                        transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}>
+                      <span className="inline-flex animate-spin">
                         <Search size={11} aria-hidden="true" />
-                      </motion.span>
+                      </span>
                     </span>
                   )}
                   {/* No lane times on the frame: the whole search's. */}

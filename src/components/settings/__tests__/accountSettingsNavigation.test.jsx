@@ -235,17 +235,23 @@ it('says removal ends the Google grant for an own-client grant only, with no che
   }
 });
 
-// The question opens under the last button of a scrolled page: out of sight, the
-// button looked dead.
-it('brings the remove question into view', async () => {
-  const seen = [];
-  const original = Element.prototype.scrollIntoView;
-  Element.prototype.scrollIntoView = function () { seen.push(this.dataset.testid); };
+// Opened in the page under its last button, the question was out of sight on a phone.
+it('asks about removal in a dialog over the page, and keeps a failure in it', async () => {
+  const original = useMailStore.getState().removeAccount;
+  useMailStore.setState({ removeAccount: vi.fn().mockRejectedValue({ outcome: 'busy' }) });
   try {
     render(<AccountSettings accounts={accounts} initialAccountId="personal" initialSection="advanced" />);
-    fireEvent.click(screen.getByRole('button', { name: t('settings.accounts.removeAccount2') }));
-    await waitFor(() => expect(seen).toContain('account-remove-confirm'), { timeout: 3000 });
+    const ask = () => fireEvent.click(screen.getByRole('button', { name: t('settings.accounts.removeAccount2') }));
+    ask();
+    const dialog = screen.getByRole('alertdialog');
+    expect(within(dialog).getByTestId('account-remove-confirm').textContent).toContain('personal@');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    fireEvent.click(within(dialog).getByText(t('common.cancel')));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    ask();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: t('common.remove'), exact: true })); });
+    expect(within(screen.getByRole('alertdialog')).getByRole('alert').textContent).toBe(t('settings.accounts.removeBusy'));
   } finally {
-    Element.prototype.scrollIntoView = original;
+    useMailStore.setState({ removeAccount: original });
   }
 });

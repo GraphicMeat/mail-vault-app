@@ -120,3 +120,7 @@
   0%, 100% { box-shadow: 0 0 0 2px var(--mail-accent), 0 0 0 0 color-mix(in srgb, var(--mail-accent) 45%, transparent); }
   50% { box-shadow: 0 0 0 2px var(--mail-accent), 0 0 0 7px color-mix(in srgb, var(--mail-accent) 0%, transparent); }
 }
+/* A window nobody can see: its pictures stop (utils/offscreenPictures.js). */
+html[data-offscreen] img { visibility: hidden !important; }
+/* An endless animation out of view waits until it is seen (utils/offscreenAnimations.js). */
+[data-offview], [data-offview]::before, [data-offview]::after { animation-play-state: paused !important; }

@@ -4,7 +4,7 @@
 // Whatever only one app can do arrives as a
 // node (desktop's rich signature editor, account group, Microsoft transport and Google sign-in
 // switches, download mode; the phone's server form) or is left out when its callback is absent.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -569,10 +569,7 @@ export function AccountConnectionView({
 /**
  * Advanced: the avatar colour (`colors`, `color`, `onColor`, `onResetColor` while a colour of its
  * own is set), `downloadMode` (desktop's per-account download mode), visible or hidden (`hidden`,
- * `onHidden(bool)`, `onEyeClick`), and Remove (`remove`: `{ confirming, onAsk, onCancel,
- * onConfirm, removing, error, question, warning, confirmLabel, revoke }`; `revoke` is true for
- * an account whose Google grant removal ends at Google (a grant of MailVault's own client, which
- * the daemon or phone engine always revokes), and the confirmation then says so).
+ * `onHidden(bool)`, `onEyeClick`), and Remove (`onRemove` asks; the container owns the dialog).
  */
 /**
  * The account's picture (`picture`, both apps): `{ color, initial, image }` the avatar as it shows
@@ -632,11 +629,8 @@ function AccountPictureControl({ picture }) {
   );
 }
 
-export function AccountAdvancedView({ colors, color, onColor, onResetColor, picture = null, downloadMode = null, hidden, onHidden, onEyeClick, remove, copy = {} }) {
+export function AccountAdvancedView({ colors, color, onColor, onResetColor, picture = null, downloadMode = null, hidden, onHidden, onEyeClick, onRemove, copy = {} }) {
   const t = useT();
-  const question = useRef(null);
-  // It opens under the last button of a scrolled page.
-  useEffect(() => { if (remove.confirming) question.current?.scrollIntoView?.({ block: 'nearest' }); }, [remove.confirming]);
   return (
     <>
       {picture && <AccountPictureControl picture={picture} />}
@@ -704,62 +698,11 @@ export function AccountAdvancedView({ colors, color, onColor, onResetColor, pict
           {t('settings.accounts.removingDeletesEverythingLocal')}
         </p>
         <Button variant="dangerTint"
-          onClick={remove.onAsk}
+          onClick={onRemove}
         >
           <Trash2 size={16} />
           {t('settings.accounts.removeAccount2')}
         </Button>
-
-        <AnimatePresence>
-          {remove.confirming && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="mt-4"
-            >
-              <div ref={question} className="bg-mail-danger/5 border border-mail-danger/30 rounded-lg p-4" data-testid="account-remove-confirm">
-                <p className="text-sm text-mail-text mb-1 font-medium">
-                  {remove.question}
-                </p>
-                <p className="text-sm text-mail-text-muted mb-2">
-                  {t('settings.accounts.removeAccountExplanation')}
-                </p>
-                {remove.warning && (
-                  <p className="text-sm text-mail-warning mb-2">
-                    {remove.warning}
-                  </p>
-                )}
-                {remove.revoke && (
-                  <p className="text-sm text-mail-text-muted mb-2" data-testid="account-remove-revokes-google">
-                    {t('settings.accounts.removeEndsGoogleAccess')}
-                  </p>
-                )}
-                <div className="flex items-center gap-2 mt-3">
-                  <button
-                    onClick={remove.onConfirm}
-                    disabled={remove.removing}
-                    className="px-4 py-2 bg-mail-danger hover:bg-mail-danger/80
-                              text-white rounded-lg transition-colors text-sm font-medium"
-                  >
-                    {remove.confirmLabel}
-                  </button>
-                  <button
-                    onClick={remove.onCancel}
-                    disabled={remove.removing}
-                    className="px-4 py-2 bg-mail-border hover:bg-mail-border/80
-                              text-mail-text rounded-lg transition-colors text-sm"
-                  >
-                    {t('common.cancel')}
-                  </button>
-                </div>
-                {remove.error && <p role="alert" className="mt-3 text-sm text-mail-danger">
-                  {remove.error}
-                </p>}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
       </div>
     </>
   );

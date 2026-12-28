@@ -19,4 +19,12 @@ ignore = [
   # patched. Never build a release on nightly while this is here. Lift when pgp
   # moves to curve25519-dalek >=5.1.
   "RUSTSEC-2026-0620",
+  # zbus: a message with an unknown header field makes a program stop reading
+  # from D-Bus (denial of service, no data exposed). Linux only, and every use
+  # here (banners, single instance, the Snap keyring's portal) is on the user's
+  # own session bus, so the sender must already run as that user. No fix: only
+  # zbus >=6.9.0 is patched, and tauri-plugin-single-instance 2.5.5 (latest)
+  # still requires zbus ^5.9. Lift when that plugin moves to zbus 6: then raise
+  # it, zbus in src-tauri, oo7 (0.7) and notify-rust (4.19) together.
+  "RUSTSEC-2026-0724",
 ]

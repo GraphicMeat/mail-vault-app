@@ -22,6 +22,7 @@ import { AccountTransfer } from './AccountTransfer';
 import { AccountGroupField } from './AccountGroupField';
 import { GroupsSettings } from './GroupsSettings';
 import { SettingsTabs } from '../ui/SettingsTabs';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { DownloadModeControl } from './DownloadModeControl';
 import { textToHtml, htmlToText } from '../RichTextEditor';
 import { signatureHasContent } from '../../utils/signatureImages';
@@ -732,18 +733,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
       }}
       downloadMode={<DownloadModeControl accountId={selectedAccountId} onUpgrade={onUpgrade} />}
       hidden={isAccountHidden(selectedAccountId)} onHidden={handleHidden} onEyeClick={handleEyeClick}
-      remove={{
-        confirming: showRemoveConfirm === selectedAccountId,
-        onAsk: () => { setRemoveError(null); setShowRemoveConfirm(selectedAccountId); },
-        onCancel: () => setShowRemoveConfirm(false),
-        onConfirm: handleRemove,
-        removing: removingAccount,
-        error: removeError && t(removeError),
-        question: t('settings.accounts.sureRemoveAccount', { email: pa(selectedAccount.email, 'email') }),
-        warning: lastPremiumAccount ? t('settings.accounts.lastAccountRemovingWillAlso') : null,
-        confirmLabel: lastPremiumAccount ? t('settings.accounts.removeSignOut') : t('common.remove'),
-        revoke: canRevokeGoogle,
-      }} />
+      onRemove={() => { setRemoveError(null); setShowRemoveConfirm(selectedAccountId); }} />
   );
 
   const directory = navigation?.depth === 0;
@@ -819,6 +809,28 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
           {view === 'devices' && <AccountTransfer page accounts={accounts} onSetupPhone={onSetupPhone} onExportAccounts={onExportAccounts} onImportAccounts={onImportAccounts} />}
         </SettingsTabs>
         )}
+      {/* Over the page, never in it: under the last button of a scrolled page it was out of sight. */}
+      {selectedAccount && (
+        <ConfirmDialog
+          isOpen={showRemoveConfirm === selectedAccountId}
+          onClose={() => setShowRemoveConfirm(false)}
+          onConfirm={handleRemove}
+          title={t('settings.accounts.removeAccount')}
+          description={
+            <div className="space-y-2" data-testid="account-remove-confirm">
+              <p className="text-mail-text font-medium break-words">{t('settings.accounts.sureRemoveAccount', { email: pa(selectedAccount.email, 'email') })}</p>
+              <p>{t('settings.accounts.removeAccountExplanation')}</p>
+              {lastPremiumAccount && <p className="text-mail-warning">{t('settings.accounts.lastAccountRemovingWillAlso')}</p>}
+              {canRevokeGoogle && <p data-testid="account-remove-revokes-google">{t('settings.accounts.removeEndsGoogleAccess')}</p>}
+              {removeError && <p role="alert" className="text-mail-danger">{t(removeError)}</p>}
+            </div>
+          }
+          confirmLabel={lastPremiumAccount ? t('settings.accounts.removeSignOut') : t('common.remove')}
+          cancelLabel={t('common.cancel')}
+          destructive
+          loading={removingAccount}
+        />
+      )}
       {billingWarning && (
         <Toast
           message={billingWarning}
