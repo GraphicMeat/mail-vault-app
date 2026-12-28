@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Fixed: setting up the phone with the QR code now brings your templates and every account's signature. The code had almost no room for them, so they were left behind without a word. Large logos in signatures are made smaller to fit.
+- New: the QR code also brings signatures of your other addresses, account pictures, keyboard shortcuts, pinned folders, quick actions set for one account, compose and Insights choices, and a theme that follows the system.
+- New: when something does not fit in the QR code, the computer says what was left out. A long code stays on screen until the phone can read all of it.
+- Fixed: moving to another computer now also brings the color palette, folder colors, pinned folders, swipe actions, the remote images choice and more. A transfer file made on the phone brings each account's signature, other addresses, picture and notification rule.
 - Fixed: on the phone, the note from MailVault about Premium now comes when no subscription is active, as on the computer. It stayed away once the phone had been signed in to a plan that later ended. Notes about a trial or a plan ending come too, worded for the phone in all nine languages.
 - Fixed: on the phone, Premium stays on after the app closes, also when it came from your computer by QR code, and the app notices when the plan ends. Sign out in Billing now frees the phone's place among your devices.
 - Fixed: typing in a new message or a reply no longer lags after you attach large photos or other big files, or put photos in the text.

@@ -11,11 +11,14 @@
 //! The desktop's settings come along, 1:1 on every import that carries them: the phone is made
 //! the desktop as it is now. Its global ones (theme, palette with the Custom colours, swipes, mark
 //! as read, ..., and any desktop setting the phone has under the same name, `prefs`) and each
-//! account's own (display name, hidden, signature, aliases, notifications, offline window), for
+//! account's own (display name, hidden, signature, aliases, picture, notifications, offline window), for
 //! every account of the code, added or already here; `desktopSettingsAppliedAt` is when an import
 //! last applied them. Every value is checked key by key: one the phone does not take (from a newer
 //! desktop, say) is left out, never a failed import. Notifications are never turned on: that needs
 //! the system's permission, asked on the phone.
+//!
+//! The choices the phone keeps only in its shared settings store (`sharedSettings`: keyboard
+//! shortcuts, pinned folders, compose, ...) come as `shared` (`apply_shared`).
 //!
 //! The desktop's account groups come along too (`apply_groups`), as the `accountGroups`
 //! preference: the desktop's list in its order, each account of the code in its group.
@@ -514,6 +517,9 @@ fn apply_settings(engine: &Engine, ours: &[(String, &PhoneAccount)], global: Opt
             }
             let Some(global) = global else { return Ok(false) };
             apply_global(c, global)?;
+            if let Some(shared) = &global.shared {
+                apply_shared(c, ours, shared)?;
+            }
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
             put_in(c, prefs::DESKTOP_SETTINGS_APPLIED_AT, &now.to_string())?;
             Ok(true)
@@ -612,6 +618,120 @@ const PREFS_NOT_PASSED: &[&str] = &[
     "fetchMode",
 ];
 
+/// What a shared choice holds, so a value of another shape never reaches the page.
+#[derive(Clone, Copy, PartialEq)]
+enum Shape {
+    Bool,
+    Number,
+    Text,
+    List,
+    Object,
+    /// An object by account: the desktop's address, here the phone's id.
+    ByAccount,
+}
+
+/// The shared choices (`sharedSettings`, src/preview/storage.js `SHARED_SETTINGS`) a desktop import
+/// sets. The rest are the phone's own: pane sizes, open folders, what was seen or dismissed.
+const SHARED_FROM_DESKTOP: &[(&str, Shape)] = &[
+    ("customCategories", Shape::List),
+    ("defaultSignatureEnabled", Shape::Bool),
+    ("undoSendEnabled", Shape::Bool),
+    ("undoSendDelay", Shape::Number),
+    ("autoSaveDrafts", Shape::Bool),
+    ("autoSaveInterval", Shape::Number),
+    ("spellcheckEnabled", Shape::Bool),
+    ("composeContextVisible", Shape::Bool),
+    ("socialExport", Shape::Object),
+    ("listTimelineVisible", Shape::Bool),
+    ("viewOverrides", Shape::Object),
+    ("insightsPreferences", Shape::Object),
+    ("threadReaderLayout", Shape::Text),
+    ("emailRowHighlight", Shape::Text),
+    ("viewsSectionCollapsed", Shape::Bool),
+    ("keyboardShortcuts", Shape::Object),
+    ("keyboardShortcutsEnabled", Shape::Bool),
+    ("tipMessages", Shape::Bool),
+    ("transferHoverEnabled", Shape::Bool),
+    ("notesHiddenAccounts", Shape::ByAccount),
+    ("foldedAccounts", Shape::ByAccount),
+    ("pinnedFolders", Shape::ByAccount),
+    ("hideViewMailByMailbox", Shape::ByAccount),
+    ("hideViewMailByAccount", Shape::ByAccount),
+];
+
+/// All Inboxes' key in `foldedAccounts`, beside the account ids.
+const UNIFIED: &str = "__unified";
+
+/// The desktop's shared choices over the phone's: each it names is set, or cleared when null (the
+/// desktop's default). In a map by account the code's accounts (`ours`) take the desktop's entries
+/// and the phone's other accounts keep theirs. Everything else in the store stays.
+fn apply_shared(c: &Connection, ours: &[(String, &PhoneAccount)], shared: &serde_json::Map<String, Value>) -> rusqlite::Result<()> {
+    let mut store = match prefs::get_in(c, prefs::SHARED_SETTINGS)?.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()) {
+        Some(Value::Object(o)) => o,
+        _ => serde_json::Map::new(),
+    };
+    for (key, shape) in SHARED_FROM_DESKTOP {
+        let Some(value) = shared.get(*key) else { continue };
+        let fits = match shape {
+            _ if value.is_null() => true,
+            Shape::Bool => value.is_boolean(),
+            Shape::Number => value.is_number(),
+            Shape::Text => value.is_string(),
+            Shape::List => value.is_array(),
+            Shape::Object | Shape::ByAccount => value.is_object(),
+        };
+        if !fits {
+            continue;
+        }
+        let value = if *shape == Shape::ByAccount {
+            let mut map = match store.remove(*key) {
+                Some(Value::Object(o)) => o,
+                _ => serde_json::Map::new(),
+            };
+            map.retain(|id, _| id != UNIFIED && !ours.iter().any(|(o, _)| o == id));
+            for (address, v) in value.as_object().into_iter().flatten() {
+                let id = if address == UNIFIED { Some(UNIFIED) } else { id_by_address(ours.iter().map(|(id, a)| (id.as_str(), a.email.as_str())), address) };
+                if let Some(id) = id {
+                    map.insert(id.to_string(), v.clone());
+                }
+            }
+            if map.is_empty() { Value::Null } else { Value::Object(map) }
+        } else {
+            value.clone()
+        };
+        if value.is_null() {
+            store.remove(*key);
+        } else {
+            store.insert((*key).to_string(), value);
+        }
+    }
+    put_in(c, prefs::SHARED_SETTINGS, &Value::Object(store).to_string())
+}
+
+fn id_by_address<'a>(mut accounts: impl Iterator<Item = (&'a str, &'a str)>, address: &str) -> Option<&'a str> {
+    accounts.find(|(_, email)| email.trim().eq_ignore_ascii_case(address.trim())).map(|(id, _)| id)
+}
+
+/// The desktop's quick actions with every scope that names an account (by address, the second
+/// element of its key, src/utils/quickActions.js `quickActionScopeKey`) under the phone's id; a
+/// scope of an account the phone does not have is left out.
+fn phone_quick_actions(desktop: &Value, accounts: &[(String, String)]) -> Value {
+    let mut out = desktop.clone();
+    for path in ["/overrides", "/styleLinks/overrides"] {
+        let Some(Value::Object(scopes)) = out.pointer_mut(path) else { continue };
+        for (key, config) in std::mem::take(scopes) {
+            let Ok(Value::Array(mut scope)) = serde_json::from_str::<Value>(&key) else { continue };
+            let address = scope.get(1).and_then(Value::as_str).map(str::to_string);
+            if let Some(address) = address {
+                let Some(id) = id_by_address(accounts.iter().map(|(id, email)| (id.as_str(), email.as_str())), &address) else { continue };
+                scope[1] = json!(id);
+            }
+            scopes.insert(Value::Array(scope).to_string(), config);
+        }
+    }
+    out
+}
+
 /// The desktop's global settings into the phone's preference rows, each through its own check.
 /// First the generic `prefs` (a desktop setting the phone has under the same name), then the
 /// typed ones, which win.
@@ -706,9 +826,9 @@ fn apply_global(c: &Connection, s: &PhoneSettings) -> rusqlite::Result<()> {
     // Folder colour picks arrive keyed by the account's address; they become the phone's own
     // account ids, for every account on the phone (the ones this import added and the ones already
     // here), on top of the picks the phone already holds.
+    let mut st = c.prepare("SELECT id, email FROM accounts")?;
+    let accounts = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<Result<Vec<_>, _>>()?;
     if let Some(picks) = s.folder_icon_colors.as_ref() {
-        let mut st = c.prepare("SELECT id, email FROM accounts")?;
-        let accounts = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<Result<Vec<_>, _>>()?;
         let kept = match prefs::get_in(c, "folderIconColors")?.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()) {
             Some(Value::Object(o)) => o,
             _ => serde_json::Map::new(),
@@ -720,7 +840,7 @@ fn apply_global(c: &Connection, s: &PhoneSettings) -> rusqlite::Result<()> {
     }
     // The row wheel and selection bar, as the desktop keeps them (the page normalizes).
     if let Some(q) = &s.quick_actions {
-        values.push(("quickActions", q.clone()));
+        values.push(("quickActions", phone_quick_actions(q, &accounts)));
     }
     // AI on an endpoint; a loopback URL is the desktop's own computer, not the phone.
     if let Some(ai) = &s.ai_endpoint {
@@ -782,6 +902,8 @@ fn place(engine: &Engine, mut placed: Vec<(u64, String, Option<String>)>) -> Res
                 c.execute("UPDATE accounts SET sort_order = ?1 WHERE id = ?2", rusqlite::params![pos, id])?;
                 pos += 1;
             }
+            // An order set on the phone (Customize Sidebar) would hide the one just taken.
+            c.execute("DELETE FROM settings WHERE key = 'accountOrder'", [])?;
             Ok(())
         })
         .map_err(|e| RpcError::Internal(e.to_string()))
