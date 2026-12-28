@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({
   vaultGetStatus: vi.fn(),
@@ -55,7 +55,8 @@ describe('MailStorageLocation', () => {
     api.vaultMoveToDefault.mockRejectedValue(new Error(BLOCKED));
     render(<MailStorageLocation />);
     fireEvent.click(screen.getByRole('button', { name: en['common.resetToDefault'] }));
-    fireEvent.click(screen.getByRole('button', { name: en['settings.mailLocation.moveMailBack'] }));
+    // Over the page: under a scrolled page's buttons the question was out of sight.
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: en['settings.mailLocation.moveMailBack'] }));
     await waitFor(() => expect(screen.getByText(en['errors.formatMoveBlocked'])).toBeTruthy());
   });
 
