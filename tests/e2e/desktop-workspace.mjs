@@ -250,6 +250,16 @@ try {
       const settings = page.getByTestId('settings-page');
       await settings.waitFor();
       await clear('settings');
+      // The nav cuts off what stands out of it: the search field's focus ring needs room there.
+      await page.setViewportSize({ width: 1440, height: 960 });
+      await settings.locator('.settings-sidebar .settings-search input').focus();
+      const ringRoom = await settings.locator('.settings-sidebar .settings-search').evaluate((field) => {
+        const { outlineWidth, outlineOffset } = getComputedStyle(field);
+        const ring = parseFloat(outlineWidth) + parseFloat(outlineOffset);
+        return field.getBoundingClientRect().top - ring - field.closest('.settings-navigation').getBoundingClientRect().top;
+      });
+      assert(ringRoom >= 0, `the settings search ring is cut off by ${-ringRoom}px`);
+      await page.setViewportSize({ width: 600, height: 600 });
       await set('view', { views: [{ id: 'v1', name: 'Invoices', def: {} }] });
       await set('mail', { settingsRequest: { tab: 'views' } });
       await page.getByTestId('views-row-v1').click();

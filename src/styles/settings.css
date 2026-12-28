@@ -84,6 +84,8 @@
 .segmented-choice > button:hover:not(:disabled) { color: var(--mail-text); }
 .segmented-choice > button[aria-checked="true"],
 .segmented-choice > button[aria-pressed="true"] { color: var(--mail-accent-text); border-color: var(--mail-accent); }
+/* The scrolling list cuts off what stands out of it. */
+.network-map-places button:focus-visible { outline-offset: -2px; }
 .segmented-choice > button:focus-visible { outline-offset: -3px; border-radius: 4px; }
 .segmented-choice > button:disabled { opacity: .48; cursor: not-allowed; }
 /* In a narrow field the group wraps onto more rows and a long label wraps

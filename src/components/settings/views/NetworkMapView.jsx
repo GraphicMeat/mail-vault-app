@@ -124,7 +124,7 @@ export function NetworkMapView({ places, selected, onSelect, onOpenLink }) {
           )}
         </div>
 
-        <ul className="text-xs max-h-[18rem] overflow-y-auto space-y-0.5" aria-label={t('netActivity.map.countries')}>
+        <ul className="network-map-places text-xs max-h-[18rem] overflow-y-auto space-y-0.5" aria-label={t('netActivity.map.countries')}>
           {local && (
             <li>
               <button

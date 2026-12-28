@@ -89,6 +89,10 @@
   color: var(--mail-text-muted);
   font-size: 13px;
 }
+/* The list cuts off what stands out of it. */
+.desk-storage:focus-visible {
+  outline-offset: -2px;
+}
 .desk-storage:hover {
   color: var(--mail-accent-text);
   background: var(--mail-surface-hover);

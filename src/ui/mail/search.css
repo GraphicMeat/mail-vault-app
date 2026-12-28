@@ -98,6 +98,8 @@ html:not([data-shell='mobile']) .mail-list {
       color: var(--mail-text-muted);
       & span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
       & svg { flex: none; }
+      /* The panel cuts off what stands out of it. */
+      &:focus-visible { outline-offset: -2px; }
     }
     & [data-testid=search-count] { color: var(--mail-accent-text); flex-shrink: 0; max-width: 55%; }
     & [data-testid=search-count][aria-expanded=true] svg { transform: rotate(180deg); }

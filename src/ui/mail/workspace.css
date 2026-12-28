@@ -245,9 +245,6 @@ html[data-desk]:not([data-shell='mobile'])
   .settings-sidebar-heading::before {
   display: none;
 }
-[data-desk] .settings-window .settings-navigation {
-  padding-top: 2px;
-}
 [data-desk] .settings-window .settings-search:focus-within {
   outline: 1px solid var(--mail-accent-text);
 }

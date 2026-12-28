@@ -49,6 +49,8 @@
   align-items: center;
   contain: content;
 }
+/* As wide as the list, which cuts off what stands out of it. */
+.virtual-row:focus-visible { outline-offset: -2px; }
 
 /* Account marks (Settings > Appearance > Message list; AccountRowMarks in
    AccountBadge.jsx): a row of a list spanning accounts washed in its

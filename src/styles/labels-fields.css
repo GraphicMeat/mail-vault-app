@@ -57,6 +57,8 @@
   color: var(--mail-text-muted);
   font-size: 12px;
 }
+/* The tag strip cuts off what stands out of it. */
+.local-mail-label button:focus-visible { outline-offset: -2px; }
 
 /* ── Custom fields ───────────────────────────────────────────────────────── */
 

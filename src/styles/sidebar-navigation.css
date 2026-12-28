@@ -115,6 +115,8 @@
 .sidebar-collapsed-accounts,
 .sidebar-collapsed-folders { min-width: 0; overflow-x: hidden; }
 .sidebar-collapsed-accounts > div { min-width: 0; }
+/* The rail cuts off what stands out of it. */
+.sidebar-collapsed-accounts button:focus-visible { outline-offset: -2px; }
 .sidebar-collapsed-rail .sidebar-collapsed-accounts,
 .sidebar-collapsed-rail .sidebar-collapsed-folders { scrollbar-width: none; }
 :root .sidebar-collapsed-rail { scrollbar-width: none; }
