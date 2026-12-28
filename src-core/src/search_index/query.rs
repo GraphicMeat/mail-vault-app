@@ -1236,11 +1236,10 @@ pub struct TermSuggestion {
 /// The view editor's query-field typeahead: words and phrases starting with
 /// `prefix`, best (most messages) first, paged by `offset`/`limit`.
 ///
-/// Sources are `messages.subject_lc` and `attachments.filename`. The FTS
-/// tables are contentless (no body text stored), so message bodies are out of
-/// scope here.
-/// ponytail: full-text term suggestions need a `unicode61` vocab table (a
-/// schema bump + reindex) to cover bodies; add it if this gap is felt.
+/// Sources are `messages.subject_lc` and `attachments.filename`; the search
+/// bar's own list (`suggest_search`) adds the start of each message's text.
+/// ponytail: the FTS tables are contentless, so words deeper in a body need a
+/// `unicode61` vocab table (a schema bump + reindex); add it if this gap is felt.
 ///
 /// `subject_lc` is written with Rust's `to_lowercase` (see `reconcile.rs`), so
 /// it can be matched against a Rust-lowercased `prefix` directly. Attachment
@@ -1256,6 +1255,15 @@ pub fn suggest_terms(
     offset: usize,
     limit: usize,
 ) -> Result<Vec<TermSuggestion>, String> {
+    Ok(ranked_terms(conn, accounts, prefix, false)?.into_iter().skip(offset).take(limit).collect())
+}
+
+/// The newest-indexed messages whose bodies one keystroke reads words from.
+const BODY_TERM_ROWS: usize = 500;
+
+/// Every term for `prefix`, best first. `bodies` adds words from the start of
+/// the message text (`messages.snippet`, the only body text kept).
+fn ranked_terms(conn: &rusqlite::Connection, accounts: &[String], prefix: &str, bodies: bool) -> Result<Vec<TermSuggestion>, String> {
     let p = prefix.trim().to_lowercase();
     if p.chars().count() < 2 {
         return Ok(Vec::new());
@@ -1304,6 +1312,23 @@ pub fn suggest_terms(
     for (id, filename) in &attachments {
         per_message.entry(*id).or_default().extend(term_occurrences(&filename.to_lowercase(), &p));
     }
+    // The trigram index needs three characters. It walks the matches newest row
+    // first and stops at the cap, so a common word costs no more than a rare one.
+    if bodies && p.chars().count() >= 3 {
+        let scope = if accounts.is_empty() { String::new() } else { format!(" AND m.account_id IN ({})", vec!["?"; accounts.len()].join(", ")) };
+        let sql = format!(
+            "SELECT m.id, m.snippet FROM msg_fts f CROSS JOIN messages m ON m.id = f.rowid
+             WHERE f.msg_fts MATCH ? AND m.snippet IS NOT NULL{scope} ORDER BY f.rowid DESC LIMIT {BODY_TERM_ROWS}"
+        );
+        let args = std::iter::once(Value::Text(format!("body : {}", fts_string(&p)))).chain(account_args.iter().cloned());
+        let mut st = conn.prepare(&sql).map_err(|e| e.to_string())?;
+        let rows = st
+            .query_map(rusqlite::params_from_iter(args), |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| e.to_string())?;
+        for (id, text) in rows.filter_map(Result::ok) {
+            per_message.entry(id).or_default().extend(term_occurrences(&text.to_lowercase(), &p));
+        }
+    }
     let mut counts: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
     for terms in per_message.values() {
         for term in terms {
@@ -1314,11 +1339,12 @@ pub fn suggest_terms(
     let mut ranked: Vec<TermSuggestion> = counts.into_iter().map(|(term, count)| TermSuggestion { term, count }).collect();
     // Total order (count, then term) so paging by offset never skips or repeats a row.
     ranked.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.term.cmp(&b.term)));
-    Ok(ranked.into_iter().skip(offset).take(limit).collect())
+    Ok(ranked)
 }
 
 /// One entry of the search bar's typeahead: a sender (the bar offers it as a
-/// `from:` tag) or a word or phrase from subjects and attachment names.
+/// `from:` tag) or a word or phrase from subjects, attachment names and
+/// the start of the message text.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum SearchSuggestion {
@@ -1342,7 +1368,7 @@ pub fn suggest_search(
         return Ok(Vec::new());
     }
     let senders = suggest_senders_in(conn, accounts, mailboxes, prefix, limit)?;
-    let terms = suggest_terms(conn, accounts, prefix, 0, limit)?;
+    let terms = ranked_terms(conn, accounts, prefix, true)?;
     let sender_room = senders.len().min((limit / 2).max(limit.saturating_sub(terms.len())));
     let term_room = terms.len().min(limit - sender_room);
     Ok(senders
@@ -2696,6 +2722,23 @@ mod tests {
         ]);
         assert_eq!(suggest_search(&conn, &[], &[], "ann", 10).unwrap(), vec![sender("ann@acme.test", "Ann", 2), term("annual", 2), term("anniversary", 1)]);
         assert_eq!(suggest_search(&conn, &["a".into()], &[], "ann", 10).unwrap(), vec![sender("ann@acme.test", "Ann", 1), term("annual", 1)]);
+    }
+
+    fn body(conn: &rusqlite::Connection, uid: u32, text: &str) {
+        let id: i64 = conn.query_row("SELECT id FROM messages WHERE uid = ?1", [uid], |r| r.get(0)).unwrap();
+        conn.execute("UPDATE messages SET snippet = ?1 WHERE id = ?2", rusqlite::params![text, id]).unwrap();
+        conn.execute("INSERT INTO msg_fts(rowid, subject, addrs, body, attach) VALUES (?1, '', '', ?2, '')", rusqlite::params![id, text]).unwrap();
+    }
+
+    #[test]
+    fn the_search_bar_is_offered_words_from_the_message_text() {
+        let (_t, conn) = mixed_fixture(&[("a", "zed@x.test", "", "Hello"), ("a", "zed@x.test", "", "Itinerary"), ("b", "zed@x.test", "", "Hi")]);
+        body(&conn, 1, "Your Itinerary for Copenhagen, see you there");
+        body(&conn, 3, "Copenhagen again");
+        assert_eq!(suggest_search(&conn, &["a".into()], &[], "copen", 10).unwrap(), vec![term("copenhagen", 1)], "only the accounts asked for");
+        assert_eq!(suggest_search(&conn, &[], &[], "itin", 10).unwrap(), vec![term("itinerary", 2)], "subject and text rank together");
+        assert!(suggest_search(&conn, &[], &[], "penhagen", 10).unwrap().is_empty(), "a word is matched from its start");
+        assert!(suggest_terms(&conn, &[], "copen", 0, 10).unwrap().is_empty(), "a view's list stays subjects and file names");
     }
 
     #[test]

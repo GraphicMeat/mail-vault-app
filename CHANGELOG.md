@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Fixed: Recent now keeps a search that ran while you typed. It used to keep only searches you started with Enter or the Search button.
+- Fixed: on a large mailbox, the search field often suggested nothing while you typed. It now waits until it can look in your saved mail. On the phone, suggestions also stayed away after you had opened Filters, Tags or Recent.
+- New: the search field also suggests words from the start of your emails' text, besides senders, subjects and attachment names.
 - Fixed: on the phone, the note from MailVault about Premium now comes when no subscription is active, as on the computer. It stayed away once the phone had been signed in to a plan that later ended. Notes about a trial or a plan ending come too, worded for the phone in all nine languages.
 - Fixed: on the phone, Premium stays on after the app closes, also when it came from your computer by QR code, and the app notices when the plan ends. Sign out in Billing now frees the phone's place among your devices.
 - Fixed: typing in a new message or a reply no longer lags after you attach large photos or other big files, or put photos in the text.

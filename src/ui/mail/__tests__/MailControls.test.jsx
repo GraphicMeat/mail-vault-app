@@ -87,6 +87,68 @@ it('restores a full recent query and commits chosen tags only when Done is press
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+describe('Recent keeps a search that ran while typing', () => {
+  const field = () => screen.getByTestId('mail-search-input');
+  const type = (value) => fireEvent.change(field(), { target: { value } });
+  const recent = () => useSettingsStore.getState().searchHistory;
+  const ran = async (times) => {
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(times));
+    await act(async () => {});
+  };
+  beforeEach(() => useSettingsStore.setState({ searchHistory: ['travel'] }));
+
+  it('is first in Recent when that opens right away', async () => {
+    render(<SearchBar />);
+    type('invoice');
+    await ran(1);
+    fireEvent.click(screen.getByTestId('search-history-button'));
+    expect(screen.getAllByTestId('search-recent').map((row) => row.textContent)).toEqual(['invoice', 'travel']);
+  });
+
+  it('is kept when the search is cleared, or its box closes', async () => {
+    const { unmount } = render(<SearchBar />);
+    type('invoice');
+    await ran(1);
+    fireEvent.click(screen.getByTestId('search-clear'));
+    expect(recent()).toEqual(['invoice', 'travel']);
+    type('budget');
+    await ran(2);
+    unmount();
+    expect(recent()).toEqual(['budget', 'invoice', 'travel']);
+  });
+
+  it('is kept once it has stood for a moment, never the half-typed word before it', async () => {
+    render(<SearchBar />);
+    type('inv');
+    await ran(1);
+    type('invoice');
+    await ran(2);
+    expect(recent()).toEqual(['travel']);
+    await waitFor(() => expect(recent()).toEqual(['invoice', 'travel']), { timeout: 4000 });
+  });
+
+  it('keeps the picked suggestion, not the letters typed to find it', async () => {
+    suggest.mockResolvedValue([{ kind: 'sender', key: 's', tags: ['from:ann@acme.test'], label: 'Ann', detail: 'ann@acme.test', count: 1 }]);
+    render(<SearchBar />);
+    act(() => field().focus());
+    type('ann');
+    await ran(1);
+    fireEvent.click(await screen.findByTestId('search-suggestion'));
+    expect(recent()).toEqual(['from:ann@acme.test', 'travel']);
+    await ran(2);
+  });
+
+  it('has nothing to keep once the words are deleted', async () => {
+    render(<SearchBar />);
+    type('invoice');
+    await ran(1);
+    type('');
+    await ran(2);
+    fireEvent.click(screen.getByTestId('search-history-button'));
+    expect(recent()).toEqual(['travel']);
+  });
+});
+
 it('applies the date preset and starred option as they are picked, and keeps them on dismiss', async () => {
   render(<SearchBar />);
   fireEvent.click(screen.getByTestId('search-filters-toggle'));

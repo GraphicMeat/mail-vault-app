@@ -100,6 +100,7 @@ export function SearchShortcuts({
   popular,
   labels,
   onCreateTag,
+  onOpenHistory,
 }) {
   const [sheet, setSheet] = useState(null);
   const [pending, setPending] = useState(tags);
@@ -192,7 +193,10 @@ export function SearchShortcuts({
           type="button"
           aria-haspopup="dialog"
           data-testid="search-history-button"
-          onClick={() => setSheet('history')}
+          onClick={() => {
+            onOpenHistory?.();
+            setSheet('history');
+          }}
         >
           <History size={16} aria-hidden="true" /> {t('desk.recent')}
         </button>
