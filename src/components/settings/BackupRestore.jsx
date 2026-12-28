@@ -19,7 +19,6 @@ import MboxImportDialog from './MboxImportDialog';
 import MailImportDialog from './MailImportDialog';
 import { hasPremiumAccess } from '../../stores/settingsStore';
 import { usePremiumPriceBlurb } from '../../hooks/usePremiumPricing.js';
-import { IS_APPSTORE_BUILD } from '../../utils/buildFlags';
 
 export default function BackupRestore({ onUpgrade }) {
   const t = useT();
@@ -465,8 +464,8 @@ export default function BackupRestore({ onUpgrade }) {
               {t('common.premiumFeature')}
             </p>
             <p className="text-xs text-mail-text-muted">{t('settings.backup.restore.mailImportLocked')}</p>
-            {!IS_APPSTORE_BUILD && priceBlurb && <p className="text-xs text-mail-text-muted">{priceBlurb}</p>}
-            {!IS_APPSTORE_BUILD && onUpgrade && (
+            {priceBlurb && <p className="text-xs text-mail-text-muted">{priceBlurb}</p>}
+            {onUpgrade && (
               <Button variant="primary" size="sm" pill className="text-xs font-semibold" onClick={onUpgrade} data-testid="mail-import-upgrade">
                 {t('common.upgrade')}
               </Button>

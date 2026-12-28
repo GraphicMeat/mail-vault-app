@@ -1,0 +1,16 @@
+{
+  "title": "Tracker blocking without Premium: its Upgrade button opens Billing",
+  "covers": {
+    "src/components/settings/TrackerBlockingView.jsx": "2-f9e22e51b7abfdee625c"
+  },
+  "desktop": {
+    "route": "profile=free&settings=tracking",
+    "steps": [{ "selector": "[data-testid=tracker-upsell] button >> nth=0", "action": "click" }],
+    "expect": { "selector": "[data-testid=billing-lifecycle-toggle]", "state": "visible" }
+  },
+  "mobile": {
+    "route": "profile=free&settings=tracking",
+    "steps": [{ "selector": "[data-testid=tracker-upsell] button >> nth=0", "action": "click" }],
+    "expect": { "selector": "[data-testid=billing-lifecycle-toggle]", "state": "visible" }
+  }
+}

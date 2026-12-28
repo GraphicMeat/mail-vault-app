@@ -13,7 +13,6 @@ import { useAccountStore } from '../../stores/accountStore.js';
 import * as api from '../../services/api.js';
 import { migrationManager } from '../../services/migrationManager.js';
 import { formatDateTime } from '../../utils/dateFormat.js';
-import { IS_APPSTORE_BUILD } from '../../utils/buildFlags.js';
 import { usePremiumPriceBlurb } from '../../hooks/usePremiumPricing.js';
 import { decodeImapUtf7 } from '../../utils/imapUtf7';
 import { t, useT  } from '../../i18n/index.js';
@@ -641,8 +640,8 @@ export default function MigrationSettings({ onUpgrade }) {
           <ArrowLeftRight size={32} className="text-mail-accent-text" />
           <h3 className="text-lg font-semibold text-mail-text">{t('common.premiumFeature')}</h3>
           <p className="text-sm text-mail-text-muted max-w-md">{t('settings.migration.mailboxMigrationLetsMoveEmails')}</p>
-          {!IS_APPSTORE_BUILD && <p className="text-xs text-mail-text-muted">{priceBlurb}</p>}
-          {!IS_APPSTORE_BUILD && onUpgrade && <Button variant="primary" onClick={onUpgrade}>{t('common.upgrade')}</Button>}
+          {priceBlurb && <p className="text-xs text-mail-text-muted">{priceBlurb}</p>}
+          {onUpgrade && <Button variant="primary" onClick={onUpgrade}>{t('common.upgrade')}</Button>}
         </section>
       </SettingsPageLayout>
     );

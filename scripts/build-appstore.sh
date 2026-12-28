@@ -169,31 +169,14 @@ if [ "${SKIP_SERVER_BUILD:-}" != "true" ]; then
     npm run build:daemon
 fi
 
-# Temporarily disable the Sparkle updater capability — its `sparkle-updater:default`
-# permission only exists when the plugin is in the Cargo graph, and MAS builds drop
-# the plugin via --no-default-features.
-SPARKLE_CAP_FILE="src-tauri/capabilities/updater-macos.json"
-SPARKLE_CAP_DISABLED="${SPARKLE_CAP_FILE}.disabled"
-RESTORE_SPARKLE_CAP=0
-if [ -f "$SPARKLE_CAP_FILE" ]; then
-    mv "$SPARKLE_CAP_FILE" "$SPARKLE_CAP_DISABLED"
-    RESTORE_SPARKLE_CAP=1
-fi
-restore_sparkle_cap() {
-    if [ "$RESTORE_SPARKLE_CAP" = "1" ] && [ -f "$SPARKLE_CAP_DISABLED" ]; then
-        mv "$SPARKLE_CAP_DISABLED" "$SPARKLE_CAP_FILE"
-    fi
-}
-trap restore_sparkle_cap EXIT
-
 # For App Store, we need to set the entitlements
 export TAURI_APPLE_SIGNING_IDENTITY="$APP_SIGNING_IDENTITY"
 
 # Mark the build as MAS-mode for both frontend (Vite) and Rust (Cargo features):
-#   - VITE_MV_APPSTORE=1 hides Sparkle UI and shows the IAP paywall in BackupConfig.
+#   - VITE_MV_APPSTORE=1 hides the updater UI and has Billing sell through the App Store.
 #   - --no-default-features drops the `sparkle` feature so tauri-plugin-sparkle-updater
 #     never enters the Cargo graph.
-#   - `appstore` enables the StoreKit IAP bridge (objc2-store-kit).
+#   - `appstore` builds in the StoreKit code (macos/StoreBridge.swift).
 #   - `blitz-render` adds the mvrender tile scheme (off by default in Settings).
 #   - The appstore overlay config strips Sparkle.framework and the dmg target.
 export VITE_MV_APPSTORE=1

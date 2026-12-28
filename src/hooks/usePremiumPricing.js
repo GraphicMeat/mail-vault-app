@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useSettingsStore } from '../stores/settingsStore';
 import { fetchPricing } from '../services/billingApi';
-import { IS_APPSTORE_BUILD } from '../utils/buildFlags.js';
+import { storeSells } from '../utils/buildFlags.js';
 import { PREMIUM_PRICE_BLURB, blurbFromAmounts, pricingRecord } from '../utils/pricing';
 
 /**
@@ -27,8 +27,8 @@ let inflight = null;
  * swallowed: an overlay that can't reach billing still shows the locale blurb.
  */
 export function ensurePremiumPricing() {
-  // MAS builds never render a price — no request, no cache.
-  if (IS_APPSTORE_BUILD) return Promise.resolve(null);
+  // An app store names its own prices, and only in Settings > Billing: no request, no cache.
+  if (storeSells()) return Promise.resolve(null);
   const { premiumPricing, setPremiumPricing } = useSettingsStore.getState();
   if (premiumPricing && Date.now() - (premiumPricing.fetchedAt || 0) < TTL) {
     return Promise.resolve(premiumPricing);
@@ -45,10 +45,11 @@ export function ensurePremiumPricing() {
   return inflight;
 }
 
-/** "€4/month or €25/year" in the currency checkout will actually bill. */
+/** "€4/month or €25/year" in the currency checkout will actually bill; null where an app store sells. */
 export function usePremiumPriceBlurb() {
   const pricing = useSettingsStore((s) => s.premiumPricing);
   useEffect(() => { ensurePremiumPricing(); }, []);
+  if (storeSells()) return null;
   return pricing
     ? blurbFromAmounts(pricing.monthly, pricing.yearly, pricing.currency)
     : PREMIUM_PRICE_BLURB;

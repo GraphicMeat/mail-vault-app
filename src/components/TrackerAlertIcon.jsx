@@ -5,7 +5,6 @@ import { Button } from './ui/Button';
 import { useMailStore } from '../stores/mailStore';
 import { useSettingsStore, hasPremiumAccess } from '../stores/settingsStore';
 import { usePremiumPriceBlurb } from '../hooks/usePremiumPricing.js';
-import { IS_APPSTORE_BUILD } from '../utils/buildFlags';
 import { t, useT  } from '../i18n/index.js';
 
 /**
@@ -53,7 +52,7 @@ function TrackerDialogBody({ info, trackers, blocked, isPremium, onOpenFeaturePa
               ? t('alert.tracker.turnMailvaultStripsTheseBeacons')
               : t('alert.tracker.premiumStripsTheseBeaconsOut')}
           </p>
-          {!isPremium && !IS_APPSTORE_BUILD && (
+          {!isPremium && priceBlurb && (
             <p className="text-xs text-mail-text-muted mt-1">{priceBlurb}</p>
           )}
           <Button variant="primary" size="sm" pill className="mt-3 text-xs" onClick={onOpenFeaturePage}>

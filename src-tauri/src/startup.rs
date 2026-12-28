@@ -130,8 +130,8 @@ pub(crate) fn start_transfer_stats_flush() {
 }
 
 pub(crate) fn start_services(app: &mut tauri::App) {
-    // Install the StoreKit transaction observer (no-op on non-MAS builds)
-    iap::install_observer(&app.state::<iap::IapState>());
+    // The App Store's purchases and renewals (nothing in other builds).
+    mac_store::start(app.handle());
 
     info!("MailVault application starting");
     info!("App version: {}", env!("CARGO_PKG_VERSION"));

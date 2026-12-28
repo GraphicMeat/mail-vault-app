@@ -491,7 +491,7 @@
     "src/components/settings/AppearanceSettings.jsx": "3-af64bd91fbe05b2d1ab4",
     "src/components/settings/AutoTagSettings.jsx": "3-645f25262c99191937c0",
     "src/components/settings/BackupAccountCard.jsx": "7-758e66644ba5ff439e07",
-    "src/components/settings/BackupConfig.jsx": "6-56577f9bf1e2c6396813",
+    "src/components/settings/BackupConfig.jsx": "4-2676779c432a753bdf77",
     "src/components/settings/BackupLocationPicker.jsx": "5-2078260e4d0122d59407",
     "src/components/settings/BackupRestore.jsx": "11-8d029e84dcbdbf3a8860",
     "src/components/settings/BackupSchedule.jsx": "11-36c1e1ac2eb03f730fed",

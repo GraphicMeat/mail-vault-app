@@ -10,7 +10,6 @@ import * as api from '../../services/api';
 import { resolveServerAccount } from '../../services/authUtils';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
 import { formatDateTime } from '../../utils/dateFormat';
-import { IS_APPSTORE_BUILD } from '../../utils/buildFlags';
 import { usePremiumPriceBlurb } from '../../hooks/usePremiumPricing.js';
 import BackupVerificationTree from './BackupVerificationTree';
 import VaultGapRow from './VaultGapRow';
@@ -395,7 +394,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
           <div aria-label={`Enable backup schedule for ${pa(account.email, 'email')}`}>
             <ToggleSwitch label={`${t('settings.backup.schedule.automaticBackup')}: ${pa(account.email, 'email')}`} active={config.enabled} onClick={handleToggle} />
           </div>
-        ) : !isPaidUser && !IS_APPSTORE_BUILD && upsellBackupShown && onUpgrade ? (
+        ) : !isPaidUser && upsellBackupShown && onUpgrade ? (
           <button
             onClick={onUpgrade}
             className="text-xs px-2.5 py-1 rounded-full border border-mail-border text-mail-text-muted hover:text-mail-text hover:bg-mail-surface-hover transition-colors whitespace-nowrap"
@@ -424,13 +423,11 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
                 <p className="text-xs text-mail-text-muted max-w-[280px]">
                   {t('settings.backup.account.scheduleAutomaticBackupsKeepEmails')}
                 </p>
-                {/* MAS builds must not advertise the web subscription — no external
-                    purchase price, no path to Stripe checkout. */}
-                {!IS_APPSTORE_BUILD && (
+                {priceBlurb && (
                   <p className="text-xs text-mail-text-muted mt-1">{priceBlurb}</p>
                 )}
               </div>
-              {!IS_APPSTORE_BUILD && onUpgrade && (
+              {onUpgrade && (
                 <Button variant="primary" size="sm" pill className="text-xs font-semibold" onClick={onUpgrade}>
                   {t('common.upgrade')}
                 </Button>

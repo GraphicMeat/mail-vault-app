@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import { formatDateTime, formatDateOnly } from '../utils/dateFormat';
 import { getSenderName, senderLine } from '../utils/emailParser';
-import { IS_APPSTORE_BUILD } from '../utils/buildFlags.js';
 import { PremiumFeaturesLink } from './PremiumFeaturesLink';
 import { EmailPreviewFrame } from './email/EmailPreviewFrame';
 import { usePremiumPriceBlurb } from '../hooks/usePremiumPricing.js';
@@ -122,12 +121,10 @@ function PremiumGate({ onUpgrade }) {
       <p className="text-sm text-mail-text-muted max-w-md">
         {t('timeCapsule.browseMailboxAtAnyPointInTime')}
       </p>
-      {/* MAS builds must not advertise the web subscription — no external
-          purchase price, no path to Stripe checkout. */}
-        {!IS_APPSTORE_BUILD && (
+        {priceBlurb && (
           <p className="text-xs text-mail-text-muted mt-3">{priceBlurb}</p>
         )}
-        {!IS_APPSTORE_BUILD && onUpgrade && (
+        {onUpgrade && (
           <Button variant="primary" size="sm" pill className="mt-4 text-xs" onClick={onUpgrade}>
             {t('common.upgrade')}
           </Button>

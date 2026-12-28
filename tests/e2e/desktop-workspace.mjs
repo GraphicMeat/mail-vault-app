@@ -166,6 +166,39 @@ try {
     await bar.waitFor({ state: 'hidden' });
     assert.notEqual(await artwork.getAttribute('aria-selected'), 'true');
 
+    // Shift-click, with no selection mode on: the row, then every row between.
+    await button('Done').click();
+    const mailRows = list.getByTestId('email-row');
+    const ticked = () => mailRows.evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-selected') === 'true'));
+    await page.evaluate(async () => (await window.loadStore.mail()).useMailStore.getState().closeEmail());
+    await mailRows.nth(3).getByTestId('row-subject').click({ modifiers: ['Shift'] });
+    await bar.waitFor();
+    assert.deepEqual((await ticked()).slice(0, 5), [false, false, false, true, false]);
+    await mailRows.nth(1).getByTestId('row-subject').click({ modifiers: ['Shift'] });
+    await mailRows.nth(1).and(page.locator('[aria-selected=true]')).waitFor();
+    assert.deepEqual((await ticked()).slice(0, 5), [false, true, true, true, false]);
+    assert.equal(await page.evaluate(async () => (await window.loadStore.mail()).useMailStore.getState().selectedEmailId), null);
+    await bar.getByRole('button', { name: 'Clear selection', exact: true }).click();
+    await bar.waitFor({ state: 'hidden' });
+
+    // The list grouped by sender does the same, by its rows and by its boxes.
+    const groupBy = (emailListGrouping) => page.evaluate(async (value) =>
+      (await window.loadSettingsStore()).useSettingsStore.setState({ emailListGrouping: value }), emailListGrouping);
+    await groupBy('sender');
+    const senders = page.getByTestId('sender-group-row');
+    const boxes = page.locator('.desk-sender-selection input');
+    await senders.nth(2).click({ modifiers: ['Shift'] });
+    await bar.waitFor();
+    assert.deepEqual(await boxes.evaluateAll((all) => all.slice(0, 4).map((box) => box.checked)), [false, false, true, false]);
+    await boxes.nth(0).click({ modifiers: ['Shift'] });
+    await page.locator('.desk-sender-selection input:checked').nth(2).waitFor();
+    assert.deepEqual(await boxes.evaluateAll((all) => all.slice(0, 4).map((box) => box.checked)), [true, true, true, false]);
+    assert.equal(await senders.nth(0).getAttribute('aria-expanded'), 'false');
+    await bar.getByRole('button', { name: 'Clear selection', exact: true }).click();
+    await bar.waitFor({ state: 'hidden' });
+    await groupBy('chronological');
+    await artwork.getByTestId('row-subject').click();
+
     // The narrowest window still gets the compact toolbar. On macOS the window's buttons float over
     // its corner (x 16-76, y 21-35, window-frame.css), so nothing to press may sit under them.
     await page.setViewportSize({ width: 600, height: 700 });

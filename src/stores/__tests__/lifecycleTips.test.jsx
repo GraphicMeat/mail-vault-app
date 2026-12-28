@@ -2,16 +2,11 @@
 //
 // Daily tips ride the lifecycle-note channel: the app hands the daemon the tip
 // facts beside the billing ones, and the daemon decides. Tips and billing notes
-// are two switches: the App Store build has no billing notes but does get tips.
+// are two switches.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render } from '@testing-library/react';
 
-const flags = vi.hoisted(() => ({ appStore: false }));
-vi.mock('../../utils/buildFlags', async (importOriginal) => ({
-  ...(await importOriginal()),
-  get IS_APPSTORE_BUILD() { return flags.appStore; },
-}));
 vi.mock('../../services/api', async (importOriginal) => ({
   ...(await importOriginal()),
   lifecycleSync: vi.fn(),
@@ -33,7 +28,6 @@ beforeEach(async () => {
   await useSettingsStore.persist.rehydrate();
   useSettingsStore.setState(useSettingsStore.getInitialState(), true);
   useLifecycleStore.setState({ rows: [], openId: null, lastSyncAt: 0 });
-  flags.appStore = false;
   api.lifecycleSync.mockReset();
   api.lifecycleSync.mockResolvedValue({ rows: [TIP] });
 });
@@ -58,15 +52,6 @@ describe('the facts the daemon gets', () => {
 });
 
 describe('sync', () => {
-  it('the App Store build asks for tips and never for billing notes', async () => {
-    flags.appStore = true;
-    useSettingsStore.setState({ tipsStartedAt: 5 });
-    await useLifecycleStore.getState().sync();
-    expect(api.lifecycleSync).toHaveBeenCalledTimes(1);
-    expect(api.lifecycleSync.mock.calls[0][0]).toMatchObject({ billingNotes: false, tips: true, tipsStartedAt: 5 });
-    expect(useLifecycleStore.getState().rows).toEqual([TIP]);
-  });
-
   it('billing notes off alone still asks, for the tips', async () => {
     useSettingsStore.setState({ lifecycleMessages: false });
     await useLifecycleStore.getState().sync();

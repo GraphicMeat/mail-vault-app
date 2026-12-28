@@ -7,6 +7,7 @@ import { daemonCall, listen } from '../mobile/transport';
 import { errorKey } from '../mobile/errors';
 import { useSettingsStore as settings } from '../stores/settingsStore';
 import { BillingRateLimitError } from '../services/billingApi';
+import { storeProfile } from '../services/storeBilling';
 import { t } from '../i18n/index.js';
 
 /** This phone, as the client Billing signs out. */
@@ -14,18 +15,7 @@ export const THIS_PHONE = 'this-phone';
 
 function profileOf({ premium, source, expiresMs, web, store } = {}) {
   // Bought in the app store: the store's plan, whatever website plan was here before.
-  if (premium && (source === 'apple' || source === 'google')) {
-    return {
-      hasSubscription: true,
-      premiumAccess: true,
-      status: store?.trial ? 'trialing' : 'active',
-      interval: store?.productId?.endsWith('.monthly') ? 'month' : store ? 'year' : null,
-      cancelAtPeriodEnd: store?.autoRenew === false,
-      currentPeriodEnd: expiresMs,
-      customerEmail: null,
-      store: source,
-    };
-  }
+  if (premium && (source === 'apple' || source === 'google')) return storeProfile({ source, expiresMs, store });
   return {
     hasSubscription: !!premium || !!web?.status,
     premiumAccess: !!premium,

@@ -73,7 +73,7 @@ mod github;
 // once in the daemon's DaemonState (Task 5.7), and the Phase 3 remainder's
 // Task 5 moved the backup runners — this crate's last `GraphClient` and
 // `ImapPool` callers — there too, so no re-export is left for any of the three.
-mod iap;
+mod mac_store;
 mod activation_link;
 mod mailto;
 mod notification_open;
@@ -257,7 +257,6 @@ fn main() {
         .manage(backup::NativeBackupAccess::default())
         .manage(bulk::HeldBulkPaths::default())
         .manage(dropped_files::DroppedPaths::default())
-        .manage(iap::IapState::new())
         .manage(UpdateCheckGuard::default())
         .manage(vault::VaultState::default())
         .manage(mailto::PendingMailto::default())
@@ -353,9 +352,10 @@ fn main() {
             commands::backup_get_external_location,
             commands::backup_validate_external_location,
             commands::backup_clear_external_location,
-            commands::iap_is_entitled,
-            commands::iap_purchase,
-            commands::iap_restore,
+            mac_store::mobile_store_products,
+            mac_store::mobile_store_purchase,
+            mac_store::mobile_store_restore,
+            mac_store::store_premium_refresh,
             commands::backup_migrate_legacy_path,
             backup::backup_purge_uids,
             backup::backup_copy_uids,

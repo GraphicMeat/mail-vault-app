@@ -5,11 +5,6 @@
 // the daemon what was read or dismissed.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const flags = vi.hoisted(() => ({ appStore: false }));
-vi.mock('../../utils/buildFlags', () => ({
-  get IS_APPSTORE_BUILD() { return flags.appStore; },
-  IAP_PRODUCT_BACKUPS: 'com.mailvault.app.backups',
-}));
 vi.mock('../../services/api', async (importOriginal) => ({
   ...(await importOriginal()),
   lifecycleSync: vi.fn(),
@@ -28,7 +23,6 @@ beforeEach(async () => {
   await useSettingsStore.persist.rehydrate();
   useSettingsStore.setState(useSettingsStore.getInitialState(), true);
   useLifecycleStore.setState({ rows: [], openId: null, lastSyncAt: 0 });
-  flags.appStore = false;
   for (const fn of [api.lifecycleSync, api.lifecycleMarkSeen, api.lifecycleDismiss]) fn.mockReset();
   api.lifecycleSync.mockResolvedValue({ rows: [ROW] });
   api.lifecycleMarkSeen.mockResolvedValue({ rows: [{ ...ROW, seen: true }] });
@@ -80,10 +74,8 @@ describe('sync', () => {
     expect(useLifecycleStore.getState()).toMatchObject({ rows: [], openId: null });
   });
 
-  // The App Store build has no billing notes; it asks only for tips (lifecycleTips.test.jsx).
-  it('in the App Store build with the tips off, lists only a lesson picked in Settings', async () => {
-    flags.appStore = true;
-    useSettingsStore.setState({ tipMessages: false });
+  it('with both kinds off, lists only a lesson picked in Settings', async () => {
+    useSettingsStore.setState({ lifecycleMessages: false, tipMessages: false });
     const picked = { id: 'tip:3', kind: 'tip', atMs: 5, seen: false, dismissed: false, picked: true };
     api.lifecycleSync.mockResolvedValueOnce({ rows: [picked, ROW] });
     await useLifecycleStore.getState().sync();

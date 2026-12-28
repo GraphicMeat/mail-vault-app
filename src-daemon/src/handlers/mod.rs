@@ -56,6 +56,7 @@ pub(crate) mod people_scan;
 pub(crate) mod policy;
 pub(crate) mod people_write;
 pub(crate) mod portable;
+pub(crate) mod premium;
 pub(crate) mod release_notes;
 pub(crate) mod restore;
 pub(crate) mod scheduled;

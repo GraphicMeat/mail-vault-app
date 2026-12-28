@@ -2,7 +2,11 @@
 
 ## [Unreleased]
 
+- Fixed: Shift-click selects a range of emails again. Hold Shift and click an email: every email between it and the last one you ticked, or the one you have open, is selected. It also works after scrolling far down a long list, and in the list grouped by sender.
+- New: Cmd+A (Ctrl+A on Windows and Linux) selects every email the list shows, and pressed again selects none. Cmd+D deselects all. In a text field, Cmd+A still selects the text. Both keys can be changed in Settings > Mail preferences > Keyboard Shortcuts.
+- Fixed: keyboard shortcuts did nothing right after you ticked a sender's checkbox in the list grouped by sender.
 - New: buy MailVault Premium on the iPhone with an in-app subscription, yearly with 14 days free, or monthly. Settings > Billing shows the store's prices, restores a purchase on a new phone, and opens the store to change or cancel it. We never learn who bought: the purchase carries a random number and no name or address.
+- New: the Mac App Store version sells Premium as the same App Store subscription. Backup to another drive is part of it there too; the separate one-time purchase is gone.
 - Changed: on the phone, Settings > Billing lists only the Premium features the phone has, and no longer the website's prices.
 - Fixed: a free trial that you cancelled now shows the day Premium ends. It used to say that billing begins after it.
 - New: you can see when mail is loading. The refresh icon turns in the accent color for as long as emails load: at the top on the phone, in the strip on the right on iPhone Duo, also with an email open, and in the sidebar on the computer. On the computer it used to stop while the server was still being asked, and it did not turn for a saved view or the automatic check.

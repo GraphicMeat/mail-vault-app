@@ -80,9 +80,6 @@ static CACHE: Mutex<Option<HashMap<PathBuf, Cached>>> = Mutex::new(None);
 /// document is read and parsed only when it changed or a paid period ended,
 /// so a flag click pays no parse.
 pub(crate) fn allowed(state: &DaemonState) -> bool {
-    if gate::store_build() {
-        return true;
-    }
     let now = state.clock.now_ms();
     let path = mailvault_core::settings_doc::SettingsDoc::shared(&state.app_dir).path();
     let before = stamp(&path);
@@ -95,7 +92,7 @@ pub(crate) fn allowed(state: &DaemonState) -> bool {
         }
     }
     let settings = settings_state(state);
-    let allowed = gate::drive_allowed(settings.as_ref(), now, false);
+    let allowed = gate::drive_allowed(settings.as_ref(), now);
     // A file that changed while it was read is cached under the old stamp, so
     // the next call sees the new stamp and reads again.
     if let Some(stamp) = before {
@@ -111,7 +108,7 @@ pub(crate) fn allowed(state: &DaemonState) -> bool {
 
 /// The same decision over settings the caller already holds.
 pub(crate) fn allowed_by(state: &DaemonState, settings: &Value) -> bool {
-    gate::drive_allowed(Some(settings), state.clock.now_ms(), gate::store_build())
+    gate::drive_allowed(Some(settings), state.clock.now_ms())
 }
 
 /// Dispatcher hook: takes a drive root the plan may not use out of a drive

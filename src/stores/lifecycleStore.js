@@ -2,7 +2,6 @@ import { create } from 'zustand';
 import { lifecycleSync, lifecycleMarkSeen, lifecycleDismiss, lifecycleResetTips, lifecycleDeliverTip } from '../services/api';
 import { useSettingsStore } from './settingsStore';
 import { showsFollowUps } from './followUpStore';
-import { IS_APPSTORE_BUILD } from '../utils/buildFlags';
 import { TIPS, TIPS_READY, tipForRow } from '../data/tips.js';
 import { READER_CLOSED } from './slices/readerThread';
 
@@ -47,13 +46,12 @@ export function lifecycleSubjectKey(row) {
 
 /**
  * The facts the daemon decides on, and nothing else of the settings. Two
- * switches: billing notes (never in the App Store build, which sells through
- * the store) and tips (on until stopped or the quiz is done).
+ * switches: billing notes and tips (on until stopped or the quiz is done).
  */
 export function lifecycleState(settings) {
   const p = settings.billingProfile;
   return {
-    billingNotes: settings.lifecycleMessages !== false && !IS_APPSTORE_BUILD,
+    billingNotes: settings.lifecycleMessages !== false,
     tips: settings.tipMessages !== false && !settings.tipsDone,
     tipsStartedAt: settings.tipsStartedAt ?? null,
     tipsReady: TIPS_READY,

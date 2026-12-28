@@ -12,14 +12,14 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 const openInBrowser = vi.fn(() => Promise.resolve(true));
 vi.mock('../../services/billingApi', () => ({ openInBrowser: (url) => openInBrowser(url) }));
 
-const buildFlags = { IS_APPSTORE_BUILD: false };
+const buildFlags = { sells: false };
 vi.mock('../../utils/buildFlags.js', () => ({
-  get IS_APPSTORE_BUILD() { return buildFlags.IS_APPSTORE_BUILD; },
+  storeSells: () => buildFlags.sells,
 }));
 
 import { PremiumFeaturesLink } from '../PremiumFeaturesLink';
 
-beforeEach(() => { buildFlags.IS_APPSTORE_BUILD = false; });
+beforeEach(() => { buildFlags.sells = false; });
 afterEach(() => { cleanup(); openInBrowser.mockClear(); });
 
 describe('PremiumFeaturesLink', () => {
@@ -29,8 +29,8 @@ describe('PremiumFeaturesLink', () => {
     expect(openInBrowser).toHaveBeenCalledWith('https://mailvaultapp.com/features.html?utm_source=app&utm_medium=premium_link#premium');
   });
 
-  it('renders nothing in an App Store build', () => {
-    buildFlags.IS_APPSTORE_BUILD = true;
+  it('renders nothing where an app store sells', () => {
+    buildFlags.sells = true;
     const { container } = render(<PremiumFeaturesLink />);
     expect(container.innerHTML).toBe('');
     expect(screen.queryByRole('button', { name: /premium/i })).toBeNull();

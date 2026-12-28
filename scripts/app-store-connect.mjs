@@ -39,13 +39,18 @@ export function token({ key, id, issuer }, now = Math.floor(Date.now() / 1000)) 
   return `${body}.${sign('sha256', Buffer.from(body), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
 }
 
-async function call(path, params, body, method = body ? 'POST' : 'GET') {
+/** One API call. Apple answers 500 now and then (often right after a DELETE), so those get two more tries. */
+export async function call(path, params, body, method = body ? 'POST' : 'GET', pause = 5000, tries = 3) {
   const { APPLE_API_KEY: id, APPLE_API_ISSUER: issuer, APPLE_API_KEY_PATH: file } = process.env;
   const res = await fetch(`${API}/${path.startsWith('v2/') ? '' : 'v1/'}${path}?${new URLSearchParams(params)}`, {
     method,
     headers: { Authorization: `Bearer ${token({ key: readFileSync(file, 'utf8'), id, issuer })}`, 'Content-Type': 'application/json' },
     body: body && JSON.stringify(body),
   });
+  if (res.status >= 500 && tries > 1) {
+    await new Promise((done) => setTimeout(done, pause));
+    return call(path, params, body, method, pause * 3, tries - 1);
+  }
   if (!res.ok) throw new Error(`App Store Connect answered ${res.status} for ${path}: ${(await res.text()).slice(0, 500)}`);
   return res.status === 204 ? null : (await res.json()).data;
 }

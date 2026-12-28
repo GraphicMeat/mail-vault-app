@@ -48,12 +48,10 @@ keyring = { version = "3", features = ["apple-native"] }
 security-framework = "3"
 tauri-plugin-sparkle-updater = { version = "0.2", optional = true }
 # objc2 core is unconditional: notification_open.rs (UNUserNotificationCenter)
-# and iap.rs (StoreKit) need it on every macOS build. StoreKit bindings
-# (objc2-store-kit) stay behind `appstore`. PDFKit/Vision extraction moved to
+# needs it on every macOS build. PDFKit/Vision extraction moved to
 # the daemon (src-daemon/Cargo.toml) in Task 1.3.
 objc2 = "0.6"
 objc2-foundation = "0.3"
-objc2-store-kit = { version = "0.3", optional = true }
 block2 = "0.6"
 # New-mail banners through UNUserNotificationCenter, so a click can open the
 # message (notification_open.rs). The plugin's banner reports no click.
@@ -111,8 +109,8 @@ custom-protocol = ["tauri/custom-protocol"]
 webdriver = ["tauri-plugin-webdriver-automation"]
 # Developer ID / non-MAS macOS builds use Sparkle for auto-updates.
 sparkle = ["dep:tauri-plugin-sparkle-updater"]
-# Mac App Store build: drops Sparkle, enables StoreKit IAP for paid features.
-appstore = ["dep:objc2-store-kit"]
+# Mac App Store build: drops Sparkle, sells Premium through StoreKit (mac_store.rs, build.rs).
+appstore = []
 # Blitz reader tiles: the `mvrender://` scheme (blitz_tiles.rs). Off = module absent.
 blitz-render = []
 

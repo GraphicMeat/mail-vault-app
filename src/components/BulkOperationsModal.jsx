@@ -7,7 +7,6 @@ import { useMessageListStore } from '../stores/messageListStore';
 import { useMailStore } from '../stores/mailStore';
 import { useSearchStore } from '../stores/searchStore';
 import { useSettingsStore, hasPremiumAccess } from '../stores/settingsStore';
-import { IS_APPSTORE_BUILD } from '../utils/buildFlags';
 import * as db from '../services/db';
 import { vaultClause } from '../utils/custodyCopy';
 import { accountsCanPutBack } from '../stores/slices/putBack';
@@ -808,7 +807,7 @@ export function BulkOperationsModal({ isOpen, onClose, onConfirm, onUpgrade }) {
               {showUpsell && !premium && (
                 <div data-testid="bulk-upsell" className="border border-mail-accent/30 bg-mail-accent/5 rounded-xl p-4 mb-4">
                   <p className="text-sm text-mail-text">{t('bulk.ops.premiumUpsell')}</p>
-                  {!IS_APPSTORE_BUILD && onUpgrade && (
+                  {onUpgrade && (
                     <Button variant="primary" size="sm" className="mt-3" data-testid="bulk-upsell-upgrade" onClick={onUpgrade}>
                       {t('common.upgrade')}
                     </Button>

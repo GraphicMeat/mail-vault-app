@@ -19,6 +19,7 @@ import { MailCell } from '../../ui/aria/MailCell';
 import { ListItem } from '../../ui/aria/IOSListItem';
 import { AnimatePresence } from 'motion/react';
 import { rowWindow, rowPosition } from './rowWindow';
+import { useShiftSelect } from '../../hooks/emailList/useShiftSelect';
 import { ChevronDown, ChevronRight, Cloud } from 'lucide-react';
 import { threadRowMembers, getRowParties, getSenderName, partyNames } from '../../utils/emailParser';
 import { isOutgoingRow } from '../../utils/sentFolder';
@@ -311,7 +312,8 @@ export function MailSample({
   );
 }
 
-// React Aria owns the loaded collection for typeahead, range selection and screen readers.
+// React Aria owns the loaded collection for typeahead, keyboard ranges and screen readers;
+// a shift-click range is ours (useShiftSelect).
 export function MailGrid({
   searchQuery,
   rows,
@@ -349,16 +351,19 @@ export function MailGrid({
   const right = useSettingsStore((s) => s.swipeRightAction);
   const [revealed, setRevealed] = useState(null);
 
+  const membersOf = ({ thread, email }) => thread
+    ? eligible
+      ? thread.emails.map((m) => eligible.get(selKey(m))).filter(Boolean)
+      : threadRowMembers(thread.emails)
+    : [email];
+  const shift = useShiftSelect({ rows, rowKey, membersOf: (index) => membersOf(rows[index]), selKey, selected, current, select });
+
   const Presence = virtualizer ? React.Fragment : AnimatePresence;
   const list = rowWindow(rows, virtualizer).map((slot) => {
     const { index } = slot;
     const item = rows[index];
     const thread = item.thread;
-    const members = thread
-      ? eligible
-        ? thread.emails.map((m) => eligible.get(selKey(m))).filter(Boolean)
-        : threadRowMembers(thread.emails)
-      : [item.email];
+    const members = membersOf(item);
     const email = members.at(-1) ?? thread?.lastEmail;
     // In Sent and Drafts the sender is always you: name who it goes to.
     const own = isOutgoingRow(email, useMailStore.getState());
@@ -406,7 +411,9 @@ export function MailGrid({
       removed = [];
     for (const row of list) {
       const checked = keys === 'all' || keys.has(row.id);
-      if (checked !== row.checked) (checked ? added : removed).push(...row.members);
+      if (checked === row.checked) continue;
+      (checked ? added : removed).push(...row.members);
+      shift.mark(row.index);
     }
     if (removed.length) select(removed, false);
     if (added.length) select(added, true);
@@ -435,6 +442,7 @@ export function MailGrid({
         selectedKeys={selectedKeys}
         onSelectionChange={changeSelection}
         onAction={editing ? undefined : open}
+        {...shift.handlers}
         onKeyDown={(e) => {
           if (e.key === 'Escape') setRevealed(null);
         }}

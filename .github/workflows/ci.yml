@@ -270,6 +270,55 @@ jobs:
           sudo apt-get install -y pkg-config libfontconfig1-dev fonts-dejavu-core
       - run: cargo test -p mailvault-render
 
+  # The Mac App Store build's shell: StoreKit's Swift (shared with the iPhone app), its build script
+  # and the C calls between the two compile and link nowhere else before a release.
+  mac-store:
+    needs: gate
+    if: needs.gate.outputs.changed == 'true'
+    # Intel: Apple silicon machines are often all taken; the store build is made on this one too.
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust artifacts
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: rust-mac-store-${{ hashFiles('Cargo.lock') }}
+          restore-keys: rust-mac-store-
+      # Only the shell is built: the app page and the helpers are empty stand-ins.
+      - name: Stand-ins for the page and the helpers
+        run: |
+          mkdir -p dist src-tauri/binaries
+          echo '<!doctype html>' > dist/app.html
+          for name in $(node -p "require('./src-tauri/tauri.conf.json').bundle.externalBin.join(' ')"); do
+            touch "src-tauri/$name-$(rustc -vV | sed -n 's/^host: //p')"
+          done
+      - name: Build and test the shell with the store's own config
+        run: |
+          export TAURI_CONFIG=$(node -p "JSON.stringify(require('./src-tauri/tauri.appstore.conf.json'))")
+          cargo test -p mailvault --no-default-features --features appstore mac_store
+
+  # The phone app's Kotlin (notifications, Google Play purchases, background runs) compiles nowhere
+  # else before an Android release.
+  android-native:
+    needs: gate
+    if: needs.gate.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: bash scripts/check-android-native.sh
+
   # The Blitz renderer module must stay removable: delete it from a scratch copy
   # and build and test what is left (scripts/check-blitz-removal.sh). Needs the
   # same Tauri shell deps as the e2e job, since it runs `cargo check -p mailvault`.

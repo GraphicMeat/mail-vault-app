@@ -131,6 +131,8 @@ export function ShortcutsSettings({ active = true }) {
     snooze: t('snooze.action'),
     compose: t('sidebar.compose'),
     toggleSelect: t('settings.shortcuts.selectDeselect'),
+    selectAll: t('notes.selectAll'),
+    deselectAll: t('notes.deselectAll'),
     escape: t('settings.shortcuts.clearSelectionClose'),
     focusSearch: t('search.search'),
     showShortcuts: t('settings.shortcuts.showShortcuts'),
@@ -141,7 +143,7 @@ export function ShortcutsSettings({ active = true }) {
   const SHORTCUT_CATEGORIES = [
     { title: t('settings.shortcuts.navigation'), actions: ['nextEmail', 'prevEmail', 'goToInbox', 'goToSent', 'goToDrafts'] },
     { title: t('settings.shortcuts.actions'), actions: ['reply', 'replyAll', 'forward', 'archive', 'toggleStar', 'delete', 'moveToFolder', 'snooze', 'compose', 'undo'] },
-    { title: t('settings.shortcuts.selection'), actions: ['toggleSelect', 'escape'] },
+    { title: t('settings.shortcuts.selection'), actions: ['toggleSelect', 'selectAll', 'deselectAll', 'escape'] },
     { title: t('settings.shortcuts.interface'), actions: ['focusSearch', 'showShortcuts', 'openSettings', 'togglePrivacyMode'] },
   ];
 
