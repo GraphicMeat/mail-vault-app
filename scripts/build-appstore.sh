@@ -183,8 +183,8 @@ export VITE_MV_APPSTORE=1
 npx tauri build ${TARGET_ARGS[@]+"${TARGET_ARGS[@]}"} \
     --config src-tauri/tauri.appstore.conf.json \
     --config "{\"bundle\":{\"macOS\":{\"bundleVersion\":\"${BUNDLE_VERSION:-$VERSION}\"}}}" \
-    --no-default-features \
-    --features custom-protocol,appstore,blitz-render
+    --features custom-protocol,appstore,blitz-render \
+    -- --no-default-features
 
 # Paths
 APP_PATH="$BUNDLE_DIR/macos/${APP_NAME}.app"
@@ -205,6 +205,10 @@ if [ ! -d "$APP_PATH" ]; then
     echo -e "${RED}❌ App bundle not found at $APP_PATH${NC}"
     exit 1
 fi
+
+# The iPhone app's answer to Apple's encryption question (store/review-notes.md). Without it every
+# TestFlight build waits for someone to answer it by hand.
+/usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$APP_PATH/Contents/Info.plist"
 
 # Copy provisioning profile into app bundle
 if [ -n "$PROFILE" ]; then

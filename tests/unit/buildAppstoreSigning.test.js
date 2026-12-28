@@ -30,4 +30,17 @@ describe('MAS daemon signing', () => {
     expect(script).toMatch(/codesign -d --entitlements - "\$DAEMON_PATH"[^\n]*\n?[^\n]*com\.apple\.security\.inherit/);
     expect(script).toMatch(/inherit[\s\S]{0,200}exit 1/);
   });
+
+  // Tauri's CLI refuses cargo's own flags: they go after `--`.
+  it('hands --no-default-features to cargo, not to tauri', () => {
+    const build = script.slice(script.indexOf('npx tauri build')).split('\n\n')[0];
+    expect(build).toMatch(/ -- --no-default-features$/);
+    expect(build.match(/--no-default-features/g)).toHaveLength(1);
+  });
+
+  it('answers the encryption question before the app is signed', () => {
+    const at = script.indexOf('ITSAppUsesNonExemptEncryption bool false');
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(script.indexOf('Signing main app bundle'));
+  });
 });

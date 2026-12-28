@@ -237,7 +237,8 @@ jobs:
         run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin --target x86_64-apple-darwin && rustup default stable
 
       - name: Cache Rust dependencies
-        uses: actions/cache@v5
+        id: cargo
+        uses: actions/cache/restore@v5
         with:
           path: |
             ~/.cargo/registry
@@ -270,6 +271,17 @@ jobs:
           rm -rf target/universal-apple-darwin/release/bundle
           bash scripts/build-appstore.sh <<< "n"
           echo "path=$(ls target/universal-apple-darwin/release/bundle/MailVault-*-appstore.pkg)" | tee -a "$GITHUB_OUTPUT"
+
+      # Also after a failed signing: both daemons take over half an hour to compile.
+      - name: Keep the Rust cache
+        if: ${{ !cancelled() && steps.cargo.outputs.cache-matched-key != steps.cargo.outputs.cache-primary-key }}
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ steps.cargo.outputs.cache-primary-key }}
 
       # A run's files are public here; a TestFlight build has no need for one.
       - name: Keep the .pkg
