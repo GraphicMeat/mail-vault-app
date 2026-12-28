@@ -96,6 +96,28 @@ try {
   await page.getByTestId('lifecycle-message-close').click();
   await lesson.waitFor({ state: 'detached' });
   await page.getByTestId('email-row').first().waitFor();
+  // One thread, as on the desktop: a count, and an arrow that folds and unfolds its lessons.
+  const thread = page.getByTestId('lifecycle-list-row').first();
+  const arrow = thread.getByTestId('thread-expand');
+  const members = page.getByTestId('lesson-thread-item');
+  assert.equal(await thread.getByTestId('lifecycle-thread-count').innerText(), String(LESSONS));
+  assert.equal(await arrow.getAttribute('aria-expanded'), 'true');
+  assert.ok(await members.count() > 1);
+  await shot('inbox-unfolded');
+  await arrow.tap();
+  await members.first().waitFor({ state: 'detached' });
+  // It reads as the mail rows under it: the text starts, and the arrow stands, where theirs do.
+  const place = await page.evaluate(() => {
+    const at = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y + r.height / 2, right: r.right }; };
+    const lesson = document.querySelector('[data-testid=lifecycle-list-row]');
+    const face = document.querySelector('.ios-row .ios-face');
+    const [a, b] = [lesson, face].map((el) => el.getBoundingClientRect().y);
+    const from = lesson.querySelector('.truncate'), sender = face.querySelector('.ios-sender');
+    const arrow = lesson.querySelector('[data-testid=thread-expand] svg'), theirs = face.querySelector('.ios-date ~ :is(svg, button)');
+    return { x: at(from).x - at(sender).x, y: at(from).y - a - (at(sender).y - b), arrow: at(arrow).right - at(theirs).right, arrowY: at(arrow).y - at(from).y,
+      size: getComputedStyle(from).fontSize === getComputedStyle(sender).fontSize };
+  });
+  assert.ok(Math.abs(place.x) <= 2 && Math.abs(place.y) <= 4 && Math.abs(place.arrow) <= 5 && Math.abs(place.arrowY) <= 2 && place.size, JSON.stringify(place));
   await shot('inbox-after');
   assert.deepEqual(errors, []);
   console.log('Phone lessons passed');

@@ -30,7 +30,7 @@
 - Fixed: on the phone, a notice at the bottom could cover the last attachment of an open email. The email now scrolls clear of it.
 - Fixed: on an unfolded foldable, Save for a new search view could move away under your finger.
 - Fixed: in Auto Tags, the tag list closed by itself when opened while the new rule was still unfolding.
-- New: the onboarding lessons are on the phone. They come one a day as mail from MailVault in your inbox, with the setup quiz, as on the computer: 21 lessons, worded for touch, in all nine languages. Settings > Help & Support opens any of them or starts them again. They replace the small lesson card above the list.
+- New: the onboarding lessons are on the phone. They come one a day as mail from MailVault in your inbox, with the setup quiz, as on the computer: 21 lessons, worded for touch, in all nine languages. Settings > Help & Support opens any of them or starts them again. They replace the small lesson card above the list. From the second lesson on they read as one conversation, with a count and an arrow that unfolds them, laid out like the mail around it.
 - Changed: backup of a very large mailbox needs far fewer downloads. An email that Gmail shows under several labels is downloaded once and copied to its other folders. After the first run MailVault asks the server only for what changed, and lists a folder whole again once a week.
 - Changed: the backup screen says one thing for each account: backing up now, waiting for its turn, everything is backed up, or how many emails are missing. Below it are two bars, your vault and your backup folder, each with its own count.
 - New: when emails are in your vault but not in your backup folder, the backup screen says how many and why, and lists them.
