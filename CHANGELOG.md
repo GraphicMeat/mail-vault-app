@@ -3,12 +3,16 @@
 ## [Unreleased]
 
 - Fixed: on the phone, a Focus session now also holds new mail notifications while the app is closed. They come once the session ends.
+- Fixed: Recent now keeps a search that ran while you typed. It used to keep only searches you started with Enter or the Search button.
+- Fixed: on a large mailbox, the search field often suggested nothing while you typed. It now waits until it can look in your saved mail. On the phone, suggestions also stayed away after you had opened Filters, Tags or Recent.
+- New: the search field also suggests words from the start of your emails' text, besides senders, subjects and attachment names.
 - New: move a minimized message up or down, on the phone and the computer. Hold it with a finger or the mouse until it lights up, then drag, or drag it by its three dots on the computer. It stays at that height after a restart. Minimized Settings, sign-in codes and Archive & delete move with it.
 - Fixed: MailVault could show an empty black window after its window had been hidden for hours. Animated pictures now stop while the window is hidden, the picture of an onboarding lesson rests after a minute, and animated pictures in an open mail rest after ten minutes without input.
 - Fixed: closing a minimized message no longer brings its whole window back for a moment, which darkened the screen. Only the question comes up, on the phone and the computer, and Cancel leaves the message minimized.
 - Changed: closing a minimized message always asks first, also when nothing was written in it.
 - Fixed: setting up the phone with the QR code now brings your templates and every account's signature. The code had almost no room for them, so they were left behind without a word. Large logos in signatures are made smaller to fit.
 - New: the QR code also brings signatures of your other addresses, account pictures, keyboard shortcuts, pinned folders, quick actions set for one account, compose and Insights choices, and a theme that follows the system.
+- New: the QR code also brings the MailVault lessons your computer has sent you: the day each came, which ones you read and which you deleted. The phone goes on from there, one a day. It used to start over from the first.
 - New: the QR code also brings saved contacts, bookmarks, recent searches, daily data limits, the AI endpoint's key, privacy mode when it is on, and the last Focus length and scene. Bookmarks and searches join the ones already on the phone.
 - New: when something does not fit in the QR code, the computer says what was left out. A long code stays on screen until the phone can read all of it.
 - Fixed: moving to another computer now also brings the color palette, folder colors, pinned folders, swipe actions, the remote images choice and more. A transfer file made on the phone brings each account's signature, other addresses, picture and notification rule.

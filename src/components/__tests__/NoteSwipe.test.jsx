@@ -3,6 +3,7 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { GridList, GridListItem } from 'react-aria-components';
 import { setLocale } from '../../i18n/index.js';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { NoteSwipe } from '../NoteSwipe';
@@ -84,4 +85,25 @@ it('follows the trackpad only while its swipes are on, and a side switched off s
   expect(offset(row)).toBeCloseTo(-100, 0);
   act(() => useSettingsStore.setState({ swipeLeftAction: 'none' }));
   expect(screen.queryByTestId('note-swipe-left')).toBeNull();
+});
+
+it('a click, or Enter, on a note drawn inside a mail row opens the note and never the mail behind it', async () => {
+  const onAction = vi.fn();
+  render(
+    <GridList aria-label="Mail" onAction={onAction}>
+      <GridListItem id="mail" textValue="Mail">
+        <NoteSwipe data-testid="row" role="button" tabIndex={0} onRemove={onRemove} onClick={onClick}>Lesson</NoteSwipe>
+      </GridListItem>
+    </GridList>,
+  );
+  const row = screen.getByTestId('row');
+  const press = { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, clientX: 5, clientY: 5 };
+  fireEvent.pointerDown(row, { ...press, buttons: 1 });
+  fireEvent.pointerUp(row, press);
+  fireEvent.click(row, { detail: 1 });
+  await wait(120);
+  expect(onClick).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(row, { key: 'Enter' });
+  fireEvent.keyUp(row, { key: 'Enter' });
+  expect(onAction).not.toHaveBeenCalled();
 });

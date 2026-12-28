@@ -108,6 +108,8 @@ pub struct SearchIndexState {
     /// When the user last acted (`is_foreground_method`), as ms since `epoch` + 1; 0 = never.
     pub(crate) last_foreground: AtomicU64,
     epoch: Instant,
+    /// Counts `suggest_search` asks, so one waiting for the index knows when a newer keystroke replaced it.
+    pub(crate) suggest_asks: AtomicU64,
     pub(crate) switch: SwitchGuard,
     pub(crate) destroy_reply: Mutex<Vec<mpsc::Sender<Result<(), &'static str>>>>,
     /// Test-only: counts actual `read_dir` calls `prescan_folder_counts` makes
@@ -168,6 +170,7 @@ impl SearchIndexState {
             gone_copies: Mutex::default(),
             last_foreground: AtomicU64::new(0),
             epoch: Instant::now(),
+            suggest_asks: AtomicU64::new(0),
             switch: SwitchGuard::default(),
             destroy_reply: Mutex::new(Vec::new()),
             #[cfg(test)]
@@ -1162,12 +1165,15 @@ pub fn suggest_terms(
     core::query::suggest_terms(conn, accounts, prefix, offset, limit)
 }
 
+/// How long the newest `suggest_search` waits for the index.
+const SUGGEST_WAIT: Duration = Duration::from_secs(3);
+
 /// The search bar's typeahead (`search.suggest`). Asked on every pause in
-/// typing, so it never waits on the index: a sweep batch holding it gets
-/// ~100 ms, then the keystroke goes without suggestions, the same way a list
-/// read goes without its preview line (`attach_snippets`). Nothing while the
-/// index is off, closed or failing: a suggestion list is a convenience, not a
-/// claim about the mail.
+/// typing. On a large mailbox the ask before it, the search running beside it
+/// or a sweep batch can hold the index for longer than that pause, so the
+/// newest ask waits (`SUGGEST_WAIT`) and one a newer has replaced gives up:
+/// the app drops its answer anyway. Nothing while the index is off, closed or
+/// failing: a suggestion list is a convenience, not a claim about the mail.
 pub fn suggest_search(st: &SearchIndexState, accounts: &[String], mailboxes: &[String], prefix: &str, limit: usize) -> Vec<core::query::SearchSuggestion> {
     if *g(&st.enabled) == Some(false) || prefix.trim().is_empty() {
         return Vec::new();
@@ -1175,7 +1181,9 @@ pub fn suggest_search(st: &SearchIndexState, accounts: &[String], mailboxes: &[S
     let ask = |conn: Option<&rusqlite::Connection>| {
         conn.and_then(|c| core::query::suggest_search(c, accounts, mailboxes, prefix, limit).ok()).unwrap_or_default()
     };
-    for _ in 0..20 {
+    let turn = st.suggest_asks.fetch_add(1, SeqCst) + 1;
+    let start = Instant::now();
+    while st.suggest_asks.load(SeqCst) == turn && start.elapsed() < SUGGEST_WAIT {
         match st.db.try_lock() {
             Ok(guard) => return ask(guard.as_ref()),
             Err(std::sync::TryLockError::Poisoned(p)) => return ask(p.into_inner().as_ref()),

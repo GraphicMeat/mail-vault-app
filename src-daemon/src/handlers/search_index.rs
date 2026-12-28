@@ -442,16 +442,9 @@ mod tests {
         assert_eq!(r, json!([]));
     }
 
-    /// A suggestion list is a convenience: an index that is closed, or busy
-    /// with a batch, offers nothing rather than an error or a wait.
-    #[tokio::test]
-    async fn search_suggest_offers_nothing_while_the_index_is_closed_or_busy() {
-        let (t, s) = st();
-        let r = call(&s, "search.suggest", json!({"prefix": "inv", "accounts": ["a"]})).await;
-        assert_eq!(r.result, Some(json!([])));
-
-        seed_suggestions(&t, &s);
-        let held = Arc::clone(&s);
+    /// Holds the index lock until the returned sender speaks (or 10 s pass).
+    fn hold_index(s: &Arc<DaemonState>) -> (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>) {
+        let held = Arc::clone(s);
         let (locked_tx, locked_rx) = std::sync::mpsc::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
         let worker = std::thread::spawn(move || {
@@ -460,13 +453,56 @@ mod tests {
             let _ = release_rx.recv_timeout(Duration::from_secs(10));
         });
         locked_rx.recv().unwrap();
-        let started = std::time::Instant::now();
+        (release_tx, worker)
+    }
+
+    #[tokio::test]
+    async fn search_suggest_offers_nothing_while_the_index_is_closed() {
+        let (_t, s) = st();
         let r = call(&s, "search.suggest", json!({"prefix": "inv", "accounts": ["a"]})).await;
-        let waited = started.elapsed();
-        release_tx.send(()).unwrap();
-        worker.join().unwrap();
         assert_eq!(r.result, Some(json!([])));
-        assert!(waited < Duration::from_millis(500), "a busy index must not hold a keystroke: {waited:?}");
+    }
+
+    /// On a large mailbox the last keystroke's own query, or the search running
+    /// beside it, holds the index for longer than a pause in typing. The text
+    /// that stays in the box still gets its answer.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn search_suggest_waits_for_a_busy_index_and_then_answers() {
+        let (t, s) = st();
+        seed_suggestions(&t, &s);
+        let (release, worker) = hold_index(&s);
+        let asked = Arc::clone(&s);
+        let ask = tokio::spawn(async move { call(&asked, "search.suggest", json!({"prefix": "inv", "accounts": ["a"]})).await });
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        release.send(()).unwrap();
+        worker.join().unwrap();
+        assert_eq!(ask.await.unwrap().result, Some(json!([{"kind": "term", "term": "invoice", "count": 1}])));
+    }
+
+    /// Only the newest text waits: the app drops an answer to older text, so
+    /// a waiting older ask must not queue its scan ahead of the newer one.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_newer_search_suggest_ends_the_wait_of_an_older_one() {
+        let (t, s) = st();
+        seed_suggestions(&t, &s);
+        let (release, worker) = hold_index(&s);
+        let ask = |prefix: &'static str| {
+            let s = Arc::clone(&s);
+            tokio::spawn(async move { call(&s, "search.suggest", json!({"prefix": prefix, "accounts": ["a"]})).await })
+        };
+        let older = ask("in");
+        let waiting = async {
+            while s.search_index.suggest_asks.load(std::sync::atomic::Ordering::SeqCst) < 1 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), waiting).await.expect("the older ask is counted");
+        let newer = ask("inv");
+        assert_eq!(older.await.unwrap().result, Some(json!([])), "answered while the index is still held");
+        assert!(!worker.is_finished());
+        release.send(()).unwrap();
+        worker.join().unwrap();
+        assert_eq!(newer.await.unwrap().result, Some(json!([{"kind": "term", "term": "invoice", "count": 1}])));
     }
 
     #[tokio::test]

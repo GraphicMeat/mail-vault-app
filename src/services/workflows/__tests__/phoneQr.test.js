@@ -50,6 +50,13 @@ it('sends the display name the desktop sends mail with, not the account form nam
   expect(sent().accounts.map(a => a.name)).toEqual(['Ann Desk', 'Only Form']);
 });
 
+it('sends where the lessons stand and the phone\'s number of each, null for one the phone lacks', async () => {
+  useSettingsStore.setState({ tipsStartedAt: 1700000000000, tipsDone: true });
+  await phoneQr({ password: 'correct horse battery' });
+  expect(sent().lessons).toEqual({ startedAt: 1700000000000, done: true,
+    numbers: [1, 2, null, 3, 4, 5, 6, 7, 8, 9, 10, null, 11, null, 12, 13, null, 14, 15, 16, 17, 18, 19, 20, 21] });
+});
+
 it('sends hidden accounts marked hidden', async () => {
   h.accounts = [{ id: 'a', email: 'a@x.test', password: 'pw' }, { id: 'b', email: 'b@x.test', password: 'pw' }];
   useSettingsStore.setState({ hiddenAccounts: { b: true } });

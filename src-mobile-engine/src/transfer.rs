@@ -192,6 +192,10 @@ pub(crate) fn import(engine: &Engine, mut params: Value) -> Result<Value, RpcErr
     let groups = bundle.groups.as_ref().map(|g| apply_groups(engine, &ours, g));
     // The desktop's website Premium: `{adopted}` (and the address when not taken), never the id.
     let billing = bundle.billing.as_ref().map(|b| crate::premium::adopt_from_desktop(engine, b));
+    // Its lessons, after the settings (both write the shared settings). Never fails the import.
+    if let Some(Err(e)) = bundle.lessons.as_ref().map(|l| crate::lifecycle::import_lessons(engine, l)) {
+        engine.shared().log(&format!("[transfer] lessons not imported: {e:?}"));
+    }
     Ok(json!({
         "ok": true, "imported": imported, "existing": existing, "skipped": skipped, "settingsApplied": settings_applied,
         "tags": tags, "fields": fields, "views": views, "autoTags": auto_tags, "groups": groups, "billing": billing,

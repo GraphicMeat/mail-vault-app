@@ -47,6 +47,9 @@ import { t, useT, getLocale } from '../i18n/index.js';
 import { T } from '../i18n/T.jsx';
 import { usePrivateAttr } from '../hooks/usePrivacy';
 
+/// How long a search run while typing stands before Recent keeps it.
+const KEEP_RECENT_MS = 2000;
+
 const queryFrom = (tags, text) => serializeTags(addTags(tags, commitText(text)));
 
 const LOCATION_OPTIONS = [
@@ -134,7 +137,6 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
 
   const {
     searchHistory,
-    addSearchToHistory,
     removeSearchFromHistory,
     clearSearchHistory,
     addFilterUsage,
@@ -156,28 +158,47 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
   const [detailsOpen, setDetailsOpen] = useState(false);
   const pendingSearch = useRef(null);
   const cancelPending = () => clearTimeout(pendingSearch.current);
-  useEffect(() => cancelPending, []);
+  // A search run while typing goes to Recent once it has stood a moment, or
+  // at once when the search ends or Recent opens; a half-typed word never does.
+  const unsaved = useRef('');
+  const saving = useRef(null);
+  const saveRecent = query => {
+    clearTimeout(saving.current);
+    unsaved.current = '';
+    if (query.trim()) useSettingsStore.getState().addSearchToHistory?.(query.trim());
+  };
+  const keepRecent = () => saveRecent(unsaved.current);
+  const runLive = query => {
+    onLiveSearch?.();
+    if (query != null) {
+      setSearchQuery(query);
+      unsaved.current = query;
+      clearTimeout(saving.current);
+      saving.current = setTimeout(keepRecent, KEEP_RECENT_MS);
+    }
+    performSearch({ recordHistory: false });
+  };
+  useEffect(() => () => { cancelPending(); keepRecent(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Leaving search drops the pause still running: its box stays mounted while it
   // folds away, and a clear from elsewhere may find no query to change.
   const present = useIsPresent();
   const searchGeneration = useSearchStore(s => s.searchGeneration);
   useEffect(() => {
-    if (!present || !useSearchStore.getState().searchSnapshot) cancelPending();
+    if (!present || !useSearchStore.getState().searchSnapshot) { cancelPending(); keepRecent(); }
   }, [present, searchGeneration]);
   // A Japanese, Korean or Chinese word is searched once the input method commits it.
   const composing = useRef(false);
   const editDraft = text => {
     setDraft(text);
     cancelPending();
+    clearTimeout(saving.current);
     // A committed tag also empties the input, in the same render. Read the
     // resulting tags when the pause ends and never repeat an explicit run.
     if (!SearchControls || composing.current || stillTyping(text) || /(?:^|\s)\/\S*$/.test(text)) return;
     pendingSearch.current = setTimeout(() => {
       const next = queryFrom(tagsRef.current, text);
       if (next === useSearchStore.getState().searchQuery) return;
-      onLiveSearch?.();
-      setSearchQuery(next);
-      performSearch({ recordHistory: false });
+      runLive(next);
     }, 400);
   };
   // A filter applies as it is set. Typing a sender waits for a pause, like the words.
@@ -187,9 +208,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
     setSearchFilters(patch);
     cancelPending();
     pendingSearch.current = setTimeout(() => {
-      onLiveSearch?.();
-      if (!stillTyping(draft)) setSearchQuery(queryFrom(tagsRef.current, draft));
-      performSearch({ recordHistory: false });
+      runLive(stillTyping(draft) ? null : queryFrom(tagsRef.current, draft));
     }, patch.sender ? 400 : 0);
   };
   useEffect(() => {
@@ -287,7 +306,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
     // Saved as typed, operators and all, when it is asked for: the store also
     // saves a run that finishes, but one cleared, replaced or failed before
     // its last frame never reached the list.
-    if (query.trim()) addSearchToHistory?.(query.trim());
+    saveRecent(query);
 
     setTimeout(() => performSearch(), 0);
   };
@@ -300,6 +319,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
     const query = queryFrom(next, remaining);
     if (query === serializeTags(tags) && query === searchQuery) return;
     setSearchQuery(query);
+    saveRecent(query);
     setTimeout(() => performSearch(), 0);
   };
 
@@ -366,11 +386,13 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
       setDraft('');
       setSearchQuery(serializeTags(next));
     }
+    saveRecent(useSearchStore.getState().searchQuery);
     setTimeout(() => performSearch(), 0);
   };
 
   const handleClear = () => {
     cancelPending();
+    keepRecent();
     setTags([]);
     setDraft('');
     clearSearch();
@@ -660,6 +682,7 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
             <SearchShortcuts {...{ draft, tags, setDraft, searchActive, searchFilters,
               searchHistory, handleHistorySelect, removeSearchFromHistory, clearSearchHistory,
               handleTagsChange, inputRef, labels }}
+              onOpenHistory={keepRecent}
               onCreateTag={createTag}
               removeFilters={editFilters}
               popular={popularFilters.length > 0 && popularFiltersSection} />

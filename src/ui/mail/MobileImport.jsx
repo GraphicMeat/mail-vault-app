@@ -37,6 +37,8 @@ export function MobileImport({ onAdded }) {
           const { reloadPhoneSettings } = await import('../../preview/storage');
           await reloadPhoneSettings();
         }
+        // The computer's lessons came along: list them now.
+        void (await import('../../stores/lifecycleStore')).useLifecycleStore.getState().sync();
       } catch (error) {
         window.dispatchEvent(new CustomEvent('aria-phone-error', { detail: error.message }));
       }

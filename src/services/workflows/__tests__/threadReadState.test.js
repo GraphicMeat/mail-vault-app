@@ -64,6 +64,8 @@ const { ChatBubbleView } = await import('../../../components/ChatBubbleView');
 const { useMailStore } = await import('../../../stores/mailStore');
 const { useSettingsStore } = await import('../../../stores/settingsStore');
 const { applyFlagToKeys } = await import('../messageMutations');
+// The countdown loads this on first use, in real time the faked clock does not wait for.
+await import('../boundStore');
 
 const ACCOUNT = { id: 'acct1', email: 'me@mock.test' };
 const ACCOUNT_B = { id: 'acct2', email: 'other@mock.test' };

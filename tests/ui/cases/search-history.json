@@ -1,5 +1,5 @@
 {
-  "title": "Find and reuse a recent search",
+  "title": "Find a search that ran while typing in Recent, and reuse it",
   "covers": {
     "src/ui/mail/SearchTools.jsx": "24-84aa1d440ed9c85a758c"
   },
@@ -7,46 +7,72 @@
     "route": "panel=search",
     "steps": [
       {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "budget"
+      },
+      {
+        "selector": "[data-testid=search-count]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=search-clear]",
+        "action": "click"
+      },
+      {
         "selector": "[data-testid=search-history-button]",
         "action": "click"
       },
       {
         "selector": "dialog.desk-sheet input",
         "action": "fill",
-        "value": "Copen"
+        "value": "budg"
       },
       {
-        "selector": "[data-testid=search-recent] :text-is(\"Copenhagen\")",
+        "selector": "[data-testid=search-recent] :text-is(\"budget\")",
         "action": "click"
       }
     ],
     "expect": {
       "selector": "[data-testid=mail-search-input]",
       "state": "value",
-      "value": "Copenhagen"
+      "value": "budget"
     }
   },
   "mobile": {
     "route": "panel=search",
     "steps": [
       {
+        "selector": "[data-testid=mail-search-input]",
+        "action": "fill",
+        "value": "budget"
+      },
+      {
+        "selector": "[data-testid=search-count]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=search-clear]",
+        "action": "click"
+      },
+      {
         "selector": "[data-testid=search-history-button]",
         "action": "click"
       },
       {
         "selector": "dialog.desk-sheet input",
         "action": "fill",
-        "value": "Copen"
+        "value": "budg"
       },
       {
-        "selector": "[data-testid=search-recent] :text-is(\"Copenhagen\")",
+        "selector": "[data-testid=search-recent] :text-is(\"budget\")",
         "action": "click"
       }
     ],
     "expect": {
       "selector": "[data-testid=mail-search-input]",
       "state": "value",
-      "value": "Copenhagen"
+      "value": "budget"
     }
   }
 }
