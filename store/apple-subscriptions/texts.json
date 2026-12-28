@@ -1,0 +1,119 @@
+{
+  "en-US": {
+    "group": {
+      "name": "MailVault Premium"
+    },
+    "yearly": {
+      "name": "MailVault Premium Yearly",
+      "description": "All Premium features on up to 5 devices"
+    },
+    "monthly": {
+      "name": "MailVault Premium Monthly",
+      "description": "All Premium features on up to 5 devices"
+    }
+  },
+  "de-DE": {
+    "group": {
+      "name": "MailVault Premium"
+    },
+    "yearly": {
+      "name": "MailVault Premium Jährlich",
+      "description": "Alle Premium-Funktionen auf bis zu 5 Geräten"
+    },
+    "monthly": {
+      "name": "MailVault Premium Monatlich",
+      "description": "Alle Premium-Funktionen auf bis zu 5 Geräten"
+    }
+  },
+  "fr-FR": {
+    "group": {
+      "name": "MailVault Premium"
+    },
+    "yearly": {
+      "name": "MailVault Premium Annuel",
+      "description": "Tout Premium, sur 5 appareils au maximum"
+    },
+    "monthly": {
+      "name": "MailVault Premium Mensuel",
+      "description": "Tout Premium, sur 5 appareils au maximum"
+    }
+  },
+  "es-ES": {
+    "group": {
+      "name": "MailVault Premium"
+    },
+    "yearly": {
+      "name": "MailVault Premium Anual",
+      "description": "Todo Premium en hasta 5 dispositivos"
+    },
+    "monthly": {
+      "name": "MailVault Premium Mensual",
+      "description": "Todo Premium en hasta 5 dispositivos"
+    }
+  },
+  "it": {
+    "group": {
+      "name": "MailVault Premium"
+    },
+    "yearly": {
+      "name": "MailVault Premium Annuale",
+      "description": "Tutto Premium su un massimo di 5 dispositivi"
+    },
+    "monthly": {
+      "name": "MailVault Premium Mensile",
+      "description": "Tutto Premium su un massimo di 5 dispositivi"
+    }
+  },
+  "pt-BR": {
+    "group": {
+      "name": "MailVault Premium"
+    },
+    "yearly": {
+      "name": "MailVault Premium Anual",
+      "description": "Tudo do Premium em até 5 dispositivos"
+    },
+    "monthly": {
+      "name": "MailVault Premium Mensal",
+      "description": "Tudo do Premium em até 5 dispositivos"
+    }
+  },
+  "ja": {
+    "group": {
+      "name": "MailVault Premium"
+    },
+    "yearly": {
+      "name": "MailVault Premium 年額",
+      "description": "すべてのプレミアム機能を最大5台で使えます"
+    },
+    "monthly": {
+      "name": "MailVault Premium 月額",
+      "description": "すべてのプレミアム機能を最大5台で使えます"
+    }
+  },
+  "ko": {
+    "group": {
+      "name": "MailVault Premium"
+    },
+    "yearly": {
+      "name": "MailVault Premium 연간",
+      "description": "최대 5대 기기에서 모든 프리미엄 기능 사용"
+    },
+    "monthly": {
+      "name": "MailVault Premium 월간",
+      "description": "최대 5대 기기에서 모든 프리미엄 기능 사용"
+    }
+  },
+  "zh-Hans": {
+    "group": {
+      "name": "MailVault Premium"
+    },
+    "yearly": {
+      "name": "MailVault Premium 按年",
+      "description": "最多 5 台设备使用全部高级版功能"
+    },
+    "monthly": {
+      "name": "MailVault Premium 按月",
+      "description": "最多 5 台设备使用全部高级版功能"
+    }
+  }
+}

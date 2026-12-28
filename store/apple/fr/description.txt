@@ -2,7 +2,7 @@ MailVault est une application de messagerie qui garde vos e-mails là où ils do
 
 Ajoutez Gmail, Microsoft 365 et Outlook.com, Fastmail et d’autres services JMAP, ou n’importe quel compte IMAP. Utilisez plusieurs comptes côte à côte.
 
-GRATUIT
+VOTRE COURRIER
 • Une liste de messages rapide, fluide même avec des milliers d’e-mails
 • Lire, répondre, transférer et écrire, avec brouillons et pièces jointes
 • Rechercher dans le courrier du téléphone ou demander au serveur les messages plus anciens
@@ -12,7 +12,7 @@ GRATUIT
 • Notifications de nouveaux e-mails
 • Différer un envoi jusqu’à 5 minutes
 
-PREMIUM (ABONNEMENT FACULTATIF)
+ET AUSSI
 • Envoi programmé : choisissez la date et l’heure, jusqu’à 24 heures à l’avance
 • Rappels de relance : un rappel si personne ne répond sous 1, 3 ou 7 jours
 • Blocage des traceurs : supprime les pixels espions, pour que l’expéditeur ne sache pas que vous avez ouvert son message
@@ -23,7 +23,7 @@ iOS décide du moment où MailVault peut vérifier le courrier en arrière-plan.
 VOTRE VIE PRIVÉE
 Votre courrier, vos mots de passe et vos jetons de connexion restent sur le téléphone (mots de passe et jetons dans le trousseau iOS). MailVault ne communique qu’avec votre fournisseur de messagerie. Nous ne recevons que ce dont Premium a besoin : un identifiant d’installation aléatoire et le justificatif d’achat de l’App Store. Si vous vous connectez avec votre adresse e-mail, nous conservons aussi cette adresse.
 
-MailVault Premium est un abonnement facultatif à renouvellement automatique, mensuel ou annuel. Le prix s’affiche dans l’application avant l’achat. Le paiement est débité de votre compte Apple à la confirmation et se renouvelle automatiquement sauf résiliation au moins 24 heures avant la fin de la période. Gérez-le ou résiliez-le dans les réglages de votre compte Apple.
+MailVault nécessite un abonnement, MailVault Premium, qui comprend tout ce qui précède. Il se renouvelle automatiquement, chaque mois ou chaque année. L’abonnement annuel commence par 2 semaines gratuites pour les nouveaux abonnés. Le prix s’affiche dans l’application avant l’achat. Le paiement est débité de votre compte Apple à la confirmation et se renouvelle automatiquement sauf résiliation au moins 24 heures avant la fin de la période. Gérez-le ou résiliez-le dans les réglages de votre compte Apple.
 
 Conditions d’utilisation: https://mailvaultapp.com/terms.html
 Politique de confidentialité: https://mailvaultapp.com/privacy.html

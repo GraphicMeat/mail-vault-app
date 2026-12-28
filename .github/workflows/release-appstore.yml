@@ -271,7 +271,9 @@ jobs:
           bash scripts/build-appstore.sh <<< "n"
           echo "path=$(ls target/universal-apple-darwin/release/bundle/MailVault-*-appstore.pkg)" | tee -a "$GITHUB_OUTPUT"
 
+      # A run's files are public here; a TestFlight build has no need for one.
       - name: Keep the .pkg
+        if: ${{ !inputs.testflight }}
         uses: actions/upload-artifact@v6
         with:
           name: mailvault-mas-${{ needs.version.outputs.version }}
