@@ -20,6 +20,8 @@ it('keeps every layer with fields above the keyboard: dialogs, sheets and panels
   expect(selector).toContain('.fixed:has(> .mail-dialog');
   expect(layer['padding-top']).toContain('var(--phone-top');
   expect(layer['padding-bottom']).toMatch(/100dvh - var\(--phone-top, 0px\) - var\(--phone-height\)/);
+  const drawer = Object.entries(rules).find(([s]) => s === '& .compact-drawer')?.[1];
+  expect(drawer).toEqual({ height: 'var(--phone-height)', 'margin-top': 'var(--phone-top, 0px)' });
   // dvh does not shrink for the iOS keyboard: a sheet measured in it would run off the top.
   const sheet = Object.entries(rules).find(([s]) => s.includes('.filter-dialog'))?.[1];
   expect(sheet?.['max-height']).toContain('var(--phone-height)');
