@@ -129,6 +129,30 @@ const cases = {
     await type(page, SUBJECT);
     await inReply(page);
   },
+  'the fields line up with From, their text clear of the focus ring': async (page) => {
+    await openNew(page);
+    await field(page, 'to').waitFor();
+    for (const name of ['to', 'subject']) {
+      await field(page, name).focus();
+      const seen = await field(page, name).evaluate((input) => {
+        const row = input.closest('.compose-addresses > div');
+        const box = (el) => el.getBoundingClientRect();
+        const middle = (el) => box(el).top + box(el).height / 2;
+        const text = document.createRange();
+        text.selectNodeContents(row.querySelector('label'));
+        const style = getComputedStyle(input);
+        const picker = row.querySelector('button');
+        return {
+          left: box(input).left - box(document.querySelector('[data-testid="compose-from"]')).left,
+          ringInside: parseFloat(style.outlineOffset) <= -parseFloat(style.outlineWidth),
+          padded: parseFloat(style.paddingLeft) >= 8 && parseFloat(style.paddingRight) >= 8,
+          label: Math.abs(middle(text) - middle(input)) <= 1,
+          picker: !picker || Math.abs(middle(picker) - middle(input)) <= 1,
+        };
+      });
+      assert.deepEqual(seen, { left: 0, ringInside: true, padded: true, label: true, picker: true }, name);
+    }
+  },
 };
 
 const phone = await servePhone();

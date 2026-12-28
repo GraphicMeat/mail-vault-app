@@ -14,7 +14,8 @@ import {
 /// Enter while composing: that key belongs to it, not to the chips.
 const composing = event => event.nativeEvent?.isComposing || event.keyCode === 229;
 
-const CHIP = 'group flex max-w-full items-center gap-1 px-2 py-0.5 bg-mail-surface border rounded-lg text-sm text-mail-text select-none';
+// The margin makes a line of chips as tall as the input, so the label and contacts button line up with either.
+const CHIP = 'group my-[3px] flex max-w-full items-center gap-1 px-2 py-0.5 bg-mail-surface border rounded-lg text-sm text-mail-text select-none';
 // How far the pointer travels before a press on a chip is a drag, not a click.
 const DRAG_PX = 6;
 
@@ -234,7 +235,7 @@ export function RecipientField({ name, label, placeholder, value, setValue, test
       data-recipient-field={name}
       className="flex items-start gap-2 relative rounded transition-colors [&[data-drop=true]]:bg-mail-accent/10"
     >
-      <label className="w-16 flex-shrink-0 pt-1 text-sm text-mail-text-muted">{label}</label>
+      <label className="flex min-h-[32px] w-16 flex-shrink-0 items-center text-sm text-mail-text-muted">{label}</label>
       <div
         className="flex-1 min-w-0 flex items-start gap-1"
         onCopy={onCopy}
@@ -248,7 +249,7 @@ export function RecipientField({ name, label, placeholder, value, setValue, test
           }
         }}
       >
-        <div data-chip-row="true" className="flex flex-1 min-w-0 flex-wrap items-center gap-1">
+        <div data-chip-row="true" className="flex flex-1 min-w-0 flex-wrap items-center gap-x-1">
           {chips.map((chip, index) => {
             if (editing?.index === index) {
               return (
@@ -313,7 +314,7 @@ export function RecipientField({ name, label, placeholder, value, setValue, test
                     removeAt([index]);
                     focusInput();
                   }}
-                  className="shrink-0 p-0.5 rounded hover:bg-mail-border transition-colors"
+                  className="flex shrink-0 justify-center p-0.5 rounded hover:bg-mail-border transition-colors"
                 >
                   <X size={12} className="text-mail-text-muted" />
                 </button>
