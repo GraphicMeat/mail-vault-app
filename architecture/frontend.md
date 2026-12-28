@@ -44,7 +44,7 @@ The frontend owns:
 - Coordination of async work through stores, hooks, and service adapters.
 - User feedback, optimistic UI, and progress indicators.
 
-Open compose windows keep a separate UI-session snapshot through `safeStorage`, alongside persisted preferences. App restores these snapshots as minimized draft bubbles after storage hydration. The snapshots retain editor fields, attachments, sending identity and reply context; the existing local-draft service still writes the message itself into the vault through the daemon. Sending or discarding a compose window removes its session entry.
+Open compose windows keep a separate UI-session snapshot through `safeStorage`, alongside persisted preferences. App restores these snapshots as minimized draft bubbles after storage hydration. The snapshots retain editor fields, attachments, sending identity and reply context; the existing local-draft service still writes the message itself into the vault through the daemon. Sending or discarding a compose window removes its session entry. A bubble's X always asks: it mounts the window with `closeAsked`, kept out of sight (`unseen` in `ComposeModal`) so that only `DiscardDialog` shows over the page; Cancel minimizes it again.
 
 The frontend should not:
 

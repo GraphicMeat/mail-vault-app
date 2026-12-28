@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: closing a minimized message no longer brings its whole window back for a moment, which darkened the screen. Only the question comes up, on the phone and the computer, and Cancel leaves the message minimized.
+- Changed: closing a minimized message always asks first, also when nothing was written in it.
 - Fixed: Remove This Account now asks in a window over the page. The question used to open at the bottom of the page, where on a phone you could miss it. The questions for Reset to default (mail folder) and Start the lessons again no longer open out of sight either.
 - Changed: the Filters and view button above the message list no longer shows a blue dot while mail is hidden from the inbox.
 - Fixed: on the phone, the note from MailVault about Premium now comes when no subscription is active, as on the computer. It stayed away once the phone had been signed in to a plan that later ended. Notes about a trial or a plan ending come too, worded for the phone in all nine languages.
