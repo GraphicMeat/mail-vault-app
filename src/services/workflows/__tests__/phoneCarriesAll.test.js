@@ -10,14 +10,14 @@ vi.mock('../../../mobile/transport', () => ({ daemonCall: vi.fn(), requestNotifi
 const { SHARED_SETTINGS } = await import('../../../preview/storage');
 
 // Sent in a shape of their own (phoneQr): the look, notifications, templates, quick actions,
-// folder colours, groups, AI, the download window, and the accounts' order.
+// folder colours, groups, the lessons (their days, read and deleted), AI, the download window, and the accounts' order.
 const OWN_SHAPE = ['theme', 'palette', 'customPalette', 'mailChime', 'notificationSound', 'importantSenders', 'templates', 'quickActions',
-  'quickActionsReader', 'folderIconColors', 'accountGroups', 'aiEnabled', 'aiEndpointUrl', 'aiEndpointModel', 'aiSkipPreview', 'fetchMode', 'accountOrder'];
+  'quickActionsReader', 'folderIconColors', 'accountGroups', 'tipsStartedAt', 'tipsDone', 'aiEnabled', 'aiEndpointUrl', 'aiEndpointModel', 'aiSkipPreview', 'fetchMode', 'accountOrder'];
 // The phone's own: what was searched, seen, opened or dismissed there, pane sizes, how much its log
 // says, and labels that are tags now.
 const NOT_SENT = ['searchHistory', 'filterUsageHistory', 'logVerbosity', 'lastComposeIdentity', 'explorerPaths', 'dismissedQuickReplyThreads',
   'viewFoldersOpen', 'recentSearchesCollapsed', 'expandedFolders', 'listPaneSize', 'listPaneHeight', 'viewerPaneSize', 'searchOperatorsHintSeen',
-  'localMailLabels', 'localMailLabelAssignments', 'tipsStartedAt', 'tipsDone', 'lessonLeaveAsked', 'linkAlerts', 'trackerAlerts'];
+  'localMailLabels', 'localMailLabelAssignments', 'lessonLeaveAsked', 'linkAlerts', 'trackerAlerts'];
 
 it('sends every phone setting, or names it as the phone\'s own', () => {
   const sent = [...PHONE_GLOBAL_KEYS, ...PHONE_SHARED_PREF_KEYS, ...PHONE_SHARED_KEYS, ...PHONE_SHARED_ACCOUNT_MAPS, ...OWN_SHAPE];

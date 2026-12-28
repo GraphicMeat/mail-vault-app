@@ -548,6 +548,12 @@ export const TIPS = Object.freeze(import.meta.env.ARIA_PHONE
   ? LESSONS.filter(tip => tip.phone !== false).map((tip, i) => ({ ...tip, ...tip.phone, n: i + 1 }))
   : LESSONS);
 
+/** On the computer: the number each lesson has on the phone, null for one it lacks (the phone's QR code). */
+export const phoneLessonNumbers = () => {
+  let n = 0;
+  return LESSONS.map(tip => (tip.phone === false ? null : (n += 1)));
+};
+
 /** The quiz's art: its first screen and its summary. */
 export const QUIZ_ART = Object.freeze({
   intro: { art: quizIntro, still: quizIntroStill },

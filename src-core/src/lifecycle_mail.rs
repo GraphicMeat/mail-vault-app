@@ -137,6 +137,14 @@ pub struct Row {
     pub picked: bool,
 }
 
+impl Row {
+    /// The number of a lesson's row (`tip:<n>`, from 1); None for another kind.
+    pub fn tip_number(&self) -> Option<u32> {
+        let n = self.id.strip_prefix(TIP)?.strip_prefix(':')?.parse().ok()?;
+        (self.kind == TIP && n > 0).then_some(n)
+    }
+}
+
 /// What the daemon remembers between calls (`<app_dir>/lifecycle.json`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -238,6 +246,24 @@ impl Store {
         let row = Row { id, kind: TIP.to_string(), at_ms: now_ms, seen: false, dismissed: false, picked: true };
         self.rows.push(row.clone());
         Some(row)
+    }
+
+    /// Takes in the lessons another device delivered (its QR code). One missing here is added as it
+    /// was there; one on both keeps the earlier day, and read or deleted on either stays so. Doing
+    /// it twice changes nothing. A day ahead of this clock reads as now, or no note would come
+    /// until it passed.
+    pub fn merge_tips(&mut self, rows: &[Row], now_ms: i64) {
+        for row in rows.iter().filter(|r| r.tip_number().is_some()) {
+            let at_ms = row.at_ms.min(now_ms);
+            match self.rows.iter_mut().find(|r| r.id == row.id) {
+                Some(mine) => {
+                    mine.at_ms = mine.at_ms.min(at_ms);
+                    mine.seen |= row.seen;
+                    mine.dismissed |= row.dismissed;
+                }
+                None => self.rows.push(Row { at_ms, ..row.clone() }),
+            }
+        }
     }
 
     /// True when `id` named a row that changed.
@@ -847,6 +873,28 @@ mod tests {
         assert_eq!(evaluate(&inputs, &mut store, NOW).expect("the day's lesson").id, "tip:3");
         assert!(evaluate(&inputs, &mut store, NOW + 3 * DAY_MS).is_none(), "every ready lesson is in");
         assert_eq!(store.rows.iter().filter(|r| r.id == "tip:2").count(), 1);
+    }
+
+    #[test]
+    fn lessons_from_another_device_join_and_the_next_comes_a_day_later() {
+        let tip = |n: u32, at_ms, seen, dismissed| Row { id: format!("tip:{n}"), kind: TIP.into(), at_ms, seen, dismissed, picked: false };
+        let mut store = Store { rows: vec![tip(1, NOW, false, false), tip(2, NOW, true, true)], ..Store::default() };
+        let theirs = [
+            tip(1, NOW - 3 * DAY_MS, true, false),
+            tip(2, NOW - 2 * DAY_MS, false, false),
+            tip(3, NOW + HOUR_MS, false, true),
+            tip(0, NOW, false, false),
+            row("free-nudge", FREE_NUDGE, NOW),
+        ];
+        store.merge_tips(&theirs, NOW);
+        assert_eq!(store.rows, [tip(1, NOW - 3 * DAY_MS, true, false), tip(2, NOW - 2 * DAY_MS, true, true), tip(3, NOW, false, true)]);
+        let once = store.clone();
+        store.merge_tips(&theirs, NOW);
+        assert_eq!(store, once, "a second scan changes nothing");
+
+        let inputs = tipping(NOW - 9 * DAY_MS, 25);
+        assert!(evaluate(&inputs, &mut store, NOW + HOUR_MS).is_none(), "no burst");
+        assert_eq!(evaluate(&inputs, &mut store, NOW + DAY_MS).expect("the next one").id, "tip:4");
     }
 
     #[test]

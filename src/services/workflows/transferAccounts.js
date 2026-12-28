@@ -14,6 +14,7 @@ import { pictureFitter } from '../transfer/phonePictures';
 import { useSettingsStore, getAccountColor } from '../../stores/settingsStore';
 import { useThemeStore } from '../../stores/themeStore';
 import { DEFAULT_QUICK_ACTIONS, isQuickActionMark, normalizeQuickActions } from '../../utils/quickActions';
+import { phoneLessonNumbers } from '../../data/tips';
 import { allGroups, groupAccounts } from '../accountGroups';
 
 async function appVersion() {
@@ -80,6 +81,8 @@ export async function phoneQr({ password }) {
   return daemonCall('transfer.phone_qr', {
     password, accounts: shown, settings: phoneGlobalSettings(s, useThemeStore.getState(), accounts, fit), ...(groups ? { groups } : {}),
     ...(billing ? { billing } : {}),
+    // The daemon has the lessons themselves (day, read, deleted).
+    lessons: { startedAt: s.tipsStartedAt ?? null, done: !!s.tipsDone, numbers: phoneLessonNumbers() },
   });
 }
 

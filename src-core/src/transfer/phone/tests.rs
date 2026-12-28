@@ -347,7 +347,7 @@ fn nothing_to_send_is_no_frames() {
 
 #[test]
 fn open_refuses_another_version_and_garbage() {
-    let future = PhoneBundle { v: 2, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None, billing: None };
+    let future = PhoneBundle { v: 2, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None, billing: None, lessons: None };
     let sealed = seal_with(PW, &future, cheap()).unwrap();
     assert!(matches!(open(PW, &sealed).unwrap_err(), PhoneError::Invalid(_)));
     // sealed but not deflate
@@ -376,7 +376,7 @@ fn errors_name_no_secret() {
 #[test]
 fn production_seal_uses_the_export_parameters() {
     // header bytes 7..19 carry m, t, p
-    let bundle = PhoneBundle { v: 1, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None, billing: None };
+    let bundle = PhoneBundle { v: 1, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None, billing: None, lessons: None };
     let sealed = seal(PW, &bundle).unwrap();
     let u32_at = |i: usize| u32::from_le_bytes([sealed[i], sealed[i + 1], sealed[i + 2], sealed[i + 3]]);
     assert_eq!(Params { m_kib: u32_at(7), t: u32_at(11), p: u32_at(15) }, crypto::EXPORT_PARAMS);
@@ -386,7 +386,7 @@ fn production_seal_uses_the_export_parameters() {
 fn open_refuses_key_derivation_above_the_export_parameters() {
     // A crafted code must not make the phone derive with more memory or time than the desktop
     // ever seals with (1 GiB at the crypto ceiling). Refused from the header, before argon2.
-    let sealed = seal_with(PW, &PhoneBundle { v: 1, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None, billing: None }, cheap()).unwrap();
+    let sealed = seal_with(PW, &PhoneBundle { v: 1, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None, billing: None, lessons: None }, cheap()).unwrap();
     let e = crypto::EXPORT_PARAMS;
     for (at, value) in [(7, e.m_kib + 1), (11, e.t + 1), (15, e.p + 1)] {
         let mut s = sealed.clone();
@@ -397,7 +397,7 @@ fn open_refuses_key_derivation_above_the_export_parameters() {
 
 #[test]
 fn open_accepts_exactly_the_export_parameters() {
-    let bundle = PhoneBundle { v: 1, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None, billing: None };
+    let bundle = PhoneBundle { v: 1, accounts: vec![], settings: None, tags: None, fields: None, views: None, auto_tags: None, groups: None, billing: None, lessons: None };
     assert_eq!(open(PW, &seal(PW, &bundle).unwrap()).unwrap(), bundle);
 }
 
@@ -1021,7 +1021,7 @@ fn a_phone_from_before_fields_reads_a_code_that_has_them() {
     }
     let fields = PhoneFields { list: vec![PhoneField { id: "g1".into(), email: None, name: "Owner".into(), kind: "text".into(), options: vec![] }], values: vec![] };
     let tags = PhoneTags { list: vec![PhoneTag { name: "Work".into(), color: String::new() }], assigned: vec![] };
-    let blocks = PhoneBlocks { tags: Some(tags.clone()), fields: Some(fields), views: None, auto_tags: None, groups: None, billing: None };
+    let blocks = PhoneBlocks { tags: Some(tags.clone()), fields: Some(fields), views: None, auto_tags: None, groups: None, billing: None, lessons: None };
     let qr = encode_phone_qr_blocks_with(PW, &sample(), None, blocks, cheap()).unwrap();
     let full = decode_phone_bundle(PW, &qr.frames).unwrap();
     assert!(full.fields.is_some());
@@ -1336,3 +1336,28 @@ fn the_billing_block_round_trips_and_stays_out_of_debug() {
     assert!(serde_json::to_value(&odd).unwrap().get("billing").is_none());
 }
 
+
+#[test]
+fn the_lessons_go_under_the_phones_numbers_with_day_read_and_deleted() {
+    use crate::lifecycle_mail::{Row, Store};
+    let row = |id: &str, kind: &str, seen, dismissed| Row { id: id.into(), kind: kind.into(), at_ms: 5, seen, dismissed, picked: false };
+    let store = Store {
+        rows: vec![row("tip:2", "tip", true, false), row("tip:3", "tip", true, false), row("tip:4", "tip", true, true), row("tip:9", "tip", false, false), row("free-nudge", "free-nudge", false, false)],
+        ..Store::default()
+    };
+    // The phone has no lesson 3, so the computer's 4 is its 3; 9 is one this app does not name.
+    let param = json!({ "startedAt": 1, "done": false, "numbers": [1, 2, null, 3] });
+    let block = PhoneLessons::from_desktop(Some(&param), &store).unwrap();
+    assert_eq!(block, PhoneLessons { started_at: Some(1), done: false, rows: vec![row("tip:2", "tip", true, false), row("tip:3", "tip", true, true)] });
+
+    assert_eq!(PhoneLessons::from_desktop(None, &store), None, "an older app");
+    assert_eq!(PhoneLessons::from_desktop(Some(&json!("x")), &store), None);
+    assert_eq!(PhoneLessons::from_desktop(Some(&json!({ "startedAt": null, "numbers": [1] })), &Store::default()), None, "never started");
+
+    let accounts = json!([{ "email": "a@x.test", "password": "pw", "imapHost": "imap.x.test" }]);
+    let blocks = PhoneBlocks { lessons: Some(block.clone()), ..PhoneBlocks::default() };
+    let qr = encode_phone_qr_blocks_with(PW, &accounts, None, blocks, cheap()).unwrap();
+    assert_eq!(decode_phone_bundle(PW, &qr.frames).unwrap().lessons, Some(block));
+    let odd: PhoneBundle = serde_json::from_value(json!({ "v": 1, "accounts": [], "lessons": [1] })).unwrap();
+    assert_eq!(odd.lessons, None);
+}

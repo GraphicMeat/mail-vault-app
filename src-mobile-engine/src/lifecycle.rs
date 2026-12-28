@@ -18,8 +18,9 @@
 //! The store lives in the settings table (`premium.lifecycle`, an engine-internal key).
 use crate::db::{lock, Engine, Shared};
 use crate::rpc::RpcError;
-use crate::settings::{get_in, put_in, ONBOARDING_COMPLETE, PREMIUM_LIFECYCLE};
+use crate::settings::{get_in, put_in, ONBOARDING_COMPLETE, PREMIUM_LIFECYCLE, SHARED_SETTINGS};
 use mailvault_core::lifecycle_mail::{self, Inputs, Store};
+use mailvault_core::transfer::phone::PhoneLessons;
 use serde_json::{json, Value};
 use std::sync::Mutex;
 
@@ -61,6 +62,33 @@ fn change(shared: &Shared, f: impl FnOnce(&mut Store) -> Value) -> Result<Value,
         shared.write(|c| put_in(c, PREMIUM_LIFECYCLE, &text)).map_err(|e| RpcError::Internal(e.to_string()))?;
     }
     Ok(out)
+}
+
+/// The lessons of the computer's code (`transfer.rs`): each joins the ones here, and the day they
+/// count from and a finished quiz go to the page's shared settings, which hold both.
+pub(crate) fn import_lessons(engine: &Engine, lessons: &PhoneLessons) -> Result<(), RpcError> {
+    let shared = engine.shared();
+    let now = crate::premium::now(shared);
+    change(shared, |store| {
+        store.merge_tips(&lessons.rows, now);
+        Value::Null
+    })?;
+    shared
+        .write(|c| {
+            let mut page = match get_in(c, SHARED_SETTINGS)?.and_then(|raw| serde_json::from_str(&raw).ok()) {
+                Some(Value::Object(o)) => o,
+                _ => serde_json::Map::new(),
+            };
+            if let Some(theirs) = lessons.started_at {
+                let start = page.get("tipsStartedAt").and_then(Value::as_i64).map_or(theirs, |mine| mine.min(theirs));
+                page.insert("tipsStartedAt".into(), json!(start));
+            }
+            if lessons.done {
+                page.insert("tipsDone".into(), json!(true));
+            }
+            put_in(c, SHARED_SETTINGS, &Value::Object(page).to_string())
+        })
+        .map_err(|e| RpcError::Internal(e.to_string()))
 }
 
 fn id_of(params: &Value) -> Option<String> {

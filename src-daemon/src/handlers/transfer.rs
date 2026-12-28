@@ -15,6 +15,7 @@ use crate::ipc::{self, RpcResponse};
 use crate::state::DaemonState;
 use base64::Engine;
 use mailvault_core::app_db;
+use mailvault_core::lifecycle_mail::Store;
 use mailvault_core::transfer::{app_config, bundle, crypto, phone};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -155,6 +156,8 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             let groups = phone::groups::from_desktop(params.get("groups"));
             // The desktop's website Premium (optional): the phone sets Premium up from it.
             let billing = phone::PhoneBilling::from_desktop(params.get("billing"));
+            // The lessons delivered here (optional: an older app sends none).
+            let lessons = params.get("lessons").cloned();
             let app_dir = state.app_dir.clone();
             // argon2 and the QR rendering both stay off the async worker.
             let built = blocking(move || -> Result<(Vec<String>, Vec<phone::Skipped>, Vec<phone::LeftOut>), String> {
@@ -188,7 +191,8 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                         None
                     }
                 };
-                let blocks = phone::PhoneBlocks { tags, fields, views, auto_tags, groups, billing };
+                let lessons = phone::PhoneLessons::from_desktop(lessons.as_ref(), &Store::load(&app_dir));
+                let blocks = phone::PhoneBlocks { tags, fields, views, auto_tags, groups, billing, lessons };
                 let qr = phone::encode_phone_qr_with_blocks(&password, &accounts, settings.as_ref(), blocks).map_err(|e| e.to_string())?;
                 let svgs = qr.frames.iter().map(|f| phone::qr_svg(f)).collect::<Result<Vec<_>, _>>()?;
                 Ok((svgs, qr.skipped, qr.left_out))
