@@ -133,6 +133,13 @@ html[data-shell=mobile][data-phone-keyboard] {
     max-height: calc(var(--phone-height) - var(--safe-top, env(safe-area-inset-top)));
     padding-bottom: 14px;
   }
+  & .review-panel.review-sheet {
+    bottom: calc(100dvh - var(--phone-top, 0px) - var(--phone-height));
+    max-height: calc(var(--phone-height) - var(--safe-top, env(safe-area-inset-top)));
+    padding-bottom: 8px;
+    overflow-y: auto;
+  }
+  &[data-fold=open] .review-panel.review-sheet { max-height: none; }
   /* A list at its end hands the swipe on, and WebKit pans the page with it (phoneViewport.js). */
   & .overflow-y-auto { overscroll-behavior-y: contain; }
   /* Typing needs the height: the original is back when the keyboard goes. */
@@ -175,6 +182,17 @@ html[data-shell=mobile] .compose-window [data-testid='ai-compose-actions']:not(:
       & .compose-footer { position: sticky; bottom: 0; z-index: 2; background: var(--mail-surface); }
     }
     & .compose-context-aside { height: 75%; }
+  }
+}
+/* On its side a phone, and the open foldable, showed two contacts over the keyboard or none: the bars
+   above them are back when it goes. */
+@media (orientation: landscape) {
+  html[data-shell=mobile][data-compact-workspace][data-phone-keyboard]:not([data-key-bar]) {
+    & :is(.compact-actions, [data-testid=contacts-view] > :is(header, .tab-bar-row), [data-testid=notes-accounts]) { display: none; }
+    & #root:has([data-fold-slot=corner]) { background: var(--mail-bg); }
+    /* What is at the top now clears the rounded corner and the camera. */
+    &[data-camera]:not([data-fold]) :is([data-testid=contacts-view], [data-testid=notes-board], .insights-page) { padding-left: max(24px, var(--camera-left, 0px)); }
+    &[data-fold] :is([data-testid=contacts-view], [data-testid=notes-board], .insights-page) { padding: var(--mv-corner) 0 0 max(8px, var(--hole-start)); }
   }
 }
 /* A phone on its side has about 110pt over the keyboard: the text gets it. Send and the formatting

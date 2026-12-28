@@ -46,6 +46,8 @@ import { useT } from '../../i18n';
  *                                     raised from inside a clipped or
  *                                     transformed subtree
  * @param {string}   [z]                a level from `./layers`, not a number
+ * @param {string}   [closeSlot]        the X's own place on a foldable (styles/fold.css), for a
+ *                                     dialog that fills a phone's screen
  * @param {string}   [foldSlot]         on a foldable, keeps the panel clear of the status cluster
  *                                     (styles/fold.css); a full-screen surface insets its own content
  */
@@ -80,6 +82,7 @@ export function Dialog({
   panelBorder = 'border-mail-border',
   closeLabel,
   foldSlot = size === 'full' ? undefined : 'sheet',
+  closeSlot,
   z = Z.dialog,
   className = '',
   panelClassName = '',
@@ -165,6 +168,7 @@ export function Dialog({
             <>
               <button
                 type="button"
+                data-fold-slot={closeSlot}
                 onClick={onClose}
                 disabled={!dismissable}
                 aria-label={closeLabel || t('common.close')}

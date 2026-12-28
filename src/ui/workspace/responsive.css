@@ -555,6 +555,13 @@ html:where([data-compact-workspace]) {
       flex: 0 0 45%;
       border-bottom: 1px solid var(--mail-border);
     }
+    /* Over the keyboard there is room for one of them: the one typed in. The card scrolls as one, its
+       name and tabs left a line of what is under them. */
+    :root[data-phone-keyboard] & {
+      & :is(section.w-80:focus-within + section, section.w-80:has(+ section:focus-within)) { display: none; }
+      & section.w-80:focus-within { flex: 1; border-bottom: 0; }
+      & section.w-80 + section > .overflow-y-auto { flex: none; overflow: visible; }
+    }
     /* Back, the title and both buttons on one line: the icons say import and export. */
     & > header button > span {
       position: absolute;

@@ -22,6 +22,11 @@ it('keeps every layer with fields above the keyboard: dialogs, sheets and panels
   expect(layer['padding-bottom']).toMatch(/100dvh - var\(--phone-top, 0px\) - var\(--phone-height\)/);
   const drawer = Object.entries(rules).find(([s]) => s === '& .compact-drawer')?.[1];
   expect(drawer).toEqual({ height: 'var(--phone-height)', 'margin-top': 'var(--phone-top, 0px)' });
+  // Snooze's own time stood under the keyboard, at the foot of its sheet.
+  const menu = Object.entries(rules).find(([s]) => s === '& .review-panel.review-sheet')?.[1];
+  expect(menu?.bottom).toBe('calc(100dvh - var(--phone-top, 0px) - var(--phone-height))');
+  expect(menu?.['max-height']).toContain('var(--phone-height)');
+  expect(menu?.['overflow-y']).toBe('auto');
   // dvh does not shrink for the iOS keyboard: a sheet measured in it would run off the top.
   const sheet = Object.entries(rules).find(([s]) => s.includes('.filter-dialog'))?.[1];
   expect(sheet?.['max-height']).toContain('var(--phone-height)');
