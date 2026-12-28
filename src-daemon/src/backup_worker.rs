@@ -1064,6 +1064,18 @@ async fn pump(state: &Arc<DaemonState>, ledger: &mut Ledger, services: &Services
     }
     let facts = state.backup_worker.facts.lock().unwrap().clone();
     let now = state.clock.now_ms();
+    // Whether a limit still holds is asked here, not by starting the run: that
+    // took it out of the queue for a moment, and the app showed a backup
+    // beginning. It is started only when its answer would be another one.
+    let on_hold = |i: &Intent| i.hold && i.not_before > now;
+    let fresh = if scan && ledger.queue.iter().any(on_hold) { admission_facts(state).await.ok() } else { None };
+    let changed = |i: &Intent| {
+        fresh.as_ref().is_some_and(|(settings, ids, _)| {
+            !ids.contains(&i.account_id)
+                || policy::download_cap_changed(&i.cap, &settings["transferLimits"][&i.account_id])
+                || (i.stage == "limit") != policy::scheduled(settings, &i.account_id, now)
+        })
+    };
     let eligible = ledger.queue.iter().position(|i| {
         if !i.manual
             && (!facts.automatic
@@ -1076,7 +1088,7 @@ async fn pump(state: &Arc<DaemonState>, ledger: &mut Ledger, services: &Services
         if i.stage.starts_with("pending_") && !scan {
             return false;
         }
-        i.not_before <= now || (i.hold && scan)
+        i.not_before <= now || (i.hold && changed(i))
     });
     let Some(index) = eligible else {
         return;

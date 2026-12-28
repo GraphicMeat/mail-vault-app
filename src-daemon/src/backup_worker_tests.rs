@@ -211,6 +211,7 @@ async fn backup_worker_manual_join_claim_and_retained_completion() {
 #[tokio::test]
 async fn backup_worker_a_provider_limit_is_a_pause_with_its_reason() {
     let mut r = rig();
+    enabled(&r.state);
     manual(&r.state, "one", "provider").await;
     let c = call(&mut r).await;
     let mut terminal = frame(&c.ctx);
@@ -228,11 +229,23 @@ async fn backup_worker_a_provider_limit_is_a_pause_with_its_reason() {
     assert_eq!(s["queue"][0]["notBefore"], NOW + 31_000);
     let kept = &settings(&r.state)["backupState"]["one"];
     assert_eq!((&kept["lastStatus"], &kept["lastError"]), (&json!("limit"), &json!("errors.backupProviderLimit")));
+    // Looking at the queue again leaves a limit that is still on alone.
+    let mut events = r.state.events.subscribe();
+    let tx = r.state.backup_worker.tx.get().unwrap();
+    tx.send(Cmd::Wake).unwrap();
+    let (done, processed) = oneshot::channel();
+    tx.send(Cmd::Probe { done }).unwrap();
+    processed.await.unwrap();
+    while let Ok(line) = events.try_recv() {
+        let (name, view) = mailvault_core::daemon_ipc::parse_event(&line).unwrap();
+        assert!(name != EVENT || view["active"].is_null(), "a run was started only to look: {view}");
+    }
     finish(r).await;
 }
 #[tokio::test]
 async fn backup_worker_terminal_limit_waits_for_real_join_and_captures_metadata() {
     let mut r = rig();
+    enabled(&r.state);
     let ack = manual(&r.state, "one", "limit").await;
     let c = call(&mut r).await;
     let mut terminal = frame(&c.ctx);
@@ -2100,10 +2113,15 @@ async fn backup_access_cap_wake_during_pending_probe_is_not_lost() {
         s["requests"]["cap-probe-wake"]["status"] == "limit_reached"
     })
     .await;
+    // A limit that still holds is looked at again when Premium came back.
+    patch(&r.state, json!({"billingProfile":{"hasSubscription":false,"status":"inactive"}}));
+    automatic(&r.state, false);
+    wait(&r.state, |s| s["active"].is_null() && s["queue"][0]["stage"] == "pending_policy").await;
+    patch(&r.state, json!({"billingProfile":{"hasSubscription":true,"status":"active"}}));
     let (entered_tx, entered_rx) = oneshot::channel();
     let (release_tx, release_rx) = oneshot::channel();
     *r.state.backup_worker.pending_limit_exit.lock().unwrap() = Some((entered_tx, release_rx));
-    automatic(&r.state, false);
+    wake(&r.state);
     entered_rx.await.unwrap();
     patch(
         &r.state,

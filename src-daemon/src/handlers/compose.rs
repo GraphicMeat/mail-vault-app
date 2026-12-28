@@ -833,7 +833,14 @@ mod tests {
         assert_eq!(payload["ok"], json!(true), "{payload}");
         assert_eq!(server.state().find("Sent").unwrap().messages.len(), 1);
         let actual = stage_artifacts(&s, "acct-1");
-        let finally_closable = s.account_lifecycle.try_close(lifecycle_lease("acct-1"), "acct-1").is_ok();
+        // The child signals `done` just before it lets go of the account.
+        let finally_closable = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while s.account_lifecycle.try_close(lifecycle_lease("acct-1"), "acct-1").is_err() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .is_ok();
         assert!(append_excluded && landed_excluded && finally_closable,
             "send lost actual child ownership: append={append_excluded} landed={landed_excluded} final={finally_closable} local={actual:?}");
         assert_eq!(actual, (0, 0, 0), "server copy landed and local proof was cleaned");

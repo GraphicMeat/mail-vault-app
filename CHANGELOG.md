@@ -5,6 +5,7 @@
 - Fixed: the backup screen shows both bars, your vault and your backup folder, without waiting for the next backup. It counts by itself after an update, or after you choose a new backup folder.
 - Changed: "Verify backup coverage" is now "Compare with the server". It says how many of the server's emails are in your vault and in your backup folder, never more than all of them, and how many more are kept that the server no longer has. It used to show numbers such as 108%.
 - Fixed: the check compares email by email, so mail you keep after deleting it on the server no longer hides an email that is missing. A folder with more than 100,000 emails is only counted, and the check says so.
+- Fixed: a backup paused at a download limit could show for a moment as running, about once a minute, while you were away from the computer.
 - Fixed: the backup settings no longer offer "Archived emails only". The choice did nothing: a backup has always saved every email in every folder, and still does. The page now says so.
 - Fixed: on the phone, an Excel, Word or PowerPoint file could get a second extension, such as "costs.xlsx.xls", when you opened, shared or attached it. It now keeps its name.
 - Fixed: the Delete key now deletes an open thread. It asks about all the thread's messages in the folder, as the row's Delete does. It used to open an empty selection, where pressing Delete again did nothing. In the chat view, Delete no longer deletes an email left open in the list view.
