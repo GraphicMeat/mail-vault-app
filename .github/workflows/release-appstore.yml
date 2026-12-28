@@ -176,7 +176,8 @@ jobs:
     needs: version
     if: inputs.platform != 'iphone'
     environment: release
-    runs-on: macos-26-intel
+    # An Intel Mac was still compiling the daemon after 75 minutes; here the nightly's cache fits too.
+    runs-on: macos-latest
     timeout-minutes: 180
     permissions:
       contents: read
@@ -245,6 +246,7 @@ jobs:
           key: macos-mas-cargo-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             macos-mas-cargo-${{ runner.arch }}-
+            macos-universal-cargo-
 
       - name: Install frontend dependencies
         run: npm ci
