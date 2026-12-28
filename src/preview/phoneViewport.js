@@ -22,13 +22,14 @@ const writes = (el) => types(el) || el?.tagName === 'IFRAME';
 
 const scrolls = (el) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY);
 
-/** What scrolls to bring `field` into view: the letter's own box, else the nearest one around it. */
-function scrollerOf(field) {
-  const letter = field.closest('.compose-scroll');
-  if (letter) return letter;
-  for (let el = field.parentElement; el; el = el.parentElement) if (scrolls(el)) return el;
+/** The nearest box around `node` that scrolls. */
+function scrollerAround(node) {
+  for (let el = node.parentElement; el; el = el.parentElement) if (scrolls(el)) return el;
   return null;
 }
+
+/** What scrolls to bring `field` into view: the letter's own box, else the nearest one around it. */
+const scrollerOf = (field) => field.closest('.compose-scroll') ?? scrollerAround(field);
 
 export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(navigator.userAgent) ? 0 : KEY_BAR } = {}) {
   if (!viewport) return;
@@ -86,20 +87,25 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
         && field.getAttribute('contenteditable') === 'true' ? selection.anchorNode : null;
       const caret = line && selection.getRangeAt(0).getBoundingClientRect();
       // In an empty line the caret has no box: the line has.
-      const rect = caret?.height ? caret
-        : (line?.nodeType === Node.ELEMENT_NODE ? line : line?.parentElement ?? field).getBoundingClientRect();
-      const box = scroller.getBoundingClientRect();
+      const shown = caret?.height ? selection.getRangeAt(0)
+        : line?.nodeType === Node.ELEMENT_NODE ? line : line?.parentElement ?? field;
       // What Find folder finds is under it, so it goes to the top.
       const finds = field.closest('.sidebar-find-row');
       // The letter's formatting bar stays at the top of its box, over the text; so does the drawer's
       // header on a low screen.
       const bar = finds ? scroller.querySelector('.sidebar-header') : line && scroller.querySelector('[data-testid="editor-toolbar"]');
-      const top = Math.max(box.top, viewport.offsetTop) + (bar && getComputedStyle(bar).position === 'sticky' ? bar.offsetHeight : 0);
-      const bottom = Math.min(box.bottom, viewport.offsetTop + viewport.height);
-      if (finds || rect.top < top + 10 || rect.height > bottom - top) {
-        scroller.scrollTop += rect.top - top - 10;
-      } else if (rect.bottom > bottom - 10) {
-        scroller.scrollTop += rect.bottom - bottom + 10;
+      // The box itself can lie under the keyboard, in a page that scrolls too.
+      for (let el = scroller; el; el = scrollerAround(el)) {
+        const own = el === scroller;
+        const rect = shown.getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        const top = Math.max(box.top, viewport.offsetTop) + (own && bar && getComputedStyle(bar).position === 'sticky' ? bar.offsetHeight : 0);
+        const bottom = Math.min(box.bottom, viewport.offsetTop + viewport.height);
+        if ((own && finds) || rect.top < top + 10 || rect.height > bottom - top) {
+          el.scrollTop += rect.top - top - 10;
+        } else if (rect.bottom > bottom - 10) {
+          el.scrollTop += rect.bottom - bottom + 10;
+        }
       }
     });
   };

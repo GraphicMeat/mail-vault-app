@@ -22,6 +22,11 @@ it('discards a normal dialog’s local draft when closed and starts a fresh form
   expect(screen.getByRole('textbox', { name: 'Draft note' }).value).toBe('');
 });
 
+it('puts its X in the slot a full-screen dialog names, clear of the status cluster', () => {
+  render(<Dialog open title="Export" closeSlot="rail-bottom" />);
+  expect(screen.getByRole('button', { name: 'Close' }).dataset.foldSlot).toBe('rail-bottom');
+});
+
 it('retains an inactive working dialog’s draft while excluding it from the accessible modal tree', () => {
   const { rerender } = render(<Dialog open keepMounted aria-label="Editor"><Draft /></Dialog>);
   const dialog = screen.getByRole('dialog', { name: 'Editor' });
