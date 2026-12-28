@@ -2545,6 +2545,20 @@ mod tests {
         assert!(!raw.contains("multipart/related"), "{}", raw);
     }
 
+    /// The name goes out and comes back as the user's file had it, whatever type it was given.
+    #[test]
+    fn office_attachments_keep_their_extension() {
+        let exts = ["xls", "xlsx", "doc", "docx", "ppt", "pptx"];
+        for ext in exts {
+            for mime in exts.map(|e| crate::mime_types::mime_of_ext(e).unwrap()) {
+                let name = format!("Sąskaitų suvestinė už metus.{ext}");
+                let raw = raw_with(Some("<p>hi</p>"), vec![attachment(&name, mime, None)]);
+                let read = crate::vault_eml::parse_eml_bytes_light(raw.as_bytes(), 1, vec![]).unwrap();
+                assert_eq!(read.attachments[0].filename.as_deref(), Some(name.as_str()), "{mime}");
+            }
+        }
+    }
+
     #[test]
     fn blank_cid_is_a_regular_attachment() {
         let raw = raw_with(None, vec![attachment("notes.pdf", "application/pdf", Some("  "))]);
