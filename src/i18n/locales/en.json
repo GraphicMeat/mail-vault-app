@@ -5111,6 +5111,7 @@
   "keep.remove": "Remove bookmark",
   "keep.dock": "Bookmarks",
   "keep.move": "Move bookmarks",
+  "bubbles.move": "Move up or down",
   "keep.closeStack": "Close bookmarks",
   "keep.stack_one": "{{name}}, {{count}} bookmarked email",
   "keep.stack_other": "{{name}}, {{count}} bookmarked emails",

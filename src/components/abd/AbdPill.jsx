@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { Archive } from 'lucide-react';
+import { BubbleGrip } from '../ui/BubbleGrip';
 import { useAbdStore, selectPanelJob } from '../../stores/abdStore';
 import { isFinished, isStalled, pillPercent } from '../../utils/abdFrame';
 import { statusText } from './abdText';
@@ -43,6 +44,7 @@ export function AbdPill() {
       exit={{ x: 100, opacity: 0 }}
       className="flex items-center rounded-lg bg-mail-surface border border-mail-strong hover:bg-mail-surface-hover transition-colors max-w-[280px]"
     >
+      <BubbleGrip />
       <button ref={restoreButton} type="button" data-testid="abd-pill-restore" onClick={() => useAbdStore.getState().restore()}
         className="flex items-center gap-2 px-3 py-2 min-w-0 text-left">
         <span className="w-7 h-7 rounded-full bg-mail-accent/20 flex items-center justify-center flex-shrink-0">

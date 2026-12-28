@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- New: move a minimized message up or down, on the phone and the computer. Hold it with a finger or the mouse until it lights up, then drag, or drag it by its three dots on the computer. It stays at that height after a restart. Minimized Settings, sign-in codes and Archive & delete move with it.
 - Fixed: MailVault could show an empty black window after its window had been hidden for hours. Animated pictures now stop while the window is hidden, the picture of an onboarding lesson rests after a minute, and animated pictures in an open mail rest after ten minutes without input.
 - Fixed: closing a minimized message no longer brings its whole window back for a moment, which darkened the screen. Only the question comes up, on the phone and the computer, and Cancel leaves the message minimized.
 - Changed: closing a minimized message always asks first, also when nothing was written in it.

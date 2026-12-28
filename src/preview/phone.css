@@ -212,6 +212,8 @@ html[data-shell=mobile] [data-minimized-stack] {
   top: auto;
   right: calc(var(--phone-right) + 12px);
   bottom: calc(var(--phone-bottom) + 12px + var(--toast-dock-height, 0px));
+  --bubbles-rest: calc(var(--phone-bottom) + 12px);
+  --bubbles-top: calc(var(--safe-top, env(safe-area-inset-top)) + 12px);
 }
 
 /* The dock lives inside the visual viewport frame, including during editing. */

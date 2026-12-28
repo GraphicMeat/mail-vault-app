@@ -28,7 +28,7 @@ export const SHARED_SETTINGS=['customCategories','notesHiddenAccounts','lastComp
   'dismissedQuickReplyThreads','threadReaderLayout','emailRowHighlight','viewsSectionCollapsed','viewFoldersOpen','recentSearchesCollapsed',
   'expandedFolders','listPaneSize','listPaneHeight','viewerPaneSize','searchOperatorsHintSeen','localMailLabels','localMailLabelAssignments',
   'keyboardShortcuts','keyboardShortcutsEnabled','tipMessages','tipsStartedAt','tipsDone','lessonLeaveAsked','linkAlerts','trackerAlerts',
-  'transferHoverEnabled'];
+  'transferHoverEnabled','bubblesLift'];
 // Stores with a document of their own: bookmarks, privacy mode and the Focus session. Each is kept
 // whole under its name, beside the shared settings. The unfinished compose windows
 // (composeSession.js) are not: the engine saves the phone's drafts itself.
