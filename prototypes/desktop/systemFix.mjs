@@ -33,7 +33,7 @@ export default {
         }
         const rows=messages.filter(row=>row.accountId===p.accountId
           && (!p.previewFolders || p.previewFolders.includes(row.mailbox))
-          && (p.previewArchivedOnly?row.vaultPresent:row.serverPresent));`,
+          && row.serverPresent);`,
       );
     } else if (id.endsWith('/src/components/SettingsPage.jsx')) {
       change(

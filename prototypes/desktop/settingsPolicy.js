@@ -87,7 +87,6 @@ export async function backupWithSnapshot({ rpc, backend, saved }, params, state)
   const response = await rpc('backup.run_now', {
     ...params,
     previewPaused,
-    previewArchivedOnly: (schedule?.scope || settings.backupScope) !== 'all',
     previewFolders: schedule?.folders,
   });
   // The demo finishes a queued backup synchronously. Mirror the daemon's

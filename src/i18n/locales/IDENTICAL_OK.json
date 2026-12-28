@@ -28,7 +28,7 @@
   "changeServer.password",
   "changeServer.sslTls",
   "changeServer.starttls",
-  "common.emailCountFmt_one",
+  "settings.backup.status.count_one",
   "common.emailCount_one",
   "common.messageCount_one",
   "common.messageCount_other",

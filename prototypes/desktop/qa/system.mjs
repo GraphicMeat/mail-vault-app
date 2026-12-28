@@ -665,12 +665,9 @@ async function run(device) {
     assert.equal((await snapshot()).desktopSettings.system.format.format, 'jmap');
     log(122, 'Converted the sample Maildir to JMAP and verified completed format after reload.', 'simulated');
   });
-  await group('backup:config', seq(173, 175), async () => {
-    if (!desk) return gate(seq(173, 175), 'Backup & Restore');
-    await choice('Scope: what to back up', /All emails/);
-    await open('backup:config');
-    await show(/All emails/, c.locator('button[aria-label="Scope: what to back up"]'));
-    log(174, 'Changed backup scope to all emails and reloaded.');
+  await group('backup:config', [173, 175], async () => {
+    if (!desk) return gate([173, 175], 'Backup & Restore');
+    await show(/A backup saves every email in every folder/);
     await click('Choose Folder');
     await open('backup:config');
     await show('Change');
@@ -723,31 +720,21 @@ async function run(device) {
     await open('backup:schedule');
     const account = c.getByTestId('backup-account-card').first();
     const accountId = await account.getAttribute('data-account-id');
-    const scope = c.locator('button[aria-label="Scope: what to back up"]');
     const backupNow = account.getByTestId('backup-now-button');
     const unsaved = async () =>
       (await snapshot()).messages.filter(
         (m) => m.accountId === accountId && m.serverPresent && !m.vaultPresent,
       ).length;
-    const unsavedBefore = await unsaved();
-    assert.ok(unsavedBefore > 0, 'Scope test requires server-only messages');
-    await open('backup:config');
-    await choice('Scope: what to back up', /Archived emails only/);
-    await show(/Archived emails only/, scope);
-    await open('backup:schedule');
+    assert.ok((await unsaved()) > 0, 'Backup test requires server-only messages');
     await backupNow.click();
     await check(
       async () => (await snapshot()).timeCapsules.length > before,
       'No automatic snapshot after a manual backup',
     );
     const after = (await snapshot()).timeCapsules.length;
-    assert.equal(await unsaved(), unsavedBefore, 'Archive-only backup fetched server mail');
-    await open('backup:config');
-    await choice('Scope: what to back up', /^All emails/);
-    await show(/^All emails/, scope);
+    await check(async () => (await unsaved()) === 0, 'The backup missed server messages');
     await open('backup:schedule');
     await backupNow.click();
-    await check(async () => (await unsaved()) === 0, 'All-mail backup missed server messages');
     await wait(800);
     assert.equal((await snapshot()).timeCapsules.length, after);
     log(
