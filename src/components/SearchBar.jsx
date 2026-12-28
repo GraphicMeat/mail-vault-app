@@ -11,7 +11,7 @@ import { useSearchStore } from '../stores/searchStore';
 import { effectiveSearchMailboxConcurrency, hasPremiumAccess, useSettingsStore } from '../stores/settingsStore';
 import { useMailStore } from '../stores/mailStore';
 import { useTagStore } from '../stores/tagStore';
-import { flattenMailboxes } from '../stores/slices/unifiedHelpers';
+import { _resolveMailboxPath, flattenMailboxes } from '../stores/slices/unifiedHelpers';
 import { SUBTREE_PREFIX, mailboxDescendants } from '../services/workflows/mailboxTree';
 import { decodeImapUtf7 } from '../utils/imapUtf7';
 import { SEARCH_OPERATORS, parseSearchQuery } from '../utils/searchQuery';
@@ -22,7 +22,7 @@ import { unifiedFolderName } from './sidebar/UnifiedFolderList';
 import { SearchFilterFields } from './SearchFilterFields';
 import { formatCount } from '../utils/formatCount';
 import { useSearchSuggestions } from '../hooks/useSearchSuggestions';
-import { suggestionMailboxes } from '../services/searchTargets';
+import { searchFolders, searchTrees, suggestionMailboxes } from '../services/searchTargets';
 import { accountsInScope } from '../services/accountGroups';
 import { motion, AnimatePresence, useIsPresent } from 'framer-motion';
 import {
@@ -115,6 +115,8 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
   const restartSearch = useSearchStore(s => s.restartSearch);
   const clearSearch = useSearchStore(s => s.clearSearch);
   const mailboxes = useAccountStore(s => s.mailboxes);
+  const accounts = useAccountStore(s => s.accounts);
+  const accountMailboxes = useAccountStore(s => s.accountMailboxes);
   const activeMailbox = useAccountStore(s => s.activeMailbox);
   const activeAccountId = useAccountStore(s => s.activeAccountId);
   const unifiedInbox = useAccountStore(s => s.unifiedInbox);
@@ -388,10 +390,12 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
   // Nothing to include, nothing to offer. 'all' is already every folder, and a
   // folder with no folders under it — INBOX on any server, now that INBOX is
   // never a branch root — could only be ticked into a no-op.
-  const branchable = pickedFolder !== 'all' && mailboxDescendants(
-    pickedFolder === 'current' ? activeMailbox : pickedFolder,
-    flattenMailboxes(mailboxes),
-  ).length > 1;
+  const mail = { accounts, activeAccountId, activeMailbox, mailboxes, accountMailboxes, unifiedInbox, unifiedGroup, unifiedFolder };
+  const scopeSettings = { hiddenAccounts, accountGroups };
+  const branchable = pickedFolder !== 'all' && searchTrees(mail, scopeSettings).some(tree => mailboxDescendants(
+    _resolveMailboxPath(tree, pickedFolder === 'current' ? (unifiedInbox ? unifiedFolder || 'INBOX' : activeMailbox) : pickedFolder),
+    flattenMailboxes(tree),
+  ).length > 1);
 
   // The folder a `current` search reads, by the name the sidebar gives it: in
   // the unified view that is the unified folder, never the internal mailbox.
@@ -533,28 +537,15 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
                     <Folder size={12} />
                     {t('common.folder')}
                   </label>
-                  <FolderSelect aria-label={t("common.folder")}
-                    data-testid="search-folder-scope"
+                  <FolderSelect label={t('common.folder')} testId="search-folder-scope"
                     value={pickedFolder}
-                    onChange={(e) => editFilters({
-                      folder: scopedToBranch && e.target.value !== 'all'
-                        ? `${SUBTREE_PREFIX}${e.target.value}`
-                        : e.target.value })}
-                    className="w-full px-3 py-1.5 bg-mail-bg border border-mail-border rounded-lg
-                              text-sm text-mail-text focus:border-mail-accent focus:outline-none"
-                  >
-                    <option value="current">{t('search.currentFolderNamed', { folder: currentFolderName })}</option>
-                    <option value="all">{t('search.allFolders')}</option>
-                    {/* Flattened: a nested folder is a search target like any
-                        other, and the top-level list left 50 of bson73's 59
-                        unpickable. */}
-                    {flattenMailboxes(mailboxes)
-                      .filter(mb => !mb.noselect && mb.path !== activeMailbox)
-                      .map(mb => (
-                        <option key={mb.path} value={mb.path}>{decodeImapUtf7(mb.path)}</option>
-                      ))
-                    }
-                  </FolderSelect>
+                    onChange={folder => editFilters({ folder: scopedToBranch && folder !== 'all' ? `${SUBTREE_PREFIX}${folder}` : folder })}
+                    options={[
+                      { value: 'current', label: t('search.currentFolderNamed', { folder: currentFolderName }) },
+                      { value: 'all', label: t('search.allFolders') },
+                      ...searchFolders(mail, scopeSettings).map(path => ({
+                        value: path, label: unifiedInbox ? unifiedFolderName(decodeImapUtf7(path)) : decodeImapUtf7(path) })),
+                    ]} />
                   {branchable && (
                     <label className="mt-1.5 flex items-center gap-1.5 text-xs text-mail-text-muted
                                       cursor-pointer">
@@ -608,12 +599,9 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
               <Search size={19} aria-hidden />
             </button>
           ) : isSearching ? (
-            <motion.div
-              animate={{ rotate: 360 }}
-              transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
-            >
+            <div className="animate-spin">
               <Search size={16} />
-            </motion.div>
+            </div>
           ) : (
             <Search size={16} />
           )}
@@ -769,12 +757,9 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
               the summary shows and the server lane spins until it lands. */}
           {searching ? (
             <span className="flex items-center gap-2">
-              <motion.div
-                animate={{ rotate: 360 }}
-                transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
-              >
+              <div className="animate-spin">
                 <Search size={12} />
-              </motion.div>
+              </div>
               {searchProgress
                 ? t('search.searchingServerFolder', { searchProgress: searchProgress.done, searchProgress2: searchProgress.total })
                 : t('search.searchingLocalCacheArchivedEmails')}
@@ -818,10 +803,9 @@ export function SearchBar({ autoFocus = false, shown: shownCount, listFilters, o
                     <span className="inline-flex items-center gap-1" data-testid="search-lane-server-pending">
                       <Cloud size={11} aria-hidden="true" />
                       <span className="text-mail-text">{t('search.location.server')}</span>
-                      <motion.span className="inline-flex" animate={{ rotate: 360 }}
-                        transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}>
+                      <span className="inline-flex animate-spin">
                         <Search size={11} aria-hidden="true" />
-                      </motion.span>
+                      </span>
                     </span>
                   )}
                   {/* No lane times on the frame: the whole search's. */}

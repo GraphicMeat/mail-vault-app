@@ -444,11 +444,7 @@ html[data-shell='mobile']:has(.mail-search) {
 .desk-search-fields {
   padding: 16px;
 }
-.desk-search-fields select {
-  appearance: auto;
-}
-.desk-search-fields input,
-.desk-search-fields select {
+.desk-search-fields input {
   min-height: 36px;
 }
 .desk-search-fields input[type='checkbox'] {
@@ -465,9 +461,58 @@ html[data-shell='mobile']:has(.mail-search) {
   width: 15px;
   height: 15px;
 }
-/* Each sender kept is a chip above the field, as the ones under the search field. */
-.search-sender-field .typeahead-field {
-  flex: 1 0 100%;
+/* Folder and From: one box that holds the picks and the text being typed, its list as wide as it is. */
+.search-pick-field {
+  position: relative;
+}
+.search-pick-field .typeahead-chips {
+  position: relative;
+  padding: 3px;
+  border: 1px solid var(--mail-border);
+  border-radius: 8px;
+  background: var(--mail-bg);
+}
+.search-pick-field .typeahead-chips:focus-within {
+  border-color: var(--mail-accent-text);
+  outline: 1px solid var(--mail-accent-text);
+}
+.search-pick-field .typeahead-field {
+  position: static;
+  flex: 1 1 120px;
+}
+.search-pick-field .typeahead-field input {
+  padding: 0 9px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--mail-text);
+  font-size: 14px;
+}
+.search-pick-field .typeahead-list {
+  max-width: 100%;
+}
+html[data-shell='mobile'] .search-pick-field [role='option'] {
+  min-height: 44px;
+}
+/* The folder picked shows as the field's value, not as a hint. */
+.search-folder-field .typeahead-field input {
+  padding-inline-end: 32px;
+}
+.search-folder-field input::placeholder {
+  color: var(--mail-text);
+  opacity: 1;
+}
+.search-folder-field > svg {
+  position: absolute;
+  inset-inline-end: 12px;
+  top: 14px;
+  color: var(--mail-text-muted);
+  pointer-events: none;
+}
+.search-folder-field > p {
+  padding: 8px 12px 0;
+  color: var(--mail-text-muted);
+  font-size: 13px;
 }
 .search-sender-field .typeahead-chip {
   display: inline-flex;
