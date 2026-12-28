@@ -1,9 +1,9 @@
 {
-  "title": "Delete one lesson of the onboarding thread by its swipe action",
+  "title": "Open a lesson from the list, then delete it by its swipe action",
   "covers": {
     "src/components/LifecycleListRows.jsx": "3-8e7c0e8566abfa871f09",
     "src/components/LifecyclePinnedRows.jsx": "3-b7cef7d91f62b42a99d8",
-    "src/components/NoteSwipe.jsx": "2-efe5249f8b3caadd75a2"
+    "src/components/NoteSwipe.jsx": "2-48c3bc5ed3e77118b266"
   },
   "desktop": {
     "route": "settings=help",
@@ -14,6 +14,14 @@
       },
       {
         "selector": "[data-testid=tip-tomorrow-link]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=lifecycle-message-close]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=lesson-thread-item] >> nth=1",
         "action": "click"
       },
       {
@@ -40,6 +48,14 @@
       },
       {
         "selector": "[data-testid=tip-tomorrow-link]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=lifecycle-message-close]",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=lesson-thread-item] >> nth=1",
         "action": "click"
       },
       {
