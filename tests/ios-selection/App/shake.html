@@ -10,5 +10,5 @@ window.addEventListener('mv-shake', (e) => {
   e.preventDefault();
   shakes += 1;
 });
-const report = () => JSON.stringify({ shakes, asked, value: field.value, focus: document.activeElement === field });
+function report() { return JSON.stringify({ shakes, asked, value: field.value, focus: document.activeElement === field }); }
 </script>
