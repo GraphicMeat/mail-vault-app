@@ -423,6 +423,8 @@ async function checkSubjectTyping(page, compose) {
 
 // Upgrade in compose opens Billing; Back returns to the letter, not to the list of settings.
 async function checkUpgradeBack(page, compose) {
+  // The fixture has Premium: it ends here, or compose has nothing to upgrade.
+  await page.evaluate(() => window.__MV_MOCK.emit('mobile.premium.changed', { premium: false, source: null, expiresMs: null }));
   await compose.tap();
   await page.getByTestId('compose-subject').fill('Half written');
   await page.getByTestId('compose-remind-toggle').tap();

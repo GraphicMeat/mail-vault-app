@@ -309,9 +309,10 @@ fn deletes_stay_fast_beside_many_rows_of_one_address() {
     seed_account(&c);
     let n = 20_000;
     seed_many(&c, n, 1, 50);
-    let t = Instant::now();
-    assert_eq!(c.execute("DELETE FROM messages WHERE account_id = 'a1' AND folder = 'INBOX' AND uid > ?1", [n - 199]).unwrap(), 199);
-    let tap = t.elapsed();
+    // SQLite's own steps, not the clock: a busy machine stretches milliseconds, never these.
+    let mut delete = c.prepare("DELETE FROM messages WHERE account_id = 'a1' AND folder = 'INBOX' AND uid > ?1").unwrap();
+    assert_eq!(delete.execute([n - 199]).unwrap(), 199);
+    let tap = delete.get_status(rusqlite::StatementStatus::VmStep) / 199;
     let me: (i64, i64) = c
         .query_row("SELECT count, last_seen FROM contacts WHERE account_id = 'a1' AND folder = 'INBOX' AND role = 'to' AND address = 'me@h.io'", [], |r| {
             Ok((r.get(0)?, r.get(1)?))
@@ -321,10 +322,10 @@ fn deletes_stay_fast_beside_many_rows_of_one_address() {
     let t = Instant::now();
     c.execute("DELETE FROM messages WHERE account_id = 'a1' AND folder = 'INBOX'", []).unwrap();
     let removal = t.elapsed();
-    eprintln!("delete tap (199 of {n}): {tap:?}; folder removal ({}): {removal:?}", n - 199);
+    eprintln!("delete tap (199 of {n}): {tap} steps a row; folder removal ({}): {removal:?}", n - 199);
     assert_eq!(rows(&c, "contacts"), 0);
     assert_eq!(rows(&c, "message_addr"), 0);
-    assert!(tap < Duration::from_millis(100), "199-row delete took {tap:?}");
+    assert!(tap < 5_000, "a deleted row took {tap} steps");
     assert!(removal < Duration::from_secs(5), "folder removal took {removal:?}");
 }
 
