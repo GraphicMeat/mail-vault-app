@@ -561,7 +561,11 @@ function createStoreBilling({
           && t.originalTransactionId && Number.isFinite(t.expiresDate);
         if (usable) {
           const [status, authority] = appleNoticeStatus(n.notificationType, n.subtype, t);
-          await record('apple', t.originalTransactionId, [t.originalTransactionId], appleState(t, status), authority);
+          // A refund of an earlier period never ends a later paid one (ruling R-A1, as in verify).
+          const row = TERMINAL.has(status) ? await findRow('apple', t.originalTransactionId) : null;
+          if (!row || t.expiresDate >= row.expiresMs) {
+            await record('apple', t.originalTransactionId, [t.originalTransactionId], appleState(t, status), authority);
+          }
         }
       }
       await markSeen(eventId, 'apple');
@@ -643,6 +647,15 @@ function createStoreBilling({
     } catch {
       throw new Unavailable('upstream_error', 502);
     }
+  }
+
+  // False only when Google names other orders as the token's current ones.
+  async function isCurrentOrder(token, orderId) {
+    serviceAccount();
+    const sub = await fetchSubscription(token);
+    const items = Array.isArray(sub?.lineItems) ? sub.lineItems : [];
+    const orders = [sub?.latestOrderId, ...items.map((li) => li?.latestSuccessfulOrderId)].filter(Boolean);
+    return !orderId || !orders.length || orders.includes(orderId);
   }
 
   async function acknowledge(productId, token) {
@@ -846,9 +859,11 @@ function createStoreBilling({
           if (ackPending(sub) && entitledNow(state, now())) await acknowledge(sn.subscriptionId, sn.purchaseToken);
         }
       } else if (voided && typeof voided.purchaseToken === 'string' && Number(voided.productType) === 1) {
-        // PRODUCT_TYPE_SUBSCRIPTION voided (refunded): mark the row, if we know it.
+        // PRODUCT_TYPE_SUBSCRIPTION voided (refunded): mark the row, if we know it. Each renewal
+        // has its own order, and a plan change its own token: only the current one ends Premium.
         const row = await findRow('google', voided.purchaseToken);
-        if (row) {
+        if (row && (!row.latestToken || row.latestToken === voided.purchaseToken)
+          && await isCurrentOrder(voided.purchaseToken, voided.orderId)) {
           await record('google', row.originalId, [row.originalId], { ...row, status: 'refunded' }, 'notice');
         }
       }

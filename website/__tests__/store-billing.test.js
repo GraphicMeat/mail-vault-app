@@ -753,6 +753,15 @@ describe('POST /api/billing/store/apple/notifications', () => {
     expect(db.subs[0].status).toBe('active');
   });
 
+  it.each(['REFUND', 'REVOKE'])('a %s of an earlier period leaves the live later one alone', async (type) => {
+    const { billing, db } = setup();
+    await appleVerify(billing, jws(tx()));
+    const earlier = { transactionId: '2000000110', expiresDate: NOW - 5 * DAY, revocationDate: NOW - 1000 };
+    expect((await billing.appleNotification({ signedPayload: notification(type, earlier) }))[0]).toBe(200);
+    expect(db.subs[0]).toMatchObject({ status: 'active', expires_at: NOW + 25 * DAY });
+    expect((await appleVerify(billing, jws(tx())))[1].entitled).toBe(true);
+  });
+
   it('refuses a forged notification and ignores other apps and environments', async () => {
     const { billing, db } = setup();
     const good = notification('DID_RENEW');
@@ -1023,6 +1032,54 @@ describe('POST /api/billing/store/google/rtdn', () => {
     db.fail((q) => q.startsWith('SELECT event_id'));
     expect(await billing.googleRtdn({ authorization: auth, body: push('tok-1', { messageId: 'm7' }) })).toEqual([500, { error: 'server_error' }]);
     expect(db.events.has('google:m6')).toBe(false);
+  });
+
+  const voidedPush = (token, orderId, messageId) => ({
+    message: {
+      messageId,
+      data: Buffer.from(JSON.stringify({
+        version: '1.0', packageName: 'com.mailvault.app', eventTimeMillis: String(NOW),
+        voidedPurchaseNotification: { purchaseToken: token, orderId, productType: 1, refundType: 1 },
+      })).toString('base64'),
+    },
+  });
+
+  it('a refund of the current order ends Premium, of an earlier renewal it does not', async () => {
+    const { billing, db, g } = setup({ subs: { 'tok-1': subV2({ latestOrderId: 'GPA.1..1' }, { latestSuccessfulOrderId: 'GPA.1..1' }) } });
+    const authorization = bearer({});
+    await billing.googleRtdn({ authorization, body: push('tok-1', { messageId: 'v0' }) });
+
+    expect((await billing.googleRtdn({ authorization, body: voidedPush('tok-1', 'GPA.1..0', 'v1') }))[0]).toBe(200);
+    expect(db.subs[0].status).toBe('active');
+
+    g.state.subsStatus['tok-1'] = 503;
+    expect((await billing.googleRtdn({ authorization, body: voidedPush('tok-1', 'GPA.1..1', 'v2') }))[0]).toBe(502);
+    expect(db.events.has('google:v2')).toBe(false);
+    delete g.state.subsStatus['tok-1'];
+    expect((await billing.googleRtdn({ authorization, body: voidedPush('tok-1', 'GPA.1..1', 'v2') }))[0]).toBe(200);
+    expect(db.subs[0].status).toBe('refunded');
+  });
+
+  it('a refund of a purchase that a plan change replaced leaves the new plan alone', async () => {
+    const { billing, db } = setup({ subs: {
+      'tok-1': subV2({ latestOrderId: 'GPA.1' }),
+      'tok-2': subV2({ latestOrderId: 'GPA.2', linkedPurchaseToken: 'tok-1' }),
+    } });
+    const authorization = bearer({});
+    await billing.googleRtdn({ authorization, body: push('tok-1', { messageId: 'r1' }) });
+    await billing.googleRtdn({ authorization, body: push('tok-2', { messageId: 'r2' }) });
+    expect(db.subs).toHaveLength(1);
+    expect((await billing.googleRtdn({ authorization, body: voidedPush('tok-1', 'GPA.1', 'r3') }))[0]).toBe(200);
+    expect(db.subs[0].status).toBe('active');
+  });
+
+  it('a refund of a purchase Google no longer returns still lands', async () => {
+    const { billing, db, g } = setup({ subs: { 'tok-1': subV2() } });
+    const authorization = bearer({});
+    await billing.googleRtdn({ authorization, body: push('tok-1', { messageId: 'g1' }) });
+    delete g.state.subs['tok-1'];
+    expect((await billing.googleRtdn({ authorization, body: voidedPush('tok-1', 'GPA.1', 'g2') }))[0]).toBe(200);
+    expect(db.subs[0].status).toBe('refunded');
   });
 });
 
