@@ -141,8 +141,20 @@ async function checkSearch(browser, url, { name, width, height, keyboard, safe, 
       const dialog = page.getByRole('dialog');
       await dialog.waitFor();
       if (id === 'search-filters-toggle') {
+        if (name === 'Duo folded') {
+          assert.ok(await dialog.locator('.desk-sheet-body').evaluate(el => el.scrollHeight <= el.clientHeight + 1), name + ': the filters do not fit');
+        }
         await dialog.getByTestId('search-folder-scope').tap();
         await dialog.getByRole('option', { name: 'All folders' }).waitFor();
+        assert.ok(await dialog.getByTestId('search-folder-scope').evaluate(el => el.readOnly), name + ': the first tap on Folder started typing');
+      }
+      // On a foldable the X stands in the strip under the clock, and the page beside it is the sheet's.
+      const railed = await page.evaluate(() => document.documentElement.hasAttribute('data-rail'));
+      if (railed) {
+        const [x, sheet, body] = await Promise.all([dialog.getByRole('button', { name: 'Close', exact: true }), dialog, dialog.locator('.desk-sheet-body')]
+          .map(el => el.boundingBox()));
+        assert.ok(x.x >= body.x + body.width && x.x + x.width <= width, name + ': ' + id + ' X outside the strip');
+        assert.ok(x.y >= Math.max(230, sheet.y) - 1 && x.y + x.height <= sheet.y + sheet.height, name + ': ' + id + ' X under the clock or off its sheet');
       }
       await dialog.getByRole('button', { name: 'Close', exact: true }).tap();
       await dialog.waitFor({ state: 'hidden' });

@@ -28,7 +28,7 @@ import {mailboxLabel} from '../utils/imapUtf7';
 import {errorCodeOf,errorKey} from '../mobile/errors';
 import {openCompose} from '../utils/composeOpener';
 import {discardDraft,draftData} from './compose';
-import {refreshPremium,watchPremium} from './billing';
+import {readPremium,refreshPremium} from './billing';
 import {hidden,notWaiting,rowId} from './waiting';
 import {recipientAddress,splitRecipientList} from '../shared/recipientTokens';
 import {t} from '../i18n';
@@ -640,7 +640,9 @@ export async function connectPhone(){
   showUnsent();
   showNotices();
   followRefreshInterval();
-  void watchPremium();
+  // Before the first screen: it is the subscribe screen without Premium (SubscriptionGate).
+  await readPremium();
+  void refreshPremium();
   window.addEventListener('aria-phone-compose',()=>{if(pages.some(isDrafts))void refresh();void phone.getState().loadOutbox()});
   window.addEventListener('aria-phone-error',e=>fail(new Error(e.detail)));
   await phone.getState().init();

@@ -9,6 +9,7 @@
 //   node scripts/app-store-connect.mjs submit <version> <build> <IOS|MAC_OS>     send that build to App Review
 //   node scripts/app-store-connect.mjs mac-profile <certificate serial> <file>   the Mac App Store profile, made if missing
 //   node scripts/app-store-connect.mjs subscription-art   the pictures in store/apple-subscriptions onto the subscriptions
+//   node scripts/app-store-connect.mjs subscription-texts their names and descriptions in each language (texts.json there)
 // Environment (all but next-version): APPLE_API_KEY (key id), APPLE_API_ISSUER, APPLE_API_KEY_PATH (.p8 file).
 import { sign } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -155,6 +156,45 @@ export async function subscriptionArt(app, api = call, file = artFile, put = fet
   return lines;
 }
 
+const textsFile = () => JSON.parse(readFileSync(`${ART}/texts.json`, 'utf8'));
+
+/** The texts of one version in each language: added, or changed where they differ. Other languages stay. */
+async function putTexts(type, version, wanted, api) {
+  const there = await api(`${version.type}/${version.id}/localizations`, { limit: 50 });
+  const lines = [];
+  for (const [locale, attributes] of Object.entries(wanted)) {
+    const old = there.find((l) => l.attributes.locale === locale);
+    if (old && Object.entries(attributes).every(([k, v]) => old.attributes[k] === v)) continue;
+    if (old) await api(`v2/${type}/${old.id}`, {}, { data: { type, id: old.id, attributes } }, 'PATCH');
+    else await api(`v2/${type}`, {}, { data: { type, attributes: { locale, ...attributes }, relationships: { version: { data: { type: version.type, id: version.id } } } } });
+    lines.push(locale);
+  }
+  const kept = there.filter((l) => !lines.includes(l.attributes.locale));
+  return [`  put: ${lines.join(', ') || 'nothing'}`, ...kept.map(({ attributes: a }) => `  has ${a.locale}: ${[a.name, a.description].filter(Boolean).join(' | ')}`)];
+}
+
+/**
+ * The name and description of each subscription, and the group's name, in each language of
+ * `store/apple-subscriptions/texts.json`. Only a version still open for editing is changed.
+ */
+export async function subscriptionTexts(app, api = call, texts = textsFile()) {
+  const pick = (part) => Object.fromEntries(Object.entries(texts).map(([locale, t]) => [locale, t[part]]));
+  const lines = [];
+  const put = async (name, type, versionType, versions, part) => {
+    const open = versions.find((v) => v.attributes.state === 'PREPARE_FOR_SUBMISSION');
+    lines.push(open ? name : `${name}: no version open for editing`);
+    if (open) lines.push(...await putTexts(type, { id: open.id, type: versionType }, pick(part), api));
+  };
+  for (const group of await api(`apps/${app.id}/subscriptionGroups`, {})) {
+    await put('group', 'subscriptionGroupLocalizations', 'subscriptionGroupVersions', await api(`subscriptionGroups/${group.id}/versions`, {}), 'group');
+    for (const sub of await api(`subscriptionGroups/${group.id}/subscriptions`, {})) {
+      const name = sub.attributes.productId.split('.').pop();
+      await put(name, 'subscriptionLocalizations', 'subscriptionVersions', await api(`subscriptions/${sub.id}/versions`, {}), name);
+    }
+  }
+  return lines;
+}
+
 function releaseNotes(locale) {
   const folder = notesFolder(locale, readdirSync('store/apple'));
   const file = `store/apple/${folder}/release_notes.txt`;
@@ -254,10 +294,12 @@ async function main([command, version, build, platform = 'IOS']) {
     }
   } else if (command === 'subscription-art') {
     console.log((await subscriptionArt(await findApp())).join('\n'));
+  } else if (command === 'subscription-texts') {
+    console.log((await subscriptionTexts(await findApp())).join('\n'));
   } else if (command === 'mac-profile' && version && build) {
     writeFileSync(build, Buffer.from(await macProfile(version), 'base64'));
   } else {
-    throw new Error('usage: app-store-connect.mjs next-version | check | status | subscription-art | wait | uploaded | submit <version> <build> [platform] | mac-profile <serial> <file>');
+    throw new Error('usage: app-store-connect.mjs next-version | check | status | subscription-art | subscription-texts | wait | uploaded | submit <version> <build> [platform] | mac-profile <serial> <file>');
   }
 }
 

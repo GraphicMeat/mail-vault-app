@@ -1,10 +1,16 @@
-name: App Store subscription pictures
+name: App Store subscriptions
 
-# Puts the pictures in store/apple-subscriptions on the Premium subscriptions in App Store Connect.
+# Puts the texts or the pictures in store/apple-subscriptions on the Premium subscriptions in App Store Connect.
 # By hand only. Nothing here sends anything to App Review.
 
 on:
   workflow_dispatch:
+    inputs:
+      what:
+        description: 'What to put there'
+        type: choice
+        options: [texts, art]
+        default: texts
 
 concurrency:
   group: store-subscriptions
@@ -32,7 +38,9 @@ jobs:
         run: bash scripts/ci-apple-key.sh
 
       - name: Upload
-        run: node scripts/app-store-connect.mjs subscription-art
+        env:
+          WHAT: ${{ inputs.what }}
+        run: node scripts/app-store-connect.mjs "subscription-$WHAT"
 
       - name: Remove the key
         if: always()

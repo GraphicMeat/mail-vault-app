@@ -100,7 +100,7 @@ describe('refreshAddressSignIn', () => {
   });
 
   it('runs once at startup', () => {
-    const src = readFileSync('src/hooks/app/useNativeBridges.js', 'utf8');
+    const src = readFileSync('src/hooks/usePremiumBridges.js', 'utf8');
     expect(src).toMatch(/refreshAddressSignIn\(\)/);
   });
 });

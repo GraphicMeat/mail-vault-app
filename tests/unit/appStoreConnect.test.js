@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync, verify } from 'node:crypto';
-import { buildOutcome, call, groupsToAdd, macProfile, nextPatch, notesFolder, status, submit, subscriptionArt, token } from '../../scripts/app-store-connect.mjs';
+import { buildOutcome, call, groupsToAdd, macProfile, nextPatch, notesFolder, status, submit, subscriptionArt, subscriptionTexts, token } from '../../scripts/app-store-connect.mjs';
 
 const workflow = readFileSync('.github/workflows/nightly-testflight.yml', 'utf8');
 
@@ -169,6 +169,35 @@ describe('subscription pictures', () => {
     const { api, sent } = fakeApi([...base, ['GET subscriptionVersions/V/images', []]]);
     await expect(subscriptionArt({ id: 'APP' }, api, art, async () => ({ ok: false, status: 403 }))).rejects.toThrow('403');
     expect(sent.map(([call]) => call)).toEqual(['POST v2/subscriptionImages']);
+  });
+});
+
+describe('subscription texts', () => {
+  const texts = JSON.parse(readFileSync('store/apple-subscriptions/texts.json', 'utf8'));
+
+  it('adds a missing language, corrects a different one, and leaves the rest', async () => {
+    const { api, sent } = fakeApi([
+      ['GET apps/APP/subscriptionGroups', [{ id: 'G' }]],
+      ['GET subscriptionGroups/G/versions', [{ id: 'GV', attributes: { state: 'APPROVED' } }]],
+      ['GET subscriptionGroups/G/subscriptions', [{ id: 'S', attributes: { productId: 'com.mailvault.app.premium.yearly' } }]],
+      ['GET subscriptions/S/versions', [{ id: 'V', attributes: { state: 'PREPARE_FOR_SUBMISSION' } }]],
+      ['GET subscriptionVersions/V/localizations', [{ id: 'L1', attributes: { locale: 'en-US', name: 'Yearly', description: 'All' } }, { id: 'L2', attributes: { locale: 'it', name: 'Old', description: 'Tutto' } }]],
+    ]);
+    const yearly = (name, description) => ({ group: { name: 'P' }, yearly: { name, description } });
+    const lines = await subscriptionTexts({ id: 'APP' }, api, { 'en-US': yearly('Yearly', 'All'), it: yearly('Annuale', 'Tutto'), ja: yearly('年額', 'すべて') });
+    expect(sent).toEqual([
+      ['PATCH v2/subscriptionLocalizations/L2', { type: 'subscriptionLocalizations', id: 'L2', attributes: { name: 'Annuale', description: 'Tutto' } }],
+      ['POST v2/subscriptionLocalizations', { type: 'subscriptionLocalizations', attributes: { locale: 'ja', name: '年額', description: 'すべて' }, relationships: { version: { data: { type: 'subscriptionVersions', id: 'V' } } } }],
+    ]);
+    expect(lines).toContain('group: no version open for editing');
+  });
+
+  it('every language names both plans within Apple\'s lengths', () => {
+    expect(Object.keys(texts)).toHaveLength(9);
+    for (const t of Object.values(texts)) for (const plan of [t.yearly, t.monthly]) {
+      expect(plan.name.length).toBeLessThanOrEqual(30);
+      expect(plan.description.length).toBeLessThanOrEqual(45);
+    }
   });
 });
 

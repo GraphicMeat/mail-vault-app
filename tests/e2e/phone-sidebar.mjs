@@ -251,13 +251,15 @@ async function swipeBack(page, x, y, { midway, mail = false, reach = 0.6 } = {})
   await cdp.detach();
 }
 
-// On a foldable nothing a layer holds runs under the status cluster at the right edge.
+// On a foldable nothing a layer holds runs under the status cluster at the right edge. A sheet's X
+// stands in that strip, lower than the cluster reaches (duo.js --mv-rail-top).
 async function checkClear(page, name, layer) {
   await layer.waitFor();
   await page.waitForTimeout(350);
   await pageShots(page, `phone-clear-${page.viewportSize().width}`).shot(name);
   const under = await layer.evaluate((el) => [...el.querySelectorAll('button, a, input, h1, h2, h3, [role^=menuitem], [role=switch]')]
     .filter((node) => node.getClientRects().length && node.getBoundingClientRect().right > window.innerWidth - 84 + 1)
+    .filter((node) => !(node.matches('.desk-sheet-page > header > button:last-child') && node.getBoundingClientRect().top >= 229))
     .map((node) => `${node.getAttribute('aria-label') || node.textContent}: ${node.getBoundingClientRect().right}`));
   assert.deepEqual(under, [], name + ' runs under the clock');
 }
@@ -459,21 +461,15 @@ async function checkSubjectTyping(page, compose) {
   }
 }
 
-// Upgrade in compose opens Billing; Back returns to the letter, not to the list of settings.
-async function checkUpgradeBack(page, compose) {
-  // The fixture has Premium: it ends here, or compose has nothing to upgrade.
-  await page.evaluate(() => window.__MV_MOCK.emit('mobile.premium.changed', { premium: false, source: null, expiresMs: null }));
-  await compose.tap();
-  await page.getByTestId('compose-subject').fill('Half written');
-  await page.getByTestId('compose-remind-toggle').tap();
-  await page.getByTestId('compose-remind-upgrade').tap();
-  const settings = page.getByTestId('settings-page');
-  await settings.getByRole('button', { name: 'Back', exact: true }).tap();
-  await settings.waitFor({ state: 'hidden' });
-  assert.equal(await page.getByTestId('compose-subject').inputValue(), 'Half written');
-  await page.getByTestId('compose-subject').fill('');
-  await page.getByTestId('compose-close').tap();
-  await page.getByTestId('compose-modal').waitFor({ state: 'hidden' });
+// The plan ends while the app is open: only the subscribe screen is left, and the app starts over once it is back.
+async function checkPlanEnds(page) {
+  const say = (premium) => page.evaluate((p) => window.__MV_MOCK.emit('mobile.premium.changed', p), premium);
+  await say({ premium: false, source: null, expiresMs: null });
+  await page.getByTestId('subscribe-screen').waitFor();
+  assert.equal(await page.getByTestId('sidebar').count(), 0, 'the app is gone');
+  assert.equal(await page.getByTestId('subscription-gate').evaluate((el) => el.scrollWidth - el.clientWidth), 0, 'the screen fits');
+  await Promise.all([page.waitForEvent('load'), say({ premium: true, source: 'apple', expiresMs: Date.now() + 864e5 })]);
+  await page.locator('[data-mail-list]').waitFor();
 }
 
 async function checkPhone(browser, url, width, height, layout) {
@@ -547,7 +543,6 @@ async function checkPhone(browser, url, width, height, layout) {
     await page.getByTestId('compose-close').tap();
     await page.getByTestId('compose-modal').waitFor({ state: 'hidden' });
 
-    await checkUpgradeBack(page, compose);
     await checkButtons(page, menu, drawer, duo && layout);
     // A narrower phone gets a menu instead (QuickActionsWheel.jsx radialFits).
     if (duo && await page.locator('html[data-rail]').count()) await checkLayersClear(page, menu, drawer);
@@ -661,6 +656,7 @@ async function checkPhone(browser, url, width, height, layout) {
       assert.deepEqual(deleted.uids, [opened.uid]);
       await reader.waitFor();
     }
+    await checkPlanEnds(page);
     assert.deepEqual(errors, []);
     console.log('Passed phone sidebar', layout, width, height);
   } catch (error) {

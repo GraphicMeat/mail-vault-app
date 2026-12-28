@@ -68,6 +68,21 @@ describe('store listings', () => {
     }
   });
 
+  // A store build opens only with a subscription (SubscriptionGate.jsx), so no listing may offer a
+  // free app. The 2 free weeks are an App Store offer: Play has none.
+  it('says the app needs a subscription and promises no free version', () => {
+    const FREE = /^(FREE|KOSTENLOS|GRATIS|GRATUIT|GRÁTIS|無料|무료|免费)$|optional|opcional|facultati|facoltativ|任意の(自動|定期)|선택형|선택 구독|可选/im;
+    const TRIAL = /\b2 (weeks|kostenlosen|semanas|semaines|settimane)|2 週間|2주|前 2 周/;
+    for (const locale of LOCALES) {
+      const apple = read('apple', locale, 'description');
+      const google = read('google', locale, 'full_description');
+      expect(apple, `apple/${locale}`).not.toMatch(FREE);
+      expect(google, `google/${locale}`).not.toMatch(FREE);
+      expect(apple, `apple/${locale}`).toMatch(TRIAL);
+      expect(google, `google/${locale}`).not.toMatch(TRIAL);
+    }
+  });
+
   // Apple stops the next charge only for a cancellation 24 hours before renewal; Play for one at
   // any time before it. The Play listing's subscription terms must not claim Apple's rule.
   it('states each store\'s own cancellation rule', () => {
