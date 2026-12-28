@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { KeyRound, Copy, Check, Trash2, X } from 'lucide-react';
 import { useCodeBubbleStore } from '../stores/codeBubbleStore';
 import { useT } from '../i18n/index.js';
+import { BubbleGrip } from './ui/BubbleGrip';
 import { Private } from './privacy/Private';
 import { CODE_FONT } from '../utils/codeLook';
 
@@ -69,6 +70,7 @@ function CodeBubble({ bubble, onOpen, onDelete }) {
       className="flex flex-col gap-1.5 bg-mail-surface border border-mail-strong rounded-lg px-3 py-2 w-[280px]"
     >
       <div className="flex items-center gap-2">
+        <BubbleGrip />
         <button
           type="button"
           onClick={() => onOpen(target)}

@@ -1,5 +1,5 @@
 {
-  "title": "Restore a minimized compose",
+  "title": "Restore a minimized compose, then move its bubble up",
   "covers": {
     "src/components/compose/ComposeBubble.jsx": "2-db096ff30304acd2657a"
   },
@@ -23,11 +23,18 @@
       {
         "selector": "[data-testid=compose-minimize]",
         "action": "click"
+      },
+      {
+        "selector": "[data-testid=compose-bubble] [data-testid=bubble-grip]",
+        "action": "press",
+        "value": "ArrowUp"
       }
     ],
     "expect": {
-      "selector": "[data-testid=compose-bubble]",
-      "state": "visible"
+      "selector": "[data-testid=compose-bubble] [data-testid=bubble-grip]",
+      "state": "attribute",
+      "name": "aria-valuenow",
+      "value": "5"
     }
   },
   "mobile": {
@@ -49,11 +56,18 @@
       {
         "selector": "[data-testid=compose-minimize]",
         "action": "click"
+      },
+      {
+        "selector": "[data-testid=compose-bubble] [data-testid=bubble-grip]",
+        "action": "press",
+        "value": "ArrowUp"
       }
     ],
     "expect": {
-      "selector": "[data-testid=compose-bubble]",
-      "state": "visible"
+      "selector": "[data-testid=compose-bubble] [data-testid=bubble-grip]",
+      "state": "attribute",
+      "name": "aria-valuenow",
+      "value": "5"
     }
   }
 }

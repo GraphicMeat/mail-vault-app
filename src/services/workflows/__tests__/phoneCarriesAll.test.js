@@ -17,7 +17,8 @@ const OWN_SHAPE = ['theme', 'palette', 'customPalette', 'mailChime', 'notificati
 // says, and labels that are tags now.
 const NOT_SENT = ['searchHistory', 'filterUsageHistory', 'logVerbosity', 'lastComposeIdentity', 'explorerPaths', 'dismissedQuickReplyThreads',
   'viewFoldersOpen', 'recentSearchesCollapsed', 'expandedFolders', 'listPaneSize', 'listPaneHeight', 'viewerPaneSize', 'searchOperatorsHintSeen',
-  'localMailLabels', 'localMailLabelAssignments', 'lessonLeaveAsked', 'linkAlerts', 'trackerAlerts'];
+  'localMailLabels', 'localMailLabelAssignments', 'lessonLeaveAsked', 'linkAlerts', 'trackerAlerts',
+  'bubblesLift' /* a height on this screen */];
 
 it('sends every phone setting, or names it as the phone\'s own', () => {
   const sent = [...PHONE_GLOBAL_KEYS, ...PHONE_SHARED_PREF_KEYS, ...PHONE_SHARED_KEYS, ...PHONE_SHARED_ACCOUNT_MAPS, ...OWN_SHAPE];

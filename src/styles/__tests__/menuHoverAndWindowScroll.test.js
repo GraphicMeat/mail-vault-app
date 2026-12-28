@@ -85,6 +85,6 @@ describe('what floats over an open mail', () => {
 
   it('takes its room from the reader, not from what the mail holds', () => {
     expect(css).toMatch(/:has\(\[data-testid='selection-action-bar'\]\) \[data-mail-reader\] \{\s*padding-bottom: calc\(var\(--toast-dock-height, 0px\) \+ 1\.5rem\)/);
-    expect(css).toMatch(/:has\(\[data-minimized-stack\]\) \[data-mail-reader\] \{\s*padding-bottom: calc\(var\(--toast-dock-height, 0px\) \+ var\(--minimized-height, 0px\) \+ 1\.5rem\)/);
+    expect(css).toMatch(/:has\(\[data-minimized-stack\]:not\(\[data-raised\]\)\) \[data-mail-reader\] \{\s*padding-bottom: calc\(var\(--toast-dock-height, 0px\) \+ var\(--minimized-height, 0px\) \+ 1\.5rem\)/);
   });
 });

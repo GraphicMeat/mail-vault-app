@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { useT } from '../../i18n/index.js';
 import { composeSessionData, isTerminalCompose } from '../../services/composeSession';
 import { firstLetter } from '../../utils/firstLetter';
+import { BubbleGrip } from '../ui/BubbleGrip';
 import { recipientsText } from '../../utils/recipientLine';
 
 /** A minimized compose window: click (or Enter) restores it, X closes it (App asks first when it holds words). */
@@ -33,6 +34,7 @@ export function ComposeBubble({ window: w, onRestore, onRetryCleanup, onClose })
                  rounded-lg pr-3 cursor-pointer hover:bg-mail-surface-hover
                  transition-colors max-w-[280px] group"
     >
+      <BubbleGrip />
       {/* Its own handler: the build's React Aria button keeps a click from the box around it. */}
       <div role="button" tabIndex={0} onClick={open} className="flex items-center gap-2 flex-1 min-w-0 pl-3 py-2"
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }}>

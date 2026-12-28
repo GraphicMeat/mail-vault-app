@@ -36,6 +36,7 @@ import { OnboardingResumePrompt } from './components/onboarding/OnboardingResume
 import { ChatViewWrapper } from './components/ChatViewWrapper';
 import { UndoSendToast } from './components/UndoSendToast';
 import { UndoToast } from './components/UndoToast';
+import { useBubbleDrag } from './hooks/useBubbleDrag';
 import { publishMinimizedHeight, ToastDockHost } from './components/ui/ToastDock';
 import { UnsubscribeHost } from './components/UnsubscribeHost';
 import { OutboxTray } from './components/OutboxTray';
@@ -249,6 +250,7 @@ function App() {
   const layoutMode = windowWidth < 768 ? 'two-column' : userLayoutMode;
   const { composeWindows, mailtoError, setMailtoError, composeState, setComposeState, openCompose, closeCompose, minimizeCompose, restoreCompose, canMountCompose, saveComposeState, cleanupComposeDraft, retryComposeCleanup, composeWindowOwnerRef } = useComposeWindows();
 
+  const bubbleDrag = useBubbleDrag();
   // A minimized Archive & delete job shares the corner stack below.
   const abdMinimized = useAbdStore(s => !!s.panel?.minimized && !!s.jobs[s.panel.accountId]);
   // One-time codes that arrived by mail sit in the same stack.
@@ -864,7 +866,7 @@ function App() {
 
       {/* Minimized windows share one stack so their restore buttons never overlap. */}
       {(settingsMinimized || abdMinimized || codeBubblesShown || composeWindows.some(w => w.minimized)) && (
-        <div data-minimized-stack="" data-fold-slot="bubbles" ref={publishMinimizedHeight} className="fixed z-40 flex flex-col gap-2">
+        <div data-minimized-stack="" data-fold-slot="bubbles" ref={publishMinimizedHeight} className="fixed z-40 flex flex-col gap-2" {...bubbleDrag}>
           <CodeBubbles
             onOpen={(target) => openNotificationTarget(target, useMailStore.getState)}
             onDelete={({ uid, accountId, mailbox }) => useMailStore.getState().deleteEmailFromServer(uid, { accountId, mailboxOverride: mailbox })}

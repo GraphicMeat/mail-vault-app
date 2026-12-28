@@ -6,6 +6,8 @@ import { SIDEBAR_SHORTCUTS, SIDEBAR_ITEMS, NEW_INSTALL_SIDEBAR_HIDDEN, normalize
 
 // The own-section folders' height: a whole number of px from a usable floor up, or null (CSS default).
 const MIN_FOLDER_HEIGHT = 96;
+// How far up the minimized windows sit, as a share of the window; a hair off the bottom is the bottom.
+const normalizeBubblesLift = share => (Number.isFinite(share) && share >= 0.03 ? Math.min(1, share) : 0);
 const normalizeFolderHeight = px => (Number.isFinite(px) ? Math.min(4000, Math.max(MIN_FOLDER_HEIGHT, Math.round(px))) : null);
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { safeStorage, flushSafeStorage, safeStorageWritable } from './safeStorage';
@@ -211,6 +213,7 @@ export const _mergePersistedSettings = (persisted, current) => withoutLegacySide
   sidebarFooter: (persisted?.sidebarFooter ?? current.sidebarFooter) !== false,
   sidebarProgressAt: normalizeProgressAt(persisted?.sidebarProgressAt ?? current.sidebarProgressAt),
   sidebarFolderHeight: normalizeFolderHeight(persisted?.sidebarFolderHeight ?? current.sidebarFolderHeight),
+  bubblesLift: normalizeBubblesLift(persisted?.bubblesLift ?? current.bubblesLift),
   listDensity: normalizeListDensity(persisted?.listDensity ?? current.listDensity),
   accountRowMarks: normalizeAccountRowMarks(persisted?.accountRowMarks, normalizeAccountRowMarks(current.accountRowMarks)),
   sidebarBackupStatusLocation: normalizeSidebarBackupStatusLocation(persisted?.sidebarBackupStatusLocation ?? current.sidebarBackupStatusLocation),
@@ -729,6 +732,7 @@ export const useSettingsStore = create(
       sidebarShortcutsAt: 'top', // 'top' | 'bottom'
       sidebarFooter: false,
       sidebarProgressAt: 'bottom', // 'bottom' | 'top' — the download progress in the bottom bar or under the header
+      bubblesLift: 0, // how far up the minimized windows were dragged, a share of the window (hooks/useBubbleDrag.js)
       sidebarFolderHeight: null, // px of the own-section folders at the sidebar's bottom; null = the CSS default
       folderIconStyle: 'colorful', // 'colorful' | 'theme' — a colour per folder role, or the one theme accent
       folderIconColors: {}, // `${accountId}|${path}` -> '#rrggbb', a colour picked for one folder
@@ -1700,6 +1704,7 @@ export const useSettingsStore = create(
       setSidebarShortcutsAt: (at) => set({ sidebarShortcutsAt: normalizeShortcutsAt(at) }),
       setSidebarFooter: (shown) => set({ sidebarFooter: shown !== false }),
       setSidebarProgressAt: (at) => set({ sidebarProgressAt: normalizeProgressAt(at) }),
+      setBubblesLift: (share) => set({ bubblesLift: normalizeBubblesLift(share) }),
       setSidebarFolderHeight: (px) => set({ sidebarFolderHeight: normalizeFolderHeight(px) ?? MIN_FOLDER_HEIGHT }),
       setSidebarDensity: (density) => set({ sidebarDensity: normalizeSidebarDensity(density) }),
       setFolderIconStyle: (style) => set({ folderIconStyle: normalizeFolderIconStyle(style) }),
@@ -2017,6 +2022,7 @@ export const useSettingsStore = create(
           sidebarFooter: false,
           sidebarProgressAt: 'bottom',
           sidebarFolderHeight: null,
+          bubblesLift: 0,
           folderIconStyle: 'colorful',
           folderIconColors: {},
           sidebarBackupStatusLocation: 'avatar',

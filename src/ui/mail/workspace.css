@@ -386,9 +386,43 @@ html:not([data-shell='mobile']) [data-minimized-stack] {
   right: 1.5rem;
   bottom: calc(1.5rem + var(--toast-dock-height, 0px));
 }
+/* Dragged up (hooks/useBubbleDrag.js), and kept on screen when the window or the stack changes. */
+[data-minimized-stack] {
+  --bubbles-rest: 1.5rem;
+  --bubbles-top: 40px;
+  translate: 0 calc(-1 * clamp(0px, var(--bubbles-lift, 0) * 100dvh,
+    max(0px, 100dvh - var(--bubbles-rest) - var(--toast-dock-height, 0px) - var(--minimized-height, 0px) - var(--bubbles-top))));
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+[data-minimized-stack][data-lifting], [data-minimized-stack][data-lifting] * {
+  cursor: grabbing;
+}
+[data-minimized-stack][data-lifting] > * {
+  background: var(--mail-surface-hover);
+  outline: 2px solid var(--mail-accent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+.bubble-grip {
+  flex: none;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  margin-right: -12px;
+  border-radius: 8px;
+  color: var(--mail-text-muted);
+  cursor: grab;
+}
+.bubble-grip:hover { color: var(--mail-text); }
+.bubble-grip:focus-visible { outline: 2px solid var(--mail-accent); outline-offset: -2px; }
+/* A finger holds the bubble itself. */
+@media (hover: none) { .bubble-grip { display: none; } }
 html:not([data-shell='mobile']) body:has([data-testid='selection-action-bar']) [data-mail-reader] {
   padding-bottom: calc(var(--toast-dock-height, 0px) + 1.5rem);
 }
-html:not([data-shell='mobile']) body:has([data-minimized-stack]) [data-mail-reader] {
+html:not([data-shell='mobile']) body:has([data-minimized-stack]:not([data-raised])) [data-mail-reader] {
   padding-bottom: calc(var(--toast-dock-height, 0px) + var(--minimized-height, 0px) + 1.5rem);
 }

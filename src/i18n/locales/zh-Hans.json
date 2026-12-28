@@ -5111,6 +5111,7 @@
   "keep.remove": "移除书签",
   "keep.dock": "书签",
   "keep.move": "移动书签",
+  "bubbles.move": "上下移动",
   "keep.closeStack": "关闭书签",
   "keep.stack_one": "{{name}}，{{count}} 封已加书签的邮件",
   "keep.stack_other": "{{name}}，{{count}} 封已加书签的邮件",
