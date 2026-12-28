@@ -36,7 +36,7 @@ it('keeps a word chip and OR at their own size in the view editor', () => {
 });
 
 it('gives the billing address a line of its own on a phone', () => {
-  expect(read('src/components/settings/BillingSettings.jsx')).toMatch(/className="flex flex-wrap gap-2">\s*\{\/\* Like the compose[\s\S]{0,120}className="flex-1 min-w-\[200px\]"/);
+  expect(read('src/components/settings/BillingSettings.jsx')).toMatch(/className="flex flex-wrap gap-2">\s*(?:\{inStore[^\n]*\n\s*)?\{\/\* Like the compose[\s\S]{0,120}className="flex-1 min-w-\[200px\]"/);
   // Name and address do not fit one phone line: the closed field says the address, the list says both.
   const screens = read('src/ui/workspace/screens.jsx');
   expect(screens).toMatch(/field: import\.meta\.env\.ARIA_PHONE && address \|\| undefined/);
