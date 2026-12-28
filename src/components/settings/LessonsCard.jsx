@@ -54,22 +54,24 @@ export function LessonsCard({ onClose, onLessonAction, children }) {
       </button>
       <div className="mt-4 pt-3 border-t border-mail-border space-y-3">
         {children}
-        <div className="flex items-center justify-between gap-3 py-2">
-          <div>
-            <div className="font-medium text-mail-text">{t('settings.lessons.restart')}</div>
-            <div className="text-sm text-mail-text-muted">{t('settings.lessons.restartHint')}</div>
-          </div>
-          <Button variant="subtle" data-testid="lessons-restart" onClick={() => { setDone(false); setAsking(true); }} disabled={asking}>
-            <RotateCcw size={16} />
-            {t('settings.lessons.restartButton')}
-          </Button>
-        </div>
-        {asking && (
+        {/* The question takes the row's place: under it, at the end of a long page, it was out of sight. */}
+        {asking ? (
           <div data-testid="lessons-restart-confirm" role="group" aria-label={t('settings.lessons.restart')}
             className="flex flex-wrap items-center gap-2 rounded-lg border border-mail-border bg-mail-surface px-3 py-2 text-sm">
             <span className="flex-1 min-w-[14rem] text-mail-text">{t('settings.lessons.restartConfirm')}</span>
-            <Button variant="secondary" size="sm" onClick={() => setAsking(false)}>{t('common.cancel')}</Button>
+            <Button variant="secondary" size="sm" autoFocus onClick={() => setAsking(false)}>{t('common.cancel')}</Button>
             <Button variant="primary" size="sm" data-testid="lessons-restart-yes" onClick={restart}>{t('settings.lessons.restartButton')}</Button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-3 py-2">
+            <div>
+              <div className="font-medium text-mail-text">{t('settings.lessons.restart')}</div>
+              <div className="text-sm text-mail-text-muted">{t('settings.lessons.restartHint')}</div>
+            </div>
+            <Button variant="subtle" data-testid="lessons-restart" onClick={() => { setDone(false); setAsking(true); }}>
+              <RotateCcw size={16} />
+              {t('settings.lessons.restartButton')}
+            </Button>
           </div>
         )}
         {done && (

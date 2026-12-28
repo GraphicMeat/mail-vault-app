@@ -1,0 +1,48 @@
+{
+  "title": "Reset to default asks over the page where the mail goes; a phone has no mail folder to move, and goes back to its list of settings",
+  "covers": {
+    "src/components/settings/MailStorageLocation.jsx": "10-db13e0de3a27cbdedd79"
+  },
+  "desktop": {
+    "route": "settings=backup&section=config",
+    "steps": [
+      {
+        "selector": "button:has-text(\"Move mail to another folder\")",
+        "action": "click"
+      },
+      {
+        "selector": "button:has-text(\"Reset to default\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[role=alertdialog] button:has-text(\"Move mail back\")",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=backup",
+    "steps": [
+      {
+        "selector": "[data-testid=settings-page] [data-nav-back] >> visible=true >> nth=0",
+        "action": "click",
+        "only": [
+          "iphone",
+          "fold-closed",
+          "fold-open"
+        ]
+      },
+      {
+        "selector": ".settings-nav-item >> nth=1",
+        "action": "click",
+        "only": [
+          "ipad"
+        ]
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=settings-content][data-page=backup]",
+      "state": "hidden"
+    }
+  }
+}
