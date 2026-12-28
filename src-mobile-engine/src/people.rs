@@ -453,6 +453,11 @@ pub(crate) fn import_vcf(engine: &Engine, params: Value) -> Result<Value, RpcErr
     with(engine, |c| to_json(vcard::import(c, &p.text).map_err(refused)?))
 }
 
+/// The desktop's saved contacts from a set-up code: a card already here is linked, never doubled.
+pub(crate) fn import_text(engine: &Engine, text: &str) -> Result<(), RpcError> {
+    with(engine, |c| vcard::import(c, text).map(drop).map_err(refused))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

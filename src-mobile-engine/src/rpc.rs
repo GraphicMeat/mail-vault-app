@@ -212,6 +212,7 @@ const TABLE: &[(&str, Handler)] = &[
     ("mobile.message.raw", crate::body::message_raw),
     ("mobile.message.verifySender", crate::sender::verify),
     ("mobile.messages.page", messages_page),
+    ("mobile.messages.find", messages_find),
     ("mobile.messages.months", messages_months),
     ("mobile.messages.thread", messages_thread),
     ("mobile.netActivity.list", crate::net_activity::list),
@@ -428,6 +429,7 @@ const TABLE: &[(&str, Handler)] = &[
     ("mobile.message.raw", crate::body::message_raw),
     ("mobile.message.verifySender", crate::sender::verify),
     ("mobile.messages.page", messages_page),
+    ("mobile.messages.find", messages_find),
     ("mobile.messages.months", messages_months),
     ("mobile.messages.thread", messages_thread),
     ("mobile.netActivity.list", crate::net_activity::list),
@@ -809,6 +811,34 @@ pub(crate) fn civil_month(ms: i64, offset_min: i64) -> (i64, i64) {
     let mp = (5 * doy + 2) / 153;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     (yoe + era * 400 + i64::from(m <= 2), m)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FindParams {
+    account_id: String,
+    message_id: String,
+}
+
+/// `mobile.messages.find {accountId, messageId}` -> `{found: [{folder, uid}]}`: where the account's
+/// mail on the phone holds a message, by its Message-ID (angle brackets or not).
+fn messages_find(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: FindParams = parse(params)?;
+    let bare = p.message_id.trim_matches(|c| matches!(c, '<' | '>' | ' '));
+    if bare.is_empty() {
+        return Ok(json!({ "found": [] }));
+    }
+    let found: Vec<Value> = engine
+        .read(|c| {
+            let mut st = c.prepare_cached(
+                "SELECT folder, uid FROM messages WHERE account_id = ?1 AND trim(message_id, '<> ') = ?2
+                 AND COALESCE(local_deleted, 0) = 0 AND out_of_window_ms IS NULL",
+            )?;
+            let rows = st.query_map((&p.account_id, bare), |r| Ok(json!({ "folder": r.get::<_, String>(0)?, "uid": r.get::<_, i64>(1)? })))?.collect();
+            rows
+        })
+        .map_err(|e| RpcError::Internal(e.to_string()))?;
+    Ok(json!({ "found": found }))
 }
 
 /// `mobile.messages.months {accountId, folder, tzOffsetMinutes?, threads?}` -> `{months: [{year,

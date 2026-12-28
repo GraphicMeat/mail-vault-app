@@ -14,6 +14,9 @@ vi.mock('../../transfer/settingsTransfer', () => ({ collectSettings: vi.fn(), ap
 const { phoneQr } = await import('../transferAccounts');
 const { useSettingsStore } = await import('../../../stores/settingsStore');
 const { useThemeStore } = await import('../../../stores/themeStore');
+const { useKeepStore } = await import('../../../stores/keepStore');
+const { usePrivacyStore } = await import('../../../stores/privacyStore');
+const { useFocusStore } = await import('../../../stores/focusStore');
 
 const pristine = useSettingsStore.getState();
 const pristineTheme = useThemeStore.getState();
@@ -226,6 +229,40 @@ it('sends the choices the phone keeps in its shared store: null at their default
     pinnedFolders: { 'a@x.test': ['Work'] }, foldedAccounts: { __unified: true, 'a@x.test': true }, hideViewMailByAccount: { 'a@x.test': ['v1'] },
     autoSaveInterval: null, notesHiddenAccounts: null, socialExport: null,
   });
+});
+
+it('sends bookmarks, privacy mode, the last Focus choice and the histories, accounts by address', async () => {
+  const kept = { accountId: 'a', mailbox: 'INBOX', uid: 7, keptAt: 5, messageId: '<m@x>', subject: 'Hi', sender: { name: 'Bo', address: 'bo@x.test' } };
+  useKeepStore.setState({ items: [kept, { ...kept, accountId: 'gone' }, { ...kept, uid: 0xC0000001 }] });
+  usePrivacyStore.setState({ enabled: true });
+  useFocusStore.setState({ durationMin: 50, scene: 'sea', endsAt: 99 });
+  useSettingsStore.setState({
+    searchHistory: ['invoice'], filterUsageHistory: Array.from({ length: 300 }, (_, i) => ({ type: 'sender', value: 'bo', timestamp: i })),
+    lastComposeIdentity: { accountId: 'a', address: 'me@alias.test' }, expandedFolders: { a: ['Work'] },
+  });
+  await phoneQr({ password: 'correct horse battery' });
+  const { shared } = sent().settings;
+  const { accountId: _id, ...mail } = kept;
+  expect(shared.bookmarks).toEqual([{ ...mail, email: 'a@x.test' }]);
+  expect(shared.privacyMode).toBe(true);
+  expect(shared.focus).toEqual({ durationMin: 50, scene: 'sea' });
+  expect(shared.searchHistory).toEqual(['invoice']);
+  expect(shared.filterUsageHistory).toHaveLength(200);
+  expect(shared.lastComposeIdentity).toEqual({ email: 'a@x.test', address: 'me@alias.test' });
+  expect(shared.expandedFolders).toEqual({ 'a@x.test': ['Work'] });
+});
+
+it('never sends privacy mode as off: that would unmask the phone', async () => {
+  usePrivacyStore.setState({ enabled: false });
+  await phoneQr({ password: 'correct horse battery' });
+  expect(sent().settings.shared).not.toHaveProperty('privacyMode');
+});
+
+it('sends an account its daily data limits', async () => {
+  const limits = { capEnabled: true, warnEnabled: false, dailyDownLimitBytes: 1e9, dailyUpLimitBytes: null };
+  useSettingsStore.setState({ transferLimits: { a: limits } });
+  await phoneQr({ password: 'correct horse battery' });
+  expect(sent().accounts[0].phoneSettings.dataLimits).toEqual(limits);
 });
 
 it('reads an empty keychain as fine', async () => {

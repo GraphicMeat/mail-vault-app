@@ -3330,6 +3330,7 @@
   "settings.phoneSetup.step3": "Digite a senha que você escolheu aqui.",
   "settings.phoneSetup.warning": "Qualquer pessoa que escanear este código e souber a senha pode ler seus e-mails.",
   "settings.phoneSetup.leftOutTitle": "Não coube no código:",
+  "settings.phoneSetup.leftOut.contacts": "Contatos",
   "settings.phoneSetup.leftOut.pictures": "Imagens nas assinaturas e imagens das contas",
   "settings.phoneSetup.leftOut.layout": "Ações rápidas, cores das pastas e outras opções de layout",
   "settings.phoneSetup.leftOut.templates": "Modelos",

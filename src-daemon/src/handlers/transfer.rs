@@ -151,7 +151,21 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 _ => return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, "Missing or invalid accounts".to_string())),
             };
             // The desktop's settings for the phone (optional: an older app sends none).
-            let settings = params.get("settings").filter(|v| v.is_object()).cloned();
+            let mut settings = params.get("settings").filter(|v| v.is_object()).cloned();
+            // What only the daemon can read: the saved contacts, and the key of an AI endpoint. A
+            // store or keychain that cannot be read leaves its part out, never the code.
+            if let Some(s) = settings.as_mut().and_then(Value::as_object_mut) {
+                match people_write::export_text(state, None, |_, _| {}).await {
+                    Ok(text) if !text.is_empty() => drop(s.insert("contacts".into(), text.into())),
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("[transfer] phone code without contacts: {e}"),
+                }
+                if let Some(ai) = s.get_mut("aiEndpoint").and_then(Value::as_object_mut) {
+                    if let Some(key) = credentials::resolve_ai_endpoint_key_guarded().await.ok().flatten() {
+                        ai.insert("key".into(), key.into());
+                    }
+                }
+            }
             // The desktop's account groups (optional: an older app sends none).
             let groups = phone::groups::from_desktop(params.get("groups"));
             // The desktop's website Premium (optional): the phone sets Premium up from it.
@@ -393,6 +407,16 @@ mod tests {
             let out = resp.result.expect("phone_qr must succeed with any groups");
             assert!(out["count"].as_u64().unwrap() >= 1);
         }
+    }
+
+    /// A book too big for the code is named: the daemon read it, and put it in the settings.
+    #[tokio::test]
+    async fn phone_qr_adds_the_saved_contacts() {
+        let s = st();
+        let cards: String = (0..3000).map(|i| format!("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Person {}\r\nEMAIL:p{i}@x.test\r\nEND:VCARD\r\n", uuid::Uuid::new_v4())).collect();
+        people_write::import_chunked(&s, cards).await.unwrap();
+        let resp = call(&s, "transfer.phone_qr", json!({ "password": "correct horse battery", "accounts": phone_accounts(), "settings": { "language": "de" } })).await;
+        assert_eq!(resp.result.expect("phone_qr must succeed")["leftOut"], json!(["contacts"]));
     }
 
     #[tokio::test]

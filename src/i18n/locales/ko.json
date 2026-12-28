@@ -3330,6 +3330,7 @@
   "settings.phoneSetup.step3": "여기서 정한 비밀번호를 입력하세요.",
   "settings.phoneSetup.warning": "이 코드를 스캔하고 비밀번호를 아는 사람은 누구나 메일을 읽을 수 있습니다.",
   "settings.phoneSetup.leftOutTitle": "코드에 담지 못한 항목:",
+  "settings.phoneSetup.leftOut.contacts": "연락처",
   "settings.phoneSetup.leftOut.pictures": "서명 속 이미지와 계정 이미지",
   "settings.phoneSetup.leftOut.layout": "빠른 작업, 폴더 색상 및 기타 레이아웃 설정",
   "settings.phoneSetup.leftOut.templates": "템플릿",

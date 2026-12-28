@@ -23,6 +23,7 @@ const cases = [
   ['tags.list', {}, 'mobile.tags.list', {}, { tags: [{ id: 't' }] }, [{ id: 't' }]],
   // Read source: the engine asks the server for the whole message (the phone keeps no file).
   ['maildir_read_raw_source', { accountId: 'a', mailbox: 'INBOX', uid: 7 }, 'mobile.message.raw', engineItem, { b64: 'RnJvbQ==' }, 'RnJvbQ=='],
+  ['imap_find_message_id', { account: { id: 'a' }, messageId: '<m@x>', stopOnFirst: false }, 'mobile.messages.find', { accountId: 'a', messageId: '<m@x>' }, { found: [{ folder: 'INBOX', uid: 7 }] }, { found: [{ mailbox: 'INBOX', uid: 7 }] }],
   ['tags.assign', { tagId: 't', items: [item] }, 'mobile.tags.assign', { tagId: 't', items: [engineItem] }, { ok: true }, { ok: true }],
   ['tags.unassign', { tagId: 't', items: [item] }, 'mobile.tags.unassign', { tagId: 't', items: [engineItem] }, { ok: true }, { ok: true }],
   ['tags.for_messages', { items: [item] }, 'mobile.tags.forMessages', { items: [engineItem] }, { a: 1 }, { a: 1 }],

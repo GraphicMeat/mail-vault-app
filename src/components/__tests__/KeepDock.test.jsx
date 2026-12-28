@@ -29,7 +29,7 @@ describe('desktop KeepDock', () => {
     fireEvent.pointerDown(samBubble(), { pointerType: 'mouse' });
     fireEvent.click(samBubble());
     fireEvent.click(within(screen.getByTestId('keep-panel')).getAllByTestId('keep-row')[0]);
-    expect(onOpen).toHaveBeenCalledWith({ accountId: 'a1', mailbox: 'INBOX', uid: 2 });
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'a1', mailbox: 'INBOX', uid: 2 }));
     expect(useKeepStore.getState().items).toHaveLength(3);
   });
 

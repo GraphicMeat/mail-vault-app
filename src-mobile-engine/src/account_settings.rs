@@ -322,6 +322,9 @@ pub(crate) fn apply_import(c: &Connection, account_id: &str, display_name: &str,
     if let Some(image) = &s.image {
         put("image", json!(image))?;
     }
+    if let Some(limits) = &s.data_limits {
+        crate::usage::apply_import(c, account_id, limits)?;
+    }
     if let Some(f) = s.sent_folder_override.as_deref().filter(|f| !f.is_empty()) {
         put("sentFolder", json!(f))?;
     }

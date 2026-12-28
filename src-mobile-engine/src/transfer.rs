@@ -50,7 +50,7 @@ use mailvault_core::app_db::fields::{self as field_store, Field, GLOBAL};
 use mailvault_core::app_db::tags::{self as tag_store, Target};
 use mailvault_core::app_db::views::{self as view_store, View};
 use mailvault_core::transfer::phone::{
-    auto_tags as phone_auto_tags, decode_phone_bundle, hex_color, tags as phone_tags, PhoneAccount, PhoneAuth, PhoneAutoTags, PhoneError, PhoneFields, PhoneGroups, PhoneKind, PhoneSettings, PhoneTags,
+    auto_tags as phone_auto_tags, decode_phone_bundle, hex_color, tags as phone_tags, PhoneAccount, PhoneAiEndpoint, PhoneAuth, PhoneAutoTags, PhoneError, PhoneFields, PhoneGroups, PhoneKind, PhoneSettings, PhoneTags,
     PhoneViews, MAX_FRAMES, MAX_FRAME_CHARS, MIN_PASSWORD_CHARS,
 };
 use rusqlite::{Connection, OptionalExtension};
@@ -175,6 +175,9 @@ pub(crate) fn import(engine: &Engine, mut params: Value) -> Result<Value, RpcErr
         place(engine, placed)?;
     }
     let settings_applied = apply_settings(engine, &ours, bundle.settings.as_ref())?;
+    if let Some(s) = &bundle.settings {
+        apply_stores(engine, s);
+    }
     if settings_applied {
         // The search index settings may have come with them.
         crate::search::wake(engine.shared());
@@ -531,6 +534,29 @@ fn apply_settings(engine: &Engine, ours: &[(String, &PhoneAccount)], global: Opt
         .map_err(|e| RpcError::Internal(e.to_string()))
 }
 
+/// What the settings carry for stores outside mobile.db: the AI endpoint's key, with an endpoint the
+/// phone takes, and the saved contacts. A store that refuses is logged, never the import's failure.
+fn apply_stores(engine: &Engine, s: &PhoneSettings) {
+    if let Some(ai) = &s.ai_endpoint {
+        let key = ai.key.as_deref().map(str::trim).filter(|k| !k.is_empty());
+        if let (Some(key), Some(_)) = (key, phone_endpoint(ai)) {
+            if engine.secrets().set(crate::ai::KEY_ID, key).is_err() {
+                engine.shared().log("[transfer] the secret store refused the AI key");
+            }
+        }
+    }
+    if let Some(text) = &s.contacts {
+        if let Err(e) = crate::people::import_text(engine, text) {
+            engine.shared().log(&format!("[transfer] contacts not imported: {e}"));
+        }
+    }
+}
+
+/// The endpoint's URL, or none for a loopback one: that is the desktop's own computer.
+fn phone_endpoint(ai: &PhoneAiEndpoint) -> Option<&str> {
+    ai.endpoint_url.as_deref().map(str::trim).filter(|url| !url.is_empty() && !mailvault_core::ai::endpoint_is_on_device(url))
+}
+
 /// The desktop's folder colour picks (`{ "<address>|<path>": "#rrggbb" }`) as the phone keeps them
 /// (`{ "<account id>|<path>": "#rrggbb" }`), for every account on the phone `accounts` lists as
 /// `(id, email)`, those this import added and those already here: only a six digit hex colour,
@@ -656,11 +682,15 @@ const SHARED_FROM_DESKTOP: &[(&str, Shape)] = &[
     ("keyboardShortcutsEnabled", Shape::Bool),
     ("tipMessages", Shape::Bool),
     ("transferHoverEnabled", Shape::Bool),
+    ("viewFoldersOpen", Shape::Object),
+    ("recentSearchesCollapsed", Shape::Bool),
+    ("searchOperatorsHintSeen", Shape::Bool),
     ("notesHiddenAccounts", Shape::ByAccount),
     ("foldedAccounts", Shape::ByAccount),
     ("pinnedFolders", Shape::ByAccount),
     ("hideViewMailByMailbox", Shape::ByAccount),
     ("hideViewMailByAccount", Shape::ByAccount),
+    ("expandedFolders", Shape::ByAccount),
 ];
 
 /// All Inboxes' key in `foldedAccounts`, beside the account ids.
@@ -709,7 +739,97 @@ fn apply_shared(c: &Connection, ours: &[(String, &PhoneAccount)], shared: &serde
             store.insert((*key).to_string(), value);
         }
     }
+    apply_own_data(c, ours, shared, &mut store)?;
     put_in(c, prefs::SHARED_SETTINGS, &Value::Object(store).to_string())
+}
+
+/// The most bookmarks the page keeps (src/shared/keep.js `MAX_KEPT`).
+const MAX_BOOKMARKS: usize = 20;
+/// Where the stand-in uids of bookmarks from another device start: past every uid mail here gets.
+const ELSEWHERE_UID: u64 = 4_000_000_000;
+
+/// The desktop's bookmarks and histories beside the phone's own, which stay; its From last used,
+/// its last Focus length and scene (a session running here goes on) and privacy mode, which a code
+/// turns on and never off. Each page store is kept whole as the page writes it, `{state, version}`.
+fn apply_own_data(c: &Connection, ours: &[(String, &PhoneAccount)], shared: &serde_json::Map<String, Value>, store: &mut serde_json::Map<String, Value>) -> rusqlite::Result<()> {
+    let id_of = |v: &Value| v["email"].as_str().and_then(|email| id_by_address(ours.iter().map(|(id, a)| (id.as_str(), a.email.as_str())), email)).map(str::to_string);
+    fn state<'a>(store: &'a mut serde_json::Map<String, Value>, name: &str) -> &'a mut Value {
+        let slot = store.entry(name).or_insert(Value::Null);
+        if !slot["state"].is_object() {
+            *slot = json!({ "state": {}, "version": 0 });
+        }
+        &mut slot["state"]
+    }
+
+    if let Some(marks) = shared.get("bookmarks").and_then(Value::as_array).filter(|m| !m.is_empty()) {
+        let state = state(store, "mailvault-keep");
+        let mut items = state["items"].as_array().cloned().unwrap_or_default();
+        let mut marks: Vec<&Value> = marks.iter().filter(|m| m["mailbox"].is_string() && m["uid"].is_u64() && m["keptAt"].is_number()).collect();
+        marks.sort_by(|a, b| b["keptAt"].as_f64().partial_cmp(&a["keptAt"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
+        for mark in marks {
+            if items.len() >= MAX_BOOKMARKS {
+                break;
+            }
+            let Some(id) = id_of(mark) else { continue };
+            let message_id = mark["messageId"].as_str().filter(|m| !m.trim().is_empty());
+            // A uid is the server's on IMAP at both ends, else each device's own: the page finds
+            // that message by its Message-ID.
+            let same_uids = ours.iter().any(|(o, a)| *o == id && a.kind == PhoneKind::Imap)
+                && c.query_row("SELECT kind FROM accounts WHERE id = ?1", [&id], |r| r.get::<_, String>(0)).optional()?.as_deref() == Some("imap");
+            let here = |i: &Value| {
+                i["accountId"] == json!(id)
+                    && ((message_id.is_some() && i["messageId"].as_str() == message_id) || (same_uids && i["mailbox"] == mark["mailbox"] && i["uid"] == mark["uid"]))
+            };
+            if items.iter().any(here) || (!same_uids && message_id.is_none()) {
+                continue;
+            }
+            let mut item = json!({
+                "accountId": id, "mailbox": mark["mailbox"], "uid": mark["uid"], "keptAt": mark["keptAt"], "messageId": message_id,
+                "subject": mark["subject"], "sender": mark["sender"],
+            });
+            if !same_uids {
+                let next = items.iter().filter_map(|i| i["uid"].as_u64()).filter(|u| *u >= ELSEWHERE_UID).max().map_or(ELSEWHERE_UID, |u| u + 1);
+                item["uid"] = json!(next);
+                item["elsewhere"] = json!(true);
+            }
+            items.push(item);
+        }
+        state["items"] = json!(items);
+    }
+    if let Some(focus) = shared.get("focus").filter(|f| f.is_object()) {
+        let state = state(store, "mailvault-focus");
+        if let Some(min) = focus["durationMin"].as_u64().filter(|m| (1..=480).contains(m)) {
+            state["durationMin"] = json!(min);
+        }
+        if focus["scene"].is_string() {
+            state["scene"] = focus["scene"].clone();
+        }
+    }
+    if shared.get("privacyMode") == Some(&json!(true)) {
+        state(store, "mailvault-privacy")["enabled"] = json!(true);
+    }
+    if let Some(last) = shared.get("lastComposeIdentity").filter(|l| l["address"].is_string()) {
+        if let Some(id) = id_of(last) {
+            store.insert("lastComposeIdentity".into(), json!({ "accountId": id, "address": last["address"] }));
+        }
+    }
+
+    // The desktop's first, then the phone's, each once, up to what the store takes.
+    let limit = prefs::get_in(c, "searchHistoryLimit")?.and_then(|n| n.parse::<usize>().ok()).unwrap_or(20).min(500);
+    for (key, kind, max) in [("searchHistory", prefs::Kind::SearchHistory, limit), ("filterUsageHistory", prefs::Kind::FilterUsageHistory, 1000)] {
+        let Some(desk) = shared.get(key).and_then(Value::as_array).filter(|d| !d.is_empty()) else { continue };
+        let phone = prefs::get_in(c, key)?.and_then(|raw| serde_json::from_str::<Vec<Value>>(&raw).ok()).unwrap_or_default();
+        let mut seen = HashSet::new();
+        let mut all: Vec<&Value> = desk.iter().chain(&phone).filter(|e| prefs::encode(kind, &json!([e])).is_some() && seen.insert(e.to_string())).collect();
+        if key == "filterUsageHistory" {
+            all.sort_by_key(|e| std::cmp::Reverse(e["timestamp"].as_u64()));
+        }
+        all.truncate(max);
+        if let Some(stored) = prefs::encode(kind, &json!(all)) {
+            put_in(c, key, &stored)?;
+        }
+    }
+    Ok(())
 }
 
 fn id_by_address<'a>(mut accounts: impl Iterator<Item = (&'a str, &'a str)>, address: &str) -> Option<&'a str> {
@@ -846,10 +966,8 @@ fn apply_global(c: &Connection, s: &PhoneSettings) -> rusqlite::Result<()> {
     if let Some(q) = &s.quick_actions {
         values.push(("quickActions", phone_quick_actions(q, &accounts)));
     }
-    // AI on an endpoint; a loopback URL is the desktop's own computer, not the phone.
     if let Some(ai) = &s.ai_endpoint {
-        let url = ai.endpoint_url.as_deref().map(str::trim).unwrap_or("");
-        if !url.is_empty() && !mailvault_core::ai::endpoint_is_on_device(url) {
+        if let Some(url) = phone_endpoint(ai) {
             values.push(("aiEndpointUrl", json!(url)));
             if let Some(m) = &ai.endpoint_model {
                 values.push(("aiEndpointModel", json!(m.trim())));

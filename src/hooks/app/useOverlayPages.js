@@ -5,6 +5,10 @@ import { useCallback, useEffect, useRef } from 'react';
 import { createInsightsReaderScope } from '../../services/insightsReaderScope';
 import { useMailStore } from '../../stores/mailStore';
 import * as selectionWorkflow from '../../services/workflows/selectEmail';
+import { t } from '../../i18n';
+import { findMessageId } from '../../services/api';
+import { keepId } from '../../shared/keep';
+import { useKeepStore } from '../../stores/keepStore';
 import { openNotified } from '../../services/workflows/openNotified';
 import { onLeaveOverlayPage } from '../../services/overlayPages';
 import { goToMessage } from '../../services/workflows/goToMessage';
@@ -81,8 +85,23 @@ export function useOverlayPages() {
   }, [openMailFromSidebar]);
   // A kept-email bubble: its message in its own folder, and with threads on its whole thread,
   // open on that message (goToMessage).
-  const openKeptMail = useCallback(({ accountId, mailbox, uid }) => {
+  // One kept on another device is found by its Message-ID first: its uid there means nothing here.
+  const openKeptMail = useCallback(async item => {
+    const { accountId } = item;
+    let { mailbox, uid } = item;
     openMailFromSidebar();
+    if (item.elsewhere) {
+      const account = useMailStore.getState().accounts.find(a => a.id === accountId);
+      const { found = [] } = (account && await findMessageId(account, item.messageId, { stopOnFirst: false })) || {};
+      const place = found.find(f => f.mailbox === mailbox) || found[0];
+      if (!place) {
+        const message = t('timeCapsule.emailNotFoundLocalStorage');
+        useMailStore.setState({ error: message, errorType: 'warning', errorTypeFor: message });
+        return false;
+      }
+      useKeepStore.getState().found(keepId(item), place);
+      ({ mailbox, uid } = place);
+    }
     useMailStore.getState().unfoldAccount?.(accountId);
     return goToMessage({ uid, _accountId: accountId, _mailbox: mailbox });
   }, [openMailFromSidebar]);

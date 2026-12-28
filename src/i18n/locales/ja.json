@@ -3330,6 +3330,7 @@
   "settings.phoneSetup.step3": "ここで決めたパスワードを入力します。",
   "settings.phoneSetup.warning": "このコードを読み取り、パスワードを知っている人は誰でもあなたのメールを読めます。",
   "settings.phoneSetup.leftOutTitle": "コードに入りきらなかったもの:",
+  "settings.phoneSetup.leftOut.contacts": "連絡先",
   "settings.phoneSetup.leftOut.pictures": "署名内の画像とアカウントの画像",
   "settings.phoneSetup.leftOut.layout": "クイックアクション、フォルダの色、その他のレイアウト設定",
   "settings.phoneSetup.leftOut.templates": "テンプレート",
