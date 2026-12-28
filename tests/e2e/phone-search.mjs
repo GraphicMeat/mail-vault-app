@@ -149,9 +149,24 @@ async function checkSearch(browser, url, { name, width, height, keyboard, safe, 
       await dialog.getByRole('button', { name: 'Close', exact: true }).tap();
       await dialog.waitFor({ state: 'hidden' });
     }
+    // Closing gives the header its place back in one step: the rows never slide up under it first.
+    await page.evaluate(() => {
+      window.rowTops = [];
+      const watch = () => {
+        const row = document.querySelector('[data-testid=email-row]');
+        if (row) window.rowTops.push(Math.round(row.getBoundingClientRect().top));
+        window.rowWatch = requestAnimationFrame(watch);
+      };
+      watch();
+    });
     await page.getByTestId('search-cancel').or(page.getByRole('button', { name: 'Cancel', exact: true })).tap();
     await input.waitFor({ state: 'hidden' });
     await toggle.waitFor();
+    const tops = await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {
+      cancelAnimationFrame(window.rowWatch);
+      done(window.rowTops);
+    }))));
+    assert.ok(Math.min(...tops) >= Math.min(tops[0], tops.at(-1)) - 1, name + ': rows jumped on close ' + tops);
     assert.deepEqual(errors, [], name);
     console.log('Passed search on ' + name);
   } finally {
