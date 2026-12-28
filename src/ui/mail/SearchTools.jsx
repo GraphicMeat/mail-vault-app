@@ -1,17 +1,48 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Clock, History, Search, Tag, X } from 'lucide-react';
+import { Check, ChevronDown, Clock, History, Search, Tag, X } from 'lucide-react';
 import { addTags, commitText, formatTag, parseTag, pickOperator } from '../../utils/searchTags';
 import { joinSenders, splitSenders } from '../../utils/queryGroups';
 import { SEARCH_OPERATORS } from '../../utils/searchQuery';
+import { useListRoom } from '../../hooks/useListRoom';
 import { usePrivateAttr, usePrivateInputClass } from '../../hooks/usePrivacy';
 import { getLocale, useT } from '../../i18n';
+import { TypeaheadChipsView } from '../../components/settings/views/TypeaheadChipsView.jsx?baseline';
 import { ChipLine } from './ChipLine';
 import { Sheet } from './Sheet';
 import { displayDay } from './SearchDateRange';
 import { deskText } from './translate.js';
 
-// A native picker stays inside the top-layer dialog.
-export const FolderSelect = 'select';
+// Tom Select's searchable single choice: the pick shows in the field, the first tap lists every
+// folder and typing narrows them. ?baseline: React Aria's list opens outside the modal sheet, under it.
+export function FolderSelect({ label, testId, value, options, onChange }) {
+  const t = useT();
+  const [text, setText] = useState('');
+  const [visited, setVisited] = useState(false);
+  const field = useListRoom(visited);
+  const needle = text.trim().toLowerCase();
+  const found = options.filter((option) => option.label.toLowerCase().includes(needle));
+  return (
+    <div
+      ref={field}
+      className="search-pick-field search-folder-field"
+      onFocus={() => setVisited(true)}
+      onBlur={() => setVisited(false)}
+    >
+      <TypeaheadChipsView
+        testId={testId}
+        label={label}
+        placeholder={options.find((option) => option.value === value)?.label ?? value}
+        value={text}
+        onChange={setText}
+        options={found}
+        onPick={(option) => onChange(option.value)}
+        onBlur={() => setText('')}
+      />
+      <ChevronDown size={16} aria-hidden="true" />
+      {!found.length && <p role="status">{t('common.noMatches')}</p>}
+    </div>
+  );
+}
 const tagQuery = (name) => formatTag('tag', name);
 const hasTag = (terms, name) =>
   terms.some((term) => {

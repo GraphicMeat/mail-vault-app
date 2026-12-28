@@ -687,10 +687,11 @@ function EmailListComponent({ stacked = false, onOpenMail }) {
       <AnimatePresence>
         {!isExplorer && (showSearch || (searchActive && !activeViewId)) && (
           <motion.div
-            // The phone's keyboard comes with it: growing too, it would push the rows down in steps.
+            // On the phone it trades places with the list's header in one step, both ways: growing or
+            // shrinking too, it would move the rows and then jump as the header goes or returns.
             initial={import.meta.env.ARIA_PHONE ? false : { height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
+            exit={import.meta.env.ARIA_PHONE ? undefined : { height: 0, opacity: 0 }}
             id="mail-search-panel" data-fold-slot="search" className="border-b border-mail-border bg-mail-surface/50 relative z-20 flex-shrink-0"
           >
             <div className="px-4 py-3">
