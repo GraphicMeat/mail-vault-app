@@ -39,8 +39,6 @@ import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
-import com.android.billingclient.api.queryProductDetails
-import com.android.billingclient.api.queryPurchasesAsync
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -134,12 +132,12 @@ class StoreBilling(private val activity: Activity) : PurchasesUpdatedListener {
         scope.launch {
             val install = install() ?: return@launch
             if (connect().responseCode != BillingResponseCode.OK) return@launch
-            val result = client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(ProductType.SUBS).build())
-            if (result.billingResult.responseCode != BillingResponseCode.OK) return@launch
+            val (result, held) = purchases()
+            if (result.responseCode != BillingResponseCode.OK) return@launch
             val prefs = activity.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val now = System.currentTimeMillis()
             val sweep = Store.sweepDue(now, prefs.getLong(LAST_SWEEP, 0L))
-            handOver(result.purchasesList, install, sweep)
+            handOver(held, install, sweep)
             if (sweep) prefs.edit().putLong(LAST_SWEEP, now).apply()
         }
     }
@@ -243,8 +241,19 @@ class StoreBilling(private val activity: Activity) : PurchasesUpdatedListener {
                 QueryProductDetailsParams.Product.newBuilder().setProductId(it).setProductType(ProductType.SUBS).build()
             })
             .build()
-        val result = client.queryProductDetails(params)
-        return result.billingResult to (result.productDetailsList ?: emptyList())
+        return suspendCancellableCoroutine { done ->
+            client.queryProductDetailsAsync(params) { result, found ->
+                if (done.isActive) done.resume(result to found.productDetailsList)
+            }
+        }
+    }
+
+    /** The subscriptions this Play account holds. */
+    private suspend fun purchases(): Pair<BillingResult, List<Purchase>> {
+        val params = QueryPurchasesParams.newBuilder().setProductType(ProductType.SUBS).build()
+        return suspendCancellableCoroutine { done ->
+            client.queryPurchasesAsync(params) { result, held -> if (done.isActive) done.resume(result to held) }
+        }
     }
 
     /** The offer a purchase uses: an offer of the base plan this account is eligible for (Play lists
@@ -393,10 +402,10 @@ class StoreBilling(private val activity: Activity) : PurchasesUpdatedListener {
             try {
                 val connected = connect()
                 if (connected.responseCode != BillingResponseCode.OK) return@launch reject(invoke, connected)
-                val result = client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(ProductType.SUBS).build())
-                if (result.billingResult.responseCode != BillingResponseCode.OK) return@launch reject(invoke, result.billingResult)
+                val (result, held) = purchases()
+                if (result.responseCode != BillingResponseCode.OK) return@launch reject(invoke, result)
                 val items = JSArray()
-                for (purchase in result.purchasesList) {
+                for (purchase in held) {
                     val product = ourProduct(purchase) ?: continue
                     if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) continue
                     items.put(

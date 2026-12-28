@@ -28,3 +28,17 @@ jobs:
           done
       - run: cargo test -p mailvault --no-default-features --features appstore mac_store
 
+  # The phone app's Kotlin (notifications, Google Play purchases, background runs) compiles nowhere
+  # else before an Android release.
+  android-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: bash scripts/check-android-native.sh
+
