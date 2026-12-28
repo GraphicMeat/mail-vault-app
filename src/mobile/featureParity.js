@@ -258,7 +258,7 @@ export const FEATURES = Object.freeze({
   shortcuts: {
     status: 'on', approved: false, title: 'Keyboard shortcuts',
     desktop: C('ShortcutsModal.jsx'),
-    why: 'Desktop bindings for an iPad or phone keyboard; ? lists them. Archive and undo have no phone counterpart yet.',
+    why: 'Desktop bindings for an iPad or phone keyboard; ? lists them. Archive has no phone counterpart yet; undo is a shake (src/preview/shake.js).',
   },
   dateScrubber: {
     status: 'on', approved: false, title: 'Date scrubber on the list',

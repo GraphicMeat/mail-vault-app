@@ -48,6 +48,7 @@ async function boot(){
   const {connectPhone}=await import('./workspace');
   log({ startup: 'workspace' });
   await connectPhone();
+  (await import('./shake')).watchShake();
   const {default:App}=await import('../App.jsx');
   const {installAlerts,PhoneAlerts}=await import('./phoneAlerts');
   installAlerts();
