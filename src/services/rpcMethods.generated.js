@@ -425,6 +425,8 @@ export const RPC_METHODS = Object.freeze([
   "transfer.decrypt",
   "transfer.export",
   "transfer.phone_qr",
+  "transfer.settings_open",
+  "transfer.settings_qr",
   "unsubscribe",
   "unsubscribe.history",
   "unsubscribe.senders",

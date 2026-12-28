@@ -5,6 +5,7 @@ import { Button } from '../ui/Button';
 import { useT } from '../../i18n/index.js';
 import { Private } from '../privacy/Private';
 import { phoneQr } from '../../services/workflows/transferAccounts';
+import { settingsQr } from '../../services/workflows/copySettings';
 import { transferErrorKey, TRANSFER_PASSWORD_MIN } from '../../services/transfer/transferErrors';
 import { TRANSFER_INPUT } from './transferStyles';
 
@@ -57,10 +58,20 @@ const svgSrc = svg => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg
  * second when it does not fit one). The daemon does the mapping, the crypto
  * and the rendering (`transfer.phone_qr`). Rendered by App.jsx in the MAIN
  * window only, like ExportModal: phoneQr reads accounts through getAccounts.
+ * With `settingsOf` (the accounts here) the code holds this device's settings instead, without the
+ * accounts, for any other device (`transfer.settings_qr`); the phone shows that one too.
  * Mounted only while open, so closing drops the password and the code.
  */
-export function PhoneQrModal({ onClose }) {
+export function PhoneQrModal({ onClose, settingsOf = null }) {
   const t = useT();
+  const text = settingsOf ? {
+    title: t('settings.copySettings.title'), intro: t('settings.copySettings.intro'), qrAlt: t('settings.copySettings.qrAlt'),
+    warning: t('settings.copySettings.warning'), step3: t('settings.copySettings.step3'),
+    step1: t('settings.copySettings.step1', { path: [t('settings.section.settings'), t('settings.tab.accounts'), t('settings.accounts.tabDevices')].join(' > ') }),
+  } : {
+    title: t('settings.phoneSetup.title'), intro: t('settings.phoneSetup.intro'), qrAlt: t('settings.phoneSetup.qrAlt'),
+    warning: t('settings.phoneSetup.warning'), step3: t('settings.phoneSetup.step3'), step1: t('settings.phoneSetup.step1'),
+  };
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
@@ -72,6 +83,8 @@ export function PhoneQrModal({ onClose }) {
   const mismatch = confirm !== '' && password !== confirm;
   const ready = [...password].length >= TRANSFER_PASSWORD_MIN && password === confirm;
   const total = code?.frames.length ?? 0;
+  // Read off a phone's small screen, often by a computer's camera: as wide as it goes.
+  const size = settingsOf ? 360 : 280;
 
   useEffect(() => {
     if (total < 2) return undefined;
@@ -93,13 +106,14 @@ export function PhoneQrModal({ onClose }) {
     setError(null);
     setHidden(false);
     try {
-      const reply = await phoneQr({ password });
+      const reply = settingsOf ? await settingsQr({ password, accounts: settingsOf }) : await phoneQr({ password });
       setPassword('');
       setConfirm('');
       setFrame(0);
       setCode({ frames: reply?.frames || [], skipped: reply?.skipped || [], leftOut: reply?.leftOut || [] });
     } catch (err) {
-      setError(transferErrorKey(err));
+      const mapped = transferErrorKey(err);
+      setError(settingsOf && mapped.key === 'settings.transfer.errors.phoneTooLarge' ? { key: 'settings.copySettings.tooLarge' } : mapped);
     } finally {
       setBusy(false);
     }
@@ -138,12 +152,12 @@ export function PhoneQrModal({ onClose }) {
     </div>;
 
   return (
-    <Dialog open panelClassName="account-transfer-window" onClose={onClose} dismissable={!busy} portal title={t('settings.phoneSetup.title')} footer={footer}>
+    <Dialog open panelClassName="account-transfer-window" onClose={onClose} dismissable={!busy} portal title={text.title} footer={footer}>
       {code && total > 0 && <>
         <div className="flex flex-col items-center gap-2">
           {/* Always black on white: phone scanners fail on a dark-mode code. */}
           <div className="bg-white rounded-lg p-2">
-            <img src={svgSrc(code.frames[frame])} alt={t('settings.phoneSetup.qrAlt')} width={280} height={280} className="block" />
+            <img src={svgSrc(code.frames[frame])} alt={text.qrAlt} width={size} height={size} className="block" />
           </div>
           {total > 1 && (
             <p className="text-xs text-mail-text-muted" aria-live="off">
@@ -152,13 +166,13 @@ export function PhoneQrModal({ onClose }) {
           )}
         </div>
         <ol className="list-decimal pl-5 space-y-1 text-sm text-mail-text">
-          <li>{t('settings.phoneSetup.step1')}</li>
+          <li>{text.step1}</li>
           <li>{t('settings.phoneSetup.step2')}</li>
-          <li>{t('settings.phoneSetup.step3')}</li>
+          <li>{text.step3}</li>
         </ol>
         <p className="flex items-start gap-2 text-xs text-mail-text-muted">
           <AlertTriangle size={14} aria-hidden="true" className="text-mail-warning flex-shrink-0 mt-0.5" />
-          {t('settings.phoneSetup.warning')}
+          {text.warning}
         </p>
         {skippedList}
         {leftOutList}
@@ -168,7 +182,7 @@ export function PhoneQrModal({ onClose }) {
         {skippedList}
       </>}
       {!code && <>
-        <p className="text-sm text-mail-text-muted">{t('settings.phoneSetup.intro')}</p>
+        <p className="text-sm text-mail-text-muted">{text.intro}</p>
         {hidden && <p role="status" className="text-sm text-mail-text">{t('settings.phoneSetup.hidden')}</p>}
         <div>
           <label htmlFor="phone-qr-password" className="block text-xs text-mail-text-muted mb-1">{t('settings.transfer.password')}</label>

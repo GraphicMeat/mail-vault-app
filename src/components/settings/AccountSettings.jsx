@@ -49,7 +49,7 @@ const ACCOUNT_VIEWS = ['groups', 'devices'];
  * `sections`: the account sections shown (Regular: profile, connection, advanced); given, the page
  * is the accounts alone, without its Groups and Devices tabs, and `footer` sits under them.
  */
-export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhone, onExportAccounts, onImportAccounts, initialAccountId, initialSection = 'profile', onSectionChange, sections = null, footer = null }) {
+export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhone, onShowSettingsCode, onScanSettingsCode, onExportAccounts, onImportAccounts, initialAccountId, initialSection = 'profile', onSectionChange, sections = null, footer = null }) {
   const t = useT();
   const pa = usePrivateAttr();
   const { removeAccount, activeAccountId, activeMailbox, connectionStatus, connectionError, connectionErrorType, activateAccount } = useAccountStore();
@@ -806,7 +806,7 @@ export function AccountSettings({ accounts, onUpgrade, onAddAccount, onSetupPhon
           ]}>
           {view === 'accounts' && accountsPage}
           {view === 'groups' && <GroupsSettings accounts={accounts} />}
-          {view === 'devices' && <AccountTransfer page accounts={accounts} onSetupPhone={onSetupPhone} onExportAccounts={onExportAccounts} onImportAccounts={onImportAccounts} />}
+          {view === 'devices' && <AccountTransfer page accounts={accounts} onSetupPhone={onSetupPhone} onShowSettingsCode={onShowSettingsCode} onScanSettingsCode={onScanSettingsCode} onExportAccounts={onExportAccounts} onImportAccounts={onImportAccounts} />}
         </SettingsTabs>
         )}
       {/* Over the page, never in it: under the last button of a scrolled page it was out of sight. */}

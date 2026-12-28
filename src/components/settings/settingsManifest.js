@@ -283,6 +283,7 @@ export const settingSearchGroups = [
   ] },
   { id: 'accounts', section: 'devices', sectionKey: 'settings.accounts.tabDevices', settings: [
     ['settings.phoneSetup.title', 'mobile app phone iphone android set up qr code devices pair import accounts computer desktop receive setup transfer scan'],
+    ['settings.copySettings.title', 'copy settings sync transfer templates signatures views another device phone computer qr code show scan camera'],
     ['settings.transfer.title', 'export import transfer move migrate another computer new mac accounts passwords encrypted file'],
   ] },
   { id: 'views', settings: [
@@ -558,7 +559,7 @@ const ON_PHONE = [
   'settings.accounts.password', 'settings.accounts.mailServer', 'settings.accounts.sentFolder',
   'settings.accounts.picture', 'settings.accounts.gravatar',
   'settings.accounts.avatarColor', 'settings.accounts.accountVisible', 'settings.accounts.removeAccount',
-  'settings.transfer.title',
+  'settings.transfer.title', 'settings.copySettings.title',
   'settings.pendingActions.title',
   'settings.searchIndex.bodies', 'settings.searchIndex.attachments', 'settings.searchIndex.rebuild',
   'settings.storage.keepWindow', 'settings.storage.storageStatus',

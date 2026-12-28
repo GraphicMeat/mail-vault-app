@@ -658,7 +658,7 @@
     "src/features/blitz/menu/BodyContextMenu.jsx": "2-0cd5bebc44335f5de21f",
     "src/features/blitz/surfaces/perfProbe.jsx": "1-551e171f7805abb703c7",
     "src/main.jsx": "1-f1777dc4ca5fe594281f",
-    "src/mobile/ImportFromDesktop.jsx": "13-a80b4f3615ab290bdef1",
+    "src/mobile/ImportFromDesktop.jsx": "11-5ea21f6fcc1f27934d7b",
     "src/ui/aria/FolderStrip.jsx": "1-7161d210e2155c3433dc",
     "src/ui/aria/IOSListItem.jsx": "3-b514f0a46161448cb7a1",
     "src/ui/aria/Navigation.jsx": "1-50288a4bc6be4bd0aead",

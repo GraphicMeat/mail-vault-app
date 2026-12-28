@@ -424,6 +424,8 @@
   {"name": "transfer.decrypt", "replySecs": null},
   {"name": "transfer.export", "replySecs": null},
   {"name": "transfer.phone_qr", "replySecs": null},
+  {"name": "transfer.settings_open", "replySecs": null},
+  {"name": "transfer.settings_qr", "replySecs": null},
   {"name": "unsubscribe", "replySecs": null},
   {"name": "unsubscribe.history", "replySecs": null},
   {"name": "unsubscribe.senders", "replySecs": null},

@@ -5,6 +5,7 @@ import {daemonCall,requestNotificationPermission} from '../mobile/transport';
 import {readAccountGroups} from '../mobile/accountGroups';
 import {PREF_DEFAULTS,readSidebarPrefs} from '../mobile/prefs';
 import {takeNotifyEdits} from '../stores/notifyEdits';
+import {endpointIsOnDevice} from '../utils/aiEndpoint';
 
 const stores = new Map();
 let queue = Promise.resolve();
@@ -33,6 +34,24 @@ export const SHARED_SETTINGS=['customCategories','notesHiddenAccounts','lastComp
 // whole under its name, beside the shared settings. The unfinished compose windows
 // (composeSession.js) are not: the engine saves the phone's drafts itself.
 export const OTHER_STORES=['mailvault-keep','mailvault-privacy','mailvault-focus'];
+const OWN_KEYS=new Set([...Object.keys(PREF_DEFAULTS),...SHARED_SETTINGS,'language','aiSettings','emailTemplates','notificationSettings','accountGroupList']);
+/** Of settings coming from or going to another device (services/workflows/copySettings.js), those the
+ * phone keeps, with a value it takes: the engine refuses a whole write for one it does not. */
+export async function phoneSettings(settings){
+  const out=Object.fromEntries(Object.entries(settings).filter(([key])=>OWN_KEYS.has(key)));
+  const ai=out.aiSettings;
+  // The phone's one provider is an endpoint, and one on the computer itself is not reached from here.
+  if(ai&&(ai.provider!=='endpoint'||!ai.endpointUrl?.trim()||endpointIsOnDevice(ai.endpointUrl)))delete out.aiSettings;
+  const sound=out.notificationSettings?.sound;
+  const prefs=Object.fromEntries(Object.keys(PREF_DEFAULTS).filter(key=>key in out).map(key=>[key,out[key]]));
+  const {refused=[]}=await daemonCall('mobile.prefs.check',{...prefs,...(sound?{mailChime:sound}:{})});
+  for(const key of refused)delete out[key];
+  if(refused.includes('mailChime')){
+    const {sound:_sound,...rest}=out.notificationSettings;
+    out.notificationSettings=rest;
+  }
+  return out;
+}
 // What `sharedSettings` holds, as last read or written: it is replaced whole on each write.
 let shared={};
 // An account's daily limits (Settings > Data Usage): the engine warns and pauses by its own row.

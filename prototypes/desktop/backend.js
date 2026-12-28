@@ -3,6 +3,7 @@ import { withViews } from './views.js';
 import { accountPatch, demoCredentials, demoPicture } from './accountsDemo.js';
 import { withSettings } from './settingsDemo.js';
 import { createDemoBackend as create } from '../../src/demo/aria/backend.js';
+import { settingsCode } from './settingsCode.js';
 import { enhanceCollections } from './collections.js';
 export * from '../../src/demo/aria/backend.js';
 
@@ -142,6 +143,8 @@ export function createDemoBackend(options) {
         };
       }
       if (method === 'set_app_icon') return null;
+      if (['transfer.settings_qr', 'transfer.settings_open', 'transfer.apply_config'].includes(method))
+        return settingsCode(method, params, backend);
       if (method === 'load_email_cache_window') {
         // The desktop thread loader reads a date-ordered window of cached Sent headers.
         const params = rpc ? args.params : args;

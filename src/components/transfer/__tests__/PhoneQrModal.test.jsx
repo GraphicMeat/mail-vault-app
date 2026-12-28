@@ -7,6 +7,9 @@ import { t } from '../../../i18n';
 const transfer = vi.hoisted(() => ({ phoneQr: vi.fn() }));
 vi.mock('../../../services/workflows/transferAccounts', () => transfer);
 
+const copy = vi.hoisted(() => ({ settingsQr: vi.fn() }));
+vi.mock('../../../services/workflows/copySettings', () => copy);
+
 import { PhoneQrModal, PHONE_QR_FRAME_MS, PHONE_QR_HIDE_MS } from '../PhoneQrModal';
 
 beforeEach(() => {
@@ -157,4 +160,19 @@ it('closes through its button', async () => {
   await generate({ frames: [svg(1)], count: 1, skipped: [] });
   fireEvent.click(screen.getAllByRole('button', { name: t('common.close') }).at(-1));
   expect(onClose).toHaveBeenCalled();
+});
+
+it('shows the settings alone, for any other device, and says when they do not fit one code', async () => {
+  const accounts = [{ id: 'a', email: 'a@example.test' }];
+  render(<PhoneQrModal settingsOf={accounts} onClose={() => {}} />);
+  both('correct horse battery');
+  copy.settingsQr.mockRejectedValueOnce(new Error('E_PHONE_FRAME_TOO_LARGE'));
+  await act(async () => { fireEvent.click(showButton()); });
+  expect(screen.getByRole('alert').textContent).toBe(t('settings.copySettings.tooLarge'));
+  copy.settingsQr.mockResolvedValueOnce({ frames: [svg(1)], count: 1, leftOut: ['contacts'] });
+  await act(async () => { fireEvent.click(showButton()); });
+  expect(copy.settingsQr).toHaveBeenLastCalledWith({ password: 'correct horse battery', accounts });
+  expect(transfer.phoneQr).not.toHaveBeenCalled();
+  expect(screen.getByRole('img', { name: t('settings.copySettings.qrAlt') })).toBeTruthy();
+  expect(screen.getByText(t('settings.phoneSetup.leftOut.contacts'))).toBeTruthy();
 });

@@ -26,6 +26,9 @@
         <key>MallocSpaceEfficient</key>
         <string>1</string>
     </dict>
+    <!-- Settings > Accounts > Devices: the camera reads the code another device shows. -->
+    <key>NSCameraUsageDescription</key>
+    <string>MailVault uses the camera only to scan the QR code that copies your settings from another device.</string>
     <!-- Mail links elsewhere on the system open MailVault.
          Hand-written on purpose: tauri-plugin-deep-link writes CFBundleURLTypes
          only in its mobile/iOS branch (its build.rs calls

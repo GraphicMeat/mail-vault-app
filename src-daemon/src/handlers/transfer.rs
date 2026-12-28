@@ -1,5 +1,6 @@
 //! Encrypted account-transfer RPCs (`transfer.export`, `transfer.decrypt`,
-//! `transfer.apply_config`, and `transfer.phone_qr` for setting up the phone). The app never hands the daemon a user-chosen
+//! `transfer.apply_config`, `transfer.phone_qr` for setting up the phone, and
+//! `transfer.settings_qr` / `transfer.settings_open` for the settings alone). The app never hands the daemon a user-chosen
 //! file path (Global constraints, architecture rule); only bytes cross this
 //! boundary, and only inside a password-derived AEAD envelope
 //! (`mailvault_core::transfer::crypto`).
@@ -33,6 +34,27 @@ macro_rules! req {
     };
 }
 
+/// The app.db configuration, the contacts and the AI endpoint's key into `bundle` (an object), as
+/// `appConfig` and `aiEndpointKey`: what a transfer file and a settings code both carry.
+async fn add_app_config(state: &Arc<DaemonState>, bundle: &mut Value) -> Result<(), String> {
+    let app_dir = state.app_dir.clone();
+    let mut cfg = blocking(move || app_db::with(&app_dir, |conn| app_config::snapshot(conn))).await??;
+    // The people live in custody, not app.db: one vCard text, paged
+    // like the Contacts export so a big book never holds the lock long.
+    match people_write::export_text(state, None, |_, _| {}).await {
+        Ok(text) => cfg.contacts = (!text.is_empty()).then_some(text),
+        // an unavailable custody store must not fail the whole settings export
+        Err(e) => tracing::warn!("transfer: contacts not exported: {e}"),
+    }
+    bundle["appConfig"] = serde_json::to_value(cfg).map_err(|e| e.to_string())?;
+    // A locked/denied keychain must not fail the export — the app
+    // account data still matters even if the AI key doesn't come
+    // along.
+    let key = credentials::resolve_ai_endpoint_key_guarded().await.ok().flatten();
+    bundle["aiEndpointKey"] = key.map(Value::String).unwrap_or(Value::Null);
+    Ok(())
+}
+
 pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {
     if !method.starts_with("transfer.") {
         return None;
@@ -62,30 +84,9 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
 
             let include_app_config = params.get("includeAppConfig").and_then(Value::as_bool).unwrap_or(false);
             if include_app_config {
-                let app_dir = state.app_dir.clone();
-                let mut cfg = match blocking(move || app_db::with(&app_dir, |conn| app_config::snapshot(conn))).await {
-                    Ok(Ok(cfg)) => cfg,
-                    Ok(Err(e)) | Err(e) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, e)),
-                };
-                // The people live in custody, not app.db: one vCard text, paged
-                // like the Contacts export so a big book never holds the lock long.
-                match people_write::export_text(state, None, |_, _| {}).await {
-                    Ok(text) => cfg.contacts = (!text.is_empty()).then_some(text),
-                    // an unavailable custody store must not fail the whole settings export
-                    Err(e) => tracing::warn!("transfer: contacts not exported: {e}"),
+                if let Err(e) = add_app_config(state, &mut bundle_val).await {
+                    return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, e));
                 }
-                let cfg_json = match serde_json::to_value(cfg) {
-                    Ok(v) => v,
-                    Err(e) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, e.to_string())),
-                };
-                let obj = bundle_val.as_object_mut().expect("validated as an object above");
-                obj.insert("appConfig".to_string(), cfg_json);
-                // A locked/denied keychain must not fail the export — the app
-                // account data still matters even if the AI key doesn't come
-                // along.
-                let key = credentials::resolve_ai_endpoint_key_guarded().await.ok().flatten();
-                let obj = bundle_val.as_object_mut().expect("validated as an object above");
-                obj.insert("aiEndpointKey".to_string(), key.map(Value::String).unwrap_or(Value::Null));
             } else {
                 let obj = bundle_val.as_object_mut().expect("validated as an object above");
                 obj.insert("appConfig".to_string(), Value::Null);
@@ -220,6 +221,42 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             }
         }
 
+        // This device's settings, without its accounts, as QR frames another MailVault scans:
+        // `{frames: [svg], count, leftOut: [kind]}`. `bundle` is `transfer.export`'s; core sends
+        // each account's id and address only (`phone::settings_code`).
+        "transfer.settings_qr" => {
+            let password = Zeroizing::new(req!(str_arg(&id, params, "password")));
+            let mut bundle = match params.get("bundle") {
+                Some(v) if v.is_object() => v.clone(),
+                _ => return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, "Missing or invalid bundle".to_string())),
+            };
+            if password.chars().count() < phone::MIN_PASSWORD_CHARS {
+                return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, "E_TRANSFER_PASSWORD".to_string()));
+            }
+            if let Err(e) = add_app_config(state, &mut bundle).await {
+                return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, e));
+            }
+            let built = blocking(move || phone::settings_code::render(&password, &bundle)).await;
+            match built {
+                Ok(Ok(reply)) => RpcResponse::success(id, reply),
+                Ok(Err(e)) | Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
+            }
+        }
+
+        // The bundle of a scanned settings code. Nothing is applied: the app shows what it would
+        // change first, then applies it (`transfer.apply_config` for the app.db part).
+        "transfer.settings_open" => {
+            let password = Zeroizing::new(req!(str_arg(&id, params, "password")));
+            let frames: Vec<String> = match params.get("frames").cloned().map(serde_json::from_value) {
+                Some(Ok(f)) => f,
+                _ => return Some(RpcResponse::error(id, ipc::INVALID_PARAMS, "Missing or invalid frames".to_string())),
+            };
+            match blocking(move || phone::settings_code::decode(&password, &frames).map_err(|e| e.to_string())).await {
+                Ok(Ok(bundle)) => RpcResponse::success(id, bundle),
+                Ok(Err(e)) | Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
+            }
+        }
+
         "transfer.apply_config" => {
             let cfg: app_config::AppConfig =
                 match serde_json::from_value(params.get("appConfig").cloned().unwrap_or_else(|| serde_json::json!({}))) {
@@ -330,11 +367,13 @@ mod tests {
     #[tokio::test]
     async fn the_routes_are_reachable_through_the_servers_dispatch() {
         let s = st();
-        for method in ["transfer.export", "transfer.decrypt", "transfer.apply_config", "transfer.phone_qr"] {
+        for method in ["transfer.export", "transfer.decrypt", "transfer.apply_config", "transfer.phone_qr", "transfer.settings_qr", "transfer.settings_open"] {
             let params = match method {
                 "transfer.export" => json!({ "password": "correct horse battery", "bundle": sample_bundle(), "includeAppConfig": false }),
                 "transfer.decrypt" => json!({ "password": "correct horse battery", "data": "not-valid-base64!!" }),
                 "transfer.phone_qr" => json!({ "password": "short", "accounts": [] }),
+                "transfer.settings_qr" => json!({ "password": "short", "bundle": {} }),
+                "transfer.settings_open" => json!({ "password": "short", "frames": [] }),
                 _ => json!({ "appConfig": {}, "accountMap": {} }),
             };
             let resp = crate::test_support::handle_request_for_test(&s, method, params).await;
@@ -345,6 +384,28 @@ mod tests {
                 assert!(!err.message.contains("Unknown method"), "{method} is not routed: {err:?}");
             }
         }
+    }
+
+    /// The code a page shows is drawn; core's own test reads frame texts back. Here: the daemon adds
+    /// what only it can read, refuses a short password, and opens what core sealed.
+    #[tokio::test]
+    async fn a_settings_code_is_shown_and_opened_and_says_what_did_not_fit() {
+        let s = st();
+        let cards: String = (0..3000).map(|i| format!("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Person {}\r\nEMAIL:p{i}@x.test\r\nEND:VCARD\r\n", uuid::Uuid::new_v4())).collect();
+        people_write::import_chunked(&s, cards).await.unwrap();
+        let out = call(&s, "transfer.settings_qr", json!({ "password": "correct horse battery", "bundle": sample_bundle() })).await.result.expect("shown");
+        assert!(out["frames"][0].as_str().unwrap().contains("<svg"));
+        assert_eq!(out["count"], json!(out["frames"].as_array().unwrap().len()));
+        assert_eq!(out["leftOut"], json!(["contacts"]), "the daemon read the contacts");
+
+        let short = call(&s, "transfer.settings_qr", json!({ "password": "short", "bundle": sample_bundle() })).await;
+        assert_eq!(short.error.expect("refused").message, "E_TRANSFER_PASSWORD");
+
+        let texts = phone::settings_code::encode("correct horse battery", &sample_bundle()).unwrap().frames;
+        let bundle = call(&s, "transfer.settings_open", json!({ "password": "correct horse battery", "frames": texts })).await.result.expect("opened");
+        assert_eq!(bundle["accounts"], json!([{ "id": "a1", "email": "a@x.com" }, { "id": "a2", "email": "b@x.com" }]));
+        let wrong = call(&s, "transfer.settings_open", json!({ "password": "wrong horse battery", "frames": texts })).await;
+        assert_eq!(wrong.error.expect("refused").message, "E_TRANSFER_DECRYPT");
     }
 
     fn phone_accounts() -> Value {

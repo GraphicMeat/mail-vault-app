@@ -555,6 +555,14 @@ pub(crate) fn prefs_get(engine: &Engine, _params: Value) -> Result<Value, RpcErr
     Ok(out)
 }
 
+/// `mobile.prefs.check {<preference>: value, ...}` -> `{refused: [key]}`: the values `prefs.set` does
+/// not take (settings scanned from a computer may hold a choice the phone does not have). Writes nothing.
+pub(crate) fn prefs_check(_engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let obj = params.as_object().ok_or_else(|| RpcError::Invalid("params must be an object".into()))?;
+    let refused: Vec<&String> = obj.iter().filter(|(k, v)| local_pref(k).and_then(|(kind, _)| encode(kind, v)).is_none()).map(|(k, _)| k).collect();
+    Ok(json!({ "refused": refused }))
+}
+
 /// `mobile.prefs.set {<preference>: value, ...}` -> the preferences after the write. A key not in
 /// [`PREFS`], or a value it does not take, is `INVALID` and changes nothing.
 pub(crate) fn prefs_set(engine: &Engine, params: Value) -> Result<Value, RpcError> {

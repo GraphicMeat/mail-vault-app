@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- New: copy your templates, signatures, saved views, contacts and other settings to another device with a QR code, without moving any account. It works from computer to phone, phone to computer, phone to phone and computer to computer: Settings > Accounts > Devices > Copy settings to another device, Show QR code on one and Scan QR code on the other. Before anything is copied you see what each part adds or replaces, and can leave parts out. The code is locked with a password you choose and holds no mail passwords. A computer scans with its camera; on Linux it can only show a code.
+- Fixed: on the phone, the three dots of the mail list no longer float over the camera picture while a QR code is scanned.
 - Fixed: a saved view whose unread emails are not all in the Inbox now opens showing all of its mail, so the list holds every unread email the badge counts and you can mark them read without the Unread filter. It used to open at its Inbox, where Mark as read was greyed out. A view with no unread mail elsewhere still opens at its Inbox.
 - Fixed: Shift-click selects a range of emails again. Hold Shift and click an email: every email between it and the last one you ticked, or the one you have open, is selected. It also works after scrolling far down a long list, and in the list grouped by sender.
 - New: Cmd+A (Ctrl+A on Windows and Linux) selects every email the list shows, and pressed again selects none. Cmd+D deselects all. In a text field, Cmd+A still selects the text. Both keys can be changed in Settings > Mail preferences > Keyboard Shortcuts.

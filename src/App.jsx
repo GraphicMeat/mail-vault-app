@@ -122,6 +122,7 @@ const ContactsView = lazy(() => import('./components/contacts/ContactsView').the
 const AccountModal = lazy(() => import('./components/AccountModal').then(m => ({ default: m.AccountModal })));
 const ExportModal = lazy(() => import('./components/transfer/ExportModal').then(m => ({ default: m.ExportModal })));
 const ImportModal = lazy(() => import('./components/transfer/ImportModal').then(m => ({ default: m.ImportModal })));
+const SettingsScanModal = lazy(() => import('./components/transfer/SettingsScanModal').then(m => ({ default: m.SettingsScanModal })));
 const PhoneQrModal = lazy(() => import('./components/transfer/PhoneQrModal').then(m => ({ default: m.PhoneQrModal })));
 const ComposeModal = lazy(() => import('./components/ComposeModal').then(m => ({ default: m.ComposeModal })));
 const SettingsPage = lazy(() => import('./components/SettingsPage').then(m => ({ default: m.SettingsPage })));
@@ -222,6 +223,8 @@ function App() {
   const [showExportModal, setShowExportModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showPhoneQrModal, setShowPhoneQrModal] = useState(false);
+  const [showSettingsQr, setShowSettingsQr] = useState(false);
+  const [showSettingsScan, setShowSettingsScan] = useState(false);
 
   // ── Responsive layout adaptation ─────────────────────────────────────────
   const { windowWidth, windowHeight } = useWindowSize();
@@ -458,6 +461,8 @@ function App() {
         if (event.payload?.token !== settingsAuxRef.current?.token) return;
         if (event.payload.action === 'add-account') setShowAccountModal(true);
         if (event.payload.action === 'setup-phone') setShowPhoneQrModal(true);
+        if (event.payload.action === 'show-settings-code') setShowSettingsQr(true);
+        if (event.payload.action === 'scan-settings-code') setShowSettingsScan(true);
         if (event.payload.action === 'export-accounts') setShowExportModal(true);
         if (event.payload.action === 'import-accounts') setShowImportModal(true);
         if (event.payload.action === 'report-bug') handleReportBug();
@@ -576,7 +581,7 @@ function App() {
   }, [initialized, quickLoadDone, accounts.length, onboardingComplete]);
 
   // Nothing else on screen that an onboarding invitation would sit on top of.
-  const onboardingPromptReady = initialized && !settingsMounted && !showAccountModal && !showExportModal && !showImportModal && !showPhoneQrModal
+  const onboardingPromptReady = initialized && !settingsMounted && !showAccountModal && !showExportModal && !showImportModal && !showPhoneQrModal && !showSettingsQr && !showSettingsScan
     && composeWindows.length === 0 && !updateInfo && !showShortcutsModal && !showBugModal
     && !pendingOperation && !exportTarget && !showExportSamples;
 
@@ -597,6 +602,8 @@ function App() {
             onClose={closeSettings}
             onAddAccount={leaveSettingsFor({ tab: 'accounts' }, setShowAccountModal)}
             onSetupPhone={leaveSettingsFor({ tab: 'accounts', section: 'devices' }, setShowPhoneQrModal)}
+            onShowSettingsCode={leaveSettingsFor({ tab: 'accounts', section: 'devices' }, setShowSettingsQr)}
+            onScanSettingsCode={leaveSettingsFor({ tab: 'accounts', section: 'devices' }, setShowSettingsScan)}
             onExportAccounts={leaveSettingsFor({ tab: 'accounts', section: 'devices' }, setShowExportModal)}
             onImportAccounts={leaveSettingsFor({ tab: 'accounts', section: 'devices' }, setShowImportModal)}
             onReportBug={handleReportBug}
@@ -820,6 +827,8 @@ function App() {
         </AnimatePresence>
         {showExportModal && <ExportModal accounts={accounts} onClose={backFrom(setShowExportModal)} />}
         {showPhoneQrModal && <PhoneQrModal onClose={backFrom(setShowPhoneQrModal)} />}
+        {showSettingsQr && <PhoneQrModal settingsOf={accounts} onClose={backFrom(setShowSettingsQr)} />}
+        {showSettingsScan && <SettingsScanModal accounts={accounts} onClose={backFrom(setShowSettingsScan)} />}
         {showImportModal && <ImportModal onClose={backFrom(setShowImportModal)} />}
       </Suspense>
       </ChunkErrorBoundary>

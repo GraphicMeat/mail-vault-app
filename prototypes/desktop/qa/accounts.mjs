@@ -446,7 +446,8 @@ test(
   ac('devices'),
   async ({ click, btn, body, phone, mock, txt, accounts, scene, ready, until, id, win, read }) => {
     if (phone) {
-      assert.equal(await btn(/Show QR code/).count(), 0);
+      // One is left: the code that copies settings. The phone does not set up another phone.
+      assert.equal(await btn(/Show QR code/).count(), 1);
       await btn('Export…').waitFor();
       const search = win.locator('.settings-sidebar .settings-search input');
       // Back on a page a link opened leaves Settings: open the list as its button does.
@@ -589,6 +590,47 @@ test(
     await click('Confirm transfer', lab);
     await txt(/Transfer accepted/, lab).waitFor();
     mock(105, 'Expired and renewed a setup code, rejected a mismatch and confirmed the matching scan.');
+  },
+);
+test(
+  [205],
+  ac('devices'),
+  async ({ body, btn, click, txt, mock, ready, until, read, id, accounts }) => {
+    const card = body.locator('.settings-section', { hasText: 'Copy settings to another device' });
+    const modal = body.locator('.account-transfer-window, dialog.desk-sheet');
+    await click(/Show QR code/, card);
+    await modal.locator('#phone-qr-password').fill('demo-transfer');
+    await modal.locator('#phone-qr-confirm').fill('demo-transfer');
+    await click('Show QR code', modal);
+    await modal.locator('img[alt="QR code with your MailVault settings"]').waitFor();
+    await click('Close', modal);
+    await modal.waitFor({ state: 'hidden' });
+    await ready();
+    const before = await read();
+    const count = (await accounts()).length;
+    await click(/Scan QR code/, card);
+    const password = modal.locator('#settings-scan-password');
+    await password.fill('incorrect-password');
+    await click('Continue', modal);
+    await txt(/does not open this code/, modal).waitFor();
+    await password.fill('demo-transfer');
+    await click('Continue', modal);
+    await txt(/1 new template/, modal).waitFor();
+    await txt(/not-here@example\.test/, modal).waitFor();
+    await modal.locator('label', { hasText: 'Look, layout' }).click();
+    await click('Copy to this device', modal);
+    await txt(/Copied\. This device now has/, modal).waitFor();
+    await until(async () => (await read()).emailTemplates.length === before.emailTemplates.length + 1, 'Template not copied');
+    const after = await read();
+    assert.equal(after.signatures[id].text, 'Sent from my other device');
+    assert.equal(after.listDensity, before.listDensity);
+    assert.equal((await accounts()).length, count);
+    await click('Done', modal);
+    await modal.waitFor({ state: 'hidden' });
+    mock(
+      205,
+      'Showed a settings code, scanned the sample one, tried a wrong password, left the look out and copied a template and a signature. No account was added.',
+    );
   },
 );
 test(

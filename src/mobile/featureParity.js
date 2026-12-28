@@ -169,6 +169,10 @@ export const FEATURES = Object.freeze({
     status: 'on', title: 'Set up the phone from desktop (QR)',
     desktop: C('transfer/PhoneQrModal.jsx'),
   },
+  copySettings: {
+    status: 'on', title: 'Copy settings to another device (QR, both ways)',
+    desktop: C('transfer/SettingsScanModal.jsx'),
+  },
 
   // ---- should come to the phone ----
   bimi: {

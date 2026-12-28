@@ -28,3 +28,21 @@ it('Settings passes onSetupPhone down to the accounts section', () => {
   expect(src('src/components/SettingsPage.jsx')).toMatch(/onSetupPhone=\{detour\(onSetupPhone\)\}/);
   expect(src('src/components/settings/AccountSettings.jsx')).toMatch(/<AccountTransfer [^>]*onSetupPhone=\{onSetupPhone\}/);
 });
+
+it('the settings code is shown and scanned in the main window, from either Settings', () => {
+  const app = src('src/App.jsx');
+  for (const [action, setter] of [['show-settings-code', 'setShowSettingsQr'], ['scan-settings-code', 'setShowSettingsScan']]) {
+    expect(app).toContain(`event.payload.action === '${action}') ${setter}(true)`);
+    expect(src('src/components/SettingsWindow.jsx')).toContain(`handoff('${action}')`);
+  }
+  expect(app).toMatch(/onboardingPromptReady = [^;]*!showSettingsQr && !showSettingsScan/);
+  const settings = src('src/components/settings/AccountSettings.jsx');
+  expect(settings).toMatch(/<AccountTransfer [^>]*onShowSettingsCode=\{onShowSettingsCode\} onScanSettingsCode=\{onScanSettingsCode\}/);
+});
+
+it('macOS lets the app ask for the camera', () => {
+  expect(src('src-tauri/Info.plist')).toContain('<key>NSCameraUsageDescription</key>');
+  for (const file of ['entitlements', 'entitlements-appstore']) {
+    expect(src(`src-tauri/${file}.plist`)).toMatch(/<key>com\.apple\.security\.device\.camera<\/key>\s*<true\/>/);
+  }
+});

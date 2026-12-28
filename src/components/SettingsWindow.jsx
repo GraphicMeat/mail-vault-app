@@ -173,6 +173,8 @@ export function SettingsWindow() {
       onAddAccount={() => handoff('add-account')}
       /* Phone set-up, export and import run in the main window only (components/transfer/ explains why). */
       onSetupPhone={() => handoff('setup-phone')}
+      onShowSettingsCode={() => handoff('show-settings-code')}
+      onScanSettingsCode={() => handoff('scan-settings-code')}
       onExportAccounts={() => handoff('export-accounts')}
       onImportAccounts={() => handoff('import-accounts')}
       onReportBug={() => handoff('report-bug')}

@@ -46,7 +46,7 @@ function sampleCamera() {
         </p>
       </>
     ),
-    async cameraAccess() {
+    async access() {
       const selected = mode;
       mode = 'ready';
       if (selected === 'denied') return 'denied';
@@ -61,14 +61,14 @@ function sampleCamera() {
               : normal;
       return selected === 'failed' ? 'failed' : 'granted';
     },
-    async scanQr() {
+    async scan() {
       const frame = frames[index++];
       await new Promise((resolve) => setTimeout(resolve, 420));
       return frame;
     },
     // The mobile component tracks cancelled runs, discarding any late frame.
-    cancelScan() {},
-    async openCameraSettings() {
+    cancel() {},
+    async openSettings() {
       mode = 'ready';
     },
   };

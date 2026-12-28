@@ -2,16 +2,15 @@
 // code it shows (Settings > Accounts > Set up the mobile app). Four steps: what to do on the
 // computer (with pictures and the FAQ entry), the camera (it reads every part of the code, "Part 2
 // of 3"; a new code on the computer starts it over), the password the user picked there, and what
-// was added. The camera is scanner.js; the import itself is the caller's `onImport({ frames,
+// was added. The camera is ScanStep.jsx; the import itself is the caller's `onImport({ frames,
 // password })` (the store's `mobile.transfer.import`), answering `{ ok, imported, existing, skipped }`
 // or `{ ok: false, code }`. `onDone({ imported })` after the result, `onCancel()` for Back on the
 // first step. The password and the frames live in this component only and go with it.
 //
 // For onboarding: render this directly, with the same three props.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { useT, getMobileLocale } from './i18n.js';
-import { cameraAccess, scanQr, cancelScan, openCameraSettings } from './scanner.js';
-import { scanUntilComplete } from './qrFrames.js';
+import { ScanStep } from './ScanStep.jsx';
 import { faqUrl } from '../services/faqUrl.js';
 import { appLink } from '../services/appLink.js';
 import settingsShot from './assets/import/desktop-settings.png';
@@ -19,8 +18,6 @@ import qrShot from './assets/import/desktop-qr.png';
 import { Button } from '../components/ui/Button.jsx';
 
 const MIN_PASSWORD = 12;
-// The class that makes the page see-through while the camera runs behind it (mobile.css).
-const SCANNING_CLASS = 'mv-import-scanning';
 
 /** The FAQ entry with the same steps, tagged as opened from the phone. */
 export function importFaqUrl(locale) {
@@ -39,91 +36,21 @@ const ERROR_KEYS = {
   INVALID: 'mobile.import.invalid',
 };
 
-function setScanning(on) {
-  if (typeof document !== 'undefined') document.documentElement.classList.toggle(SCANNING_CLASS, on);
-}
-
 export default function ImportFromDesktop({ onImport, onDone, onCancel, translate, language }) {
   const t = useT();
   const label = translate || t;
   const [step, setStep] = useState('intro'); // 'intro' | 'scanning' | 'password' | 'result'
-  const [progress, setProgress] = useState({ have: 0, total: 0 });
-  const [notOurs, setNotOurs] = useState(false);
-  const [scanError, setScanError] = useState(null); // 'denied' | 'failed'
   const [frames, setFrames] = useState(null);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorCode, setErrorCode] = useState(null);
   const [result, setResult] = useState(null);
-  // Each scan run's number: a cancelled run is over, whatever its camera answers later.
-  const run = useRef(0);
-  const scanningRef = useRef(false);
 
-  const stopCamera = () => {
-    run.current += 1;
-    if (scanningRef.current) {
-      scanningRef.current = false;
-      setScanning(false);
-      cancelScan();
-    }
-  };
-
-  // Leaving mid-scan closes the camera and gives the page its background back.
-  useEffect(() => () => stopCamera(), []);
-
-  const startScan = async () => {
-    const mine = ++run.current;
-    setStep('scanning');
-    setScanError(null);
+  const startScan = () => {
     setErrorCode(null);
-    setNotOurs(false);
-    setProgress({ have: 0, total: 0 });
     setFrames(null);
-    let access;
-    try {
-      access = await cameraAccess();
-    } catch {
-      access = 'failed';
-    }
-    if (mine !== run.current) return;
-    if (access !== 'granted') {
-      setScanError(access === 'denied' ? 'denied' : 'failed');
-      return;
-    }
-    scanningRef.current = true;
-    setScanning(true);
-    let got = null;
-    let failure = null;
-    try {
-      got = await scanUntilComplete({
-        scan: scanQr,
-        stopped: () => mine !== run.current,
-        onProgress: (p) => {
-          if (mine !== run.current) return;
-          setNotOurs(p.foreign);
-          if (!p.foreign) setProgress({ have: p.have, total: p.total });
-        },
-      });
-    } catch (err) {
-      failure = err?.code;
-    }
-    if (mine !== run.current) return;
-    scanningRef.current = false;
-    setScanning(false);
-    if (got) {
-      setFrames(got);
-      setPassword('');
-      setStep('password');
-    } else if (failure !== 'CANCELLED') {
-      setScanError(failure === 'CAMERA_DENIED' ? 'denied' : 'failed');
-    }
-  };
-
-  const cancelScanning = () => {
-    stopCamera();
-    setScanError(null);
-    setStep('intro');
+    setStep('scanning');
   };
 
   const submit = async (e) => {
@@ -247,39 +174,13 @@ export default function ImportFromDesktop({ onImport, onDone, onCancel, translat
 
   if (step === 'scanning') {
     return (
-      <section className="mv-import-scan" aria-labelledby="mv-import-scan-title">
-        <div className="mv-import-scan__frame" aria-hidden="true" />
-        <div className="mv-import-scan__panel">
-          <h1 id="mv-import-scan-title" className="mv-import-scan__title">{label('mobile.import.scanning')}</h1>
-          {scanError ? (
-            <>
-              <p className="mv-add__error" role="alert">
-                {label(scanError === 'denied' ? 'mobile.import.cameraDenied' : 'mobile.import.scanFailed')}
-              </p>
-              {scanError === 'denied' && (
-                <Button variant="primary" size="touch" fullWidth className="mt-2" onClick={() => { openCameraSettings().catch(() => {}); }}>
-                  {label('mobile.import.openSettings')}
-                </Button>
-              )}
-              <Button
-                variant={scanError === 'denied' ? 'link' : 'primary'}
-                size="touch"
-                fullWidth={scanError !== 'denied'}
-                className={scanError === 'denied' ? undefined : 'mt-2'}
-                onClick={startScan}
-              >
-                {label('mobile.import.scanAgain')}
-              </Button>
-            </>
-          ) : (
-            <p className="mv-import-scan__progress" role="status" aria-live="polite">
-              {progress.total > 0 ? label('mobile.import.progress', { have: progress.have, total: progress.total }) : ''}
-              {notOurs && <span className="mv-import-scan__hint">{label('mobile.import.notOurs')}</span>}
-            </p>
-          )}
-          <Button variant="link" size="touch" onClick={cancelScanning}>{label('common.cancel')}</Button>
-        </div>
-      </section>
+      <ScanStep label={label} prompt={label('mobile.import.scanning')} foreignText={label('mobile.import.notOurs')}
+        onCancel={() => setStep('intro')}
+        onFrames={(got) => {
+          setFrames(got);
+          setPassword('');
+          setStep('password');
+        }} />
     );
   }
 

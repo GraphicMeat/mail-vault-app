@@ -110,6 +110,7 @@ export function installMockEngine(SHOT = { theme: 'light', palette: 'indigo' }) 
       case 'mobile.actions.retry': case 'mobile.sync.refresh': case 'mobile.offline.downloadNow': return { queued: true };
       case 'mobile.actions.apply': return { queued: 1, skipped: [] };
       case 'mobile.prefs.get': return { ...prefs };
+      case 'mobile.prefs.check': return { refused: Object.keys(p).filter(key => p[key] === 'refused-by-the-engine') };
       case 'mobile.prefs.set': prefs = { ...prefs, ...p }; return { ...prefs };
       case 'mobile.settings.get': return { ...settings };
       case 'mobile.settings.set': settings = { ...settings, ...p }; return { ...settings };
