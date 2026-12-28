@@ -1,7 +1,7 @@
 {
   "title": "Remove the first search term while others follow it",
   "covers": {
-    "src/ui/workspace/Search.jsx": "11-e73844f5d653e3ae151c"
+    "src/ui/workspace/Search.jsx": "11-9649c601b144b0f60218"
   },
   "desktop": {
     "route": "panel=search",

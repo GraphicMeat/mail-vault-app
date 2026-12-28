@@ -1,8 +1,9 @@
 import { usePrivateInputClass } from '../../hooks/usePrivacy';
-import React, { useRef } from 'react';
+import React, { useContext, useEffect, useRef } from 'react';
 import {
   Button,
   ComboBox,
+  ComboBoxStateContext,
   Group,
   Input,
   ListBox,
@@ -18,6 +19,20 @@ import { usePrivateAttr } from '../../hooks/usePrivacy';
 import { parseTag } from '../../utils/searchTags';
 import { Popover } from '../../ui/aria/Popover';
 import { ChipLine } from '../mail/ChipLine';
+
+// React Aria opens the list as the text changes, but the index answers after
+// that: once Escape has closed the list, or a phone's sheet has taken its focus
+// (the field keeps the page's), only this opens it. Typed text alone does, so a
+// recent search put in the field leaves its results in sight.
+function OpenOnAnswer({ answered, draft, typed, inputRef }) {
+  // None in the hidden pass React Aria reads its items from.
+  const state = useContext(ComboBoxStateContext);
+  useEffect(() => {
+    if (!state || state.isOpen || !answered || typed.current !== draft) return;
+    if (document.activeElement === inputRef.current) state.setFocused(true);
+  }, [answered, draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
 
 export const SearchControls = function SearchControls({
   label,
@@ -53,6 +68,7 @@ export const SearchControls = function SearchControls({
   const t = useT(),
     pa = usePrivateAttr();
   const chipList = useRef(null);
+  const typed = useRef('');
   const privateClass = usePrivateInputClass();
   const choices = options.filter((o) => o.type !== 'recent');
   const hasRecent = !menuOpen && matchingRecent.length > 0;
@@ -82,7 +98,10 @@ export const SearchControls = function SearchControls({
             allowsEmptyCollection={!!header || hasRecent}
             inputValue={draft}
             selectedKey={null}
-            onInputChange={onDraftChange}
+            onInputChange={(text) => {
+              typed.current = text;
+              onDraftChange(text);
+            }}
             items={rows}
             onSelectionChange={(id) => {
               if (id != null) choose(rows[Number(id)]);
@@ -110,6 +129,7 @@ export const SearchControls = function SearchControls({
                 }
               }}
             />
+            <OpenOnAnswer answered={rows.length > 0} draft={draft} typed={typed} inputRef={inputRef} />
             <Popover className="review-popover review-suggestions" placement="bottom start" isNonModal>
               {!menuOpen && header}
               {hasRecent && (
