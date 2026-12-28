@@ -558,7 +558,7 @@
     "src/components/settings/abd/AbdSummary.jsx": "3-c8b4e80d4d1ddf781f85",
     "src/components/settings/regular/RegularSettings.jsx": "8-732c64a088c3c2b08d4a",
     "src/components/settings/views/AccountTransferView.jsx": "6-3b7be4f84fcb7e1150f3",
-    "src/components/settings/views/AccountsView.jsx": "32-1935606df6f063403f40",
+    "src/components/settings/views/AccountsView.jsx": "30-e76c56c2ae78fb9b9d33",
     "src/components/settings/views/AiProvidersView.jsx": "17-e1f2d1cf59b2b47acaaf",
     "src/components/settings/views/AliasesView.jsx": "13-c57498b2d3fcbf2b8a4e",
     "src/components/settings/views/AppIconView.jsx": "2-1d56249c7cf6b15608b0",
