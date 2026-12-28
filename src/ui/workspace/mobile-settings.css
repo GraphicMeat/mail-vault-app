@@ -229,24 +229,11 @@ html:where([data-compact-workspace], :has(.settings-phone)) {
         & .review-swatches { width: 100%; }
         & .review-tones { grid-auto-rows: 44px; gap: 0; align-items: center; }
         & .review-color-option { max-width: 34px; }
-        & .review-color .react-aria-ColorSwatch { flex: 1; height: auto; }
-        & .review-custom-tone:has(~ .custom-palette-field) { display: none; }
       }
-      & .groups-members {
-        display: grid; grid-template-columns: minmax(0, 1fr); gap: 0;
-        margin: 0 -14px -14px;
-      }
-      & .groups-member {
-        border: 0; border-top: var(--group-border); border-radius: 0;
-        background: transparent; padding: 8px 14px; min-height: 48px;
-        gap: 10px; font-size: 15px; color: var(--mail-text);
-        text-align: start; overflow-wrap: anywhere;
-        &:last-child { border-radius: 0 0 14px 14px; }
-        &:active { background: var(--mail-surface-hover); }
-        & svg { margin-inline-start: auto; width: 18px; height: 18px; flex: none; color: var(--mail-accent-text); }
-        & .groups-member-avatar { width: 28px; height: 28px; flex: none; }
-      }
-      & .groups-new button { width: 100%; min-height: 48px; border-radius: 14px; }
+      & .groups-member { min-height: 54px; }
+      & .groups-top .groups-intro { flex-basis: 180px; }
+      & .groups-member .groups-move { opacity: 1; min-height: 44px; border-color: transparent; background: transparent; color: var(--mail-accent-text); }
+      & .groups-top button { min-height: 44px; }
       &[data-view='devices'] .settings-section {
         padding-bottom: 0;
         & > .flex.flex-wrap { display: contents; }

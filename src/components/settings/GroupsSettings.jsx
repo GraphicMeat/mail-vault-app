@@ -42,14 +42,14 @@ function GroupsPage({ accounts }) {
 
   const people = accounts.map(account => {
     const name = store.displayNames?.[account.id] || account.name || account.email?.split('@')[0] || '';
-    return { id: account.id, name, initial: getAccountInitial(account, store.displayNames?.[account.id]), color: getAccountColor(store.accountColors, account), image: accountImages[account.id] || null };
+    return { id: account.id, name, email: account.email, initial: getAccountInitial(account, store.displayNames?.[account.id]), color: getAccountColor(store.accountColors, account), image: accountImages[account.id] || null };
   });
 
   return <>
     <GroupsView groups={rows} accounts={people} colors={AVATAR_COLORS} maskIcons={maskIcons}
       onRename={renameGroup} onCreate={store.createAccountGroup} onDelete={setDeleting}
       onIcon={store.setAccountGroupIcon} onColor={store.setAccountGroupColor} onResetColor={store.clearAccountGroupColor}
-      onToggleMember={(name, accountId, member) => store.setAccountGroup(accountId, member ? name : '', liveIds)} />
+      onMove={(accountId, name) => store.setAccountGroup(accountId, name || '', liveIds)} />
     <ConfirmDialog isOpen={deleting !== null} onClose={() => setDeleting(null)} destructive
       title={t('settings.groups.deleteTitle')} description={t('settings.groups.deleteBody', { name: pa(deleting || '', 'name') })}
       confirmLabel={t('common.delete')} cancelLabel={t('common.cancel')}

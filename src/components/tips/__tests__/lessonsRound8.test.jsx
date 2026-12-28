@@ -119,7 +119,8 @@ describe('lesson 22: each group-row option shows its look with the sidebar\'s ow
     const input = within(groups()).getByRole('textbox', { name: t('settings.groups.name') });
     fireEvent.change(input, { target: { value: 'Family' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    fireEvent.click(member('Ann Lee'));
+    const select = member('Ann Lee').querySelector('select');
+    fireEvent.change(select, { target: { value: [...select.options].find((o) => o.textContent.includes('Family')).value } });
     const family = present(shown().querySelector('[role="group"][aria-label="Family"]'), 'Family group');
     expect(family.textContent).toContain('Ann Lee');
     // Still only in the sample.

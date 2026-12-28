@@ -17,6 +17,8 @@ const KEYS = [
   'settings.groups.summary_one', 'settings.groups.summary_other', 'settings.groups.members',
   'settings.groups.changeIcon', 'settings.groups.emojiPlaceholder', 'settings.groups.emojiNot', 'settings.groups.noIcon',
   'settings.groups.closePicker', 'settings.groups.commonEmoji', 'settings.groups.pickColor', 'settings.groups.hexColor',
+  'settings.groups.moveTo', 'settings.groups.noGroup', 'settings.groups.emptyGroup', 'settings.groups.takeOut',
+  'settings.groups.editGroup', 'settings.groups.dropHere',
   'settings.groups.deleteGroup', 'settings.groups.deleteTitle', 'settings.groups.deleteBody', 'settings.groups.limit',
 ];
 const catalogs = { en, es, fr, it: itIT, de, 'pt-BR': ptBR, ja, ko, 'zh-Hans': zhHans };

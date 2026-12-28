@@ -208,9 +208,9 @@ export function GroupsSample({ readOnly = false }) {
     if (isGroupColor(color)) change((now) => ({ ...now, colors: { ...now.colors, [groupColorKey(name)]: color.toLowerCase() } }));
   };
   const onResetColor = (name) => change((now) => ({ ...now, colors: withoutKey(now.colors, groupColorKey(name)) }));
-  const onToggleMember = (name, accountId, member) => change((now) => {
+  const onMove = (accountId, name) => change((now) => {
     const groups = { ...now.groups };
-    if (member) groups[accountId] = now.names.find((known) => sameName(known, name)) || name;
+    if (name) groups[accountId] = now.names.find((known) => sameName(known, name)) || name;
     else delete groups[accountId];
     return { ...now, groups };
   });
@@ -227,7 +227,7 @@ export function GroupsSample({ readOnly = false }) {
     };
   }).sort((a, b) => compareNames(a.name, b.name)), [sample, liveIds, unreadPerAccount]);
   const people = ordered.map((account) => ({
-    id: account.id, name: labelOf(account),
+    id: account.id, name: labelOf(account), email: account.email,
     initial: getAccountInitial(account, displayNames?.[account.id]), color: getAccountColor(accountColors || {}, account),
     image: accountImages[account.id] || null,
   }));
@@ -267,7 +267,7 @@ export function GroupsSample({ readOnly = false }) {
         <div className="min-w-0">
           <GroupsView groups={rows} accounts={people} colors={AVATAR_COLORS} maskIcons={maskIcons}
             onRename={onRename} onCreate={onCreate} onDelete={onDelete} onIcon={onIcon} onColor={onColor}
-            onResetColor={onResetColor} onToggleMember={onToggleMember} />
+            onResetColor={onResetColor} onMove={onMove} />
         </div>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">

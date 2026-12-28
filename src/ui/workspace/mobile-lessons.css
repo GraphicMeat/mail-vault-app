@@ -19,10 +19,6 @@ html[data-phone-preview][data-controls='aria'] [data-testid='lifecycle-message']
     & [data-testid='tip-group'][data-setting='appIcon'] [data-testid='tip-cards'] {
       grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
     }
-    & [data-testid='lesson-groups'] .groups-row-head {
-      flex-wrap: wrap;
-      & .groups-title { flex-basis: 110px; }
-    }
     & [data-testid='lesson-group-rows'] [role='group'] > .relative { margin-inline: 0; }
     & [data-testid='lifecycle-message-from'] { flex: none; }
     & div:has(> [data-testid='lifecycle-message-from']) {

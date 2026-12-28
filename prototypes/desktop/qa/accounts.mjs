@@ -217,11 +217,13 @@ test(
     record(86, 'Disabled the signature, reloaded and re-enabled it without losing its contents.');
   },
 );
-test([87, 88, 89, 90], ac('groups'), async ({ c, txt, input, click, reload, record, read, btn, blur }) => {
+test([87, 88, 89, 90], ac('groups'), async ({ c, f, txt, input, click, reload, record, read, btn, blur }) => {
   const personal = c.locator('.groups-row').first();
-  await personal.locator('.groups-member').filter({ hasText: 'Studio Accounts' }).click();
+  await c.locator('.groups-member').filter({ hasText: 'Studio Accounts' }).locator('.groups-move').click();
+  await f.getByRole('option', { name: /Personal/ }).click();
   await click('Change icon: Personal');
   await txt('🎨').click();
+  await click('Edit group: Personal');
   await input('Hex color: Personal').fill('#1a6c58');
   await input('Hex color: Personal').press('Enter');
   await blur();
@@ -230,15 +232,9 @@ test([87, 88, 89, 90], ac('groups'), async ({ c, txt, input, click, reload, reco
   await input('Group name').press('Enter');
   await reload();
   const s = await read();
-  assert.equal(
-    await personal
-      .locator('.groups-member')
-      .filter({ hasText: 'Studio Accounts' })
-      .getAttribute('aria-pressed'),
-    'true',
-  );
+  await personal.locator('.groups-member').filter({ hasText: 'Studio Accounts' }).waitFor();
   record(87, 'Assigned Studio Accounts to Personal and verified its membership on reload.');
-  await input('Group name: Suppliers').waitFor();
+  await c.getByRole('group', { name: 'Suppliers', exact: true }).waitFor();
   record(88, 'Created Suppliers and found the new group after reload.');
   assert.equal(await btn('Change icon: Personal').innerText(), '🎨');
   record(89, 'Picked a palette icon and verified the group retained it.');

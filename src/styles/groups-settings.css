@@ -1,23 +1,49 @@
 /* Settings > Accounts > Groups (views/GroupsView.jsx, views/EmojiPicker.jsx). */
-.groups-settings { display: flex; flex-direction: column; gap: 14px; max-width: 760px; }
+.groups-settings { display: flex; flex-direction: column; gap: 14px; max-width: 1100px; }
 .groups-intro, .groups-empty { margin: 0; color: var(--mail-text-muted); font-size: 13px; }
-.groups-row { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--mail-border); border-radius: 12px; background: var(--mail-surface); }
+.groups-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; }
+.groups-top .groups-intro { flex: 1 1 240px; }
+.groups-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 14px; }
+.groups-row { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 14px; border: 1px solid var(--mail-border); border-radius: 12px; background: var(--mail-surface); }
+.groups-row-none { border-style: dashed; background: transparent; }
+.groups-row[data-drop-target] { border-color: var(--group-color, var(--mail-accent)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--group-color, var(--mail-accent)) 40%, transparent); }
 .groups-row-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.groups-icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 12px; border: 1px solid transparent; font-size: 22px; line-height: 1; color: var(--mail-text-muted); }
-.groups-icon:hover, .groups-icon[aria-expanded="true"] { border-color: var(--mail-accent); }
+.groups-icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 12px; border: 1px solid transparent; font-size: 22px; line-height: 1; color: var(--mail-text-muted); background: color-mix(in srgb, var(--group-color, var(--mail-text-muted)) 22%, transparent); }
+button.groups-icon:hover, .groups-icon[aria-expanded="true"] { border-color: var(--mail-accent); }
 .groups-title { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px; }
+.groups-title h4 { font-size: 15px; font-weight: 600; color: var(--mail-text); overflow-wrap: anywhere; }
 .groups-name { min-width: 0; }
-.groups-name-input { width: 100%; padding: 4px 6px; margin: 0 -6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--mail-text); font-size: 15px; font-weight: 600; text-overflow: ellipsis; }
-.groups-name-input:hover { border-color: var(--mail-border); }
-.groups-name-input:focus { border-color: var(--mail-accent); background: var(--mail-bg); outline: none; }
+.groups-name-input { width: 100%; padding: 8px 10px; border: 1px solid var(--mail-border); border-radius: 8px; background: var(--mail-bg); color: var(--mail-text); font-size: 15px; font-weight: 600; text-overflow: ellipsis; }
+.groups-name-input:focus { border-color: var(--mail-accent); outline: none; }
 .groups-name-input[aria-invalid="true"] { border-color: var(--mail-danger); }
 .groups-name-error { margin: 2px 0 0; color: var(--mail-danger); font-size: 12px; }
 .groups-meta { color: var(--mail-text-muted); font-size: 12px; }
 .groups-colors { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
-.groups-members { display: flex; flex-wrap: wrap; gap: 6px; }
-.groups-member { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 10px 3px 4px; border: 1px solid var(--mail-border); border-radius: 999px; background: var(--mail-bg); color: var(--mail-text-muted); font-size: 13px; }
-.groups-member[aria-pressed="true"] { border-color: var(--mail-accent); background: var(--mail-accent-tint); color: var(--mail-accent-text); }
-.groups-member-avatar { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: white; font-size: 11px; font-weight: 700; }
+/* The palette takes the whole line: beside the colour well its columns shrank to nothing. */
+.groups-colors > .review-swatches { flex: 1 1 100%; }
+/* The colour well beside the hex field is the same control. */
+.groups-colors > .review-custom-tone { display: none; }
+.groups-edit { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 12px; border: 1px solid var(--mail-border); border-radius: 10px; background: var(--mail-bg); }
+.groups-edit > .groups-name, .groups-edit > .groups-colors { width: 100%; }
+.groups-members { display: flex; flex-direction: column; gap: 2px; margin: 0 -6px -6px; }
+.groups-member { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 5px 6px; border-radius: 9px; user-select: none; -webkit-user-select: none; }
+.groups-member.is-dragging { opacity: .4; }
+.groups-grip { display: grid; place-items: center; align-self: stretch; flex: none; width: 20px; color: var(--mail-text-muted); touch-action: none; }
+@media (pointer: fine) {
+  .groups-member { cursor: grab; }
+  .groups-member:hover { background: var(--mail-surface-hover); }
+  /* Quiet until the row is pointed at or reached by keyboard. */
+  .groups-member:not(:hover, :focus-within) :where(.groups-move) { opacity: 0; }
+}
+.groups-member-avatar { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; color: white; font-size: 13px; font-weight: 700; }
+.groups-member-copy { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.groups-member-copy > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.groups-member-name { color: var(--mail-text); font-size: 14px; font-weight: 500; }
+.groups-move { flex: none; min-height: 32px; padding: 4px 9px; border: 1px solid var(--mail-border); border-radius: 8px; background: var(--mail-bg); color: var(--mail-text-muted); font-size: 13px; cursor: pointer; }
+.groups-move:hover { color: var(--mail-text); border-color: var(--mail-accent); }
+.groups-none { padding: 10px 6px; color: var(--mail-text-muted); font-size: 13px; }
+.groups-drop { display: grid; place-items: center; min-height: 44px; border: 1px dashed var(--group-color, var(--mail-accent)); border-radius: 9px; color: var(--mail-text); font-size: 13px; }
+.groups-drag-preview { position: fixed; z-index: 100; display: flex; align-items: center; gap: 10px; max-width: 300px; padding: 8px 12px; border: 1px solid var(--mail-border-strong); border-radius: 10px; background: var(--mail-surface-hover); pointer-events: none; }
 .groups-picker { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--mail-border); border-radius: 10px; background: var(--mail-bg); }
 .groups-picker-bar { display: flex; align-items: center; gap: 8px; }
 .groups-picker-bar input { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid var(--mail-border); border-radius: 8px; background: var(--mail-surface); color: var(--mail-text); font-size: 13px; }
@@ -25,4 +51,3 @@
 .groups-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 4px; }
 .groups-picker-grid button { display: grid; place-items: center; min-height: 40px; border-radius: 8px; font-size: 22px; line-height: 1; }
 .groups-picker-grid button:hover { background: var(--mail-surface-hover); }
-.groups-new { display: flex; }

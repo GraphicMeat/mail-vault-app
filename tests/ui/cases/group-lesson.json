@@ -1,0 +1,48 @@
+{
+  "title": "The account groups lesson moves an account in its own sample",
+  "covers": {
+    "src/components/tips/GroupsSample.jsx": "7-1927a902465af0d198ae"
+  },
+  "desktop": {
+    "route": "settings=help",
+    "steps": [
+      {
+        "selector": "[data-testid=lesson-row] >> nth=21",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=lesson-groups] .groups-row:first-child .groups-member:first-child .groups-move",
+        "action": "click"
+      },
+      {
+        "selector": "[role=option][data-key=none]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=lesson-groups] .groups-row-none .groups-member .groups-move",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=help",
+    "steps": [
+      {
+        "selector": "[data-testid=lesson-row] >> nth=21",
+        "action": "click"
+      },
+      {
+        "selector": "[data-testid=lesson-groups] .groups-row:first-child .groups-member:first-child .groups-move",
+        "action": "click"
+      },
+      {
+        "selector": "[role=option][data-key=none]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=lesson-groups] .groups-row-none .groups-member .groups-move",
+      "state": "visible"
+    }
+  }
+}

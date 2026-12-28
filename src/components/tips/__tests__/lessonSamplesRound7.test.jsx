@@ -167,7 +167,15 @@ describe('lesson 22: account groups in a sample sidebar, kept for real on reques
     fireEvent.change(input, { target: { value: name } });
     fireEvent.keyDown(input, { key: 'Enter' });
   };
-  const member = (account) => present([...groups().querySelectorAll('.groups-member')].find((b) => b.textContent.includes(account)), account);
+  const edit = (name) => {
+    const button = within(groups()).getByRole('button', { name: `${t('settings.groups.editGroup')}: ${name}` });
+    if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);
+  };
+  const moveTo = (account, group) => {
+    const row = present([...groups().querySelectorAll('.groups-member')].find((b) => b.textContent.includes(account)), account);
+    const select = row.querySelector('select');
+    fireEvent.change(select, { target: { value: [...select.options].find((o) => o.textContent.includes(group)).value } });
+  };
 
   it('draws the person\'s own accounts as the sidebar does', () => {
     openTip(22);
@@ -187,7 +195,7 @@ describe('lesson 22: account groups in a sample sidebar, kept for real on reques
     openTip(22);
     newGroup('Family');
     expect(sidebar().querySelector('.sidebar-group-row')).toBeNull();
-    fireEvent.click(member('Ann Lee'));
+    moveTo('Ann Lee', 'Family');
     expect(present(sidebar().querySelector('.sidebar-group-row'), 'group row').textContent).toContain('Family');
     const family = present(sidebar().querySelector('[role="group"][aria-label="Family"]'), 'Family group');
     expect(family.textContent).toContain('Ann Lee');
@@ -198,7 +206,7 @@ describe('lesson 22: account groups in a sample sidebar, kept for real on reques
   it('the group-row style picked below changes the sample\'s group rows', () => {
     openTip(22);
     newGroup('Family');
-    fireEvent.click(member('Work Desk'));
+    moveTo('Work Desk', 'Family');
     fireEvent.click(present(document.querySelector('[data-testid="tip-option"][data-setting="sidebarGroupStyle"][data-value="bubble"]'), 'bubble option'));
     expect(sidebar().querySelector('.sidebar-group-row').getAttribute('data-group-style')).toBe('bubble');
   });
@@ -206,7 +214,8 @@ describe('lesson 22: account groups in a sample sidebar, kept for real on reques
   it('Keep these groups writes them, their accounts and colours to the real settings', () => {
     openTip(22);
     newGroup('Family');
-    fireEvent.click(member('Ann Lee'));
+    moveTo('Ann Lee', 'Family');
+    edit('Family');
     fireEvent.click(within(groups()).getByRole('button', { name: `${t('settings.accounts.groupColor')}: #14b8a6` }));
     fireEvent.click(sample('lesson-groups-keep'));
     expect(S().accountGroupList).toContain('Family');
@@ -221,7 +230,7 @@ describe('lesson 22: account groups in a sample sidebar, kept for real on reques
     openTip(22);
     act(() => { S().createAccountGroup('Travel'); });
     newGroup('Family');
-    fireEvent.click(member('Ann Lee'));
+    moveTo('Ann Lee', 'Family');
     fireEvent.click(sample('lesson-groups-keep'));
     expect(S().accountGroupList).toEqual(expect.arrayContaining(['Travel', 'Family']));
   });
@@ -233,7 +242,7 @@ describe('lesson 22: account groups in a sample sidebar, kept for real on reques
       useSettingsStore.setState({ accountGroups: { 'acct-3': 'Home' }, accountGroupList: ['Home'] });
     });
     newGroup('Family');
-    fireEvent.click(member('Ann Lee'));
+    moveTo('Ann Lee', 'Family');
     fireEvent.click(sample('lesson-groups-keep'));
     expect(S().accountGroups).toEqual({ 'acct-1': 'Family', 'acct-3': 'Home' });
   });
@@ -241,7 +250,9 @@ describe('lesson 22: account groups in a sample sidebar, kept for real on reques
   it('deleting a group and giving its name to another keeps one group of that name, with the other\'s colour', () => {
     useSettingsStore.setState({ accountGroups: { 'acct-1': 'Home', 'acct-2': 'Work' }, accountGroupList: ['Home', 'Work'], accountGroupColors: { work: '#14b8a6' } });
     openTip(22);
+    edit('Home');
     fireEvent.click(within(groups()).getByRole('button', { name: `${t('settings.groups.deleteGroup')} Home` }));
+    edit('Work');
     const name = within(groups()).getByRole('textbox', { name: `${t('settings.groups.name')}: Work` });
     fireEvent.change(name, { target: { value: 'Home' } });
     fireEvent.keyDown(name, { key: 'Enter' });
@@ -272,6 +283,7 @@ describe('lesson 22: account groups in a sample sidebar, kept for real on reques
   // Keep writes renames that free and take each other's names: a chain (B to C, then A to B) and a
   // swap (A to Z, B to A, Z to B), each group keeping its own accounts, colour and icon.
   const renameTo = (from, to) => {
+    edit(from);
     const name = within(groups()).getByRole('textbox', { name: `${t('settings.groups.name')}: ${from}` });
     fireEvent.change(name, { target: { value: to } });
     fireEvent.keyDown(name, { key: 'Enter' });
@@ -325,7 +337,7 @@ describe('lesson 22: account groups in a sample sidebar, kept for real on reques
   it('Reset sample puts the person\'s own groups back in the sample', () => {
     openTip(22);
     newGroup('Family');
-    fireEvent.click(member('Ann Lee'));
+    moveTo('Ann Lee', 'Family');
     fireEvent.click(sample('lesson-groups-reset'));
     expect(sidebar().querySelector('.sidebar-group-row')).toBeNull();
   });

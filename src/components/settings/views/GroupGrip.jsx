@@ -1,15 +1,29 @@
-// Ordering account groups by a grip on each group's name: Settings > Accounts (AccountsView.jsx)
+// The pointer drag of Settings > Accounts > Groups (GroupsView.jsx: an account onto a group) and of
+// ordering account groups by a grip on each group's name: Settings > Accounts (AccountsView.jsx)
 // and Customize Sidebar (sidebar/SidebarCustomize.jsx). A pointer or a finger drags it (the grip
 // takes no scroll), its arrow keys move it one place.
 import React, { useEffect, useRef, useState } from 'react';
 import { GripVertical } from 'lucide-react';
 
+// The group a dragged group is dropped before: the first whose middle is under the pointer.
+const groupBefore = ({ y, list }) => [...list.querySelectorAll('[data-group-name]')].find(section => {
+  const rect = section.getBoundingClientRect();
+  return y < rect.top + rect.height / 2;
+})?.dataset.groupName ?? null;
+
+const scrollerOf = node => {
+  while (node && !(node.scrollHeight > node.clientHeight && /auto|scroll/.test(getComputedStyle(node).overflowY))) node = node.parentElement;
+  return node;
+};
+
 /**
  * Dragging a group by its grip: the pointer picks the named group it is dropped before (null:
  * last), measured from each `[data-group-name]` in the grip's `[data-group-list]`. Ungrouped
  * accounts never move, so they are no target. `onDrop(name, beforeName)` runs on release.
+ * `targetOf({ x, y, list })` picks another kind of target instead; undefined is no target. Near the
+ * edge of what scrolls the list, the list scrolls.
  */
-export function useGroupDrag(onDrop) {
+export function useGroupDrag(onDrop, targetOf = groupBefore) {
   const pointerRef = useRef(null);
   const [drag, setDrag] = useState(null);
   const cancel = () => {
@@ -31,6 +45,31 @@ export function useGroupDrag(onDrop) {
       window.removeEventListener('blur', cancel);
     };
   }, []);
+  // Held near the top or bottom edge, the list keeps scrolling under a still pointer.
+  useEffect(() => {
+    const scroller = drag && scrollerOf(pointerRef.current?.list);
+    if (!scroller) return undefined;
+    let frame;
+    const scroll = () => {
+      const pointer = pointerRef.current;
+      if (!pointer) return;
+      const rect = scroller.getBoundingClientRect();
+      const delta = pointer.y < rect.top + 32 ? -8 : pointer.y > rect.bottom - 32 ? 8 : 0;
+      const before = scroller.scrollTop;
+      if (delta) scroller.scrollTop += delta;
+      if (scroller.scrollTop !== before) track(pointer);
+      frame = requestAnimationFrame(scroll);
+    };
+    frame = requestAnimationFrame(scroll);
+    return () => cancelAnimationFrame(frame);
+  }, [drag?.name]);
+  const track = pointer => {
+    const box = pointer.list.getBoundingClientRect();
+    pointer.beforeName = targetOf(pointer);
+    pointer.overList = pointer.beforeName !== undefined
+      && pointer.x >= box.left && pointer.x <= box.right && pointer.y >= box.top && pointer.y <= box.bottom;
+    setDrag({ name: pointer.name, x: pointer.x, y: pointer.y, overList: pointer.overList, beforeName: pointer.beforeName });
+  };
   const start = (event, name) => {
     if (event.button !== 0 || event.isPrimary === false || pointerRef.current) return;
     event.preventDefault();
@@ -48,13 +87,7 @@ export function useGroupDrag(onDrop) {
     pointer.y = event.clientY;
     pointer.active ||= Math.hypot(pointer.x - pointer.startX, pointer.y - pointer.startY) >= 5;
     if (!pointer.active || !pointer.list) return;
-    const box = pointer.list.getBoundingClientRect();
-    pointer.overList = pointer.x >= box.left && pointer.x <= box.right && pointer.y >= box.top && pointer.y <= box.bottom;
-    pointer.beforeName = [...pointer.list.querySelectorAll('[data-group-name]')].find(section => {
-      const rect = section.getBoundingClientRect();
-      return pointer.y < rect.top + rect.height / 2;
-    })?.dataset.groupName ?? null;
-    setDrag({ name: pointer.name, x: pointer.x, y: pointer.y, overList: pointer.overList, beforeName: pointer.beforeName });
+    track(pointer);
   };
   const finish = event => {
     const pointer = pointerRef.current;

@@ -25,18 +25,20 @@ beforeEach(() => {
 afterEach(() => { cleanup(); usePrivacyStore.setState({ enabled: false }); vi.restoreAllMocks(); });
 
 const s = () => useSettingsStore.getState();
+const edit = name => fireEvent.click(screen.getByRole('button', { name: `Edit group: ${name}` }));
 const field = name => screen.getByRole('textbox', { name: `Group name: ${name}` });
 
 describe('GroupsSettings (desktop)', () => {
   it('lists members and empty registered groups, with unread', () => {
     render(<GroupsSettings accounts={accounts} />);
-    expect(field('Job').value).toBe('Job');
-    expect(field('Study').value).toBe('Study');
+    expect(within(screen.getByRole('group', { name: 'Job' })).getByText('alice@example.test')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Study' })).toBeTruthy();
     expect(screen.getByText('1 account · 3 unread')).toBeTruthy();
     expect(screen.getByText('0 accounts · 0 unread')).toBeTruthy();
   });
   it('rename rewrites the store, a collision shows the error and changes nothing', () => {
     render(<GroupsSettings accounts={accounts} />);
+    edit('Study');
     fireEvent.change(field('Study'), { target: { value: 'job' } });
     fireEvent.keyDown(field('Study'), { key: 'Enter' });
     expect(screen.getByRole('alert').textContent).toBe('A group with this name exists');
@@ -50,12 +52,18 @@ describe('GroupsSettings (desktop)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Change icon: Study' }));
     fireEvent.click(screen.getByRole('button', { name: '🎓' }));
     expect(s().accountGroupIcons).toEqual({ study: '🎓' });
+    edit('Study');
     fireEvent.change(screen.getByRole('textbox', { name: 'Hex color: Study' }), { target: { value: '#e07a5f' } });
     expect(s().accountGroupColors).toEqual({ study: '#e07a5f' });
-    const study = within(screen.getByRole('group', { name: 'Study' }));
-    fireEvent.click(study.getByRole('button', { name: 'Bob' }));
+    const choose = label => {
+      const select = screen.getByRole('combobox', { name: 'Move to: bob@example.test' });
+      fireEvent.change(select, { target: { value: [...select.options].find(option => option.textContent.includes(label)).value } });
+    };
+    choose('Study');
     expect(s().accountGroups).toEqual({ a: 'Job', b: 'Study' });
-    fireEvent.click(study.getByRole('button', { name: 'Bob' }));
+    choose('Job');
+    expect(s().accountGroups).toEqual({ a: 'Job', b: 'Job' });
+    choose('Take out of group');
     expect(s().accountGroups).toEqual({ a: 'Job' });
   });
   it('+ New group creates an empty group that persists', () => {
@@ -65,10 +73,11 @@ describe('GroupsSettings (desktop)', () => {
     fireEvent.change(draft, { target: { value: 'Home' } });
     fireEvent.keyDown(draft, { key: 'Enter' });
     expect(s().accountGroupList).toEqual(['Job', 'Study', 'Home']);
-    expect(field('Home')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Home' })).toBeTruthy();
   });
   it('delete asks first, then unassigns its accounts', async () => {
     render(<GroupsSettings accounts={accounts} />);
+    edit('Job');
     fireEvent.click(screen.getByRole('button', { name: 'Delete group Job' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(s().accountGroups).toEqual({ a: 'Job' });
@@ -87,6 +96,7 @@ describe('GroupsSettings (desktop)', () => {
     useMailStore.setState({ accounts: [{ id: 'a', name: 'Owen Ashcombe', email: 'owen@own.example' }] });
     usePrivacyStore.setState({ enabled: true });
     render(<GroupsSettings accounts={useMailStore.getState().accounts} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Edit group/ }));
     expect(screen.getAllByRole('textbox').length).toBeGreaterThan(1);
     expectNoLeak(document.body);
     expect(document.body.textContent).not.toContain('🏡');
@@ -102,10 +112,10 @@ describe('Settings > Accounts sub-tabs', () => {
   it('Groups tab shows the page, the deep link opens it', () => {
     const { unmount } = render(<AccountSettings accounts={accounts} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Groups' }));
-    expect(field('Job')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Job' })).toBeTruthy();
     unmount();
     render(<AccountSettings accounts={accounts} initialSection="groups" />);
-    expect(field('Study')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Study' })).toBeTruthy();
   });
   it('Devices holds mobile setup and the move to another computer, the account list does not', () => {
     const onSetupPhone = vi.fn();

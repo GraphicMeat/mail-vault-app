@@ -1,0 +1,41 @@
+{
+  "title": "Move to takes an account out of its group, into Not in a group",
+  "covers": {
+    "src/components/settings/GroupsSettings.jsx": "2-ed084c0c5265423b2550",
+    "src/components/settings/views/GroupsView.jsx": "18-25f4611daab8c72c200c"
+  },
+  "desktop": {
+    "route": "settings=accounts&section=groups",
+    "steps": [
+      {
+        "selector": ".groups-row:first-child .groups-member:first-child .groups-move",
+        "action": "click"
+      },
+      {
+        "selector": "[role=option][data-key=none]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".groups-row-none .groups-member .groups-move",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=accounts&section=groups",
+    "steps": [
+      {
+        "selector": ".groups-row:first-child .groups-member:first-child .groups-move",
+        "action": "click"
+      },
+      {
+        "selector": "[role=option][data-key=none]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": ".groups-row-none .groups-member .groups-move",
+      "state": "visible"
+    }
+  }
+}
