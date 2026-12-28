@@ -165,6 +165,44 @@ async function checkNewFolderKeyboard(page) {
   await field.waitFor({ state: 'hidden' });
 }
 
+// Fewer folders match with each letter and the sidebar gets shorter: its field, and what it finds, stay
+// over the keyboard.
+async function checkFindFolderKeyboard(page, drawer) {
+  // Every shortcut shown, so the sidebar scrolls.
+  const hidden = await page.evaluate(async () => {
+    const { useSettingsStore: store } = await window.loadSettingsStore();
+    const before = store.getState().sidebarHidden;
+    store.setState({ sidebarHidden: {} });
+    return before;
+  });
+  await drawer.locator('.sidebar-find-folded').tap();
+  const field = drawer.locator('.sidebar-find-field input');
+  await field.tap();
+  await setKeyboard(page, 336);
+  const visible = page.viewportSize().height - 336;
+  for (const text of ['', 'a', 'arc', 'nothing like it']) {
+    await field.fill(text);
+    await page.waitForTimeout(100);
+    await pageShots(page, `phone-find-folder-${page.viewportSize().width}`).shot(text.split(' ')[0] || 'empty');
+    const box = await bounds(field);
+    assert.ok(box.y >= 0 && box.bottom <= visible, `Find folder under the keyboard with "${text}" ` + JSON.stringify(box));
+    assert.ok(await field.evaluate((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return document.elementFromPoint(x + width / 2, y + height / 2) === el;
+    }), `Find folder covered with "${text}"`);
+    // A phone on its side has room for the field alone.
+    if (text === 'nothing like it' || visible < 200) continue;
+    const found = await bounds(drawer.locator('.sidebar-folder-list .review-folder').first());
+    assert.ok(found.y >= box.bottom && found.bottom <= visible, `Folders found with "${text}" under the keyboard ` + JSON.stringify(found));
+  }
+  await field.fill('');
+  await field.blur();
+  await setKeyboard(page, 0);
+  await drawer.locator('.sidebar-find-row .sidebar-fold-toggle').tap();
+  await page.evaluate(async (before) =>
+    (await window.loadSettingsStore()).useSettingsStore.setState({ sidebarHidden: before }), hidden);
+}
+
 async function checkFocus(page, drawer) {
   const button = drawer.getByTestId('focus-button');
   await button.tap();
@@ -519,6 +557,7 @@ async function checkPhone(browser, url, width, height, layout) {
     const badge = drawer.getByTestId('view-count-v1');
     await badge.waitFor();
     if (!duo) await checkNewFolderKeyboard(page);
+    await checkFindFolderKeyboard(page, drawer);
     // The desktop footer assertion accepts a WebDriver-style script executor.
     await assertSidebarFooter({ execute: (script) => page.evaluate(script) }, 44);
     assert.equal(await drawer.locator('.sidebar-version').count(), 0);

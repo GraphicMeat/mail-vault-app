@@ -89,11 +89,14 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
       const rect = caret?.height ? caret
         : (line?.nodeType === Node.ELEMENT_NODE ? line : line?.parentElement ?? field).getBoundingClientRect();
       const box = scroller.getBoundingClientRect();
-      // The letter's formatting bar stays at the top of its box, over the text.
-      const bar = line && scroller.querySelector('[data-testid="editor-toolbar"]');
+      // What Find folder finds is under it, so it goes to the top.
+      const finds = field.closest('.sidebar-find-row');
+      // The letter's formatting bar stays at the top of its box, over the text; so does the drawer's
+      // header on a low screen.
+      const bar = finds ? scroller.querySelector('.sidebar-header') : line && scroller.querySelector('[data-testid="editor-toolbar"]');
       const top = Math.max(box.top, viewport.offsetTop) + (bar && getComputedStyle(bar).position === 'sticky' ? bar.offsetHeight : 0);
       const bottom = Math.min(box.bottom, viewport.offsetTop + viewport.height);
-      if (rect.top < top + 10 || rect.height > bottom - top) {
+      if (finds || rect.top < top + 10 || rect.height > bottom - top) {
         scroller.scrollTop += rect.top - top - 10;
       } else if (rect.bottom > bottom - 10) {
         scroller.scrollTop += rect.bottom - bottom + 10;
