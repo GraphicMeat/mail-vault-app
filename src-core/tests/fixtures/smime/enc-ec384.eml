@@ -1,0 +1,19 @@
+From: Ann <ann@x.test>
+To: bob@x.test
+Subject: enc-ec384
+Message-ID: <enc-ec384@x.test>
+MIME-Version: 1.0
+Content-Disposition: attachment; filename="smime.p7m"
+Content-Type: application/pkcs7-mime; name="smime.p7m"
+Content-Transfer-Encoding: base64
+
+MIIBngYLKoZIhvcNAQkQARegggGNMIIBiQIBADGB+KGB9QIBA6BxoW8wCQYHKoZI
+zj0CAQNiAATGwI2guDU5+WX4Xcajf0xUoZytGeZpJmBckxzgPqX5Oa1BDmLMiHXr
+/nwMQPTgSKSKR/J/tnR07Kca+0cGLIsncqddSuqT8uCwu3t2aGqjxR5YMp026d75
+UcNp4R2JPTkwFQYGK4EEAQsCMAsGCWCGSAFlAwQBLTBmMGQwODAgMR4wHAYDVQQD
+DBVURVNUIE9OTFkgTWFpbCBJc3N1ZXICFGo0048ERCB4yr+uF6rExduR/8JLBCj7
+Ll9Pt+AKev8Ds9m1fEYs2SnMhHnf+GKRo/3VOb/f3K/aYEHNQuGeMHcGCSqGSIb3
+DQEHATAeBglghkgBZQMEAS4wEQQMTDc7egvXmmH+opD6AgEQgEpQy0UgSL7/ZURL
+fgHDSW+bO6aBdGWsVvXIhQWA8s6b63DD90Pgds+VFSTTtDlmRvNX1JHo3KsxlyuW
+ysBkW2v4rEsVU9YMi+buugQQB+FTWpLbF3ztf7EQo0YQBg==
+

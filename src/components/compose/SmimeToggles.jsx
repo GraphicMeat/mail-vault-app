@@ -17,7 +17,7 @@ export function useSmime({ initialData, replyTo, from, to, cc, bcc, invalidate }
   const [smime, setSmime] = useSendState(() => initialData?._smime
     || { sign: false, encrypt: replyTo?.smime?.encrypted === 'decrypted' }, invalidate);
   const [offer, setOffer] = useState(null);
-  const recipients = smime.encrypt ? splitRecipients([to, cc].filter(Boolean).join(',')).join(',') : '';
+  const recipients = smime.encrypt ? splitRecipients([to, cc, bcc].filter(Boolean).join(',')).join(',') : '';
   useEffect(() => {
     let live = true;
     // Typing an address asks once it rests.
@@ -31,7 +31,6 @@ export function useSmime({ initialData, replyTo, from, to, cc, bcc, invalidate }
 
   let problem = null;
   if (offer && ((smime.sign && !offer.canSign) || (smime.encrypt && !offer.canEncrypt))) problem = t('errors.smimeNoIdentity');
-  else if (smime.encrypt && bcc?.trim()) problem = t('errors.smimeBcc');
   else if (smime.encrypt && offer?.missing?.length) problem = t('errors.smimeNoCert', { who: offer.missing.join(', ') });
   return { smime, setSmime, smimeProblem: problem, smimeOffered: !!(offer?.canSign || offer?.canEncrypt || smime.sign || smime.encrypt) };
 }

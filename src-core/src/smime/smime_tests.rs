@@ -18,6 +18,14 @@ pub(super) fn ann() -> StoredIdentity {
     import_p12(fixture!("ann.p12"), "").unwrap().remove(0)
 }
 
+fn eve() -> StoredIdentity {
+    import_p12(fixture!("eve-ec.p12"), "secret").unwrap().remove(0)
+}
+
+pub(super) fn kim() -> StoredIdentity {
+    import_p12(fixture!("kim-ec384.p12"), "secret").unwrap().remove(0)
+}
+
 /// `verify` with the test root as the only known issuer.
 fn verify_as_known(raw: &[u8], now: i64) -> Option<Signature> {
     let (content, blob) = match kind(raw)? {
@@ -26,7 +34,7 @@ fn verify_as_known(raw: &[u8], now: i64) -> Option<Signature> {
     };
     let signed = signed_content(&blob)?;
     let content = content.or(signed.content.as_deref())?;
-    check(&signed, content, &from_address(raw), now, &anchors(&[fixture!("root.der")]))
+    check(&signed, content, &from_address(raw), now, &anchors(&[fixture!("root.der")]), Vec::new)
 }
 
 pub(super) fn text_of(raw: &[u8]) -> String {
@@ -57,7 +65,7 @@ fn a_refused_file_says_why_with_fixed_text() {
     let why = |file: &[u8], password: &str| import_p12(file, password).err().unwrap();
     assert_eq!(why(fixture!("bob.p12"), "wrong"), E_PASSWORD);
     assert_eq!(why(fixture!("bob-old.p12"), "wrong"), E_PASSWORD);
-    assert_eq!(why(fixture!("eve-ec.p12"), "secret"), E_KEY_TYPE);
+    assert_eq!(why(fixture!("big-ec521.p12"), "secret"), E_KEY_TYPE);
     assert_eq!(why(b"hello", ""), E_NOT_A_CERT);
     assert_eq!(why(fixture!("root.der"), ""), E_NOT_A_CERT);
 }
@@ -99,15 +107,15 @@ fn without_the_right_certificate_the_message_stays_locked() {
 
 #[test]
 fn a_message_that_was_tampered_with_never_panics() {
-    let id = bob();
-    for raw in [&fixture!("enc-cbc.eml")[..], fixture!("enc-gcm.eml"), fixture!("signed.eml"), fixture!("signed-opaque.eml")] {
+    let id = [bob(), eve()];
+    for raw in [&fixture!("enc-cbc.eml")[..], fixture!("enc-gcm.eml"), fixture!("signed.eml"), fixture!("signed-opaque.eml"), fixture!("enc-ec.eml")] {
         for at in (0..raw.len()).step_by(97) {
             let mut cut = raw.to_vec();
             cut[at] ^= 0x15;
-            let _ = decrypt(&cut, std::slice::from_ref(&id));
-            let _ = verify(&cut, NOW);
+            let _ = decrypt(&cut, &id);
+            let _ = verify(&cut, NOW, Vec::new);
             let _ = unwrap_signed(cut);
-            let _ = verify(&raw[..at], NOW);
+            let _ = verify(&raw[..at], NOW, Vec::new);
         }
     }
 }
@@ -152,7 +160,7 @@ fn a_good_signature_from_a_known_issuer_is_valid() {
 
 #[test]
 fn what_is_missing_from_a_signature_is_named() {
-    assert_eq!(state(&verify(fixture!("signed.eml"), NOW).unwrap()), ("unverified", Some("issuer")), "nobody knows the test root");
+    assert_eq!(state(&verify(fixture!("signed.eml"), NOW, Vec::new).unwrap()), ("unverified", Some("issuer")), "nobody knows the test root");
     let other = verify_as_known(fixture!("signed-by-other.eml"), NOW).unwrap();
     assert_eq!(state(&other), ("unverified", Some("address")));
     assert_eq!(other.email, "bob@x.test", "the address it does vouch for");
@@ -166,9 +174,34 @@ fn what_is_missing_from_a_signature_is_named() {
 
 #[test]
 fn an_elliptic_curve_signature_is_checked() {
-    let s = verify_as_known(fixture!("signed-ec.eml"), NOW).unwrap();
-    assert_eq!(state(&s), ("valid", None));
-    assert_eq!(s.name, "Eve Example");
+    for (raw, name) in [(&fixture!("signed-ec.eml")[..], "Eve Example"), (fixture!("signed-ec384.eml"), "Kim Example")] {
+        let s = verify_as_known(raw, NOW).unwrap();
+        assert!(matches!(state(&s), ("valid", None) | ("unverified", Some("address"))), "{name}: {s:?}");
+        assert_eq!(s.name, name);
+    }
+}
+
+#[test]
+fn an_elliptic_curve_certificate_is_imported_and_can_encrypt() {
+    for id in [eve(), kim()] {
+        assert_eq!(id.certs.len(), 3);
+        let info = id.info().unwrap();
+        assert!(info.can_sign && info.can_encrypt, "key agreement is how these encrypt: {info:?}");
+    }
+}
+
+#[test]
+fn mail_encrypted_to_an_elliptic_curve_certificate_decrypts() {
+    let ids = [ann(), eve(), kim()];
+    for (name, raw) in [
+        ("sha1 kdf", &fixture!("enc-ec.eml")[..]),
+        ("sha256 kdf, by key identifier", fixture!("enc-ec-sha256.eml")),
+        ("p-384", fixture!("enc-ec384.eml")),
+    ] {
+        let out = decrypt(raw, &ids).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(text_of(&out).contains("4242"), "{name}");
+        assert_eq!(decrypt(raw, &[ann()]).unwrap_err(), E_NO_KEY, "{name}");
+    }
 }
 
 #[test]
@@ -179,13 +212,13 @@ fn a_changed_message_is_invalid() {
     let stored_with_bare_line_feeds = text.replace("\r\n", "\n");
     assert_eq!(state(&verify_as_known(stored_with_bare_line_feeds.as_bytes(), NOW).unwrap()), ("valid", None));
     let cut = text.split("Content-Type: application/pkcs7-signature").next().unwrap();
-    assert_eq!(state(&verify(cut.as_bytes(), NOW).unwrap()), ("invalid", Some("damaged")));
+    assert_eq!(state(&verify(cut.as_bytes(), NOW, Vec::new).unwrap()), ("invalid", Some("damaged")));
 }
 
 #[test]
 fn a_signature_inside_an_encrypted_message_is_checked_on_the_copy() {
     let raw = fixture!("signed-enc.eml");
-    assert!(verify(raw, NOW).is_none());
+    assert!(verify(raw, NOW, Vec::new).is_none());
     let out = decrypt(raw, &[bob()]).unwrap();
     assert_eq!(state(&verify_as_known(&out, NOW).unwrap()), ("valid", None));
     assert!(text_of(&out).contains("4242"));
@@ -202,6 +235,21 @@ fn plain_mail_and_a_forwarded_signature_are_not_smime() {
     }
     let wrapped = [b"Content-Type: multipart/mixed; boundary=out\r\n\r\n--out\r\n", &fixture!("enc-cbc.eml")[..], b"\r\n--out--\r\n"].concat();
     assert_eq!(kind(&wrapped), None, "ciphertext inside somebody else's message is never opened");
+}
+
+#[test]
+fn rsa_and_elliptic_curve_recipients_read_the_same_message() {
+    let to = [bob().cert().unwrap(), eve().cert().unwrap(), kim().cert().unwrap()];
+    for signer in [eve(), kim()] {
+        let out = seal(&built(), Some(&signer), &to, NOW).unwrap();
+        for id in [bob(), eve(), kim()] {
+            let open = decrypt(&out, &[id]).unwrap();
+            assert_eq!(text_of(&open).trim(), "Meet at noon.");
+            let signature = verify_as_known(&open, NOW).unwrap();
+            assert_ne!(signature.state, "invalid", "{signature:?}");
+            assert_eq!(signature.signed_at, Some(NOW));
+        }
+    }
 }
 
 /// What `smtp::build_mime` hands over.

@@ -337,6 +337,7 @@ fn send_raw_sends_as_the_frozen_from_with_the_envelope_bcc() {
         to: "bob@example.test".into(),
         cc: String::new(),
         bcc: "carol@example.test".into(),
+        ..Default::default()
     };
 
     let result = rt().block_on(smtp::send_raw(&cfg, &envelope, frozen)).expect("sent");

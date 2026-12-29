@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { smimeImportContact, smimeImportIdentity, smimeList, smimeRemoveContact, smimeRemoveIdentity } from '../../services/smime';
+import { smimeDistrustIssuer, smimeImportContact, smimeImportIdentity, smimeList, smimeRemoveContact, smimeRemoveIdentity } from '../../services/smime';
 import { tErr, useT } from '../../i18n/index.js';
 import { smimeError } from '../../utils/smimeErrors.js';
 import { SmimeView } from './views/SmimeView';
@@ -18,7 +18,7 @@ async function readFile(file) {
  */
 export function SmimeSettings() {
   const t = useT();
-  const [certs, setCerts] = useState({ identities: [], contacts: [] });
+  const [certs, setCerts] = useState({ identities: [], contacts: [], issuers: [] });
   const [picked, setPicked] = useState(null);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -31,7 +31,7 @@ export function SmimeSettings() {
     setError(null);
     try {
       const reply = await call();
-      setCerts({ identities: reply?.identities || [], contacts: reply?.contacts || [] });
+      setCerts({ identities: reply?.identities || [], contacts: reply?.contacts || [], issuers: reply?.issuers || [] });
       return true;
     } catch (e) {
       console.error('[smime] certificate call failed:', e);
@@ -60,6 +60,7 @@ export function SmimeSettings() {
     <SmimeView {...certs} pickedName={picked?.name} password={password} onPassword={setPassword} busy={busy} error={error}
       onChoose={() => ownRef.current?.click()} onImport={importOwn} onRemove={fp => run(() => smimeRemoveIdentity(fp))}
       onAddContact={() => contactRef.current?.click()} onRemoveContact={fp => run(() => smimeRemoveContact(fp))}
+      onDistrust={issuer => run(() => smimeDistrustIssuer(issuer.fingerprint, issuer.domain))}
       fileInputs={<>
         <input ref={ownRef} type="file" accept=".p12,.pfx" className="hidden" data-testid="smime-file-input"
           onChange={e => choose(e, setPicked)} />

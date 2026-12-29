@@ -2292,9 +2292,9 @@ export function createDemoBackend({ spam = false, interactiveLessons = false, in
       case 'fetch_remote_asset': return unsupported(command);
       case 'pgp.list_keys': return { keys: [] };
       case 'pgp.import_key': case 'pgp.remove_key': return unsupported(command);
-      case 'smime.list': return { identities: [], contacts: [] };
+      case 'smime.list': return { identities: [], contacts: [], issuers: [] };
       case 'smime.check': return { canSign: false, canEncrypt: false, missing: args.to || [] };
-      case 'smime.import_identity': case 'smime.remove_identity': case 'smime.import_contact': case 'smime.remove_contact': return unsupported(command);
+      case 'smime.import_identity': case 'smime.remove_identity': case 'smime.import_contact': case 'smime.remove_contact': case 'smime.trust_issuer': case 'smime.distrust_issuer': return unsupported(command);
       case 'open_file': case 'open_email_window': return unsupported(command);
       case 'oauth2_google_clients': return { mailvault: false, default: 'thunderbird' };
       case 'oauth2_microsoft_personal': return { personal: false };

@@ -10,18 +10,19 @@
 //! `.decrypted/<uid>.eml` copy, `readable`). The copy still holds an inner signature, so it can be
 //! checked again on every read, with no key.
 //!
-//! shortcut: RSA certificates only (what mail CAs issue). An elliptic curve certificate can sign
-//! mail we check, but cannot be imported or encrypted to; add ECDH key agreement when a user has
-//! one. Revocation is not asked for: that would tell the CA which mail is read, and when.
+//! Certificates hold an RSA or an elliptic curve key ([`ec`]). Revocation is not asked for: that
+//! would tell the CA which mail is read, and when.
 
 pub mod asn1;
 pub mod contacts;
+mod ec;
+pub mod issuers;
 
 use asn1::{read, read_all, tlv, to_der, Node, INTEGER, OCTETS, OID, SEQUENCE, SET};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
-use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey};
-use rsa::{Oaep, Pkcs1v15Encrypt, Pkcs1v15Sign, PrivateKey, PublicKey};
+use ec::{Private, Public};
+use rsa::{Oaep, Pkcs1v15Encrypt, PrivateKey};
 use serde::{Deserialize, Serialize};
 use sha2_11::{Digest, Sha256, Sha384, Sha512};
 use x509_parser::prelude::{FromDer, GeneralName, ParsedExtension, X509Certificate};
@@ -33,7 +34,7 @@ pub const SIGNATURE_MIME: &str = "application/pkcs7-signature";
 pub const E_NOT_A_CERT: &str = "E_SMIME_NOT_A_CERT: Not a certificate file";
 pub const E_PASSWORD: &str = "E_SMIME_PASSWORD: The password does not open this file";
 pub const E_NO_PRIVATE_KEY: &str = "E_SMIME_NO_PRIVATE_KEY: The file holds no private key with its certificate";
-pub const E_KEY_TYPE: &str = "E_SMIME_KEY_TYPE: Only RSA certificates are supported";
+pub const E_KEY_TYPE: &str = "E_SMIME_KEY_TYPE: Only RSA, P-256 and P-384 certificates are supported";
 pub const E_NO_EMAIL: &str = "E_SMIME_NO_EMAIL: The certificate names no email address";
 pub const E_DAMAGED: &str = "E_SMIME_DAMAGED: The S/MIME message is damaged";
 pub const E_CIPHER: &str = "E_SMIME_CIPHER: The message uses a cipher that is not supported";
@@ -154,7 +155,8 @@ pub fn cert_info(der: &[u8]) -> Result<CertInfo, String> {
     for ext in cert.extensions() {
         if let ParsedExtension::KeyUsage(ku) = ext.parsed_extension() {
             can_sign = ku.digital_signature() || ku.non_repudiation();
-            can_encrypt = ku.key_encipherment() || ku.data_encipherment();
+            let agrees = cert.public_key().algorithm.algorithm.as_bytes() == ec::OID_EC_KEY && ku.key_agreement();
+            can_encrypt = agrees || ku.key_encipherment() || ku.data_encipherment();
         }
     }
     let name = name_of(cert.subject());
@@ -170,9 +172,9 @@ pub fn cert_info(der: &[u8]) -> Result<CertInfo, String> {
     })
 }
 
-fn public_key(cert: &[u8]) -> Result<PublicKey, String> {
+fn public_key(cert: &[u8]) -> Result<Public, String> {
     let (_, cert) = X509Certificate::from_der(cert).map_err(|e| failed(E_NOT_A_CERT, e))?;
-    PublicKey::from_public_key_der(cert.public_key().raw).map_err(|e| failed(E_KEY_TYPE, e))
+    Public::from_der(cert.public_key().raw)
 }
 
 impl StoredIdentity {
@@ -189,9 +191,9 @@ impl StoredIdentity {
         cert_info(&self.cert()?)
     }
 
-    fn private(&self) -> Result<PrivateKey, String> {
+    fn private(&self) -> Result<Private, String> {
         let der = B64.decode(&self.key).map_err(|e| failed(E_NO_PRIVATE_KEY, e))?;
-        PrivateKey::from_pkcs8_der(&der).map_err(|e| failed(E_KEY_TYPE, e))
+        Private::from_der(&der)
     }
 }
 
@@ -217,11 +219,11 @@ pub fn import_p12(file: &[u8], password: &str) -> Result<Vec<StoredIdentity>, St
     let mut refused = E_NO_PRIVATE_KEY;
     for bag in &archive.keys {
         let der = bag.key.as_der();
-        let Ok(key) = PrivateKey::from_pkcs8_der(der) else {
+        let Ok(key) = Private::from_der(der) else {
             refused = E_KEY_TYPE;
             continue;
         };
-        let public = PublicKey::from(&key);
+        let public = key.public();
         let Some(own) = certs.iter().find(|c| public_key(c).is_ok_and(|p| p == public)) else { continue };
         if cert_info(own)?.emails.is_empty() {
             refused = E_NO_EMAIL;
@@ -396,17 +398,17 @@ fn open(der: &[u8], ids: &[StoredIdentity]) -> Result<(Vec<u8>, String), String>
 
     for id in ids {
         let Ok(cert) = id.cert() else { continue };
-        for recipient in recipients.iter().filter(|r| r.tag == SEQUENCE) {
-            let Some(fields) = recipient.children() else { continue };
-            let [_, rid, alg, wrapped, ..] = fields.as_slice() else { continue };
-            if !names(rid, &cert) {
-                continue;
-            }
-            let key = id.private().and_then(|k| unwrap_key(&k, alg, wrapped.body));
+        let Ok(private) = id.private() else { continue };
+        for recipient in &recipients {
+            let key = match &private {
+                Private::Rsa(k) if recipient.tag == SEQUENCE => transported_key(k, recipient, &cert),
+                Private::P256(_) | Private::P384(_) if recipient.tag == 0xa1 => private.open(recipient, |rid| names(rid, &cert)),
+                _ => None,
+            };
             let key = match key {
-                Ok(key) => key,
-                Err(e) if e == E_CIPHER => return Err(e),
-                Err(_) => continue,
+                Some(Ok(key)) => key,
+                Some(Err(e)) if e == E_CIPHER => return Err(e),
+                _ => continue,
             };
             let plain = decipher(&cipher, &key, &ciphertext, &aad, mac)?;
             return Ok((plain, cert_info(&cert)?.fingerprint));
@@ -426,6 +428,13 @@ fn names(id: &Node, cert: &[u8]) -> bool {
     let ski = if id.tag == 0xa0 { read(id.body).map(|(n, _)| n.body.to_vec()).unwrap_or_default() } else { ski };
     let found = cert.extensions().iter().any(|e| matches!(e.parsed_extension(), ParsedExtension::SubjectKeyIdentifier(k) if k.0 == ski));
     found
+}
+
+/// The content key a KeyTransRecipientInfo holds for `cert`. `None`: it is not for that one.
+fn transported_key(key: &PrivateKey, info: &Node, cert: &[u8]) -> Option<Result<Vec<u8>, String>> {
+    let fields = info.children()?;
+    let [_, rid, alg, wrapped, ..] = fields.as_slice() else { return None };
+    names(rid, cert).then(|| unwrap_key(key, alg, wrapped.body))
 }
 
 /// The key the content is encrypted with.
@@ -529,6 +538,9 @@ pub struct Signature {
     pub issuer: String,
     /// When the signer says it was signed, Unix seconds.
     pub signed_at: Option<i64>,
+    /// With reason `issuer`: whom the user can trust to make it `valid`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trust: Option<issuers::Offer>,
     /// The signer's certificate (DER) when `valid`, so mail can be encrypted to them.
     #[serde(skip)]
     pub cert: Option<Vec<u8>>,
@@ -604,9 +616,10 @@ fn crlf(data: &[u8]) -> Vec<u8> {
 }
 
 /// The signature of `raw` (a message as it arrived, or its decrypted copy), checked. `None` when
-/// it is not signed. `now`: Unix seconds.
-pub fn verify(raw: &[u8], now: i64) -> Option<Signature> {
-    let result = |state, reason| Signature { state, reason, name: String::new(), email: String::new(), issuer: String::new(), signed_at: None, cert: None };
+/// it is not signed. `now`: Unix seconds. `trusted`: the issuers the user trusts, asked for only
+/// when the built-in ones do not do.
+pub fn verify(raw: &[u8], now: i64, trusted: impl FnOnce() -> Vec<issuers::Trusted>) -> Option<Signature> {
+    let result = |state, reason| Signature { state, reason, name: String::new(), email: String::new(), issuer: String::new(), signed_at: None, trust: None, cert: None };
     let damaged = result("invalid", Some("damaged"));
     let (content, blob) = match kind(raw)? {
         Kind::Encrypted => return None,
@@ -623,7 +636,7 @@ pub fn verify(raw: &[u8], now: i64) -> Option<Signature> {
         (None, Some(c)) => c.as_slice(),
         (None, None) => return Some(damaged),
     };
-    Some(check(&signed, content, &from_address(raw), now, roots()).unwrap_or(damaged))
+    Some(check(&signed, content, &from_address(raw), now, roots(), trusted).unwrap_or(damaged))
 }
 
 fn from_address(raw: &[u8]) -> String {
@@ -640,7 +653,7 @@ fn from_address(raw: &[u8]) -> String {
 /// The first signer's signature over `content`. `None`: it does not parse, or names no certificate
 /// the message carries.
 // shortcut: one signer, which is all mail clients write; look at the others if one ever does not.
-fn check(signed: &SignedData, content: &[u8], from: &str, now: i64, roots: &[rustls_pki_types::TrustAnchor<'_>]) -> Option<Signature> {
+fn check(signed: &SignedData, content: &[u8], from: &str, now: i64, roots: &[rustls_pki_types::TrustAnchor<'_>], trusted: impl FnOnce() -> Vec<issuers::Trusted>) -> Option<Signature> {
     use rustls_pki_types::{CertificateDer, UnixTime};
     let fields = signed.signers.first()?.children()?;
     let mut fields = fields.iter().skip(1);
@@ -664,6 +677,7 @@ fn check(signed: &SignedData, content: &[u8], from: &str, now: i64, roots: &[rus
         email: if matches_from { from.to_string() } else { info.emails.first().cloned().unwrap_or_default() },
         issuer: info.issuer,
         signed_at: None,
+        trust: None,
         cert: None,
     };
     let Some(digest) = digest.filter(|d| *d != Hash::Sha1) else {
@@ -720,16 +734,19 @@ fn check(signed: &SignedData, content: &[u8], from: &str, now: i64, roots: &[rus
     // judged at the time it was signed.
     let at = out.signed_at.unwrap_or(now).clamp(0, now.max(0)) as u64;
     let issuers: Vec<CertificateDer> = signed.certs.iter().filter(|c| *c != own).map(|c| CertificateDer::from(c.as_slice())).collect();
-    let trusted = cert.verify_for_usage(
-        webpki::ALL_VERIFICATION_ALGS,
-        roots,
-        &issuers,
-        UnixTime::since_unix_epoch(std::time::Duration::from_secs(at)),
-        webpki::KeyUsage::required_if_present(EKU_EMAIL),
-        None,
-        None,
-    );
-    out.reason = match trusted {
+    let issued_by = |roots: &[rustls_pki_types::TrustAnchor<'_>]| {
+        cert.verify_for_usage(
+            webpki::ALL_VERIFICATION_ALGS,
+            roots,
+            &issuers,
+            UnixTime::since_unix_epoch(std::time::Duration::from_secs(at)),
+            webpki::KeyUsage::required_if_present(EKU_EMAIL),
+            None,
+            None,
+        )
+        .map(|_| ())
+    };
+    out.reason = match issued_by(roots) {
         Err(webpki::Error::CertExpired { .. } | webpki::Error::CertNotValidYet { .. }) => Some("expired"),
         Err(e) => {
             tracing::debug!("[smime] issuer not verified: {e:?}");
@@ -738,11 +755,35 @@ fn check(signed: &SignedData, content: &[u8], from: &str, now: i64, roots: &[rus
         Ok(_) if !matches_from => Some("address"),
         Ok(_) => None,
     };
+    if out.reason == Some("issuer") && matches_from {
+        // A certificate that stands for itself has no issuer to verify it by, only its dates.
+        let vouches = |by: &Vec<u8>| match by == own {
+            true if (info.not_before..=info.not_after).contains(&(at as i64)) => Ok(()),
+            true => Err("expired"),
+            // Not a person's own certificate: one the user trusts must not vouch for others.
+            false if is_issuer(by) => issued_by(&anchors(&[by])).map_err(|_| "issuer"),
+            false => Err("issuer"),
+        };
+        let domain = issuers::domain_of(from);
+        let top = chain_of(own, &signed.certs).pop()?;
+        if issuers::for_domain(&trusted(), domain).iter().any(|c| vouches(c).is_ok()) {
+            out.reason = None;
+        } else {
+            match vouches(&top) {
+                Ok(()) => out.trust = issuers::offer(&top, own, domain),
+                Err(why) => out.reason = Some(why),
+            }
+        }
+    }
     if out.reason.is_none() {
         out.state = "valid";
         out.cert = Some(own.clone());
     }
     Some(out)
+}
+
+fn is_issuer(cert: &[u8]) -> bool {
+    X509Certificate::from_der(cert).is_ok_and(|(_, c)| c.is_ca())
 }
 
 /// The checks that fit a signature algorithm and digest (an elliptic curve one does not name its
@@ -890,16 +931,13 @@ fn signed_entity(entity: &[u8], id: &StoredIdentity, now: i64) -> Result<Vec<u8>
         attribute(OID_MESSAGE_DIGEST, &tlv(OCTETS, &[&Sha256::digest(entity)])),
     ]);
     let digest = Sha256::digest(tlv(SET, &[&attributes]));
-    let signature = id
-        .private()?
-        .sign_with_rng(&mut rand10::rng(), Pkcs1v15Sign::new::<Sha256>(), &digest)
-        .map_err(|e| failed(E_SIGN, e))?;
+    let (signed_with, signature) = id.private()?.sign(&digest)?;
     let signer = tlv(SEQUENCE, &[
         &[INTEGER, 1, 1],
         &cert_id(own)?,
         &algorithm(OID_SHA256),
         &tlv(0xa0, &[&attributes]),
-        &algorithm(OID_RSA),
+        &signed_with,
         &tlv(OCTETS, &[&signature]),
     ]);
     let blob = wrap_content(OID_SIGNED, &tlv(SEQUENCE, &[
@@ -933,13 +971,12 @@ fn encrypted_entity(entity: &[u8], to: &[Vec<u8>]) -> Result<Vec<u8>, String> {
     let iv: [u8; 16] = rand10::random();
     let mut recipients = Vec::new();
     for cert in to {
-        let wrapped = public_key(cert)?.encrypt(&mut rand10::rng(), Pkcs1v15Encrypt, &key).map_err(|e| failed(E_KEY_TYPE, e))?;
-        let recipient = tlv(SEQUENCE, &[&[INTEGER, 1, 0], &cert_id(cert)?, &algorithm(OID_RSA), &tlv(OCTETS, &[&wrapped])]);
-        recipients.push(recipient);
+        recipients.push(public_key(cert)?.recipient(&cert_id(cert)?, &key)?);
     }
     let ciphertext = cbc::Encryptor::<aes::Aes256>::new(&key.into(), &iv.into()).encrypt_padded_vec::<Pkcs7>(entity);
+    let agreed = recipients.iter().any(|r| r[0] == 0xa1);
     let blob = wrap_content(OID_ENVELOPED, &tlv(SEQUENCE, &[
-        &[INTEGER, 1, 0],
+        &[INTEGER, 1, if agreed { 2 } else { 0 }],
         &tlv(SET, &[&set_of(recipients)]),
         &tlv(SEQUENCE, &[
             &tlv(OID, &[OID_DATA]),

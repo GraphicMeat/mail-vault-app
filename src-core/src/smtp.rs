@@ -59,19 +59,22 @@ pub struct OutgoingEmail {
 impl OutgoingEmail {
     /// The recipients, To, Cc and Bcc alike.
     pub fn recipients(&self) -> Vec<String> {
-        [Some(&self.to), self.cc.as_ref(), self.bcc.as_ref()].into_iter().flatten().flat_map(|l| split_address_line(l)).filter(|a| !a.trim().is_empty()).collect()
+        [Some(&self.to), self.cc.as_ref(), self.bcc.as_ref()].into_iter().flatten().flat_map(|l| addresses(l)).collect()
     }
 
     fn protected(&self, raw: Vec<u8>, from: &str) -> Result<Vec<u8>, String> {
         if !self.smime.any() {
             return Ok(raw);
         }
-        if self.smime.encrypt && self.bcc.as_deref().is_some_and(|b| !b.trim().is_empty()) {
-            return Err(contacts::E_BCC.to_string());
-        }
         let keys = self.smime_keys.as_ref().ok_or(contacts::E_NO_IDENTITY)?;
-        contacts::protect(&raw, self.smime, &keys.ids, &keys.contacts, from, &self.recipients(), crate::clock::now_secs())
+        let list = |l: Option<&String>| l.map(|l| addresses(l)).unwrap_or_default();
+        let seen = [list(Some(&self.to)), list(self.cc.as_ref())].concat();
+        contacts::protect(&raw, self.smime, &keys.ids, &keys.contacts, from, &seen, &list(self.bcc.as_ref()), crate::clock::now_secs())
     }
+}
+
+fn addresses(line: &str) -> Vec<String> {
+    split_address_line(line).into_iter().filter(|a| !a.trim().is_empty()).collect()
 }
 
 /// A caller-supplied Message-ID goes into a header verbatim (lettre does not
@@ -1397,6 +1400,10 @@ pub async fn send_built_phased(
     email: &OutgoingEmail,
     built: BuiltMime,
 ) -> Result<SendResult, PhasedSendError> {
+    if crate::smime::is_encrypted(&built.raw_rfc2822) {
+        // The Bcc people get copies of their own, as from finished bytes.
+        return send_staged_phased(account, email, built.raw_rfc2822).await;
+    }
     if account.uses_graph() || account.uses_jmap() {
         // The Bcc `build_mime` put on the envelope, which lettre left out of
         // the bytes. A list that does not parse it dropped, and so does this.
@@ -1429,24 +1436,9 @@ pub async fn send_staged_phased(
     raw: Vec<u8>,
 ) -> Result<SendResult, PhasedSendError> {
     let lenient = |list: &Option<String>| list.as_deref().and_then(|l| parse_address_list(l).ok()).unwrap_or_default();
-    let bcc = lenient(&email.bcc);
-    if account.uses_graph() {
-        return send_via_graph(account, raw, &bcc).await.map_err(PhasedSendError::from_http);
-    } else if account.uses_jmap() {
-        let timeout = jmap_send_timeout(raw.len());
-        return send_via_jmap(account, raw, &bcc, timeout).await.map_err(PhasedSendError::from_http);
-    }
-    let from: lettre::Address =
-        account.from_address().parse().map_err(|e| PhasedSendError::not_sent(format!("Invalid from email: {}", e)))?;
     let to = parse_address_list(&email.to).map_err(|e| PhasedSendError::not_sent(format!("Invalid to address: {}", e)))?;
-    let rcpt: Vec<lettre::Address> = to.into_iter().chain(lenient(&email.cc)).chain(bcc).map(|mb| mb.email).collect();
-    if rcpt.is_empty() {
-        return Err(PhasedSendError::not_sent("Invalid to address: no recipients".to_string()));
-    }
-    let envelope = lettre::address::Envelope::new(Some(from), rcpt)
-        .map_err(|e| PhasedSendError::not_sent(format!("Failed to build envelope: {}", e)))?;
-    let io_timeout = raw_io_timeout(raw.len());
-    smtp_phased(account, envelope, raw, io_timeout, true).await
+    let seen = to.into_iter().chain(lenient(&email.cc)).collect();
+    deliver(account, seen, lenient(&email.bcc), raw, email.smime_keys.as_ref()).await
 }
 
 /// [`send_raw`] with the failure placed before or after the point of no
@@ -1467,34 +1459,101 @@ pub async fn send_raw_phased(
         parse_address_list(group).map_err(|e| PhasedSendError::not_sent(format!("Invalid recipient address: {}", e)))
     };
     let bcc = parse_group(&envelope.bcc)?;
-    let mut to: Vec<lettre::Address> = Vec::new();
-    for group in [&envelope.to, &envelope.cc] {
-        to.extend(parse_group(group)?.into_iter().map(|mb| mb.email));
+    let seen = [parse_group(&envelope.to)?, parse_group(&envelope.cc)?].concat();
+    // The identity is the frozen From's. Scheduled Send's account comes from
+    // the keychain record, without the send-as override compose adds per
+    // send, so `from_address()` alone would be the login.
+    let mut account = account.clone();
+    account.from_email = Some(from.to_string());
+    deliver(&account, seen, bcc, raw_rfc2822, envelope.smime_keys.as_ref()).await
+}
+
+/// Sends finished bytes to `seen` (To and Cc) and `bcc`.
+///
+/// An S/MIME encrypted mail names its readers to each other, so it was
+/// encrypted to `seen` only, and each Bcc person gets a copy of their own
+/// (`contacts::for_bcc`). The copies go first: one that cannot go stops the
+/// send while the people in To have nothing yet, and what fails after a copy
+/// went out is `MayHaveSent`, never tried again on its own.
+async fn deliver(
+    account: &ImapConfig,
+    seen: Vec<Mailbox>,
+    bcc: Vec<Mailbox>,
+    raw: Vec<u8>,
+    keys: Option<&Keys>,
+) -> Result<SendResult, PhasedSendError> {
+    if bcc.is_empty() || !crate::smime::is_encrypted(&raw) {
+        return deliver_one(account, seen, bcc, raw).await;
     }
-    to.extend(bcc.iter().map(|mb| mb.email.clone()));
-    if to.is_empty() {
+    let http = account.uses_graph() || account.uses_jmap();
+    let keys = keys.ok_or_else(|| PhasedSendError::not_sent(contacts::E_NO_IDENTITY.to_string()))?;
+    let copies = bcc
+        .iter()
+        .map(|person| contacts::for_bcc(&raw, keys, account.from_address(), person.email.as_ref(), crate::clock::now_secs()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(PhasedSendError::not_sent)?;
+    let count = bcc.len();
+    let partly = |sent: usize, e: PhasedSendError| match sent {
+        0 => e,
+        _ => PhasedSendError {
+            phase: SendPhase::MayHaveSent,
+            permanent: false,
+            message: format!("{sent} of {count} Bcc people got the message, then sending stopped: {} Check Sent before trying again: {MAY_HAVE_GONE_OUT}.", e.message),
+        },
+    };
+    let mut last = None;
+    for (sent, (person, copy)) in bcc.into_iter().zip(copies).enumerate() {
+        let done = match http {
+            true => deliver_one(account, vec![], vec![person], addressed_to_nobody(&copy, account.from_address())).await,
+            false => deliver_one(account, vec![person], vec![], copy).await,
+        };
+        last = Some(done.map_err(|e| partly(sent, e))?);
+    }
+    match last {
+        Some(sent) if seen.is_empty() => Ok(SendResult { raw_rfc2822: raw, ..sent }),
+        _ => deliver_one(account, seen, vec![], raw).await.map_err(|e| partly(count, e)),
+    }
+}
+
+/// A Bcc person's copy for Graph and JMAP, which send to everybody the headers
+/// name: without To and Cc, and as a message of its own, because a server may
+/// take a second one with the same Message-ID for the first.
+fn addressed_to_nobody(raw: &[u8], from: &str) -> Vec<u8> {
+    let (mut out, mut keep, mut in_head) = (Vec::with_capacity(raw.len()), true, true);
+    for line in raw.split_inclusive(|b| *b == b'\n') {
+        in_head &= !line.trim_ascii_end().is_empty();
+        if !in_head {
+            keep = true;
+        } else if !matches!(line.first(), Some(b' ' | b'\t')) {
+            keep = !["to:", "cc:", "message-id:"].iter().any(|n| line.len() >= n.len() && line[..n.len()].eq_ignore_ascii_case(n.as_bytes()));
+        }
+        if keep {
+            out.extend_from_slice(line);
+        }
+    }
+    let domain = from.rsplit_once('@').map_or("localhost", |(_, d)| d);
+    insert_header_line(out, "Message-ID", format!("Message-ID: <{}@{domain}>\r\n", uuid::Uuid::new_v4()))
+}
+
+async fn deliver_one(account: &ImapConfig, seen: Vec<Mailbox>, bcc: Vec<Mailbox>, raw: Vec<u8>) -> Result<SendResult, PhasedSendError> {
+    let from: lettre::Address =
+        account.from_address().parse().map_err(|e| PhasedSendError::not_sent(format!("Invalid from email: {}", e)))?;
+    if seen.is_empty() && bcc.is_empty() {
         return Err(PhasedSendError::not_sent("Invalid to address: no recipients".to_string()));
     }
+    // The bytes were built without the Bcc header, and Graph and JMAP only
+    // read headers.
     if account.uses_graph() {
-        // The frozen bytes were built without the Bcc header; it lives in the
-        // envelope, and Graph only reads headers. The identity is the frozen
-        // From's: the stored account has no send-as override (as for JMAP).
-        let mut account = account.clone();
-        account.from_email = Some(from.to_string());
-        return send_via_graph(&account, raw_rfc2822, &bcc).await.map_err(PhasedSendError::from_http);
+        return send_via_graph(account, raw, &bcc).await.map_err(PhasedSendError::from_http);
     } else if account.uses_jmap() {
-        // The identity is the frozen From's. Scheduled Send's account comes
-        // from the keychain record, without the send-as override compose
-        // adds per send, so `from_address()` alone would be the login.
-        let mut account = account.clone();
-        account.from_email = Some(from.to_string());
-        let timeout = jmap_send_timeout(raw_rfc2822.len());
-        return send_via_jmap(&account, raw_rfc2822, &bcc, timeout).await.map_err(PhasedSendError::from_http);
+        let timeout = jmap_send_timeout(raw.len());
+        return send_via_jmap(account, raw, &bcc, timeout).await.map_err(PhasedSendError::from_http);
     }
-    let lettre_envelope = lettre::address::Envelope::new(Some(from), to)
+    let rcpt: Vec<lettre::Address> = seen.into_iter().chain(bcc).map(|mb| mb.email).collect();
+    let envelope = lettre::address::Envelope::new(Some(from), rcpt)
         .map_err(|e| PhasedSendError::not_sent(format!("Failed to build envelope: {}", e)))?;
-    let io_timeout = raw_io_timeout(raw_rfc2822.len());
-    smtp_phased(account, lettre_envelope, raw_rfc2822, io_timeout, true).await
+    let io_timeout = raw_io_timeout(raw.len());
+    smtp_phased(account, envelope, raw, io_timeout, true).await
 }
 
 /// The I/O timeout for bytes that are already final: a minute, and a second
@@ -1675,6 +1734,9 @@ pub struct FrozenEnvelope {
     pub cc: String,
     #[serde(default)]
     pub bcc: String,
+    /// For the Bcc copies of an S/MIME encrypted mail; set when it is sent.
+    #[serde(skip)]
+    pub smime_keys: Option<Keys>,
 }
 
 /// Send bytes that were built and frozen at an earlier time (Scheduled Send)
@@ -2794,6 +2856,83 @@ mod tests {
             assert_eq!(rcpts("copy@example.com"), 1, "{log:?}");
             assert_eq!(rcpts("hidden@example.com"), 2, "{log:?}");
             assert!(log.iter().any(|l| l.starts_with("MAIL FROM:<luke@mock.test>")), "{log:?}");
+        }
+
+        fn smime_email() -> OutgoingEmail {
+            use crate::smime::import_p12;
+            let id = |file: &[u8], password| import_p12(file, password).unwrap().remove(0);
+            let ann = id(include_bytes!("../tests/fixtures/smime/ann.p12"), "");
+            let contacts = vec![
+                id(include_bytes!("../tests/fixtures/smime/bob.p12"), "secret").cert().unwrap(),
+                id(include_bytes!("../tests/fixtures/smime/kim-ec384.p12"), "secret").cert().unwrap(),
+            ];
+            let mut email = outgoing();
+            email.to = "bob@x.test".into();
+            email.bcc = Some("Kim <kim@x.test>, robert@x.test".into());
+            email.smime = Protect { sign: true, encrypt: true };
+            email.smime_keys = Some(Keys { ids: vec![ann], contacts });
+            email
+        }
+
+        /// Each Bcc person of an encrypted mail gets one only they can read, and nobody else can
+        /// tell: not from the main mail's bytes, nor from its envelope.
+        #[tokio::test]
+        async fn bcc_people_of_an_encrypted_mail_get_copies_of_their_own() {
+            let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+            std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
+            let server = MockImap::start(Scenario::new());
+            let mut cfg = config_for(&server);
+            cfg.from_email = Some("ann@x.test".into());
+            let email = smime_email();
+            let built = build_mime(&cfg, &email).expect("build_mime");
+            let raw = built.raw_rfc2822.clone();
+            let result = send_built(&cfg, &email, built).await;
+            let frozen = FrozenEnvelope { from: "ann@x.test".into(), to: "bob@x.test".into(), bcc: "kim@x.test".into(), smime_keys: email.smime_keys.clone(), ..Default::default() };
+            let scheduled = send_raw(&cfg, &frozen, raw.clone()).await;
+            let without_keys = send_raw_phased(&cfg, &FrozenEnvelope { smime_keys: None, ..frozen }, raw.clone()).await;
+            std::env::remove_var("MAILVAULT_SMTP_PLAINTEXT");
+            assert_eq!(result.expect("sent").raw_rfc2822, raw, "Sent keeps the main mail");
+            scheduled.expect("scheduled");
+            assert_eq!(without_keys.err().unwrap().phase, SendPhase::NotSent);
+
+            let sent = server.sent_messages();
+            assert_eq!(sent.len(), 5);
+            assert_eq!([&sent[2], &sent[4]], [&on_the_wire(&raw), &on_the_wire(&raw)], "the main mail goes last");
+            let kim = crate::smime::import_p12(include_bytes!("../tests/fixtures/smime/kim-ec384.p12"), "secret").unwrap();
+            let reads = |n: usize| crate::smime::decrypt(&sent[n], &kim).is_ok();
+            assert_eq!([reads(0), reads(1), reads(2), reads(3), reads(4)], [true, false, false, true, false]);
+            assert!(!sent.iter().any(|m| String::from_utf8_lossy(m).contains("kim@x.test")), "a Bcc address in a message");
+            let rcpts: Vec<String> = server.smtp_commands().into_iter().filter(|l| l.starts_with("RCPT TO:")).collect();
+            assert_eq!(rcpts.iter().map(|r| r.split(['<', '>']).nth(1).unwrap()).collect::<Vec<_>>(), ["kim@x.test", "robert@x.test", "bob@x.test", "kim@x.test", "bob@x.test"]);
+        }
+
+        #[tokio::test]
+        async fn a_send_that_stops_after_a_bcc_copy_is_never_tried_again() {
+            let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+            std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
+            let refuse = |who: &str| MockImap::start(Scenario::new().smtp_refuse(who));
+            let (main, copy) = (refuse("bob@x.test"), refuse("kim@x.test"));
+            let email = smime_email();
+            let mut errors = Vec::new();
+            for server in [&main, &copy] {
+                let mut cfg = config_for(server);
+                cfg.from_email = Some("ann@x.test".into());
+                let built = build_mime(&cfg, &email).expect("build_mime");
+                errors.push(send_built_phased(&cfg, &email, built).await.err().expect("refused"));
+            }
+            std::env::remove_var("MAILVAULT_SMTP_PLAINTEXT");
+            assert_eq!(errors[0].phase, SendPhase::MayHaveSent);
+            assert!(errors[0].message.starts_with("2 of 2 Bcc") && is_terminal_send_error(&errors[0].message), "{}", errors[0].message);
+            assert_eq!(errors[1].phase, SendPhase::NotSent, "the first copy: nobody got anything");
+            assert!(copy.sent_messages().is_empty());
+        }
+
+        #[test]
+        fn a_copy_for_graph_names_nobody_and_is_a_message_of_its_own() {
+            let raw = b"From: a@x.test\r\nTo: b@x.test,\r\n c@x.test\r\nCC: d@x.test\r\nMessage-ID: <1@x.test>\r\nSubject: s\r\n\r\nTo: body\r\n";
+            let out = String::from_utf8(addressed_to_nobody(raw, "a@x.test")).unwrap();
+            assert!(out.starts_with("From: a@x.test\r\nSubject: s\r\nMessage-ID: <") && out.ends_with("@x.test>\r\n\r\nTo: body\r\n"), "{out}");
+            assert!(!out.contains("<1@x.test>"));
         }
 
         #[tokio::test]

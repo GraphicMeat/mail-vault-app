@@ -50,6 +50,8 @@ const ALLOWLIST = new Set([
   'onboarding.ctaPlans',
   // the Custom palette editor's tools, found through the palette row ('settings.colors.palette')
   'settings.colors.startFrom', 'settings.colors.pasteTitle',
+  // there only once an issuer is trusted, found through 'smime.title'
+  'smime.stopTrusting',
   // the account list's column resize handle, not a setting
   'settings.accounts.resizeAccountList',
   // the emailed sign-in code's field, a step of Sign in to Premium, not a setting
