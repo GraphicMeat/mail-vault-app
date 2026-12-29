@@ -1,4 +1,5 @@
 name: Nightly (TestFlight)
+run-name: ${{ github.event_name == 'workflow_dispatch' && (inputs.status_only || !inputs.upload) && 'TestFlight, no upload' || 'Nightly (TestFlight)' }}
 
 # Builds the iPhone app from the checked-out commit and uploads it to TestFlight.
 # The build carries the NEXT patch version: Apple takes no more builds of a version
@@ -12,8 +13,6 @@ on:
   schedule:
     # Scheduled runs start hours late here (see nightly.yml); this lands before 08:00 in Lithuania.
     - cron: '13 23 * * *'
-    # Second try: GitHub drops a job when it has no Apple silicon machine free. Skipped when the first one went through, also when main has moved since: one build a night.
-    - cron: '43 1 * * *'
   workflow_dispatch:
     inputs:
       status_only:
@@ -26,6 +25,11 @@ on:
         required: false
         type: boolean
         default: true
+      attempt:
+        description: 'Set by the retry job: which try of this night it is'
+        required: false
+        type: string
+        default: '1'
 
 concurrency:
   group: nightly-testflight
@@ -39,7 +43,7 @@ jobs:
     outputs:
       changed: ${{ steps.gate.outputs.changed }}
     steps:
-      - name: Compare HEAD with the last scheduled nightly
+      - name: Look for this commit in TestFlight
         id: gate
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -47,10 +51,9 @@ jobs:
           set -euo pipefail
           changed=true
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            # Within 12 hours means the other try of this same night.
-            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-testflight.yml/runs?event=schedule&status=success&per_page=1" \
-              --jq '.workflow_runs[0] // empty | if (.created_at | fromdate) > now - 12 * 3600 then "tonight" else .head_sha end')
-            case $last in tonight | "$GITHUB_SHA") changed=false ;; esac
+            sent=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-testflight.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=100" \
+              --jq '[.workflow_runs[] | select(.display_title != "TestFlight, no upload")] | length')
+            if [ "$sent" != 0 ]; then changed=false; fi
           fi
           echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
 
@@ -165,3 +168,21 @@ jobs:
       - name: Remove the key
         if: always()
         run: rm -rf "$HOME/.appstoreconnect/private_keys"
+
+  # GitHub drops a job when it has no Apple silicon machine free for 15 minutes. Then the run starts itself again.
+  retry:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result != 'success' && needs.build.result != 'skipped' && (github.event_name == 'schedule' || inputs.upload) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Start again if no Mac was free
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ATTEMPT: ${{ inputs.attempt }}
+        run: bash scripts/nightly-retry.sh nightly-testflight.yml
