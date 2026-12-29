@@ -1,4 +1,5 @@
 App/bundle.js
+App/FieldPan.swift
 App/FingerWatch.swift
 App/Shake.swift
 App/viewport.js

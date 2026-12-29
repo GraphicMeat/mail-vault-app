@@ -116,6 +116,7 @@ class MvNativePlugin: Plugin, QLPreviewControllerDataSource, QLPreviewController
     if #available(iOS 16.0, *) { MvStore.start() }
     FingerWatch.watch(webview)
     Shake.watch(webview)
+    FieldPan.watch(webview)
     keyBarObserver = NotificationCenter.default.addObserver(
       forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main
     ) { [weak webview] note in

@@ -2,27 +2,26 @@
 <!-- phone.css in short: the app ends at the keyboard and follows the pan. The field is low. -->
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none }
-  #root { position: fixed; inset: var(--phone-top, 0px) 0 auto; height: var(--phone-height, 100dvh); overflow: clip; background: #eef }
+  #root, #outside { position: fixed; inset: var(--phone-top, 0px) 0 auto; height: var(--phone-height, 100dvh); overflow: clip; background: #eef }
   #list { height: 100%; overflow-y: auto }
   #field { font-size: 16px; display: block; margin: 520px 20px 40px; width: 200px; height: 40px }
 </style>
 <div id="root"><div id="list"><input id="field" value="hello"></div></div>
 <script>/*BUNDLE*/</script>
 <script>
-let far = 0, moves = 0, last = 0;
-if (/*PANS*/) window.addEventListener('focusin', (e) => e.stopImmediatePropagation(), true);
+// In no frame that ends at the keyboard, as far as the watch can tell: WebKit's pan stays.
+if ('/*MODE*/' === 'outside') root.id = 'outside';
+const frame = document.querySelector('#root, #outside');
+let far = 0;
 V.watchPhoneViewport(visualViewport, document.documentElement);
 (function look() {
-  const top = Math.round(root.getBoundingClientRect().top - visualViewport.offsetTop);
-  const at = Math.round(visualViewport.offsetTop);
-  if (at !== last) moves += 1;
-  last = at;
-  far = Math.max(far, at, Math.abs(top));
+  const top = Math.round(frame.getBoundingClientRect().top - visualViewport.offsetTop);
+  far = Math.max(far, Math.round(visualViewport.offsetTop), Math.abs(top));
   requestAnimationFrame(look);
 })();
 function report() {
-  const box = field.getBoundingClientRect();
-  return JSON.stringify({ far, moves, focus: document.activeElement === field, keyboard: Math.round(innerHeight - visualViewport.height),
-    seen: box.top >= 0 && box.bottom <= visualViewport.height, value: field.value, h: innerHeight });
+  const box = field.getBoundingClientRect(), v = visualViewport;
+  return JSON.stringify({ far, focus: document.activeElement === field, keyboard: Math.round(innerHeight - v.height),
+    seen: box.top - v.offsetTop >= 0 && box.bottom - v.offsetTop <= v.height, value: field.value, h: innerHeight });
 }
 </script>

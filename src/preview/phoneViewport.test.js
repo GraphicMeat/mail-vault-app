@@ -413,18 +413,17 @@ it('takes the pan back once what is typed in is in view without it', () => {
 });
 
 // WebKit pans the page to the field while the keyboard comes, and tells of the whole pan at once: the
-// page jumped down, slid back and jumped again (a tap on Email address, 2026-12-29). A second focus
-// that asks for no scroll takes the place of the first before iOS acts on it.
-it('asks WebKit not to pan to a field the frame brings over the keyboard', () => {
+// page jumped down, slid back and jumped again (a tap on Email address, 2026-12-29). The shell holds
+// the page still (FieldPan.swift) for a field the frame brings over the keyboard.
+it('tells the shell which field needs no pan', () => {
   const page = typingPage();
-  const asked = (id) => {
-    const focus = vi.spyOn(page.field(id), 'focus');
-    page.field(id).focus();
-    return focus.mock.calls.slice(1);
-  };
-  expect(asked('to')).toEqual([[{ preventScroll: true }]]);
+  const postMessage = vi.fn();
+  window.webkit = { messageHandlers: { mvFieldPan: { postMessage } } };
+  page.field('to').focus();
   // Outside every frame that ends at the keyboard only the pan shows it.
-  expect(asked('host')).toEqual([]);
+  page.field('host').focus();
+  expect(postMessage.mock.calls).toEqual([[true], [false]]);
+  delete window.webkit;
   page.stop();
 });
 

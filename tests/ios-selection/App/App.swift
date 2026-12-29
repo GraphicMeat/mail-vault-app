@@ -34,7 +34,8 @@ final class Page: UIViewController {
       loadPage("shake", js: "")
     } else if let focus = ProcessInfo.processInfo.environment["FOCUS"] {
       web.scrollView.isScrollEnabled = true
-      loadPage("focus", js: bundled("viewport"), pans: focus == "pans")
+      FieldPan.watch(web)
+      loadPage("focus", js: bundled("viewport"), mode: focus)
     } else {
       loadPage("page", js: bundled("bundle"))
     }
@@ -45,10 +46,10 @@ final class Page: UIViewController {
   func bundled(_ name: String) -> String {
     try! String(contentsOf: Bundle.main.url(forResource: name, withExtension: "js")!)
   }
-  func loadPage(_ name: String, js: String, pans: Bool = false) {
+  func loadPage(_ name: String, js: String, mode: String = "") {
     let html = try! String(contentsOf: Bundle.main.url(forResource: name, withExtension: "html")!)
     web.loadHTMLString(html.replacingOccurrences(of: "/*BUNDLE*/", with: js)
-      .replacingOccurrences(of: "/*PANS*/", with: pans ? "true" : "false"), baseURL: nil)
+      .replacingOccurrences(of: "/*MODE*/", with: mode), baseURL: nil)
   }
   override func viewDidLayoutSubviews() {
     let top: CGFloat = 70

@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 root=$(cd ../.. && pwd)
-cp "$root/src-tauri-mobile/native/ios/Sources/"{FingerWatch,Shake}.swift App/
+cp "$root/src-tauri-mobile/native/ios/Sources/"{FieldPan,FingerWatch,Shake}.swift App/
 [ -x "$root/node_modules/.bin/esbuild" ] || (cd "$root" && npm ci --ignore-scripts >/dev/null)
 node "$root/node_modules/esbuild/install.js" >/dev/null 2>&1 || true
 "$root/node_modules/.bin/esbuild" "$root/src/utils/emailIframeAutoSize.js" --bundle --format=iife --global-name=A --outfile=App/bundle.js

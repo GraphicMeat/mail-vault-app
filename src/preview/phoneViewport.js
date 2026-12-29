@@ -18,7 +18,7 @@ const GONE_MS = 700;
 // How long a pan must rest before it is taken back.
 const PAN_MS = 150;
 // What ends at the keyboard (phone.css): a field in it needs no pan.
-const FRAMES = '#root, .compose-window, .settings-window, .filter-dialog, .mail-dialog, .review-sheet';
+const FRAMES = '#root, .compose-window, .settings-window, .compact-drawer, .filter-dialog, .mail-dialog, .review-sheet';
 // A mail or a preview types in a frame of its own.
 const writes = (el) => types(el) || el?.tagName === 'IFRAME';
 
@@ -209,8 +209,8 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     if (event.type === 'focusout' && event.target.contains(tapped)) tapped = null;
     if (event.type === 'focusin' && writes(event.target)) {
       // WebKit would pan the page to the field while the keyboard comes, and tells of the whole pan
-      // at once: the page jumped, twice. Asked again before iOS hears of the focus, it does not.
-      if (event.target === root.ownerDocument.activeElement && event.target.closest(FRAMES)) event.target.focus({ preventScroll: true });
+      // at once: the page jumped, twice. The shell holds it still (FieldPan.swift).
+      window.webkit?.messageHandlers?.mvFieldPan?.postMessage(!!event.target.closest(FRAMES));
       idle = false;
       clearTimeout(gone);
       gone = 0;
