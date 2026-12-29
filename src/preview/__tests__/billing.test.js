@@ -119,3 +119,35 @@ it('removes another device by its key, and this one by signing out', async () =>
   await api.unregisterBillingClient({ clientId: (await api.getClientInfo()).clientId });
   expect(calls.at(-1)[0]).toBe('webSignOut');
 });
+
+// The link in the sign-in mail: nothing to type, and the engine keeps the customer.
+it('a sign-in link signs in through the engine', async () => {
+  const { activateWithToken } = await import('../../services/billingActivation');
+  answers['webSignIn.verify'] = () => ON;
+  answers.refresh = () => ON;
+  expect(await activateWithToken('abcdefghijklmnopabcdefghijklmnop')).toMatchObject({ ok: true });
+  expect(calls[0]).toEqual(['webSignIn.verify', { token: 'abcdefghijklmnopabcdefghijklmnop' }]);
+  expect(premium()).toBe(true);
+  expect(useSettingsStore.getState().billingEmail).toBe('reader@example.test');
+  for (const [code, reason] of [['CODE_EXPIRED', 'expired'], ['NETWORK', 'unreachable']]) {
+    answers['webSignIn.verify'] = refuse(code);
+    expect(await activateWithToken('abcdefghijklmnopabcdefghijklmnop')).toEqual({ ok: false, reason });
+  }
+});
+
+// The mail opened on the computer: its button there signs this phone in.
+it('the mail opened on another device signs in through the engine', async () => {
+  answers['webSignIn.start'] = () => ({ ok: true, ref: 'K7Q2' });
+  expect((await api.signinStart('reader@example.test', 'en', 'ZZZZ')).ref).toBe('K7Q2');
+  answers['webSignIn.wait'] = () => ({ waiting: true });
+  expect(await api.signinWait(['K7Q2'])).toBe(null);
+  answers['webSignIn.wait'] = refuse('NETWORK');
+  await expect(api.signinWait(['K7Q2'])).rejects.toThrow();
+  answers['webSignIn.wait'] = () => ({ ...ON, replacedClient: { clientName: 'Old iPhone' } });
+  answers.refresh = () => ON;
+  const customerId = await api.signinWait(['K7Q2']);
+  expect(customerId).toBeTruthy();
+  expect(await api.fetchSubscriptionStatus({ customerId })).toMatchObject({ premiumAccess: true, replacedClient: { clientName: 'Old iPhone' } });
+  answers['webSignIn.wait'] = refuse('DEVICE_REPLACED');
+  expect(await api.signinWait(['K7Q2'])).toBe(customerId);
+});

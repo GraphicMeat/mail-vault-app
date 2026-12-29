@@ -30,7 +30,8 @@ try {
         const { invoke } = value.core;
         value.core.invoke = async (command, args) => {
           const { method } = args || {};
-          if (method === 'mobile.premium.webSignIn.start') return {};
+          if (method === 'mobile.premium.webSignIn.start') return { ok: true, ref: 'K7Q2' };
+          if (method === 'mobile.premium.webSignIn.wait') return { waiting: true };
           if (method === 'mobile.premium.webSignIn.verify') return premium;
           if (method === 'mobile.premium.status' || method === 'mobile.premium.refresh') return premium;
           if (command === 'mobile_store_products') return products;
@@ -57,12 +58,25 @@ try {
   await shot('subscribe');
   await page.getByTestId('store-terms').scrollIntoViewIfNeeded();
   await shot('subscribe-terms');
+  // Each feature: a link to its page on the website, its icon at the height of its title.
+  const features = await screen.locator('[data-testid^=premium-feature-]').evaluateAll((rows) => rows.map((row) => {
+    const middle = (el) => { const box = el.getBoundingClientRect(); return box.top + box.height / 2; };
+    const link = row.querySelector('a');
+    return { href: link.href, off: Math.abs(middle(row.querySelector('svg')) - middle(link)) };
+  }));
+  assert.ok(features.length > 8);
+  for (const { href, off } of features) {
+    assert.match(href, /^https:\/\/mailvaultapp\.com\/premium\/en\.html\?.*#premium-/);
+    assert.ok(off < 1, `${href}: the icon is ${off}px off its title`);
+  }
 
   // A login to an address with no plan says so, and opens nothing.
   const login = page.getByTestId('subscribe-login');
   await login.getByRole('textbox').fill('reader@example.test');
   await login.getByRole('button', { name: 'Email me a code' }).tap();
   await login.getByLabel('Code').fill('493817');
+  // What the mail's page shows on another device before it logs this one in.
+  await login.getByText('K7Q2').waitFor();
   await shot('login-code');
   await login.getByRole('button', { name: 'Log in' }).tap();
   await login.getByRole('alert').waitFor();

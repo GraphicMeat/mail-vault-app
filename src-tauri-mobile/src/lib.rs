@@ -210,6 +210,23 @@ fn mobile_mailto_take() -> Vec<String> {
     PENDING_MAILTO.take()
 }
 
+/// `mailvault://activate?token=…` links (the sign-in mail's, the website's welcome page's), held like
+/// the mail links until the page takes them. The page spends the token (`services/billingActivation.js`).
+static PENDING_ACTIVATION: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn receive_activation(urls: &[tauri::Url]) -> bool {
+    let mut queue = PENDING_ACTIVATION.lock().unwrap_or_else(|e| e.into_inner());
+    let before = queue.len();
+    let ours = urls.iter().filter(|u| u.scheme() == "mailvault" && u.host_str() == Some("activate"));
+    queue.extend(ours.take(8usize.saturating_sub(before)).map(|u| u.to_string()));
+    queue.len() > before
+}
+
+#[tauri::command]
+fn mobile_activation_take() -> Vec<String> {
+    std::mem::take(&mut *PENDING_ACTIVATION.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
 /// Settings > Appearance > App icon (`appIcon`): switches the home screen icon to `icon`
 /// (`purple` | `teal`); a no-op when it already is. The page calls it when the preference changes
 /// and at launch, so an imported choice applies too. Rejects with `{code, message}`: `INVALID`,
@@ -721,6 +738,7 @@ pub fn run() {
             mobile_default_mail_settings,
             mobile_open_url,
             mobile_mailto_take,
+            mobile_activation_take,
             mobile_device_model,
             store::mobile_store_products,
             store::mobile_store_purchase,
@@ -739,7 +757,7 @@ fn on_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent) {
     #[cfg(mobile)]
     {
         if let tauri::RunEvent::Opened { urls } = event {
-            background::receive_mailto(urls);
+            background::receive_links(urls);
             return;
         }
         let mut params = match event {
@@ -784,6 +802,15 @@ mod tests {
         assert!(pending.receive(&[url("mailto:a+b@c.test?SUBJECT=Hi"), url("mailto:d@e.test")]));
         assert_eq!(pending.take(), ["mailto:a%2Bb@c.test?subject=Hi", "mailto:d@e.test"]);
         assert!(pending.take().is_empty());
+    }
+
+    #[test]
+    fn a_sign_in_link_waits_for_the_page_and_goes_once() {
+        let url = |text| tauri::Url::parse(text).unwrap();
+        assert!(!super::receive_activation(&[url("mailto:a@b.test"), url("mailvault://settings"), url("https://example.test/activate?token=x")]));
+        assert!(super::receive_activation(&[url("MailVault://activate?token=abc")]));
+        assert_eq!(super::mobile_activation_take(), ["mailvault://activate?token=abc"]);
+        assert!(super::mobile_activation_take().is_empty());
     }
 
     use serde_json::json;

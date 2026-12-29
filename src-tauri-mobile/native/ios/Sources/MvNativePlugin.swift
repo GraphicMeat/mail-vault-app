@@ -28,8 +28,9 @@ import WebKit
 public final class MailVaultWindowScene: UIWindowScene {
   public override init(session: UISceneSession, connectionOptions: UIScene.ConnectionOptions) {
     super.init(session: session, connectionOptions: connectionOptions)
-    for context in connectionOptions.urlContexts where context.url.scheme?.lowercased() == "mailto" {
-      context.url.absoluteString.withCString { mv_scene_mailto($0) }
+    for context in connectionOptions.urlContexts
+    where ["mailto", "mailvault"].contains(context.url.scheme?.lowercased()) {
+      context.url.absoluteString.withCString { mv_scene_link($0) }
     }
   }
 }

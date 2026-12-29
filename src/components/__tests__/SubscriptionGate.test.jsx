@@ -7,11 +7,17 @@ import { t } from '../../i18n/index.js';
 
 const flags = vi.hoisted(() => ({ store: true }));
 vi.mock('../../utils/buildFlags', () => ({ IS_APPSTORE_BUILD: true, storeSells: () => flags.store, storeLocks: () => flags.store }));
-vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {}, emit: async () => {}, emitTo: async () => {} }));
-vi.mock('../../services/billingActivation', () => ({ startActivationBridge: () => ({ stop() {} }), announceActivation() {} }));
+const heard = vi.hoisted(() => ({}));
+const links = vi.hoisted(() => []);
+// The hook's imports of the Tauri modules come out real here, mocked or not: its bridge gets a shell instead.
+vi.mock('../../services/billingActivation', async (orig) => {
+  const own = await orig();
+  const listen = async (name, fn) => { heard[name] = fn; return () => {}; };
+  return { ...own, startActivationBridge: ({ onResult }) => own.startActivationBridge({ invoke: async () => links.splice(0), listen, onResult }) };
+});
 const shop = vi.hoisted(() => ({ storeProducts: vi.fn(), storePurchase: vi.fn(), storeRestore: vi.fn() }));
 vi.mock('../../mobile/transport', async (orig) => ({ ...(await orig()), ...shop }));
-const web = vi.hoisted(() => ({ signinStart: vi.fn(), signinVerify: vi.fn(), fetchSubscriptionStatus: vi.fn(), getClientInfo: vi.fn() }));
+const web = vi.hoisted(() => ({ signinStart: vi.fn(), signinWait: vi.fn(), signinVerify: vi.fn(), redeemActivation: vi.fn(), fetchSubscriptionStatus: vi.fn(), getClientInfo: vi.fn() }));
 vi.mock('../../services/billingApi', async (orig) => ({ ...(await orig()), ...web }));
 
 const { useSettingsStore } = await import('../../stores/settingsStore');
@@ -32,6 +38,8 @@ beforeEach(() => {
   for (const f of [invoke, reload, ...Object.values(shop), ...Object.values(web)]) f.mockReset();
   invoke.mockImplementation(async (command) => (command === 'store_premium_refresh' ? held : null));
   window.__TAURI__ = { core: { invoke } };
+  // storePremium.js listens through the real event module.
+  window.__TAURI_INTERNALS__ = { transformCallback: () => 1, invoke: async () => 1 };
   vi.stubGlobal('location', { ...window.location, reload });
   shop.storeProducts.mockResolvedValue([{ id: YEARLY, title: 'Y', price: '€59.99', priceMicros: 59_990_000, currency: 'EUR', period: 'P1Y', introOffer: { price: '€0.00', period: 'P2W', paymentMode: 'freeTrial', periodCount: 1 } }]);
   web.getClientInfo.mockResolvedValue({ clientId: 'c1', clientName: 'Mac' });
@@ -91,6 +99,49 @@ it('logs in with the code mailed to the address of a website plan', async () => 
   expect(web.signinVerify).toHaveBeenLastCalledWith('reader@example.test', '493817', [ref]);
   expect(web.fetchSubscriptionStatus).toHaveBeenLastCalledWith(expect.objectContaining({ customerId: 'cus_1', clientId: 'c1', register: true }));
   expect(useSettingsStore.getState().billingEmail).toBe('reader@example.test');
+});
+
+// The mail's link opens the app: nothing to type.
+it('the link in the mail logs in by itself, and an old one says so', async () => {
+  const link = 'mailvault://activate?token=abcdefghijklmnopabcdefghijklmnop';
+  // It launched the app, and is spent before the screen is there.
+  links.push(link);
+  web.redeemActivation.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 410 })).mockResolvedValue({ customerId: 'cus_1', customerEmail: 'reader@example.test' });
+  web.fetchSubscriptionStatus.mockResolvedValue(PLAN);
+  open();
+  expect(await screen.findByText(t('gate.linkExpired'))).toBeTruthy();
+  web.signinStart.mockResolvedValue({});
+  fireEvent.change(screen.getByLabelText(t('account.emailAddress')), { target: { value: 'reader@example.test' } });
+  fireEvent.submit(screen.getByTestId('subscribe-login'));
+  expect(await screen.findByText(t('gate.mailSent', { email: 'reader@example.test' }))).toBeTruthy();
+  expect(screen.queryByText(t('gate.linkExpired'))).toBeNull();
+  links.push(link);
+  act(() => heard['activation-open']());
+  expect(await screen.findByText('mail')).toBeTruthy();
+  expect(web.signinVerify).not.toHaveBeenCalled();
+  expect(useSettingsStore.getState().billingEmail).toBe('reader@example.test');
+});
+
+it('the mail opened on another device logs this one in, which says who it is', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  web.signinStart.mockResolvedValue({ ref: 'K7Q2' });
+  web.signinWait.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(null).mockResolvedValue('cus_1');
+  web.fetchSubscriptionStatus.mockResolvedValue(PLAN);
+  open();
+  fireEvent.change(await screen.findByLabelText(t('account.emailAddress')), { target: { value: 'reader@example.test' } });
+  fireEvent.submit(screen.getByTestId('subscribe-login'));
+  expect(await screen.findByText('K7Q2')).toBeTruthy();
+  expect(web.signinWait).not.toHaveBeenCalled();
+  await act(() => vi.advanceTimersByTimeAsync(8500));
+  expect(web.signinWait.mock.calls).toEqual([[['K7Q2']], [['K7Q2']]]);
+  expect(screen.queryByText('mail')).toBeNull();
+  // Back from the mail app it asks at once.
+  act(() => document.dispatchEvent(new Event('visibilitychange')));
+  expect(await screen.findByText('mail')).toBeTruthy();
+  await vi.advanceTimersByTimeAsync(9000);
+  expect(web.signinWait).toHaveBeenCalledTimes(3);
+  expect(web.fetchSubscriptionStatus).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ customerId: 'cus_1', register: true }));
+  vi.useRealTimers();
 });
 
 it('a login without an active plan stays on the subscribe screen and says why', async () => {

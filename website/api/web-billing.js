@@ -313,19 +313,32 @@ async function mintActivationToken({ db, stripe, sessionId, now = Date.now, log 
 }
 
 /**
+ * The token of the link in the sign-in code mail (signin-code.js), for the customer with this
+ * address: null when there is none. It proves what the code proves (the mail reached its reader),
+ * lives as long, and is spent like the welcome page's. Letters only: apps look for the code in
+ * this mail's text, and a run of digits in the link could pass for it. `request`: the id of the
+ * sign-in request (its billing_signin_codes row) the mail answers, for `redeemRequestToken`.
+ */
+async function mintSigninToken({ db, email, request, ttlMs, now = Date.now }) {
+  const token = crypto.randomBytes(32).toString('hex').replace(/\d/g, (d) => 'ghijklmnop'[d]);
+  const t = now();
+  await db.execute('DELETE FROM billing_activation_tokens WHERE expires_at < ?', [new Date(t - SWEEP_AFTER_MS)]);
+  const [made] = await db.execute(
+    `INSERT INTO billing_activation_tokens (token_hash, stripe_session_id, billing_customer_id, expires_at)
+     SELECT ?, ?, id, ? FROM billing_customers WHERE email = ?`,
+    [hashToken(token), `signin:${request}`, new Date(t + ttlMs), email]
+  );
+  return made.affectedRows ? token : null;
+}
+
+/**
  * Spends a token. Returns who paid, or null when the token is unknown, expired
  * or already used. The single UPDATE is the lock: only one caller sees
  * affectedRows 1.
  */
 async function redeemActivationToken({ db, token, now = Date.now }) {
-  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{20,128}$/.test(token)) return null;
-  const hash = hashToken(token);
-  const t = now();
-  const [result] = await db.execute(
-    'UPDATE billing_activation_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?',
-    [new Date(t), hash, new Date(t)]
-  );
-  if (!result || result.affectedRows !== 1) return null;
+  const hash = await spendToken({ db, token, now });
+  if (!hash) return null;
   const [rows] = await db.execute(
     `SELECT bc.stripe_customer_id, bc.email FROM billing_activation_tokens t
      JOIN billing_customers bc ON bc.id = t.billing_customer_id WHERE t.token_hash = ?`,
@@ -333,6 +346,26 @@ async function redeemActivationToken({ db, token, now = Date.now }) {
   );
   if (rows.length === 0) return null;
   return { customerId: rows[0].stripe_customer_id, customerEmail: rows[0].email };
+}
+
+async function spendToken({ db, token, now }) {
+  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{20,128}$/.test(token)) return null;
+  const hash = hashToken(token);
+  const t = now();
+  const [result] = await db.execute(
+    'UPDATE billing_activation_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?',
+    [new Date(t), hash, new Date(t)]
+  );
+  return result && result.affectedRows === 1 ? hash : null;
+}
+
+/** Spends the token of a sign-in mail for the device that asked: its request's id, or null. */
+async function redeemRequestToken({ db, token, now = Date.now }) {
+  const hash = await spendToken({ db, token, now });
+  if (!hash) return null;
+  const [rows] = await db.execute('SELECT stripe_session_id FROM billing_activation_tokens WHERE token_hash = ?', [hash]);
+  const id = /^signin:(\d+)$/.exec(rows[0]?.stripe_session_id || '');
+  return id ? Number(id[1]) : null;
 }
 
 module.exports = {
@@ -345,7 +378,9 @@ module.exports = {
   applyCheckoutCompleted,
   hashToken,
   mintActivationToken,
+  mintSigninToken,
   redeemActivationToken,
+  redeemRequestToken,
   recordAttribution,
   attributeCheckout,
 };

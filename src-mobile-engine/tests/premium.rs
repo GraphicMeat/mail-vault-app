@@ -22,6 +22,8 @@ const ACCOUNT: &str = "/api/billing/store/account";
 const STATUS: &str = "/api/billing/subscription-status";
 const SIGNIN_START: &str = "/api/billing/signin/start";
 const SIGNIN_VERIFY: &str = "/api/billing/signin/verify";
+const SIGNIN_WAIT: &str = "/api/billing/signin/wait";
+const ACTIVATE: &str = "/api/billing/activate";
 const UNREGISTER: &str = "/api/billing/unregister-client";
 
 const HOUR: i64 = 3_600_000;
@@ -636,18 +638,22 @@ fn web_sign_in_needs_the_code_and_stores_customer_only_in_secrets() {
     let (_g, mut fx) = setup();
     let now = now_ms();
     stub().route(SIGNIN_START, Answer::Json(200, json!({ "ok": true })));
-    assert_eq!(fx.rpc("mobile.premium.webSignIn.start", json!({ "email": EMAIL })), json!({ "ok": true }));
-    // Each start also names its request (`requestId`, a_sign_in_names_its_request_on_start_and_verify).
+    let first = fx.rpc("mobile.premium.webSignIn.start", json!({ "email": EMAIL }));
+    // Each start also names its request (`requestId`, a_sign_in_names_its_request_on_start_and_verify)
+    // and what waits (the_mails_button_pressed_elsewhere_signs_this_phone_in).
     let without_ref = |r: &Req| {
         let mut v = serde_json::from_str::<Value>(&r.body).unwrap();
-        v.as_object_mut().unwrap().remove("requestId");
+        for k in ["requestId", "wait", "platform"] {
+            assert!(v.as_object_mut().unwrap().remove(k).is_some(), "{k}");
+        }
         v
     };
     let started = stub().requests(SIGNIN_START);
+    assert_eq!(first, json!({ "ok": true, "ref": serde_json::from_str::<Value>(&started[0].body).unwrap()["requestId"] }));
     assert_eq!(without_ref(&started[0]), json!({ "email": EMAIL }));
     // The page's language rides along, so the mail reads in it; a malformed tag is dropped.
-    assert_eq!(fx.rpc("mobile.premium.webSignIn.start", json!({ "email": EMAIL, "lang": "pt-BR" })), json!({ "ok": true }));
-    assert_eq!(fx.rpc("mobile.premium.webSignIn.start", json!({ "email": EMAIL, "lang": "x y;z" })), json!({ "ok": true }));
+    assert_eq!(fx.rpc("mobile.premium.webSignIn.start", json!({ "email": EMAIL, "lang": "pt-BR" }))["ok"], true);
+    assert_eq!(fx.rpc("mobile.premium.webSignIn.start", json!({ "email": EMAIL, "lang": "x y;z" }))["ok"], true);
     let started = stub().requests(SIGNIN_START);
     assert_eq!(without_ref(&started[1]), json!({ "email": EMAIL, "lang": "pt-BR" }));
     assert_eq!(without_ref(&started[2]), json!({ "email": EMAIL }));
@@ -699,6 +705,56 @@ fn web_sign_in_needs_the_code_and_stores_customer_only_in_secrets() {
         assert!(!contains_bytes(&bytes, CUSTOMER), "{} holds the customer id", f.display());
         assert!(!contains_bytes(&bytes, &install), "{} holds the install id", f.display());
     }
+}
+
+/// The link in the sign-in mail: the token alone signs in, with no address and no code.
+#[test]
+fn the_links_token_signs_in_with_nothing_typed() {
+    let (_g, fx) = setup();
+    let token = "abcdefghijklmnopabcdefghijklmnop";
+    let open = || fx.e().rpc("mobile.premium.webSignIn.verify", json!({ "token": token }));
+    stub().route(ACTIVATE, Answer::Json(410, json!({ "error": "invalid_token" })));
+    assert_eq!(open().unwrap_err().code(), "CODE_EXPIRED");
+    assert_eq!(fx.secret("premium.customer"), None);
+    stub().route(ACTIVATE, Answer::Json(200, json!({ "customerId": CUSTOMER, "customerEmail": EMAIL })));
+    stub().route(STATUS, web_status(true, true, now_ms() + 30 * 24 * HOUR, None));
+    assert_eq!(open().unwrap()["premium"], true);
+    let spent = serde_json::from_str::<Value>(&stub().requests(ACTIVATE).last().unwrap().body).unwrap();
+    assert_eq!(spent, json!({ "token": token }));
+    assert_eq!(fx.secret("premium.customer").as_deref(), Some(CUSTOMER));
+    assert!(stub().requests(STATUS)[0].query.contains("register=1"));
+    assert!(stub().requests(SIGNIN_VERIFY).is_empty());
+}
+
+/// The mail opened on another device: its button there signs in the phone that asked, which asks with
+/// a secret of its own for each request and types nothing.
+#[test]
+fn the_mails_button_pressed_elsewhere_signs_this_phone_in() {
+    let (_g, fx) = setup();
+    let wait = || fx.e().rpc("mobile.premium.webSignIn.wait", json!({}));
+    assert_eq!(wait().unwrap(), json!({ "waiting": false }));
+    assert!(stub().requests(SIGNIN_WAIT).is_empty(), "nothing asked for, nothing to wait for");
+
+    stub().route(SIGNIN_START, Answer::Json(200, json!({ "ok": true })));
+    fx.rpc("mobile.premium.webSignIn.start", json!({ "email": EMAIL }));
+    fx.rpc("mobile.premium.webSignIn.start", json!({ "email": EMAIL }));
+    let sent: Vec<Value> = stub().requests(SIGNIN_START).iter().map(|r| serde_json::from_str::<Value>(&r.body).unwrap()["wait"].clone()).collect();
+    assert_ne!(sent[0], sent[1]);
+    assert_eq!(sent[0].as_str().unwrap().len(), 64);
+
+    stub().route(SIGNIN_WAIT, Answer::Json(200, json!({ "waiting": true })));
+    assert_eq!(wait().unwrap(), json!({ "waiting": true }));
+    let asked = serde_json::from_str::<Value>(&stub().requests(SIGNIN_WAIT)[0].body).unwrap();
+    assert_eq!(asked, json!({ "waits": sent }));
+    stub().route(SIGNIN_WAIT, Answer::Json(500, json!({ "error": "server_error" })));
+    assert_eq!(wait().unwrap_err().code(), "NETWORK");
+    assert!(!fx.premium());
+
+    stub().route(SIGNIN_WAIT, Answer::Json(200, json!({ "customerId": CUSTOMER })));
+    stub().route(STATUS, web_status(true, true, now_ms() + 30 * 24 * HOUR, None));
+    assert_eq!(wait().unwrap()["premium"], true);
+    assert_eq!(fx.secret("premium.customer").as_deref(), Some(CUSTOMER));
+    assert_eq!(wait().unwrap(), json!({ "waiting": false }), "the requests are spent");
 }
 
 #[test]

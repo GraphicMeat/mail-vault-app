@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- New: the email you get when you log in to Premium has a button that logs you in, so there is nothing to type. Open it on another device, such as your computer, and it can log in the phone that is waiting. The code still works.
+- Fixed: logging in to Premium with an address that has no subscription bought on the website said an email was sent, and none came. You now get an email that says so.
+- New: every feature under "What Premium includes" links to a page on the website that explains it.
+- Fixed: the icons under "What Premium includes" now line up with the names beside them.
+- Fixed: on iPhone, tapping a text field low on the screen no longer makes the whole screen jump while the keyboard opens.
 - New: copy your templates, signatures, saved views, contacts and other settings to another device with a QR code, without moving any account. It works from computer to phone, phone to computer, phone to phone and computer to computer: Settings > Devices > Copy settings to another device, Show QR code on one and Scan QR code on the other. Before anything is copied you see what each part adds or replaces, and can leave parts out. The code is locked with a password you choose and holds no mail passwords. A computer scans with its camera; on Linux it can only show a code.
 - Changed: Settings has a Devices page of its own, on the phone and the computer: set up the mobile app, copy settings to another device, and move to another computer. It was a tab inside Accounts, shown in Advanced only.
 - Fixed: the two pictures under Import from computer on the phone were blank. They now show the page to open on the computer and the code to scan.

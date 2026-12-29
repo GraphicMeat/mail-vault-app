@@ -49,6 +49,8 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.mailvault.app.mailto
             CFBundleURLSchemes: [mailto]
+          - CFBundleURLName: com.mailvault.app
+            CFBundleURLSchemes: [mailvault]
         LSRequiresIPhoneOS: true
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]

@@ -65,6 +65,12 @@ function fakeDb({ customers = [], subs = [], aliases = [] } = {}) {
         state.tokens = state.tokens.filter((t) => !(t.expires_at < params[0]));
         return [{ affectedRows: before - state.tokens.length }, undefined];
       }
+      if (/^INSERT INTO billing_activation_tokens .* SELECT \?, \?, id, \? FROM billing_customers WHERE email = \?$/.test(sql)) {
+        const [hash, request, expiresAt, email] = params;
+        const found = state.customers.filter((c) => c.email === email);
+        for (const c of found) state.tokens.push({ token_hash: hash, stripe_session_id: request, billing_customer_id: c.id, expires_at: expiresAt, used_at: null });
+        return [{ affectedRows: found.length }, undefined];
+      }
       if (/^INSERT INTO billing_activation_tokens/.test(sql)) {
         const [hash, session, customerId, expiresAt] = params;
         state.tokens.push({ token_hash: hash, stripe_session_id: session, billing_customer_id: customerId, expires_at: expiresAt, used_at: null });
@@ -80,6 +86,9 @@ function fakeDb({ customers = [], subs = [], aliases = [] } = {}) {
         const t = state.tokens.find((x) => x.token_hash === params[0]);
         const c = t && state.customers.find((x) => x.id === t.billing_customer_id);
         return [c ? [{ stripe_customer_id: c.stripe_customer_id, email: c.email }] : [], []];
+      }
+      if (/^SELECT stripe_session_id FROM billing_activation_tokens WHERE token_hash = \?/.test(sql)) {
+        return [state.tokens.filter((x) => x.token_hash === params[0]), []];
       }
       throw new Error('fakeDb: unhandled SQL: ' + sql);
     },
@@ -338,6 +347,27 @@ describe('mintActivationToken', () => {
     await mint(db, fakeStripe());
     expect(db.state.customers).toHaveLength(1);
     expect(db.state.subs).toMatchObject([{ stripe_subscription_id: 'sub_new', premium_access: true }]);
+  });
+
+  // The link in the sign-in mail (signin-code.js).
+  it('a sign-in token is letters only, signs its customer in once, and ends in its time', async () => {
+    const db = fakeDb({ customers: [{ id: 5, email: 'buyer@example.com', stripe_customer_id: 'cus_5' }] });
+    const mintSignin = (email) => web.mintSigninToken({ db, email, request: 41, ttlMs: 600_000, now: () => NOW });
+    const [first, second] = [await mintSignin('buyer@example.com'), await mintSignin('buyer@example.com')];
+    expect(first).toMatch(/^[a-p]{64}$/);
+    expect(JSON.stringify(db.state.tokens)).not.toContain(first);
+    // A resend leaves the first mail's link working: it may be the only mail that arrives.
+    const spend = (token, now) => web.redeemActivationToken({ db, token, now: () => now });
+    expect(await spend(first, NOW)).toEqual({ customerId: 'cus_5', customerEmail: 'buyer@example.com' });
+    expect(await spend(first, NOW)).toBeNull();
+    expect(await spend(second, NOW + 600_001)).toBeNull();
+    expect(await mintSignin('nobody@example.com')).toBeNull();
+    // Spent for the device that asked instead: which request it was, once, and no one's name.
+    const third = await mintSignin('buyer@example.com');
+    const forRequest = () => web.redeemRequestToken({ db, token: third, now: () => NOW });
+    expect(await forRequest()).toBe(41);
+    expect(await forRequest()).toBeNull();
+    expect(await spend(third, NOW)).toBeNull();
   });
 
   it('keeps one live token per session: a fresh mint voids the unused one', async () => {

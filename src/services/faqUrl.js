@@ -6,13 +6,13 @@ import { appLink } from './appLink.js';
  * `pt-br` and `zh` on the site, and passing the app code straight through
  * produces a 404.
  */
-const DIRS = {
+export const SITE_DIRS = {
   en: '', es: 'es', fr: 'fr', it: 'it', de: 'de',
   'pt-BR': 'pt-br', ja: 'ja', ko: 'ko', 'zh-Hans': 'zh',
 };
 
 export function faqUrl(locale, medium) {
-  const dir = DIRS[locale] ?? '';
+  const dir = SITE_DIRS[locale] ?? '';
   const url = `https://mailvaultapp.com/${dir ? `${dir}/` : ''}faq.html`;
   // Opened from the app: tag where from (see appLink).
   return medium ? appLink(url, medium) : url;

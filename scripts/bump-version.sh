@@ -139,7 +139,7 @@ if [[ $ERRORS -gt 0 ]]; then
 fi
 
 # The release commit's own file list does not name these, so they go in here.
-git -C "$ROOT" add -- 'website/*/index.html' website/sitemap.xml
+git -C "$ROOT" add -- 'website/*/index.html' website/premium website/sitemap.xml
 if [[ -n "$PENDING_PAGES" ]]; then
   while IFS= read -r page; do
     [[ -n "$page" ]] || continue

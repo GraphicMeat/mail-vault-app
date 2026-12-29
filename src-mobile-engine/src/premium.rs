@@ -26,6 +26,8 @@
 //!   subject. The phone's live refs for the address (`premium.signinPending`, the newest 3, no
 //!   secret) go with the verify, so the server matches and spends only this phone's codes, and
 //!   the code look (`signin_watch.rs`) reads only the mail naming one of them.
+//! - **The mail opened elsewhere:** its button can log in the phone that asked. The phone sends a
+//!   secret with its start ([`wait_secret`]) and asks with it (`webSignIn.wait`) until it was pressed.
 //! - **Plan details:** the website status's address, plan state, interval and renewal or end date
 //!   go in the cache as `web` (`billing_client::Plan`), as desktop's Billing page shows them.
 //! - **QR import** ([`adopt_from_desktop`]): the desktop's website customer does what a right code
@@ -792,7 +794,34 @@ fn save_pending(shared: &Shared, p: Option<&PendingSignIn>) {
     }
 }
 
-/// `mobile.premium.webSignIn.start {email, lang?}` -> `{ok: true}`: the server mails a code (it
+/// What this phone says to be let in for a request whose mail is opened on another device: a one-way
+/// hash of the install id and the request's ref, so there is no secret to keep per request.
+fn wait_secret(install: &str, request: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(format!("mailvault/signinWait/v1:{install}:{request}").as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// `mobile.premium.webSignIn.wait {clientName?, appVersion?, osVersion?}` -> `{waiting: true}` while
+/// nobody pressed the mail's button for this phone, `{waiting: false}` with no live request, else
+/// what a right code answers (`webSignIn.verify`). Asked every few seconds.
+pub(crate) fn sign_in_wait(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: SignInParams = parse(params)?;
+    let shared = engine.shared();
+    let refs = pending_signin(shared).map(|p| p.live(crate::compose::now_ms())).unwrap_or_default();
+    if refs.is_empty() {
+        return Ok(json!({ "waiting": false }));
+    }
+    let install = install_id(shared)?;
+    let waits: Vec<String> = refs.iter().map(|r| wait_secret(&install, r)).collect();
+    let Some(customer) = bc::signin_wait(&waits).map_err(fail)? else {
+        return Ok(json!({ "waiting": true }));
+    };
+    let _one = lock(&shared.premium.checks);
+    observe_clock(shared);
+    signed_in(shared, &customer, p)
+}
+
+/// `mobile.premium.webSignIn.start {email, lang?}` -> `{ok: true, ref}`: the server mails a code (it
 /// answers the same whether or not the address subscribes), its subject naming this request's
 /// ref; then the engine looks for that mail in the accounts here that receive the address
 /// (`signin_watch.rs`, `mobile.premium.signinCode`). `RATE_LIMITED`, `NETWORK`.
@@ -801,7 +830,8 @@ pub(crate) fn sign_in_start(engine: &Engine, params: Value) -> Result<Value, Rpc
     let email = email(&p.email)?;
     let lang = p.lang.as_deref().map(str::trim).filter(|l| !l.is_empty() && l.len() <= 16 && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
     let request = mailvault_core::signin_code::new_request_ref();
-    match bc::signin_start(&email, lang, &request) {
+    let wait = wait_secret(&install_id(engine.shared())?, &request);
+    match bc::signin_start(&email, lang, &request, &wait) {
         Ok(()) => {}
         Err(Fail::Refused) => return Err(RpcError::Invalid("email is not an address".into())),
         Err(f) => return Err(fail(f)),
@@ -816,12 +846,12 @@ pub(crate) fn sign_in_start(engine: &Engine, params: Value) -> Result<Value, Rpc
         })
         .filter(|p| !p.refs.is_empty())
         .unwrap_or_else(|| PendingSignIn { email: email.clone(), since: now, refs: Vec::new() });
-    pending.refs.push((request, now));
+    pending.refs.push((request.clone(), now));
     let extra = pending.refs.len().saturating_sub(MAX_REFS);
     pending.refs.drain(..extra);
     save_pending(shared, Some(&pending));
     crate::signin_watch::start(shared, engine.sync_worker(), &email, pending.since, now, pending.refs.clone());
-    Ok(json!({ "ok": true }))
+    Ok(json!({ "ok": true, "ref": request }))
 }
 
 /// `mobile.premium.webSignIn.state {}` -> `{email, active, found, replacedClient}`: the address the
@@ -850,7 +880,11 @@ pub(crate) fn sign_in_cancel(engine: &Engine, _params: Value) -> Result<Value, R
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SignInParams {
+    #[serde(default)]
     email: String,
+    /// The token of a `mailvault://activate` link (the sign-in mail's), in place of address and code.
+    #[serde(default)]
+    token: Option<String>,
     /// The typed code; or none with `found`.
     #[serde(default)]
     code: Option<String>,
@@ -868,7 +902,8 @@ struct SignInParams {
     os_version: Option<String>,
 }
 
-/// `mobile.premium.webSignIn.verify {email, code | found: true, clientName?, appVersion?, osVersion?}`
+/// `mobile.premium.webSignIn.verify {email, code | found: true, clientName?, appVersion?, osVersion?}`,
+/// or `{token}` for the link in the mail (used once; `CODE_EXPIRED` after that or too late),
 /// -> status, plus `replacedClient: {clientName, platform, lastSeenMs}` when this sign-in signed
 /// another device out (Ruling 12). `found`: the code the engine found in the mail, used once
 /// (`INVALID` when it holds none). The verify names this phone's live requests, so the server
@@ -879,15 +914,35 @@ struct SignInParams {
 /// purchase) and is not kept.
 pub(crate) fn sign_in_verify(engine: &Engine, params: Value) -> Result<Value, RpcError> {
     let p: SignInParams = parse(params)?;
-    let email = email(&p.email)?;
     let shared = engine.shared();
     let _one = lock(&shared.premium.checks);
+    let customer = match present(p.token.clone()) {
+        Some(token) => {
+            observe_clock(shared);
+            bc::activate(&token).map_err(fail)?
+        }
+        None => customer_by_code(shared, &p.email, p.code.as_deref(), p.found)?,
+    };
+    signed_in(shared, &customer, p)
+}
+
+/// Signed in: the requests are spent and the look is over. Called with `checks` held.
+fn signed_in(shared: &Shared, customer: &str, p: SignInParams) -> Result<Value, RpcError> {
+    crate::signin_watch::stop(shared);
+    save_pending(shared, None);
+    let info = ClientInfo::phone(present(p.client_name), present(p.app_version), present(p.os_version));
+    take_customer(shared, customer, info, false)
+}
+
+/// The customer a mailed code names. Called with `checks` held.
+fn customer_by_code(shared: &Shared, address: &str, code: Option<&str>, found: bool) -> Result<String, RpcError> {
+    let email = email(address)?;
     // The found code is read here and given up only on a definite answer: a try that got no
     // answer (no network, rate limited) leaves it for the next.
-    let code = if p.found {
+    let code = if found {
         crate::signin_watch::peek(shared, &email).ok_or_else(|| RpcError::Invalid("no code was found in the mail".into()))?
     } else {
-        p.code.as_deref().unwrap_or("").trim().to_string()
+        code.unwrap_or("").trim().to_string()
     };
     if code.is_empty() || code.len() > 32 {
         return Err(RpcError::Invalid("code is not a sign-in code".into()));
@@ -895,19 +950,14 @@ pub(crate) fn sign_in_verify(engine: &Engine, params: Value) -> Result<Value, Rp
     observe_clock(shared);
     let refs = pending_signin(shared).filter(|p| p.email.eq_ignore_ascii_case(&email)).map(|p| p.live(crate::compose::now_ms())).unwrap_or_default();
     let answer = bc::signin_verify(&email, &code, &refs);
-    if p.found && !matches!(answer, Err(Fail::Network | Fail::RateLimited)) {
+    if found && !matches!(answer, Err(Fail::Network | Fail::RateLimited)) {
         crate::signin_watch::claim(shared, &email);
     }
-    let customer = answer.map_err(|f| match f {
+    answer.map_err(|f| match f {
         // The server refused the request without judging the code (a malformed address).
         Fail::Refused => RpcError::Invalid("the server refused the sign-in request".into()),
         f => fail(f),
-    })?;
-    // Signed in: the requests are spent and the look is over.
-    crate::signin_watch::stop(shared);
-    save_pending(shared, None);
-    let info = ClientInfo::phone(present(p.client_name), present(p.app_version), present(p.os_version));
-    take_customer(shared, &customer, info, false)
+    })
 }
 
 /// What a right code (or a desktop's QR) leads to: the customer in the secret store, this install

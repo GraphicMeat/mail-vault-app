@@ -27,6 +27,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="mailto" />
             </intent-filter>
+            <!-- The link of the sign-in mail. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="mailvault" android:host="activate" />
+            </intent-filter>
         </activity>
         <!-- The launcher entry: one alias per home screen icon (Settings > Appearance > App icon),
              exactly one enabled. The native plugin's setAppIcon switches them (MvNativePlugin.kt). -->

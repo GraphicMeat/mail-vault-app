@@ -1,11 +1,12 @@
 import { redeemActivation, fetchSubscriptionStatus, getClientInfo } from './billingApi';
 import { useSettingsStore, hasPremiumAccess } from '../stores/settingsStore';
 import { notify } from '../stores/focusStore';
+import { storeLocks } from '../utils/buildFlags';
 import { t } from '../i18n/index.js';
 
 /**
  * Activation by link. The website's web checkout ends on a page that opens
- * `mailvault://activate?token=...`; the shell queues the URL and wakes this
+ * `mailvault://activate?token=...`, and so does the link in the sign-in mail; the shell queues the URL and wakes this
  * bridge (the same shape as the mailto bridge). The token is spent for who
  * paid, then the ordinary status call signs in and registers this device, so
  * the 5-device limit stays where it already lives.
@@ -47,13 +48,23 @@ export async function activateWithToken(token) {
   }
   if (!hasPremiumAccess(result)) return { ok: false, reason: 'no_premium', result };
   const store = useSettingsStore.getState();
-  store.setBillingEmail(result.customerEmail || who.customerEmail);
+  store.setBillingEmail(result.customerEmail || who.customerEmail || '');
   store.setBillingProfile(result);
   return { ok: true, result };
 }
 
-/** The OS notification that closes the loop for someone who clicked a link in a browser. */
+// How the last link went, for the subscribe screen: it may be on screen only after the answer.
+let last = null; // { working: true } | what activateWithToken answers
+const heard = new Set();
+const tell = (outcome) => { last = outcome; for (const fn of heard) fn(); };
+export const linkOutcome = () => last;
+export const onLinkOutcome = (fn) => { heard.add(fn); return () => heard.delete(fn); };
+export const forgetLink = () => tell(null);
+
+/** The OS notification that closes the loop for someone who clicked a link in a browser. A build
+ * that opens only with a plan says it on the subscribe screen, or by opening. */
 export function announceActivation(outcome) {
+  if (storeLocks()) return;
   if (outcome.ok) {
     notify(t('settings.billing.activatedTitle'), t('settings.billing.activatedBody', { email: outcome.result.customerEmail }));
     return;
@@ -81,7 +92,10 @@ export function startActivationBridge({ invoke, listen, onResult }) {
       for (const href of urls) {
         const token = parseActivationUrl(href);
         if (!token) continue;
-        onResult?.(await activateWithToken(token));
+        tell({ working: true });
+        const outcome = await activateWithToken(token);
+        tell(outcome);
+        onResult?.(outcome);
       }
     }).catch(() => {});
     return work;

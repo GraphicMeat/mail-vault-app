@@ -226,16 +226,37 @@ pub(crate) fn web_status(customer_id: &str, client_id: &str, register: Option<&C
     })
 }
 
-/// `POST /api/billing/signin/start {email, lang?, requestId}`: the server mails a 6-digit code (in
+/// `POST /api/billing/signin/start {email, lang?, requestId, wait, platform}`: the server mails a 6-digit code (in
 /// `lang` when it has that language), the request ref in the mail's subject. `{ok: true}` whether
-/// or not the address is a subscriber's.
-pub(crate) fn signin_start(email: &str, lang: Option<&str>, request_id: &str) -> Result<(), Fail> {
+/// or not the address is a subscriber's. `wait`: this request's secret, for [`signin_wait`].
+pub(crate) fn signin_start(email: &str, lang: Option<&str>, request_id: &str, wait: &str) -> Result<(), Fail> {
     let url = format!("{}/api/billing/signin/start", base());
-    let mut body = json!({ "email": email, "requestId": request_id });
+    let mut body = json!({ "email": email, "requestId": request_id, "wait": wait, "platform": platform() });
     if let Some(l) = lang {
         body["lang"] = json!(l);
     }
     classify(&call(|c| c.post(url).json(&body))?)
+}
+
+/// `POST /api/billing/signin/wait {waits}` -> the customer id once the mail's button was pressed for
+/// one of these requests, on whatever device the mail was opened; none until then.
+pub(crate) fn signin_wait(waits: &[String]) -> Result<Option<String>, Fail> {
+    let url = format!("{}/api/billing/signin/wait", base());
+    let r = call(|c| c.post(url).json(&json!({ "waits": waits })))?;
+    classify(&r)?;
+    Ok(text(&r.body["customerId"]))
+}
+
+/// `POST /api/billing/activate {token}` -> the customer id: the one-time token of the sign-in
+/// mail's link, or of the website's welcome page. Used up or too old (410) is [`Fail::CodeExpired`].
+pub(crate) fn activate(token: &str) -> Result<String, Fail> {
+    let url = format!("{}/api/billing/activate", base());
+    let r = call(|c| c.post(url).json(&json!({ "token": token })))?;
+    if r.body.get("error").and_then(Value::as_str) == Some("invalid_token") {
+        return Err(Fail::CodeExpired);
+    }
+    classify(&r)?;
+    text(&r.body["customerId"]).ok_or(Fail::Network)
 }
 
 /// `POST /api/billing/signin/verify {email, code, requestIds?}` -> the customer id. `request_ids`:

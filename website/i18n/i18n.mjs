@@ -11,7 +11,8 @@
  *   inject   add the hreflang block and the footer language switcher to the
  *            English sources, in place and idempotently (marker-delimited).
  *   build    emit website/<lang>/** from the English sources plus the locale
- *            JSON, and regenerate sitemap.xml with per-locale <url> entries.
+ *            JSON, and regenerate sitemap.xml with per-locale <url> entries
+ *            and the app's Premium pages (premium-pages.mjs).
  *
  * A missing key falls back to English, so a half-translated locale ships a
  * readable page rather than a hole. Nothing here parses HTML into a DOM: the
@@ -24,6 +25,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { injectNav } from './nav.mjs';
+import { buildPremiumPages } from './premium-pages.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -1140,6 +1142,7 @@ export function build(only) {
     const done = Object.keys(dict).filter((k) => dict[k] && dict[k].trim()).length;
     console.log(`build: ${loc.dir.padEnd(6)} ${pages.length} pages, ${done} strings translated`);
   }
+  buildPremiumPages(LOCALES);
   buildSitemap();
 }
 

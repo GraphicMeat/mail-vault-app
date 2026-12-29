@@ -1,8 +1,10 @@
 // Email-code sign-in for the phone app: an existing web Premium subscriber
 // proves they own the billing address before the app gets their customer id.
 //
-//   POST /api/billing/signin/start  {email, lang?, requestId?}     -> 200 {ok:true} (always)
-//   POST /api/billing/signin/verify {email, code, requestIds?}     -> 200 {customerId}
+//   POST /api/billing/signin/start   {email, lang?, requestId?, wait?, platform?} -> 200 {ok:true} (always)
+//   POST /api/billing/signin/verify  {email, code, requestIds?}     -> 200 {customerId}
+//   POST /api/billing/signin/approve {token}                        -> 200 {ok:true}
+//   POST /api/billing/signin/wait    {waits}                        -> 200 {customerId} | {waiting:true}
 //
 // Security shape:
 //   - codes are 6 digits from crypto.randomInt, valid for 10 minutes, usable
@@ -11,7 +13,9 @@
 //   - no account enumeration: `start` answers the same for every address and
 //     writes a row for unknown ones too (a decoy nobody can guess), so `verify`
 //     behaves identically whether or not a customer exists. The mail itself is
-//     sent after the answer is ready, so timing does not leak it either;
+//     sent after the answer is ready, so timing does not leak it either. An unknown
+//     address is mailed too: that it has no subscription (only its owner reads it), as
+//     silence there read as a broken mail;
 //   - a new code leaves the older live ones working (each within its own 10 minutes): the
 //     partner mailer drops a repeat of one subject to one address within 10 minutes and still
 //     answers ok, so after a resend without a ref the first mail may be the only one that
@@ -25,12 +29,22 @@
 //     (`requestIds`, at most 3, or one `requestId`) compares only those requests' codes and spends
 //     only them; another device's code stays live. A verify without refs (an older app) compares
 //     and spends only codes asked for without one. A guess still costs every live code an attempt;
+//   - the mail to a customer also carries a link that signs in with nothing to type: a one-time
+//     token of the activation kind (web-billing.js mintSigninToken), as short-lived as the code. It
+//     sits behind the # of a page of ours (signin-open.js), so no server or mail scanner that
+//     fetches the link sees or spends it; only the app does (POST /api/billing/activate). Minted
+//     after the answer, like the mail, and a mail goes out without it when that fails;
+//   - the mail may be opened on another device than the one that waits (the computer, for the
+//     phone). The page then spends the token for the waiting device (`approve`), which asks with a
+//     secret only it has (`wait`, sent with its start, kept here as a hash) and is answered once.
+//     Someone else's request must not get in by a careless click, so the page asks first and shows
+//     the request's ref, which the waiting device shows too;
 //   - per address, 3 codes an hour (counted whether or not the address is a
 //     customer, in memory like send-link's counters: a restart resets them and
 //     the per-IP limits in server.js still apply).
 // The address is never logged.
 const crypto = require('crypto');
-const { buildSigninCodeEmail } = require('./signin-code-email');
+const { buildSigninCodeEmail, buildNoSubscriptionEmail } = require('./signin-code-email');
 
 const MAX_EMAIL = 254;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -46,6 +60,11 @@ const LIVE_ROWS = 10;
 const REQUEST_REF = /^(?=.*[A-Z])[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}$/;
 const MAX_REFS = 3;
 const isRef = (r) => typeof r === 'string' && REQUEST_REF.test(r);
+
+// The waiting device's secret, and what it runs on (the page says "open here" on its own kind only).
+const WAIT = /^[a-z0-9]{32,64}$/;
+const PLATFORMS = new Set(['ios', 'android', 'macos', 'windows', 'linux']);
+const hashWait = (wait) => crypto.createHash('sha256').update(`wait:${wait}`).digest('hex');
 
 // The refs a verify names: a list of 1 to MAX_REFS valid refs, or one string. Anything else
 // names none, so only codes asked for without a ref can match.
@@ -69,12 +88,14 @@ const safeEqualHex = (a, b) => {
  * @param {() => {execute: Function}} deps.getDb           mysql2 pool (lazy)
  * @param {(endpoint: string, payload: object) => Promise<any>} deps.send   sendViaGraphicMeat
  * @param {() => boolean} deps.configured                  partner mail configured
+ * @param {(email: string, request: number, ttlMs: number) => Promise<string|null>} [deps.mintToken]   the link's token
+ * @param {(token: string) => Promise<number|null>} [deps.redeemToken]   spends it: the request it was for
  * @param {() => number} [deps.now]
  * @param {(min: number, max: number) => number} [deps.randomInt]
  * @param {(msg: string) => void} [deps.logError]
  */
 function createSigninCode({
-  getDb, send, configured, now = Date.now, randomInt = crypto.randomInt,
+  getDb, send, configured, mintToken = async () => null, redeemToken = async () => null, now = Date.now, randomInt = crypto.randomInt,
   logError = (m) => console.error(m),
 }) {
   const starts = new Map();       // sha256(email) -> [timestamps within the window]
@@ -96,8 +117,9 @@ function createSigninCode({
   // Resolves to 'ok' | 'limited' | 'invalid' (a malformed request ref: a client bug, which says
   // nothing about the address). Anything that goes wrong inside is logged and still answers
   // 'ok': the caller must not learn anything from a failure.
-  async function start({ email, lang, requestId } = {}) {
+  async function start({ email, lang, requestId, wait, platform } = {}) {
     if (requestId !== undefined && requestId !== null && !isRef(requestId)) return 'invalid';
+    if (wait !== undefined && wait !== null && !(typeof wait === 'string' && WAIT.test(wait))) return 'invalid';
     const ref = requestId || null;
     if (typeof email !== 'string' || email.length > MAX_EMAIL * 2) return 'ok';
     const address = normalizeEmail(email);
@@ -112,9 +134,9 @@ function createSigninCode({
       const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
 
       await purgeWith(db, at);
-      await db.execute(
-        'INSERT INTO billing_signin_codes (email, code_hash, expires_at, attempts, created_at, request_id) VALUES (?, ?, ?, 0, ?, ?)',
-        [address, hashCode(address, code), at + CODE_TTL_MS, at, ref],
+      const [row] = await db.execute(
+        'INSERT INTO billing_signin_codes (email, code_hash, expires_at, attempts, created_at, request_id, wait_hash) VALUES (?, ?, ?, 0, ?, ?, ?)',
+        [address, hashCode(address, code), at + CODE_TTL_MS, at, ref, wait ? hashWait(wait) : null],
       );
 
       if (known && !configured() && !toldUnconfigured) {
@@ -123,10 +145,14 @@ function createSigninCode({
         toldUnconfigured = true;
         logError('[signin] mail sender not configured: a sign-in code for a customer was not mailed');
       }
-      if (known && configured()) {
-        const mail = buildSigninCodeEmail(lang, code, ref);
+      if (configured()) {
+        const asker = wait && ref && PLATFORMS.has(platform) ? platform : null;
+        const link = () => Promise.resolve()
+          .then(() => mintToken(address, row.insertId, CODE_TTL_MS))
+          .catch((err) => { logError(`[signin] no link: ${err && err.code || err && err.message}`); return null; });
         const job = Promise.resolve()
-          .then(() => send('send', { to: address, fromName: 'MailVault', ...mail }))
+          .then(async () => (known ? buildSigninCodeEmail(lang, code, ref, await link(), asker) : buildNoSubscriptionEmail(lang)))
+          .then((mail) => send('send', { to: address, fromName: 'MailVault', ...mail }))
           .catch((err) => logError(`[signin] send failed: ${err && err.message}`))
           .finally(() => pending.delete(job));
         pending.add(job);
@@ -209,7 +235,36 @@ function createSigninCode({
     return { customerId: customers[0].stripe_customer_id };
   }
 
-  return { start, verify, drain, purge };
+  // The mail's link, pressed for the device that asked. Resolves to 'ok' or 'code_expired' (used,
+  // too old, or that device is in already).
+  async function approve({ token } = {}) {
+    const request = await redeemToken(token);
+    if (!request) return 'code_expired';
+    const at = now();
+    const [done] = await getDb().execute(
+      'UPDATE billing_signin_codes SET approved_at = ? WHERE id = ? AND used_at IS NULL AND wait_hash IS NOT NULL', [at, request]);
+    return done.affectedRows ? 'ok' : 'code_expired';
+  }
+
+  // The waiting device asks whether its request was approved. Resolves to { customerId }, once, or
+  // { waiting: true }, which also covers secrets nobody ever sent.
+  async function wait({ waits } = {}) {
+    const list = Array.isArray(waits) ? waits.slice(-MAX_REFS).filter((w) => typeof w === 'string' && WAIT.test(w)) : [];
+    const db = getDb();
+    const at = now();
+    for (const secret of list) {
+      const [rows] = await db.execute(
+        'SELECT id, email FROM billing_signin_codes WHERE wait_hash = ? AND used_at IS NULL AND approved_at > ?', [hashWait(secret), at - CODE_TTL_MS]);
+      if (!rows.length) continue;
+      const [used] = await db.execute('UPDATE billing_signin_codes SET used_at = ? WHERE id = ? AND used_at IS NULL', [at, rows[0].id]);
+      if (!used.affectedRows) continue;
+      const [customers] = await db.execute('SELECT stripe_customer_id FROM billing_customers WHERE email = ?', [rows[0].email]);
+      if (customers.length) return { customerId: customers[0].stripe_customer_id };
+    }
+    return { waiting: true };
+  }
+
+  return { start, verify, approve, wait, drain, purge };
 }
 
 // HTTP status and JSON body for each non-success outcome.

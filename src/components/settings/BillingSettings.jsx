@@ -11,6 +11,7 @@ import {
   signinStart, signinVerify,
 } from '../../services/billingApi';
 import { notify } from '../../stores/focusStore';
+import { useSigninWait } from '../../hooks/useSigninWait';
 import { startSigninWatch, stopSigninWatch, signinWatchStatus, claimSigninCode, onSigninWatch, newRequestRef } from '../../services/workflows/signinCodeWatch';
 import { refreshAddressSignIn } from '../../services/workflows/billingSeat';
 import { startCheckout } from '../../services/checkout';
@@ -221,6 +222,7 @@ export function BillingSettings({ onNavigate, onReportBug }) {
   // Held in a ref: only the next request and the verify read it, never the render.
   const codeAskRef = useRef({ email: null, since: 0, startedAt: 0, requestIds: [], requests: [] });
   const setCodeAsk = useCallback((ask) => { codeAskRef.current = ask; }, []);
+  const [waitFor, setWaitFor] = useState(null); // those refs, asked for in this window
   const [code, setCode] = useState('');
   // The daemon is still looking for the mail (false once its 10 minutes ran out or it stopped).
   const [codeLookingFor, setCodeLookingFor] = useState(false);
@@ -464,14 +466,15 @@ export function BillingSettings({ onNavigate, onReportBug }) {
     setCodeError(null);
     setSignInNotice(null);
     const startedAt = Date.now();
-    const ref = newRequestRef();
+    const asked = newRequestRef();
     try {
-      await signinStart(email, getLocale(), ref);
+      const ref = (await signinStart(email, getLocale(), asked))?.ref ?? asked;
       const prev = codeAskRef.current;
       const live = prev.email === email ? (prev.requests || []).filter(r => startedAt - r.at < CODE_LIFETIME) : [];
       const requests = [...live, { id: ref, at: startedAt }].slice(-3);
       const ask = { email, startedAt, since: requests[0].at, requestIds: requests.map(r => r.id), requests };
       setCodeAsk(ask);
+      setWaitFor(ask.requestIds);
       setCodeFor(email);
       setCode('');
       // The daemon looks for the mail from here on, also once this window is gone.
@@ -504,6 +507,14 @@ export function BillingSettings({ onNavigate, onReportBug }) {
       setCodeBusy(false);
     }
   };
+  // Or the mail's button was pressed, here or on another device.
+  useSigninWait(codeFor ? waitFor : null, async (cid) => {
+    const email = codeFor;
+    setCodeFor(null);
+    setCode('');
+    void stopSigninWatch();
+    await signInWithEmail(email, cid);
+  });
   const verifyRef = useRef(verifyCode);
   verifyRef.current = verifyCode;
 
@@ -715,7 +726,8 @@ export function BillingSettings({ onNavigate, onReportBug }) {
         {codeFor && (!isSignedIn || (!customerId && !onPhone)) && (
           <form className="mt-3 space-y-2" data-testid="billing-code-form"
             onSubmit={e => { e.preventDefault(); handleVerifyCode(); }}>
-            <p className="text-xs text-mail-text-muted">{t('settings.billing.codeSent', { email: pa(codeFor, 'email') })}</p>
+            <p className="text-xs text-mail-text-muted">{t('gate.mailSent', { email: pa(codeFor, 'email') })}</p>
+            {waitFor && <p className="text-xs text-mail-text-muted">{t('gate.thisDevice')} <strong className="font-mono tracking-wider text-mail-text">{waitFor.at(-1)}</strong></p>}
             {codeLookingFor && <p className="text-xs text-mail-text-muted">{t('settings.billing.codeLooking')}</p>}
             <div className="flex gap-2">
               <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={12}

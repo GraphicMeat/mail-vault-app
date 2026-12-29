@@ -532,12 +532,12 @@ pub(crate) fn set_app(app: tauri::AppHandle) {
     let _ = APP.set(app);
 }
 
-/// User-visible mailto links share the notification wake-up handle. During a
+/// Mail links and sign-in links share the notification wake-up handle. During a
 /// cold launch the first scene can connect before the webview is available.
-pub(crate) fn receive_mailto(urls: &[tauri::Url]) {
-    if crate::PENDING_MAILTO.receive(urls) {
-        if let Some(app) = APP.get() {
-            let _ = app.emit("mailto-open", ());
+pub(crate) fn receive_links(urls: &[tauri::Url]) {
+    for (came, event) in [(crate::PENDING_MAILTO.receive(urls), "mailto-open"), (crate::receive_activation(urls), "activation-open")] {
+        if let Some(app) = APP.get().filter(|_| came) {
+            let _ = app.emit(event, ());
         }
     }
 }
@@ -746,7 +746,7 @@ pub unsafe extern "C" fn mv_free_string(s: *mut std::ffi::c_char) {
 /// # Safety
 /// `href` is null or a NUL-terminated string which outlives this call.
 #[no_mangle]
-pub unsafe extern "C" fn mv_scene_mailto(href: *const std::ffi::c_char) {
+pub unsafe extern "C" fn mv_scene_link(href: *const std::ffi::c_char) {
     if href.is_null() {
         return;
     }
@@ -754,7 +754,7 @@ pub unsafe extern "C" fn mv_scene_mailto(href: *const std::ffi::c_char) {
     let Ok(text) = unsafe { std::ffi::CStr::from_ptr(href) }.to_str() else { return };
     guarded((), || {
         if let Ok(url) = tauri::Url::parse(text) {
-            receive_mailto(&[url]);
+            receive_links(&[url]);
         }
     });
 }
@@ -838,7 +838,7 @@ mod tests {
     fn connecting_scene_hands_off_mailto_once() {
         let href = std::ffi::CString::new("mailto:scene@example.test").unwrap();
         // SAFETY: the retained CString lives past the call.
-        unsafe { mv_scene_mailto(href.as_ptr()) };
+        unsafe { mv_scene_link(href.as_ptr()) };
         assert_eq!(crate::mobile_mailto_take(), ["mailto:scene@example.test"]);
         assert!(crate::mobile_mailto_take().is_empty());
     }

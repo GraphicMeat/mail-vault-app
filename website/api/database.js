@@ -206,7 +206,7 @@ async function initDatabase() {
   `);
 
   // Email sign-in codes for the phone app. Only the SHA-256 of the code is stored.
-  // Times are epoch milliseconds. Unknown addresses get a row too (never mailed), so
+  // Times are epoch milliseconds. Unknown addresses get a row too (its code never mailed), so
   // verifying cannot reveal whether an address is a customer.
   await db.execute(`
     CREATE TABLE IF NOT EXISTS billing_signin_codes (
@@ -218,6 +218,8 @@ async function initDatabase() {
       used_at BIGINT NULL,
       created_at BIGINT NOT NULL,
       request_id CHAR(4) NULL,
+      wait_hash CHAR(64) NULL,
+      approved_at BIGINT NULL,
       INDEX idx_email (email, id),
       INDEX idx_expires (expires_at)
     )
@@ -331,6 +333,11 @@ async function addColumns(db, table, columns) {
 }
 
 // The asking device's request ref (signin-code.js): without it no sign-in code can be stored.
-const addSigninRequestColumn = (db) => addColumns(db, 'billing_signin_codes', { request_id: 'CHAR(4) NULL' });
+const addSigninRequestColumn = (db) => addColumns(db, 'billing_signin_codes', {
+  request_id: 'CHAR(4) NULL',
+  // The device that waits for the mail to be opened elsewhere: its secret's hash, and when it was let in.
+  wait_hash: 'CHAR(64) NULL',
+  approved_at: 'BIGINT NULL',
+});
 
 module.exports = { getPool, initDatabase, addColumns, addSigninRequestColumn };

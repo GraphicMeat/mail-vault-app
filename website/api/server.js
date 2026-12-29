@@ -37,7 +37,7 @@ const {
 } = require('./billing-identity');
 const {
   ActivationError, computePremiumAccess, webSessionParams, ensureBillingCustomer, upsertSubscription,
-  applyCheckoutCompleted, mintActivationToken, redeemActivationToken, attributeCheckout,
+  applyCheckoutCompleted, mintActivationToken, mintSigninToken, redeemActivationToken, redeemRequestToken, attributeCheckout,
 } = require('./web-billing');
 
 const app = express();
@@ -204,13 +204,14 @@ app.set('trust proxy', 1);
 // Rate limiting. The store webhooks are exempt: they are signature-gated, and Apple and
 // Google deliver bursts from shared addresses (a 429 would only make them retry). The store
 // verify routes are exempt too: they have their own per-visitor and per-install limiters
-// (this one counts per Cloudflare edge, and a purchase confirmation must not meet it).
+// (this one counts per Cloudflare edge, and a purchase confirmation must not meet it), and so
+// has the sign-in wait, asked every few seconds.
 const STORE_WEBHOOKS = new Set(['/api/billing/store/apple/notifications', '/api/billing/store/google/rtdn']);
 const STORE_VERIFY = new Set(['/api/billing/store/account', '/api/billing/store/apple/verify', '/api/billing/store/google/verify']);
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 100,
-  skip: (req) => STORE_WEBHOOKS.has(req.path) || STORE_VERIFY.has(req.path),
+  skip: (req) => STORE_WEBHOOKS.has(req.path) || STORE_VERIFY.has(req.path) || req.path === '/api/billing/signin/wait',
   message: { error: 'Too many requests, please try again later.' }
 });
 app.use(limiter);
@@ -638,6 +639,14 @@ const signinCode = createSigninCode({
   getDb: getPool,
   send: sendViaGraphicMeat,
   configured: gmConfigured,
+  mintToken: (email, request, ttlMs) => mintSigninToken({ db: getPool(), email, request, ttlMs }),
+  redeemToken: (token) => redeemRequestToken({ db: getPool(), token }),
+});
+// The page the mail's link opens: it hands the token behind its # to the app.
+const { signinOpenPage, SIGNIN_OPEN_PATH } = require('./signin-open');
+app.get(SIGNIN_OPEN_PATH, (req, res) => {
+  res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' });
+  res.type('html').send(signinOpenPage(req.query.lang));
 });
 // Codes expired more than a day ago go every hour, even when nobody asks for a new one.
 setInterval(() => { signinCode.purge(); }, 60 * 60 * 1000).unref();
@@ -658,11 +667,21 @@ const signinVerifyLimiter = rateLimit({
   message: { error: 'rate_limited' },
 });
 
+// A device waiting for its mail to be opened asks every few seconds for ten minutes.
+const signinWaitLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 600,
+  keyGenerator: visitorIP,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'rate_limited' },
+});
+
 app.post('/api/billing/signin/start', signinStartLimiter, async (req, res) => {
-  const { email, lang, requestId } = req.body || {};
+  const { email, lang, requestId, wait, platform } = req.body || {};
   let outcome = 'ok';
   try {
-    outcome = await signinCode.start({ email, lang, requestId });
+    outcome = await signinCode.start({ email, lang, requestId, wait, platform });
   } catch (err) {
     console.error('[billing/signin/start]', err.message);
   }
@@ -681,6 +700,26 @@ app.post('/api/billing/signin/verify', signinVerifyLimiter, async (req, res) => 
     return res.status(status).json(body);
   } catch (err) {
     console.error('[billing/signin/verify]', err.message);
+    return res.status(500).json({ error: 'server_error' });
+  }
+});
+
+// The link's page, for the device that asked when the mail is opened on another one.
+app.post('/api/billing/signin/approve', signinVerifyLimiter, async (req, res) => {
+  try {
+    const [status, body] = SIGNIN_RESPONSES[await signinCode.approve(req.body || {})];
+    return res.status(status).json(body);
+  } catch (err) {
+    console.error('[billing/signin/approve]', err.message);
+    return res.status(500).json({ error: 'server_error' });
+  }
+});
+
+app.post('/api/billing/signin/wait', signinWaitLimiter, async (req, res) => {
+  try {
+    return res.json(await signinCode.wait(req.body || {}));
+  } catch (err) {
+    console.error('[billing/signin/wait]', err.message);
     return res.status(500).json({ error: 'server_error' });
   }
 });

@@ -13,7 +13,7 @@ describe('sign-in mail copies outside the website', () => {
   it('the src-core fixture is the mail as built today', () => {
     const fixture = JSON.parse(readFileSync(new URL('../../src-core/tests/fixtures/signin-code-mails.json', import.meta.url), 'utf8'));
     const built = Object.keys(LOCALES).map((lang) => {
-      const { subject, text } = mail.buildSigninCodeEmail(lang, '482913');
+      const { subject, text } = mail.buildSigninCodeEmail(lang, '482913', null, 'abcdefghijklmnopabcdefghijklmnopabcdefghijklmnopabcdefghijklmnop');
       return { lang, subject, text };
     });
     expect(fixture).toEqual(built);

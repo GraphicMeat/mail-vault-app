@@ -90,22 +90,42 @@ export async function createCheckoutSession(email, { planId } = {}) {
 
 /** Spend the one-time token from a mailvault://activate link: who paid, once. Throws with `status` 410 when it is used or expired. */
 export async function redeemActivation(token) {
+  if (import.meta.env.ARIA_PHONE) return (await import('../preview/billing')).redeemActivation(token);
   return billingFetch('/api/billing/activate', {
     method: 'POST',
     body: JSON.stringify({ token }),
   });
 }
 
-/** Mail a 6-digit sign-in code to `email` (only when it is a billing customer's; the answer is
- * the same either way). `requestId` names this request (`newRequestRef`): the mail's subject
- * carries it, so only this computer's watch reads that mail. */
+// What this window's live sign-in requests are waited for with, by request ref: only the device that
+// asked has it.
+const waits = new Map();
+
+/** Mail a sign-in link and code to `email` (a customer's; another address is told it has no
+ * subscription; the answer is the same either way). `requestId` names this request (`newRequestRef`):
+ * the mail's subject carries it, so only this computer's watch reads that mail. Answers the request's
+ * ref as `ref` (the phone's engine makes its own). */
 export async function signinStart(email, lang, requestId) {
   if (import.meta.env.ARIA_PHONE) return (await import('../preview/billing')).signinStart(email, lang);
-  return billingFetch('/api/billing/signin/start', {
+  const wait = requestId && Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) => n.toString(16).padStart(2, '0')).join('');
+  const { platform } = await getClientInfo();
+  const answer = await billingFetch('/api/billing/signin/start', {
     ownLimit: true,
     method: 'POST',
-    body: JSON.stringify({ email, ...(lang ? { lang } : {}), ...(requestId ? { requestId } : {}) }),
+    body: JSON.stringify({ email, ...(lang ? { lang } : {}), ...(requestId ? { requestId, wait, platform } : {}) }),
   });
+  if (requestId) waits.set(requestId, wait);
+  return { ...answer, ref: requestId };
+}
+
+/** The customer id once the mail's button was pressed for one of these requests, on whatever device
+ * the mail was opened; null until then. */
+export async function signinWait(requestIds) {
+  if (import.meta.env.ARIA_PHONE) return (await import('../preview/billing')).signinWait();
+  const mine = requestIds.map((id) => waits.get(id)).filter(Boolean);
+  if (!mine.length) return null;
+  const { customerId } = await billingFetch('/api/billing/signin/wait', { ownLimit: true, method: 'POST', body: JSON.stringify({ waits: mine }) });
+  return customerId || null;
 }
 
 /** Trade the mailed code for the customer id. `requestIds`: this computer's live request refs;

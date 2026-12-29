@@ -80,6 +80,18 @@ let replaced = null;
 
 export const signinStart = (email, lang) => ask('mobile.premium.webSignIn.start', { email, ...(lang ? { lang } : {}) });
 
+/** Signed in by the mail's button pressed on another device: `THIS_PHONE`, or null while nobody did. */
+export async function signinWait() {
+  try {
+    const answer = await ask('mobile.premium.webSignIn.wait', {});
+    if (answer.waiting !== undefined) return null;
+    replaced = answer.replacedClient ?? null;
+  } catch (error) {
+    if (error.code !== 'DEVICE_REPLACED') throw error;
+  }
+  return THIS_PHONE;
+}
+
 /** Signs in: the engine keeps the customer. Answers only that it did; `signinVerify` on the desktop
  * answers the customer id. */
 export async function signinVerify(email, code) {
@@ -90,6 +102,18 @@ export async function signinVerify(email, code) {
     if (error.code !== 'DEVICE_REPLACED') throw error;
   }
   return THIS_PHONE;
+}
+
+/** The one-time token of a `mailvault://activate` link: the engine spends it and keeps the customer.
+ * `status` 410 when it is used up or too old, as the website answers the desktop. */
+export async function redeemActivation(token) {
+  try {
+    replaced = (await ask('mobile.premium.webSignIn.verify', { token })).replacedClient ?? null;
+  } catch (error) {
+    if (error.code === 'code_expired') throw Object.assign(error, { status: 410 });
+    if (error.code !== 'DEVICE_REPLACED') throw error;
+  }
+  return { customerId: THIS_PHONE, customerEmail: '' };
 }
 
 export async function fetchSubscriptionStatus() {

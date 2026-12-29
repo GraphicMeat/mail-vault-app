@@ -37,6 +37,21 @@ describe('PremiumFeatureList', () => {
       .toMatch(/Tracker removal/);
   });
 
+  it('every title links to the website page about it, which opens in the browser', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue({});
+    for (const brief of [true, false]) {
+      render(<PremiumFeatureList isPremium brief={brief} />);
+      for (const f of PREMIUM_FEATURES) {
+        const link = screen.getByTestId(`premium-feature-${f.id}`).querySelector('a');
+        expect(link.href).toBe(`https://mailvaultapp.com/premium/en.html?utm_source=app&utm_medium=premium_list#premium-${f.id}`);
+      }
+      fireEvent.click(screen.getByTestId('premium-feature-cleanup').querySelector('a'));
+      expect(open).toHaveBeenLastCalledWith(expect.stringContaining('#premium-cleanup'), '_blank');
+      cleanup();
+    }
+    open.mockRestore();
+  });
+
   it('navigates to the feature\'s own settings tab', () => {
     const onNavigate = vi.fn();
     render(<PremiumFeatureList isPremium onNavigate={onNavigate} />);

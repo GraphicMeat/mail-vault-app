@@ -33,7 +33,7 @@ function fakeDb(customers = {}) {
         return [{ affectedRows: n }, []];
       }
       if (q.startsWith('INSERT INTO billing_signin_codes')) {
-        rows.push({ id: nextId++, email: p[0], code_hash: p[1], expires_at: p[2], attempts: 0, used_at: null, request_id: p[4] ?? null });
+        rows.push({ id: nextId++, email: p[0], code_hash: p[1], expires_at: p[2], attempts: 0, used_at: null, request_id: p[4] ?? null, wait_hash: p[5] ?? null, approved_at: null });
         return [{ insertId: nextId - 1, affectedRows: 1 }, []];
       }
       // The live codes of an address, newest first (with or without their request ref).
@@ -53,6 +53,14 @@ function fakeDb(customers = {}) {
         const ok = r && r.used_at == null;
         if (ok) r.used_at = p[0];
         return [{ affectedRows: ok ? 1 : 0 }, []];
+      }
+      if (q === 'UPDATE billing_signin_codes SET approved_at = ? WHERE id = ? AND used_at IS NULL AND wait_hash IS NOT NULL') {
+        const r = rows.find((x) => x.id === p[1] && x.used_at == null && x.wait_hash);
+        if (r) r.approved_at = p[0];
+        return [{ affectedRows: r ? 1 : 0 }, []];
+      }
+      if (q === 'SELECT id, email FROM billing_signin_codes WHERE wait_hash = ? AND used_at IS NULL AND approved_at > ?') {
+        return [rows.filter((x) => x.wait_hash === p[0] && x.used_at == null && x.approved_at > p[1]), []];
       }
       throw new Error(`unexpected SQL: ${q}`);
     },
@@ -101,11 +109,14 @@ describe('signin start', () => {
     expect(normalizeEmail(' A@B.co ')).toBe('a@b.co');
   });
 
-  it('answers the same for an unknown address and sends nothing', async () => {
+  it('answers the same for an unknown address, and tells its owner there is no subscription', async () => {
     const { signin, sent } = setup();
-    expect(await signin.start({ email: 'nobody@example.com' })).toBe('ok');
+    expect(await signin.start({ email: 'nobody@example.com', lang: 'fr', requestId: 'K7Q2' })).toBe('ok');
     await signin.drain();
-    expect(sent).toHaveLength(0);
+    expect(sent).toHaveLength(1);
+    expect([sent[0].to, sent[0].subject]).toEqual(['nobody@example.com', mail.COPY.fr.noneSubject]);
+    expect(sent[0].text).not.toMatch(/\d{6}/);
+    expect(sent[0].html).not.toMatch(/<a /);
     expect(RESPONSES.ok).toEqual([200, { ok: true }]);
   });
 
@@ -416,6 +427,171 @@ describe('signin mail', () => {
   });
 });
 
+// Nothing to type (2026-12-29): the mail's link opens the app and signs in.
+describe('the link in the signin mail', () => {
+  const EMAIL = 'reader@example.com';
+  const TOKEN = 'abcdefghijklmnopabcdefghijklmnop';
+  const LANGS = Object.keys(require('../api/send-link-email.js').LOCALES);
+  const { signinOpenPage } = require('../api/signin-open.js');
+  const linkIn = (html) => /<a href="([^"]+)"/.exec(html)[1];
+
+  it('mails a customer a link with a token as short-lived as the code', async () => {
+    const mintToken = vi.fn(async () => TOKEN);
+    const { signin, sent } = setup({ mintToken });
+    await signin.start({ email: ' Reader@Example.com', lang: 'de' });
+    await signin.drain();
+    expect(mintToken).toHaveBeenCalledExactlyOnceWith(EMAIL, 1, 10 * MIN);
+    expect(linkIn(sent[0].html)).toBe(`https://mailvaultapp.com/api/billing/signin/open?lang=de#${TOKEN}`);
+    expect(sent[0].text).toContain(linkIn(sent[0].html));
+  });
+
+  it('makes no token for an unknown address', async () => {
+    const mintToken = vi.fn();
+    const { signin } = setup({ mintToken });
+    await signin.start({ email: 'nobody@example.com' });
+    await signin.drain();
+    expect(mintToken).not.toHaveBeenCalled();
+  });
+
+  it('mails the code alone when no token could be made', async () => {
+    const { signin, sent, codeOf } = setup({ mintToken: async () => { throw new Error('db'); } });
+    await signin.start({ email: EMAIL });
+    await signin.drain();
+    expect(sent[0].html).not.toContain('<a ');
+    expect(await signin.verify({ email: EMAIL, code: codeOf() })).toEqual({ customerId: 'cus_123' });
+  });
+
+  it.each(LANGS)('%s: one link, its words in the language, on the page too', (lang) => {
+    const c = mail.COPY[lang];
+    const { html, text } = mail.buildSigninCodeEmail(lang, '482913', null, TOKEN);
+    expect(html.match(/<a /g)).toHaveLength(1);
+    const page = signinOpenPage(lang);
+    for (const key of ['open', 'openHint', 'openAgain', 'approve', 'approveHint', 'openHere', 'done', 'gone', 'noneSubject', 'none', 'noneHint']) {
+      expect(c[key], key).not.toContain('—');
+      if (lang !== 'en') expect(c[key], key).not.toBe(mail.COPY.en[key]);
+    }
+    expect(text).toContain(c.openHint);
+    expect(page).toContain(c.open);
+    expect(page).not.toContain('—');
+    expect(page).toContain('noindex');
+  });
+
+  function visit(hash, fetch) {
+    const { JSDOM } = require('jsdom');
+    const opened = [];
+    const html = signinOpenPage('en');
+    const dom = new JSDOM(html.replace('location.href =', 'opened ='), {
+      url: `https://mailvaultapp.com/api/billing/signin/open${hash}`, runScripts: 'dangerously', beforeParse: (w) => { w.fetch = fetch; },
+    });
+    if (dom.window.opened) opened.push(dom.window.opened);
+    const el = (id) => dom.window.document.getElementById(id);
+    return { opened, button: el('open'), el };
+  }
+  const APP = `mailvault://activate?token=${TOKEN}`;
+  it('on the kind of device that asked, the page opens the app, and keeps a button for it', () => {
+    const { opened, button, el } = visit(`#${TOKEN}.K7Q2.linux`);
+    expect(opened).toEqual([APP]);
+    expect([button.hidden, button.href, el('wait').hidden]).toEqual([false, APP, true]);
+  });
+  it('from an app that does not say what asked, nothing happens without a press', () => {
+    const { opened, button, el } = visit(`#${TOKEN}`);
+    expect([opened, button.hidden, button.href, el('wait').hidden]).toEqual([[], false, APP, true]);
+  });
+  it('on another device it logs in the one that waits, on a press, next to the ref that one shows', async () => {
+    const calls = [];
+    const answers = [{ ok: false, status: 500 }, { ok: true, status: 200 }];
+    const { opened, button, el } = visit(`#${TOKEN}.K7Q2.ios`, async (url, o) => { calls.push([url, JSON.parse(o.body)]); return answers.shift(); });
+    expect([opened, calls, el('wait').hidden, el('ref').textContent]).toEqual([[], [], false, 'K7Q2']);
+    expect([button.hidden, button.textContent]).toEqual([false, mail.COPY.en.openHere]);
+    el('approve').click();
+    await vi.waitFor(() => expect(el('approve').disabled).toBe(false));
+    el('approve').click();
+    await vi.waitFor(() => expect(el('note').textContent).toBe(mail.COPY.en.done));
+    expect(calls).toEqual(Array(2).fill(['/api/billing/signin/approve', { token: TOKEN }]));
+    expect([el('wait').hidden, button.hidden]).toEqual([true, true]);
+  });
+  it('a used link says so', async () => {
+    const { el } = visit(`#${TOKEN}.K7Q2.ios`, async () => ({ ok: false, status: RESPONSES.code_expired[0] }));
+    el('approve').click();
+    await vi.waitFor(() => expect(el('note').textContent).toBe(mail.COPY.en.gone));
+  });
+  it('the page opens nothing for anything but a token', () => {
+    for (const hash of ['', '#', '#short', '#%22%3E%3Cimg%20src%3Dx%3E%3Cimg%20src%3Dx%3E']) {
+      const { opened, button } = visit(hash);
+      expect([opened, button.hidden]).toEqual([[], true]);
+    }
+  });
+});
+
+describe('a device waiting for its mail to be opened elsewhere', () => {
+  const EMAIL = 'reader@example.com';
+  const WAIT = 'w'.repeat(64);
+  const waiting = { waiting: true };
+  function tokens(opts) {
+    const minted = new Map();
+    return setup({
+      mintToken: async (_, request) => { const token = `token${request}`.padEnd(32, 'x'); minted.set(token, request); return token; },
+      redeemToken: async (token) => { const request = minted.get(token) ?? null; minted.delete(token); return request; },
+      ...opts,
+    });
+  }
+  const tokenIn = (m) => /#([^."]+)/.exec(/<a href="([^"]+)"/.exec(m.html)[1])[1];
+
+  it('is let in once the link is approved, once', async () => {
+    const { signin, sent, db } = tokens();
+    await signin.start({ email: EMAIL, requestId: 'K7Q2', wait: WAIT, platform: 'ios' });
+    await signin.drain();
+    expect(sent[0].html).toContain('.K7Q2.ios"');
+    expect(JSON.stringify(db.rows)).not.toContain(WAIT);
+    expect(await signin.wait({ waits: [WAIT] })).toEqual(waiting);
+    expect(await signin.approve({ token: tokenIn(sent[0]) })).toBe('ok');
+    expect(await signin.approve({ token: tokenIn(sent[0]) })).toBe('code_expired');
+    expect(await signin.wait({ waits: ['x'.repeat(64)] })).toEqual(waiting);
+    expect(await signin.wait({ waits: ['x'.repeat(64), WAIT] })).toEqual({ customerId: 'cus_123' });
+    expect(await signin.wait({ waits: [WAIT] })).toEqual(waiting);
+  });
+
+  it('an approval is as short-lived as the code', async () => {
+    const { signin, sent, clock } = tokens();
+    await signin.start({ email: EMAIL, requestId: 'K7Q2', wait: WAIT, platform: 'ios' });
+    await signin.drain();
+    await signin.approve({ token: tokenIn(sent[0]) });
+    clock.t += 10 * MIN;
+    expect(await signin.wait({ waits: [WAIT] })).toEqual(waiting);
+  });
+
+  it('a device that logged in with the code is not waiting any more', async () => {
+    const { signin, sent, codeOf } = tokens();
+    await signin.start({ email: EMAIL, requestId: 'K7Q2', wait: WAIT, platform: 'ios' });
+    await signin.drain();
+    await signin.verify({ email: EMAIL, code: codeOf(), requestIds: ['K7Q2'] });
+    expect(await signin.approve({ token: tokenIn(sent[0]) })).toBe('code_expired');
+  });
+
+  it('says nothing about an unknown address, and takes no malformed secret', async () => {
+    const { signin } = tokens();
+    expect(await signin.start({ email: 'nobody@example.com', requestId: 'K7Q2', wait: WAIT, platform: 'ios' })).toBe('ok');
+    expect(await signin.wait({ waits: [WAIT] })).toEqual(waiting);
+    for (const waits of [undefined, 'x', [1, null, 'short']]) expect(await signin.wait({ waits })).toEqual(waiting);
+    expect(await signin.start({ email: EMAIL, wait: 'short' })).toBe('invalid');
+  });
+
+  it('a platform that is none of ours is left out of the link', async () => {
+    const { signin, sent } = tokens();
+    await signin.start({ email: EMAIL, requestId: 'K7Q2', wait: WAIT, platform: '"><script>' });
+    await signin.drain();
+    expect(sent[0].html).toMatch(/#[^."]+"/);
+  });
+
+  it('the routes are there, and the waiting one is outside the general limit', () => {
+    const server = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'api', 'server.js'), 'utf8');
+    expect(server).toMatch(/signinCode\.start\(\{[^}]*wait, platform/);
+    expect(server).toContain("app.post('/api/billing/signin/approve'");
+    expect(server).toContain("app.post('/api/billing/signin/wait', signinWaitLimiter");
+    expect(server).toMatch(/skip: .*'\/api\/billing\/signin\/wait'/);
+  });
+});
+
 describe('signin start route', () => {
   const server = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'api', 'server.js'), 'utf8');
   // Without Retry-After the app locks every billing call for a minute and the user retries in a loop.
@@ -560,7 +736,7 @@ describe('request-scoped sign-in codes', () => {
     expect(verify.slice(0, 600)).toMatch(/signinCode\.verify\(\{[^}]*requestIds?/);
     const db = fs.readFileSync(path.join(__dirname, '..', 'api', 'database.js'), 'utf8');
     // CREATE TABLE IF NOT EXISTS never changes an existing table: the column comes by ALTER, once.
-    expect(db).toMatch(/addColumns\(db, 'billing_signin_codes', \{ request_id/);
+    expect(db).toMatch(/addColumns\(db, 'billing_signin_codes', \{\s+request_id/);
     expect(db).toMatch(/ALTER TABLE \$\{table\} ADD COLUMN/);
   });
 });
@@ -576,7 +752,7 @@ describe('the request ref migration', () => {
       calls,
       async execute(sql) {
         calls.push(sql);
-        if (/information_schema/.test(sql)) return [present ? [{ COLUMN_NAME: 'request_id' }] : [], []];
+        if (/information_schema/.test(sql)) return [present ? ['request_id', 'wait_hash', 'approved_at'].map((COLUMN_NAME) => ({ COLUMN_NAME })) : [], []];
         if (/^ALTER TABLE/.test(sql)) return alter();
         throw new Error(`unexpected SQL: ${sql}`);
       },

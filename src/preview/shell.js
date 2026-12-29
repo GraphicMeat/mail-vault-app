@@ -35,6 +35,7 @@ export const SHELL={
   'log_from_frontend':{to:'mobile_log',params:p=>({line:String(p.message??'')})},
   'mobile_default_mail_settings':{to:'mobile_default_mail_settings',params:()=>({})},
   'take_pending_mailto':{to:'mobile_mailto_take',params:()=>({})},
+  'take_pending_activation':{to:'mobile_activation_take',params:()=>({})},
   'set_app_icon':{to:'mobile_app_icon',params:p=>({icon:p.icon})},
   // net.probe's answer: the engine has no probe of its own.
   'check_network_connectivity':async()=>navigator.onLine,
@@ -81,7 +82,7 @@ export const SHELL_DESKTOP_ONLY=[
   /^accounts_switch_transport$/,
   // Native notifications and the launch hand-offs (notification taps, billing links): the
   // engine notifies natively and the phone shell takes taps (mobile_notification_take).
-  /^send_notification$/,/^take_(notification_open|notification_deletes|pending_activation)$/,
+  /^send_notification$/,/^take_(notification_open|notification_deletes)$/,
   // Desktop features: the archive (& back up) & delete jobs with their backup drive (as the daemon's
   // abd.*), cleanup rules (a desktop-notice page), the Mac App Store build's purchase check
   // (the phone's is the engine's), the GitHub star unlock, the spell checker's OS dictionary.

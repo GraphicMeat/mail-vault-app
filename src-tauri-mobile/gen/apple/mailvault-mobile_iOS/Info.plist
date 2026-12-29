@@ -26,6 +26,14 @@
 				<string>mailto</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.mailvault.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>mailvault</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleVersion</key>
 	<string>2280200</string>

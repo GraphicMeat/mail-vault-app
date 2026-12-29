@@ -61,6 +61,12 @@ it('uses the native settings panel and takes mailto links from the mobile queue'
   expect(rpc).not.toHaveBeenCalled();
 });
 
+it('takes sign-in links from the mobile queue', async () => {
+  native.mockResolvedValueOnce(['mailvault://activate?token=x']);
+  expect(await shellCall('take_pending_activation', undefined, native)).toEqual(['mailvault://activate?token=x']);
+  expect(args(native)).toEqual([['mobile_activation_take', {}]]);
+});
+
 it('connectivity is the web view\'s own', async () => {
   vi.stubGlobal('navigator', { onLine: false });
   expect(await shellCall('check_network_connectivity', {}, native)).toBe(false);

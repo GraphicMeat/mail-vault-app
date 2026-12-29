@@ -23,10 +23,10 @@ class MainActivity : TauriActivity() {
   private var lastInsetsJs: String? = null
 
   // Tao forwards VIEW data as RunEvent::Opened on both launch and resume.
-  // SENDTO uses the same mailto URI. Never forward streams, attachment extras
+  // SENDTO uses the same mailto URI, and the sign-in mail's link comes as mailvault:. Never forward streams, attachment extras
   // or an old request being replayed by Recents.
   private fun mailIntent(source: Intent, restoring: Boolean = false): Intent {
-    if (!source.scheme.equals("mailto", ignoreCase = true)) return source
+    if (source.scheme?.lowercase() !in setOf("mailto", "mailvault")) return source
     if (source.action != Intent.ACTION_SENDTO && source.action != Intent.ACTION_VIEW) return source
     if (restoring || source.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) {
       return Intent(Intent.ACTION_MAIN)
