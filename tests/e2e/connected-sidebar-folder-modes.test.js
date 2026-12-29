@@ -271,15 +271,20 @@ describe('Sidebar folder modes and groups', function () {
     await wait(() => browser.execute(() => !document.querySelector('.groups-picker')), 'Picking an emoji left the picker open');
 
     for (const email of [LUKE, VADER]) {
-      const toggled = await browser.execute((name, address) => {
-        const members = document.querySelector(`[data-testid="settings-page"] [role="group"][aria-label="Accounts in this group: ${name}"]`);
-        const word = address.split('@')[0];
-        const button = [...(members?.querySelectorAll('button') || [])].find(item => item.textContent.toLowerCase().includes(word));
-        if (!button) return false;
-        if (button.getAttribute('aria-pressed') !== 'true') button.click();
-        return true;
-      }, GROUP, email);
-      assert.equal(toggled, true, `No member button for ${email}`);
+      const opened = await browser.execute(address => {
+        const row = [...document.querySelectorAll('[data-testid="settings-page"] .groups-member')]
+          .find(item => item.textContent.toLowerCase().includes(address.toLowerCase()));
+        const move = row?.querySelector('.groups-move');
+        move?.click();
+        return !!move;
+      }, email);
+      assert.equal(opened, true, `No Move to list for ${email}`);
+      await wait(() => browser.execute(name => {
+        const option = [...document.querySelectorAll('[role="option"]')].find(item => item.textContent.includes(name));
+        option?.click();
+        return !!option;
+      }, GROUP), `Move to does not offer ${GROUP}`);
+      await wait(async () => (await settings(state => state.accountGroups))[accountId(email)] === GROUP, `${email} did not join the group`);
     }
     await wait(async () => {
       const groups = await settings(state => state.accountGroups);
@@ -296,6 +301,7 @@ describe('Sidebar folder modes and groups', function () {
     await openSettings();
     assert.equal(await clickSettingsNav('Accounts'), true);
     assert.equal(await clickSettingsNav('Groups'), true);
+    await clickButton(`Edit group: ${GROUP}`);
     await clickButton(`Delete group ${GROUP}`);
     await clickButton('Delete', '[role="alertdialog"]');
     await wait(async () => !(await settings(state => state.accountGroupList)).includes(GROUP), 'Delete did not remove the group');

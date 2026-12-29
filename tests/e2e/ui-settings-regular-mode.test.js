@@ -1,7 +1,7 @@
 /**
  * E2E: Settings' Regular mode (UI-only).
  *
- * A fresh install opens Settings in Regular: six destinations with their everyday controls and a
+ * A fresh install opens Settings in Regular: seven destinations with their everyday controls and a
  * "Show advanced settings" switch under the menu. Every existing profile is Advanced (the settings
  * store's v19 migration), and so is this harness: wdio.conf.js seeds `mailvault-settings` at
  * version 4. So the spec turns the switch off through the UI first, walks Regular, and turns it
@@ -26,7 +26,7 @@ const NAV = `${SETTINGS} nav.settings-navigation`;
 // The sidebar's switch: a narrow window draws a second one in its header picker.
 const SWITCH = `${NAV} .settings-mode-toggle [role="switch"]`;
 const REGULAR_MENU = [
-  L('settings.appearance.appearance'), L('settings.mode.mail'), L('settings.tab.accounts'),
+  L('settings.appearance.appearance'), L('settings.mode.mail'), L('settings.tab.accounts'), L('settings.accounts.tabDevices'),
   L('settings.tab.backup'), L('settings.tab.billing'), L('settings.tab.help'),
 ];
 const MORE_IN_ADVANCED = L('settings.mode.moreInAdvanced_other').replace('{{count}}', '').trim();
@@ -147,9 +147,9 @@ describe('Settings: Regular mode', function () {
     }
   });
 
-  it('turns Show advanced settings off from the menu, leaving the six Regular destinations', async function () {
+  it('turns Show advanced settings off from the menu, leaving the seven Regular destinations', async function () {
     await setAdvanced(false);
-    await waitForMenu(REGULAR_MENU, 'Regular did not list its six destinations');
+    await waitForMenu(REGULAR_MENU, 'Regular did not list its seven destinations');
   });
 
   it('shows Theme, Color palette, Text size and Language on Regular Appearance, and the way into Advanced', async function () {
@@ -229,6 +229,6 @@ describe('Settings: Regular mode', function () {
     await waitForMenu(REGULAR_MENU, 'Turning Advanced off did not bring back the Regular menu');
     await reopenSettings();
     assert.equal(await advancedOn(), false, 'Reopened Settings came back Advanced');
-    await waitForMenu(REGULAR_MENU, 'Reopened Settings did not list the six Regular destinations');
+    await waitForMenu(REGULAR_MENU, 'Reopened Settings did not list the seven Regular destinations');
   });
 });

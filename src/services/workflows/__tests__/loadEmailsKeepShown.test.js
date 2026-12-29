@@ -146,8 +146,8 @@ describe('loadEmails — a degraded exit keeps what is shown, flags written mean
     mockResolveServer.mockReturnValue(lookup.promise);
 
     const done = useMailStore.getState().loadEmails();
-    await tick();
-    expect(mockResolveServer).toHaveBeenCalledTimes(1); // the load IS mid-flight
+    // The first load of the file also imports its modules: on a busy machine that outlasts any count of ticks.
+    await vi.waitFor(() => expect(mockResolveServer).toHaveBeenCalledTimes(1), { timeout: 4000 }); // the load IS mid-flight
 
     markRead(7);
     lookup.resolve({ ok: false });
