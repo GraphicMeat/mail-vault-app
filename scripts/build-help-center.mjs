@@ -57,6 +57,7 @@ const workflowPages = {
     'blog/best-email-archive-app-for-mac.html',
     'blog/best-email-backup-software-for-mac.html',
     'blog/does-archiving-gmail-free-up-space.html',
+    'blog/email-archiving-for-pharmacies.html',
     'blog/email-provider-not-a-backup.html',
     'blog/how-to-check-email-backup.html',
     'blog/leave-email-provider-safely.html',

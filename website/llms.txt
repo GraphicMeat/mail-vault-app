@@ -95,6 +95,7 @@
 - [Inbox Zero for One Sender](https://mailvaultapp.com/blog/inbox-zero-keep-one-senders-emails-in-a-view.html): make a view from one email address, read every email from that sender across accounts in one list, and keep them out of the inbox with Hide view mail (free; three views of your own on the free plan)
 - [Inbox Zero Is Easier With Three Inboxes Instead of One](https://mailvaultapp.com/blog/inbox-zero-three-inboxes.html): splitting email accounts into account groups (Private, Work, Testing), one combined inbox per group, setting groups up in Settings > Accounts > Groups, and what groups do not do
 - [Why MailVault has more than 26,000 automated tests](https://mailvaultapp.com/blog/why-mailvault-has-so-many-tests.html): what the automated tests check (logic, screens, whole flows), about 8.5 hours of tests run every day, protecting your mail first, and the honest limits of testing
+- [Email Archiving for Pharmacies: Keep the Messages You May Have to Show](https://mailvaultapp.com/blog/email-archiving-for-pharmacies.html): which pharmacy emails are records, minimum periods from official sources in England, Germany and the US, setting up a local archive with tags, views and backups, and what MailVault does not do (no compliance certification, no message locking, no retention timer, no file encryption)
 - [Searching 50,000 emails in milliseconds](https://mailvaultapp.com/blog/search-50000-emails-in-milliseconds.html): measured search performance, SQLite FTS5, trigram indexing, and local search diagrams
 
 ## Optional
