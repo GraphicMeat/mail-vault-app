@@ -119,6 +119,9 @@ pub struct State {
     pub refuse_tokens: bool,
     /// `sendMail` reads the whole request, then closes the connection with no answer.
     pub drop_send: bool,
+    /// `(needle, ran)`: the next request whose line holds `needle` loses its connection with no
+    /// answer; `ran`: after it took effect.
+    pub lose: Option<(String, bool)>,
     /// `(n, folder id)`: after `n` more successful moves, the folder is deleted.
     pub delete_after_moves: Option<(u32, String)>,
     /// Listing a message's attachments answers 503.
@@ -348,6 +351,12 @@ impl GraphMock {
         self.st().refuse_tokens = on;
     }
 
+    /// The next request whose `METHOD /path` holds `needle` loses its connection; `ran`: after it
+    /// took effect.
+    pub fn lose_next(&self, needle: &str, ran: bool) {
+        self.st().lose = Some((needle.to_string(), ran));
+    }
+
     pub fn drop_send(&self, on: bool) {
         self.st().drop_send = on;
     }
@@ -520,8 +529,16 @@ fn serve(conn: TcpStream, state: &Mutex<State>, authority: &TokenAuthority, addr
     let mut reader = BufReader::new(conn);
     // Keep-alive: reqwest reuses connections.
     while let Some(req) = read_request(&mut reader)? {
+        let lost = {
+            let mut st = state.lock().unwrap_or_else(|p| p.into_inner());
+            let line = format!("{} {}", req.method, req.path);
+            st.lose.take_if(|(needle, _)| line.contains(needle.as_str())).map(|(_, ran)| ran)
+        };
+        if lost == Some(false) {
+            return Ok(());
+        }
         let (status, body, headers) = answer(&req, state, authority, addr);
-        if status == 0 {
+        if status == 0 || lost.is_some() {
             // Took the whole request, answers nothing: a connection lost after the upload.
             return Ok(());
         }

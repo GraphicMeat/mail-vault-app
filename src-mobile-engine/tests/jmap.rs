@@ -494,6 +494,41 @@ fn jmap_actions_and_delete_to_trash() {
     assert!(f.api_calls("Email/set").iter().all(|r| !r.body_contains("\"destroy\":[\"lab\"]")));
 }
 
+/// Rokas 2026-12-29: an action never fails. The connection dies under each one, before the server
+/// ran it and after, and it still ends as asked.
+#[test]
+fn jmap_actions_and_opens_survive_a_lost_connection() {
+    for ran in [false, true] {
+        let now = now_secs();
+        let f = setup(scenario(vec![email("a", "Alpha", now - 400), email("b", "Bravo", now - 300), email("c", "Charlie", now - 200)]));
+        let lose = || f.m.mutate(|s| s.faults.push(mock_jmap::Fault::ConnectionLostOnce { ran, after: 0 }));
+        lose();
+        f.sync(None);
+        let uids = f.uids("INBOX");
+        lose();
+        assert!(f.body("INBOX", uids["Alpha"])["text"].as_str().is_some_and(|t| !t.is_empty()));
+        lose();
+        f.apply("seen", "INBOX", &[uids["Alpha"]], None);
+        f.wait_pending_empty();
+        assert!(f.email("a").unwrap().keywords.contains("$seen"));
+        lose();
+        f.apply("move", "INBOX", &[uids["Bravo"]], Some("mb-proj"));
+        f.wait_pending_empty();
+        assert_eq!(f.mailboxes_of("b"), vec!["mb-proj".to_string()]);
+        lose();
+        f.apply("delete", "INBOX", &[uids["Charlie"]], None);
+        f.wait_pending_empty();
+        assert_eq!(f.mailboxes_of("c"), vec!["mb-trash".to_string()]);
+        f.sync(Some("mb-trash"));
+        lose();
+        f.apply("delete", "mb-trash", &[f.uids("mb-trash")["Charlie"]], None);
+        f.wait_pending_empty();
+        assert!(f.email("c").is_none());
+        let logs = f.logs.lock().unwrap();
+        assert!(!logs.iter().any(|l| l.contains("HOST_UNREACHABLE")), "a call reported the lost connection: {logs:?}");
+    }
+}
+
 /// The deleted-mail bin over JMAP: a move to Trash is recorded without its bytes and recovers by
 /// putting the Inbox label back; a delete in Trash keeps the whole message (the blob) first and
 /// recovers through `Email/import`, with its keywords.

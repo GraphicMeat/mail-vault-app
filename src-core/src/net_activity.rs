@@ -353,6 +353,68 @@ impl Tracked {
         }
         out
     }
+
+    /// `send` for a request that is safe to repeat, its whole answer read: asked again when the
+    /// connection was lost before the answer or in the middle of it. A server closes an idle
+    /// connection without notice, and the request that finds out is lost, so an action on a
+    /// Graph or JMAP account must not end there. Whether the lost request ran is unknown: never
+    /// for a send or a create that a repeat would do twice.
+    pub async fn fetch(&self, req: reqwest::RequestBuilder) -> reqwest::Result<reqwest::Response> {
+        self.repeat(req, true).await
+    }
+
+    /// `fetch` for a body the caller streams: a loss in the middle of it is the caller's.
+    pub async fn open(&self, req: reqwest::RequestBuilder) -> reqwest::Result<reqwest::Response> {
+        self.repeat(req, false).await
+    }
+
+    async fn repeat(&self, mut req: reqwest::RequestBuilder, whole: bool) -> reqwest::Result<reqwest::Response> {
+        let mut tries = 0;
+        loop {
+            let again = req.try_clone();
+            let out = match self.send(req).await {
+                Ok(resp) if whole => read_whole(resp).await,
+                other => other,
+            };
+            match (out, again) {
+                (Err(e), Some(next)) if worth_repeating(&e, tries) => {
+                    tries += 1;
+                    pause_before_repeat(tries).await;
+                    req = next;
+                }
+                (out, _) => return out,
+            }
+        }
+    }
+
+    /// The same labels on a client of its own without time limits, for an upload that sets its
+    /// own (a read limit also runs while a request body goes up).
+    pub fn without_limits(&self) -> Self {
+        Self { client: http_client(&self.purpose, None).client, ..self.clone() }
+    }
+}
+
+/// Whether a request lost with `e` after `tries` repeats is asked again: twice, but once after a
+/// silence, which already took the client's whole time limit, and not for a connect that timed out.
+pub(crate) fn worth_repeating(e: &reqwest::Error, tries: u32) -> bool {
+    let most = match (e.is_builder() || e.is_redirect(), e.is_timeout(), e.is_connect()) {
+        (true, ..) | (_, true, true) => 0,
+        (_, true, false) => 1,
+        _ => 2,
+    };
+    tries < most
+}
+
+pub(crate) async fn pause_before_repeat(tries: u32) {
+    tokio::time::sleep(Duration::from_millis(200) * tries).await;
+}
+
+async fn read_whole(resp: reqwest::Response) -> reqwest::Result<reqwest::Response> {
+    let (status, headers) = (resp.status(), resp.headers().clone());
+    let mut whole = http::Response::new(resp.bytes().await?);
+    *whole.status_mut() = status;
+    *whole.headers_mut() = headers;
+    Ok(whole.into())
 }
 
 /// Send `req` and return the event `Tracked::send` would record, without
@@ -451,6 +513,45 @@ mod tests {
             result: "ok".into(),
             commands: None,
         }
+    }
+
+    /// Answers each connection with the next of `answers` and closes it; counts them.
+    async fn serve(answers: Vec<&'static str>) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = Arc::clone(&asked);
+        tokio::spawn(async move {
+            for answer in answers {
+                let (mut c, _) = listener.accept().await.unwrap();
+                let _ = c.read(&mut [0u8; 4096]).await;
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = c.write_all(answer.as_bytes()).await;
+            }
+        });
+        (url, asked)
+    }
+
+    #[tokio::test]
+    async fn fetch_asks_again_after_a_lost_connection_and_send_does_not() {
+        const CUT: &str = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhe";
+        const WHOLE: &str = "HTTP/1.1 201 Created\r\nContent-Length: 5\r\nRetry-After: 7\r\nConnection: close\r\n\r\nhello";
+        let client = http_client("sync", None);
+
+        let (url, asked) = serve(vec!["", CUT, WHOLE]).await;
+        let resp = client.fetch(client.post(&url).body("x")).await.unwrap();
+        assert_eq!((resp.status().as_u16(), resp.headers()["retry-after"].to_str().unwrap()), (201, "7"));
+        assert_eq!(resp.text().await.unwrap(), "hello");
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 3);
+
+        // Twice at most, then the caller hears of it.
+        let (url, asked) = serve(vec!["", "", "", WHOLE]).await;
+        client.fetch(client.get(&url)).await.unwrap_err();
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 3);
+
+        let (url, asked) = serve(vec!["", WHOLE]).await;
+        client.send(client.post(&url).body("x")).await.unwrap_err();
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     /// Other tests record into the global ring in parallel: pick ours by port.

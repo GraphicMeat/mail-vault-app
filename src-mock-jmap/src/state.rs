@@ -444,6 +444,21 @@ impl State {
         }
     }
 
+    /// Count this request against a `ConnectionLostOnce { ran }` fault; whether it is the one lost.
+    pub fn take_connection_lost(&mut self, ran: bool) -> bool {
+        let Some(i) = self.faults.iter().position(|f| matches!(f, Fault::ConnectionLostOnce { ran: r, .. } if *r == ran)) else {
+            return false;
+        };
+        if let Fault::ConnectionLostOnce { after, .. } = &mut self.faults[i] {
+            if *after > 0 {
+                *after -= 1;
+                return false;
+            }
+        }
+        self.faults.remove(i);
+        true
+    }
+
     /// Use up an `UnauthorizedOnce` fault.
     pub fn take_unauthorized_once(&mut self) -> bool {
         match self.faults.iter().position(|f| matches!(f, Fault::UnauthorizedOnce)) {

@@ -55,7 +55,9 @@ pub async fn remove_from(
 
     if permanent && !elsewhere {
         let out = client.destroy(&[email_id.to_string()]).await?;
-        return Ok(if applied(out, email_id)? { RemoveOutcome::Destroyed } else { RemoveOutcome::Gone });
+        // It was there a moment ago: not found now is this destroy, its answer lost and asked again.
+        applied(out, email_id)?;
+        return Ok(RemoveOutcome::Destroyed);
     }
     let (toggles, outcome) = if permanent || elsewhere {
         let mut toggles = vec![(mailbox_id.to_string(), false)];

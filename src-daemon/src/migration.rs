@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
-use crate::graph::GraphClient;
+use crate::graph::{GraphClient, MoveOutcome};
 use crate::imap::pool::PooledSessionGuard;
 use crate::imap::{self, ImapConfig, ImapSession, MailboxInfo};
 use crate::jmap_sessions::{AccountJmap, Mailboxes};
@@ -313,7 +313,15 @@ pub async fn migrate_email_to_graph(
     let draft_id = client.create_message_from_mime(source_mime).await?;
 
     // Move to destination folder
-    let final_id = client.move_message(&draft_id, dest_folder_id).await?;
+    let final_id = match client.move_message_outcome(&draft_id, dest_folder_id).await? {
+        MoveOutcome::Moved(id) => id,
+        // Moved with its answer lost: the copy just made is in the folder under a new id.
+        MoveOutcome::Gone => {
+            let message_id = mailvault_core::maildir::message_id_in(source_mime).ok_or("Graph move_message failed (404) ErrorItemNotFound")?;
+            let hits = client.find_by_internet_message_id(dest_folder_id, &format!("<{message_id}>")).await?;
+            hits.into_iter().next_back().ok_or("Graph move_message failed (404) ErrorItemNotFound")?
+        }
+    };
 
     // Set read status
     if is_read {

@@ -5333,6 +5333,7 @@ dependencies = [
  "futures-rustls",
  "hickory-resolver",
  "html5ever 0.40.1",
+ "http",
  "iana-time-zone",
  "imap-proto",
  "jiff",

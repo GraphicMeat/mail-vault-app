@@ -1,5 +1,5 @@
 use base64::Engine;
-use crate::net_activity::{http_client, http_client_with, Tracked};
+use crate::net_activity::{http_client, http_client_with, pause_before_repeat, worth_repeating, Tracked};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
@@ -810,6 +810,9 @@ fn retry_after_secs(headers: &reqwest::header::HeaderMap) -> u64 {
         .clamp(1, 5)
 }
 
+const CONNECT_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+const SILENCE_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
 pub struct GraphClient {
     // pub (not pub(crate)) so the daemon's migration.rs can issue custom
     // authenticated Graph requests not covered by GraphClient's own methods.
@@ -823,11 +826,9 @@ impl GraphClient {
     }
 
     /// A client whose requests show under `purpose` in Network Activity.
+    /// A connection that goes silent fails (`with_stall_limits`) instead of holding its caller.
     pub fn for_purpose(access_token: &str, purpose: &str) -> Self {
-        Self {
-            client: http_client(purpose, None),
-            access_token: access_token.to_string(),
-        }
+        Self::with_stall_limits(access_token, purpose, CONNECT_LIMIT, SILENCE_LIMIT)
     }
 
     /// A client for `send_mime`, purpose "send", whose connection gives up
@@ -924,7 +925,7 @@ impl GraphClient {
         loop {
             let resp = self
                 .client
-                .send(self.client
+                .fetch(self.client
                     .post(format!("{}/$batch", graph_base()))
                     .bearer_auth(&self.access_token)
                     .json(&body))
@@ -1005,7 +1006,7 @@ impl GraphClient {
     async fn list_messages_at(&self, url: &str) -> Result<(Vec<GraphMessage>, Option<String>), String> {
         let resp = self
             .client
-            .send(self.client
+            .fetch(self.client
                 .get(url)
                 .bearer_auth(&self.access_token))
             .await
@@ -1047,7 +1048,7 @@ impl GraphClient {
 
         let resp = self
             .client
-            .send(self.client
+            .fetch(self.client
                 .get(&url)
                 .bearer_auth(&self.access_token)
                 .header("Prefer", "outlook.body-content-type=\"html\""))
@@ -1094,7 +1095,7 @@ impl GraphClient {
 
         let resp = self
             .client
-            .send(self.client
+            .fetch(self.client
                 .patch(&url)
                 .bearer_auth(&self.access_token)
                 .json(&serde_json::json!({ "isRead": is_read })))
@@ -1136,7 +1137,7 @@ impl GraphClient {
 
         let resp = self
             .client
-            .send(self.client
+            .fetch(self.client
                 .patch(&url)
                 .bearer_auth(&self.access_token)
                 .json(&serde_json::json!({
@@ -1182,7 +1183,7 @@ impl GraphClient {
 
         let resp = self
             .client
-            .send(self.client
+            .fetch(self.client
                 .delete(&url)
                 .bearer_auth(&self.access_token))
             .await
@@ -1221,7 +1222,17 @@ impl GraphClient {
         message_id: &str,
         destination_folder_id: &str,
     ) -> Result<String, String> {
-        match self.move_message_outcome(message_id, destination_folder_id).await? {
+        Self::moved_id(self.move_message_outcome(message_id, destination_folder_id).await?)
+    }
+
+    /// `move_message` asked once: a lost answer is an error, never a 404 that
+    /// may be the move's own work. For a caller that counts what it moved.
+    pub async fn move_message_once(&self, message_id: &str, destination_folder_id: &str) -> Result<String, String> {
+        Self::moved_id(self.move_message_as(message_id, destination_folder_id, false).await?)
+    }
+
+    fn moved_id(outcome: MoveOutcome) -> Result<String, String> {
+        match outcome {
             MoveOutcome::Moved(new_id) => Ok(new_id),
             MoveOutcome::Gone => Err("Graph move_message failed (404) ErrorItemNotFound".to_string()),
         }
@@ -1236,15 +1247,18 @@ impl GraphClient {
         message_id: &str,
         destination_folder_id: &str,
     ) -> Result<MoveOutcome, String> {
+        self.move_message_as(message_id, destination_folder_id, true).await
+    }
+
+    async fn move_message_as(&self, message_id: &str, destination_folder_id: &str, repeat: bool) -> Result<MoveOutcome, String> {
         let url = format!("{}/me/messages/{}/move", graph_base(), percent_encode(message_id));
 
-        let resp = self
+        let req = self
             .client
-            .send(self.client
-                .post(&url)
-                .bearer_auth(&self.access_token)
-                .json(&serde_json::json!({ "destinationId": destination_folder_id })))
-            .await
+            .post(&url)
+            .bearer_auth(&self.access_token)
+            .json(&serde_json::json!({ "destinationId": destination_folder_id }));
+        let resp = if repeat { self.client.fetch(req).await } else { self.client.send(req).await }
             .map_err(|e| format!("Graph move_message request failed: {}", e))?;
 
         let status = resp.status();
@@ -1283,7 +1297,7 @@ impl GraphClient {
 
         let resp = self
             .client
-            .send(self.client
+            .fetch(self.client
                 .get(&url)
                 .bearer_auth(&self.access_token))
             .await
@@ -1318,21 +1332,38 @@ impl GraphClient {
     // Migration helpers: MIME upload + folder creation
     // -----------------------------------------------------------------------
 
+    /// Whether Drafts certainly holds no message with `mime`'s Message-ID: an upload whose answer
+    /// was lost did not land. `false` when it cannot be told.
+    async fn absent_from_drafts(&self, mime: &[u8]) -> bool {
+        let Some(id) = crate::maildir::message_id_in(mime) else { return false };
+        self.find_by_internet_message_id("drafts", &format!("<{id}>")).await.is_ok_and(|hits| hits.is_empty())
+    }
+
     /// Upload a raw MIME message to the drafts folder, returning the new message ID.
     /// Graph API requires the MIME content to be base64-encoded with Content-Type: text/plain.
     pub async fn create_message_from_mime(&self, mime_bytes: &[u8]) -> Result<String, String> {
         let encoded = base64::engine::general_purpose::STANDARD.encode(mime_bytes);
         let url = format!("{}/me/messages", graph_base());
+        let client = self.client.without_limits();
+        let limit = std::time::Duration::from_secs(60 + encoded.len() as u64 / 20_000);
 
-        let resp = self
-            .client
-            .send(self.client
+        let mut tries = 0;
+        let resp = loop {
+            let req = client
                 .post(&url)
                 .bearer_auth(&self.access_token)
                 .header("Content-Type", "text/plain")
-                .body(encoded))
-            .await
-            .map_err(|e| format!("Graph create_message_from_mime request failed: {}", e))?;
+                .timeout(limit)
+                .body(encoded.clone());
+            match client.send(req).await {
+                Ok(resp) => break resp,
+                Err(e) if worth_repeating(&e, tries) && self.absent_from_drafts(mime_bytes).await => {
+                    tries += 1;
+                    pause_before_repeat(tries).await;
+                }
+                Err(e) => return Err(format!("Graph create_message_from_mime request failed: {}", e)),
+            }
+        };
 
         let status = resp.status();
         if !status.is_success() {
@@ -1576,7 +1607,7 @@ impl GraphClient {
 
         let resp = self
             .client
-            .send(self.client
+            .fetch(self.client
                 .post(&url)
                 .bearer_auth(&self.access_token)
                 .json(&serde_json::json!({ "displayName": display_name })))
@@ -1635,7 +1666,7 @@ impl GraphClient {
         loop {
             let resp = self
                 .client
-                .send(self.client.get(&url).bearer_auth(&self.access_token))
+                .fetch(self.client.get(&url).bearer_auth(&self.access_token))
                 .await
                 .map_err(|e| format!("Graph {what} request failed: {}", e))?;
             if !resp.status().is_success() {
@@ -1658,7 +1689,7 @@ impl GraphClient {
 
         let resp = self
             .client
-            .send(self.client
+            .fetch(self.client
                 .patch(&url)
                 .bearer_auth(&self.access_token)
                 .json(&serde_json::json!({ "displayName": display_name })))
@@ -1670,19 +1701,33 @@ impl GraphClient {
 
     /// Move a folder under another one. `destination_id` takes a well-known
     /// name as well as an id, which is what makes "deleteditems" the delete.
+    ///
+    /// A move whose answer was lost is asked again only when the folder is not
+    /// under the destination yet: a second move of it could be refused as a
+    /// name already taken there.
     pub async fn move_folder(&self, folder_id: &str, destination_id: &str) -> Result<(), String> {
         let url = format!("{}/me/mailFolders/{}/move", graph_base(), percent_encode(folder_id));
-
-        let resp = self
-            .client
-            .send(self.client
-                .post(&url)
-                .bearer_auth(&self.access_token)
-                .json(&serde_json::json!({ "destinationId": destination_id })))
-            .await
-            .map_err(|e| format!("Graph move_folder request failed: {}", e))?;
-
-        Self::folder_op_status(resp, "move_folder").await
+        let mut tries = 0;
+        loop {
+            let sent = self
+                .client
+                .send(self.client
+                    .post(&url)
+                    .bearer_auth(&self.access_token)
+                    .json(&serde_json::json!({ "destinationId": destination_id })))
+                .await;
+            match sent {
+                Ok(resp) => return Self::folder_op_status(resp, "move_folder").await,
+                Err(e) if worth_repeating(&e, tries) => {
+                    tries += 1;
+                    pause_before_repeat(tries).await;
+                    if self.list_child_folders(destination_id).await?.iter().any(|f| f.id == folder_id) {
+                        return Ok(());
+                    }
+                }
+                Err(e) => return Err(format!("Graph move_folder request failed: {}", e)),
+            }
+        }
     }
 
     /// Delete a folder for good. Graph's DELETE on a folder outside Deleted
@@ -1693,13 +1738,17 @@ impl GraphClient {
 
         let resp = self
             .client
-            .send(self.client
+            .fetch(self.client
                 .delete(&url)
                 .bearer_auth(&self.access_token))
             .await
             .map_err(|e| format!("Graph delete_folder request failed: {}", e))?;
 
-        Self::folder_op_status(resp, "delete_folder").await
+        match Self::folder_op_status(resp, "delete_folder").await {
+            // Already gone (an earlier try that landed) is what was asked for.
+            Err(e) if e.contains("failed (404)") && e.contains("ErrorItemNotFound") => Ok(()),
+            done => done,
+        }
     }
 
     /// The response check the three folder operations share, including the 429
@@ -1746,7 +1795,7 @@ impl GraphClient {
         loop {
             let resp = self
                 .client
-                .send(self.client.get(&url).bearer_auth(&self.access_token))
+                .fetch(self.client.get(&url).bearer_auth(&self.access_token))
                 .await
                 .map_err(|e| format!("Graph all_message_ids request failed: {e}"))?;
             if !resp.status().is_success() {
@@ -1791,7 +1840,7 @@ impl GraphClient {
         };
         let resp = self
             .client
-            .send(self.client.get(&url).bearer_auth(&self.access_token))
+            .fetch(self.client.get(&url).bearer_auth(&self.access_token))
             .await
             .map_err(|e| format!("Graph list_page request failed: {}", e))?;
         if !resp.status().is_success() {
@@ -1869,7 +1918,7 @@ impl GraphClient {
         };
         let resp = self
             .client
-            .send(self.client.get(&url).bearer_auth(&self.access_token))
+            .fetch(self.client.get(&url).bearer_auth(&self.access_token))
             .await
             .map_err(|e| format!("Graph list_since request failed: {}", e))?;
         if !resp.status().is_success() {
@@ -1893,7 +1942,7 @@ impl GraphClient {
         while let Some(url) = next.take() {
             let resp = self
                 .client
-                .send(self.client.get(&url).bearer_auth(&self.access_token))
+                .fetch(self.client.get(&url).bearer_auth(&self.access_token))
                 .await
                 .map_err(|e| format!("Graph search request failed: {}", e))?;
             if !resp.status().is_success() {
@@ -1931,7 +1980,7 @@ impl GraphClient {
         );
         let resp = self
             .client
-            .send(self.client.get(&url).bearer_auth(&self.access_token))
+            .fetch(self.client.get(&url).bearer_auth(&self.access_token))
             .await
             .map_err(|e| format!("Graph newest_in request failed: {}", e))?;
         if !resp.status().is_success() {
@@ -1954,7 +2003,7 @@ impl GraphClient {
         );
         let resp = self
             .client
-            .send(self.client.get(&url).bearer_auth(&self.access_token))
+            .fetch(self.client.get(&url).bearer_auth(&self.access_token))
             .await
             .map_err(|e| format!("Graph get_folder request failed: {}", e))?;
         if !resp.status().is_success() {
@@ -1971,7 +2020,7 @@ impl GraphClient {
         let url = format!("{}/me/messages/{}?$select=body,bodyPreview", graph_base(), percent_encode(message_id));
         let resp = self
             .client
-            .send(self.client.get(&url).bearer_auth(&self.access_token).header("Prefer", "outlook.body-content-type=\"html\""))
+            .fetch(self.client.get(&url).bearer_auth(&self.access_token).header("Prefer", "outlook.body-content-type=\"html\""))
             .await
             .map_err(|e| format!("Graph get_body request failed: {}", e))?;
         if !resp.status().is_success() {
@@ -1995,7 +2044,7 @@ impl GraphClient {
         loop {
             let resp = self
                 .client
-                .send(self.client.get(&url).bearer_auth(&self.access_token))
+                .fetch(self.client.get(&url).bearer_auth(&self.access_token))
                 .await
                 .map_err(|e| format!("Graph list_attachments request failed: {}", e))?;
             if !resp.status().is_success() {
@@ -2029,7 +2078,7 @@ impl GraphClient {
         );
         let resp = self
             .client
-            .send(self.client.get(&url).bearer_auth(&self.access_token))
+            .open(self.client.get(&url).bearer_auth(&self.access_token))
             .await
             .map_err(|e| format!("Graph open_attachment request failed: {}", e))?;
         if !resp.status().is_success() {
@@ -2044,7 +2093,7 @@ impl GraphClient {
         let url = format!("{}/me/messages/{}?$select=id", graph_base(), percent_encode(id));
         let resp = self
             .client
-            .send(self.client.get(&url).bearer_auth(&self.access_token))
+            .fetch(self.client.get(&url).bearer_auth(&self.access_token))
             .await
             .map_err(|e| format!("Graph message_exists request failed: {}", e))?;
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
@@ -2062,7 +2111,7 @@ impl GraphClient {
         let url = format!("{}/me?$select=mail,userPrincipalName", graph_base());
         let resp = self
             .client
-            .send(self.client.get(&url).bearer_auth(&self.access_token))
+            .fetch(self.client.get(&url).bearer_auth(&self.access_token))
             .await
             .map_err(|e| format!("Graph me request failed: {}", e))?;
         if !resp.status().is_success() {
@@ -2083,7 +2132,7 @@ impl GraphClient {
         let url = format!("{}/me/messages/{}?$select=id,internetMessageId", graph_base(), percent_encode(id));
         let resp = self
             .client
-            .send(self.client.get(&url).bearer_auth(&self.access_token))
+            .fetch(self.client.get(&url).bearer_auth(&self.access_token))
             .await
             .map_err(|e| format!("Graph message_internet_id request failed: {}", e))?;
         if !resp.status().is_success() {
@@ -2102,7 +2151,7 @@ impl GraphClient {
         let url = format!("{}/me/messages/{}/permanentDelete", graph_base(), percent_encode(id));
         let resp = self
             .client
-            .send(self.client.post(&url).bearer_auth(&self.access_token))
+            .fetch(self.client.post(&url).bearer_auth(&self.access_token))
             .await
             .map_err(|e| format!("Graph permanent_delete request failed: {}", e))?;
         Self::folder_op_status(resp, "permanent_delete").await
@@ -2121,7 +2170,7 @@ impl GraphClient {
         );
         let resp = self
             .client
-            .send(self.client.get(&url).bearer_auth(&self.access_token))
+            .fetch(self.client.get(&url).bearer_auth(&self.access_token))
             .await
             .map_err(|e| format!("Graph find_by_internet_message_id request failed: {}", e))?;
         if !resp.status().is_success() {
@@ -2158,7 +2207,7 @@ impl GraphClient {
         loop {
             let resp = self
                 .client
-                .send(self.client.get(&url).bearer_auth(&self.access_token))
+                .fetch(self.client.get(&url).bearer_auth(&self.access_token))
                 .await
                 .map_err(|e| format!("Graph list_internet_message_ids request failed: {}", e))?;
             if !resp.status().is_success() {

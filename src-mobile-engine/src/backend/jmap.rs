@@ -1176,10 +1176,7 @@ impl Backend for JmapBackend<'_> {
         }
         let received = mailvault_core::jmap::client::received_at_of(raw);
         let out = self
-            .call(async |c| {
-                let blob = c.upload(raw).await?;
-                c.import(&blob, std::slice::from_ref(&dest), &keywords, received.as_deref()).await
-            })
+            .call(async |c| c.import_raw(raw, &dest, &keywords, received.as_deref()).await)
             .map_err(Fail::from)?;
         if let ImportResult::AlreadyExists { existing_id } = out {
             // The server's own verdict (`alreadyExists`, RFC 8621): it holds this message already
