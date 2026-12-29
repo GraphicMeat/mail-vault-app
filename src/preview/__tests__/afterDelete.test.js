@@ -179,6 +179,18 @@ it.each([
   expect(current().undo).toBeNull();
 });
 
+it('waits for the answer while the phone asks whether to undo', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  await current().deleteEmailFromServer(key(2));
+  mail.setState({ undoAsking: true });
+  await toastEnds();
+  expect(applied).toEqual([]);
+  expect(current().undo).toMatchObject({ canUndo: true });
+  mail.setState({ undoAsking: false });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(applied).toEqual([['delete', 'INBOX', [2]]]);
+});
+
 it('sends what waits when the next delete comes, the app is left or the account goes', async () => {
   await current().deleteEmailFromServer(key(2));
   await current().deleteEmailFromServer(key(1));

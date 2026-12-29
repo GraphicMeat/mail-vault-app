@@ -6,7 +6,7 @@
 // What ticks, and with what (the tasks that own each place call it):
 //   selection  a crossing or a pick: swipe passing its commit point, wheel wedge changing, select
 //              toggle, switches and pickers, and every other tap on a control (watchTapHaptics)
-//   impact     light: pull past its trigger. medium: a swipe or long press committing. heavy: spare
+//   impact     light: pull past its trigger. medium: a swipe or long press committing, a shake heard. heavy: spare
 //   notify     success: Undo, a send or bulk action done. error: a send or sign-in retry refused. warning: spare
 
 const IMPACTS = ['light', 'medium', 'heavy'];

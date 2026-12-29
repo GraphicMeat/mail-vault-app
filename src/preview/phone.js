@@ -48,7 +48,8 @@ async function boot(){
   const {connectPhone}=await import('./workspace');
   log({ startup: 'workspace' });
   await connectPhone();
-  (await import('./shake')).watchShake();
+  const {ShakeUndo,watchShake}=await import('./shake');
+  watchShake();
   const {default:App}=await import('../App.jsx');
   const {installAlerts,PhoneAlerts}=await import('./phoneAlerts');
   installAlerts();
@@ -68,7 +69,7 @@ async function boot(){
   });
   // A build constant (vite.mobile.config.js): a shipping bundle has neither the branch nor the module.
   if(import.meta.env.MV_PERF_GATE==='1')import('./deviceHooks').then(m=>m.runDeviceHooks(new URLSearchParams(location.search),log)).catch(error=>log({error:String(error)}));
-  createRoot(document.getElementById('root')).render(React.createElement(AppErrorBoundary,null,React.createElement(App),React.createElement(PhoneAlerts)));
+  createRoot(document.getElementById('root')).render(React.createElement(AppErrorBoundary,null,React.createElement(App),React.createElement(PhoneAlerts),React.createElement(ShakeUndo)));
 }
 boot().catch(error=>{
   console.error('Phone startup failed',error);

@@ -14,6 +14,8 @@ export const UNDO_TOAST_MS = 8000;
 export const createUndoSlice = (set, get) => ({
   /** @type {null | { id: number, labelKey: string, labelParams?: object, canUndo: boolean, run?: () => Promise<void>, at: number }} */
   undo: null,
+  /** The phone asks whether to undo, after a shake: what the slot takes back must wait. */
+  undoAsking: false,
 
   setUndo: (entry) => set({
     undo: entry ? { canUndo: true, ...entry, id: ++_seq, at: Date.now() } : null,
