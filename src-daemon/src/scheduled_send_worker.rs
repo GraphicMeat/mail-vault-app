@@ -18,6 +18,7 @@
 //! what the periodic pass does.
 
 use crate::account_lifecycle::{AccountStamp, OperationPermit};
+use crate::handlers::smtp::{file_sent_until_held, message_id_header_of};
 use crate::state::DaemonState;
 use mailvault_core::app_db::{self, scheduled};
 use mailvault_core::backoff::RetryPolicy;
@@ -402,7 +403,7 @@ impl TerminalPause {
         let (notice, release, finished) = TERMINAL_GATES.hold_done((state.app_dir.clone(), id.to_owned()));
         Self { release: Some(release), entered: notice, done: Some(finished) }
     }
-    pub(crate) fn entered(&self) { self.entered.recv_timeout(Duration::from_secs(5)).expect("actual terminal transport completed"); }
+    pub(crate) fn entered(&self) { self.entered.recv_timeout(Duration::from_secs(20)).expect("actual terminal transport completed"); }
     pub(crate) fn finish(&mut self) {
         let _ = self.release.take().unwrap().send(());
         self.done.take().unwrap().recv_timeout(Duration::from_secs(5)).expect("terminal bookkeeping and child completed");
@@ -652,13 +653,18 @@ fn append_to_sent(
             },
         )
         .await;
-        let (ok, verify_payload) = match verified {
+        let (mut ok, verify_payload) = match verified {
             Ok(Ok((before, after, found_uid))) => {
                 (true, json!({"existsBefore": before, "existsAfter": after, "foundUid": found_uid}))
             }
             Ok(Err(e)) => (false, json!({"error": e})),
             Err(_) => (false, json!({"error": "timeout"})),
         };
+        if verify_payload["error"].as_str().is_some_and(crate::imap::sent_copy_lost) {
+            if let Some(mid) = message_id_header_of(&raw_bytes) {
+                ok = file_sent_until_held(&account, &state.imap_pool, &mailbox, &raw_bytes, &mid).await;
+            }
+        }
         state.events.emit(
             "send-server-append-complete",
             json!({"accountId": account_id, "mailbox": mailbox, "messageId": message_id, "ok": ok, "verify": verify_payload}),

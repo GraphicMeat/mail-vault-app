@@ -724,12 +724,12 @@ fn jmap_send_submits_with_the_matching_identity() {
     let state: String = f.db().query_row("SELECT state FROM outbox WHERE id = ?1", [id.as_str()], |r| r.get(0)).unwrap();
     assert_eq!(state, "sent");
 
-    // An answer lost after the submission went out: uncertain, never sent again.
+    // An answer lost after the submission went out: its copy in Sent says so, never sent again.
     f.m.mutate(|s| s.faults.push(Fault::SubmissionReplyLostOnce));
     let from = f.events.len();
     let id = f.send(json!({ "subject": "Lost answer" })).unwrap()["id"].as_str().unwrap().to_string();
     let done = f.send_outcome(from, &id);
-    assert_eq!(done["outcome"], "uncertain", "{done}; logs {:?}", f.logs.lock().unwrap());
+    assert_eq!(done["outcome"], "sent", "{done}; logs {:?}", f.logs.lock().unwrap());
     std::thread::sleep(Duration::from_millis(600));
     assert_eq!(f.m.submitted().len(), 2, "submitted once, never again");
 }

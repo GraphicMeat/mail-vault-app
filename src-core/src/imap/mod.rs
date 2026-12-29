@@ -2735,6 +2735,27 @@ pub async fn append_email_uid(
     })
 }
 
+/// The waits before a Sent copy whose connection was lost is filed again (`file_sent_again`).
+pub const SENT_AGAIN_WAITS: [Duration; 3] = [Duration::from_secs(1), Duration::from_secs(4), Duration::from_secs(12)];
+
+/// Whether filing the Sent copy failed because the connection did, not by the server's answer or
+/// its silence (it may still be storing the message then, and a second copy would join it).
+pub fn sent_copy_lost(err: &str) -> bool {
+    pool::is_connection_lost(err) || (crate::net::looks_like_network_down(err) && !err.contains("timed out"))
+}
+
+/// File the Sent copy again, on a session of its own, unless `mailbox` holds it already: the lost
+/// connection may have been cut after the server stored it.
+pub async fn file_sent_again(config: &ImapConfig, pool: &ImapPool, mailbox: &str, raw: &[u8], message_id: &str) -> Result<(), String> {
+    let mut session = create_imap_session_no_compress(config, pool).await?;
+    select_mailbox(&mut session, mailbox).await?;
+    if uid_of_message_id(&mut session, message_id).await?.is_none() {
+        append_email(&mut session, mailbox, raw, "\\Seen", None).await?;
+    }
+    let _ = session.logout().await;
+    Ok(())
+}
+
 /// Dedicated fresh IMAP session that explicitly DOES NOT enable COMPRESS=DEFLATE.
 /// Observed: Hostinger + async_imap's compressed stream hangs indefinitely on
 /// APPEND literal upload. Sent-folder APPEND uses this helper instead of the

@@ -689,7 +689,7 @@ impl Backend for ImapBackend {
         if sent.server_saved_sent {
             return Ok(());
         }
-        self.step(async |session| {
+        let filed = self.step(async |session| {
             // The folder the user picked; one renamed or gone since (`[TRYCREATE]`) is no reason to
             // lose the copy: the server's Sent takes it.
             if let Some(folder) = folder.filter(|f| !f.is_empty()) {
@@ -700,7 +700,32 @@ impl Backend for ImapBackend {
             let sent_box = imap::ensure_sent_mailbox(session).await?;
             imap::append_email(session, &sent_box, &sent.raw, "\\Seen", None).await?;
             Ok(())
-        })
+        });
+        let Err(mut fail) = filed else { return Ok(()) };
+        let Some(message_id) = mailvault_core::maildir::message_id_in(&sent.raw) else { return Err(fail) };
+        // The connection was lost, maybe after the server stored the copy: look before filing again.
+        for wait in imap::SENT_AGAIN_WAITS {
+            if !matches!(&fail, Fail::Code(_, why) if imap::sent_copy_lost(why)) {
+                break;
+            }
+            let again = block_on_until_stop(async {
+                tokio::time::sleep(wait).await;
+                let mailbox = match folder.filter(|f| !f.is_empty()) {
+                    Some(folder) => folder.to_string(),
+                    None => {
+                        let mut session = imap::create_imap_session_no_compress(&self.config, &self.pool).await?;
+                        imap::ensure_sent_mailbox(&mut session).await?
+                    }
+                };
+                imap::file_sent_again(&self.config, &self.pool, &mailbox, &sent.raw, message_id.trim_matches(['<', '>'])).await
+            });
+            match again {
+                None => return Err(Fail::cancelled()),
+                Some(Ok(())) => return Ok(()),
+                Some(Err(e)) => fail = scrub(&self.secrets, Fail::from(e)),
+            }
+        }
+        Err(fail)
     }
 
     fn has_message_ids(&mut self) -> bool {

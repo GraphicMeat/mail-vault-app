@@ -111,6 +111,10 @@ fn handle_conn(
             "AUTH" => authenticate(&mut reader, &mut out, &rest, &recorder, check.as_deref())?,
             "MAIL" => {
                 recipients.clear();
+                let mails = recorder.log.lock().unwrap().iter().filter(|l| l.to_uppercase().starts_with("MAIL")).count();
+                if mails <= config.drop_at_mail {
+                    return Ok(());
+                }
                 reply(&mut out, "250 2.1.0 Ok")?;
             }
             "RCPT" => {

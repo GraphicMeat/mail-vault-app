@@ -421,6 +421,10 @@ async function invokeSend(command, args) {
   if (result?.mayHaveSent === true) {
     throw Object.assign(new Error(result.error || 'The message may have gone out'), { mayHaveSent: true });
   }
+  // Nothing went out and the network was at fault: the outbox tries again by itself.
+  if (result?.retry === true) {
+    throw Object.assign(new ApiError(result.error, 0), { retry: true });
+  }
   return result;
 }
 

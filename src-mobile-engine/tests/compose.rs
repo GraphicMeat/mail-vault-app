@@ -331,6 +331,24 @@ fn a_refused_sent_append_never_resends_or_fails_the_send() {
     assert!(f.outbox().is_empty(), "{:?}", f.outbox());
 }
 
+/// The connection dies before, or right after, the server stored the Sent copy: Sent ends with one.
+#[test]
+fn a_sent_append_cut_off_is_filed_again_and_never_twice() {
+    for stored_first in [false, true] {
+        // `Respond` runs the command first: the words are those of a cut after the copy was stored.
+        let cut = if stored_first { Action::Respond("NO".into(), "connection reset".into()) } else { Action::DropConnection };
+        let server = MockImap::start(scenario().fault(Trigger::OnNthCommand("APPEND".into(), 1), cut));
+        let f = setup(&server);
+        let from = f.events.len();
+        let id = f.send(json!({ "to": "rcpt@example.test", "subject": "Cut", "text": "Filed once" })).unwrap()["id"].as_str().unwrap().to_string();
+        f.events.send_result(from, &id, "sent");
+        wait_for_sent(&server, 1);
+        std::thread::sleep(Duration::from_secs(2));
+        wait_for_sent(&server, 1);
+        assert_eq!(server.sent_messages().len(), 1);
+    }
+}
+
 #[test]
 fn send_offline_queues_then_replays_once_online() {
     let server = MockImap::start(scenario());

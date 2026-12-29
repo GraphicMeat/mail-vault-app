@@ -1417,6 +1417,10 @@ mod tests {
         assert!(crate::handlers::graph::test_graph_requests().is_empty(), "nothing goes out with an expired token");
     }
 
+    fn graph_sends() -> usize {
+        crate::handlers::graph::test_graph_requests().iter().filter(|r| r.path.ends_with("/sendMail")).count()
+    }
+
     /// Graph read the whole sendMail and the connection died before it
     /// answered: the message may well have gone. Requeueing the row (the
     /// ladder a dropped connection used to get) sends it a second time, so
@@ -1436,7 +1440,7 @@ mod tests {
         assert_eq!(row["attempts"], json!(1));
         let last_error = row["lastError"].as_str().unwrap_or("");
         assert!(last_error.contains("may have gone out"), "{last_error}");
-        assert_eq!(crate::handlers::graph::test_graph_requests().len(), 1, "one sendMail, never repeated");
+        assert_eq!(graph_sends(), 1, "one sendMail, never repeated");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1457,7 +1461,7 @@ mod tests {
             });
             pause.entered();
             drop(waiter);
-            assert_eq!(crate::handlers::graph::test_graph_requests().len(), 1, "Graph request left before bookkeeping pause");
+            assert_eq!(graph_sends(), 1, "Graph request left before bookkeeping pause");
             assert!(matches!(s.account_lifecycle.try_close(lifecycle_lease("acc1"), "acc1"), Err(crate::account_lifecycle::LifecycleError::Busy)), "Graph terminal attempt still owns A");
             pause.finish();
             let row = completed.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
@@ -1468,7 +1472,7 @@ mod tests {
             claim.mark_effects_started(drained).unwrap();
             claim.finish_retired().unwrap();
             crate::scheduled_send_worker::process_due(&s).await;
-            assert_eq!(crate::handlers::graph::test_graph_requests().len(), 1, "terminal Graph row was resent");
+            assert_eq!(graph_sends(), 1, "terminal Graph row was resent");
         }
         std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
         {
@@ -1499,6 +1503,7 @@ mod tests {
             assert!(matches!(s.account_lifecycle.try_close(lifecycle_lease("acct1"), "acct1"), Err(crate::account_lifecycle::LifecycleError::Busy)), "JMAP terminal attempt still owns A");
             pause.finish();
             let row = completed.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+            // This server has no Drafts, so the copy went straight to Sent and proves nothing.
             assert_eq!(row["status"], json!("uncertain"), "JMAP may-have-sent row: {row:?}");
             assert!(row["lastError"].as_str().unwrap_or("").contains("may have gone out"), "{row:?}");
             let mut claim = s.account_lifecycle.try_close(lifecycle_lease("acct1"), "acct1").unwrap();

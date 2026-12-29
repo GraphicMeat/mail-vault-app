@@ -176,6 +176,28 @@ async fn sent_copy_uid(pool: &imap::ImapPool, account: &ImapConfig, mailbox: &st
     found
 }
 
+/// File a Sent copy whose connection was lost again, a few times: `true` once the server holds it.
+pub(crate) async fn file_sent_until_held(account: &ImapConfig, pool: &imap::ImapPool, mailbox: &str, raw: &[u8], message_id: &str) -> bool {
+    for wait in imap::SENT_AGAIN_WAITS {
+        tokio::time::sleep(wait).await;
+        let filing = imap::file_sent_again(account, pool, mailbox, raw, message_id);
+        match tokio::time::timeout(std::time::Duration::from_secs(60), filing).await {
+            Ok(Ok(())) => {
+                info!("[send:server_append_again_ok] mailbox={}", mailbox);
+                return true;
+            }
+            Ok(Err(e)) => {
+                tracing::warn!("[send:server_append_again_fail] mailbox={} error={}", mailbox, e);
+                if !imap::sent_copy_lost(&e) {
+                    return false;
+                }
+            }
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
 /// The re-check's budget. With the APPEND's 60 s it bounds when the completion
 /// event can arrive; compose listens for 90 s (`APPEND_LISTEN_MS`).
 const SENT_RECHECK_SECS: u64 = 15;
@@ -198,21 +220,46 @@ pub(crate) struct Sent {
 pub(crate) struct SendFailed {
     pub message: String,
     pub verdict: SendVerdict,
+    /// Nothing went out and the network was at fault: the app tries again by itself.
+    pub retry: bool,
 }
 
 impl SendFailed {
     /// The reply for a failed send RPC. One that may have gone out is not an
     /// RPC error: it answers `{success: false, mayHaveSent: true, error}`, so
     /// the app keeps it as uncertain and never resends it on its own (the
-    /// shell passes only an error's message on). Anything else is the error
+    /// shell passes only an error's message on). One the network stopped before
+    /// it left answers `{success: false, retry: true, error}`. Anything else is the error
     /// it always was, the transport's own words.
     pub(crate) fn reply(self, id: Value) -> RpcResponse {
         if self.verdict.is_uncertain() {
             RpcResponse::success(id, json!({"success": false, "mayHaveSent": true, "error": self.message}))
+        } else if self.retry {
+            RpcResponse::success(id, json!({"success": false, "mayHaveSent": false, "retry": true, "error": self.message}))
         } else {
             RpcResponse::error(id, ipc::INTERNAL_ERROR, self.message)
         }
     }
+}
+
+/// The Message-ID in the header of `raw`, brackets stripped.
+pub(crate) fn message_id_header_of(raw: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(raw);
+    let header_block = match text.find("\r\n\r\n") {
+        Some(idx) => &text[..idx],
+        None => match text.find("\n\n") {
+            Some(idx) => &text[..idx],
+            None => &text,
+        },
+    };
+    header_block
+        .lines()
+        .find(|line| line.to_lowercase().starts_with("message-id"))
+        .and_then(|line| {
+            let after_colon = line.splitn(2, ':').nth(1)?;
+            let stripped: String = after_colon.trim().trim_start_matches('<').trim_end_matches('>').to_string();
+            if stripped.is_empty() { None } else { Some(stripped) }
+        })
 }
 
 /// Build and send (SMTP, Graph or JMAP, by account) with the `[send:*]` log
@@ -229,7 +276,7 @@ pub(crate) async fn send_logged(account: &ImapConfig, email: &smtp::OutgoingEmai
         Some(raw) => smtp::send_staged_phased(account, email, raw).await,
         None => match smtp::build_mime(account, email) {
             Ok(built) => smtp::send_built_phased(account, email, built).await,
-            Err(message) => Err(smtp::PhasedSendError { phase: smtp::SendPhase::NotSent, permanent: false, message }),
+            Err(message) => Err(smtp::PhasedSendError { phase: smtp::SendPhase::NotSent, permanent: false, lost: false, message }),
         },
     };
     let result = match sent {
@@ -242,7 +289,8 @@ pub(crate) async fn send_logged(account: &ImapConfig, email: &smtp::OutgoingEmai
             if verdict.is_uncertain() {
                 tracing::warn!("[send:may_have_sent] account={} the server may have the message; not sent again on its own", account_id_for_log);
             }
-            return Err(SendFailed { message: e.message, verdict });
+            let retry = verdict.may_retry_automatically() && !e.permanent && (e.lost || mailvault_core::net::looks_like_network_down(&e.message));
+            return Err(SendFailed { message: e.message, verdict, retry });
         }
     };
 
@@ -258,24 +306,7 @@ pub(crate) async fn send_logged(account: &ImapConfig, email: &smtp::OutgoingEmai
     // above): SEARCH HEADER matches a substring of the field value,
     // so the bare id hits `<id>` on servers that store the brackets
     // and on those that don't. Verbatim from commands.rs.
-    let message_id_header: Option<String> = {
-        let text = String::from_utf8_lossy(&result.raw_rfc2822);
-        let header_block = match text.find("\r\n\r\n") {
-            Some(idx) => &text[..idx],
-            None => match text.find("\n\n") {
-                Some(idx) => &text[..idx],
-                None => &text,
-            },
-        };
-        header_block
-            .lines()
-            .find(|line| line.to_lowercase().starts_with("message-id"))
-            .and_then(|line| {
-                let after_colon = line.splitn(2, ':').nth(1)?;
-                let stripped: String = after_colon.trim().trim_start_matches('<').trim_end_matches('>').to_string();
-                if stripped.is_empty() { None } else { Some(stripped) }
-            })
-    };
+    let message_id_header = message_id_header_of(&result.raw_rfc2822);
 
     info!("[send:messageid_header] account={} extracted={:?}", account_id_for_log, message_id_header);
     Ok(Sent { result, message_id_header })
@@ -361,6 +392,7 @@ pub(crate) async fn report_sent_copy<F, Fut>(
             let account_id_inner = account_id_bg.clone();
             info!("[send:dedicated_session_start] account={} mailbox={} — using fresh no-compress session to avoid Hostinger APPEND hang", account_id_inner, mailbox_for_log);
             let mid_for_closure = message_id_header_bg.clone();
+            let raw_again = raw_bytes.clone();
             let mailbox_for_closure = mailbox.clone();
             let verified_result: Result<Result<(u32, u32, Option<u32>), String>, tokio::time::error::Elapsed> = tokio::time::timeout(
                 std::time::Duration::from_secs(60),
@@ -430,6 +462,11 @@ pub(crate) async fn report_sent_copy<F, Fut>(
                         );
                         ok = true;
                         verify_payload = json!({"recovered": true, "error": verify_payload["error"].clone(), "foundUid": uid});
+                    } else if verify_payload["error"].as_str().is_some_and(imap::sent_copy_lost)
+                        && file_sent_until_held(&account_clone, &state_clone.imap_pool, &mailbox_for_log, &raw_again, mid).await
+                    {
+                        ok = true;
+                        verify_payload = json!({"recovered": true, "error": verify_payload["error"].clone()});
                     }
                 }
             }
@@ -987,11 +1024,15 @@ pub(crate) mod tests {
     /// Send with a staged id to a server whose APPEND misbehaves as `action`,
     /// and return the completion event's payload.
     async fn append_event_when(action: mock_imap::Action) -> (MockImap, Value) {
+        append_event_when_on(mock_imap::Trigger::on("APPEND"), action).await
+    }
+
+    async fn append_event_when_on(trigger: mock_imap::Trigger, action: mock_imap::Action) -> (MockImap, Value) {
         plaintext();
         let server = MockImap::start(
             Scenario::new()
                 .mailbox(mock_imap::state::Mailbox::new("Sent"))
-                .fault(mock_imap::Trigger::on("APPEND"), action),
+                .fault(trigger, action),
         );
         let s = st(true);
         let mut rx = s.events.subscribe();
@@ -1004,7 +1045,7 @@ pub(crate) mod tests {
         )
         .await;
         resp.result.expect("the SMTP send itself succeeds");
-        let line = tokio::time::timeout(std::time::Duration::from_secs(30), rx.recv())
+        let line = tokio::time::timeout(std::time::Duration::from_secs(60), rx.recv())
             .await
             .expect("send-server-append-complete must be emitted")
             .unwrap();
@@ -1052,12 +1093,31 @@ pub(crate) mod tests {
         assert_eq!(found, Some(7), "commands: {:?}", server.commands());
     }
 
+    /// The connection died before the server got the copy: it is filed again.
+    #[tokio::test]
+    async fn an_append_cut_off_is_filed_again_once() {
+        let (server, payload) = append_event_when_on(mock_imap::Trigger::OnNthCommand("APPEND".into(), 1), mock_imap::Action::DropConnection).await;
+        assert_eq!(server.state().find("Sent").unwrap().messages.len(), 1);
+        assert_eq!(payload["ok"], json!(true), "{payload}");
+    }
+
     /// And an APPEND that really never landed stays a failure.
     #[tokio::test]
     async fn an_append_the_server_never_got_stays_a_failure() {
         let (server, payload) = append_event_when(mock_imap::Action::DropConnection).await;
         assert!(server.state().find("Sent").unwrap().messages.is_empty());
         assert_eq!(payload["ok"], json!(false), "{payload}");
+    }
+
+    /// The network stopped the send before it left: the app is told to try again itself.
+    #[tokio::test]
+    async fn a_send_the_network_stopped_asks_to_be_tried_again() {
+        plaintext();
+        let server = MockImap::start(Scenario::new().smtp_drop_at_mail(99));
+        let resp = call(&st(true), "smtp_send_email", json!({"account": account_json(&server), "email": outgoing_email("p@example.com")})).await;
+        let result = resp.result.expect("a reply, not an RPC error");
+        assert_eq!((&result["retry"], &result["mayHaveSent"]), (&json!(true), &json!(false)), "{result}");
+        assert!(server.sent_messages().is_empty());
     }
 
     /// A header injection through the id is dropped at the daemon boundary: a

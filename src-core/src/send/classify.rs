@@ -73,7 +73,7 @@ mod tests {
     use super::*;
 
     fn err(phase: SendPhase, permanent: bool, message: &str) -> PhasedSendError {
-        PhasedSendError { phase, permanent, message: message.into() }
+        PhasedSendError { phase, permanent, lost: false, message: message.into() }
     }
 
     #[test]

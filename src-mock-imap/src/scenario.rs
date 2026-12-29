@@ -207,6 +207,14 @@ pub struct SmtpScenario {
     /// upload). `None` answers every message.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drop_after_data: Option<String>,
+    /// The first this many MAIL FROM commands get no reply and a closed
+    /// connection: it was lost before any message left.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub drop_at_mail: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -333,6 +341,12 @@ impl Scenario {
     /// final reply.
     pub fn smtp_drop_after_data(mut self, needle: &str) -> Self {
         self.smtp.drop_after_data = Some(needle.to_string());
+        self
+    }
+
+    /// Close the first `n` SMTP connections at MAIL FROM.
+    pub fn smtp_drop_at_mail(mut self, n: usize) -> Self {
+        self.smtp.drop_at_mail = n;
         self
     }
 

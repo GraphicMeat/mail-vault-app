@@ -29,6 +29,7 @@ use std::sync::{Mutex, OnceLock};
 struct Req {
     method: String,
     path: String,
+    query: String,
     headers: HashMap<String, String>,
     body: String,
     /// The MIME of the message this request belongs to: its own body for a
@@ -79,7 +80,8 @@ fn read_request(stream: &mut TcpStream) -> Option<Req> {
     let mut lines = head.split("\r\n");
     let mut parts = lines.next()?.split(' ');
     let method = parts.next()?.to_string();
-    let path = parts.next()?.split('?').next()?.to_string();
+    let (path, query) = parts.next().map(|p| p.split_once('?').unwrap_or((p, "")))?;
+    let (path, query) = (path.to_string(), query.to_string());
     let mut headers = HashMap::new();
     for l in lines {
         if let Some((k, v)) = l.split_once(':') {
@@ -95,7 +97,7 @@ fn read_request(stream: &mut TcpStream) -> Option<Req> {
         }
         body.extend_from_slice(&tmp[..n]);
     }
-    Some(Req { method, path, headers, body: String::from_utf8_lossy(&body).into_owned(), ctx: String::new() })
+    Some(Req { method, path, query, headers, body: String::from_utf8_lossy(&body).into_owned(), ctx: String::new() })
 }
 
 /// What Graph answers a `sendMail` whose Subject names one of the refusal
@@ -136,7 +138,7 @@ fn serve(stub: &'static Stub, mut stream: TcpStream) {
     // Graph took the whole request, and the connection died before it
     // answered: from the client's side, the message may or may not have gone.
     let sending = req.path == "/me/sendMail" || (req.method == "POST" && req.path.ends_with("/send"));
-    if sending && req.ctx.contains("Subject: case-drop") {
+    if sending && ["case-drop", "case-lost"].iter().any(|c| req.ctx.contains(&format!("Subject: {c}"))) {
         return;
     }
     let (status, extra, body) = route(stub, &req, draft_id.as_deref());
@@ -216,6 +218,11 @@ fn route(stub: &Stub, req: &Req, draft_id: Option<&str>) -> (u16, Vec<(&'static 
                 }
                 _ => (404, vec![], r#"{"error":{"code":"NotMocked"}}"#.to_string()),
             }
+        }
+        // Sent holds the sends marked `-filed`, asked for by their Message-ID.
+        ("GET", "/me/mailFolders/sentitems/messages") => {
+            let filed = req.query.contains("-filed%40outlook.test%3E%27");
+            (200, vec![], serde_json::json!({"value": if filed { vec![serde_json::json!({"id": "s1"})] } else { vec![] }}).to_string())
         }
         _ => (404, vec![], r#"{"error":{"code":"NotMocked"}}"#.to_string()),
     }
@@ -556,6 +563,17 @@ async fn a_send_graph_took_but_never_answered_may_have_gone_out() {
     assert_eq!(sends_marked("Subject: case-drop").len(), 1, "sent once, never retried");
 }
 
+/// The answer was lost but the message is in Sent: it went out.
+#[tokio::test]
+async fn a_send_graph_never_answered_that_is_in_sent_is_sent() {
+    for (account, subject) in [(graph_account(), "case-lost-filed"), (alias_account(), "case-lost-alias-filed")] {
+        let result = smtp::send_email(&account, &email(subject, None)).await.expect(subject);
+        assert!(result.server_saved_sent, "{subject}");
+        let sends = trail(subject).iter().filter(|t| t.ends_with("/send") || t.ends_with("/sendMail")).count();
+        assert_eq!(sends, 1, "{subject}: sent once");
+    }
+}
+
 /// No token at all is a sign-in problem too, and nothing is sent.
 #[tokio::test]
 async fn a_graph_account_without_a_token_is_told_to_sign_in_again() {
@@ -726,13 +744,14 @@ async fn an_alias_send_that_fails_with_a_server_fault_keeps_the_draft() {
 }
 
 /// An answer to the sender check that cannot be read says nothing about the
-/// sender: not the final "refused to send as", a fault to try again.
+/// sender: not the final "refused to send as", a fault to try again. Nothing
+/// went out, so the send does so itself, each try's draft removed.
 #[tokio::test]
 async fn an_unreadable_sender_check_is_not_a_refused_sender() {
     let err = smtp::send_email(&alias_account(), &email("case-verify-garbled", None)).await.err().expect("unreadable");
     assert!(!err.contains("refused to send as"), "{err}");
     assert!(!smtp::is_terminal_send_error(&err), "{err}");
-    assert_eq!(trail("case-verify-garbled"), vec![CREATE, PATCH, VERIFY, DISCARD]);
+    assert_eq!(trail("case-verify-garbled"), [CREATE, PATCH, VERIFY, DISCARD].repeat(3));
     assert!(delivered_from("case-verify-garbled").is_empty());
 }
 

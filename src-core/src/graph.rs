@@ -1502,7 +1502,16 @@ impl GraphClient {
             .client
             .send(self.client.post(&send_url).bearer_auth(&self.access_token).timeout(timeout))
             .await
-            .map_err(transport_error)?;
+            .map_err(transport_error);
+        let resp = match resp {
+            Ok(resp) => resp,
+            Err(e) => {
+                if matches!(e, SendMailError::Transport { maybe_sent: false, .. }) {
+                    self.discard_draft(&id).await;
+                }
+                return Err(e);
+            }
+        };
         let status = resp.status();
         if status.is_success() {
             return Ok(());
@@ -1526,7 +1535,7 @@ impl GraphClient {
     ) -> Result<bool, SendMailError> {
         let resp = self
             .client
-            .send(self.client
+            .fetch(self.client
                 .patch(url)
                 .bearer_auth(&self.access_token)
                 .timeout(timeout)
@@ -1549,7 +1558,7 @@ impl GraphClient {
         let read_url = format!("{url}?$select=from");
         let resp = self
             .client
-            .send(self.client.get(&read_url).bearer_auth(&self.access_token).timeout(timeout))
+            .fetch(self.client.get(&read_url).bearer_auth(&self.access_token).timeout(timeout))
             .await
             .map_err(before_send_error)?;
         if !resp.status().is_success() {
@@ -1567,7 +1576,7 @@ impl GraphClient {
     async fn set_draft_unkept(&self, url: &str, timeout: std::time::Duration) -> Result<(), SendMailError> {
         let resp = self
             .client
-            .send(self.client
+            .fetch(self.client
                 .patch(url)
                 .bearer_auth(&self.access_token)
                 .timeout(timeout)
@@ -1591,7 +1600,7 @@ impl GraphClient {
     ) -> Result<(), SendMailError> {
         let resp = self
             .client
-            .send(self.client
+            .fetch(self.client
                 .patch(url)
                 .bearer_auth(&self.access_token)
                 .timeout(timeout)

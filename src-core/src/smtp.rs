@@ -10,7 +10,7 @@ use tracing::{debug, info, warn};
 
 use crate::graph::{GraphClient, SendMailError};
 use crate::imap::ImapConfig;
-use crate::jmap::{Identity, ImportResult, JmapClient, JmapError};
+use crate::jmap::{Identity, ImportResult, Imported, JmapClient, JmapError};
 use crate::smime::bcc_sent;
 use crate::smime::contacts::{self, Keys, Protect};
 use crate::net_activity::{with_purpose, NetEvent, Pending, Protocol};
@@ -957,14 +957,33 @@ async fn send_via_graph(account: &ImapConfig, raw: Vec<u8>, bcc: &[Mailbox], kee
         if as_login && keep { "sendMail" } else { "draft" }
     );
     let name = from_name_of(&raw);
-    let sent = if as_login && keep {
-        client.send_mime(&raw, timeout).await
-    } else {
-        client.send_mime_as(&raw, (!as_login).then_some((from, name.as_deref())), keep, timeout).await
-    };
-    sent.map_err(|e| friendly_graph_send_error(&account.email, from, &e))?;
-
     let message_id = message_id_of(&raw).unwrap_or_default();
+    let mut waits = LOST_WAITS.iter();
+    loop {
+        let sent = if as_login && keep {
+            client.send_mime(&raw, timeout).await
+        } else {
+            client.send_mime_as(&raw, (!as_login).then_some((from, name.as_deref())), keep, timeout).await
+        };
+        let Err(e) = sent else { break };
+        match &e {
+            SendMailError::Transport { maybe_sent: false, timed_out: false, detail } => {
+                if let Some(wait) = waits.next() {
+                    warn!("[send] the connection to Microsoft was lost before the message went out, trying again: {detail}");
+                    tokio::time::sleep(*wait).await;
+                    continue;
+                }
+            }
+            SendMailError::Transport { maybe_sent: true, .. } if !message_id.is_empty() => {
+                let look = || async { Ok(!client.find_by_internet_message_id("sentitems", &message_id).await?.is_empty()) };
+                if in_sent(look).await {
+                    break;
+                }
+            }
+            _ => {}
+        }
+        return Err(friendly_graph_send_error(&account.email, from, &e));
+    }
     info!("Email sent via Microsoft Graph: {}", message_id);
     Ok(SendResult { message_id, raw_rfc2822: raw, server_saved_sent: true })
 }
@@ -1131,7 +1150,24 @@ async fn jmap_send(account: &ImapConfig, raw: Vec<u8>, only: Option<&Mailbox>, k
         Some(d) => (d.clone(), vec!["$seen".to_string(), "$draft".to_string()]),
         None => (sent.clone(), vec!["$seen".to_string()]),
     };
-    let (email_id, ours) = match client.import(&blob_id, &[target], &keywords, None).await.map_err(|e| e.to_string())? {
+    let mut imported = client.import(&blob_id, &[target.clone()], &keywords, None).await;
+    if matches!(imported, Err(JmapError::Transport(_))) {
+        // The lost request may have filed it: a second copy would stay in Drafts.
+        tokio::time::sleep(LOST_WAITS[0]).await;
+        let filed = match client.find_message_id_in(&target, &raw).await.map_err(|e| e.to_string())? {
+            Some(id) => {
+                // Not a draft of the user's that shares the Message-ID.
+                let got = client.get_emails(std::slice::from_ref(&id), &["id", "blobId"]).await.map_err(|e| e.to_string())?;
+                got.list.iter().any(|m| m["blobId"] == blob_id.as_str()).then_some(id)
+            }
+            None => None,
+        };
+        imported = match filed {
+            Some(id) => Ok(ImportResult::Created(Imported { id, blob_id: blob_id.clone(), size: raw.len() as u64 })),
+            None => client.import(&blob_id, &[target], &keywords, None).await,
+        };
+    }
+    let (email_id, ours) = match imported.map_err(|e| e.to_string())? {
         ImportResult::Created(imported) => (imported.id, true),
         // The server already holds this message (a Message-ID dedupe): send
         // that one, and never destroy it, it is not this send's.
@@ -1160,6 +1196,21 @@ async fn jmap_send(account: &ImapConfig, raw: Vec<u8>, only: Option<&Mailbox>, k
         Err(_) => Some(jmap_submit_failure(None)),
     };
     if let Some((msg, refused)) = failure {
+        // Only the submission takes the copy out of Drafts (or, not kept, off the server).
+        let moved = drafts.as_ref().filter(|d| **d != sent);
+        if let (false, Some(drafts)) = (refused, moved) {
+            let look = || async {
+                let got = client.get_emails(std::slice::from_ref(&email_id), &["id", "mailboxIds"]).await.map_err(|e| e.to_string())?;
+                Ok(match got.list.first() {
+                    Some(email) => email["mailboxIds"][drafts].is_null() && !email["mailboxIds"][&sent].is_null(),
+                    None => !keep,
+                })
+            };
+            if in_sent(look).await {
+                let message_id = message_id_of(&raw).unwrap_or_default();
+                return Ok(SendResult { message_id, raw_rfc2822: raw, server_saved_sent: true });
+            }
+        }
         if refused && ours {
             match client.destroy(std::slice::from_ref(&email_id)).await {
                 Ok(outcome) if outcome.failed.is_empty() => {}
@@ -1380,19 +1431,21 @@ pub enum SendPhase {
 pub struct PhasedSendError {
     pub phase: SendPhase,
     pub permanent: bool,
+    /// The connection was lost with nothing sent yet: trying again at once can help.
+    pub lost: bool,
     pub message: String,
 }
 
 impl PhasedSendError {
     fn not_sent(message: String) -> Self {
-        PhasedSendError { phase: SendPhase::NotSent, permanent: false, message }
+        PhasedSendError { phase: SendPhase::NotSent, permanent: false, lost: false, message }
     }
 
     /// A Graph or JMAP failure: only its "may have gone out" text is past the
     /// point of no return.
     fn from_http(message: String) -> Self {
         let phase = if message.contains(MAY_HAVE_GONE_OUT) { SendPhase::MayHaveSent } else { SendPhase::NotSent };
-        PhasedSendError { phase, permanent: false, message }
+        PhasedSendError { phase, permanent: false, lost: false, message }
     }
 }
 
@@ -1494,7 +1547,7 @@ async fn deliver(
     keys: Option<&Keys>,
 ) -> Result<SendResult, PhasedSendError> {
     if bcc.is_empty() || !crate::smime::is_encrypted(&raw) {
-        return deliver_one(account, seen, bcc, raw).await;
+        return deliver_one(account, seen, bcc, raw, true).await;
     }
     let keys = keys.ok_or_else(|| PhasedSendError::not_sent(contacts::E_NO_IDENTITY.to_string()))?;
     let message_id = message_id_of(&raw);
@@ -1515,6 +1568,7 @@ async fn deliver(
         _ => PhasedSendError {
             phase: SendPhase::MayHaveSent,
             permanent: false,
+            lost: false,
             message: format!("{sent} of {count} Bcc people got the message, then sending stopped: {} Check Sent before trying again: {MAY_HAVE_GONE_OUT}.", e.message),
         },
     };
@@ -1531,7 +1585,7 @@ async fn deliver(
         (Some(sent), true) => SendResult { raw_rfc2822: raw.clone(), ..sent },
         // Every copy went out on an earlier try.
         (None, true) => SendResult { message_id: message_id.clone().unwrap_or_default(), raw_rfc2822: raw.clone(), server_saved_sent: account.uses_graph() || account.uses_jmap() },
-        _ => deliver_one(account, seen, vec![], raw).await.map_err(|e| partly(count, all_kept, e))?,
+        _ => deliver_one(account, seen, vec![], raw, false).await.map_err(|e| partly(count, all_kept, e))?,
     };
     if let Some((dir, id)) = kept {
         bcc_sent::forget(dir, id);
@@ -1552,7 +1606,7 @@ async fn deliver_copy(account: &ImapConfig, person: Mailbox, copy: Vec<u8>, keep
         let timeout = jmap_send_timeout(copy.len());
         return jmap_send(account, copy, Some(&person), keep, timeout).await.map_err(PhasedSendError::from_http);
     }
-    deliver_one(account, vec![person], vec![], copy).await
+    deliver_one(account, vec![person], vec![], copy, false).await
 }
 
 /// `raw` without the headers in `drop`, and as a message of its own: a server
@@ -1574,7 +1628,11 @@ fn as_own_message(raw: &[u8], from: &str, drop: &[&str]) -> Vec<u8> {
     insert_header_line(out, "Message-ID", format!("Message-ID: <{}@{domain}>\r\n", uuid::Uuid::new_v4()))
 }
 
-async fn deliver_one(account: &ImapConfig, seen: Vec<Mailbox>, bcc: Vec<Mailbox>, raw: Vec<u8>) -> Result<SendResult, PhasedSendError> {
+/// The waits before a send whose connection was lost with nothing sent is tried again.
+const LOST_WAITS: [Duration; 2] = [Duration::from_millis(500), Duration::from_secs(2)];
+
+/// `own_id`: no other message of this send goes out under its Message-ID, so one in Sent is this one.
+async fn deliver_one(account: &ImapConfig, seen: Vec<Mailbox>, bcc: Vec<Mailbox>, raw: Vec<u8>, own_id: bool) -> Result<SendResult, PhasedSendError> {
     let from: lettre::Address =
         account.from_address().parse().map_err(|e| PhasedSendError::not_sent(format!("Invalid from email: {}", e)))?;
     if seen.is_empty() && bcc.is_empty() {
@@ -1592,7 +1650,56 @@ async fn deliver_one(account: &ImapConfig, seen: Vec<Mailbox>, bcc: Vec<Mailbox>
     let envelope = lettre::address::Envelope::new(Some(from), rcpt)
         .map_err(|e| PhasedSendError::not_sent(format!("Failed to build envelope: {}", e)))?;
     let io_timeout = raw_io_timeout(raw.len());
-    smtp_phased(account, envelope, raw, io_timeout, true).await
+    let mut waits = LOST_WAITS.iter();
+    loop {
+        let e = match smtp_phased(account, envelope.clone(), raw.clone(), io_timeout, true).await {
+            Err(e) => e,
+            sent => return sent,
+        };
+        if let (true, Some(wait)) = (e.lost, waits.next()) {
+            warn!("[smtp] the connection was lost before the message went out, trying again: {}", e.message);
+            tokio::time::sleep(*wait).await;
+            continue;
+        }
+        if e.phase == SendPhase::MayHaveSent && own_id {
+            if let Some(message_id) = message_id_of(&raw) {
+                if in_sent(|| in_imap_sent(account, &message_id)).await {
+                    return Ok(SendResult { message_id, raw_rfc2822: raw, server_saved_sent: true });
+                }
+            }
+        }
+        return Err(e);
+    }
+}
+
+/// Whether the server shows, in a few looks, that it took a message whose answer was lost. `false`
+/// proves nothing: it may be slow, or keep no copy of what it sends.
+async fn in_sent<F: std::future::Future<Output = Result<bool, String>>>(look: impl Fn() -> F) -> bool {
+    let looks = async {
+        for wait in [1, 2, 4] {
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            match look().await {
+                Ok(true) => return true,
+                Ok(false) => {}
+                Err(e) => warn!("[send] could not look for the message in Sent: {e}"),
+            }
+        }
+        false
+    };
+    let found = tokio::time::timeout(Duration::from_secs(30), looks).await.unwrap_or(false);
+    info!("[send] no answer to the send; the message is {}in Sent", if found { "" } else { "not " });
+    found
+}
+
+/// Gmail and Outlook file what their SMTP server takes in Sent themselves.
+async fn in_imap_sent(account: &ImapConfig, message_id: &str) -> Result<bool, String> {
+    use crate::imap;
+    let mut session = imap::create_imap_session_no_compress(account, &imap::ImapPool::new()).await?;
+    let sent = imap::ensure_sent_mailbox(&mut session).await?;
+    imap::select_mailbox(&mut session, &sent).await?;
+    let found = imap::uid_of_message_id(&mut session, message_id.trim_matches(['<', '>'])).await?.is_some();
+    let _ = session.logout().await;
+    Ok(found)
 }
 
 /// The I/O timeout for bytes that are already final: a minute, and a second
@@ -1651,6 +1758,8 @@ async fn smtp_phased(
         let before = |e: lettre::transport::smtp::Error| PhasedSendError {
             phase: SendPhase::NotSent,
             permanent: e.is_permanent(),
+            // Not a silence: it took the whole time limit already.
+            lost: !(e.is_transient() || e.is_permanent() || e.is_client() || e.is_tls() || e.is_timeout()),
             message: friendly(&e),
         };
         // Resolve once and dial only these addresses: whether the peer is a
@@ -1726,6 +1835,7 @@ async fn smtp_phased(
         let response = conn.message(&raw_rfc2822).await.map_err(|e| PhasedSendError {
             phase: if e.is_transient() || e.is_permanent() { SendPhase::NotSent } else { SendPhase::MayHaveSent },
             permanent: e.is_permanent(),
+            lost: false,
             message: friendly(&e),
         })?;
         let _ = conn.command(Quit).await;

@@ -23,6 +23,13 @@ describe('sendStaged', () => {
     expect(err.message).toBe('SMTP connection failed: closed');
   });
 
+  it('throws a send the network stopped with the retry flag', async () => {
+    mockSend.mockResolvedValue({ success: false, mayHaveSent: false, retry: true, error: 'connection reset' });
+    const err = await sendStaged({}, {}, params).catch(e => e);
+    expect(err).toMatchObject({ message: 'connection reset', retry: true });
+    expect(err.mayHaveSent).toBeUndefined();
+  });
+
   it('returns a success as it came', async () => {
     const reply = { success: true, mayHaveSent: false, messageId: '250 ok', entry: { uid: 3 } };
     mockSend.mockResolvedValue(reply);

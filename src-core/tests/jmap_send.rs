@@ -469,6 +469,8 @@ fn the_client_lists_identities_and_submits() {
 
 #[derive(Clone, Copy)]
 enum Twist {
+    /// Close the connection without forwarding the submission.
+    DropBeforeSubmission,
     /// Forward the submission, then close the connection without answering.
     DropAfterSubmission,
     /// Forward the submission, then answer nothing for 5 s.
@@ -488,10 +490,14 @@ fn submission_proxy(m: Arc<MockJmap>, twist: Twist) -> String {
         for conn in listener.incoming() {
             let Ok(mut conn) = conn else { continue };
             let (auth, body) = read_post(&conn);
+            if matches!(twist, Twist::DropBeforeSubmission) && String::from_utf8_lossy(&body).contains("EmailSubmission/set") {
+                continue;
+            }
             let resp = http_request("POST", &api, &[("Authorization", auth.as_str()), ("Content-Type", "application/json")], &body);
             let mut answer = resp.body.clone();
             if String::from_utf8_lossy(&body).contains("EmailSubmission/set") {
                 match twist {
+                    Twist::DropBeforeSubmission => unreachable!("never forwarded"),
                     Twist::DropAfterSubmission => {
                         let _ = conn.shutdown(std::net::Shutdown::Both);
                         continue;
@@ -551,34 +557,62 @@ fn proxied(twist: Twist) -> Arc<MockJmap> {
 }
 
 /// The server took the submission and the connection died before it
-/// answered: the message may be out, so the error says so (terminal, never
-/// retried) and the copy, by now the Sent copy, is kept.
+/// answered: the copy it moved to Sent proves the send.
+#[test]
+fn a_submission_with_no_answer_is_sent_when_its_copy_is_in_sent() {
+    let m = proxied(Twist::DropAfterSubmission);
+    let cfg = jmap_config(&m, None);
+
+    let result = rt().block_on(smtp::send_email(&cfg, &outgoing("jmap-drop", None))).expect("its copy is in Sent");
+
+    assert!(result.server_saved_sent);
+    assert_eq!(m.submitted().len(), 1, "submitted once, never retried");
+    assert_eq!(emails_in(&m, "mb-sent").len(), 1);
+}
+
+/// Wherever the connection breaks, the message goes out at most once, a send
+/// reported done went out, and no second copy is left behind.
+#[test]
+fn a_send_cut_at_any_request_goes_out_once() {
+    for ran in [false, true] {
+        for after in 0..8 {
+            let m = MockJmap::start(send_scenario(&["alice@example.test"], true));
+            m.mutate(|s| s.faults.push(Fault::ConnectionLostOnce { ran, after }));
+            let result = rt().block_on(smtp::send_email(&jmap_config(&m, None), &outgoing("jmap-cut", None)));
+            let (out, at) = (m.submitted().len(), format!("ran {ran} after {after}"));
+            match result {
+                Ok(_) => assert_eq!((out, emails_in(&m, "mb-drafts").len(), emails_in(&m, "mb-sent").len()), (1, 0, 1), "{at}"),
+                Err(e) => assert!(out == 0 && !ran && e.contains("may have gone out"), "{at}: {out} out, {e}"),
+            }
+        }
+    }
+}
+
+/// The submission was lost and the copy still sits in Drafts: nothing proves
+/// either outcome, so the error says so (terminal, never retried).
 #[test]
 fn a_submission_with_no_answer_may_have_gone_out_and_keeps_the_copy() {
-    let m = proxied(Twist::DropAfterSubmission);
+    let m = proxied(Twist::DropBeforeSubmission);
     let cfg = jmap_config(&m, None);
 
     let err = rt().block_on(smtp::send_email(&cfg, &outgoing("jmap-drop", None))).err().expect("no answer is not a success");
 
     assert!(err.contains("may have gone out"), "{err}");
     assert!(smtp::is_terminal_send_error(&err), "{err}");
-    assert_eq!(m.submitted().len(), 1, "submitted once, never retried");
-    assert_eq!(emails_in(&m, "mb-sent").len(), 1, "the Sent copy was destroyed");
-    assert_eq!(m.count_calls("EmailSubmission/set"), 1);
+    assert_eq!(m.count_calls("EmailSubmission/set"), 0, "never retried");
+    assert_eq!(emails_in(&m, "mb-drafts").len(), 1, "the copy was destroyed");
 }
 
-/// `timeout` bounds the submission: an answer that does not come in time is
-/// "may have gone out" too, and the copy is kept.
+/// `timeout` bounds the submission: with no answer in time the server is asked too.
 #[test]
-fn a_submission_not_answered_in_time_may_have_gone_out() {
+fn a_submission_not_answered_in_time_is_looked_up() {
     let m = proxied(Twist::HangAfterSubmission);
     let cfg = jmap_config(&m, None);
     let raw = b"From: alice@example.test\r\nTo: bob@example.test\r\nSubject: jmap-hang\r\nMessage-ID: <jmap-hang@example.test>\r\n\r\nbody".to_vec();
 
-    let err = rt().block_on(smtp::send_via_jmap(&cfg, raw, &[], Duration::from_secs(1))).err().expect("timed out");
+    let result = rt().block_on(smtp::send_via_jmap(&cfg, raw, &[], Duration::from_secs(1))).expect("its copy is in Sent");
 
-    assert!(err.contains("timed out") && err.contains("may have gone out"), "{err}");
-    assert!(smtp::is_terminal_send_error(&err), "{err}");
+    assert!(result.server_saved_sent);
     assert_eq!(m.submitted().len(), 1);
     assert_eq!(emails_in(&m, "mb-sent").len(), 1, "the Sent copy was destroyed");
 }

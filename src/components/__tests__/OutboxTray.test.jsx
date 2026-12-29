@@ -72,6 +72,36 @@ it('marks a send the daemon says may have gone out uncertain, not error', async 
   }
 });
 
+it('tries a send the network stopped again by itself, and not once it is cancelled', async () => {
+  const lost = Object.assign(new Error('connection reset'), { retry: true });
+  vi.useFakeTimers();
+  try {
+    const sendFn = vi.fn().mockRejectedValueOnce(lost).mockRejectedValueOnce(lost).mockResolvedValue(undefined);
+    useMailStore.setState({ outboxItems: [{ ...item(null, 'sending'), sendFn }] });
+    await useMailStore.getState()._runOutbox(1);
+    expect(useMailStore.getState().outboxItems[0].status).toBe('sending');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sendFn).toHaveBeenCalledTimes(3);
+    expect(useMailStore.getState().outboxItems).toEqual([]);
+
+    const never = vi.fn().mockRejectedValue(lost);
+    useMailStore.setState({ outboxItems: [{ ...item(null, 'sending'), sendFn: never }] });
+    await useMailStore.getState()._runOutbox(1);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(never).toHaveBeenCalledTimes(4);
+    expect(useMailStore.getState().outboxItems[0].status).toBe('error');
+
+    const cancelled = vi.fn().mockRejectedValue(lost);
+    useMailStore.setState({ outboxItems: [{ ...item(null, 'sending'), sendFn: cancelled }] });
+    await useMailStore.getState()._runOutbox(1);
+    useMailStore.getState().cancelOutbox(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(cancelled).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('keeps Retry for a send that never left', () => {
   useMailStore.setState({ outboxItems: [item('Could not reach the server')] });
   render(<OutboxTray onRestoreDraft={vi.fn()} />);

@@ -18,6 +18,8 @@
 import { useSettingsStore } from '../settingsStore';
 
 let _outboxSeq = 0;
+// The waits before a send the network stopped is tried again, then it shows as an error.
+const RETRY_WAITS_MS = [5_000, 15_000, 30_000];
 let _pendingSeq = 0;
 
 export const createComposeSlice = (set, get) => ({
@@ -90,7 +92,7 @@ export const createComposeSlice = (set, get) => ({
     get()._runOutbox(id);
   },
 
-  _runOutbox: async (id) => {
+  _runOutbox: async (id, tries = 0) => {
     const item = get().outboxItems.find(i => i.id === id);
     if (!item) return;
     try {
@@ -109,6 +111,11 @@ export const createComposeSlice = (set, get) => ({
     } catch (err) {
       if (get()._cancelledOutboxIds.has(id)) {
         get()._cancelledOutboxIds.delete(id);
+        return;
+      }
+      // The network stopped it before it left: still sending, tried again in a moment.
+      if (err?.retry === true && tries < RETRY_WAITS_MS.length) {
+        setTimeout(() => get()._runOutbox(id, tries + 1), RETRY_WAITS_MS[tries]);
         return;
       }
       const msg = (err && (err.message || err.toString())) || 'Failed to send';
