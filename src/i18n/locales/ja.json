@@ -3005,7 +3005,6 @@
   "settings.notifications.unreadMessages": "未読メッセージ",
   "settings.pendingActions.blurb": "サーバーがまだ受け付けていない削除・移動・フラグ変更・アーカイブです。MailVault は再試行を続けます。長く失敗し続けているものはキャンセルしてください。",
   "settings.pendingActions.empty": "送信待ちの操作はありません。",
-  "settings.pendingActions.opArchive": "アーカイブ",
   "settings.pendingActions.opDelete": "サーバーから削除",
   "settings.pendingActions.opFlag": "フラグの変更",
   "settings.pendingActions.opMove": "別のフォルダーに移動",

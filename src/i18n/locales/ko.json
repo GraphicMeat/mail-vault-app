@@ -3005,7 +3005,6 @@
   "settings.notifications.unreadMessages": "읽지 않은 메시지",
   "settings.pendingActions.blurb": "서버가 아직 수락하지 않은 삭제, 이동, 플래그 변경, 보관입니다. MailVault가 계속 재시도합니다. 오랫동안 실패하는 작업은 취소하세요.",
   "settings.pendingActions.empty": "전송 대기 중인 작업이 없습니다.",
-  "settings.pendingActions.opArchive": "보관",
   "settings.pendingActions.opDelete": "서버에서 삭제",
   "settings.pendingActions.opFlag": "플래그 변경",
   "settings.pendingActions.opMove": "다른 폴더로 이동",

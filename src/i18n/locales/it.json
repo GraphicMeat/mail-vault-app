@@ -3005,7 +3005,6 @@
   "settings.notifications.unreadMessages": "Messaggi non letti",
   "settings.pendingActions.blurb": "Eliminazioni, spostamenti, modifiche ai contrassegni e archiviazioni che il server non ha ancora accettato. MailVault continua a riprovare; annulla quella che fallisce da tempo.",
   "settings.pendingActions.empty": "Non c’è nulla in attesa di invio.",
-  "settings.pendingActions.opArchive": "Archivia",
   "settings.pendingActions.opDelete": "Elimina dal server",
   "settings.pendingActions.opFlag": "Modifica del contrassegno",
   "settings.pendingActions.opMove": "Sposta in un’altra cartella",

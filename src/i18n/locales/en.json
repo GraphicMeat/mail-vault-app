@@ -3008,7 +3008,6 @@
   "settings.notifications.unreadMessages": "Unread messages",
   "settings.pendingActions.blurb": "Deletes, moves, flag changes and archives your server has not accepted yet. MailVault keeps retrying them; cancel one that has been failing for a long time.",
   "settings.pendingActions.empty": "Nothing is waiting to be sent.",
-  "settings.pendingActions.opArchive": "Archive",
   "settings.pendingActions.opDelete": "Delete from server",
   "settings.pendingActions.opFlag": "Flag change",
   "settings.pendingActions.opMove": "Move to another folder",

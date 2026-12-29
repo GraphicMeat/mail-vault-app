@@ -3005,7 +3005,6 @@
   "settings.notifications.unreadMessages": "Messages non lus",
   "settings.pendingActions.blurb": "Suppressions, déplacements, changements de marqueur et archivages que votre serveur n'a pas encore acceptés. MailVault continue de réessayer ; annulez celle qui échoue depuis longtemps.",
   "settings.pendingActions.empty": "Rien n'attend d'être envoyé.",
-  "settings.pendingActions.opArchive": "Archiver",
   "settings.pendingActions.opDelete": "Supprimer du serveur",
   "settings.pendingActions.opFlag": "Changement de marqueur",
   "settings.pendingActions.opMove": "Déplacer vers un autre dossier",

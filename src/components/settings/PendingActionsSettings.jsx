@@ -30,7 +30,7 @@ const OP_LABEL = {
   purge: 'settings.pendingActions.opPurge',
   move: 'settings.pendingActions.opMove',
   flag: 'settings.pendingActions.opFlag',
-  archive: 'settings.pendingActions.opArchive',
+  archive: 'common.archive',
 };
 
 // `focus`: opened from the daily reminder's link, so the list is scrolled to.

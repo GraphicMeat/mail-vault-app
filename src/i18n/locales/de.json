@@ -3005,7 +3005,6 @@
   "settings.notifications.unreadMessages": "Ungelesene Nachrichten",
   "settings.pendingActions.blurb": "Löschungen, Verschiebungen, Markierungsänderungen und Archivierungen, die Ihr Server noch nicht angenommen hat. MailVault versucht es weiter; brechen Sie ab, was schon lange fehlschlägt.",
   "settings.pendingActions.empty": "Es wartet nichts auf den Versand.",
-  "settings.pendingActions.opArchive": "Archivieren",
   "settings.pendingActions.opDelete": "Vom Server löschen",
   "settings.pendingActions.opFlag": "Markierungsänderung",
   "settings.pendingActions.opMove": "In anderen Ordner verschieben",

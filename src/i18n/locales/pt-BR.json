@@ -3005,7 +3005,6 @@
   "settings.notifications.unreadMessages": "Mensagens não lidas",
   "settings.pendingActions.blurb": "Exclusões, movimentações, mudanças de marcação e arquivamentos que seu servidor ainda não aceitou. O MailVault continua tentando; cancele a que falha há muito tempo.",
   "settings.pendingActions.empty": "Nada aguardando envio.",
-  "settings.pendingActions.opArchive": "Arquivar",
   "settings.pendingActions.opDelete": "Excluir do servidor",
   "settings.pendingActions.opFlag": "Mudança de marcação",
   "settings.pendingActions.opMove": "Mover para outra pasta",

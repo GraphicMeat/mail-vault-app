@@ -3005,7 +3005,6 @@
   "settings.notifications.unreadMessages": "未读消息",
   "settings.pendingActions.blurb": "服务器尚未接受的删除、移动、标记变更和归档。MailVault 会持续重试；可取消长期失败的操作。",
   "settings.pendingActions.empty": "没有等待发送的操作。",
-  "settings.pendingActions.opArchive": "归档",
   "settings.pendingActions.opDelete": "从服务器删除",
   "settings.pendingActions.opFlag": "标记变更",
   "settings.pendingActions.opMove": "移动到其他文件夹",
