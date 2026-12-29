@@ -146,7 +146,9 @@ async function checkSearch(browser, url, { name, width, height, keyboard, safe, 
         }
         await dialog.getByTestId('search-folder-scope').tap();
         await dialog.getByRole('option', { name: 'All folders' }).waitFor();
-        assert.ok(await dialog.getByTestId('search-folder-scope').evaluate(el => el.readOnly), name + ': the first tap on Folder started typing');
+        await page.keyboard.type('zzz');
+        assert.equal(await dialog.getByTestId('search-folder-scope').inputValue(), 'zzz', name + ': the first tap on Folder does not type');
+        await dialog.getByTestId('search-folder-scope').fill('');
       }
       // On a foldable the X stands in the strip under the clock, and the page beside it is the sheet's.
       const railed = await page.evaluate(() => document.documentElement.hasAttribute('data-rail'));

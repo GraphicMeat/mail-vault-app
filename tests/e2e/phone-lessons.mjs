@@ -41,6 +41,9 @@ try {
             for (const row of rows) if (row.id === params.id) row.seen = true;
             return { rows: rows.map((row) => ({ ...row })) };
           }
+          // The sidebar's order, as a code from the computer brings it: another account than the one
+          // the app opens on is on top.
+          if (method === 'mobile.prefs.get') return { ...(await invoke(command, args)), accountOrder: ['a3', 'a1'] };
           return invoke(command, args);
         };
       },

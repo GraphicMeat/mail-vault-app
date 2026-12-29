@@ -211,33 +211,26 @@ describe('the folder field on a phone', () => {
     fireEvent.click(scopeSelect());
   };
 
-  it('lists the folders without the keyboard, which a second tap brings', () => {
+  it('takes typing from the first tap, with its list open', () => {
     open();
     tap();
-    expect(folders()).toContain('Kunden-Alt');
-    expect(scopeSelect().readOnly).toBe(true);
-    tap();
+    // iOS raises the keyboard only for a field the tap itself lands in while it can be typed in.
     expect(scopeSelect().readOnly).toBe(false);
     expect(document.activeElement).toBe(scopeSelect());
     expect(folders()).toContain('Kunden-Alt');
+    fireEvent.change(scopeSelect(), { target: { value: 'kunden' } });
+    expect(folders()).toContain('Kunden-Alt');
+    expect(folders()).not.toContain('All folders');
   });
 
-  it('is done after a pick: the next tap lists again, without the keyboard', () => {
+  it('is done after a pick: the keyboard goes, the next tap lists and types again', () => {
     open();
-    tap();
     tap();
     fireEvent.click(document.querySelector('.search-folder-field [role="option"]'));
     expect(document.activeElement).not.toBe(scopeSelect());
     expect(folders()).toEqual([]);
     tap();
     expect(folders()).toContain('Kunden-Alt');
-    expect(scopeSelect().readOnly).toBe(true);
-  });
-
-  it('takes what a connected keyboard types', () => {
-    open();
-    tap();
-    fireEvent.keyDown(scopeSelect(), { key: 'a' });
     expect(scopeSelect().readOnly).toBe(false);
   });
 });
