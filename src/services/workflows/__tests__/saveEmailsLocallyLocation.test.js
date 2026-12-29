@@ -23,6 +23,8 @@ const mockTauriInvoke = vi.fn();
 const mockGetSavedEmailIds = vi.fn();
 const mockGetArchivedEmailIds = vi.fn();
 const mockReadLocalEmailIndex = vi.fn();
+const mockQueueOp = vi.fn();
+const mockClearOps = vi.fn();
 
 // Task 3.1: messageMutations.js now archives through transport.js's `send`
 // instead of a raw `window.__TAURI__.core.invoke`. `archive_emails` is not
@@ -51,6 +53,9 @@ vi.mock('../../db', () => ({
     if (archived == null) return null;
     return { saved: (await mockGetSavedEmailIds(...a)) ?? new Set(), archived };
   },
+  queueOp: (...a) => mockQueueOp(...a),
+  clearOps: (...a) => mockClearOps(...a),
+  noteOpFailure: () => {},
   readLocalEmailIndex: (...a) => mockReadLocalEmailIndex(...a),
   getLocalEmails: vi.fn().mockResolvedValue([]),
   getLocalEmailLight: vi.fn().mockResolvedValue(null),
@@ -153,6 +158,8 @@ beforeEach(() => {
   mockGetSavedEmailIds.mockResolvedValue(new Set());
   mockGetArchivedEmailIds.mockResolvedValue(new Set());
   mockReadLocalEmailIndex.mockResolvedValue([]);
+  mockQueueOp.mockResolvedValue(1);
+  mockClearOps.mockResolvedValue(undefined);
   globalThis.window.__TAURI__ = { core: { invoke: (...a) => mockTauriInvoke(...a) } };
 
   useMailStore.setState({
@@ -274,7 +281,7 @@ describe('saveEmailsLocally — a thread opened from All Inboxes', () => {
     expect(archiveCalls().map(c => [c.accountId, c.mailbox, c.uids])).toEqual([[VADER.id, 'INBOX', [42]]]);
   });
 
-  it('reports a failed account without claiming the rest failed', async () => {
+  it('queues a failed account without holding up the rest', async () => {
     mockTauriInvoke.mockImplementation(async (cmd, args) => {
       if (cmd !== 'archive_emails') return undefined;
       if (args.accountId === LUKE.id) throw new Error('connection refused');
@@ -288,7 +295,8 @@ describe('saveEmailsLocally — a thread opened from All Inboxes', () => {
 
     await saveEmailsLocally(rows);
 
-    expect(useMailStore.getState().bulkSaveProgress).toEqual({ total: 2, completed: 1, errors: 1, active: false });
+    expect(useMailStore.getState().bulkSaveProgress).toEqual({ total: 2, completed: 1, errors: 0, queued: 1, active: false });
+    expect(mockClearOps.mock.calls.map(([o]) => o.accountId)).toEqual([VADER.id]);
   });
 });
 
@@ -381,5 +389,72 @@ describe('saveEmailsLocally - archive-progress is keyed by operation (R3.2 / N3)
     const { archivedEmailIds } = useMailStore.getState();
     expect(archivedEmailIds.has(`${LUKE.id}:INBOX:99`)).toBe(true);
     expect(archivedEmailIds.has(`${LUKE.id}:INBOX:555`)).toBe(false);
+  });
+});
+
+// Archiving never ends in an error: what the server would not give now is
+// journalled and finished by the replay.
+describe('saveEmailsLocally - a message that could not be read', () => {
+  const [a, b] = [row(1), row(2)];
+  const progress = () => useMailStore.getState().bulkSaveProgress;
+  const owed = { op: 'archive', accountId: VADER.id, mailbox: 'INBOX' };
+  const answer = (fn) => mockTauriInvoke.mockImplementation(async (cmd, args) => (cmd === 'archive_emails' ? fn(args) : undefined));
+
+  it('journals before it asks, tries again quietly and clears what landed', async () => {
+    let tries = 0;
+    answer(({ uids }) => {
+      expect(mockQueueOp).toHaveBeenCalledWith({ ...owed, uids: [1] });
+      if (++tries === 1) {
+        eventHandlers['archive-progress']({ payload: { total: 1, completed: 0, errors: 1, operation: 'archive', accountId: VADER.id, mailbox: 'INBOX' } });
+        expect(progress()).toMatchObject({ errors: 0, active: true });
+        return { total: 1, completed: 0, errors: 1, lastError: 'connection lost' };
+      }
+      return { total: uids.length, completed: uids.length, errors: 0 };
+    });
+    await saveEmailsLocally([a]);
+    expect(tries).toBe(2);
+    expect(progress()).toEqual({ total: 1, completed: 1, errors: 0, active: false });
+    expect(mockClearOps).toHaveBeenCalledWith({ ...owed, uids: [1] });
+  });
+
+  it('keeps what never landed queued, and asks again only for that', async () => {
+    mockGetArchivedEmailIds.mockResolvedValue(new Set([1]));
+    answer(({ uids }) => ({ total: uids.length, completed: uids.includes(1) ? 1 : 0, errors: 1, lastError: 'connection lost' }));
+    await saveEmailsLocally([a, b]);
+    expect(archiveCalls().map(c => c.uids).slice(0, 2)).toEqual([[1, 2], [2]]);
+    expect(progress()).toEqual({ total: 2, completed: 1, errors: 0, queued: 1, active: false });
+    expect(mockClearOps.mock.calls).toEqual([[{ ...owed, uids: [1] }]]);
+  });
+
+  it('takes out a message the server no longer has, saying nothing', async () => {
+    useMailStore.setState({ emails: [a, b], serverUids: serverUids([1, 2], { complete: true }) });
+    mockGetArchivedEmailIds.mockResolvedValue(new Set([1]));
+    answer(() => ({ total: 2, completed: 1, errors: 1, gone: [2] }));
+    await saveEmailsLocally([a, b]);
+    expect(archiveCalls()).toHaveLength(1);
+    expect(progress()).toEqual({ total: 1, completed: 1, errors: 0, active: false });
+    expect(useMailStore.getState().emails.map(e => e.uid)).toEqual([1]);
+    expect(mockClearOps).toHaveBeenCalledWith({ ...owed, uids: [1, 2] });
+  });
+
+  it('asks nothing while offline: it waits for the link', async () => {
+    const { useConnectivityStore } = await import('../../../stores/connectivityStore');
+    useConnectivityStore.setState({ online: false });
+    try {
+      answer(() => ({ total: 1, completed: 0, errors: 1, lastError: 'offline' }));
+      await saveEmailsLocally([a]);
+      expect(archiveCalls()).toHaveLength(1);
+      expect(progress()).toEqual({ total: 1, completed: 0, errors: 0, queued: 1, active: false });
+    } finally {
+      useConnectivityStore.setState({ online: true });
+    }
+  });
+
+  it('Cancel takes the queued archive back', async () => {
+    answer(() => { useMailStore.setState({ bulkSaveProgress: null }); return { total: 1, completed: 0, errors: 1 }; });
+    await saveEmailsLocally([a]);
+    expect(archiveCalls()).toHaveLength(1);
+    expect(progress()).toBeNull();
+    expect(mockClearOps).toHaveBeenCalledWith({ ...owed, uids: [1] });
   });
 });

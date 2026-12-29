@@ -82,18 +82,20 @@ const MODE_CONFIG = () => ({
 
 function BulkSaveProgressInner({ progress, onDismiss, onCancel, mode = 'archive' }) {
   const t = useT();
-  const { total, completed, errors = 0, active } = progress;
+  const { total, completed, errors = 0, queued = 0, active } = progress;
   const { bytesDone = 0, bytesTotal = 0 } = progress;
   // A streamed import learns its message count at the end: until then the
   // bar runs on bytes read and the label shows the count alone.
   const percentage = total > 0 ? Math.round((completed / total) * 100)
     : bytesTotal > 0 ? Math.min(100, Math.round((bytesDone / bytesTotal) * 100)) : 0;
   // Treat as complete when all emails are processed, even if active flag is stale
-  const isComplete = total > 0 && completed + errors >= total;
+  const isComplete = total > 0 && completed + errors + queued >= total;
   const base = MODE_CONFIG()[mode] || MODE_CONFIG().archive;
   const config = typeof base.successLabel === 'function'
     ? { ...base, successLabel: base.successLabel(progress) }
-    : base;
+    : { ...base };
+  // Queued is not an error: the archive finishes by itself (messageMutations).
+  if (queued > 0) config.successLabel = t('bulk.save.archiveQueued');
   const Icon = config.icon;
 
   // Same reasoning as BulkOperationProgress: quarter milestones and the

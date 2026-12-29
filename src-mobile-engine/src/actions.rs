@@ -647,6 +647,37 @@ pub(crate) fn journal_answered(shared: &Shared, account: &str, in_reply_to: &str
     Ok(journaled)
 }
 
+/// Journals the `uids` of `folder` the phone could not keep now (`archive::add`), without those
+/// already owed. The caller wakes the replay worker.
+pub(crate) fn journal_archive(shared: &Shared, account: &str, folder: &FolderRow, uids: &[u32]) -> Result<(), Fail> {
+    for chunk in uids.chunks(MAX_UIDS) {
+        sync::write_for(shared, account, |c| {
+            let owed: HashSet<u32> = c
+                .prepare_cached("SELECT j.value FROM pending_actions p, json_each(p.uids_json) j WHERE p.account_id = ?1 AND p.folder = ?2 AND p.kind = ?3")?
+                .query_map((account, &folder.path, crate::archive::JOB), |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            let new: Vec<u32> = chunk.iter().copied().filter(|u| !owed.contains(u)).collect();
+            if new.is_empty() {
+                return Ok(0);
+            }
+            let arg = Arg { uid_validity: folder.uid_validity, ..Arg::default() };
+            c.execute(
+                "INSERT INTO pending_actions (account_id, folder, uids_json, kind, arg, state, attempts, created_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'queued', 0, ?6)",
+                (
+                    account,
+                    &folder.path,
+                    serde_json::to_string(&new).unwrap_or_default(),
+                    crate::archive::JOB,
+                    serde_json::to_string(&arg).unwrap_or_default(),
+                    now_ms(),
+                ),
+            )
+        })?;
+    }
+    Ok(())
+}
+
 // ── Sync's side: dropping a folder's actions ────────────────────────────────
 
 /// Drops the journaled actions of `folder` (only those whose journaled UIDVALIDITY is not
@@ -1004,6 +1035,15 @@ fn drain(shared: &Shared, backend: &mut dyn Backend, account: &str) -> Result<bo
         let outcome = match a.kind {
             Some(kind) => run_action(shared, backend, account, &a, kind)?,
             None if a.name == crate::bin::RESTORE => run_restore(shared, backend, account, &a)?,
+            None if a.name == crate::archive::JOB => {
+                let folder = FolderRow::new(&a.folder, a.arg.uid_validity);
+                match crate::archive::run_owed(shared, backend, account, &folder, &a.uids) {
+                    Ok(()) => Outcome::Done { gone: Vec::new(), remap: None, kept: Vec::new(), unproved: 0 },
+                    // The server or the disk refused: counted, so it cannot hold up the account.
+                    Err(Fail::Code(Code::Invalid, why)) => Outcome::Refused(why),
+                    Err(f) => return Err(f),
+                }
+            }
             // A kind this build does not know: nothing can replay it.
             None => Outcome::Dropped { reason: Reason::Gone, uids_gone: false },
         };

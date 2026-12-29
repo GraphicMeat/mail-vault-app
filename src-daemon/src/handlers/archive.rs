@@ -314,6 +314,7 @@ async fn bulk_delete_jmap_bound(
             active: false,
             last_error: None,
             last_uid: None,
+            gone: Vec::new(),
             external_copy_failures: 0,
             bandwidth_limited: false,
             slow_drive_ms: None,

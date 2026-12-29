@@ -618,7 +618,7 @@ fn a_purge_on_gmail_goes_by_its_message_ids() {
     f.sync(Some("Work"));
     // The replica's file, kept on the phone, has the deleted message's very bytes.
     let bank = json!({ "accountId": f.account, "folder": "Bank", "uids": [1] });
-    assert_eq!(f.engine.rpc("mobile.archive.add", bank).unwrap(), json!({ "archived": [1], "failed": [] }));
+    assert_eq!(f.engine.rpc("mobile.archive.add", bank).unwrap(), json!({ "archived": [1], "queued": [], "failed": [] }));
     f.apply("purge", "INBOX", &[1], None);
     assert_eq!((f.uids("Work"), f.uids("Bank"), f.uids(GMAIL_ALL_MAIL)), (vec![], vec![1], vec![2]), "the replica is never hidden");
     f.wait_pending_empty();

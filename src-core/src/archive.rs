@@ -46,6 +46,10 @@ pub struct ArchiveProgress {
     pub last_error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_uid: Option<u32>,
+    /// On an archive run's reply: the failed uids the server proved it no
+    /// longer has. Asking again cannot help them; it can every other failure.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub gone: Vec<u32>,
     /// Number of emails where local write succeeded but external copy failed
     #[serde(default)]
     pub external_copy_failures: usize,
@@ -248,7 +252,7 @@ pub(crate) async fn run_with_backup_config(
     info!("archive_emails: starting {} UIDs for account {}", total, account_id);
 
     emit(&ctx, ArchiveProgress {
-        total, completed: 0, errors: 0, active: true, last_error: None, last_uid: None, external_copy_failures: 0, bandwidth_limited: false,
+        total, completed: 0, errors: 0, active: true, last_error: None, last_uid: None, gone: Vec::new(), external_copy_failures: 0, bandwidth_limited: false,
         slow_drive_ms: None, operation, account_id: account_id.clone(), mailbox: mailbox.clone(),
     });
 
@@ -286,6 +290,7 @@ pub(crate) async fn run_with_backup_config(
     // The server's own words for the last message that failed. Without it a
     // run that lost one message reports a count and nothing to act on.
     let last_err_msg: Arc<std::sync::Mutex<Option<String>>> = Arc::new(std::sync::Mutex::new(None));
+    let gone: Arc<std::sync::Mutex<Vec<u32>>> = Arc::default();
     // How the backup drive is actually behaving, shared by every task in this run.
     let pace = Arc::new(DrivePace::default());
     // Messages that reached the fetch step, for the limit's every-N look.
@@ -351,6 +356,7 @@ pub(crate) async fn run_with_backup_config(
         let ae = account_email.clone();
         let ext_failures = Arc::clone(&ext_failures);
         let last_err_msg = Arc::clone(&last_err_msg);
+        let gone = Arc::clone(&gone);
         let pace = Arc::clone(&pace);
         let limit = limit.clone();
         let started = Arc::clone(&started);
@@ -407,6 +413,7 @@ pub(crate) async fn run_with_backup_config(
                     active: true,
                     last_error: None,
                     last_uid: None,
+                    gone: Vec::new(),
                     external_copy_failures: ext_failures.load(Ordering::Relaxed),
                     bandwidth_limited: false,
                     slow_drive_ms: Some(ms),
@@ -438,6 +445,7 @@ pub(crate) async fn run_with_backup_config(
                         active: !is_cancelled && (c + e) < total,
                         last_error: None,
                         last_uid: Some(uid),
+                        gone: Vec::new(),
                         external_copy_failures: ext_failures.load(Ordering::Relaxed),
                         bandwidth_limited: false,
                         slow_drive_ms: None,
@@ -448,6 +456,9 @@ pub(crate) async fn run_with_backup_config(
                 Err(last_error) => {
                     errors.fetch_add(1, Ordering::Relaxed);
                     warn!("archive_emails: UID {} failed: {:?}", uid, last_error);
+                    if last_error == gone_error(uid) {
+                        gone.lock().unwrap_or_else(|p| p.into_inner()).push(uid);
+                    }
                     let is_bw = imap::is_bandwidth_limited(&last_error);
                     let last_error = if is_bw {
                         // Account is suspended server-side — stop the run instead of
@@ -472,6 +483,7 @@ pub(crate) async fn run_with_backup_config(
                         active: !is_cancelled && (c + e) < total,
                         last_error: Some(last_error),
                         last_uid: None,
+                        gone: Vec::new(),
                         external_copy_failures: ext_failures.load(Ordering::Relaxed),
                         // Per-event flag: true only for the error that hit the limit,
                         // so late in-flight failures can't overwrite the friendly message
@@ -557,6 +569,7 @@ pub(crate) async fn run_with_backup_config(
             None
         },
         last_uid: None,
+        gone: std::mem::take(&mut *gone.lock().unwrap_or_else(|p| p.into_inner())),
         external_copy_failures: final_ext_failures,
         bandwidth_limited,
         slow_drive_ms: None,
@@ -609,31 +622,49 @@ async fn fetch_and_store(
     }).transpose()?;
     // The body and the server's flags, with the custody entry built from them
     // (`_external_copy_failed` is set once the copies are written).
-    let (raw_bytes, server_flags, index_entry) = match (graph, jmap) {
-        (Some((client, id)), _) => {
-            let raw = fetch_graph_mime(&client, &id?).await?;
-            // Graph's MIME carries no flags; "archived" is added below.
-            let entry = custody_entry_from_raw(uid, &raw, &[]);
-            (raw, Vec::new(), entry)
-        }
-        (None, Some((client, id))) => {
-            let client = client?;
-            let (raw, flags) = fetch_jmap_body(&client, &id?).await?;
+    let fetched = async {
+        Ok::<_, String>(match (graph, jmap) {
+            (Some((client, id)), _) => {
+                let raw = fetch_graph_mime(&client, &id?).await.map_err(|e| if e.contains("get_mime_content failed (404)") { gone_error(uid) } else { e })?;
+                // Graph's MIME carries no flags; "archived" is added below.
+                let entry = custody_entry_from_raw(uid, &raw, &[]);
+                (raw, Vec::new(), entry)
+            }
+            (None, Some((client, id))) => {
+                let client = client?;
+                let (raw, flags) = fetch_jmap_body(&client, &id?, uid).await?;
+                let entry = custody_entry_from_raw(uid, &raw, &flags);
+                (raw, flags, entry)
+            }
+            (None, None) => match identity {
+                Some(crate::bulk_worker::Identity::Imap{validity,message_ids})=>{
+                    let raw=ctx.pool.run_read(account,false,|mut session| async move {
+                        let raw=imap::abd_cmds::fetch_raw_identified(&mut session,mailbox,uid,*validity,message_ids.get(&uid).map(String::as_str)).await?.ok_or("errors.bulkIdentityUncertain")?;
+                        Ok((raw,session,Some(mailbox.to_string())))
+                    }).await?;
+                    let entry=custody_entry_from_raw(uid,&raw.raw,&raw.flags);
+                    (raw.raw,raw.flags,entry)
+                }
+                Some(_)=>return Err("errors.bulkIdentityChanged".into()),
+                None=>fetch_imap(ctx, account, mailbox, uid, background).await?,
+            },
+        })
+    }
+    .await;
+    // No answer from the server, and the vault holds the message: that copy is
+    // archived. Never for a bulk job (`identity`), which deletes the server's
+    // copy on the strength of this one.
+    let (raw_bytes, server_flags, index_entry) = match fetched {
+        Ok(fetched) => fetched,
+        Err(e) if listed.is_some() && identity.is_none() => {
+            let (root, acct, mbox) = (ctx.root.clone(), account_id.to_string(), mailbox.to_string());
+            let copy = tokio::task::spawn_blocking(move || vault_copy(&root, &acct, &mbox, uid)).await.ok().flatten();
+            let Some((raw, flags)) = copy else { return Err(e) };
+            info!("archive_emails: UID {} archived from its vault copy: {}", uid, e);
             let entry = custody_entry_from_raw(uid, &raw, &flags);
             (raw, flags, entry)
         }
-        (None, None) => match identity {
-            Some(crate::bulk_worker::Identity::Imap{validity,message_ids})=>{
-                let raw=ctx.pool.run_read(account,false,|mut session| async move {
-                    let raw=imap::abd_cmds::fetch_raw_identified(&mut session,mailbox,uid,*validity,message_ids.get(&uid).map(String::as_str)).await?.ok_or("errors.bulkIdentityUncertain")?;
-                    Ok((raw,session,Some(mailbox.to_string())))
-                }).await?;
-                let entry=custody_entry_from_raw(uid,&raw.raw,&raw.flags);
-                (raw.raw,raw.flags,entry)
-            }
-            Some(_)=>return Err("errors.bulkIdentityChanged".into()),
-            None=>fetch_imap(ctx, account, mailbox, uid, background).await?,
-        },
+        Err(e) => return Err(e),
     };
 
     let to = StoreTo { mirror: mirror_root.zip(mirror), listed, in_mirror, replace: false };
@@ -809,6 +840,22 @@ pub(crate) async fn store_fetched(
     Ok(index_entry)
 }
 
+/// The one fetch failure that proves the message is not there: the server
+/// answered, and does not hold it.
+fn gone_error(uid: u32) -> String {
+    format!("Email UID {} not found", uid)
+}
+
+/// `uid`'s copy in the vault folder (a message opened or downloaded ahead) and
+/// its flags; `None` when there is none, or it does not read.
+fn vault_copy(root: &std::path::Path, account_id: &str, mailbox: &str, uid: u32) -> Option<(Vec<u8>, Vec<String>)> {
+    let path = crate::message_store::flag_paths(root, account_id, mailbox).remove(&uid)?;
+    let raw = crate::message_store::read_path(&path).ok().filter(|raw| !raw.is_empty())?;
+    let flags = crate::message_store::record_flags_at(&path)
+        .unwrap_or_else(|| crate::maildir::parse_flags_from_filename(&path.file_name().unwrap_or_default().to_string_lossy()));
+    Some((raw, flags))
+}
+
 /// One body over IMAP on the run's lane: the raw bytes, the server's flags,
 /// and the custody entry from the server's envelope.
 async fn fetch_imap(
@@ -820,35 +867,21 @@ async fn fetch_imap(
 ) -> Result<(Vec<u8>, Vec<String>, serde_json::Value), String> {
     use base64::Engine;
 
-    // A session on the run's lane for the fetch (semaphore-guarded)
-    let mut guard = if background {
-        ctx.pool.get_background(account).await?
-    } else {
-        ctx.pool.get_priority(account).await?
-    };
-
+    // `run_read` asks once more on a new connection when the pooled one turns
+    // out to be dead, as opening a message does.
     // Bounded: a socket the server (or a NAT) dropped while a slow disk held
     // this worker never answers, and an unbounded await here is what locks a
     // whole backup up with nothing logged.
-    let email = imap::bounded(
-        &format!("UID FETCH {}", uid),
-        60,
-        imap::fetch_email_by_uid(&mut guard.session, mailbox, uid),
-    )
+    let email = ctx
+        .pool
+        .run_read(account, !background, |mut session| async move {
+            let email = imap::bounded(&format!("UID FETCH {}", uid), 60, imap::fetch_email_by_uid(&mut session, mailbox, uid)).await?;
+            Ok((email, session, Some(mailbox.to_string())))
+        })
         .await
-        .map_err(|e| {
-            // Don't return session on error — guard drops, semaphore permit released
-            format!("IMAP fetch failed: {}", e)
-        })?;
+        .map_err(|e| format!("IMAP fetch failed: {}", e))?;
 
-    guard.last_selected = Some(mailbox.to_string());
-    if background {
-        ctx.pool.return_background(account, guard).await;
-    } else {
-        ctx.pool.return_priority(account, guard).await;
-    }
-
-    let email = email.ok_or_else(|| format!("Email UID {} not found", uid))?;
+    let email = email.ok_or_else(|| gone_error(uid))?;
 
     let raw_bytes = base64::engine::general_purpose::STANDARD
         .decode(&email.raw_source)
@@ -915,7 +948,7 @@ async fn fetch_graph_mime(client: &crate::graph::GraphClient, id: &str) -> Resul
 /// One body from JMAP: the email's blob, and its keywords as IMAP flags. The
 /// client bounds every request itself (60 s per API call, a read-idle bound
 /// on the download).
-async fn fetch_jmap_body(client: &crate::jmap::JmapClient, id: &str) -> Result<(Vec<u8>, Vec<String>), String> {
+async fn fetch_jmap_body(client: &crate::jmap::JmapClient, id: &str, uid: u32) -> Result<(Vec<u8>, Vec<String>), String> {
     let got = client
         .get_emails(&[id.to_string()], &["id", "blobId", "keywords"])
         .await
@@ -924,7 +957,7 @@ async fn fetch_jmap_body(client: &crate::jmap::JmapClient, id: &str) -> Result<(
         .list
         .into_iter()
         .find(|e| e["id"].as_str() == Some(id))
-        .ok_or_else(|| "JMAP fetch failed: the email is no longer on the server".to_string())?;
+        .ok_or_else(|| gone_error(uid))?;
     let blob = email["blobId"].as_str().ok_or_else(|| "JMAP fetch failed: Email/get without blobId".to_string())?;
     let raw = client.download(blob).await.map_err(|e| format!("JMAP fetch failed: {}", e))?;
     Ok((raw, crate::jmap::headers::keywords_to_flags(&email["keywords"])))
@@ -1217,6 +1250,7 @@ pub async fn bulk_delete_config(
         active: false,
         last_error: None,
         last_uid: None,
+        gone: Vec::new(),
         external_copy_failures: 0,
         bandwidth_limited: false,
         slow_drive_ms: None,

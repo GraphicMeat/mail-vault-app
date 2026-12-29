@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Fixed: archiving an email could end with "Archived with 1 error(s)". It happened when the mail server had closed a connection that MailVault was still holding on to. Archiving now asks again on a new connection, and what the server still does not answer for is queued and archived as soon as it does, also after a restart. An email that is no longer on the server just leaves the list. On the computer and the phone.
+- Fixed: other actions failed for the same reason: making, renaming or deleting a folder, undoing a delete, recovering a deleted email, ending a snooze, searching the server and opening a folder. They now check the connection first and open a new one when it is dead.
+- Fixed: putting saved mail back on the server gave up on the rest of a folder when the connection was lost once. It now reconnects and goes on, and sends no message twice.
 - Fixed: on the phone, signing in to a Gmail account again keeps the Google app it already uses. It used to move an account signed in through MailVault's own Google app to Thunderbird's.
 - Fixed: mail you read on the computer could stay unread on the phone when it was in a folder other than Inbox and Sent, most visibly in a saved view. The phone now checks every folder for mail read, starred or moved elsewhere: when you refresh, open a view, or come back to the app.
 - Fixed: the same on the computer: mail read on the phone in a folder you had not opened stayed unread in saved views and search. Each check for new mail now also looks at the other folders.

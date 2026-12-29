@@ -113,3 +113,45 @@ async fn a_copy_fallback_move_that_loses_the_socket_after_select_is_not_resent()
     assert!(mailvault_core::imap::pool::is_connection_lost(&err), "got: {err}");
     assert_eq!(srv.connection_count(), 1, "a COPY must never be re-sent on its own");
 }
+
+/// The peer closes a pooled connection seconds after its last use (a server
+/// restart, a new network, a laptop that slept): the pool still takes it for
+/// fresh. Whatever the user does next must work on a new connection.
+#[tokio::test]
+async fn every_action_works_after_the_server_closed_the_idle_connections() {
+    let actions = [
+        ("imap_get_mailboxes", json!({})),
+        ("imap_get_emails", json!({"mailbox": "INBOX"})),
+        ("imap_check_mailbox_status", json!({"mailbox": "INBOX"})),
+        ("imap_folder_status", json!({"mailboxes": ["INBOX"]})),
+        ("imap_search_all_uids", json!({"mailbox": "INBOX"})),
+        ("imap_fetch_headers_by_uids", json!({"mailbox": "INBOX", "uids": [1]})),
+        ("imap_get_email", json!({"mailbox": "INBOX", "uid": 1})),
+        ("imap_search_emails", json!({"mailbox": "INBOX", "query": "hello"})),
+        ("imap_find_message_id", json!({"messageId": "<gone@example.com>"})),
+        ("imap_set_flags", json!({"mailbox": "INBOX", "uid": 1, "flags": ["\\Flagged"], "action": "add"})),
+        ("imap_set_flags_batch", json!({"mailbox": "INBOX", "uids": [1], "flags": ["\\Seen"], "action": "add"})),
+        ("imap_move_emails", json!({"uids": [1], "sourceMailbox": "INBOX", "targetMailbox": "Archive"})),
+        ("imap_delete_email", json!({"mailbox": "INBOX", "uid": 1, "mode": "permanent", "bin": false})),
+        ("imap_ensure_sent_mailbox", json!({})),
+        ("imap_create_mailbox", json!({"path": "New"})),
+        ("imap_rename_mailbox", json!({"from": "Archive", "to": "Kept"})),
+        ("imap_delete_mailbox", json!({"paths": ["Archive"]})),
+        ("snooze.ensure_folder", json!({})),
+    ];
+    let mut failed = Vec::new();
+    for (method, mut params) in actions {
+        let (srv, account, s) = start(Scenario::new());
+        let config: mailvault_core::imap::ImapConfig = serde_json::from_value(account.clone()).unwrap();
+        let (priority, background) = (s.imap_pool.get_priority(&config).await.unwrap(), s.imap_pool.get_background(&config).await.unwrap());
+        s.imap_pool.return_priority(&config, priority).await;
+        s.imap_pool.return_background(&config, background).await;
+        srv.drop_connections();
+        params["account"] = account;
+        let resp = handle_request_for_test(&s, method, params).await;
+        if resp.error.is_some() {
+            failed.push(format!("{method}: {}", error_text(&resp)));
+        }
+    }
+    assert!(failed.is_empty(), "failed on a closed connection:\n{}", failed.join("\n"));
+}

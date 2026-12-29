@@ -388,15 +388,17 @@ let archiveRun=0;
 async function archiveEmails({accountId,mailbox,uids}){
   const run=++archiveRun;
   const {emit}=await import('@tauri-apps/api/event');
-  let completed=0,errors=0,lastError=null;
+  let completed=0;
+  const gone=[],queued=[];
   for(let i=0;i<uids.length&&run===archiveRun;i+=ARCHIVE_STEP){
-    const {archived,failed}=await rpc('mobile.archive.add',{accountId,folder:mailbox,uids:uids.slice(i,i+ARCHIVE_STEP)});
+    const {archived,failed,queued:later=[]}=await rpc('mobile.archive.add',{accountId,folder:mailbox,uids:uids.slice(i,i+ARCHIVE_STEP)});
     completed+=archived.length;
-    errors+=failed.length;
-    lastError=failed.at(-1)?.error??lastError;
-    await emit('archive-progress',{operation:'archive',accountId,mailbox,completed,errors,lastUid:archived.at(-1)??null}).catch(()=>{});
+    // `failed` is what the server no longer has; what it did not answer for, the engine queues.
+    gone.push(...failed.map(f=>f.uid));
+    queued.push(...later);
+    await emit('archive-progress',{operation:'archive',accountId,mailbox,completed,errors:0,lastUid:archived.at(-1)??null}).catch(()=>{});
   }
-  return {completed,errors,lastError};
+  return {completed,errors:0,gone,queued};
 }
 const unarchive={to:'mobile.archive.remove',params:p=>({accountId:p.accountId,folder:p.mailbox,uids:(p.uids??[p.uid]).map(Number)})};
 // The phone's rows and their custody come with its lists (workspace.js): unknown here, so the

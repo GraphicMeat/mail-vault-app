@@ -147,3 +147,19 @@ describe('BulkSaveProgress mbox import', () => {
     expect(screen.queryByText(/of 0/)).toBe(null);
   });
 });
+
+describe('BulkSaveProgress archive mode', () => {
+  afterEach(() => cleanup());
+
+  it('says a queued message is archived later, with no error, and leaves by itself', () => {
+    vi.useFakeTimers();
+    dismissBulkProgress.mockClear();
+    useUiStoreMock.setState({ moveProgress: null, exportProgress: null, bulkSaveProgress: { total: 1, completed: 0, errors: 0, queued: 1, active: false } });
+    render(<BulkSaveProgress />);
+    expect(screen.getByText('Will be archived once your mail server answers')).toBeTruthy();
+    expect(toast().textContent).not.toMatch(/error|failed/i);
+    vi.advanceTimersByTime(4000);
+    expect(dismissBulkProgress).toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+});
