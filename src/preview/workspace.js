@@ -142,8 +142,11 @@ function showNotices(){
     set({error,errorType:notice.key.startsWith('transferLimit.')?'warning':'error',errorTypeFor:error});
   });
 }
-/** Asks the engine to check each folder on screen, under the name its account has for it. */
-const refreshPages=()=>Promise.all(pages.map(p=>rpc('mobile.sync.refresh',{accountId:p.account.id,folder:p.folder})));
+/** Asks the engine to check each folder on screen, under the name its account has for it. An open view
+ *  finds mail in any folder: every account then, whose folder list tells which of them changed. */
+const refreshPages=()=>Promise.all((useViewStore.getState().activeViewId
+  ?accountsInScope(current().accounts,settings.getState()).map(account=>({account,folder:'INBOX'})):pages)
+  .map(p=>rpc('mobile.sync.refresh',{accountId:p.account.id,folder:p.folder})));
 /** How many rows to read next of a folder read again, or 0 once it reaches the last row the list holds
  *  of it by now (a page may come in meanwhile): what it lacks, then for the new mail above a few,
  *  twice as many each time (a whole page would make the list that much longer with every refresh). */
@@ -651,7 +654,12 @@ export async function connectPhone(){
   await reloadAccounts();
   // Accounts from before the lessons came to the phone: dated a day back, so the first is due now.
   // Adding an account starts them itself (App's accountAdded), and a start already set stays.
-  if(current().accounts.length)settings.getState().noteAccountAdded(Date.now()-24*60*60*1000);
+  if(current().accounts.length){
+    // Off with no day to count from is a code's doing, from a computer that never had the lessons:
+    // nobody turned them off here.
+    if(settings.getState().tipsStartedAt==null)settings.getState().setTipMessages(true);
+    settings.getState().noteAccountAdded(Date.now()-24*60*60*1000);
+  }
   const views=useViewStore.getState();
   void views.loadViews().then(()=>views.refreshCounts()).catch(fail);
   settings.subscribe((next,prev)=>{
@@ -663,6 +671,8 @@ export async function connectPhone(){
       cancel();
       current().closeEmail();
       current().clearSelection();
+      // Checked as it is opened, like a folder.
+      refreshPages().catch(fail);
     }
   });
   let timer;
@@ -678,7 +688,7 @@ export async function connectPhone(){
     if(next.syncState!==prev.syncState&&!current().emails.length&&
       pages.some(p=>p.synced===false&&next.syncState[p.account.id]!==prev.syncState[p.account.id]))void refresh();
   });
-  async function resume(){
+  async function resume({back=true}={}){
     // First, and without the list read after it: the system suspends the app soon after.
     if(document.hidden){
       void sendWaiting();
@@ -689,6 +699,8 @@ export async function connectPhone(){
     void refreshPremium();
     await openTap();
     await refresh();
+    // Mail read or moved elsewhere meanwhile, in any folder: the live listener asks for INBOX alone.
+    if(back)await refreshPages();
   }
   // A notification tapped, taken from the shell once: on every return to the app, and when the
   // shell says so with the app already open.
@@ -700,5 +712,5 @@ export async function connectPhone(){
   }
   listen('mobile.notification.open',()=>openTap().catch(fail));
   document.addEventListener('visibilitychange',()=>resume().catch(fail));
-  await resume().catch(fail);
+  await resume({back:false}).catch(fail);
 }

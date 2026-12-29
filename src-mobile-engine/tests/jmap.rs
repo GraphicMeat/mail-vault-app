@@ -878,3 +878,22 @@ fn the_attachments_of_a_body_the_server_cuts_short_can_still_be_opened() {
         .to_string();
     assert!(f.fetch(uid, &section).is_ok(), "the listed attachment can be fetched");
 }
+
+/// Mail read on the computer in a folder that is not on screen here: the account's refresh sees the
+/// folder's unread count move and reads its flags.
+#[test]
+fn jmap_mail_read_elsewhere_in_a_closed_folder_is_read_here() {
+    let mut s = scenario(vec![]);
+    s.accounts[0].mailboxes.push(mailbox("mb-work", "Work", None, vec![email("w1", "plan", now_secs() - 3600)]));
+    let f = setup(s);
+    f.sync(None);
+    f.sync(Some("mb-work"));
+    assert_eq!(f.rows("mb-work")[0]["seen"], false);
+    f.m.mutate(|st| st.set_keywords("acc1", "w1", &["$seen"]));
+    f.sync(None);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while f.rows("mb-work")[0]["seen"] != true {
+        assert!(Instant::now() < deadline, "still unread here");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}

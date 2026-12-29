@@ -98,6 +98,8 @@ export function collectSettings(accountIds) {
   const appSettings = Object.fromEntries(
     GLOBAL_SETTINGS_ALLOWLIST.filter(key => s[key] !== undefined).map(key => [key, s[key]]));
   appSettings.accountGroupList = groupList;
+  // Off because this install is older than the lessons, not because anyone stopped them.
+  if (!s.tipMessages && s.tipsStartedAt == null) delete appSettings.tipMessages;
   const { accounts: _perAccount, ...notificationGlobals } = s.notificationSettings || {};
   appSettings.notificationSettings = notificationGlobals;
 

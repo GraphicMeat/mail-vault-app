@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 pub const DB_FILE: &str = "mobile.db";
-pub const SCHEMA_VERSION: u32 = 14;
+pub const SCHEMA_VERSION: u32 = 15;
 const READERS: usize = 2;
 /// The longest a bulk writer waits for waiting taps to go first ([`Shared::let_writers_in`]).
 const LET_IN_MAX: std::time::Duration = std::time::Duration::from_millis(20);
@@ -268,6 +268,15 @@ UPDATE messages SET seen = local_seen
 const V13_TO_V14: &str = "
 ALTER TABLE messages ADD COLUMN gm_msgid TEXT;
 CREATE INDEX IF NOT EXISTS messages_gm_msgid ON messages (account_id, gm_msgid) WHERE gm_msgid IS NOT NULL;
+";
+
+/// Schema 14 to 15, which folders had flags changed elsewhere: `modseq` is the HIGHESTMODSEQ last
+/// seen (IMAP), `flags_due` a folder whose rows wait for the server's flags (`sync::due_pass`).
+/// Every folder synced before is due once: its flags may be behind and no count will say so.
+const V14_TO_V15: &str = "
+ALTER TABLE folders ADD COLUMN modseq INTEGER;
+ALTER TABLE folders ADD COLUMN flags_due INTEGER NOT NULL DEFAULT 0;
+UPDATE folders SET flags_due = 1 WHERE synced_ms IS NOT NULL;
 ";
 
 /// Every table any schema version created; a rebuild drops them all (their indexes go with them).
@@ -869,6 +878,9 @@ fn try_open(path: &Path, rebuilt: bool) -> Result<Db, OpenFail> {
         }
         if found < 14 {
             tx.execute_batch(V13_TO_V14)?;
+        }
+        if found < 15 {
+            tx.execute_batch(V14_TO_V15)?;
         }
         // In the same transaction, so a crash cannot leave a new store without it (a later open
         // would take it for one from before the setting). A new file (version 0) is a new install,

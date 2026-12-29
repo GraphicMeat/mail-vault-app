@@ -126,5 +126,5 @@ async fn graph_run(state: &Arc<DaemonState>, origin: &sync_observation::Origin,
     state.sync_observation.invalidate_probe(id, Some(mailbox));
     state.sync_observation.invalidate_folder(id);
     let evidence = state.sync_observation.issue_ticket(origin, mailbox);
-    refresh_worker::graph_unit(state, origin, config, mailbox, extent, fill, &evidence).await
+    refresh_worker::graph_unit(state, origin, config, mailbox, extent, fill, true, &evidence).await
 }

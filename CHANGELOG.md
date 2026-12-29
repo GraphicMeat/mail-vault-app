@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Fixed: mail you read on the computer could stay unread on the phone when it was in a folder other than Inbox and Sent, most visibly in a saved view. The phone now checks every folder for mail read, starred or moved elsewhere: when you refresh, open a view, or come back to the app.
+- Fixed: the same on the computer: mail read on the phone in a folder you had not opened stayed unread in saved views and search. Each check for new mail now also looks at the other folders.
+- Fixed: an open saved view now shows a message as read as soon as it is read on another device.
+- Fixed: with several accounts on the phone, All Inboxes showed the MailVault lessons, notes about Premium and follow-up reminders only for the account you opened last, so the lessons could be missing. They now show there always, as on the computer.
+- Fixed: setting up the phone, or copying settings, from a computer that had MailVault before the lessons existed turned the lessons off on the new device. They now start, also on a phone where they are already off for that reason.
 - New: S/MIME, on the computer and the phone. Import your certificate (.p12 or .pfx) under Settings > Privacy & security > Encryption, and MailVault opens mail encrypted to you, says who signed a mail and warns when it was changed afterwards. The Sign and Encrypt buttons in a new message protect what you send; an answer to an encrypted mail starts encrypted. To encrypt you need the other person's certificate: MailVault keeps it when you open a mail they signed, or you add it from a file. If your company issues its own certificates, open a mail one of them signed and choose Trust this issuer: it then counts for mail from that company's domain, and Settings lists it. A Bcc person of an encrypted mail gets a copy of their own, so the others cannot tell. RSA and elliptic curve (P-256, P-384) certificates work. The subject line stays readable, and MailVault does not ask the issuer whether a certificate was withdrawn.
 - Fixed: an encrypted mail that MailVault cannot open now says so in the chat view and the Time capsule too, and mail opened with OpenPGP is marked there.
 - Changed: shaking the phone now asks before it undoes, and says what it would take back.

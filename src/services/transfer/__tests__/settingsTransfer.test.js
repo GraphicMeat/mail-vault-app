@@ -75,6 +75,14 @@ describe('collectSettings', () => {
     expect(h.theme.replaceCustomPalette).toHaveBeenCalledWith({ dark: { seed: { bg: '#111111' } } });
     for (const k of ['themeMode', 'palette', 'customPalette']) delete h.theme[k];
   });
+  it('leaves the lessons switch out where the lessons never started: it is off there for its age', async () => {
+    const { useSettingsStore } = await import('../../../stores/settingsStore');
+    useSettingsStore.setState({ tipMessages: false, tipsStartedAt: null });
+    expect(collectSettings(['A']).appSettings).not.toHaveProperty('tipMessages');
+    useSettingsStore.setState({ tipsStartedAt: 5 });
+    expect(collectSettings(['A']).appSettings.tipMessages).toBe(false);
+  });
+
   it('only carries allowlisted globals and the selected accounts', () => {
     const snap = collectSettings(['A']);
     const json = JSON.stringify(snap);

@@ -95,6 +95,14 @@ describe('pinned follow-up reminders', () => {
     render(<FollowUpPinnedRows />);
     expect(screen.getAllByTestId('follow-up-pinned-row')).toHaveLength(2);
   });
+
+  it('pins them in the phone\'s All Inboxes too, which keeps the folder in activeMailbox', () => {
+    mail.setState({ activeMailbox: 'INBOX', unifiedFolder: 'INBOX', unifiedInbox: true });
+    useFollowUpStore.setState({ rows: [DUE, { ...DUE, id: 'f2', accountId: 'acct-2', sentUid: 5 }] });
+    render(<FollowUpPinnedRows />);
+    mail.setState({ unifiedInbox: false });
+    expect(screen.getAllByTestId('follow-up-pinned-row')).toHaveLength(2);
+  });
 });
 
 describe('pinned rows from the keyboard', () => {

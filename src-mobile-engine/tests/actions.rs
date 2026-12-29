@@ -375,15 +375,23 @@ fn work_scenario() -> Scenario {
     scenario(&[1]).mailbox(mailbox("Work", &[], work))
 }
 
-/// A refresh of the account counts every folder anew but reads no flags of the others: a mail read
-/// or marked unread in Work since its last pass is in the server's new count already.
+/// A refresh of the account counts every folder anew: a mail read or marked unread in Work since its
+/// last pass is in the server's new count already. The folders that moved are read after it, so an
+/// action may land during that pass: the count is right once it ends.
 #[test]
 fn a_new_count_of_an_unopened_folder_holds_what_was_done_there() {
     let server = MockImap::start(work_scenario());
     let f = setup(&server);
     f.sync(None);
     f.sync(Some("Work"));
-    let both = |want: i64, when: &str| assert_eq!((f.unread_in("Work"), f.unread_rows("Work")), (want, want), "{when}");
+    let both = |want: i64, when: &str| {
+        let until = Instant::now() + WAIT;
+        let read = || (f.unread_in("Work"), f.unread_rows("Work"));
+        while read() != (want, want) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(read(), (want, want), "{when}");
+    };
     both(3, "synced");
 
     f.settle("seen", "Work", &[1]);

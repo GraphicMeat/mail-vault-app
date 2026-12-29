@@ -231,3 +231,14 @@ it('opens at the Inbox when another folder only repeats its unread mail', async 
   await settled();
   expect(views().activeFolderKey).toBe('inbox');
 });
+
+it('shows a message as read once it was read on another device, without the filter', async () => {
+  await views().refreshCounts();
+  await settled();
+  const shownFlags = () => shown().find(m => m.uid === 2).flags;
+  expect(shownFlags()).toEqual([]);
+  held = held.map(m => (m.uid === 2 ? { ...m, flags: ['\\Seen'] } : m));
+  await views().refreshCounts();
+  await settled();
+  expect(shownFlags()).toEqual(['\\Seen']);
+});

@@ -62,9 +62,9 @@ fn open_creates_schema_v7_in_wal() {
     let mode: String = c.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
     let ver: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
     assert_eq!(mode, "wal");
-    assert_eq!(ver, 14);
+    assert_eq!(ver, 15);
     let pong = _e.rpc("mobile.ping", json!({})).unwrap();
-    assert_eq!(pong["schema"], 14);
+    assert_eq!(pong["schema"], 15);
     assert_eq!(pong["engine"], env!("CARGO_PKG_VERSION"));
     // The page enables its test hooks (`?ui=viewer`, the network probe) only on a perf-gate build.
     assert_eq!(pong["perfGate"], cfg!(feature = "perf-gate"));
@@ -261,7 +261,7 @@ fn an_early_v3_file_gains_thread_json() {
         let c = Connection::open(&path).unwrap();
         // Back to a schema 10 file from then: no address index, no `thread_json`.
         c.execute_batch(
-            "DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid;
+            "ALTER TABLE folders DROP COLUMN modseq; ALTER TABLE folders DROP COLUMN flags_due; DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid;
 DROP TRIGGER messages_addr_insert; DROP TRIGGER messages_addr_update; DROP TRIGGER messages_addr_delete;
              DROP TRIGGER message_addr_contact_insert; DROP TRIGGER message_addr_contact_delete;
              DROP TABLE contacts; DROP TABLE message_addr;
@@ -299,7 +299,7 @@ fn a_v2_file_migrates_to_v3_and_keeps_its_accounts() {
     let e = open(tmp.path()).unwrap();
     let c = Connection::open(&path).unwrap();
     let ver: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(ver, 14);
+    assert_eq!(ver, 15);
     let row: (String, String, String, String, i64, Option<String>, Option<String>) = c
         .query_row(
             "SELECT id, email, kind, auth, needs_auth, provider, smtp_host FROM accounts",
@@ -394,7 +394,7 @@ fn a_v1_file_is_still_dropped_and_rebuilt() {
     let e = open(tmp.path()).unwrap();
     let c = Connection::open(&path).unwrap();
     let ver: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(ver, 14);
+    assert_eq!(ver, 15);
     assert_eq!(e.rpc("mobile.messages.page", json!({ "accountId": "a", "folder": "INBOX", "cursor": null, "limit": 10 })).unwrap()["total"], 0);
     for t in V3_TABLES {
         // Every open writes `settingsAdvanced` once (settings.rs `seed_settings_advanced`): not a row
@@ -414,11 +414,11 @@ fn a_newer_file_is_refused_untouched() {
     }
     {
         let c = Connection::open(&path).unwrap();
-        c.execute_batch("PRAGMA user_version = 15;").unwrap();
+        c.execute_batch("PRAGMA user_version = 16;").unwrap();
     }
     let before = std::fs::read(&path).unwrap();
     let err = open(tmp.path()).err().expect("must refuse");
-    assert_eq!(err, EngineError::NewerSchema { found: 15, supported: 14 });
+    assert_eq!(err, EngineError::NewerSchema { found: 16, supported: 15 });
     assert_eq!(std::fs::read(&path).unwrap(), before, "a newer file must not be touched");
 }
 
@@ -428,10 +428,10 @@ fn newer_schema_in_rollback_mode_is_not_switched_to_wal() {
     let path = tmp.path().join("mobile.db");
     {
         let c = Connection::open(&path).unwrap();
-        c.execute_batch("PRAGMA journal_mode = DELETE; PRAGMA user_version = 15;").unwrap();
+        c.execute_batch("PRAGMA journal_mode = DELETE; PRAGMA user_version = 16;").unwrap();
     }
     let before = std::fs::read(&path).unwrap();
-    assert_eq!(open(tmp.path()).err(), Some(EngineError::NewerSchema { found: 15, supported: 14 }));
+    assert_eq!(open(tmp.path()).err(), Some(EngineError::NewerSchema { found: 16, supported: 15 }));
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
 
@@ -548,7 +548,7 @@ fn a_v3_file_migrates_forward_and_keeps_its_rows() {
         let c = Connection::open(&path).unwrap();
         // Back to what a v3 build wrote.
         c.execute_batch(
-            "DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid;
+            "ALTER TABLE folders DROP COLUMN modseq; ALTER TABLE folders DROP COLUMN flags_due; DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid;
 ALTER TABLE accounts DROP COLUMN color;
              ALTER TABLE accounts DROP COLUMN sort_order;
              ALTER TABLE folders DROP COLUMN full_from_ms;
@@ -575,7 +575,7 @@ ALTER TABLE accounts DROP COLUMN color;
     assert!(e.notifications_on());
     let c = Connection::open(&path).unwrap();
     let ver: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(ver, 14);
+    assert_eq!(ver, 15);
     let mark: (i64, Option<i64>) =
         c.query_row("SELECT last_uid, uid_validity FROM notify_state WHERE account_id = 'acc_0123456789abcdef'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
     assert_eq!(mark, (41, None));
@@ -596,7 +596,7 @@ fn a_v4_file_migrates_to_v5_and_keeps_its_outbox() {
         let c = Connection::open(&path).unwrap();
         // Back to what a v4 build wrote.
         c.execute_batch(
-            "DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid;
+            "ALTER TABLE folders DROP COLUMN modseq; ALTER TABLE folders DROP COLUMN flags_due; DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid;
 ALTER TABLE accounts DROP COLUMN color;
              ALTER TABLE accounts DROP COLUMN sort_order;
              ALTER TABLE folders DROP COLUMN full_from_ms;
@@ -618,7 +618,7 @@ ALTER TABLE accounts DROP COLUMN color;
     let _e = open(tmp.path()).unwrap();
     let c = Connection::open(&path).unwrap();
     let ver: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(ver, 14);
+    assert_eq!(ver, 15);
     let row: (String, i64, i64) =
         c.query_row("SELECT state, attempts, not_before_ms FROM outbox WHERE id = 'o1'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
     assert_eq!(row, ("failed".to_string(), 2, 0));
@@ -636,7 +636,7 @@ fn a_v6_file_migrates_to_v7_and_keeps_its_accounts() {
         let c = Connection::open(&path).unwrap();
         // Back to what a v6 build wrote.
         c.execute_batch(
-            "DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid;
+            "ALTER TABLE folders DROP COLUMN modseq; ALTER TABLE folders DROP COLUMN flags_due; DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid;
 ALTER TABLE accounts DROP COLUMN color;
              ALTER TABLE accounts DROP COLUMN sort_order;
              ALTER TABLE folders DROP COLUMN full_from_ms;
@@ -652,7 +652,7 @@ ALTER TABLE accounts DROP COLUMN color;
     let e = open(tmp.path()).unwrap();
     let c = Connection::open(&path).unwrap();
     let ver: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(ver, 14);
+    assert_eq!(ver, 15);
     let list = e.rpc("mobile.accounts.list", json!({})).unwrap();
     assert_eq!(list["accounts"][0]["email"], "u@example.test");
     assert_eq!(list["accounts"][0]["color"], Value::Null);
@@ -669,7 +669,7 @@ fn a_v12_file_folds_the_read_marks_the_server_has() {
         drop(e);
         let c = Connection::open(&path).unwrap();
         c.execute_batch(
-            "DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid;
+            "ALTER TABLE folders DROP COLUMN modseq; ALTER TABLE folders DROP COLUMN flags_due; DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid;
 DROP INDEX messages_overridden;
              INSERT INTO accounts (id, email, display_name, imap_host, imap_port, security, created_ms)
                VALUES ('acc_0123456789abcdef','u@example.test','U','imap.example.test',993,'ssl',1);
@@ -710,7 +710,7 @@ fn a_v7_file_migrates_to_v8_and_keeps_its_folders() {
         drop(e);
         let c = Connection::open(&path).unwrap();
         c.execute_batch(
-            "DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid;
+            "ALTER TABLE folders DROP COLUMN modseq; ALTER TABLE folders DROP COLUMN flags_due; DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid;
 ALTER TABLE folders DROP COLUMN full_from_ms;
              DROP TABLE body_retry;
              INSERT INTO folders (account_id, path, name, synced_ms) VALUES ('a', 'INBOX', 'INBOX', 5);
@@ -723,7 +723,7 @@ ALTER TABLE folders DROP COLUMN full_from_ms;
     let _e = open(tmp.path()).unwrap();
     let c = Connection::open(&path).unwrap();
     let ver: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(ver, 14);
+    assert_eq!(ver, 15);
     let (synced, full): (Option<i64>, Option<i64>) =
         c.query_row("SELECT synced_ms, full_from_ms FROM folders WHERE account_id = 'a'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
     assert_eq!((synced, full), (Some(5), None));
@@ -742,7 +742,7 @@ fn a_v9_file_migrates_to_v10_and_forgets_its_jmap_folder_states() {
         drop(open(tmp.path()).unwrap());
         let c = Connection::open(&path).unwrap();
         c.execute_batch(
-            "DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid;
+            "ALTER TABLE folders DROP COLUMN modseq; ALTER TABLE folders DROP COLUMN flags_due; DROP INDEX messages_gm_msgid; ALTER TABLE messages DROP COLUMN gm_msgid;
 ALTER TABLE messages DROP COLUMN answered;
              INSERT INTO accounts (id, email, display_name, imap_host, imap_port, security, created_ms, kind)
                VALUES ('j', 'j@example.test', 'J', '', 0, 'ssl', 1, 'jmap'), ('i', 'i@example.test', 'I', 'imap.example.test', 993, 'ssl', 1, 'imap');
@@ -756,7 +756,7 @@ ALTER TABLE messages DROP COLUMN answered;
     let _e = open(tmp.path()).unwrap();
     let c = Connection::open(&path).unwrap();
     let ver: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(ver, 14);
+    assert_eq!(ver, 15);
     let answered: i64 = c.query_row("SELECT answered FROM messages WHERE account_id = 'i'", [], |r| r.get(0)).unwrap();
     assert_eq!(answered, 0);
     let mut st = c.prepare("SELECT account_id || '/' || folder FROM sync_state ORDER BY 1").unwrap();
@@ -787,4 +787,24 @@ fn an_idle_engine_empties_its_wal() {
     eprintln!("an_idle_engine_empties_its_wal: {written} bytes written, {idle} bytes idle");
     assert!(idle < 1024 * 1024, "the idle WAL is still {idle} bytes");
     assert_eq!(e.setting("walFill.127").unwrap().as_deref(), Some(filler.as_str()));
+}
+
+/// A file from before schema 15: every folder synced once is due for its flags, since nothing kept
+/// says which of them fell behind; one never synced is left to the download.
+#[test]
+fn a_v14_file_reads_the_flags_of_every_synced_folder_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("mobile.db");
+    drop(open(tmp.path()).unwrap());
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO folders (account_id, path, name, synced_ms) VALUES ('a', 'Work', 'Work', 5), ('a', 'New', 'New', NULL);
+             ALTER TABLE folders DROP COLUMN modseq; ALTER TABLE folders DROP COLUMN flags_due; PRAGMA user_version = 14;",
+        )
+        .unwrap();
+    drop(open(tmp.path()).unwrap());
+    let c = Connection::open(&path).unwrap();
+    let due = |f: &str| c.query_row("SELECT flags_due FROM folders WHERE path = ?1", [f], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!((due("Work"), due("New")), (1, 0));
 }

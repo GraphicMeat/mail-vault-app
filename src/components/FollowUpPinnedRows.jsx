@@ -33,13 +33,14 @@ export function FollowUpPinnedRows({ hidden = false }) {
   const activeAccountId = useMailStore(s => s.activeAccountId);
   const activeMailbox = useMailStore(s => s.activeMailbox);
   const unifiedFolder = useMailStore(s => s.unifiedFolder);
+  const unifiedInbox = useMailStore(s => s.unifiedInbox);
   const mailboxScope = useMailStore(s => s.mailboxScope);
   const selectedEmailId = useMailStore(s => s.selectedEmailId);
   const hiddenAccounts = useSettingsStore(s => s.hiddenAccounts) || NO_HIDDEN;
   const highlight = useSettingsStore(s => s.emailRowHighlight);
   const dense = useSettingsStore(s => s.listDensity) === 'compact';
   if (hidden) return null;
-  const pinned = followUpsInView({ activeAccountId, activeMailbox, unifiedFolder, mailboxScope }, rows, hiddenAccounts, accounts);
+  const pinned = followUpsInView({ activeAccountId, activeMailbox, unifiedFolder, unifiedInbox, mailboxScope }, rows, hiddenAccounts, accounts);
   if (!pinned.length) return null;
 
   const open = (row) => {

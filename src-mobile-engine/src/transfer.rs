@@ -99,7 +99,7 @@ pub(crate) fn import(engine: &Engine, mut params: Value) -> Result<Value, RpcErr
     if password.chars().count() < MIN_PASSWORD_CHARS {
         return Ok(refused("PASSWORD_SHORT", "the password has fewer than 12 characters"));
     }
-    let bundle = match decode_phone_bundle(&password, &frames) {
+    let mut bundle = match decode_phone_bundle(&password, &frames) {
         Ok(b) => b,
         Err(PhoneError::Password) => return Ok(refused("PASSWORD_SHORT", "the password has fewer than 12 characters")),
         Err(PhoneError::BadPassword) => return Ok(refused("BAD_PASSWORD", "the password does not open this code")),
@@ -107,6 +107,13 @@ pub(crate) fn import(engine: &Engine, mut params: Value) -> Result<Value, RpcErr
         Err(e @ (PhoneError::Invalid(_) | PhoneError::Frame(_))) => return Ok(refused("INVALID", &e.to_string())),
     };
     drop(password);
+    // Lessons off on a computer that never started them: it is older than they are, nobody stopped
+    // them. The phone's own switch stays.
+    if bundle.lessons.as_ref().and_then(|l| l.started_at).is_none() {
+        if let Some(shared) = bundle.settings.as_mut().and_then(|s| s.shared.as_mut()) {
+            shared.remove("tipMessages");
+        }
+    }
 
     let mut imported = Vec::new();
     let mut existing = Vec::new();

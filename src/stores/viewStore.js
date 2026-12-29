@@ -376,11 +376,12 @@ export const useViewStore = create((set, get) => ({
         // `{}` is the index not answering; anything else is it answering.
         if (Object.keys(next).length && !get().rerunUnanswered()) {
           // The open view holds more or less mail than when it ran (new mail
-          // arrived, one was moved in from elsewhere): show it in place. Only
+          // arrived, one was moved in from elsewhere), or mail of it was read
+          // somewhere else (another device): show it in place. Only
           // on a change, so the count its own run asks for does not run it again.
           const open = get().activeViewId;
           const moved = (then, now) => open in then && open in now && then[open] !== now[open];
-          if (open && (totalGuessed || moved(before, counts) || (unreadOnly() && moved(beforeUnread, unreadCounts)))) void get().refreshOpenView();
+          if (open && (totalGuessed || moved(before, counts) || moved(beforeUnread, unreadCounts))) void get().refreshOpenView();
         }
         // Whatever changed what a view counts changed what it holds. Not on
         // the early return above: an index mid-build would answer "unknown"
