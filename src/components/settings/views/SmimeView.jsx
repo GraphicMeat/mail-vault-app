@@ -94,13 +94,13 @@ export function SmimeView({ identities, contacts, issuers = [], prefs = {}, onPr
           </ul>
         </div>
       )}
-      {['hideSubject', 'checkWithdrawn'].map(key => (
+      {[['hideSubject', 'smime.hideSubject', 'smime.hideSubjectHint'], ['checkWithdrawn', 'smime.checkWithdrawn', 'smime.checkWithdrawnHint']].map(([key, label, hint]) => (
         <div key={key} className="flex items-center justify-between gap-4">
           <div>
-            <div className="text-sm font-medium text-mail-text">{t(`smime.${key}`)}</div>
-            <div className="text-xs text-mail-text-muted mt-0.5">{t(`smime.${key}Hint`)}</div>
+            <div className="text-sm font-medium text-mail-text">{t(label)}</div>
+            <div className="text-xs text-mail-text-muted mt-0.5">{t(hint)}</div>
           </div>
-          <ToggleSwitch label={t(`smime.${key}`)} active={!!prefs[key]} disabled={busy} testId={`smime-${key}`}
+          <ToggleSwitch label={t(label)} active={!!prefs[key]} disabled={busy} testId={`smime-${key}`}
             onClick={() => onPrefs({ hideSubject: !!prefs.hideSubject, checkWithdrawn: !!prefs.checkWithdrawn, [key]: !prefs[key] })} />
         </div>
       ))}
