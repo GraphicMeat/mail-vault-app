@@ -444,6 +444,12 @@ fn start(shared: &Shared, provider: Provider, login_hint: Option<String>, reauth
 
 /// [`start`]; `to_imap`: the flow asks for Microsoft's IMAP and SMTP scopes, not Graph's.
 fn start_with(shared: &Shared, provider: Provider, login_hint: Option<String>, reauth: Option<String>, to_imap: bool) -> Result<Value, RpcError> {
+    // Signing in again keeps the account's Google app. An ended grant left no record of it: the default.
+    let google_client = reauth
+        .as_deref()
+        .filter(|_| provider == Provider::Google)
+        .and_then(|id| shared.read_secret(id, "the account's credentials", "a new sign-in").ok().flatten())
+        .and_then(|s| mailvault_core::oauth2::google_client_to_keep(Credential::parse(&s).client_id.as_deref()));
     let use_graph = provider.use_graph() && !to_imap;
     let oauth = &shared.oauth;
     let _gate = lock(&oauth.listener);
@@ -457,7 +463,7 @@ fn start_with(shared: &Shared, provider: Provider, login_hint: Option<String>, r
         None,
         None,
         use_graph,
-        None,
+        google_client,
         extra,
     ));
     let url = match built {
