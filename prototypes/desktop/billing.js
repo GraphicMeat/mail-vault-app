@@ -62,6 +62,9 @@ export async function signinStart() {
   plans();
   return { demo: true };
 }
+export async function signinWait() {
+  return null;
+}
 export async function signinVerify() {
   plans();
   return fetchSubscriptionStatus();
