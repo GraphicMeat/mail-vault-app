@@ -152,6 +152,21 @@ pub fn own_google_client_id() -> Option<&'static str> {
     compiled_google_pair().map(|(id, _)| id)
 }
 
+/// The preference that signs an existing Google account in again through the
+/// app it already uses, from its recorded client id. Signing in again never
+/// moves an account between apps. `None` (the default) when that app is ours
+/// and this build lacks it.
+pub fn google_client_to_keep(stamp: Option<&str>) -> Option<&'static str> {
+    google_client_to_keep_with(stamp, compiled_google_pair())
+}
+
+fn google_client_to_keep_with(stamp: Option<&str>, compiled: Option<(&str, &str)>) -> Option<&'static str> {
+    match stamp.map(str::trim).filter(|s| !s.is_empty()) {
+        None | Some(GOOGLE_THUNDERBIRD_CLIENT_ID) => Some(GOOGLE_CLIENT_THUNDERBIRD),
+        Some(_) => compiled.map(|_| GOOGLE_CLIENT_MAILVAULT),
+    }
+}
+
 /// The client that issued an existing grant, from the id an account (or a
 /// pending flow) recorded. A refresh token or auth code only works with the
 /// client that issued it, so this never falls back to another client: an id
@@ -1268,7 +1283,7 @@ mod tests {
         assert_eq!(m.token_endpoint("provider".to_string()), "http://127.0.0.1:4321");
     }
     use super::{
-        get_provider_config_with, google_client_for_new_sign_in, google_client_for_stamp, html_escape,
+        get_provider_config_with, google_client_for_new_sign_in, google_client_for_stamp, google_client_to_keep_with, html_escape,
         id_token_email, issued_flow_config, own_google_pair, GoogleClientChoice, DEFAULT_NEW_GOOGLE_CLIENT,
         GOOGLE_CLIENT_MAILVAULT, GOOGLE_CLIENT_THUNDERBIRD, GOOGLE_THUNDERBIRD_CLIENT_ID,
         GOOGLE_THUNDERBIRD_CLIENT_SECRET, OWN_GOOGLE_CLIENT_UNAVAILABLE,
@@ -1369,6 +1384,17 @@ mod tests {
             let err = google_client_for_stamp(Some("someone-elses.apps.googleusercontent.com"), compiled).unwrap_err();
             assert!(err.contains("someone-elses"), "{err}");
         }
+    }
+
+    #[test]
+    fn signing_in_again_keeps_the_app_the_account_uses() {
+        for compiled in [None, OWN] {
+            for stamp in [None, Some(""), Some(GOOGLE_THUNDERBIRD_CLIENT_ID)] {
+                assert_eq!(google_client_to_keep_with(stamp, compiled), Some(GOOGLE_CLIENT_THUNDERBIRD));
+            }
+        }
+        assert_eq!(google_client_to_keep_with(Some(OWN_ID), OWN), Some(GOOGLE_CLIENT_MAILVAULT));
+        assert_eq!(google_client_to_keep_with(Some(OWN_ID), None), None);
     }
 
     #[test]

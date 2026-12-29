@@ -537,6 +537,28 @@ fn reauth_clears_needs_auth_and_resumes_sync() {
     f.assert_no_secret_leaked(&["authcode-other-0003", "authcode-again-0004"]);
 }
 
+/// Signing in again keeps the Google app the account uses, as desktop's Reconnect does.
+#[test]
+fn reauth_keeps_the_accounts_google_app() {
+    use mailvault_core::oauth2::{own_google_client_id, GOOGLE_THUNDERBIRD_CLIENT_ID};
+    let _port = port();
+    let f = setup();
+    let id = f.sign_in();
+    let stamps = [Some(GOOGLE_THUNDERBIRD_CLIENT_ID), None, own_google_client_id()];
+    for (stamp, expected) in stamps.into_iter().zip([Some(GOOGLE_THUNDERBIRD_CLIENT_ID), Some(GOOGLE_THUNDERBIRD_CLIENT_ID), own_google_client_id()]) {
+        let Some(expected) = expected else {
+            eprintln!("OWN_CLIENT_SKIPPED: this build has no own Google client");
+            continue;
+        };
+        let mut c = f.cred(&id);
+        c.client_id = stamp.map(Into::into);
+        f.secrets.set(&id, &c.to_secret()).unwrap();
+        let begun = f.rpc("mobile.oauth.reauth", json!({ "accountId": id }));
+        assert!(begun["url"].as_str().unwrap().contains(&format!("client_id={expected}")), "{stamp:?}: {begun}");
+        f.rpc("mobile.oauth.cancel", json!({ "flowId": begun["flowId"] }));
+    }
+}
+
 #[test]
 fn finish_times_out_and_cancel_releases_the_listener() {
     let _port = port();

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: on the phone, signing in to a Gmail account again keeps the Google app it already uses. It used to move an account signed in through MailVault's own Google app to Thunderbird's.
 - Fixed: mail you read on the computer could stay unread on the phone when it was in a folder other than Inbox and Sent, most visibly in a saved view. The phone now checks every folder for mail read, starred or moved elsewhere: when you refresh, open a view, or come back to the app.
 - Fixed: the same on the computer: mail read on the phone in a folder you had not opened stayed unread in saved views and search. Each check for new mail now also looks at the other folders.
 - Fixed: an open saved view now shows a message as read as soon as it is read on another device.
