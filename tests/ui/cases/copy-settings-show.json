@@ -1,0 +1,63 @@
+{
+  "title": "Show the settings of this device as a QR code",
+  "covers": {
+    "src/components/SettingsWindow.jsx": "1-0528ea5c19c9c5eab266",
+    "src/components/settings/views/AccountTransferView.jsx": "8-6cd0fd8959b5d1636a7f",
+    "src/components/transfer/PhoneQrModal.jsx": "6-5dd342b359306918f915",
+    "page/devices": "devices"
+  },
+  "desktop": {
+    "route": "settings=devices",
+    "steps": [
+      {
+        "selector": ".settings-section:has-text(\"Copy settings to another device\") button:has-text(\"Show QR code\")",
+        "action": "click"
+      },
+      {
+        "selector": "#phone-qr-password",
+        "action": "fill",
+        "value": "demo-transfer"
+      },
+      {
+        "selector": "#phone-qr-confirm",
+        "action": "fill",
+        "value": "demo-transfer"
+      },
+      {
+        "selector": ".account-transfer-window button:text-is(\"Show QR code\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "img[alt=\"QR code with your MailVault settings\"]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=devices",
+    "steps": [
+      {
+        "selector": ".settings-section:has-text(\"Copy settings to another device\") button:has-text(\"Show QR code\")",
+        "action": "click"
+      },
+      {
+        "selector": "#phone-qr-password",
+        "action": "fill",
+        "value": "demo-transfer"
+      },
+      {
+        "selector": "#phone-qr-confirm",
+        "action": "fill",
+        "value": "demo-transfer"
+      },
+      {
+        "selector": ".account-transfer-window button:text-is(\"Show QR code\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "img[alt=\"QR code with your MailVault settings\"]",
+      "state": "visible"
+    }
+  }
+}

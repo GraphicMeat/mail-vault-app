@@ -1,7 +1,7 @@
 {
   "title": "Removing an account asks over the page; Cancel closes the question",
   "covers": {
-    "src/components/settings/AccountSettings.jsx": "21-88153252d237ae0f9633"
+    "src/components/settings/AccountSettings.jsx": "20-98726ffd2855ac8c3cc5"
   },
   "desktop": {
     "route": "settings=accounts&section=advanced",

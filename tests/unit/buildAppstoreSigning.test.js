@@ -43,4 +43,12 @@ describe('MAS daemon signing', () => {
     expect(at).toBeGreaterThan(0);
     expect(at).toBeLessThan(script.indexOf('Signing main app bundle'));
   });
+
+  // Apple's upload refuses both (error 90285).
+  it('asks for no entitlement macOS does not know', () => {
+    const keys = [...readFileSync('src-tauri/entitlements-appstore.plist', 'utf8').matchAll(/<key>([^<]+)<\/key>/g)].map((m) => m[1]);
+    expect(keys).toContain('com.apple.security.app-sandbox');
+    expect(keys).not.toContain('com.apple.security.usernotifications.alerts');
+    expect(keys).not.toContain('com.apple.security.keychain-access-groups');
+  });
 });

@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useThemeStore } from '../../src/stores/themeStore';
 import { useMailStore } from '../../src/stores/mailStore';
 import { useSettingsStore } from '../../src/stores/settingsStore';
+import { useLifecycleStore } from '../../src/stores/lifecycleStore';
 import { watchAppIcon } from '../../src/utils/appIcon';
 import { demoBackend } from '../../src/demo/runtime';
 import { buildThreads } from '../../src/utils/emailParser';
@@ -14,7 +15,7 @@ const query = new URLSearchParams(location.search);
 
 // The native pipeline populates the active account's folder cache in the
 // background. The browser has the same fixtures, but no background daemon.
-async function openSample(accountId) {
+export async function openSample(accountId) {
   const cached = JSON.parse(await demoBackend.invoke('load_mailbox_cache', { accountId }));
   const state = useMailStore.getState();
   if (!state.unifiedInbox || state.activeAccountId !== accountId) return;
@@ -32,6 +33,9 @@ async function openSample(accountId) {
     if (second) await state.loadSentHeaders(second.id, { cacheOnly: true });
   }
   const ready = useMailStore.getState();
+  // A lesson opened meanwhile stays: opening an email would close it.
+  const { openId, peek, quizOpen } = useLifecycleStore.getState();
+  if (openId || peek != null || quizOpen) return;
   if (ready.selectedThread || ready.selectedEmailId || !ready.unifiedInbox || query.has('page')) return;
   if (['migrated', 'regular', 'free'].includes(globalThis.__MV_PROFILE__) && !query.has('thread')) return;
   if (innerWidth < 780 && document.documentElement.dataset.fold !== 'open' && !query.has('thread')) return;

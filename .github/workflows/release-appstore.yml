@@ -255,7 +255,7 @@ jobs:
       - name: Build the daemon for both processors
         run: |
           set -euo pipefail
-          for arch in aarch64 x86_64; do TAURI_TARGET=$arch-apple-darwin npm run build:daemon; done
+          for arch in aarch64 x86_64; do DAEMON_FEATURES=appstore TAURI_TARGET=$arch-apple-darwin npm run build:daemon; done
           cd src-tauri/binaries
           lipo -create mailvault-daemon-aarch64-apple-darwin mailvault-daemon-x86_64-apple-darwin -output mailvault-daemon-universal-apple-darwin
 

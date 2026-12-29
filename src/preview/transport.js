@@ -33,6 +33,7 @@ export function connection(a){
 }
 // An account the engine did not take: its message is the code's catalog key, which
 // describeConnectionError puts in words.
+const settingsReply=reply=>{if(!reply.ok)throw new DaemonError(reply.code,reply.code);return reply};
 export const refusal=reply=>new DaemonError(errorKey(reply.code),reply.code);
 export function header(row,account,folder){
   const flags=[];
@@ -412,6 +413,10 @@ export const PHONE={
   'maildir_repair_generation':heldByList,
   'imap_set_flags':setFlags,
   'imap_set_flags_batch':setFlags,
+  // Settings by QR code (services/workflows/copySettings.js). A refusal is core's E_ text.
+  'transfer.settings_qr':{to:'mobile.transfer.settingsQr',reply:settingsReply},
+  'transfer.settings_open':{to:'mobile.transfer.settingsOpen',reply:r=>settingsReply(r).bundle},
+  'transfer.apply_config':{to:'mobile.transfer.applyConfig'},
   'views.list':{params:()=>({}),reply:field('views')},
   'views.save':{params:p=>({view:p.view}),reply:field('view')},
   'views.counts':async p=>{
@@ -692,7 +697,7 @@ export const DESKTOP_ONLY=[
   /^folders\.activity$/,/^tags\.migrate_legacy$/,
   // Account transfer: Export shares the engine's file (ExportModal -> preview/shell.js shareTransfer);
   // Import and "Set up the mobile app" are not offered (the phone brings accounts in by QR code).
-  /^transfer\.(export|decrypt|apply_config|phone_qr)$/,
+  /^transfer\.(export|decrypt|phone_qr)$/,
   // The desktop helper's delete queue: Settings > Daemon's pending actions say they are on desktop,
   // and the phone deletes through mobile.actions.* (workspace.js act), which keeps its own queue.
   /^delete_queue\./,

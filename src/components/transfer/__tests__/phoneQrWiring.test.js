@@ -13,7 +13,7 @@ it('App.jsx renders PhoneQrModal in the main window, lazily, beside ExportModal'
   expect(app).toMatch(/lazy\(\(\) => import\('\.\/components\/transfer\/PhoneQrModal'\)/);
   expect(app).toMatch(/\{showPhoneQrModal && <PhoneQrModal onClose=\{backFrom\(setShowPhoneQrModal\)\} \/>\}/);
   // docked Settings closes itself, unsaved text asked about first, and opens the modal
-  expect(app).toMatch(/onSetupPhone=\{leaveSettingsFor\(\{ tab: 'accounts', section: 'devices' \}, setShowPhoneQrModal\)\}/);
+  expect(app).toMatch(/onSetupPhone=\{leaveSettingsFor\(\{ tab: 'devices' \}, setShowPhoneQrModal\)\}/);
   // a detached Settings window hands the action over
   expect(app).toMatch(/event\.payload\.action === 'setup-phone'\) setShowPhoneQrModal\(true\)/);
   // no onboarding invitation on top of it
@@ -24,7 +24,24 @@ it('the detached Settings window hands the phone set-up to the main window', () 
   expect(src('src/components/SettingsWindow.jsx')).toMatch(/onSetupPhone=\{\(\) => handoff\('setup-phone'\)\}/);
 });
 
-it('Settings passes onSetupPhone down to the accounts section', () => {
-  expect(src('src/components/SettingsPage.jsx')).toMatch(/onSetupPhone=\{detour\(onSetupPhone\)\}/);
-  expect(src('src/components/settings/AccountSettings.jsx')).toMatch(/<AccountTransfer [^>]*onSetupPhone=\{onSetupPhone\}/);
+it('Settings passes onSetupPhone down to the Devices page', () => {
+  expect(src('src/components/SettingsPage.jsx')).toMatch(/<AccountTransfer [^>]*onSetupPhone=\{detour\(onSetupPhone\)\}/);
+});
+
+it('the settings code is shown and scanned in the main window, from either Settings', () => {
+  const app = src('src/App.jsx');
+  for (const [action, setter] of [['show-settings-code', 'setShowSettingsQr'], ['scan-settings-code', 'setShowSettingsScan']]) {
+    expect(app).toContain(`event.payload.action === '${action}') ${setter}(true)`);
+    expect(src('src/components/SettingsWindow.jsx')).toContain(`handoff('${action}')`);
+  }
+  expect(app).toMatch(/onboardingPromptReady = [^;]*!showSettingsQr && !showSettingsScan/);
+  const settings = src('src/components/SettingsPage.jsx');
+  expect(settings).toMatch(/<AccountTransfer [^>]*onShowSettingsCode=\{detour\(onShowSettingsCode\)\} onScanSettingsCode=\{detour\(onScanSettingsCode\)\}/);
+});
+
+it('macOS lets the app ask for the camera', () => {
+  expect(src('src-tauri/Info.plist')).toContain('<key>NSCameraUsageDescription</key>');
+  for (const file of ['entitlements', 'entitlements-appstore']) {
+    expect(src(`src-tauri/${file}.plist`)).toMatch(/<key>com\.apple\.security\.device\.camera<\/key>\s*<true\/>/);
+  }
 });

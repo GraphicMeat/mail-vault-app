@@ -51,6 +51,7 @@ mod fonts;
 mod snooze;
 pub mod secrets;
 mod settings;
+mod settings_code;
 mod signin_watch;
 mod storage;
 mod sync;

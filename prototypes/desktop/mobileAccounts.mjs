@@ -7,6 +7,7 @@ export default {
   enforce: 'pre',
   resolveId(id) {
     if (id.endsWith('/ui/mail/MobileImport')) return resolve('prototypes/desktop/MobileImport.jsx');
+    if (id === 'preview:settings-code') return resolve('prototypes/desktop/settingsCode.js');
   },
   transform(code, id) {
     const replace = (needle, value) => {
@@ -15,16 +16,15 @@ export default {
       code = next;
     };
     if (id.endsWith('/src/mobile/ImportFromDesktop.jsx')) {
-      replace(/import .* from '\.\/scanner.js';/, '');
       replace(
         "import { useT, getMobileLocale } from './i18n.js';",
         "import { useT } from '../i18n/index.js';",
       );
       replace(
         'onImport, onDone, onCancel, translate, language }) {',
-        `onImport, onDone, onCancel, translate, language, camera }) {
-        const {cameraAccess, scanQr, cancelScan, openCameraSettings} = camera;`,
+        `onImport, onDone, onCancel, translate, language, camera }) {`,
       );
+      replace('<ScanStep ', '<ScanStep phone={camera} ');
       replace(
         "{label('mobile.import.lead')}",
         'Try a sample transfer from a computer. The demo uses fictional accounts and never accesses your camera.',
@@ -39,11 +39,26 @@ export default {
         `<Button variant="link" size="touch" onClick={()=>setPassword('demo-transfer')}>Use sample password</Button>
          <strong>demo-transfer</strong>`,
       );
-      replace("{label('mobile.import.scanning')}", 'Scanning a sample code');
-      replace("{label('mobile.import.openSettings')}", 'Allow sample camera');
-      replace('openCameraSettings().catch(() => {});', 'openCameraSettings().then(startScan);');
+      replace("label('mobile.import.scanning')", "'Scanning a sample code'");
       return code;
     }
-
+    if (id.endsWith('/src/mobile/ScanStep.jsx')) {
+      replace('webcam = null,', 'webcam = null, phone,');
+      replace('webcam || PHONE', 'webcam || phone');
+      replace(/import .* from '\.\/scanner.js';/, '');
+      replace(/const PHONE = .*/, '');
+      replace("{label('mobile.import.openSettings')}", 'Allow sample camera');
+      replace('settings().catch(() => {});', 'settings().then(start);');
+      return code;
+    }
+    if (id.endsWith('/src/components/transfer/SettingsScanModal.jsx')) {
+      replace('PHONE ? null : webcam || createWebcam()', 'sampleSettingsCamera()');
+      replace(
+        '<form className="space-y-4" onSubmit={unlock} noValidate>',
+        '$&<p className="text-sm">Sample code only. Use <strong>demo-transfer</strong> to open it.</p>',
+      );
+      code = "import {sampleSettingsCamera} from 'preview:settings-code';\n" + code.replace(/import \{ createWebcam \}.*/, '');
+      return code;
+    }
   },
 };

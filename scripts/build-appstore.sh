@@ -166,7 +166,7 @@ echo -e "${GREEN}✅ Entitlements: $ENTITLEMENTS${NC}"
 echo ""
 echo -e "${YELLOW}🔨 Building the application...${NC}"
 if [ "${SKIP_SERVER_BUILD:-}" != "true" ]; then
-    npm run build:daemon
+    DAEMON_FEATURES=appstore npm run build:daemon
 fi
 
 # For App Store, we need to set the entitlements

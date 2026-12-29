@@ -24,8 +24,8 @@ describe('the tier map', () => {
   });
 
   it('keeps the everyday pages in Regular', () => {
-    expect(manifest.REGULAR_PAGES).toEqual(['appearance', 'mail-preferences', 'accounts', 'backup', 'billing', 'help']);
-    expect(manifest.regularSections.flatMap(section => section.ids)).toEqual(['appearance', 'mail-preferences', 'accounts', 'backup']);
+    expect(manifest.REGULAR_PAGES).toEqual(['appearance', 'mail-preferences', 'accounts', 'devices', 'backup', 'billing', 'help']);
+    expect(manifest.regularSections.flatMap(section => section.ids)).toEqual(['appearance', 'mail-preferences', 'accounts', 'devices', 'backup']);
     expect(manifest.regularFooterTabs.map(tab => tab.id)).toEqual(['billing', 'help']);
   });
 
@@ -38,6 +38,9 @@ describe('the tier map', () => {
   it('tells an Advanced page from a Regular one', () => {
     expect(manifest.isAdvancedPage('appearance')).toBe(false);
     expect(manifest.isAdvancedPage('backup')).toBe(false);
+    // The phone's set-up tells a new user to go there.
+    expect(manifest.isAdvancedPage('devices')).toBe(false);
+    expect(manifest.isAdvancedResult(entry('settings.copySettings.title'))).toBe(false);
     expect(manifest.isAdvancedPage('views')).toBe(true);
     expect(manifest.isAdvancedPage('privacy')).toBe(true);
     expect(manifest.isAdvancedPage('tracking')).toBe(true);
@@ -60,7 +63,7 @@ describe('the tier map', () => {
   it('counts what Advanced adds to a Regular page', () => {
     expect(manifest.advancedCount('appearance')).toBe(settingsOf('appearance').length - 3);
     expect(manifest.advancedCount('backup')).toBe(settingsOf('backup').length - 2);
-    expect(manifest.advancedCount('accounts')).toBe(settingsOf('accounts', ['aliases', 'groups', 'devices']).length);
+    expect(manifest.advancedCount('accounts')).toBe(settingsOf('accounts', ['aliases', 'groups']).length);
     expect(manifest.advancedCount('billing')).toBe(0);
   });
 

@@ -406,6 +406,22 @@ mock(
   },
 );
 
+test(
+  70,
+  'settings=devices',
+  'Scanned a sample settings code and saw what each part would add or replace before copying.',
+  async ({ c, see, $ }) => {
+    await c(/Scan QR code/);
+    await $('#settings-scan-password').fill('demo-transfer');
+    await c('Continue');
+    await see(/1 new template/);
+    await see(/Replaces the choices on this device/);
+    await c('Copy to this device');
+    await see(/Copied\. This device now has/);
+  },
+  'simulated',
+);
+
 await import('./features-mail.mjs').then(({ register }) => register({ test, mock }));
 try {
   const queue = devices.flatMap((device) => tests.map((entry) => [device, entry]));

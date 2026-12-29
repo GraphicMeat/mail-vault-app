@@ -32,7 +32,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const nav = () => within(screen.getByRole('navigation', { name: 'Settings' }));
 const navNames = () => [...screen.getByRole('navigation', { name: 'Settings' }).querySelectorAll('.settings-nav-item')]
   .map(item => item.querySelector('.text-sm')?.textContent || item.textContent);
-const REGULAR_NAV = ['Appearance', 'Mail', 'Accounts', t('settings.tab.backup'), 'Billing', t('settings.tab.help')];
+const REGULAR_NAV = ['Appearance', 'Mail', 'Accounts', 'Devices', t('settings.tab.backup'), 'Billing', t('settings.tab.help')];
 const sessionLine = () => screen.queryByText(t('settings.mode.sessionBanner'));
 const peekLine = () => screen.queryByText(t('settings.mode.peekBanner'));
 const advancedSwitch = () => nav().getByRole('switch', { name: t('settings.mode.showAdvanced') });

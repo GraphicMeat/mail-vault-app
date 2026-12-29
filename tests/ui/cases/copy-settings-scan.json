@@ -1,0 +1,69 @@
+{
+  "title": "Scan the settings of another device, choose what to copy and copy it",
+  "covers": {
+    "src/components/transfer/SettingsScanModal.jsx": "11-4a5bf057cf653e17cb31",
+    "src/mobile/ScanStep.jsx": "3-93152007fb5ca6777716",
+    "feature/copySettings": "src/components/transfer/SettingsScanModal.jsx",
+    "setting/settings.copySettings.title": "settings=devices"
+  },
+  "desktop": {
+    "route": "settings=devices",
+    "steps": [
+      {
+        "selector": ".settings-section:has-text(\"Copy settings to another device\") button:has-text(\"Scan QR code\")",
+        "action": "click"
+      },
+      {
+        "selector": "#settings-scan-password",
+        "action": "fill",
+        "value": "demo-transfer"
+      },
+      {
+        "selector": "form button:text-is(\"Continue\")",
+        "action": "click"
+      },
+      {
+        "selector": "label:has-text(\"Look, layout\")",
+        "action": "click"
+      },
+      {
+        "selector": "button:text-is(\"Copy to this device\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[role=status]:has-text(\"Copied.\")",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=devices",
+    "steps": [
+      {
+        "selector": ".settings-section:has-text(\"Copy settings to another device\") button:has-text(\"Scan QR code\")",
+        "action": "click"
+      },
+      {
+        "selector": "#settings-scan-password",
+        "action": "fill",
+        "value": "demo-transfer"
+      },
+      {
+        "selector": "form button:text-is(\"Continue\")",
+        "action": "click"
+      },
+      {
+        "selector": "label:has-text(\"Look, layout\")",
+        "action": "click"
+      },
+      {
+        "selector": "button:text-is(\"Copy to this device\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[role=status]:has-text(\"Copied.\")",
+      "state": "visible"
+    }
+  }
+}

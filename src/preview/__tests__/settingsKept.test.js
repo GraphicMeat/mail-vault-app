@@ -9,7 +9,7 @@ import { useSettingsStore } from '../../stores/settingsStore';
 import { useFocusStore } from '../../stores/focusStore';
 import { useKeepStore } from '../../stores/keepStore';
 import { usePrivacyStore } from '../../stores/privacyStore';
-import { OTHER_STORES, SHARED_SETTINGS, flushSafeStorage, hydratePhone, safeStorage, setSafeStorageWriteEnabled } from '../storage';
+import { OTHER_STORES, SHARED_SETTINGS, flushSafeStorage, hydratePhone, phoneSettings, safeStorage, setSafeStorageWriteEnabled } from '../storage';
 
 vi.mock('../../stores/safeStorage', () => import('../storage'));
 vi.mock('../../services/daemonClient', () => import('../../mobile/transport'));
@@ -159,4 +159,14 @@ it('keeps bookmarks, privacy mode and the Focus session', async () => {
 it('places every store the app keeps', () => {
   const names = globSync('src/stores/*.js').flatMap(f => [...readFileSync(f, 'utf8').matchAll(/^\s+name: '(mailvault-[a-z-]+)',$/gm)].map(m => m[1]));
   expect(names.sort()).toEqual([...OTHER_STORES, 'mailvault-settings', 'mailvault-theme'].sort());
+});
+
+it('takes from another device only what the phone keeps, and no value its engine refuses', async () => {
+  const taken = await phoneSettings({
+    layoutMode: 'two-column', undoSendDelay: 20, closeToTray: true, swipeLeftAction: 'refused-by-the-engine',
+    aiSettings: { enabled: true, provider: 'endpoint', endpointUrl: 'http://localhost:11434' }, notificationSettings: { sound: 'none' },
+  });
+  expect(taken).toEqual({ layoutMode: 'two-column', undoSendDelay: 20, notificationSettings: { sound: 'none' } });
+  const endpoint = { enabled: true, provider: 'endpoint', endpointUrl: 'https://ai.example.test' };
+  expect((await phoneSettings({ aiSettings: endpoint })).aiSettings).toEqual(endpoint);
 });

@@ -26,15 +26,13 @@
     <key>com.apple.security.files.downloads.read-write</key>
     <true/>
 
-    <!-- User notifications -->
-    <key>com.apple.security.usernotifications.alerts</key>
+    <!-- Scanning another device's settings code (asked by macOS on the first scan) -->
+    <key>com.apple.security.device.camera</key>
     <true/>
 
-    <!-- Keychain access for storing IMAP/SMTP passwords -->
-    <key>com.apple.security.keychain-access-groups</key>
-    <array>
-        <string>$(AppIdentifierPrefix)com.mailvault.app</string>
-    </array>
+    <!-- Not here: Apple's upload refuses com.apple.security.usernotifications.alerts and
+         com.apple.security.keychain-access-groups, which macOS does not know. Notifications ask at
+         run time, and the app id is the app's keychain group by itself. -->
 
     <!-- App Groups for shared data with the background daemon -->
     <key>com.apple.security.application-groups</key>

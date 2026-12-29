@@ -749,6 +749,8 @@ pub(crate) const METHODS: &[Method] = &[
     row("transfer.decrypt", Domain::Transfer, LEGACY),
     row("transfer.export", Domain::Transfer, LEGACY),
     row("transfer.phone_qr", Domain::Transfer, LEGACY),
+    row("transfer.settings_open", Domain::Transfer, LEGACY),
+    row("transfer.settings_qr", Domain::Transfer, LEGACY),
     row("unsubscribe", Domain::Unsubscribe, LEGACY),
     row("unsubscribe.history", Domain::Unsubscribe, LEGACY),
     row("unsubscribe.senders", Domain::Unsubscribe, LEGACY),

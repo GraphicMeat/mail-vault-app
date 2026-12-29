@@ -5,6 +5,8 @@ const sidebar = async ({ tid, c, btn, $ }) => {
   await tid('email-list-count').first().waitFor();
   if (await btn('Folders').isVisible()) await c('Folders');
   else if (await btn('Expand sidebar').isVisible()) await c('Expand sidebar');
+  // The saved views load after the start and push what stands below them down, from under a click.
+  await tid('view-row-demo-invoices').waitFor();
 };
 const view = async ({ sheet, done }, name) => {
   // The timeline is a switch beside the view, not one of them.

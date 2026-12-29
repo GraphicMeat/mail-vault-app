@@ -115,3 +115,28 @@ it('keeps the letter\'s title out of the rounded corner while typing', () => {
   // The tighter header of a letter over the keyboard put "Reply" 10pt from the edge, under the corner.
   expect(phone).toMatch(/&:is\(\[data-fold\], \[data-camera\]\) \[data-testid='compose-main'\] > div:first-child \{ padding-inline-start: 24px; \}/);
 });
+
+// Close and Back of Settings and of account setup stand low in the rail: the keyboard lay over both.
+it('lifts the rail\'s low buttons over the keyboard, smaller, clear of the status cluster', () => {
+  expect(fold).toMatch(/:root\[data-rail\]\[data-phone-keyboard\] \[data-fold-slot\^=rail-bottom\] \{\s*--fold-size: 48px;\s*--rail-foot: calc\(100dvh - var\(--phone-top, 0px\) - var\(--phone-height\) \+ 8px\);/);
+  expect(fold).toMatch(/\[data-fold-slot\^=rail-bottom\] \{[^}]*bottom: var\(--rail-foot\);/);
+});
+
+it('gives the height over the keyboard to contacts and notes on a phone on its side', () => {
+  const side = phone.split('@media (orientation: landscape) {')[1];
+  expect(side).toMatch(/^\s*html\[data-shell=mobile\]\[data-compact-workspace\]\[data-phone-keyboard\]:not\(\[data-key-bar\]\) \{/);
+  expect(side).toMatch(/:is\(\.compact-actions, \[data-testid=contacts-view\] > :is\(header, \.tab-bar-row\), \[data-testid=notes-accounts\]\) \{ display: none; \}/);
+});
+
+it('gives a narrow contacts page to the half that is typed in', () => {
+  const page = readFileSync('src/ui/workspace/responsive.css', 'utf8');
+  expect(page).toMatch(/section\.w-80:focus-within \+ section, section\.w-80:has\(\+ section:focus-within\)\) \{ display: none; \}/);
+  expect(page).toMatch(/section\.w-80 \+ section > \.overflow-y-auto \{ flex: none; overflow: visible; \}/);
+});
+
+// Full screen on a phone, these drew their X on the clock of the folded and the open screen.
+it.each(['ExportModal', 'ImportModal', 'PhoneQrModal'])('keeps the X of %s off the clock', (name) => {
+  expect(readFileSync(`src/components/transfer/${name}.jsx`, 'utf8')).toMatch(/panelClassName="account-transfer-window" closeSlot="rail-bottom"/);
+  expect(fold).toMatch(/:is\(\.settings-phone, \.account-setup-window, \.account-transfer-window\) \[data-fold-slot\^=rail\]/);
+  expect(fold).toMatch(/\[data-fold-slot\^=rail-bottom\] \{[^}]*top: auto;/);
+});

@@ -19,6 +19,7 @@ pub mod groups;
 pub mod lessons;
 pub mod qr;
 pub mod settings;
+pub mod settings_code;
 pub mod tags;
 pub mod views;
 #[cfg(test)]
@@ -517,6 +518,11 @@ pub fn seal(password: &str, bundle: &PhoneBundle) -> Result<Vec<u8>, PhoneError>
 /// always uses [`seal`].
 #[doc(hidden)]
 pub fn seal_with(password: &str, bundle: &PhoneBundle, params: Params) -> Result<Vec<u8>, PhoneError> {
+    seal_json(password, bundle, params)
+}
+
+/// `bundle` as JSON, deflated and sealed.
+pub(super) fn seal_json<T: Serialize>(password: &str, bundle: &T, params: Params) -> Result<Vec<u8>, PhoneError> {
     check_password(password)?;
     // Every buffer that holds secrets is sized up front: a Vec that grows reallocates and leaves
     // the old, unwiped copy behind. A counting pass gives the JSON's exact length.
@@ -563,6 +569,15 @@ fn check_kdf_ceiling(sealed: &[u8]) -> Result<(), PhoneError> {
 
 /// Open a sealed bundle.
 pub fn open(password: &str, sealed: &[u8]) -> Result<PhoneBundle, PhoneError> {
+    let bundle: PhoneBundle = open_json(password, sealed)?;
+    if bundle.v != PHONE_BUNDLE_VERSION {
+        return Err(PhoneError::Invalid(format!("unsupported version {}", bundle.v)));
+    }
+    Ok(bundle)
+}
+
+/// What [`seal_json`] sealed.
+pub(super) fn open_json<T: serde::de::DeserializeOwned>(password: &str, sealed: &[u8]) -> Result<T, PhoneError> {
     check_kdf_ceiling(sealed)?;
     let deflated = Zeroizing::new(crypto::decrypt(password, sealed)?);
     // The whole limit up front (1 MiB): `read_to_end` then never reallocates, so no unwiped copy
@@ -576,11 +591,7 @@ pub fn open(password: &str, sealed: &[u8]) -> Result<PhoneBundle, PhoneError> {
         return Err(PhoneError::Invalid("bundle too large".into()));
     }
     // serde_json's message can quote the input, so it never reaches the error.
-    let bundle: PhoneBundle = serde_json::from_slice(&plain).map_err(|_| PhoneError::Invalid("not a phone bundle".into()))?;
-    if bundle.v != PHONE_BUNDLE_VERSION {
-        return Err(PhoneError::Invalid(format!("unsupported version {}", bundle.v)));
-    }
-    Ok(bundle)
+    serde_json::from_slice(&plain).map_err(|_| PhoneError::Invalid("not a phone bundle".into()))
 }
 
 /// The phone's whole path: assemble `frames` (any order, repeats allowed),

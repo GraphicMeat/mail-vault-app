@@ -20,6 +20,9 @@ const item = { accountId: 'a', mailbox: 'INBOX', uid: 7, messageId: '<m@x>' };
 const engineItem = { accountId: 'a', folder: 'INBOX', uid: 7 };
 const cases = [
   // [desktop method, desktop params, engine method, engine params, engine reply, desktop reply]
+  ['transfer.settings_qr', { password: 'p', bundle: { accounts: [] } }, 'mobile.transfer.settingsQr', { password: 'p', bundle: { accounts: [] } }, { ok: true, frames: ['<svg>'], count: 1, leftOut: [] }, { ok: true, frames: ['<svg>'], count: 1, leftOut: [] }],
+  ['transfer.settings_open', { password: 'p', frames: ['f'] }, 'mobile.transfer.settingsOpen', { password: 'p', frames: ['f'] }, { ok: true, bundle: { theme: 'dark' } }, { theme: 'dark' }],
+  ['transfer.apply_config', { appConfig: {}, accountMap: { t: 'h' } }, 'mobile.transfer.applyConfig', { appConfig: {}, accountMap: { t: 'h' } }, { viewIds: {} }, { viewIds: {} }],
   ['tags.list', {}, 'mobile.tags.list', {}, { tags: [{ id: 't' }] }, [{ id: 't' }]],
   // Read source: the engine asks the server for the whole message (the phone keeps no file).
   ['maildir_read_raw_source', { accountId: 'a', mailbox: 'INBOX', uid: 7 }, 'mobile.message.raw', engineItem, { b64: 'RnJvbQ==' }, 'RnJvbQ=='],
@@ -542,4 +545,9 @@ it('ai.generate never sends an on-device request to the endpoint', async () => {
   for (const type of ['localGguf', 'appleFm'])
     await expect(daemonCall('ai.generate', { provider: { type }, prompt: 'p', accountIds: ['a'] })).rejects.toThrow('E_NO_ON_DEVICE_MODEL');
   expect(rpc).not.toHaveBeenCalled();
+});
+
+it('a settings code the engine refuses fails with core\'s own code', async () => {
+  rpc.mockResolvedValue({ ok: false, code: 'E_TRANSFER_DECRYPT' });
+  await expect(daemonCall('transfer.settings_open', { password: 'p', frames: ['f'] })).rejects.toThrow('E_TRANSFER_DECRYPT');
 });

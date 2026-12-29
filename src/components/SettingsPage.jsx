@@ -21,6 +21,7 @@ import { GeneralSettings } from './settings/GeneralSettings';
 import { AppearanceSettings } from './settings/AppearanceSettings';
 import { validAppearanceSection } from './settings/views/AppearanceView';
 import { AccountSettings } from './settings/AccountSettings';
+import { AccountTransfer } from './settings/AccountTransfer';
 import { TemplateSettings } from './settings/TemplateSettings';
 import { StorageSettings } from './settings/StorageSettings';
 import { DeletedEmailsSettings } from './settings/DeletedEmailsSettings';
@@ -63,7 +64,7 @@ const sections = settingsSections;
 const normalizeTab = tab => tab === 'general' ? 'appearance' : tab === 'language' ? 'mail-preferences' : tab === 'ai' ? 'cleanup'
   : settingsHosts[tab]?.pages[0] || tab;
 
-export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAccounts, onImportAccounts, onReportBug, onLessonAction, initialTab, initialAccountId, initialSection,
+export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onShowSettingsCode, onScanSettingsCode, onExportAccounts, onImportAccounts, onReportBug, onLessonAction, initialTab, initialAccountId, initialSection,
   initialPeek = false, initialSessionAdvanced = false, initialFromList = false, initialLabelKey = null, minimized = false, onMinimize, onDetach, onNavigationLabelChange }) {
   const t = useT();
   const accounts = useAccountStore(s => s.accounts);
@@ -221,7 +222,7 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
     : activeTab === 'mail-preferences'
       ? { behavior: 'generalSettings.behavior', notifications: 'settings.notifications.notifications', shortcuts: 'shortcuts.keyboardShortcuts', fields: 'fields.section', language: 'settings.tab.language' }[generalSubTab]
       : activeTab === 'accounts'
-        ? { profile: 'settings.accounts.sectionProfile', aliases: 'settings.accounts.sectionAliases', connection: 'settings.accounts.sectionConnection', advanced: 'settings.accounts.sectionAdvanced', groups: 'settings.groups.tabGroups', devices: 'settings.accounts.tabDevices' }[accountSection]
+        ? { profile: 'settings.accounts.sectionProfile', aliases: 'settings.accounts.sectionAliases', connection: 'settings.accounts.sectionConnection', advanced: 'settings.accounts.sectionAdvanced', groups: 'settings.groups.tabGroups' }[accountSection]
         : host && host.labelKey !== currentTab.labelKey ? currentTab.labelKey : null;
   // Regular names Mail preferences "Mail", and its curated pages have no sections to name.
   const pageLabelKey = !advanced && activeTab === 'mail-preferences' ? 'settings.mode.mail' : pageTab?.labelKey;
@@ -336,8 +337,13 @@ export function SettingsPage({ onClose, onAddAccount, onSetupPhone, onExportAcco
       )}
 
       {activeTab === 'accounts' && (
-        <AccountSettings accounts={accounts} onUpgrade={() => handleTabChange('billing')} onAddAccount={detour(onAddAccount)} onSetupPhone={detour(onSetupPhone)} onExportAccounts={detour(onExportAccounts)} onImportAccounts={detour(onImportAccounts)} initialAccountId={initialAccountId}
+        <AccountSettings accounts={accounts} onUpgrade={() => handleTabChange('billing')} onAddAccount={detour(onAddAccount)} initialAccountId={initialAccountId}
           initialSection={accountSection} onSectionChange={setAccountSection} />
+      )}
+
+      {activeTab === 'devices' && (
+        <AccountTransfer page accounts={accounts} onSetupPhone={detour(onSetupPhone)} onShowSettingsCode={detour(onShowSettingsCode)} onScanSettingsCode={detour(onScanSettingsCode)}
+          onExportAccounts={detour(onExportAccounts)} onImportAccounts={detour(onImportAccounts)} />
       )}
 
       {activeTab === 'templates' && (

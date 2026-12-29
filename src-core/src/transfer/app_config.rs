@@ -40,6 +40,8 @@ pub struct MergeReport {
     pub fields_added: usize,
     pub views_added: usize,
     pub rules_added: usize,
+    /// Each file view that is here now: its file id to its id here, for the settings that name one.
+    pub view_ids: HashMap<String, String>,
 }
 
 /// Everything the transfer carries, read in one transaction so the four lists
@@ -109,16 +111,21 @@ pub fn merge(conn: &Connection, cfg: &AppConfig, account_map: &HashMap<String, S
         views::ensure_starters(conn)?;
         let mut target_views = views::list(conn)?;
         for view in &cfg.views {
-            let taken = target_views.iter().any(|t| match &view.builtin {
+            let here = target_views.iter().find(|t| match &view.builtin {
                 Some(b) => t.builtin.as_deref() == Some(b.as_str()),
-                None => t.builtin.is_none() && same_name(&t.name, &view.name),
+                None => t.id == view.id || (t.builtin.is_none() && same_name(&t.name, &view.name)),
             });
-            if taken {
+            if let Some(here) = here {
+                report.view_ids.insert(view.id.clone(), here.id.clone());
                 continue;
             }
             let Some(def) = remap_def(&view.def, account_map, &tag_map, &field_map) else { continue };
-            // `views::save` puts a new id after every view already there.
-            let saved = views::save(conn, &views::View { id: uuid::Uuid::new_v4().to_string(), def, ..view.clone() })?;
+            // Under the file's id, unless a view here has it. `views::save` puts a new id after
+            // every view already there.
+            let taken = view.id.is_empty() || target_views.iter().any(|t| t.id == view.id);
+            let id = if taken { uuid::Uuid::new_v4().to_string() } else { view.id.clone() };
+            let saved = views::save(conn, &views::View { id, def, ..view.clone() })?;
+            report.view_ids.insert(view.id.clone(), saved.id.clone());
             target_views.push(saved);
             report.views_added += 1;
         }
@@ -306,7 +313,7 @@ mod tests {
         assert_eq!(rules[0].inbox_action, InboxAction::Hide);
         assert!(!rules[0].enabled, "an imported rule must land disabled even though the source rule was enabled");
 
-        assert_eq!(report, MergeReport { tags_added: 1, fields_added: 1, views_added: 1, rules_added: 1 });
+        assert_eq!((report.tags_added, report.fields_added, report.views_added, report.rules_added), (1, 1, 1, 1));
     }
 
     #[test]
@@ -317,6 +324,33 @@ mod tests {
         let old: AppConfig = serde_json::from_value(serde_json::json!({ "tags": [] })).unwrap();
         assert_eq!(old.contacts, None);
         assert_eq!(snapshot(&conn()).unwrap().contacts, None, "custody is the daemon's to read");
+    }
+
+    #[test]
+    fn a_view_keeps_its_id_and_the_report_says_where_each_went() {
+        let src = conn();
+        let own = views::save(&src, &user_view("Work mail", ViewDef::default())).unwrap();
+        let named = views::save(&src, &user_view("Bills", ViewDef::default())).unwrap();
+        views::ensure_starters(&src).unwrap();
+        let starter = views::list(&src).unwrap().into_iter().find(|v| v.builtin.is_some()).unwrap();
+        let cfg = snapshot(&src).unwrap();
+
+        let dst = conn();
+        let here = views::save(&dst, &user_view("bills", ViewDef::default())).unwrap();
+        let report = merge(&dst, &cfg, &map(&[])).unwrap();
+
+        // Settings name a view by its id: the same id here keeps them working.
+        assert_eq!(view_named(&dst, "Work mail").unwrap().id, own.id);
+        assert_eq!(report.view_ids[&own.id], own.id);
+        assert_eq!(report.view_ids[&named.id], here.id, "one already here under that name");
+        let starter_here = views::list(&dst).unwrap().into_iter().find(|v| v.builtin == starter.builtin).unwrap();
+        assert_eq!(report.view_ids[&starter.id], starter_here.id);
+
+        // The view renamed here is still the same view: not added a second time.
+        views::save(&dst, &View { name: "Renamed".into(), ..view_named(&dst, "Work mail").unwrap() }).unwrap();
+        let again = merge(&dst, &cfg, &map(&[])).unwrap();
+        assert_eq!(again.views_added, 0);
+        assert!(view_named(&dst, "Work mail").is_none());
     }
 
     #[test]

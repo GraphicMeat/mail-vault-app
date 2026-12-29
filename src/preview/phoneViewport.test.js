@@ -342,6 +342,26 @@ it('brings any focused field over the keyboard, not only one of a letter', () =>
   vi.unstubAllGlobals();
 });
 
+// A contact's mail search: its own scroll box lay under the keyboard, in a page that scrolls too.
+it('scrolls every box around a focused field, not only the nearest one', () => {
+  vi.stubGlobal('requestAnimationFrame', (fn) => { fn(); return 1; });
+  const page = typingPage();
+  const form = page.field('form');
+  const outer = document.createElement('div');
+  outer.style.overflowY = 'auto';
+  form.replaceWith(outer);
+  outer.append(form);
+  for (const box of [outer, form]) Object.defineProperties(box, { scrollHeight: { value: 1200 }, clientHeight: { value: 300 } });
+  outer.getBoundingClientRect = () => ({ top: 0, bottom: 337, height: 337 });
+  form.getBoundingClientRect = () => ({ top: 400 - outer.scrollTop, bottom: 700 - outer.scrollTop, height: 300 });
+  page.field('host').getBoundingClientRect = () => ({ top: 410 - outer.scrollTop - form.scrollTop, bottom: 450 - outer.scrollTop - form.scrollTop, height: 40 });
+  page.field('host').focus();
+  page.set({ height: 337 });
+  expect(page.field('host').getBoundingClientRect().bottom).toBeLessThanOrEqual(337 - 10);
+  page.stop();
+  vi.unstubAllGlobals();
+});
+
 // Find folder: in view at the foot of the sidebar, what it found was under the keyboard.
 it('puts Find folder at the top, under the drawer header that stays, for what it finds to show', () => {
   vi.stubGlobal('requestAnimationFrame', (fn) => { fn(); return 1; });

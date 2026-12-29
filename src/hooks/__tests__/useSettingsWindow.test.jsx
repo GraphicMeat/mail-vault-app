@@ -112,12 +112,12 @@ describe('a window opened from Settings', () => {
   const setup = () => renderHook(() => { const settings = useSettingsWindow(); return { ...settings, ...useSettingsDetour(settings) }; });
   it('gives way to it and comes back when it closes', () => {
     const { result } = setup(); const show = vi.fn();
-    act(() => result.current.openSettings({ tab: 'accounts', section: 'devices' }));
-    act(() => result.current.leaveSettingsFor({ tab: 'accounts', section: 'devices' }, show)());
+    act(() => result.current.openSettings({ tab: 'devices' }));
+    act(() => result.current.leaveSettingsFor({ tab: 'devices' }, show)());
     expect(result.current.isMounted).toBe(false); expect(show).toHaveBeenCalledWith(true);
     act(() => result.current.backFrom(show)());
     expect(show).toHaveBeenLastCalledWith(false);
-    expect(result.current.request).toMatchObject({ tab: 'accounts', section: 'devices' });
+    expect(result.current.request).toMatchObject({ tab: 'devices' });
   });
   it('opened from elsewhere, or finished, goes back to nothing', () => {
     const { result } = setup(); const show = vi.fn();

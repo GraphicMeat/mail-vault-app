@@ -265,5 +265,7 @@
   "workspace.emailView",
   "workspace.messages",
   "workspace.threads",
-  "workspace.viewCountsTotal"
+  "workspace.viewCountsTotal",
+  "settings.copySettings.part.contacts_one",
+  "settings.copySettings.part.contacts_other"
 ]

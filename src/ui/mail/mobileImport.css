@@ -54,7 +54,8 @@ html.mv-import-scanning, html.mv-import-scanning body,
   background: transparent !important;
   backdrop-filter: none;
 }
-.mv-import-scanning body > *, .mv-import-scanning .desk-sheet-page { visibility: hidden; }
+/* Important: a mail row's own buttons are set visible, and would float over the camera picture. */
+.mv-import-scanning body :not(.mv-import-scan, .mv-import-scan *) { visibility: hidden !important; }
 .mv-import-scanning .mv-import-scan { visibility: visible; }
 .mv-import-scanning .mv-import-scan__panel {
   background: var(--mail-bg);
