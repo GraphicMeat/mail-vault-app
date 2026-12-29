@@ -1,0 +1,22 @@
+<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<!-- phone.css in short: the app fills the screen, under the status bar and the home indicator. -->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none }
+  #root { position: fixed; inset: var(--phone-top, 0px) 0 auto; height: var(--phone-height, 100dvh); background: #eef }
+  #field { position: absolute; top: 200px; left: 20px; width: 200px; height: 40px; font-size: 16px }
+  .probe { position: fixed; top: 0; width: 0; visibility: hidden }
+</style>
+<div id="root"><input id="field"></div>
+<i class="probe" id="dvh" style="height:100dvh"></i><i class="probe" id="vh" style="height:100vh"></i><i class="probe" id="lvh" style="height:100lvh"></i>
+<i class="probe" id="st" style="height:env(safe-area-inset-top)"></i><i class="probe" id="sb" style="height:env(safe-area-inset-bottom)"></i>
+<script>/*BUNDLE*/</script>
+<script>
+V.watchLateSize(window, document.documentElement);
+V.watchPhoneViewport(visualViewport, document.documentElement);
+function report() {
+  const h = (el) => Math.round(el.getBoundingClientRect().height), v = visualViewport;
+  return JSON.stringify({ top: Math.round(root.getBoundingClientRect().top), app: h(root), client: document.documentElement.clientHeight,
+    inner: innerHeight, vv: Math.round(v.height), off: Math.round(v.offsetTop), dvh: h(dvh), vh: h(vh), lvh: h(lvh), st: h(st), sb: h(sb),
+    screen: screen.height, focus: document.activeElement === field });
+}
+</script>
