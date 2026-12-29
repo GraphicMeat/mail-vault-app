@@ -1,0 +1,32 @@
+{
+  "title": "Turn on Encrypt in a new message",
+  "covers": {
+    "src/components/compose/SmimeToggles.jsx": "1-7412a269e2944bdc9885"
+  },
+  "desktop": {
+    "route": "action=compose",
+    "steps": [
+      {
+        "selector": "[data-testid=compose-smime-encrypt]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=compose-smime-encrypt][aria-pressed=true]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "action=compose",
+    "steps": [
+      {
+        "selector": "[data-testid=compose-smime-encrypt]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=compose-smime-encrypt][aria-pressed=true]",
+      "state": "visible"
+    }
+  }
+}

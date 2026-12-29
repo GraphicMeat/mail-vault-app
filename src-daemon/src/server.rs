@@ -420,6 +420,7 @@ async fn route_domain(
         Domain::Snooze => crate::handlers::snooze::route(state, method, params, id).await,
         Domain::FollowUp => crate::handlers::follow_up::route(state, method, params, id).await,
         Domain::Pgp => crate::handlers::pgp::route(state, method, params, id).await,
+        Domain::Smime => crate::handlers::smime::route(state, method, params, id).await,
         Domain::Ai => crate::handlers::ai::route(state, method, params, id).await,
         Domain::ReleaseNotes => crate::handlers::release_notes::route(state, method, params, id).await,
         Domain::Fonts => crate::handlers::fonts::route(state, method, params, id).await,
@@ -603,6 +604,9 @@ async fn route_chain(state: &Arc<DaemonState>, req: RpcRequest, id: Value) -> Rp
         return resp;
     }
     if let Some(resp) = crate::handlers::pgp::route(state, &req.method, &req.params, id.clone()).await {
+        return resp;
+    }
+    if let Some(resp) = crate::handlers::smime::route(state, &req.method, &req.params, id.clone()).await {
         return resp;
     }
     if let Some(resp) = crate::handlers::ai::route(state, &req.method, &req.params, id.clone()).await {

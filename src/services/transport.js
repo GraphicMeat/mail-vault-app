@@ -170,6 +170,7 @@ export const DAEMON_OWNED = new Set([
   'ocr_recognize_lines',
   // OpenPGP keys live in the keychain; the daemon lists, imports and removes them.
   'pgp.list_keys', 'pgp.import_key', 'pgp.remove_key',
+  'smime.list', 'smime.check', 'smime.import_identity', 'smime.remove_identity', 'smime.import_contact', 'smime.remove_contact',
   // Send-as aliases: what the provider lists (Gmail over OAuth) and what the
   // mail of the account proves, both found by the daemon.
   'aliases.discover',

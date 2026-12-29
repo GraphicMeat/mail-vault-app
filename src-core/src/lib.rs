@@ -98,6 +98,7 @@ pub mod signin_code;
 pub mod verification_code;
 pub mod body_scan;
 pub mod unsubscribe;
+pub mod smime;
 pub mod smtp;
 pub mod compose;
 pub mod spellcheck;

@@ -48,6 +48,7 @@ mod bimi;
 mod gravatar;
 mod folder_ops;
 mod fonts;
+mod smime;
 mod snooze;
 pub mod secrets;
 mod settings;

@@ -427,6 +427,23 @@ it('tells the shell which field needs no pan', () => {
   page.stop();
 });
 
+// Search's filters, tags and history and Move to folder still jumped: a bottom sheet ends at the
+// keyboard too, and a panel at its button keeps its search field, at its top, in view.
+it.each(['desk-sheet', 'sender-panel', 'email-selector-panel', 'folder-tabs-panel', 'sidebar-account-chooser'])(
+  'tells the shell that a field in a .%s needs no pan', (layer) => {
+    const page = typingPage();
+    const postMessage = vi.fn();
+    window.webkit = { messageHandlers: { mvFieldPan: { postMessage } } };
+    const box = document.createElement('div');
+    box.className = layer;
+    page.field('host').replaceWith(box);
+    const input = box.appendChild(document.createElement('input'));
+    input.focus();
+    expect(postMessage).toHaveBeenLastCalledWith(true);
+    delete window.webkit;
+    page.stop();
+  });
+
 // Unfolding while typing: the window's resize came with the folded width, and the open one only in
 // a later event of the visual viewport. The page went on as the folded phone until the next turn.
 it('tells the page of a size that arrives after its resize event', () => {

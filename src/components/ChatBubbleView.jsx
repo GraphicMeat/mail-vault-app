@@ -46,6 +46,7 @@ import { ExternalContentBar } from './email/ExternalContentBar';
 import { linkifyHtml } from '../utils/linkify';
 import { recordTrackerSummary, recordLinkAlert } from '../services/rowVerdicts';
 import { LinkSafetyModal } from './LinkSafetyModal';
+import { LockedNotice, ProtectionBadge, isLockedMail } from './email/PgpStatus';
 import { getEmailColors, getChatLinkColors } from '../utils/mailChrome';
 import { neutralizeEmailDarkScheme, keepImageProportions, emailScriptNonce, PRIVACY_FRAME_HEAD, PRIVACY_HTML_ATTR } from '../utils/emailIframeTemplate';
 import { attachImageGestures } from '../utils/emailImageGestures';
@@ -820,7 +821,8 @@ const MessageBubble = memo(function MessageBubble({ email, eKey, fromUser, avata
           title={t('chat.bubble.doubleClickOpenNewWindow')}
         >
           {/* Message Content */}
-          {isOriginalVisible ? (
+          {(mergedEmail.pgp || mergedEmail.smime) && !isLockedMail(mergedEmail) && <div className="bg-mail-surface px-3 pt-2 pb-0.5"><ProtectionBadge email={mergedEmail} /></div>}
+          {isLockedMail(mergedEmail) ? <LockedNotice email={mergedEmail} /> : isOriginalVisible ? (
             <div className="px-4 py-2.5 space-y-2">
               <div className="text-xs opacity-70 font-medium pb-1 border-b border-current/20">
                 {t('chat.bubble.originalMessage')}

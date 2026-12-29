@@ -186,6 +186,7 @@ function lostPicture(html,files){
 export function fields(snapshot,text,html=''){
   return {to:snapshot.to||'',cc:snapshot.cc||'',bcc:snapshot.bcc||'',subject:snapshot.subject||'',
     text,html:html||undefined,inReplyTo:snapshot.inReplyTo||'',references:snapshot.references||'',
+    smime:snapshot._smime?.sign||snapshot._smime?.encrypt?snapshot._smime:snapshot.smime,
     attachments:(snapshot.attachments||[]).map(a=>{
       if(!a.handle)throw new Error('mobile.compose.error.reattach');
       return {handle:a.handle,name:a.filename||a.name,size:a.size,mime:a.contentType||a.mime,...(a.cid&&{cid:a.cid})};
@@ -256,7 +257,7 @@ export async function composeData(message){
     ...(quotedHtml&&{_quotedHtml:quotedHtml,_contextHtml:quotedHtml,_forward:forward,...(forward&&{_showContext:true})}),
     inReplyTo:d.inReplyTo,references:d.references,
     attachments:(d.attachments||[]).map(a=>({...a,filename:a.name,contentType:a.mime})),
-    _accountId:d.accountId,_fromAddress:d.from||''};
+    _accountId:d.accountId,_fromAddress:d.from||'',...(d.smime&&{_smime:d.smime})};
 }
 /** A scheduled message as Compose opens it for editing (desktop: `scheduledEmlToInitialData`). It
  *  stays scheduled as it is until the edit is sent or scheduled in its place (`replaces`). */
