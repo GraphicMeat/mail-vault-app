@@ -16,7 +16,7 @@ import { probeServerCopy } from './probeServerCopy';
 import { isLocalMailbox } from './mailboxTree';
 import { readIndexSnippets } from '../indexSnippet';
 import { t } from '../../i18n/index.js';
-import { insightsBodyMatchesHeader } from '../../utils/insights/messageIdentity';
+import { insightsBodyMatchesHeader, openedSubject } from '../../utils/insights/messageIdentity';
 import { stopThreadReadTimer, cancelThreadReadTimers } from './threadReadTimer';
 
 // Module-level mark-as-read timer, and the message it is counting down for
@@ -696,12 +696,12 @@ export async function selectEmail(uid, source = 'server', mailboxOverride = null
       get().addToCache(cacheKey, email, cacheLimitMB);
     }
 
-    // Update hasAttachments on the list item
-    const hasReal = hasRealAttachments(email);
+    // Update hasAttachments on the list item, and a subject only the open mail tells
+    const learned = { hasAttachments: hasRealAttachments(email), ...(openedSubject(email) && { subject: openedSubject(email) }) };
     publish(state => ({
       selectedEmail: withAccount(email),
       selectedEmailSource: actualSource,
-      emails: state.emails.map(e => sameMessage(e, { accountId, mailbox, uid: realUid }, state) ? { ...e, hasAttachments: hasReal } : e),
+      emails: state.emails.map(e => sameMessage(e, { accountId, mailbox, uid: realUid }, state) ? { ...e, ...learned } : e),
     }));
   } catch (error) {
     if (!isCurrent()) return;

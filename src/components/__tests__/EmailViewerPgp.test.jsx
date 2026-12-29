@@ -17,8 +17,8 @@ vi.mock('@tanstack/react-virtual', () => ({ useVirtualizer: options => ({
   scrollToIndex: vi.fn(), measure: vi.fn(), measureElement: vi.fn(), getTotalSize: () => 700,
   getVirtualItems: () => Array.from({ length: options.count }, (_, index) => ({ index, key: options.getItemKey(index), start: 0 })),
 }) }));
-const smimeTrustIssuer = vi.fn();
-vi.mock('../../services/smime', async original => ({ ...(await original()), smimeTrustIssuer: (...a) => smimeTrustIssuer(...a) }));
+const smimeTrustIssuer = vi.fn(), smimeWithdrawn = vi.fn();
+vi.mock('../../services/smime', async original => ({ ...(await original()), smimeTrustIssuer: (...a) => smimeTrustIssuer(...a), smimeWithdrawn: (...a) => smimeWithdrawn(...a) }));
 vi.mock('../../hooks/useChatBodyLoader', async () => {
   const { emailKey } = await import('../../stores/slices/unifiedHelpers');
   return { emailKey, useChatBodyLoader: emails => ({
@@ -73,6 +73,29 @@ describe('EmailViewer and S/MIME', () => {
     renderViewer({ ...base, smime: { encrypted: null, signature: { ...signature, state, reason } }, text: 'Hi' });
     expect(line().dataset.state).toBe(state);
     expect(line().textContent).toMatch(text);
+  });
+
+  it('takes the good mark off a signature whose certificate was withdrawn', async () => {
+    smimeWithdrawn.mockResolvedValueOnce({ state: 'withdrawn', at: 1_767_000_000 });
+    renderViewer({ ...base, smime: { encrypted: null, signature: { ...signature, chain: ['QQ=='] } }, text: 'Hi' });
+    expect((await screen.findByTestId('smime-withdrawn')).textContent).toContain('2025');
+    expect(line().className).toContain('text-mail-danger');
+    expect(smimeWithdrawn).toHaveBeenCalledWith(['QQ==']);
+  });
+
+  it.each([['off', null], ['good', null], ['unknown', 'Could not check whether the certificate was withdrawn']])('withdrawn check answers %s', async (state, note) => {
+    smimeWithdrawn.mockResolvedValueOnce({ state });
+    renderViewer({ ...base, smime: { encrypted: null, signature: { ...signature, chain: ['QQ=='] } }, text: 'Hi' });
+    await vi.waitFor(() => expect(smimeWithdrawn).toHaveBeenCalled());
+    if (note) expect(await screen.findByText(note)).toBeTruthy();
+    else expect(screen.queryByTestId('smime-withdrawn-unknown')).toBe(null);
+    expect(line().className).toContain('text-mail-success');
+  });
+
+  it('asks nothing about a signature that is not good anyway', () => {
+    smimeWithdrawn.mockClear();
+    renderViewer({ ...base, smime: { encrypted: null, signature: { ...signature, state: 'invalid', reason: 'changed', chain: ['QQ=='] } }, text: 'Hi' });
+    expect(smimeWithdrawn).not.toHaveBeenCalled();
   });
 
   it('trusts an unknown issuer only after the user confirmed whom, and for which domain', async () => {

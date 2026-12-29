@@ -377,6 +377,11 @@ export function settingsSystem(ctx, state = samples(ctx)) {
         return saved({ keys: state.keys });
       case 'smime.list':
         return state.certs;
+      case 'smime.set_prefs':
+        state.certs.prefs = { hideSubject: p.hideSubject, checkWithdrawn: p.checkWithdrawn };
+        return saved(state.certs);
+      case 'smime.withdrawn':
+        return { state: 'off' };
       case 'smime.check':
         return { canSign: !!state.certs.identities.length, canEncrypt: !!state.certs.identities.length, missing: p.to || [] };
       case 'smime.import_identity':

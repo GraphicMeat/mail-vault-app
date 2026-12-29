@@ -19,6 +19,7 @@ import {accountsInScope} from '../services/accountGroups';
 import {useMobileStore as phone,MAX_APPLY} from '../mobile/store';
 import {daemonCall as rpc,listen,takeNotificationTap} from '../mobile/transport';
 import {body,connection,deskAccount,header,notSent,phoneAccount,refusal,sentHeaders} from './transport';
+import {openedSubject} from '../utils/insights/messageIdentity';
 import {createManualRefreshThrottle} from '../utils/manualRefreshThrottle';
 import {bindWorkflowPorts} from '../stores/workflowPorts';
 import {useScheduledStore} from '../stores/scheduledStore';
@@ -480,6 +481,8 @@ async function selectEmail(key,source,mailbox,location,clicked){
     if(token!==selection)return false;
     const open=live();
     set({selectedEmail:{...open,...message},loadingEmail:false});
+    const subject=openedSubject(message);
+    if(subject&&subject!==row.subject)patchEverywhere([emailScopeKey(row,current())],r=>({...r,subject}));
     // Its embedded pictures (`cid:`) come after the text: one not on the phone yet is a download.
     void hydrateInlineImages(message,row._accountId,row._mailbox).then(full=>{
       if(full!==message&&token===selection)set({selectedEmail:{...current().selectedEmail,attachments:full.attachments}});

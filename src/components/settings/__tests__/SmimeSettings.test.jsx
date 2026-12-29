@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const api = Object.fromEntries(['smimeList', 'smimeImportIdentity', 'smimeRemoveIdentity', 'smimeImportContact', 'smimeRemoveContact', 'smimeDistrustIssuer'].map(n => [n, vi.fn()]));
+const api = Object.fromEntries(['smimeList', 'smimeImportIdentity', 'smimeRemoveIdentity', 'smimeImportContact', 'smimeRemoveContact', 'smimeDistrustIssuer', 'smimeSetPrefs'].map(n => [n, vi.fn()]));
 vi.mock('../../../services/smime', () => api);
 const { SmimeSettings } = await import('../SmimeSettings');
 
@@ -57,5 +57,16 @@ describe('SmimeSettings', () => {
     await waitFor(() => expect(api.smimeRemoveContact).toHaveBeenCalledWith('C'));
     pick('smime-contact-input', 'ann.cer');
     await waitFor(() => expect(api.smimeImportContact).toHaveBeenCalledWith('Af8='));
+  });
+
+  it('turns the two options on one at a time, and shows what the daemon kept', async () => {
+    api.smimeList.mockResolvedValue({ ...none, prefs: { hideSubject: false, checkWithdrawn: true } });
+    api.smimeSetPrefs.mockImplementation(async prefs => ({ ...none, prefs }));
+    render(<SmimeSettings />);
+    const toggle = name => screen.getByRole('switch', { name });
+    await waitFor(() => expect(toggle('Check for withdrawn certificates').getAttribute('aria-checked')).toBe('true'));
+    fireEvent.click(toggle('Hide the subject of encrypted mail'));
+    await waitFor(() => expect(toggle('Hide the subject of encrypted mail').getAttribute('aria-checked')).toBe('true'));
+    expect(api.smimeSetPrefs).toHaveBeenCalledWith({ hideSubject: true, checkWithdrawn: true });
   });
 });

@@ -245,12 +245,11 @@ pub fn decrypt(raw: &[u8], keys: &[StoredKey]) -> Result<Vec<u8>, String> {
             (part, entity.into_bytes(), fp)
         }
     };
-    let mut replacement = Vec::new();
     // The whole message is the encrypted part: its non-Content headers stay.
-    if std::ptr::eq(part.raw_bytes, parsed.raw_bytes) {
-        replacement.extend(headers_without_content(raw));
-    }
-    replacement.extend_from_slice(&entity);
+    let mut replacement = match std::ptr::eq(part.raw_bytes, parsed.raw_bytes) {
+        true => crate::smime::opened(raw, &entity),
+        false => entity,
+    };
     if !replacement.ends_with(b"\n") {
         replacement.extend_from_slice(b"\r\n");
     }

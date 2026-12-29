@@ -26,8 +26,13 @@ pub(super) fn kim() -> StoredIdentity {
     import_p12(fixture!("kim-ec384.p12"), "secret").unwrap().remove(0)
 }
 
+/// One identity on each curve RSA's and NIST's two common ones leave out.
+fn on_other_curves() -> [StoredIdentity; 4] {
+    [&fixture!("big-ec521.p12")[..], fixture!("bp256.p12"), fixture!("bp384.p12"), fixture!("bp512.p12")].map(|f| import_p12(f, "secret").unwrap().remove(0))
+}
+
 /// `verify` with the test root as the only known issuer.
-fn verify_as_known(raw: &[u8], now: i64) -> Option<Signature> {
+pub(super) fn verify_as_known(raw: &[u8], now: i64) -> Option<Signature> {
     let (content, blob) = match kind(raw)? {
         Kind::SignedOpaque => (None, blob(raw)?),
         _ => detached(raw).map(|(c, b)| (Some(c), b))?,
@@ -65,7 +70,6 @@ fn a_refused_file_says_why_with_fixed_text() {
     let why = |file: &[u8], password: &str| import_p12(file, password).err().unwrap();
     assert_eq!(why(fixture!("bob.p12"), "wrong"), E_PASSWORD);
     assert_eq!(why(fixture!("bob-old.p12"), "wrong"), E_PASSWORD);
-    assert_eq!(why(fixture!("big-ec521.p12"), "secret"), E_KEY_TYPE);
     assert_eq!(why(b"hello", ""), E_NOT_A_CERT);
     assert_eq!(why(fixture!("root.der"), ""), E_NOT_A_CERT);
 }
@@ -169,21 +173,29 @@ fn what_is_missing_from_a_signature_is_named() {
     let twice = [b"From: eve@x.test\r\n", &fixture!("signed.eml")[..]].concat();
     assert_eq!(state(&verify_as_known(&twice, NOW).unwrap()), ("unverified", Some("address")), "two From headers");
     // Signed before the certificate was valid.
-    assert_eq!(state(&verify_as_known(&seal(&built(), Some(&ann()), &[], 1_000_000_000).unwrap(), NOW).unwrap()), ("unverified", Some("expired")));
+    assert_eq!(state(&verify_as_known(&seal(&built(), Some(&ann()), &[], false, 1_000_000_000).unwrap(), NOW).unwrap()), ("unverified", Some("expired")));
 }
 
 #[test]
 fn an_elliptic_curve_signature_is_checked() {
-    for (raw, name) in [(&fixture!("signed-ec.eml")[..], "Eve Example"), (fixture!("signed-ec384.eml"), "Kim Example")] {
+    for (raw, name) in [(&fixture!("signed-ec.eml")[..], "Eve Example"), (fixture!("signed-ec384.eml"), "Kim Example"),
+        (fixture!("signed-ec521.eml"), "Big Example"), (fixture!("signed-bp256.eml"), "brainpoolP256r1 Example"), (fixture!("signed-bp512.eml"), "brainpoolP512r1 Example"),
+        // Its issuer signs with ECDSA on Brainpool P-384 too.
+        (fixture!("signed-under-curve.eml"), "Under Example")] {
         let s = verify_as_known(raw, NOW).unwrap();
         assert!(matches!(state(&s), ("valid", None) | ("unverified", Some("address"))), "{name}: {s:?}");
         assert_eq!(s.name, name);
+        let text = String::from_utf8(raw.to_vec()).unwrap();
+        assert_eq!(state(&verify_as_known(text.replace("4242", "4243").as_bytes(), NOW).unwrap()), ("invalid", Some("changed")), "{name}");
+        // Another signature than the one made, over unchanged words.
+        let forged = with_other_signature(raw);
+        assert_eq!(state(&verify_as_known(&forged, NOW).unwrap()), ("invalid", Some("changed")), "{name}");
     }
 }
 
 #[test]
 fn an_elliptic_curve_certificate_is_imported_and_can_encrypt() {
-    for id in [eve(), kim()] {
+    for id in [eve(), kim()].into_iter().chain(on_other_curves()) {
         assert_eq!(id.certs.len(), 3);
         let info = id.info().unwrap();
         assert!(info.can_sign && info.can_encrypt, "key agreement is how these encrypt: {info:?}");
@@ -192,9 +204,13 @@ fn an_elliptic_curve_certificate_is_imported_and_can_encrypt() {
 
 #[test]
 fn mail_encrypted_to_an_elliptic_curve_certificate_decrypts() {
-    let ids = [ann(), eve(), kim()];
+    let ids: Vec<_> = [ann(), eve(), kim()].into_iter().chain(on_other_curves()).collect();
     for (name, raw) in [
-        ("sha1 kdf", &fixture!("enc-ec.eml")[..]),
+        ("p-521", &fixture!("enc-ec521.eml")[..]),
+        ("brainpool 256", fixture!("enc-bp256.eml")),
+        ("brainpool 384", fixture!("enc-bp384.eml")),
+        ("brainpool 512", fixture!("enc-bp512.eml")),
+        ("sha1 kdf", fixture!("enc-ec.eml")),
         ("sha256 kdf, by key identifier", fixture!("enc-ec-sha256.eml")),
         ("p-384", fixture!("enc-ec384.eml")),
     ] {
@@ -239,10 +255,11 @@ fn plain_mail_and_a_forwarded_signature_are_not_smime() {
 
 #[test]
 fn rsa_and_elliptic_curve_recipients_read_the_same_message() {
-    let to = [bob().cert().unwrap(), eve().cert().unwrap(), kim().cert().unwrap()];
-    for signer in [eve(), kim()] {
-        let out = seal(&built(), Some(&signer), &to, NOW).unwrap();
-        for id in [bob(), eve(), kim()] {
+    let all = || [bob(), eve(), kim()].into_iter().chain(on_other_curves());
+    let to: Vec<_> = all().map(|i| i.cert().unwrap()).collect();
+    for signer in all().skip(1) {
+        let out = seal(&built(), Some(&signer), &to, false, NOW).unwrap();
+        for id in all() {
             let open = decrypt(&out, &[id]).unwrap();
             assert_eq!(text_of(&open).trim(), "Meet at noon.");
             let signature = verify_as_known(&open, NOW).unwrap();
@@ -250,6 +267,21 @@ fn rsa_and_elliptic_curve_recipients_read_the_same_message() {
             assert_eq!(signature.signed_at, Some(NOW));
         }
     }
+}
+
+/// `raw` with the last byte of its signature changed.
+fn with_other_signature(raw: &[u8]) -> Vec<u8> {
+    let der = detached(raw).unwrap().1;
+    let signature = signed_content(&der).unwrap().signers[0].children().unwrap().iter().rfind(|n| n.tag == OCTETS).unwrap().body.to_vec();
+    let at = der.windows(signature.len()).position(|w| w == signature).unwrap() + signature.len() - 1;
+    let mut other = der.clone();
+    other[at] ^= 1;
+    let text = String::from_utf8(raw.to_vec()).unwrap();
+    let head = text.find("application/pkcs7-signature\"; micalg").map_or(0, |i| i + 30);
+    let start = head + text[head..].find("filename=\"smime.p7s\"").unwrap();
+    let start = start + text[start..].find("\r\n\r\n").unwrap() + 4;
+    let end = start + text[start..].find("\r\n--").unwrap();
+    format!("{}{}{}", &text[..start], base64_lines(&other), &text[end..]).into_bytes()
 }
 
 /// What `smtp::build_mime` hands over.
@@ -261,7 +293,7 @@ pub(super) fn built() -> Vec<u8> {
 fn a_sealed_message_opens_and_verifies_for_each_recipient() {
     let to = [bob().cert().unwrap(), ann().cert().unwrap()];
     for (sign, encrypt) in [(true, false), (false, true), (true, true)] {
-        let out = seal(&built(), sign.then(ann).as_ref(), if encrypt { &to } else { &[] }, NOW).unwrap();
+        let out = seal(&built(), sign.then(ann).as_ref(), if encrypt { &to } else { &[] }, false, NOW).unwrap();
         let text = String::from_utf8(out.clone()).unwrap();
         assert!(text.starts_with("From: Ann <ann@x.test>\r\nTo: bob@x.test\r\nSubject: Plan\r\nMessage-ID: <p@x.test>\r\nMIME-Version: 1.0\r\nContent-Type: "), "{text}");
         assert_eq!(text.contains("Meet at noon"), !encrypt);
@@ -272,6 +304,38 @@ fn a_sealed_message_opens_and_verifies_for_each_recipient() {
             assert_eq!(verify_as_known(&open, NOW).map(|s| (s.state, s.signed_at)), sign.then_some(("valid", Some(NOW))));
         }
     }
+}
+
+#[test]
+fn a_hidden_subject_is_read_only_by_who_can_open_the_mail() {
+    let to = [bob().cert().unwrap(), ann().cert().unwrap()];
+    let raw = String::from_utf8(built()).unwrap().replace("Subject: Plan", "Subject: =?utf-8?q?Pl=C3=A4ne?=\r\n for =?utf-8?q?M=C3=A4rz?=");
+    for signer in [None, Some(ann())] {
+        let out = seal(raw.as_bytes(), signer.as_ref(), &to, true, NOW).unwrap();
+        let text = String::from_utf8(out.clone()).unwrap();
+        assert!(text.contains("\r\nSubject: [...]\r\n") && !text.contains("=?utf-8"), "{text}");
+        let open = decrypt(&out, &[bob()]).unwrap();
+        assert_eq!(subject_inside(&out, &open).as_deref(), Some("Pläne for März"));
+        let mail = crate::vault_eml::parse_eml_bytes(&open, 1, vec![]).unwrap();
+        assert_eq!((mail.subject.as_str(), text_of(&open).trim()), ("Pläne for März", "Meet at noon."));
+        assert_eq!(verify_as_known(&open, NOW).map(|s| s.state), signer.map(|_| "valid"));
+    }
+    let plain = seal(raw.as_bytes(), Some(&ann()), &[], true, NOW).unwrap();
+    assert!(String::from_utf8(plain).unwrap().contains("=?utf-8"), "a mail that is only signed hides nothing");
+    let shown = seal(raw.as_bytes(), None, &to, false, NOW).unwrap();
+    assert_eq!(subject_inside(&shown, &decrypt(&shown, &[bob()]).unwrap()), None, "the same inside and outside");
+}
+
+/// What is inside may add who a mail is for and its subject, never change who it is from.
+#[test]
+fn only_marked_headers_inside_count_and_never_from() {
+    let outside = b"From: Ann <ann@x.test>\r\nSubject: ...\r\n\r\nx";
+    let inside = |mark: &str| format!("Subject: Real\r\nTo: bob@x.test\r\nFrom: eve@x.test\r\nContent-Type: text/plain; {mark}\r\n\r\nhi\r\n");
+    let head = |mark: &str| String::from_utf8(opened(outside, inside(mark).as_bytes())).unwrap();
+    for mark in ["hp=\"cipher\"", "protected-headers=\"v1\""] {
+        assert_eq!(head(mark), format!("From: Ann <ann@x.test>\r\nSubject: Real\r\nTo: bob@x.test\r\nContent-Type: text/plain; {mark}\r\n\r\nhi\r\n"));
+    }
+    assert_eq!(head("charset=utf-8"), "From: Ann <ann@x.test>\r\nSubject: ...\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nhi\r\n");
 }
 
 #[test]

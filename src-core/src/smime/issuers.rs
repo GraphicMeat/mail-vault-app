@@ -96,7 +96,7 @@ mod tests {
     #[test]
     fn a_trusted_issuer_makes_its_domains_mail_valid_until_it_is_removed() {
         let tmp = tempfile::tempdir().unwrap();
-        let raw = seal(&built(), Some(&ann()), &[], NOW).unwrap();
+        let raw = seal(&built(), Some(&ann()), &[], false, NOW).unwrap();
         let check = |raw: &[u8]| verify(raw, NOW, || load(tmp.path()).unwrap()).unwrap();
 
         let before = check(&raw);
@@ -125,7 +125,7 @@ mod tests {
     /// Mail whose certificate does not name the From address is not made right by any issuer.
     #[test]
     fn no_offer_when_the_address_is_wrong_or_the_mail_was_changed() {
-        let raw = String::from_utf8(seal(&built(), Some(&ann()), &[], NOW).unwrap()).unwrap();
+        let raw = String::from_utf8(seal(&built(), Some(&ann()), &[], false, NOW).unwrap()).unwrap();
         let other = raw.replacen("Ann <ann@x.test>", "Zed <zed@x.test>", 1);
         assert!(verify(other.as_bytes(), NOW, Vec::new).unwrap().trust.is_none());
         assert!(verify(raw.replace("noon", "nine").as_bytes(), NOW, Vec::new).unwrap().trust.is_none());
@@ -144,7 +144,7 @@ mod tests {
     fn a_certificate_without_its_issuer_is_trusted_by_itself() {
         let mut alone = ann();
         alone.certs.truncate(1);
-        let raw = seal(&built(), Some(&alone), &[], NOW).unwrap();
+        let raw = seal(&built(), Some(&alone), &[], false, NOW).unwrap();
         let offer = verify(&raw, NOW, Vec::new).unwrap().trust.unwrap();
         assert_eq!(offer.name, "Ann Example");
         let kept = || vec![Trusted { cert: offer.issuer.clone(), domain: "x.test".into() }];

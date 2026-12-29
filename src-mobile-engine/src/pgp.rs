@@ -273,7 +273,7 @@ pub(crate) fn open_body(shared: &Shared, backend: &mut dyn Backend, folder: &Fol
         return locked("no imported key opens it");
     };
     let shown = match pgp_mime {
-        true => crate::smime::show(raw, plain, folder, uid),
+        true => crate::smime::show(raw, &message, plain, folder, uid),
         // Inline: only the text was encrypted, the attachments are the server's own.
         false => mailvault_core::vault_eml::parse_eml_bytes_light(&plain, uid, Vec::new()).map(|p| (raw.html, raw.text) = (p.html, p.text)).is_ok(),
     };

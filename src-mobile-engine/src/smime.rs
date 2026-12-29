@@ -20,7 +20,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use mailvault_core::clock::now_secs;
 use mailvault_core::imap::PartInfo;
-use mailvault_core::smime::{self as core_smime, contacts, issuers, StoredIdentity};
+use mailvault_core::smime::{self as core_smime, contacts, issuers, prefs, withdrawn, StoredIdentity};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -63,16 +63,15 @@ fn dir(shared: &Shared) -> Result<&Path, String> {
 
 /// What a message is protected with when it is built.
 pub(crate) fn keys(shared: &Shared) -> Result<contacts::Keys, String> {
-    Ok(contacts::Keys { ids: read_ids(shared)?, contacts: contacts::load(dir(shared)?)? })
+    contacts::Keys::load(read_ids(shared)?, dir(shared)?)
 }
 
 fn listing(shared: &Shared) -> Result<Value, RpcError> {
-    let k = keys(shared).map_err(internal)?;
-    let issuers = issuers::load(dir(shared).map_err(internal)?).map_err(internal)?;
-    Ok(contacts::listing(&k.ids, &k.contacts, &issuers))
+    contacts::listing(&read_ids(shared).map_err(internal)?, dir(shared).map_err(internal)?).map_err(internal)
 }
 
-/// `mobile.smime.list {}` -> `{identities, contacts, issuers}`, the first two `[{fingerprint, name,
+/// `mobile.smime.list {}` -> `{identities, contacts, issuers, prefs}`, `prefs` `{hideSubject,
+/// checkWithdrawn}`, the first two `[{fingerprint, name,
 /// emails, issuer, notBefore, notAfter, canSign, canEncrypt}]`, the last `[{fingerprint, name,
 /// domain, notAfter}]`. Never a key.
 pub(crate) fn list(engine: &Engine, _params: Value) -> Result<Value, RpcError> {
@@ -182,6 +181,35 @@ pub(crate) fn distrust_issuer(engine: &Engine, params: Value) -> Result<Value, R
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PrefsParams {
+    hide_subject: bool,
+    check_withdrawn: bool,
+}
+
+/// `mobile.smime.setPrefs {hideSubject, checkWithdrawn}` -> [`list`]'s reply.
+pub(crate) fn set_prefs(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: PrefsParams = parse(params)?;
+    let to = prefs::Prefs { hide_subject: p.hide_subject, check_withdrawn: p.check_withdrawn };
+    prefs::save(dir(engine.shared()).map_err(internal)?, to).map_err(internal)?;
+    listing(engine.shared())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WithdrawnParams {
+    /// DER, base64, as a signature's `chain` gives it.
+    chain: Vec<String>,
+}
+
+/// `mobile.smime.withdrawn {chain}` -> `{state: "off" | "good" | "withdrawn" | "unknown", at?}`.
+pub(crate) fn is_withdrawn(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: WithdrawnParams = parse(params)?;
+    let dir = dir(engine.shared()).map_err(internal)?;
+    Ok(json!(withdrawn::check(dir, &p.chain, now_secs(), |url| crate::net::block_on(withdrawn::download(url)))))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CheckParams {
     from: String,
     to: Vec<String>,
@@ -256,7 +284,7 @@ pub(crate) fn open_body(shared: &Shared, backend: &mut dyn Backend, folder: &Fol
     }
     let encrypted = core_smime::is_encrypted(&message);
     let (inner, retry) = match encrypted {
-        false => (message, false),
+        false => (message.clone(), false),
         true => match read_ids(shared) {
             Err(_) => return Opened { badge: Some(json!({ "encrypted": LOCKED, "signature": null })), retry: true },
             Ok(ids) => match core_smime::decrypt(&message, &ids) {
@@ -278,7 +306,7 @@ pub(crate) fn open_body(shared: &Shared, backend: &mut dyn Backend, folder: &Fol
     }
     let opaque = core_smime::kind(&inner) == Some(core_smime::Kind::SignedOpaque);
     if encrypted || opaque {
-        show(raw, core_smime::unwrap_signed(inner), folder, uid);
+        show(raw, &message, core_smime::unwrap_signed(inner), folder, uid);
     }
     Opened { badge: Some(json!({ "encrypted": encrypted.then_some(DECRYPTED), "signature": signature })), retry }
 }
@@ -290,11 +318,12 @@ fn inside(plain: Vec<u8>) -> Result<Kept, Fail> {
     Ok(kept)
 }
 
-/// Puts an opened message's text and parts in `raw`'s place. `false`: it does not parse.
-pub(crate) fn show(raw: &mut RawBody, plain: Vec<u8>, folder: &FolderRow, uid: u32) -> bool {
+/// Puts an opened message's text and parts in `raw`'s place; `message` is what it was opened from. `false`: it does not parse.
+pub(crate) fn show(raw: &mut RawBody, message: &[u8], plain: Vec<u8>, folder: &FolderRow, uid: u32) -> bool {
+    let subject = core_smime::subject_inside(message, &plain);
     match inside(plain).and_then(|mut k| k.body(folder, uid)) {
         Ok(Some(opened)) => {
-            *raw = opened;
+            *raw = RawBody { subject, ..opened };
             true
         }
         _ => false,
@@ -360,7 +389,7 @@ mod tests {
 
         e.rpc("mobile.smime.removeContact", json!({ "fingerprint": listed["contacts"][0]["fingerprint"] })).unwrap();
         let left = e.rpc("mobile.smime.removeIdentity", json!({ "fingerprint": listed["identities"][0]["fingerprint"] })).unwrap();
-        assert_eq!(left, json!({ "identities": [], "contacts": [], "issuers": [] }));
+        assert_eq!(left, json!({ "identities": [], "contacts": [], "issuers": [], "prefs": { "hideSubject": false, "checkWithdrawn": false } }));
         assert!(secrets.get(ENTRY).unwrap().is_none());
     }
 
@@ -401,6 +430,33 @@ mod tests {
         assert_eq!(state(&e), json!("unverified"));
     }
 
+    #[test]
+    fn a_hidden_subject_shows_once_the_mail_is_open() {
+        let plain = "From: bob@x.test\r\nTo: bob@x.test\r\nSubject: Salary\r\nMessage-ID: <h@x.test>\r\nContent-Type: text/plain\r\n\r\n4242\r\n";
+        let ids = core_smime::import_p12(fixture!("bob.p12"), "secret").unwrap();
+        let on = contacts::Protect { sign: false, encrypt: true };
+        let keys = contacts::Keys { ids, hide_subject: true, ..Default::default() };
+        let sealed = contacts::protect(plain.as_bytes(), on, &keys, "bob@x.test", &["bob@x.test".into()], &[], now_secs()).unwrap();
+        let (_server, _tmp, e, _, account) = engine_with(vec![mail(1, &sealed)]);
+        let listed = || e.rpc("mobile.messages.page", json!({ "accountId": account, "folder": "INBOX", "limit": 10 })).unwrap()["rows"][0]["subject"].clone();
+        assert_eq!(listed(), json!("[...]"));
+        assert_eq!(body(&e, &account, 1)["subject"], Value::Null, "still locked");
+        bob(&e);
+        assert_eq!(body(&e, &account, 1)["subject"], json!("Salary"));
+        assert_eq!(body(&e, &account, 1)["subject"], json!("Salary"), "kept with the body");
+        assert_eq!(listed(), json!("Salary"));
+    }
+
+    #[test]
+    fn withdrawn_certificates_are_asked_for_only_when_turned_on() {
+        let (_server, _tmp, e, _, _) = engine_with(vec![]);
+        let ask = || e.rpc("mobile.smime.withdrawn", json!({ "chain": [] })).unwrap();
+        assert_eq!(ask(), json!({ "state": "off" }));
+        let listed = e.rpc("mobile.smime.setPrefs", json!({ "hideSubject": false, "checkWithdrawn": true })).unwrap();
+        assert_eq!(listed["prefs"], json!({ "hideSubject": false, "checkWithdrawn": true }));
+        assert_eq!(ask(), json!({ "state": "unknown" }));
+    }
+
     /// An attachment inside an encrypted message has no section on the server.
     #[test]
     fn an_attachment_inside_an_encrypted_message_downloads() {
@@ -410,7 +466,7 @@ mod tests {
             Content-Transfer-Encoding: base64\r\n\r\naGVsbG8=\r\n--m--\r\n";
         let ids = core_smime::import_p12(fixture!("bob.p12"), "secret").unwrap();
         let on = contacts::Protect { sign: false, encrypt: true };
-        let sealed = contacts::protect(plain.as_bytes(), on, &ids, &[], "bob@x.test", &["bob@x.test".into()], &[], now_secs()).unwrap();
+        let sealed = contacts::protect(plain.as_bytes(), on, &contacts::Keys { ids, ..Default::default() }, "bob@x.test", &["bob@x.test".into()], &[], now_secs()).unwrap();
         let (_server, _tmp, e, _, account) = engine_with(vec![mail(1, &sealed)]);
         bob(&e);
         let v = body(&e, &account, 1);

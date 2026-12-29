@@ -623,6 +623,8 @@ export const PHONE={
   'smime.remove_contact':{to:'mobile.smime.removeContact'},
   'smime.trust_issuer':{to:'mobile.smime.trustIssuer'},
   'smime.distrust_issuer':{to:'mobile.smime.distrustIssuer'},
+  'smime.set_prefs':{to:'mobile.smime.setPrefs'},
+  'smime.withdrawn':same,
   // Thin engine handlers answering the daemon's shapes.
   'fonts.list':same,
   'fonts.read':same,

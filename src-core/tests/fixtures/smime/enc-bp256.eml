@@ -1,0 +1,18 @@
+From: Ann <ann@x.test>
+To: bob@x.test
+Subject: enc-bp256
+Message-ID: <enc-bp256@x.test>
+MIME-Version: 1.0
+Content-Disposition: attachment; filename="smime.p7m"
+Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name="smime.p7m"
+Content-Transfer-Encoding: base64
+
+MIIBbwYJKoZIhvcNAQcDoIIBYDCCAVwCAQIxgdihgdUCAQOgUaFPMAkGByqGSM49
+AgEDQgAELBvNZP8N5nIj2baaT1hV/7FT/pNwP/IGnMHlWHWGnIOcu08UgvdWGiyO
+hHLp3NcJLF9Qkmxo+K25t/sNN6jbPjAVBgYrgQQBCwEwCwYJYIZIAWUDBAEtMGYw
+ZDA4MCAxHjAcBgNVBAMMFVRFU1QgT05MWSBNYWlsIElzc3VlcgIUCCWWzHcO9GYP
+UdbsQgdiMB1A3cgEKJvZk6lXI1J6MAGckxLgBRjGMYPkLoxOjlswHMQX/tQ0F+qj
+dHMmFFIwfAYJKoZIhvcNAQcBMB0GCWCGSAFlAwQBKgQQzSlPCIwXTYi+looDF18d
+x4BQRYG8lBWIFx1F1DNjp9l9B7I28+rj4h6RpdRC2M+i4ziv/UNAHviMuhE/h5Tw
+fygBk6XtjOa60F+RLCLcCECKYUZlIDo8EhdjLynw20CEw08=
+

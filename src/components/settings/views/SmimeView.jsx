@@ -2,12 +2,14 @@
 // sign) and other people's (encrypt to them), listed, added from a file and removed.
 //
 // `identities`, `contacts`: `[{fingerprint, name, emails, issuer, notAfter}]`; `issuers`: the ones
-// the user trusts for a mail domain, `[{fingerprint, name, domain}]`; `pickedName`: the
+// the user trusts for a mail domain, `[{fingerprint, name, domain}]`; `prefs`: `{hideSubject,
+// checkWithdrawn}`; `pickedName`: the
 // chosen .p12, waiting for `password` and `onImport()`; `fileInputs`: the hidden pickers.
 import React from 'react';
 import { BadgeCheck, Trash2 } from 'lucide-react';
 import { SettingRow } from '../../ui/SettingRow';
 import { Button } from '../../ui/Button';
+import { ToggleSwitch } from '../../ui/ToggleSwitch';
 import { useT, useViewEnv } from './viewContext';
 
 function CertList({ certs, testId, empty, busy, onRemove }) {
@@ -40,7 +42,7 @@ function CertList({ certs, testId, empty, busy, onRemove }) {
   );
 }
 
-export function SmimeView({ identities, contacts, issuers = [], pickedName, password, onPassword, busy, error, onChoose, onImport, onRemove, onAddContact, onRemoveContact, onDistrust, fileInputs = null }) {
+export function SmimeView({ identities, contacts, issuers = [], prefs = {}, onPrefs, pickedName, password, onPassword, busy, error, onChoose, onImport, onRemove, onAddContact, onRemoveContact, onDistrust, fileInputs = null }) {
   const t = useT();
   return (
     <section className="settings-section space-y-5" data-testid="smime-settings">
@@ -92,8 +94,17 @@ export function SmimeView({ identities, contacts, issuers = [], pickedName, pass
           </ul>
         </div>
       )}
+      {['hideSubject', 'checkWithdrawn'].map(key => (
+        <div key={key} className="flex items-center justify-between gap-4">
+          <div>
+            <div className="text-sm font-medium text-mail-text">{t(`smime.${key}`)}</div>
+            <div className="text-xs text-mail-text-muted mt-0.5">{t(`smime.${key}Hint`)}</div>
+          </div>
+          <ToggleSwitch label={t(`smime.${key}`)} active={!!prefs[key]} disabled={busy} testId={`smime-${key}`}
+            onClick={() => onPrefs({ hideSubject: !!prefs.hideSubject, checkWithdrawn: !!prefs.checkWithdrawn, [key]: !prefs[key] })} />
+        </div>
+      ))}
       {error && <p className="text-xs text-mail-danger" role="alert">{error}</p>}
-      <p className="text-xs text-mail-text-muted">{t('smime.limits')}</p>
     </section>
   );
 }

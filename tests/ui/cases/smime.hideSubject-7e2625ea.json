@@ -1,0 +1,32 @@
+{
+  "title": "Hide the subject of encrypted mail in Settings",
+  "covers": {
+    "setting/smime.hideSubject": "settings=encryption"
+  },
+  "desktop": {
+    "route": "settings=encryption&label=smime.hideSubject",
+    "steps": [
+      {
+        "selector": "[data-testid=smime-hideSubject]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=smime-hideSubject][data-selected]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=encryption&label=smime.hideSubject",
+    "steps": [
+      {
+        "selector": "[data-testid=smime-hideSubject]",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=smime-hideSubject][data-selected]",
+      "state": "visible"
+    }
+  }
+}

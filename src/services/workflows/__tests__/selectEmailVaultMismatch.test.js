@@ -224,4 +224,14 @@ describe('selectEmail — vault copy that belongs to another message', () => {
     expect(viewer()._bodyError).toBeTruthy();
     expect(useMailStore.getState().selectedEmailSource).toBe('header-only');
   });
+
+  it('puts the subject an opened encrypted message tells on its row', async () => {
+    mockFetchEmailLight.mockResolvedValue({ ...SERVER_BODY, subject: 'Salary', smime: { encrypted: 'decrypted' } });
+    primeStore([{ ...SERVER_HEADER, subject: '[...]' }]);
+
+    await useMailStore.getState().selectEmail(1, 'server');
+
+    expect(viewer().subject).toBe('Salary');
+    expect(useMailStore.getState().emails[0].subject).toBe('Salary');
+  });
 });

@@ -33,6 +33,7 @@ const PURPOSE_KEYS = {
   'connectivity check': 'netActivity.purposes.connectivityCheck',
   'account setup': 'netActivity.purposes.accountSetup',
   'alias lookup': 'netActivity.purposes.aliasLookup',
+  'certificate check': 'netActivity.purposes.certificateCheck',
   fonts: 'netActivity.purposes.fonts',
   'email images': 'netActivity.purposes.emailImages',
   'account picture': 'netActivity.purposes.accountPicture',

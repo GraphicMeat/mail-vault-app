@@ -1,0 +1,20 @@
+From: Ann <ann@x.test>
+To: bob@x.test
+Subject: enc-bp512
+Message-ID: <enc-bp512@x.test>
+MIME-Version: 1.0
+Content-Disposition: attachment; filename="smime.p7m"
+Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name="smime.p7m"
+Content-Transfer-Encoding: base64
+
+MIIBtAYJKoZIhvcNAQcDoIIBpTCCAaECAQIxggEcoYIBGAIBA6CBk6GBkDAJBgcq
+hkjOPQIBA4GCAARIsyPa+slWXTIDCbSWYajaPc1P2Ft9qI3tsxvT54qaO65F3/AD
+E6Oe9Rm4blFuKb2PbsD5Wf1RzaEh8WsnTAS1YfSrxnMBFZwdpiy1lthbXiw56DXE
+EU5Af76lrDpk2bch41KaN5Ta7ouGh9kOiZpsbs7qVSfkXwQtP0cRPDTUcTAVBgYr
+gQQBCwEwCwYJYIZIAWUDBAEtMGYwZDA4MCAxHjAcBgNVBAMMFVRFU1QgT05MWSBN
+YWlsIElzc3VlcgIUCCWWzHcO9GYPUdbsQgdiMB1A3coEKJTv7mjNYU74r7cjZBVD
+pLomU8S2o7GJgC4ggIujsUCl8GcN3Q2zHbswfAYJKoZIhvcNAQcBMB0GCWCGSAFl
+AwQBKgQQY2uzkjO7dnSubjw1954V2IBQ4Pv058qnnYQtFpZXMHZ3bqG53MEEPJFG
+anHoegjc7NcT5i4fFzbN2oaeImQYy2L7TKUTRViqyZ8tg6nPelmxXdvAhK2J3aEi
+3vbYbzGs5Bg=
+

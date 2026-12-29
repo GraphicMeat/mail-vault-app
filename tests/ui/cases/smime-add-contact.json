@@ -1,8 +1,8 @@
 {
   "title": "Stop trusting an S/MIME issuer and add another person's certificate in Settings",
   "covers": {
-    "src/components/settings/SmimeSettings.jsx": "3-fd858ef3e34e0a9a4d9c",
-    "src/components/settings/views/SmimeView.jsx": "9-1060869b91e4771a68c7"
+    "src/components/settings/SmimeSettings.jsx": "3-7a7bb3e8f1a9457fd687",
+    "src/components/settings/views/SmimeView.jsx": "10-ec78c43a880af1c9a595"
   },
   "desktop": {
     "route": "settings=encryption",

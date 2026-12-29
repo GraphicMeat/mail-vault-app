@@ -974,7 +974,7 @@ impl Backend for Kept {
             Some(mailvault_core::imap::parts::decode_text(bytes, p?.charset.as_deref()))
         };
         let (html, text) = (read(html), read(text));
-        Ok(Some(RawBody { parts: infos, html, text, attachments_unknown: false, truncated: false }))
+        Ok(Some(RawBody { parts: infos, html, text, attachments_unknown: false, truncated: false, subject: None }))
     }
     fn part_range(&mut self, _: &FolderRow, _: u32, section: &str, offset: u64, len: u32) -> Result<Option<Vec<u8>>, Fail> {
         let part = self.0.iter().flatten().find(|(p, _)| p.section == section);

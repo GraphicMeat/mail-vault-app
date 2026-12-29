@@ -430,11 +430,16 @@ async fn an_encrypted_mail_for_graph_goes_to_each_bcc_person_by_itself() {
     email.smime_keys = Some(contacts::Keys {
         ids: vec![file(include_bytes!("fixtures/smime/ann.p12"), "")],
         contacts: vec![bob.cert().unwrap(), kim.cert().unwrap()],
+        ..Default::default()
     });
     let built = smtp::build_mime(&cfg, &email).expect("built");
     smtp::send_built(&cfg, &email, built).await.expect("sent");
 
-    let sent: Vec<String> = sends_marked("graph-smime-bcc").iter().map(|r| r.mime()).collect();
+    // The copy goes as a draft that Exchange is told to file nowhere; only the mail itself is in Sent.
+    assert_eq!(trail("graph-smime-bcc"), ["POST /me/messages", "PATCH /me/messages/{id}", "POST /me/messages/{id}/send", "POST /me/sendMail"]);
+    let patch: serde_json::Value = serde_json::from_str(&requests_marked("graph-smime-bcc", "PATCH")[0].body).unwrap();
+    assert_eq!(patch["singleValueExtendedProperties"], serde_json::json!([{"id": "Boolean 0x0E01", "value": "true"}]));
+    let sent: Vec<String> = stub().delivered.lock().unwrap().iter().map(|(mime, _)| mime.clone()).filter(|m| m.contains("graph-smime-bcc")).collect();
     assert_eq!(sent.len(), 2);
     let ids: Vec<_> = sent.iter().map(|m| header_lines(m, "Message-ID")).collect();
     assert_ne!(ids[0], ids[1]);

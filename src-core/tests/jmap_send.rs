@@ -350,6 +350,72 @@ fn send_raw_sends_as_the_frozen_from_with_the_envelope_bcc() {
     assert!(header_lines(&up[0].body, "Bcc")[0].contains("carol@example.test"), "{}", up[0].body);
 }
 
+/// alice@example.test cannot be used: the S/MIME fixtures are for x.test.
+fn encrypted_with_bcc(m: &MockJmap, dir: &std::path::Path) -> (ImapConfig, OutgoingEmail) {
+    use mailvault_core::smime::{contacts, import_p12};
+    let file = |f: &[u8], password| import_p12(f, password).unwrap().remove(0);
+    let kim = file(include_bytes!("fixtures/smime/kim-ec384.p12"), "secret");
+    let bob = file(include_bytes!("fixtures/smime/bob.p12"), "secret");
+    let mut email = outgoing("jmap-smime-bcc", Some("kim@x.test, robert@x.test"));
+    email.to = "bob@x.test".into();
+    email.smime = contacts::Protect { sign: false, encrypt: true };
+    email.smime_keys = Some(contacts::Keys {
+        ids: vec![file(include_bytes!("fixtures/smime/ann.p12"), "")],
+        contacts: vec![bob.cert().unwrap(), kim.cert().unwrap()],
+        dir: Some(dir.to_path_buf()),
+        ..Default::default()
+    });
+    (jmap_config(m, Some("ann@x.test")), email)
+}
+
+/// Each Bcc person of an encrypted mail gets a copy only they can read. It names the people in To as
+/// the mail itself does, goes to them alone, and leaves nothing in Sent or Drafts.
+#[test]
+fn an_encrypted_mails_bcc_copies_leave_nothing_behind() {
+    let m = MockJmap::start(send_scenario(&["ann@x.test"], true));
+    let tmp = tempfile::tempdir().unwrap();
+    let (cfg, email) = encrypted_with_bcc(&m, tmp.path());
+    let built = smtp::build_mime(&cfg, &email).expect("built");
+
+    rt().block_on(smtp::send_built(&cfg, &email, built)).expect("sent");
+
+    let to: Vec<Value> = submission_args(&m).iter().map(|s| s["create"]["s"]["envelope"].clone()).collect();
+    let only = |to: &str| json!({"mailFrom": {"email": "ann@x.test"}, "rcptTo": [{"email": to}]});
+    assert_eq!(to, [only("kim@x.test"), only("robert@x.test"), Value::Null]);
+    let sent: Vec<String> = m.submitted().iter().map(|r| String::from_utf8_lossy(r).into_owned()).collect();
+    for mail in &sent {
+        assert!(header_lines(mail, "To")[0].contains("bob@x.test") && header_lines(mail, "Bcc").is_empty(), "{mail}");
+    }
+    let ids: std::collections::HashSet<_> = sent.iter().map(|r| header_lines(r, "Message-ID")).collect();
+    assert_eq!(ids.len(), 3);
+    assert_eq!((emails_in(&m, "mb-sent").len(), emails_in(&m, "mb-drafts").len()), (1, 0));
+}
+
+/// A send that broke after one copy went is safe to try again: it goes on with the next person.
+#[test]
+fn a_broken_encrypted_send_goes_on_where_it_stopped() {
+    let m = MockJmap::start(send_scenario(&["ann@x.test"], true));
+    let tmp = tempfile::tempdir().unwrap();
+    let (cfg, email) = encrypted_with_bcc(&m, tmp.path());
+    let send = || {
+        let built = smtp::build_mime(&cfg, &email).expect("built");
+        rt().block_on(smtp::send_built_phased(&cfg, &email, built))
+    };
+    m.mutate(|s| s.faults.push(Fault::ServerFailIf { method: "EmailSubmission/set".into(), needle: "robert@x.test".into() }));
+    let failed = send().err().expect("refused");
+    assert_eq!(failed.phase, smtp::SendPhase::NotSent, "{}", failed.message);
+    assert!(failed.message.contains("1 of 2 Bcc people already have the message"), "{}", failed.message);
+    assert_eq!(m.submitted().len(), 1);
+
+    m.mutate(|s| s.faults.clear());
+    send().expect("sent");
+    let to: Vec<Value> = submission_args(&m).iter().map(|s| s["create"]["s"]["envelope"]["rcptTo"][0]["email"].clone()).collect();
+    assert_eq!(to, [json!("kim@x.test"), json!("robert@x.test"), json!("robert@x.test"), Value::Null]);
+    assert_eq!(m.submitted().len(), 3, "kim has one copy");
+    let kept = std::fs::read_to_string(tmp.path().join(mailvault_core::smime::bcc_sent::FILE)).unwrap();
+    assert_eq!(kept, "[]", "nothing is remembered about a mail that is out");
+}
+
 // ── identities (Task 2 deferred: identities() and submit() untested) ────────
 
 /// Every identity the server lists, with its id, address and name; the
@@ -391,7 +457,7 @@ fn the_client_lists_identities_and_submits() {
         other => panic!("{other:?}"),
     };
     let sid = rt
-        .block_on(c.submit(&imported.id, "id1", None, json!({"mailboxIds/mb-drafts": null, "mailboxIds/mb-sent": true})))
+        .block_on(c.submit(&imported.id, "id1", None, json!({"mailboxIds/mb-drafts": null, "mailboxIds/mb-sent": true}), true))
         .unwrap();
     assert!(!sid.is_empty());
     assert_eq!(m.submitted(), vec![raw.to_vec()]);

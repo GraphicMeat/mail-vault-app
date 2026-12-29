@@ -232,6 +232,15 @@ async function run(device) {
     await show(/Sample 2 </);
     log(131, 'Removed only the chosen key and verified the second survived reload.', 'simulated');
   });
+  await group('encryption', [209, 210], async () => {
+    for (const [n, name] of [[209, 'Hide the subject of encrypted mail'], [210, 'Check for withdrawn certificates']]) {
+      await flip(name);
+      await open('encryption');
+      assert.equal(await sw(name).isChecked(), true);
+      log(n, 'Turned it on and reloaded; it stayed on.', 'simulated');
+      await flip(name);
+    }
+  });
   await group('encryption', [206, 207, 208], async () => {
     const mine = c.getByTestId('smime-identity-row');
     await click('Use sample certificate');

@@ -83,6 +83,8 @@ const cases = [
   ['smime.import_contact', { file: 'QQ==' }, 'mobile.smime.importContact', { file: 'QQ==' }, { identities: [], contacts: [] }, { identities: [], contacts: [] }],
   ['smime.trust_issuer', { issuer: 'QQ==', signer: 'Qg==', domain: 'x.test' }, 'mobile.smime.trustIssuer', { issuer: 'QQ==', signer: 'Qg==', domain: 'x.test' }, { issuers: [] }, { issuers: [] }],
   ['smime.distrust_issuer', { fingerprint: 'F', domain: 'x.test' }, 'mobile.smime.distrustIssuer', { fingerprint: 'F', domain: 'x.test' }, { issuers: [] }, { issuers: [] }],
+  ['smime.set_prefs', { hideSubject: true, checkWithdrawn: false }, 'mobile.smime.setPrefs', { hideSubject: true, checkWithdrawn: false }, { prefs: {} }, { prefs: {} }],
+  ['smime.withdrawn', { chain: ['QQ=='] }, 'mobile.smime.withdrawn', { chain: ['QQ=='] }, { state: 'good' }, { state: 'good' }],
   ['smime.remove_contact', { fingerprint: 'F' }, 'mobile.smime.removeContact', { fingerprint: 'F' }, { identities: [], contacts: [] }, { identities: [], contacts: [] }],
   ['deleted.discard', { ids: ['d'] }, 'mobile.deleted.discard', { ids: ['d'] }, { removed: 1 }, { discarded: 1 }],
   ['deleted.recover', { ids: ['d', 'e'], target: 'server' }, 'mobile.deleted.recover', { ids: ['d', 'e'] }, { queued: [{ id: 'd', seq: 3 }], failed: [{ id: 'e', error: 'deletedBin.recoverFailed' }] }, { recovered: [{ id: 'd' }], failed: [{ id: 'e', error: 'deletedBin.recoverFailed' }] }],

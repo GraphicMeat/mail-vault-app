@@ -10,13 +10,17 @@
 //! `.decrypted/<uid>.eml` copy, `readable`). The copy still holds an inner signature, so it can be
 //! checked again on every read, with no key.
 //!
-//! Certificates hold an RSA or an elliptic curve key ([`ec`]). Revocation is not asked for: that
-//! would tell the CA which mail is read, and when.
+//! Certificates hold an RSA or an elliptic curve key ([`ec`]). Whether one was withdrawn is asked only
+//! when the user wants it ([`withdrawn`]): the question tells the issuer that its mail is read.
 
 pub mod asn1;
+pub mod bcc_sent;
+mod bp512;
 pub mod contacts;
 mod ec;
 pub mod issuers;
+pub mod prefs;
+pub mod withdrawn;
 
 use asn1::{read, read_all, tlv, to_der, Node, INTEGER, OCTETS, OID, SEQUENCE, SET};
 use base64::engine::general_purpose::STANDARD as B64;
@@ -34,7 +38,7 @@ pub const SIGNATURE_MIME: &str = "application/pkcs7-signature";
 pub const E_NOT_A_CERT: &str = "E_SMIME_NOT_A_CERT: Not a certificate file";
 pub const E_PASSWORD: &str = "E_SMIME_PASSWORD: The password does not open this file";
 pub const E_NO_PRIVATE_KEY: &str = "E_SMIME_NO_PRIVATE_KEY: The file holds no private key with its certificate";
-pub const E_KEY_TYPE: &str = "E_SMIME_KEY_TYPE: Only RSA, P-256 and P-384 certificates are supported";
+pub const E_KEY_TYPE: &str = "E_SMIME_KEY_TYPE: Only RSA, NIST and Brainpool certificates are supported";
 pub const E_NO_EMAIL: &str = "E_SMIME_NO_EMAIL: The certificate names no email address";
 pub const E_DAMAGED: &str = "E_SMIME_DAMAGED: The S/MIME message is damaged";
 pub const E_CIPHER: &str = "E_SMIME_CIPHER: The message uses a cipher that is not supported";
@@ -363,8 +367,69 @@ pub fn decrypt(raw: &[u8], ids: &[StoredIdentity]) -> Result<Vec<u8>, String> {
     }
     let (entity, fingerprint) = open(&blob(raw).ok_or(E_DAMAGED)?, ids)?;
     let mut out = crate::pgp::copy_headers(&format!("smime:{fingerprint}"), raw);
-    out.extend(with_entity(raw, &entity));
+    out.extend(opened(raw, &entity));
     Ok(out)
+}
+
+/// What stands in the Subject everybody can read when the real one is inside (RFC 9788, 4.2).
+pub const HIDDEN_SUBJECT: &str = "[...]";
+/// The headers that also go inside an encrypted mail, where nobody else reads or changes them.
+const INSIDE: [&str; 5] = ["from", "to", "cc", "subject", "date"];
+
+/// Each header field of `raw`, folded lines and all, with its name in small letters.
+fn fields(raw: &[u8]) -> Vec<(String, Vec<u8>)> {
+    let mut out: Vec<(String, Vec<u8>)> = Vec::new();
+    for line in head(raw).split_inclusive(|&b| b == b'\n') {
+        match out.last_mut() {
+            Some((_, field)) if matches!(line.first(), Some(b' ' | b'\t')) => field.extend_from_slice(line),
+            _ => out.push((String::from_utf8_lossy(line.split(|&b| b == b':').next().unwrap_or_default()).trim().to_ascii_lowercase(), line.to_vec())),
+        }
+    }
+    out
+}
+
+fn body_of(raw: &[u8]) -> &[u8] {
+    let rest = &raw[head(raw).len()..];
+    rest.strip_prefix(b"\r\n").or_else(|| rest.strip_prefix(b"\n")).unwrap_or(rest)
+}
+
+/// A mail that was opened: `raw`'s headers around the `entity` it held. Headers the sender put
+/// inside (RFC 9788, and Thunderbird's older `protected-headers`) count over the ones outside:
+/// the subject always, To and Cc where there is none outside. From stays the one outside, which is
+/// what a signature is compared with.
+pub(crate) fn opened(raw: &[u8], entity: &[u8]) -> Vec<u8> {
+    let marked = |e: &[u8]| {
+        let head = head(e).to_ascii_lowercase();
+        ["hp=\"cipher\"", "hp=cipher", "hp=\"clear\"", "hp=clear", "protected-headers="].iter().any(|m| head.windows(m.len()).any(|w| w == m.as_bytes()))
+    };
+    let signed = || match kind(entity)? {
+        Kind::SignedDetached => detached(entity).map(|(part, _)| part.to_vec()),
+        Kind::SignedOpaque => signed_content(&blob(entity)?)?.content,
+        Kind::Encrypted => None,
+    };
+    let inside = if marked(entity) { fields(entity) } else { signed().filter(|e| marked(e)).map(|e| fields(&e)).unwrap_or_default() };
+    let mut outside = fields(&crate::pgp::headers_without_content(raw));
+    for (name, field) in inside {
+        let held = outside.iter().any(|(n, _)| *n == name);
+        match name.as_str() {
+            "subject" => outside.retain(|(n, _)| n != "subject"),
+            "to" | "cc" if !held => {}
+            _ => continue,
+        }
+        outside.push((name, field));
+    }
+    let mut out: Vec<u8> = outside.into_iter().flat_map(|(_, f)| f).collect();
+    out.extend(content_headers(entity));
+    out.extend_from_slice(b"\r\n");
+    out.extend_from_slice(body_of(entity));
+    out
+}
+
+/// The subject of `opened`, when it is not the one `raw` shows everybody.
+pub fn subject_inside(raw: &[u8], opened: &[u8]) -> Option<String> {
+    use mailparse::MailHeaderMap;
+    let subject = |raw: &[u8]| mailparse::parse_headers(head(raw)).ok()?.0.get_first_value("Subject");
+    subject(opened).filter(|s| Some(s) != subject(raw).as_ref())
 }
 
 /// `raw`'s headers around another entity (its Content-* headers, a blank line, its body).
@@ -402,7 +467,8 @@ fn open(der: &[u8], ids: &[StoredIdentity]) -> Result<(Vec<u8>, String), String>
         for recipient in &recipients {
             let key = match &private {
                 Private::Rsa(k) if recipient.tag == SEQUENCE => transported_key(k, recipient, &cert),
-                Private::P256(_) | Private::P384(_) if recipient.tag == 0xa1 => private.open(recipient, |rid| names(rid, &cert)),
+                Private::Rsa(_) => None,
+                _ if recipient.tag == 0xa1 => private.open(recipient, |rid| names(rid, &cert)),
                 _ => None,
             };
             let key = match key {
@@ -541,6 +607,10 @@ pub struct Signature {
     /// With reason `issuer`: whom the user can trust to make it `valid`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trust: Option<issuers::Offer>,
+    /// When `valid`: the signer's certificate and the ones that issued it (DER, base64), to ask
+    /// whether one was withdrawn ([`withdrawn::check`]) once the mail is on screen.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub chain: Vec<String>,
     /// The signer's certificate (DER) when `valid`, so mail can be encrypted to them.
     #[serde(skip)]
     pub cert: Option<Vec<u8>>,
@@ -577,7 +647,7 @@ pub fn unwrap_signed(raw: Vec<u8>) -> Vec<u8> {
         return raw;
     }
     let entity = blob(&raw).and_then(|der| signed_content(&der)?.content);
-    entity.map(|e| with_entity(&raw, &e)).unwrap_or(raw)
+    entity.map(|e| opened(&raw, &e)).unwrap_or(raw)
 }
 
 /// The first part of a `multipart/signed` body exactly as it was signed, and the signature's blob.
@@ -619,7 +689,7 @@ fn crlf(data: &[u8]) -> Vec<u8> {
 /// it is not signed. `now`: Unix seconds. `trusted`: the issuers the user trusts, asked for only
 /// when the built-in ones do not do.
 pub fn verify(raw: &[u8], now: i64, trusted: impl FnOnce() -> Vec<issuers::Trusted>) -> Option<Signature> {
-    let result = |state, reason| Signature { state, reason, name: String::new(), email: String::new(), issuer: String::new(), signed_at: None, trust: None, cert: None };
+    let result = |state, reason| Signature { state, reason, name: String::new(), email: String::new(), issuer: String::new(), signed_at: None, trust: None, chain: Vec::new(), cert: None };
     let damaged = result("invalid", Some("damaged"));
     let (content, blob) = match kind(raw)? {
         Kind::Encrypted => return None,
@@ -678,6 +748,7 @@ fn check(signed: &SignedData, content: &[u8], from: &str, now: i64, roots: &[rus
         issuer: info.issuer,
         signed_at: None,
         trust: None,
+        chain: Vec::new(),
         cert: None,
     };
     let Some(digest) = digest.filter(|d| *d != Hash::Sha1) else {
@@ -736,7 +807,7 @@ fn check(signed: &SignedData, content: &[u8], from: &str, now: i64, roots: &[rus
     let issuers: Vec<CertificateDer> = signed.certs.iter().filter(|c| *c != own).map(|c| CertificateDer::from(c.as_slice())).collect();
     let issued_by = |roots: &[rustls_pki_types::TrustAnchor<'_>]| {
         cert.verify_for_usage(
-            webpki::ALL_VERIFICATION_ALGS,
+            ec::all_verifiers(),
             roots,
             &issuers,
             UnixTime::since_unix_epoch(std::time::Duration::from_secs(at)),
@@ -778,6 +849,7 @@ fn check(signed: &SignedData, content: &[u8], from: &str, now: i64, roots: &[rus
     if out.reason.is_none() {
         out.state = "valid";
         out.cert = Some(own.clone());
+        out.chain = chain_of(own, &signed.certs).iter().map(|c| B64.encode(c)).collect();
     }
     Some(out)
 }
@@ -824,11 +896,14 @@ fn verifier(alg: &[Node], digest: Hash) -> Option<Vec<&'static dyn rustls_pki_ty
         return Some(vec![ED25519]);
     }
     oid.starts_with(OID_ECDSA_PREFIX).then_some(())?;
-    match digest {
-        Hash::Sha256 => Some(vec![ECDSA_P256_SHA256, ECDSA_P384_SHA256]),
-        Hash::Sha384 => Some(vec![ECDSA_P256_SHA384, ECDSA_P384_SHA384]),
-        _ => None,
-    }
+    let mut fit = match digest {
+        Hash::Sha256 => vec![ECDSA_P256_SHA256, ECDSA_P384_SHA256],
+        Hash::Sha384 => vec![ECDSA_P256_SHA384, ECDSA_P384_SHA384],
+        Hash::Sha512 => vec![],
+        Hash::Sha1 => return None,
+    };
+    fit.extend(ec::verifiers(digest));
+    Some(fit)
 }
 
 /// A UTCTime or GeneralizedTime as Unix seconds.
@@ -859,13 +934,20 @@ fn anchors(certs: &[&[u8]]) -> Vec<rustls_pki_types::TrustAnchor<'static>> {
 
 /// `raw` (a built message, CRLF, its body 7-bit as `smtp::build_mime` writes it) signed with `sign`
 /// and encrypted to the certificates in `encrypt_to`, whichever is asked. The headers outside the
-/// body, the subject and recipients among them, stay readable: S/MIME does not hide them. The
-/// caller adds the sender's own certificate to `encrypt_to`, or the Sent copy is unreadable.
-pub fn seal(raw: &[u8], sign: Option<&StoredIdentity>, encrypt_to: &[Vec<u8>], now: i64) -> Result<Vec<u8>, String> {
-    let mut entity = content_headers(raw);
+/// body, the recipients among them, stay readable: S/MIME does not hide them. An encrypted mail
+/// carries them inside too, and with `hide_subject` the subject is only there. The caller adds the
+/// sender's own certificate to `encrypt_to`, or the Sent copy is unreadable.
+// shortcut: a client that does not know RFC 9788 shows `[...]` and nothing of the real subject; repeat
+// it at the top of the text (its `hp-legacy-display`) if people who hide it ask for that.
+pub fn seal(raw: &[u8], sign: Option<&StoredIdentity>, encrypt_to: &[Vec<u8>], hide_subject: bool, now: i64) -> Result<Vec<u8>, String> {
+    let shown = match hide_subject && !encrypt_to.is_empty() {
+        true => fields(raw).into_iter().flat_map(|(n, f)| if n == "subject" { format!("Subject: {HIDDEN_SUBJECT}\r\n").into_bytes() } else { f }).chain(*b"\r\n").chain(body_of(raw).iter().copied()).collect(),
+        false => raw.to_vec(),
+    };
+    let mut entity = if encrypt_to.is_empty() { content_headers(raw) } else { headers_inside(raw, &shown) };
+    let raw = shown.as_slice();
     entity.extend_from_slice(b"\r\n");
-    let body = &raw[head(raw).len()..];
-    entity.extend_from_slice(body.strip_prefix(b"\r\n").or_else(|| body.strip_prefix(b"\n")).unwrap_or(body));
+    entity.extend_from_slice(body_of(raw));
     if let Some(id) = sign {
         entity = signed_entity(&crlf(&entity), id, now)?;
     }
@@ -875,19 +957,34 @@ pub fn seal(raw: &[u8], sign: Option<&StoredIdentity>, encrypt_to: &[Vec<u8>], n
     Ok(with_entity(raw, &entity))
 }
 
-/// The Content-* headers of `raw`: the ones that go inside with the body.
-fn content_headers(raw: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut keep = false;
-    for line in head(raw).split_inclusive(|&b| b == b'\n') {
-        if !matches!(line.first(), Some(b' ' | b'\t')) {
-            keep = line.get(..8).is_some_and(|n| n.eq_ignore_ascii_case(b"content-"));
-        }
-        if keep {
-            out.extend_from_slice(line);
+/// The headers of the part an encrypted mail holds: `raw`'s own ones for readers, what each says
+/// outside (`shown`), and the Content-* ones, marked as RFC 9788 asks.
+fn headers_inside(raw: &[u8], shown: &[u8]) -> Vec<u8> {
+    let listed = |raw: &[u8]| fields(raw).into_iter().filter(|(n, _)| INSIDE.contains(&n.as_str())).map(|(_, f)| f);
+    let mut out: Vec<u8> = listed(raw).flatten().collect();
+    for field in listed(shown) {
+        out.extend_from_slice(b"HP-Outer: ");
+        out.extend(field);
+    }
+    let mut content = fields(&content_headers(raw));
+    if !content.iter().any(|(n, _)| n == "content-type") {
+        content.push(("content-type".into(), b"Content-Type: text/plain; charset=us-ascii\r\n".to_vec()));
+    }
+    for (name, field) in content {
+        match name.as_str() {
+            "content-type" => {
+                out.extend_from_slice(field.trim_ascii_end());
+                out.extend_from_slice(b";\r\n hp=\"cipher\"\r\n");
+            }
+            _ => out.extend(field),
         }
     }
     out
+}
+
+/// The Content-* headers of `raw`: the ones that go inside with the body.
+fn content_headers(raw: &[u8]) -> Vec<u8> {
+    fields(raw).into_iter().filter(|(n, _)| n.starts_with("content-")).flat_map(|(_, f)| f).collect()
 }
 
 fn base64_lines(data: &[u8]) -> String {
@@ -922,34 +1019,36 @@ fn set_of(mut items: Vec<Vec<u8>>) -> Vec<u8> {
 /// `entity` in a `multipart/signed` with its signature, so a reader without S/MIME still shows it.
 fn signed_entity(entity: &[u8], id: &StoredIdentity, now: i64) -> Result<Vec<u8>, String> {
     let certs = id.der()?;
+    let key = id.private()?;
+    let hash = key.digest();
+    let (hash_oid, micalg) = if hash == Hash::Sha512 { (OID_SHA512, "sha-512") } else { (OID_SHA256, "sha-256") };
     let own = certs.first().ok_or(E_NOT_A_CERT)?;
     let signed_at = chrono::DateTime::from_timestamp(now, 0).ok_or(E_SIGN)?.format("%y%m%d%H%M%SZ").to_string();
     let attribute = |oid: &[u8], value: &[u8]| tlv(SEQUENCE, &[&tlv(OID, &[oid]), &tlv(SET, &[value])]);
     let attributes = set_of(vec![
         attribute(OID_CONTENT_TYPE, &tlv(OID, &[OID_DATA])),
         attribute(OID_SIGNING_TIME, &tlv(0x17, &[signed_at.as_bytes()])),
-        attribute(OID_MESSAGE_DIGEST, &tlv(OCTETS, &[&Sha256::digest(entity)])),
+        attribute(OID_MESSAGE_DIGEST, &tlv(OCTETS, &[&hash.digest(entity)])),
     ]);
-    let digest = Sha256::digest(tlv(SET, &[&attributes]));
-    let (signed_with, signature) = id.private()?.sign(&digest)?;
+    let (signed_with, signature) = key.sign(&hash.digest(&tlv(SET, &[&attributes])))?;
     let signer = tlv(SEQUENCE, &[
         &[INTEGER, 1, 1],
         &cert_id(own)?,
-        &algorithm(OID_SHA256),
+        &algorithm(hash_oid),
         &tlv(0xa0, &[&attributes]),
         &signed_with,
         &tlv(OCTETS, &[&signature]),
     ]);
     let blob = wrap_content(OID_SIGNED, &tlv(SEQUENCE, &[
         &[INTEGER, 1, 1],
-        &tlv(SET, &[&algorithm(OID_SHA256)]),
+        &tlv(SET, &[&algorithm(hash_oid)]),
         &tlv(SEQUENCE, &[&tlv(OID, &[OID_DATA])]),
         &tlv(0xa0, &[&set_of(certs.clone())]),
         &tlv(SET, &[&signer]),
     ]));
     let boundary = format!("mv-smime-{}", uuid::Uuid::new_v4().simple());
     let mut out = format!(
-        "Content-Type: multipart/signed; protocol=\"application/pkcs7-signature\";\r\n micalg=sha-256; boundary=\"{boundary}\"\r\n\r\n--{boundary}\r\n"
+        "Content-Type: multipart/signed; protocol=\"application/pkcs7-signature\";\r\n micalg={micalg}; boundary=\"{boundary}\"\r\n\r\n--{boundary}\r\n"
     )
     .into_bytes();
     out.extend_from_slice(entity);

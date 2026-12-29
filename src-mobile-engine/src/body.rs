@@ -105,6 +105,9 @@ struct Stored {
     /// S/MIME (`smime.rs`): `{encrypted, signature}`. Absent for a message that is neither.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     smime: Option<Value>,
+    /// The subject an encrypted message held inside, when another one stood outside.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    subject: Option<String>,
 }
 
 /// A body as the reply carries it.
@@ -163,11 +166,15 @@ impl Body {
                 }
             })
             .collect();
-        json!({
+        let mut reply = json!({
             "html": html, "text": self.text, "attachments": attachments,
             "remoteImages": remote_images, "trackers": self.stored.trackers, "trackerList": self.stored.tracker_list, "trackersStripped": policy.strips(), "gone": false,
             "attachmentsUnknown": self.attachments_unknown, "truncated": self.truncated, "pgp": self.stored.pgp, "smime": self.stored.smime,
-        })
+        });
+        if let Some(subject) = &self.stored.subject {
+            reply["subject"] = json!(subject);
+        }
+        reply
     }
 }
 
@@ -472,11 +479,11 @@ fn fetch(shared: &Shared, p: &BodyParams, stored_validity: Option<i64>) -> Resul
     });
     // Signs out.
     drop(backend);
-    Ok(out?.map(|(RawBody { parts, html, text, attachments_unknown, truncated }, pgp, smime)| {
+    Ok(out?.map(|(RawBody { parts, html, text, attachments_unknown, truncated, subject }, pgp, smime)| {
         let (mut body, snippet) = scanned(html, text, parts.into_iter().map(Part::from).collect());
         body.attachments_unknown = attachments_unknown;
         body.truncated = truncated;
-        body.stored.pgp = pgp.map(String::from);
+        (body.stored.pgp, body.stored.subject) = (pgp.map(String::from), subject);
         (body.stored.smime, body.retry) = (smime.badge, smime.retry);
         (body, snippet)
     }))
@@ -552,11 +559,11 @@ pub(crate) fn prefetch(shared: &Shared, backend: &mut dyn backend::Backend, acco
             // Stored `locked` when no key opens it: an import drops such rows for the next pass.
             let pgp = crate::pgp::open_body(shared, backend, &row, uid, &mut raw);
             let smime = if pgp.is_none() { crate::smime::open_body(shared, backend, &row, uid, &mut raw) } else { Default::default() };
-            let RawBody { parts, html, text, attachments_unknown, truncated } = raw;
+            let RawBody { parts, html, text, attachments_unknown, truncated, subject } = raw;
             let (mut body, snippet) = scanned(html, text, parts.into_iter().map(Part::from).collect());
             body.attachments_unknown = attachments_unknown;
             body.truncated = truncated;
-            body.stored.pgp = pgp.map(String::from);
+            (body.stored.pgp, body.stored.subject) = (pgp.map(String::from), subject);
             (body.stored.smime, body.retry) = (smime.badge, smime.retry);
             let (attachments_unknown, truncated) = (body.attachments_unknown, body.truncated);
             if attachments_unknown || truncated || body.retry {
@@ -591,7 +598,7 @@ fn scanned(html: Option<String>, text: Option<String>, parts: Vec<Part>) -> (Bod
         trackers = scan.trackers.len() as u32;
         tracker_list = scan.trackers.iter().map(|t| TrackerRef { vendor: t.vendor.clone(), domain: t.domain.clone() }).collect();
     }
-    let stored = Stored { parts, remote_images, remote_without_trackers, trackers, tracker_list, pgp: None, smime: None };
+    let stored = Stored { parts, remote_images, remote_without_trackers, trackers, tracker_list, pgp: None, smime: None, subject: None };
     (Body { html, text, stored, attachments_unknown: false, truncated: false, retry: false }, snippet)
 }
 
@@ -750,7 +757,7 @@ fn store(shared: &Shared, p: &BodyParams, body: &Body, snippet: &str, opened: bo
             crate::tracking::record(c, account, folder, uid, vendors, body.stored.trackers)?;
         }
         // The list preview (and ai.rs's fallback) stays even when no copy is kept.
-        c.execute(&format!("UPDATE messages SET snippet = ?4 WHERE {KEY}"), (account, folder, uid, snippet))?;
+        c.execute(&format!("UPDATE messages SET snippet = ?4, subject = COALESCE(?5, subject) WHERE {KEY}"), (account, folder, uid, snippet, &body.stored.subject))?;
         // A pause after Clear stops downloads, not the copy of a message the user opened.
         // Nothing is kept while Clear's deletes are still to run: they would take it.
         let keep = if opened { crate::offline::mode(c)? != "onDemand" && !crate::offline::discard_due(c)? } else { crate::offline::keep_bodies(c)? };

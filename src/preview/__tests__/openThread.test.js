@@ -94,6 +94,21 @@ it('opens a row whose older messages are not loaded as its conversation', async 
   }
 });
 
+it('puts the subject an opened encrypted message tells on its row', async () => {
+  stored = [row(9, { subject: '[...]' })];
+  await mail.getState().setUnifiedInbox(true);
+  const engine = window.__TAURI__.core.invoke;
+  window.__TAURI__.core.invoke = async (command, args) => (args?.method === 'mobile.message.body'
+    ? { text: '4242', subject: 'Salary', smime: { encrypted: 'decrypted', signature: null }, attachments: [] } : engine(command, args));
+  try {
+    const [only] = mail.getState().sortedEmails;
+    expect(only.subject).toBe('[...]');
+    await mail.getState().selectEmail(`${only._accountId}:${only.uid}`, null, only._mailbox, null, only);
+    await vi.waitFor(() => expect(mail.getState().selectedEmail.subject).toBe('Salary'));
+    expect(mail.getState().sortedEmails[0].subject).toBe('Salary');
+  } finally { window.__TAURI__.core.invoke = engine; mail.getState().closeEmail(); }
+});
+
 it('keeps none of it for the next list', async () => {
   await mail.getState().activateAccount('a1', 'Drafts');
   expect(mail.getState().sentEmails).toEqual([]);

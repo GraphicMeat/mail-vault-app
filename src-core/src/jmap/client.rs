@@ -838,7 +838,8 @@ impl JmapClient {
 
     /// `EmailSubmission/set` create for `email_id` as `identity_id`, with
     /// `on_success` (a PatchObject, or null for none) as `onSuccessUpdateEmail`.
-    /// Returns the submission id.
+    /// Returns the submission id. `keep` false: the server deletes the email once it is submitted
+    /// (`onSuccessDestroyEmail`).
     ///
     /// Reads its own response whatever follows it: once the submission is
     /// created the message is on its way, so an error in the implicit
@@ -851,6 +852,7 @@ impl JmapClient {
         identity_id: &str,
         envelope: Option<Value>,
         on_success: Value,
+        keep: bool,
     ) -> Result<String, JmapError> {
         if !self.has_submission() {
             return Err(JmapError::Method {
@@ -865,6 +867,9 @@ impl JmapClient {
         let mut args = json!({"accountId": self.account_id, "create": {"s": create}});
         if !on_success.is_null() {
             args["onSuccessUpdateEmail"] = json!({"#s": on_success});
+        }
+        if !keep {
+            args["onSuccessDestroyEmail"] = json!(["#s"]);
         }
         let responses = self.call_unchecked(vec![json!(["EmailSubmission/set", args, "s"])]).await?;
         let error = responses.iter().find(|r| r[0] == "error").map(|r| method_error(&r[1]));

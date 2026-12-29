@@ -329,6 +329,8 @@ export const settingSearchGroups = [
     ['smime.title', 'smime.password', 'smime.remove', 's/mime smime certificate p12 pfx sign signature signed encrypt x509 trust issuer authority ca'],
     ['smime.password', 's/mime smime certificate file password p12 pfx'],
     ['smime.remove', 's/mime smime remove delete certificate'],
+    ['smime.hideSubject', 's/mime smime hidden protected subject line header encrypt'],
+    ['smime.checkWithdrawn', 's/mime smime revoked withdrawn certificate crl revocation issuer check'],
   ] },
   { id: 'billing', settings: [
     ['settings.billing.manageSubscription', 'billing subscription manage cancel plan payment'],
@@ -572,7 +574,7 @@ const ON_PHONE = [
   'settings.storage.keepWindow', 'settings.storage.storageStatus',
   'deletedBin.title', 'deletedBin.retention',
   'settings.security.linkSafetyScanning', 'settings.security.clickConfirmation', 'settings.security.askBeforeExternalContent',
-  'pgp.keyLabel', 'pgp.passphraseLabel', 'pgp.removeKey', 'smime.title', 'smime.password', 'smime.remove',
+  'pgp.keyLabel', 'pgp.passphraseLabel', 'pgp.removeKey', 'smime.title', 'smime.password', 'smime.remove', 'smime.hideSubject', 'smime.checkWithdrawn',
   'settings.billing.manageSubscription', 'settings.billing.devices',
   'settings.templates.templateName', 'settings.templates.templateBody',
   'settings.language.report.title',

@@ -944,7 +944,7 @@ impl Backend for JmapBackend<'_> {
             }
             None => (Vec::new(), true),
         };
-        Ok(Some(RawBody { parts, html, text, attachments_unknown, truncated }))
+        Ok(Some(RawBody { parts, html, text, attachments_unknown, truncated, subject: None }))
     }
 
     fn part_range(&mut self, folder: &FolderRow, uid: u32, section: &str, offset: u64, len: u32) -> Result<Option<Vec<u8>>, Fail> {

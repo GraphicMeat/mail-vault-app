@@ -69,6 +69,13 @@ rsa = "0.10"
 # Elliptic curve certificates (src/smime/ec.rs); also copies `pgp` already builds.
 p256 = { version = "0.14", features = ["ecdh", "pkcs8"] }
 p384 = { version = "0.14", features = ["ecdh", "pkcs8"] }
+p521 = { version = "0.14", features = ["ecdh", "pkcs8"] }
+bp256 = { version = "0.14", features = ["arithmetic", "pkcs8", "std"] }
+bp384 = { version = "0.14", features = ["arithmetic", "pkcs8", "std"] }
+ecdsa = { version = "0.17", features = ["algorithm", "der", "std"] }
+# brainpoolP512r1 has no crate of its own (src/smime/bp512.rs).
+primefield = "0.14"
+primeorder = "0.14"
 aes-kw = "0.3"
 aes = "0.9"
 cbc = { version = "0.2", features = ["alloc", "block-padding"] }

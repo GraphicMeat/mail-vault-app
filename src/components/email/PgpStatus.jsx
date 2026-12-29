@@ -1,14 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BadgeCheck, HelpCircle, Lock, AlertTriangle } from 'lucide-react';
-import { useT } from '../../i18n/index.js';
+import { getLocale, useT } from '../../i18n/index.js';
 import { ConfirmDialog } from '../ConfirmDialog';
-import { smimeTrustIssuer } from '../../services/smime';
+import { smimeTrustIssuer, smimeWithdrawn } from '../../services/smime';
 
 // `email.pgp` and `email.smime` are set by the daemon's read
 // (src-daemon/src/handlers/pgp.rs, `render`). `pgp` and `smime.encrypted`:
 // 'decrypted' when the body came from decryption, 'locked' when the message is
 // encrypted and no imported key opens it. `smime.signature`: `{state, reason,
-// name, email, issuer, trust}`, null for unsigned mail; `trust` (reason `issuer`
+// name, email, issuer, trust, chain}`, null for unsigned mail; `chain` is what
+// the withdrawn check needs; `trust` (reason `issuer`
 // only) is the issuer the user can choose to trust. Shared by the reader, the
 // thread view and the chat view so all mark protected mail the same way.
 
@@ -50,6 +51,23 @@ function TrustIssuer({ trust, onTrusted }) {
   );
 }
 
+/** Asks the issuer, if the user turned that on, whether a certificate behind a valid signature was
+ *  withdrawn. After the mail shows: the answer can take a download. `chain`: null asks nothing. */
+function useWithdrawn(chain) {
+  const [answer, setAnswer] = useState(null);
+  useEffect(() => {
+    setAnswer(null);
+    if (!chain?.length) return undefined;
+    let on = true;
+    smimeWithdrawn(chain).then(a => { if (on) setAnswer(a); }, e => {
+      console.error('[smime] withdrawn check failed:', e);
+      if (on) setAnswer({ state: 'unknown' });
+    });
+    return () => { on = false; };
+  }, [chain]);
+  return answer;
+}
+
 export function ProtectionBadge({ email }) {
   const t = useT();
   const decrypted = email?.pgp === 'decrypted' ? 'pgp.decryptedBadge' : email?.smime?.encrypted === 'decrypted' ? 'smime.decryptedBadge' : null;
@@ -57,8 +75,9 @@ export function ProtectionBadge({ email }) {
   // The mail on screen was checked before its issuer was trusted.
   const [trusted, setTrusted] = useState(null);
   const signature = checked && trusted === checked ? { ...checked, state: 'valid', reason: null, trust: null } : checked;
+  const withdrawn = useWithdrawn(signature?.state === 'valid' ? signature.chain : null);
   if (!decrypted && !signature) return null;
-  const [Icon, key, tone] = signature ? signatureLine(signature) : [];
+  const [Icon, key, tone] = !signature ? [] : withdrawn?.state === 'withdrawn' ? [AlertTriangle, 'smime.signedBy', 'text-mail-danger'] : signatureLine(signature);
   const vars = signature && { name: signature.name || signature.email, email: signature.email, issuer: signature.issuer };
   return (
     <div className="mb-2 space-y-1">
@@ -74,6 +93,12 @@ export function ProtectionBadge({ email }) {
           {signature.trust && <TrustIssuer trust={signature.trust} onTrusted={() => setTrusted(checked)} />}
         </div>
       )}
+      {withdrawn?.state === 'withdrawn' && (
+        <div data-testid="smime-withdrawn" role="alert" className="text-xs text-mail-danger">
+          {t('smime.withdrawn', { date: new Date(withdrawn.at * 1000).toLocaleDateString(getLocale()) })}
+        </div>
+      )}
+      {withdrawn?.state === 'unknown' && <div data-testid="smime-withdrawn-unknown" className="text-xs text-mail-text-muted">{t('smime.withdrawnUnknown')}</div>}
     </div>
   );
 }

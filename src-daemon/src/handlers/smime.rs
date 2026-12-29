@@ -10,7 +10,7 @@ use crate::state::DaemonState;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use mailvault_core::clock::now_secs;
-use mailvault_core::smime::{self, contacts, issuers, StoredIdentity};
+use mailvault_core::smime::{self, contacts, issuers, prefs, withdrawn, StoredIdentity};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -25,13 +25,13 @@ fn file_arg(id: &Value, params: &Value) -> Result<Vec<u8>, RpcResponse> {
 
 async fn listing(state: &Arc<DaemonState>, ids: Vec<StoredIdentity>) -> Result<Value, String> {
     let dir = state.app_dir.clone();
-    blocking(move || Ok(contacts::listing(&ids, &contacts::load(&dir)?, &issuers::load(&dir)?))).await?
+    blocking(move || contacts::listing(&ids, &dir)).await?
 }
 
 /// What outgoing mail is protected with.
 pub(crate) async fn keys(state: &Arc<DaemonState>) -> Result<contacts::Keys, String> {
     let ids = credentials::resolve_smime_identities_guarded().await?;
-    Ok(contacts::Keys { ids, contacts: contacts::load(&state.app_dir)? })
+    contacts::Keys::load(ids, &state.app_dir)
 }
 
 /// Hands `email` the certificates its S/MIME choice needs. Without them the build is refused
@@ -46,6 +46,13 @@ pub(crate) async fn equip(state: &Arc<DaemonState>, email: &mut mailvault_core::
 async fn answer(state: &Arc<DaemonState>, method: &str, params: &Value, id: &Value) -> Result<Value, RpcResponse> {
     let failed = |e: String| RpcResponse::error(id.clone(), ipc::INTERNAL_ERROR, e);
     let refused = |e: String| RpcResponse::error(id.clone(), ipc::INVALID_PARAMS, e);
+    if method == "smime.withdrawn" {
+        let chain: Vec<String> = vec_arg(id, params, "chain")?;
+        let dir = state.app_dir.clone();
+        let runtime = tokio::runtime::Handle::current();
+        let answer = blocking(move || withdrawn::check(&dir, &chain, now_secs(), |url| runtime.block_on(withdrawn::download(url)))).await.map_err(failed)?;
+        return Ok(json!(answer));
+    }
     let ids = match method {
         "smime.import_identity" => {
             let file = file_arg(id, params)?;
@@ -93,6 +100,12 @@ async fn answer(state: &Arc<DaemonState>, method: &str, params: &Value, id: &Val
             blocking(move || issuers::distrust(&dir, &fingerprint, &domain)).await.and_then(|r| r).map_err(failed)?;
             credentials::resolve_smime_identities_guarded().await
         }
+        "smime.set_prefs" => {
+            let prefs: prefs::Prefs = serde_json::from_value(params.clone()).map_err(|e| refused(e.to_string()))?;
+            let dir = state.app_dir.clone();
+            blocking(move || prefs::save(&dir, prefs)).await.and_then(|r| r).map_err(failed)?;
+            credentials::resolve_smime_identities_guarded().await
+        }
         _ => credentials::resolve_smime_identities_guarded().await,
     }
     .map_err(failed)?;
@@ -116,6 +129,8 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             | "smime.remove_contact"
             | "smime.trust_issuer"
             | "smime.distrust_issuer"
+            | "smime.set_prefs"
+            | "smime.withdrawn"
     ) {
         return None;
     }
@@ -185,7 +200,36 @@ mod tests {
         let bob = listed["identities"][0]["fingerprint"].clone();
         call(&s, "smime.remove_contact", json!({"fingerprint": ann})).await.unwrap();
         let empty = call(&s, "smime.remove_identity", json!({"fingerprint": bob})).await.unwrap();
-        assert_eq!(empty, json!({"identities": [], "contacts": [], "issuers": []}));
+        assert_eq!(empty, json!({"identities": [], "contacts": [], "issuers": [], "prefs": {"hideSubject": false, "checkWithdrawn": false}}));
+
+        assert_eq!(call(&s, "smime.withdrawn", json!({"chain": []})).await.unwrap(), json!({"state": "off"}));
+        let listed = call(&s, "smime.set_prefs", json!({"hideSubject": true, "checkWithdrawn": true})).await.unwrap();
+        assert_eq!(listed["prefs"], json!({"hideSubject": true, "checkWithdrawn": true}));
+        assert_eq!(call(&s, "smime.withdrawn", json!({"chain": []})).await.unwrap(), json!({"state": "unknown"}));
+    }
+
+    #[tokio::test]
+    async fn a_hidden_subject_is_shown_once_the_mail_is_open() {
+        let _guard = crate::credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let _keys = keys();
+        let (t, s) = st();
+        call(&s, "smime.import_identity", json!({"file": B64.encode(fixture("bob.p12")), "password": "secret"})).await.unwrap();
+        call(&s, "smime.set_prefs", json!({"hideSubject": true})).await.unwrap();
+        let keys = super::keys(&s).await.unwrap();
+        let on = mailvault_core::smime::contacts::Protect { sign: false, encrypt: true };
+        let plain = b"From: bob@x.test\r\nTo: bob@x.test\r\nSubject: Salary\r\nMessage-ID: <h@x.test>\r\nContent-Type: text/plain\r\n\r\n4242\r\n";
+        let raw = mailvault_core::smime::contacts::protect(plain, on, &keys, "bob@x.test", &["bob@x.test".into()], &[], super::now_secs()).unwrap();
+        assert!(!String::from_utf8_lossy(&raw).contains("Salary"));
+        let cur = vault_files::cur_path(t.path(), "acc", "INBOX");
+        std::fs::create_dir_all(&cur).unwrap();
+        std::fs::write(cur.join(vault_files::build_maildir_filename(7, &[])), raw).unwrap();
+        let _ = crate::custody::open_into(&s);
+        let listed = |s: &Arc<DaemonState>| crate::custody::with_conn(s, |c| mailvault_core::custody::cache::load_by_uids(c, "acc", "INBOX", &[7])).unwrap()[0]["subject"].clone();
+        crate::custody::with_conn(&s, |c| mailvault_core::custody::cache::save_headers(c, "acc", "INBOX", &json!({"emails": [{"uid": 7, "subject": "[...]"}]}).to_string())).unwrap();
+
+        let open = call(&s, "maildir_read_light", json!({"accountId": "acc", "mailbox": "INBOX", "uid": 7})).await.unwrap();
+        assert_eq!(open["subject"], json!("Salary"), "{open}");
+        assert_eq!(listed(&s), json!("Salary"), "the list knows it from now on");
     }
 
     #[tokio::test]

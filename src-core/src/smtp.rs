@@ -11,6 +11,7 @@ use tracing::{debug, info, warn};
 use crate::graph::{GraphClient, SendMailError};
 use crate::imap::ImapConfig;
 use crate::jmap::{Identity, ImportResult, JmapClient, JmapError};
+use crate::smime::bcc_sent;
 use crate::smime::contacts::{self, Keys, Protect};
 use crate::net_activity::{with_purpose, NetEvent, Pending, Protocol};
 
@@ -69,7 +70,7 @@ impl OutgoingEmail {
         let keys = self.smime_keys.as_ref().ok_or(contacts::E_NO_IDENTITY)?;
         let list = |l: Option<&String>| l.map(|l| addresses(l)).unwrap_or_default();
         let seen = [list(Some(&self.to)), list(self.cc.as_ref())].concat();
-        contacts::protect(&raw, self.smime, &keys.ids, &keys.contacts, from, &seen, &list(self.bcc.as_ref()), crate::clock::now_secs())
+        contacts::protect(&raw, self.smime, keys, from, &seen, &list(self.bcc.as_ref()), crate::clock::now_secs())
     }
 }
 
@@ -938,7 +939,7 @@ fn from_name_of(raw: &[u8]) -> Option<String> {
 /// in with Microsoft holds a Graph token that SMTP refuses (discussion #22),
 /// so `send_built` and `send_raw` both branch here for it, before anything
 /// asks for an SMTP host it does not need.
-async fn send_via_graph(account: &ImapConfig, raw: Vec<u8>, bcc: &[Mailbox]) -> Result<SendResult, String> {
+async fn send_via_graph(account: &ImapConfig, raw: Vec<u8>, bcc: &[Mailbox], keep: bool) -> Result<SendResult, String> {
     let raw = with_bcc_header(raw, bcc);
     let Some(token) = account.access_token.as_deref().filter(|t| !t.is_empty()) else {
         return Err(format!("There is no Microsoft sign-in for {} to send with. {}", account.email, SIGN_IN_AGAIN));
@@ -953,12 +954,13 @@ async fn send_via_graph(account: &ImapConfig, raw: Vec<u8>, bcc: &[Mailbox]) -> 
     info!(
         "[smtp] Sending {} bytes via Microsoft Graph ({})",
         raw.len(),
-        if as_login { "sendMail" } else { "draft as an alias" }
+        if as_login && keep { "sendMail" } else { "draft" }
     );
-    let sent = if as_login {
+    let name = from_name_of(&raw);
+    let sent = if as_login && keep {
         client.send_mime(&raw, timeout).await
     } else {
-        client.send_mime_as(&raw, from, from_name_of(&raw).as_deref(), timeout).await
+        client.send_mime_as(&raw, (!as_login).then_some((from, name.as_deref())), keep, timeout).await
     };
     sent.map_err(|e| friendly_graph_send_error(&account.email, from, &e))?;
 
@@ -1090,6 +1092,12 @@ pub async fn send_via_jmap(
     bcc: &[Mailbox],
     timeout: Duration,
 ) -> Result<SendResult, String> {
+    jmap_send(account, with_bcc_header(raw, bcc), None, true, timeout).await
+}
+
+/// `only`: the one address `raw` goes to, whoever its headers name (a Bcc person's own copy of an
+/// encrypted mail). `keep`: file it in Sent, else nothing of it stays on the server.
+async fn jmap_send(account: &ImapConfig, raw: Vec<u8>, only: Option<&Mailbox>, keep: bool, timeout: Duration) -> Result<SendResult, String> {
     let client = jmap_connect(account, "send").await?;
     if !client.has_submission() {
         return Err(jmap_no_submission(account));
@@ -1109,7 +1117,6 @@ pub async fn send_via_jmap(
         return Err("E_JMAP_PROTOCOL: the account has no Sent mailbox and no Inbox to keep the sent copy in".to_string());
     };
 
-    let raw = with_bcc_header(raw, bcc);
     let max_upload = client.limits().max_size_upload;
     if raw.len() as u64 > max_upload {
         return Err(format!(
@@ -1142,7 +1149,9 @@ pub async fn send_via_jmap(
         None => serde_json::Value::Null,
     };
 
-    let failure = match tokio::time::timeout(timeout, client.submit(&email_id, &identity.id, None, on_success)).await {
+    let envelope = only.map(|to| serde_json::json!({"mailFrom": {"email": from}, "rcptTo": [{"email": to.email.to_string()}]}));
+    let on_success = if keep { on_success } else { serde_json::Value::Null };
+    let failure = match tokio::time::timeout(timeout, client.submit(&email_id, &identity.id, envelope, on_success, keep)).await {
         Ok(Ok(submission_id)) => {
             info!("[smtp] JMAP submission {} created for email {}", submission_id, email_id);
             None
@@ -1411,7 +1420,7 @@ pub async fn send_built_phased(
         let bcc = email.bcc.as_deref().and_then(|b| parse_address_list(b).ok()).unwrap_or_default();
         let raw = built.raw_rfc2822;
         let sent = if account.uses_graph() {
-            send_via_graph(account, raw, &bcc).await
+            send_via_graph(account, raw, &bcc, true).await
         } else {
             let timeout = jmap_send_timeout(raw.len());
             send_via_jmap(account, raw, &bcc, timeout).await
@@ -1473,8 +1482,10 @@ pub async fn send_raw_phased(
 /// An S/MIME encrypted mail names its readers to each other, so it was
 /// encrypted to `seen` only, and each Bcc person gets a copy of their own
 /// (`contacts::for_bcc`). The copies go first: one that cannot go stops the
-/// send while the people in To have nothing yet, and what fails after a copy
-/// went out is `MayHaveSent`, never tried again on its own.
+/// send while the people in To have nothing yet. Who has a copy is kept
+/// (`smime::bcc_sent`), so the next try goes on from there; where it cannot be
+/// kept, what fails after a copy went out is `MayHaveSent`, never tried again
+/// on its own.
 async fn deliver(
     account: &ImapConfig,
     seen: Vec<Mailbox>,
@@ -1485,47 +1496,75 @@ async fn deliver(
     if bcc.is_empty() || !crate::smime::is_encrypted(&raw) {
         return deliver_one(account, seen, bcc, raw).await;
     }
-    let http = account.uses_graph() || account.uses_jmap();
     let keys = keys.ok_or_else(|| PhasedSendError::not_sent(contacts::E_NO_IDENTITY.to_string()))?;
+    let message_id = message_id_of(&raw);
+    let kept = keys.dir.as_deref().zip(message_id.as_deref());
+    let now = crate::clock::now_secs();
     let copies = bcc
         .iter()
-        .map(|person| contacts::for_bcc(&raw, keys, account.from_address(), person.email.as_ref(), crate::clock::now_secs()))
+        .map(|person| match kept.is_some_and(|(dir, id)| bcc_sent::has(dir, id, person.email.as_ref())) {
+            true => Ok(None),
+            false => contacts::for_bcc(&raw, keys, account.from_address(), person.email.as_ref(), now).map(Some),
+        })
         .collect::<Result<Vec<_>, _>>()
         .map_err(PhasedSendError::not_sent)?;
     let count = bcc.len();
-    let partly = |sent: usize, e: PhasedSendError| match sent {
-        0 => e,
+    let partly = |sent: usize, all_kept: bool, e: PhasedSendError| match (sent, all_kept) {
+        (0, _) => e,
+        (_, true) => PhasedSendError { message: format!("{} ({sent} of {count} Bcc people already have the message and will not get it again.)", e.message), ..e },
         _ => PhasedSendError {
             phase: SendPhase::MayHaveSent,
             permanent: false,
             message: format!("{sent} of {count} Bcc people got the message, then sending stopped: {} Check Sent before trying again: {MAY_HAVE_GONE_OUT}.", e.message),
         },
     };
-    let mut last = None;
+    let (mut last, mut all_kept) = (None, true);
     for (sent, (person, copy)) in bcc.into_iter().zip(copies).enumerate() {
-        let done = match http {
-            true => deliver_one(account, vec![], vec![person], addressed_to_nobody(&copy, account.from_address())).await,
-            false => deliver_one(account, vec![person], vec![], copy).await,
-        };
-        last = Some(done.map_err(|e| partly(sent, e))?);
+        let Some(copy) = copy else { continue };
+        let address = person.email.to_string();
+        // A mail to Bcc people alone has no other copy for Sent than the last of theirs.
+        let keep = seen.is_empty() && sent + 1 == count;
+        last = Some(deliver_copy(account, person, copy, keep).await.map_err(|e| partly(sent, all_kept, e))?);
+        all_kept &= kept.is_some_and(|(dir, id)| bcc_sent::add(dir, id, &address, now));
     }
-    match last {
-        Some(sent) if seen.is_empty() => Ok(SendResult { raw_rfc2822: raw, ..sent }),
-        _ => deliver_one(account, seen, vec![], raw).await.map_err(|e| partly(count, e)),
+    let done = match (last, seen.is_empty()) {
+        (Some(sent), true) => SendResult { raw_rfc2822: raw.clone(), ..sent },
+        // Every copy went out on an earlier try.
+        (None, true) => SendResult { message_id: message_id.clone().unwrap_or_default(), raw_rfc2822: raw.clone(), server_saved_sent: account.uses_graph() || account.uses_jmap() },
+        _ => deliver_one(account, seen, vec![], raw).await.map_err(|e| partly(count, all_kept, e))?,
+    };
+    if let Some((dir, id)) = kept {
+        bcc_sent::forget(dir, id);
     }
+    Ok(done)
 }
 
-/// A Bcc person's copy for Graph and JMAP, which send to everybody the headers
-/// name: without To and Cc, and as a message of its own, because a server may
-/// take a second one with the same Message-ID for the first.
-fn addressed_to_nobody(raw: &[u8], from: &str) -> Vec<u8> {
+/// One Bcc person's copy. `keep`: Graph or JMAP files it in Sent.
+async fn deliver_copy(account: &ImapConfig, person: Mailbox, copy: Vec<u8>, keep: bool) -> Result<SendResult, PhasedSendError> {
+    if account.uses_graph() {
+        // Graph sends to everybody the headers name, so here they name nobody else. The people in To
+        // are named inside the encrypted part.
+        let copy = as_own_message(&copy, account.from_address(), &["to:", "cc:"]);
+        return send_via_graph(account, copy, &[person], keep).await.map_err(PhasedSendError::from_http);
+    }
+    if account.uses_jmap() {
+        let copy = as_own_message(&copy, account.from_address(), &[]);
+        let timeout = jmap_send_timeout(copy.len());
+        return jmap_send(account, copy, Some(&person), keep, timeout).await.map_err(PhasedSendError::from_http);
+    }
+    deliver_one(account, vec![person], vec![], copy).await
+}
+
+/// `raw` without the headers in `drop`, and as a message of its own: a server
+/// may take a second one with the same Message-ID for the first.
+fn as_own_message(raw: &[u8], from: &str, drop: &[&str]) -> Vec<u8> {
     let (mut out, mut keep, mut in_head) = (Vec::with_capacity(raw.len()), true, true);
     for line in raw.split_inclusive(|b| *b == b'\n') {
         in_head &= !line.trim_ascii_end().is_empty();
         if !in_head {
             keep = true;
         } else if !matches!(line.first(), Some(b' ' | b'\t')) {
-            keep = !["to:", "cc:", "message-id:"].iter().any(|n| line.len() >= n.len() && line[..n.len()].eq_ignore_ascii_case(n.as_bytes()));
+            keep = !drop.iter().chain(&["message-id:"]).any(|n| line.len() >= n.len() && line[..n.len()].eq_ignore_ascii_case(n.as_bytes()));
         }
         if keep {
             out.extend_from_slice(line);
@@ -1544,7 +1583,7 @@ async fn deliver_one(account: &ImapConfig, seen: Vec<Mailbox>, bcc: Vec<Mailbox>
     // The bytes were built without the Bcc header, and Graph and JMAP only
     // read headers.
     if account.uses_graph() {
-        return send_via_graph(account, raw, &bcc).await.map_err(PhasedSendError::from_http);
+        return send_via_graph(account, raw, &bcc, true).await.map_err(PhasedSendError::from_http);
     } else if account.uses_jmap() {
         let timeout = jmap_send_timeout(raw.len());
         return send_via_jmap(account, raw, &bcc, timeout).await.map_err(PhasedSendError::from_http);
@@ -2870,7 +2909,7 @@ mod tests {
             email.to = "bob@x.test".into();
             email.bcc = Some("Kim <kim@x.test>, robert@x.test".into());
             email.smime = Protect { sign: true, encrypt: true };
-            email.smime_keys = Some(Keys { ids: vec![ann], contacts });
+            email.smime_keys = Some(Keys { ids: vec![ann], contacts, ..Default::default() });
             email
         }
 
@@ -2930,7 +2969,7 @@ mod tests {
         #[test]
         fn a_copy_for_graph_names_nobody_and_is_a_message_of_its_own() {
             let raw = b"From: a@x.test\r\nTo: b@x.test,\r\n c@x.test\r\nCC: d@x.test\r\nMessage-ID: <1@x.test>\r\nSubject: s\r\n\r\nTo: body\r\n";
-            let out = String::from_utf8(addressed_to_nobody(raw, "a@x.test")).unwrap();
+            let out = String::from_utf8(as_own_message(raw, "a@x.test", &["to:", "cc:"])).unwrap();
             assert!(out.starts_with("From: a@x.test\r\nSubject: s\r\nMessage-ID: <") && out.ends_with("@x.test>\r\n\r\nTo: body\r\n"), "{out}");
             assert!(!out.contains("<1@x.test>"));
         }

@@ -12,13 +12,16 @@ function originalDate(message) {
 }
 
 /** Reject contradictory header identity at a verified physical message locator. */
+/** The subject from inside an encrypted message once it is open: outside it can read `[...]`. */
+export const openedSubject = message => ((message?.pgp === 'decrypted' || message?.smime?.encrypted === 'decrypted') && message.subject) || null;
+
 export function insightsBodyMatchesHeader(header, body) {
   if (!header || !body) return false;
   const fields = message => [
     text(message.messageId || message.message_id),
     text(message.from?.address).toLowerCase(),
     originalDate(message),
-    text(message.subject),
+    openedSubject(body) ? '' : text(message.subject),
   ];
   const expected = fields(header), actual = fields(body);
   return expected.every((value, index) => !value || !actual[index] || value === actual[index]);

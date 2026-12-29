@@ -1392,7 +1392,8 @@ impl GraphClient {
     }
 
     /// Send a complete MIME message as `from`, an address of this mailbox
-    /// other than the login. `sendMail` sends as the mailbox whatever the
+    /// other than the login (`None`: as the login). `keep` false asks for no
+    /// copy in Sent Items, which `sendMail` cannot do for MIME. `sendMail` sends as the mailbox whatever the
     /// MIME's From says (an alias comes out as the login), so the message goes
     /// through a draft instead: made from the MIME (`POST /me/messages`), its
     /// `from` set (`PATCH`), read back to make sure Microsoft took it, then
@@ -1409,8 +1410,8 @@ impl GraphClient {
     pub async fn send_mime_as(
         &self,
         mime: &[u8],
-        from: &str,
-        name: Option<&str>,
+        from: Option<(&str, Option<&str>)>,
+        keep: bool,
         timeout: std::time::Duration,
     ) -> Result<(), SendMailError> {
         let encoded = base64::engine::general_purpose::STANDARD.encode(mime);
@@ -1442,18 +1443,26 @@ impl GraphClient {
             .id;
 
         let url = format!("{}/me/messages/{}", graph_base(), percent_encode(&id));
-        match self.set_draft_from(&url, from, name, timeout).await {
-            Ok(true) => {}
-            Ok(false) => {
-                warn!("[send] Microsoft kept the login as sender instead of {from}; sending as the login with {from} as Reply-To");
-                if let Err(e) = self.set_draft_reply_to(&url, from, name, timeout).await {
+        if let Some((from, name)) = from {
+            match self.set_draft_from(&url, from, name, timeout).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    warn!("[send] Microsoft kept the login as sender instead of {from}; sending as the login with {from} as Reply-To");
+                    if let Err(e) = self.set_draft_reply_to(&url, from, name, timeout).await {
+                        self.discard_draft(&id).await;
+                        return Err(e);
+                    }
+                }
+                Err(e) => {
                     self.discard_draft(&id).await;
                     return Err(e);
                 }
             }
-            Err(e) => {
-                self.discard_draft(&id).await;
-                return Err(e);
+        }
+        if !keep {
+            // A copy left in Sent is no reason not to send.
+            if let Err(e) = self.set_draft_unkept(&url, timeout).await {
+                warn!("[send] the Sent copy of a Bcc person's own mail will stay: {e:?}");
             }
         }
 
@@ -1520,6 +1529,25 @@ impl GraphClient {
         let held: serde_json::Value = resp.json().await.map_err(before_send_error)?;
         let kept = held["from"]["emailAddress"]["address"].as_str();
         Ok(kept.is_some_and(|k| k.eq_ignore_ascii_case(from)))
+    }
+
+    /// Ask Exchange to file no copy in Sent when the draft at `url` is sent
+    /// (PidTagDeleteAfterSubmit). Nothing here can have sent the message.
+    async fn set_draft_unkept(&self, url: &str, timeout: std::time::Duration) -> Result<(), SendMailError> {
+        let resp = self
+            .client
+            .send(self.client
+                .patch(url)
+                .bearer_auth(&self.access_token)
+                .timeout(timeout)
+                .json(&serde_json::json!({ "singleValueExtendedProperties": [{ "id": "Boolean 0x0E01", "value": "true" }] })))
+            .await
+            .map_err(before_send_error)?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            Err(refused(resp).await)
+        }
     }
 
     /// Point a draft's replies at `address`. Nothing here can have sent the message.

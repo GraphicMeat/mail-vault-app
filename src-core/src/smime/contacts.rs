@@ -65,12 +65,12 @@ pub fn remove(dir: &Path, fingerprint: &str) -> Result<Vec<Vec<u8>>, String> {
     })
 }
 
-/// What the settings screen lists: the user's certificates, the kept ones, and the issuers the user
-/// trusts.
-pub fn listing(ids: &[StoredIdentity], contacts: &[Vec<u8>], issuers: &[issuers::Trusted]) -> serde_json::Value {
+/// What the settings screen lists: the user's certificates, the ones kept in `dir`, the issuers the
+/// user trusts and the choices made there.
+pub fn listing(ids: &[StoredIdentity], dir: &Path) -> Result<serde_json::Value, String> {
     let own: Vec<CertInfo> = ids.iter().filter_map(|i| i.info().ok()).collect();
-    let others: Vec<CertInfo> = contacts.iter().filter_map(|c| cert_info(c).ok()).collect();
-    serde_json::json!({ "identities": own, "contacts": others, "issuers": issuers::listing(issuers) })
+    let others: Vec<CertInfo> = load(dir)?.iter().filter_map(|c| cert_info(c).ok()).collect();
+    Ok(serde_json::json!({ "identities": own, "contacts": others, "issuers": issuers::listing(&issuers::load(dir)?), "prefs": super::prefs::load(dir) }))
 }
 
 fn usable(info: &CertInfo, address: &str, now: i64) -> bool {
@@ -141,6 +141,18 @@ pub struct Protect {
 pub struct Keys {
     pub ids: Vec<StoredIdentity>,
     pub contacts: Vec<Vec<u8>>,
+    /// Where [`super::bcc_sent`] keeps who already has a copy. `None`: a send that breaks half-way is
+    /// never tried again by itself.
+    pub dir: Option<std::path::PathBuf>,
+    /// [`super::prefs::Prefs::hide_subject`].
+    pub hide_subject: bool,
+}
+
+impl Keys {
+    /// `ids` with what `dir` holds besides them.
+    pub fn load(ids: Vec<StoredIdentity>, dir: &Path) -> Result<Keys, String> {
+        Ok(Keys { ids, contacts: load(dir)?, dir: Some(dir.to_path_buf()), hide_subject: super::prefs::load(dir).hide_subject })
+    }
 }
 
 impl std::fmt::Debug for Keys {
@@ -163,8 +175,8 @@ impl Protect {
 /// was asked, when a certificate is missing, one of a `bcc` person among them. The Bcc people are
 /// not among the readers, whose list is inside the mail for all of them to see: each gets a copy of
 /// their own when it is sent ([`for_bcc`]).
-#[allow(clippy::too_many_arguments)]
-pub fn protect(raw: &[u8], protect: Protect, ids: &[StoredIdentity], contacts: &[Vec<u8>], from: &str, to: &[String], bcc: &[String], now: i64) -> Result<Vec<u8>, String> {
+pub fn protect(raw: &[u8], protect: Protect, keys: &Keys, from: &str, to: &[String], bcc: &[String], now: i64) -> Result<Vec<u8>, String> {
+    let Keys { ids, contacts, .. } = keys;
     let signer = match protect.sign {
         true => Some(own(ids, from, now, |i| i.can_sign).ok_or(E_NO_IDENTITY)?),
         false => None,
@@ -182,7 +194,7 @@ pub fn protect(raw: &[u8], protect: Protect, ids: &[StoredIdentity], contacts: &
             }
         }
     }
-    seal(raw, signer, &certs, now)
+    seal(raw, signer, &certs, keys.hide_subject, now)
 }
 
 /// `raw`, an encrypted mail [`protect`] made, encrypted again for the Bcc person `to` and the sender
@@ -233,7 +245,7 @@ mod tests {
     #[test]
     fn a_protected_message_reads_for_both_sides() {
         let both = Protect { sign: true, encrypt: true };
-        let out = protect(&built(), both, &[ann()], &[bob().cert().unwrap()], "ann@x.test", &list(&["bob@x.test"]), &[], NOW).unwrap();
+        let out = protect(&built(), both, &Keys { ids: vec![ann()], contacts: vec![bob().cert().unwrap()], ..Default::default() }, "ann@x.test", &list(&["bob@x.test"]), &[], NOW).unwrap();
         for id in [ann(), bob()] {
             let open = decrypt(&out, &[id]).unwrap();
             assert_eq!(text_of(&open).trim(), "Meet at noon.");
@@ -245,21 +257,21 @@ mod tests {
     fn what_cannot_be_done_as_asked_is_refused() {
         let encrypt = Protect { sign: false, encrypt: true };
         let sign = Protect { sign: true, encrypt: false };
-        let contacts = [bob().cert().unwrap()];
-        let go = |raw: &[u8], p, from: &str, to: &[&str]| protect(raw, p, &[ann()], &contacts, from, &list(to), &[], NOW);
+        let keys = Keys { ids: vec![ann()], contacts: vec![bob().cert().unwrap()], ..Default::default() };
+        let go = |raw: &[u8], p, from: &str, to: &[&str]| protect(raw, p, &keys, from, &list(to), &[], NOW);
         assert_eq!(go(&built(), encrypt, "ann@x.test", &["bob@x.test", "zed@x.test"]).unwrap_err(), "E_SMIME_NO_CERT: zed@x.test");
         assert_eq!(go(&built(), sign, "alias@x.test", &["bob@x.test"]).unwrap_err(), E_NO_IDENTITY);
         assert_eq!(go(&built(), encrypt, "alias@x.test", &["bob@x.test"]).unwrap_err(), E_NO_IDENTITY);
-        let bcc = protect(&built(), encrypt, &[ann()], &contacts, "ann@x.test", &list(&["bob@x.test"]), &list(&["zed@x.test"]), NOW);
+        let bcc = protect(&built(), encrypt, &keys, "ann@x.test", &list(&["bob@x.test"]), &list(&["zed@x.test"]), NOW);
         assert_eq!(bcc.unwrap_err(), "E_SMIME_NO_CERT: zed@x.test");
     }
 
     #[test]
     fn a_bcc_person_gets_a_copy_of_their_own_and_stays_unseen() {
-        let keys = Keys { ids: vec![ann()], contacts: vec![bob().cert().unwrap(), kim().cert().unwrap()] };
+        let keys = Keys { ids: vec![ann()], contacts: vec![bob().cert().unwrap(), kim().cert().unwrap()], ..Default::default() };
         let both = Protect { sign: true, encrypt: true };
         let hidden = list(&["kim@x.test"]);
-        let main = protect(&built(), both, &keys.ids, &keys.contacts, "ann@x.test", &list(&["bob@x.test"]), &hidden, NOW).unwrap();
+        let main = protect(&built(), both, &keys, "ann@x.test", &list(&["bob@x.test"]), &hidden, NOW).unwrap();
         assert_eq!(decrypt(&main, &[kim()]).unwrap_err(), super::super::E_NO_KEY, "the main mail does not name them");
         let copy = for_bcc(&main, &keys, "ann@x.test", "Kim <kim@x.test>", NOW).unwrap();
         assert_eq!(decrypt(&copy, &[bob()]).unwrap_err(), super::super::E_NO_KEY);

@@ -151,6 +151,9 @@ pub(crate) struct RawBody {
     /// The server sent only the start of the text (a JMAP body value over its cap): shown, never
     /// cached as the whole message.
     pub(crate) truncated: bool,
+    /// The subject an encrypted message held inside (`smime.rs` `show`), when another one stood
+    /// outside. Never the server's.
+    pub(crate) subject: Option<String>,
 }
 
 /// Where a move put its messages, when the server said: `(old uid, new uid)` pairs and the

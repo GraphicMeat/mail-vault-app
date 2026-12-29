@@ -39,6 +39,8 @@ pub(crate) struct Badge {
     pub pgp: Option<&'static str>,
     /// S/MIME: `{encrypted: "decrypted" | "locked" | null, signature: core's Signature | null}`.
     pub smime: Option<Value>,
+    /// The subject an encrypted message held inside, when another one stood outside.
+    pub subject: Option<String>,
     /// The rendered bytes are not the message's own.
     pub opened: bool,
 }
@@ -65,13 +67,24 @@ fn render_with_source(state: &Arc<DaemonState>, stamp: AccountStamp, mailbox: &s
     if !with_pgp && smime::kind(&raw).is_none() {
         return (raw, Badge::default());
     }
+    let mut subject = None;
     let (bytes, status) = if with_pgp || smime::is_encrypted(&raw) {
-        decrypted(state, stamp, mailbox, uid, raw, in_vault, source, with_pgp)
+        let account_id = stamp.id().to_string();
+        let shown = raw.clone();
+        let (bytes, status) = decrypted(state, stamp, mailbox, uid, raw, in_vault, source, with_pgp);
+        subject = smime::subject_inside(&shown, &bytes);
+        if let Some(subject) = &subject {
+            let kept = crate::custody::with_conn(state, |c| mailvault_core::custody::cache::patch_subject(c, &account_id, mailbox, uid, subject));
+            if let Err(e) = kept {
+                warn!("[pgp] the list keeps the outer subject of uid {uid}: {e}");
+            }
+        }
+        (bytes, status)
     } else {
         (raw, None)
     };
     if with_pgp {
-        return (bytes, Badge { pgp: status, smime: None, opened: status == Some(DECRYPTED) });
+        return (bytes, Badge { pgp: status, smime: None, subject, opened: status == Some(DECRYPTED) });
     }
     let signature = smime::verify(&bytes, mailvault_core::clock::now_secs(), || {
         smime::issuers::load(&state.app_dir).unwrap_or_else(|e| {
@@ -88,6 +101,7 @@ fn render_with_source(state: &Arc<DaemonState>, stamp: AccountStamp, mailbox: &s
     let badge = Badge {
         pgp: None,
         smime: Some(json!({ "encrypted": status, "signature": signature })),
+        subject,
         opened: status == Some(DECRYPTED) || opaque,
     };
     (smime::unwrap_signed(bytes), badge)
@@ -176,6 +190,9 @@ pub(crate) fn badge(email: &mut Value, badge: Badge) {
     }
     if let Some(smime) = badge.smime {
         obj.insert("smime".to_string(), smime);
+    }
+    if let Some(subject) = badge.subject {
+        obj.insert("subject".to_string(), json!(subject));
     }
 }
 

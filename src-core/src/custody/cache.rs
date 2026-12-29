@@ -1545,6 +1545,16 @@ pub fn patch_snippets(conn: &Connection, account: &str, mailbox: &str, snippets:
     tx.commit().map_err(err)
 }
 
+/// The subject of an encrypted mail, read when it was opened: the list showed the stand-in.
+pub fn patch_subject(conn: &Connection, account: &str, mailbox: &str, uid: u32, subject: &str) -> Result<(), String> {
+    conn.execute(
+        "UPDATE header_cache SET header_json=json_set(header_json,'$.subject',?4) WHERE account_id=?1 AND mailbox_path=?2 AND uid=?3 AND json_extract(header_json,'$.subject') IS NOT ?4",
+        params![account, mailbox, uid, subject],
+    )
+    .map(|_| ())
+    .map_err(err)
+}
+
 pub fn clear_headers(conn: &Connection, account: Option<&str>, mailbox: Option<&str>) -> Result<(), String> {
     match (account, mailbox) {
         (Some(a), Some(m)) => {
