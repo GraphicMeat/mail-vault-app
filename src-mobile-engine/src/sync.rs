@@ -65,11 +65,14 @@ pub(crate) struct Job {
     /// The folder list too, after `folder` (the user's refresh of the folder on screen). A pass of
     /// `folder: None` always lists.
     list: bool,
+    /// The folders whose flags changed elsewhere ([`due_pass`]): the worker queues one after a
+    /// page pass. No sync-state events, and it gives way to any page pass.
+    due: bool,
 }
 
 impl Job {
     pub(crate) fn new(account: &str, folder: Option<&str>) -> Job {
-        Job { account: account.to_string(), folder: folder.map(String::from), quick: false, download: false, front: false, deadline: None, quiet: false, list: false }
+        Job { account: account.to_string(), folder: folder.map(String::from), quick: false, download: false, front: false, deadline: None, quiet: false, list: false, due: false }
     }
 
     /// The user's refresh of the folder on screen (`mobile.sync.refresh`): that folder first, the
@@ -88,6 +91,7 @@ impl Job {
             // A quiet pass never stands in for one the page hears about.
             && (!self.quiet || other.quiet)
             && self.download == other.download
+            && self.due == other.due
             && self.front == other.front
             && (!self.quick || other.quick)
             && (self.list || self.folder.is_none() || !other.list)
@@ -216,7 +220,7 @@ impl Worker {
     /// what that pass left to notify.
     pub(crate) fn enqueue_waited(&self, shared: &Arc<Shared>, account: &str, deadline: Instant) -> Result<Arc<Ticket>, String> {
         let ticket = Arc::new(Ticket { collect: true, ..Ticket::default() });
-        let job = Job { account: account.to_string(), folder: Some("INBOX".into()), quick: true, download: false, front: false, deadline: Some(deadline), quiet: false, list: false };
+        let job = Job { account: account.to_string(), folder: Some("INBOX".into()), quick: true, download: false, front: false, deadline: Some(deadline), quiet: false, list: false, due: false };
         self.enqueue_with(shared, job, Some(Arc::clone(&ticket)))?;
         Ok(ticket)
     }
@@ -225,7 +229,7 @@ impl Worker {
     /// and returns a ticket that ends with it.
     pub(crate) fn enqueue_download(&self, shared: &Arc<Shared>, account: &str, deadline: Instant) -> Result<Arc<Ticket>, String> {
         let ticket = Arc::new(Ticket::default());
-        let job = Job { account: account.to_string(), folder: Some("INBOX".into()), quick: true, download: true, front: false, deadline: Some(deadline), quiet: false, list: false };
+        let job = Job { account: account.to_string(), folder: Some("INBOX".into()), quick: true, download: true, front: false, deadline: Some(deadline), quiet: false, list: false, due: false };
         self.enqueue_with(shared, job, Some(Arc::clone(&ticket)))?;
         Ok(ticket)
     }
@@ -234,7 +238,7 @@ impl Worker {
     /// stops at `deadline`, and returns a ticket that ends with it.
     pub(crate) fn enqueue_front_download(&self, shared: &Arc<Shared>, account: &str, deadline: Instant) -> Result<Arc<Ticket>, String> {
         let ticket = Arc::new(Ticket::default());
-        let job = Job { account: account.to_string(), folder: Some("INBOX".into()), quick: true, download: true, front: true, deadline: Some(deadline), quiet: false, list: false };
+        let job = Job { account: account.to_string(), folder: Some("INBOX".into()), quick: true, download: true, front: true, deadline: Some(deadline), quiet: false, list: false, due: false };
         self.enqueue_with(shared, job, Some(Arc::clone(&ticket)))?;
         Ok(ticket)
     }
@@ -329,7 +333,7 @@ impl Worker {
 /// Publishes how many page passes (not downloads) wait in the queue: a download in front stops
 /// for them ([`crate::offline::stop_download`]), a long page pass gives way to them.
 fn count_waiting(shared: &Shared, account: &str, st: &QueueState) {
-    let n = st.pending.iter().filter(|(j, _)| !j.download && !j.quiet).count();
+    let n = st.pending.iter().filter(|(j, _)| !j.download && !j.quiet && !j.due).count();
     crate::offline::set_page_waiting(shared, account, n);
 }
 
@@ -378,6 +382,13 @@ fn run(queue: Arc<Queue>, shared: Arc<Shared>, account: String) {
                 continue;
             }
             drop(st);
+        }
+        if ended == Ended::Done && !job.download && !job.quick && !job.quiet && !job.due && flags_due(&shared, &account) {
+            let due = Job { due: true, ..Job::new(&account, None) };
+            let mut st = lock(&queue.state);
+            if !st.stop && !st.pending.iter().any(|(q, _)| q.due) {
+                st.pending.push_back((due, Vec::new()));
+            }
         }
         if !job.download && ended == Ended::Done {
             // New rows may want their bodies.
@@ -486,7 +497,7 @@ fn run_job(shared: &Shared, job: &Job, inbox_done: &dyn Fn()) -> (Ended, bool) {
         .flatten()
         .is_some_and(|n| n != 0);
     if parked {
-        if job.quiet {
+        if job.quiet || job.due {
             return (Ended::Failed(Code::NeedsAuth.as_str()), false);
         }
         shared.emit(SYNC_STATE, json!({ "accountId": job.account, "state": "error", "code": Code::NeedsAuth.as_str() }));
@@ -495,7 +506,7 @@ fn run_job(shared: &Shared, job: &Job, inbox_done: &dyn Fn()) -> (Ended, bool) {
     // A download pass fetches bodies of mail already listed, not new mail: the page's "Checking"
     // line is for checks only. The foreground downloader runs one per account after every check,
     // which kept the header checking with nothing left to check.
-    let announce = !job.download && !job.quiet;
+    let announce = !job.download && !job.quiet && !job.due;
     if announce {
         shared.emit(SYNC_STATE, json!({ "accountId": job.account, "state": "syncing" }));
     }
@@ -556,7 +567,7 @@ pub(crate) fn sync_now_for_test(shared: &Shared, account: &str, folder: Option<&
 /// downloader's) on the calling thread.
 #[cfg(test)]
 pub(crate) fn download_now_for_test(shared: &Shared, account: &str, front: bool) -> Result<(), Fail> {
-    let job = Job { account: account.into(), folder: Some("INBOX".into()), quick: true, download: true, front, deadline: None, quiet: false, list: false };
+    let job = Job { account: account.into(), folder: Some("INBOX".into()), quick: true, download: true, front, deadline: None, quiet: false, list: false, due: false };
     sync_job(shared, &job, &std::cell::Cell::new(false))
 }
 
@@ -566,6 +577,9 @@ fn sync_session(shared: &Shared, backend: &mut dyn Backend, job: &Job, gave_way:
     // pass.
     if job.download {
         return download_pass(shared, backend, &job.account, job.deadline, job.front);
+    }
+    if job.due {
+        return due_pass(shared, backend, &job.account);
     }
     if job.quick {
         backend.set_deadline(job.deadline);
@@ -872,6 +886,50 @@ fn folder_or_wait(
     }
 }
 
+/// SQL: a folder of `?1` whose rows wait for the server's flags at `?3` (now): the folder list saw it
+/// change since its last full pass, or that pass is a day old (a server without mod-sequences shows
+/// no star, and no two changes that cancel out, in its counts). One never synced is the download's.
+const FLAGS_DUE: &str = "noselect = 0 AND synced_ms IS NOT NULL AND (flags_due = 1 OR synced_ms < ?3 - 86400000)";
+
+/// The folders [`due_pass`] reads, the ones seen to change first.
+fn due_folders(shared: &Shared, account: &str) -> Result<Vec<String>, EngineError> {
+    shared.read(|c| {
+        let mut st = c.prepare_cached(&format!(
+            "SELECT path FROM folders WHERE account_id = ?1 AND ?2 AND {FLAGS_DUE} AND NOT {} ORDER BY flags_due DESC, synced_ms, path",
+            crate::offline::FOLDER_WAITS
+        ))?;
+        let rows = st.query_map((account, true, now_ms()), |r| r.get(0))?.collect();
+        rows
+    })
+}
+
+fn flags_due(shared: &Shared, account: &str) -> bool {
+    due_folders(shared, account).is_ok_and(|f| !f.is_empty())
+}
+
+/// The full pass of every folder whose flags changed elsewhere: a page pass reads only the folder on
+/// screen (and INBOX and Sent), and a download only what arrived, so mail read on the computer in any
+/// other folder would stay unread in views, searches and counts until that folder is opened. It stops
+/// for a page pass, whose end queues it again; a folder keeps its mark until its pass completes.
+fn due_pass(shared: &Shared, backend: &mut dyn Backend, account: &str) -> Result<(), Fail> {
+    let stop = || crate::offline::page_waiting(shared, account);
+    for folder in due_folders(shared, account)? {
+        if stop() {
+            return Ok(());
+        }
+        match sync_folder(shared, backend, account, &folder, &stop) {
+            Ok(()) => crate::offline::folder_ok(shared, account, &folder),
+            Err(Fail::Code(..)) if stop() => return Ok(()),
+            Err(Fail::Code(code, why)) if folder_own_failure(code) => {
+                shared.log(&format!("[sync] {account}: flags of {folder} wait for a retry ({} {why})", code.as_str()));
+                crate::offline::folder_failed(shared, account, &folder, now_ms());
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
 /// A failure that belongs to one folder, not to the connection or the account.
 fn folder_own_failure(code: Code) -> bool {
     matches!(code, Code::Invalid)
@@ -1147,6 +1205,7 @@ struct StoredFolder {
     noselect: bool,
     unseen: i64,
     total: i64,
+    modseq: Option<i64>,
 }
 
 pub(crate) fn sync_folder_list(shared: &Shared, backend: &mut dyn Backend, account: &str, stop: &dyn Fn() -> bool) -> Result<(), Fail> {
@@ -1155,7 +1214,7 @@ pub(crate) fn sync_folder_list(shared: &Shared, backend: &mut dyn Backend, accou
 
     let existing: HashMap<String, StoredFolder> = shared.read(|c| {
         let mut st = c.prepare_cached(
-            "SELECT path, name, special_use, delimiter, noselect, unseen, total FROM folders WHERE account_id = ?1",
+            "SELECT path, name, special_use, delimiter, noselect, unseen, total, modseq FROM folders WHERE account_id = ?1",
         )?;
         let rows = st
             .query_map([account], |r| {
@@ -1168,6 +1227,7 @@ pub(crate) fn sync_folder_list(shared: &Shared, backend: &mut dyn Backend, accou
                         noselect: r.get::<_, i64>(4)? != 0,
                         unseen: r.get(5)?,
                         total: r.get(6)?,
+                        modseq: r.get(7)?,
                     },
                 ))
             })?
@@ -1187,6 +1247,7 @@ pub(crate) fn sync_folder_list(shared: &Shared, backend: &mut dyn Backend, accou
             noselect: m.noselect,
             unseen,
             total,
+            modseq: m.modseq.or_else(|| old.and_then(|o| o.modseq)),
         };
         if old != Some(&row) {
             upserts.push((m.path.clone(), row));
@@ -1208,19 +1269,21 @@ pub(crate) fn sync_folder_list(shared: &Shared, backend: &mut dyn Backend, accou
     for chunk in upserts.chunks(BATCH) {
         write_for(shared, account, |c| {
             let mut st = c.prepare_cached(
-                "INSERT INTO folders (account_id, path, name, special_use, delimiter, noselect, unseen, total)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                "INSERT INTO folders (account_id, path, name, special_use, delimiter, noselect, unseen, total, modseq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10)
                  ON CONFLICT (account_id, path) DO UPDATE SET
                    name = excluded.name, special_use = excluded.special_use, delimiter = excluded.delimiter,
                    noselect = excluded.noselect, unseen = CASE WHEN ?9 THEN unseen ELSE excluded.unseen END,
-                   total = CASE WHEN ?9 THEN total ELSE excluded.total END",
+                   total = CASE WHEN ?9 THEN total ELSE excluded.total END, modseq = excluded.modseq,
+                   flags_due = CASE WHEN unseen <> excluded.unseen OR total <> excluded.total OR modseq <> excluded.modseq
+                     THEN 1 ELSE flags_due END",
             )?;
             let now = shared.settled_by_folder(account);
             for (path, f) in chunk {
                 // An action settled since the counts were asked for: they may be from before it, and
                 // the stored ones hold it.
                 let raced = now.get(path) != settled.get(path);
-                st.execute((account, path, &f.name, &f.special_use, &f.delimiter, f.noselect as i64, f.unseen, f.total, raced))?;
+                st.execute((account, path, &f.name, &f.special_use, &f.delimiter, f.noselect as i64, f.unseen, f.total, raced, f.modseq))?;
             }
             Ok(())
         })?;
@@ -1437,10 +1500,15 @@ fn sync_folder_pass(
     // since `UID FETCH n:*` on an empty mailbox is an error on some servers. A row is written when
     // the server's flags changed or it carries a local override that may now clear.
     let held: Vec<u32> = window.iter().copied().filter(|u| existing.contains_key(u)).collect();
-    let changes: Vec<(u32, backend::Flags)> = backend
-        .flags(&here, &held)?
+    let mut flags = backend.flags(&here, &held)?;
+    flags.retain(|(uid, _)| in_window.contains(uid));
+    // Rows kept from before the window (a search stored them, the archive keeps them).
+    let older: Vec<u32> = existing.iter().filter(|(u, h)| !in_window.contains(u) && h.date_ms < bounds.fetch_from).map(|(u, _)| *u).collect();
+    if !older.is_empty() {
+        flags.extend(backend.older_flags(&here, &older)?);
+    }
+    let changes: Vec<(u32, backend::Flags)> = flags
         .iter()
-        .filter(|(uid, _)| in_window.contains(uid))
         .filter_map(|(uid, fl)| {
             let held = existing.get(uid)?;
             (fl.seen != held.seen || fl.flagged != held.flagged || fl.answered != held.answered || held.overridden).then_some((*uid, *fl))
@@ -1496,8 +1564,8 @@ fn sync_folder_pass(
         c.execute("DELETE FROM settings WHERE key = ?1", [quick_mark_key(account, folder)])?;
         c.execute(
             "UPDATE folders SET uid_next = ?3, unseen = CASE WHEN ?8 THEN unseen ELSE ?4 END, total = CASE WHEN ?8 THEN total ELSE ?5 END,
-               synced_ms = ?6, full_from_ms = ?7 WHERE account_id = ?1 AND path = ?2",
-            (account, folder, mbox.uid_next, unseen, total, now_ms(), bounds.fetch_from, shared.settles(account, folder).settled != counted),
+               synced_ms = ?6, full_from_ms = ?7, modseq = COALESCE(?9, modseq), flags_due = 0 WHERE account_id = ?1 AND path = ?2",
+            (account, folder, mbox.uid_next, unseen, total, now_ms(), bounds.fetch_from, shared.settles(account, folder).settled != counted, mbox.modseq),
         )
     })?;
     backend.pass_done(folder)?;
@@ -1925,6 +1993,11 @@ SELECT path, name, special_use, delimiter, noselect,
        total
 FROM folders f WHERE account_id = ?1";
 
+/// The unread count the folder list shows for `folder`.
+pub(crate) fn shown_unseen(c: &Connection, account: &str, folder: &str) -> rusqlite::Result<Option<i64>> {
+    c.prepare_cached(&format!("{FOLDERS_SQL} AND path = ?2"))?.query_row((account, folder), |r| r.get(5)).optional()
+}
+
 /// `mobile.folders.list {accountId}` -> `{folders: [{path, name, specialUse, delimiter, unseen, total, depth,
 /// noselect}]}`: the folder tree flattened depth first, each level sorted by [`rank`] and then by
 /// name. A folder sits under its parent when the parent is listed; a special-use folder is never
@@ -2073,7 +2146,7 @@ mod tests {
             }
         });
         crate::background::set_in_front(e.shared(), true);
-        let job = Job { account: account.clone(), folder: Some("INBOX".into()), quick: true, download: true, front: true, deadline: Some(Instant::now() + std::time::Duration::from_secs(30)), quiet: false, list: false };
+        let job = Job { account: account.clone(), folder: Some("INBOX".into()), quick: true, download: true, front: true, deadline: Some(Instant::now() + std::time::Duration::from_secs(30)), quiet: false, list: false, due: false };
         let (ended, _) = run_job(e.shared(), &job, &|| {});
         assert!(matches!(ended, Ended::Done));
         assert_eq!(*seen.lock().unwrap(), Vec::<Value>::new());

@@ -450,7 +450,7 @@ impl IdleWatchers {
         // and repaint record cannot recapture a replacement source.
         let result = match (arrival_stamp.as_ref(), evidence.as_ref()) {
             (Some(stamp), Some(evidence)) => self.engine.sync_account_announcing_with_original(
-                &account, "INBOX", stamp.clone(), evidence).await,
+                &account, "INBOX", true, stamp.clone(), evidence).await,
             _ => self.engine.sync_account_announcing(&account, "INBOX").await,
         };
         if !result.success {

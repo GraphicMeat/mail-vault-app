@@ -513,7 +513,7 @@ async fn hoard_account_inner(state: &Arc<DaemonState>, config: &ImapConfig, acco
     let status = state.imap_pool.run_read(config, false, |mut session| {
         let folders = folders.clone();
         async move {
-            let statuses = imap::mailbox_statuses(&mut session, &folders).await?;
+            let statuses = imap::mailbox_statuses(&mut session, &folders, false).await?;
             Ok((statuses, session, None))
         }
     });

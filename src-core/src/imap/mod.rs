@@ -1141,6 +1141,9 @@ pub struct MailboxStatus {
     pub unseen: Option<u32>,
     pub uid_next: Option<u32>,
     pub uid_validity: Option<u32>,
+    /// Moves with every flag change, also one the counts do not show. `None` without CONDSTORE.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub highest_modseq: Option<u64>,
 }
 
 /// `STATUS <mailbox> (MESSAGES UNSEEN UIDNEXT UIDVALIDITY)` — counts without a
@@ -1150,9 +1153,12 @@ pub struct MailboxStatus {
 ///
 /// A reply that carries no UIDVALIDITY is a dead socket, not a folder with
 /// zero messages — the same rule `selected()` applies to SELECT.
-pub async fn mailbox_status(session: &mut ImapSession, mailbox: &str) -> Result<MailboxStatus, String> {
+/// `condstore`: the server has the capability, so HIGHESTMODSEQ is asked too
+/// (any other server refuses the whole command over it).
+pub async fn mailbox_status(session: &mut ImapSession, mailbox: &str, condstore: bool) -> Result<MailboxStatus, String> {
+    let items = if condstore { "(MESSAGES UNSEEN UIDNEXT UIDVALIDITY HIGHESTMODSEQ)" } else { "(MESSAGES UNSEEN UIDNEXT UIDVALIDITY)" };
     let mb = session
-        .status(mailbox, "(MESSAGES UNSEEN UIDNEXT UIDVALIDITY)")
+        .status(mailbox, items)
         .await
         .map_err(|e| format!("STATUS {} failed: {}", mailbox, e))?;
     if mb.uid_validity.is_none() {
@@ -1164,6 +1170,8 @@ pub async fn mailbox_status(session: &mut ImapSession, mailbox: &str) -> Result<
         unseen: mb.unseen,
         uid_next: mb.uid_next,
         uid_validity: mb.uid_validity,
+        // 0: the mailbox keeps no mod-sequences (RFC 7162 §3.1.2.2).
+        highest_modseq: mb.highest_modseq.filter(|m| *m > 0),
     })
 }
 
@@ -1171,10 +1179,10 @@ pub async fn mailbox_status(session: &mut ImapSession, mailbox: &str) -> Result<
 /// (\Noselect, gone) is simply absent from the answer — the sidebar shows no
 /// count for it; a dead socket ends the sweep with an error so the pool
 /// discards the session instead of asking it about every remaining folder.
-pub async fn mailbox_statuses(session: &mut ImapSession, mailboxes: &[String]) -> Result<Vec<MailboxStatus>, String> {
+pub async fn mailbox_statuses(session: &mut ImapSession, mailboxes: &[String], condstore: bool) -> Result<Vec<MailboxStatus>, String> {
     let mut out = Vec::with_capacity(mailboxes.len());
     for path in mailboxes {
-        match mailbox_status(session, path).await {
+        match mailbox_status(session, path, condstore).await {
             Ok(st) => out.push(st),
             Err(e) if pool::is_connection_lost(&e) => return Err(e),
             Err(e) => warn!("[folder_status] {}: {}", path, e),
@@ -1497,6 +1505,30 @@ pub async fn uid_flags_from_in_generation(
         }
     }
     result.sort_unstable_by_key(|(uid, _)| *uid);
+    Ok((mbox.uid_validity, result))
+}
+
+/// The flags of `uids` alone, however far apart, with the UIDVALIDITY of the
+/// SELECT they were read under. A uid the server no longer has is left out.
+pub async fn uid_flags_in_generation(
+    session: &mut ImapSession,
+    mailbox: &str,
+    uids: &[u32],
+) -> Result<(Option<u32>, Vec<(u32, Vec<String>)>), String> {
+    let mbox = select_mailbox(session, mailbox).await?;
+    let mut result = Vec::new();
+    for chunk in uids.chunks(STORE_BATCH) {
+        let fetch_stream = session
+            .uid_fetch(compress_uid_ranges(chunk), "(UID FLAGS)")
+            .await
+            .map_err(|e| format!("UID FETCH flags failed for {mailbox}: {e}"))?;
+        for item in fetch_stream.collect::<Vec<_>>().await {
+            let fetch = item.map_err(|e| format!("UID FETCH flags failed for {mailbox}: {e}"))?;
+            if let Some(uid) = fetch.uid {
+                result.push((uid, extract_flags(&fetch)));
+            }
+        }
+    }
     Ok((mbox.uid_validity, result))
 }
 

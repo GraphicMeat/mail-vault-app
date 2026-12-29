@@ -114,6 +114,7 @@ fn folder_info(m: &JMailbox) -> FolderInfo {
         delimiter: None,
         noselect: false,
         counts: Some((m.unread_emails as i64, m.total_emails as i64)),
+        modseq: None,
     }
 }
 
@@ -766,7 +767,7 @@ impl Backend for JmapBackend<'_> {
 
     fn select(&mut self, folder: &str) -> Result<Selected, Fail> {
         let m = self.mailbox(folder, true)?;
-        Ok(Selected { uid_validity: GENERATION, uid_next: None, total: m.total_emails as i64 })
+        Ok(Selected { uid_validity: GENERATION, uid_next: None, total: m.total_emails as i64, modseq: None })
     }
 
     fn window(&mut self, folder: &str, window_start_ms: i64) -> Result<Window, Fail> {
@@ -911,6 +912,11 @@ impl Backend for JmapBackend<'_> {
         // stopped before its flag writes would leave those changes behind for good.
         self.pending_state = state.filter(|s| !s.is_empty()).map(|s| (folder.path.clone(), s));
         Ok(out)
+    }
+
+    fn older_flags(&mut self, folder: &FolderRow, uids: &[u32]) -> Result<Vec<(u32, Flags)>, Fail> {
+        let ids = self.email_ids(&folder.path, uids)?.0;
+        self.keyword_flags(ids)
     }
 
     fn parts(&mut self, folder: &FolderRow, uid: u32) -> Result<Option<Vec<PartInfo>>, Fail> {

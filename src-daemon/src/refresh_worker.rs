@@ -4,7 +4,7 @@ use crate::account_lifecycle::AccountStamp;
 use crate::state::DaemonState;
 use crate::sync_engine::SyncAccount;
 use crate::sync_observation::{self, Origin};
-use mailvault_core::{accounts_doc, refresh_policy, settings_doc};
+use mailvault_core::{accounts_doc, refresh_policy, settings_doc, sync_policy};
 use mailvault_core::graph::GraphClient;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -91,7 +91,19 @@ struct Unit {
     key: TargetKey,
     origin: Origin,
     manual: bool,
+    /// Queued by `sweep_closed_folders`: nobody waits for it.
+    swept: bool,
     dependents: Vec<(String, usize)>,
+}
+
+/// The last look at an account's closed folders (`sweep_closed_folders`): when, and what the
+/// server said of each.
+#[derive(Default)]
+struct Sweep { at: i64, seen: HashMap<String, String> }
+
+impl Unit {
+    /// Mail filed into a closed folder (from another device, by a server rule) raises no banner.
+    fn announces(&self) -> bool { !self.swept || self.key.mailbox == "INBOX" }
 }
 
 #[derive(Clone, Serialize)]
@@ -158,6 +170,7 @@ struct Inner {
     next_owner_generation: u64,
     view_active: bool,
     automatic_due: bool,
+    sweeps: HashMap<String, Sweep>,
 }
 
 pub(crate) struct RefreshState {
@@ -309,10 +322,11 @@ impl RefreshState {
                     && (unit.key.extent == key.extent
                         || (unit.key.extent == Extent::Complete && key.extent == Extent::RefreshPage))) {
                 unit.manual |= intent.reason == Reason::Manual;
+                unit.swept = false;
                 unit.dependents.push(dependent);
             } else {
                 inner.queue.push_back(Unit { key, origin, manual: intent.reason == Reason::Manual,
-                    dependents: vec![dependent] });
+                    swept: false, dependents: vec![dependent] });
             }
         }
         if completed_at.is_some() { inner.last_refresh_time = completed_at; }
@@ -321,6 +335,32 @@ impl RefreshState {
         drop(inner);
         if let Some(sender) = self.sender.get() { let _ = sender.send(()); }
         self.automatic_wake.notify_one();
+    }
+
+    /// One sweep of an account's closed folders a minute.
+    fn sweep_due(&self, account_id: &str) -> bool {
+        let mut inner = self.lock();
+        let sweep = inner.sweeps.entry(account_id.to_owned()).or_default();
+        let due = now_ms().saturating_sub(sweep.at) >= sync_policy::FOLDER_TTL_MS;
+        if due { sweep.at = now_ms(); }
+        due
+    }
+
+    /// Queues the closed folders whose server state moved: `(mailbox, server state, stored
+    /// modseq, server modseq)`.
+    fn queue_swept(&self, origin: &Origin, folders: Vec<(String, String, Option<u64>, Option<u64>)>) {
+        let mut inner = self.lock();
+        let id = origin.original.id();
+        for (mailbox, now, synced, modseq) in folders {
+            let seen = inner.sweeps.entry(id.to_owned()).or_default().seen.insert(mailbox.clone(), now.clone());
+            if !sync_policy::folder_moved(seen.as_deref(), &now, synced, modseq)
+                || inner.queue.iter().any(|unit| unit.key.account_id == id && unit.key.mailbox == mailbox) { continue; }
+            inner.queue.push_back(Unit { key: TargetKey { account_id: id.into(), mailbox,
+                epoch: origin.original.epoch(), origin_hash: origin.hash.clone(), extent: Extent::RefreshPage },
+                origin: origin.clone(), manual: false, swept: true, dependents: Vec::new() });
+        }
+        drop(inner);
+        if let Some(sender) = self.sender.get() { let _ = sender.send(()); }
     }
 
     /// The next unit to run: none while `MAX_CONCURRENT_UNITS` run, never one
@@ -355,6 +395,10 @@ impl RefreshState {
     fn finish_unit(&self, unit: &Unit, result: AccountResult) -> Vec<Vec<Origin>> {
         let mut inner = self.lock();
         inner.active.remove(&unit.key);
+        // Tried again at the next sweep.
+        if unit.swept && !result.success {
+            if let Some(sweep) = inner.sweeps.get_mut(&unit.key.account_id) { sweep.seen.remove(&unit.key.mailbox); }
+        }
         let mut latest = None;
         let mut settled = Vec::new();
         let mut classification = Vec::new();
@@ -676,8 +720,9 @@ pub(crate) async fn graph_headers(state: &Arc<DaemonState>, origin: &Origin, con
 /// ticket `evidence` was issued for. The automatic refresh (`run_unit`) and the
 /// explicit `sync.now { complete: true }` fill share it; `fill` is the latter
 /// (prune, and owed deletes left alone), honoured for `Extent::Complete` only.
+/// `announce` false: the record counts no arrivals.
 pub(crate) async fn graph_unit(state: &Arc<DaemonState>, current: &Origin, config: &crate::imap::ImapConfig,
-    mailbox: &str, extent: Extent, fill: bool, evidence: &sync_observation::TicketEvidence)
+    mailbox: &str, extent: Extent, fill: bool, announce: bool, evidence: &sync_observation::TicketEvidence)
     -> Result<GraphRun, String> {
     let id = current.original.id();
     let before_uids = sync_observation::cached_uids(state, id, mailbox).await.ok();
@@ -691,7 +736,7 @@ pub(crate) async fn graph_unit(state: &Arc<DaemonState>, current: &Origin, confi
         .is_some_and(|(before, after)| before != after);
     #[cfg(test)]
     test_pause_after_effect_read(state).await;
-    let changes = if changed { vec![(source, warmed.arrival_uids, 0)] } else { Vec::new() };
+    let changes = if changed { vec![(source, if announce { warmed.arrival_uids } else { Vec::new() }, 0)] } else { Vec::new() };
     if sync_observation::publish_sources(state, evidence, changes).await.is_err() {
         return Err("errors.bulkIdentityChanged".into());
     }
@@ -955,7 +1000,7 @@ async fn run_unit(state: Arc<DaemonState>, unit: &Unit) -> AccountResult {
     let evidence = state.sync_observation.issue_ticket(&current, &unit.key.mailbox);
     if current.graph {
         if let Err(error) = graph_unit(&state, &current, &config, &unit.key.mailbox, unit.key.extent,
-            false, &evidence).await {
+            false, unit.announces(), &evidence).await {
             let mut result = failed(&error);
             if error == "errors.syncGraphAdoptionRequired" { result.needs_shell_adoption = Some(true); }
             return result;
@@ -965,7 +1010,7 @@ async fn run_unit(state: Arc<DaemonState>, unit: &Unit) -> AccountResult {
     }
     let before_uids = sync_observation::cached_uids(&state, id, &unit.key.mailbox).await.ok();
     let account = SyncAccount { id: id.into(), email: config.email.clone(), imap_config: config };
-    let result = state.sync_engine.sync_account_announcing_with_original(&account, &unit.key.mailbox,
+    let result = state.sync_engine.sync_account_announcing_with_original(&account, &unit.key.mailbox, unit.announces(),
         current.original.clone(), &evidence).await;
     if !result.success {
         return failed(if result.offline { "errors.syncOffline" } else { "errors.syncFailed" });
@@ -996,7 +1041,7 @@ async fn run_unit(state: Arc<DaemonState>, unit: &Unit) -> AccountResult {
     #[cfg(test)]
     test_pause_after_effect_read(&state).await;
     // Told already, with the rows: this record is the repaint after the flags.
-    let arrivals = if result.announced { Vec::new() } else { result.arrival_uids.clone() };
+    let arrivals = if result.announced || !unit.announces() { Vec::new() } else { result.arrival_uids.clone() };
     let changes = if changed { vec![(source, arrivals, result.updated_flags)] }
         else { Vec::new() };
     if sync_observation::publish_sources(&state, &evidence, changes).await.is_err() {
@@ -1007,6 +1052,49 @@ async fn run_unit(state: Arc<DaemonState>, unit: &Unit) -> AccountResult {
     if fill_failed { return failed("errors.syncHeadersIncomplete"); }
     AccountResult { account_id: account.id, mailbox: result.mailbox, success: true,
         error_key: None, needs_shell_adoption: None }
+}
+
+/// The folders of an account no unit refreshes: those not on screen whose mail this computer
+/// holds, which views, search and counts read. One STATUS of each (one folder list for Graph)
+/// tells which moved since, so mail read, starred or moved on another device is synced here
+/// without its folder being opened. A JMAP sync brings the changes of every folder itself.
+async fn sweep_closed_folders(state: Arc<DaemonState>, origin: Origin, synced: String) -> Result<(), String> {
+    let id = origin.original.id().to_owned();
+    if !state.refresh.sweep_due(&id) { return Ok(()); }
+    let (reader, account) = (Arc::clone(&state), id.clone());
+    let held = tokio::task::spawn_blocking(move || {
+        use mailvault_core::custody::cache;
+        let local = crate::mbox::local_folder_names(&reader, &account);
+        let mut held = BTreeMap::new();
+        for mailbox in crate::custody::with_conn(&reader, |conn| cache::mailboxes_with_meta(conn, &account))? {
+            if mailbox == synced || local.contains(&mailbox) { continue; }
+            let meta = crate::custody::with_conn(&reader, |conn| cache::stored_meta(conn, &account, &mailbox))?;
+            held.insert(mailbox, meta.and_then(|meta| meta["syncHighestModseq"].as_u64()));
+        }
+        Ok::<_, String>(held)
+    }).await.map_err(|_| "errors.syncUnavailable".to_owned())??;
+    if held.is_empty() { return Ok(()); }
+    let config = crate::oauth_tokens::resolve(&state, &id, crate::oauth_tokens::Read::Quiet).await?;
+    if config.uses_jmap() || mailvault_core::bulk_worker::origin_hash(&config) != origin.hash { return Ok(()); }
+    let _operation = state.account_lifecycle.try_operation(std::slice::from_ref(&origin.original))
+        .map_err(|_| "errors.keychainBusy".to_owned())?;
+    crate::search_index::wait_foreground_quiet(&state.search_index).await;
+    let folders = if origin.graph {
+        let token = config.access_token.as_deref().ok_or("errors.syncCredentialsMissing")?;
+        GraphClient::new(token).for_account(&config.email).list_folders().await?.into_iter()
+            .filter(|folder| held.contains_key(&folder.storage_key))
+            .map(|folder| (folder.storage_key, format!("{} {}", folder.total_item_count, folder.unread_item_count), None, None))
+            .collect()
+    } else {
+        let paths: Vec<String> = held.keys().cloned().collect();
+        crate::handlers::imap::observation_folder_status(&state, &config, &paths).await?.into_iter()
+            .map(|status| {
+                let stored = held.get(&status.path).copied().flatten();
+                (status.path.clone(), format!("{status:?}"), stored, status.highest_modseq)
+            }).collect()
+    };
+    state.refresh.queue_swept(&origin, folders);
+    Ok(())
 }
 
 fn spawn_automatic(state: Arc<DaemonState>, reason: Reason) {
@@ -1175,6 +1263,14 @@ pub(crate) fn start(state: &Arc<DaemonState>) {
                             let state = Arc::clone(&state);
                             running.push(Box::pin(async move {
                                 let outcome = run_unit(Arc::clone(&state), &unit).await;
+                                if outcome.success && !unit.swept {
+                                    let (state, origin, mailbox) = (Arc::clone(&state), unit.origin.clone(), unit.key.mailbox.clone());
+                                    tokio::spawn(async move {
+                                        if let Err(error) = sweep_closed_folders(state, origin, mailbox).await {
+                                            tracing::debug!("closed folders not swept: {error}");
+                                        }
+                                    });
+                                }
                                 for candidates in state.refresh.finish_unit(&unit, outcome) {
                                     let state = Arc::clone(&state);
                                     tokio::spawn(async move { classify_candidates(state, candidates).await; });
@@ -1214,7 +1310,7 @@ mod tests {
             key: TargetKey { account_id: "acc1".into(), mailbox: "INBOX".into(),
                 epoch, origin_hash: origin_hash.clone(), extent: Extent::Complete },
             origin: Origin { original, hash: origin_hash, graph: false },
-            manual: true, dependents: Vec::new(),
+            manual: true, swept: false, dependents: Vec::new(),
         };
         // Construct the exact long future on the same 8 MiB stack budget as
         // refresh-worker; the production loop boxes it before awaiting.

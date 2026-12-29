@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Fixed: mail you read on the computer could stay unread on the phone when it was in a folder other than Inbox and Sent, most visibly in a saved view. The phone now checks every folder for mail read, starred or moved elsewhere: when you refresh, open a view, or come back to the app.
+- Fixed: the same on the computer: mail read on the phone in a folder you had not opened stayed unread in saved views and search. Each check for new mail now also looks at the other folders.
+- Fixed: an open saved view now shows a message as read as soon as it is read on another device.
 - Changed: shaking the phone now asks before it undoes, and says what it would take back.
 - Fixed: on the phone, a shake and Undo now give haptic feedback you can feel.
 - New: the email you get when you log in to Premium has a button that logs you in, so there is nothing to type. Open it on another device, such as your computer, and it can log in the phone that is waiting. The code still works.

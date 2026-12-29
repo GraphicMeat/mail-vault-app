@@ -3490,6 +3490,69 @@ mod tests {
             assert_eq!(refresh_cached_headers(&state, "acc1", "INBOX").unwrap()["totalCached"], json!(0));
         }
 
+        /// Waits for a row of a folder nobody opens to hold `flag`.
+        async fn closed_folder_flag(state: &Arc<DaemonState>, mailbox: &str, uid: u32, flag: &str) -> bool {
+            for _ in 0..200 {
+                let cached = refresh_cached_headers(state, "acc1", mailbox).unwrap();
+                if cached["emails"].as_array().unwrap().iter().any(|row| row["uid"] == json!(uid)
+                    && row["flags"].as_array().is_some_and(|flags| flags.contains(&json!(flag)))) { return true; }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            false
+        }
+
+        /// Mail read on the phone in a folder this computer does not show stayed unread here, in
+        /// every view, search and count, until that folder was opened.
+        async fn a_refresh_reads_what_changed_in_closed_folders(condstore: bool) {
+            let _env_lock = crate::credentials::test_env_lock().lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let _env = CredentialsEnv::capture();
+            let dir = tempfile::tempdir().unwrap();
+            let scenario = Scenario::new().mailbox(synthetic_mailbox("INBOX", 1)).mailbox(synthetic_mailbox("Work", 2));
+            let server = MockImap::start(if condstore { scenario.with_cap("CONDSTORE") } else { scenario.without_cap("CONDSTORE") });
+            let state = DaemonState::for_test(dir.path().to_path_buf(), dir.path().to_path_buf(), true);
+            let account = bind_account(&state, &server);
+            seed_refresh_imap(&state, account.clone()).await;
+            let started = boxed_request(&state, req("sync.now", json!({
+                "account": account, "mailbox": "Work", "autoClassify": false,
+            }))).await.result.unwrap();
+            boxed_request(&state, req("sync.wait", json!({"ticket": started["ticket"], "timeoutMs": 10_000}))).await;
+            let seeded = state.sync_engine.change_gen();
+            server.mutate(|server| {
+                let work = server.find_mut("Work").unwrap();
+                work.messages[0].flags.push("\\Seen".into());
+                work.messages[0].modseq = 5;
+                work.add(mock_imap::state::Message::new(3, "From: a@example.test\r\nSubject: Filed\r\nDate: Thu, 01 Jan 2026 12:01:00 +0000\r\n\r\nx").with_modseq(6));
+            });
+            let accepted = boxed_request(&state, req("sync.refresh", json!({
+                "requestId":"closed-folders", "mailbox":"INBOX", "reason":"manual",
+            }))).await;
+            assert!(accepted.error.is_none(), "{:?}", accepted.error);
+            assert_eq!(terminal_refresh(&state, "closed-folders").await["status"], json!("complete"));
+            assert!(closed_folder_flag(&state, "Work", 1, "\\Seen").await, "{:?}", server.commands());
+            // Told to the app, so its views and counts read it again, but as no arrival: mail filed
+            // from another device raises no banner.
+            let mut told = Vec::new();
+            for _ in 0..100 {
+                told = state.sync_engine.wait_changes(seeded, 0).await.1;
+                if told.iter().any(|record| record.mailbox == "Work" && record.updated_flags > 0) { break; }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            let work: Vec<_> = told.iter().filter(|record| record.mailbox == "Work").collect();
+            assert!(work.iter().any(|record| record.updated_flags > 0), "{told:?}");
+            assert!(work.iter().all(|record| record.arrival_uids.is_empty()), "{told:?}");
+        }
+
+        #[tokio::test]
+        async fn refresh_reads_what_changed_in_closed_folders_by_modseq() {
+            a_refresh_reads_what_changed_in_closed_folders(true).await;
+        }
+
+        #[tokio::test]
+        async fn refresh_reads_what_changed_in_closed_folders_without_condstore() {
+            a_refresh_reads_what_changed_in_closed_folders(false).await;
+        }
+
         /// The app marks an account that cannot be reached; a refresh it never asked for is what
         /// tells it the account answers again, though nothing in it changed.
         #[tokio::test]
@@ -4044,7 +4107,9 @@ mod tests {
                 rows.find_mut("INBOX").unwrap().add(mock_imap::state::Message::new(2, own).with_modseq(2));
                 rows.find_mut("Sent").unwrap().add(mock_imap::state::Message::new(2, sent).with_modseq(2));
             });
-            for mailbox in ["INBOX", "Sent"] {
+            // Sent first: INBOX refreshed first has the closed Sent folder synced after it, and mail
+            // that comes to a closed folder is no arrival.
+            for mailbox in ["Sent", "INBOX"] {
                 let request_id = format!("s4-silent-{mailbox}");
                 let accepted = boxed_request(&state, req("sync.refresh", json!({
                     "requestId":request_id,"accountId":"acc1","mailbox":mailbox,"reason":"manual",
@@ -6578,6 +6643,49 @@ mod tests {
             let stamp = state.account_lifecycle.capture("acc1").unwrap();
             let origin = crate::sync_observation::origin(state, stamp).await.unwrap();
             (config, origin)
+        }
+
+        /// Outlook says of a closed folder only its counts: those tell that mail in it was read.
+        #[tokio::test]
+        async fn refresh_graph_reads_a_closed_folder_whose_counts_moved() {
+            let _env_lock = crate::credentials::test_env_lock().lock()
+                .unwrap_or_else(|error| error.into_inner());
+            let _env = CredentialsEnv::capture();
+            let dir = tempfile::tempdir().unwrap();
+            let state = DaemonState::for_test(dir.path().to_path_buf(), dir.path().to_path_buf(), true);
+            let (config, origin) = graph_complete_source(&state).await;
+            let credential = json!({"id":"acc1", "email":"complete@example.test",
+                "authType":"oauth2", "oauth2Provider":"microsoft", "oauth2Transport":"graph",
+                "oauth2AccessToken":"synthetic-graph-complete", "oauth2ExpiresAt":4_000_000_000_000i64});
+            let credentials = state.app_dir.join("credentials.json");
+            std::fs::write(&credentials, json!({"acc1":credential.to_string()}).to_string()).unwrap();
+            std::env::set_var("MAILVAULT_TEST_CREDENTIALS", credentials);
+            let folders = |unread: i64| {
+                let mut work = refresh_graph_folder("fld-work", "Work");
+                work["unreadItemCount"] = json!(unread);
+                (200, json!({"value":[refresh_graph_folder("fld-complete", "Inbox"), work]}).to_string())
+            };
+            let batch = || (200, json!({"responses":[{"id":"inbox", "status":200, "body":{"id":"fld-complete"}}]}).to_string());
+            let page = |id: &str, read: bool| {
+                let mut message = refresh_graph_message(id, id);
+                message["isRead"] = json!(read);
+                (200, json!({"value":[message], "@odata.nextLink":null}).to_string())
+            };
+            let _graph = crate::handlers::graph::test_graph_mock_with(vec![
+                folders(1), batch(), page("in-work", false),
+                folders(0), batch(), page("in-inbox", false),
+                folders(0), batch(),
+                folders(0), batch(), page("in-work", true),
+            ]);
+            crate::refresh_worker::graph_headers(&state, &origin, &config, "Work",
+                crate::refresh_worker::Extent::RefreshPage).await.unwrap();
+            let accepted = boxed_request(&state, req("sync.refresh", json!({
+                "requestId":"graph-closed", "accountId":"acc1", "mailbox":"INBOX", "reason":"manual",
+            }))).await;
+            assert!(accepted.error.is_none(), "{:?}", accepted.error);
+            assert_eq!(terminal_refresh(&state, "graph-closed").await["status"], json!("complete"));
+            let uid = refresh_cached_headers(&state, "acc1", "Work").unwrap()["emails"][0]["uid"].as_u64().unwrap();
+            assert!(closed_folder_flag(&state, "Work", uid as u32, "\\Seen").await);
         }
 
         #[tokio::test]

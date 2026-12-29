@@ -102,3 +102,23 @@ it('refreshes as often as the auto-refresh interval says, and never while hidden
     vi.useRealTimers();
   }
 });
+
+// A view finds mail in every folder of every account, and only the folder listed under it was ever
+// asked for: mail read on the desktop stayed unread in the view on the phone.
+it('asks every shown account while a view is open: as it opens, on refresh and on return', async () => {
+  const [first, second, ...others] = ids();
+  settings.setState({ hiddenAccounts: Object.fromEntries(others.map(id => [id, true])) });
+  await mail.getState().activateAccount(second, 'INBOX');
+  const both = [{ accountId: first, folder: 'INBOX' }, { accountId: second, folder: 'INBOX' }];
+  refreshed.length = 0;
+  useViewStore.setState({ activeViewId: 'v1' });
+  expect(refreshed).toEqual(both);
+  refreshed.length = 0;
+  await mail.getState().refreshAllAccounts();
+  expect(refreshed).toEqual(both);
+  refreshed.length = 0;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await vi.waitFor(() => expect(refreshed).toEqual(both));
+  useViewStore.setState({ activeViewId: null });
+  settings.setState({ hiddenAccounts: {} });
+});

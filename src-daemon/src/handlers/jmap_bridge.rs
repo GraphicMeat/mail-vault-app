@@ -507,7 +507,7 @@ async fn folder_status_rows(state: &Arc<DaemonState>, account: &ImapConfig,
         let uid_next = uid_next(state, account_id, &path).await.ok();
         statuses.push(MailboxStatus {
             path, messages: mailbox.total_emails, unseen: Some(mailbox.unread_emails),
-            uid_next, uid_validity: Some(1),
+            uid_next, uid_validity: Some(1), highest_modseq: None,
         });
     }
     Ok(statuses)

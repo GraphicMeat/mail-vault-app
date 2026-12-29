@@ -389,7 +389,7 @@ impl ImapBackend {
     /// `(UIDVALIDITY, UIDNEXT, MESSAGES, UNSEEN)` of `path`.
     fn status(&mut self, path: &str) -> Result<Polled, Fail> {
         self.step(async |session| {
-            let st = imap::mailbox_status(session, path).await?;
+            let st = imap::mailbox_status(session, path, false).await?;
             Ok((st.uid_validity, st.uid_next, st.messages, st.unseen))
         })
     }
@@ -405,36 +405,20 @@ const DONE_WAIT: Duration = Duration::from_secs(20);
 
 impl Backend for ImapBackend {
     fn folders(&mut self) -> Result<Vec<FolderInfo>, Fail> {
-        self.step(async |session| {
-            let infos = imap::list_mailboxes(session).await?;
-            let selectable: Vec<String> = infos.iter().filter(|m| !m.noselect).map(|m| m.path.clone()).collect();
-            let statuses = imap::mailbox_statuses(session, &selectable).await?;
-            let counts: HashMap<&str, (i64, i64)> =
-                statuses.iter().map(|s| (s.path.as_str(), (s.unseen.unwrap_or(0) as i64, s.messages as i64))).collect();
-            Ok(infos
-                .iter()
-                .map(|m| FolderInfo {
-                    path: m.path.clone(),
-                    name: m.name.clone(),
-                    special_use: m.special_use.clone(),
-                    delimiter: m.delimiter.clone(),
-                    noselect: m.noselect,
-                    counts: counts.get(m.path.as_str()).copied(),
-                })
-                .collect())
-        })
+        self.folders_until(&|| false)
     }
 
     fn folders_until(&mut self, stop: &dyn Fn() -> bool) -> Result<Vec<FolderInfo>, Fail> {
+        let condstore = block_on(self.pool.has_capability(&self.config, "CONDSTORE"));
         self.step(async |session| {
             let infos = imap::list_mailboxes(session).await?;
-            let mut counts: HashMap<String, (i64, i64)> = HashMap::new();
+            let mut counts: HashMap<String, imap::MailboxStatus> = HashMap::new();
             for m in infos.iter().filter(|m| !m.noselect) {
                 if stop() {
                     break;
                 }
-                for s in imap::mailbox_statuses(session, std::slice::from_ref(&m.path)).await? {
-                    counts.insert(s.path.clone(), (s.unseen.unwrap_or(0) as i64, s.messages as i64));
+                for s in imap::mailbox_statuses(session, std::slice::from_ref(&m.path), condstore).await? {
+                    counts.insert(s.path.clone(), s);
                 }
             }
             Ok(infos
@@ -445,7 +429,8 @@ impl Backend for ImapBackend {
                     special_use: m.special_use.clone(),
                     delimiter: m.delimiter.clone(),
                     noselect: m.noselect,
-                    counts: counts.get(m.path.as_str()).copied(),
+                    counts: counts.get(&m.path).map(|s| (s.unseen.unwrap_or(0) as i64, s.messages as i64)),
+                    modseq: counts.get(&m.path).and_then(|s| s.highest_modseq).map(|n| n as i64),
                 })
                 .collect())
         })
@@ -455,7 +440,7 @@ impl Backend for ImapBackend {
         self.step(async |session| {
             let mbox = imap::select_mailbox(session, folder).await?;
             let validity = mbox.uid_validity.ok_or_else(|| Fail::from(format!("SELECT {folder}: no UIDVALIDITY")))?;
-            Ok(Selected { uid_validity: validity as i64, uid_next: mbox.uid_next.map(i64::from), total: mbox.exists as i64 })
+            Ok(Selected { uid_validity: validity as i64, uid_next: mbox.uid_next.map(i64::from), total: mbox.exists as i64, modseq: mbox.highest_modseq.filter(|n| *n > 0).map(|n| n as i64) })
         })
     }
 
@@ -501,6 +486,14 @@ impl Backend for ImapBackend {
             let (got, flags) = imap::uid_flags_from_in_generation(session, &folder.path, from).await?;
             check_validity(got, folder)?;
             Ok(flags.iter().filter(|(uid, _)| wanted.contains(uid)).map(|(uid, fl)| (*uid, Flags::of(fl))).collect())
+        })
+    }
+
+    fn older_flags(&mut self, folder: &FolderRow, uids: &[u32]) -> Result<Vec<(u32, Flags)>, Fail> {
+        self.step(async |session| {
+            let (got, flags) = imap::uid_flags_in_generation(session, &folder.path, uids).await?;
+            check_validity(got, folder)?;
+            Ok(flags.iter().map(|(uid, fl)| (*uid, Flags::of(fl))).collect())
         })
     }
 

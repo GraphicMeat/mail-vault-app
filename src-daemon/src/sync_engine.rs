@@ -681,11 +681,12 @@ impl SyncEngine {
 
     /// The IDLE watcher and an admitted refresh retain their entry stamp and
     /// ticket through provider IO, every lock wait and cache write, the early
-    /// arrival publication and the final flag/repaint record.
+    /// arrival publication and the final flag/repaint record. `announce` false: the records count
+    /// no arrivals (a folder swept while closed, `refresh_worker::sweep_closed_folders`).
     pub(crate) async fn sync_account_announcing_with_original(&self, account: &SyncAccount,
-        mailbox: &str, stamp: crate::account_lifecycle::AccountStamp,
+        mailbox: &str, announce: bool, stamp: crate::account_lifecycle::AccountStamp,
         evidence: &crate::sync_observation::TicketEvidence) -> SyncResult {
-        self.sync_account_with_stamp(account, mailbox, true, stamp, true, Some(evidence)).await
+        self.sync_account_with_stamp(account, mailbox, announce, stamp, true, Some(evidence)).await
     }
 
     async fn sync_account_with_stamp(&self, account: &SyncAccount, mailbox: &str,
