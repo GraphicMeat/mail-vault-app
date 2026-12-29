@@ -121,6 +121,7 @@ pub mod google_fonts_job;
 pub mod daemon_ipc;
 pub mod transport;
 pub mod paths;
+pub mod popup_window;
 pub mod portable;
 pub mod update_track;
 

@@ -4,12 +4,19 @@
 // leaves compose as a data URI simply never renders for the recipient. This
 // pins the conversion the send path depends on: the <img> must end up pointing
 // at a cid: that an emitted MIME part actually carries.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { extractInlineImages } from '../inlineImages';
 
 const PNG = 'iVBORw0KGgo=';
 
 describe('extractInlineImages', () => {
+  it('reads the body in an inert document, so a quoted beacon is not fetched by sending', () => {
+    const live = vi.spyOn(document, 'createElement');
+    extractInlineImages(`<img src="https://track.test/p.gif"><img src="data:image/png;base64,${PNG}">`);
+    expect(live).not.toHaveBeenCalled();
+    live.mockRestore();
+  });
+
   it('rewrites the src to cid: and returns the matching part', () => {
     const { html, attachments } = extractInlineImages(
       `<p>hi</p><img src="data:image/png;base64,${PNG}" alt="cat.png">`

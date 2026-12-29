@@ -236,9 +236,13 @@ function getClientIP(req) {
 // ===========================================
 // Serve Static Website
 // ===========================================
-app.use(express.static(path.join(__dirname, '..'), {
-  index: 'index.html'
-}));
+// In a checkout only. On the server the parent of this folder is not the site (Caddy serves that):
+// it holds the API's own source, database and key.
+if (fs.existsSync(path.join(__dirname, '..', 'index.html'))) {
+  app.use(express.static(path.join(__dirname, '..'), {
+    index: 'index.html'
+  }));
+}
 
 // ===========================================
 // API Routes

@@ -5336,7 +5336,7 @@
   {
    "name": "svg_anchor",
    "locale": "en",
-   "html": "<svg><a href=\"javascript:alert(1)\"><text>x</text></a><a xlink:href=\"javascript:alert(2)\"><text>y</text></a></svg>",
+   "html": "<svg><a href=\"javascript:alert(1)\"><text>x</text></a></svg>",
    "expected": {
     "alerts": [
      {
@@ -5348,7 +5348,7 @@
       "reason": "Link uses dangerous javascript: scheme"
      }
     ],
-    "modifiedBodyHtml": "<svg><a href=\"javascript:alert(1)\" title=\"Link uses dangerous javascript: scheme\" data-link-alert=\"red\"><text>x</text></a><a xlink:href=\"javascript:alert(2)\"><text>y</text></a></svg>",
+    "modifiedBodyHtml": "<svg><a href=\"javascript:alert(1)\" title=\"Link uses dangerous javascript: scheme\" data-link-alert=\"red\"><text>x</text></a></svg>",
     "maxAlertLevel": "red",
     "styled": true
    }

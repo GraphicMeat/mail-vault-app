@@ -28,6 +28,7 @@
  *      every reader width
  */
 
+import { readdirSync, rmSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { waitForApp, waitForEmails, openSettings, closeSettings, clickSettingsNav } from './helpers.js';
 import { ATTACHMENT_SUBJECT, ATTACHMENT_PNG, ATTACHMENT_PDF, EXPORT_ATTACHMENT_SUBJECT, EXPORT_ATTACHMENT_INLINE_NAME } from './mockImap.js';
@@ -413,18 +414,9 @@ describe('Connected Attachments', function () {
       // per-file retry quietly covered for it.
       expect(await invokedCommands()).not.toContain('save_attachment_to');
 
-      const names = await browser.executeAsync((dir, done) => {
-        window.__TAURI__.core.invoke('plugin:fs|read_dir', { path: dir, options: {} })
-          .then((entries) => done(entries.map((e) => e.name).sort()), (e) => done(String(e)));
-      }, exported);
-      expect(names).toEqual([ATTACHMENT_PDF, ATTACHMENT_PNG].sort());
+      expect(readdirSync(exported).sort()).toEqual([ATTACHMENT_PDF, ATTACHMENT_PNG].sort());
     } finally {
-      if (exported) {
-        await browser.executeAsync((dir, done) => {
-          window.__TAURI__.core.invoke('plugin:fs|remove', { path: dir, options: { recursive: true } })
-            .then(() => done(true), () => done(false));
-        }, exported);
-      }
+      if (exported) rmSync(exported, { recursive: true, force: true });
       expect(await removeInvokeProbe()).toBe(true);
     }
   });

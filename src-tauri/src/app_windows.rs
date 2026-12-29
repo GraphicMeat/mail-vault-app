@@ -1,12 +1,22 @@
 //! Extra windows (email, compose, auxiliary) and the main window show/hide helpers.
 
 use super::*;
+use mailvault_core::popup_window::Navigation;
 
 // ==========================================
 // Open email in a new window
 // ==========================================
 
 pub(crate) static WINDOW_COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// A link of a mail window, in the system's browser or mail app.
+#[allow(deprecated)]
+fn open_link(app: &tauri::AppHandle, url: &tauri::Url) {
+    use tauri_plugin_shell::ShellExt;
+    if app.shell().open(url.as_str(), None::<tauri_plugin_shell::open::Program>).is_err() {
+        warn!("a link of a mail window did not open");
+    }
+}
 
 #[tauri::command]
 pub(crate) async fn open_email_window(app: tauri::AppHandle, html: String, title: String) -> Result<(), String> {
@@ -21,7 +31,8 @@ pub(crate) async fn open_email_window(app: tauri::AppHandle, html: String, title
         .map_err(|e| e.to_string())?
         .join("popup_cache");
     fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
-    let html_file = cache_dir.join(format!("email-popup-{}.html", n));
+    let file_name = format!("email-popup-{}.html", n);
+    let html_file = cache_dir.join(&file_name);
     fs::write(&html_file, &html).map_err(|e| e.to_string())?;
 
     let builder = WebviewWindowBuilder::new(
@@ -36,12 +47,33 @@ pub(crate) async fn open_email_window(app: tauri::AppHandle, html: String, title
     .title(&title)
     .inner_size(800.0, 600.0)
     .center();
+    let (links, windows) = (app.clone(), app.clone());
+    let builder = builder
+        .on_navigation(move |url| {
+            let to = mailvault_core::popup_window::navigation(url, &file_name);
+            if to == Navigation::HandOut {
+                open_link(&links, url);
+            }
+            to == Navigation::Stay
+        })
+        .on_new_window(move |url, _| {
+            if mailvault_core::popup_window::navigation(&url, "") == Navigation::HandOut {
+                open_link(&windows, &url);
+            }
+            tauri::webview::NewWindowResponse::Deny
+        });
     // No app script runs here, so the page cannot catch Ctrl+= itself: WebView2's
     // own zoom keys stand in on Windows. macOS uses View > Zoom In / Zoom Out.
     #[cfg(windows)]
     let builder = builder.zoom_hotkeys_enabled(true);
     let window = builder.build().map_err(|e| e.to_string())?;
     zoom::open_at_text_scale(&window);
+    // The mail, maybe decrypted, is on disk in the clear only while its window is open.
+    window.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            let _ = fs::remove_file(&html_file);
+        }
+    });
 
     info!("Opened email in new window: {}", label);
     Ok(())

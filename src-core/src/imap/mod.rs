@@ -2827,12 +2827,9 @@ pub const NO_USABLE_MESSAGE_ID: &str = "Message-ID search: no usable Message-ID"
 /// control character in it (a stray CR ends the command early) is refused, and
 /// so is an empty one, which would match every message.
 pub async fn message_id_uids(session: &mut ImapSession, message_id: &str) -> Result<Vec<u32>, String> {
-    let term = message_id_search_term(message_id);
-    if term.is_empty() || term.chars().any(char::is_control) {
-        // The id is the file's, not ours: it stays out of an error a caller
-        // classifies by its words.
-        return Err(NO_USABLE_MESSAGE_ID.to_string());
-    }
+    // The id is the file's, not ours: it stays out of an error a caller
+    // classifies by its words.
+    let term = usable_message_id_term(message_id).ok_or(NO_USABLE_MESSAGE_ID)?;
     let mut uids = patient(uid_search_to_tag(session, &format!("HEADER Message-ID \"{term}\""))).await?;
     uids.sort_unstable();
     uids.dedup();
@@ -3340,6 +3337,13 @@ pub fn message_id_search_term(message_id: &str) -> String {
         .trim_end_matches('>')
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
+}
+
+/// [`message_id_search_term`], unless it may not go into a command: empty (it would match every
+/// message), or with a control character (a stray CR ends the command early, and what a sender
+/// wrote after it would be the next one).
+pub(crate) fn usable_message_id_term(message_id: &str) -> Option<String> {
+    Some(message_id_search_term(message_id)).filter(|t| !t.is_empty() && !t.chars().any(char::is_control))
 }
 
 /// Headers that mark a message as sent by a machine, not a person, as

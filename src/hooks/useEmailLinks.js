@@ -40,9 +40,15 @@ export function useEmailLinks(body, { key = null, accountId, composeDisabled = f
   const latestOnLink = useRef(onLink);
   latestOnLink.current = onLink;
   const onFrameClick = useCallback((event) => {
-    const link = event.target.closest?.('a');
-    if (!link || !link.href) return;
-    const result = latestOnLink.current({ href: link.href, alert: link.getAttribute('data-link-alert'), title: link.getAttribute('title'), text: link.textContent });
+    // auxclick is every button but the first; only the middle one follows a link.
+    if (event.type === 'auxclick' && event.button !== 1) return;
+    const link = event.target.closest?.('a, area');
+    if (!link) return;
+    // An SVG link's `href` is an object, and one with no address can still get one by animation.
+    const svg = link.namespaceURI === 'http://www.w3.org/2000/svg';
+    const href = svg ? link.getAttribute('href') ?? link.getAttribute('xlink:href') : link.href;
+    if (!href) { if (svg) event.preventDefault(); return; }
+    const result = latestOnLink.current({ href, alert: link.getAttribute('data-link-alert'), title: link.getAttribute('title'), text: link.textContent || link.getAttribute('alt') });
     if (result !== 'ignored') { event.preventDefault(); event.stopPropagation(); }
   }, []);
 
@@ -66,7 +72,10 @@ export function useEmailLinks(body, { key = null, accountId, composeDisabled = f
 export function useFrameLinks(iframeRef, srcDoc, onFrameClick) {
   useFrameEffect(iframeRef, (iframe) => {
     // The same function on the same document is added once.
-    const attach = () => iframe.contentDocument?.addEventListener('click', onFrameClick);
+    const attach = () => {
+      iframe.contentDocument?.addEventListener('click', onFrameClick);
+      iframe.contentDocument?.addEventListener('auxclick', onFrameClick);
+    };
     // ponytail: a poll until the load; nothing in the parent says when a frame's document has been created.
     const early = setInterval(attach, 100);
     const loaded = () => { clearInterval(early); attach(); };

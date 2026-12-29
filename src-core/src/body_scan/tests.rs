@@ -346,3 +346,26 @@ fn header_syntax_around_a_foreign_domain_still_warns() {
     let row = json!({"from": {"address": "a@bank.test"}, "replyTo": {"address": "x@;bank.test"}});
     assert!(reply_to_mismatch(&row).is_some());
 }
+
+#[test]
+fn image_map_and_svg_links_are_checked_like_any_other() {
+    for html in [
+        r#"<map name="m"><area href="http://203.0.113.9/x" alt="Your bank"></map>"#,
+        r#"<svg><a href="http://203.0.113.9/x"><text>Your bank</text></a></svg>"#,
+        r#"<svg><a xlink:href="http://203.0.113.9/x"><text>Your bank</text></a></svg>"#,
+    ] {
+        let scan = scan_links(html, &Texts::default());
+        assert_eq!(scan.max_level, Some("red"), "{html}");
+        assert_eq!((scan.alerts[0].text_content.as_str(), scan.alerts[0].actual_url.as_str()), ("Your bank", "http://203.0.113.9/x"));
+        assert!(scan.html.contains(r#"data-link-alert="red""#), "{}", scan.html);
+    }
+}
+
+#[test]
+fn a_senders_title_cannot_name_another_address() {
+    let shown = |title: &str| scan_links(&format!(r#"<a href="https://evil.test/x" title="{title}">Log in</a>"#), &Texts::default()).html;
+    for lie in ["https://bank.test/login", " www.bank.test", "Go to https://bank.test"] {
+        assert!(shown(lie).contains(r#"title="https://evil.test/x""#), "{}", shown(lie));
+    }
+    assert!(shown("Our newsletter").contains(r#"title="Our newsletter""#));
+}

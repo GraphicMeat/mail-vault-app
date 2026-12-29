@@ -28,6 +28,14 @@ it('hears a click before the frame has loaded, once', () => {
   expect(onClick).toHaveBeenCalledTimes(1);
 });
 
+it('hears the middle button too, which would open a window of its own', () => {
+  const onClick = vi.fn();
+  render(<Reader srcDoc="a" onClick={onClick} />);
+  act(() => { vi.advanceTimersByTime(500); });
+  doc.body.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+  expect(onClick).toHaveBeenCalledTimes(1);
+});
+
 it('stops looking once loaded, and starts again for the next mail', () => {
   const onClick = vi.fn();
   const { container, rerender } = render(<Reader srcDoc="a" onClick={onClick} />);

@@ -10,7 +10,8 @@ const DATA_URI = /^data:([^;,]+);base64,(.+)$/s;
 export function extractInlineImages(html) {
   if (!html || !html.includes('data:')) return { html, attachments: [] };
 
-  const div = document.createElement('div');
+  // Inert: in the page's own document a quoted mail's remote pictures would load here.
+  const div = document.implementation.createHTMLDocument('').createElement('div');
   div.innerHTML = html;
   const imgs = div.querySelectorAll('img[src^="data:"]');
 

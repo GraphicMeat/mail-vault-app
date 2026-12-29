@@ -252,7 +252,7 @@ const LINK_BODIES = [
   ['skipped_schemes', '<a href="mailto:a@b.test">m</a><a href="tel:+1">t</a><a href="cid:x">c</a><a href="#top">a</a><a href="/relative">r</a><a href="page.html">p</a><a href="">e</a><a>no href</a>'],
   ['ftp_and_other_schemes', '<a href="ftp://x.test/f">https://y.test</a><a href="file:///etc/passwd">f</a><a href="custom://thing">c</a>'],
   ['empty_existing_title', '<a href="https://ok.test/a" title="">a</a><a href="https://ok.test/b" title="kept">b</a>'],
-  ['svg_anchor', '<svg><a href="javascript:alert(1)"><text>x</text></a><a xlink:href="javascript:alert(2)"><text>y</text></a></svg>'],
+  ['svg_anchor', '<svg><a href="javascript:alert(1)"><text>x</text></a></svg>'],
   ['invalid_text_url', '<a href="https://evil.test">http://</a><a href="https://evil.test">see this://thing</a><a href="https://evil.test">www.</a>'],
   ['invalid_href', '<a href="https://exa mple.com">https://bank.test</a><a href="https://">https://bank.test</a>'],
   ['javascript_with_url_text', '<a href="javascript:void(0)">https://bank.test</a>'],

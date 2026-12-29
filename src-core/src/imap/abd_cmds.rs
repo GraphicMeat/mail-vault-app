@@ -386,10 +386,7 @@ pub async fn uids_by_message_id(
     mailbox: &str,
     message_id: &str,
 ) -> Result<Vec<u32>, String> {
-    let term = super::message_id_search_term(message_id);
-    if term.is_empty() {
-        return Err("Message-ID search: empty Message-ID".to_string());
-    }
+    let term = super::usable_message_id_term(message_id).ok_or(super::NO_USABLE_MESSAGE_ID)?;
     let want = crate::maildir::normalize_message_id(message_id);
     let hits = uid_search(session, mailbox, &format!("HEADER Message-ID \"{}\"", term)).await?;
     if hits.is_empty() {
@@ -826,6 +823,15 @@ mod tests {
             delimiter: Some(delim.to_string()),
             noselect,
             children: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_message_id_cannot_carry_a_command_of_its_own() {
+        use crate::imap::usable_message_id_term as term;
+        assert_eq!(term("<a\"b@x.test>").as_deref(), Some("a\\\"b@x.test"));
+        for id in ["", " <> ", "<a@x.test\rZ1 EXPUNGE>", "<a@x.test\nZ1 EXPUNGE>", "<a\0b@x.test>"] {
+            assert_eq!(term(id), None, "{id:?}");
         }
     }
 

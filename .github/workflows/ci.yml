@@ -49,6 +49,9 @@ on:
       - 'vitest.config.*'
       - 'scripts/check-blitz-removal.sh'
       - '.github/workflows/ci.yml'
+permissions:
+  contents: read
+
 jobs:
   # Scheduled and manual runs test main only when a tested path changed since
   # the last such run (whatever its result, so a red commit is not retried every

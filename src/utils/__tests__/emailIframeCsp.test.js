@@ -4,6 +4,7 @@ import {
   buildEmailIframeHtml,
   emailScriptNonce,
 } from '../emailIframeTemplate';
+import { buildChatBubbleDocument } from '../../components/ChatBubbleView';
 import { getQuoteFoldingScript, getSignatureFoldingScript } from '../iframeQuoteFolding';
 import { getDarkReaderInlineScripts } from '../darkReaderInject';
 
@@ -84,6 +85,29 @@ describe('buildEmailIframeHtml CSP', () => {
     const scripts = out.match(/<script\b[^>]*>/gi) || [];
     expect(scripts.length).toBeGreaterThan(0);
     for (const tag of scripts) expect(tag).toContain(`nonce="${nonce}"`);
+  });
+});
+
+describe('what a mail body cannot do to its frame', () => {
+  const chat = (bodyHtml) => buildChatBubbleDocument({ bodyHtml, fromUser: false, theme: 'light', palette: 'indigo', indicatorStyle: '', privacy: false, signatureDisplay: 'smart' });
+  const docs = [['the reader', (bodyHtml) => buildEmailIframeHtml({ bodyHtml })], ['a chat bubble', chat]];
+
+  it.each(docs)('%s: no frames, plugins, form posts or base address of its own', (_name, build) => {
+    const policies = [...build('<p>hi</p>').matchAll(/Content-Security-Policy" content="([^"]*)"/g)].map(m => m[1]).join('; ');
+    for (const rule of ["frame-src 'none'", "object-src 'none'", "form-action 'none'", "base-uri 'none'"]) expect(policies).toContain(rule);
+  });
+
+  it.each(docs)('%s: the mail\'s own <meta> does nothing, so it cannot send the frame elsewhere', (_name, build) => {
+    for (const meta of ['<meta http-equiv="refresh" content="0;url=https://evil.test/">', '<META/http-equiv=refresh content="0;url=/app.html">', '<meta\nhttp-equiv=refresh content=0;https://evil.test>']) {
+      const out = build(`<p>a</p>${meta}<p>b</p>`);
+      const body = new DOMParser().parseFromString(out, 'text/html').body;
+      expect(body.querySelector('meta')).toBeNull();
+      expect(body.textContent).toContain('b');
+    }
+  });
+
+  it('text about meta tags is left as written', () => {
+    expect(buildEmailIframeHtml({ bodyHtml: '<p>&lt;meta&gt; <metadata>x</metadata></p>' })).toContain('&lt;meta&gt; <metadata>x</metadata>');
   });
 });
 

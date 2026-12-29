@@ -55,6 +55,9 @@ concurrency:
   group: deploy-website
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-24.04

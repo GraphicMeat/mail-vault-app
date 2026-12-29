@@ -196,6 +196,15 @@ export const PRIVACY_HTML_ATTR = ` style="${PRIVACY_GATE_HTML_STYLE}"`;
 export const PRIVACY_FRAME_HEAD = `<style id="${PRIVACY_GATE_ID}">${PRIVACY_GATE_CSS}</style>
     <style>.mv-pii{filter:blur(5px);user-select:none}</style>`;
 
+// What a mail body may never do to its frame, beside running script: frame another page (the app's
+// own included), load a plugin, post a form, or move the base our own script addresses resolve on.
+export const MAIL_FRAME_RULES = `<meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">`;
+
+// No CSP stops a document from sending itself elsewhere, and a <meta http-equiv="refresh"> works in
+// a body too. The start tag becomes another void element that shows nothing, so the markup around
+// it parses as before.
+export const disarmMeta = (html) => (html ? html.replace(/<meta(?=[\s/>])/gi, '<param') : html);
+
 // Build a complete HTML document for an email iframe.
 //
 // opts:
@@ -234,7 +243,7 @@ export function buildEmailIframeHtml({ bodyHtml, themeTag = 'light', extraHead =
   // paints black on black, rendered dark it leaves Dark Reader nothing light to
   // invert.
   const body = keepWordsWhole(keepImageProportions(neutralizeEmailDarkScheme(
-    themeTag === 'dark' ? flattenNearWhiteBackgrounds(stripInlineColorImportant(bodyHtml)) : bodyHtml
+    themeTag === 'dark' ? flattenNearWhiteBackgrounds(stripInlineColorImportant(disarmMeta(bodyHtml))) : disarmMeta(bodyHtml)
   )));
 
   // The CSP <meta> is the FIRST element in <head> so it governs everything that
@@ -243,14 +252,14 @@ export function buildEmailIframeHtml({ bodyHtml, themeTag = 'light', extraHead =
   // scripts run; a nonce source expression also makes any 'unsafe-inline' the
   // parent policy would otherwise contribute inert, so this stands on its own
   // even for the file:// "Open in window" popup, which inherits no CSP at all.
-  // Nothing else is constrained here — img/style/font stay exactly as the pane
+  // MAIL_FRAME_RULES is a second policy. Images and styles are not constrained here — img/style/font stay exactly as the pane
   // rendered them before (the reading-pane frames still inherit the app CSP for
   // those). <meta charset> follows immediately, well inside WKWebView's 1024-byte
   // scan window, so file:// decoding is unaffected.
   return `<!DOCTYPE html>
 <html data-mv-theme="${themeTag}"${privacy ? PRIVACY_HTML_ATTR : ''}>
   <head>
-    <meta http-equiv="Content-Security-Policy" content="script-src 'nonce-${nonce}'">
+    <meta http-equiv="Content-Security-Policy" content="script-src 'nonce-${nonce}'">${MAIL_FRAME_RULES}
     <meta charset="UTF-8">
     <base target="_blank">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">

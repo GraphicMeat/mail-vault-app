@@ -48,7 +48,7 @@ import { recordTrackerSummary, recordLinkAlert } from '../services/rowVerdicts';
 import { LinkSafetyModal } from './LinkSafetyModal';
 import { LockedNotice, ProtectionBadge, isLockedMail } from './email/PgpStatus';
 import { getEmailColors, getChatLinkColors } from '../utils/mailChrome';
-import { neutralizeEmailDarkScheme, keepImageProportions, emailScriptNonce, PRIVACY_FRAME_HEAD, PRIVACY_HTML_ATTR } from '../utils/emailIframeTemplate';
+import { MAIL_FRAME_RULES, disarmMeta, neutralizeEmailDarkScheme, keepImageProportions, emailScriptNonce, PRIVACY_FRAME_HEAD, PRIVACY_HTML_ATTR } from '../utils/emailIframeTemplate';
 import { attachImageGestures } from '../utils/emailImageGestures';
 import { useAltBodyRenderer } from './email/bodyRendererRegistry';
 import { useEmailLinks, useFrameLinks } from '../hooks/useEmailLinks';
@@ -86,7 +86,7 @@ export function buildChatBubbleDocument({ bodyHtml, fromUser, theme, palette, in
       <!DOCTYPE html>
       <html${privacy ? PRIVACY_HTML_ATTR : ''}>
         <head>
-          <meta http-equiv="Content-Security-Policy" content="script-src 'nonce-${nonce}'">${refusal}
+          <meta http-equiv="Content-Security-Policy" content="script-src 'nonce-${nonce}'">${MAIL_FRAME_RULES}${refusal}
           <meta charset="UTF-8">
           <base target="_blank">
           <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -130,7 +130,7 @@ export function buildChatBubbleDocument({ bodyHtml, fromUser, theme, palette, in
           </style>
           ${privacy ? PRIVACY_FRAME_HEAD : ''}
         </head>
-        <body>${keepImageProportions(neutralizeEmailDarkScheme(bodyHtml))}${getQuoteFoldingScript(nonce)}${getSignatureFoldingScript(signatureDisplay, nonce)}</body>
+        <body>${keepImageProportions(neutralizeEmailDarkScheme(disarmMeta(bodyHtml)))}${getQuoteFoldingScript(nonce)}${getSignatureFoldingScript(signatureDisplay, nonce)}</body>
       </html>
     `;
 }

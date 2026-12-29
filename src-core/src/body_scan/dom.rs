@@ -236,6 +236,13 @@ impl Dom {
         self.element(id)?.1.iter().find(|a| a.name.ns.is_empty() && &*a.name.local == name).map(|a| &*a.value)
     }
 
+    /// Where a link goes: `href`, or an SVG link's `xlink:href`.
+    pub fn link_href(&self, id: Id) -> Option<&str> {
+        self.attr(id, "href").or_else(|| {
+            self.element(id)?.1.iter().find(|a| &*a.name.ns == XLINK_NS && &*a.name.local == "href").map(|a| &*a.value)
+        })
+    }
+
     /// `setAttribute(name, value)`: in place when present, else appended.
     pub fn set_attr(&mut self, id: Id, name: &str, value: &str) {
         if let Data::Element { attrs, .. } = &mut self.nodes[id].data {
