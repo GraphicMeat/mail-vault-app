@@ -74,6 +74,19 @@ export default {
         'fileInput={<input ref={fileRef} type="file" accept=".asc,.gpg,.key,.pgp,.txt" className="hidden" onChange={pickFile} data-testid="pgp-file-input" />} />',
         '/>}</SettingsScenario>',
       );
+    } else if (id.endsWith('/SmimeSettings.jsx')) {
+      change('onChoose={() => ownRef.current?.click()}', "onChoose={() => setPicked({ name: 'sample.p12', file: 'c2FtcGxl' })}");
+      change('onAddContact={() => contactRef.current?.click()}', "onAddContact={() => run(() => smimeImportContact('c2FtcGxl'))}");
+    } else if (id.endsWith('/views/SmimeView.jsx')) {
+      change(
+        `<input type="password" value={password} onChange={e => onPassword(e.target.value)} autoComplete="off" className="settings-input" />`,
+        `<select aria-label="Sample certificate password" className="settings-input" value={password} onChange={e => onPassword(e.target.value)}>
+            <option value="">Incorrect sample</option>
+            <option value="sample">Matching sample</option>
+          </select>`,
+      );
+      change("{t('smime.choose')}", 'Use sample certificate');
+      change("{t('smime.addOther')}", 'Add sample contact');
     } else if (id.endsWith('/views/EncryptionView.jsx')) {
       change('<textarea', '<textarea readOnly');
       change(

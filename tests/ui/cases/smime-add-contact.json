@@ -1,0 +1,33 @@
+{
+  "title": "Add another person's S/MIME certificate in Settings",
+  "covers": {
+    "src/components/settings/SmimeSettings.jsx": "3-5d1dd309406239e64250",
+    "src/components/settings/views/SmimeView.jsx": "8-06529e33a3e4c0fcac48"
+  },
+  "desktop": {
+    "route": "settings=encryption",
+    "steps": [
+      {
+        "selector": "button:has-text(\"Add sample contact\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=smime-contact-row]",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "settings=encryption",
+    "steps": [
+      {
+        "selector": "button:has-text(\"Add sample contact\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=smime-contact-row]",
+      "state": "visible"
+    }
+  }
+}

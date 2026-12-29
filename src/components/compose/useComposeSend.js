@@ -13,7 +13,7 @@ import { createComposeSend, scheduleCompose } from '../../services/composeSend';
 // content this many times before it says it could not.
 const EXTERNAL_RECHECKS = 3;
 
-export function useComposeSend({ externalInvalidations, submission, detaching, terminalIntentRef, aliveRef, preparationReadyRef, needsPreparation, preparedContext, currentPreparation, setError, sendGeneration, confirmation, nextAttempt, latestSnapshotRef, selectedAccount, senderNameFor, setShowAttachmentReminder, setSizeWarningLimit, setSending, saveChainRef, prepareSendCheck, mode, finalizeSendCheck, onSchedule, onDraftCleanup, onSend, onClose, onQueueSend, actionReplyTo, initialData, selectedAccountId, initialSnapshot, invalidate }) {
+export function useComposeSend({ smimeProblem, externalInvalidations, submission, detaching, terminalIntentRef, aliveRef, preparationReadyRef, needsPreparation, preparedContext, currentPreparation, setError, sendGeneration, confirmation, nextAttempt, latestSnapshotRef, selectedAccount, senderNameFor, setShowAttachmentReminder, setSizeWarningLimit, setSending, saveChainRef, prepareSendCheck, mode, finalizeSendCheck, onSchedule, onDraftCleanup, onSend, onClose, onQueueSend, actionReplyTo, initialData, selectedAccountId, initialSnapshot, invalidate }) {
   const t = useT();
   const latest = useRef(null);
   // Send and Shift+Enter both land here; the armed plan picks the path.
@@ -24,6 +24,7 @@ export function useComposeSend({ externalInvalidations, submission, detaching, t
     event?.preventDefault();
     if (submission.current || detaching || terminalIntentRef.current || !aliveRef.current) return;
     if (!preparationReadyRef.current || needsPreparation && (preparedContext.current?.source !== currentPreparation.current.source || preparedContext.current?.identityGeneration !== currentPreparation.current.identityGeneration)) { setError(t('compose.preparationUnavailable')); return; }
+    if (smimeProblem) { setError(smimeProblem); return; }
     const generation = sendGeneration.current;
     const confirmed = sendAnyway && confirmation.current?.generation === generation ? confirmation.current : null;
     const attempt = ++nextAttempt.current;

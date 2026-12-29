@@ -37,7 +37,7 @@ This file is the overview. Each area has its own file; read the ones your change
 | [Frontend](architecture/frontend.md) | Shared UI, atomic design, import layers, message actions, delete confirmation, notifications, privacy mode, export |
 | [Blitz renderer](architecture/blitz.md) | The alternative email body renderer, dark mode, parity, vendored engine |
 | [Tauri shell](architecture/shell.md) | Windows, folder access, bookmark forwarders, leases, `mvrender` |
-| [Daemon](architecture/daemon.md) | Module layout, method and event registries, aliases, learned rules, body scan, verdicts, fonts, lifecycle messages, lessons, AI, OpenPGP, auto tags, account transfer, phone setup |
+| [Daemon](architecture/daemon.md) | Module layout, method and event registries, aliases, learned rules, body scan, verdicts, fonts, lifecycle messages, lessons, AI, OpenPGP, S/MIME, auto tags, account transfer, phone setup |
 | [Daemon: accounts and transports](architecture/daemon-accounts.md) | Account and credential routes, account removal, OAuth tokens, keychain and connectivity gates, Graph, JMAP |
 | [Daemon: sync](architecture/daemon-sync.md) | Probe, folder list, refresh, pipeline focus, unread counts, download modes, whole-message reads |
 | [Daemon: send, snooze, follow-up](architecture/daemon-send.md) | Compose send, scheduled send, saved copy moves, snooze, reminders |

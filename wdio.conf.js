@@ -658,6 +658,7 @@ export const config = {
           MAILVAULT_TEST_CREDENTIALS: credentialsPath,
           // OpenPGP keys from a file too (connected-pgp imports one).
           MAILVAULT_TEST_PGP_KEYS: join(testDataDir, 'pgp-keys.json'),
+          MAILVAULT_TEST_SMIME_KEYS: join(testDataDir, 'smime-keys.json'),
           // Mock IMAP is plaintext; the app honors this for loopback only
           MAILVAULT_IMAP_PLAINTEXT: '1',
           // The download-mode eviction worker stays off: its first pass would

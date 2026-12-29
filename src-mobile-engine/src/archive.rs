@@ -945,10 +945,10 @@ pub(crate) fn lost(shared: &Shared, account: &str, folder: &str, uid: u32) {
 }
 
 /// A kept message as a backend that reads: its parts, body and bytes. `None`: its file is gone.
-struct Kept(Option<Vec<(PartInfo, Vec<u8>)>>, Option<Vec<u8>>);
+pub(crate) struct Kept(pub(crate) Option<Vec<(PartInfo, Vec<u8>)>>, Option<Vec<u8>>);
 
 impl Kept {
-    fn read(raw: Option<Vec<u8>>) -> Result<Kept, Fail> {
+    pub(crate) fn read(raw: Option<Vec<u8>>) -> Result<Kept, Fail> {
         let parts = raw
             .as_deref()
             .map(mailvault_core::imap::parts::eml_parts)

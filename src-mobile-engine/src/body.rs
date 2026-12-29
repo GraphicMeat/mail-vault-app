@@ -102,6 +102,9 @@ struct Stored {
     /// opened it: a cache hit asks again). Absent for a message that is not encrypted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pgp: Option<String>,
+    /// S/MIME (`smime.rs`): `{encrypted, signature}`. Absent for a message that is neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    smime: Option<Value>,
 }
 
 /// A body as the reply carries it.
@@ -113,6 +116,8 @@ struct Body {
     attachments_unknown: bool,
     /// Only the start of the text came: shown with a note, never cached.
     truncated: bool,
+    /// S/MIME mail that could not be read whole this time: shown, never cached.
+    retry: bool,
 }
 
 /// Whether the phone's user has Premium now (`premium::active`, the server's cached answer, read
@@ -161,7 +166,7 @@ impl Body {
         json!({
             "html": html, "text": self.text, "attachments": attachments,
             "remoteImages": remote_images, "trackers": self.stored.trackers, "trackerList": self.stored.tracker_list, "trackersStripped": policy.strips(), "gone": false,
-            "attachmentsUnknown": self.attachments_unknown, "truncated": self.truncated, "pgp": self.stored.pgp,
+            "attachmentsUnknown": self.attachments_unknown, "truncated": self.truncated, "pgp": self.stored.pgp, "smime": self.stored.smime,
         })
     }
 }
@@ -396,7 +401,7 @@ pub(crate) fn body_for(shared: &Shared, params: Value) -> Result<Value, RpcError
     // read as a message with none (its sections refused, a forward without them) until evicted.
     // Nor is a body the server cut short: cached, it would read as the whole message; its
     // attachments are listed all the same, so a tap or a forward can find them.
-    if !body.attachments_unknown {
+    if !body.attachments_unknown && !body.retry {
         if body.truncated {
             store_attachments(shared, &p, &body).map_err(internal)?;
         } else {
@@ -443,12 +448,13 @@ fn cached(shared: &Shared, p: &BodyParams) -> Result<Option<Body>, EngineError> 
         let stored: Stored = serde_json::from_str(parts.as_deref()?).ok()?;
         let encrypted = match stored.pgp.as_deref() {
             Some(_) => false,
-            None => crate::pgp::looks_encrypted(stored.parts.iter().map(|p| p.mime.as_str()), text.as_deref()),
+            None => crate::pgp::looks_encrypted(stored.parts.iter().map(|p| p.mime.as_str()), text.as_deref())
+                || (stored.smime.is_none() && crate::smime::looks_protected(stored.parts.iter().map(|p| p.mime.as_str()))),
         };
         if encrypted {
             return None;
         }
-        Some(Body { html, text, stored, attachments_unknown: false, truncated: false })
+        Some(Body { html, text, stored, attachments_unknown: false, truncated: false, retry: false })
     }))
 }
 
@@ -460,16 +466,18 @@ fn fetch(shared: &Shared, p: &BodyParams, stored_validity: Option<i64>) -> Resul
     let out = backend.body(&folder, p.uid).map(|raw| {
         raw.map(|mut raw| {
             let pgp = crate::pgp::open_body(shared, backend.as_mut(), &folder, p.uid, &mut raw);
-            (raw, pgp)
+            let smime = if pgp.is_none() { crate::smime::open_body(shared, backend.as_mut(), &folder, p.uid, &mut raw) } else { Default::default() };
+            (raw, pgp, smime)
         })
     });
     // Signs out.
     drop(backend);
-    Ok(out?.map(|(RawBody { parts, html, text, attachments_unknown, truncated }, pgp)| {
+    Ok(out?.map(|(RawBody { parts, html, text, attachments_unknown, truncated }, pgp, smime)| {
         let (mut body, snippet) = scanned(html, text, parts.into_iter().map(Part::from).collect());
         body.attachments_unknown = attachments_unknown;
         body.truncated = truncated;
         body.stored.pgp = pgp.map(String::from);
+        (body.stored.smime, body.retry) = (smime.badge, smime.retry);
         (body, snippet)
     }))
 }
@@ -543,12 +551,15 @@ pub(crate) fn prefetch(shared: &Shared, backend: &mut dyn backend::Backend, acco
             };
             // Stored `locked` when no key opens it: an import drops such rows for the next pass.
             let pgp = crate::pgp::open_body(shared, backend, &row, uid, &mut raw);
+            let smime = if pgp.is_none() { crate::smime::open_body(shared, backend, &row, uid, &mut raw) } else { Default::default() };
             let RawBody { parts, html, text, attachments_unknown, truncated } = raw;
             let (mut body, snippet) = scanned(html, text, parts.into_iter().map(Part::from).collect());
             body.attachments_unknown = attachments_unknown;
             body.truncated = truncated;
             body.stored.pgp = pgp.map(String::from);
-            if attachments_unknown || truncated {
+            (body.stored.smime, body.retry) = (smime.badge, smime.retry);
+            let (attachments_unknown, truncated) = (body.attachments_unknown, body.truncated);
+            if attachments_unknown || truncated || body.retry {
                 if truncated {
                     store_attachments(shared, &p, &body)?;
                 }
@@ -580,8 +591,8 @@ fn scanned(html: Option<String>, text: Option<String>, parts: Vec<Part>) -> (Bod
         trackers = scan.trackers.len() as u32;
         tracker_list = scan.trackers.iter().map(|t| TrackerRef { vendor: t.vendor.clone(), domain: t.domain.clone() }).collect();
     }
-    let stored = Stored { parts, remote_images, remote_without_trackers, trackers, tracker_list, pgp: None };
-    (Body { html, text, stored, attachments_unknown: false, truncated: false }, snippet)
+    let stored = Stored { parts, remote_images, remote_without_trackers, trackers, tracker_list, pgp: None, smime: None };
+    (Body { html, text, stored, attachments_unknown: false, truncated: false, retry: false }, snippet)
 }
 
 /// Perf-gate screenshots: caches `html` / `text` as the body of a listed message, scanned the way
@@ -715,7 +726,8 @@ fn message_exists(c: &Connection, p: &BodyParams) -> rusqlite::Result<bool> {
 /// snippet in one last transaction, so a body row means its attachment rows are in place.
 fn store(shared: &Shared, p: &BodyParams, body: &Body, snippet: &str, opened: bool) -> Result<(), EngineError> {
     // A decrypted body replaces what the ciphertext listed (`encrypted.asc` and its kind).
-    if body.stored.pgp.as_deref() == Some(crate::pgp::DECRYPTED) {
+    let decrypted = |s: &Value| s["encrypted"] == crate::pgp::DECRYPTED;
+    if body.stored.pgp.as_deref() == Some(crate::pgp::DECRYPTED) || body.stored.smime.as_ref().is_some_and(decrypted) {
         shared.write(|c| c.execute(&format!("DELETE FROM attachments WHERE {KEY}"), (&p.account_id, &p.folder, p.uid as i64)))?;
     }
     if !store_attachments(shared, p, body)? {

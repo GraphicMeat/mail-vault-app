@@ -4,6 +4,7 @@ import { useT } from '../../i18n/index.js';
 import { pgpErrorKey } from '../../utils/pgpErrors.js';
 import { DesktopViewEnv } from './DesktopViewEnv';
 import { EncryptionView } from './views/EncryptionView';
+import { SmimeSettings } from './SmimeSettings';
 
 /**
  * Settings > Encryption: the OpenPGP secret keys the daemon decrypts mail
@@ -57,6 +58,7 @@ export function EncryptionSettings() {
         busy={busy} error={error} onImport={importKey} onRemove={fingerprint => run(() => pgpRemoveKey(fingerprint))}
         onChooseFile={() => fileRef.current?.click()}
         fileInput={<input ref={fileRef} type="file" accept=".asc,.gpg,.key,.pgp,.txt" className="hidden" onChange={pickFile} data-testid="pgp-file-input" />} />
+      <SmimeSettings />
     </DesktopViewEnv>
   );
 }

@@ -112,6 +112,9 @@ pub(crate) fn is_final_name(name: &str) -> bool {
 /// request URL would climb out of the attachment). `name_of` also wants it among the message's
 /// listed attachments.
 pub(crate) fn valid_section(s: &str, graph: bool) -> bool {
+    if crate::smime::is_sealed(s) {
+        return true;
+    }
     if graph {
         !s.is_empty()
             && s.len() <= 1024
@@ -296,7 +299,7 @@ impl Attachments {
     }
 
     /// Waits until job `id` ended or `deadline` passed; true when it ended.
-    fn wait_job(&self, id: u64, deadline: Instant) -> bool {
+    pub(crate) fn wait_job(&self, id: u64, deadline: Instant) -> bool {
         let mut t = lock(&self.state.table);
         loop {
             if !t.jobs.contains_key(&id) {
@@ -494,6 +497,13 @@ fn download(
     // Selects the folder, proves the uid is there under the same UIDVALIDITY and names the part's
     // encoding; every range fetch after it runs on this selection.
     let folder = FolderRow::new(&key.folder, Some(uid_validity));
+    let mut inside;
+    let backend = if crate::smime::is_sealed(&key.section) {
+        inside = crate::smime::sealed(shared, backend, &folder, key.uid)?.ok_or(Stop::Gone)?;
+        &mut inside as &mut dyn Backend
+    } else {
+        backend
+    };
     let parts = backend.parts(&folder, key.uid)?;
     checkpoint(shared, cancel)?;
     let Some(parts) = parts else {

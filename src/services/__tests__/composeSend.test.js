@@ -560,6 +560,22 @@ describe('a reply sent from an account that is not the active one', () => {
 // the Message-ID the message was staged with, never on Graph (src-daemon
 // handlers/compose.rs). The app's part is the Premium gate and the
 // account's own addresses.
+describe('a send with S/MIME', () => {
+  it('asks the daemon to protect it, and says in words why it could not', async () => {
+    await createComposeSend({ snapshot: { ...snapshot, _smime: { sign: true, encrypt: false } }, mode: 'new', account, settings: {} })();
+    expect(stageOutgoing.mock.calls[0][1].smime).toEqual({ sign: true, encrypt: false });
+
+    stageOutgoing.mockRejectedValueOnce(new Error('E_COMPOSE_BUILD: E_SMIME_NO_CERT: ann@example.test'));
+    await expect(createComposeSend({ snapshot: { ...snapshot, _smime: { sign: false, encrypt: true } }, mode: 'new', account, settings: {} })())
+      .rejects.toThrow(/^No certificate for ann@example\.test\./);
+  });
+
+  it('asks for nothing when both are off', async () => {
+    await createComposeSend({ snapshot: { ...snapshot, _smime: { sign: false, encrypt: false } }, mode: 'new', account, settings: {} })();
+    expect(stageOutgoing.mock.calls[0][1].smime).toBeUndefined();
+  });
+});
+
 describe('a send with a follow-up reminder', () => {
   it('asks the daemon for the reminder with the account\'s own addresses', async () => {
     await createComposeSend({ snapshot: { ...snapshot, _remindDays: 3 }, mode: 'new', account, settings: {} })();
