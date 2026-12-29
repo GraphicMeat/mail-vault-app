@@ -753,13 +753,13 @@ impl ImapPool {
             // wait is exactly what A0 raised the timeout to tolerate — it must
             // show up in `noop_ms` even when the session is kept and reused.
             let noop_start = Instant::now();
-            let noop_result = tokio::time::timeout(NOOP_TIMEOUT, session.noop()).await;
+            let noop_result = async_std::future::timeout(NOOP_TIMEOUT, session.noop()).await;
             noop_ms = noop_start.elapsed().as_millis() as u64;
             match noop_result {
                 Ok(Ok(_)) => return Ok((session, last_sel, true, idle_secs, noop_ms)),
                 Ok(Err(e)) => {
                     warn!("Pooled IMAP session stale for {}: {}, creating new", config.email, e);
-                    let _ = tokio::time::timeout(NOOP_TIMEOUT, session.logout()).await;
+                    let _ = async_std::future::timeout(NOOP_TIMEOUT, session.logout()).await;
                 }
                 Err(_) => {
                     warn!(

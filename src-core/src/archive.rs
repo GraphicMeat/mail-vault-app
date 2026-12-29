@@ -849,11 +849,9 @@ fn gone_error(uid: u32) -> String {
 /// `uid`'s copy in the vault folder (a message opened or downloaded ahead) and
 /// its flags; `None` when there is none, or it does not read.
 fn vault_copy(root: &std::path::Path, account_id: &str, mailbox: &str, uid: u32) -> Option<(Vec<u8>, Vec<String>)> {
-    let path = crate::message_store::flag_paths(root, account_id, mailbox).remove(&uid)?;
-    let raw = crate::message_store::read_path(&path).ok().filter(|raw| !raw.is_empty())?;
-    let flags = crate::message_store::record_flags_at(&path)
-        .unwrap_or_else(|| crate::maildir::parse_flags_from_filename(&path.file_name().unwrap_or_default().to_string_lossy()));
-    Some((raw, flags))
+    let entry = crate::message_store::find(root, account_id, mailbox, uid)?;
+    let raw = crate::message_store::read_raw(root, account_id, mailbox, uid).ok()?.filter(|raw| !raw.is_empty())?;
+    Some((raw, entry.flags))
 }
 
 /// One body over IMAP on the run's lane: the raw bytes, the server's flags,
