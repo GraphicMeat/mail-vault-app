@@ -136,3 +136,26 @@ fn a_qr_import_brings_the_computers_lessons() {
     assert_eq!(import(true)["tipsDone"], true);
     is(&[("tip:4", false), ("tip:1", true)]);
 }
+
+/// Lessons off reaches the phone from a computer that had them, never from one older than they are.
+#[test]
+fn a_computer_that_never_had_the_lessons_does_not_turn_them_off() {
+    use mailvault_core::transfer::crypto::{Params, MIN_M_KIB};
+    use mailvault_core::transfer::phone::{frames, seal_with, PhoneBundle, MAX_FRAME_CHARS};
+    const PW: &str = "twelve-chars-or-more";
+    let after = |lessons: Value| {
+        let tmp = tempfile::tempdir().unwrap();
+        let e = Engine::open(tmp.path(), &tmp.path().join("cache"), Arc::new(MemorySecrets::default())).unwrap();
+        let mut code = json!({ "v": 1, "accounts": [], "settings": { "shared": { "tipMessages": false, "undoSendDelay": 9 } } });
+        if !lessons.is_null() {
+            code["lessons"] = lessons;
+        }
+        let bundle: PhoneBundle = serde_json::from_value(code).unwrap();
+        let frames = frames(&seal_with(PW, &bundle, Params { m_kib: MIN_M_KIB, t: 1, p: 1 }).unwrap(), MAX_FRAME_CHARS).unwrap();
+        assert_eq!(e.rpc("mobile.transfer.import", json!({ "frames": frames, "password": PW })).unwrap()["ok"], true);
+        e.rpc("mobile.prefs.get", json!({})).unwrap()["sharedSettings"].clone()
+    };
+    assert_eq!(after(Value::Null), json!({ "undoSendDelay": 9 }));
+    assert_eq!(after(json!({ "startedAt": null, "done": false, "rows": [] })), json!({ "undoSendDelay": 9 }));
+    assert_eq!(after(json!({ "startedAt": T0, "done": false, "rows": [] })), json!({ "undoSendDelay": 9, "tipMessages": false, "tipsStartedAt": T0 }));
+}

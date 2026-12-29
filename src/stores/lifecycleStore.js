@@ -85,7 +85,7 @@ export function topAccountId(accounts, settings = useSettingsStore.getState()) {
  */
 export function lifecycleInView(view, rows) {
   if (!showsFollowUps(view)) return [];
-  if (view.activeMailbox === 'UNIFIED') return view.unifiedGroup == null || view.unifiedGroup === view.topGroup ? rows : [];
+  if (view.unifiedInbox || view.activeMailbox === 'UNIFIED') return view.unifiedGroup == null || view.unifiedGroup === view.topGroup ? rows : [];
   return view.activeAccountId && view.activeAccountId === view.topAccountId ? rows : [];
 }
 

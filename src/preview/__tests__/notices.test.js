@@ -11,6 +11,8 @@ import { connectPhone } from '../workspace';
 // phone store's one-line notice, which no page of this UI draws: the row came back without a word.
 beforeAll(async () => {
   installMockEngine();
+  // As a code from a computer that never had the lessons left it: off, and no day to count from.
+  useSettingsStore.setState({ tipMessages: false, tipsStartedAt: null });
   useViewStore.setState({ loadViews: async () => {}, refreshCounts: async () => {} });
   await connectPhone();
 });
@@ -51,4 +53,5 @@ it('leaves an unsent message to its own bubble', () => {
 // Accounts here since before the lessons came to the phone never passed the adding that starts them.
 it('starts the onboarding lessons for accounts already on the phone, the first one due now', () => {
   expect(useSettingsStore.getState().tipsStartedAt).toBeLessThanOrEqual(Date.now() - 24 * 60 * 60 * 1000);
+  expect(useSettingsStore.getState().tipMessages).toBe(true);
 });

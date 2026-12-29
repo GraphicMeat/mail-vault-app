@@ -92,7 +92,8 @@ export function dueFollowUps(rows) {
 /// rows of the list itself (components/FollowUpPinnedRows.jsx says why).
 export function followUpsInView(view, rows, hiddenAccounts = {}, accounts = []) {
   if (!showsFollowUps(view)) return [];
-  const spans = view.activeMailbox === 'UNIFIED';
+  // The phone keeps the open folder in activeMailbox, so `unifiedInbox` counts too.
+  const spans = view.unifiedInbox || view.activeMailbox === 'UNIFIED';
   // A removed account's row names a mailbox the app cannot open any more.
   const known = new Set((accounts || []).map(a => a.id));
   return dueFollowUps(rows)

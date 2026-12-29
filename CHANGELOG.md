@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 - Fixed: on the phone, signing in to a Gmail account again keeps the Google app it already uses. It used to move an account signed in through MailVault's own Google app to Thunderbird's.
+- Fixed: with several accounts on the phone, All Inboxes showed the MailVault lessons, notes about Premium and follow-up reminders only for the account you opened last, so the lessons could be missing. They now show there always, as on the computer.
+- Fixed: setting up the phone, or copying settings, from a computer that had MailVault before the lessons existed turned the lessons off on the new device. They now start, also on a phone where they are already off for that reason.
 - New: S/MIME, on the computer and the phone. Import your certificate (.p12 or .pfx) under Settings > Privacy & security > Encryption, and MailVault opens mail encrypted to you, says who signed a mail and warns when it was changed afterwards. The Sign and Encrypt buttons in a new message protect what you send; an answer to an encrypted mail starts encrypted. To encrypt you need the other person's certificate: MailVault keeps it when you open a mail they signed, or you add it from a file. The subject line stays readable, encrypted mail cannot have Bcc recipients, your own certificate must be an RSA one, and MailVault does not ask the issuer whether a certificate was withdrawn.
 - Fixed: an encrypted mail that MailVault cannot open now says so in the chat view and the Time capsule too, and mail opened with OpenPGP is marked there.
 - Changed: shaking the phone now asks before it undoes, and says what it would take back.
