@@ -736,8 +736,10 @@ impl Fx {
         r["id"].as_str().unwrap().to_string()
     }
 
-    /// Moves row `id`'s time to `at_ms` behind the engine's back (the worker is not woken).
+    /// Moves row `id`'s time to `at_ms` behind the engine's back (the worker is not woken). The round
+    /// that queueing the row woke ends first: on a busy machine it read the moved time and sent.
     fn move_time(&self, id: &str, at_ms: i64) {
+        std::thread::sleep(Duration::from_millis(500));
         assert_eq!(self.db().execute("UPDATE outbox SET not_before_ms = ?2, scheduled_ms = ?2 WHERE id = ?1", rusqlite::params![id, at_ms]).unwrap(), 1);
     }
 

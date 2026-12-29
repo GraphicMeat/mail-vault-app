@@ -910,21 +910,24 @@ fn flags_due(shared: &Shared, account: &str) -> bool {
 /// The full pass of every folder whose flags changed elsewhere: a page pass reads only the folder on
 /// screen (and INBOX and Sent), and a download only what arrived, so mail read on the computer in any
 /// other folder would stay unread in views, searches and counts until that folder is opened. It stops
-/// for a page pass, whose end queues it again; a folder keeps its mark until its pass completes.
+/// for a page pass, whose end queues it again; a folder keeps its mark until its pass completes, and
+/// one an action settled in meanwhile is read once more.
 fn due_pass(shared: &Shared, backend: &mut dyn Backend, account: &str) -> Result<(), Fail> {
     let stop = || crate::offline::page_waiting(shared, account);
-    for folder in due_folders(shared, account)? {
-        if stop() {
-            return Ok(());
-        }
-        match sync_folder(shared, backend, account, &folder, &stop) {
-            Ok(()) => crate::offline::folder_ok(shared, account, &folder),
-            Err(Fail::Code(..)) if stop() => return Ok(()),
-            Err(Fail::Code(code, why)) if folder_own_failure(code) => {
-                shared.log(&format!("[sync] {account}: flags of {folder} wait for a retry ({} {why})", code.as_str()));
-                crate::offline::folder_failed(shared, account, &folder, now_ms());
+    for _ in 0..2 {
+        for folder in due_folders(shared, account)? {
+            if stop() {
+                return Ok(());
             }
-            Err(e) => return Err(e),
+            match sync_folder(shared, backend, account, &folder, &stop) {
+                Ok(()) => crate::offline::folder_ok(shared, account, &folder),
+                Err(Fail::Code(..)) if stop() => return Ok(()),
+                Err(Fail::Code(code, why)) if folder_own_failure(code) => {
+                    shared.log(&format!("[sync] {account}: flags of {folder} wait for a retry ({} {why})", code.as_str()));
+                    crate::offline::folder_failed(shared, account, &folder, now_ms());
+                }
+                Err(e) => return Err(e),
+            }
         }
     }
     Ok(())
@@ -1560,11 +1563,13 @@ fn sync_folder_pass(
 
     let total = mbox.total;
     write_for(shared, account, |c| {
+        // An action settled meanwhile (`?8`): the counts read are not kept, and rows whose flags came
+        // after it landed may disagree with the stored ones, so the folder is due once more.
         // A completed pass holds the whole window: a cut quick pass's mark is spent.
         c.execute("DELETE FROM settings WHERE key = ?1", [quick_mark_key(account, folder)])?;
         c.execute(
             "UPDATE folders SET uid_next = ?3, unseen = CASE WHEN ?8 THEN unseen ELSE ?4 END, total = CASE WHEN ?8 THEN total ELSE ?5 END,
-               synced_ms = ?6, full_from_ms = ?7, modseq = COALESCE(?9, modseq), flags_due = 0 WHERE account_id = ?1 AND path = ?2",
+               synced_ms = ?6, full_from_ms = ?7, modseq = COALESCE(?9, modseq), flags_due = ?8 WHERE account_id = ?1 AND path = ?2",
             (account, folder, mbox.uid_next, unseen, total, now_ms(), bounds.fetch_from, shared.settles(account, folder).settled != counted, mbox.modseq),
         )
     })?;
