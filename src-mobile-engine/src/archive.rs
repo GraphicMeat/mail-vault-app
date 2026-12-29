@@ -17,9 +17,11 @@
 //! names and folders in step with the rows, and a file goes before its row, so a deleted message
 //! is never found again. [`FILES`] is held over every change of a file and its row.
 //!
-//! - `mobile.archive.add {accountId, folder, uids}` -> `{archived: [uid], failed: [{uid, error}]}`:
-//!   downloads each message and keeps it. One kept already counts as archived. A failure of the
-//!   connection fails the rest with it.
+//! - `mobile.archive.add {accountId, folder, uids}` -> `{archived: [uid], queued: [uid], failed:
+//!   [{uid, error}]}`: downloads each message and keeps it. One kept already counts as archived.
+//!   What could not be downloaded now is `queued`: journaled with the user's other actions
+//!   ([`JOB`], replayed by [`run_owed`]), so it is kept once the server answers. A failure of the
+//!   connection queues the rest with it. `failed` is only what the server no longer has (`GONE`).
 //! - `mobile.archive.remove {accountId, folder, uids}` -> `{removed}`: an only copy goes to the
 //!   deleted-mail bin first, and stays when the bin cannot take it.
 //! - `mobile.archive.list {accountId, folder}` -> `{uids}`.
@@ -47,6 +49,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub(crate) const BASE: u32 = 0xC000_0000;
 /// Rows one write transaction moves.
 const UNIT: usize = 25;
+/// The journal's name for messages still to be kept (never a `Kind`, like the bin's `restore`).
+pub(crate) const JOB: &str = "archive";
 const DAY_MS: i64 = 86_400_000;
 /// The longest file or directory name (bytes) the phone's filesystems take.
 const NAME_MAX: usize = 255;
@@ -255,45 +259,45 @@ pub(crate) fn add(engine: &Engine, params: Value) -> Result<Value, RpcError> {
         .read(|c| c.query_row("SELECT uid_validity FROM folders WHERE account_id = ?1 AND path = ?2", (&p.account_id, &folder), |r| r.get(0)))
         .map_err(internal)?;
     let here = FolderRow::new(&folder, validity);
-    let (mut archived, mut lost): (Vec<u32>, Vec<Value>) = (Vec::new(), Vec::new());
+    let (mut archived, mut owed, mut lost): (Vec<u32>, Vec<u32>, Vec<Value>) = (Vec::new(), Vec::new(), Vec::new());
     let mut backend: Option<Box<dyn Backend + '_>> = None;
-    // The connection's failure: every later message fails with it, without another wait.
-    let mut down: Option<&'static str> = None;
+    // The connection failed: every later message is owed with it, without another wait.
+    let mut down = false;
     for uid in p.uids {
         if file_of(shared, &p.account_id, &folder, uid).map_err(failed)?.is_some() {
             archived.push(uid);
             continue;
         }
-        let kept = match down {
-            Some(code) => Err(code),
-            None => match keep(shared, &mut backend, &p.account_id, &here, uid) {
-                Ok(true) => Ok(()),
-                Ok(false) => Err("GONE"),
-                Err(Fail::Code(code, why)) => {
-                    shared.log(&format!("[archive] {} {folder} {uid}: {} {why}", p.account_id, code.as_str()));
-                    if code != crate::accounts::Code::Invalid {
-                        down = Some(code.as_str());
-                    }
-                    Err(code.as_str())
-                }
-                Err(f) => return Err(failed(f)),
-            },
+        if down {
+            owed.push(uid);
+            continue;
+        }
+        let kept = match &mut backend {
+            Some(b) => keep(shared, b.as_mut(), &p.account_id, &here, uid),
+            None => backend::open(shared, &p.account_id).and_then(|b| keep(shared, backend.insert(b).as_mut(), &p.account_id, &here, uid)),
         };
         match kept {
-            Ok(()) => archived.push(uid),
-            Err(code) => lost.push(json!({ "uid": uid, "error": code })),
+            Ok(true) => archived.push(uid),
+            Ok(false) => lost.push(json!({ "uid": uid, "error": "GONE" })),
+            Err(Fail::Code(code, why)) => {
+                shared.log(&format!("[archive] {} {folder} {uid}: {} {why}", p.account_id, code.as_str()));
+                down = code != crate::accounts::Code::Invalid;
+                owed.push(uid);
+            }
+            Err(f) => return Err(failed(f)),
         }
     }
-    Ok(json!({ "archived": archived, "failed": lost }))
+    if !owed.is_empty() {
+        crate::actions::journal_archive(shared, &p.account_id, &here, &owed).map_err(failed)?;
+        engine.replay().wake(shared, None);
+    }
+    Ok(json!({ "archived": archived, "queued": owed, "failed": lost }))
 }
 
 /// Downloads `uid` and keeps it: the file first (durable), then its row. `false` when the server or
 /// the list no longer has it.
-fn keep<'a>(shared: &'a Shared, backend: &mut Option<Box<dyn Backend + 'a>>, account: &str, folder: &FolderRow, uid: u32) -> Result<bool, Fail> {
-    if backend.is_none() {
-        *backend = Some(backend::open(shared, account)?);
-    }
-    let Some(raw) = backend.as_mut().expect("opened above").raw(folder, uid)? else {
+fn keep(shared: &Shared, backend: &mut dyn Backend, account: &str, folder: &FolderRow, uid: u32) -> Result<bool, Fail> {
+    let Some(raw) = backend.raw(folder, uid)? else {
         return Ok(false);
     };
     let disk = |e: String| Fail::Code(crate::accounts::Code::Invalid, format!("keeping the message: {e}"));
@@ -337,6 +341,17 @@ fn keep<'a>(shared: &'a Shared, backend: &mut Option<Box<dyn Backend + 'a>>, acc
         let _ = std::fs::remove_file(&path);
     }
     Ok(made? == 1)
+}
+
+/// Keeps the journaled `uids` of `folder` ([`JOB`]). One that is kept already is done, and so is
+/// one the server no longer has: the next pass takes its row.
+pub(crate) fn run_owed(shared: &Shared, backend: &mut dyn Backend, account: &str, folder: &FolderRow, uids: &[u32]) -> Result<(), Fail> {
+    for &uid in uids {
+        if file_of(shared, account, &folder.path, uid)?.is_none() && keep(shared, backend, account, folder, uid)? {
+            changed(shared, account, &folder.path, 0, 0, 1)?;
+        }
+    }
+    Ok(())
 }
 
 /// `mobile.archive.remove`; see the module.

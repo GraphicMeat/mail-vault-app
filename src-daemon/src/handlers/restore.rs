@@ -290,6 +290,34 @@ mod tests {
         assert!(s.account_lifecycle.try_close(lease, "acct1").is_ok());
     }
 
+    /// A connection lost in the middle of a restore: the rest goes over a new
+    /// one, and the message being sent is there once.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_restore_that_loses_its_connection_uploads_everything_once() {
+        for command in ["CREATE", "APPEND"] {
+            let (v, _a, s) = st(true);
+            seed_local_messages(v.path(), "acct1", "INBOX", 3);
+            let dest = MockImap::start(Scenario::new()
+                .mailbox(synthetic_mailbox("INBOX", 0))
+                .fault(mock_imap::Trigger::nth(command, 1), mock_imap::Action::DropConnection));
+            let mut rx = s.events.subscribe();
+            let resp = call(&s, "start_restore", json!({
+                "account": account_json(&dest, "restore-dest@example.com"), "accountId": "acct1", "folders": ["INBOX"],
+            })).await;
+            assert!(resp.error.is_none(), "{:?}", resp.error);
+            let done = tokio::time::timeout(Duration::from_secs(15), async {
+                loop {
+                    let line = rx.recv().await.expect("bus closed");
+                    if let Some((name, payload)) = mailvault_core::daemon_ipc::parse_event(&line) {
+                        if name == "restore-progress" && payload["status"] == "completed" { return payload; }
+                    }
+                }
+            }).await.expect("completed");
+            assert_eq!((&done["uploaded_emails"], &done["failed_emails"]), (&json!(3), &json!(0)), "lost at {command}");
+            assert_eq!(dest.state().find("INBOX").unwrap().messages.len(), 3, "lost at {command}");
+        }
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_restore_reuploads_local_messages_and_emits_progress() {
         let (v, _a, s) = st(true);

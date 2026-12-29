@@ -52,6 +52,8 @@ pub struct MockImap {
     /// What the SMTP listener took in — see `smtp.rs`.
     smtp: Arc<smtp::SmtpRecorder>,
     command_pause: Arc<Mutex<Option<CommandPauseArm>>>,
+    /// Every accepted IMAP socket, for `drop_connections`.
+    sockets: Arc<Mutex<Vec<TcpStream>>>,
 }
 
 struct CommandPauseArm {
@@ -103,6 +105,7 @@ impl MockImap {
         let peak = Arc::new(AtomicUsize::new(0));
         let counts: Arc<Mutex<HashMap<String, usize>>> = Arc::new(Mutex::new(HashMap::new()));
         let command_pause = Arc::new(Mutex::new(None));
+        let sockets = Arc::new(Mutex::new(Vec::new()));
         let faults = Arc::new(Mutex::new(scenario.faults.clone()));
         let smtp_recorder = Arc::new(smtp::SmtpRecorder::new());
         let smtp_addr = smtp::start(scenario.smtp.clone(), stop.clone(), smtp_recorder.clone(), check.clone());
@@ -116,6 +119,7 @@ impl MockImap {
             let faults = faults.clone();
             let counts = counts.clone();
             let command_pause = command_pause.clone();
+            let sockets = sockets.clone();
             let check = check.clone();
             let greeting = scenario
                 .greeting
@@ -128,6 +132,9 @@ impl MockImap {
                         break;
                     }
                     let Ok(conn) = conn else { continue };
+                    if let Ok(socket) = conn.try_clone() {
+                        sockets.lock().unwrap().push(socket);
+                    }
                     let conn_no = connections.fetch_add(1, Ordering::SeqCst) + 1;
                     peak.fetch_max(live.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
                     let open = Open(live.clone());
@@ -141,13 +148,18 @@ impl MockImap {
                         command_pause.clone(),
                     );
                     std::thread::spawn(move || {
+                        let socket = conn.try_clone();
                         let _ = handle_conn(conn, state, log, faults, counts, greeting, open, conn_no, check, command_pause);
+                        // `sockets` holds a clone: without this a dropped connection stays open.
+                        if let Ok(socket) = socket {
+                            let _ = socket.shutdown(std::net::Shutdown::Both);
+                        }
                     });
                 }
             });
         }
 
-        MockImap { addr, smtp_addr, state, stop, log, faults, counts, connections, peak, smtp: smtp_recorder, command_pause }
+        MockImap { addr, smtp_addr, state, stop, log, faults, counts, connections, peak, smtp: smtp_recorder, command_pause, sockets }
     }
 
     pub fn pause_command(&self, name: &str) -> CommandPause {
@@ -171,6 +183,14 @@ impl MockImap {
         *self.faults.lock().unwrap() = scenario.faults;
         self.counts.lock().unwrap().clear();
         self.log.lock().unwrap().clear();
+    }
+
+    /// Close every IMAP connection open now, as a server or a network change
+    /// does to connections that sit idle. New connections are accepted.
+    pub fn drop_connections(&self) {
+        for socket in self.sockets.lock().unwrap().drain(..) {
+            let _ = socket.shutdown(std::net::Shutdown::Both);
+        }
     }
 
     pub fn host(&self) -> String {

@@ -781,6 +781,7 @@ fn emit_count(ctx: &BackupRunContext, mailbox: &str, out: &ImapFolderOutcome, le
         active: left > 0,
         last_error: None,
         last_uid: None,
+        gone: Vec::new(),
         external_copy_failures: out.external_failures,
         bandwidth_limited: false,
         slow_drive_ms,

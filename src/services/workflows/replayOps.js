@@ -5,7 +5,7 @@ import * as api from '../api';
 import { isGraphAccount } from '../graphConfig';
 import { resolveGraphMessageId } from '../cacheManager';
 import { isImportUid } from '../../utils/importUid';
-import { replayPurge, _setFlagOnServer, hideQueuedDeletes, showQueuedRows, onDeleteQueueLanded, onDeleteQueueChanged, onDeleteQueueStatus } from './messageMutations';
+import { replayPurge, replayArchive, _setFlagOnServer, hideQueuedDeletes, showQueuedRows, onDeleteQueueLanded, onDeleteQueueChanged, onDeleteQueueStatus } from './messageMutations';
 import { remindOfUnfinished } from './pendingActionsReminder';
 import { useConnectivityStore } from '../../stores/connectivityStore';
 import { UNDO_TOAST_MS } from '../../stores/slices/undoSlice';
@@ -33,7 +33,7 @@ const log = (...args) => {
  * The exception is a Graph account's delete (`arg.graph`), which the daemon's
  * queue does not take: the app journals it (messageMutations
  * `_sendGraphDeletes`) and sends it again from here. Flags, moves (Graph ones
- * with `arg.graph` too) and purges are replayed from here.
+ * with `arg.graph` too), purges and archives are replayed from here.
  *
  * The journal is written before the optimistic update and cleared after the
  * last round-trip (see messageMutations), so anything still in it belongs to a
@@ -137,7 +137,7 @@ export async function replayOps({ reason = 'launch' } = {}) {
     // Account removed since, or a Graph op nothing here can replay: stop
     // carrying it. A Graph flag, delete or move the live path journalled
     // (`arg.graph`) is replayed, by the Graph ids it carries.
-    if (!account || (graph && !(GRAPH_REPLAYED.has(op) && arg?.graph))
+    if (!account || (graph && op !== 'archive' && !(GRAPH_REPLAYED.has(op) && arg?.graph))
       || (!graph && op === 'delete')) {
       await db.clearOps({ id, op, accountId, mailbox, uids, arg });
       await showQueuedRows(entry);
@@ -151,6 +151,19 @@ export async function replayOps({ reason = 'launch' } = {}) {
       failed += r.failed.length;
       kept += r.failed.length;
       errors.push(...r.errors);
+      continue;
+    }
+
+    if (op === 'archive') {
+      attempted += uids.length;
+      const { done, owed, error } = await replayArchive(account, entry);
+      ok += done.length;
+      failed += owed.length;
+      kept += owed.length;
+      // No id: pressed twice, it is queued twice, and one archive answers both.
+      if (done.length) await db.clearOps({ op, accountId, mailbox, uids: done, arg });
+      for (const uid of owed) db.noteOpFailure({ op, accountId, mailbox, uid }, error);
+      if (owed.length) errors.push(`archive ${mailbox}/${owed.join(',')}: ${error}`);
       continue;
     }
 

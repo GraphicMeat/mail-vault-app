@@ -546,3 +546,67 @@ async fn a_jmap_account_archives_from_jmap_by_the_ledger_id() {
     assert_eq!(std::fs::read(cur.join(format!("1{INFO_PREFIX}AS.eml"))).unwrap(), common_jmap::E1_RAW.as_bytes());
     assert_eq!(m.count_calls("Email/get"), 2, "one Email/get per message, no IMAP");
 }
+
+// ── archiving outlives a bad connection ─────────────────────────────────────
+
+/// Archives `uid` from `server` into `root`, as Archive in the app does.
+async fn archive_one(server: &MockImap, root: &std::path::Path, uid: u32) -> archive::ArchiveProgress {
+    let (_app, registry) = registry_for(root);
+    let ctx = Arc::new(ArchiveCtx {
+        root: root.to_path_buf(),
+        pool: Arc::new(pool()),
+        gate: always_open_gate(),
+        sinks: noop_sinks(),
+        registry,
+    });
+    archive::run(ctx, "acct".to_string(), account_json(server), "INBOX".to_string(), vec![uid], Arc::new(AtomicBool::new(false)), false)
+        .await
+        .expect("run itself does not error")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_that_died_is_asked_again_on_a_new_one() {
+    let server = MockImap::start(Scenario::new().mailbox(inbox_with_one(1)).fault(Trigger::nth("FETCH", 1), Action::DropConnection));
+    let root = tempfile::tempdir().expect("tempdir");
+
+    let result = archive_one(&server, root.path(), 1).await;
+
+    assert_eq!((result.completed, result.errors), (1, 0), "{:?}", result.last_error);
+    assert_eq!(file_names(&cur_dir(root.path(), "acct", "INBOX")).len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_already_on_disk_is_archived_with_the_server_away() {
+    let server = MockImap::start(Scenario::new().mailbox(inbox_with_one(1)).fault(Trigger::on("FETCH"), Action::DropConnection));
+    let root = tempfile::tempdir().expect("tempdir");
+    let dir = cur_dir(root.path(), "acct", "INBOX");
+    std::fs::create_dir_all(&dir).unwrap();
+    let kept = eml("Subject", "sender@example.com", "body");
+    std::fs::write(dir.join(format!("1{INFO_PREFIX}S.eml")), &kept).unwrap();
+
+    let result = archive_one(&server, root.path(), 1).await;
+
+    assert_eq!((result.completed, result.errors), (1, 0), "{:?}", result.last_error);
+    assert_eq!(file_names(&dir), vec![format!("1{INFO_PREFIX}AS.eml")], "archived, still read");
+    assert_eq!(std::fs::read(dir.join(format!("1{INFO_PREFIX}AS.eml"))).unwrap(), AsRef::<[u8]>::as_ref(&kept));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_the_server_no_longer_has_is_named_as_gone() {
+    let server = MockImap::start(Scenario::new().mailbox(inbox_with_one(1)));
+    let root = tempfile::tempdir().expect("tempdir");
+
+    let result = archive_one(&server, root.path(), 7).await;
+
+    assert_eq!((result.completed, result.gone), (0, vec![7]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_could_not_be_fetched_is_not_gone() {
+    let server = MockImap::start(Scenario::new().mailbox(inbox_with_one(1)).fault(Trigger::on("FETCH"), Action::DropConnection));
+    let root = tempfile::tempdir().expect("tempdir");
+
+    let result = archive_one(&server, root.path(), 1).await;
+
+    assert_eq!((result.completed, result.errors, result.gone), (0, 1, vec![]));
+}

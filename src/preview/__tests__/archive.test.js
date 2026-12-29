@@ -13,7 +13,7 @@ const LOCAL = 0xC0000000;
 const at = { accountId: 'a1', folder: 'INBOX' };
 const key = uid => `a1:INBOX:${uid}`;
 const row = uid => ({ accountId: 'a1', uid, seen: true, dateMs: 10000 + (uid % 1000), subject: 's' + uid, fromName: 'Ann', fromAddress: 'ann@example.test' });
-let mail, workflow, canPutBack, isRowArchived, others = [], reloadAccounts, calls, rows, kept, failing, refuse;
+let owing = [], mail, workflow, canPutBack, isRowArchived, others = [], reloadAccounts, calls, rows, kept, failing, refuse;
 
 beforeAll(async () => {
   vi.stubEnv('ARIA_PHONE', 'true');
@@ -28,9 +28,9 @@ beforeAll(async () => {
     if (method === 'mobile.archive.list') return { uids: own ? kept : params.accountId === 'a3' && params.folder === 'INBOX' ? others : [] };
     if (method === 'mobile.archive.add') {
       calls.push([method, params]);
-      const ok = params.uids.filter(u => !failing.includes(u));
+      const ok = params.uids.filter(u => !failing.includes(u) && !owing.includes(u));
       kept = [...new Set([...kept, ...ok])];
-      return { archived: ok, failed: params.uids.filter(u => failing.includes(u)).map(uid => ({ uid, error: 'GONE' })) };
+      return { archived: ok, queued: params.uids.filter(u => owing.includes(u)), failed: params.uids.filter(u => failing.includes(u)).map(uid => ({ uid, error: 'GONE' })) };
     }
     if (method === 'mobile.archive.remove') {
       calls.push([method, params]);
@@ -61,6 +61,7 @@ beforeEach(async () => {
   vi.stubEnv('ARIA_PHONE', 'true');
   kept = [2, LOCAL + 1];
   failing = [];
+  owing = [];
   refuse = false;
   others = [];
   rows = [row(1), row(2), row(LOCAL + 1)];
@@ -122,15 +123,22 @@ it('marks a message archived in a search, whatever folder is behind it', async (
   useSearchStore.setState({ searchActive: false, searchResults: [] });
 });
 
-it('Archive counts the message the engine could not keep, and keeps the rest', async () => {
+it('Archive leaves out a message the server no longer has, and keeps the rest', async () => {
   rows = [row(1), row(3)];
   kept = [];
   failing = [3];
   await reloadAccounts('a1');
   await workflow.saveEmailsLocally([shown(1), shown(3)]);
   expect(shown(1).isArchived).toBe(true);
-  expect(shown(3).isArchived).toBeFalsy();
-  expect(mail.getState().bulkSaveProgress).toMatchObject({ completed: 1, errors: 1 });
+  expect(mail.getState().bulkSaveProgress).toMatchObject({ total: 1, completed: 1, errors: 0 });
+});
+
+it('Archive with no answer from the server is queued by the engine, not an error', async () => {
+  owing = [1];
+  await workflow.saveEmailsLocally([shown(1)]);
+  expect(calls).toHaveLength(1);
+  expect(shown(1).isArchived).toBeFalsy();
+  expect(mail.getState().bulkSaveProgress).toMatchObject({ total: 1, completed: 0, errors: 0, queued: 1 });
 });
 
 it('Unarchive drops the kept copy, one message or several', async () => {

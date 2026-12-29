@@ -144,7 +144,7 @@ pub fn refuse_graph(config: &ImapConfig) -> Result<(), String> {
 /// on first use and nothing else, so it is the one failure worth trying again;
 /// a tagged `NO`/`BAD` is the server's answer and repeating it changes nothing.
 pub fn is_connection_lost(err: &str) -> bool {
-    const NEEDLES: [&str; 12] = [
+    const NEEDLES: [&str; 13] = [
         "connection lost", // async_imap::error::Error::ConnectionLost
         "connection reset",
         "connection aborted",
@@ -170,6 +170,9 @@ pub fn is_connection_lost(err: &str) -> bool {
         "socket is not connected",
         "transport endpoint is not connected",
         "os error 10057",
+        // ETIMEDOUT from the socket itself, after the network went away. Our
+        // own ceilings say "timed out after Ns" and never match.
+        "timed out (os error",
     ];
     let lowered = err.to_ascii_lowercase();
     NEEDLES.iter().any(|n| lowered.contains(n))
@@ -328,16 +331,20 @@ impl ImapPool {
 
     /// Get or create a background connection, guarded by a per-account semaphore.
     /// At most MAX_POOL_SIZE concurrent background sessions per account — excess callers queue.
+    /// The connection has just answered, however recently it was used: this
+    /// caller has no second attempt, unlike `run_read` and its siblings, and
+    /// an action must not fail because the peer closed an idle socket.
     pub async fn get_background(&self, config: &ImapConfig) -> Result<PooledSessionGuard, String> {
         refuse_jmap(config)?;
-        self.checkout(config, false, false, None).await
+        self.checkout(config, false, false, true, None).await
     }
 
     /// Get or create a priority connection, guarded by a per-account semaphore.
     /// At most MAX_POOL_SIZE concurrent priority sessions per account — excess callers queue.
+    /// Checked before it is handed over, like `get_background`.
     pub async fn get_priority(&self, config: &ImapConfig) -> Result<PooledSessionGuard, String> {
         refuse_jmap(config)?;
-        self.checkout(config, true, false, None).await
+        self.checkout(config, true, false, true, None).await
     }
 
     /// A brand-new background connection, never a pooled one: the second
@@ -345,7 +352,7 @@ impl ImapPool {
     /// session themselves rather than through `run_read`. See `checkout`.
     pub async fn get_background_fresh(&self, config: &ImapConfig) -> Result<PooledSessionGuard, String> {
         refuse_jmap(config)?;
-        self.checkout(config, false, true, None).await
+        self.checkout(config, false, true, true, None).await
     }
 
     /// Check out a session, optionally skipping the pool entirely.
@@ -354,6 +361,9 @@ impl ImapPool {
     /// popping another pooled session would likely hand back one killed by the
     /// same event (laptop sleep, NAT timeout, server restart), and its NOOP
     /// check is skipped for the first NOOP_SKIP_SECS of its life.
+    ///
+    /// `always_check` runs the NOOP check on a pooled session however recently
+    /// it was used, for the callers with no second attempt.
     ///
     /// `timings`, when given, gets `permit_wait_ms`/`connect_ms`/`reused`/
     /// `idle_secs_since_last_use`/`attempt` overwritten wholesale — this is
@@ -364,6 +374,7 @@ impl ImapPool {
         config: &ImapConfig,
         priority: bool,
         fresh: bool,
+        always_check: bool,
         timings: Option<&std::sync::Mutex<ReadTimings>>,
     ) -> Result<PooledSessionGuard, String> {
         let key = conn_key(config);
@@ -385,7 +396,7 @@ impl ImapPool {
                     Ok::<_, String>((create_imap_session(config, self).await?, None, false, 0, 0))
                 } else {
                     let pool = if priority { &self.priority } else { &self.background };
-                    self.get_from_pool(pool, config).await
+                    self.get_from_pool(pool, config, always_check).await
                 }
             })
             .await?;
@@ -578,7 +589,7 @@ impl ImapPool {
         Fut: std::future::Future<Output = Result<(T, ImapSession, Option<String>), String>>,
     {
         let PooledSessionGuard { session, last_selected: _, _permit } =
-            self.checkout(config, priority, fresh, timings).await?;
+            self.checkout(config, priority, fresh, false, timings).await?;
         let (result, session, selected) = f(session).await?;
         let guard = PooledSessionGuard { session, last_selected: selected, _permit };
         if priority {
@@ -712,6 +723,7 @@ impl ImapPool {
         &self,
         pool: &Arc<Mutex<HashMap<String, Vec<PooledSession>>>>,
         config: &ImapConfig,
+        always_check: bool,
     ) -> Result<(ImapSession, Option<String>, bool, u64, u64), String> {
         let key = conn_key(config);
         // Set only when the branch below actually runs the NOOP — carried
@@ -730,7 +742,7 @@ impl ImapPool {
             let idle_secs = pooled.last_used.elapsed().as_secs();
 
             // Skip NOOP if session was used recently (within NOOP_SKIP_SECS)
-            if idle_secs < NOOP_SKIP_SECS {
+            if idle_secs < NOOP_SKIP_SECS && !always_check {
                 return Ok((session, last_sel, true, idle_secs, 0));
             }
 
@@ -741,13 +753,13 @@ impl ImapPool {
             // wait is exactly what A0 raised the timeout to tolerate — it must
             // show up in `noop_ms` even when the session is kept and reused.
             let noop_start = Instant::now();
-            let noop_result = tokio::time::timeout(NOOP_TIMEOUT, session.noop()).await;
+            let noop_result = async_std::future::timeout(NOOP_TIMEOUT, session.noop()).await;
             noop_ms = noop_start.elapsed().as_millis() as u64;
             match noop_result {
                 Ok(Ok(_)) => return Ok((session, last_sel, true, idle_secs, noop_ms)),
                 Ok(Err(e)) => {
                     warn!("Pooled IMAP session stale for {}: {}, creating new", config.email, e);
-                    let _ = tokio::time::timeout(NOOP_TIMEOUT, session.logout()).await;
+                    let _ = async_std::future::timeout(NOOP_TIMEOUT, session.logout()).await;
                 }
                 Err(_) => {
                     warn!(
@@ -1164,7 +1176,7 @@ mod noop_timeout_tests {
 
         let timings = std::sync::Mutex::new(ReadTimings::default());
         let guard = pool
-            .checkout(&config, false, false, Some(&timings))
+            .checkout(&config, false, false, false, Some(&timings))
             .await
             .expect("second checkout must survive the slow NOOP");
         pool.return_background(&config, guard).await;

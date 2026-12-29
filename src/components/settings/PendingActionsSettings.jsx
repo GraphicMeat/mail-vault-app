@@ -10,7 +10,7 @@
 //
 // Deletes are the daemon's queue (`delete_queue.list`): it sends and retries
 // them itself, and keeps how often it tried and why each message was refused,
-// so both survive a restart. Moves, flags and purges are the app's journal
+// so both survive a restart. Moves, flags, purges and archives are the app's journal
 // (services/db/opJournal, replayOps), with this session's reasons.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -30,6 +30,7 @@ const OP_LABEL = {
   purge: 'settings.pendingActions.opPurge',
   move: 'settings.pendingActions.opMove',
   flag: 'settings.pendingActions.opFlag',
+  archive: 'common.archive',
 };
 
 // `focus`: opened from the daily reminder's link, so the list is scrolled to.

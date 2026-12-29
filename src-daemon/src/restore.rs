@@ -231,43 +231,85 @@ async fn restore_folder(
         return restore_folder_jmap(state, account, folder, msgs, cancel).await;
     }
     let pool = &state.imap_pool;
-    let mut guard = match pool.get_priority(account).await {
-        Ok(g) => g,
+    let open = || imap::pool::retry_once_on_dead_socket(|_| open_dest(pool, account, folder));
+    let mut dest = match open().await {
+        Ok(d) => Some(d),
         Err(e) => {
-            warn!("[restore] pool checkout failed for {}: {}", folder, e);
+            warn!("[restore] {} cannot be written, skipping folder: {}", folder, e);
             return (0, 0, msgs.len() as u32);
         }
     };
-    if let Err(e) = migration::ensure_dest_folder_imap(&mut guard.session, folder).await {
-        warn!("[restore] CREATE {} failed, skipping folder: {}", folder, e);
-        pool.return_priority(account, guard).await;
-        return (0, 0, msgs.len() as u32);
-    }
-    let dest_ids = migration::fetch_dest_message_ids_imap(&mut guard.session, folder).await.unwrap_or_default();
     let (mut uploaded, mut skipped, mut failed) = (0, 0, 0);
-    for msg in msgs {
+    'msgs: for (i, msg) in msgs.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) { break; }
         let raw = match std::fs::read(&msg.path) {
             Ok(b) => b,
             Err(e) => { warn!("[restore] read {:?} failed: {}", msg.path, e); failed += 1; continue; }
         };
         let mid = migration::extract_message_id(&raw).and_then(|m| mailvault_core::maildir::message_id_value_key(&m));
-        if mid.is_some_and(|mid| dest_ids.contains(&mid)) {
-            skipped += 1;
-            continue;
-        }
         let internal_date = imap::internal_date_from_raw(&raw);
-        match tokio::time::timeout(
-            std::time::Duration::from_secs(30),
-            imap::append_email(&mut guard.session, folder, &raw, &msg.imap_flags, internal_date.as_deref()),
-        ).await {
-            Ok(Ok(_)) => uploaded += 1,
-            Ok(Err(e)) => { warn!("[restore] APPEND uid {} to {} failed: {}", msg.uid, folder, e); failed += 1; }
-            Err(_) => { warn!("[restore] APPEND uid {} to {} timed out", msg.uid, folder); failed += 1; }
+        // A connection that dies under the APPEND may have delivered it: the
+        // second pass looks at the folder again, on a new connection, and
+        // sends once more only what is not there.
+        let mut sent = false;
+        loop {
+            if dest.is_none() {
+                match open().await {
+                    Ok(d) => dest = Some(d),
+                    Err(e) => {
+                        warn!("[restore] lost {} and could not reconnect: {}", folder, e);
+                        failed += (msgs.len() - i) as u32;
+                        break 'msgs;
+                    }
+                }
+            }
+            let Some((guard, dest_ids)) = dest.as_mut() else { break };
+            if mid.as_ref().is_some_and(|mid| dest_ids.contains(mid)) {
+                if sent { uploaded += 1 } else { skipped += 1 }
+                break;
+            }
+            // Without a Message-ID nothing says whether it arrived.
+            if sent && mid.is_none() { failed += 1; break; }
+            let lost = match tokio::time::timeout(
+                std::time::Duration::from_secs(30),
+                imap::append_email(&mut guard.session, folder, &raw, &msg.imap_flags, internal_date.as_deref()),
+            ).await {
+                Ok(Ok(_)) => { uploaded += 1; break; }
+                Ok(Err(e)) if !imap::pool::is_connection_lost(&e) => {
+                    warn!("[restore] APPEND uid {} to {} failed: {}", msg.uid, folder, e);
+                    failed += 1;
+                    break;
+                }
+                Ok(Err(e)) => e,
+                Err(_) => "timed out".to_string(),
+            };
+            warn!("[restore] APPEND uid {} to {}: {}", msg.uid, folder, lost);
+            dest = None;
+            if sent { failed += 1; break; }
+            sent = true;
         }
     }
-    pool.return_priority(account, guard).await;
+    if let Some((guard, _)) = dest {
+        pool.return_priority(account, guard).await;
+    }
     (uploaded, skipped, failed)
+}
+
+/// A connection for writing to `folder`, which exists after this, and the
+/// Message-IDs the folder holds.
+async fn open_dest(pool: &imap::ImapPool, account: &ImapConfig, folder: &str) -> Result<(imap::pool::PooledSessionGuard, std::collections::HashSet<String>), String> {
+    let mut guard = pool.get_priority(account).await?;
+    if let Err(e) = migration::ensure_dest_folder_imap(&mut guard.session, folder).await {
+        if !imap::pool::is_connection_lost(&e) {
+            pool.return_priority(account, guard).await;
+        }
+        return Err(e);
+    }
+    let ids = match migration::fetch_dest_message_ids_imap(&mut guard.session, folder).await {
+        Err(e) if imap::pool::is_connection_lost(&e) => return Err(e),
+        ids => ids.unwrap_or_default(),
+    };
+    Ok((guard, ids))
 }
 
 /// `restore_folder` for a JMAP account: the mailbox at `folder` (made with

@@ -618,7 +618,7 @@ fn a_purge_on_gmail_goes_by_its_message_ids() {
     f.sync(Some("Work"));
     // The replica's file, kept on the phone, has the deleted message's very bytes.
     let bank = json!({ "accountId": f.account, "folder": "Bank", "uids": [1] });
-    assert_eq!(f.engine.rpc("mobile.archive.add", bank).unwrap(), json!({ "archived": [1], "failed": [] }));
+    assert_eq!(f.engine.rpc("mobile.archive.add", bank).unwrap(), json!({ "archived": [1], "queued": [], "failed": [] }));
     f.apply("purge", "INBOX", &[1], None);
     assert_eq!((f.uids("Work"), f.uids("Bank"), f.uids(GMAIL_ALL_MAIL)), (vec![], vec![1], vec![2]), "the replica is never hidden");
     f.wait_pending_empty();
@@ -1411,8 +1411,14 @@ fn a_settle_mid_pass_clears_only_after_two_clean_passes() {
     assert_eq!(f.row(1).unwrap()["seen"], true, "pass A cleared an override after a mid-pass settle");
     assert_eq!(f.overrides(1), Some((Some(1), None, None)));
 
-    // Pass B, the first that started after the settle: still the old flags, still kept.
-    f.sync(Some("INBOX"));
+    // Pass B, the first that started after the settle, is the engine's own: a folder acted on
+    // while it was read is read once more. Still the old flags, still kept.
+    let due = || f.db().query_row("SELECT flags_due FROM folders WHERE account_id = ?1 AND path = 'INBOX'", [&f.account], |r| r.get::<_, bool>(0)).unwrap();
+    let end = Instant::now() + WAIT;
+    while due() {
+        assert!(Instant::now() < end, "the folder was never read again");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert_eq!(f.row(1).unwrap()["seen"], true, "pass B cleared the override");
     assert_eq!(f.overrides(1), Some((Some(1), None, None)));
 

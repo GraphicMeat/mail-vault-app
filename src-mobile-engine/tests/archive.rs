@@ -5,7 +5,7 @@
 use base64::Engine as _;
 use mailvault_mobile_engine::{Engine, MemorySecrets};
 use mock_imap::state::{Mailbox, Message};
-use mock_imap::{MockImap, Scenario};
+use mock_imap::{Action, MockImap, Scenario, Trigger};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
@@ -171,7 +171,7 @@ impl Fixture {
     }
 
     fn archive(&self, uids: &[u64]) {
-        assert_eq!(self.call("mobile.archive.add", self.at("INBOX", uids)), json!({ "archived": uids, "failed": [] }));
+        assert_eq!(self.call("mobile.archive.add", self.at("INBOX", uids)), json!({ "archived": uids, "queued": [], "failed": [] }));
     }
 
     fn archived(&self, folder: &str) -> Vec<u64> {
@@ -690,4 +690,43 @@ fn opening_lists_a_kept_file_no_row_names() {
         std::thread::sleep(Duration::from_millis(50));
     }
     f.assert_only_copy("INBOX", 7);
+}
+
+/// Archiving never ends in an error: what the connection would not give is journaled, and kept
+/// once the server answers again.
+#[test]
+fn an_archive_the_connection_dropped_is_finished_later() {
+    let server = MockImap::start(scenario(&[1, 2]));
+    let f = setup(&server);
+    f.sync(None);
+    server.reset_scenario(scenario(&[1, 2]).fault(Trigger::OnConnect, Action::DropConnection));
+    let r = f.call("mobile.archive.add", f.at("INBOX", &[1, 2]));
+    assert_eq!(r, json!({ "archived": [], "queued": [1, 2], "failed": [] }));
+    assert_eq!(f.call("mobile.archive.add", f.at("INBOX", &[1]))["queued"], json!([1]));
+    let pending = f.call("mobile.actions.pending", json!({}));
+    let rows = pending["pending"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "asked twice, owed once: {pending}");
+    assert_eq!((&rows[0]["kind"], &rows[0]["uids"]), (&json!("archive"), &json!([1, 2])));
+
+    server.reset_scenario(scenario(&[1, 2]));
+    f.call("mobile.actions.retry", json!({}));
+    f.events.final_result(rows[0]["seq"].as_i64().unwrap());
+    assert_eq!(f.archived("INBOX"), vec![1, 2]);
+    assert_eq!(f.files().len(), 2);
+    assert_eq!(f.call("mobile.actions.pending", json!({})), json!({ "pending": [] }));
+}
+
+/// A message that left the server meanwhile ends the wait: nothing can bring it.
+#[test]
+fn an_owed_archive_of_a_message_that_is_gone_is_not_owed_for_ever() {
+    let server = MockImap::start(scenario(&[1]));
+    let f = setup(&server);
+    f.sync(None);
+    server.reset_scenario(scenario(&[1]).fault(Trigger::OnConnect, Action::DropConnection));
+    assert_eq!(f.call("mobile.archive.add", f.at("INBOX", &[1]))["queued"], json!([1]));
+    let seq = f.call("mobile.actions.pending", json!({}))["pending"][0]["seq"].as_i64().unwrap();
+    server.reset_scenario(scenario(&[]));
+    f.call("mobile.actions.retry", json!({}));
+    f.events.final_result(seq);
+    assert!(f.archived("INBOX").is_empty() && f.files().is_empty());
 }

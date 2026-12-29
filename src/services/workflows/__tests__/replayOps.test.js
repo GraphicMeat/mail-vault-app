@@ -56,6 +56,7 @@ vi.mock('../../authUtils', () => ({ ensureFreshToken: async (a) => a }));
 vi.mock('../../graphConfig', () => ({ isGraphAccount: (a) => a?.oauth2Transport === 'graph' }));
 
 const mockReplayPurge = vi.fn();
+const mockReplayArchive = vi.fn();
 const mockQueueLanded = vi.fn().mockResolvedValue(undefined);
 const mockQueueChanged = vi.fn().mockResolvedValue(undefined);
 const mockQueueStatus = vi.fn().mockResolvedValue(false);
@@ -70,6 +71,7 @@ vi.mock('../messageMutations', async (importOriginal) => ({
   markServerDeleted: (...a) => mockMarkServerDeleted(...a),
   _setFlagOnServer: (...a) => mockSetFlagOnServer(...a),
   replayPurge: (...a) => mockReplayPurge(...a),
+  replayArchive: (...a) => mockReplayArchive(...a),
   hideQueuedDeletes: (...a) => mockHideQueued(...a),
   showQueuedRows: (...a) => mockShowQueued(...a),
   onDeleteQueueLanded: (...a) => mockQueueLanded(...a),
@@ -561,5 +563,21 @@ describe('wireReplayOnReconnect', () => {
     mailState.undo = { kind: 'delete', at: Date.now() - UNDO_TOAST_MS - 1 };
     expect(await shouldRetryNow()).toBe(true);
     mailState.undo = null;
+  });
+});
+
+describe('replayOps: an archive the server did not answer for', () => {
+  it.each(['imap', 'graph'])('finishes it over %s and keeps only what still did not land', async (oauth2Transport) => {
+    mockGetAccounts.mockResolvedValue([{ ...ACCOUNT, oauth2Transport }]);
+    const entry = { id: 9, op: 'archive', accountId: 'acct1', mailbox: 'INBOX', uids: [1, 2], arg: {} };
+    mockReadOps.mockResolvedValue([entry]);
+    mockClearOps.mockClear();
+    mockReplayArchive.mockResolvedValue({ done: [1], owed: [2], error: 'connection lost' });
+    const r = await replayOps({ reason: 'reconnect' });
+    expect(mockReplayArchive).toHaveBeenCalledWith(expect.objectContaining({ id: 'acct1' }), entry);
+    expect(mockClearOps.mock.calls).toEqual([[{ op: 'archive', accountId: 'acct1', mailbox: 'INBOX', uids: [1], arg: {} }]]);
+    expect(mockNoteOpFailure).toHaveBeenCalledWith({ op: 'archive', accountId: 'acct1', mailbox: 'INBOX', uid: 2 }, 'connection lost');
+    expect(r).toMatchObject({ attempted: 2, done: 1, failed: 1, kept: 1 });
+    mockGetAccounts.mockResolvedValue([ACCOUNT]);
   });
 });

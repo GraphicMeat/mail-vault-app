@@ -2123,6 +2123,42 @@ mod tests {
         handle_request_for_test(s, "deleted.recover", json!({"ids": ids, "target": target})).await.result.expect("answered")
     }
 
+    /// The server closed the idle connections: an undo, a recover and an
+    /// unsnooze still work, on a new one.
+    #[tokio::test]
+    async fn undo_recover_and_unsnooze_work_after_the_idle_connections_were_closed() {
+        for permanent in [false, true] {
+            let server = server(Scenario::new());
+            let s = state(&server);
+            delete(&s, &server, permanent).await.result.expect("deleted");
+            server.drop_connections();
+            assert_eq!(recover(&s, "server").await["failed"], json!([]), "recover, permanent: {permanent}");
+            assert_eq!(uids(&server, "INBOX").len(), 1);
+        }
+
+        let server = server(Scenario::new());
+        let s = state(&server);
+        let deleted = delete(&s, &server, false).await.result.expect("deleted");
+        server.drop_connections();
+        let item = json!({"accountId": "acc1", "mailbox": "INBOX", "uid": 1, "trash": deleted["trash"], "trashUid": deleted["trashUid"], "messageId": "<keep1@example.com>", "binId": deleted["binId"]});
+        let undone = handle_request_for_test(&s, "messages.restore", json!({"items": [item]})).await.result.expect("answered");
+        assert_eq!(undone["failed"], json!([]));
+
+        let row = handle_request_for_test(&s, "snooze.create", json!({"accountId": "acc1", "mailbox": "INBOX", "snoozedMailbox": "Trash", "messageId": "<keep1@example.com>", "wakeAt": 9_999_999_999_999u64})).await.result.expect("snoozed");
+        let uid = uids(&server, "INBOX")[0];
+        let moved = handle_request_for_test(&s, "imap_move_emails", json!({"account": account(&server), "uids": [uid], "sourceMailbox": "INBOX", "targetMailbox": "Trash"})).await;
+        assert!(moved.error.is_none(), "{:?}", moved.error);
+        server.drop_connections();
+        let _env = crate::credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let creds = s.app_dir.join("credentials.json");
+        std::fs::write(&creds, json!({"acc1": account(&server).to_string()}).to_string()).unwrap();
+        std::env::set_var("MAILVAULT_TEST_CREDENTIALS", &creds);
+        let woken = handle_request_for_test(&s, "snooze.cancel", json!({"id": row["id"]})).await;
+        std::env::remove_var("MAILVAULT_TEST_CREDENTIALS");
+        assert!(woken.error.is_none(), "{:?}", woken.error);
+        assert_eq!(uids(&server, "INBOX").len(), 1);
+    }
+
     #[tokio::test]
     async fn recover_to_server_moves_it_back_out_of_trash() {
         let server = server(Scenario::new());

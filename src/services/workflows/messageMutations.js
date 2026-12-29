@@ -329,6 +329,11 @@ export async function saveEmailLocally(uid) {
 // location and the run is one archive per (account, mailbox). A row whose
 // location cannot be resolved is skipped: a guessed folder archives a different
 // message under this uid.
+//
+// Never ends in an error: the archive is journalled before it is asked for, so
+// what the server would not give now is finished by replayOps (reconnect, every
+// 5 minutes, next launch) and shown as queued. The phone's engine keeps its own
+// queue and answers `queued`.
 
 export async function saveEmailsLocally(rows) {
   const { useMailStore } = await import('./boundStore');
@@ -349,22 +354,71 @@ export async function saveEmailsLocally(rows) {
 
   const tally = { total: [...groups.values()].reduce((n, g) => n + g.uids.length, 0), completed: 0, errors: 0 };
   useMailStore.setState({ bulkSaveProgress: { ...tally, active: true } });
-  for (const group of groups.values()) {
-    // Cancel clears the progress object (accountSlice.cancelBulkSave).
-    if (!get().bulkSaveProgress) return;
-    await _archiveGroup(useMailStore, group, tally);
+  const owe = [...groups.values()].map(({ accountId, mailbox, uids }) => ({ op: 'archive', accountId, mailbox, uids }));
+  const journalled = window.__TAURI__?.core?.invoke ? await Promise.all(owe.map(op => db.queueOp(op))) : [];
+  const cancelled = async () => {
+    // Cancel clears the progress object (accountSlice.cancelArchive).
+    if (get().bulkSaveProgress) return false;
+    await Promise.all(owe.filter((_, i) => journalled[i] != null).map(op => db.clearOps(op)));
+    return true;
+  };
+  for (const [i, group] of [...groups.values()].entries()) {
+    if (await cancelled()) return;
+    await _archiveGroup(useMailStore, group, tally, journalled[i] != null);
   }
-  if (!get().bulkSaveProgress) return;
-  useMailStore.setState({ bulkSaveProgress: { ...tally, active: false } });
+  if (await cancelled()) return;
+  // Every message was gone from the server: its row left, nothing to say.
+  useMailStore.setState({ bulkSaveProgress: tally.total ? { ...tally, active: false } : null });
   if (!window.__TAURI__?.core?.invoke) {
     setTimeout(() => useMailStore.setState({ bulkSaveProgress: null }), 3000);
   }
 }
 
+// Tries after the first, before the archive is left to the queue.
+const ARCHIVE_RETRIES = 3;
+
+/**
+ * Ask once for these messages. `done` is in the vault, `gone` the server proved
+ * it no longer has (its row is taken out), `queued` waits in the phone engine's
+ * own queue, and `owed` is everything else.
+ */
+async function _archiveUids(useMailStore, account, mailbox, uids) {
+  const accountId = account.id;
+  let result;
+  try {
+    result = await send('archive_emails', { accountId, accountJson: JSON.stringify(account), mailbox, uids });
+  } catch (err) {
+    console.error('[saveEmailsLocally] archive_emails failed:', err);
+    return { done: [], gone: [], queued: [], owed: uids, error: String(err?.message || err) };
+  }
+  const gone = result?.gone || [];
+  const queued = result?.queued || [];
+  for (const uid of gone) {
+    await _pruneIfGone({ messageGone: true }, uid, { accountId, mailbox, isUnified: spansMailboxes(useMailStore.getState()) });
+  }
+  const rest = uids.filter(uid => !gone.includes(uid) && !queued.includes(uid));
+  let done = rest;
+  if ((result?.completed ?? uids.length) < rest.length) {
+    // The reply counts, the vault names. Unreadable: all owed, as archiving
+    // what is archived already does nothing.
+    const archived = (await db.getVaultUidSets(accountId, mailbox))?.archived;
+    done = rest.filter(uid => archived?.has(uid));
+  }
+  return { done, gone, queued, owed: rest.filter(uid => !done.includes(uid)), error: result?.lastError || '', limited: !!result?.bandwidthLimited };
+}
+
+/** replayOps: one journalled archive, asked once more. */
+export async function replayArchive(account, { mailbox, uids }) {
+  const { useMailStore } = await import('./boundStore');
+  const { done, gone, owed, error } = await _archiveUids(useMailStore, account, mailbox, uids);
+  if (done.length) await _foldVaultGroup(useMailStore, { accountId: account.id, mailbox, account });
+  return { done: [...done, ...gone], owed, error };
+}
+
 // One (account, mailbox) of a saveEmailsLocally run. `tally` is the whole run's
 // count: progress is painted as run totals, so a thread spanning two folders
 // reads as one archive, not two that each restart at zero.
-async function _archiveGroup(useMailStore, { accountId, mailbox, uids }, tally) {
+async function _archiveGroup(useMailStore, { accountId, mailbox, uids }, tally, journalled) {
   const get = () => useMailStore.getState();
   let account = get().accounts.find(a => a.id === accountId);
   if (!account) {
@@ -386,6 +440,7 @@ async function _archiveGroup(useMailStore, { accountId, mailbox, uids }, tally) 
   if (window.__TAURI__?.core?.invoke) {
     console.log('[saveEmailsLocally] Starting Tauri archive for', uids.length, 'UIDs in', accountId, mailbox);
 
+    const done = [];
     let unlisten;
     try {
       const { listen } = await import('@tauri-apps/api/event');
@@ -400,7 +455,8 @@ async function _archiveGroup(useMailStore, { accountId, mailbox, uids }, tally) 
         const current = get().bulkSaveProgress;
         if (current && !current.active) return;
 
-        paint(p.completed, p.errors);
+        // Not its errors: what fails here is tried again, then queued.
+        paint(done.length + p.completed, 0);
 
         if (p.lastUid && paintsIds) {
           // Keep this group's own cache in sync too (see messageListSlice's
@@ -421,25 +477,34 @@ async function _archiveGroup(useMailStore, { accountId, mailbox, uids }, tally) 
       console.warn('[saveEmailsLocally] Failed to register event listener:', e);
     }
 
+    let owed = uids;
     try {
-      const result = await send('archive_emails', {
-        accountId,
-        accountJson: JSON.stringify(account),
-        mailbox,
-        uids,
-      });
-
-      if (unlisten) { unlisten(); unlisten = null; }
-
-      console.log('[saveEmailsLocally] invoke result:', JSON.stringify(result));
-      paint(result?.completed ?? uids.length, result?.errors ?? 0);
-      await _foldVaultGroup(useMailStore, { accountId, mailbox, account });
-    } catch (err) {
-      console.error('[saveEmailsLocally] archive_emails failed:', err);
-      paint(0, uids.length);
+      for (let retry = 0; ; retry++) {
+        const r = await _archiveUids(useMailStore, account, mailbox, owed);
+        done.push(...r.done);
+        owed = r.owed;
+        tally.total -= r.gone.length;
+        if (r.queued.length) tally.queued = (tally.queued || 0) + r.queued.length;
+        if (journalled && r.done.length + r.gone.length) {
+          await db.clearOps({ op: 'archive', accountId, mailbox, uids: [...r.done, ...r.gone] });
+        }
+        // Cancelled: the caller takes the rest off the queue.
+        if (!get().bulkSaveProgress) return;
+        paint(done.length, 0);
+        if (!owed.length || r.limited || retry >= ARCHIVE_RETRIES || !useConnectivityStore.getState().online) {
+          if (owed.length) for (const uid of owed) db.noteOpFailure({ op: 'archive', accountId, mailbox, uid }, r.error);
+          break;
+        }
+        await _wait(quietRetryDelay(retry));
+        if (!get().bulkSaveProgress) return;
+      }
+      if (done.length) await _foldVaultGroup(useMailStore, { accountId, mailbox, account });
     } finally {
       if (unlisten) unlisten();
     }
+    if (!get().bulkSaveProgress) return;
+    if (owed.length && journalled) tally.queued = (tally.queued || 0) + owed.length;
+    paint(done.length, journalled ? 0 : owed.length);
     return;
   }
 
