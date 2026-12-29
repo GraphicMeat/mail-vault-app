@@ -202,6 +202,10 @@ pub fn is_real_attachment(
     html: Option<&str>,
 ) -> bool {
     let ct = content_type.to_lowercase();
+    // An S/MIME signature: the reader says who signed (`crate::smime`).
+    if ct.starts_with(crate::smime::SIGNATURE_MIME) || ct.starts_with("application/x-pkcs7-signature") {
+        return false;
+    }
     // Non-image types are always real attachments
     if !ct.starts_with("image/") {
         return true;
@@ -489,6 +493,13 @@ pub fn parse_eml_bytes(raw: &[u8], uid: u32, flags: Vec<String>) -> Result<Parse
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_smime_signature_is_no_attachment() {
+        assert!(!is_real_attachment("application/pkcs7-signature", &None, &Some("smime.p7s".into()), 5000, None));
+        assert!(!is_real_attachment("application/x-pkcs7-signature", &None, &Some("smime.p7s".into()), 5000, None));
+        assert!(is_real_attachment("application/pkcs7-mime", &None, &Some("smime.p7m".into()), 5000, None));
+    }
 
     #[test]
     fn a_text_part_holding_html_source_previews_as_its_text() {

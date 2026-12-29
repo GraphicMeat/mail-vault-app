@@ -6,6 +6,13 @@ const DAY = RANGES.day;
 export const portablePasswords = ['Orchard sample', 'Sunrise sample', 'Pinecone sample'];
 
 // Display metadata only. The demo never reads a key, file or passphrase.
+function sampleCert(n) {
+  const now = Math.floor(Date.now() / 1000);
+  return {
+    fingerprint: 'DEMOCERT' + n, name: 'Sample ' + n, emails: ['studio' + n + '@keys.example'], issuer: 'Sample issuer',
+    notBefore: now - 86400, notAfter: now + 300 * 86400, canSign: true, canEncrypt: true,
+  };
+}
 function sampleKey(n) {
   return {
     fingerprint: 'DEMO'.repeat(9) + String(n).padStart(4, '0'),
@@ -114,6 +121,7 @@ function samples({ backend, mail }) {
     retired: { bytes: 0, count: 0 },
     index: indexStatus(mail().length),
     keys: [sampleKey(1)],
+    certs: { identities: [sampleCert(1)], contacts: [] },
     next: 2,
     retention: 'week',
     connections: connections(backend.accounts),
@@ -358,6 +366,23 @@ export function settingsSystem(ctx, state = samples(ctx)) {
       case 'pgp.remove_key':
         state.keys = state.keys.filter((k) => k.fingerprint !== p.fingerprint);
         return saved({ keys: state.keys });
+      case 'smime.list':
+        return state.certs;
+      case 'smime.check':
+        return { canSign: !!state.certs.identities.length, canEncrypt: !!state.certs.identities.length, missing: p.to || [] };
+      case 'smime.import_identity':
+        if (p.password !== 'sample') throw new Error('E_SMIME_PASSWORD');
+        state.certs.identities.push(sampleCert(state.next++));
+        return saved(state.certs);
+      case 'smime.import_contact':
+        state.certs.contacts.push(sampleCert(state.next++));
+        return saved(state.certs);
+      case 'smime.remove_identity':
+        state.certs.identities = state.certs.identities.filter((c) => c.fingerprint !== p.fingerprint);
+        return saved(state.certs);
+      case 'smime.remove_contact':
+        state.certs.contacts = state.certs.contacts.filter((c) => c.fingerprint !== p.fingerprint);
+        return saved(state.certs);
       case 'net.set_retention':
         if (!RANGES[p.retention]) throw new Error('Choose a retention period.');
         state.retention = p.retention;

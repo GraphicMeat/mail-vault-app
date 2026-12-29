@@ -1,7 +1,7 @@
 import * as db from '../db';
 import * as api from '../api';
 import { hydrateInlineImages } from '../attachmentUtils';
-import { graphMessageToEmail } from '../../stores/mailStore';
+import { readGraphMessage } from '../graphRead';
 import { resolveGraphMessageId } from '../cacheManager';
 import { resolveEmailLocation, bodyMatchesHeader } from '../../stores/slices/unifiedHelpers';
 import { isLocalMailbox } from '../workflows/mailboxTree';
@@ -61,8 +61,7 @@ export async function resolveMessageBody(header, store, { onVaultMiss } = {}) {
     if (fresh.oauth2Transport === 'graph') {
       const graphId = await resolveGraphMessageId(accountId, mailbox, header.uid, { row: header, account: fresh });
       if (graphId) {
-        const message = await api.graphGetMessage(fresh, graphId);
-        remote = graphMessageToEmail(message, header.uid);
+        remote = await readGraphMessage(fresh, graphId, mailbox, header.uid, 'export');
         api.graphCacheMime(fresh, graphId, mailbox, header.uid, 'export').catch(() => {});
       }
     } else {

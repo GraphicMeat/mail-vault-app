@@ -287,10 +287,10 @@ async fn verify(state: &Arc<DaemonState>, account_id: &str, mailbox: &str, uid: 
     Err(format!("Message UID {uid} in {mailbox} is now a different message on the server; refresh the folder"))
 }
 
-/// An OpenPGP message decrypted for a `readable` read (`render` blocks on
+/// An OpenPGP or S/MIME message opened for a `readable` read (`render` blocks on
 /// the keychain: off the runtime); anything else as it is.
 async fn readable_bytes(state: &Arc<DaemonState>, stamp: &AccountStamp, mailbox: &str, uid: u32, raw: Arc<[u8]>, in_vault: bool, readable: bool) -> Result<Arc<[u8]>, String> {
-    if !readable || !mailvault_core::pgp::is_encrypted(&raw) {
+    if !readable || !(mailvault_core::pgp::is_encrypted(&raw) || mailvault_core::smime::kind(&raw).is_some()) {
         return Ok(raw);
     }
     let state = Arc::clone(state);

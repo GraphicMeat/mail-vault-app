@@ -70,6 +70,7 @@ pub(crate) mod snapshot;
 pub(crate) mod snooze;
 pub(crate) mod storage_format;
 pub(crate) mod follow_up;
+pub(crate) mod smime;
 pub(crate) mod smtp;
 pub(crate) mod tags;
 pub(crate) mod transfer;

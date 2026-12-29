@@ -3,6 +3,7 @@
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none }
   #root, #outside { position: fixed; inset: var(--phone-top, 0px) 0 auto; height: var(--phone-height, 100dvh); overflow: clip; background: #eef }
+  .desk-sheet { position: fixed; inset: auto 0 calc(100dvh - var(--phone-height, 100dvh) - var(--phone-top, 0px)); width: 100%; max-width: none; height: var(--phone-height, 100dvh); max-height: none; margin: 0; padding: 0; border: 0; background: #efe }
   #list { height: 100%; overflow-y: auto }
   #field { font-size: 16px; display: block; margin: 520px 20px 40px; width: 200px; height: 40px }
 </style>
@@ -11,7 +12,14 @@
 <script>
 // In no frame that ends at the keyboard, as far as the watch can tell: WebKit's pan stays.
 if ('/*MODE*/' === 'outside') root.id = 'outside';
-const frame = document.querySelector('#root, #outside');
+// A bottom sheet (ui/mail/Sheet.jsx), in the top layer over the app.
+if ('/*MODE*/' === 'sheet') {
+  const sheet = document.body.appendChild(document.createElement('dialog'));
+  sheet.className = 'desk-sheet';
+  sheet.append(list);
+  sheet.showModal();
+}
+const frame = document.querySelector('.desk-sheet, #root, #outside');
 let far = 0;
 V.watchPhoneViewport(visualViewport, document.documentElement);
 (function look() {

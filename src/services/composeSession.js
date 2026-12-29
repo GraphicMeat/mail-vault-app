@@ -95,6 +95,7 @@ function completeContent(data) {
       ? joinKnown(data.attachments, payload.attachments) : data.attachments ?? payload.attachments,
     _quotedHtml: data._quotedHtml ?? wire.quotedHtml, _forward: data._forward ?? wire.forward,
     _accountId: data._accountId ?? request?.accountId, _fromAddress: data._fromAddress ?? request?.fromAddress,
+    _smime: data._smime ?? payload.smime,
     // Retain request-only plain text, snippet and sender as complete content.
     request: request ? { accountId: request.accountId, fromAddress: request.fromAddress, displayName: request.displayName,
       payload: request.payload, snippet: request.snippet } : null,

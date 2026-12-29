@@ -486,10 +486,13 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 Ok(a) => a,
                 Err(resp) => return Some(resp),
             };
-            let email = match email_arg(&id, params) {
+            let mut email = match email_arg(&id, params) {
                 Ok(e) => e,
                 Err(resp) => return Some(resp),
             };
+            if let Err(e) = crate::handlers::smime::equip(state, &mut email).await {
+                return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, e));
+            }
             match smtp::build_mime(&account, &email) {
                 Ok(built) => RpcResponse::success(id, built_mime_json(built, &account, "build_mime")),
                 Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
@@ -501,10 +504,13 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 Ok(a) => a,
                 Err(resp) => return Some(resp),
             };
-            let email = match email_arg(&id, params) {
+            let mut email = match email_arg(&id, params) {
                 Ok(e) => e,
                 Err(resp) => return Some(resp),
             };
+            if let Err(e) = crate::handlers::smime::equip(state, &mut email).await {
+                return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, e));
+            }
             match smtp::build_draft_mime(&account, &email) {
                 Ok(built) => RpcResponse::success(id, built_mime_json(built, &account, "build_draft_mime")),
                 Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
@@ -516,10 +522,13 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 Ok(a) => a,
                 Err(resp) => return Some(resp),
             };
-            let email = match email_arg(&id, params) {
+            let mut email = match email_arg(&id, params) {
                 Ok(e) => e,
                 Err(resp) => return Some(resp),
             };
+            if let Err(e) = crate::handlers::smime::equip(state, &mut email).await {
+                return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, e));
+            }
             let sent_mailbox = params.get("sentMailbox").and_then(Value::as_str).map(str::to_owned);
             let operation = match state.account_lifecycle.try_unscoped_operation() {
                 Ok(permit) => permit,

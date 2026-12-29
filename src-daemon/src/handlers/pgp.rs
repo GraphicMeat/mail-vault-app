@@ -6,7 +6,8 @@
 //! mailbox's write lock, and has the search index re-read that message.
 //!
 //! Skipped on purpose: encrypting or signing outgoing mail, signature
-//! verification, public key directory lookups, S/MIME.
+//! verification, public key directory lookups. S/MIME mail goes through the
+//! same `render` (its keys, certificates and RPCs: `handlers/smime.rs`).
 use crate::credentials;
 use crate::account_lifecycle::AccountStamp;
 use crate::handlers::common::{str_arg, vault_root, with_mailbox_write};
@@ -14,6 +15,7 @@ use crate::ipc::{self, RpcResponse};
 use crate::state::DaemonState;
 use mailvault_core::message_store;
 use mailvault_core::pgp::{self as core_pgp, KeyInfo, StoredKey};
+use mailvault_core::smime;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tracing::{info, warn};
@@ -30,29 +32,68 @@ fn key_pause(path: &std::path::Path) {
     KEY_GATES.pause(path);
 }
 
-/// The bytes a reader renders for `raw`, and its badge (`None`: not
-/// encrypted). `in_vault`: the vault holds `raw` as `uid`, so an existing
+/// What the reader is told about a message's protection.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Badge {
+    /// OpenPGP: [`DECRYPTED`] or [`LOCKED`]; `None`: not encrypted with it.
+    pub pgp: Option<&'static str>,
+    /// S/MIME: `{encrypted: "decrypted" | "locked" | null, signature: core's Signature | null}`.
+    pub smime: Option<Value>,
+    /// The rendered bytes are not the message's own.
+    pub opened: bool,
+}
+
+/// The bytes a reader renders for `raw`, and its badge. `in_vault`: the vault holds `raw` as `uid`, so an existing
 /// decrypted copy is used and a first decryption is kept. Blocking (a
 /// keychain read, a file write): run it on a blocking thread.
-pub(crate) fn render(state: &Arc<DaemonState>, stamp: AccountStamp, mailbox: &str, uid: u32, raw: Vec<u8>, in_vault: bool) -> (Vec<u8>, Option<&'static str>) {
+pub(crate) fn render(state: &Arc<DaemonState>, stamp: AccountStamp, mailbox: &str, uid: u32, raw: Vec<u8>, in_vault: bool) -> (Vec<u8>, Badge) {
     render_with_source(state, stamp, mailbox, uid, raw, in_vault, None)
 }
 
 /// Arrival body rendering keeps the admitted original and native owner for
 /// the optional decrypted-copy writer. Ordinary opens use `render` above.
 pub(crate) fn render_original(state: &Arc<DaemonState>, source: &crate::sync_observation::SourceKey,
-    uid: u32, raw: Vec<u8>, in_vault: bool) -> (Vec<u8>, Option<&'static str>) {
+    uid: u32, raw: Vec<u8>, in_vault: bool) -> (Vec<u8>, Badge) {
     render_with_source(state, source.original.clone(), &source.mailbox, uid, raw,
         in_vault, Some(source))
 }
 
 fn render_with_source(state: &Arc<DaemonState>, stamp: AccountStamp, mailbox: &str, uid: u32,
     raw: Vec<u8>, in_vault: bool,
-    source: Option<&crate::sync_observation::SourceKey>) -> (Vec<u8>, Option<&'static str>) {
-    let account_id = stamp.id();
-    if !core_pgp::is_encrypted(&raw) {
-        return (raw, None);
+    source: Option<&crate::sync_observation::SourceKey>) -> (Vec<u8>, Badge) {
+    let with_pgp = core_pgp::is_encrypted(&raw);
+    if !with_pgp && smime::kind(&raw).is_none() {
+        return (raw, Badge::default());
     }
+    let (bytes, status) = if with_pgp || smime::is_encrypted(&raw) {
+        decrypted(state, stamp, mailbox, uid, raw, in_vault, source, with_pgp)
+    } else {
+        (raw, None)
+    };
+    if with_pgp {
+        return (bytes, Badge { pgp: status, smime: None, opened: status == Some(DECRYPTED) });
+    }
+    let signature = smime::verify(&bytes, mailvault_core::clock::now_secs());
+    if let Some(cert) = signature.as_ref().and_then(|s| s.cert.clone()) {
+        if let Err(e) = smime::contacts::add(&state.app_dir, cert) {
+            warn!("[smime] signer's certificate not kept: {e}");
+        }
+    }
+    let opaque = smime::kind(&bytes) == Some(smime::Kind::SignedOpaque);
+    let badge = Badge {
+        pgp: None,
+        smime: Some(json!({ "encrypted": status, "signature": signature })),
+        opened: status == Some(DECRYPTED) || opaque,
+    };
+    (smime::unwrap_signed(bytes), badge)
+}
+
+/// An encrypted message in clear, from its copy or with the imported keys.
+#[allow(clippy::too_many_arguments)]
+fn decrypted(state: &Arc<DaemonState>, stamp: AccountStamp, mailbox: &str, uid: u32,
+    raw: Vec<u8>, in_vault: bool,
+    source: Option<&crate::sync_observation::SourceKey>, with_pgp: bool) -> (Vec<u8>, Option<&'static str>) {
+    let account_id = stamp.id();
     let root = vault_root(state).ok();
     if in_vault {
         if let Some(copy) = root.as_deref().and_then(|root| message_store::read_decrypted_copy(root, account_id, mailbox, uid, &raw)) {
@@ -60,11 +101,21 @@ fn render_with_source(state: &Arc<DaemonState>, stamp: AccountStamp, mailbox: &s
         }
     }
     #[cfg(test)] key_pause(&state.app_dir);
-    let keys = tokio::runtime::Handle::current().block_on(credentials::resolve_pgp_keys_guarded()).unwrap_or_else(|e| {
-        warn!("[pgp] keys unavailable: {e}");
-        Vec::new()
-    });
-    let decrypted = match core_pgp::decrypt(&raw, &keys) {
+    let runtime = tokio::runtime::Handle::current();
+    let opened = if with_pgp {
+        let keys = runtime.block_on(credentials::resolve_pgp_keys_guarded()).unwrap_or_else(|e| {
+            warn!("[pgp] keys unavailable: {e}");
+            Vec::new()
+        });
+        core_pgp::decrypt(&raw, &keys)
+    } else {
+        let ids = runtime.block_on(credentials::resolve_smime_identities_guarded()).unwrap_or_else(|e| {
+            warn!("[smime] certificates unavailable: {e}");
+            Vec::new()
+        });
+        smime::decrypt(&raw, &ids)
+    };
+    let decrypted = match opened {
         Ok(bytes) => bytes,
         Err(e) => {
             info!("[pgp] uid {uid} in {mailbox} stays encrypted: {e}");
@@ -112,17 +163,21 @@ fn render_with_source(state: &Arc<DaemonState>, stamp: AccountStamp, mailbox: &s
     (decrypted, Some(DECRYPTED))
 }
 
-/// `email` (a serialized email) with the reader's badge, `pgp`.
-pub(crate) fn badge(email: &mut Value, status: Option<&'static str>) {
-    if let (Some(status), Some(obj)) = (status, email.as_object_mut()) {
+/// `email` (a serialized email) with the reader's badge, `pgp` or `smime`.
+pub(crate) fn badge(email: &mut Value, badge: Badge) {
+    let Some(obj) = email.as_object_mut() else { return };
+    if let Some(status) = badge.pgp {
         obj.insert("pgp".to_string(), json!(status));
+    }
+    if let Some(smime) = badge.smime {
+        obj.insert("smime".to_string(), smime);
     }
 }
 
-/// A server-fetched light email (parsed from the ciphertext) with the badge,
-/// and, once decrypted, the body and attachment list parsed from `bytes`.
-pub(crate) fn overlay(email: &mut Value, bytes: &[u8], uid: u32, status: Option<&'static str>) {
-    if status == Some(DECRYPTED) {
+/// A server-fetched light email (parsed from the message as it came) with the
+/// badge, and, once opened, the body and attachment list parsed from `bytes`.
+pub(crate) fn overlay(email: &mut Value, bytes: &[u8], uid: u32, status: Badge) {
+    if status.opened {
         if let (Ok(parsed), Some(obj)) = (mailvault_core::vault_eml::parse_eml_bytes_light(bytes, uid, Vec::new()), email.as_object_mut()) {
             let parsed = json!(parsed);
             for key in ["text", "html", "attachments", "hasAttachments"] {
@@ -362,8 +417,8 @@ mod tests {
         let b_stamp = state.account_lifecycle.capture("b").unwrap();
         let b_result = tokio::task::spawn_blocking({ let state = Arc::clone(&state); move || render(&state, b_stamp, "INBOX", 7, raw, true) }).await.unwrap();
         let b_copy = mailvault_core::pgp::copy_path(&b_cur, 7);
-        assert!(!a_copy.exists() && !a_nudge, "old guarded-key result recreated retired A decrypted copy/index; copy={}, nudge={}, badge={:?}, B={:?}", a_copy.exists(), a_nudge, old_result.1, b_result.1);
-        assert!(b_copy.exists() && b_result.1 == Some(DECRYPTED), "independent B decrypt persists");
+        assert!(!a_copy.exists() && !a_nudge, "old guarded-key result recreated retired A decrypted copy/index; copy={}, nudge={}, badge={:?}, B={:?}", a_copy.exists(), a_nudge, old_result.1.pgp, b_result.1.pgp);
+        assert!(b_copy.exists() && b_result.1.pgp == Some(DECRYPTED), "independent B decrypt persists");
         std::env::remove_var("MAILVAULT_TEST_PGP_KEYS");
     }
 

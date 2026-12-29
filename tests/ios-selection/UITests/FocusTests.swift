@@ -18,8 +18,10 @@ final class FocusTests: XCTestCase {
     return (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] ?? [:]
   }
 
-  func testStays() throws {
-    let s = tapped("stays")
+  func testStays() throws { try stays("stays") }
+  func testSheetStays() throws { try stays("sheet") }
+  func stays(_ mode: String) throws {
+    let s = tapped(mode)
     try XCTSkipIf((s["keyboard"] as? Int ?? 0) < 100, "no screen keyboard here")
     XCTAssertEqual(s["far"] as? Int, 0, "the page moved")
     XCTAssertEqual(s["seen"] as? Bool, true, "the field is under the keyboard")

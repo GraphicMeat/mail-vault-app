@@ -1,4 +1,5 @@
 import { Button } from './ui/Button';
+import { LockedNotice, ProtectionBadge, isLockedMail } from './email/PgpStatus';
 import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
 import { useSnapshotStore } from '../stores/snapshotStore';
 import { useAccountStore } from '../stores/accountStore';
@@ -377,11 +378,12 @@ function SnapshotViewer({ email, loading, accountId, mailbox }) {
           {cc && <p><span className="text-mail-text-muted font-medium w-12 inline-block">{t('timeCapsule.cc')}</span> <span className="text-mail-text"><Private kind="name">{cc}</Private></span></p>}
           <p><span className="text-mail-text-muted font-medium w-12 inline-block">{t('timeCapsule.date')}</span> <span className="text-mail-text">{formatDateTime(email.date)}</span></p>
         </div>
+        <ProtectionBadge email={email} />
       </div>
 
       {/* Email body */}
       <div className="flex-1 min-h-0 overflow-y-auto">
-        {email.html ? (
+        {isLockedMail(email) ? <LockedNotice email={email} /> : email.html ? (
           <EmailPreviewFrame html={email.html} title={t('timeCapsule.snapshotEmailBody')} message={email} />
         ) : email.text || email.textBody ? (
           <pre className="text-sm text-mail-text whitespace-pre-wrap font-sans px-6 py-4"><Private kind="text">{email.text || email.textBody}</Private></pre>

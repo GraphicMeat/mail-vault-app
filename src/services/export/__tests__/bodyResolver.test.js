@@ -16,7 +16,7 @@ vi.mock('../../api', () => ({
 vi.mock('../../cacheManager', () => ({ resolveGraphMessageId: (...a) => resolveGraphMessageId(...a) }));
 vi.mock('../../authUtils', () => ({ ensureFreshToken: async (a) => a }));
 vi.mock('../../attachmentUtils', () => ({ hydrateInlineImages: (...a) => hydrateInlineImages(...a) }));
-vi.mock('../../../stores/mailStore', () => ({
+vi.mock('../../graphConfig', () => ({
   graphMessageToEmail: (...a) => graphMessageToEmail(...a),
 }));
 // importOriginal keeps the real bodyMatchesHeader: bodyResolver reuses the
