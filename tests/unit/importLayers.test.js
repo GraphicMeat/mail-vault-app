@@ -118,7 +118,7 @@ const BASELINE = {
   'base -> stores': 15,
   'base -> workflows': 1,
   'platform -> stores': 1,
-  'services -> stores': 76,
+  'services -> stores': 75,
   'services -> workflows': 8,
   'services -> ui': 2,
   'stores -> ui': 1,

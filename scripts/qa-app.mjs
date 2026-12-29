@@ -120,6 +120,7 @@ async function serve({ flags }) {
     MAILVAULT_TEST_CREDENTIALS: join(appDataDir(HOME), 'test-credentials.json'),
     MAILVAULT_TEST_KEYCHAIN: join(HOME, 'keychain.json'),
     MAILVAULT_TEST_PGP_KEYS: join(HOME, 'pgp-keys.json'),
+    MAILVAULT_TEST_SMIME_KEYS: join(HOME, 'smime-keys.json'),
     MAILVAULT_IMAP_PLAINTEXT: '1',
     MAILVAULT_SMTP_PLAINTEXT: '1',
     MAILVAULT_GRAPH_BASE: graph.base,

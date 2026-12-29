@@ -16,7 +16,8 @@ import { useScheduledStore } from '../stores/scheduledStore';
 import { zonedTimeToEpoch } from '../utils/scheduledTime';
 import { serverSavesSent } from './providerKind.js';
 import { ownAddresses } from '../utils/ownAddresses';
-import { t } from '../i18n/index.js';
+import { t, tErr } from '../i18n/index.js';
+import { smimeError } from '../utils/smimeErrors';
 
 // Sent-folder resolution is shared by immediate and scheduled sends. Keeping
 // it here prevents the detached owner from falling back to a different folder.
@@ -115,6 +116,7 @@ export async function buildOutgoingPayload({ snapshot, account, settings = {} })
       inReplyTo: snapshot.inReplyTo || undefined,
       references: snapshot.references || undefined,
       attachments: emailAttachments.length ? emailAttachments : undefined,
+      smime: snapshot._smime?.sign || snapshot._smime?.encrypt ? snapshot._smime : undefined,
     },
   };
 }
@@ -145,6 +147,7 @@ const bareMessageId = id => (id || '').trim().replace(/^</, '').replace(/>$/, ''
 // it in the words compose always used. Text already in them stays as it is.
 function stageError(err) {
   const message = err?.message || String(err);
+  if (smimeError(message)) return new Error(tErr(message));
   const match = /^E_COMPOSE_(BUILD|STAGE):\s*([\s\S]*)$/.exec(message);
   if (match) {
     const key = match[1] === 'BUILD' ? 'errors.composeBuildOutgoingMime' : 'errors.composeArchiveOutgoing';

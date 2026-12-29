@@ -11,6 +11,7 @@ use tracing::{debug, info, warn};
 use crate::graph::{GraphClient, SendMailError};
 use crate::imap::ImapConfig;
 use crate::jmap::{Identity, ImportResult, JmapClient, JmapError};
+use crate::smime::contacts::{self, Keys, Protect};
 use crate::net_activity::{with_purpose, NetEvent, Pending, Protocol};
 
 #[derive(Debug, Deserialize)]
@@ -45,6 +46,32 @@ pub struct OutgoingEmail {
     /// when `safe_message_id` accepts it; otherwise one is generated.
     #[serde(default, rename = "messageId")]
     pub message_id: Option<String>,
+    /// S/MIME: sign it, encrypt it. A build that is asked to and has no
+    /// `smime_keys` fails; it never answers unprotected bytes. The editable
+    /// local draft ignores both.
+    #[serde(default)]
+    pub smime: Protect,
+    /// Never from the caller's JSON: the owner of the certificates sets it.
+    #[serde(skip)]
+    pub smime_keys: Option<Keys>,
+}
+
+impl OutgoingEmail {
+    /// The recipients, To, Cc and Bcc alike.
+    pub fn recipients(&self) -> Vec<String> {
+        [Some(&self.to), self.cc.as_ref(), self.bcc.as_ref()].into_iter().flatten().flat_map(|l| split_address_line(l)).filter(|a| !a.trim().is_empty()).collect()
+    }
+
+    fn protected(&self, raw: Vec<u8>, from: &str) -> Result<Vec<u8>, String> {
+        if !self.smime.any() {
+            return Ok(raw);
+        }
+        if self.smime.encrypt && self.bcc.as_deref().is_some_and(|b| !b.trim().is_empty()) {
+            return Err(contacts::E_BCC.to_string());
+        }
+        let keys = self.smime_keys.as_ref().ok_or(contacts::E_NO_IDENTITY)?;
+        contacts::protect(&raw, self.smime, &keys.ids, &keys.contacts, from, &self.recipients(), crate::clock::now_secs())
+    }
 }
 
 /// A caller-supplied Message-ID goes into a header verbatim (lettre does not
@@ -462,7 +489,10 @@ fn build_mime_opts(
         }
     };
 
-    let raw_rfc2822 = message.formatted();
+    let raw_rfc2822 = match local_draft {
+        true => message.formatted(),
+        false => email.protected(message.formatted(), from_address)?,
+    };
     Ok(BuiltMime { message, raw_rfc2822 })
 }
 
@@ -2014,6 +2044,8 @@ mod tests {
             references: None,
             attachments: None,
             message_id: None,
+            smime: Default::default(),
+            smime_keys: None,
         }
     }
 

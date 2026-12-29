@@ -42,8 +42,8 @@ export const FEATURES = Object.freeze({
     why: 'Desktop previews in its own viewer (zoom, hand, selectable PDF text, OCR when on). The phone opens the system previewer (Quick Look), which zooms natively and selects text with Live Text, so it does not take AttachmentViewer.',
   },
   pgp: {
-    status: 'on', title: 'OpenPGP status',
-    desktop: C('email/PgpStatus.jsx'),
+    status: 'on', title: 'OpenPGP and S/MIME',
+    desktop: C('email/PgpStatus.jsx', 'compose/SmimeToggles.jsx'),
   },
   linkSafety: {
     status: 'on', title: 'Link safety check on open',

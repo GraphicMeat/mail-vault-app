@@ -66,7 +66,7 @@ import { getDarkReaderInlineScripts } from '../utils/darkReaderInject';
 import { inlineImageAt, canOpenImage, openImageFromMail, saveImageFromMail } from '../utils/emailImages';
 import { attachImageGestures } from '../utils/emailImageGestures';
 import { getQuoteFoldingScript, getSignatureFoldingScript } from '../utils/iframeQuoteFolding';
-import { PgpDecryptedBadge, PgpLockedNotice } from './email/PgpStatus';
+import { ProtectionBadge, LockedNotice, isLockedMail } from './email/PgpStatus';
 import { getEmailColors } from '../utils/mailChrome';
 import { altBodyQuote, replySelection } from '../utils/replySelection';
 import { registerActiveReply } from '../utils/composeOpener';
@@ -912,7 +912,7 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
       {/* Content */}
       <div className="flex-1 overflow-y-auto min-h-0 flex flex-col">
         <div className="p-3 flex-1 flex flex-col">
-          {!showRaw && <PgpDecryptedBadge email={selectedEmail} />}
+          {!showRaw && <ProtectionBadge email={selectedEmail} />}
           {/* The index's snippet stands in while the body downloads (selectEmail). */}
           {selectedEmail._bodyLoading && (
             <p data-testid="email-body-loading" role="status" className="mb-2 text-xs text-mail-text-muted">
@@ -926,8 +926,8 @@ function EmailViewerComponent({ onComposeReply, onClose, showOpenInWindow = fals
                 {rawError || rawText(rawSource)}
               </pre>
             )
-          ) : selectedEmail.pgp === 'locked' ? (
-            <PgpLockedNotice />
+          ) : isLockedMail(selectedEmail) ? (
+            <LockedNotice email={selectedEmail} />
           ) : selectedEmail.html ? (
             // Outer wrapper matches app theme so DR-inverted iframe content
             // blends seamlessly. In light mode, white wrapper + white iframe.

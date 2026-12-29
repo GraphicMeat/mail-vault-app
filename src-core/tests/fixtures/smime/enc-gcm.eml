@@ -1,0 +1,21 @@
+From: Ann <ann@x.test>
+To: bob@x.test
+Subject: enc-gcm
+Message-ID: <enc-gcm@x.test>
+MIME-Version: 1.0
+Content-Disposition: attachment; filename="smime.p7m"
+Content-Type: application/pkcs7-mime; name="smime.p7m"
+Content-Transfer-Encoding: base64
+
+MIIB+wYLKoZIhvcNAQkQARegggHqMIIB5gIBADGCAVQwggFQAgEAMDgwIDEeMBwG
+A1UEAwwVVEVTVCBPTkxZIE1haWwgSXNzdWVyAhR6kuFvnUAwEUgQZXBU2p7D2FX2
+5DANBgkqhkiG9w0BAQEFAASCAQAG4kRXLBhUuHC9PcQXZs5LHti5hWtvQWWJfupU
+myaMFWcbJ5SHGmZUxcSuF/lPqpUz1MzxVExOD5Yvyf3RW6rmSyqQq4VlQjd3QkPH
+uTy6gkhGnyU0QmWIrUIDduyxmOBAam4oZb+Y7sCrwnOXR/NxQxWPxCdQT02otxVm
+CHp10ubOqDtV47Dg8z4pkb2cVEH42G+DLbyOtNH24YridEasN5RIALEOBPTDhaJc
+NAP6OenY7IOECt5oD0IpGTyzX8loLRq+SxGZJbI0PlU8q4WDlHypVL3kYj3O3ATO
+V94RL6gL2rovlV5JykVLN5f/OHEXTQMWh88r+nKCKpGCXaUrMHcGCSqGSIb3DQEH
+ATAeBglghkgBZQMEAQYwEQQM6QxDApcUm+sPblQhAgEQgEp/bR6+SZFGFkNyhjqX
+gOB18F+O7u1OUjZwMO9EWVg3HEQM+ApVwcvgrUDJT5Q5vf8h4nLUQHFqzAR/MbmY
+jKFA9jVNzCYlFSLOVQQQmoXKM7yAdOpx4WOMq629XQ==
+

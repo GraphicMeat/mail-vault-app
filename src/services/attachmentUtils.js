@@ -60,6 +60,8 @@ export function getRealAttachments(attachments, html) {
     .map((att, index) => ({ ...att, _originalIndex: index }))
     .filter(att => {
       const type = (att.contentType || '').toLowerCase();
+      // An S/MIME signature: the reader says who signed (SmimeStatus).
+      if (/^application\/(x-)?pkcs7-signature/.test(type)) return false;
       if (!type.startsWith('image/')) return true;
       // Only hide if the image has a Content-ID that is actually
       // referenced in the HTML body (i.e. embedded via cid:)

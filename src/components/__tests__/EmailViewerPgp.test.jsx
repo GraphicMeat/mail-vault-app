@@ -49,6 +49,36 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+describe('EmailViewer and S/MIME', () => {
+  const signature = { state: 'valid', reason: null, name: 'Ann', email: 'ann@example.test', issuer: 'Test CA' };
+  const line = () => screen.getByTestId('smime-signature');
+
+  it('says a message was decrypted and who signed it', () => {
+    renderViewer({ ...base, smime: { encrypted: 'decrypted', signature }, text: 'The launch code is 4242.' });
+    expect(screen.getByTestId('smime-decrypted')).toBeTruthy();
+    expect(line().textContent).toBe('Signed by Ann (ann@example.test)');
+    expect(screen.getByText(/launch code is 4242/)).toBeTruthy();
+  });
+
+  it.each([
+    ['invalid', 'changed', /changed after it was signed/],
+    ['invalid', 'damaged', /damaged/],
+    ['unverified', 'issuer', /issuer of the certificate is not known: Test CA/],
+    ['unverified', 'address', /certificate for ann@example.test/],
+    ['unverified', 'expired', /not valid at the time/],
+    ['unverified', 'unsupported', /cannot check/],
+  ])('never calls a %s signature (%s) good', (state, reason, text) => {
+    renderViewer({ ...base, smime: { encrypted: null, signature: { ...signature, state, reason } }, text: 'Hi' });
+    expect(line().dataset.state).toBe(state);
+    expect(line().textContent).toMatch(text);
+  });
+
+  it('shows the missing-certificate notice instead of an empty body', () => {
+    renderViewer({ ...base, smime: { encrypted: 'locked', signature: null }, text: '' });
+    expect(screen.getByTestId('smime-locked').textContent).toContain('S/MIME certificate');
+  });
+});
+
 describe('EmailViewer and OpenPGP', () => {
   it('marks a decrypted message and renders its body', () => {
     renderViewer({ ...base, pgp: 'decrypted', text: 'The launch code is 4242.' });

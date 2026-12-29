@@ -92,7 +92,10 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 Err(_) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, "errors.keychainBusy")),
             };
             let account = req!(account_arg(&id, params));
-            let email = req!(email_arg(&id, params));
+            let mut email = req!(email_arg(&id, params));
+            if let Err(e) = crate::handlers::smime::equip(state, &mut email).await {
+                return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, e));
+            }
             let mailbox = req!(str_arg(&id, params, "mailbox"));
             let hints = hints_arg(params);
             let state = Arc::clone(state);
@@ -111,6 +114,9 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
             };
             let account = req!(account_arg(&id, params));
             let mut email = req!(email_arg(&id, params));
+            if let Err(e) = crate::handlers::smime::equip(state, &mut email).await {
+                return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, e));
+            }
             let mailbox = req!(str_arg(&id, params, "mailbox"));
             let uid = req!(u32_arg(&id, params, "uid"));
             let message_id = req!(str_arg(&id, params, "messageId"));

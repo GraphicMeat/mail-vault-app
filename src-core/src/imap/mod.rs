@@ -3613,6 +3613,11 @@ fn has_attachments_from_bodystructure(bs: &imap_proto::types::BodyStructure) -> 
         BodyStructure::Basic { common, other, .. }
         | BodyStructure::Text { common, other, .. }
         | BodyStructure::Message { common, other, .. } => {
+            // An S/MIME signature, as `vault_eml::is_real_attachment` has it.
+            if matches!(common.ty.subtype.to_ascii_lowercase().as_str(), "pkcs7-signature" | "x-pkcs7-signature") {
+                return false;
+            }
+
             // Explicit Content-Disposition: attachment → always counts
             if let Some(ref disp) = common.disposition {
                 if disp.ty.eq_ignore_ascii_case("attachment") {

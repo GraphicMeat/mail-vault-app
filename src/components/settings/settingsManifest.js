@@ -326,6 +326,9 @@ export const settingSearchGroups = [
     ['pgp.keyLabel', 'openpgp pgp gpg gnupg encryption encrypted decrypt secret private key import armored'],
     ['pgp.passphraseLabel', 'openpgp pgp key passphrase password keychain'],
     ['pgp.removeKey', 'openpgp pgp remove delete key'],
+    ['smime.title', 'smime.password', 'smime.remove', 's/mime smime certificate p12 pfx sign signature signed encrypt x509'],
+    ['smime.password', 's/mime smime certificate file password p12 pfx'],
+    ['smime.remove', 's/mime smime remove delete certificate'],
   ] },
   { id: 'billing', settings: [
     ['settings.billing.manageSubscription', 'billing subscription manage cancel plan payment'],
@@ -569,7 +572,7 @@ const ON_PHONE = [
   'settings.storage.keepWindow', 'settings.storage.storageStatus',
   'deletedBin.title', 'deletedBin.retention',
   'settings.security.linkSafetyScanning', 'settings.security.clickConfirmation', 'settings.security.askBeforeExternalContent',
-  'pgp.keyLabel', 'pgp.passphraseLabel', 'pgp.removeKey',
+  'pgp.keyLabel', 'pgp.passphraseLabel', 'pgp.removeKey', 'smime.title', 'smime.password', 'smime.remove',
   'settings.billing.manageSubscription', 'settings.billing.devices',
   'settings.templates.templateName', 'settings.templates.templateBody',
   'settings.language.report.title',

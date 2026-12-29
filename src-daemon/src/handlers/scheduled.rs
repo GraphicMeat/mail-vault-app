@@ -113,7 +113,10 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 Err(_) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, "errors.keychainBusy")),
             };
             let account = req!(account_arg(&id, params));
-            let email = req!(email_arg(&id, params));
+            let mut email = req!(email_arg(&id, params));
+            if let Err(e) = crate::handlers::smime::equip(state, &mut email).await {
+                return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, e));
+            }
             let local_time = req!(str_arg(&id, params, "localTime"));
             let tz = req!(str_arg(&id, params, "tz"));
             let fire_at = req!(u64_arg(&id, params, "fireAt")) as i64;
@@ -131,7 +134,11 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
         "scheduled.update" => {
             let row_id = req!(str_arg(&id, params, "id"));
             let rebuild = if params.get("account").is_some() || params.get("email").is_some() {
-                Some((req!(account_arg(&id, params)), req!(email_arg(&id, params)), opt_str_arg(params, "sentMailbox"), reminder_arg(params)))
+                let mut email = req!(email_arg(&id, params));
+                if let Err(e) = crate::handlers::smime::equip(state, &mut email).await {
+                    return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, e));
+                }
+                Some((req!(account_arg(&id, params)), email, opt_str_arg(params, "sentMailbox"), reminder_arg(params)))
             } else {
                 None
             };

@@ -286,6 +286,7 @@ export function draftToInitialData({ accountId, mailbox, uid, entry, eml, draftI
     ...original,
     _accountId: accountId,
     _fromAddress: entry?.from?.address || eml.from?.address || '',
+    ...(entry?.smimeSend && { _smime: entry.smimeSend }),
     _draftNativeContent: { revision,
       ...(typeof eml.html === 'string' ? { html: eml.html } : {}),
       ...(typeof eml.text === 'string' ? { text: eml.text } : {}),
@@ -363,6 +364,7 @@ export function scheduledEmlToInitialData({ row, eml }) {
     _scheduleDraft: { localTime: row.localTime, tz: row.tz },
     // The follow-up reminder the schedule carries (handlers/scheduled.rs).
     _remindDays: Number(envelope.remindDays) || 0,
+    ...(eml.smime && { _smime: { sign: !!eml.smime.signature, encrypt: !!eml.smime.encrypted } }),
     _editScheduledId: row.id,
     // What the row held when it was opened: the account it is bound to (the
     // daemon cannot move a row to another account's vault) and the time the

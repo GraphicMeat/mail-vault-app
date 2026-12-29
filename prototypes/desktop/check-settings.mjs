@@ -58,6 +58,9 @@ const imported = await invoke('pgp.import_key', { armored: 'Sample key' });
 assert.equal(imported.keys.length, 2);
 const removed = await invoke('pgp.remove_key', { fingerprint: imported.keys[1].fingerprint });
 assert.equal(removed.keys.length, 1);
+await assert.rejects(invoke('smime.import_identity', { file: 'x', password: '' }), /SMIME_PASSWORD/);
+assert.equal((await invoke('smime.import_identity', { file: 'x', password: 'sample' })).identities.length, 2);
+assert.equal((await invoke('smime.remove_identity', { fingerprint: 'DEMOCERT1' })).identities.length, 1);
 const traffic = (await invoke('net.activity')).events;
 assert.equal(
   (await invoke('net.summary')).sent,

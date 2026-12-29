@@ -60,7 +60,7 @@ export const createCacheSlice = (set, get) => ({
   addToCache: (cacheKey, email, cacheLimitMB, { prefetch = false } = {}) => {
     // Encrypted with no key yet: the next open must ask the daemon again, so
     // a key imported since then decrypts it.
-    if (email?.pgp === 'locked') return;
+    if (email?.pgp === 'locked' || email?.smime?.encrypted === 'locked') return;
     const { emailCache } = get();
 
     // Strip heavy fields before caching — rawSource is already on disk as .eml,

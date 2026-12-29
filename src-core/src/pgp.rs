@@ -14,7 +14,8 @@
 //! another message's plaintext.
 //!
 //! Skipped on purpose: encrypting or signing outgoing mail, signature
-//! verification, public key directory lookups, S/MIME.
+//! verification, public key directory lookups. S/MIME is `crate::smime`, whose
+//! decrypted copies are kept and read here too.
 use std::path::{Path, PathBuf};
 
 use mailparse::ParsedMail;
@@ -196,7 +197,7 @@ fn open(armored: &[u8], keys: &[StoredKey]) -> Result<(Vec<u8>, String), String>
 
 /// The header block of `message` without its Content-* headers (the
 /// replacement brings its own), and without the blank line that ends it.
-fn headers_without_content(message: &[u8]) -> Vec<u8> {
+pub(crate) fn headers_without_content(message: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut keep = true;
     for line in message.split_inclusive(|&b| b == b'\n') {
@@ -216,6 +217,11 @@ fn headers_without_content(message: &[u8]) -> Vec<u8> {
 
 pub(crate) fn source_tag(original: &[u8]) -> String {
     format!("sha256:{:x}", Sha256::digest(original))
+}
+
+/// The two headers a decrypted copy of `raw` starts with; `by` names the key that opened it.
+pub(crate) fn copy_headers(by: &str, raw: &[u8]) -> Vec<u8> {
+    format!("{DECRYPTED_HEADER}: {by}\r\n{SOURCE_HEADER}: {}\r\n", source_tag(raw)).into_bytes()
 }
 
 /// `raw` decrypted into a whole RFC 822 message: its own headers, the
@@ -250,7 +256,7 @@ pub fn decrypt(raw: &[u8], keys: &[StoredKey]) -> Result<Vec<u8>, String> {
     }
     let start = part.raw_bytes.as_ptr() as usize - raw.as_ptr() as usize;
     let end = start + part.raw_bytes.len();
-    let mut out = format!("{DECRYPTED_HEADER}: {fp}\r\n{SOURCE_HEADER}: {}\r\n", source_tag(raw)).into_bytes();
+    let mut out = copy_headers(&fp, raw);
     out.extend_from_slice(&raw[..start]);
     out.extend(replacement);
     out.extend_from_slice(&raw[end..]);
@@ -287,12 +293,11 @@ pub fn remove_copy(cur_dir: &Path, uid: u32) {
 }
 
 /// What a reader parses for `raw`: its decrypted copy when it is encrypted
-/// and one exists, else `raw` itself. Needs no key.
+/// (OpenPGP or S/MIME) and one exists, else `raw` itself; a message signed the
+/// opaque S/MIME way comes out of its signature. Needs no key.
 pub fn readable(cur_dir: &Path, uid: u32, raw: Vec<u8>) -> Vec<u8> {
-    if !may_be_encrypted(&raw) {
-        return raw;
-    }
-    read_copy(cur_dir, uid, &raw).unwrap_or(raw)
+    let raw = if may_be_encrypted(&raw) || crate::smime::is_encrypted(&raw) { read_copy(cur_dir, uid, &raw).unwrap_or(raw) } else { raw };
+    crate::smime::unwrap_signed(raw)
 }
 
 #[cfg(test)]

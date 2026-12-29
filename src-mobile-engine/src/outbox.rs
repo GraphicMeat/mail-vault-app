@@ -815,7 +815,11 @@ fn send_one(shared: &Shared, cache_dir: &Path, backend: &mut dyn Backend, accoun
         return true;
     };
     let remind = fields.remind_after_days.zip(message_id.clone());
-    let email = fields.outgoing(message_id, attachments);
+    let mut email = fields.outgoing(message_id, attachments);
+    if email.smime.any() {
+        // Without them the build is refused, never sent in clear.
+        email.smime_keys = crate::smime::keys(shared).map_err(|e| shared.log(&format!("[outbox] {account} {id}: {e}"))).ok();
+    }
     match backend.send(&email, &from) {
         Ok(sent) => {
             drop(email);
