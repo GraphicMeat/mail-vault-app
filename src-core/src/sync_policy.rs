@@ -80,6 +80,13 @@ pub fn cache_preflight(meta: Option<&Value>) -> Option<ProbeDecision> {
     short.then_some(ProbeDecision::new(false, "partial-cache"))
 }
 
+/// Whether a closed folder is worth a sync: what the server says of it (`now`, any text that moves
+/// with it) differs from the last sweep's, unless its modseq is the one the last sync stored, so
+/// nothing in it changed since.
+pub fn folder_moved(seen: Option<&str>, now: &str, synced: Option<u64>, modseq: Option<u64>) -> bool {
+    seen != Some(now) && !(synced.is_some() && synced == modseq)
+}
+
 /// The ordered decision after a nonempty provider status has arrived.
 pub fn probe_decision(meta: &Value, status: &Value) -> ProbeDecision {
     let meta_validity = non_null(meta.get("uidValidity"));
@@ -145,6 +152,18 @@ mod tests {
 
     fn corpus() -> Value {
         serde_json::from_str(include_str!("../tests/fixtures/sync-observation-cases.json")).unwrap()
+    }
+
+    #[test]
+    fn a_closed_folder_is_synced_when_the_server_moved_it() {
+        // A star moves the modseq alone; a server without one is told by its counts.
+        assert!(folder_moved(Some("a"), "b", Some(4), Some(5)));
+        assert!(folder_moved(Some("a"), "b", None, None));
+        // Never swept: only a modseq says it is as synced.
+        assert!(folder_moved(None, "a", None, None));
+        assert!(!folder_moved(None, "a", Some(4), Some(4)));
+        // A server whose STATUS never equals its SELECT is not synced at every sweep.
+        assert!(!folder_moved(Some("a"), "a", Some(4), Some(5)));
     }
 
     #[test]

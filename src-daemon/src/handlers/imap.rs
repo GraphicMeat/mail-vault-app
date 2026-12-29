@@ -129,7 +129,8 @@ pub(crate) async fn observation_folder_status(state: &Arc<DaemonState>, account:
     mailboxes: &[String]) -> Result<Vec<MailboxStatus>, String> {
     let mailboxes = mailboxes.to_vec();
     with_background(&state.imap_pool, account, |mut session| async move {
-        let statuses = imap::mailbox_statuses(&mut session, &mailboxes).await?;
+        let condstore = state.imap_pool.has_capability(account, "CONDSTORE").await;
+        let statuses = imap::mailbox_statuses(&mut session, &mailboxes, condstore).await?;
         Ok((statuses, session, None))
     }).await
 }

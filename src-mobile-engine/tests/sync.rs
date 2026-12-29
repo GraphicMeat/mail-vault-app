@@ -790,3 +790,105 @@ fn a_row_carries_its_authentication_results() {
     let row = f.page(Value::Null, 10)["rows"][0].clone();
     assert_eq!(row["authenticationResults"], "mx.example; dmarc=pass header.from=shop.example", "{row}");
 }
+
+fn folder_rows(f: &Fixture, folder: &str) -> Vec<(i64, bool, bool)> {
+    let p = f.engine.rpc("mobile.messages.page", json!({ "accountId": f.account, "folder": folder, "cursor": null, "limit": 50 })).unwrap();
+    p["rows"].as_array().unwrap().iter().map(|r| (r["uid"].as_i64().unwrap(), r["seen"] == true, r["flagged"] == true)).collect()
+}
+
+fn wait_rows(f: &Fixture, folder: &str, want: &[(i64, bool, bool)]) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while folder_rows(f, folder) != want {
+        assert!(Instant::now() < deadline, "{folder} never became {want:?}: {:?}", folder_rows(f, folder));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// What the computer's STORE does on the server: the flags, and the folder's mod-sequence.
+fn mark(server: &MockImap, folder: &str, uid: u32, flags: &[&str]) {
+    server.mutate(|s| {
+        let mb = s.find_mut(folder).unwrap();
+        mb.highest_modseq += 1;
+        mb.by_uid_mut(uid).unwrap().flags = flags.iter().map(|f| f.to_string()).collect();
+    });
+}
+
+fn projects() -> Mailbox {
+    let mut mb = Mailbox::new("Projects");
+    mb.add(msg(1, "plan", 2));
+    mb.add(msg(2, "bill", 1));
+    mb
+}
+
+/// Mail read on the computer in a folder that is not on screen here: the account's refresh reads
+/// that folder's flags, so a view or a search no longer shows it unread until the folder is opened.
+/// A folder nothing changed in is left alone.
+#[test]
+fn a_refresh_reads_the_flags_of_a_folder_read_elsewhere() {
+    let server = MockImap::start(
+        Scenario::new().mailbox(inbox(vec![msg(1, "a", 1)])).mailbox(projects()).mailbox(Mailbox::new("Quiet")),
+    );
+    let f = setup(&server);
+    f.sync(None);
+    f.sync(Some("Projects"));
+    f.sync(Some("Quiet"));
+    assert_eq!(folder_rows(&f, "Projects"), vec![(2, false, false), (1, false, false)]);
+
+    mark(&server, "Projects", 2, &["\\Seen"]);
+    let before = server.commands().len();
+    f.sync(None);
+    wait_rows(&f, "Projects", &[(2, true, false), (1, false, false)]);
+    // And back to unread, which moves the count the other way.
+    mark(&server, "Projects", 2, &[]);
+    f.sync(None);
+    wait_rows(&f, "Projects", &[(2, false, false), (1, false, false)]);
+    let quiet = server.commands()[before..].iter().filter(|c| c.contains("SELECT") && c.contains("Quiet")).count();
+    assert_eq!(quiet, 0, "a folder nothing changed in was read again");
+}
+
+/// A star moves no count: the server's mod-sequence tells.
+#[test]
+fn a_refresh_reads_a_star_set_elsewhere() {
+    let server = MockImap::start(Scenario::new().mailbox(inbox(vec![msg(1, "a", 1)])).mailbox(projects()));
+    let f = setup(&server);
+    f.sync(None);
+    f.sync(Some("Projects"));
+    mark(&server, "Projects", 1, &["\\Flagged"]);
+    f.sync(None);
+    wait_rows(&f, "Projects", &[(2, false, false), (1, false, true)]);
+}
+
+/// A server without CONDSTORE is never asked for a mod-sequence, and the unread count tells.
+#[test]
+fn a_server_without_condstore_still_shows_mail_read_elsewhere() {
+    let server = MockImap::start(
+        Scenario::new().mailbox(inbox(vec![msg(1, "a", 1)])).mailbox(projects()).capabilities(&["IMAP4rev1", "UIDPLUS", "IDLE"]),
+    );
+    let f = setup(&server);
+    f.sync(None);
+    f.sync(Some("Projects"));
+    mark(&server, "Projects", 2, &["\\Seen"]);
+    f.sync(None);
+    wait_rows(&f, "Projects", &[(2, true, false), (1, false, false)]);
+    assert!(!server.commands().iter().any(|c| c.contains("HIGHESTMODSEQ")), "{:?}", server.commands());
+}
+
+/// Mail older than the phone keeps, stored by a search: its flags follow the server too.
+#[test]
+fn an_old_mail_a_search_stored_follows_the_server() {
+    let server = MockImap::start(Scenario::new().mailbox(inbox(vec![msg(1, "ancient", 400), msg(2, "new", 1)])));
+    let f = setup(&server);
+    f.sync(None);
+    let found = f
+        .engine
+        .rpc("mobile.search.server", json!({ "accountId": f.account, "folder": "INBOX", "query": "ancient" }))
+        .unwrap();
+    assert_eq!(found["rows"][0]["seen"], false, "{found}");
+    mark(&server, "INBOX", 1, &["\\Seen"]);
+    f.sync(None);
+    let seen: bool = rusqlite::Connection::open(f._tmp.path().join("mobile.db"))
+        .unwrap()
+        .query_row("SELECT seen FROM messages WHERE folder = 'INBOX' AND uid = 1", [], |r| r.get(0))
+        .unwrap();
+    assert!(seen, "the old mail stays unread here");
+}

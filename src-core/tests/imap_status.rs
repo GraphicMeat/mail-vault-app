@@ -19,7 +19,7 @@ async fn status_reports_counts_without_selecting_the_folder() {
     let server = MockImap::start(Scenario::new().mailbox(Mailbox::new("INBOX")).mailbox(archive()));
     let mut sess = session(&server).await;
 
-    let st = mailbox_status(&mut sess, "Archive").await.expect("status");
+    let st = mailbox_status(&mut sess, "Archive", false).await.expect("status");
 
     assert_eq!(st.path, "Archive");
     assert_eq!(st.messages, 2);
@@ -32,7 +32,7 @@ async fn status_reports_counts_without_selecting_the_folder() {
 async fn status_of_a_missing_folder_is_an_error() {
     let server = MockImap::start(Scenario::new().mailbox(Mailbox::new("INBOX")));
     let mut sess = session(&server).await;
-    let err = mailbox_status(&mut sess, "Nope").await.expect_err("a missing folder is an error");
+    let err = mailbox_status(&mut sess, "Nope", false).await.expect_err("a missing folder is an error");
     assert!(!pool::is_connection_lost(&err), "a refused folder must not read as a dead socket: {err}");
 }
 
@@ -48,7 +48,7 @@ async fn status_on_a_dropped_socket_is_an_error_not_zero_messages() {
     );
     let mut sess = session(&server).await;
 
-    let err = mailbox_status(&mut sess, "Archive").await.expect_err("no reply is not zero messages");
+    let err = mailbox_status(&mut sess, "Archive", false).await.expect_err("no reply is not zero messages");
     assert!(pool::is_connection_lost(&err), "must read as a lost connection: {err}");
 }
 
@@ -58,7 +58,7 @@ async fn a_refused_folder_is_skipped_by_the_sweep() {
     let server = MockImap::start(Scenario::new().mailbox(Mailbox::new("INBOX")).mailbox(archive()));
     let mut sess = session(&server).await;
 
-    let rows = mailbox_statuses(&mut sess, &["Nope".to_string(), "Archive".to_string()])
+    let rows = mailbox_statuses(&mut sess, &["Nope".to_string(), "Archive".to_string()], false)
         .await
         .expect("a refused folder must not fail the sweep");
 
@@ -79,8 +79,25 @@ async fn a_dead_socket_ends_the_sweep_with_an_error() {
     );
     let mut sess = session(&server).await;
 
-    let err = mailbox_statuses(&mut sess, &["Archive".to_string(), "INBOX".to_string()])
+    let err = mailbox_statuses(&mut sess, &["Archive".to_string(), "INBOX".to_string()], false)
         .await
         .expect_err("the second STATUS dies; the sweep must not answer");
     assert!(pool::is_connection_lost(&err), "must read as a lost connection: {err}");
+}
+
+/// A server with CONDSTORE also says whether any flag changed, a star too, which no count shows.
+#[async_std::test]
+async fn status_reports_the_modseq_of_a_condstore_server() {
+    let server = MockImap::start(Scenario::new().mailbox(Mailbox::new("INBOX")).mailbox(archive()));
+    let mut sess = session(&server).await;
+    let before = mailbox_status(&mut sess, "Archive", true).await.unwrap();
+    server.mutate(|s| {
+        let mb = s.find_mut("Archive").unwrap();
+        mb.by_uid_mut(1).unwrap().flags = vec!["\\Flagged".into()];
+        mb.highest_modseq += 1;
+    });
+    let after = mailbox_status(&mut sess, "Archive", true).await.unwrap();
+    assert_eq!((before.unseen, before.messages), (after.unseen, after.messages));
+    assert!(after.highest_modseq > before.highest_modseq && before.highest_modseq.is_some(), "{before:?} {after:?}");
+    assert_eq!(mailbox_status(&mut sess, "Archive", false).await.unwrap().highest_modseq, None);
 }

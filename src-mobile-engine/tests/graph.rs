@@ -1011,3 +1011,23 @@ fn a_graph_burst_longer_than_a_run_is_notified_in_full_over_the_runs() {
     assert_eq!(seen.len(), 600, "every message of the burst was notified");
     assert!(background(&f).is_empty());
 }
+
+/// Mail read on the computer in a folder that is not on screen here: the account's refresh sees the
+/// folder's unread count move and reads its flags.
+#[test]
+fn graph_mail_read_elsewhere_in_a_closed_folder_is_read_here() {
+    let f = setup();
+    let work = f.g.add_folder("Work", None);
+    let id = f.g.add_message(&work, "plan", now_ms() - DAY, "<p>x</p>");
+    f.sync(None);
+    let path = f.path_of("Work");
+    f.sync(Some(&path));
+    assert_eq!(f.rows(&path)[0]["seen"], false);
+    f.g.set_read(&id, true);
+    f.sync(None);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while f.rows(&path)[0]["seen"] != true {
+        assert!(Instant::now() < deadline, "still unread here");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}

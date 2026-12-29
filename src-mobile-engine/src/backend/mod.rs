@@ -90,6 +90,8 @@ pub(crate) struct FolderInfo {
     /// `(unseen, total)`, `None` when the server did not count it (not selectable, or its STATUS
     /// was refused): the stored counts stay.
     pub(crate) counts: Option<(i64, i64)>,
+    /// IMAP's HIGHESTMODSEQ: moves with every flag change. `None` where the server has none.
+    pub(crate) modseq: Option<i64>,
 }
 
 /// A folder as a pass opens it.
@@ -100,6 +102,8 @@ pub(crate) struct Selected {
     pub(crate) uid_validity: i64,
     pub(crate) uid_next: Option<i64>,
     pub(crate) total: i64,
+    /// As [`FolderInfo::modseq`].
+    pub(crate) modseq: Option<i64>,
 }
 
 /// The folder's sync window: the uids that arrived since its first day, and the folder's unread
@@ -339,6 +343,12 @@ pub(crate) trait Backend: Send {
     /// The flags of `uids`. A uid missing from the reply is not reported (the window decides what is
     /// gone); a generation other than `folder.uid_validity` fails the call.
     fn flags(&mut self, folder: &FolderRow, uids: &[u32]) -> Result<Vec<(u32, Flags)>, Fail>;
+    /// [`Backend::flags`] of rows older than the window (a search stored them, the archive keeps
+    /// them), read on their own. A backend that cannot ask for them cheaply (Graph: a request per
+    /// message) reports none, and they keep the flags they were stored with.
+    fn older_flags(&mut self, _folder: &FolderRow, _uids: &[u32]) -> Result<Vec<(u32, Flags)>, Fail> {
+        Ok(Vec::new())
+    }
     /// Up to `limit` messages of `folder` that match `search` on the server (over the whole folder,
     /// not the sync window; none when it asks nothing the server has a key for), newest first, as
     /// [`Backend::headers`] reads them: a Graph or JMAP backend maps each to a local uid first (new

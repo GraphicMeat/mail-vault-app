@@ -572,7 +572,8 @@ fn graph_polls_with_one_cheap_request_per_interval() {
     let g = graph_mock::mock();
     let _serial = graph_mock::serial();
     g.reset(ME);
-    g.add_message("inbox", "older", now_ms() - 2 * DAY, "<p>older</p>");
+    let older = g.add_message("inbox", "older", now_ms() - 3 * DAY, "<p>older</p>");
+    g.add_message("inbox", "newest", now_ms() - 2 * DAY, "<p>newest</p>");
     let tmp = tempfile::tempdir().unwrap();
     let secrets = Arc::new(MemorySecrets::default());
     let (engine, events, logs) = engine(&tmp, Arc::clone(&secrets));
@@ -599,11 +600,19 @@ fn graph_polls_with_one_cheap_request_per_interval() {
     g.clear_requests();
     std::thread::sleep(Duration::from_millis(1600));
     let reqs: Vec<String> = g.requests().into_iter().filter(|r| !r.contains("/oauth/")).collect();
-    // 300 ms apart here (60 s in the app): about 5 in 1.6 s, each the newest message only.
-    assert!((3..=8).contains(&reqs.len()), "{} requests in 1.6 s: {reqs:?}; logs {:?}", reqs.len(), logs.lock().unwrap());
+    // 300 ms apart here (60 s in the app): about 5 in 1.6 s, each the newest message and the
+    // folder's counts only.
+    assert!((6..=16).contains(&reqs.len()), "{} requests in 1.6 s: {reqs:?}; logs {:?}", reqs.len(), logs.lock().unwrap());
     for r in &reqs {
-        assert!(r.contains("$top=1") && r.contains("lastModifiedDateTime") && !r.contains("receivedDateTime ge"), "not a cheap check: {r}");
+        let newest = r.contains("$top=1") && r.contains("lastModifiedDateTime") && !r.contains("receivedDateTime ge");
+        assert!(newest || !r.contains("/messages"), "not a cheap check: {r}");
     }
+
+    // An older mail read on the computer: the newest one says nothing, the unread count does.
+    let from = events.len();
+    g.set_read(&older, true);
+    let ev = events.wait(from, QUICK, "the read mark", |n, v| n == "mobile.folder.changed" && v["updated"] == 1);
+    assert_eq!(ev["folder"], "INBOX");
 
     let from = events.len();
     g.add_message("inbox", "polled in", now_ms(), "<p>new</p>");

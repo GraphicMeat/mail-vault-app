@@ -167,6 +167,7 @@ fn folder_info(f: &GraphMailFolder) -> FolderInfo {
         delimiter: None,
         noselect: false,
         counts: Some((f.unread_item_count, f.total_item_count)),
+        modseq: None,
     }
 }
 
@@ -249,6 +250,8 @@ pub(crate) struct GraphBackend<'a> {
     /// The live poll's last look at the inbox's newest message: `(id, lastModifiedDateTime)`,
     /// `Some(None)` for an empty folder.
     newest: Option<Option<(String, Option<String>)>>,
+    /// The unread count the last poll read.
+    unread: Option<i64>,
     /// While a live wait runs: its stop, which also ends a throttle's wait.
     stop: Option<Arc<StopFlag>>,
     /// A background run's pass stops here: no throttle is waited out past it.
@@ -308,7 +311,18 @@ impl<'a> GraphBackend<'a> {
             return Ok(Change::Quiet);
         }
         let now = self.call(async |c| c.newest_in(&remote).await)?;
-        Ok(if self.newest.replace(now.clone()) == Some(now) { Change::Quiet } else { Change::Changed })
+        if self.newest.replace(now.clone()) != Some(now) {
+            return Ok(Change::Changed);
+        }
+        // An older message read or marked elsewhere leaves the newest one alone: the folder's unread
+        // count tells. One the phone's own taps moved is what it shows already.
+        self.selected = None;
+        let unread = self.counts(&folder.path)?.0;
+        if self.unread.replace(unread) == Some(unread) {
+            return Ok(Change::Quiet);
+        }
+        let shown = self.shared.read(|c| sync::shown_unseen(c, &self.account, &folder.path))?;
+        Ok(if shown == Some(unread) { Change::Quiet } else { Change::Changed })
     }
 
     /// The account's backend with its current token (refreshed when about to expire). No request:
@@ -330,6 +344,7 @@ impl<'a> GraphBackend<'a> {
             streaming: None,
             worked: false,
             newest: None,
+            unread: None,
             stop: None,
             deadline: None,
         };
@@ -614,7 +629,7 @@ impl Backend for GraphBackend<'_> {
     fn select(&mut self, folder: &str) -> Result<Selected, Fail> {
         self.selected = None;
         let (_, total) = self.counts(folder)?;
-        Ok(Selected { uid_validity: GENERATION, uid_next: None, total })
+        Ok(Selected { uid_validity: GENERATION, uid_next: None, total, modseq: None })
     }
 
     fn window(&mut self, folder: &str, window_start_ms: i64) -> Result<Window, Fail> {
