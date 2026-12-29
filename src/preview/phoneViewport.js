@@ -17,8 +17,10 @@ const KEYBOARD_MS = 600;
 const GONE_MS = 700;
 // How long a pan must rest before it is taken back.
 const PAN_MS = 150;
-// What ends at the keyboard (phone.css): a field in it needs no pan.
-const FRAMES = '#root, .compose-window, .settings-window, .compact-drawer, .filter-dialog, .mail-dialog, .review-sheet';
+// What ends at the keyboard (phone.css, workspace.css): a field in it needs no pan. Nor does the search
+// field at the top of a panel at its button, which stays inside the visible part (useViewportShift).
+const FRAMES = '#root, .compose-window, .settings-window, .compact-drawer, .filter-dialog, .mail-dialog, .review-sheet, .desk-sheet, '
+  + '.sender-panel, .email-selector-panel, .folder-tabs-panel, .sidebar-account-chooser';
 // A mail or a preview types in a frame of its own.
 const writes = (el) => types(el) || el?.tagName === 'IFRAME';
 
