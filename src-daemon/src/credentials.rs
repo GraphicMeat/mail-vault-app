@@ -332,7 +332,7 @@ fn delete_host_secrets() -> Result<(), String> {
     };
     if let Some(path) = test_credentials_path() {
         gone(std::fs::remove_file(path))?;
-        if let Some(p) = test_pgp_keys_path() {
+        for p in [&PGP_KEYS, &SMIME_KEYS].into_iter().filter_map(KeyList::test_path) {
             gone(std::fs::remove_file(p))?;
         }
         return test_ai_key_path().map_or(Ok(()), |p| gone(std::fs::remove_file(p)));
@@ -355,16 +355,14 @@ fn delete_host_secrets() -> Result<(), String> {
         delete(&part)?;
     }
     delete(CREDENTIALS_KEY)?;
-    let pgp_primary = open_entry(PGP_KEYS_ENTRY)
-        .and_then(|e| e.get_password())
-        .ok();
-    audit_secret_read(PGP_KEYS_ENTRY, "removing the host's secrets", Some(pgp_primary.is_some()));
-    for part in
-        mailvault_core::keychain::stale_parts(PGP_KEYS_ENTRY, pgp_primary.as_deref(), &nothing)
-    {
-        delete(&part)?;
+    for list in [&PGP_KEYS, &SMIME_KEYS] {
+        let primary = open_entry(list.entry).and_then(|e| e.get_password()).ok();
+        audit_secret_read(list.entry, "removing the host's secrets", Some(primary.is_some()));
+        for part in mailvault_core::keychain::stale_parts(list.entry, primary.as_deref(), &nothing) {
+            delete(&part)?;
+        }
+        delete(list.entry)?;
     }
-    delete(PGP_KEYS_ENTRY)?;
     delete(AI_ENDPOINT_KEY_ENTRY)
 }
 
@@ -1643,51 +1641,63 @@ pub async fn store_ai_endpoint_key_guarded(key: String) -> Result<(), String> {
     }
 }
 
-// ── OpenPGP secret keys ─────────────────────────────────────────────────────
+// ── OpenPGP and S/MIME secret keys ──────────────────────────────────────────
 //
-// Every imported key in one entry, a JSON list of `mailvault_core::pgp::StoredKey`
-// (armored key + passphrase, kept so decryption runs unattended). An armored
+// Every imported key in one entry per kind: a JSON list of `mailvault_core::pgp::StoredKey`
+// (armored key + passphrase, kept so decryption runs unattended), and one of
+// `mailvault_core::smime::StoredIdentity` (key + certificates). A
 // key outgrows Windows' secret limit on its own, so the entry is split the
 // way the account blob is. Not in a portable copy's sealed store: a portable
-// copy reads no OpenPGP key, refuses an import, and the offload that empties
-// the host keychain removes this entry too.
+// copy reads no such key, refuses an import, and the offload that empties
+// the host keychain removes these entries too.
 
-const PGP_KEYS_ENTRY: &str = "pgp_secret_keys";
-
-#[cfg(debug_assertions)]
-fn test_pgp_keys_path() -> Option<PathBuf> {
-    std::env::var_os("MAILVAULT_TEST_PGP_KEYS").map(PathBuf::from)
+struct KeyList {
+    entry: &'static str,
+    /// Debug builds: the file that stands in for the keychain entry.
+    test_env: &'static str,
+    what: &'static str,
 }
 
-#[cfg(not(debug_assertions))]
-fn test_pgp_keys_path() -> Option<PathBuf> {
-    None
+const PGP_KEYS: KeyList = KeyList { entry: "pgp_secret_keys", test_env: "MAILVAULT_TEST_PGP_KEYS", what: "OpenPGP" };
+const SMIME_KEYS: KeyList = KeyList { entry: "smime_identities", test_env: "MAILVAULT_TEST_SMIME_KEYS", what: "S/MIME" };
+
+impl KeyList {
+    #[cfg(debug_assertions)]
+    fn test_path(&self) -> Option<PathBuf> {
+        std::env::var_os(self.test_env).map(PathBuf::from)
+    }
+
+    #[cfg(not(debug_assertions))]
+    fn test_path(&self) -> Option<PathBuf> {
+        let _ = self.test_env;
+        None
+    }
 }
 
 /// Nothing stored is an empty list; any other failure is an `Err`, never an
 /// empty list, because an import rewrites the whole entry from what it read.
-fn read_pgp_keys(interactive: bool) -> Result<Vec<mailvault_core::pgp::StoredKey>, String> {
-    let keys = read_pgp_keys_unaudited(interactive);
+fn read_key_list<T: serde::de::DeserializeOwned>(list: &KeyList, interactive: bool) -> Result<Vec<T>, String> {
+    let keys = read_key_list_unaudited(list, interactive);
     audit_secret_read(
-        PGP_KEYS_ENTRY,
-        "OpenPGP",
-        keys.as_ref().ok().map(|keys| !keys.is_empty()),
+        list.entry,
+        list.what,
+        keys.as_ref().ok().map(|keys: &Vec<T>| !keys.is_empty()),
     );
     keys
 }
 
-fn read_pgp_keys_unaudited(interactive: bool) -> Result<Vec<mailvault_core::pgp::StoredKey>, String> {
+fn read_key_list_unaudited<T: serde::de::DeserializeOwned>(list: &KeyList, interactive: bool) -> Result<Vec<T>, String> {
     if sealed().is_some() {
         return Ok(Vec::new());
     }
-    let json = match test_pgp_keys_path() {
+    let json = match list.test_path() {
         Some(path) => match std::fs::read_to_string(&path) {
             Ok(json) => json,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(format!("failed to read test pgp keys: {e}")),
+            Err(e) => return Err(format!("failed to read test {} keys: {e}", list.what)),
         },
         None => {
-            let entry = open_entry(PGP_KEYS_ENTRY)
+            let entry = open_entry(list.entry)
                 .map_err(|e| format!("failed to create keyring entry: {e}"))?;
             // A plain read, not `read_entry`: this item stays out of the gate.
             let primary = match with_interaction(interactive, || entry.get_password()) {
@@ -1695,7 +1705,7 @@ fn read_pgp_keys_unaudited(interactive: bool) -> Result<Vec<mailvault_core::pgp:
                 Err(keyring::Error::NoEntry) => return Ok(Vec::new()),
                 Err(e) => return Err(format!("failed to read keychain: {e}")),
             };
-            mailvault_core::keychain::join_secret(PGP_KEYS_ENTRY, &primary, &mut |name| {
+            mailvault_core::keychain::join_secret(list.entry, &primary, &mut |name| {
                 match open_entry(name).and_then(|e| e.get_password()) {
                     Ok(value) => Ok(Some(value)),
                     Err(keyring::Error::NoEntry) => Ok(None),
@@ -1705,33 +1715,33 @@ fn read_pgp_keys_unaudited(interactive: bool) -> Result<Vec<mailvault_core::pgp:
             .map_err(|e| format!("failed to read keychain: {e}"))?
         }
     };
-    serde_json::from_str(&json).map_err(|e| format!("failed to parse the OpenPGP keys: {e}"))
+    serde_json::from_str(&json).map_err(|e| format!("failed to parse the {} keys: {e}", list.what))
 }
 
 /// Parts first, then the primary, then the previous generation's parts, the
 /// order `store_credentials` keeps: a reader always finds a complete set.
-fn write_pgp_keys(keys: &[mailvault_core::pgp::StoredKey]) -> Result<(), String> {
+fn write_key_list<T: serde::Serialize>(list: &KeyList, keys: &[T]) -> Result<(), String> {
     use mailvault_core::keychain::{secret_limit, split_secret, stale_parts};
     if sealed().is_some() {
-        return Err("OpenPGP keys cannot be imported into a portable copy".to_string());
+        return Err(format!("{} keys cannot be imported into a portable copy", list.what));
     }
     let json = serde_json::to_string(keys).map_err(|e| e.to_string())?;
-    if let Some(path) = test_pgp_keys_path() {
+    if let Some(path) = list.test_path() {
         return std::fs::write(&path, json)
-            .map_err(|e| format!("failed to write test pgp keys: {e}"));
+            .map_err(|e| format!("failed to write test {} keys: {e}", list.what));
     }
     let entry = |name: &str| {
         open_entry(name)
             .map_err(|e| format!("failed to create keyring entry: {e}"))
     };
-    let primary = entry(PGP_KEYS_ENTRY)?;
+    let primary = entry(list.entry)?;
     let old = primary.get_password().ok();
-    audit_secret_read(PGP_KEYS_ENTRY, "replacing the OpenPGP keys", Some(old.is_some()));
+    audit_secret_read(list.entry, "replacing the keys", Some(old.is_some()));
     let generation = format!(
         "{:x}",
         mailvault_core::clock::now_ms_u64()
     );
-    let split = split_secret(PGP_KEYS_ENTRY, &json, secret_limit(), &generation);
+    let split = split_secret(list.entry, &json, secret_limit(), &generation);
     for (name, value) in &split.parts {
         entry(name)?
             .set_password(value)
@@ -1740,67 +1750,90 @@ fn write_pgp_keys(keys: &[mailvault_core::pgp::StoredKey]) -> Result<(), String>
     primary
         .set_password(&split.primary)
         .map_err(|e| format!("failed to write keychain: {e}"))?;
-    for name in stale_parts(PGP_KEYS_ENTRY, old.as_deref(), &split) {
+    for name in stale_parts(list.entry, old.as_deref(), &split) {
         if let Err(e) = entry(&name).and_then(|e| e.delete_credential().map_err(|e| e.to_string()))
         {
-            warn!("[pgp] could not remove stale keychain part {name}: {e}");
+            warn!("[keys] could not remove stale keychain part {name}: {e}");
         }
     }
     Ok(())
 }
 
-static PGP_KEYS_READ: SingleFlight<Vec<mailvault_core::pgp::StoredKey>> = SingleFlight::new();
-
-fn pgp_keys_read(
-    interactive: bool,
-) -> BoxFuture<'static, Result<Vec<mailvault_core::pgp::StoredKey>, String>> {
-    if test_pgp_keys_path().is_some() {
-        return unshared(move || read_pgp_keys(interactive)).boxed();
-    }
-    PGP_KEYS_READ.read(interactive, read_pgp_keys).boxed()
+fn read_pgp_keys(interactive: bool) -> Result<Vec<mailvault_core::pgp::StoredKey>, String> {
+    read_key_list(&PGP_KEYS, interactive)
 }
 
-/// The imported OpenPGP keys, off the async workers and under a clock, and
+fn read_smime_identities(interactive: bool) -> Result<Vec<mailvault_core::smime::StoredIdentity>, String> {
+    read_key_list(&SMIME_KEYS, interactive)
+}
+
+static PGP_KEYS_READ: SingleFlight<Vec<mailvault_core::pgp::StoredKey>> = SingleFlight::new();
+static SMIME_IDENTITIES_READ: SingleFlight<Vec<mailvault_core::smime::StoredIdentity>> = SingleFlight::new();
+
+const KEYCHAIN_SILENT: &str = "the keychain did not answer in time (it may be locked or waiting on a prompt)";
+
+/// A read of one key list, off the async workers and under a clock, and
 /// never prompting. Outside the keychain gate on purpose: decryption is best
 /// effort, and neither the watcher nor `keychain.retry` re-reads this item,
 /// so a block here would hold sync and scheduled sends with nothing to clear it.
-pub async fn resolve_pgp_keys_guarded() -> Result<Vec<mailvault_core::pgp::StoredKey>, String> {
-    tokio::time::timeout(AI_KEY_TIMEOUT, pgp_keys_read(false))
-        .await
-        .unwrap_or_else(|_| {
-            Err(
-                "the keychain did not answer in time (it may be locked or waiting on a prompt)"
-                    .to_string(),
-            )
-        })
+async fn key_list_guarded<T: Clone + Send + Sync + 'static>(
+    list: &KeyList,
+    flight: &'static SingleFlight<Vec<T>>,
+    read: fn(bool) -> Result<Vec<T>, String>,
+) -> Result<Vec<T>, String> {
+    let read: BoxFuture<'static, Result<Vec<T>, String>> = if list.test_path().is_some() {
+        unshared(move || read(false)).boxed()
+    } else {
+        flight.read(false, read).boxed()
+    };
+    tokio::time::timeout(AI_KEY_TIMEOUT, read).await.unwrap_or_else(|_| Err(KEYCHAIN_SILENT.to_string()))
 }
 
-/// Read, change and write back the key list, one change at a time so two
-/// imports never lose one key. A failed read fails the change: starting from
-/// an empty list would drop every key already imported.
-pub async fn update_pgp_keys(
-    change: impl FnOnce(&mut Vec<mailvault_core::pgp::StoredKey>) -> Result<(), String>,
-) -> Result<Vec<mailvault_core::pgp::StoredKey>, String> {
-    static ONE_AT_A_TIME: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
-    let _held = ONE_AT_A_TIME
-        .get_or_init(|| tokio::sync::Mutex::new(()))
-        .lock()
-        .await;
-    let mut keys = resolve_pgp_keys_guarded().await?;
+/// The imported OpenPGP keys.
+pub async fn resolve_pgp_keys_guarded() -> Result<Vec<mailvault_core::pgp::StoredKey>, String> {
+    key_list_guarded(&PGP_KEYS, &PGP_KEYS_READ, read_pgp_keys).await
+}
+
+/// The imported S/MIME certificates with their private keys.
+pub async fn resolve_smime_identities_guarded() -> Result<Vec<mailvault_core::smime::StoredIdentity>, String> {
+    key_list_guarded(&SMIME_KEYS, &SMIME_IDENTITIES_READ, read_smime_identities).await
+}
+
+/// Change and write back a key list just read.
+async fn save_key_list<T: Clone + serde::Serialize + Send + 'static>(
+    list: &'static KeyList,
+    mut keys: Vec<T>,
+    change: impl FnOnce(&mut Vec<T>) -> Result<(), String>,
+) -> Result<Vec<T>, String> {
     change(&mut keys)?;
     let to_write = keys.clone();
-    let write = tokio::task::spawn_blocking(move || write_pgp_keys(&to_write));
+    let write = tokio::task::spawn_blocking(move || write_key_list(list, &to_write));
     match tokio::time::timeout(AI_KEY_TIMEOUT, write).await {
         Ok(Ok(result)) => result?,
         Ok(Err(e)) => return Err(format!("the keychain write panicked: {e}")),
-        Err(_) => {
-            return Err(
-                "the keychain did not answer in time (it may be locked or waiting on a prompt)"
-                    .to_string(),
-            )
-        }
+        Err(_) => return Err(KEYCHAIN_SILENT.to_string()),
     }
     Ok(keys)
+}
+
+/// One change at a time, so two imports never lose one key.
+static KEY_LIST_WRITE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Read, change and write back the key list. A failed read fails the change:
+/// starting from an empty list would drop every key already imported.
+pub async fn update_pgp_keys(
+    change: impl FnOnce(&mut Vec<mailvault_core::pgp::StoredKey>) -> Result<(), String>,
+) -> Result<Vec<mailvault_core::pgp::StoredKey>, String> {
+    let _held = KEY_LIST_WRITE.lock().await;
+    save_key_list(&PGP_KEYS, resolve_pgp_keys_guarded().await?, change).await
+}
+
+/// [`update_pgp_keys`] for the S/MIME certificates.
+pub async fn update_smime_identities(
+    change: impl FnOnce(&mut Vec<mailvault_core::smime::StoredIdentity>) -> Result<(), String>,
+) -> Result<Vec<mailvault_core::smime::StoredIdentity>, String> {
+    let _held = KEY_LIST_WRITE.lock().await;
+    save_key_list(&SMIME_KEYS, resolve_smime_identities_guarded().await?, change).await
 }
 
 // ── The app's credentials, read and written here (Phase 1, step 0b) ────────
@@ -2750,6 +2783,7 @@ impl TestEnvRestore {
                 "MAILVAULT_TEST_CREDENTIALS",
                 "MAILVAULT_TEST_AI_KEY",
                 "MAILVAULT_TEST_PGP_KEYS",
+                "MAILVAULT_TEST_SMIME_KEYS",
             ]
             .into_iter()
             .map(|key| (key, std::env::var_os(key)))

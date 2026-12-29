@@ -33,6 +33,7 @@ import { isPastLocalTime, formatWallClock } from '../utils/scheduledTime';
 import { MAX_DELAY_MINUTES, FREE_DELAY_MINUTES } from '../utils/sendPlan';
 import { DelayPicker, SendPlanNote } from './scheduled/SendLater';
 import { RemindIfNoReply } from './scheduled/RemindIfNoReply';
+import { SmimeToggles, useSmime } from './compose/SmimeToggles';
 import { isGraphAccount } from '../services/graphConfig';
 import { firstRecipient } from '../utils/mailto';
 import { AiComposeActions } from './ai/AiComposeActions';
@@ -300,14 +301,11 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
 
   // A letter brought back has its fields from the first paint, not one effect later.
   const [formData, setFormData] = useSendState({
-    to: initialData?.to || '',
-    cc: initialData?.cc || '',
-    bcc: initialData?.bcc || '',
-    subject: initialData?.subject || '',
-    body: '',      // HTML content from the editor
-    inReplyTo: initialData?.inReplyTo || '',
-    references: initialData?.references || ''
+    to: initialData?.to || '', cc: initialData?.cc || '', bcc: initialData?.bcc || '',
+    subject: initialData?.subject || '', body: '', // HTML content from the editor
+    inReplyTo: initialData?.inReplyTo || '', references: initialData?.references || '',
   }, invalidate);
+  const { smime, setSmime, smimeOffered, smimeProblem } = useSmime({ initialData, replyTo: actionReplyTo, from: composeFrom, ...formData, invalidate });
   
   const { bodyText, quotedText, shortQuote, shortContext } = useComposeTexts({ body: formData.body, quotedHtml, contextHtml });
   // Baseline for the dirty check (hasUserContent). Recorded by the init effect
@@ -688,7 +686,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       html: replyWireHtml(formData.body, shortQuote, isForward),
       text: quotedHtml ? bodyText + '\n\n-------- Original Message --------\n' + quotedText : bodyText,
       inReplyTo: formData.inReplyTo, references: formData.references,
-      attachments: wireAttachments,
+      attachments: wireAttachments, smime: smime.sign || smime.encrypt ? smime : undefined,
     }, snippet: bodyText,
     ...((initialData?._draftContent?.previousIdentity || (!initialData?._draftId && initialData?._draftUid && initialData?._draftMailbox)) ? {
       previousIdentity: initialData._draftContent?.previousIdentity || { accountId: initialData._draftAccountId || initialData._accountId,
@@ -768,7 +766,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
       _sendPlan: sendPlan,
       _composeSize: composeSize,
       _scheduleDraft: scheduleDraft,
-      _remindDays: remindDays,
+      _remindDays: remindDays, _smime: smime,
       // Which scheduled email this window is an edit of (localDrafts.js's
       // scheduledEmlToInitialData). Carried through every snapshot like
       // `_scheduleDraft`, so a minimize, undo or detach still replaces that
@@ -778,11 +776,11 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
         _editScheduledRow: initialData._editScheduledRow,
       }),
     };
-  }, [formData, preparationReady, attachments, quotedHtml, contextHtml, showContext, contextSplit, originalDarkOverride, replyTo, initialData, selectedAccountId, pickedFrom, hasUserContent, sendPlan, composeSize, scheduleDraft, remindDays, isForward, draftSignature, maySaveDraft]);
+  }, [formData, preparationReady, attachments, quotedHtml, contextHtml, showContext, contextSplit, originalDarkOverride, replyTo, initialData, selectedAccountId, pickedFrom, hasUserContent, sendPlan, composeSize, scheduleDraft, remindDays, smime, isForward, draftSignature, maySaveDraft]);
 
   const latestSnapshotRef = useRef(composeSnapshot);
   latestSnapshotRef.current = composeSnapshot;
-  const { handleSend } = useComposeSend({ externalInvalidations, submission, detaching, terminalIntentRef, aliveRef, preparationReadyRef, needsPreparation, preparedContext, currentPreparation, setError, sendGeneration, confirmation, nextAttempt, latestSnapshotRef, selectedAccount, senderNameFor, setShowAttachmentReminder, setSizeWarningLimit, setSending, saveChainRef, prepareSendCheck, mode, finalizeSendCheck, onSchedule, onDraftCleanup, onSend, onClose, onQueueSend, actionReplyTo, initialData, selectedAccountId, initialSnapshot, invalidate });
+  const { handleSend } = useComposeSend({ smimeProblem, externalInvalidations, submission, detaching, terminalIntentRef, aliveRef, preparationReadyRef, needsPreparation, preparedContext, currentPreparation, setError, sendGeneration, confirmation, nextAttempt, latestSnapshotRef, selectedAccount, senderNameFor, setShowAttachmentReminder, setSizeWarningLimit, setSending, saveChainRef, prepareSendCheck, mode, finalizeSendCheck, onSchedule, onDraftCleanup, onSend, onClose, onQueueSend, actionReplyTo, initialData, selectedAccountId, initialSnapshot, invalidate });
   if (snapshotRef) snapshotRef.current = async () => {
     await saveChainRef.current.catch(() => {});
     return latestSnapshotRef.current();
@@ -799,7 +797,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
   );
   const sessionSignature = contentSignature([
     formData.to, formData.cc, formData.bcc, formData.subject, formData.body, preparationReady,
-    wireAttachments, shortQuote, shortContext, showContext, contextSplit, originalDarkOverride, selectedAccountId, pickedFrom, sendPlan, composeSize, scheduleDraft, remindDays,
+    wireAttachments, shortQuote, shortContext, showContext, contextSplit, originalDarkOverride, selectedAccountId, pickedFrom, sendPlan, composeSize, scheduleDraft, remindDays, smime,
   ]);
 
   // Keep the UI session current independently of the vault draft write. App
@@ -1399,6 +1397,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
               {!terminalState && error && error === t('compose.noSendFromAddress') && <button type="button" data-testid="compose-add-send-from" className="ml-3 underline" onClick={openAliases}>{t('compose.addSendFromAddress')}</button>}
             </div>
           )}
+          {smimeProblem && <p role="status" data-testid="compose-smime-problem" className="px-5 py-1.5 text-xs text-mail-danger shrink-0">{smimeProblem}</p>}
           {/* Footer */}
           <div className="compose-footer flex items-center justify-between gap-3 px-5 py-3 border-t border-mail-border shrink-0">
             <div className="flex items-center gap-2">
@@ -1491,6 +1490,7 @@ export function ComposeModal({ mode = 'new', replyTo: replyToProp = null, initia
                   </div>
                 )}
               </div>
+              {smimeOffered && <SmimeToggles smime={smime} onChange={setSmime} disabled={sending} />}
               {remindOffered && (
                 <RemindIfNoReply days={remindDays} onChange={setRemindDays}
                   isPremium={() => hasPremiumAccess(billingProfile)} onUpgrade={upgrade} disabled={sending} />

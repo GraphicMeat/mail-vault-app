@@ -1,5 +1,6 @@
 //! Complete local editor revisions, independent of transport and storage.
 use crate::{app_db::compose_receipts::Identity, bulk_worker::bytes_hash, smtp::OutgoingEmail};
+use crate::smime::contacts::Protect;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -79,6 +80,9 @@ pub struct Snapshot {
     pub in_reply_to: String,
     pub references: String,
     pub attachments: Vec<Attachment>,
+    /// S/MIME asked for when it goes out; the draft itself is kept as written.
+    #[serde(default, skip_serializing_if = "Protect::is_off")]
+    pub smime: Protect,
     /// Pictures `html` holds by name (`picture_ref`) because the draft's current copy has their
     /// bytes. Put back before anything is hashed or built, so never written out.
     #[serde(default, skip_serializing)]
@@ -197,7 +201,11 @@ impl Save {
             .filter(|s| !s.is_empty())
             .map(|a| json!({"address":a,"name":""}))
             .collect();
-        json!({"uid":uid,"from":{"address":self.from_address,"name":self.display_name},"to":to,"subject":self.snapshot.subject,"date":date,"has_attachments":!self.snapshot.attachments.is_empty(),"message_id":mid,"in_reply_to":if self.snapshot.in_reply_to.is_empty(){Value::Null}else{json!(self.snapshot.in_reply_to)},"references":if self.snapshot.references.is_empty(){Value::Null}else{json!(self.snapshot.references)},"snippet":crate::compose::snippet_of(&self.snippet),"flags":FLAGS,"source":"local_draft"})
+        let mut row = json!({"uid":uid,"from":{"address":self.from_address,"name":self.display_name},"to":to,"subject":self.snapshot.subject,"date":date,"has_attachments":!self.snapshot.attachments.is_empty(),"message_id":mid,"in_reply_to":if self.snapshot.in_reply_to.is_empty(){Value::Null}else{json!(self.snapshot.in_reply_to)},"references":if self.snapshot.references.is_empty(){Value::Null}else{json!(self.snapshot.references)},"snippet":crate::compose::snippet_of(&self.snippet),"flags":FLAGS,"source":"local_draft"});
+        if self.snapshot.smime.any() {
+            row["smimeSend"] = json!(self.snapshot.smime);
+        }
+        row
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -142,7 +142,7 @@ export function createComposeWindowOwner({ open, emitTo, update, close, remove, 
       } else if (message.type === 'snapshot') {
         // Save receipts change bookkeeping, not the checked mail. UI edits also
         // send the immediate generation invalidation, before this debounced path.
-        const fields = ['to', 'cc', 'bcc', 'subject', 'body', 'attachments', 'inReplyTo', 'references', '_quotedHtml', '_contextHtml', '_accountId', '_fromAddress', '_sendPlan', '_scheduleDraft', '_remindDays', '_replyTo'];
+        const fields = ['to', 'cc', 'bcc', 'subject', 'body', 'attachments', 'inReplyTo', 'references', '_quotedHtml', '_contextHtml', '_accountId', '_fromAddress', '_sendPlan', '_scheduleDraft', '_remindDays', '_smime', '_replyTo'];
         if (session.checked && fields.some(key => !sameData(message.payload?.[key], session.checked.snapshot[key]))) session.checked = null;
         session.snapshot = mergeComposeSnapshot(session.snapshot, composeSnapshotForTransfer(message.payload));
         update(session.id, { snapshot: session.snapshot });

@@ -14,7 +14,7 @@
 //! inline PGP is the `text/plain` body. What comes out is parsed with core's
 //! `vault_eml::parse_eml_bytes_light`. The decrypted body is what `body.rs` caches and indexes,
 //! as desktop keeps a decrypted copy next to the original. The attachments inside the ciphertext
-//! have no server section to fetch, so they are not listed.
+//! have no server section: they are listed and read as `smime.rs`'s sealed ones.
 
 use crate::backend::{Backend, FolderRow, RawBody};
 use crate::db::{Engine, Shared};
@@ -46,7 +46,7 @@ fn internal(e: impl ToString) -> RpcError {
 
 /// The imported keys. `Err` when the store cannot be read, or holds something that does not
 /// parse (never overwritten then: an import would lose the keys already there).
-fn read_keys(shared: &Shared) -> Result<Vec<StoredKey>, String> {
+pub(crate) fn read_keys(shared: &Shared) -> Result<Vec<StoredKey>, String> {
     match shared.read_secret(ENTRY, "the OpenPGP keys", "OpenPGP")? {
         None => Ok(Vec::new()),
         Some(json) => serde_json::from_str(&json).map_err(|_| "the stored OpenPGP keys could not be read".to_string()),
@@ -155,15 +155,19 @@ pub(crate) fn remove_key(engine: &Engine, params: Value) -> Result<Value, RpcErr
 /// Deletes the cached bodies (and their attachment rows) that were stored encrypted: no key
 /// opened them, or they were cached before the phone decrypted. At most 200 per transaction.
 fn forget_locked(shared: &Shared) -> Result<usize, crate::db::EngineError> {
+    forget_bodies(
+        shared,
+        "instr(parts_json, '\"pgp\":\"locked\"') > 0
+         OR (instr(parts_json, 'application/pgp-encrypted') > 0 AND instr(parts_json, '\"pgp\":\"decrypted\"') = 0)",
+    )
+}
+
+/// Deletes the cached bodies `which` (SQL over `bodies`) names, with their attachment rows.
+pub(crate) fn forget_bodies(shared: &Shared, which: &str) -> Result<usize, crate::db::EngineError> {
     let mut gone = 0;
     loop {
         let rows: Vec<(String, String, i64)> = shared.read(|c| {
-            let mut st = c.prepare(
-                "SELECT account_id, folder, uid FROM bodies
-                 WHERE instr(parts_json, '\"pgp\":\"locked\"') > 0
-                    OR (instr(parts_json, 'application/pgp-encrypted') > 0 AND instr(parts_json, '\"pgp\":\"decrypted\"') = 0)
-                 LIMIT 200",
-            )?;
+            let mut st = c.prepare(&format!("SELECT account_id, folder, uid FROM bodies WHERE {which} LIMIT 200"))?;
             let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(rows)
         })?;
@@ -254,27 +258,27 @@ pub(crate) fn open_body(shared: &Shared, backend: &mut dyn Backend, folder: &Fol
         Ok(_) => return Some(LOCKED),
         Err(_) => return locked("keys unavailable"),
     };
-    let (message, payload_section) = match payload(&raw.parts).cloned() {
+    let (message, pgp_mime) = match payload(&raw.parts).cloned() {
         Some(part) => match read_payload(backend, folder, uid, &part) {
-            Ok(Some(bytes)) => (mime_envelope(&bytes, &part.encoding), Some(part.section)),
+            Ok(Some(bytes)) => (mime_envelope(&bytes, &part.encoding), true),
             Ok(None) => return locked("payload unavailable"),
             Err(_) => return locked("payload not fetched"),
         },
         None => match raw.text.as_deref() {
-            Some(text) if text.trim_start().starts_with(ARMOR_BEGIN) => (inline_envelope(text), None),
+            Some(text) if text.trim_start().starts_with(ARMOR_BEGIN) => (inline_envelope(text), false),
             _ => return locked("no payload"),
         },
     };
     let Ok(plain) = core_pgp::decrypt(&message, &keys) else {
         return locked("no imported key opens it");
     };
-    let Ok(parsed) = mailvault_core::vault_eml::parse_eml_bytes_light(&plain, uid, Vec::new()) else {
-        return locked("the decrypted message does not parse");
+    let shown = match pgp_mime {
+        true => crate::smime::show(raw, plain, folder, uid),
+        // Inline: only the text was encrypted, the attachments are the server's own.
+        false => mailvault_core::vault_eml::parse_eml_bytes_light(&plain, uid, Vec::new()).map(|p| (raw.html, raw.text) = (p.html, p.text)).is_ok(),
     };
-    raw.html = parsed.html;
-    raw.text = parsed.text;
-    if let Some(section) = payload_section {
-        raw.parts.retain(|p| p.section != section && !p.mime.eq_ignore_ascii_case("application/pgp-encrypted"));
+    if !shown {
+        return locked("the decrypted message does not parse");
     }
     Some(DECRYPTED)
 }
@@ -348,7 +352,7 @@ pub(crate) mod tests {
         .with_internal_ms(now - 7_200_000)
     }
 
-    fn engine_with(messages: Vec<Message>) -> (mock_imap::MockImap, tempfile::TempDir, Engine, Arc<crate::MemorySecrets>, String) {
+    pub(crate) fn engine_with(messages: Vec<Message>) -> (mock_imap::MockImap, tempfile::TempDir, Engine, Arc<crate::MemorySecrets>, String) {
         std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
         std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
         let mut mb = Mailbox::new("INBOX");
@@ -370,7 +374,7 @@ pub(crate) mod tests {
         (server, tmp, e, secrets, account)
     }
 
-    fn body(e: &Engine, account: &str, uid: u32) -> Value {
+    pub(crate) fn body(e: &Engine, account: &str, uid: u32) -> Value {
         e.rpc("mobile.message.body", json!({ "accountId": account, "folder": "INBOX", "uid": uid })).unwrap()
     }
 

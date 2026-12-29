@@ -58,6 +58,19 @@ fn bool_arg(id: &Value, params: &Value, key: &str) -> Result<bool, RpcResponse> 
         .ok_or_else(|| RpcResponse::error(id.clone(), ipc::INVALID_PARAMS, format!("Missing {key}")))
 }
 
+/// The light email a reader shows for a message's own bytes, opened when it is
+/// encrypted or signed (Graph itself answers such a message with no body).
+async fn rendered_email(state: &Arc<DaemonState>, stamp: crate::account_lifecycle::AccountStamp, mailbox: String, uid: u32, raw: Vec<u8>, in_vault: bool) -> Result<Value, String> {
+    let state = Arc::clone(state);
+    blocking(move || {
+        let (bytes, badge) = crate::handlers::pgp::render(&state, stamp, &mailbox, uid, raw, in_vault);
+        let mut email = json!(vault_eml::parse_eml_bytes_light(&bytes, uid, vec![])?);
+        crate::handlers::pgp::badge(&mut email, badge);
+        Ok(email)
+    })
+    .await?
+}
+
 pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {
     Some(match method {
         "graph_list_folders" => {
@@ -193,7 +206,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 if state.account_lifecycle.try_commit(std::slice::from_ref(&stamp)).is_err() {
                     return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, "errors.keychainBusy"));
                 }
-                return Some(match vault_eml::parse_eml_bytes_light(&raw_bytes, uid, vec![]) {
+                return Some(match rendered_email(state, stamp, mailbox, uid, raw_bytes, false).await {
                     Ok(email) => RpcResponse::success(id, json!({"success": true, "email": email, "cached": false})),
                     Err(e) => RpcResponse::error(id, ipc::INTERNAL_ERROR, e),
                 });
@@ -234,7 +247,7 @@ pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value
                 }
             }
 
-            let email = match vault_eml::parse_eml_bytes_light(&raw_bytes, uid, vec![]) {
+            let email = match rendered_email(state, result_stamp.clone(), mailbox, uid, raw_bytes, true).await {
                 Ok(e) => e,
                 Err(e) => return Some(RpcResponse::error(id, ipc::INTERNAL_ERROR, e)),
             };

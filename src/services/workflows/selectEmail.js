@@ -4,7 +4,8 @@ import * as db from '../db';
 import * as api from '../api';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { hasRealAttachments, hydrateInlineImages } from '../attachmentUtils';
-import { isGraphAccount, graphMessageToEmail } from '../graphConfig';
+import { isGraphAccount } from '../graphConfig';
+import { readGraphMessage } from '../graphRead';
 import { getGraphMessageId, resolveGraphMessageId } from '../cacheManager';
 import { requireUnifiedContext, bodyMatchesHeader, spansMailboxes, selectionKey, _parseSelKey, resolveEmailLocation, sameMessage, vaultKey } from '../../stores/slices/unifiedHelpers';
 import { _shouldPrefetch, getCacheCurrentSizeMB } from '../../stores/slices/cacheSlice';
@@ -232,8 +233,7 @@ export async function _prefetchAdjacentEmails(currentUid) {
         // body loads on click instead.
         const graphId = nextEmail._graphId || getGraphMessageId(prefetchAccountId, prefetchMailbox, uid);
         if (!graphId) continue;
-        const graphMsg = await api.graphGetMessage(account, graphId);
-        const email = graphMessageToEmail(graphMsg, uid);
+        const email = await readGraphMessage(account, graphId, prefetchMailbox, uid, 'backfill');
         get().addToCache(cacheKey, email, cacheLimitMB, { prefetch: true });
       } else {
         const email = await api.fetchEmailLight(account, uid, prefetchMailbox, prefetchAccountId, { background: true });
@@ -355,8 +355,7 @@ async function _selectExplicitEmail(uid, source, mailboxOverride, location) {
         graphId = await resolveGraphMessageId(accountId, mailbox, uid, { row: header, account: freshAccount });
         if (!isCurrent()) return false;
         if (!graphId) throw new Error(t('insights.messageUnavailable'));
-        const graphMsg = await api.graphGetMessage(freshAccount, graphId);
-        email = graphMessageToEmail(graphMsg, uid);
+        email = await readGraphMessage(freshAccount, graphId, mailbox, uid);
       } else {
         email = await api.fetchEmailLight(freshAccount, uid, mailbox, accountId);
       }
@@ -513,7 +512,7 @@ export async function selectEmail(uid, source = 'server', mailboxOverride = null
   //
   // Same reasoning for listId/listUnsubscribe/precedence: the header sync row
   // (EmailHeader, src-core/src/imap/mod.rs) carries them, but the light body
-  // fetch that fills every branch below (LightFullEmail / graphMessageToEmail)
+  // fetch that fills every branch below (LightFullEmail / readGraphMessage)
   // never asked for them — they are dropped entirely, not just re-requested.
   // Without this, QuickReplyChips' suppression (isAutomatedThread,
   // src/utils/quickReplies.js) never sees these fields on a freshly opened
@@ -638,9 +637,8 @@ export async function selectEmail(uid, source = 'server', mailboxOverride = null
       if (!isCurrent()) return;
 
       if (graphId) {
-        const graphMsg = await api.graphGetMessage(freshAccount, graphId);
+        email = await readGraphMessage(freshAccount, graphId, mailbox, realUid);
         if (!isCurrent()) return;
-        email = graphMessageToEmail(graphMsg, realUid);
         actualSource = 'server';
         get().addToCache(cacheKey, email, cacheLimitMB);
 

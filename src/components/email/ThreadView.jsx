@@ -10,7 +10,7 @@ import * as db from '../../services/db';
 import { resolveEmailLocation, selectionKey, inLocalFolder } from '../../stores/slices/unifiedHelpers';
 import { isRowArchived } from '../../utils/quickActionFacts';
 import { getQuoteFoldingScript, getSignatureFoldingScript } from '../../utils/iframeQuoteFolding';
-import { PgpDecryptedBadge, PgpLockedNotice } from './PgpStatus';
+import { ProtectionBadge, LockedNotice, isLockedMail } from './PgpStatus';
 import { useSearchHighlight } from '../../hooks/useSearchHighlight';
 import { useBodyPrivacy, usePrivacyFrameGate } from '../../hooks/useBodyPrivacy';
 import { refuseWindowUnderPrivacy } from '../../utils/privacy/windowBlocked';
@@ -251,11 +251,11 @@ function ThreadEmailItemContent({ email, loadedEmail, isLoading, snippet = null,
     );
   }
 
-  if (loadedEmail.pgp === 'locked') return <div className="mt-2"><PgpLockedNotice /></div>;
+  if (isLockedMail(loadedEmail)) return <div className="mt-2"><LockedNotice email={loadedEmail} /></div>;
 
   return (
     <>
-      <PgpDecryptedBadge email={loadedEmail} />
+      <ProtectionBadge email={loadedEmail} />
       {loadedEmail.html && <ExternalContentBar scan={bodyScan} className="mt-2" />}
       {loadedEmail.html ? (
         <div

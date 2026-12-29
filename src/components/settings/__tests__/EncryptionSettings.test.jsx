@@ -18,6 +18,8 @@ vi.mock('../../../services/api', () => ({
   pgpRemoveKey: (...a) => api.pgpRemoveKey(...a),
 }));
 
+vi.mock('../../../services/smime', () => ({ smimeList: async () => ({ identities: [], contacts: [] }) }));
+
 const { EncryptionSettings } = await import('../EncryptionSettings');
 
 const KEY = { fingerprint: 'ABCD1234EF567890ABCD1234EF567890ABCD1234', userIds: ['Bob <bob@x.test>'], created: 1_700_000_000 };

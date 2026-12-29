@@ -34,6 +34,7 @@ use mailvault_core::mime_types::mime_of_name;
 use mailvault_core::compose_prep::{self, quoted_text, Account, Context, QuoteLabels};
 use mailvault_core::send::limits;
 use mailvault_core::send::schedule::schedule_allowed;
+use mailvault_core::smime::contacts::Protect;
 use mailvault_core::smtp::{self, OutgoingEmail};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -142,6 +143,9 @@ pub(crate) struct Fields {
     pub(crate) signature_text: String,
     #[serde(deserialize_with = "nullable", skip_serializing_if = "String::is_empty")]
     pub(crate) signature_html: String,
+    /// S/MIME: sign it, encrypt it (`smime.rs`).
+    #[serde(skip_serializing_if = "Protect::is_off")]
+    pub(crate) smime: Protect,
 }
 
 impl Fields {
@@ -200,6 +204,8 @@ impl Fields {
             references: opt(&self.references),
             attachments: (!attachments.is_empty()).then_some(attachments),
             message_id,
+            smime: self.smime,
+            smime_keys: None,
         }
     }
 }
@@ -314,6 +320,7 @@ pub(crate) fn send(engine: &Engine, params: Value) -> Result<Value, RpcError> {
         // `sendAs` set while the message waits (a desktop import) does not change who it is from.
         fields.from = crate::account_settings::default_from(shared, &p.account_id, &acct.email);
     }
+    crate::smime::check_send(shared, &fields)?;
     let mut attachments = Vec::with_capacity(fields.attachments.len());
     for a in &fields.attachments {
         let Some(ok) = checked(engine.cache_dir(), a) else {

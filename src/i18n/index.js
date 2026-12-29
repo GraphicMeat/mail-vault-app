@@ -2,6 +2,7 @@ import en from './locales/en.json';
 import { interpolate, lookup } from './core.js';
 import { useSettingsStore } from '../stores/settingsStore';
 import { jmapErrorKey } from '../utils/jmapErrors.js';
+import { smimeError } from '../utils/smimeErrors.js';
 
 /**
  * The active catalog is module state, not React state, so `t()` works from
@@ -167,6 +168,8 @@ export function tErr(input, vars) {
     const l = _interp(localized, vars);
     return l === english ? english : `${l} (${english})`;
   }
+  const smime = smimeError(raw);
+  if (smime) return _interp(_catalog[smime.key] ?? en[smime.key], smime.vars);
   const m = _E_CODE.exec(raw);
   const key = m ? `errors.${m[1]}` : raw;
   const english = m ? m[2] : (en[key] ?? raw);

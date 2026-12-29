@@ -615,6 +615,12 @@ export const PHONE={
   'pgp.list_keys':{to:'mobile.pgp.listKeys',params:()=>({})},
   'pgp.import_key':{to:'mobile.pgp.importKey'},
   'pgp.remove_key':{to:'mobile.pgp.removeKey'},
+  'smime.list':{params:()=>({})},
+  'smime.check':same,
+  'smime.import_identity':{to:'mobile.smime.importIdentity'},
+  'smime.remove_identity':{to:'mobile.smime.removeIdentity'},
+  'smime.import_contact':{to:'mobile.smime.importContact'},
+  'smime.remove_contact':{to:'mobile.smime.removeContact'},
   // Thin engine handlers answering the daemon's shapes.
   'fonts.list':same,
   'fonts.read':same,

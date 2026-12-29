@@ -232,6 +232,23 @@ async function run(device) {
     await show(/Sample 2 </);
     log(131, 'Removed only the chosen key and verified the second survived reload.', 'simulated');
   });
+  await group('encryption', [206, 207, 208], async () => {
+    const mine = c.getByTestId('smime-identity-row');
+    await click('Use sample certificate');
+    await click('Import certificate');
+    await c.getByRole('alert').waitFor();
+    await choice('Sample certificate password', 'Matching sample');
+    await click('Import certificate');
+    await mine.nth(1).waitFor();
+    await open('encryption');
+    await mine.nth(1).waitFor();
+    log(206, 'Imported a sample certificate and reloaded the list.', 'simulated');
+    log(207, 'Verified rejection of a wrong file password and acceptance of the matching one.', 'simulated');
+    await c.getByRole('button', { name: 'Remove certificate' }).first().click();
+    await open('encryption');
+    await mine.waitFor();
+    log(208, 'Removed only the chosen certificate and verified the other survived reload.', 'simulated');
+  });
   await group('data-usage', seq(160, 164), async () => {
     const names = ['Daily download limit (MB)', 'Daily upload limit (MB)'];
     await sw(names[0]).fill('0.2');
