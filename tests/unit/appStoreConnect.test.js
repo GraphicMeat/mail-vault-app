@@ -244,9 +244,8 @@ describe('nightly TestFlight workflow', () => {
     }
   });
 
-  it('tries twice a night, and skips a commit that a scheduled run already built', () => {
-    expect(workflow.match(/^ {4}- cron:/gm)).toHaveLength(2);
-    expect(workflow).toContain('runs?event=schedule&status=success');
+  it('looks for the commit it is about to build, and never cancels a build', () => {
+    expect(workflow).toContain('runs?head_sha=$GITHUB_SHA&status=success');
     expect(workflow).toMatch(/group: nightly-testflight\n {2}cancel-in-progress: false/);
   });
 
@@ -287,12 +286,11 @@ describe('App Store workflow', () => {
 describe('the scheduled iPhone nightly', () => {
   const HEAD = 'a'.repeat(40);
   const script = /id: gate\n[\s\S]*?run: \|\n((?: {10}.*\n|\n)+)/.exec(workflow)[1].replace(/^ {10}/gm, '');
-  const hoursAgo = (h) => new Date(Date.now() - h * 3_600_000).toISOString().replace(/\.\d+Z$/, 'Z');
-  /** Runs the gate against a GitHub whose last good scheduled run is `last`. */
-  const gate = (last, event = 'schedule') => {
+  /** Runs the gate against a GitHub whose good runs of this commit are `runs`. */
+  const gate = (runs, event = 'schedule') => {
     const bin = mkdtempSync(join(tmpdir(), 'mv-gate-'));
     try {
-      const body = JSON.stringify({ workflow_runs: last ? [last] : [] });
+      const body = JSON.stringify({ workflow_runs: runs.map((display_title) => ({ display_title })) });
       writeFileSync(join(bin, 'gh'), `#!/bin/sh\nwhile [ "$1" != --jq ]; do shift; done\nprintf '%s' '${body}' | jq -r "$2"\n`, { mode: 0o755 });
       const run = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: {
         ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_EVENT_NAME: event, GITHUB_REPOSITORY: 'o/r', GITHUB_SHA: HEAD, GITHUB_OUTPUT: join(bin, 'out'),
@@ -304,17 +302,17 @@ describe('the scheduled iPhone nightly', () => {
     }
   };
 
-  it('builds once a night, even when main moved between the two tries', () => {
-    expect(gate({ head_sha: 'b'.repeat(40), created_at: hoursAgo(5) })).toBe('changed=false');
-  });
-
-  it('builds the next night, and on the second try when the first one failed', () => {
-    expect(gate({ head_sha: 'b'.repeat(40), created_at: hoursAgo(18) })).toBe('changed=true');
-    expect(gate(null)).toBe('changed=true');
+  it('builds a commit TestFlight does not have', () => {
+    expect(gate([])).toBe('changed=true');
+    expect(gate(['TestFlight, no upload'])).toBe('changed=true');
   });
 
   it('skips a night without changes, and never a build asked for by hand', () => {
-    expect(gate({ head_sha: HEAD, created_at: hoursAgo(24) })).toBe('changed=false');
-    expect(gate({ head_sha: HEAD, created_at: hoursAgo(1) }, 'workflow_dispatch')).toBe('changed=true');
+    expect(gate(['Nightly (TestFlight)'])).toBe('changed=false');
+    expect(gate(['Nightly (TestFlight)'], 'workflow_dispatch')).toBe('changed=true');
+  });
+
+  it('names the runs that upload nothing, so the gate can tell them apart', () => {
+    expect(workflow).toMatch(/^run-name: .*'TestFlight, no upload' \|\| 'Nightly \(TestFlight\)'/m);
   });
 });

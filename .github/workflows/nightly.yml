@@ -15,6 +15,11 @@ on:
         required: false
         type: boolean
         default: false
+      attempt:
+        description: 'Set by the retry job: which try of this night it is'
+        required: false
+        type: string
+        default: '1'
 
 concurrency:
   group: nightly
@@ -80,6 +85,24 @@ jobs:
       version: ${{ needs.check.outputs.version }}
       bundle_version: ${{ needs.check.outputs.bundle_version }}
       release_tag: nightly
+
+  # GitHub drops a job when it has no Apple silicon machine free for 15 minutes. Then the run starts itself again.
+  retry:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result != 'success' && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Start again if no Mac was free
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ATTEMPT: ${{ inputs.attempt }}
+        run: bash scripts/nightly-retry.sh nightly.yml "force=${{ inputs.force || false }}"
 
   publish:
     needs: [check, build]
