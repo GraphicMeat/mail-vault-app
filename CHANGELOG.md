@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fixed: on the phone, Undo now gives haptic feedback at once, whether you shake the phone or tap the button.
 - New: the email you get when you log in to Premium has a button that logs you in, so there is nothing to type. Open it on another device, such as your computer, and it can log in the phone that is waiting. The code still works.
 - Fixed: logging in to Premium with an address that has no subscription bought on the website said an email was sent, and none came. You now get an email that says so.
 - New: every feature under "What Premium includes" links to a page on the website that explains it.

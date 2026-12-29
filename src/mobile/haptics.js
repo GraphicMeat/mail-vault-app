@@ -6,8 +6,8 @@
 // What ticks, and with what (the tasks that own each place call it):
 //   selection  a crossing or a pick: swipe passing its commit point, wheel wedge changing, select
 //              toggle, switches and pickers, and every other tap on a control (watchTapHaptics)
-//   impact     light: pull past its trigger, Undo. medium: a swipe or long press committing. heavy: spare
-//   notify     success: a send or bulk action done. error: a send or sign-in retry refused. warning: spare
+//   impact     light: pull past its trigger. medium: a swipe or long press committing. heavy: spare
+//   notify     success: Undo, a send or bulk action done. error: a send or sign-in retry refused. warning: spare
 
 const IMPACTS = ['light', 'medium', 'heavy'];
 const NOTIFICATIONS = ['success', 'warning', 'error'];
@@ -56,7 +56,7 @@ const CONTROL = 'button, a[href], [role="button"], [role="switch"], [role="tab"]
 /**
  * One selection tick for every tap on a control anywhere on the page. Capture phase, passive; a
  * disabled control (or one in a disabled fieldset, or `aria-disabled="true"`) is silent. The tick
- * waits for the tap's own handlers, so a control that gives its own feedback (Undo's impact, a
+ * waits for the tap's own handlers, so a control that gives its own feedback (Undo's and a
  * send's notify, a picker's selection) is not ticked twice. Returns the function that stops it.
  */
 export function watchTapHaptics() {
