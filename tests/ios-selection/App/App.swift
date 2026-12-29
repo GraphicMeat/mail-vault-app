@@ -26,10 +26,16 @@ final class Page: UIViewController {
     view.addSubview(web); view.addSubview(label)
     label.accessibilityIdentifier = "state"
     label.font = .systemFont(ofSize: 6)
-    web.scrollView.contentInsetAdjustmentBehavior = .never
-    web.scrollView.isScrollEnabled = false
+    let fill = ProcessInfo.processInfo.environment["FILL"]
+    // The app's own web view is as wry makes it.
+    if fill == nil { web.scrollView.contentInsetAdjustmentBehavior = .never }
+    web.scrollView.isScrollEnabled = fill != nil
     if ProcessInfo.processInfo.environment["NO_WATCH"] == nil { FingerWatch.watch(web) }
-    if ProcessInfo.processInfo.environment["SHAKE"] != nil {
+    if let fill {
+      loadPage("fill", js: bundled("viewport"))
+      // The shell's plugin comes once the page is loading.
+      if fill == "app" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { FieldPan.watch(self.web) } }
+    } else if ProcessInfo.processInfo.environment["SHAKE"] != nil {
       Shake.watch(web)
       loadPage("shake", js: "")
     } else if let focus = ProcessInfo.processInfo.environment["FOCUS"] {
@@ -52,7 +58,7 @@ final class Page: UIViewController {
       .replacingOccurrences(of: "/*MODE*/", with: mode), baseURL: nil)
   }
   override func viewDidLayoutSubviews() {
-    let top: CGFloat = 70
+    let top: CGFloat = ProcessInfo.processInfo.environment["FILL"] == nil ? 70 : 0
     label.frame = CGRect(x: 0, y: 50, width: view.bounds.width, height: 20)
     web.frame = CGRect(x: 0, y: top, width: view.bounds.width, height: view.bounds.height - top)
   }

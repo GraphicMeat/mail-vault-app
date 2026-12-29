@@ -15,7 +15,7 @@ out=$(mktemp -d)
 set +e
 xcodebuild test -project Selection.xcodeproj -scheme Selection -destination "id=$udid" -derivedDataPath "$out" CODE_SIGNING_ALLOWED=NO > "$out/log" 2>&1
 code=$?
-grep -E "SEL |SHAKE |FOCUS |error:|Test Case|\*\* " "$out/log" | cut -c1-20000
+grep -E "SEL |SHAKE |FOCUS |FILL |error:|Test Case|\*\* " "$out/log" | cut -c1-20000
 xcrun simctl shutdown "$udid" 2>/dev/null
 rm -rf "$out"
 exit $code
