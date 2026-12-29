@@ -348,7 +348,9 @@ let sending=Promise.resolve();
 function hold(groups,kind,target,count){
   const ids=groups.flatMap(g=>[...g.uids,...g.drafts.map(draftUid)].map(uid=>rowId(g.accountId,g.folder,uid)));
   ids.forEach(id=>hidden.add(id));
-  const mine=waiting={groups,kind,target,ids,timer:setTimeout(()=>void sendWaiting(),UNDO_TOAST_MS)};
+  // A shake asks before it undoes (shake.js): not sent from under the question.
+  const due=()=>{if(current().undoAsking)mine.timer=setTimeout(due,500);else void sendWaiting()};
+  const mine=waiting={groups,kind,target,ids,timer:setTimeout(due,UNDO_TOAST_MS)};
   current().setUndo({labelKey:kind==='move'?'undo.moved':'undo.deleted',
     labelParams:{count,...(kind==='move'&&{folder:mailboxLabel(target.split(/[./]/).pop())})},
     run:async()=>{

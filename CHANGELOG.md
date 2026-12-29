@@ -4,6 +4,8 @@
 
 - New: S/MIME, on the computer and the phone. Import your certificate (.p12 or .pfx) under Settings > Privacy & security > Encryption, and MailVault opens mail encrypted to you, says who signed a mail and warns when it was changed afterwards. The Sign and Encrypt buttons in a new message protect what you send; an answer to an encrypted mail starts encrypted. To encrypt you need the other person's certificate: MailVault keeps it when you open a mail they signed, or you add it from a file. The subject line stays readable, encrypted mail cannot have Bcc recipients, your own certificate must be an RSA one, and MailVault does not ask the issuer whether a certificate was withdrawn.
 - Fixed: an encrypted mail that MailVault cannot open now says so in the chat view and the Time capsule too, and mail opened with OpenPGP is marked there.
+- Changed: shaking the phone now asks before it undoes, and says what it would take back.
+- Fixed: on the phone, a shake and Undo now give haptic feedback you can feel.
 - New: the email you get when you log in to Premium has a button that logs you in, so there is nothing to type. Open it on another device, such as your computer, and it can log in the phone that is waiting. The code still works.
 - Fixed: logging in to Premium with an address that has no subscription bought on the website said an email was sent, and none came. You now get an email that says so.
 - New: every feature under "What Premium includes" links to a page on the website that explains it.

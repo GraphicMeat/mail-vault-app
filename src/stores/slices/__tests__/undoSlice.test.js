@@ -10,6 +10,7 @@ const search = { searchActive: false, restartSearch: vi.fn() };
 vi.mock('../../searchStore', () => ({ useSearchStore: { getState: () => search } }));
 
 import { createUndoSlice } from '../undoSlice';
+import { haptic } from '../../../mobile/haptics';
 import { t, tErr } from '../../../i18n/index.js';
 
 const store = create((set, get) => ({ error: null, ...createUndoSlice(set, get) }));
@@ -29,6 +30,17 @@ describe('undoSlice', () => {
     expect(undo).toMatchObject({ labelKey: 'undo.moved', labelParams: { count: 2 }, canUndo: true, run });
     expect(typeof undo.id).toBe('number');
     expect(typeof undo.at).toBe('number');
+  });
+
+  // Before the work, not after: the feedback answers the tap or the shake.
+  it('gives the phone feedback as the undo starts, and none with nothing to undo', async () => {
+    const notify = vi.spyOn(haptic, 'notify').mockImplementation(() => {});
+    await store.getState().runUndo();
+    expect(notify).not.toHaveBeenCalled();
+    store.getState().setUndo({ labelKey: 'undo.moved', run: () => new Promise(() => {}) });
+    void store.getState().runUndo();
+    expect(notify).toHaveBeenCalledExactlyOnceWith('success');
+    notify.mockRestore();
   });
 
   it('keeps an explicit canUndo:false', () => {

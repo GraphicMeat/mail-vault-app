@@ -3,6 +3,7 @@
 // Not a history: Thunderbird keeps a stack, MailVault keeps the last thing the
 // user did to mail, until the next thing. The toast is the affordance for 8 s;
 // Cmd+Z reaches the slot for as long as it holds.
+import { haptic } from '../../mobile/haptics';
 import { t as tr, tErr } from '../../i18n/index.js';
 
 let _seq = 0;
@@ -13,6 +14,8 @@ export const UNDO_TOAST_MS = 8000;
 export const createUndoSlice = (set, get) => ({
   /** @type {null | { id: number, labelKey: string, labelParams?: object, canUndo: boolean, run?: () => Promise<void>, at: number }} */
   undo: null,
+  /** The phone asks whether to undo, after a shake: what the slot takes back must wait. */
+  undoAsking: false,
 
   setUndo: (entry) => set({
     undo: entry ? { canUndo: true, ...entry, id: ++_seq, at: Date.now() } : null,
@@ -24,6 +27,7 @@ export const createUndoSlice = (set, get) => ({
     const u = get().undo;
     if (!u?.canUndo || typeof u.run !== 'function') return false;
     set({ undo: null });   // one shot — a second Cmd+Z must not redo the redo
+    haptic.notify('success');   // the button and the shake, on the phone
     try {
       await u.run();
       // The delete evicted the row from the open result list (pruneSearchResults)

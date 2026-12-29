@@ -6,6 +6,8 @@ import { render, screen, fireEvent, act, cleanup } from '@testing-library/react'
 import { create } from 'zustand';
 import { setLocale, useT } from '../../i18n/index.js';
 
+import { haptic } from '../../mobile/haptics';
+
 vi.mock('lucide-react', () => {
   const icon = name => props => React.createElement('span', { 'data-icon': name, ...props });
   return new Proxy({}, { get: (_target, name) => (typeof name === 'symbol' || name === 'then' ? undefined : icon(String(name))), has: () => true });
@@ -50,6 +52,15 @@ describe('UndoSendToast', () => {
     expect(onUndo).toHaveBeenCalledWith({ initialData: { subject: 'Back' } });
     await act(async () => { fireEvent.click(screen.getByTestId('undo-send-btn')); });
     expect(onUndo).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the phone feedback as Undo is pressed', () => {
+    const notify = vi.spyOn(haptic, 'notify').mockImplementation(() => {});
+    useComposeStoreMock.setState({ pendingSend: pending(15) });
+    render(<UndoSendToast />);
+    fireEvent.click(screen.getByTestId('undo-send-btn'));
+    expect(notify).toHaveBeenCalledExactlyOnceWith('success');
+    notify.mockRestore();
   });
 
   it('uses translated singular and plural seconds instead of a missing key', () => {
