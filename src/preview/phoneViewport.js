@@ -144,7 +144,10 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     if (typing && !types(root.ownerDocument.activeElement)) setTyping(null);
     const full = root.clientHeight;
     // Unfolded with the screen keyboard up, WebKit reports no height at all from then on.
-    const height = idle && full ? full : viewport.height;
+    // Nor does a height missing that is too low for a keyboard count while no field types: the bar's,
+    // left over, was an empty strip at the foot of the screen.
+    const stale = idle || (full - viewport.height <= 100 && !types(root.ownerDocument.activeElement));
+    const height = stale && full ? full : viewport.height;
     if (viewport.scale !== 1 || height <= 0) return;
     const keyboard = full - height > 100;
     const field = root.ownerDocument.activeElement;

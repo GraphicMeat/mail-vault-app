@@ -639,3 +639,21 @@ it('keeps the page still under a finger while the keyboard is up, and leaves wha
   page.stop();
   expect(swipe(bar, 0, 40)).toBe(false);
 });
+
+// 62pt of a hardware keyboard's bar and 34pt of the home indicator: too low for a keyboard, and with the
+// focus left in a mail's frame it stayed off the page, an empty strip under the mail list.
+it('fills the screen when only a bar\'s height is missing and no text field has the focus', () => {
+  const page = typingPage(874);
+  const mail = page.root.appendChild(document.createElement('iframe'));
+  mail.focus();
+  expect(document.activeElement).toBe(mail);
+  page.set({ height: 778 });
+  expect(page.frame()).toEqual(['874px', '0px']);
+  // A screen keyboard in the mail's frame still counts, and so does the bar in a field.
+  page.set({ height: 478 });
+  expect(page.frame()).toEqual(['478px', '0px']);
+  page.field('host').focus();
+  page.set({ height: 778 });
+  expect(page.frame()).toEqual(['778px', '0px']);
+  page.stop();
+});
