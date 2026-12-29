@@ -242,6 +242,8 @@ html[data-shell=mobile] [data-toast-dock] {
   right: calc(var(--phone-right) + 12px);
   & > div { max-width: 100%; overflow-wrap: anywhere; }
 }
+/* The vault line at the foot of the list stands clear of the home indicator. */
+html[data-shell=mobile] [data-mail-list] .mail-list { padding-bottom: var(--phone-bottom); }
 /* The list ends above the selection bar, its vault line too. */
 html[data-shell=mobile]:has([data-fold-slot=select-bar]) [data-mail-list] .mail-list {
   padding-bottom: calc(var(--phone-bottom) + 12px + var(--toast-dock-height, 0px));

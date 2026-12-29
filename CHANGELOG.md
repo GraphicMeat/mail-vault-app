@@ -4,6 +4,7 @@
 
 - Changed: on the phone, Settings > Unsubscribe shows each sender's Unsubscribe button beside the name instead of on a row of its own, with less empty space, so more senders fit on the screen.
 - Fixed: a sender you unsubscribed from stayed in the list under Settings > Unsubscribe, on the computer and the phone. It now leaves the list, and comes back only if it mails you again.
+- Fixed: on iPhone, an empty strip could stay at the bottom of the screen, under the mail list. The line "In your vault" now also stands clear of the home indicator.
 - Security: a link inside a drawing (SVG) or on part of a picture (image map) in an email skipped the link check. It is now checked, marked and asked about like any other link, and so is a link opened with the middle mouse button.
 - Security: the text a sender gives a link to show on hover can no longer name another address. You see where the link really goes.
 - Security: an email can no longer send its own reading area or window to another page, or show a page inside itself. Links in an email opened in its own window now open in your browser, and the file behind that window, which can hold a decrypted email, is deleted when you close it.
@@ -28,6 +29,8 @@
 - Fixed: logging in to Premium with an address that has no subscription bought on the website said an email was sent, and none came. You now get an email that says so.
 - New: every feature under "What Premium includes" links to a page on the website that explains it.
 - Fixed: the icons under "What Premium includes" now line up with the names beside them.
+- Fixed: on iPhone, a message you write no longer jumps back to the cursor while you scroll it with the keyboard open. It stays where you left it until you type.
+- Fixed: on the phone, the icons of the formatting bar, and of other icon buttons, now stand in the middle of their button.
 - Fixed: on iPhone, tapping a text field low on the screen no longer makes the whole screen jump while the keyboard opens. The same goes for fields in a sheet or panel: search filters, tags and history, Move to folder, and the account pickers.
 - New: copy your templates, signatures, saved views, contacts and other settings to another device with a QR code, without moving any account. It works from computer to phone, phone to computer, phone to phone and computer to computer: Settings > Devices > Copy settings to another device, Show QR code on one and Scan QR code on the other. Before anything is copied you see what each part adds or replaces, and can leave parts out. The code is locked with a password you choose and holds no mail passwords. A computer scans with its camera; on Linux it can only show a code.
 - Changed: Settings has a Devices page of its own, on the phone and the computer: set up the mobile app, copy settings to another device, and move to another computer. It was a tab inside Accounts, shown in Advanced only.

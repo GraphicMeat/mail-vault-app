@@ -140,3 +140,8 @@ it.each(['ExportModal', 'ImportModal', 'PhoneQrModal'])('keeps the X of %s off t
   expect(fold).toMatch(/:is\(\.settings-phone, \.account-setup-window, \.account-transfer-window\) \[data-fold-slot\^=rail\]/);
   expect(fold).toMatch(/\[data-fold-slot\^=rail-bottom\] \{[^}]*top: auto;/);
 });
+
+// The line lay under the home indicator of an iPhone: nothing kept the foot of the list clear of it.
+it('keeps the vault line under the mail list clear of the home indicator', () => {
+  expect(phone).toMatch(/html\[data-shell=mobile\] \[data-mail-list\] \.mail-list \{\s*padding-bottom: var\(--phone-bottom\);/);
+});

@@ -13,6 +13,9 @@
   /* Icons side by side would share their rings: they stand 44pt apart. Not in a row of the list or
      inside a label, where the ring has to do. */
   html button:has(> svg:only-child):not(.mail-list button, .local-mail-label button, .view-query-key button) { min-width: 44px; }
+  /* The icon stands in the middle of that width. No weight: a button with a layout of its own keeps it,
+     as one with a word beside its icon does. */
+  :where(button:has(> svg:only-child:not(.inline)):not(.mail-list button)) { display: inline-grid; justify-items: center; align-content: center; }
   /* A list row ends in three of them, two lines 25pt apart: the storage icon goes to the edge, below
      the chevron, and Actions stands 44pt before both. That icon only names a state, on hover: a tap
      on it is a tap on the row. Whatever comes before Actions keeps the same distance. */

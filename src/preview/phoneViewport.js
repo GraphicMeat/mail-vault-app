@@ -47,6 +47,8 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
   // The last text field let go, and the keyboard had its time to leave.
   let idle = false;
   let width = root.clientWidth;
+  // A finger scrolled since the last key, focus or keyboard: the caret stays where that left it.
+  let scrolled = false;
   // A fold (the screen switches) can leave WebKit reporting the previous keyboard's
   // geometry indefinitely. End editing: the field keeps its text.
   // iOS leaves the bar of a hardware keyboard on screen when the field lets go in the middle of a
@@ -68,6 +70,7 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     }, GONE_MS);
   };
   const resize = () => {
+    scrolled = false;
     const next = root.clientWidth;
     if (next !== width && root.hasAttribute('data-fold')) {
       width = next;
@@ -113,6 +116,7 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
       }
     });
   };
+  const typed = () => { scrolled = false; revealFocus(); };
   // Asked at every change, as a field that leaves the page with its letter says no goodbye.
   const awaitGone = () => {
     if (idle || gone || writes(root.ownerDocument.activeElement)) return;
@@ -144,7 +148,10 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     if (typing && !types(root.ownerDocument.activeElement)) setTyping(null);
     const full = root.clientHeight;
     // Unfolded with the screen keyboard up, WebKit reports no height at all from then on.
-    const height = idle && full ? full : viewport.height;
+    // Nor does a height missing that is too low for a keyboard count while no field types: the bar's,
+    // left over, was an empty strip at the foot of the screen.
+    const stale = idle || (full - viewport.height <= 100 && !types(root.ownerDocument.activeElement));
+    const height = stale && full ? full : viewport.height;
     if (viewport.scale !== 1 || height <= 0) return;
     const keyboard = full - height > 100;
     const field = root.ownerDocument.activeElement;
@@ -155,6 +162,7 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     }
     const session = root.hasAttribute('data-hardware-keys') || (!!tapped && (field.contains(tapped) || [...(field.labels ?? [])].some((l) => l.contains(tapped))));
     const bar = !keyboard && typing && session ? keyBar : 0;
+    if (root.hasAttribute('data-phone-keyboard') !== (keyboard || bar > 0)) scrolled = false;
     root.toggleAttribute('data-phone-keyboard', keyboard || bar > 0);
     root.toggleAttribute('data-key-bar', bar > 0);
     // WebKit reports the bar at times: it is counted once.
@@ -162,7 +170,8 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     // It pans no further than what the keyboard hides.
     const pan = full ? Math.min(viewport.offsetTop, Math.max(0, full - height)) : viewport.offsetTop;
     root.style.setProperty('--phone-top', Math.max(0, pan) + 'px');
-    if (keyboard || bar) revealFocus();
+    // WebKit's pan under a finger, and the shell taking it back (FieldPan.swift), are changes too.
+    if ((keyboard || bar) && !scrolled) revealFocus();
     clearTimeout(rest);
     if (viewport.offsetTop > 0) rest = setTimeout(takeBack, PAN_MS);
   };
@@ -191,6 +200,8 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     finger = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY, off: false } : null;
   };
   const dragged = (event) => {
+    const [first] = event.touches;
+    if (finger && Math.abs(first.clientY - finger.y) >= AXIS_SLOP / 2) scrolled = true;
     if (!finger || event.touches.length !== 1 || !event.cancelable || event.defaultPrevented) return;
     if (!root.hasAttribute('data-phone-keyboard') || viewport.scale !== 1 || viewport.offsetTop > 0) return;
     const { target, touches: [touch] } = event;
@@ -244,7 +255,7 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
   window.addEventListener('pageshow', update);
   window.addEventListener('resize', resize);
   window.addEventListener('mv-key-bar', hardware);
-  root.addEventListener('focusin', revealFocus);
+  root.addEventListener('focusin', typed);
   root.addEventListener('focusin', focusMoved);
   root.addEventListener('focusout', focusMoved);
   root.addEventListener('pointerdown', touched, true);
@@ -253,7 +264,7 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
   root.addEventListener('touchmove', dragged, { passive: false });
   // Each typed line too: WebKit scrolls the caret into the layout viewport, which the
   // keyboard does not shrink, so a new line can go on under the keyboard.
-  root.addEventListener('input', revealFocus);
+  root.addEventListener('input', typed);
   viewport.addEventListener('resize', update);
   viewport.addEventListener('scroll', update);
   return () => {
@@ -267,14 +278,14 @@ export function watchPhoneViewport(viewport, root, { keyBar = /Android/.test(nav
     clearTimeout(rest);
     clearTimeout(strand);
     left?.disconnect();
-    root.removeEventListener('focusin', revealFocus);
+    root.removeEventListener('focusin', typed);
     root.removeEventListener('focusin', focusMoved);
     root.removeEventListener('focusout', focusMoved);
     root.removeEventListener('pointerdown', touched, true);
     root.removeEventListener('keydown', pressed, true);
     root.removeEventListener('touchstart', landed);
     root.removeEventListener('touchmove', dragged);
-    root.removeEventListener('input', revealFocus);
+    root.removeEventListener('input', typed);
     root.removeAttribute('data-phone-keyboard');
     root.removeAttribute('data-key-bar');
     viewport.removeEventListener('resize', update);

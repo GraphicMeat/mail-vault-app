@@ -639,3 +639,55 @@ it('keeps the page still under a finger while the keyboard is up, and leaves wha
   page.stop();
   expect(swipe(bar, 0, 40)).toBe(false);
 });
+
+// A finger on the text at the end of the letter makes WebKit pan the page, and the shell puts it back:
+// each of the two is a viewport event, and the letter jumped back to the caret under the finger.
+it('leaves a letter where a finger scrolled it, until the next key', () => {
+  const page = typingPage();
+  page.root.querySelector('.compose-window').innerHTML = '<div class="compose-scroll"><div contenteditable="true" tabindex="0">x</div></div>';
+  const letter = page.root.querySelector('.compose-scroll');
+  const text = letter.firstChild;
+  letter.getBoundingClientRect = () => ({ top: 60, bottom: 280, height: 220 });
+  text.getBoundingClientRect = () => ({ top: 300, bottom: 340, height: 40 });
+  vi.stubGlobal('requestAnimationFrame', (fn) => { fn(); return 1; });
+  const finger = (type, y, x = 100) => text.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches: [{ clientX: x, clientY: y }] }));
+  const scrolled = (move) => { letter.scrollTop = 0; move(); return letter.scrollTop > 0; };
+  try {
+    text.focus();
+    expect(scrolled(() => page.set({ height: 330 }))).toBe(true);
+    // A tap puts the caret down; it scrolls nothing.
+    finger('touchstart', 200);
+    expect(scrolled(() => page.viewport.dispatchEvent(new Event('scroll')))).toBe(true);
+    finger('touchmove', 240);
+    expect(scrolled(() => page.viewport.dispatchEvent(new Event('scroll')))).toBe(false);
+    // It goes on by itself after the finger left.
+    expect(scrolled(() => page.viewport.dispatchEvent(new Event('scroll')))).toBe(false);
+    expect(scrolled(() => text.dispatchEvent(new Event('input', { bubbles: true })))).toBe(true);
+    // The next keyboard shows the caret again.
+    finger('touchstart', 200);
+    finger('touchmove', 240);
+    page.set({ height: 669 });
+    expect(scrolled(() => page.set({ height: 330 }))).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+    page.stop();
+  }
+});
+
+// 62pt of a hardware keyboard's bar and 34pt of the home indicator: too low for a keyboard, and with the
+// focus left in a mail's frame it stayed off the page, an empty strip under the mail list.
+it('fills the screen when only a bar\'s height is missing and no text field has the focus', () => {
+  const page = typingPage(874);
+  const mail = page.root.appendChild(document.createElement('iframe'));
+  mail.focus();
+  expect(document.activeElement).toBe(mail);
+  page.set({ height: 778 });
+  expect(page.frame()).toEqual(['874px', '0px']);
+  // A screen keyboard in the mail's frame still counts, and so does the bar in a field.
+  page.set({ height: 478 });
+  expect(page.frame()).toEqual(['478px', '0px']);
+  page.field('host').focus();
+  page.set({ height: 778 });
+  expect(page.frame()).toEqual(['778px', '0px']);
+  page.stop();
+});
