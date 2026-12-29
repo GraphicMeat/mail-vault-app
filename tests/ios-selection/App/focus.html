@@ -12,16 +12,19 @@
 <script>
 // In no frame that ends at the keyboard, as far as the watch can tell: WebKit's pan stays.
 if ('/*MODE*/' === 'outside') root.id = 'outside';
+// As in the app: watching from the start, before a sheet opens.
+V.watchPhoneViewport(visualViewport, document.documentElement);
 // A bottom sheet (ui/mail/Sheet.jsx), in the top layer over the app.
 if ('/*MODE*/' === 'sheet') {
   const sheet = document.body.appendChild(document.createElement('dialog'));
   sheet.className = 'desk-sheet';
   sheet.append(list);
+  sheet.tabIndex = -1;
   sheet.showModal();
+  sheet.focus(); // Sheet.jsx takes the focus showModal gives the first field
 }
 const frame = document.querySelector('.desk-sheet, #root, #outside');
 let far = 0;
-V.watchPhoneViewport(visualViewport, document.documentElement);
 (function look() {
   const top = Math.round(frame.getBoundingClientRect().top - visualViewport.offsetTop);
   far = Math.max(far, Math.round(visualViewport.offsetTop), Math.abs(top));
