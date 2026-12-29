@@ -169,6 +169,15 @@ describe('where the rows are pinned', () => {
     expect(lifecycleInView({ activeMailbox: 'INBOX', activeAccountId: null, topAccountId: null }, rows)).toEqual([]);
   });
 
+  // The phone's All Inboxes keeps the folder in activeMailbox and names the span in unifiedInbox.
+  it('in the phone\'s All inboxes whatever account was open last, and in the top account\'s group only', () => {
+    const phone = { activeMailbox: 'INBOX', unifiedInbox: true, unifiedFolder: 'INBOX', activeAccountId: 'b', topAccountId: 'a', topGroup: 'Work' };
+    expect(lifecycleInView({ ...phone, unifiedGroup: null }, rows)).toEqual(rows);
+    expect(lifecycleInView({ ...phone, unifiedGroup: 'Work' }, rows)).toEqual(rows);
+    expect(lifecycleInView({ ...phone, unifiedGroup: 'Home', activeAccountId: 'a' }, rows)).toEqual([]);
+    expect(lifecycleInView({ ...phone, activeMailbox: 'Sent', unifiedFolder: 'Sent' }, rows)).toEqual([]);
+  });
+
   it('nowhere else: another folder, another unified folder, a branch listing', () => {
     expect(lifecycleInView({ activeMailbox: 'Sent' }, rows)).toEqual([]);
     expect(lifecycleInView({ activeMailbox: 'UNIFIED', unifiedFolder: 'Sent' }, rows)).toEqual([]);

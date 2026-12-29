@@ -42,6 +42,7 @@ export function dismissLifecycleRow(row) {
 export function useLifecycleView() {
   const activeMailbox = useMailStore((s) => s.activeMailbox);
   const unifiedFolder = useMailStore((s) => s.unifiedFolder);
+  const unifiedInbox = useMailStore((s) => s.unifiedInbox);
   const unifiedGroup = useMailStore((s) => s.unifiedGroup);
   const mailboxScope = useMailStore((s) => s.mailboxScope);
   const activeAccountId = useMailStore((s) => s.activeAccountId);
@@ -51,8 +52,8 @@ export function useLifecycleView() {
   const accountGroups = useSettingsStore((s) => s.accountGroups);
   const top = React.useMemo(() => topAccountId(accounts), [accounts, accountOrder, hiddenAccounts]);
   const topGroup = (top && accountGroups?.[top]) || null;
-  return React.useMemo(() => ({ activeMailbox, unifiedFolder, unifiedGroup, mailboxScope, activeAccountId, topAccountId: top, topGroup }),
-    [activeMailbox, unifiedFolder, unifiedGroup, mailboxScope, activeAccountId, top, topGroup]);
+  return React.useMemo(() => ({ activeMailbox, unifiedFolder, unifiedInbox, unifiedGroup, mailboxScope, activeAccountId, topAccountId: top, topGroup }),
+    [activeMailbox, unifiedFolder, unifiedInbox, unifiedGroup, mailboxScope, activeAccountId, top, topGroup]);
 }
 
 /**
@@ -214,7 +215,7 @@ export function useListTipBands({
   const allListTips = useListTips();
   // All inboxes opens 50 rows at a time: until the last, its list is cut short. So it is while an
   // account's first mail is still on its way.
-  const cutShort = useMailStore(s => s.activeMailbox === 'UNIFIED' && (!!s.loadingProgress || !!s.firstCheckPending));
+  const cutShort = useMailStore(s => (s.unifiedInbox || s.activeMailbox === 'UNIFIED') && (!!s.loadingProgress || !!s.firstCheckPending));
   const openLifecycleId = useLifecycleStore(s => s.openId);
   const lifecycleRows = useLifecycleStore(s => s.rows);
   const threadSlot = threadMode === 'expandable' && !searchActive;

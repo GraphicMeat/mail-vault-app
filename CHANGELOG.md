@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: with several accounts on the phone, All Inboxes showed the MailVault lessons, notes about Premium and follow-up reminders only for the account you opened last, so the lessons could be missing. They now show there always, as on the computer.
+- Fixed: setting up the phone, or copying settings, from a computer that had MailVault before the lessons existed turned the lessons off on the new device. They now start, also on a phone where they are already off for that reason.
 - Changed: shaking the phone now asks before it undoes, and says what it would take back.
 - Fixed: on the phone, a shake and Undo now give haptic feedback you can feel.
 - New: the email you get when you log in to Premium has a button that logs you in, so there is nothing to type. Open it on another device, such as your computer, and it can log in the phone that is waiting. The code still works.

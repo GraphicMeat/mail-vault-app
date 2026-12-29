@@ -651,7 +651,12 @@ export async function connectPhone(){
   await reloadAccounts();
   // Accounts from before the lessons came to the phone: dated a day back, so the first is due now.
   // Adding an account starts them itself (App's accountAdded), and a start already set stays.
-  if(current().accounts.length)settings.getState().noteAccountAdded(Date.now()-24*60*60*1000);
+  if(current().accounts.length){
+    // Off with no day to count from is a code's doing, from a computer that never had the lessons:
+    // nobody turned them off here.
+    if(settings.getState().tipsStartedAt==null)settings.getState().setTipMessages(true);
+    settings.getState().noteAccountAdded(Date.now()-24*60*60*1000);
+  }
   const views=useViewStore.getState();
   void views.loadViews().then(()=>views.refreshCounts()).catch(fail);
   settings.subscribe((next,prev)=>{
