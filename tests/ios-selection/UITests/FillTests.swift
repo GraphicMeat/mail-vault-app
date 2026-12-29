@@ -1,7 +1,7 @@
 import XCTest
 
-/// The app's page fills the screen: with the web view as wry makes it, WebKit takes the safe areas
-/// off its height and a strip stays empty under the mail list.
+/// The app's page fills the screen, in a web view as wry makes it: at launch, once a field was typed
+/// in, and back from the background. On an iPhone with safe areas above and below.
 final class FillTests: XCTestCase {
   let app = XCUIApplication()
 
@@ -32,8 +32,11 @@ final class FillTests: XCTestCase {
     sleep(3)
     check("back")
   }
-  func testFills() {
+  func testFills() throws {
     app.launchEnvironment["FILL"] = "app"
+    app.launch()
+    sleep(4)
+    try XCTSkipIf(state("safe areas")["st"] as? Int == 0, "a foldable: no safe area at the top")
     steps(fills)
   }
   /// What the web view does by itself, for the log.

@@ -6,7 +6,7 @@
   #field { position: absolute; top: 200px; left: 20px; width: 200px; height: 40px; font-size: 16px }
   .probe { position: fixed; top: 0; width: 0; visibility: hidden }
 </style>
-<div id="root"><input id="field"></div>
+<div id="root"><input id="field"><button id="done" style="position:absolute;top:300px;left:20px;width:200px;height:60px" onclick="field.blur()">done</button></div>
 <i class="probe" id="dvh" style="height:100dvh"></i><i class="probe" id="vh" style="height:100vh"></i><i class="probe" id="lvh" style="height:100lvh"></i>
 <i class="probe" id="st" style="height:env(safe-area-inset-top)"></i><i class="probe" id="sb" style="height:env(safe-area-inset-bottom)"></i>
 <script>/*BUNDLE*/</script>
