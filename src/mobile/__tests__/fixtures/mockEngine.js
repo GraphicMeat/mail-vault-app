@@ -162,7 +162,7 @@ export function installMockEngine(SHOT = { theme: 'light', palette: 'indigo' }) 
       case 'mobile.netActivity.list': return { events: NET, countries: [{ country: 'US', connections: 1, bytesUp: 100, bytesDown: 2048, hosts: ['imap.example.test'] }, { country: 'DE', connections: 1, bytesUp: 10, bytesDown: 20, hosts: ['mailvaultapp.com'] }, { country: 'LT', connections: 1, bytesUp: 5000, bytesDown: 9000000, hosts: ['imap.subdomain.example-company.test'] }], summary: { hosts: 3, sent: 5110, received: 9002068, accounts: ['ada@example.test', ACCOUNTS[2].email] }, retention: 'week' };
       case 'mobile.netActivity.setRetention': return { retention: p.retention };
       case 'mobile.tracking.stats': return { messages: 214, pixels: 388, top: [['Mailchimp', 120], ['HubSpot', 64], ['SendGrid', 31]], patterns: 1234 };
-      case 'mobile.smime.list': return { identities: [{ fingerprint: 'C1', name: 'Bob Example', emails: ['bob@x.test'], issuer: 'Test CA', notBefore: 1700000000, notAfter: 4102444800, canSign: true, canEncrypt: true }], contacts: [] };
+      case 'mobile.smime.list': return { identities: [{ fingerprint: 'C1', name: 'Bob Example', emails: ['bob@x.test'], issuer: 'Test CA', notBefore: 1700000000, notAfter: 4102444800, canSign: true, canEncrypt: true }], contacts: [], issuers: [] };
       case 'mobile.smime.check': return { canSign: false, canEncrypt: false, missing: [] };
       case 'mobile.pgp.listKeys': return { keys: [{ fingerprint: 'ABCD1234EF567890ABCD1234EF567890ABCD1234', userIds: ['Bob Example <bob@x.test>'], created: 1700000000 }] };
       case 'mobile.unsubscribe.list': return { senders: [

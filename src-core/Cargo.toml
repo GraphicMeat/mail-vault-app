@@ -66,6 +66,10 @@ x509-parser = "0.18"
 rustls-webpki = { version = "0.103", default-features = false, features = ["std", "ring"] }
 rustls-pki-types = "1"
 rsa = "0.10"
+# Elliptic curve certificates (src/smime/ec.rs); also copies `pgp` already builds.
+p256 = { version = "0.14", features = ["ecdh", "pkcs8"] }
+p384 = { version = "0.14", features = ["ecdh", "pkcs8"] }
+aes-kw = "0.3"
 aes = "0.9"
 cbc = { version = "0.2", features = ["alloc", "block-padding"] }
 des = "0.9"

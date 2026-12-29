@@ -326,7 +326,7 @@ export const settingSearchGroups = [
     ['pgp.keyLabel', 'openpgp pgp gpg gnupg encryption encrypted decrypt secret private key import armored'],
     ['pgp.passphraseLabel', 'openpgp pgp key passphrase password keychain'],
     ['pgp.removeKey', 'openpgp pgp remove delete key'],
-    ['smime.title', 'smime.password', 'smime.remove', 's/mime smime certificate p12 pfx sign signature signed encrypt x509'],
+    ['smime.title', 'smime.password', 'smime.remove', 's/mime smime certificate p12 pfx sign signature signed encrypt x509 trust issuer authority ca'],
     ['smime.password', 's/mime smime certificate file password p12 pfx'],
     ['smime.remove', 's/mime smime remove delete certificate'],
   ] },

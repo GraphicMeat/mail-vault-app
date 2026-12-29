@@ -1,19 +1,23 @@
 {
-  "title": "Add another person's S/MIME certificate in Settings",
+  "title": "Stop trusting an S/MIME issuer and add another person's certificate in Settings",
   "covers": {
-    "src/components/settings/SmimeSettings.jsx": "3-5d1dd309406239e64250",
-    "src/components/settings/views/SmimeView.jsx": "8-06529e33a3e4c0fcac48"
+    "src/components/settings/SmimeSettings.jsx": "3-fd858ef3e34e0a9a4d9c",
+    "src/components/settings/views/SmimeView.jsx": "9-1060869b91e4771a68c7"
   },
   "desktop": {
     "route": "settings=encryption",
     "steps": [
+      {
+        "selector": "[data-testid=smime-issuer-row] button",
+        "action": "click"
+      },
       {
         "selector": "button:has-text(\"Add sample contact\")",
         "action": "click"
       }
     ],
     "expect": {
-      "selector": "[data-testid=smime-contact-row]",
+      "selector": "[data-testid=smime-settings]:not(:has([data-testid=smime-issuer-row])) [data-testid=smime-contact-row]",
       "state": "visible"
     }
   },
@@ -21,12 +25,16 @@
     "route": "settings=encryption",
     "steps": [
       {
+        "selector": "[data-testid=smime-issuer-row] button",
+        "action": "click"
+      },
+      {
         "selector": "button:has-text(\"Add sample contact\")",
         "action": "click"
       }
     ],
     "expect": {
-      "selector": "[data-testid=smime-contact-row]",
+      "selector": "[data-testid=smime-settings]:not(:has([data-testid=smime-issuer-row])) [data-testid=smime-contact-row]",
       "state": "visible"
     }
   }

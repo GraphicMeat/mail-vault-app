@@ -20,7 +20,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use mailvault_core::clock::now_secs;
 use mailvault_core::imap::PartInfo;
-use mailvault_core::smime::{self as core_smime, contacts, StoredIdentity};
+use mailvault_core::smime::{self as core_smime, contacts, issuers, StoredIdentity};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -68,11 +68,13 @@ pub(crate) fn keys(shared: &Shared) -> Result<contacts::Keys, String> {
 
 fn listing(shared: &Shared) -> Result<Value, RpcError> {
     let k = keys(shared).map_err(internal)?;
-    Ok(contacts::listing(&k.ids, &k.contacts))
+    let issuers = issuers::load(dir(shared).map_err(internal)?).map_err(internal)?;
+    Ok(contacts::listing(&k.ids, &k.contacts, &issuers))
 }
 
-/// `mobile.smime.list {}` -> `{identities, contacts}`, each `[{fingerprint, name, emails, issuer,
-/// notBefore, notAfter, canSign, canEncrypt}]`. Never a key.
+/// `mobile.smime.list {}` -> `{identities, contacts, issuers}`, the first two `[{fingerprint, name,
+/// emails, issuer, notBefore, notAfter, canSign, canEncrypt}]`, the last `[{fingerprint, name,
+/// domain, notAfter}]`. Never a key.
 pub(crate) fn list(engine: &Engine, _params: Value) -> Result<Value, RpcError> {
     listing(engine.shared())
 }
@@ -145,6 +147,41 @@ pub(crate) fn remove_contact(engine: &Engine, params: Value) -> Result<Value, Rp
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TrustParams {
+    /// DER, base64, as a signature's `trust` gives it.
+    issuer: String,
+    signer: String,
+    domain: String,
+}
+
+/// `mobile.smime.trustIssuer {issuer, signer, domain}` -> [`list`]'s reply. Bodies kept with the old verdict
+/// are dropped, so the next open checks them again.
+pub(crate) fn trust_issuer(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: TrustParams = parse(params)?;
+    let shared = engine.shared();
+    issuers::trust(dir(shared).map_err(internal)?, p.issuer, &p.signer, &p.domain).map_err(RpcError::Invalid)?;
+    crate::pgp::forget_bodies(shared, "instr(parts_json, '\"reason\":\"issuer\"') > 0").map_err(internal)?;
+    listing(shared)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DistrustParams {
+    fingerprint: String,
+    domain: String,
+}
+
+/// `mobile.smime.distrustIssuer {fingerprint, domain}` -> [`list`]'s reply.
+pub(crate) fn distrust_issuer(engine: &Engine, params: Value) -> Result<Value, RpcError> {
+    let p: DistrustParams = parse(params)?;
+    let shared = engine.shared();
+    issuers::distrust(dir(shared).map_err(internal)?, &p.fingerprint, &p.domain).map_err(internal)?;
+    crate::pgp::forget_bodies(shared, "instr(parts_json, '\"state\":\"valid\"') > 0").map_err(internal)?;
+    listing(shared)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CheckParams {
     from: String,
     to: Vec<String>,
@@ -162,9 +199,6 @@ pub(crate) fn check(engine: &Engine, params: Value) -> Result<Value, RpcError> {
 pub(crate) fn check_send(shared: &Shared, fields: &Fields) -> Result<(), RpcError> {
     if !fields.smime.any() {
         return Ok(());
-    }
-    if fields.smime.encrypt && !fields.bcc.trim().is_empty() {
-        return Err(RpcError::Invalid(contacts::E_BCC.into()));
     }
     let k = keys(shared).map_err(internal)?;
     let offer = contacts::offer(&k.ids, &k.contacts, &fields.from, &fields.outgoing(None, Vec::new()).recipients(), now_secs());
@@ -231,7 +265,12 @@ pub(crate) fn open_body(shared: &Shared, backend: &mut dyn Backend, folder: &Fol
             },
         },
     };
-    let signature = core_smime::verify(&inner, now_secs());
+    let signature = core_smime::verify(&inner, now_secs(), || {
+        dir(shared).and_then(issuers::load).unwrap_or_else(|e| {
+            shared.log(&format!("[smime] trusted issuers unavailable: {e}"));
+            Vec::new()
+        })
+    });
     if let (Some(cert), Ok(dir)) = (signature.as_ref().and_then(|s| s.cert.clone()), dir(shared)) {
         if let Err(e) = contacts::add(dir, cert) {
             shared.log(&format!("[smime] signer's certificate not kept: {e}"));
@@ -321,7 +360,7 @@ mod tests {
 
         e.rpc("mobile.smime.removeContact", json!({ "fingerprint": listed["contacts"][0]["fingerprint"] })).unwrap();
         let left = e.rpc("mobile.smime.removeIdentity", json!({ "fingerprint": listed["identities"][0]["fingerprint"] })).unwrap();
-        assert_eq!(left, json!({ "identities": [], "contacts": [] }));
+        assert_eq!(left, json!({ "identities": [], "contacts": [], "issuers": [] }));
         assert!(secrets.get(ENTRY).unwrap().is_none());
     }
 
@@ -353,6 +392,13 @@ mod tests {
             assert_eq!(v["smime"]["signature"]["email"], json!("ann@x.test"));
             assert!(v["html"].as_str().unwrap().contains("4242"), "{v}");
         }
+        let state = |e: &Engine| body(e, &account, 1)["smime"]["signature"]["state"].clone();
+        let offer = body(&e, &account, 1)["smime"]["signature"]["trust"].clone();
+        let listed = e.rpc("mobile.smime.trustIssuer", json!({ "issuer": offer["issuer"], "signer": offer["signer"], "domain": offer["domain"] })).unwrap();
+        assert_eq!((&listed["issuers"][0]["domain"], &listed["issuers"][0]["fingerprint"]), (&json!("x.test"), &offer["fingerprint"]));
+        assert_eq!(state(&e), json!("valid"), "a body already kept is checked again");
+        e.rpc("mobile.smime.distrustIssuer", json!({ "fingerprint": offer["fingerprint"], "domain": "x.test" })).unwrap();
+        assert_eq!(state(&e), json!("unverified"));
     }
 
     /// An attachment inside an encrypted message has no section on the server.
@@ -364,7 +410,7 @@ mod tests {
             Content-Transfer-Encoding: base64\r\n\r\naGVsbG8=\r\n--m--\r\n";
         let ids = core_smime::import_p12(fixture!("bob.p12"), "secret").unwrap();
         let on = contacts::Protect { sign: false, encrypt: true };
-        let sealed = contacts::protect(plain.as_bytes(), on, &ids, &[], "bob@x.test", &["bob@x.test".into()], now_secs()).unwrap();
+        let sealed = contacts::protect(plain.as_bytes(), on, &ids, &[], "bob@x.test", &["bob@x.test".into()], &[], now_secs()).unwrap();
         let (_server, _tmp, e, _, account) = engine_with(vec![mail(1, &sealed)]);
         bob(&e);
         let v = body(&e, &account, 1);

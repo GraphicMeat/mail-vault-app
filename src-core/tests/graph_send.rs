@@ -385,7 +385,7 @@ async fn a_graph_send_without_bcc_adds_no_bcc_header() {
 // ── Scheduled Send (send_raw) ───────────────────────────────────────────────
 
 fn envelope(bcc: &str) -> FrozenEnvelope {
-    FrozenEnvelope { from: ME.to_string(), to: "partner@example.com".to_string(), cc: String::new(), bcc: bcc.to_string() }
+    FrozenEnvelope { from: ME.to_string(), to: "partner@example.com".to_string(), cc: String::new(), bcc: bcc.to_string(), ..Default::default() }
 }
 
 /// A scheduled message is frozen through `build_draft_mime`, which (lettre's
@@ -412,6 +412,36 @@ async fn send_raw_for_graph_puts_the_envelope_bcc_into_the_frozen_bytes() {
     // header out again and they are what was frozen.
     let inserted = mime.split("\r\n").find(|l| l.to_ascii_lowercase().starts_with("bcc:")).unwrap();
     assert_eq!(mime.replacen(&format!("{inserted}\r\n"), "", 1), frozen_text);
+}
+
+/// An encrypted mail's Bcc person gets a mail that is theirs alone: Graph sends to whomever the
+/// headers name, so that copy names nobody else, and the main mail does not name them.
+#[tokio::test]
+async fn an_encrypted_mail_for_graph_goes_to_each_bcc_person_by_itself() {
+    use mailvault_core::smime::{contacts, import_p12};
+    let file = |f: &[u8], password| import_p12(f, password).unwrap().remove(0);
+    let kim = file(include_bytes!("fixtures/smime/kim-ec384.p12"), "secret");
+    let bob = file(include_bytes!("fixtures/smime/bob.p12"), "secret");
+    let mut cfg = graph_account();
+    cfg.email = "ann@x.test".into();
+    let mut email = email("graph-smime-bcc", Some("kim@x.test"));
+    email.to = "bob@x.test".into();
+    email.smime = contacts::Protect { sign: false, encrypt: true };
+    email.smime_keys = Some(contacts::Keys {
+        ids: vec![file(include_bytes!("fixtures/smime/ann.p12"), "")],
+        contacts: vec![bob.cert().unwrap(), kim.cert().unwrap()],
+    });
+    let built = smtp::build_mime(&cfg, &email).expect("built");
+    smtp::send_built(&cfg, &email, built).await.expect("sent");
+
+    let sent: Vec<String> = sends_marked("graph-smime-bcc").iter().map(|r| r.mime()).collect();
+    assert_eq!(sent.len(), 2);
+    let ids: Vec<_> = sent.iter().map(|m| header_lines(m, "Message-ID")).collect();
+    assert_ne!(ids[0], ids[1]);
+    assert!(header_lines(&sent[0], "To").is_empty() && header_lines(&sent[0], "Bcc")[0].contains("kim@x.test"), "{}", sent[0]);
+    assert!(!sent[1].contains("kim@x.test") && header_lines(&sent[1], "To")[0].contains("bob@x.test"), "{}", sent[1]);
+    let reads = |m: &String| mailvault_core::smime::decrypt(m.as_bytes(), std::slice::from_ref(&kim)).is_ok();
+    assert_eq!([reads(&sent[0]), reads(&sent[1])], [true, false]);
 }
 
 /// A Bcc header already in the frozen bytes is theirs: left exactly as it is.
@@ -648,7 +678,7 @@ async fn a_scheduled_graph_send_from_an_alias_goes_out_as_the_alias() {
     let mut built_as = alias_account();
     built_as.name = Some("Support Team".to_string());
     let frozen = smtp::build_draft_mime(&built_as, &email("graph-alias-raw", None)).expect("build").raw_rfc2822;
-    let envelope = FrozenEnvelope { from: ALIAS.to_string(), to: "partner@example.com".to_string(), cc: String::new(), bcc: String::new() };
+    let envelope = FrozenEnvelope { from: ALIAS.to_string(), to: "partner@example.com".to_string(), cc: String::new(), bcc: String::new(), ..Default::default() };
 
     smtp::send_raw(&graph_account(), &envelope, frozen).await.expect("sent through Graph");
 

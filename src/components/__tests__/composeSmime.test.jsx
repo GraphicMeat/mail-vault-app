@@ -147,9 +147,13 @@ describe('S/MIME in compose', () => {
     expect(queueSend).not.toHaveBeenCalled();
   });
 
-  it('refuses Bcc on an encrypted message', async () => {
+  it('needs a certificate for a Bcc person too, and sends once there is one', async () => {
     open({ bcc: 'quiet@example.test', _smime: { sign: false, encrypt: true } });
-    expect((await screen.findByTestId('compose-smime-problem')).textContent).toContain('Bcc');
+    await waitFor(() => expect(smimeCheck).toHaveBeenLastCalledWith('me@example.test', ['them@example.test', 'quiet@example.test']));
+    expect(screen.queryByTestId('compose-smime-problem')).toBe(null);
+    fireEvent.click(screen.getByTestId('compose-send'));
+    await waitFor(() => expect(queueSend).toHaveBeenCalledTimes(1));
+    expect(sentSnapshot()).toMatchObject({ bcc: 'quiet@example.test', _smime: { encrypt: true } });
   });
 
   it('starts an answer to decrypted mail encrypted, and says so when it cannot be', async () => {

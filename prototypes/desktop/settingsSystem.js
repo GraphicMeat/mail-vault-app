@@ -121,12 +121,17 @@ function samples({ backend, mail }) {
     retired: { bytes: 0, count: 0 },
     index: indexStatus(mail().length),
     keys: [sampleKey(1)],
-    certs: { identities: [sampleCert(1)], contacts: [] },
+    certs: { identities: [sampleCert(1)], contacts: [], issuers: [{ fingerprint: 'DEMOISSUER', name: 'Sizzle Media CA', domain: 'sizzlemedia.co', notAfter: 4102444800 }] },
     next: 2,
     retention: 'week',
     connections: connections(backend.accounts),
   };
 }
+
+const READS = new Set(['maildir_read', 'maildir_read_light', 'fetch_email_light']);
+// `?signed=1`: every mail opens signed by a company whose issuer is not known.
+const signed = () => new URLSearchParams(globalThis.location?.search).get('signed') === '1';
+const sampleIssuer = { issuer: 'ZGVtbw==', signer: 'ZGVtbw==', domain: 'smokehouse.design', name: 'Smokehouse CA', fingerprint: '5D0C'.repeat(16) };
 
 export function settingsSystem(ctx, state = samples(ctx)) {
   const { backend, mail, saved, emit } = ctx;
@@ -216,6 +221,10 @@ export function settingsSystem(ctx, state = samples(ctx)) {
     return { removedFromHost: copy.remove, simulated: true };
   }
   function handle(method, p) {
+    if (signed() && READS.has(method)) {
+      const signature = { state: 'unverified', reason: 'issuer', name: 'Nell Okafor', email: 'nell@smokehouse.design', issuer: sampleIssuer.name, trust: sampleIssuer };
+      return backend.invoke(method, p).then((mail) => mail && { ...mail, smime: { encrypted: null, signature } });
+    }
     const { format } = state;
     const vaultStatus = () => ({
       status: 'ready',
@@ -382,6 +391,12 @@ export function settingsSystem(ctx, state = samples(ctx)) {
         return saved(state.certs);
       case 'smime.remove_contact':
         state.certs.contacts = state.certs.contacts.filter((c) => c.fingerprint !== p.fingerprint);
+        return saved(state.certs);
+      case 'smime.trust_issuer':
+        state.certs.issuers = [...(state.certs.issuers || []), { ...sampleIssuer, domain: p.domain, notAfter: 4102444800 }];
+        return saved(state.certs);
+      case 'smime.distrust_issuer':
+        state.certs.issuers = (state.certs.issuers || []).filter((i) => i.fingerprint !== p.fingerprint || i.domain !== p.domain);
         return saved(state.certs);
       case 'net.set_retention':
         if (!RANGES[p.retention]) throw new Error('Choose a retention period.');

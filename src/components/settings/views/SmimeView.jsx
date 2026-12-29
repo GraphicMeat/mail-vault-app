@@ -1,7 +1,8 @@
 // Settings > Privacy & security > Encryption, the S/MIME half: the user's certificates (read,
 // sign) and other people's (encrypt to them), listed, added from a file and removed.
 //
-// `identities`, `contacts`: `[{fingerprint, name, emails, issuer, notAfter}]`; `pickedName`: the
+// `identities`, `contacts`: `[{fingerprint, name, emails, issuer, notAfter}]`; `issuers`: the ones
+// the user trusts for a mail domain, `[{fingerprint, name, domain}]`; `pickedName`: the
 // chosen .p12, waiting for `password` and `onImport()`; `fileInputs`: the hidden pickers.
 import React from 'react';
 import { BadgeCheck, Trash2 } from 'lucide-react';
@@ -39,7 +40,7 @@ function CertList({ certs, testId, empty, busy, onRemove }) {
   );
 }
 
-export function SmimeView({ identities, contacts, pickedName, password, onPassword, busy, error, onChoose, onImport, onRemove, onAddContact, onRemoveContact, fileInputs = null }) {
+export function SmimeView({ identities, contacts, issuers = [], pickedName, password, onPassword, busy, error, onChoose, onImport, onRemove, onAddContact, onRemoveContact, onDistrust, fileInputs = null }) {
   const t = useT();
   return (
     <section className="settings-section space-y-5" data-testid="smime-settings">
@@ -70,6 +71,27 @@ export function SmimeView({ identities, contacts, pickedName, password, onPasswo
         <CertList certs={contacts} testId="smime-contact-row" empty={t('smime.noneOthers')} busy={busy} onRemove={onRemoveContact} />
       </div>
       <Button variant="secondary" size="sm" onClick={onAddContact} disabled={busy}>{t('smime.addOther')}</Button>
+
+      {issuers.length > 0 && (
+        <div>
+          <div className="text-sm font-medium text-mail-text mb-2">{t('smime.trustedIssuers')}</div>
+          <ul className="space-y-2">
+            {issuers.map(issuer => (
+              <li key={issuer.fingerprint + issuer.domain} data-testid="smime-issuer-row"
+                className="flex items-start justify-between gap-3 rounded-lg border border-mail-border bg-mail-surface p-3">
+                <div className="min-w-0 break-words">
+                  <div className="text-sm text-mail-text">{issuer.name}</div>
+                  <div className="text-xs text-mail-text-muted">{t('smime.trustedFor', { domain: issuer.domain })}</div>
+                </div>
+                <Button variant="ghost" size="sm" icon aria-label={t('smime.stopTrusting')} title={t('smime.stopTrusting')} disabled={busy}
+                  onClick={() => onDistrust(issuer)}>
+                  <Trash2 size={16} />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {error && <p className="text-xs text-mail-danger" role="alert">{error}</p>}
       <p className="text-xs text-mail-text-muted">{t('smime.limits')}</p>
     </section>

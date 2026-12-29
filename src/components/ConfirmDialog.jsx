@@ -21,6 +21,7 @@ import { Button } from './ui/Button';
  * @param {string} [props.cancelLabel='Cancel']
  * @param {boolean} [props.destructive=false] - if true, primary button is red
  * @param {boolean} [props.loading=false] - shows spinner and disables buttons
+ * @param {boolean} [props.portal=false] - see `ui/Dialog`
  * @param {React.ReactNode} [props.icon] - custom icon element for the header
  */
 export function ConfirmDialog({
@@ -33,6 +34,7 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   destructive = false,
   loading = false,
+  portal = false,
   icon,
 }) {
   return (
@@ -40,6 +42,7 @@ export function ConfirmDialog({
       open={isOpen}
       onClose={onClose}
       role="alertdialog"
+      portal={portal}
       title={title}
       description={description}
       dismissable={!loading}

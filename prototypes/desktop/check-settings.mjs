@@ -61,6 +61,7 @@ assert.equal(removed.keys.length, 1);
 await assert.rejects(invoke('smime.import_identity', { file: 'x', password: '' }), /SMIME_PASSWORD/);
 assert.equal((await invoke('smime.import_identity', { file: 'x', password: 'sample' })).identities.length, 2);
 assert.equal((await invoke('smime.remove_identity', { fingerprint: 'DEMOCERT1' })).identities.length, 1);
+assert.equal((await invoke('smime.distrust_issuer', { fingerprint: 'DEMOISSUER', domain: 'sizzlemedia.co' })).issuers.length, 0);
 const traffic = (await invoke('net.activity')).events;
 assert.equal(
   (await invoke('net.summary')).sent,

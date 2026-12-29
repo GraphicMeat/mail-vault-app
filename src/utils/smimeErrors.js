@@ -10,7 +10,6 @@ const BY_CODE = {
   E_SMIME_NO_EMAIL: 'errors.smimeNoEmail',
   E_SMIME_NO_CERT: 'errors.smimeNoCert',
   E_SMIME_NO_IDENTITY: 'errors.smimeNoIdentity',
-  E_SMIME_BCC: 'errors.smimeBcc',
 };
 
 /** `{key, vars}` for an `E_SMIME_*` failure, wherever in the text its code sits; null for any other. */

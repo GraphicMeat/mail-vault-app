@@ -10,7 +10,7 @@ use crate::state::DaemonState;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use mailvault_core::clock::now_secs;
-use mailvault_core::smime::{self, contacts, StoredIdentity};
+use mailvault_core::smime::{self, contacts, issuers, StoredIdentity};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -25,15 +25,20 @@ fn file_arg(id: &Value, params: &Value) -> Result<Vec<u8>, RpcResponse> {
 
 async fn listing(state: &Arc<DaemonState>, ids: Vec<StoredIdentity>) -> Result<Value, String> {
     let dir = state.app_dir.clone();
-    blocking(move || Ok(contacts::listing(&ids, &contacts::load(&dir)?))).await?
+    blocking(move || Ok(contacts::listing(&ids, &contacts::load(&dir)?, &issuers::load(&dir)?))).await?
+}
+
+/// What outgoing mail is protected with.
+pub(crate) async fn keys(state: &Arc<DaemonState>) -> Result<contacts::Keys, String> {
+    let ids = credentials::resolve_smime_identities_guarded().await?;
+    Ok(contacts::Keys { ids, contacts: contacts::load(&state.app_dir)? })
 }
 
 /// Hands `email` the certificates its S/MIME choice needs. Without them the build is refused
 /// (`OutgoingEmail::smime_keys`), so every route that builds a message calls this first.
 pub(crate) async fn equip(state: &Arc<DaemonState>, email: &mut mailvault_core::smtp::OutgoingEmail) -> Result<(), String> {
     if email.smime.any() {
-        let ids = credentials::resolve_smime_identities_guarded().await?;
-        email.smime_keys = Some(contacts::Keys { ids, contacts: contacts::load(&state.app_dir)? });
+        email.smime_keys = Some(keys(state).await?);
     }
     Ok(())
 }
@@ -76,6 +81,18 @@ async fn answer(state: &Arc<DaemonState>, method: &str, params: &Value, id: &Val
             blocking(move || contacts::remove(&dir, &fingerprint)).await.and_then(|r| r).map_err(failed)?;
             credentials::resolve_smime_identities_guarded().await
         }
+        "smime.trust_issuer" => {
+            let (issuer, signer, domain) = (str_arg(id, params, "issuer")?, str_arg(id, params, "signer")?, str_arg(id, params, "domain")?);
+            let dir = state.app_dir.clone();
+            blocking(move || issuers::trust(&dir, issuer, &signer, &domain)).await.and_then(|r| r).map_err(refused)?;
+            credentials::resolve_smime_identities_guarded().await
+        }
+        "smime.distrust_issuer" => {
+            let (fingerprint, domain) = (str_arg(id, params, "fingerprint")?, str_arg(id, params, "domain")?);
+            let dir = state.app_dir.clone();
+            blocking(move || issuers::distrust(&dir, &fingerprint, &domain)).await.and_then(|r| r).map_err(failed)?;
+            credentials::resolve_smime_identities_guarded().await
+        }
         _ => credentials::resolve_smime_identities_guarded().await,
     }
     .map_err(failed)?;
@@ -91,7 +108,14 @@ async fn answer(state: &Arc<DaemonState>, method: &str, params: &Value, id: &Val
 pub(crate) async fn route(state: &Arc<DaemonState>, method: &str, params: &Value, id: Value) -> Option<RpcResponse> {
     if !matches!(
         method,
-        "smime.list" | "smime.check" | "smime.import_identity" | "smime.remove_identity" | "smime.import_contact" | "smime.remove_contact"
+        "smime.list"
+            | "smime.check"
+            | "smime.import_identity"
+            | "smime.remove_identity"
+            | "smime.import_contact"
+            | "smime.remove_contact"
+            | "smime.trust_issuer"
+            | "smime.distrust_issuer"
     ) {
         return None;
     }
@@ -161,7 +185,7 @@ mod tests {
         let bob = listed["identities"][0]["fingerprint"].clone();
         call(&s, "smime.remove_contact", json!({"fingerprint": ann})).await.unwrap();
         let empty = call(&s, "smime.remove_identity", json!({"fingerprint": bob})).await.unwrap();
-        assert_eq!(empty, json!({"identities": [], "contacts": []}));
+        assert_eq!(empty, json!({"identities": [], "contacts": [], "issuers": []}));
     }
 
     #[tokio::test]
@@ -233,5 +257,19 @@ mod tests {
             assert_eq!(read["hasAttachments"], json!(false), "{name}: the signature is no attachment");
         }
         assert!(mailvault_core::smime::contacts::load(&s.app_dir).unwrap().is_empty(), "only a vouched-for certificate is kept");
+
+        // The user trusts the company's issuer: its mail is valid, until they take that back.
+        let _guard = crate::credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let _keys = keys();
+        let read = || call(&s, "maildir_read_light", json!({"accountId": "acc", "mailbox": "INBOX", "uid": 1}));
+        let offer = read().await.unwrap()["smime"]["signature"]["trust"].clone();
+        assert_eq!((&offer["name"], &offer["domain"]), (&json!("TEST ONLY Mail Issuer"), &json!("x.test")));
+        let listed = call(&s, "smime.trust_issuer", json!({"issuer": offer["issuer"], "signer": offer["signer"], "domain": offer["domain"]})).await.unwrap();
+        assert_eq!(listed["issuers"][0]["fingerprint"], offer["fingerprint"]);
+        assert_eq!(mailvault_core::smime::contacts::load(&s.app_dir).unwrap().len(), 1, "mail can be encrypted to the signer now");
+        assert_eq!(read().await.unwrap()["smime"]["signature"]["state"], json!("valid"));
+        let listed = call(&s, "smime.distrust_issuer", json!({"fingerprint": offer["fingerprint"], "domain": "x.test"})).await.unwrap();
+        assert_eq!(listed["issuers"], json!([]));
+        assert_eq!(read().await.unwrap()["smime"]["signature"]["state"], json!("unverified"));
     }
 }

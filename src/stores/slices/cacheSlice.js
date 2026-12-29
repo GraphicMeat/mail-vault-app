@@ -59,8 +59,9 @@ export const createCacheSlice = (set, get) => ({
   // Strips rawSource and attachment content to minimize memory footprint
   addToCache: (cacheKey, email, cacheLimitMB, { prefetch = false } = {}) => {
     // Encrypted with no key yet: the next open must ask the daemon again, so
-    // a key imported since then decrypts it.
-    if (email?.pgp === 'locked' || email?.smime?.encrypted === 'locked') return;
+    // a key imported since then decrypts it. The same for a signature whose
+    // issuer the user may trust by then.
+    if (email?.pgp === 'locked' || email?.smime?.encrypted === 'locked' || email?.smime?.signature?.reason === 'issuer') return;
     const { emailCache } = get();
 
     // Strip heavy fields before caching — rawSource is already on disk as .eml,

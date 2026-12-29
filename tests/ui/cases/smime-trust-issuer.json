@@ -1,0 +1,40 @@
+{
+  "title": "Trust the unknown issuer of a signed mail",
+  "covers": {
+    "src/components/email/PgpStatus.jsx": "3-53c5f9c15152a78d071f"
+  },
+  "desktop": {
+    "route": "thread=launch&signed=1",
+    "steps": [
+      {
+        "selector": "[data-testid=smime-signature][data-state=unverified] button >> visible=true >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[role=alertdialog] button:text-is(\"Trust\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=smime-signature][data-state=valid] >> visible=true >> nth=0",
+      "state": "visible"
+    }
+  },
+  "mobile": {
+    "route": "thread=launch&signed=1",
+    "steps": [
+      {
+        "selector": "[data-testid=smime-signature][data-state=unverified] button >> visible=true >> nth=0",
+        "action": "click"
+      },
+      {
+        "selector": "[role=alertdialog] button:text-is(\"Trust\")",
+        "action": "click"
+      }
+    ],
+    "expect": {
+      "selector": "[data-testid=smime-signature][data-state=valid] >> visible=true >> nth=0",
+      "state": "visible"
+    }
+  }
+}

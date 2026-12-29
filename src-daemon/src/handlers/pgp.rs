@@ -73,7 +73,12 @@ fn render_with_source(state: &Arc<DaemonState>, stamp: AccountStamp, mailbox: &s
     if with_pgp {
         return (bytes, Badge { pgp: status, smime: None, opened: status == Some(DECRYPTED) });
     }
-    let signature = smime::verify(&bytes, mailvault_core::clock::now_secs());
+    let signature = smime::verify(&bytes, mailvault_core::clock::now_secs(), || {
+        smime::issuers::load(&state.app_dir).unwrap_or_else(|e| {
+            warn!("[smime] trusted issuers unavailable: {e}");
+            Vec::new()
+        })
+    });
     if let Some(cert) = signature.as_ref().and_then(|s| s.cert.clone()) {
         if let Err(e) = smime::contacts::add(&state.app_dir, cert) {
             warn!("[smime] signer's certificate not kept: {e}");

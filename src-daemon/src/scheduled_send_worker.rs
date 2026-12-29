@@ -534,7 +534,7 @@ async fn prepare_send(state: &Arc<DaemonState>, row: &scheduled::ScheduledSend) 
     Ok((account, stored))
 }
 
-async fn send_one(state: &Arc<DaemonState>, row: &scheduled::ScheduledSend, account: ImapConfig, stored: StoredEnvelope, operation: OperationPermit) -> Outcome {
+async fn send_one(state: &Arc<DaemonState>, row: &scheduled::ScheduledSend, account: ImapConfig, mut stored: StoredEnvelope, operation: OperationPermit) -> Outcome {
     let root = match crate::handlers::common::vault_root(state) {
         // The vault being unreachable (an external drive unplugged) is not a
         // network problem and not unfixable — it is worth another try later.
@@ -552,6 +552,14 @@ async fn send_one(state: &Arc<DaemonState>, row: &scheduled::ScheduledSend, acco
         Ok(b) => b,
         Err(e) => return Outcome::Terminal(format!("The scheduled message could not be found: {e}")),
     };
+
+    if !stored.envelope.bcc.is_empty() && mailvault_core::smime::is_encrypted(&raw) {
+        // Each Bcc person of an encrypted mail gets a copy made now.
+        match crate::handlers::smime::keys(state).await {
+            Ok(keys) => stored.envelope.smime_keys = Some(keys),
+            Err(e) => return Outcome::Transient(e),
+        }
+    }
 
     match smtp::send_raw_phased(&account, &stored.envelope, raw).await {
         Ok(result) => {
@@ -835,6 +843,45 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         }).await.expect("the finished append must stop excluding close");
+    }
+
+    /// An S/MIME encrypted mail kept for later: its Bcc person's copy is made when it is sent.
+    #[tokio::test]
+    async fn a_scheduled_encrypted_mail_reaches_its_bcc_person_too() {
+        use base64::Engine as _;
+        let _env = crate::credentials::test_env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let _restore = crate::credentials::TestEnvRestore::capture();
+        std::env::set_var("MAILVAULT_SMTP_PLAINTEXT", "1");
+        std::env::set_var("MAILVAULT_IMAP_PLAINTEXT", "1");
+        let server = mock_imap::MockImap::start(mock_imap::Scenario::new());
+        let s = st();
+        std::env::set_var("MAILVAULT_TEST_SMIME_KEYS", s.app_dir.join("ids.json"));
+        let fixture = |name: &str| std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src-core/tests/fixtures/smime").join(name)).unwrap();
+        let p12 = base64::engine::general_purpose::STANDARD.encode(fixture("bob.p12"));
+        crate::handlers::smime::route(&s, "smime.import_identity", &json!({"file": p12, "password": "secret"}), json!(1)).await.unwrap().result.unwrap();
+        let kim = mailvault_core::smime::import_p12(&fixture("kim-ec384.p12"), "secret").unwrap();
+        for cert in [mailvault_core::smime::import_cert(&fixture("ann.cer")).unwrap(), kim[0].cert().unwrap()] {
+            mailvault_core::smime::contacts::add(&s.app_dir, cert).unwrap();
+        }
+        let account = json!({
+            "email":"bob@x.test", "password":"hunter2",
+            "imapHost":server.host(), "imapPort":server.port(),
+            "smtpHost":server.host(), "smtpPort":server.smtp_port(), "smtpSecure":false,
+        });
+        let creds = s.app_dir.join("credentials.json");
+        std::fs::write(&creds, json!({"acc1":account.to_string()}).to_string()).unwrap();
+        std::env::set_var("MAILVAULT_TEST_CREDENTIALS", &creds);
+        let params = json!({
+            "accountId":"acc1", "account":account,
+            "email":{"to":"ann@x.test", "bcc":"kim@x.test", "subject":"Due", "text":"body", "smime":{"sign":true, "encrypt":true}},
+            "localTime":"2026-10-01T09:00", "tz":"Europe/Vilnius", "fireAt":1,
+        });
+        let created = crate::handlers::scheduled::route(&s, "scheduled.create", &params, json!(1)).await.unwrap();
+        let row = created.result.expect("scheduled");
+        let sent = crate::handlers::scheduled::route(&s, "scheduled.send_now", &json!({"id":row["id"]}), json!(1)).await.unwrap();
+        assert_eq!(sent.result.as_ref().unwrap()["status"], json!("sent"), "{:?}", sent.result);
+        let reads: Vec<bool> = server.sent_messages().iter().map(|m| mailvault_core::smime::decrypt(m, &kim).is_ok()).collect();
+        assert_eq!(reads, [true, false], "Kim's copy, then the mail Ann gets, which does not name Kim");
     }
 
     /// A stored OAuth2 record whose token expired long ago, with `extra`

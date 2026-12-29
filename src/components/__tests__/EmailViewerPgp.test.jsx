@@ -6,7 +6,7 @@
 // ciphertext. Same real-store render as EmailViewerRetrySpanning.test.jsx.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useMailStore } from '../../stores/mailStore';
 import { useThemeStore } from '../../stores/themeStore';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -17,6 +17,8 @@ vi.mock('@tanstack/react-virtual', () => ({ useVirtualizer: options => ({
   scrollToIndex: vi.fn(), measure: vi.fn(), measureElement: vi.fn(), getTotalSize: () => 700,
   getVirtualItems: () => Array.from({ length: options.count }, (_, index) => ({ index, key: options.getItemKey(index), start: 0 })),
 }) }));
+const smimeTrustIssuer = vi.fn();
+vi.mock('../../services/smime', async original => ({ ...(await original()), smimeTrustIssuer: (...a) => smimeTrustIssuer(...a) }));
 vi.mock('../../hooks/useChatBodyLoader', async () => {
   const { emailKey } = await import('../../stores/slices/unifiedHelpers');
   return { emailKey, useChatBodyLoader: emails => ({
@@ -71,6 +73,27 @@ describe('EmailViewer and S/MIME', () => {
     renderViewer({ ...base, smime: { encrypted: null, signature: { ...signature, state, reason } }, text: 'Hi' });
     expect(line().dataset.state).toBe(state);
     expect(line().textContent).toMatch(text);
+  });
+
+  it('trusts an unknown issuer only after the user confirmed whom, and for which domain', async () => {
+    const trust = { issuer: 'QQ==', signer: 'Qg==', domain: 'example.test', name: 'Example Corp CA', fingerprint: 'AB12CD34' };
+    const unknown = { ...signature, state: 'unverified', reason: 'issuer', trust };
+    renderViewer({ ...base, smime: { encrypted: null, signature: unknown }, text: 'Hi' });
+    fireEvent.click(screen.getByRole('button', { name: 'Trust this issuer' }));
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog.textContent).toContain('Example Corp CA');
+    expect(dialog.textContent).toContain('@example.test');
+    expect(dialog.textContent).toContain('AB12 CD34');
+    expect(smimeTrustIssuer).not.toHaveBeenCalled();
+    smimeTrustIssuer.mockRejectedValueOnce(new Error('disk'));
+    fireEvent.click(screen.getByRole('button', { name: 'Trust' }));
+    expect((await screen.findByRole('alert')).textContent).toBeTruthy();
+    expect(line().dataset.state).toBe('unverified');
+    smimeTrustIssuer.mockResolvedValueOnce({});
+    fireEvent.click(screen.getByRole('button', { name: 'Trust' }));
+    expect(await screen.findByText('Signed by Ann (ann@example.test)')).toBeTruthy();
+    expect(smimeTrustIssuer).toHaveBeenLastCalledWith(trust);
+    expect(screen.queryByRole('button', { name: 'Trust this issuer' })).toBe(null);
   });
 
   it('shows the missing-certificate notice instead of an empty body', () => {

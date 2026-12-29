@@ -41,7 +41,7 @@ fn staged(acc: &ImapConfig, mail: &OutgoingEmail) -> Vec<u8> {
 }
 
 fn envelope(to: &str) -> FrozenEnvelope {
-    FrozenEnvelope { from: "luke@mock.test".into(), to: to.into(), cc: String::new(), bcc: String::new() }
+    FrozenEnvelope { from: "luke@mock.test".into(), to: to.into(), cc: String::new(), ..Default::default() }
 }
 
 #[test]
