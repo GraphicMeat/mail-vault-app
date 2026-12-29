@@ -339,7 +339,7 @@ impl ServerOps for GraphOps {
             let Some(gid) = m.graph_id.clone() else { continue };
             self.ids.entry(folder.path.clone()).or_default().insert(m.uid, gid.clone());
             let d = dest.clone();
-            match self.run("move_message", |c| async move { c.move_message(&gid, &d).await }).await {
+            match self.run("move_message", |c| async move { c.move_message_once(&gid, &d).await }).await {
                 Ok(new_id) => {
                     moved.push(m.uid);
                     new_ids.push((m.uid, new_id));

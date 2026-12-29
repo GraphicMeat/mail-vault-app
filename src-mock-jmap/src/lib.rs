@@ -94,6 +94,9 @@ pub enum Fault {
     SubmissionRejected,
     /// One successful submission is recorded, then its API connection closes without an answer.
     SubmissionReplyLostOnce,
+    /// After `after` more API, upload and download requests, one is read whole and its connection
+    /// closes without an answer. `ran`: only API requests count, and it took effect first.
+    ConnectionLostOnce { ran: bool, after: usize },
     /// After N events (state or ping) an EventSource stream goes silent but stays open: a dead proxy.
     DropEventSourceAfter { events: usize },
     /// An EventSource stream sends one `state` event (the current state) right after its headers and closes: a proxy that hangs up after greeting.

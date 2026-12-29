@@ -870,6 +870,98 @@ mod tests {
         claim.finish_retired().unwrap();
     }
 
+    fn gone() -> (u16, String) {
+        (404, json!({"error": {"code": "ErrorItemNotFound"}}).to_string())
+    }
+
+    /// Rokas 2026-12-29: an action never fails. Each request of each action loses its connection
+    /// once, and the action still answers.
+    #[tokio::test]
+    async fn every_action_works_when_a_connection_is_lost() {
+        let folder = |id: &str, name: &str| json!({"id": id, "displayName": name, "totalItemCount": 0, "unreadItemCount": 0, "childFolderCount": 0});
+        let top = (200, json!({"value": [folder("inb", "Inbox")]}).to_string());
+        let batch = (200, json!({"responses": [{"id": "inbox", "status": 200, "body": {"id": "inb"}}]}).to_string());
+        let message = json!({"id": "m1", "subject": "s", "isRead": false, "hasAttachments": false}).to_string();
+        let none = || (204, String::new());
+        let actions: Vec<(&str, Value, Vec<(u16, String)>)> = vec![
+            ("graph_list_folders", json!({}), vec![top, batch]),
+            ("graph_list_messages", json!({"folderId": "inb", "top": 10, "skip": 0}), vec![(200, json!({"value": []}).to_string())]),
+            ("graph_get_message", json!({"messageId": "m1"}), vec![(200, message.clone())]),
+            ("graph_cache_mime", json!({"messageId": "m1", "accountId": "acct1", "mailbox": "INBOX", "uid": 1}), vec![(200, "Subject: s\r\n\r\nbody".into())]),
+            ("graph_set_read", json!({"messageId": "m1", "isRead": true}), vec![none()]),
+            ("graph_set_flagged", json!({"messageId": "m1", "flagged": true}), vec![none()]),
+            ("graph_delete_message", json!({"messageId": "m1"}), vec![none()]),
+            ("graph_delete_messages", json!({"items": [{"uid": 1, "messageId": "m1"}]}), vec![none()]),
+            ("graph_move_emails", json!({"messageIds": ["m1"], "targetFolderId": "f2"}), vec![(201, message)]),
+            ("graph_create_folder", json!({"displayName": "New"}), vec![(201, folder("f3", "New").to_string())]),
+            ("graph_rename_folder", json!({"folderId": "f2", "displayName": "New"}), vec![none()]),
+            ("graph_delete_folder", json!({"folderId": "f2"}), vec![none()]),
+        ];
+        let mut failed = Vec::new();
+        for (method, mut params, answers) in actions {
+            params["accessToken"] = json!("tok");
+            for lost in 0..answers.len() {
+                let mut answers = answers.clone();
+                answers.insert(lost, (0, String::new()));
+                let _g = test_graph_mock_with(answers);
+                let out = call(&st(), method, params.clone()).await;
+                let refused = out.result.as_ref().is_some_and(|r| r["failed"].as_array().is_some_and(|f| !f.is_empty()));
+                if out.error.is_some() || refused {
+                    failed.push(format!("{method}, request {lost}: {:?} {:?}", out.error.map(|e| e.message), out.result));
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+    }
+
+    /// The same when the server did the work and only its answer was lost: the repeat finds it done.
+    #[tokio::test]
+    async fn an_action_that_landed_with_its_answer_lost_is_done() {
+        let lost = || (0, String::new());
+        let children = |id: &str| (200, json!({"value": [{"id": id, "displayName": "New", "totalItemCount": 0, "unreadItemCount": 0, "childFolderCount": 0}]}).to_string());
+        let moved = (201, json!({"id": "f1"}).to_string());
+        for (method, mut params, answers, requests) in [
+            ("graph_move_emails", json!({"messageIds": ["m1"], "targetFolderId": "f2"}), vec![lost(), gone()], 2),
+            ("graph_delete_message", json!({"messageId": "m1"}), vec![lost(), gone()], 2),
+            ("graph_delete_folder", json!({"folderId": "f1"}), vec![lost(), gone()], 2),
+            ("graph_create_folder", json!({"displayName": "New", "parentFolderId": "p"}), vec![lost(), (409, "{}".into()), children("f1")], 3),
+            // A folder move is asked again only when the folder is not there yet.
+            ("graph_move_folder", json!({"folderId": "f1", "destinationId": "p"}), vec![lost(), children("f1")], 2),
+            ("graph_move_folder", json!({"folderId": "f1", "destinationId": "p"}), vec![lost(), children("other"), moved], 3),
+        ] {
+            params["accessToken"] = json!("tok");
+            let _g = test_graph_mock_with(answers);
+            let out = call(&st(), method, params).await;
+            assert!(out.error.is_none(), "{method}: {:?}", out.error.map(|e| e.message));
+            if method == "graph_move_emails" {
+                let r = out.result.unwrap();
+                assert_eq!((&r["gone"], &r["failed"]), (&json!(["m1"]), &json!([])));
+            }
+            assert_eq!(test_graph_requests().len(), requests, "{method}");
+        }
+    }
+
+    /// An upload that lost its answer is made again only when Drafts holds no copy of it.
+    #[tokio::test]
+    async fn an_upload_whose_answer_is_lost_is_never_made_twice() {
+        let mime = b"Message-ID: <a@x>\r\nSubject: s\r\n\r\nbody";
+        let hits = |ids: Value| (200, json!({"value": ids}).to_string());
+        let made = (201, json!({"id": "d1"}).to_string());
+        let client = || GraphClient::new("tok");
+        {
+            let _g = test_graph_mock_with(vec![(0, String::new()), hits(json!([])), made.clone()]);
+            assert_eq!(client().create_message_from_mime(mime).await.unwrap(), "d1");
+        }
+        {
+            let _g = test_graph_mock_with(vec![(0, String::new()), hits(json!([{"id": "d1"}])), made.clone()]);
+            client().create_message_from_mime(mime).await.unwrap_err();
+            assert_eq!(test_graph_requests().len(), 2);
+        }
+        // The move after it landed with its answer lost: the message is in the folder.
+        let _g = test_graph_mock_with(vec![made, (0, String::new()), gone(), hits(json!([{"id": "m9"}]))]);
+        assert_eq!(crate::migration::migrate_email_to_graph(mime, &client(), "f2", false).await.unwrap(), "m9");
+    }
+
     #[tokio::test]
     async fn p2_delayed_mime_cannot_recreate_retired_mailbox() {
         let s = st();

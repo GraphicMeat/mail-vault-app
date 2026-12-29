@@ -244,6 +244,9 @@ fn handle(stream: TcpStream, shared: &Shared, download_only: bool) -> io::Result
     let segs: Vec<&str> = segs.iter().map(String::as_str).collect();
     let auth = req.header("authorization").map(str::to_string);
     let auth = auth.as_deref();
+    if matches!(segs.as_slice(), ["jmap", "api" | "upload" | "download", ..]) && shared.lock().take_connection_lost(false) {
+        return Ok(());
+    }
     match (req.method.as_str(), segs.as_slice()) {
         ("GET", ["jmap", "download", acc, blob, ..]) => download(&stream, shared, auth, acc, blob, &req, download_only),
         _ if download_only => not_found(&stream),
@@ -352,7 +355,7 @@ fn api(stream: &TcpStream, shared: &Shared, auth: Option<&str>, req: &Request) -
     let before = st.seq_sum();
     let submissions_before = st.submitted.len();
     let out = methods::handle_request(&mut st, &acc, &req.body);
-    let lose_reply = if st.submitted.len() > submissions_before {
+    let lose_reply = st.take_connection_lost(true) || if st.submitted.len() > submissions_before {
         if let Some(index) = st.faults.iter().position(|fault| matches!(fault, Fault::SubmissionReplyLostOnce)) {
             st.faults.remove(index);
             true

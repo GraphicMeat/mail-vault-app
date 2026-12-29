@@ -352,6 +352,57 @@ fn graph_read_flag_move_delete_round_trip() {
     assert!(f.uids(&trash).is_empty());
 }
 
+/// Rokas 2026-12-29: an action never fails. The connection dies under each one, before Graph ran
+/// it and after, and it still ends as asked.
+#[test]
+fn graph_actions_and_opens_survive_a_lost_connection() {
+    for ran in [false, true] {
+        let f = setup();
+        let projects = f.g.add_folder("Projects", None);
+        for (i, s) in ["Alpha", "Bravo", "Charlie"].iter().enumerate() {
+            f.g.add_message("inbox", s, now_ms() - (10 - i as i64) * HOUR, &plain(s));
+        }
+        let pdf = source(10 * 1024, 7);
+        let with_file = f.g.add_message("inbox", "File", now_ms() - 100 * HOUR, &plain("File"));
+        let section = f.g.add_attachment(&with_file, "doc.pdf", "application/pdf", pdf.clone(), false, None);
+        f.g.lose_next("$batch", ran);
+        f.sync(None);
+        f.g.lose_next("/mailFolders/inbox/messages", ran);
+        f.sync(Some("INBOX"));
+        let uids = f.uids("INBOX");
+
+        f.g.lose_next("GET /me/messages/", ran);
+        assert!(f.body(uids["Alpha"])["html"].as_str().unwrap_or("").contains("Body of Alpha"));
+        f.body(uids["File"]);
+        f.g.lose_next("$value", ran);
+        let from = f.events.len();
+        let job = f.fetch(uids["File"], &section).unwrap();
+        let (name, v) = f.job_end(from, job);
+        assert_eq!(name, "mobile.attachment.done", "{v}");
+
+        f.g.lose_next("PATCH", ran);
+        f.apply("seen", "INBOX", &[uids["Alpha"]], None);
+        f.wait_pending_empty();
+        assert!(f.g.messages_in("inbox").iter().any(|m| m.subject == "Alpha" && m.is_read));
+        f.g.lose_next("/move", ran);
+        f.apply("move", "INBOX", &[uids["Bravo"]], Some(&projects));
+        f.wait_pending_empty();
+        assert_eq!(f.g.messages_in(&projects).len(), 1);
+        f.g.lose_next("/move", ran);
+        f.apply("delete", "INBOX", &[uids["Charlie"]], None);
+        f.wait_pending_empty();
+        assert_eq!(f.g.messages_in("deleteditems").len(), 1);
+        let trash = f.path_of("\\Trash");
+        f.sync(Some(&trash));
+        f.g.lose_next("permanentDelete", ran);
+        f.apply("delete", &trash, &[f.uids(&trash)["Charlie"]], None);
+        f.wait_pending_empty();
+        assert!(f.g.messages_in("deleteditems").is_empty());
+        let logs = f.logs.lock().unwrap();
+        assert!(!logs.iter().any(|l| l.contains("HOST_UNREACHABLE")), "a call reported the lost connection: {logs:?}");
+    }
+}
+
 /// The deleted-mail bin over Graph: a delete to Deleted Items is recorded without its bytes and
 /// recovers by moving back; a delete in Deleted Items keeps the MIME (`$value`) first and recovers
 /// as desktop's migration uploads (a message made from the MIME, moved, marked read). Graph keeps

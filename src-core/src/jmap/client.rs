@@ -1,6 +1,6 @@
 //! `JmapClient`: one JMAP session (RFC 8620) for one mail account (RFC 8621).
 //!
-//! Three tracked HTTP clients, every request sent through `Tracked::send` so it
+//! Three tracked HTTP clients, every request sent through `Tracked` so it
 //! shows in Network Activity as the account's:
 //! - `api`: method calls and the session fetch, 60 s total, redirects off.
 //! - `transfer`: blob upload and download, 15 s connect plus a read-idle
@@ -15,7 +15,7 @@
 
 use super::base;
 use super::types::*;
-use crate::net_activity::{error_chain, http_client_with, Tracked};
+use crate::net_activity::{error_chain, http_client_with, pause_before_repeat, Tracked};
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, LOCATION, RETRY_AFTER};
 use reqwest::redirect::Policy;
 use serde_json::{json, Map, Value};
@@ -165,6 +165,21 @@ fn method_error(args: &Value) -> JmapError {
     }
 }
 
+/// Whether a request of these calls may run twice: reads, and `/set`s that only update or destroy
+/// (the second time they change nothing). A create, an import or a submission would do it twice.
+fn calls_repeatable(calls: &[Value]) -> bool {
+    calls.iter().all(|call| match call[0].as_str().unwrap_or_default().rsplit_once('/') {
+        Some((_, "get" | "query" | "changes" | "queryChanges")) => true,
+        Some(("Email" | "Mailbox", "set")) => call[1]["create"].is_null(),
+        _ => false,
+    })
+}
+
+/// Whether the answer to a request was lost, so that whether it ran is unknown.
+fn answer_lost(e: &JmapError) -> bool {
+    matches!(e, JmapError::Transport(_) | JmapError::Protocol(_))
+}
+
 /// Fold one `/set` response's update and destroy results into `out`.
 fn collect_set(r: &Value, out: &mut SetOutcome) {
     if let Some(m) = r["updated"].as_object() {
@@ -231,7 +246,7 @@ impl JmapClient {
         let mut hops = 0;
         let resp = loop {
             let req = api.get(url.clone()).header(AUTHORIZATION, auth_header.as_str());
-            let resp = api.send(req).await.map_err(transport)?;
+            let resp = api.fetch(req).await.map_err(transport)?;
             if !matches!(resp.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
                 break resp;
             }
@@ -340,9 +355,10 @@ impl JmapClient {
         if calls.len() > self.limits.max_calls_in_request.max(1) {
             return Err(JmapError::Protocol("batch over maxCallsInRequest".into()));
         }
-        let body = json!({ "using": self.using(), "methodCalls": calls });
+        let body = json!({ "using": self.using(), "methodCalls": &calls });
         let req = self.api.post(self.session.api_url.as_str()).header(AUTHORIZATION, self.auth.header()).json(&body);
-        let resp = check_status(self.api.send(req).await.map_err(transport)?).await?;
+        let sent = if calls_repeatable(&calls) { self.api.fetch(req).await } else { self.api.send(req).await };
+        let resp = check_status(sent.map_err(transport)?).await?;
         let v: Value = resp
             .json()
             .await
@@ -659,8 +675,33 @@ impl JmapClient {
 
     /// `Mailbox/set` with `args` (create, update, destroy, ...); `accountId`
     /// is filled in. Returns the response arguments.
+    ///
+    /// A create whose answer was lost is looked for first (its name under its
+    /// parent) and asked again when it is not there: never two folders.
     pub async fn mailbox_set(&self, args: Value) -> Result<Value, JmapError> {
-        self.method("Mailbox/set", args).await
+        let mut tries = 0;
+        loop {
+            match self.method("Mailbox/set", args.clone()).await {
+                Err(e) if tries < 2 && answer_lost(&e) && args["create"].is_object() => {
+                    tries += 1;
+                    pause_before_repeat(tries).await;
+                    let (there, _) = self.mailboxes().await?;
+                    let made: Map<String, Value> = args["create"]
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|(key, new)| {
+                            let same = |m: &&JMailbox| Some(m.name.as_str()) == new["name"].as_str() && m.parent_id.as_deref() == new["parentId"].as_str();
+                            Some((key.clone(), json!({"id": there.iter().find(same)?.id})))
+                        })
+                        .collect();
+                    if !made.is_empty() {
+                        return Ok(json!({"created": made}));
+                    }
+                }
+                done => return done,
+            }
+        }
     }
 
     /// The raw message behind `blob_id`, from the session's `downloadUrl`.
@@ -670,7 +711,7 @@ impl JmapClient {
             &[("accountId", &self.account_id), ("blobId", blob_id), ("type", "message/rfc822"), ("name", "message.eml")],
         );
         let req = self.transfer.get(url.as_str()).header(AUTHORIZATION, self.auth.header());
-        let resp = check_status(self.transfer.send(req).await.map_err(transport)?).await?;
+        let resp = check_status(self.transfer.fetch(req).await.map_err(transport)?).await?;
         Ok(resp.bytes().await.map_err(transport)?.to_vec())
     }
 
@@ -685,7 +726,7 @@ impl JmapClient {
             &[("accountId", &self.account_id), ("blobId", blob_id), ("type", content_type), ("name", name)],
         );
         let req = self.transfer.get(url.as_str()).header(AUTHORIZATION, self.auth.header());
-        let resp = check_status(self.transfer.send(req).await.map_err(transport)?).await?;
+        let resp = check_status(self.transfer.open(req).await.map_err(transport)?).await?;
         Ok(BlobStream { resp })
     }
 
@@ -705,7 +746,7 @@ impl JmapClient {
             .header(CONTENT_TYPE, "message/rfc822")
             .timeout(transfer_timeout(raw.len()))
             .body(raw.to_vec());
-        let resp = check_status(self.transfer.send(req).await.map_err(transport)?).await?;
+        let resp = check_status(self.transfer.fetch(req).await.map_err(transport)?).await?;
         let v: Value = resp
             .json()
             .await
@@ -767,7 +808,20 @@ impl JmapClient {
             return Ok(ImportResult::AlreadyExists { existing_id });
         }
         let blob_id = self.upload(raw).await?;
-        self.import(&blob_id, &[mailbox_id.to_string()], keywords, received_at).await
+        let mut tries = 0;
+        loop {
+            match self.import(&blob_id, &[mailbox_id.to_string()], keywords, received_at).await {
+                // The mailbox held none before: a copy there now is this import's.
+                Err(e) if tries < 2 && answer_lost(&e) && crate::maildir::message_id_in(raw).is_some() => {
+                    tries += 1;
+                    pause_before_repeat(tries).await;
+                    if let Some(id) = self.find_message_id_in(mailbox_id, raw).await? {
+                        return Ok(ImportResult::Created(Imported { id, blob_id, size: raw.len() as u64 }));
+                    }
+                }
+                done => return done,
+            }
+        }
     }
 
     /// The email in `mailbox_id` whose Message-ID is `raw`'s, exactly. The

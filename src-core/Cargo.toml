@@ -35,6 +35,8 @@ async-std = { version = "1", features = ["attributes"] }
 async-io = "2"
 futures = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# reqwest\'s own types: rebuilds an answer once its body is read (`net_activity::Tracked::fetch`).
+http = "1"
 hickory-resolver = "0.26"
 rand = "0.9"
 url = "2"

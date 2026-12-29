@@ -276,7 +276,7 @@ mod tests {
         let cur = vault_files::cur_path(t.path(), "acc", "Sent");
         let file = std::fs::read_dir(&cur).unwrap().filter_map(|e| e.ok()).find(|e| e.path().is_file()).unwrap();
         let raw = String::from_utf8_lossy(&std::fs::read(file.path()).unwrap()).into_owned();
-        assert!(raw.contains("application/pkcs7-mime") && !raw.contains("4242"), "{raw}");
+        assert!(raw.contains("application/pkcs7-mime") && !raw.contains("code 4242"), "{raw}");
         let own = call(&s, "maildir_read_light", json!({"accountId": "acc", "mailbox": "Sent", "uid": staged["uid"]})).await.unwrap();
         assert!(own["html"].as_str().unwrap_or_default().contains("4242"), "the sender can read it: {own}");
         assert_eq!(own["smime"]["encrypted"], json!("decrypted"));

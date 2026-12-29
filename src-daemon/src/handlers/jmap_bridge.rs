@@ -1438,7 +1438,10 @@ async fn delete_mailbox(params: &Value, acct: &AccountJmap) -> Result<Value, Fai
     }
     let r = acct.client.mailbox_set(json!({"destroy": ids, "onDestroyRemoveEmails": false})).await?;
     let destroyed = r["destroyed"].as_array().map_or(0, Vec::len);
-    let refusal = paths.iter().zip(&ids).find_map(|(path, id)| refused(&r, "notDestroyed", id, path));
+    // One the server no longer has (an earlier try that landed) is as asked.
+    let gone = |id: &str| r["notDestroyed"][id]["type"] == "notFound";
+    let destroyed = destroyed + ids.iter().filter(|id| gone(id)).count();
+    let refusal = paths.iter().zip(&ids).filter(|(_, id)| !gone(id)).find_map(|(path, id)| refused(&r, "notDestroyed", id, path));
     refresh_after_write(acct).await;
     match refusal {
         Some(f) => Err(f),
@@ -2384,6 +2387,101 @@ second body";
         assert!(refused.contains("mailboxHasEmail"), "{refused}");
         assert!(named("Sub").is_some());
         assert!(m.read(|s| s.email("acc1", "e3").is_some()));
+    }
+
+    /// Every mailbox (name, parent name, role) and email (labels, keywords) on the server.
+    fn on_server(m: &MockJmap) -> (BTreeSet<String>, BTreeSet<String>) {
+        m.read(|s| {
+            let a = &s.accounts["acc1"];
+            let name = |id: &String| a.mailboxes.get(id).map(|b| b.name.clone()).unwrap_or_default();
+            let boxes = a.mailboxes.values().map(|b| format!("{} in {:?} as {:?}", b.name, b.parent_id.as_ref().map(name), b.role));
+            let emails = a.emails.values().map(|e| {
+                format!("{} {:?} {:?}", e.blob_id, e.mailbox_ids.iter().map(name).collect::<BTreeSet<_>>(), e.keywords)
+            });
+            (boxes.collect(), emails.collect())
+        })
+    }
+
+    /// Rokas 2026-12-29: an action never fails. Each request of each action loses its connection
+    /// once, before the server ran it and after, and the action still answers and does its work once.
+    #[tokio::test]
+    async fn every_action_works_when_a_connection_is_lost() {
+        use mock_jmap::Fault;
+        let actions = [
+            ("imap_get_mailboxes", json!({})),
+            ("imap_get_emails", json!({"mailbox": "INBOX", "page": 1, "limit": 50})),
+            ("imap_check_mailbox_status", json!({"mailbox": "INBOX"})),
+            ("imap_search_all_uids", json!({"mailbox": "INBOX"})),
+            ("imap_search_emails", json!({"mailbox": "INBOX", "query": "two"})),
+            ("imap_find_message_id", json!({"messageId": "<e2@x>"})),
+            ("imap_get_email_light", json!({"mailbox": "INBOX", "uid": "UID", "accountId": "acct-1"})),
+            ("imap_set_flags", json!({"mailbox": "INBOX", "uid": "UID", "flags": ["\\Seen"], "action": "add"})),
+            ("imap_set_flags_batch", json!({"mailbox": "INBOX", "uids": ["UID"], "flags": ["\\Seen"], "action": "add"})),
+            ("imap_move_emails", json!({"uids": ["UID"], "sourceMailbox": "INBOX", "targetMailbox": "Work"})),
+            ("imap_delete_email", json!({"mailbox": "INBOX", "uid": "UID", "mode": "trash"})),
+            ("imap_delete_email", json!({"mailbox": "INBOX", "uid": "UID", "mode": "permanent"})),
+            ("imap_create_mailbox", json!({"path": "Work/New"})),
+            ("imap_rename_mailbox", json!({"from": "Work/Sub", "to": "Trash/Old"})),
+            ("imap_delete_mailbox", json!({"paths": ["Empty"]})),
+            ("imap_ensure_sent_mailbox", json!({})),
+        ];
+        let scenario = || {
+            let mut s = common_scenario();
+            s.accounts[0].mailboxes.push(ScenarioMailbox { id: "mb-empty".into(), name: "Empty".into(), parent_id: None, role: None, emails: vec![] });
+            s
+        };
+        let mut failed = Vec::new();
+        for (method, params) in actions {
+            let mut wanted = None;
+            // `None`: nothing lost, the answer to match.
+            for lost in std::iter::once(None).chain((0..12).flat_map(|after| [Some((after, false)), Some((after, true))])) {
+                let (state, m) = test_state_with_mock(scenario()).await;
+                let a = jmap_account(&m);
+                let uid = uid_in(&list(&state, &a, "INBOX").await, "<e2@x>");
+                let mut params: Value = serde_json::from_str(&params.to_string().replace("\"UID\"", &uid.to_string())).unwrap();
+                params["account"] = a;
+                if let Some((after, ran)) = lost {
+                    m.mutate(|s| s.faults.push(Fault::ConnectionLostOnce { ran, after }));
+                }
+                let mut answer = call(&state, method, params).await;
+                if let Some(bin) = answer.result.as_mut().and_then(|r| r.get_mut("binId")) {
+                    *bin = json!(bin.is_string());
+                }
+                // A listing's other fields name this mock's address.
+                if let Some(emails) = answer.result.as_ref().and_then(|r| r["emails"].as_array()) {
+                    answer.result = Some(emails.iter().map(|e| e["messageId"].clone()).collect());
+                }
+                let unused = m.read(|s| !s.faults.is_empty());
+                match (lost, answer.error) {
+                    (_, Some(e)) => failed.push(format!("{method} {lost:?}: {}", e.message)),
+                    (None, None) => wanted = Some((answer.result, on_server(&m))),
+                    // Fewer requests than `after`.
+                    (Some((_, false)), _) if unused => break,
+                    _ if unused => continue,
+                    (Some(_), None) if wanted.as_ref() != Some(&(answer.result.clone(), on_server(&m))) => {
+                        failed.push(format!("{method} {lost:?}: another outcome: {:?} {:?}", answer.result, on_server(&m)))
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+    }
+
+    /// The same for an import (restore, migration, mbox upload): never a second copy.
+    #[tokio::test]
+    async fn an_import_whose_connection_is_lost_lands_once() {
+        for (after, ran) in (0..4).flat_map(|n| [(n, false), (n, true)]) {
+            let (state, m) = test_state_with_mock(common_scenario()).await;
+            let cfg = config(&jmap_account(&m));
+            state.jmap.get(&cfg).await.unwrap();
+            m.mutate(|s| s.faults.push(mock_jmap::Fault::ConnectionLostOnce { ran, after }));
+            let raw = b"Message-ID: <new@x>\r\nSubject: new\r\n\r\nbody";
+            let out = state.jmap.import_raw(&cfg, raw, "mb-work", &[], None).await;
+            let Ok(mailvault_core::jmap::ImportResult::Created(made)) = out else { panic!("{after} {ran}: {out:?}") };
+            let held: Vec<String> = m.read(|s| s.accounts["acc1"].emails.values().filter(|e| e.blob_id == made.blob_id).map(|e| e.id.clone()).collect());
+            assert_eq!(held, vec![made.id], "{after} {ran}");
+        }
     }
 
     #[tokio::test]
