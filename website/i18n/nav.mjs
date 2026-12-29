@@ -120,7 +120,7 @@ ${ITEMS.map((i) => `            <a href="${i.href}"${ext(i)} class="${MOBILE_LIN
 // Every English page that has a menu — a wider set than the localizer's, which
 // deliberately skips changelog/privacy/terms. Those three have menus too, and a
 // menu being consistent has nothing to do with whether the page is translated.
-const SKIP_DIRS = new Set(['de', 'fr', 'es', 'it', 'ja', 'ko', 'zh', 'pt-br', 'node_modules', 'assets', 'screenshots', 'api', 'i18n', 'src']);
+const SKIP_DIRS = new Set(['de', 'fr', 'es', 'it', 'ja', 'ko', 'zh', 'pt-br', 'node_modules', 'assets', 'screenshots', 'api', 'i18n', 'src', 'premium']);
 
 export function navPages(root = ROOT) {
   const out = [];

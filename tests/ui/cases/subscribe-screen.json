@@ -1,12 +1,17 @@
 {
-  "title": "Subscribe screen: a store build opens on it, and the free trial opens the app",
+  "title": "Subscribe screen: a store build opens on it, each Premium feature links to its page, and the free trial opens the app",
   "covers": {
     "src/components/billing/SubscribeScreen.jsx": "7-b5f127a4df3190ea7b84",
-    "src/components/SubscriptionGate.jsx": "1-3d507babaab601118721"
+    "src/components/SubscriptionGate.jsx": "1-3d507babaab601118721",
+    "src/components/settings/PremiumFeatureList.jsx": "2-b4474b59c718d65448be"
   },
   "desktop": {
     "route": "profile=free&channel=store&gate=1",
     "steps": [
+      {
+        "selector": "[data-testid=premium-feature-tracker-blocking] a[href*=\"mailvaultapp.com/premium/\"]",
+        "action": "click"
+      },
       {
         "selector": "[data-testid=subscribe-screen] [data-testid=plan-yearly]",
         "action": "click"
@@ -24,6 +29,10 @@
   "mobile": {
     "route": "profile=free&channel=store&gate=1",
     "steps": [
+      {
+        "selector": "[data-testid=premium-feature-tracker-blocking] a[href*=\"mailvaultapp.com/premium/\"]",
+        "action": "click"
+      },
       {
         "selector": "[data-testid=subscribe-screen] [data-testid=plan-yearly]",
         "action": "click"

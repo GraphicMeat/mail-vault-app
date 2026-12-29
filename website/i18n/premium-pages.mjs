@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TAG = '<script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="conversion-2026-10"></script>';
+const TAG = '<script defer src="/gm.js?v=30715e4" data-site="mailvault" data-tag="redesign-2026-09"></script>';
 
 /** The features of a pricing page's catalog: `{ id, title, text, picture }`, as HTML. */
 export function featuresOf(pricing) {

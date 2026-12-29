@@ -5,8 +5,8 @@ import { Script } from 'node:vm';
 import { JSDOM } from 'jsdom';
 const root=resolve('website');
 // `/demo/` is a Vite application entry, so it intentionally does not carry
-// the static marketing shell audited by this suite.
-function files(dir) { return readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()&&!['node_modules','api','i18n','demo'].includes(e.name)?files(resolve(dir,e.name)):e.isFile()&&e.name.endsWith('.html')?[resolve(dir,e.name)]:[]); }
+// the static marketing shell audited by this suite; neither does `/premium/` (i18n/premium-pages.mjs).
+function files(dir) { return readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()&&!['node_modules','api','i18n','demo','premium'].includes(e.name)?files(resolve(dir,e.name)):e.isFile()&&e.name.endsWith('.html')?[resolve(dir,e.name)]:[]); }
 // `resolve()` joins with the OS separator (`\` on Windows), so the oauth
 // exclusion below must check for either separator or it silently stops
 // excluding on Windows and callback.html — which carries no shared shell —
