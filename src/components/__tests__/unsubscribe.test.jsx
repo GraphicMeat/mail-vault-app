@@ -5,7 +5,7 @@
 // Settings > Unsubscribe page's account scope.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const mocks = vi.hoisted(() => ({ daemonCall: vi.fn(), openLink: vi.fn(), openMailtoCompose: vi.fn() }));
 vi.mock('../../services/daemonClient', () => ({ daemonCall: (...args) => mocks.daemonCall(...args) }));
@@ -204,8 +204,27 @@ describe('Settings > Unsubscribe', () => {
     await useUnsubscribeStore.getState().confirm();
     await waitFor(() => expect(sendersCalls('acc-a')).toBe(2));
     expect(sendersCalls('acc-b')).toBe(1);
-    // The rows it had stay up while it asks.
+    expect(screen.getByText('News acc-b')).toBeTruthy();
+  });
+
+  it('takes a sender off the list as soon as it is unsubscribed, and keeps one that only opened a page', async () => {
+    answerAll();
+    render(<UnsubscribeSettings />);
+    await screen.findByText('News acc-a');
+    const answer = mocks.daemonCall.getMockImplementation();
+    const unsubscribe = async status => {
+      // The reload never answers: what shows is what the unsubscribe itself left.
+      mocks.daemonCall.mockImplementation((method, params) => method === 'unsubscribe'
+        ? Promise.resolve({ method: 'one-click', status, url: null })
+        : method.startsWith('unsubscribe.') ? new Promise(() => {}) : answer(method, params));
+      useUnsubscribeStore.getState().request(unsubscribeTarget(sender('acc-a'), 'acc-a'));
+      await act(() => useUnsubscribeStore.getState().confirm());
+    };
+    await unsubscribe('opened');
     expect(screen.getByText('News acc-a')).toBeTruthy();
+    await unsubscribe('ok');
+    expect(screen.queryByText('News acc-a')).toBeNull();
+    expect(screen.getByText('News acc-b')).toBeTruthy();
   });
 
   it('shows an account that failed on its pill and still lists the others', async () => {

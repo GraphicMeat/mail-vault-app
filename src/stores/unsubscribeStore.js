@@ -49,6 +49,7 @@ export const useUnsubscribeStore = create((set, get) => ({
       if (answer?.method === 'browser') await openLink(answer.url);
       else if (answer?.method === 'mailto' && !openMailtoCompose(answer.url, target.accountId)) await openLink(answer.url);
       const kind = answer?.status === 'ok' ? 'done' : answer?.method === 'mailto' ? 'openedMailto' : 'openedBrowser';
+      if (kind === 'done') useUnsubscribeSendersStore.getState().drop(target);
       set({ result: { type: kind === 'done' ? 'success' : 'info', kind, sender } });
     } catch (error) {
       console.warn('[unsubscribe] failed:', error?.message || error);
@@ -98,5 +99,8 @@ export const useUnsubscribeSendersStore = create((set, get) => ({
   refresh: accountId => Object.keys(get().byAccount)
     .filter(id => !accountId || id === accountId)
     .forEach(id => fetchAccount(set, id)),
+  /** Takes an unsubscribed sender off at once; the daemon leaves it out of the next answer too. */
+  drop: ({ accountId, sender }) => set(({ byAccount }) => byAccount[accountId] ? { byAccount: { ...byAccount,
+    [accountId]: { ...byAccount[accountId], senders: byAccount[accountId].senders.filter(s => s.address !== sender.toLowerCase()) } } } : {}),
   clear: () => { inFlight.clear(); set({ byAccount: {} }); },
 }));

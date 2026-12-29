@@ -294,6 +294,8 @@ body.is-resizing-columns { cursor: col-resize; user-select: none; }
   /* Icon-only buttons, by name: `svg:only-child` also matches an icon beside a bare label. */
   .settings-phone :is(.quick-actions-chip-grip, .quick-actions-remove, button[class~="p-1.5"]) > svg { margin: auto; }
   .settings-phone .toggle-switch::before { content: ''; position: absolute; inset: -10px; }
+  /* A sender's name reaches 44px over the space around it, not by pushing its address away. */
+  .settings-phone .unsubscribe-table td:first-child > button { position: relative; padding-block: 12px; margin-block: -12px; }
   /* A round colour swatch (an empty button) keeps its circle and reaches 44px through the ring. */
   .settings-phone button.rounded-full:empty { position: relative; }
   .settings-phone button.rounded-full:empty::before { content: ''; position: absolute; inset: -8px; }
@@ -336,6 +338,17 @@ body.is-resizing-columns { cursor: col-resize; user-select: none; }
   .settings-phone .unsubscribe-table td:first-child { flex: 1 1 100%; width: auto; max-width: 100%; }
   .settings-phone .unsubscribe-table td:last-child:not(:first-child) { margin-left: auto; }
   .settings-phone .unsubscribe-table .unsubscribe-confirm td { flex: 1 1 100%; }
+  /* A sender's row: Unsubscribe stands beside the name and address; count, date and method below.
+     The outer cells drop their padding, so both ends line up with the card's text and the row lines. */
+  .settings-phone .unsubscribe-table tr[data-sender] { display: grid; grid-template-columns: auto auto 1fr auto; row-gap: 4px; padding: 10px 0; }
+  .settings-phone .unsubscribe-table tr[data-sender] > td { padding-block: 0; }
+  .settings-phone .unsubscribe-table tr[data-sender] > td:is(:first-child, :nth-child(2)) { padding-inline-start: 0; }
+  .settings-phone .unsubscribe-table tr[data-sender] > td:first-child { grid-column: 1 / -2; }
+  .settings-phone .unsubscribe-table tr[data-sender] > td:first-child :is(.truncate, div) { white-space: normal; overflow-wrap: anywhere; }
+  .settings-phone .unsubscribe-table tr[data-sender] > td:first-child > div { flex-wrap: wrap; }
+  .settings-phone .unsubscribe-table [data-testid="unsubscribe-row-account"] { max-width: 100%; }
+  .settings-phone .unsubscribe-table tr[data-sender] > td:nth-child(4) { grid-column: 3 / -1; }
+  .settings-phone .unsubscribe-table tr[data-sender] > td:last-child { grid-area: 1 / -2; padding-inline-end: 0; }
 }
 /* Settings > Storage > Deleted emails (views/DeletedEmailsView.jsx): the same on the phone, each
    row's account, dates and buttons wrapping under its subject. */

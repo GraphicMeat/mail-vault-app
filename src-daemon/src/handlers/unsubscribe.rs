@@ -7,6 +7,7 @@
 //! recorded in app.db (`app_db::unsubscribe`). `unsubscribe.senders` pages an
 //! Insights snapshot (`handlers::insights::begin_snapshot`) rather than
 //! scanning the header cache a second way.
+use crate::contacts_index::parse_date_ms;
 use crate::export_fetch::send_guarded;
 use crate::handlers::common::{blocking, done, opt_str_arg, str_arg};
 use crate::handlers::insights::{begin_snapshot, configured_account_ids};
@@ -150,6 +151,11 @@ fn senders(state: &Arc<DaemonState>, account_id: Option<String>) -> Result<Value
     if account_ids.is_empty() {
         return Ok(json!([]));
     }
+    let history = app_db::with(&state.app_dir, |c| store::history(c, None))?;
+    let gone = |s: &Value| {
+        let text = |k: &str| s[k].as_str().unwrap_or_default();
+        store::unsubscribed_since(&history, text("accountId"), text("address"), parse_date_ms(s["lastAt"].as_str()))
+    };
     // A sync writing headers mid-walk makes a snapshot stale; that is a
     // reason to look again, not a failure to show.
     let mut attempt = 0;
@@ -157,7 +163,7 @@ fn senders(state: &Arc<DaemonState>, account_id: Option<String>) -> Result<Value
         attempt += 1;
         match read_snapshot(state, &account_ids) {
             Err(code) if code == "snapshotStale" && attempt < 3 => continue,
-            other => return other.map(|rows| Value::Array(senders_from_rows(&rows))),
+            other => return other.map(|rows| senders_from_rows(&rows).into_iter().filter(|s| !gone(s)).collect()),
         }
     }
 }
@@ -476,6 +482,31 @@ mod tests {
         assert_eq!(a[0]["method"], "mailto");
         let b = handle_request_for_test(&s, "unsubscribe.senders", json!({"accountId": "b"})).await.result.unwrap();
         assert_eq!(b, json!([]));
+    }
+
+    /// A sender leaves the list once unsubscribed, on every later read, and is back when it mails again.
+    #[tokio::test]
+    async fn an_unsubscribed_sender_leaves_the_list_until_it_mails_again() {
+        let vault = tempfile::tempdir().unwrap();
+        let app_dir = tempfile::tempdir().unwrap();
+        let s = DaemonState::for_test(vault.path().to_path_buf(), app_dir.path().to_path_buf(), true);
+        std::fs::write(app_dir.path().join("accounts.json"), json!([{"id": "a"}]).to_string()).unwrap();
+        crate::custody::with_conn(&s, |c| {
+            use mailvault_core::custody::cache;
+            cache::save_mailboxes(c, "a", &json!({"mailboxes":[{"path": "INBOX"}]}).to_string())?;
+            let emails = json!({"emails":[{"uid": 1, "messageId": "<1@a>", "subject": "s", "from": {"address": "News@brand.test"},
+                "listUnsubscribe": "<https://brand.test/u>", "receivedAt": "2026-09-01T00:00:00Z"}]});
+            cache::save_headers(c, "a", "INBOX", &emails.to_string())
+        })
+        .unwrap();
+        let mailed = chrono::DateTime::parse_from_rfc3339("2026-09-01T00:00:00Z").unwrap().timestamp_millis();
+        // Each step adds one history row; only a done unsubscribe after the newest mail hides the sender.
+        for (status, at, listed) in [("failed", mailed + 1, 1), ("opened", mailed + 1, 1), ("ok", mailed - 1, 1), ("ok", mailed + 1, 0)] {
+            let done = Unsubscribe { address: "news@brand.test".into(), account_id: "a".into(), unsubscribed_at: at, method: "one-click".into(), status: status.into() };
+            app_db::with(&s.app_dir, |c| store::record(c, &done)).unwrap();
+            let v = handle_request_for_test(&s, "unsubscribe.senders", json!({"accountId": "a"})).await.result.unwrap();
+            assert_eq!(v.as_array().unwrap().len(), listed, "{status} at {at}: {v}");
+        }
     }
 
     #[test]

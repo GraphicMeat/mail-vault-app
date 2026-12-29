@@ -162,6 +162,23 @@ fn a_one_click_url_on_this_network_is_refused_and_its_web_page_offered() {
     assert!(methods.contains(&("browser".into(), "opened".into())), "{methods:?}");
 }
 
+/// A done unsubscribe takes the sender off the list for good; it is back when it mails again.
+#[test]
+fn an_unsubscribed_sender_leaves_the_list_until_it_mails_again() {
+    use mailvault_core::app_db::unsubscribe::{record, Unsubscribe};
+    let server = server();
+    let (tmp, e, account) = synced(&server);
+    let app_db = rusqlite::Connection::open(tmp.path().join("core").join("app.db")).unwrap();
+    // The one-click mail is 5 and 2 days old: an unsubscribe between the two did not stop it.
+    for (days_ago, status, listed) in [(1, "failed", true), (1, "opened", true), (3, "ok", true), (1, "ok", false)] {
+        let row = Unsubscribe { address: "news@news.test".into(), account_id: account.clone(), unsubscribed_at: now_ms() - days_ago * DAY, method: "one-click".into(), status: status.into() };
+        record(&app_db, &row).unwrap();
+        let list = e.rpc("mobile.unsubscribe.list", json!({})).unwrap();
+        assert_eq!(sender(&list, "news@news.test").is_some(), listed, "{status}, {days_ago} days ago");
+        assert!(sender(&list, "letters@letters.test").is_some());
+    }
+}
+
 /// A sender whose only list mail was deleted on the phone is not listed, and is not run either.
 #[test]
 fn a_sender_whose_mail_was_deleted_here_is_refused() {

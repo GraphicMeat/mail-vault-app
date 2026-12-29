@@ -132,8 +132,6 @@ export default {
         '>{formatDateTime(d.deletedAt)}',
         " data-col={t('deletedBin.colDeleted')}>{formatDateTime(d.deletedAt)}",
       );
-    } else if (id.endsWith('/views/UnsubscribeView.jsx')) {
-      change('>{count(sender.count)}', " data-col={t('unsubscribe.colMessages')}>{count(sender.count)}");
     } else return;
     return code;
   },

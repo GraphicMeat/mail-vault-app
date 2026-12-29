@@ -11,7 +11,8 @@
 //! One sender per account and From address (case folded), described by its newest such message;
 //! `count` counts messages once however many folders hold them. `method` is core's
 //! [`plan`](mailvault_core::unsubscribe::plan), the one desktop uses: `one-click` only with a DKIM
-//! pass claim, else `browser`, else `mailto`; a sender with none is left out. `history` is
+//! pass claim, else `browser`, else `mailto`; a sender with none is left out, and so is
+//! one with a done unsubscribe newer than its last list mail. `history` is
 //! core's `app_db::unsubscribe` history (newest first), kept in the phone's core `app.db`
 //! (`net_activity.rs`).
 //!
@@ -112,8 +113,12 @@ pub(crate) fn list(engine: &Engine, _: Value) -> Result<Value, RpcError> {
             rows.collect::<Result<Vec<_>, _>>()
         })
         .map_err(internal)?;
+    let history = engine.shared().net_log.read(|c| store::history(c, None)).map_err(internal)?;
     let mut senders = Vec::new();
     for (account, address, last, name, folder, unsub, count) in groups {
+        if store::unsubscribed_since(&history, &account, &address, last) {
+            continue;
+        }
         let Some(h) = headers(&unsub) else { continue };
         let (Some(method), _) = phone_plan(&h.list_unsubscribe, h.post.as_deref(), h.auth.as_deref()) else { continue };
         senders.push(json!({
@@ -123,7 +128,6 @@ pub(crate) fn list(engine: &Engine, _: Value) -> Result<Value, RpcError> {
         }));
     }
     senders.sort_by(|a, b| b["lastMs"].as_i64().cmp(&a["lastMs"].as_i64()));
-    let history = engine.shared().net_log.read(|c| store::history(c, None)).map_err(internal)?;
     Ok(json!({ "senders": senders, "history": history }))
 }
 

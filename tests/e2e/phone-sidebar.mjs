@@ -939,6 +939,19 @@ async function checkFolding(browser, url) {
       check(!broken.length, `${posture}: broken in two: ${broken}`);
       check(await settings.locator('.unsubscribe-table').first().evaluate((el) =>
         el.getBoundingClientRect().right <= el.parentElement.getBoundingClientRect().right), `${posture}: the table is wider than its card`);
+      if (posture !== 'open') {
+        // Unsubscribe stands beside the sender, in line with the card's text, not on a row of its own.
+        const off = await settings.locator('[data-testid="unsubscribe-senders"]').evaluate((table) => {
+          const { left, right } = table.getBoundingClientRect();
+          return [...table.querySelectorAll('tr[data-sender]')].map((row) => {
+            const sender = row.querySelector('td').getBoundingClientRect();
+            const name = row.querySelector('td > :first-child').getBoundingClientRect();
+            const button = row.querySelector('[data-testid="unsubscribe-sender"]').getBoundingClientRect();
+            return { beside: button.top < sender.bottom && button.left >= sender.right, start: name.left - left, end: right - button.right };
+          }).filter(({ beside, start, end }) => !beside || Math.abs(start) > 1 || Math.abs(end) > 1);
+        });
+        check(!off.length, `${posture}: Unsubscribe is not beside its sender: ${JSON.stringify(off)}`);
+      }
       await back();
     }
 

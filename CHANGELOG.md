@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Changed: on the phone, Settings > Unsubscribe shows each sender's Unsubscribe button beside the name instead of on a row of its own, with less empty space, so more senders fit on the screen.
+- Fixed: a sender you unsubscribed from stayed in the list under Settings > Unsubscribe, on the computer and the phone. It now leaves the list, and comes back only if it mails you again.
 - Security: a link inside a drawing (SVG) or on part of a picture (image map) in an email skipped the link check. It is now checked, marked and asked about like any other link, and so is a link opened with the middle mouse button.
 - Security: the text a sender gives a link to show on hover can no longer name another address. You see where the link really goes.
 - Security: an email can no longer send its own reading area or window to another page, or show a page inside itself. Links in an email opened in its own window now open in your browser, and the file behind that window, which can hold a decrypted email, is deleted when you close it.

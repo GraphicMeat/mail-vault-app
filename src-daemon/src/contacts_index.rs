@@ -505,7 +505,7 @@ fn ingest_address(
     Some(address)
 }
 
-fn parse_date_ms(date: Option<&str>) -> i64 {
+pub(crate) fn parse_date_ms(date: Option<&str>) -> i64 {
     let s = match date {
         Some(s) if !s.is_empty() => s,
         _ => return 0,

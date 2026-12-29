@@ -47,6 +47,15 @@ pub fn history(conn: &Connection, account_id: Option<&str>) -> Result<Vec<Unsubs
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 
+/// Whether `history` has a done unsubscribe from `address` at or after `last_ms`, its newest list
+/// mail: Settings > Unsubscribe leaves that sender out until it mails again. An `opened` one was
+/// finished elsewhere, or not at all, so it does not count.
+pub fn unsubscribed_since(history: &[Unsubscribe], account_id: &str, address: &str, last_ms: i64) -> bool {
+    history.iter().any(|h| {
+        h.status == "ok" && h.account_id == account_id && h.address.eq_ignore_ascii_case(address) && h.unsubscribed_at >= last_ms
+    })
+}
+
 /// A live cache entry: `Some(None)` is a cached "no logo", `None` a miss.
 pub fn bimi_get(conn: &Connection, domain: &str, now_ms: i64) -> Result<Option<Option<Vec<u8>>>, String> {
     conn.query_row(
@@ -95,6 +104,19 @@ mod tests {
         assert_eq!(only_a.len(), 1);
         assert_eq!(only_a[0].account_id, "a");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_sender_is_gone_only_after_a_done_unsubscribe_newer_than_its_mail() {
+        let mut rows = vec![row("news@brand.test", "a", 10)];
+        assert!(unsubscribed_since(&rows, "a", "News@Brand.test", 10));
+        assert!(!unsubscribed_since(&rows, "a", "news@brand.test", 11), "it kept mailing");
+        assert!(!unsubscribed_since(&rows, "b", "news@brand.test", 1), "another account's");
+        assert!(!unsubscribed_since(&rows, "a", "other@brand.test", 1));
+        for status in ["failed", "opened"] {
+            rows[0].status = status.into();
+            assert!(!unsubscribed_since(&rows, "a", "news@brand.test", 1), "{status} is not known to be done");
+        }
     }
 
     #[test]
