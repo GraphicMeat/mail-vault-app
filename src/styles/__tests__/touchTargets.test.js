@@ -19,6 +19,11 @@ it('spaces icon buttons 44pt apart outside a list row, and fills a scrolling str
   expect(read('src/ui/aria/sharedControls.css')).toMatch(/min-height: var\(--segment-height, 28px\)/);
 });
 
+// Wider than its icon, a button left it at the left edge: Bold, Italic and the rest of the format bar.
+it('keeps the icon in the middle of a button made 44pt wide', () => {
+  expect(touch).toMatch(/ {2}:where\(button:has\(> svg:only-child:not\(\.inline\)\):not\(\.mail-list button\)\) \{ display: inline-grid; justify-items: center; align-content: center; \}/);
+});
+
 it('makes every row of a pop-up list 44pt tall', () => {
   // The choices of a select (Security in Add Account) stood 35pt high, each touching the next.
   expect(touch).toMatch(/html :is\(\[role='option'\], \[role\^='menuitem'\]\):where\(\.review-popover \*\) \{ min-height: 44px; \}/);

@@ -639,3 +639,37 @@ it('keeps the page still under a finger while the keyboard is up, and leaves wha
   page.stop();
   expect(swipe(bar, 0, 40)).toBe(false);
 });
+
+// A finger on the text at the end of the letter makes WebKit pan the page, and the shell puts it back:
+// each of the two is a viewport event, and the letter jumped back to the caret under the finger.
+it('leaves a letter where a finger scrolled it, until the next key', () => {
+  const page = typingPage();
+  page.root.querySelector('.compose-window').innerHTML = '<div class="compose-scroll"><div contenteditable="true" tabindex="0">x</div></div>';
+  const letter = page.root.querySelector('.compose-scroll');
+  const text = letter.firstChild;
+  letter.getBoundingClientRect = () => ({ top: 60, bottom: 280, height: 220 });
+  text.getBoundingClientRect = () => ({ top: 300, bottom: 340, height: 40 });
+  vi.stubGlobal('requestAnimationFrame', (fn) => { fn(); return 1; });
+  const finger = (type, y, x = 100) => text.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches: [{ clientX: x, clientY: y }] }));
+  const scrolled = (move) => { letter.scrollTop = 0; move(); return letter.scrollTop > 0; };
+  try {
+    text.focus();
+    expect(scrolled(() => page.set({ height: 330 }))).toBe(true);
+    // A tap puts the caret down; it scrolls nothing.
+    finger('touchstart', 200);
+    expect(scrolled(() => page.viewport.dispatchEvent(new Event('scroll')))).toBe(true);
+    finger('touchmove', 240);
+    expect(scrolled(() => page.viewport.dispatchEvent(new Event('scroll')))).toBe(false);
+    // It goes on by itself after the finger left.
+    expect(scrolled(() => page.viewport.dispatchEvent(new Event('scroll')))).toBe(false);
+    expect(scrolled(() => text.dispatchEvent(new Event('input', { bubbles: true })))).toBe(true);
+    // The next keyboard shows the caret again.
+    finger('touchstart', 200);
+    finger('touchmove', 240);
+    page.set({ height: 669 });
+    expect(scrolled(() => page.set({ height: 330 }))).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+    page.stop();
+  }
+});
