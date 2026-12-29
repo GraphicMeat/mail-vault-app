@@ -32,16 +32,23 @@ final class Page: UIViewController {
     if ProcessInfo.processInfo.environment["SHAKE"] != nil {
       Shake.watch(web)
       loadPage("shake", js: "")
+    } else if let focus = ProcessInfo.processInfo.environment["FOCUS"] {
+      web.scrollView.isScrollEnabled = true
+      loadPage("focus", js: bundled("viewport"), pans: focus == "pans")
     } else {
-      loadPage("page", js: try! String(contentsOf: Bundle.main.url(forResource: "bundle", withExtension: "js")!))
+      loadPage("page", js: bundled("bundle"))
     }
     Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
       self.web.evaluateJavaScript("window.report ? report() : ''") { r, _ in self.label.text = r as? String ?? "" }
     }
   }
-  func loadPage(_ name: String, js: String) {
+  func bundled(_ name: String) -> String {
+    try! String(contentsOf: Bundle.main.url(forResource: name, withExtension: "js")!)
+  }
+  func loadPage(_ name: String, js: String, pans: Bool = false) {
     let html = try! String(contentsOf: Bundle.main.url(forResource: name, withExtension: "html")!)
-    web.loadHTMLString(html.replacingOccurrences(of: "/*BUNDLE*/", with: js), baseURL: nil)
+    web.loadHTMLString(html.replacingOccurrences(of: "/*BUNDLE*/", with: js)
+      .replacingOccurrences(of: "/*PANS*/", with: pans ? "true" : "false"), baseURL: nil)
   }
   override func viewDidLayoutSubviews() {
     let top: CGFloat = 70

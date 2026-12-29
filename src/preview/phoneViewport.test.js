@@ -412,6 +412,22 @@ it('takes the pan back once what is typed in is in view without it', () => {
   back.mockRestore();
 });
 
+// WebKit pans the page to the field while the keyboard comes, and tells of the whole pan at once: the
+// page jumped down, slid back and jumped again (a tap on Email address, 2026-12-29). A second focus
+// that asks for no scroll takes the place of the first before iOS acts on it.
+it('asks WebKit not to pan to a field the frame brings over the keyboard', () => {
+  const page = typingPage();
+  const asked = (id) => {
+    const focus = vi.spyOn(page.field(id), 'focus');
+    page.field(id).focus();
+    return focus.mock.calls.slice(1);
+  };
+  expect(asked('to')).toEqual([[{ preventScroll: true }]]);
+  // Outside every frame that ends at the keyboard only the pan shows it.
+  expect(asked('host')).toEqual([]);
+  page.stop();
+});
+
 // Unfolding while typing: the window's resize came with the folded width, and the open one only in
 // a later event of the visual viewport. The page went on as the folded phone until the next turn.
 it('tells the page of a size that arrives after its resize event', () => {
