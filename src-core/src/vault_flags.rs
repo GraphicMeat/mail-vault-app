@@ -608,6 +608,7 @@ fn move_mirror_dirs(from: &Dirs, to: &Dirs, out: &mut Adopted, report_blocked: b
             } else {
                 if let Some(parent) = dst.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
                 fs::rename(src, dst).map_err(|e| format!("{} ({})", src.display(), e))?;
+                crate::records::drive::folder_moved(src, dst)?;
                 out.moved += 1;
             }
         }

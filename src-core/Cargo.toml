@@ -18,6 +18,8 @@ walkdir = "2"
 dirs = "5"
 tracing = "0.1"
 sha2 = "0.10"
+# The seals of a records archive's log (src/records/seal.rs).
+hmac = "0.12"
 regex = "1"
 # The body scan (src/body_scan): an HTML document parsed the way the webview's DOMParser does. Same
 # version blitz-html already pulls in through src-render, so the workspace builds one copy.

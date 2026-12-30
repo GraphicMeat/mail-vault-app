@@ -64,7 +64,7 @@ export const SHELL_DESKTOP_ONLY=[
   /^check_for_updates_now$/,/^set_update_track$/,/^install_pending_update$/,/^check_running_from_dmg$/,
   // Desktop storage: no Maildir (initBasic and keychain.js skip it on the phone; the engine keeps the archive), no backup folder
   // (Backup is a desktop-notice page), no accounts.json fallback (the bridge's accounts.* answer).
-  /^get_app_data_dir$/,/^vault_(inspect_folder|reset)$/,/^backup_/,/^list_mailboxes$/,/^accounts_fallback$/,
+  /^get_app_data_dir$/,/^vault_(inspect_folder|reset)$/,/^backup_/,/^records_(call|start)$/,/^list_mailboxes$/,/^accounts_fallback$/,
   // The engine keeps the secrets: the bridge answers credentials.get with none, so the shell's own
   // keychain read is never tried.
   /^get_credentials$/,

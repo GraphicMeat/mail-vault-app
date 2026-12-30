@@ -59,8 +59,8 @@ pub async fn attachment_export_start(app_handle: tauri::AppHandle, method: Strin
         .map_err(|e| format!("Task join error: {e}"))?
 }
 
-fn start(app: &tauri::AppHandle, method: &str, folder: &str, params: Value) -> Result<Value, String> {
-    let job_id = params.get("jobId").and_then(Value::as_str).ok_or("Missing jobId")?.to_string();
+/// The folder the person just picked, with its access started: the caller owes one release.
+pub(crate) fn open_picked(folder: &str) -> Result<String, String> {
     let data_dir = mailvault_core::paths::app_data_dir().map_err(|e| e.to_string())?;
     // The picker's grant is live right now: the bookmark made from it is what
     // outlives it. Then a real write, the same check the backup location gets.
@@ -69,7 +69,12 @@ fn start(app: &tauri::AppHandle, method: &str, folder: &str, params: Value) -> R
     if checked.status != "ready" {
         return Err(format!("Folder not accessible: {}", checked.last_error.unwrap_or(checked.status)));
     }
-    let (resolved, _) = external_location::resolve_external_location(&data_dir, SLOT_ATTACHMENT_EXPORT).map_err(reason)?;
+    external_location::resolve_external_location(&data_dir, SLOT_ATTACHMENT_EXPORT).map(|(path, _)| path).map_err(reason)
+}
+
+fn start(app: &tauri::AppHandle, method: &str, folder: &str, params: Value) -> Result<Value, String> {
+    let job_id = params.get("jobId").and_then(Value::as_str).ok_or("Missing jobId")?.to_string();
+    let resolved = open_picked(folder)?;
     // Parked BEFORE the call: a job that fails at once can send its final
     // frame before this reply is read (see `native_lease`).
     let Some(leases) = app.try_state::<Leases>() else {

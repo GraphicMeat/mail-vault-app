@@ -635,6 +635,7 @@ async fn daemon_main() {
         blitz::spawn_reaper(Arc::clone(&pool));
         pool
     };
+    mailvault_core::records::drive::use_app_dir(&data_dir);
     let state = Arc::new(state::DaemonState {
         recent: Default::default(),
         token,

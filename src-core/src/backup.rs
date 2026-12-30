@@ -838,7 +838,9 @@ pub async fn run_imap_account(ctx: BackupRunContext) -> Result<BackupResult, Str
     // Every IMAP connection this run opens shows as "backup" on Network
     // Activity (the folder workers below are spawned: scoped again there).
     let done = net_activity::with_purpose("backup", run_imap_backup_inner(ctx.clone(), start)).await;
-    ctx.settle(done)
+    let done = ctx.settle(done);
+    records_end(&ctx, &done).await;
+    done
 }
 
 async fn run_imap_backup_inner(
@@ -1204,7 +1206,9 @@ pub async fn run_graph_account(ctx: BackupRunContext) -> Result<BackupResult, St
     backup_prelude(&ctx, true).await?;
 
     let done = run_graph_backup_inner(ctx.clone(), start).await;
-    ctx.settle(done)
+    let done = ctx.settle(done);
+    records_end(&ctx, &done).await;
+    done
 }
 
 async fn run_graph_backup_inner(ctx: BackupRunContext, start: std::time::Instant) -> Result<BackupResult, String> {
@@ -1713,7 +1717,9 @@ pub async fn run_jmap_account(ctx: BackupRunContext) -> Result<BackupResult, Str
     backup_prelude(&ctx, false).await?;
 
     let done = run_jmap_backup_inner(ctx.clone(), start).await;
-    ctx.settle(done)
+    let done = ctx.settle(done);
+    records_end(&ctx, &done).await;
+    done
 }
 
 /// The account's JMAP session for a backup run or a status check, every
@@ -1751,7 +1757,7 @@ fn write_direct_mirror(root: Option<&str>, dir: &Path, filename: &str, raw: &[u8
     crate::mirror_mutation::mutate_at(Path::new(root), dir, |dir| {
         std::fs::create_dir_all(dir).map_err(|e| format!("external mkdir failed: {e}"))?;
         // Whole or not at all: the next run takes a file for the message.
-        crate::fsx::write_atomic(&dir.join(filename), raw).map_err(|e| format!("external write failed: {e}"))
+        crate::records::drive::put(&dir.join(filename), raw, crate::fsx::write_atomic).map_err(|e| format!("external write failed: {e}"))
     })
 }
 
@@ -2753,6 +2759,11 @@ fn sync_locations_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path, steps
         // Read whole before the vault is touched: a cloud folder can hang in
         // the read, and by the time it returns the run may have moved on.
         let Ok(raw) = std::fs::read(&path) else { continue };
+        // Encrypted, and nobody typed the archive's password: it stays in the backup folder.
+        let Some(raw) = crate::records::drive::open(raw) else { continue };
+        if crate::maildir::message_id_in(&raw).is_some_and(|id| ids.contains(&id)) {
+            continue;
+        }
         if (steps.stop)() {
             return (synced, vault_touched);
         }
@@ -2796,10 +2807,11 @@ fn copy_to_backup_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path, keep_
     let total = sources.len();
     checked(0, total);
     let held = crate::maildir::mirror_file_map(&backup_dir);
+    let deleted = crate::records::drive::deleted_in(&backup_dir);
     let mut going = true;
     for (done, (uid, name, path)) in sources.into_iter().enumerate() {
         if done > 0 { checked(done, total); }
-        if held.contains_key(&uid) { continue; }
+        if held.contains_key(&uid) || deleted.contains(&uid) { continue; }
         going = going && keep_going(copied);
         if !going { uncopied(uid, ""); continue; }
         // Recheck current UID presence inside exclusion, including flag renames.
@@ -2812,7 +2824,7 @@ fn copy_to_backup_at(root: &Path, vault_cur_dir: &Path, backup_dir: &Path, keep_
             // Whole or not at all: the next run takes a file under this uid for
             // the message, also one an app that quit had half written.
             let raw = std::fs::read(&path).map_err(|e| e.to_string())?;
-            crate::fsx::write_atomic(&dst, &raw).map_err(|e| e.to_string())?;
+            crate::records::drive::put(&dst, &raw, crate::fsx::write_atomic)?;
             listing.files.insert(uid, dst);
             Ok(true)
         });
@@ -2936,6 +2948,7 @@ async fn backup_prelude(ctx: &BackupRunContext, mirror_contacts: bool) -> Result
     if ctx.mirror_root.is_some() && !ctx.drive_stuck() {
         drain_purge_queue_blocking(ctx).await?;
     }
+    records_begin(ctx).await?;
     if !ctx.drive_stuck() {
         mirror_local_folders_blocking(ctx).await;
     }
@@ -2944,6 +2957,42 @@ async fn backup_prelude(ctx: &BackupRunContext, mirror_contacts: bool) -> Result
     }
     ctx.recall().await;
     Ok(())
+}
+
+/// An account that keeps records (`crate::records`) has the run in its log. An archive that cannot
+/// be written to ends the run; a full copy goes on without its backup folder.
+async fn records_begin(ctx: &BackupRunContext) -> Result<(), String> {
+    let Some(root) = ctx.live_mirror().map(PathBuf::from) else { return Ok(()) };
+    let email = ctx.account.email.clone();
+    let begun = ctx
+        .on_drive("records", move |steps| {
+            crate::records::drive::begin(&root, &email, |_, _| {
+                (steps.step)();
+                !(steps.stop)()
+            })
+        })
+        .await?;
+    match begun {
+        Some(Err(e)) if ctx.plan.archive => Err(plan::in_words(&e)),
+        Some(Err(e)) => {
+            warn!("backup: records not kept: {e}");
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+async fn records_end(ctx: &BackupRunContext, done: &Result<BackupResult, String>) {
+    let Some(root) = ctx.live_mirror().map(PathBuf::from) else { return };
+    let email = ctx.account.email.clone();
+    let (saved, failed, why) = match done {
+        Ok(r) => (r.emails_backed_up, r.errors + r.external_copy_failed_count, r.error_message.clone().or(r.external_copy_error.clone())),
+        Err(e) => (0, 0, Some(e.clone())),
+    };
+    let ended = ctx.on_drive("records", move |_| crate::records::drive::end(&root, &email, saved, failed, why.as_deref())).await;
+    if let Ok(Some(Err(e))) = ended {
+        warn!("backup: the run is not in the records: {e}");
+    }
 }
 
 async fn mirror_local_folders_blocking(ctx: &BackupRunContext) {
@@ -3194,10 +3243,10 @@ fn write_purge_queue(data_dir: &Path, q: &std::collections::BTreeMap<String, Vec
 fn purge_backup_files(root: &Path, email: &str, mailbox: &str, uids: &HashSet<u32>) -> Result<usize, String> {
     let handle = crate::mirror_mutation::MirrorRoot::resolve(root)?;
     let cur = crate::maildir::mirror_cur(handle.path(), email, mailbox)?;
-    if plan::is_archive(handle.path(), email) {
-        return Ok(0);
-    }
-    let wanted = uids.iter().copied().collect::<Vec<_>>();
+    // Whatever may not be deleted is no error: the mail left everywhere else, and the archive keeps it.
+    let asked = uids.iter().copied().collect::<Vec<_>>();
+    let allowed = crate::records::drive::may_delete(handle.path(), email, mailbox, &asked, plan::is_archive(handle.path(), email))?;
+    let wanted = allowed.into_iter().collect::<Vec<_>>();
     let mut removed = 0;
     for chunk in wanted.chunks(100) {
         handle.mutate(|_| {
@@ -3295,7 +3344,7 @@ fn purge_proved_files(root: &Path, proof: &crate::app_db::ops::MirrorPurgeProof)
     let target = proof.target();
     let result = handle.mutate(|root| {
         let cur = crate::maildir::mirror_cur(root,&target.email,&target.mailbox)?;
-        if plan::is_archive(root, &target.email) { return Ok((0, None)); }
+        if crate::records::drive::may_delete(root, &target.email, &target.mailbox, &[target.uid], plan::is_archive(root, &target.email))?.is_empty() { return Ok((0, None)); }
         // Collect before deleting anything so an incomplete listing cannot
         // masquerade as confirmed absence or first-entry-only success.
         let candidates = match crate::maildir::try_mirror_files(&cur) {
@@ -3310,7 +3359,7 @@ fn purge_proved_files(root: &Path, proof: &crate::app_db::ops::MirrorPurgeProof)
                 Ok(raw) => raw,
                 Err(_) => { issue.get_or_insert(MirrorPurgeIssue::Read); continue; }
             };
-            if crate::bulk_worker::bytes_hash(&raw) != proof.sha256() {
+            if crate::records::drive::mail_hash(&raw) != proof.sha256() {
                 issue.get_or_insert(MirrorPurgeIssue::Mismatch);
                 continue;
             }
@@ -3740,19 +3789,17 @@ fn copy_one_to_mirror(
         }
         if let Some(existing) = existing {
             if std::fs::read(&existing)
-                .is_ok_and(|bytes| crate::bulk_worker::bytes_hash(&bytes) == expected)
+                .is_ok_and(|bytes| crate::records::drive::mail_hash(&bytes) == expected)
             {
                 listing.files.insert(uid, existing);
                 return CopyOne::Present;
             }
             return CopyOne::Mismatch;
         }
-        if write_durable(&dst, &bytes).is_err() {
+        if crate::records::drive::put(&dst, &bytes, write_durable).is_err() {
             return CopyOne::Failed;
         }
-        if !std::fs::read(&dst)
-            .is_ok_and(|bytes| crate::bulk_worker::bytes_hash(&bytes) == expected)
-        {
+        if !crate::records::drive::proves(&dst, &bytes) {
             let _ = std::fs::remove_file(&dst);
             return CopyOne::Failed;
         }
@@ -3781,7 +3828,7 @@ fn copy_one_to_mirror(
     // readback and any failed-copy unlink.
     // Durable, not just atomic: the server copy is deleted on the strength of
     // this file, so it must be on the drive, not in the page cache.
-    if let Err(e) = write_durable(&dst, &bytes) {
+    if let Err(e) = crate::records::drive::put(&dst, &bytes, write_durable) {
         warn!(
             "backup copy: write to the backup folder failed for uid {}: {}",
             uid, e
@@ -3809,12 +3856,12 @@ fn copy_one_to_mirror(
 /// shares and FUSE mounts, a folder sync on FAT/exFAT drives and on Windows,
 /// where a folder cannot be opened this way) is skipped: that drive gets what
 /// it got before, never a refusal of every copy. A real I/O error still fails.
-fn sync_unsupported(e: &std::io::Error) -> bool {
+pub(crate) fn sync_unsupported(e: &std::io::Error) -> bool {
     matches!(e.kind(), std::io::ErrorKind::InvalidInput | std::io::ErrorKind::Unsupported)
         || e.raw_os_error() == Some(25) // ENOTTY
 }
 
-fn write_durable(dst: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_durable(dst: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let name = dst
@@ -3859,6 +3906,9 @@ fn write_durable(dst: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// Message-ID; without an id on either side, the same bytes. An unreadable file
 /// on either side is not the same message.
 fn same_message(src: &Path, copy: &Path) -> bool {
+    if crate::records::drive::is_encrypted(copy) {
+        return std::fs::read(src).is_ok_and(|raw| crate::records::drive::proves(copy, &raw));
+    }
     let (Ok(a), Ok(b)) = (std::fs::metadata(src), std::fs::metadata(copy)) else { return false };
     if a.len() != b.len() {
         return false;

@@ -314,11 +314,18 @@ pub(crate) type Provider = Arc<
 pub(crate) fn provider() -> Provider {
     Arc::new(|ctx| {
         Box::pin(async move {
-            match ctx.account.transport() {
+            let after = super::records::after_run(ctx.mirror_root.clone(), ctx.account.email.clone(), ctx.cancel.clone(), ctx.pulse.clone());
+            let mut done = match ctx.account.transport() {
                 Transport::Jmap => backup::run_jmap_account(ctx).await,
                 Transport::Graph => backup::run_graph_account(ctx).await,
                 Transport::Imap => backup::run_imap_account(ctx).await,
+            };
+            // The run still holds the backup folder here.
+            if let (Ok(result), Some(wrong)) = (&mut done, after.await) {
+                result.success = false;
+                result.error_message.get_or_insert(wrong);
             }
+            done
         })
     })
 }

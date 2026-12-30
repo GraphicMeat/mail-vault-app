@@ -14,6 +14,7 @@ import { usePremiumPriceBlurb } from '../../hooks/usePremiumPricing.js';
 import BackupVerificationTree from './BackupVerificationTree';
 import VaultGapRow from './VaultGapRow';
 import BackupMode from './BackupMode';
+import RecordsArchive from './records/RecordsArchive';
 import { send } from '../../services/transport';
 import { saveBackupReport } from '../../services/backupReport';
 import { useDrivePremiumLocked } from '../../hooks/useBackupsEntitled';
@@ -80,6 +81,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
   const config = backupSchedules[account.id] || { enabled: false, interval: 'daily', hourlyInterval: 1, timeOfDay: '03:00', dayOfWeek: 1 };
   const state = backupState[account.id] || {};
   const paused = useBackupPause(account.id);
+  const archiveMode = useSettingsStore(s => !!s.backupModes?.[account.id]?.archive);
   const history = (backupHistory[account.id] || []).slice(0, 5);
 
   const [runningManual, setRunningManual] = useState(false);
@@ -362,6 +364,7 @@ const BackupAccountCard = React.forwardRef(function BackupAccountCard({ account,
         <span>{t('settings.backup.status.size', { size: formatSize(vault?.bytes) })}</span>
       </div>
       {isPaidUser && <BackupMode account={account} hasFolder={!!folderPath} onChooseFolder={onChooseFolder} />}
+      {folderPath && <RecordsArchive account={account} canStart={!!isPaidUser && archiveMode} refresh={state.lastBackupTime} />}
       {verificationSection}
     </div>
   );

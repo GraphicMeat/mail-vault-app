@@ -43,6 +43,7 @@
     "pipeline-progress",
     "portable-create-progress",
     "portable-status",
+    "records-progress",
     "render-updated",
     "restore-progress",
     "scheduled-send",

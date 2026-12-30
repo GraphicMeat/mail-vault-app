@@ -41,6 +41,9 @@ pub(crate) enum Job {
     Cleanup,
     /// One account's backup run (`backup_run_account`).
     BackupRun,
+    /// A records job on the backup drive, and the folder an export of it writes to.
+    Records,
+    RecordsExport,
 }
 
 /// What differs between the jobs, as data.
@@ -74,7 +77,7 @@ fn single(_: &Value) -> Option<&str> {
     Some("")
 }
 
-pub(crate) static KINDS: [Kind; 4] = [
+pub(crate) static KINDS: [Kind; 6] = [
     Kind {
         job: Job::Export,
         label: "export",
@@ -106,6 +109,22 @@ pub(crate) static KINDS: [Kind; 4] = [
         id: legacy_account_id,
         ends: crate::backup::legacy_run_over,
         release_on_reset: false,
+    },
+    Kind {
+        job: Job::Records,
+        label: "records",
+        event: crate::records::RECORDS_PROGRESS,
+        id: job_id,
+        ends: crate::records::job_over,
+        release_on_reset: true,
+    },
+    Kind {
+        job: Job::RecordsExport,
+        label: "records export",
+        event: crate::records::RECORDS_PROGRESS,
+        id: job_id,
+        ends: crate::records::job_over,
+        release_on_reset: true,
     },
 ];
 

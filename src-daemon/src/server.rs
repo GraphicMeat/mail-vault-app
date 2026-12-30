@@ -385,6 +385,7 @@ async fn route_domain(
         Domain::BackupWorker => crate::backup_worker::route(state, method, params, id).await,
         Domain::BackupSchedule => crate::handlers::backup_schedule::route(state, method, params, id).await,
         Domain::Backup => crate::handlers::backup::route(state, method, params, id).await,
+        Domain::Records => crate::handlers::records::route(state, method, params, id).await,
         Domain::Abd => crate::handlers::abd::route(state, method, params, id).await,
         Domain::Insights => crate::handlers::insights::route(state, method, params, id).await,
         Domain::ExportFetch => crate::handlers::export_fetch::route(state, method, params, id).await,
@@ -505,6 +506,9 @@ async fn route_chain(state: &Arc<DaemonState>, req: RpcRequest, id: Value) -> Rp
         return resp;
     }
 
+    if let Some(resp) = crate::handlers::records::route(state, &req.method, &req.params, id.clone()).await {
+        return resp;
+    }
     if let Some(resp) = crate::handlers::backup_zip::route(state, &req.method, &req.params, id.clone()).await {
         return resp;
     }

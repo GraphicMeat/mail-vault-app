@@ -365,17 +365,15 @@ impl LocalStore for DaemonLocal {
                     }
                 }
                 match expected.get(uid) {
-                    Some(want) => match maildir::read_message_id(&path) {
-                        Some(got) if &got == want => v.ok.push(*uid),
-                        _ => v.mismatched.push(*uid),
-                    },
+                    Some(want) if mailvault_core::records::drive::has_id(&path, want) => v.ok.push(*uid),
+                    Some(_) => v.mismatched.push(*uid),
                     // No Message-ID to compare: byte for byte against the
                     // vault copy, found by uid (a flag change may have renamed
                     // it). No vault copy to compare with is not proof.
                     None => match message_store::raw_path_listed(&vault, &account, &mailbox, *uid, &message_store::entry_path(&vault, &account, &mailbox, name)) {
                         None => v.missing.push(*uid),
                         Some(src) => match (std::fs::read(&path), std::fs::read(&src)) {
-                            (Ok(a), Ok(b)) if !a.is_empty() && a == b => v.ok.push(*uid),
+                            (Ok(a), Ok(b)) if !a.is_empty() && (a == b || mailvault_core::records::drive::proves(&path, &b)) => v.ok.push(*uid),
                             (Ok(_), Ok(_)) => v.mismatched.push(*uid),
                             _ => v.missing.push(*uid),
                         },

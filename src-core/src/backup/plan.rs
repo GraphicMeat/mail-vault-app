@@ -21,6 +21,7 @@ use super::*;
 use crate::graph_ledger::{self, Ledger};
 use crate::maildir::{mirror_cur, mirror_file_map, read_generation, write_generation};
 use crate::mirror_mutation::{mutate_at, MirrorRoot};
+use crate::records::drive;
 use std::collections::HashMap;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -70,7 +71,10 @@ async fn on_archive<T: Send + 'static>(
 }
 
 /// A failure of the backup folder as the user reads it.
-pub(super) fn in_words(error: &str) -> String {
+pub(crate) fn in_words(error: &str) -> String {
+    if error.starts_with("E_RECORDS_") {
+        return if error == crate::records::E_LOCKED { "errors.recordsLocked" } else { "errors.recordsDamaged" }.to_string();
+    }
     if error.starts_with("errors.") { error.to_string() } else { why_not_copied(error).to_string() }
 }
 
@@ -145,7 +149,8 @@ fn set_aside(mailbox: &Path, why: &str) -> Result<(), String> {
     warn!("backup: the server numbered {:?} anew; its old files are kept in {:?}", mailbox, free);
     std::fs::create_dir_all(free.parent().unwrap_or(&free))
         .and_then(|()| std::fs::rename(mailbox.join("cur"), &free))
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    drive::files_moved(&mailbox.join("cur"), &free)
 }
 
 fn ledger_name(ctx: &BackupRunContext) -> Option<bool> {
@@ -249,7 +254,9 @@ pub(super) async fn archived_uids(ctx: &BackupRunContext, mailbox: &str) -> Resu
                 return Err(why);
             }
         }
-        scan_external_uids(root, &run.account.email, &name)
+        let mut uids = scan_external_uids(root, &run.account.email, &name)?;
+        uids.extend(drive::deleted_in(&cur));
+        Ok(uids)
     })
     .await?;
     ctx.compared(mailbox, uids.len(), Some(BTreeSet::new()));
@@ -283,9 +290,8 @@ pub(super) async fn store_archived(ctx: &BackupRunContext, mailbox: &str, uid: u
         let cur = mirror_cur(root, &email, &name)?;
         let path = replace.then(|| mirror_file_map(&cur).remove(&uid)).flatten().unwrap_or_else(|| cur.join(filename));
         mutate_at(root, &path, |path| {
-            std::fs::create_dir_all(path.parent().unwrap_or(path))
-                .and_then(|()| crate::fsx::write_atomic(path, &raw))
-                .map_err(|e| e.to_string())
+            std::fs::create_dir_all(path.parent().unwrap_or(path)).map_err(|e| e.to_string())?;
+            if path.exists() { drive::put_again(path, path, &raw) } else { drive::put(path, &raw, crate::fsx::write_atomic) }
         })?;
         Ok(path)
     })
@@ -349,12 +355,12 @@ pub(super) async fn free(ctx: &BackupRunContext, mailbox: &str, on_server: HashM
 
 /// `copy` holds exactly `raw`, and the disk was told to keep it.
 fn holds_for_good(copy: &Path, raw: &[u8]) -> bool {
-    if std::fs::metadata(copy).map_or(true, |m| m.len() != raw.len() as u64) {
+    if drive::mail_size(copy, raw.len() as u64) != Some(raw.len() as u64) {
         return false;
     }
     let kept = std::fs::OpenOptions::new().read(true).write(true).open(copy).and_then(|f| match f.sync_all() {
         Err(e) if !sync_unsupported(&e) => Err(e),
         _ => Ok(()),
     });
-    kept.is_ok() && std::fs::read(copy).is_ok_and(|held| held == raw)
+    kept.is_ok() && drive::proves(copy, raw)
 }

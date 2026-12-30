@@ -50,6 +50,10 @@ const OWNERS: &[&str] = &[
     "src-core/src/mail_import/thunderbird.rs",
     // Sets a renumbered mailbox of the backup folder aside, never the vault's.
     "src-core/src/backup/plan.rs",
+    // The records archive names files of the backup folder, never the vault's.
+    "src-core/src/records/check.rs",
+    "src-core/src/records/drive.rs",
+    "src-core/src/records/tests.rs",
 ];
 
 fn rust_files(p: &Path, out: &mut Vec<PathBuf>) {

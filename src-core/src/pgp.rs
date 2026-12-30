@@ -165,7 +165,7 @@ pub fn is_encrypted(raw: &[u8]) -> bool {
 
 /// The literal data of an armored OpenPGP message, and the fingerprint of the
 /// first key that opens it.
-fn open(armored: &[u8], keys: &[StoredKey]) -> Result<(Vec<u8>, String), String> {
+pub(crate) fn open(armored: &[u8], keys: &[StoredKey]) -> Result<(Vec<u8>, String), String> {
     let mut last = String::from("no key imported");
     for stored in keys {
         let key = match parse_key(&stored.armored) {
@@ -193,6 +193,15 @@ fn open(armored: &[u8], keys: &[StoredKey]) -> Result<(Vec<u8>, String), String>
         return Ok((data, fingerprint(&key)));
     }
     Err(failed(E_NO_KEY, last))
+}
+
+/// What a message encrypted as a whole holds, untouched (`crate::records::keys`).
+pub(crate) fn open_whole(raw: &[u8], key: &StoredKey) -> Result<Vec<u8>, String> {
+    let parsed = mailparse::parse_mail(raw).map_err(|e| failed(E_DAMAGED, format!("unparseable email: {e}")))?;
+    match target(&parsed) {
+        Some(Target::Mime(_, armored)) => open(&armored, std::slice::from_ref(key)).map(|(data, _)| data),
+        _ => Err(E_NOT_ENCRYPTED.to_string()),
+    }
 }
 
 /// The header block of `message` without its Content-* headers (the

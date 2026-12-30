@@ -62,6 +62,7 @@ pub(crate) mod restore;
 pub(crate) mod scheduled;
 pub(crate) mod sync;
 pub(crate) mod sync_observation;
+pub(crate) mod records;
 pub(crate) mod refresh;
 pub(crate) mod pipeline;
 pub(crate) mod settings;
